@@ -55,10 +55,7 @@ async fn serve() -> SocketAddr {
 }
 
 async fn connect(address: SocketAddr) -> Socket {
-    let (socket, _) = tokio_tungstenite::connect_async(format!("ws://{address}/api"))
-        .await
-        .unwrap();
-    socket
+    common::connect(address).await
 }
 
 /// Asks until the picture's lights are `wanted`: the frame after a command may not be

@@ -40,7 +40,19 @@ export function ciRefusal({ ci, base, issues, message }) {
  * tipTree: the tree of the branch alone, record: what `npm run verify` recorded for `tree`, or null.
  */
 export function recordRefusal({ branch, tree, tipTree, record }) {
-  if (record?.tree === tree && record.suites?.length > 0 && record.mutants?.missed === 0) return null;
+  const mutants = record?.mutants;
+  const counts = mutants && ["caught", "missed", "timeout", "unviable"];
+  const completeCounts = counts && counts.every((key) => Number.isInteger(mutants[key]) && mutants[key] >= 0);
+  const applicable = mutants?.applicable;
+  const explicitNotApplicable = applicable === false
+    && mutants.caught === 0
+    && mutants.missed === 0
+    && mutants.timeout === 0
+    && mutants.unviable === 0;
+  const passedMutation = completeCounts && mutants.missed === 0 && mutants.timeout === 0
+    && (explicitNotApplicable
+      || (applicable === undefined && mutants.caught + mutants.unviable > 0));
+  if (record?.tree === tree && Array.isArray(record.suites) && record.suites.length > 0 && passedMutation) return null;
   if (tree !== tipTree) return `${branch} squashed onto origin/main is another tree than ${branch}: merge origin/main into it, push, verify again`;
   return `no passed "npm run verify -- <commit> --mutants" for the tree of ${branch}: verify its tip, then land`;
 }

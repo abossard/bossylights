@@ -10,14 +10,15 @@
 //!
 //! | Route | What |
 //! |---|---|
-//! | `GET /health` | `ok` while the engine runs |
-//! | `GET /version` | the API version, as text: a client checks it before it talks |
-//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures` in, JSON replies out |
+//! | `GET /health` | `ok` while the engine runs, 503 once it is stopping |
+//! | `GET /version` | the API version and, for a fresh challenge, capability-keyed proof |
+//! | `GET /api` | capability-checked WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures` in, JSON replies out |
 //!
 //! The plain routes allow any origin, so a web page can read them: they change nothing.
-//! The WebSocket commands the lights, so only the pages in `ORIGINS` and in the
-//! comma-separated `BOSSYLIGHTS_ORIGINS` (one more page per test run) may open it, and
-//! clients that are no web page (they send no `Origin`). Any other page gets 403.
+//! A client must authenticate the version endpoint before it reveals its bearer
+//! capability. The WebSocket commands the lights, so every client must present the per-port
+//! capability as its exact subprotocol. A browser page must also be in `ORIGINS` or in
+//! the comma-separated `BOSSYLIGHTS_ORIGINS` (one more page per test run).
 
 #![forbid(unsafe_code)]
 
@@ -29,14 +30,17 @@ pub mod show;
 use axum::Router;
 use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, ORIGIN};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::header::{
+    ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_EXPOSE_HEADERS, ORIGIN, SEC_WEBSOCKET_PROTOCOL,
+};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use engine::{
     Begun, ChannelLevel, Command, Engine, Grouped, Hand, Looks, Patch, Patched, Project,
-    ProjectOutput, ProjectView, Refusal, SavedLook, Sender, Snapshot,
+    ProjectOutput, ProjectView, Refusal, SavedLook, Sender, Snapshot, TickFailed,
 };
+use engine_access::{Capability, Challenge, PROOF_HEADER};
 use engine_core::{HeldLight, ShowFile, Text};
 use library::Shelf;
 use std::collections::VecDeque;
@@ -50,18 +54,39 @@ use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore, mpsc, watch};
 use tokio::time::MissedTickBehavior;
 use wire::{API_VERSION, Library, OutputRow, Reply, Request};
 
-/// Serves the API on `listener` until a client sends `Stop`. Then every connection is
-/// closed, the last change is saved, and this returns the engine: the caller reports and
-/// drops it. The fixture library is read from `fixtures` while the engine runs. The patch
-/// and the groups are opened from the show file `show` and saved to it after every change.
+/// Serves the API on `listener` until `Stop` (success) or tick failure (an error).
+/// Every connection closes and the last change is saved. The fixture library is read
+/// from `fixtures` while the engine runs. The patch and groups come from `show` and
+/// every admitted change is saved there.
 pub async fn serve(
+    listener: TcpListener,
+    engine: Engine,
+    sender: Sender,
+    fixtures: Option<PathBuf>,
+    show: Option<PathBuf>,
+) -> io::Result<Engine> {
+    let port = listener.local_addr()?.port();
+    let capability = Capability::for_port(port)?;
+    serve_with_capability(listener, engine, sender, fixtures, show, capability).await
+}
+
+/// Serves with a capability already loaded by the process owner.
+pub async fn serve_with_capability(
     listener: TcpListener,
     mut engine: Engine,
     mut sender: Sender,
     fixtures: Option<PathBuf>,
     show: Option<PathBuf>,
+    capability: Capability,
 ) -> io::Result<Engine> {
-    let (stop, mut stopped) = watch::channel(false);
+    let tick = engine.tick_watch();
+    let (stop, mut stopped) = watch::channel(StopState::Running);
+    let (saving_stop, save_stopped) = watch::channel(false);
+    let mut stopping = stop.subscribe();
+    let signal_saving = tokio::spawn(async move {
+        let _ = stopping.wait_for(|state| !state.runs()).await;
+        saving_stop.send_replace(true);
+    });
     let shelf = library::start(fixtures);
     let opened = show
         .as_deref()
@@ -76,7 +101,7 @@ pub async fn serve(
             saved,
             patch.subscribe(),
             kept,
-            stop.subscribe(),
+            save_stopped,
         ))
     });
     let mut health = health::Reader::new(engine.readings());
@@ -103,7 +128,7 @@ pub async fn serve(
         show: shown,
     };
     let (painted, pictures) = watch::channel(Arc::new(picture));
-    let reader = tokio::spawn(read(engine, front, health, painted, stop.subscribe()));
+    let reader = tokio::spawn(read(engine, front, health, painted, stop.clone()));
     let (history, spare) = history();
     let api = Arc::new(Api {
         moments,
@@ -118,30 +143,163 @@ pub async fn serve(
         stop,
         pictures,
         shelf,
+        tick,
+        capability,
         origins: std::env::var("BOSSYLIGHTS_ORIGINS")
             .map(|list| list.split(',').map(str::to_owned).collect())
             .unwrap_or_default(),
     });
-    let any = || [(ACCESS_CONTROL_ALLOW_ORIGIN, "*")];
     let routes = Router::new()
-        .route("/health", get(move || async move { (any(), "ok") }))
-        .route(
-            "/version",
-            get(move || async move { (any(), API_VERSION.to_string()) }),
-        )
+        .route("/health", get(health_route))
+        .route("/version", get(version_route))
         .route("/api", get(connect))
         .with_state(Arc::clone(&api));
     let served = axum::serve(listener, routes)
         .with_graceful_shutdown(async move {
-            let _ = stopped.wait_for(|stop| *stop).await;
+            let _ = stopped.wait_for(|state| !state.runs()).await;
         })
         .await;
     api.stopping().await;
     if let Some(keeper) = keeper {
         keeper.await.map_err(io::Error::other)?;
     }
-    let engine = reader.await.map_err(io::Error::other)?;
-    served.map(|()| engine)
+    let _ = signal_saving.await;
+    let engine = reader
+        .await
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)?;
+    served?;
+    Ok(engine)
+}
+
+/// Why the server is no longer available. Tick death takes precedence over a normal
+/// Stop and is returned to the process as an error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StopState {
+    Running,
+    Requested,
+    TickFailed,
+}
+
+#[derive(Clone, Copy)]
+enum StopEvent {
+    Request,
+    TickFailed,
+}
+
+impl StopState {
+    const fn next(self, event: StopEvent) -> Self {
+        match (self, event) {
+            (Self::Running, StopEvent::Request) => Self::Requested,
+            (Self::Running | Self::Requested, StopEvent::TickFailed) => Self::TickFailed,
+            (Self::Requested, StopEvent::Request)
+            | (Self::TickFailed, StopEvent::Request)
+            | (Self::TickFailed, StopEvent::TickFailed) => self,
+        }
+    }
+
+    const fn runs(self) -> bool {
+        matches!(self, Self::Running)
+    }
+
+    const fn failed(self) -> bool {
+        matches!(self, Self::TickFailed)
+    }
+}
+
+fn stop_with(stop: &watch::Sender<StopState>, event: StopEvent) {
+    stop.send_if_modified(|state| {
+        let next = state.next(event);
+        let changed = *state != next;
+        *state = next;
+        changed
+    });
+}
+
+async fn health_route(State(api): State<Arc<Api>>) -> Response {
+    let (status, body) = health_status(api.state());
+    let mut response = (status, body).into_response();
+    response
+        .headers_mut()
+        .insert(ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+    response
+}
+
+async fn version_route(uri: Uri, State(api): State<Arc<Api>>) -> Response {
+    let challenge = match version_challenge(uri.query()) {
+        Ok(challenge) => challenge,
+        Err(()) => return plain(StatusCode::BAD_REQUEST, "invalid challenge".to_owned()),
+    };
+    let proof = match challenge {
+        None => None,
+        Some(challenge) => match api.capability.proof(&challenge) {
+            Ok(proof) => Some(proof),
+            Err(_) => {
+                return plain(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "the engine could not make a proof".to_owned(),
+                );
+            }
+        },
+    };
+    let mut response = plain(StatusCode::OK, API_VERSION.to_string());
+    if let Some(proof) = proof {
+        let Ok(proof) = HeaderValue::from_str(&proof) else {
+            return plain(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "the engine could not make a proof".to_owned(),
+            );
+        };
+        response
+            .headers_mut()
+            .insert(HeaderName::from_static(PROOF_HEADER), proof);
+        response.headers_mut().insert(
+            ACCESS_CONTROL_EXPOSE_HEADERS,
+            HeaderValue::from_static(PROOF_HEADER),
+        );
+    }
+    response
+}
+
+fn plain(status: StatusCode, body: String) -> Response {
+    let mut response = (status, body).into_response();
+    response
+        .headers_mut()
+        .insert(ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+    response
+}
+
+fn version_challenge(query: Option<&str>) -> Result<Option<Challenge>, ()> {
+    let Some(query) = query else {
+        return Ok(None);
+    };
+    let mut found = None;
+    for field in query.split('&') {
+        let (name, value) = field.split_once('=').unwrap_or((field, ""));
+        if name == "challenge" {
+            if found.is_some() {
+                return Err(());
+            }
+            found = Some(Challenge::parse(value).map_err(|_| ())?);
+        }
+    }
+    Ok(found)
+}
+
+const fn health_status(state: StopState) -> (StatusCode, &'static str) {
+    match state {
+        StopState::Running => (StatusCode::OK, "ok"),
+        StopState::Requested | StopState::TickFailed => {
+            (StatusCode::SERVICE_UNAVAILABLE, "unavailable")
+        }
+    }
+}
+
+const fn admission_status(state: StopState) -> Option<StatusCode> {
+    match state {
+        StopState::Running => None,
+        StopState::Requested | StopState::TickFailed => Some(StatusCode::SERVICE_UNAVAILABLE),
+    }
 }
 
 struct Api {
@@ -161,11 +319,15 @@ struct Api {
     /// The front's patch and looks after the last command, for the show file.
     patch: watch::Sender<show::Kept>,
     /// Turns true once, on `Stop`. Every connection and the server watch it.
-    stop: watch::Sender<bool>,
+    stop: watch::Sender<StopState>,
     /// The newest frame and its output health, shared by every connection.
     pictures: watch::Receiver<Arc<Picture>>,
     /// The fixture library, once it is read.
     shelf: watch::Receiver<Arc<Shelf>>,
+    /// The reader owns the engine; every other server thread can still see its tick.
+    tick: engine::TickWatch,
+    /// The exact WebSocket protocol every client must offer.
+    capability: Capability,
 }
 
 /// A frame as every connection shows it: the engine's snapshot, and the library, the
@@ -317,16 +479,40 @@ async fn read(
     mut front: Front,
     mut health: health::Reader,
     painted: watch::Sender<Arc<Picture>>,
-    mut stopped: watch::Receiver<bool>,
-) -> Engine {
+    stop: watch::Sender<StopState>,
+) -> Result<Engine, TickFailed> {
+    let mut stopped = stop.subscribe();
     let mut poll = tokio::time::interval(engine::BEAT / 2);
     poll.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    let mut life = tokio::time::interval(Duration::from_millis(20));
+    life.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut observed_frame = painted.borrow().snapshot.frame();
     let mut requested_at = painted.borrow().requested_at;
     let mut next_request = Instant::now();
     loop {
         tokio::select! {
-            _ = stopped.wait_for(|stop| *stop) => return engine,
+            biased;
+            state = async {
+                stopped
+                    .wait_for(|state| !state.runs())
+                    .await
+                    .map(|state| *state)
+            } => {
+                return match engine.tick_failed() {
+                    Some(failed) => {
+                        stop_with(&stop, StopEvent::TickFailed);
+                        Err(failed)
+                    }
+                    None if matches!(state, Ok(StopState::Requested)) => Ok(engine),
+                    None => Err(TickFailed),
+                };
+            }
+            _ = life.tick() => {
+                if let Some(failed) = engine.tick_failed() {
+                    stop_with(&stop, StopEvent::TickFailed);
+                    return Err(failed);
+                }
+            }
             _ = poll.tick() => {
                 let poll_started = Instant::now();
                 let snapshot = engine.latest();
@@ -352,8 +538,7 @@ async fn read(
     }
 }
 
-/// The web pages that may open the API, and why. A browser always sends the page's
-/// origin; the shell, tests and scripts send none.
+/// The web pages that may open the API, and why. They must still present the capability.
 /// The end-to-end tests add their page by `BOSSYLIGHTS_ORIGINS` (`e2e/ports.ts`).
 const ORIGINS: [&str; 3] = [
     "tauri://localhost",      // the app window on macOS and Linux
@@ -366,20 +551,35 @@ async fn connect(
     socket: WebSocketUpgrade,
     State(api): State<Arc<Api>>,
 ) -> Response {
-    match headers.get(ORIGIN) {
-        Some(origin)
-            if !ORIGINS.iter().any(|allowed| origin == allowed)
-                && !api.origins.iter().any(|allowed| origin == allowed.as_str()) =>
-        {
-            StatusCode::FORBIDDEN.into_response()
-        }
-        _ => socket.on_upgrade(move |socket| talk(socket, api)),
+    if let Some(status) = admission_status(api.state()) {
+        return status.into_response();
     }
+    if let Some(origin) = headers.get(ORIGIN)
+        && !ORIGINS.iter().any(|allowed| origin == allowed)
+        && !api.origins.iter().any(|allowed| origin == allowed.as_str())
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let mut protocols = headers.get_all(SEC_WEBSOCKET_PROTOCOL).iter();
+    let protocol = protocols
+        .next()
+        .and_then(|value| value.to_str().ok())
+        .filter(|requested| api.capability.accepts_protocol(requested));
+    if protocol.is_none() || protocols.next().is_some() {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let protocol = api.capability.protocol();
+    socket
+        .protocols([protocol])
+        .on_upgrade(move |socket| talk(socket, api))
 }
 
 /// How many requests of one connection may wait for their replies. Past it the
 /// connection is read no further until a reply goes out.
 const WAITING: usize = 32;
+/// How long a normal Stop may drain replies and send a WebSocket close. Tick
+/// failure skips this wait and drops the transport at once.
+const CLOSE_WITHIN: Duration = Duration::from_secs(2);
 
 /// A request of one connection whose reply has not gone out. Replies go out in the
 /// order of their requests.
@@ -423,7 +623,27 @@ async fn talk(mut socket: WebSocket, api: Arc<Api>) {
     let (jobs, mut results) = worker(Arc::clone(&api), hand);
     let mut waiting: VecDeque<Slot> = VecDeque::with_capacity(WAITING);
     loop {
+        let state = *stopped.borrow();
+        if state.failed() {
+            return;
+        }
+        if !state.runs() {
+            close_after_stop(
+                &mut socket,
+                &api,
+                &mut pictures,
+                &mut subscription,
+                &mut stopped,
+                &mut results,
+                &mut waiting,
+            )
+            .await;
+            return;
+        }
         while let Some(slot) = waiting.pop_front() {
+            if stopped.borrow().failed() {
+                return;
+            }
             let reply = match slot {
                 Slot::Ready(reply) => reply,
                 Slot::Later(later) => answer(&api, later, &mut pictures, &mut subscription),
@@ -432,8 +652,23 @@ async fn talk(mut socket: WebSocket, api: Arc<Api>) {
                     break;
                 }
             };
-            if !deliver(&mut socket, reply, &mut subscription).await {
-                return; // client gone
+            match deliver(&mut socket, reply, &mut subscription, &mut stopped).await {
+                Delivery::Sent => {}
+                Delivery::ClientGone | Delivery::TickFailed => return,
+                Delivery::StopRequested(reply) => {
+                    waiting.push_front(Slot::Ready(reply));
+                    close_after_stop(
+                        &mut socket,
+                        &api,
+                        &mut pictures,
+                        &mut subscription,
+                        &mut stopped,
+                        &mut results,
+                        &mut waiting,
+                    )
+                    .await;
+                    return;
+                }
             }
         }
         let health = subscription.as_mut().and_then(|sub| {
@@ -441,25 +676,46 @@ async fn talk(mut socket: WebSocket, api: Arc<Api>) {
             sub.health(&now)
         });
         if health.is_some() {
-            if !deliver(&mut socket, health, &mut subscription).await {
-                return;
-            }
-            continue;
-        }
-        tokio::select! {
-            () = async { let _ = stopped.wait_for(|stop| *stop).await; } => {
-                // Every request read gets its reply, then the connection closes.
-                while let Some(slot) = waiting.pop_front() {
-                    let reply = match slot {
-                        Slot::Ready(reply) => reply,
-                        Slot::Later(later) => answer(&api, later, &mut pictures, &mut subscription),
-                        Slot::Working => results.recv().await.flatten(),
-                    };
-                    if !deliver(&mut socket, reply, &mut subscription).await {
-                        return;
-                    }
+            match deliver(&mut socket, health, &mut subscription, &mut stopped).await {
+                Delivery::Sent => continue,
+                Delivery::ClientGone | Delivery::TickFailed => return,
+                Delivery::StopRequested(reply) => {
+                    waiting.push_front(Slot::Ready(reply));
+                    close_after_stop(
+                        &mut socket,
+                        &api,
+                        &mut pictures,
+                        &mut subscription,
+                        &mut stopped,
+                        &mut results,
+                        &mut waiting,
+                    )
+                    .await;
+                    return;
                 }
-                let _ = socket.send(Message::Close(None)).await;
+            }
+        }
+        let mut stop_events = stopped.clone();
+        tokio::select! {
+            biased;
+            failed = async {
+                stop_events
+                    .wait_for(|state| !state.runs())
+                    .await
+                    .is_ok_and(|state| state.failed())
+            } => {
+                if failed {
+                    return;
+                }
+                close_after_stop(
+                    &mut socket,
+                    &api,
+                    &mut pictures,
+                    &mut subscription,
+                    &mut stopped,
+                    &mut results,
+                    &mut waiting,
+                ).await;
                 return;
             }
             message = socket.recv(), if waiting.len() < WAITING => match message {
@@ -481,8 +737,22 @@ async fn talk(mut socket: WebSocket, api: Arc<Api>) {
             Ok(()) = pictures.changed(), if subscription.is_some() => {
                 let now = Arc::clone(&pictures.borrow_and_update());
                 let changed = subscription.as_mut().and_then(|sub| sub.changed(now));
-                if !deliver(&mut socket, changed, &mut subscription).await {
-                    return;
+                match deliver(&mut socket, changed, &mut subscription, &mut stopped).await {
+                    Delivery::Sent => {}
+                    Delivery::ClientGone | Delivery::TickFailed => return,
+                    Delivery::StopRequested(reply) => {
+                        waiting.push_front(Slot::Ready(reply));
+                        close_after_stop(
+                            &mut socket,
+                            &api,
+                            &mut pictures,
+                            &mut subscription,
+                            &mut stopped,
+                            &mut results,
+                            &mut waiting,
+                        ).await;
+                        return;
+                    }
                 }
             }
         }
@@ -506,22 +776,84 @@ impl Drop for Holding {
     }
 }
 
-/// Sends `reply`, if any. `false` once the client is gone.
+#[derive(Debug, PartialEq, Eq)]
+enum Delivery {
+    Sent,
+    ClientGone,
+    StopRequested(Option<String>),
+    TickFailed,
+}
+
+/// Sends `reply`, if any, racing every stop with the transport. A TickFailed send
+/// is cancelled and the caller drops the transport without a close handshake.
 async fn deliver(
     socket: &mut WebSocket,
     reply: Option<String>,
     subscription: &mut Option<Subscription>,
-) -> bool {
+    stopped: &mut watch::Receiver<StopState>,
+) -> Delivery {
     let Some(reply) = reply else {
-        return true;
+        return Delivery::Sent;
     };
-    if socket.send(Message::text(reply)).await.is_err() {
-        return false;
+    let sending = reply.clone();
+    tokio::select! {
+        biased;
+        state = stopped.wait_for(|state| !state.runs()) => {
+            if state.as_ref().is_ok_and(|state| state.failed()) {
+                Delivery::TickFailed
+            } else {
+                Delivery::StopRequested(Some(reply))
+            }
+        }
+        sent = socket.send(Message::text(sending)) => {
+            if sent.is_err() {
+                return Delivery::ClientGone;
+            }
+            if let Some(sub) = subscription {
+                sub.sent();
+            }
+            Delivery::Sent
+        }
     }
-    if let Some(sub) = subscription {
-        sub.sent();
+}
+
+/// Drains the requests already read, including working replies, for at most
+/// `CLOSE_WITHIN`. A tick failure cancels that future and drops the socket.
+async fn close_after_stop(
+    socket: &mut WebSocket,
+    api: &Api,
+    pictures: &mut watch::Receiver<Arc<Picture>>,
+    subscription: &mut Option<Subscription>,
+    stopped: &mut watch::Receiver<StopState>,
+    results: &mut mpsc::UnboundedReceiver<Option<String>>,
+    waiting: &mut VecDeque<Slot>,
+) {
+    let drain = async {
+        while let Some(slot) = waiting.pop_front() {
+            let reply = match slot {
+                Slot::Ready(reply) => reply,
+                Slot::Later(later) => answer(api, later, pictures, subscription),
+                Slot::Working => results.recv().await.flatten(),
+            };
+            let Some(reply) = reply else {
+                continue;
+            };
+            if socket.send(Message::text(reply)).await.is_err() {
+                return;
+            }
+            if let Some(sub) = subscription {
+                sub.sent();
+            }
+        }
+        let _ = socket.send(Message::Close(None)).await;
+    };
+    tokio::select! {
+        biased;
+        state = stopped.wait_for(|state| state.failed()) => {
+            let _ = state;
+        }
+        _ = tokio::time::timeout(CLOSE_WITHIN, drain) => {}
     }
-    true
 }
 
 /// The slot of one request of a connection. A press is admitted here, at once, even
@@ -533,6 +865,9 @@ async fn take(
     jobs: &mpsc::UnboundedSender<Command>,
     hand: Hand,
 ) -> Slot {
+    if !api.running() {
+        return Slot::Ready(json(&Reply::Stopping));
+    }
     let Ok(request) = serde_json::from_str::<Request>(text) else {
         return Slot::Ready(json(&Reply::Refused {
             reason: Refusal::NotACommand,
@@ -790,7 +1125,7 @@ async fn send(api: &Arc<Api>, command: Command, hand: Hand) -> Result<Reply<'sta
         .await
         .map_or(Edited::Stopped, Edited::from_result)
     };
-    match begun {
+    let reply = match begun {
         Edited::Stopped => Ok(Reply::Stopping),
         Edited::Failed => Ok(failed(api, "an edit")),
         Edited::Begun(begun) => match *begun {
@@ -817,7 +1152,7 @@ async fn send(api: &Arc<Api>, command: Command, hand: Hand) -> Result<Reply<'sta
                 // the old device. The worker finishes cleanup when the driver returns.
                 tokio::select! {
                     biased;
-                    _ = stopped.wait_for(|stop| *stop) => Ok(Reply::Stopping),
+                    _ = stopped.wait_for(|state| !state.runs()) => Ok(Reply::Stopping),
                     answer = worker => answer.unwrap_or_else(|_| Ok(failed(api, "a device open"))),
                 }
             }
@@ -827,6 +1162,11 @@ async fn send(api: &Arc<Api>, command: Command, hand: Hand) -> Result<Reply<'sta
             Begun::Grabbed { grab } => Ok(Reply::Grabbed { grab }),
         },
         Edited::Refused(reason) => Err(reason),
+    };
+    if api.failed() {
+        Ok(Reply::Stopping)
+    } else {
+        reply
     }
 }
 
@@ -852,7 +1192,7 @@ impl Edited {
 /// `Failed`, told on the process's error output, or `Stopping` once the engine stops:
 /// then a cancelled task is no fault.
 fn failed(api: &Api, work: &str) -> Reply<'static> {
-    if *api.stop.borrow() {
+    if !api.running() {
         return Reply::Stopping;
     }
     eprintln!("{}", report_line::failed(work));
@@ -875,7 +1215,7 @@ async fn edit(
         // Refusal and stop can both end the wait while the engine clock is held.
         let base = loop {
             let front = api.sender.lock().await;
-            if *api.stop.borrow() {
+            if !api.running() {
                 return Edited::Stopped;
             }
             if !matches!(
@@ -929,9 +1269,9 @@ async fn edit(
                 admitted.map_or(Edited::Stopped, Edited::from_result)
             }
             // refused before the engine stops, or answered `Stopping` as an admitted one is
-            Ok(Err(reason)) if !*api.stop.borrow() => Edited::Refused(reason),
+            Ok(Err(reason)) if api.running() => Edited::Refused(reason),
             Ok(Err(_)) => Edited::Stopped,
-            Err(_) if *api.stop.borrow() => Edited::Stopped, // cancelled: the engine stops
+            Err(_) if !api.running() => Edited::Stopped, // cancelled: the engine stops
             Err(_) => Edited::Failed,
         };
         if !matches!(begun, Edited::Refused(Refusal::Stale)) {
@@ -955,7 +1295,7 @@ impl Api {
         change: impl FnOnce(&mut Sender) -> T,
     ) -> Option<T> {
         let mut publisher = self.sender.lock().await;
-        if *self.stop.borrow() {
+        if !self.running() {
             return None;
         }
         let publisher = &mut *publisher;
@@ -1001,7 +1341,23 @@ impl Api {
     async fn stopping(&self) {
         let front = self.sender.lock().await;
         front.sender.stop_outputs();
-        self.stop.send_replace(true);
+        stop_with(&self.stop, StopEvent::Request);
+    }
+
+    /// A failed tick is visible to requests even before the reader's next wake.
+    fn state(&self) -> StopState {
+        if self.tick.failed().is_some() {
+            stop_with(&self.stop, StopEvent::TickFailed);
+        }
+        *self.stop.borrow()
+    }
+
+    fn running(&self) -> bool {
+        self.state().runs()
+    }
+
+    fn failed(&self) -> bool {
+        self.state().failed()
     }
 }
 
@@ -1211,6 +1567,68 @@ mod tests {
     /// The test definition of a Generic RGB, read when the test is built.
     const GENERIC_RGB: &[u8] =
         include_bytes!("../../fixture-library/tests/definitions/Generic-Generic-RGB.qxf");
+
+    #[test]
+    fn stopping_or_tick_death_never_answers_healthy() {
+        for (state, expected) in [
+            (StopState::Running, (StatusCode::OK, "ok")),
+            (
+                StopState::Requested,
+                (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
+            ),
+            (
+                StopState::TickFailed,
+                (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
+            ),
+        ] {
+            assert_eq!(health_status(state), expected, "{state:?}");
+        }
+    }
+
+    #[test]
+    fn stopping_states_refuse_new_websocket_handshakes() {
+        for (state, expected) in [
+            (StopState::Running, None),
+            (StopState::Requested, Some(StatusCode::SERVICE_UNAVAILABLE)),
+            (StopState::TickFailed, Some(StatusCode::SERVICE_UNAVAILABLE)),
+        ] {
+            assert_eq!(admission_status(state), expected, "{state:?}");
+        }
+    }
+
+    #[test]
+    fn tick_failure_wins_over_a_requested_stop() {
+        for (state, event, expected) in [
+            (StopState::Running, StopEvent::Request, StopState::Requested),
+            (
+                StopState::Running,
+                StopEvent::TickFailed,
+                StopState::TickFailed,
+            ),
+            (
+                StopState::Requested,
+                StopEvent::Request,
+                StopState::Requested,
+            ),
+            (
+                StopState::Requested,
+                StopEvent::TickFailed,
+                StopState::TickFailed,
+            ),
+            (
+                StopState::TickFailed,
+                StopEvent::Request,
+                StopState::TickFailed,
+            ),
+            (
+                StopState::TickFailed,
+                StopEvent::TickFailed,
+                StopState::TickFailed,
+            ),
+        ] {
+            assert_eq!(state.next(event), expected, "{state:?}");
+        }
+    }
 
     /// Look `look` saved as fixture 1 in `colour`.
     fn step(look: u16, colour: Rgb) -> Command {
@@ -1603,9 +2021,11 @@ mod tests {
             spare,
             moments,
             patch: watch::channel(saved).0,
-            stop: watch::channel(false).0,
+            stop: watch::channel(StopState::Running).0,
             pictures: watch::channel(Arc::new(picture)).1,
             shelf: shelf.clone(),
+            tick: engine.tick_watch(),
+            capability: Capability::for_port(0).unwrap(),
         };
         let front = Front {
             shelf,

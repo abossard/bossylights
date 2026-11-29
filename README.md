@@ -152,7 +152,7 @@ Needs Rust, Node 24 and npm. On Linux also the [Tauri system libraries](https://
 | Desktop app for development | `npm run dev` |
 | All tests | `npm test` |
 | Build | `npm run build` |
-| Engine only, no window | `npm run engine` (API on `127.0.0.1:7744`; `-- --universes 64` for more, 4 by default) |
+| Engine only, no window | `npm run engine` (plaintext API on loopback `127.0.0.1:7744`; remote serving is unavailable; `-- --universes 64` for more, 4 by default) |
 | Engine with the fixture library | `npm run engine -- --fixtures <folder>` (a QLC+ checkout) |
 | UI in a browser | `npm run engine` and `npm run ui`, then open http://127.0.0.1:5174 |
 | Storyboard catalog | `npm run catalog` (opens http://127.0.0.1:5175, needs no engine) |

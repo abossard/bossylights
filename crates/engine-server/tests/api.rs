@@ -3,17 +3,59 @@
 
 mod common;
 
-use common::{Socket, answer, connect as open, send};
+use common::{Socket, answer, send};
 use engine::{Engine, Universes};
 use futures_util::{FutureExt, SinkExt, StreamExt};
+use nix::sys::socket::{self, sockopt::SndBuf};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
+use std::os::fd::AsRawFd;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpStream, UdpSocket};
+use tokio::net::{TcpSocket, TcpStream, UdpSocket};
 use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::{HeaderValue, StatusCode};
+
+async fn open(address: SocketAddr) -> Socket {
+    let mut request = format!("ws://{address}/api").into_client_request().unwrap();
+    let protocol = engine_access::Capability::for_port(address.port())
+        .unwrap()
+        .protocol();
+    request
+        .headers_mut()
+        .insert("origin", HeaderValue::from_static("tauri://localhost"));
+    request.headers_mut().insert(
+        "sec-websocket-protocol",
+        HeaderValue::from_str(&protocol).unwrap(),
+    );
+    let (socket, response) = tokio_tungstenite::connect_async(request).await.unwrap();
+    assert!(
+        response.headers().contains_key("sec-websocket-protocol"),
+        "the server did not select a subprotocol"
+    );
+    socket
+}
+
+async fn open_backpressured(address: SocketAddr) -> tokio_tungstenite::WebSocketStream<TcpStream> {
+    let protocol = engine_access::Capability::for_port(address.port())
+        .unwrap()
+        .protocol();
+    let mut request = format!("ws://{address}/api").into_client_request().unwrap();
+    request.headers_mut().insert(
+        "sec-websocket-protocol",
+        HeaderValue::from_str(&protocol).unwrap(),
+    );
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.set_recv_buffer_size(1024).unwrap();
+    let stream = socket.connect(address).await.unwrap();
+    tokio_tungstenite::client_async(request, stream)
+        .await
+        .unwrap()
+        .0
+}
 
 async fn connect() -> Socket {
     let (_, socket, _) = start().await;
@@ -51,6 +93,69 @@ async fn packet(udp: &UdpSocket) -> Vec<u8> {
         .unwrap();
     packet.truncate(size);
     packet
+}
+
+async fn health_is_ok(address: SocketAddr) -> bool {
+    let Ok(Ok(mut stream)) =
+        tokio::time::timeout(Duration::from_secs(1), TcpStream::connect(address)).await
+    else {
+        return false;
+    };
+    let request = format!("GET /health HTTP/1.0\r\nHost: {address}\r\n\r\n");
+    if stream.write_all(request.as_bytes()).await.is_err() {
+        return false;
+    }
+    let mut response = String::new();
+    let Ok(Ok(_)) =
+        tokio::time::timeout(Duration::from_secs(1), stream.read_to_string(&mut response)).await
+    else {
+        return false;
+    };
+    response.to_lowercase().starts_with("http/1.0 200") && response.ends_with("\r\n\r\nok")
+}
+
+async fn websocket_status(
+    address: SocketAddr,
+    origin: Option<&str>,
+    capability: Option<&str>,
+) -> StatusCode {
+    let mut stream = TcpStream::connect(address).await.unwrap();
+    let mut request = format!(
+        "GET /api HTTP/1.1\r\nHost: {address}\r\n\
+         Upgrade: websocket\r\nConnection: Upgrade\r\n\
+         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+         Sec-WebSocket-Version: 13\r\n"
+    );
+    if let Some(origin) = origin {
+        request.push_str(&format!("Origin: {origin}\r\n"));
+    }
+    if let Some(capability) = capability {
+        request.push_str(&format!("Sec-WebSocket-Protocol: {capability}\r\n"));
+    }
+    request.push_str("\r\n");
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut response = Vec::new();
+    let mut chunk = [0; 512];
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !response.windows(4).any(|part| part == b"\r\n\r\n") {
+            let size = stream.read(&mut chunk).await.unwrap();
+            assert_ne!(size, 0, "the handshake closed without a response");
+            response.extend_from_slice(&chunk[..size]);
+        }
+        let line = response
+            .split(|byte| *byte == b'\r')
+            .next()
+            .and_then(|line| std::str::from_utf8(line).ok())
+            .unwrap();
+        let code = line
+            .split_ascii_whitespace()
+            .nth(1)
+            .and_then(|code| code.parse().ok())
+            .unwrap();
+        StatusCode::from_u16(code).unwrap()
+    })
+    .await
+    .expect("the handshake answers within 2 s")
 }
 
 /// The next message from the engine, as JSON.
@@ -683,6 +788,68 @@ async fn the_plain_routes_answer_in_text() {
     }
 }
 
+#[tokio::test]
+async fn version_challenges_have_the_capability_keyed_proof_or_fail_closed() {
+    let (address, _socket, _served) = start().await;
+    let challenge = engine_access::Challenge::parse(
+        "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+    )
+    .unwrap();
+    let capability = engine_access::Capability::for_port(address.port()).unwrap();
+    let proof = capability.proof(&challenge).unwrap();
+    let cases = [
+        ("/version", StatusCode::OK, None),
+        (
+            "/version?challenge=00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+            StatusCode::OK,
+            Some(proof.as_str()),
+        ),
+        ("/version?challenge=short", StatusCode::BAD_REQUEST, None),
+        (
+            "/version?challenge=00112233445566778899AABBCCDDEEFF00112233445566778899AABBCCDDEEFF",
+            StatusCode::BAD_REQUEST,
+            None,
+        ),
+        (
+            "/version?challenge=00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff&challenge=00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+            StatusCode::BAD_REQUEST,
+            None,
+        ),
+    ];
+    for (route, status, expected) in cases {
+        let mut stream = TcpStream::connect(address).await.unwrap();
+        let request = format!("GET {route} HTTP/1.0\r\nHost: {address}\r\n\r\n");
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).await.unwrap();
+        let (head, body) = response.split_once("\r\n\r\n").unwrap();
+        assert!(
+            head.starts_with(&format!("HTTP/1.0 {}", status.as_u16())),
+            "{route}: {response}"
+        );
+        let header = head.lines().find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.eq_ignore_ascii_case(engine_access::PROOF_HEADER)
+                .then(|| value.trim())
+        });
+        assert_eq!(header, expected, "{route}: {response}");
+        let exposed = head.lines().find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.eq_ignore_ascii_case("access-control-expose-headers")
+                .then(|| value.trim())
+        });
+        assert_eq!(
+            exposed,
+            expected.map(|_| engine_access::PROOF_HEADER),
+            "{route}: {response}"
+        );
+        assert!(
+            body == wire::API_VERSION.to_string() || status == StatusCode::BAD_REQUEST,
+            "{route}: {response}"
+        );
+    }
+}
+
 /// What a subscriber saw of one frame: the state, and the levels it built from the stream.
 type Seen = BTreeMap<u64, (Value, Vec<Vec<Value>>)>;
 
@@ -783,48 +950,207 @@ async fn stop_answers_stopping_closes_every_connection_and_ends_the_server() {
     assert!(TcpStream::connect(address).await.is_err(), "nobody listens");
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_has_a_close_bound_while_a_workers_reply_is_still_working() {
+    let (opened, opening) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel();
+    let slow_open: engine::Open = Box::new(move |kind| {
+        opened.send(()).unwrap();
+        let _ = released.recv_timeout(Duration::from_secs(10));
+        outputs::open(kind)
+    });
+    let (engine, sender) = Engine::start_with(Universes::new(1).unwrap(), slow_open).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let served = tokio::spawn(engine_server::serve(listener, engine, sender, None, None));
+    let (mut working, mut stopper) = (open(address).await, open(address).await);
+    let (_udp, attach) = receiver().await;
+
+    send(&mut working, &attach).await;
+    tokio::task::spawn_blocking(move || opening.recv_timeout(Duration::from_secs(5)))
+        .await
+        .unwrap()
+        .unwrap();
+    send(&mut stopper, &json!("Stop")).await;
+    assert_eq!(answer(&mut stopper).await, json!("Stopping"));
+    let ended = tokio::time::timeout(Duration::from_secs(3), served).await;
+    let closed = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            match working.next().await {
+                Some(Ok(Message::Close(_)) | Err(_)) | None => break,
+                Some(Ok(_)) => {}
+            }
+        }
+    })
+    .await;
+    release.send(()).unwrap();
+    assert!(
+        ended
+            .expect("the close bound lets the server end within 3 s")
+            .expect("the server task did not panic")
+            .is_ok(),
+        "normal Stop returned an error"
+    );
+    closed.expect("the working client closes within 3 s");
+}
+
 #[tokio::test]
-async fn only_the_app_and_the_dev_ui_may_open_the_api() {
-    use tokio_tungstenite::tungstenite::Error;
-    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-    use tokio_tungstenite::tungstenite::http::{HeaderValue, StatusCode};
+async fn a_tick_failure_stops_the_server_and_never_accepts_more_work() {
+    let (engine, sender) = Engine::start(Universes::new(2).unwrap()).unwrap();
+    let inject_tick_failure = engine.tick_failure_injector();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let served = tokio::spawn(engine_server::serve(listener, engine, sender, None, None));
+    let mut client = open(address).await;
+
+    inject_tick_failure();
+    let sent = client.send(Message::text(set(1, 1, 91).to_string())).await;
+
+    let result = tokio::time::timeout(Duration::from_secs(2), served)
+        .await
+        .expect("the server stops within 2 s of a tick failure")
+        .expect("the server task did not panic");
+    assert!(result.is_err(), "TickFailed returned a successful server");
+    assert!(
+        !health_is_ok(address).await,
+        "GET /health is still ok after the tick failed"
+    );
+    if sent.is_ok() {
+        let reply = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                match client.next().await {
+                    Some(Ok(Message::Text(text))) => {
+                        break Some(serde_json::from_str::<Value>(&text).unwrap());
+                    }
+                    Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break None,
+                    Some(Ok(_)) => {}
+                }
+            }
+        })
+        .await
+        .expect("the existing client closes or answers within 2 s");
+        assert_ne!(reply, Some(json!("Accepted")), "dead tick accepted work");
+        assert!(
+            reply.is_none() || reply == Some(json!("Stopping")),
+            "the client did not close or say Stopping: {reply:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_tick_failure_drops_a_backpressured_subscriber_without_waiting_for_its_close() {
+    let (engine, sender) = Engine::start(Universes::new(64).unwrap()).unwrap();
+    let inject_tick_failure = engine.tick_failure_injector();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    socket::setsockopt(listener.as_raw_fd(), SndBuf, &4096).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+    let address = listener.local_addr().unwrap();
+    let served = tokio::spawn(engine_server::serve(listener, engine, sender, None, None));
+    let mut client = open_backpressured(address).await;
+    client
+        .send(Message::text(json!("Subscribe").to_string()))
+        .await
+        .unwrap();
+    for _ in 0..32 {
+        client
+            .send(Message::text(json!("Query").to_string()))
+            .await
+            .unwrap();
+    }
+    tokio::time::sleep(Duration::from_secs(1)).await;
+
+    inject_tick_failure();
+    let result = tokio::time::timeout(Duration::from_secs(2), served)
+        .await
+        .expect("the server stops within 2 s even when the client is not reading");
+    assert!(
+        result.expect("the server task did not panic").is_err(),
+        "TickFailed returned a successful server"
+    );
+}
+
+#[tokio::test]
+async fn originless_clients_need_a_capability_and_foreign_origins_are_refused() {
     let (address, _socket, _served) = start().await;
-    // (the page's origin, or none, and the answer to the handshake)
+    let correct = engine_access::Capability::for_port(address.port())
+        .unwrap()
+        .protocol();
+    let mut wrong = correct.as_bytes().to_vec();
+    let last = wrong.last_mut().unwrap();
+    *last = if *last == b'0' { b'1' } else { b'0' };
+    let wrong = String::from_utf8(wrong).unwrap();
+    // (the page's origin, or none; capability; answer to the handshake)
     let cases = [
-        (None, StatusCode::SWITCHING_PROTOCOLS), // the shell, tests, scripts
-        (Some("tauri://localhost"), StatusCode::SWITCHING_PROTOCOLS),
+        (None, None, StatusCode::UNAUTHORIZED),
+        (None, Some(wrong.as_str()), StatusCode::UNAUTHORIZED),
+        (
+            None,
+            Some(correct.as_str()),
+            StatusCode::SWITCHING_PROTOCOLS,
+        ), // an approved script
+        (Some("tauri://localhost"), None, StatusCode::UNAUTHORIZED),
+        (
+            Some("tauri://localhost"),
+            Some(wrong.as_str()),
+            StatusCode::UNAUTHORIZED,
+        ),
+        (
+            Some("tauri://localhost"),
+            Some(correct.as_str()),
+            StatusCode::SWITCHING_PROTOCOLS,
+        ),
         (
             Some("http://tauri.localhost"),
+            Some(correct.as_str()),
             StatusCode::SWITCHING_PROTOCOLS,
         ),
         (
             Some("http://127.0.0.1:5174"),
+            Some(correct.as_str()),
             StatusCode::SWITCHING_PROTOCOLS,
         ),
         // the end-to-end page, only by BOSSYLIGHTS_ORIGINS
-        (Some("http://127.0.0.1:5299"), StatusCode::FORBIDDEN),
-        (Some("https://evil.example"), StatusCode::FORBIDDEN),
-        (Some("http://127.0.0.1:5175"), StatusCode::FORBIDDEN), // the catalog needs none
-        (Some("http://localhost:5174"), StatusCode::FORBIDDEN),
-        (Some("http://127.0.0.1:51740"), StatusCode::FORBIDDEN),
-        (Some("null"), StatusCode::FORBIDDEN), // a sandboxed page or a file
+        (
+            Some("http://127.0.0.1:5299"),
+            Some(correct.as_str()),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            Some("https://evil.example"),
+            Some(correct.as_str()),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            Some("http://127.0.0.1:5175"),
+            Some(correct.as_str()),
+            StatusCode::FORBIDDEN,
+        ), // the catalog needs none
+        (
+            Some("http://localhost:5174"),
+            Some(correct.as_str()),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            Some("http://127.0.0.1:51740"),
+            Some(correct.as_str()),
+            StatusCode::FORBIDDEN,
+        ),
+        (Some("null"), None, StatusCode::FORBIDDEN), // a sandboxed page or a file
         (
             Some("tauri://localhost.evil.example"),
+            Some(correct.as_str()),
             StatusCode::FORBIDDEN,
         ),
     ];
-    for (origin, expected) in cases {
-        let mut request = format!("ws://{address}/api").into_client_request().unwrap();
-        if let Some(origin) = origin {
-            let origin = HeaderValue::from_static(origin);
-            request.headers_mut().insert("origin", origin);
-        }
-        let status = match tokio_tungstenite::connect_async(request).await {
-            Ok((_, response)) => response.status(),
-            Err(Error::Http(response)) => response.status(),
-            Err(error) => panic!("{origin:?}: {error}"),
-        };
-        assert_eq!(status, expected, "{origin:?}");
+    for (origin, capability, expected) in cases {
+        let status = websocket_status(address, origin, capability).await;
+        assert_eq!(
+            status,
+            expected,
+            "{origin:?}, capability supplied: {}",
+            capability.is_some()
+        );
     }
 }
 

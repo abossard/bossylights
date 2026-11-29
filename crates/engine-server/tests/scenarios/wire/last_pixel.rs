@@ -108,9 +108,7 @@ async fn until_frame(udp: &UdpSocket, expected: &[u8]) {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_last_pixel_an_rgb_output_sends_is_patched_and_lit_one_channel_over_is_refused() {
     let address = serve().await;
-    let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{address}/api"))
-        .await
-        .unwrap();
+    let mut socket = common::connect(address).await;
     let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let ddp = json!({"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}});
     let set = |output: u8, first: u16, count: u16| {

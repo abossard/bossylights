@@ -1,8 +1,9 @@
-name: Mutants of a diff
+name: Mutants of a Rust change
 run-name: mutants ${{ inputs.commit }}
 
-# The mutants of one slice's diff on GitHub's machine, so the Mac runs none (#340). `npm run verify -- <sha> --mutants`
-# starts it with main's version of this file and reads the artifact: mutants.out and the exit code of cargo-mutants.
+# Mutants on GitHub's machine, so the Mac runs none (#340). `npm run verify -- <sha> --mutants` starts main's version
+# of this file and reads the artifact. Production Rust uses a diff; test/example-only Rust uses each owner and the
+# workspace dependencies its tests exercise.
 on:
   workflow_dispatch:
     inputs:
@@ -10,8 +11,20 @@ on:
         description: the pushed commit to mutate
         required: true
       base:
-        description: the diff is base..commit
-        required: true
+        description: the diff is base..commit (diff mode)
+        required: false
+      mode:
+        description: mutation scope
+        required: false
+        default: diff
+        type: choice
+        options:
+          - diff
+          - package
+      packages:
+        description: comma-separated cargo package names (package mode)
+        required: false
+        default: ""
 
 jobs:
   mutants:
@@ -26,22 +39,55 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-mutants
-      - name: Mutants of base..commit
+      - name: Mutants of the selected Rust scope
         # The checkout is thrown away, so mutate it in place with the cached build.
         # A mutant can make a test allocate without end. The cap kills that test, not the runner (#272).
         env:
           BASE: ${{ inputs.base }}
           COMMIT: ${{ inputs.commit }}
+          MODE: ${{ inputs.mode }}
+          PACKAGES: ${{ inputs.packages }}
         run: |
-          mkdir -p "$RUNNER_TEMP/out"
-          git diff "$BASE" "$COMMIT" > "$RUNNER_TEMP/slice.diff"
-          set +e
-          sudo env "PATH=$PATH" "HOME=$HOME" "CARGO_INCREMENTAL=$CARGO_INCREMENTAL" \
-            systemd-run --scope --quiet --uid="$(id -u)" --gid="$(id -g)" \
-            -p MemoryMax=12G -p MemorySwapMax=0 -p OOMPolicy=continue \
-            cargo mutants --no-shuffle --in-place --in-diff "$RUNNER_TEMP/slice.diff" --output "$RUNNER_TEMP/out"
-          echo $? > "$RUNNER_TEMP/out/exit"
+          set -euo pipefail
+          MODE="${MODE:-diff}"
+          commit="$(git rev-parse --verify --end-of-options "${COMMIT}^{commit}")"
+          mutation_args=(--no-shuffle --in-place)
+          case "$MODE" in
+            diff)
+              if [[ -z "$BASE" || -n "$PACKAGES" ]]; then
+                echo "mutants: diff mode needs base and no packages" >&2
+                exit 2
+              fi
+              base="$(git rev-parse --verify --end-of-options "${BASE}^{commit}")"
+              mkdir -p "$RUNNER_TEMP/out"
+              git diff "$base" "$commit" -- > "$RUNNER_TEMP/slice.diff"
+              mutation_args+=(--in-diff "$RUNNER_TEMP/slice.diff")
+              set +e
+              sudo env "PATH=$PATH" "HOME=$HOME" "CARGO_INCREMENTAL=${CARGO_INCREMENTAL:-}" \
+                systemd-run --scope --quiet --uid="$(id -u)" --gid="$(id -g)" \
+                -p MemoryMax=12G -p MemorySwapMax=0 -p OOMPolicy=continue \
+                cargo mutants "${mutation_args[@]}" --all-features --output "$RUNNER_TEMP/out"
+              status=$?
+              set -e
+              echo "$status" > "$RUNNER_TEMP/out/exit"
+              if [[ "$status" != 0 && "$status" != 2 && "$status" != 3 ]]; then
+                exit "$status"
+              fi
+              ;;
+            package)
+              if [[ -z "$PACKAGES" || -n "$BASE" ]]; then
+                echo "mutants: package mode needs packages and no base" >&2
+                exit 2
+              fi
+              node scripts/mutants-package.mjs
+              ;;
+            *)
+              printf 'mutants: unsupported mode: %s\n' "$MODE" >&2
+              exit 2
+              ;;
+          esac
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: mutants
           path: ${{ runner.temp }}/out

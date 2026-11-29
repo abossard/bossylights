@@ -124,9 +124,7 @@ async fn until(udp: &UdpSocket, bytes: [u8; 3]) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dimmer_two_heads_name_is_the_fixtures_own_light_and_nothing_overlaps_it() {
     let address = serve().await;
-    let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{address}/api"))
-        .await
-        .unwrap();
+    let mut socket = common::connect(address).await;
     let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let ddp = json!({"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}});
     let set = json!({"SetOutput": {

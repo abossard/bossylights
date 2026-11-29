@@ -1,12 +1,13 @@
 // The engine's API as the tests speak it: typed by the generated engine-api.ts, so a test
 // cannot send a message the engine does not know.
 import type { Command, Reply, Request } from "../ui/src/engine-api.ts";
+import { CAPABILITY_PROTOCOL } from "./ports";
 
 type Picture = Extract<Reply, { Picture: unknown }>["Picture"];
 
 /** The engine's first answer to a request that is not a `Changed`, as any client gets it. */
 export async function request(address: string, message: Request): Promise<Reply> {
-  const socket = new WebSocket(`ws://${address}/api`);
+  const socket = new WebSocket(`ws://${address}/api`, CAPABILITY_PROTOCOL);
   await new Promise((opened, failed) => {
     socket.onopen = opened;
     socket.onerror = failed;

@@ -6,14 +6,15 @@
 //! stops it: it does not even speak the API.
 //!
 //! ```text
-//! GET /version --> nothing answers --> start one   (Ours, or Gone if it ends first)
-//!              --> same version    --> adopt it    (Ours)
-//!              --> anything else   --> start nothing, say so (NotOurs)
+//! GET /version?challenge=... --> nothing answers --> start one, wait for proof
+//!                            --> same version + valid proof --> adopt it (Ours)
+//!                            --> anything else             --> start nothing (NotOurs)
 //! ```
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
 
+use engine_access::{Capability, Challenge, PROOF_HEADER};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -58,10 +59,15 @@ fn main() {
         eprintln!("bossylights: a window for the engine on {address} is already open");
         return;
     };
-    let engine = meet(address);
+    let capability = Capability::for_port(address.port()).unwrap_or_else(|error| {
+        eprintln!("bossylights: cannot load the access capability: {error}");
+        std::process::exit(1);
+    });
+    let engine = meet(address, &capability);
     let window = window_engine(address, &engine);
     let page = window_page();
-    let script = window_script(address) + &test_script();
+    let protocol = matches!(&engine, Engine::Ours).then(|| capability.protocol());
+    let script = window_script(address, protocol.as_deref()) + &test_script();
     let showing = showing(start());
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
@@ -193,9 +199,8 @@ fn lock_name(address: SocketAddr) -> String {
 /// Which engine the window talks to, if any. A calculation.
 fn window_engine(address: SocketAddr, engine: &Engine) -> String {
     match engine {
-        Engine::Ours | Engine::NotOurs => {
-            format!("the window talks to the engine on {address}")
-        }
+        Engine::Ours => format!("the window talks to the engine on {address}"),
+        Engine::NotOurs => format!("the window does not talk to the engine on {address}"),
         Engine::Gone => format!("the window has no engine on {address}"),
     }
 }
@@ -224,13 +229,26 @@ fn test_script() -> String {
 }
 
 /// What the window runs before its page: which engine it talks to.
-fn window_script(address: SocketAddr) -> String {
-    format!("window.__BOSSYLIGHTS_ENGINE__ = \"ws://{address}/api\";")
+fn window_script(address: SocketAddr, capability: Option<&str>) -> String {
+    let mut script = format!("window.__BOSSYLIGHTS_ENGINE__ = \"ws://{address}/api\";");
+    if let Some(capability) = capability {
+        script.push_str(&format!(
+            "window.__BOSSYLIGHTS_CAPABILITY__ = \"{capability}\";"
+        ));
+    }
+    script
 }
 
 /// Adopts the engine on `address`, or starts one, or says why it starts nothing.
-fn meet(address: SocketAddr) -> Engine {
-    match found(ask_version(address).as_deref()) {
+fn meet(address: SocketAddr, capability: &Capability) -> Engine {
+    let first = match probe(address, capability) {
+        Ok(found) => found,
+        Err(error) => {
+            eprintln!("bossylights: cannot challenge the engine on {address}: {error}");
+            return Engine::Gone;
+        }
+    };
+    match first {
         Found::Same => {
             eprintln!(
                 "bossylights: adopted the engine on {address} (api {})",
@@ -246,23 +264,27 @@ fn meet(address: SocketAddr) -> Engine {
             Engine::NotOurs
         }
         Found::Nothing => {
-            start_engine(address).map_or(Engine::Gone, |child| answered(address, child))
+            start_engine(address).map_or(Engine::Gone, |child| answered(address, child, capability))
         }
     }
 }
 
 /// Waits until the engine this shell started answers on `address`, or ends. One that ends
 /// is gone; one that is still silent after [`START`] is kept, it may answer later.
-fn answered(address: SocketAddr, mut child: Child) -> Engine {
+fn answered(address: SocketAddr, mut child: Child, capability: &Capability) -> Engine {
     let until = Instant::now() + START;
     loop {
         if let Ok(Some(status)) = child.try_wait() {
             eprintln!("bossylights: the engine on {address} ended at start ({status})");
             return Engine::Gone;
         }
-        if found(ask_version(address).as_deref()) == Found::Same || Instant::now() >= until {
+        if matches!(probe(address, capability), Ok(Found::Same)) {
             eprintln!("bossylights: started the engine on {address}");
             return Engine::Ours;
+        }
+        if Instant::now() >= until {
+            eprintln!("bossylights: the engine on {address} did not authenticate at start");
+            return Engine::Gone;
         }
         thread::sleep(Duration::from_millis(20));
     }
@@ -287,26 +309,59 @@ fn detach(command: &mut Command) -> &mut Command {
     command
 }
 
-/// The whole HTTP answer to `GET /version`, or `None` when nothing listens.
-fn ask_version(address: SocketAddr) -> Option<String> {
-    let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(1)).ok()?;
+/// One challenge and the whole HTTP answer it belongs to.
+struct Asked {
+    challenge: Challenge,
+    response: String,
+}
+
+/// Challenges `address`, reads the whole answer, or says nothing listens.
+fn ask_version(address: SocketAddr) -> std::io::Result<Option<Asked>> {
+    let challenge = Challenge::fresh()?;
+    let Ok(mut stream) = TcpStream::connect_timeout(&address, Duration::from_secs(1)) else {
+        return Ok(None);
+    };
     let mut answer = String::new();
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-    let _ = write!(stream, "GET /version HTTP/1.0\r\nHost: {address}\r\n\r\n")
-        .and_then(|()| stream.read_to_string(&mut answer));
-    Some(answer)
+    let _ = write!(
+        stream,
+        "GET /version?challenge={challenge} HTTP/1.0\r\nHost: {address}\r\n\r\n"
+    )
+    .and_then(|()| stream.read_to_string(&mut answer));
+    Ok(Some(Asked {
+        challenge,
+        response: answer,
+    }))
+}
+
+fn probe(address: SocketAddr, capability: &Capability) -> std::io::Result<Found> {
+    Ok(found(ask_version(address)?.as_ref(), capability))
 }
 
 /// What an answer to `GET /version` says. A calculation.
-fn found(answer: Option<&str>) -> Found {
+fn found(answer: Option<&Asked>, capability: &Capability) -> Found {
     let Some(answer) = answer else {
         return Found::Nothing;
     };
-    let (head, body) = answer.split_once("\r\n\r\n").unwrap_or((answer, ""));
+    let (head, body) = answer
+        .response
+        .split_once("\r\n\r\n")
+        .unwrap_or((&answer.response, ""));
     let status = head.lines().next().unwrap_or("");
     let ok = status.split_whitespace().nth(1) == Some("200");
-    match (ok, body.trim()) {
-        (true, version) if version == wire::API_VERSION.to_string() => Found::Same,
+    let proof = head.lines().skip(1).find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.eq_ignore_ascii_case(PROOF_HEADER)
+            .then(|| value.trim())
+    });
+    let version = body.trim();
+    let authenticated =
+        proof.is_some_and(|proof| capability.authenticates(&answer.challenge, proof));
+    match (ok, version) {
+        (true, version) if version == wire::API_VERSION.to_string() && authenticated => Found::Same,
+        (true, version) if version == wire::API_VERSION.to_string() => {
+            Found::Other(format!("{version} (not authenticated)"))
+        }
         (true, version) => Found::Other(version.to_owned()),
         (false, _) if status.is_empty() => Found::Other("unknown".to_owned()),
         (false, _) => Found::Other(format!("unknown ({status})")),
@@ -317,33 +372,93 @@ fn found(answer: Option<&str>) -> Found {
 mod tests {
     use super::*;
 
-    fn ok(body: &str) -> String {
-        format!("HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\n\r\n{body}")
+    #[derive(Clone, Copy)]
+    enum Proof {
+        Valid,
+        Wrong,
+        Missing,
+    }
+
+    fn ok(capability: &Capability, body: &str, proof: Proof) -> Asked {
+        let challenge = Challenge::fresh().unwrap();
+        let header = match proof {
+            Proof::Valid => format!(
+                "{PROOF_HEADER}: {}\r\n",
+                capability.proof(&challenge).unwrap()
+            ),
+            Proof::Wrong => {
+                let valid = capability.proof(&challenge).unwrap();
+                let replacement = if valid.starts_with('0') { '1' } else { '0' };
+                format!("{PROOF_HEADER}: {replacement}{}\r\n", &valid[1..])
+            }
+            Proof::Missing => String::new(),
+        };
+        Asked {
+            challenge,
+            response: format!("HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\n{header}\r\n{body}"),
+        }
     }
 
     #[test]
     fn what_answered_on_the_engine_address() {
+        let capability = Capability::for_port(0).unwrap();
         let mine = wire::API_VERSION.to_string();
         let other = (wire::API_VERSION + 1).to_string();
         // (answer to GET /version, found)
-        let cases = [
+        let cases = vec![
             (None, Found::Nothing),
-            (Some(ok(&mine)), Found::Same),
-            (Some(ok(&format!("{mine}\n"))), Found::Same),
-            (Some(ok(&other)), Found::Other(other.clone())),
-            (Some(ok("")), Found::Other(String::new())),
+            (Some(ok(&capability, &mine, Proof::Valid)), Found::Same),
             (
-                Some("HTTP/1.1 404 Not Found\r\n\r\n".to_owned()),
+                Some(ok(&capability, &format!("{mine}\n"), Proof::Valid)),
+                Found::Same,
+            ),
+            (
+                Some(ok(&capability, &mine, Proof::Missing)),
+                Found::Other(format!("{mine} (not authenticated)")),
+            ),
+            (
+                Some(ok(&capability, &mine, Proof::Wrong)),
+                Found::Other(format!("{mine} (not authenticated)")),
+            ),
+            (
+                Some(ok(&capability, &other, Proof::Valid)),
+                Found::Other(other.clone()),
+            ),
+            (
+                Some(ok(&capability, "", Proof::Valid)),
+                Found::Other(String::new()),
+            ),
+            (
+                Some(Asked {
+                    challenge: Challenge::fresh().unwrap(),
+                    response: "HTTP/1.1 404 Not Found\r\n\r\n".to_owned(),
+                }),
                 Found::Other("unknown (HTTP/1.1 404 Not Found)".to_owned()),
             ),
-            (Some(String::new()), Found::Other("unknown".to_owned())),
             (
-                Some(format!("HTTP/1.1 500 Oops\r\n\r\n{mine}")),
+                Some(Asked {
+                    challenge: Challenge::fresh().unwrap(),
+                    response: String::new(),
+                }),
+                Found::Other("unknown".to_owned()),
+            ),
+            (
+                Some(Asked {
+                    challenge: Challenge::fresh().unwrap(),
+                    response: format!("HTTP/1.1 500 Oops\r\n\r\n{mine}"),
+                }),
                 Found::Other("unknown (HTTP/1.1 500 Oops)".to_owned()),
             ),
         ];
         for (answer, expected) in cases {
-            assert_eq!(found(answer.as_deref()), expected, "{answer:?}");
+            assert_eq!(
+                found(answer.as_ref(), &capability),
+                expected,
+                "{}",
+                answer
+                    .as_ref()
+                    .map_or("nothing", |answer| answer.response.as_str())
+            );
         }
     }
 
@@ -448,7 +563,7 @@ mod tests {
 
     #[test]
     fn the_window_is_told_which_engine_to_talk_to() {
-        // (address, the script the window runs before the page)
+        // (address, its engine and the access protocol injected before the page)
         let cases = [
             (
                 "127.0.0.1:7744",
@@ -460,7 +575,11 @@ mod tests {
             ),
         ];
         for (address, script) in cases {
-            assert_eq!(window_script(address.parse().unwrap()), script);
+            let injected = window_script(address.parse().unwrap(), Some("protocol"));
+            assert!(injected.starts_with(script));
+            assert!(injected.contains("window.__BOSSYLIGHTS_CAPABILITY__ = \"protocol\";"));
         }
+        let unauthenticated = window_script("127.0.0.1:7744".parse().unwrap(), None::<&str>);
+        assert!(!unauthenticated.contains("__BOSSYLIGHTS_CAPABILITY__"));
     }
 }

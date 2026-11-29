@@ -38,6 +38,7 @@ required-features = ["test-support"]
 
 [dependencies]
 engine = { path = "../engine" }
+engine-access = { path = "../engine-access" }
 engine-core = { path = "../engine-core" }
 wire = { path = "../wire" } # the messages it moves
 fixture-library = { path = "../fixture-library" }

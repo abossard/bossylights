@@ -6,6 +6,8 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
 
 /// An engine process, killed when the test ends however it ends.
 struct Running(Child);
@@ -66,9 +68,16 @@ fn stderr(Running(engine): &mut Running) -> String {
 
 /// Sends `Stop` and returns the answer.
 async fn stop(listen: &str) -> serde_json::Value {
-    let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{listen}/api"))
-        .await
-        .unwrap();
+    let port = listen.parse::<std::net::SocketAddr>().unwrap().port();
+    let protocol = engine_access::Capability::for_port(port)
+        .unwrap()
+        .protocol();
+    let mut request = format!("ws://{listen}/api").into_client_request().unwrap();
+    request.headers_mut().insert(
+        "sec-websocket-protocol",
+        HeaderValue::from_str(&protocol).unwrap(),
+    );
+    let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
     socket.send(Message::text("\"Stop\"")).await.unwrap();
     let reply = tokio::time::timeout(Duration::from_secs(2), socket.next())
         .await
@@ -104,6 +113,20 @@ async fn a_second_engine_on_the_same_port_refuses_to_start_and_says_why() {
         );
         assert_eq!(stop(&first).await, serde_json::json!("Stopping"));
         exited(&mut running);
+    }
+}
+
+#[test]
+fn the_cli_refuses_plaintext_remote_listen_addresses() {
+    for address in ["0.0.0.0:0", "[::]:0", "192.0.2.1:0"] {
+        let mut refused = engine(address);
+        let status = exited(&mut refused);
+        let reason = stderr(&mut refused);
+        assert_eq!(status.code(), Some(2), "{address}: {reason}");
+        assert!(
+            reason.contains("plaintext remote serving is unavailable"),
+            "{address}: {reason}"
+        );
     }
 }
 

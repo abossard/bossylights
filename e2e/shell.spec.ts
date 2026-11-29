@@ -5,7 +5,7 @@ import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_pr
 import { createSocket } from "node:dgram";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { Command, OutputKind } from "../ui/src/engine-api.ts";
+import { API_VERSION, type Command, type OutputKind } from "../ui/src/engine-api.ts";
 import { cargoBuild } from "../scripts/cargo-build.mjs";
 import { query, request, send } from "./api";
 import { NOWHERE, SHELL_ENGINE } from "./ports";
@@ -290,7 +290,7 @@ test("another engine version on the port: the shell says so and starts nothing",
   test.setTimeout(120_000);
   const [host, port] = ADDRESS.split(":");
   const other = createServer((ask, answer) => {
-    if (ask.url === "/version") answer.end("0");
+    if (new URL(ask.url!, "http://engine.test").pathname === "/version") answer.end("0");
     else answer.writeHead(404).end();
   });
   await new Promise<void>((listening) => other.listen(Number(port), host, listening));
@@ -299,6 +299,29 @@ test("another engine version on the port: the shell says so and starts nothing",
     await expect.poll(shell.said, wait()).toContain(`the engine on ${ADDRESS} speaks api 0`);
     expect(shell.said()).toContain("starting nothing");
     expect(shell.said()).not.toContain("started the engine");
+  } finally {
+    await kill(shell.process);
+    await new Promise((closed) => other.close(closed));
+  }
+});
+
+test("a same-version engine with no proof is not adopted or given the capability", async () => {
+  test.setTimeout(120_000);
+  const [host, port] = ADDRESS.split(":");
+  const other = createServer((ask, answer) => {
+    if (new URL(ask.url!, "http://engine.test").pathname === "/version") {
+      answer.end(String(API_VERSION));
+    } else {
+      answer.writeHead(404).end();
+    }
+  });
+  await new Promise<void>((listening) => other.listen(Number(port), host, listening));
+  const shell = startShell();
+  try {
+    await expect
+      .poll(shell.said, wait())
+      .toContain(`the engine on ${ADDRESS} speaks api ${API_VERSION} (not authenticated)`);
+    expect(shell.said()).toContain("starting nothing");
   } finally {
     await kill(shell.process);
     await new Promise((closed) => other.close(closed));

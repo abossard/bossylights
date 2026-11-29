@@ -12,6 +12,8 @@ use std::process::ExitCode;
 use std::thread;
 use std::time::Duration;
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
@@ -37,7 +39,21 @@ async fn run() -> Result<(), String> {
         let mut packet = [0; 1500];
         while drain.recv(&mut packet).is_ok() {}
     });
-    let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{engine}/api"))
+    let port = engine
+        .parse::<std::net::SocketAddr>()
+        .map_err(|e| e.to_string())?
+        .port();
+    let protocol = engine_access::Capability::for_port(port)
+        .map_err(|e| e.to_string())?
+        .protocol();
+    let mut request = format!("ws://{engine}/api")
+        .into_client_request()
+        .map_err(|e| e.to_string())?;
+    request.headers_mut().insert(
+        "sec-websocket-protocol",
+        HeaderValue::from_str(&protocol).map_err(|e| e.to_string())?,
+    );
+    let (mut socket, _) = tokio_tungstenite::connect_async(request)
         .await
         .map_err(|e| e.to_string())?;
     for (output, rate) in [(1, "60"), (2, "44")] {

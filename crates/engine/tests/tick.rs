@@ -56,6 +56,22 @@ fn dropping_the_engine_stops_the_tick_thread_and_releases_the_device() {
 }
 
 #[test]
+fn finishing_an_engine_joins_and_reports_an_injected_tick_unwind() {
+    let (engine, _sender) = Engine::start(Universes::ONE).expect("the tick thread starts");
+    let inject = engine.tick_failure_injector();
+    inject();
+    assert!(matches!(engine.finish(), Err(engine::TickFailed)));
+}
+
+#[test]
+fn finishing_an_engine_returns_the_final_snapshot_only_after_joining() {
+    let (mut engine, _sender) = Engine::start(Universes::ONE).expect("the tick thread starts");
+    let before = engine.fresh().unwrap().frame();
+    let final_snapshot = engine.finish().expect("a running tick finishes");
+    assert!(final_snapshot.frame() >= before);
+}
+
+#[test]
 fn every_frame_counts_how_late_its_output_was_served() {
     let (mut engine, mut sender) = Engine::start(Universes::ONE).expect("the tick thread starts");
     let output = OutputNumber::try_from(1).unwrap();

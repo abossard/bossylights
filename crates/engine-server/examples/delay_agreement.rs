@@ -37,6 +37,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
 
 #[path = "shared/rig.rs"]
 #[allow(dead_code, reason = "send_to_frame uses the rest")]
@@ -566,7 +568,17 @@ type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 async fn connect(address: SocketAddr) -> Result<Socket, String> {
-    let (socket, _) = tokio_tungstenite::connect_async(format!("ws://{address}/api"))
+    let protocol = engine_access::Capability::for_port(address.port())
+        .map_err(|e| format!("capability: {e}"))?
+        .protocol();
+    let mut request = format!("ws://{address}/api")
+        .into_client_request()
+        .map_err(|e| format!("request: {e}"))?;
+    request.headers_mut().insert(
+        "sec-websocket-protocol",
+        HeaderValue::from_str(&protocol).map_err(|e| format!("protocol: {e}"))?,
+    );
+    let (socket, _) = tokio_tungstenite::connect_async(request)
         .await
         .map_err(|e| format!("connect: {e}"))?;
     Ok(socket)

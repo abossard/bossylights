@@ -2,7 +2,7 @@
 // What happens next is decided by the state machine in connection.ts; what the
 // engine reported is kept by picture.ts.
 import { createSignal, type Accessor } from "solid-js";
-import { pickEngine, start, transition, versionEvent, type Address, type Connection, type ConnectionEvent, type Effect } from "./connection";
+import { PROOF_HEADER, freshChallenge, pickCapability, pickEngine, proofFor, start, transition, versionEvent, type Address, type Connection, type ConnectionEvent, type Effect } from "./connection";
 import { API_VERSION, type Request } from "./engine-api";
 import { decode, receive, type Picture } from "./picture";
 
@@ -14,13 +14,19 @@ export interface Engine {
 
 const RETRY_MS = 1000;
 
-/** The engine's API. `?engine=ws://host:port/api` picks another engine; the desktop shell names its own. */
+/** The engine's API. `?engine=` picks another engine; `?capability=` is the development/test opt-in. */
 export function engineAddress(): Address {
   return pickEngine(location.search, (window as { __BOSSYLIGHTS_ENGINE__?: string }).__BOSSYLIGHTS_ENGINE__);
 }
 
+/** The capability protocol. Production takes it from the shell, never from page state. */
+export function engineCapability(): string | undefined {
+  return pickCapability(location.search, (window as { __BOSSYLIGHTS_CAPABILITY__?: string }).__BOSSYLIGHTS_CAPABILITY__);
+}
+
 /** Connects to the engine, subscribes to its state and keeps reconnecting until closed. */
 export function connectEngine(address: Address): Engine {
+  const capability = engineCapability();
   const [first, startEffects] = start(address);
   const [picture, setPicture] = createSignal<Picture>();
   const [connection, setConnection] = createSignal<Connection>(first);
@@ -43,14 +49,24 @@ export function connectEngine(address: Address): Engine {
     switch (effect) {
       case "check": {
         const version = new URL("/version", url.href.replace(/^ws/, "http"));
-        void fetch(version).then(
-          (response) => (response.ok ? response.text() : `not ok: ${response.status}`),
-          () => undefined,
-        ).then((answer) => send(versionEvent(answer, API_VERSION)));
+        const challenge = freshChallenge();
+        version.searchParams.set("challenge", challenge);
+        const expected = capability === undefined ? Promise.resolve(undefined) : proofFor(challenge, capability);
+        void Promise.all([fetch(version), expected]).then(
+          async ([response, proof]) => {
+            const answer = response.ok ? await response.text() : `not ok: ${response.status}`;
+            send(versionEvent(answer, API_VERSION, response.headers.get(PROOF_HEADER), proof));
+          },
+          () => send(versionEvent(undefined, API_VERSION, undefined, undefined)),
+        );
         return;
       }
       case "open": {
-        const opened = new WebSocket(url);
+        if (capability === undefined) {
+          send("lost");
+          return;
+        }
+        const opened = new WebSocket(url, capability);
         socket = opened;
         opened.onopen = () => {
           send("opened");

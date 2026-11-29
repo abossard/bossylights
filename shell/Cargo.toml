@@ -17,5 +17,6 @@ path = "src/main.rs"
 tauri-build = { version = "2.7.5", features = [] }
 
 [dependencies]
+engine-access = { path = "../crates/engine-access" }
 wire = { path = "../crates/wire" } # the API version it speaks
 tauri = { version = "2.12.6", features = [] }

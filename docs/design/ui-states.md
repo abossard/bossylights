@@ -23,7 +23,7 @@ stateDiagram-v2
 
 | Effect | Does |
 |---|---|
-| check | asks `GET /version` |
+| check | sends a fresh 256-bit challenge to `GET /version` and opens only for this API version and a valid capability-keyed proof |
 | open | opens a socket and subscribes |
 | wait | `retry` in 1 s |
 | shut | cancels the retry, forgets the socket (its late close is no event) and closes it |
@@ -32,7 +32,7 @@ Effects run in their order: in `[shut, wait]` the shut cancels the old retry bef
 
 | Event | Comes from |
 |---|---|
-| matched, mismatched | the answer to `GET /version` is this UI's API version, or another |
+| matched, mismatched | the answer is this API version with its proof, or another version / missing / wrong proof |
 | opened | the socket opened |
 | lost | the socket closed, or nothing answered `GET /version` |
 | retry | the wait is over |
@@ -52,6 +52,9 @@ Effects run in their order: in `[shut, wait]` the shut cancels the old retry bef
 | closed | = | = | = | = | = | = | = |
 
 Start: a `ws:` or `wss:` address without `#` is `connecting [check]`; anything else is `no address`, and the page says which text it was given.
+Every reconnect starts a new challenge. WebCrypto calculates HMAC-SHA256 from the
+raw challenge and raw capability before `open`; the bearer protocol is never sent
+without `matched`.
 
 ## A text field
 

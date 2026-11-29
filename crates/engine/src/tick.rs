@@ -402,11 +402,15 @@ impl Ticker {
     /// block, log or call out. Returns itself, so its devices are freed by whoever joins it.
     pub(crate) fn run(mut self, priority: Priority) -> Self {
         self.state = State::new(priority);
+        #[cfg(feature = "test-support")]
+        self.fail_if_injected();
         while !self.shared.life.get().over() {
             // Sleep, then spin the last millisecond before an output: a sleep can wake
             // late, a spin cannot. A beat with no output only sleeps.
             let (sleep, spin) = wait(&self.scheduled(), self.clock.now());
             self.clock.wait(sleep, spin, &self.shared.life);
+            #[cfg(feature = "test-support")]
+            self.fail_if_injected();
             // The cutoff (`wake.rs`): the picture asked for and the commands published
             // so far belong to this wake, then the frame time is read. A command
             // published after it waits for the next wake.
@@ -534,10 +538,27 @@ impl Ticker {
                 );
             }
         }
+        #[cfg(feature = "test-support")]
+        self.fail_if_injected();
         for lane in self.devices.iter().flatten() {
             lane.stop_cutover();
         }
         self
+    }
+
+    #[cfg(feature = "test-support")]
+    #[expect(
+        clippy::panic,
+        reason = "the test-support injector must unwind the real tick thread"
+    )]
+    fn fail_if_injected(&self) {
+        if self
+            .shared
+            .inject_tick_failure
+            .swap(false, Ordering::AcqRel)
+        {
+            panic!("tick failure injected by the test");
+        }
     }
 
     /// Cross waiting launches and once ends before the next FIFO event. The last

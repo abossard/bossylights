@@ -21,6 +21,7 @@ Rust engine, web UI in a Tauri shell, Apache-2.0. Where the project stands: the 
 |---|---|
 | `crates/engine-core` | the real-time core: `update`, state, commands. No `std`, no `alloc` |
 | `crates/engine` | the `Engine` and its tick thread around the core |
+| `crates/engine-access` | the protected per-user, per-port capability shared by the shell and engine server |
 | `crates/rt-thread` | starts the tick thread with real-time priority. The only `unsafe` in the product. Four tests carry a counting allocator, which needs `unsafe` too |
 | `crates/outputs` | every output kind (DDP, DMX USB Pro) and its bytes. Opened off the tick thread, `take` a frame without waiting |
 | `crates/fixture-library` | fixture definitions as a model: QLC+ `.qxf` bytes in, maker, model, modes, channels out. Reads no files. `cargo run -p fixture-library --example read_folder -- <folder>` reads a folder and prints how many were read, why any failed, and the tally of the model (functions, "other", fine bytes, defaults, what ranges do, shutters, pixels) |

@@ -13,6 +13,82 @@ const UI = [/^ui\//, /^e2e\//];
 const UI_CRATES = ["shell", "wire"];
 
 /**
+ * Which cargo-mutants mode the changed Rust files need. Production or build sources need an in-diff run. Crate
+ * tests/examples mutate their owning packages. No Rust means mutants is not applicable, not "nothing in the diff".
+ * crates: [{ name, dir }] in cargo metadata order.
+ */
+export function mutationScopeOf(files, crates) {
+  const packages = new Set();
+  for (const file of files) {
+    const owner = [...crates]
+      .sort((a, b) => b.dir.length - a.dir.length)
+      .find((crate) => crate.dir === "" || crate.dir === "." || file.startsWith(`${crate.dir}/`));
+    const relative = owner && owner.dir !== "" && owner.dir !== "." ? file.slice(owner.dir.length + 1) : file;
+    const testOrExample = owner && /^(tests|examples)\//.test(relative);
+    const readByTest = crates.some((crate) => crate.reads?.some((read) => file === read || file.startsWith(`${read}/`)));
+    if (testOrExample && file.endsWith(".rs")) {
+      packages.add(owner.name);
+      continue;
+    }
+    if (testOrExample || readByTest) {
+      for (const name of reachOf([file], crates).crates) packages.add(name);
+      continue;
+    }
+    if (file.endsWith(".rs")) return { mode: "diff" };
+  }
+  if (packages.size === 0) return { mode: "none" };
+  return { mode: "package", packages: [...new Set(crates.filter((crate) => packages.has(crate.name)).map((crate) => crate.name))] };
+}
+
+/**
+ * The cargo-mutants package/test-package pairs needed for each owner of changed tests/examples. Each owner tests
+ * itself, then every workspace package in its transitive dependency closure. Cargo metadata package order is not
+ * assumed: direct dependency order makes the common, shallow pairs first. `packages` may be full cargo metadata
+ * packages or { name, deps } values.
+ */
+export function mutationPairsOf(owners, packages) {
+  const byName = new Map();
+  for (const pkg of packages) {
+    if (!pkg || typeof pkg.name !== "string" || pkg.name === "" || byName.has(pkg.name)) {
+      throw new Error(`invalid or duplicate package in cargo metadata: ${pkg?.name ?? ""}`);
+    }
+    byName.set(pkg.name, pkg);
+  }
+  const pairs = [];
+  const pairKeys = new Set();
+  const add = (name, testPackage) => {
+    const key = `${name}\0${testPackage ?? ""}`;
+    if (!pairKeys.has(key)) {
+      pairs.push({ package: name, testPackage });
+      pairKeys.add(key);
+    }
+  };
+  const ownerNames = new Set();
+  for (const owner of owners) {
+    if (typeof owner !== "string" || owner === "" || !byName.has(owner)) {
+      throw new Error(`mutants: package is not in cargo metadata: ${owner}`);
+    }
+    if (ownerNames.has(owner)) throw new Error(`mutants: duplicate package: ${owner}`);
+    ownerNames.add(owner);
+    add(owner, null);
+    const visited = new Set([owner]);
+    const visit = (name) => {
+      const pkg = byName.get(name);
+      const dependencies = pkg.deps ?? pkg.dependencies ?? [];
+      for (const dependency of dependencies) {
+        const dependencyName = typeof dependency === "string" ? dependency : dependency?.name;
+        if (!byName.has(dependencyName) || visited.has(dependencyName)) continue;
+        visited.add(dependencyName);
+        add(dependencyName, owner);
+        visit(dependencyName);
+      }
+    };
+    visit(owner);
+  }
+  return pairs;
+}
+
+/**
  * What the changed files can reach. crates: [{ name, dir, deps, reads }] with every workspace dependency, dev ones too,
  * and the paths outside its folder it reads (readsOf).
  * everything: a reason when the change reaches every check, else null. crates: the changed crates and every crate
@@ -138,9 +214,16 @@ export function mutantsSummary({ caught, missed, timeout, unviable, outcomes }) 
   return lines.join("\n");
 }
 
+/** cargo-mutants action evidence is exactly one trimmed code 0, 2 or 3. */
+export function mutationExitOf(text) {
+  const trimmed = typeof text === "string" ? text.trim() : "";
+  if (!/^(0|2|3)$/.test(trimmed)) throw new Error("invalid mutation exit file");
+  return Number(trimmed);
+}
+
 // What the mutants job on GitHub's machine left (#340): cargo-mutants' exit code (null when the job left no
-// result), its outcomes (or none), and the run's address. Exit 0 with no outcomes file means it found nothing to
-// mutate. counts: caught, missed, timeout, unviable, or null when it did not run through.
+// result), its outcomes (or none), and the run's address. Missing outcomes are never evidence that it ran; a
+// timeout is a failed report. counts: caught, missed, timeout, unviable, or null when it did not run through.
 export function mutantsReport({ status, outcomes, run }) {
   const RAN = [0, 2, 3]; // exit codes of cargo-mutants: 0 all caught, 2 missed, 3 timeout
   const fail = (why) => ({ ok: false, text: `mutants: ${why}: ${run}`, counts: null });
@@ -148,9 +231,31 @@ export function mutantsReport({ status, outcomes, run }) {
   if (!RAN.includes(status)) return fail(`cargo mutants failed (exit ${status})`);
   if (outcomes) {
     const { caught, missed, timeout, unviable } = outcomes;
-    return { ok: true, text: `${mutantsSummary(outcomes)}\n  run     ${run}`, counts: { caught, missed, timeout, unviable } };
+    const counts = [caught, missed, timeout, unviable];
+    if (!counts.every((count) => Number.isInteger(count) && count >= 0) || !Array.isArray(outcomes.outcomes)) {
+      return fail(`invalid outcomes file (cargo mutants exit ${status})`);
+    }
+    let text;
+    try {
+      text = `${mutantsSummary(outcomes)}\n  run     ${run}`;
+    } catch {
+      return fail(`invalid outcomes file (cargo mutants exit ${status})`);
+    }
+    const actual = { caught: 0, missed: 0, timeout: 0, unviable: 0 };
+    const summaries = { CaughtMutant: "caught", MissedMutant: "missed", Timeout: "timeout", Unviable: "unviable" };
+    let exact = true;
+    for (const outcome of outcomes.outcomes) {
+      const count = summaries[outcome?.summary];
+      if (!count) exact = false;
+      else actual[count]++;
+    }
+    exact = exact && ["caught", "missed", "timeout", "unviable"].every((key) => actual[key] === outcomes[key]);
+    const exitMatches = (status === 0 && missed === 0 && timeout === 0)
+      || (status === 2 && missed > 0 && timeout === 0)
+      || (status === 3 && timeout > 0);
+    const hasEvidence = caught + missed + timeout + unviable > 0;
+    return { ok: status !== 3 && exact && exitMatches && hasEvidence, text, counts: { caught, missed, timeout, unviable } };
   }
-  if (status === 0) return { ok: true, text: `mutants: none in this diff\n  run     ${run}`, counts: { caught: 0, missed: 0, timeout: 0, unviable: 0 } };
   return fail(`no outcomes file (cargo mutants exit ${status})`);
 }
 
@@ -162,15 +267,36 @@ export function runOf(printed) {
 
 /**
  * The record of a passed run, which `npm run land` trusts for the same tree, or why there is none.
- * Only a run where every suite passed and mutants ran on the diff with none missed records.
- * results: [{ suite, ok }], left: what the run left to CI. mutants: what mutantsReport gave, or null when --mutants was not asked.
+ * Every suite must pass. Applicable mutations must run through with no missed or timed out mutants; an explicit
+ * not-applicable result can record normal checks for a non-Rust change.
+ * results: [{ suite, ok }], left: what the run left to CI. mutants: what mutantsReport gave, an explicit
+ * { applicable: false } report, or null when --mutants was not asked.
  */
 export function recordOf({ commit, tree, base, results, left, mutants }) {
   if (results.length === 0 || results.some((r) => !r.ok)) return { record: null, why: "a suite failed" };
   if (!mutants) return { record: null, why: "mutants did not run: verify with --mutants" };
-  if (!mutants.ok) return { record: null, why: "mutants did not run through" };
-  if (mutants.counts.missed > 0) return { record: null, why: `${mutants.counts.missed} mutant(s) missed: kill each, or pin it where it lives with why (#[mutants::skip], .cargo/mutants.toml)` };
-  return { record: { tree, commit, base, suites: results.map((r) => r.suite), left, mutants: mutants.counts }, why: null };
+  if (mutants.ok !== true) return { record: null, why: "mutants did not run through" };
+  const counts = mutants.counts;
+  if (mutants.applicable === false) {
+    if (counts?.missed > 0) return { record: null, why: `${counts.missed} mutant(s) missed: kill each, or pin it where it lives with why (#[mutants::skip], .cargo/mutants.toml)` };
+    if (counts?.timeout > 0) return { record: null, why: `${counts.timeout} mutant(s) timed out` };
+    const completeNA = counts && ["caught", "missed", "timeout", "unviable"].every((key) => counts[key] === 0);
+    if (!completeNA) return { record: null, why: "mutants did not run through: incomplete not-applicable evidence" };
+    return { record: {
+      tree, commit, base, suites: results.map((r) => r.suite), left,
+      mutants: { applicable: false, caught: 0, missed: 0, timeout: 0, unviable: 0 },
+    }, why: null };
+  }
+  if (mutants.applicable !== undefined) return { record: null, why: "mutants did not run through: incomplete mutation evidence" };
+  if (!counts || !["caught", "missed", "timeout", "unviable"].every((key) => Number.isInteger(counts[key]) && counts[key] >= 0)) {
+    return { record: null, why: "mutants did not run through: missing mutation evidence" };
+  }
+  if (counts.caught + counts.missed + counts.timeout + counts.unviable === 0) {
+    return { record: null, why: "mutants did not run through: no mutation evidence" };
+  }
+  if (counts.missed > 0) return { record: null, why: `${counts.missed} mutant(s) missed: kill each, or pin it where it lives with why (#[mutants::skip], .cargo/mutants.toml)` };
+  if (counts.timeout > 0) return { record: null, why: `${counts.timeout} mutant(s) timed out` };
+  return { record: { tree, commit, base, suites: results.map((r) => r.suite), left, mutants: counts }, why: null };
 }
 
 /**

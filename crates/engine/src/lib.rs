@@ -178,6 +178,19 @@ pub struct Engine {
     _slot: engine_slot::Slot,
 }
 
+/// A wait-free view of the tick's life, for an owner on another thread.
+#[derive(Clone)]
+pub struct TickWatch {
+    life: Arc<EngineLife>,
+}
+
+impl TickWatch {
+    /// A tick thread that unwound, without waiting for a snapshot.
+    pub fn failed(&self) -> Option<TickFailed> {
+        (self.life.get() == life::Life::TickFailed).then_some(TickFailed)
+    }
+}
+
 /// Between the threads of the engine. Atomics only.
 struct Shared {
     /// The engine's life ([`life::Life`]): lanes send only while it runs.
@@ -202,6 +215,9 @@ struct Shared {
     /// A test holds the free thread: what goes back is not freed while set.
     #[cfg(any(test, feature = "test-support"))]
     stalled: AtomicBool,
+    /// A test asks the real tick thread to unwind on its next check.
+    #[cfg(feature = "test-support")]
+    inject_tick_failure: AtomicBool,
     /// Samples in the first press bucket when the most recent lane took its frame.
     #[cfg(all(test, feature = "test-support"))]
     presses_at_handoff: AtomicU64,
@@ -265,6 +281,20 @@ impl Engine {
         self.shared.stalled.store(stalled, Ordering::Release);
     }
 
+    /// A test fault that makes the real tick thread unwind on its next check.
+    #[cfg(feature = "test-support")]
+    pub fn tick_failure_injector(&self) -> impl FnOnce() + Send + Sync + 'static {
+        let shared = Arc::clone(&self.shared);
+        let tick = self.tick.as_ref().map(|tick| tick.thread().clone());
+        move || {
+            shared.inject_tick_failure.store(true, Ordering::Release);
+            shared.life.apply(LifeEvent::TickPanicked);
+            if let Some(tick) = tick {
+                tick.unpark();
+            }
+        }
+    }
+
     /// Runs the wall-clock engine and real outputs, with a wait-free timing stream.
     #[cfg(feature = "test-support")]
     pub fn start_measured(universes: Universes) -> io::Result<(Self, Sender, Timings)> {
@@ -302,6 +332,8 @@ impl Engine {
             applied: AtomicU64::new(0),
             #[cfg(any(test, feature = "test-support"))]
             stalled: AtomicBool::new(false),
+            #[cfg(feature = "test-support")]
+            inject_tick_failure: AtomicBool::new(false),
             #[cfg(all(test, feature = "test-support"))]
             presses_at_handoff: AtomicU64::new(0),
         });
@@ -382,21 +414,52 @@ impl Engine {
     pub fn fresh(&mut self) -> Result<&Snapshot, TickFailed> {
         self.reader.fresh(&self.shared.life)
     }
+
+    /// A non-blocking check for a tick thread that unwound. The engine cannot make
+    /// another picture after this.
+    pub fn tick_failed(&self) -> Option<TickFailed> {
+        self.tick_watch().failed()
+    }
+
+    /// A non-blocking tick failure check that can be shared with the server while the
+    /// server's reader owns the engine.
+    pub fn tick_watch(&self) -> TickWatch {
+        TickWatch {
+            life: Arc::clone(&self.shared.life),
+        }
+    }
+
+    /// Takes the final snapshot, ends the engine's life, joins every engine thread
+    /// and consumes the engine. A thread unwind is a tick failure, never a success.
+    pub fn finish(mut self) -> Result<Snapshot, TickFailed> {
+        let final_snapshot = self.fresh().cloned();
+        let joined = self.stop_threads();
+        match (final_snapshot, joined) {
+            (Ok(snapshot), Ok(())) => Ok(snapshot),
+            (Err(failed), _) | (_, Err(failed)) => Err(failed),
+        }
+    }
+
+    fn stop_threads(&mut self) -> Result<(), TickFailed> {
+        self.shared.life.apply(LifeEvent::Drop);
+        let mut failed = self.tick_watch().failed().is_some();
+        if let Some(tick) = self.tick.take() {
+            failed |= tick.join().is_err();
+        }
+        if let Some(retry) = self.retry.take() {
+            failed |= retry.join().is_err();
+        }
+        if let Some(free) = self.free.take() {
+            free.thread().unpark();
+            failed |= free.join().is_err();
+        }
+        if failed { Err(TickFailed) } else { Ok(()) }
+    }
 }
 
 impl Drop for Engine {
     fn drop(&mut self) {
-        self.shared.life.apply(LifeEvent::Drop);
-        if let Some(tick) = self.tick.take() {
-            drop(tick.join()); // the devices are freed here, not on the tick thread
-        }
-        if let Some(retry) = self.retry.take() {
-            drop(retry.join());
-        }
-        if let Some(free) = self.free.take() {
-            free.thread().unpark();
-            drop(free.join());
-        }
+        let _ = self.stop_threads();
     }
 }
 

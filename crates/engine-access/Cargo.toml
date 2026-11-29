@@ -1,0 +1,16 @@
+[package]
+name = "engine-access"
+description = "The per-user capability used to open the engine API."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+dirs = "7.0.0"
+getrandom = "0.4.3"
+hmac = "0.12.1"
+sha2 = "0.10.9"

@@ -76,6 +76,10 @@ stateDiagram-v2
 | Ended | ends | no | refused | (no engine to ask) |
 | TickFailed | gone | no | refused | `Err(TickFailed)`: the server exits non-zero |
 
+`Engine::finish` takes the final snapshot, ends the life and joins every engine
+thread. The process reports that snapshot only after every join succeeded; a tick
+that unwinds after the snapshot still makes the final report and exit fail.
+
 The tick's wake phase is the parity of its wake count:
 
 | Phase | Set by | Means | An opener completing a switch |
@@ -103,17 +107,48 @@ Released comes from: `ReleaseHold`, `EndFlash` of a Manual play, `StopLook` when
 
 ## API
 
-Version 12. `GET /version` returns the API version. `GET /health` returns `ok` while the engine runs. Clients send commands on the WebSocket at `GET /api`. Generate the TypeScript types in `ui/src/engine-api.ts` with `UPDATE_TS=1 cargo test -p wire` (`crates/wire`).
+Version 13. `GET /version` returns the API version. A client adds a fresh
+`challenge=<64 lowercase hex>` and requires `X-Bossylights-Engine-Proof` before it
+opens the WebSocket. The proof is lowercase HMAC-SHA256 of the raw 32 challenge
+bytes, keyed with the raw 32-byte capability. `Access-Control-Expose-Headers`
+makes the proof readable by an allowed browser page.
 
-| Who may open `/api` | Why |
-|---|---|
-| a client that is no web page (sends no `Origin`) | the shell, tests, scripts |
-| the app window (`tauri://localhost`, `http://tauri.localhost`) | the desk itself |
-| the UI in a browser (`http://127.0.0.1:5174`) | development |
-| the page of an end-to-end run, named in `BOSSYLIGHTS_ORIGINS` (`e2e/ports.ts`) | the tests, one page per run |
-| any other web page | refused with 403: a page must not stop or steer the lights. `/health` and `/version` stay open, they change nothing |
+| `/version` query | Status | Proof |
+|---|---|---|
+| none or no `challenge` field | 200 | none |
+| one valid challenge | 200, current API version | HMAC-SHA256 proof |
+| malformed, uppercase or repeated challenge | 400 | none |
 
-The list is `ORIGINS` in `crates/engine-server/src/lib.rs`. No pairing or token yet: that comes with a remote on a tablet or phone.
+The shell proves the endpoint before adoption or before a newly started engine is
+called ours. The UI proves it again with a new challenge on every reconnect. Only
+then may the bearer protocol `bossylights.<64 lowercase hex digits>` be sent on
+`GET /api`; the shell injects it as `window.__BOSSYLIGHTS_CAPABILITY__` only for
+an authenticated endpoint.
+
+`engine-access` owns the 256-bit per-user capability and reuses a protected
+runtime/data file keyed by the port, so the shell and engine agree after adoption
+and restart. `BOSSYLIGHTS_CAPABILITY` may explicitly override it for tests and
+scripts. Normal logs and fixtures never contain it. A development or test page may
+opt in with `?capability=<token>`.
+
+`GET /health` returns `200 ok` while the engine runs and `503 unavailable` as soon
+as Stop or tick failure is visible. Clients send commands on the WebSocket at
+`GET /api`. Generate the TypeScript types in `ui/src/engine-api.ts` with
+`UPDATE_TS=1 cargo test -p wire` (`crates/wire`).
+
+The engine is plaintext HTTP and WebSocket. `--listen` accepts loopback only:
+`127.0.0.1` or `::1`. Plaintext remote serving is unavailable until TLS is added;
+wildcard and LAN addresses are refused.
+
+| Server state | Origin | Capability protocol | `/api` |
+|---|---|---|---|
+| running | none | correct | 101: native shell, test or script client |
+| running | allowed | correct | 101: `tauri://localhost`, `http://tauri.localhost`, `http://127.0.0.1:5174`, or `BOSSYLIGHTS_ORIGINS` |
+| running | allowed or none | missing or wrong | 401 |
+| running | any other origin | any | 403 |
+| stopping or tick failed | any | any | 503: no new admission |
+
+The browser-origin list is `ORIGINS` in `crates/engine-server/src/lib.rs`; `BOSSYLIGHTS_ORIGINS` adds only an explicit development/test page. Origin remains necessary to block a page in another browser site. Omitting `Origin` never grants trust: a native peer still needs the secret protocol.
 
 | Request or delivery | Engine answers |
 |---|---|
@@ -147,7 +182,8 @@ One connection (`talk` in `crates/engine-server/src/lib.rs`). An edit is a comma
 | `Stop` | stops the engine, `Stopping` | stops the engine at once; `Stopping` in its turn |
 | the edit is answered | | its reply and every ready reply behind it go out; the next edit starts, or Idle |
 | a picture or health is due | sent | sent |
-| the engine stops | close | every waiting request is answered in order (an edit `Stopping`), then close |
+| the engine stops | close | drain requests already read, including working replies, and send close for at most 2 seconds; then drop the transport |
+| the tick fails | drop at once | no close handshake; delivery and Stop draining race failure. A command closes or answers `Stopping`, never `Accepted` |
 | the client closes | end | end; the running edit finishes alone, its reply dropped; edits not started are dropped |
 | 32 requests wait (`WAITING`) | | the connection is read no further until a reply goes out |
 

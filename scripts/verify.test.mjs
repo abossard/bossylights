@@ -1,9 +1,25 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { firstFailure, leftovers, logPath, mutantsReport, mutantsSummary, parseArgs, reachOf, readsOf, recordOf, recordPath, recordStep, runOf, rustCommands, stepsOf, suitesOf, testSummary } from "./verify.mjs";
+import * as verify from "./verify.mjs";
+import { firstFailure, leftovers, logPath, mutantsReport, mutantsSummary, mutationScopeOf, parseArgs, reachOf, readsOf, recordOf, recordPath, recordStep, runOf, rustCommands, stepsOf, suitesOf, testSummary } from "./verify.mjs";
 
 test("suites are the npm run parts of the test script", () => {
   assert.deepEqual(suitesOf("npm run test:checks && npm run test:rust && npm run test:ui"), ["test:checks", "test:rust", "test:ui"]);
+});
+
+test("every cargo-mutants scope runs the required test-support features", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/mutants-diff.yml", import.meta.url), "utf8");
+  const packageRunner = readFileSync(new URL("./mutants-package.mjs", import.meta.url), "utf8");
+  assert.match(workflow, /cargo mutants "\$\{mutation_args\[@\]\}" --all-features/);
+  assert.match(packageRunner, /"cargo", "mutants", "--no-shuffle", "--in-place", "--all-features"/);
+});
+
+test("the standard Rust gate tests and lints every feature", () => {
+  const script = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).scripts["test:rust"];
+  const commands = script.split("&&").map((command) => command.trim());
+  assert.match(commands.find((command) => command.startsWith("cargo clippy ")), / --all-features /);
+  assert.match(commands.find((command) => command.startsWith("cargo test ")), / --all-features(?: |$)/);
 });
 
 // [argv, parsed or null]
@@ -104,22 +120,51 @@ test("mutants list every missed and timeout line, never the caught ones", () => 
 });
 
 const RUN = "https://github.com/o/r/actions/runs/7";
-const outcomes = { caught: 4, missed: 1, timeout: 0, unviable: 2, outcomes: [mutant("b.rs", 7, "b.rs:7:9: replace g -> u8 with 1", "MissedMutant")] };
+const outcomeReport = (caught, missed, timeout, unviable) => ({
+  caught, missed, timeout, unviable,
+  outcomes: [
+    ...Array.from({ length: caught }, (_, i) => mutant("caught.rs", i + 1, `caught.rs:${i + 1}: replace with ${i}`, "CaughtMutant")),
+    ...Array.from({ length: missed }, (_, i) => mutant("missed.rs", i + 1, `missed.rs:${i + 1}: replace with ${i}`, "MissedMutant")),
+    ...Array.from({ length: timeout }, (_, i) => mutant("timeout.rs", i + 1, `timeout.rs:${i + 1}: replace with ${i}`, "Timeout")),
+    ...Array.from({ length: unviable }, (_, i) => ({ summary: "Unviable", scenario: { Mutant: { file: "unviable.rs", name: `unviable.rs:${i + 1}`, span: { start: { line: i + 1 } } } } })),
+  ],
+});
+const caught = outcomeReport(4, 0, 0, 2);
+const missed = outcomeReport(4, 1, 0, 2);
+const timedOut = outcomeReport(4, 0, 1, 2);
+const empty = outcomeReport(0, 0, 0, 0);
+const mismatch = { ...missed, caught: 3 };
+const summary = (given) => `${mutantsSummary(given)}\n  run     ${RUN}`;
 // [name, exit code (null: no result), outcomes, ok, text, counts]
 const reportCases = [
   ["the job left no result", null, null, false, `mutants: the job left no result: ${RUN}`, null],
-  ["exit 1 is a failure even with outcomes", 1, outcomes, false, `mutants: cargo mutants failed (exit 1): ${RUN}`, null],
+  ["exit 1 is a failure even with outcomes", 1, missed, false, `mutants: cargo mutants failed (exit 1): ${RUN}`, null],
   ["exit 137 (memory cap) is a failure", 137, null, false, `mutants: cargo mutants failed (exit 137): ${RUN}`, null],
-  ["exit 0 with no outcomes is none in the diff", 0, null, true, `mutants: none in this diff\n  run     ${RUN}`, { caught: 0, missed: 0, timeout: 0, unviable: 0 }],
-  ["exit 0 with outcomes lists them and the run", 0, outcomes, true, `${mutantsSummary(outcomes)}\n  run     ${RUN}`, { caught: 4, missed: 1, timeout: 0, unviable: 2 }],
+  ["none: exit 0 with no outcomes is a failure", 0, null, false, `mutants: no outcomes file (cargo mutants exit 0): ${RUN}`, null],
+  ["exit 0 with incomplete outcomes is a failure", 0, { caught: 0, missed: 0, timeout: 0, unviable: 0 }, false, `mutants: invalid outcomes file (cargo mutants exit 0): ${RUN}`, null],
+  ["exit 0 with an empty outcomes array is no evidence", 0, empty, false, summary(empty), { caught: 0, missed: 0, timeout: 0, unviable: 0 }],
+  ["exit 0 with consistent outcomes lists them and the run", 0, caught, true, summary(caught), { caught: 4, missed: 0, timeout: 0, unviable: 2 }],
+  ["exit 0 with a missed mutant is a failure", 0, missed, false, summary(missed), { caught: 4, missed: 1, timeout: 0, unviable: 2 }],
+  ["timeout: exit 0 with a timeout is a failure", 0, timedOut, false, summary(timedOut), { caught: 4, missed: 0, timeout: 1, unviable: 2 }],
+  ["timeout: exit 2 with a timeout is a failure", 2, timedOut, false, summary(timedOut), { caught: 4, missed: 0, timeout: 1, unviable: 2 }],
+  ["timeout: exit 3 with a timeout is a failure", 3, timedOut, false, summary(timedOut), { caught: 4, missed: 0, timeout: 1, unviable: 2 }],
   ["exit 2 with no outcomes is a failure", 2, null, false, `mutants: no outcomes file (cargo mutants exit 2): ${RUN}`, null],
-  ["exit 2 with outcomes lists them and the run", 2, outcomes, true, `${mutantsSummary(outcomes)}\n  run     ${RUN}`, { caught: 4, missed: 1, timeout: 0, unviable: 2 }],
-  ["exit 3 with outcomes ran through", 3, outcomes, true, `${mutantsSummary(outcomes)}\n  run     ${RUN}`, { caught: 4, missed: 1, timeout: 0, unviable: 2 }],
+  ["exit 2 with missed outcomes lists them and the run", 2, missed, true, summary(missed), { caught: 4, missed: 1, timeout: 0, unviable: 2 }],
+  ["exit 2 without a missed mutant is a failure", 2, caught, false, summary(caught), { caught: 4, missed: 0, timeout: 0, unviable: 2 }],
+  ["exit 3 without a timeout is a failure", 3, missed, false, summary(missed), { caught: 4, missed: 1, timeout: 0, unviable: 2 }],
+  ["a count and its outcome array disagree", 2, mismatch, false, summary(mismatch), { caught: 3, missed: 1, timeout: 0, unviable: 2 }],
 ];
 for (const [name, status, given, ok, text, counts] of reportCases) {
   test(`mutants report: ${name}`, () => {
     assert.deepEqual(mutantsReport({ status, outcomes: given, run: RUN }), { ok, text, counts });
   });
+}
+
+for (const [text, expected] of [["0", 0], [" \t2\n", 2], ["3\r\n", 3]]) {
+  test(`mutation exit accepts exactly ${JSON.stringify(text)}`, () => assert.equal(verify.mutationExitOf(text), expected));
+}
+for (const text of ["", " \n", "1", "00", "+0", "2.0", "0\n2", "0 extra", "null"]) {
+  test(`mutation exit rejects ${JSON.stringify(text)}`, () => assert.throws(() => verify.mutationExitOf(text), /invalid mutation exit file/));
 }
 
 // [what gh workflow run printed, run id or null]
@@ -143,13 +188,18 @@ const run = { commit: "c".repeat(40), tree: "f".repeat(40), base: "b".repeat(40)
 // [name, what differs from a passed run with mutants, why there is no record, or null when it records]
 const recordCases = [
   ["every suite passed, mutants none missed", {}, null],
-  ["mutants timed out, none missed", { mutants: { ok: true, counts: counts(0, 2) } }, null],
+  ["mutants timed out, none missed", { mutants: { ok: true, counts: counts(0, 2) } }, /2 mutant\(s\) timed out/],
   ["a red run never records", { results: [allPass[0], { suite: "test:rust", ok: false }] }, /a suite failed/],
   ["no suite ran", { results: [] }, /a suite failed/],
   ["mutants missed never records", { mutants: { ok: true, counts: counts(1) } }, /1 mutant\(s\) missed: kill each, or pin it/],
   ["mutants missed and timed out never records", { mutants: { ok: true, counts: counts(1, 2) } }, /1 mutant\(s\) missed/],
   ["mutants not asked", { mutants: null }, /verify with --mutants/],
   ["mutants did not run through", { mutants: { ok: false, counts: null } }, /did not run through/],
+  ["an unknown applicable marker never records", { mutants: { ok: true, applicable: true, counts: counts(0) } }, /incomplete mutation evidence/],
+  ["mutants left no counts", { mutants: { ok: true, counts: null } }, /missing mutation evidence/],
+  ["applicable zero counts are not evidence", { mutants: { ok: true, counts: { caught: 0, missed: 0, timeout: 0, unviable: 0 } } }, /no mutation evidence/],
+  ["not applicable left no counts", { mutants: { applicable: false, ok: true, counts: null } }, /incomplete not-applicable evidence/],
+  ["not applicable cannot hide timeout counts", { mutants: { applicable: false, ok: true, counts: counts(0, 2) } }, /2 mutant\(s\) timed out/],
 ];
 for (const [name, differs, why] of recordCases) {
   test(`record: ${name}`, () => {
@@ -162,6 +212,18 @@ for (const [name, differs, why] of recordCases) {
     }
   });
 }
+
+test("record: explicit not applicable trusts normal checks without a mutants job", () => {
+  const zeroCounts = { caught: 0, missed: 0, timeout: 0, unviable: 0 };
+  const made = recordOf({ ...run, mutants: { applicable: false, ok: true, counts: zeroCounts } });
+  assert.deepEqual(made, {
+    record: {
+      tree: run.tree, commit: run.commit, base: run.base, suites: ["test:checks", "test:rust"], left: ["test:scorecard"],
+      mutants: { applicable: false, caught: 0, missed: 0, timeout: 0, unviable: 0 },
+    },
+    why: null,
+  });
+});
 
 // [run, the newest run, its record, step]: the newest run of a tree decides (#335)
 const endCases = [
@@ -196,6 +258,56 @@ const workspace = [
   { name: "shell", dir: "shell", deps: ["wire"], reads: [] },
 ];
 const all = workspace.map((c) => c.name);
+const mutationScopeCases = [
+  ["no Rust files is explicitly not applicable", ["docs/coding.md", "Cargo.toml", "scripts/a.mjs"], { mode: "none" }],
+  ["Rust tests only mutate their package", ["crates/rig/tests/no_alloc.rs"], { mode: "package", packages: ["rig"] }],
+  ["Rust examples only mutate their package", ["crates/effects/examples/cost.rs"], { mode: "package", packages: ["effects"] }],
+  ["a Rust fixture-only change mutates its owner and readers", ["crates/fixture-library/tests/definitions/Generic-Generic-RGB.qxf"], { mode: "package", packages: ["fixture-library", "rig", "wire", "engine", "engine-server", "shell"] }],
+  ["root-level shell tests mutate shell", ["shell/tests/no_alloc.rs"], { mode: "package", packages: ["shell"] }],
+  ["root-level shell examples mutate shell", ["shell/examples/window.rs"], { mode: "package", packages: ["shell"] }],
+  ["all affected owners are included once in metadata order", ["crates/rig/tests/no_alloc.rs", "crates/effects/tests/settings.rs", "crates/rig/tests/common/mod.rs", "ui/src/a.ts"], { mode: "package", packages: ["effects", "rig"] }],
+  ["Rust source in the diff stays diff-scoped", ["crates/rig/src/lib.rs", "crates/rig/tests/no_alloc.rs"], { mode: "diff" }],
+  ["crate build Rust stays diff-scoped", ["crates/rig/build.rs"], { mode: "diff" }],
+  ["root package production Rust stays diff-scoped", ["shell/src/main.rs", "shell/build.rs"], { mode: "diff" }],
+  ["repository-root Rust stays diff-scoped", ["build.rs", "src/main.rs"], { mode: "diff" }],
+  ["a prefix-shaped crate folder is not an owner", ["crates/rig-extra/tests/thing.rs"], { mode: "diff" }],
+];
+for (const [name, files, expected] of mutationScopeCases) {
+  test(`mutation scope: ${name}`, () => assert.deepEqual(mutationScopeOf(files, workspace), expected));
+}
+
+test("mutation pairs cover an owner and its transitive workspace dependencies with its tests", () => {
+  const packages = [
+    { name: "engine-core", dependencies: [] },
+    { name: "external", dependencies: [] },
+    { name: "engine", dependencies: [{ name: "engine-core", path: "/w/crates/engine-core" }, { name: "serde", path: undefined }] },
+    { name: "engine-server", dependencies: [{ name: "engine", path: "/w/crates/engine" }] },
+  ];
+  assert.deepEqual(verify.mutationPairsOf(["engine-server"], packages), [
+    { package: "engine-server", testPackage: null },
+    { package: "engine", testPackage: "engine-server" },
+    { package: "engine-core", testPackage: "engine-server" },
+  ]);
+});
+
+test("mutation pairs reject an owner outside cargo metadata", () => {
+  assert.throws(() => verify.mutationPairsOf(["not-a-package"], workspace), /package is not in cargo metadata: not-a-package/);
+});
+
+test("mutation pairs keep each owner's transitive dependency test pair distinct", () => {
+  const packages = [
+    { name: "engine-core", deps: [] },
+    { name: "engine", deps: ["engine-core"] },
+    { name: "show-file", deps: ["engine-core"] },
+  ];
+  assert.deepEqual(verify.mutationPairsOf(["engine", "show-file"], packages), [
+    { package: "engine", testPackage: null },
+    { package: "engine-core", testPackage: "engine" },
+    { package: "show-file", testPackage: null },
+    { package: "engine-core", testPackage: "show-file" },
+  ]);
+});
+
 // [name, changed files, everything (pattern) or null, crates reached, UI suites]
 const reachCases = [
   ["a leaf crate", ["crates/audio-in/src/lib.rs"], null, ["audio-in"], false],
@@ -232,20 +344,20 @@ for (const [name, files, everything, crates, ui] of reachCases) {
   });
 }
 
-const rustScript = "cargo fmt --all --check && cargo check -p engine-core -p fixture-library -p wire && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace";
+const rustScript = "cargo fmt --all --check && cargo check -p engine-core -p fixture-library -p wire && cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo test --workspace --all-features";
 // [name, crates reached, cargo commands]
 const rustCases = [
   ["no crate: no cargo", [], []],
   ["a leaf", ["audio-in"], [
     ["cargo", "fmt", "--all", "--check"],
-    ["cargo", "clippy", "-p", "audio-in", "--all-targets", "--", "-D", "warnings"],
-    ["cargo", "test", "-p", "audio-in"],
+    ["cargo", "clippy", "-p", "audio-in", "--all-targets", "--all-features", "--", "-D", "warnings"],
+    ["cargo", "test", "-p", "audio-in", "--all-features"],
   ]],
   ["wire keeps its no_std check", ["wire", "shell"], [
     ["cargo", "fmt", "--all", "--check"],
     ["cargo", "check", "-p", "wire"],
-    ["cargo", "clippy", "-p", "wire", "-p", "shell", "--all-targets", "--", "-D", "warnings"],
-    ["cargo", "test", "-p", "wire", "-p", "shell"],
+    ["cargo", "clippy", "-p", "wire", "-p", "shell", "--all-targets", "--all-features", "--", "-D", "warnings"],
+    ["cargo", "test", "-p", "wire", "-p", "shell", "--all-features"],
   ]],
 ];
 for (const [name, crates, commands] of rustCases) {

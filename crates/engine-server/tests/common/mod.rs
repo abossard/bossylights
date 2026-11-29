@@ -16,6 +16,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 use tokio::net::TcpStream;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
@@ -153,16 +155,23 @@ pub fn open(heard: Option<Heard>, stop: Arc<AtomicBool>) -> Open {
 pub async fn serve(engine: Engine, sender: Sender, fixtures: Option<PathBuf>) -> SocketAddr {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    tokio::spawn(engine_server::serve(
-        listener, engine, sender, fixtures, None,
+    let capability = engine_access::Capability::for_port(address.port()).unwrap();
+    tokio::spawn(engine_server::serve_with_capability(
+        listener, engine, sender, fixtures, None, capability,
     ));
     address
 }
 
 pub async fn connect(address: SocketAddr) -> Socket {
-    let (socket, _) = tokio_tungstenite::connect_async(format!("ws://{address}/api"))
-        .await
-        .unwrap();
+    let protocol = engine_access::Capability::for_port(address.port())
+        .unwrap()
+        .protocol();
+    let mut request = format!("ws://{address}/api").into_client_request().unwrap();
+    request.headers_mut().insert(
+        "sec-websocket-protocol",
+        HeaderValue::from_str(&protocol).unwrap(),
+    );
+    let (socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
     socket
 }
 

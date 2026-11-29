@@ -1,6 +1,7 @@
 // Free ports for one run, so two runs in one checkout never meet. The first load (the Playwright
 // process) picks them and puts them in the environment; the workers load this file again and read them.
 import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 
 const FREE = `
 const net = require("node:net");
@@ -27,3 +28,9 @@ export const UI = `http://127.0.0.1:${ui}`;
 
 // The engine lets this run's page open its API, and no other (`engine-server`: BOSSYLIGHTS_ORIGINS).
 process.env.BOSSYLIGHTS_ORIGINS = UI;
+
+// One override for this run's shell, engine and direct clients. No production path uses it.
+process.env.BOSSYLIGHTS_CAPABILITY ??= randomBytes(32).toString("hex");
+export const CAPABILITY = process.env.BOSSYLIGHTS_CAPABILITY;
+export const CAPABILITY_PROTOCOL = `bossylights.${CAPABILITY}`;
+export const CAPABILITY_QUERY = `capability=${CAPABILITY}`;

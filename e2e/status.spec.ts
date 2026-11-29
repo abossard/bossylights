@@ -1,9 +1,10 @@
 import { expect, test } from "@playwright/test";
+import { createHmac } from "node:crypto";
 import { createSocket } from "node:dgram";
 import { createServer } from "node:http";
-import type { OutputKind } from "../ui/src/engine-api.ts";
+import { API_VERSION, type OutputKind } from "../ui/src/engine-api.ts";
 import { send as sendTo } from "./api";
-import { ENGINE } from "./ports";
+import { CAPABILITY, CAPABILITY_QUERY, ENGINE } from "./ports";
 
 const send = (command: Parameters<typeof sendTo>[1]) => sendTo(ENGINE, command);
 
@@ -22,7 +23,7 @@ for (const [address, value] of levels) {
     const output = 17 - address;
     try {
       const to = `127.0.0.1:${udp.address().port}`;
-      await page.goto(`/?engine=ws://${ENGINE}/api`);
+      await page.goto(`/?engine=ws://${ENGINE}/api&${CAPABILITY_QUERY}`);
       await expect(page.getByTestId("status")).toHaveText("connected");
       const kind: OutputKind = { Ddp: { address: to, color: "Rgb" } };
       expect(await send({ SetOutput: { output, kind, universes: { first: 1, count: 1 }, rate: "30" } })).toBe("Accepted");
@@ -50,7 +51,7 @@ const states = [
 
 for (const { engine, status } of states) {
   test(`shows ${status} for ${engine}`, async ({ page }) => {
-    await page.goto(`/?engine=${engine}`);
+    await page.goto(`/?engine=${engine}&${CAPABILITY_QUERY}`);
     await expect(page.getByTestId("status")).toHaveText(status);
   });
 }
@@ -58,16 +59,51 @@ for (const { engine, status } of states) {
 test("shows other version for an engine that speaks another API version", async ({ page }) => {
   const other = createServer((ask, answer) => {
     answer.setHeader("access-control-allow-origin", "*");
-    if (ask.url === "/version") answer.end("0");
+    if (new URL(ask.url!, "http://engine.test").pathname === "/version") answer.end("0");
     else answer.writeHead(404).end();
   });
   await new Promise<void>((listening) => other.listen(0, "127.0.0.1", listening));
   try {
     const address = other.address();
     const port = typeof address === "object" && address ? address.port : 0;
-    await page.goto(`/?engine=ws://127.0.0.1:${port}/api`);
+    await page.goto(`/?engine=ws://127.0.0.1:${port}/api&${CAPABILITY_QUERY}`);
     await expect(page.getByTestId("status")).toHaveText("other version");
   } finally {
     await new Promise((closed) => other.close(closed));
   }
 });
+
+for (const [returnsWrong, name] of [[false, "no proof"], [true, "a wrong proof"]] as const) {
+  test(`does not open a same-version impostor with ${name}`, async ({ page }) => {
+    let websocketAttempts = 0;
+    const impostor = createServer((ask, answer) => {
+      answer.setHeader("access-control-allow-origin", "*");
+      const path = new URL(ask.url!, "http://engine.test").pathname;
+      if (path === "/version") {
+        if (returnsWrong) {
+          const challenge = new URL(ask.url!, "http://engine.test").searchParams.get("challenge")!;
+          const valid = createHmac("sha256", Buffer.from(CAPABILITY, "hex"))
+            .update(Buffer.from(challenge, "hex"))
+            .digest("hex");
+          const wrong = `${valid[0] === "0" ? "1" : "0"}${valid.slice(1)}`;
+          answer.setHeader("x-bossylights-engine-proof", wrong);
+          answer.setHeader("access-control-expose-headers", "x-bossylights-engine-proof");
+        }
+        answer.end(String(API_VERSION));
+      } else {
+        if (path === "/api") websocketAttempts += 1;
+        answer.writeHead(404).end();
+      }
+    });
+    await new Promise<void>((listening) => impostor.listen(0, "127.0.0.1", listening));
+    try {
+      const address = impostor.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+      await page.goto(`/?engine=ws://127.0.0.1:${port}/api&${CAPABILITY_QUERY}`);
+      await expect(page.getByTestId("status")).toHaveText("other version");
+      expect(websocketAttempts).toBe(0);
+    } finally {
+      await new Promise((closed) => impostor.close(closed));
+    }
+  });
+}

@@ -11,6 +11,8 @@ use std::time::Duration;
 use std::{fs, process};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
@@ -90,10 +92,21 @@ async fn engine(args: &[&str]) -> (Running, Socket) {
         .read_line(&mut line)
         .unwrap();
     running.1 = listening_on(&line);
-    let (socket, _) = tokio_tungstenite::connect_async(format!("ws://{}/api", running.1))
-        .await
-        .unwrap();
+    let socket = connect(&running.1).await;
     (running, socket)
+}
+
+async fn connect(listen: &str) -> Socket {
+    let port = listen.parse::<std::net::SocketAddr>().unwrap().port();
+    let protocol = engine_access::Capability::for_port(port)
+        .unwrap()
+        .protocol();
+    let mut request = format!("ws://{listen}/api").into_client_request().unwrap();
+    request.headers_mut().insert(
+        "sec-websocket-protocol",
+        HeaderValue::from_str(&protocol).unwrap(),
+    );
+    tokio_tungstenite::connect_async(request).await.unwrap().0
 }
 
 /// The address in the engine's "listening on http://<address>, ..." line.
@@ -396,9 +409,7 @@ async fn every_client_sees_the_same_library_in_the_same_frame() {
         }
     }
     let (running, mut subscriber) = engine(&["--fixtures", folder.to_str().unwrap()]).await;
-    let (mut asker, _) = tokio_tungstenite::connect_async(format!("ws://{}/api", running.1))
-        .await
-        .unwrap();
+    let mut asker = connect(&running.1).await;
     // (frame, library) as each client saw them, until a few frames after the library is read.
     let seen = |reply: &Value| {
         let picture = reply

@@ -84,15 +84,25 @@ for (const [name, facts, refused] of ciCases) {
 const tree = "f".repeat(40);
 const passed = { tree, commit: "c".repeat(40), suites: ["test:checks"], mutants: { caught: 1, missed: 0, timeout: 0, unviable: 0 } };
 const same = { branch: "wip/x", tree, tipTree: tree, record: passed };
+const notApplicable = { applicable: false, caught: 0, missed: 0, timeout: 0, unviable: 0 };
 // [name, record facts that differ from a verified branch on the newest main, refusal pattern or null]
 const recordCases = [
   ["same tree, its record: no check again", {}, null],
+  ["same tree, complete explicit not applicable record", { record: { ...passed, mutants: notApplicable } }, null],
   ["same tree, no record", { record: null }, /no passed "npm run verify -- <commit> --mutants" for the tree of wip\/x/],
   ["another tree: main moved since the branch left it", { tree: "9".repeat(40), record: null }, /merge origin\/main into it, push, verify again/],
   ["another tree with the record of the branch alone", { tree: "9".repeat(40) }, /merge origin\/main into it, push, verify again/],
   ["a record of another tree under this tree's name", { record: { ...passed, tree: "8".repeat(40) } }, /no passed/],
   ["a record with missed mutants (by hand)", { record: { ...passed, mutants: { ...passed.mutants, missed: 3 } } }, /no passed/],
+  ["a record with timed-out mutants (by hand)", { record: { ...passed, mutants: { ...passed.mutants, timeout: 1 } } }, /no passed/],
   ["a record without mutants (by hand)", { record: { tree, commit: passed.commit, suites: passed.suites } }, /no passed/],
+  ["a record with empty mutation counts (by hand)", { record: { ...passed, mutants: {} } }, /no passed/],
+  ["an applicable record with all-zero mutation counts", { record: { ...passed, mutants: { caught: 0, missed: 0, timeout: 0, unviable: 0 } } }, /no passed/],
+  ["a record with a missing mutation count (by hand)", { record: { ...passed, mutants: { missed: 0, timeout: 0, unviable: 0 } } }, /no passed/],
+  ["a record with a negative mutation count (by hand)", { record: { ...passed, mutants: { ...passed.mutants, unviable: -1 } } }, /no passed/],
+  ["a record with a fractional mutation count (by hand)", { record: { ...passed, mutants: { ...passed.mutants, caught: 0.5 } } }, /no passed/],
+  ["a record with an incomplete not applicable marker", { record: { ...passed, mutants: { applicable: false, missed: 0, timeout: 0 } } }, /no passed/],
+  ["a not applicable record cannot hide mutation counts", { record: { ...passed, mutants: { ...notApplicable, caught: 1 } } }, /no passed/],
   ["a record with no suite (by hand)", { record: { ...passed, suites: [] } }, /no passed/],
 ];
 for (const [name, facts, refused] of recordCases) {

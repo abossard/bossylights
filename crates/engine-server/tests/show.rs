@@ -18,6 +18,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tokio::net::{TcpStream, UdpSocket};
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
@@ -97,9 +99,16 @@ async fn stop(socket: &mut Socket, Running(engine): &mut Running) {
 }
 
 async fn connect(listen: &str) -> Socket {
-    let (socket, _) = tokio_tungstenite::connect_async(format!("ws://{listen}/api"))
-        .await
-        .unwrap();
+    let port = listen.parse::<std::net::SocketAddr>().unwrap().port();
+    let protocol = engine_access::Capability::for_port(port)
+        .unwrap()
+        .protocol();
+    let mut request = format!("ws://{listen}/api").into_client_request().unwrap();
+    request.headers_mut().insert(
+        "sec-websocket-protocol",
+        HeaderValue::from_str(&protocol).unwrap(),
+    );
+    let (socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
     socket
 }
 

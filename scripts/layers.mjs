@@ -28,8 +28,9 @@ export const CRATES = {
   "engine-slot": { kind: "action", deps: [] }, // tests: the machine's one engine slot, an OS file lock (#319)
   engine: { kind: "tick", deps: ["engine-core", "rt-thread", "outputs", "rig", "looks", "fixture-library", "rtrb", "engine-slot"] }, // the front owns the patch: it checks a patch against the library and compiles the field table
   "audio-in": { kind: "calc", deps: [] }, // samples and the caller's clock in, levels and beats out. Capture is its own action crate
-  "engine-server": { kind: "action", deps: ["engine", "engine-core", "fixture-library", "looks", "show-file", "wire"] }, // reads the fixture folder, answers the library, opens and saves the show file
-  shell: { kind: "action", deps: ["wire"] }, // knows the API version it speaks, nothing more
+  "engine-access": { kind: "action", deps: ["dirs", "getrandom"] }, // the protected per-port capability, shared by the shell and server
+  "engine-server": { kind: "action", deps: ["engine", "engine-access", "engine-core", "fixture-library", "looks", "show-file", "wire"] }, // reads the fixture folder, answers the library, opens and saves the show file
+  shell: { kind: "action", deps: ["engine-access", "wire"] }, // knows the API version and access capability, nothing more
 };
 
 /** Every source file in ui/src and its layer. A new file is added here. A name that ends in "/" is a folder: all of it. */

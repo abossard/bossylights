@@ -19,6 +19,7 @@ flowchart LR
 | Blackout | everything that gives light goes dark at once, until it is turned off |
 | Raw hold | a channel set by hand on the DMX screen, by number. It wins over every look until you release it |
 | Engine | the part that decides the value of every channel. It knows channels, not lights. It runs on its own and keeps going if the window closes |
+| Capability | the 256-bit per-user secret a client proves it has with a fresh HMAC challenge, then offers in the WebSocket subprotocol before the engine lets it command lights |
 | Output | one cable or network link that carries channel values to the lights (DMX adapter, network strip). A show can use up to 16 |
 | Universe | one DMX line of 512 values. Patch shows where a channel is as universe and address. A DMX output carries one; a network strip takes a run of channels |
 | Route | which channels an output sends, in order |

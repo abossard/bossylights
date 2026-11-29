@@ -122,9 +122,7 @@ async fn until_patch(socket: &mut Socket, patch: &Value) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_strip_of_300_rgbw_pixels_on_universes_1_to_3_pixel_171_green_sends_0_255_0_0() {
     let address = serve().await;
-    let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{address}/api"))
-        .await
-        .unwrap();
+    let mut socket = common::connect(address).await;
     let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let ddp = json!({"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgbw"}});
     let set = json!({"SetOutput": {
