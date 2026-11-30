@@ -168,5 +168,6 @@ fn settings(args: &[String]) -> Result<Settings, String> {
             _ => return Err(format!("unknown flag: {flag}")),
         }
     }
+    engine_server::check_listen_address(settings.listen)?;
     Ok(settings)
 }

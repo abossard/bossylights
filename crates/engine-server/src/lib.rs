@@ -14,6 +14,7 @@
 //! | `GET /version` | the API version, as text: a client checks it before it talks |
 //! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures` in, JSON replies out |
 //!
+//! The server accepts a listener only on `127.0.0.1`.
 //! The plain routes allow any origin, so a web page can read them: they change nothing.
 //! The WebSocket commands the lights, so only the pages in `ORIGINS` and in the
 //! comma-separated `BOSSYLIGHTS_ORIGINS` (one more page per test run) may open it, and
@@ -41,6 +42,7 @@ use engine_core::{HeldLight, ShowFile, Text};
 use library::Shelf;
 use std::collections::VecDeque;
 use std::io;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
@@ -50,10 +52,22 @@ use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore, mpsc, watch};
 use tokio::time::MissedTickBehavior;
 use wire::{API_VERSION, Library, OutputRow, Reply, Request};
 
-/// Serves the API on `listener` until a client sends `Stop`. Then every connection is
-/// closed, the last change is saved, and this returns the engine: the caller reports and
-/// drops it. The fixture library is read from `fixtures` while the engine runs. The patch
-/// and the groups are opened from the show file `show` and saved to it after every change.
+/// Refuses any server address except `127.0.0.1`.
+pub fn check_listen_address(address: SocketAddr) -> Result<(), String> {
+    if address.ip() == Ipv4Addr::LOCALHOST {
+        Ok(())
+    } else {
+        Err(format!(
+            "refusing listen address {address}: only 127.0.0.1 is allowed"
+        ))
+    }
+}
+
+/// Serves the API on `listener` on `127.0.0.1` until a client sends `Stop`. Then every
+/// connection is closed, the last change is saved, and this returns the engine: the caller
+/// reports and drops it. The fixture library is read from `fixtures` while the engine
+/// runs. The patch and the groups are opened from the show file `show` and saved to it
+/// after every change.
 pub async fn serve(
     listener: TcpListener,
     mut engine: Engine,
@@ -61,6 +75,9 @@ pub async fn serve(
     fixtures: Option<PathBuf>,
     show: Option<PathBuf>,
 ) -> io::Result<Engine> {
+    let address = listener.local_addr()?;
+    check_listen_address(address)
+        .map_err(|problem| io::Error::new(io::ErrorKind::InvalidInput, problem))?;
     let (stop, mut stopped) = watch::channel(false);
     let shelf = library::start(fixtures);
     let opened = show

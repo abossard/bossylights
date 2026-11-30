@@ -103,7 +103,7 @@ Released comes from: `ReleaseHold`, `EndFlash` of a Manual play, `StopLook` when
 
 ## API
 
-Version 12. `GET /version` returns the API version. `GET /health` returns `ok` while the engine runs. Clients send commands on the WebSocket at `GET /api`. Generate the TypeScript types in `ui/src/engine-api.ts` with `UPDATE_TS=1 cargo test -p wire` (`crates/wire`).
+Version 12. The engine listens only on `127.0.0.1`; any other `--listen` address is refused before it starts. `GET /version` returns the API version. `GET /health` returns `ok` while the engine runs. Clients send commands on the WebSocket at `GET /api`. Generate the TypeScript types in `ui/src/engine-api.ts` with `UPDATE_TS=1 cargo test -p wire` (`crates/wire`).
 
 | Who may open `/api` | Why |
 |---|---|
@@ -113,7 +113,7 @@ Version 12. `GET /version` returns the API version. `GET /health` returns `ok` w
 | the page of an end-to-end run, named in `BOSSYLIGHTS_ORIGINS` (`e2e/ports.ts`) | the tests, one page per run |
 | any other web page | refused with 403: a page must not stop or steer the lights. `/health` and `/version` stay open, they change nothing |
 
-The list is `ORIGINS` in `crates/engine-server/src/lib.rs`. No pairing or token yet: that comes with a remote on a tablet or phone.
+The list is `ORIGINS` in `crates/engine-server/src/lib.rs`. A local listen address and exact Origin check are the boundary; no secret or key is required.
 
 | Request or delivery | Engine answers |
 |---|---|
