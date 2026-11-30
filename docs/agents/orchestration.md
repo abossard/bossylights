@@ -86,7 +86,7 @@ Short, the detail in a file the mail names. A chat answer reaches nobody.
 
 ```sh
 tuios send-agent-message -s bossy-crew -w lead --from "$TUIOS_PANE_ID" 'w-250: pr=#412 issue=250 slice=3/3 closed auto-merge=on mutants_missed=0 explained=2 checker=LAND e2e_dmx=yes report=crew/reports/250-check.md'
-tuios send-agent-message -s session-3 -w planner --from "$TUIOS_PANE_ID" 'w-250: plan ready for review: crew/plans/250.md'
+tuios send-agent-message -s bossy-crew -w planner --from "$TUIOS_PANE_ID" 'w-250: plan ready for review: crew/plans/250.md'
 ```
 
 A slice's mail always has these fields, so the lead can audit without asking: `pr`, `issue`, `slice` (which of how many; `closed` only with the last), `mutants_missed`, `explained`, `checker` (its verdict), `e2e_dmx` (yes, or "none: " and why), `report`.
