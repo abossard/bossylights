@@ -50,11 +50,11 @@ flowchart LR
 | 2 | Set up | own worktree on `wip/<ticket>`, `npm install`. Never write in the main checkout |
 | 3 | Plan | a ticket that changes behaviour or a module edge: `crew/plans/<ticket>.md` (files, order, state machine rows, expected answers from outside the code, how `npm test` stays green). Real-time core: mail the planner, wait for its answer. Others: one Opus explain-back against `docs/design/theory.md`. Test, CI and doc fixes skip this |
 | 4 | Build | red tests first. Every feature has an end-to-end test that checks DMX output |
-| 5 | Check | the tests of what you changed green, commit, push the branch. `npm run verify -- <sha> --mutants` in your worktree: every missed mutant is killed, or pinned where it lives with why (`#[mutants::skip]`, `.cargo/mutants.toml`). A missed one blocks the landing. Then one `checker` pass with planted breaks, report to `crew/reports/<ticket>-check.md` |
+| 5 | Check | the tests of what you changed green, commit, push the branch. `npm run verify -- <sha>` in your worktree. Then one `checker` pass with planted breaks, report to `crew/reports/<ticket>-check.md` |
 | 6 | Fix | at most two fix rounds. A third finding of the same kind: stop, mail the lead. It becomes one rule or a question to the owner |
-| 7 | Land | from the main checkout, because land refuses inside the branch's own worktree: `npm run land -- wip/<ticket> <message-file>`, `--last` on the last slice. One commit on `main`. Run it in the background: it waits for CI on `main` (6 to 16 minutes), longer than one tool call may run |
+| 7 | Land | from the main checkout, because land refuses inside the branch's own worktree: `npm run land -- wip/<ticket> <message-file>`. It opens the pull request with auto-merge and returns at once. GitHub squashes it onto `main` when CI and the mutants of the diff are green. A missed mutant fails the pull request: kill it, or pin it where it lives with why (`#[mutants::skip]`, `.cargo/mutants.toml`), push, verify, land again. Next slice: `git -C ../wip-<ticket> merge origin/main` after the merge. Last slice: `git worktree remove ../wip-<ticket>` |
 | 8 | Issue | tick the boxes, post the evidence (table: what ran, numbers, checker verdict, what was not checked), close it |
-| 9 | Report | mail the lead, `tuios set-agent-state done -m '<ticket>: landed <sha>'`, stop |
+| 9 | Report | mail the lead with the pull request's address, `tuios set-agent-state done -m '<ticket>: PR #<n>, auto-merge on'`, stop. Do not wait for the merge: a red pull request is the lead's to hand back |
 
 | Stop early when | Do |
 |---|---|
@@ -64,8 +64,15 @@ flowchart LR
 
 | What `npm run verify` and `npm run land` do | |
 |---|---|
-| `verify -- <sha> [--mutants]` | in your own worktree, clean and at the commit: what the change can reach. Changed crates and the crates that depend on them (clippy, tests), `test:checks` always, the UI, e2e and catalog suites when `ui/`, `e2e/`, `shell` or `wire` is reached. Everything when `Cargo.*`, the toolchain, `.cargo/`, `scripts/`, `package*.json`, `.github/` or a file no rule names changed. It prints what it left to CI. Mutants on what the branch adds since it left `origin/main` run on GitHub's machine (`mutants-diff.yml`, started before the suites, so push the commit first); it lists the missed lines and the run. All suites green and no mutant missed: it records the commit's tree in the shared git folder. Any other run removes that tree's record |
-| `land -- wip/<ticket> <message-file> [--last]` | squashes the branch onto `origin/main` and lands it only when that tree has a record: no check again. Another tree (main moved): merge `origin/main`, push, verify again. Then pushes and moves the branch and its worktree onto the landed commit, build kept, for the next slice, and deletes origin's branch (the next push makes it again). It moves the checkout it runs from onto the landed commit when that is on `main`; when git refuses (local changes in the way), land exits 1 and says how to move it. `--last` (the ticket's last slice) removes branch and worktree. Last it waits for CI on `main` for its commit and says green or red. Red: open a `CI red on main:` issue, then fix forward or revert, each a landing that names it. Refuses while CI on `main` is running, missing or cancelled. A red run is passed only when the message names the open `CI red on main:` issue |
+| `verify -- <sha>` | in your own worktree, clean and at the commit: what the change can reach. Changed crates and the crates that depend on them (clippy, tests), `test:checks` always, the UI, e2e and catalog suites when `ui/`, `e2e/`, `shell` or `wire` is reached. Everything when `Cargo.*`, the toolchain, `.cargo/`, `scripts/`, `package*.json`, `.github/` or a file no rule names changed. It prints what it left to CI. All suites green: it records the commit's tree in the shared git folder. Any other run removes that tree's record. It runs no mutants and asks GitHub nothing |
+| `land -- wip/<ticket> <message-file>` | refuses unless the branch squashed onto `origin/main` is a tree `verify` recorded. Another tree (main moved): merge `origin/main`, push, verify again. Then opens the branch's pull request onto `main` (or retitles its open one) with the message, and turns on auto-merge as one squashed commit. It does not push `main` and does not wait (#383) |
+
+| What GitHub does with the pull request | |
+|---|---|
+| Required checks | CI (`ci.yml`, macOS and Ubuntu) and `Mutants of a diff` (`mutants-diff.yml`): the mutants of what the branch adds since it left `main`. No Rust file changed: green at once. A missed mutant or a broken run: red |
+| Merge | auto-merge squashes it onto `main` once both are green, with the landing message. The branch need not be on the newest `main` (owner, 30 Nov): GitHub refuses only real conflicts, CI on `main` catches a rare clash |
+| A newer push | stops the older runs of the same pull request |
+| Red on `main` | open a `CI red on main:` issue, then fix forward or revert, each a pull request that names it |
 
 ## Mail
 
@@ -147,7 +154,7 @@ At the end of a road step the planner reviews the repository fresh, without the 
 |---|---|
 | A worker waited on a run that had already ended | check the process and its expected end, not only a notification |
 | A frame-rate assertion failed on a CI runner | CI judges what is sent, a real machine judges timing. No test asserts a time under one second (`scripts/check-timing.mjs`) |
-| Waiting for CI slows every ticket | nobody waits for CI while building: `verify` checks what the change reaches. Only `npm run land` waits for CI on `main` |
+| Waiting for CI slows every ticket | nobody waits for CI: `verify` checks what the change reaches, `npm run land` hands the pull request to GitHub and returns (#383) |
 | Local checks passed while CI was red | CI on `main` runs `npm test`, everything; `verify` checks what the change reaches and names what it leaves to CI. The Rust version is pinned in `rust-toolchain.toml` |
 | A serial link looked on time and was minutes behind | count what the device accepted |
 | A capture of a hidden window was blank | a hidden web view does not draw. Say what was not seen |

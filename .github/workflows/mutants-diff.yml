@@ -1,17 +1,14 @@
 name: Mutants of a diff
-run-name: mutants ${{ inputs.commit }}
 
-# The mutants of one slice's diff on GitHub's machine, so the Mac runs none (#340). `npm run verify -- <sha> --mutants`
-# starts it with main's version of this file and reads the artifact: mutants.out and the exit code of cargo-mutants.
+# The mutants of what a pull request adds since it left main, on GitHub's machine (#340, #383). A required check:
+# a missed mutant blocks the merge. A change with no Rust file passes at once, so the check never waits.
 on:
-  workflow_dispatch:
-    inputs:
-      commit:
-        description: the pushed commit to mutate
-        required: true
-      base:
-        description: the diff is base..commit
-        required: true
+  pull_request:
+
+# A newer push to the pull request stops its older run.
+concurrency:
+  group: mutants-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   mutants:
@@ -19,29 +16,48 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.commit }}
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
-      - run: rustup toolchain install  # the pin in rust-toolchain.toml
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-mutants
-      - name: Mutants of base..commit
-        # The checkout is thrown away, so mutate it in place with the cached build.
-        # A mutant can make a test allocate without end. The cap kills that test, not the runner (#272).
+      - name: What the pull request adds
+        id: diff
         env:
-          BASE: ${{ inputs.base }}
-          COMMIT: ${{ inputs.commit }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           mkdir -p "$RUNNER_TEMP/out"
-          git diff "$BASE" "$COMMIT" > "$RUNNER_TEMP/slice.diff"
+          fork="$(git merge-base "$BASE" "$HEAD")"
+          git diff "$fork" "$HEAD" > "$RUNNER_TEMP/slice.diff"
+          if git diff --name-only "$fork" "$HEAD" | grep -q '\.rs$'; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+          else
+            echo 0 > "$RUNNER_TEMP/out/exit"  # no Rust file: nothing to mutate
+          fi
+      - if: steps.diff.outputs.rust == 'true'
+        run: rustup toolchain install  # the pin in rust-toolchain.toml
+      - if: steps.diff.outputs.rust == 'true'
+        uses: Swatinem/rust-cache@v2
+      - if: steps.diff.outputs.rust == 'true'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants
+      - name: Mutants of the diff
+        if: steps.diff.outputs.rust == 'true'
+        # The checkout is thrown away, so mutate it in place with the cached build.
+        # A mutant can make a test allocate without end. The cap kills that test, not the runner (#272).
+        run: |
           set +e
           sudo env "PATH=$PATH" "HOME=$HOME" "CARGO_INCREMENTAL=$CARGO_INCREMENTAL" \
             systemd-run --scope --quiet --uid="$(id -u)" --gid="$(id -g)" \
             -p MemoryMax=12G -p MemorySwapMax=0 -p OOMPolicy=continue \
             cargo mutants --no-shuffle --in-place --in-diff "$RUNNER_TEMP/slice.diff" --output "$RUNNER_TEMP/out"
           echo $? > "$RUNNER_TEMP/out/exit"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Verdict
+        run: node scripts/mutants-check.mjs "$RUNNER_TEMP/out" "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: mutants
           path: ${{ runner.temp }}/out

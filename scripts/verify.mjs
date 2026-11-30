@@ -66,12 +66,10 @@ export function stepsOf(reach, scripts, allCrates) {
   return { steps, left };
 }
 
-/** Arguments: <commit> and an optional --mutants. Throws the usage text otherwise. */
+/** Arguments: <commit>. Throws the usage text otherwise. */
 export function parseArgs(argv) {
-  const mutants = argv.includes("--mutants");
-  const rest = argv.filter((a) => a !== "--mutants");
-  if (rest.length !== 1 || rest[0].startsWith("-")) throw new Error("usage: npm run verify -- <commit> [--mutants]");
-  return { commit: rest[0], mutants };
+  if (argv.length !== 1 || argv[0].startsWith("-")) throw new Error("usage: npm run verify -- <commit>");
+  return { commit: argv[0] };
 }
 
 /** First line of a suite's output that says why it failed. With none, a non-zero exit points at the log; else the last line. */
@@ -138,7 +136,7 @@ export function mutantsSummary({ caught, missed, timeout, unviable, outcomes }) 
   return lines.join("\n");
 }
 
-// What the mutants job on GitHub's machine left (#340): cargo-mutants' exit code (null when the job left no
+// What the mutants job of a pull request left (#340, #383): cargo-mutants' exit code (null when the job left no
 // result), its outcomes (or none), and the run's address. Exit 0 with no outcomes file means it found nothing to
 // mutate. counts: caught, missed, timeout, unviable, or null when it did not run through.
 export function mutantsReport({ status, outcomes, run }) {
@@ -154,23 +152,25 @@ export function mutantsReport({ status, outcomes, run }) {
   return fail(`no outcomes file (cargo mutants exit ${status})`);
 }
 
-/** The run that `gh workflow run` started, from what it printed: { id, url }, or null. */
-export function runOf(printed) {
-  const found = printed.match(/https:\/\/\S+\/actions\/runs\/(\d+)/);
-  return found ? { id: found[1], url: found[0] } : null;
+/**
+ * Whether the mutants check of a pull request passes (#383): report is what mutantsReport gave.
+ * { ok, why }: why says what blocks the merge, or null.
+ */
+export function mutantsVerdict(report) {
+  if (!report.ok) return { ok: false, why: report.text };
+  const { missed } = report.counts;
+  if (missed > 0) return { ok: false, why: `${missed} mutant(s) missed: kill each, or pin it where it lives with why (#[mutants::skip], .cargo/mutants.toml)` };
+  return { ok: true, why: null };
 }
 
 /**
  * The record of a passed run, which `npm run land` trusts for the same tree, or why there is none.
- * Only a run where every suite passed and mutants ran on the diff with none missed records.
- * results: [{ suite, ok }], left: what the run left to CI. mutants: what mutantsReport gave, or null when --mutants was not asked.
+ * Only a run where every suite passed records. Mutants are the pull request's check (#383), not the record's.
+ * results: [{ suite, ok }], left: what the run left to CI.
  */
-export function recordOf({ commit, tree, base, results, left, mutants }) {
+export function recordOf({ commit, tree, base, results, left }) {
   if (results.length === 0 || results.some((r) => !r.ok)) return { record: null, why: "a suite failed" };
-  if (!mutants) return { record: null, why: "mutants did not run: verify with --mutants" };
-  if (!mutants.ok) return { record: null, why: "mutants did not run through" };
-  if (mutants.counts.missed > 0) return { record: null, why: `${mutants.counts.missed} mutant(s) missed: kill each, or pin it where it lives with why (#[mutants::skip], .cargo/mutants.toml)` };
-  return { record: { tree, commit, base, suites: results.map((r) => r.suite), left, mutants: mutants.counts }, why: null };
+  return { record: { tree, commit, base, suites: results.map((r) => r.suite), left }, why: null };
 }
 
 /**

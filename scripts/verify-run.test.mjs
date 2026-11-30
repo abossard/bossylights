@@ -1,4 +1,4 @@
-// `npm run verify` as a worker runs it (#335): the real script in a throwaway repository, with fake gh, npm and cargo.
+// `npm run verify` as a worker runs it (#335): the real script in a throwaway repository, with fake npm and cargo. It asks GitHub nothing (#383).
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -16,20 +16,6 @@ const fakes = {
 const [command] = process.argv.slice(2);
 if (command === "ci") fs.mkdirSync("node_modules", { recursive: true });
 else process.exit(Number(process.env.FAKE_GATE ? fs.readFileSync(process.env.FAKE_GATE, "utf8") : process.env.FAKE_SUITE));`,
-  // the mutants job: every call logged, its result FAKE_MISSED missed mutants
-  gh: `const fs = require("node:fs");
-const args = process.argv.slice(2);
-fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(args) + "\\n");
-if (args[0] === "workflow") console.log("https://github.com/o/r/actions/runs/7");
-if (args[1] === "download") {
-  const out = args[args.indexOf("--dir") + 1];
-  const missed = Number(process.env.FAKE_MISSED);
-  const mutant = { file: "scripts/a.mjs", span: { start: { line: 1 } }, name: "scripts/a.mjs: replace a" };
-  fs.mkdirSync(out + "/mutants.out", { recursive: true });
-  fs.writeFileSync(out + "/exit", missed ? "2" : "0");
-  fs.writeFileSync(out + "/mutants.out/outcomes.json", JSON.stringify({ caught: 1, missed, timeout: 0, unviable: 0,
-    outcomes: Array.from({ length: missed }, () => ({ summary: "MissedMutant", scenario: { Mutant: mutant } })) }));
-}`,
 };
 
 /** origin, its main checkout and the worktree wip-x on wip/x, two commits past main. */
@@ -42,7 +28,7 @@ function world() {
     chmodSync(join(bin, name), 0o755);
   }
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
-  Object.assign(env, { PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", FAKE_LOG: join(root, "gh.log"), FAKE_SUITE: "0", FAKE_MISSED: "0", TMPDIR: root });
+  Object.assign(env, { PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", FAKE_SUITE: "0", TMPDIR: root });
   const git = (cwd, ...args) => {
     const r = spawnSync("git", args, { cwd, env, encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
@@ -69,9 +55,8 @@ function world() {
   return {
     root, env, commit, fork: git(main, "rev-parse", "HEAD"),
     record: recordPath(join(main, ".git"), tree), // the git folder every worktree shares, where land reads it
-    gh: () => readFileSync(env.FAKE_LOG, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)),
-    verify: (more = {}, flags = ["--mutants"]) => {
-      const child = spawn(process.execPath, [script, commit, ...flags], { cwd: wip, env: { ...env, ...more }, stdio: "pipe" });
+    verify: (more = {}) => {
+      const child = spawn(process.execPath, [script, commit], { cwd: wip, env: { ...env, ...more }, stdio: "pipe" });
       let out = "";
       child.stdout.on("data", (d) => (out += d));
       child.stderr.on("data", (d) => (out += d));
@@ -101,20 +86,17 @@ const stale = (w) => {
   writeFileSync(w.record, JSON.stringify({ tree: "stale" }));
 };
 
-// [run, its env, its flags, exit status, recorded]
+// [run, its env, exit status, recorded]
 const runCases = [
-  ["every suite passed, no mutant missed", {}, ["--mutants"], 0, true],
-  ["a suite failed", { FAKE_SUITE: "1" }, ["--mutants"], 1, false],
-  ["a mutant missed", { FAKE_MISSED: "1" }, ["--mutants"], 1, false],
-  ["every suite passed, without --mutants", {}, [], 0, false],
-  ["a suite failed, without --mutants", { FAKE_SUITE: "1" }, [], 1, false],
+  ["every suite passed", {}, 0, true],
+  ["a suite failed", { FAKE_SUITE: "1" }, 1, false],
 ];
-for (const [name, more, flags, status, recorded] of runCases) {
+for (const [name, more, status, recorded] of runCases) {
   test(`verify run: ${name}: exit ${status}, ${recorded ? "records its tree" : "no record, an older one removed"}`, async () => {
     const w = world();
     try {
       stale(w);
-      const ran = await w.verify(more, flags);
+      const ran = await w.verify(more);
       assert.equal(ran.status, status, ran.out);
       assert.equal(existsSync(w.record), recorded, ran.out);
       if (recorded) assert.equal(JSON.parse(readFileSync(w.record, "utf8")).commit, w.commit);
@@ -124,13 +106,11 @@ for (const [name, more, flags, status, recorded] of runCases) {
   });
 }
 
-test("verify run: the mutants of the diff from where the branch left main run on GitHub", async () => {
+test("verify run: the record names where the branch left main", async () => {
   const w = world();
   try {
     const ran = await w.verify();
     assert.equal(ran.status, 0, ran.out);
-    const started = w.gh().find((args) => args[0] === "workflow");
-    assert.deepEqual(started, ["workflow", "run", "mutants-diff.yml", "--ref", "main", "-f", `commit=${w.commit}`, "-f", `base=${w.fork}`]);
     assert.equal(JSON.parse(readFileSync(w.record, "utf8")).base, w.fork);
   } finally {
     rmSync(w.root, { recursive: true, force: true });
