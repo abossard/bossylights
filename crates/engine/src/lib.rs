@@ -87,7 +87,7 @@ mod life;
 mod recovery;
 pub use lane::Route;
 pub use life::TickFailed;
-use life::{EngineLife, LifeEvent, TickGuard};
+use life::{EngineLife, LifeEvent};
 use publication::Reader;
 pub use snapshot::{Lateness, Snapshot};
 #[cfg(feature = "test-support")]
@@ -165,7 +165,8 @@ pub const fn edits(command: &Command) -> bool {
 pub struct Engine {
     shared: Arc<Shared>,
     reader: Reader,
-    tick: Option<JoinHandle<Ticker>>,
+    /// Joins the tick on a separate thread and publishes its end as engine life.
+    tick: Option<JoinHandle<()>>,
     free: Option<JoinHandle<()>>,
     retry: Option<JoinHandle<()>>,
     universes: Universes,
@@ -249,6 +250,34 @@ impl Engine {
         )
     }
 
+    /// Starts an engine whose tick unwinds after `after`, for the debug process test.
+    #[cfg(debug_assertions)]
+    #[doc(hidden)]
+    #[expect(
+        clippy::panic,
+        reason = "the process test must observe an actual tick unwind"
+    )]
+    pub fn start_unwinding_after(
+        universes: Universes,
+        after: Duration,
+    ) -> io::Result<(Self, Sender)> {
+        Self::start_on_with(
+            #[cfg(any(test, feature = "test-support"))]
+            engine_slot::take()?,
+            universes,
+            Box::new(outputs::open),
+            Clock::wall(),
+            Trace::none(),
+            #[cfg(feature = "test-support")]
+            None,
+            move |ticker, _priority| {
+                let _ticker = ticker;
+                thread::sleep(after);
+                panic!("injected tick unwind");
+            },
+        )
+    }
+
     /// [`Engine::start_with`] on a clock the test steps ([`Wakes`]), which also reads
     /// each due hand-over and what came of it. The clock starts running.
     #[cfg(feature = "test-support")]
@@ -290,6 +319,31 @@ impl Engine {
         trace: Trace,
         #[cfg(feature = "test-support")] timings: Option<timing::TimingWriter>,
     ) -> io::Result<(Self, Sender)> {
+        Self::start_on_with(
+            #[cfg(any(test, feature = "test-support"))]
+            slot,
+            universes,
+            open,
+            clock,
+            trace,
+            #[cfg(feature = "test-support")]
+            timings,
+            |ticker, priority| ticker.run(priority),
+        )
+    }
+
+    fn start_on_with<R>(
+        #[cfg(any(test, feature = "test-support"))] slot: engine_slot::Slot,
+        universes: Universes,
+        open: Open,
+        clock: Clock,
+        trace: Trace,
+        #[cfg(feature = "test-support")] timings: Option<timing::TimingWriter>,
+        run: R,
+    ) -> io::Result<(Self, Sender)>
+    where
+        R: FnOnce(Ticker, Priority) -> Ticker + Send + 'static,
+    {
         let shared = Arc::new(Shared {
             life: Arc::new(EngineLife::new()),
             wake: AtomicU64::new(0),
@@ -309,18 +363,6 @@ impl Engine {
         let (commands, incoming) = rtrb::RingBuffer::new(QUEUE);
         let (outgoing, retired) = rtrb::RingBuffer::new(RETIRED);
         let (retry, requests) = std::sync::mpsc::channel();
-        let retry_worker = {
-            let shared = Arc::clone(&shared);
-            thread::Builder::new()
-                .name("reopen outputs".into())
-                .spawn(move || recover(requests, &shared))?
-        };
-        let free = {
-            let shared = Arc::clone(&shared);
-            thread::Builder::new()
-                .name("free devices".into())
-                .spawn(move || free(retired, &shared))?
-        };
         let ticker = Ticker::new(TickerStart {
             universes,
             shared: Arc::clone(&shared),
@@ -332,11 +374,36 @@ impl Engine {
             #[cfg(feature = "test-support")]
             timings,
         })?;
-        let life = Arc::clone(&shared.life);
-        let (tick, priority) = rt_thread::spawn("tick", move |priority| {
-            let _unwinds = TickGuard(&life);
-            ticker.run(priority)
-        })?;
+        let (tick, priority) = Self::watch_tick(ticker, Arc::clone(&shared.life), run)?;
+        let retry_worker = {
+            let thread_shared = Arc::clone(&shared);
+            match thread::Builder::new()
+                .name("reopen outputs".into())
+                .spawn(move || recover(requests, &thread_shared))
+            {
+                Ok(worker) => worker,
+                Err(error) => {
+                    shared.life.apply(LifeEvent::Drop);
+                    drop(tick.join());
+                    return Err(error);
+                }
+            }
+        };
+        let free = {
+            let thread_shared = Arc::clone(&shared);
+            match thread::Builder::new()
+                .name("free devices".into())
+                .spawn(move || free(retired, &thread_shared))
+            {
+                Ok(worker) => worker,
+                Err(error) => {
+                    shared.life.apply(LifeEvent::Drop);
+                    drop(retry_worker.join());
+                    drop(tick.join());
+                    return Err(error);
+                }
+            }
+        };
         let (readings, open) = Readings::noting(open);
         let (sender, in_flight) = Sender::new(
             universes,
@@ -371,10 +438,60 @@ impl Engine {
         self.universes
     }
 
+    /// Whether the tick thread ended while the engine was running.
+    pub fn tick_failed(&self) -> bool {
+        self.shared.life.get() == life::Life::TickFailed
+    }
+
     /// The newest picture the tick thread sent back, and asks for the next one. Never
     /// waits: before the first comes back, the state the engine started with.
     pub fn latest(&mut self) -> &Snapshot {
         self.reader.latest()
+    }
+
+    /// Watches the tick's JoinHandle off the tick thread. An unexpected end changes only
+    /// `Running` to `TickFailed`; an orderly engine drop leaves the ending state alone.
+    fn watch_tick<R>(
+        ticker: Ticker,
+        life: Arc<EngineLife>,
+        run: R,
+    ) -> io::Result<(JoinHandle<()>, Priority)>
+    where
+        R: FnOnce(Ticker, Priority) -> Ticker + Send + 'static,
+    {
+        let (started, waiting) = std::sync::mpsc::sync_channel(1);
+        let watcher =
+            thread::Builder::new().name("tick life".into()).spawn(
+                move || match rt_thread::spawn("tick", move |priority| run(ticker, priority)) {
+                    Ok((tick, priority)) => {
+                        if started.send(Ok(priority)).is_err() {
+                            life.apply(LifeEvent::Drop);
+                            drop(tick.join());
+                            return;
+                        }
+                        let ended = tick.join();
+                        life.apply(LifeEvent::TickEnded);
+                        drop(ended);
+                    }
+                    Err(error) => {
+                        let _ = started.send(Err(error));
+                    }
+                },
+            )?;
+        let started = waiting
+            .recv()
+            .map_err(|_| io::Error::other("the tick life watcher ended before the tick answered"));
+        match started {
+            Ok(Ok(priority)) => Ok((watcher, priority)),
+            Ok(Err(error)) => {
+                drop(watcher.join());
+                Err(error)
+            }
+            Err(error) => {
+                drop(watcher.join());
+                Err(error)
+            }
+        }
     }
 
     /// A picture that carries every command sent before this call. Waits for it, about

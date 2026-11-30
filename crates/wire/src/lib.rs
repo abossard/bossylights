@@ -5,7 +5,7 @@
 //!
 //! | Client sends | Engine answers |
 //! |---|---|
-//! | `{"Send": {"command": ...}}` | `"Accepted"`, `{"Patched": {"fixture": ...}}` for `Patch`, `{"Started": {"play": ...}}` for `StartLook`, `{"Grabbed": {"grab": ...}}` for a set, or `{"Refused": {"reason": ...}}`. `"Stopping"` once the engine stops: nothing changed. `"Failed"` when the server failed while working on it: the picture says what is live |
+//! | `{"Send": {"command": ...}}` | `"Accepted"`, `{"Patched": {"fixture": ...}}` for `Patch`, `{"Started": {"play": ...}}` for `StartLook`, `{"Grabbed": {"grab": ...}}` for a set, or `{"Refused": {"reason": ...}}`. `"Stopping"` once the engine stops: nothing changed. `"Failed"` when the server or tick failed while working on it |
 //! | `"Query"` | `{"Picture": ...}`: the state, the project, the patch, every level, every held light and output health |
 //! | `"Subscribe"` | `{"Picture": ...}`, then `{"Changed": ...}` for new frames and `{"Health": ...}` for output timing and events |
 //! | `"Stop"` | `"Stopping"`, then every connection closes and the engine process ends |
@@ -93,7 +93,7 @@ pub enum Reply<'a> {
     Grabbed { grab: GrabId },
     /// The engine stops: every connection closes, then the process ends.
     Stopping,
-    /// The server failed while working on it. The picture says what is live.
+    /// The server or tick failed. No command is taken after a tick failure.
     Failed,
     /// The command was not taken. Nothing changed.
     Refused { reason: Refusal },

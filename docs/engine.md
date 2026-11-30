@@ -57,16 +57,14 @@ stateDiagram-v2
   Running --> OutputsStopped: stop_outputs
   Running --> Ended: the engine is dropped
   OutputsStopped --> Ended: the engine is dropped
-  Running --> TickFailed: the tick thread unwinds
-  OutputsStopped --> TickFailed: the tick thread unwinds
-  Ended --> TickFailed: the tick thread unwinds
+  Running --> TickFailed: the tick life watcher sees the tick end
 ```
 
-| Life \ event | StopOutputs | Drop | TickPanicked |
+| Life \ event | StopOutputs | Drop | TickEnded |
 |---|---|---|---|
 | Running | OutputsStopped | Ended | TickFailed |
-| OutputsStopped | same | Ended | TickFailed |
-| Ended | same | same | TickFailed |
+| OutputsStopped | same | Ended | same |
+| Ended | same | same | same |
 | TickFailed | same | same | same |
 
 | Life | Tick | Outputs send | An output switch | `fresh()` |
@@ -75,6 +73,14 @@ stateDiagram-v2
 | OutputsStopped | wakes, serves nothing: the final report | no, also a lane on its way out (T13) | refused, the writer gets `Stopping` | the next picture |
 | Ended | ends | no | refused | (no engine to ask) |
 | TickFailed | gone | no | refused | `Err(TickFailed)`: the server exits non-zero |
+
+The engine joins the tick on a separate life-watcher thread. The tick does no failure
+work of its own: an end while `Running` is the one event that writes `TickFailed`.
+
+| Engine life | `GET /health` | a later `Send` | clients | process |
+|---|---|---|---|---|
+| Running | `200 ok` | answered normally | stay open | runs |
+| TickFailed | `503 tick failed` | `Failed`, never `Accepted` | close | exits non-zero |
 
 The tick's wake phase is the parity of its wake count:
 
@@ -103,7 +109,7 @@ Released comes from: `ReleaseHold`, `EndFlash` of a Manual play, `StopLook` when
 
 ## API
 
-Version 12. `GET /version` returns the API version. `GET /health` returns `ok` while the engine runs. Clients send commands on the WebSocket at `GET /api`. Generate the TypeScript types in `ui/src/engine-api.ts` with `UPDATE_TS=1 cargo test -p wire` (`crates/wire`).
+Version 12. `GET /version` returns the API version. `GET /health` returns `200 ok` while the engine runs and `503 tick failed` after a tick unwind. Clients send commands on the WebSocket at `GET /api`. Generate the TypeScript types in `ui/src/engine-api.ts` with `UPDATE_TS=1 cargo test -p wire` (`crates/wire`).
 
 | Who may open `/api` | Why |
 |---|---|
@@ -119,7 +125,7 @@ The list is `ORIGINS` in `crates/engine-server/src/lib.rs`. No pairing or token 
 |---|---|
 | `{"Send": {"command": {"SetChannel": {"channel": {"universe": 1, "address": 1}, "value": 255}}}}` | `"Accepted"`, or `{"Refused": {"reason": "NoSuchAddress"}}` and nothing changes |
 | `{"Send": {"command": {"Patch": ...}}}` | `{"Patched": {"fixture": 1}}`: its number |
-| any `Send` | `"Stopping"` when the engine stops first: nothing changed. `"Failed"` when the server failed while working on it (API 12): the picture says what is live |
+| any `Send` | `"Stopping"` when the engine stops first: nothing changed. `"Failed"` when the server or tick failed while working on it; the process exits, and no command is taken after `TickFailed` |
 | `"Query"` | `{"Picture": {"state": ..., "project": ..., "library": ..., "patch": [...], "universes": [[...512 levels]], "health": ...}}`. Each `project.outputs` entry is `null`, `{"Kind": {"kind": ..., "universes": {"first": 1, "count": 3}}}` or `{"Attached": {"universes": ...}}` for a test device. `project.acceptable_delays_us` holds each output's acceptable delay in µs, by number, `null` where none is set. |
 | `{"Send": {"command": {"SetAcceptableDelay": {"output": 1, "delay_us": 80000}}}}` | `"Accepted"`: from a press to the light, this much is acceptable on output 1, as the user set it on its card (`null` clears it). `{"Refused": {"reason": "NoSuchOutput"}}` while the output shows nothing. 0, a negative or more than 4,294,967,295: `NotACommand`. An output that becomes empty loses its number; a replace or a restore keeps it (table "An output in the project") |
 | In every `Picture` | `health` gives each attached output's status and timing over four seconds. With no outputs it is `{"window_ms":4000,"outputs":[]}`. |
@@ -148,6 +154,7 @@ One connection (`talk` in `crates/engine-server/src/lib.rs`). An edit is a comma
 | the edit is answered | | its reply and every ready reply behind it go out; the next edit starts, or Idle |
 | a picture or health is due | sent | sent |
 | the engine stops | close | every waiting request is answered in order (an edit `Stopping`), then close |
+| the tick fails | close at once | a later command is `Failed`, never `Accepted` |
 | the client closes | end | end; the running edit finishes alone, its reply dropped; edits not started are dropped |
 | 32 requests wait (`WAITING`) | | the connection is read no further until a reply goes out |
 

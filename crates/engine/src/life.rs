@@ -22,7 +22,7 @@ pub(crate) enum Life {
 pub(crate) enum LifeEvent {
     StopOutputs,
     Drop,
-    TickPanicked,
+    TickEnded,
 }
 
 /// The transition function, a calculation. Every pair is in the table.
@@ -31,10 +31,10 @@ pub(crate) const fn next(life: Life, event: LifeEvent) -> Life {
     match (life, event) {
         (Running, LifeEvent::StopOutputs) => OutputsStopped,
         (Running | OutputsStopped, LifeEvent::Drop) => Ended,
-        (Running | OutputsStopped | Ended, LifeEvent::TickPanicked) => TickFailed,
+        (Running, LifeEvent::TickEnded) => TickFailed,
         (OutputsStopped | Ended | TickFailed, LifeEvent::StopOutputs)
         | (Ended | TickFailed, LifeEvent::Drop)
-        | (TickFailed, LifeEvent::TickPanicked) => life,
+        | (OutputsStopped | Ended | TickFailed, LifeEvent::TickEnded) => life,
     }
 }
 
@@ -88,17 +88,6 @@ impl EngineLife {
     }
 }
 
-/// Sets [`Life::TickFailed`] when the tick thread unwinds. Lives on the tick thread.
-pub(crate) struct TickGuard<'a>(pub(crate) &'a EngineLife);
-
-impl Drop for TickGuard<'_> {
-    fn drop(&mut self) {
-        if std::thread::panicking() {
-            self.0.apply(LifeEvent::TickPanicked);
-        }
-    }
-}
-
 /// What [`crate::Engine::fresh`] says once the tick thread is gone: no picture comes
 /// back again. The engine's process should end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,36 +122,41 @@ pub(crate) const fn phase(wake: u64) -> Phase {
 #[cfg(test)]
 mod tests {
     use super::{EngineLife, Life, LifeEvent, Phase, next, phase};
+    use crate::{Engine, Universes};
 
     #[test]
     fn every_life_and_event_has_one_next_life() {
         use Life::{Ended, OutputsStopped, Running, TickFailed};
-        use LifeEvent::{Drop, StopOutputs, TickPanicked};
+        use LifeEvent::{Drop, StopOutputs, TickEnded};
         // docs/engine.md, "Engine life": one row per pair
         let table = [
             (Running, StopOutputs, OutputsStopped),
             (Running, Drop, Ended),
-            (Running, TickPanicked, TickFailed),
+            (Running, TickEnded, TickFailed),
             (OutputsStopped, StopOutputs, OutputsStopped),
             (OutputsStopped, Drop, Ended),
-            (OutputsStopped, TickPanicked, TickFailed),
+            (OutputsStopped, TickEnded, OutputsStopped),
             (Ended, StopOutputs, Ended),
             (Ended, Drop, Ended),
-            (Ended, TickPanicked, TickFailed),
+            (Ended, TickEnded, Ended),
             (TickFailed, StopOutputs, TickFailed),
             (TickFailed, Drop, TickFailed),
-            (TickFailed, TickPanicked, TickFailed),
+            (TickFailed, TickEnded, TickFailed),
         ];
         for (life, event, expected) in table {
             assert_eq!(next(life, event), expected, "{life:?} + {event:?}");
             assert!(next(life, event) >= life, "{life:?} + {event:?} went back");
             let cell = EngineLife::new();
-            for step in [StopOutputs, Drop, TickPanicked] {
-                if cell.get() == life {
-                    break;
+            match life {
+                Running => {}
+                OutputsStopped => {
+                    cell.apply(StopOutputs);
                 }
-                if next(cell.get(), step) <= life {
-                    cell.apply(step);
+                Ended => {
+                    cell.apply(Drop);
+                }
+                TickFailed => {
+                    cell.apply(TickEnded);
                 }
             }
             assert_eq!(cell.get(), life);
@@ -175,15 +169,32 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::unwrap_used,
+        reason = "the real engine must start for the observer table"
+    )]
     fn only_a_running_engine_sends_and_only_an_ended_one_is_over() {
         use Life::{Ended, OutputsStopped, Running, TickFailed};
-        for (life, sends, over) in [
-            (Running, true, false),
-            (OutputsStopped, false, false),
-            (Ended, false, true),
-            (TickFailed, false, true),
+        use LifeEvent::{Drop, StopOutputs, TickEnded};
+        // One engine at a time: the same table also checks the two public observers
+        // used by the server front.
+        for (life, event, sends, over, failed) in [
+            (Running, None, true, false, false),
+            (OutputsStopped, Some(StopOutputs), false, false, false),
+            (Ended, Some(Drop), false, true, false),
+            (TickFailed, Some(TickEnded), false, true, true),
         ] {
             assert_eq!((life.sends(), life.over()), (sends, over), "{life:?}");
+            let (engine, sender) = Engine::start(Universes::ONE).unwrap();
+            if let Some(event) = event {
+                engine.shared.life.apply(event);
+            }
+            assert_eq!(engine.shared.life.get(), life);
+            assert_eq!(
+                (engine.tick_failed(), sender.tick_failed()),
+                (failed, failed),
+                "{life:?}"
+            );
         }
     }
 
