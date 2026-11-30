@@ -10,31 +10,41 @@ import { recordPath } from "./verify.mjs";
 
 const script = join(import.meta.dirname, "verify-run.mjs");
 const fakes = {
-  cargo: `console.log(JSON.stringify({ packages: [] }));`,
+  cargo: `console.log(JSON.stringify({ packages: [{
+    name: "thing", manifest_path: require("node:path").join(process.cwd(), "crates/thing/Cargo.toml"), dependencies: []
+  }] }));`,
   // npm ci makes node_modules; a suite exits with what its gate (a fifo the test writes) or FAKE_SUITE says
   npm: `const fs = require("node:fs");
 const [command] = process.argv.slice(2);
 if (command === "ci") fs.mkdirSync("node_modules", { recursive: true });
 else process.exit(Number(process.env.FAKE_GATE ? fs.readFileSync(process.env.FAKE_GATE, "utf8") : process.env.FAKE_SUITE));`,
-  // the mutants job: every call logged, its result FAKE_MISSED missed mutants
+  // the mutants job: every call logged; FAKE_MUTANTS selects the cargo-mutants result
   gh: `const fs = require("node:fs");
 const args = process.argv.slice(2);
 fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(args) + "\\n");
 if (args[0] === "workflow") console.log("https://github.com/o/r/actions/runs/7");
 if (args[1] === "download") {
   const out = args[args.indexOf("--dir") + 1];
-  const missed = Number(process.env.FAKE_MISSED);
-  const mutant = { file: "scripts/a.mjs", span: { start: { line: 1 } }, name: "scripts/a.mjs: replace a" };
+  const result = process.env.FAKE_MUTANTS || "caught";
+  const missed = Number(process.env.FAKE_MISSED || (result === "missed" ? 1 : 0));
+  const timeout = result === "timeout" ? 1 : 0;
+  const mutant = { file: "crates/thing/src/lib.rs", span: { start: { line: 1 } }, name: "crates/thing/src/lib.rs: replace a" };
   fs.mkdirSync(out + "/mutants.out", { recursive: true });
-  fs.writeFileSync(out + "/exit", missed ? "2" : "0");
-  fs.writeFileSync(out + "/mutants.out/outcomes.json", JSON.stringify({ caught: 1, missed, timeout: 0, unviable: 0,
-    outcomes: Array.from({ length: missed }, () => ({ summary: "MissedMutant", scenario: { Mutant: mutant } })) }));
+  fs.writeFileSync(out + "/exit", timeout ? "3" : missed || result === "missing" ? "2" : "0");
+  if (!["none", "missing"].includes(result)) fs.writeFileSync(out + "/mutants.out/outcomes.json", JSON.stringify({
+    caught: timeout ? 0 : 1, missed, timeout, unviable: 0,
+    outcomes: [
+      ...Array.from({ length: missed }, () => ({ summary: "MissedMutant", scenario: { Mutant: mutant } })),
+      ...Array.from({ length: timeout }, () => ({ summary: "Timeout", scenario: { Mutant: mutant } })),
+    ],
+  }));
 }`,
 };
 
 /** origin, its main checkout and the worktree wip-x on wip/x, two commits past main. */
-function world() {
+function world(changed = "a.mjs") {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "verify-run-")));
+  writeFileSync(join(root, "package.json"), '{"type":"commonjs"}\n');
   const bin = join(root, "bin");
   mkdirSync(bin);
   for (const [name, body] of Object.entries(fakes)) {
@@ -52,15 +62,20 @@ function world() {
   const wip = join(root, "wip-x");
   git(root, "init", "-q", "--bare", "-b", "main", "origin.git");
   git(root, "clone", "-q", "origin.git", "main");
-  writeFileSync(join(main, "package.json"), JSON.stringify({ scripts: { test: "npm run test:checks" } }));
+  writeFileSync(join(main, "package.json"), JSON.stringify({ scripts: { test: "npm run test:checks", "test:rust": "cargo test --workspace" } }));
   writeFileSync(join(main, "package-lock.json"), "{}");
   writeFileSync(join(main, ".gitignore"), "node_modules\n");
+  mkdirSync(join(main, "crates/thing/src"), { recursive: true });
+  writeFileSync(join(main, "crates/thing/Cargo.toml"), "[package]\nname = \"thing\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+  writeFileSync(join(main, "crates/thing/src/lib.rs"), "pub fn a() -> u8 { 1 }\n");
   git(main, "add", ".");
   git(main, "commit", "-q", "-m", "main");
   git(main, "push", "-q", "origin", "main");
   git(main, "worktree", "add", "-q", "-b", "wip/x", wip, "origin/main");
   for (const line of ["a", "b"]) {
-    writeFileSync(join(wip, "a.mjs"), `${line}\n`, { flag: "a" });
+    const file = join(wip, changed);
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(file, `${line}\n`, { flag: "a" });
     git(wip, "add", ".");
     git(wip, "commit", "-q", "-m", line);
   }
@@ -101,23 +116,32 @@ const stale = (w) => {
   writeFileSync(w.record, JSON.stringify({ tree: "stale" }));
 };
 
-// [run, its env, its flags, exit status, recorded]
+// [run, changed file, its env, its flags, exit status, recorded, packages run instead of the diff]
 const runCases = [
-  ["every suite passed, no mutant missed", {}, ["--mutants"], 0, true],
-  ["a suite failed", { FAKE_SUITE: "1" }, ["--mutants"], 1, false],
-  ["a mutant missed", { FAKE_MISSED: "1" }, ["--mutants"], 1, false],
-  ["every suite passed, without --mutants", {}, [], 0, false],
-  ["a suite failed, without --mutants", { FAKE_SUITE: "1" }, [], 1, false],
+  ["every suite passed, no mutant missed", "a.mjs", {}, ["--mutants"], 0, true, null],
+  ["a test-only diff runs its owning package", "crates/thing/tests/a.rs", {}, ["--mutants"], 0, true, "thing"],
+  ["a none result fails a test-only diff", "crates/thing/tests/a.rs", { FAKE_MUTANTS: "none" }, ["--mutants"], 1, false, "thing"],
+  ["a timeout fails", "a.mjs", { FAKE_MUTANTS: "timeout" }, ["--mutants"], 1, false, null],
+  ["missing outcomes fail", "crates/thing/tests/a.rs", { FAKE_MUTANTS: "missing" }, ["--mutants"], 1, false, "thing"],
+  ["a suite failed", "a.mjs", { FAKE_SUITE: "1" }, ["--mutants"], 1, false, null],
+  ["a mutant missed", "a.mjs", { FAKE_MISSED: "1" }, ["--mutants"], 1, false, null],
+  ["every suite passed, without --mutants", "a.mjs", {}, [], 0, false, null],
+  ["a suite failed, without --mutants", "a.mjs", { FAKE_SUITE: "1" }, [], 1, false, null],
 ];
-for (const [name, more, flags, status, recorded] of runCases) {
+for (const [name, changed, more, flags, status, recorded, packages] of runCases) {
   test(`verify run: ${name}: exit ${status}, ${recorded ? "records its tree" : "no record, an older one removed"}`, async () => {
-    const w = world();
+    const w = world(changed);
     try {
       stale(w);
       const ran = await w.verify(more, flags);
       assert.equal(ran.status, status, ran.out);
       assert.equal(existsSync(w.record), recorded, ran.out);
       if (recorded) assert.equal(JSON.parse(readFileSync(w.record, "utf8")).commit, w.commit);
+      if (flags.includes("--mutants")) {
+        const started = w.gh().find((args) => args[0] === "workflow");
+        assert.equal(started.at(-2) === "-f" && started.at(-1).startsWith("packages="), packages !== null, ran.out);
+        if (packages !== null) assert.equal(started.at(-1), `packages=${packages}`, ran.out);
+      }
     } finally {
       rmSync(w.root, { recursive: true, force: true });
     }

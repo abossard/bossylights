@@ -35,6 +35,29 @@ export function reachOf(files, crates) {
 }
 
 /**
+ * The mutation evidence a diff needs, and the packages to run instead of `--in-diff` for a test-only Rust diff.
+ * A test-owned file is below a Cargo package's `tests/` or is named `tests.rs`; fixtures there count too.
+ */
+export function mutantsPlan(files, crates) {
+  const owner = (file) => crates
+    .filter((crate) => crate.dir === "" || file === crate.dir || file.startsWith(`${crate.dir}/`))
+    .sort((a, b) => b.dir.length - a.dir.length)[0]?.name;
+  const owned = files.map((file) => ({ file, package: owner(file) }));
+  const test = ({ file, package: name }) => {
+    if (!name) return false;
+    const dir = crates.find((crate) => crate.name === name).dir;
+    const relative = dir ? file.slice(dir.length + 1) : file;
+    return /(^|\/)tests(?:\/|\.rs$)/.test(relative);
+  };
+  const tests = owned.filter(test);
+  const sources = owned.filter(({ file }) => file.endsWith(".rs")).filter((entry) => !test(entry));
+  if (tests.length === 0 && sources.length === 0) return { rust: false, packages: [] };
+  if (sources.length > 0) return { rust: true, packages: [] };
+  const owners = tests.map(({ package: name }) => name);
+  return { rust: true, packages: owners.every(Boolean) ? [...new Set(owners)] : [] };
+}
+
+/**
  * The cargo commands of the test:rust script, narrowed to `crates`: --workspace becomes -p of each, a -p list keeps the
  * reached ones (none left: the command goes), any other command stays. [[program, ...args]].
  */
@@ -139,18 +162,26 @@ export function mutantsSummary({ caught, missed, timeout, unviable, outcomes }) 
 }
 
 // What the mutants job on GitHub's machine left (#340): cargo-mutants' exit code (null when the job left no
-// result), its outcomes (or none), and the run's address. Exit 0 with no outcomes file means it found nothing to
-// mutate. counts: caught, missed, timeout, unviable, or null when it did not run through.
-export function mutantsReport({ status, outcomes, run }) {
+// result), its outcomes (or none), whether the diff changed Rust or its test files, and the run's address. Exit 0 with no outcomes
+// file is an accepted "none" only without changed Rust. counts: caught, missed, timeout, unviable, or null when it
+// did not run through.
+export function mutantsReport({ status, outcomes, rust = true, run }) {
   const RAN = [0, 2, 3]; // exit codes of cargo-mutants: 0 all caught, 2 missed, 3 timeout
-  const fail = (why) => ({ ok: false, text: `mutants: ${why}: ${run}`, counts: null });
+  const fail = (why, counts = null) => ({ ok: false, text: `mutants: ${why}: ${run}`, counts });
   if (status === null) return fail("the job left no result");
   if (!RAN.includes(status)) return fail(`cargo mutants failed (exit ${status})`);
   if (outcomes) {
     const { caught, missed, timeout, unviable } = outcomes;
-    return { ok: true, text: `${mutantsSummary(outcomes)}\n  run     ${run}`, counts: { caught, missed, timeout, unviable } };
+    const counts = { caught, missed, timeout, unviable };
+    const none = caught + missed + timeout + unviable === 0;
+    if (none) {
+      if (rust || status !== 0) return fail(status === 0 ? "none in a Rust diff" : `none (cargo mutants exit ${status})`, counts);
+      return { ok: true, text: `mutants: none in this diff\n  run     ${run}`, counts };
+    }
+    const report = { ok: status !== 3 && timeout === 0, text: `${mutantsSummary(outcomes)}\n  run     ${run}`, counts };
+    return report;
   }
-  if (status === 0) return { ok: true, text: `mutants: none in this diff\n  run     ${run}`, counts: { caught: 0, missed: 0, timeout: 0, unviable: 0 } };
+  if (status === 0 && !rust) return { ok: true, text: `mutants: none in this diff\n  run     ${run}`, counts: { caught: 0, missed: 0, timeout: 0, unviable: 0 } };
   return fail(`no outcomes file (cargo mutants exit ${status})`);
 }
 
@@ -162,14 +193,15 @@ export function runOf(printed) {
 
 /**
  * The record of a passed run, which `npm run land` trusts for the same tree, or why there is none.
- * Only a run where every suite passed and mutants ran on the diff with none missed records.
+ * Only a run where every suite passed and required mutants ran with no missed or timed-out outcome records.
  * results: [{ suite, ok }], left: what the run left to CI. mutants: what mutantsReport gave, or null when --mutants was not asked.
  */
 export function recordOf({ commit, tree, base, results, left, mutants }) {
   if (results.length === 0 || results.some((r) => !r.ok)) return { record: null, why: "a suite failed" };
   if (!mutants) return { record: null, why: "mutants did not run: verify with --mutants" };
+  if (mutants.counts?.missed > 0) return { record: null, why: `${mutants.counts.missed} mutant(s) missed: kill each, or pin it where it lives with why (#[mutants::skip], .cargo/mutants.toml)` };
+  if (mutants.counts?.timeout > 0) return { record: null, why: `${mutants.counts.timeout} mutant(s) timed out: rerun until every outcome is conclusive` };
   if (!mutants.ok) return { record: null, why: "mutants did not run through" };
-  if (mutants.counts.missed > 0) return { record: null, why: `${mutants.counts.missed} mutant(s) missed: kill each, or pin it where it lives with why (#[mutants::skip], .cargo/mutants.toml)` };
   return { record: { tree, commit, base, suites: results.map((r) => r.suite), left, mutants: mutants.counts }, why: null };
 }
 

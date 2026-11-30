@@ -9,7 +9,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { logPath, mutantsReport, parseArgs, reachOf, readsOf, recordOf, recordPath, recordStep, runOf, stepsOf, testSummary } from "./verify.mjs";
+import { logPath, mutantsPlan, mutantsReport, parseArgs, reachOf, readsOf, recordOf, recordPath, recordStep, runOf, stepsOf, testSummary } from "./verify.mjs";
 import { running, stopLeftovers } from "./verify-leftovers.mjs";
 
 const run = (command, args, cwd, options = {}) =>
@@ -71,13 +71,16 @@ try {
     return { name: p.name, dir: crateDir, deps: p.dependencies.filter((d) => d.path).map((d) => d.name), reads: readsOf(crateDir, sources) };
   });
   const reach = reachOf(files, crates);
+  const mutations = mutantsPlan(files, crates);
   const plan = stepsOf(reach, JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).scripts, crates.map((c) => c.name));
   let job = null; // the mutants run on GitHub, started before the suites so both run at once
   if (args.mutants) {
     if (gh("api", `repos/{owner}/{repo}/commits/${commit}`, "--silent").status !== 0) throw new Error(`${commit.slice(0, 7)} is not on GitHub: push it, its mutants run there`);
     const fork = git("rev-parse", base).stdout.trim();
     // main's version of the workflow: a branch cannot change how it is checked
-    const started = gh("workflow", "run", "mutants-diff.yml", "--ref", "main", "-f", `commit=${commit}`, "-f", `base=${fork}`);
+    const inputs = ["workflow", "run", "mutants-diff.yml", "--ref", "main", "-f", `commit=${commit}`, "-f", `base=${fork}`];
+    if (mutations.packages.length) inputs.push("-f", `packages=${mutations.packages.join(",")}`);
+    const started = gh(...inputs);
     if (started.status !== 0) throw new Error(`gh workflow run failed: ${firstLine(started)}`);
     job = runOf(`${started.stdout}\n${started.stderr}`);
     if (!job) throw new Error(`gh workflow run printed no run: ${firstLine(started)}`);
@@ -106,7 +109,7 @@ try {
     const got = gh("run", "download", job.id, "--name", "mutants", "--dir", out).status === 0 && existsSync(join(out, "exit"));
     const file = join(out, "mutants.out", "outcomes.json");
     const status = got ? Number(readFileSync(join(out, "exit"), "utf8").trim()) : null;
-    mutants = mutantsReport({ status, outcomes: got && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null, run: job.url });
+    mutants = mutantsReport({ status, outcomes: got && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null, rust: mutations.rust, run: job.url });
     console.log(mutants.text);
     if (!mutants.ok) failed = true;
   }

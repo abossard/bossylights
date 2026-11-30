@@ -12,6 +12,9 @@ on:
       base:
         description: the diff is base..commit
         required: true
+      packages:
+        description: comma-separated Cargo packages, for a test-only Rust diff
+        required: false
 
 jobs:
   mutants:
@@ -32,14 +35,22 @@ jobs:
         env:
           BASE: ${{ inputs.base }}
           COMMIT: ${{ inputs.commit }}
+          PACKAGES: ${{ inputs.packages }}
         run: |
           mkdir -p "$RUNNER_TEMP/out"
-          git diff "$BASE" "$COMMIT" > "$RUNNER_TEMP/slice.diff"
+          scope=()
+          if [ -n "$PACKAGES" ]; then
+            IFS=, read -ra packages <<< "$PACKAGES"
+            for package in "${packages[@]}"; do scope+=(--package "$package"); done
+          else
+            git diff "$BASE" "$COMMIT" > "$RUNNER_TEMP/slice.diff"
+            scope+=(--in-diff "$RUNNER_TEMP/slice.diff")
+          fi
           set +e
           sudo env "PATH=$PATH" "HOME=$HOME" "CARGO_INCREMENTAL=$CARGO_INCREMENTAL" \
             systemd-run --scope --quiet --uid="$(id -u)" --gid="$(id -g)" \
             -p MemoryMax=12G -p MemorySwapMax=0 -p OOMPolicy=continue \
-            cargo mutants --no-shuffle --in-place --in-diff "$RUNNER_TEMP/slice.diff" --output "$RUNNER_TEMP/out"
+            cargo mutants --no-shuffle --in-place "${scope[@]}" --output "$RUNNER_TEMP/out"
           echo $? > "$RUNNER_TEMP/out/exit"
       - uses: actions/upload-artifact@v4
         with:
