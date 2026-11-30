@@ -5,6 +5,7 @@
 use engine::{Looks, Patch, Sender};
 use engine_core::{ShowFile, Unopened};
 use std::fs::{self, File};
+use std::future::Future;
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -80,12 +81,13 @@ pub async fn keep(
     mut saved: Kept,
     mut patches: watch::Receiver<Kept>,
     state: watch::Sender<ShowFile>,
-    mut stopped: watch::Receiver<bool>,
+    stopped: impl Future<Output = ()>,
 ) {
+    tokio::pin!(stopped);
     loop {
         let stopping = tokio::select! {
             changed = patches.changed() => changed.is_err(),
-            _ = stopped.wait_for(|stop| *stop) => true,
+            () = &mut stopped => true,
         };
         let now = patches.borrow_and_update().clone();
         if !now.same(&saved) && state.borrow().saves() {

@@ -10,7 +10,7 @@
 //!
 //! | Route | What |
 //! |---|---|
-//! | `GET /health` | `ok` while the engine runs |
+//! | `GET /health` | `ok` while the engine runs, unavailable when its tick failed |
 //! | `GET /version` | the API version, as text: a client checks it before it talks |
 //! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures` in, JSON replies out |
 //!
@@ -35,7 +35,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use engine::{
     Begun, ChannelLevel, Command, Engine, Grouped, Hand, Looks, Patch, Patched, Project,
-    ProjectOutput, ProjectView, Refusal, SavedLook, Sender, Snapshot,
+    ProjectOutput, ProjectView, Refusal, SavedLook, Sender, Snapshot, TickFailed,
 };
 use engine_core::{HeldLight, ShowFile, Text};
 use library::Shelf;
@@ -50,6 +50,57 @@ use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore, mpsc, watch};
 use tokio::time::MissedTickBehavior;
 use wire::{API_VERSION, Library, OutputRow, Reply, Request};
 
+/// The engine server's admission state. Effects are performed at the API edge, not
+/// by this transition calculation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ServerState {
+    Running,
+    Stopping,
+    TickFailed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ServerEvent {
+    Stop,
+    TickFailed,
+}
+
+impl ServerState {
+    const fn next(self, event: ServerEvent) -> Self {
+        match (self, event) {
+            (Self::Running, ServerEvent::Stop) => Self::Stopping,
+            (Self::Running, ServerEvent::TickFailed)
+            | (Self::Stopping, ServerEvent::TickFailed) => Self::TickFailed,
+            (Self::Stopping, ServerEvent::Stop)
+            | (Self::TickFailed, ServerEvent::Stop | ServerEvent::TickFailed) => self,
+        }
+    }
+
+    const fn is_running(self) -> bool {
+        matches!(self, Self::Running)
+    }
+
+    const fn reply(self) -> Reply<'static> {
+        match self {
+            Self::Running | Self::TickFailed => Reply::Failed,
+            Self::Stopping => Reply::Stopping,
+        }
+    }
+
+    const fn health(self) -> (StatusCode, &'static str) {
+        match self {
+            Self::Running => (StatusCode::OK, "ok"),
+            Self::Stopping => (StatusCode::SERVICE_UNAVAILABLE, "stopping"),
+            Self::TickFailed => (StatusCode::SERVICE_UNAVAILABLE, "tick failed"),
+        }
+    }
+
+    #[cfg(test)]
+    const fn exits_nonzero(self) -> bool {
+        matches!(self, Self::TickFailed)
+    }
+}
+
 /// Serves the API on `listener` until a client sends `Stop`. Then every connection is
 /// closed, the last change is saved, and this returns the engine: the caller reports and
 /// drops it. The fixture library is read from `fixtures` while the engine runs. The patch
@@ -61,7 +112,7 @@ pub async fn serve(
     fixtures: Option<PathBuf>,
     show: Option<PathBuf>,
 ) -> io::Result<Engine> {
-    let (stop, mut stopped) = watch::channel(false);
+    let (state, _) = watch::channel(ServerState::Running);
     let shelf = library::start(fixtures);
     let opened = show
         .as_deref()
@@ -70,30 +121,26 @@ pub async fn serve(
     let (moments, taken) = mpsc::unbounded_channel();
     let saved = show::Kept::of(&sender);
     let (patch, _) = watch::channel(saved.clone());
-    let keeper = show.filter(|_| opened.saves()).map(|path| {
-        tokio::spawn(show::keep(
-            path,
-            saved,
-            patch.subscribe(),
-            kept,
-            stop.subscribe(),
-        ))
-    });
+    let patch_updates = patch.subscribe();
     let mut health = health::Reader::new(engine.readings());
     let first = Moment::of(&sender);
     // A snapshot of a wake after every command queued so far: taken under `first`.
     let requested_at = Instant::now();
-    let snapshot = engine.fresh().map_err(io::Error::other)?;
+    let snapshot = {
+        #[cfg(debug_assertions)]
+        if std::env::var_os("BOSSYLIGHTS_TEST_TICK_UNWIND").is_some() {
+            engine.latest().clone()
+        } else {
+            engine.fresh().map_err(io::Error::other)?.clone()
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            engine.fresh().map_err(io::Error::other)?.clone()
+        }
+    };
     health.observe(|output, sample| snapshot.health_sample(output, sample));
     let published = health.publish();
-    let picture = Picture::of(
-        snapshot.clone(),
-        requested_at,
-        &first,
-        &shelf,
-        &shown,
-        published,
-    );
+    let picture = Picture::of(snapshot, requested_at, &first, &shelf, &shown, published);
     let through = Arc::clone(&first.through);
     let grabs = sender.grabs_revision();
     let front = Front {
@@ -103,7 +150,6 @@ pub async fn serve(
         show: shown,
     };
     let (painted, pictures) = watch::channel(Arc::new(picture));
-    let reader = tokio::spawn(read(engine, front, health, painted, stop.subscribe()));
     let (history, spare) = history();
     let api = Arc::new(Api {
         moments,
@@ -115,16 +161,26 @@ pub async fn serve(
         }),
         history,
         spare,
-        stop,
+        state: state.clone(),
         pictures,
         shelf,
         origins: std::env::var("BOSSYLIGHTS_ORIGINS")
             .map(|list| list.split(',').map(str::to_owned).collect())
             .unwrap_or_default(),
     });
+    let keeper = show.filter(|_| opened.saves()).map(|path| {
+        tokio::spawn(show::keep(
+            path,
+            saved,
+            patch_updates,
+            kept,
+            terminal(state.subscribe()),
+        ))
+    });
+    let reader = tokio::spawn(read(engine, front, health, painted, Arc::clone(&api)));
     let any = || [(ACCESS_CONTROL_ALLOW_ORIGIN, "*")];
     let routes = Router::new()
-        .route("/health", get(move || async move { (any(), "ok") }))
+        .route("/health", get(engine_health))
         .route(
             "/version",
             get(move || async move { (any(), API_VERSION.to_string()) }),
@@ -132,16 +188,21 @@ pub async fn serve(
         .route("/api", get(connect))
         .with_state(Arc::clone(&api));
     let served = axum::serve(listener, routes)
-        .with_graceful_shutdown(async move {
-            let _ = stopped.wait_for(|stop| *stop).await;
-        })
+        .with_graceful_shutdown(terminal(state.subscribe()))
         .await;
     api.stopping().await;
     if let Some(keeper) = keeper {
         keeper.await.map_err(io::Error::other)?;
     }
-    let engine = reader.await.map_err(io::Error::other)?;
+    let engine = reader
+        .await
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)?;
     served.map(|()| engine)
+}
+
+async fn terminal(mut state: watch::Receiver<ServerState>) {
+    let _ = state.wait_for(|state| !state.is_running()).await;
 }
 
 struct Api {
@@ -160,8 +221,8 @@ struct Api {
     moments: mpsc::UnboundedSender<Moment>,
     /// The front's patch and looks after the last command, for the show file.
     patch: watch::Sender<show::Kept>,
-    /// Turns true once, on `Stop`. Every connection and the server watch it.
-    stop: watch::Sender<bool>,
+    /// One state for admission, shutdown and the process result.
+    state: watch::Sender<ServerState>,
     /// The newest frame and its output health, shared by every connection.
     pictures: watch::Receiver<Arc<Picture>>,
     /// The fixture library, once it is read.
@@ -317,17 +378,32 @@ async fn read(
     mut front: Front,
     mut health: health::Reader,
     painted: watch::Sender<Arc<Picture>>,
-    mut stopped: watch::Receiver<bool>,
-) -> Engine {
+    api: Arc<Api>,
+) -> Result<Engine, TickFailed> {
     let mut poll = tokio::time::interval(engine::BEAT / 2);
     poll.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut observed_frame = painted.borrow().snapshot.frame();
     let mut requested_at = painted.borrow().requested_at;
     let mut next_request = Instant::now();
     loop {
+        if engine.tick_failed() {
+            api.tick_failed().await;
+            return Err(TickFailed);
+        }
         tokio::select! {
-            _ = stopped.wait_for(|stop| *stop) => return engine,
+            _ = terminal(api.state.subscribe()) => {
+                return if engine.tick_failed() {
+                    api.tick_failed().await;
+                    Err(TickFailed)
+                } else {
+                    Ok(engine)
+                };
+            },
             _ = poll.tick() => {
+                if engine.tick_failed() {
+                    api.tick_failed().await;
+                    return Err(TickFailed);
+                }
                 let poll_started = Instant::now();
                 let snapshot = engine.latest();
                 let frame = snapshot.frame();
@@ -361,11 +437,19 @@ const ORIGINS: [&str; 3] = [
     "http://127.0.0.1:5174",  // the UI in a browser, `npm run ui`
 ];
 
+async fn engine_health(State(api): State<Arc<Api>>) -> Response {
+    let (status, body) = api.server_state().await.health();
+    (status, [(ACCESS_CONTROL_ALLOW_ORIGIN, "*")], body).into_response()
+}
+
 async fn connect(
     headers: HeaderMap,
     socket: WebSocketUpgrade,
     State(api): State<Arc<Api>>,
 ) -> Response {
+    if !api.server_state().await.is_running() {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
     match headers.get(ORIGIN) {
         Some(origin)
             if !ORIGINS.iter().any(|allowed| origin == allowed)
@@ -419,7 +503,6 @@ async fn talk(mut socket: WebSocket, api: Arc<Api>) {
     let mut pictures = api.pictures.clone();
     // What a subscribed connection sent last.
     let mut subscription: Option<Subscription> = None;
-    let mut stopped = api.stop.subscribe();
     let (jobs, mut results) = worker(Arc::clone(&api), hand);
     let mut waiting: VecDeque<Slot> = VecDeque::with_capacity(WAITING);
     loop {
@@ -447,7 +530,11 @@ async fn talk(mut socket: WebSocket, api: Arc<Api>) {
             continue;
         }
         tokio::select! {
-            () = async { let _ = stopped.wait_for(|stop| *stop).await; } => {
+            _ = terminal(api.state.subscribe()) => {
+                if api.server_state().await == ServerState::TickFailed {
+                    let _ = socket.send(Message::Close(None)).await;
+                    return;
+                }
                 // Every request read gets its reply, then the connection closes.
                 while let Some(slot) = waiting.pop_front() {
                     let reply = match slot {
@@ -538,17 +625,20 @@ async fn take(
             reason: Refusal::NotACommand,
         }));
     };
+    if let Some(state) = api.ending().await {
+        return Slot::Ready(json(&state.reply()));
+    }
     match request {
         Request::Send { command } if !is_edit(&command) => {
             Slot::Ready(json(&replied(send(api, command, hand).await)))
         }
         Request::Send { command } => match jobs.send(command) {
             Ok(()) => Slot::Working,
-            Err(_) => Slot::Ready(json(&Reply::Stopping)), // the worker ends only as the server stops
+            Err(_) => Slot::Ready(json(&api.end_reply("a command worker").await)),
         },
         Request::Stop => {
             api.stopping().await;
-            Slot::Ready(json(&Reply::Stopping))
+            Slot::Ready(json(&api.state.borrow().reply()))
         }
         Request::Query => Slot::Later(Later::Query),
         Request::Subscribe => Slot::Later(Later::Subscribe),
@@ -778,6 +868,9 @@ fn reserve(history: &Arc<Semaphore>, bytes: usize) -> Result<OwnedSemaphorePermi
 /// under it: every other client is answered meanwhile. So is a device it needs opened.
 /// The answer when it is taken, `Stopping` when the engine stops first: nothing changed.
 async fn send(api: &Arc<Api>, command: Command, hand: Hand) -> Result<Reply<'static>, Refusal> {
+    if let Some(end) = api.ending().await {
+        return Ok(end.reply());
+    }
     let shelf = Arc::clone(&api.shelf.borrow());
     let mut credit = None;
     let begun = if is_edit(&command) {
@@ -788,28 +881,30 @@ async fn send(api: &Arc<Api>, command: Command, hand: Hand) -> Result<Reply<'sta
             sender.begin_as(hand, command, shelf.fixtures())
         })
         .await
-        .map_or(Edited::Stopped, Edited::from_result)
+        .map_or_else(Edited::Stopped, Edited::from_result)
     };
     match begun {
-        Edited::Stopped => Ok(Reply::Stopping),
+        Edited::Stopped(end) => Ok(end.reply()),
         Edited::Failed => Ok(failed(api, "an edit")),
         Edited::Begun(begun) => match *begun {
             Begun::Opening(opening) => {
                 let opener = Arc::clone(api);
-                let mut stopped = api.stop.subscribe();
+                let stopped_api = Arc::clone(api);
                 // Keep the opener through the handoff. A busy blocking pool cannot
                 // put another job between publication and delivery of the device.
                 let worker = tokio::task::spawn_blocking(move || {
                     let opened = opening.open();
                     let publish =
                         opener.changing(&mut credit, |sender| sender.publish_output(opened));
-                    let Some(result) = tokio::runtime::Handle::current().block_on(publish) else {
-                        return Ok(Reply::Stopping);
+                    let result = match tokio::runtime::Handle::current().block_on(publish) {
+                        Ok(result) => result,
+                        Err(end) => return Ok(end.reply()),
                     };
                     if let Some(handoff) = result?
                         && !handoff.wait()
                     {
-                        return Ok(Reply::Stopping);
+                        return Ok(tokio::runtime::Handle::current()
+                            .block_on(opener.end_reply("an output handoff")));
                     }
                     Ok(Reply::Accepted)
                 });
@@ -817,7 +912,9 @@ async fn send(api: &Arc<Api>, command: Command, hand: Hand) -> Result<Reply<'sta
                 // the old device. The worker finishes cleanup when the driver returns.
                 tokio::select! {
                     biased;
-                    _ = stopped.wait_for(|stop| *stop) => Ok(Reply::Stopping),
+                    _ = terminal(api.state.subscribe()) => {
+                        Ok(stopped_api.end_reply("an output open").await)
+                    }
                     answer = worker => answer.unwrap_or_else(|_| Ok(failed(api, "a device open"))),
                 }
             }
@@ -834,8 +931,8 @@ async fn send(api: &Arc<Api>, command: Command, hand: Hand) -> Result<Reply<'sta
 enum Edited {
     Begun(Box<Begun>),
     Refused(Refusal),
-    /// The engine stopped first: nothing changed.
-    Stopped,
+    /// The engine ended first: nothing changed.
+    Stopped(ServerState),
     /// The work panicked. The picture says what is live.
     Failed,
 }
@@ -852,8 +949,10 @@ impl Edited {
 /// `Failed`, told on the process's error output, or `Stopping` once the engine stops:
 /// then a cancelled task is no fault.
 fn failed(api: &Api, work: &str) -> Reply<'static> {
-    if *api.stop.borrow() {
-        return Reply::Stopping;
+    match *api.state.borrow() {
+        ServerState::Running => {}
+        ServerState::Stopping => return Reply::Stopping,
+        ServerState::TickFailed => return Reply::Failed,
     }
     eprintln!("{}", report_line::failed(work));
     Reply::Failed
@@ -875,8 +974,12 @@ async fn edit(
         // Refusal and stop can both end the wait while the engine clock is held.
         let base = loop {
             let front = api.sender.lock().await;
-            if *api.stop.borrow() {
-                return Edited::Stopped;
+            if front.sender.tick_failed() {
+                api.observe_locked(&front, ServerEvent::TickFailed);
+                return Edited::Stopped(ServerState::TickFailed);
+            }
+            if let Some(state) = api.ending_locked(&front) {
+                return Edited::Stopped(state);
             }
             if !matches!(
                 command,
@@ -921,18 +1024,18 @@ async fn edit(
                 let admitted = api
                     .changing(&mut credit, |sender| sender.admit_as(hand, prepared))
                     .await;
-                if matches!(admitted, Some(Ok(Begun::Opening(_)))) {
+                if matches!(admitted, Ok(Ok(Begun::Opening(_)))) {
                     // The pending open has no visible change yet. Keep its place
                     // in history until the device is ready and finish publishes it.
                     *opening_credit = credit;
                 }
-                admitted.map_or(Edited::Stopped, Edited::from_result)
+                admitted.map_or_else(Edited::Stopped, Edited::from_result)
             }
-            // refused before the engine stops, or answered `Stopping` as an admitted one is
-            Ok(Err(reason)) if !*api.stop.borrow() => Edited::Refused(reason),
-            Ok(Err(_)) => Edited::Stopped,
-            Err(_) if *api.stop.borrow() => Edited::Stopped, // cancelled: the engine stops
-            Err(_) => Edited::Failed,
+            Ok(Err(reason)) => api
+                .ending()
+                .await
+                .map_or(Edited::Refused(reason), Edited::Stopped),
+            Err(_) => api.ending().await.map_or(Edited::Failed, Edited::Stopped),
         };
         if !matches!(begun, Edited::Refused(Refusal::Stale)) {
             break;
@@ -947,38 +1050,90 @@ impl Api {
     /// `credit` until a snapshot passes it. A press that changes what the grabs hold is a
     /// moment of its own ([`Press`]): its held lights are up to one per light. The show file
     /// hears only of a change of the patch or the looks: a refusal or a press saves
-    /// nothing. `None` once the engine stops ([`Api::stopping`]): nothing changes then,
+    /// nothing. An end state once the engine stops ([`Api::stopping`]): nothing changes then,
     /// so no change comes after the last save.
     async fn changing<T>(
         &self,
         credit: &mut Option<OwnedSemaphorePermit>,
         change: impl FnOnce(&mut Sender) -> T,
-    ) -> Option<T> {
+    ) -> Result<T, ServerState> {
         let mut publisher = self.sender.lock().await;
-        if *self.stop.borrow() {
-            return None;
+        if let Some(end) = self.ending_locked(&publisher) {
+            return Err(end);
         }
-        let publisher = &mut *publisher;
-        let sender = &mut publisher.sender;
-        let before = sender.project_for_snapshot();
-        let changed = change(sender);
-        let edited = self.patch.send_if_modified(|kept| kept.follow(sender));
-        let outputs = !before.same_outputs(&sender.project_for_snapshot());
-        let holds = sender.grabs_revision() != publisher.grabs;
+        let before = publisher.sender.project_for_snapshot();
+        let changed = change(&mut publisher.sender);
+        if let Some(end) = self.ending_locked(&publisher) {
+            return Err(end);
+        }
+        let edited = self
+            .patch
+            .send_if_modified(|kept| kept.follow(&publisher.sender));
+        let outputs = !before.same_outputs(&publisher.sender.project_for_snapshot());
+        let holds = publisher.sender.grabs_revision() != publisher.grabs;
         if edited || outputs || holds {
-            sender.revise();
-            let mut moment = Moment::of(sender);
+            publisher.sender.revise();
+            let mut moment = Moment::of(&publisher.sender);
             moment.credit = credit.take();
             debug_assert!(moment.credit.is_some(), "every moment is paid");
             publisher.through = Arc::clone(&moment.through);
-            publisher.grabs = sender.grabs_revision();
+            publisher.grabs = publisher.sender.grabs_revision();
             // The reader is gone only once the server stops.
             let _ = self.moments.send(moment);
         } else {
-            let sent = sender.sent();
+            let sent = publisher.sender.sent();
             publisher.through.store(sent, Ordering::Release);
         }
-        Some(changed)
+        Ok(changed)
+    }
+
+    fn observe_locked(&self, publisher: &Publisher, event: ServerEvent) -> ServerState {
+        let current = *self.state.borrow();
+        let next = current.next(event);
+        debug_assert!(
+            publisher.sender.tick_failed() || event != ServerEvent::TickFailed,
+            "a tick failure is observed from the engine's life"
+        );
+        self.state.send_replace(next);
+        next
+    }
+
+    fn ending_locked(&self, publisher: &Publisher) -> Option<ServerState> {
+        let state = if publisher.sender.tick_failed() {
+            self.observe_locked(publisher, ServerEvent::TickFailed)
+        } else {
+            *self.state.borrow()
+        };
+        (!state.is_running()).then_some(state)
+    }
+
+    async fn server_state(&self) -> ServerState {
+        let publisher = self.sender.lock().await;
+        if let Some(end) = self.ending_locked(&publisher) {
+            end
+        } else {
+            ServerState::Running
+        }
+    }
+
+    async fn tick_failed(&self) -> bool {
+        let publisher = self.sender.lock().await;
+        let failed = publisher.sender.tick_failed();
+        if failed {
+            self.observe_locked(&publisher, ServerEvent::TickFailed);
+        }
+        failed
+    }
+
+    async fn ending(&self) -> Option<ServerState> {
+        let publisher = self.sender.lock().await;
+        self.ending_locked(&publisher)
+    }
+
+    async fn end_reply(&self, work: &str) -> Reply<'static> {
+        self.ending()
+            .await
+            .map_or_else(|| failed(self, work), ServerState::reply)
     }
 
     /// A new hand, for one connection.
@@ -998,10 +1153,17 @@ impl Api {
 
     /// Stops the engine: under the front, so every change admitted before is one the
     /// last save has, and none is admitted after.
-    async fn stopping(&self) {
-        let front = self.sender.lock().await;
-        front.sender.stop_outputs();
-        self.stop.send_replace(true);
+    async fn stopping(&self) -> ServerState {
+        let publisher = self.sender.lock().await;
+        if publisher.sender.tick_failed() {
+            return self.observe_locked(&publisher, ServerEvent::TickFailed);
+        }
+        publisher.sender.stop_outputs();
+        if publisher.sender.tick_failed() {
+            self.observe_locked(&publisher, ServerEvent::TickFailed)
+        } else {
+            self.observe_locked(&publisher, ServerEvent::Stop)
+        }
     }
 }
 
@@ -1211,6 +1373,49 @@ mod tests {
     /// The test definition of a Generic RGB, read when the test is built.
     const GENERIC_RGB: &[u8] =
         include_bytes!("../../fixture-library/tests/definitions/Generic-Generic-RGB.qxf");
+
+    #[test]
+    fn every_server_state_and_event_has_one_next_state() {
+        use ServerEvent::{Stop, TickFailed};
+        use ServerState::{Running, Stopping, TickFailed as Failed};
+        let cases = [
+            (Running, Stop, Stopping),
+            (Running, TickFailed, Failed),
+            (Stopping, Stop, Stopping),
+            (Stopping, TickFailed, Failed),
+            (Failed, Stop, Failed),
+            (Failed, TickFailed, Failed),
+        ];
+        for (state, event, expected) in cases {
+            assert_eq!(state.next(event), expected, "{state:?} + {event:?}");
+        }
+    }
+
+    #[test]
+    fn each_server_state_has_one_health_and_process_result() {
+        let cases = [
+            (ServerState::Running, StatusCode::OK, "ok", false, true),
+            (
+                ServerState::Stopping,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "stopping",
+                false,
+                false,
+            ),
+            (
+                ServerState::TickFailed,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "tick failed",
+                true,
+                false,
+            ),
+        ];
+        for (state, status, body, nonzero, running) in cases {
+            assert_eq!(state.health(), (status, body), "{state:?}");
+            assert_eq!(state.exits_nonzero(), nonzero, "{state:?}");
+            assert_eq!(state.is_running(), running, "{state:?}");
+        }
+    }
 
     /// Look `look` saved as fixture 1 in `colour`.
     fn step(look: u16, colour: Rgb) -> Command {
@@ -1603,7 +1808,7 @@ mod tests {
             spare,
             moments,
             patch: watch::channel(saved).0,
-            stop: watch::channel(false).0,
+            state: watch::channel(ServerState::Running).0,
             pictures: watch::channel(Arc::new(picture)).1,
             shelf: shelf.clone(),
         };
@@ -1869,33 +2074,69 @@ mod tests {
     /// goes to the connection's worker.
     #[tokio::test]
     async fn a_press_is_answered_at_once_and_an_edit_goes_to_the_worker() {
-        let (_engine, _wakes, api, _front) = desk(1, &[], []);
-        let (jobs, mut worker) = mpsc::unbounded_channel();
-        let edit = Command::RemoveGroup {
-            name: Text::new("front").unwrap(),
-        };
-        // (request, its reply now, what the worker gets)
-        let cases = [
-            (
-                serde_json::json!({"Send": {"command": {"SetMaster": {"level": 128}}}}),
-                Some(serde_json::json!("Accepted")),
-                None,
-            ),
-            (
-                serde_json::json!({"Send": {"command": {"RemoveGroup": {"name": "front"}}}}),
-                None,
-                Some(edit),
-            ),
-        ];
-        for (request, now, job) in cases {
-            let slot = take(&api, &request.to_string(), &jobs, Hand::ENGINE).await;
-            let replied = match slot {
-                Slot::Ready(Some(reply)) => Some(serde_json::from_str::<Value>(&reply).unwrap()),
-                Slot::Working => None,
-                Slot::Ready(None) | Slot::Later(_) => panic!("{request}: no reply"),
+        {
+            let (_engine, _wakes, api, _front) = desk(1, &[], []);
+            let (jobs, mut worker) = mpsc::unbounded_channel();
+            let edit = Command::RemoveGroup {
+                name: Text::new("front").unwrap(),
             };
-            assert_eq!(replied, now, "{request}");
-            assert_eq!(worker.try_recv().ok(), job, "{request}");
+            // (request, its reply now, what the worker gets)
+            let cases = [
+                (
+                    serde_json::json!({"Send": {"command": {"SetMaster": {"level": 128}}}}),
+                    Some(serde_json::json!("Accepted")),
+                    None,
+                ),
+                (
+                    serde_json::json!({"Send": {"command": {"RemoveGroup": {"name": "front"}}}}),
+                    None,
+                    Some(edit),
+                ),
+            ];
+            for (request, now, job) in cases {
+                let slot = take(&api, &request.to_string(), &jobs, Hand::ENGINE).await;
+                let replied = match slot {
+                    Slot::Ready(Some(reply)) => {
+                        Some(serde_json::from_str::<Value>(&reply).unwrap())
+                    }
+                    Slot::Working => None,
+                    Slot::Ready(None) | Slot::Later(_) => panic!("{request}: no reply"),
+                };
+                assert_eq!(replied, now, "{request}");
+                assert_eq!(worker.try_recv().ok(), job, "{request}");
+            }
+        }
+
+        #[cfg(debug_assertions)]
+        {
+            let (mut engine, sender) =
+                Engine::start_unwinding_after(Universes::ONE, Duration::from_secs(1)).unwrap();
+            let (api, _front) = stalled(&mut engine, sender);
+            let before = (api.tick_failed().await, api.ending().await);
+            let started = Instant::now();
+            while !api.tick_failed().await && started.elapsed() < Duration::from_secs(10) {
+                tokio::task::yield_now().await;
+            }
+            let after = (api.tick_failed().await, api.ending().await);
+            // (engine life, watcher says failed, end state, subsequent reply)
+            let cases = [
+                ("running", before.0, before.1, None),
+                ("tick failed", after.0, after.1, Some(Reply::Failed)),
+            ];
+            for (life, failed, end, reply) in cases {
+                assert_eq!(failed, life == "tick failed", "{life}");
+                assert_eq!(end.map(ServerState::reply), reply, "{life}: {end:?}");
+            }
+            let sent = api.sender.lock().await.sender.sent();
+            assert_eq!(
+                send(&api, Command::SetMaster { level: 128 }, Hand::ENGINE).await,
+                Ok(Reply::Failed)
+            );
+            assert_eq!(
+                api.sender.lock().await.sender.sent(),
+                sent,
+                "a command was queued after the tick failed"
+            );
         }
     }
 

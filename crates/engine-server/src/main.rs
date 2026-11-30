@@ -72,7 +72,7 @@ async fn main() {
     });
     let _lock = early.unwrap_or_else(|| locked(listening.port()));
     // No outputs yet: a client adds them with `SetOutput`.
-    let (engine, sender) = Engine::start(settings.universes).unwrap_or_else(|error| {
+    let (engine, sender) = start(settings.universes).unwrap_or_else(|error| {
         eprintln!("bossylights-engine: the tick thread did not start: {error}");
         exit(1);
     });
@@ -94,6 +94,14 @@ async fn main() {
             exit(1);
         }
     }
+}
+
+fn start(universes: Universes) -> std::io::Result<(Engine, engine::Sender)> {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("BOSSYLIGHTS_TEST_TICK_UNWIND").is_some() {
+        return Engine::start_unwinding_after(universes, Duration::from_secs(2));
+    }
+    Engine::start(universes)
 }
 
 /// Holds the lock of `port` for as long as the process runs, or says who has it. Waits up

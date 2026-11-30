@@ -660,8 +660,14 @@ async fn mix_rules_must_fit_before_the_next_frame_or_save() {
 
         // Stop flushes the last revision, as it does in the server.
         let (state, shown) = watch::channel(ShowFile::Kept);
-        let (_stop, stopped) = watch::channel(true);
-        keep(file.clone(), original, changes, state, stopped).await;
+        keep(
+            file.clone(),
+            original,
+            changes,
+            state,
+            std::future::ready(()),
+        )
+        .await;
         assert_eq!(*shown.borrow(), ShowFile::Kept);
         let saved = std::fs::read_to_string(&file).unwrap();
         if reply.is_ok() {
@@ -754,19 +760,15 @@ async fn an_edit_admitted_before_the_keeper_first_looks_is_saved_on_stop() {
     let opened = Kept::of(&sender);
     let (patches, _) = tokio::sync::watch::channel(opened.clone());
     let (state, _) = tokio::sync::watch::channel(engine_core::ShowFile::Kept);
-    let (stop, _) = tokio::sync::watch::channel(false);
-    let keeper = keep(
-        file.clone(),
-        opened,
-        patches.subscribe(),
-        state,
-        stop.subscribe(),
-    );
+    let (stop, stopped) = tokio::sync::oneshot::channel();
+    let keeper = keep(file.clone(), opened, patches.subscribe(), state, async {
+        let _ = stopped.await;
+    });
     // a PAR patched before the keeper first runs, then Stop
     let par = serde_json::from_value(par("PAR", 1)).unwrap();
     sender.begin(par, &library).unwrap();
     patches.send_if_modified(|kept| kept.follow(&sender));
-    stop.send_replace(true);
+    let _ = stop.send(());
     keeper.await;
     let saved = std::fs::read_to_string(&file).unwrap_or_default();
     assert!(

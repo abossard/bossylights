@@ -1940,6 +1940,11 @@ impl Sender {
             .is_some_and(|lane| lane.cutover().effect(CutoverEvent::Begin) == CutoverEffect::Wait)
     }
 
+    /// Whether the tick life watcher saw the tick end while it was running.
+    pub fn tick_failed(&self) -> bool {
+        self.shared.life.get() == life::Life::TickFailed
+    }
+
     /// Cancel pending transfers and stop sending. The tick can still supply a final report.
     pub fn stop_outputs(&self) {
         self.shared.life.apply(LifeEvent::StopOutputs);

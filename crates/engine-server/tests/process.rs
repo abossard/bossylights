@@ -5,6 +5,8 @@ use std::io::{BufRead, BufReader, Read};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
 
 /// An engine process, killed when the test ends however it ends.
@@ -18,14 +20,19 @@ impl Drop for Running {
 }
 
 fn engine(listen: &str) -> Running {
-    Running(
-        Command::new(env!("CARGO_BIN_EXE_bossylights-engine"))
-            .args(["--listen", listen])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap(),
-    )
+    start(listen, false)
+}
+
+fn start(listen: &str, unwind: bool) -> Running {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_bossylights-engine"));
+    command
+        .args(["--listen", listen])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if unwind {
+        command.env("BOSSYLIGHTS_TEST_TICK_UNWIND", "1");
+    }
+    Running(command.spawn().unwrap())
 }
 
 /// Waits for the "listening on http://<address>, ..." line, so the engine holds its port.
@@ -76,6 +83,26 @@ async fn stop(listen: &str) -> serde_json::Value {
         .unwrap()
         .unwrap();
     serde_json::from_str(reply.to_text().unwrap()).unwrap()
+}
+
+async fn health(listen: &str) -> Option<(u16, String)> {
+    let mut stream = tokio::time::timeout(Duration::from_secs(1), TcpStream::connect(listen))
+        .await
+        .ok()?
+        .ok()?;
+    let request = format!("GET /health HTTP/1.0\r\nHost: {listen}\r\n\r\n");
+    tokio::time::timeout(Duration::from_secs(1), stream.write_all(request.as_bytes()))
+        .await
+        .ok()?
+        .ok()?;
+    let mut response = String::new();
+    tokio::time::timeout(Duration::from_secs(1), stream.read_to_string(&mut response))
+        .await
+        .ok()?
+        .ok()?;
+    let status = response.split_whitespace().nth(1)?.parse().ok()?;
+    let body = response.split_once("\r\n\r\n")?.1.to_owned();
+    Some((status, body))
 }
 
 #[tokio::test]
@@ -136,4 +163,88 @@ async fn an_engine_started_right_after_stop_waits_for_the_port_and_answers() {
 
     assert_eq!(stop(&listen).await, serde_json::json!("Stopping"));
     assert!(exited(&mut next).success());
+}
+
+#[tokio::test]
+async fn a_tick_unwind_is_unhealthy_refuses_commands_closes_clients_and_exits_nonzero() {
+    let mut running = start("127.0.0.1:0", true);
+    let listen = listening(&mut running);
+    let mut clients = [
+        tokio_tungstenite::connect_async(format!("ws://{listen}/api"))
+            .await
+            .unwrap()
+            .0,
+        tokio_tungstenite::connect_async(format!("ws://{listen}/api"))
+            .await
+            .unwrap()
+            .0,
+    ];
+    for client in &mut clients {
+        client.send(Message::text("\"Query\"")).await.unwrap();
+        let reply = tokio::time::timeout(Duration::from_secs(2), client.next())
+            .await
+            .expect("a picture before the injected unwind")
+            .unwrap()
+            .unwrap();
+        let reply: serde_json::Value = serde_json::from_str(reply.to_text().unwrap()).unwrap();
+        assert!(reply.get("Picture").is_some(), "{reply}");
+    }
+    assert_eq!(health(&listen).await, Some((200, "ok".to_owned())));
+
+    let unhealthy = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match health(&listen).await {
+                Some((200, ref body)) if body == "ok" => {
+                    tokio::task::yield_now().await;
+                }
+                health => break health,
+            }
+        }
+    })
+    .await
+    .expect("health stayed ok after the tick unwound");
+    assert!(
+        !matches!(unhealthy, Some((200, ref body)) if body == "ok"),
+        "health stayed ok after the tick unwound"
+    );
+
+    let command = serde_json::json!({"Send": {"command": {"SetChannel": {
+        "channel": {"universe": 1, "address": 1},
+        "value": 255
+    }}}});
+    if clients[0]
+        .send(Message::text(command.to_string()))
+        .await
+        .is_ok()
+    {
+        let message = tokio::time::timeout(Duration::from_secs(2), clients[0].next())
+            .await
+            .expect("the command is answered or its failed connection closes");
+        if let Some(Ok(Message::Text(reply))) = message {
+            assert_ne!(
+                serde_json::from_str::<serde_json::Value>(&reply).unwrap(),
+                serde_json::json!("Accepted")
+            );
+        }
+    }
+    for client in &mut clients {
+        let mut closed = false;
+        while !closed {
+            match tokio::time::timeout(Duration::from_secs(2), client.next()).await {
+                Ok(Some(Ok(Message::Close(_)))) | Ok(None) => closed = true,
+                Ok(Some(Err(_))) => closed = true,
+                Ok(Some(Ok(Message::Text(reply)))) => assert_eq!(
+                    serde_json::from_str::<serde_json::Value>(&reply).unwrap(),
+                    serde_json::json!("Failed")
+                ),
+                Ok(Some(Ok(_))) => {}
+                Err(_) => panic!("a client stayed open after the tick failure"),
+            }
+        }
+    }
+
+    let status = exited(&mut running);
+    let reason = stderr(&mut running);
+    assert!(!status.success(), "{reason}");
+    assert!(reason.contains("the tick thread failed"), "{reason}");
 }
