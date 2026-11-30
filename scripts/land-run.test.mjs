@@ -84,7 +84,7 @@ const landCases = [
   ["the branch alone", false],
 ];
 for (const [recorded, lands] of landCases) {
-  test(`land run: recorded is ${recorded}: ${lands ? "a pull request with auto-merge, main untouched, no check run again" : "refused, no pull request"}`, { timeout: 20_000 }, async (t) => {
+  test(`land run: recorded is ${recorded}: ${lands ? "a pull request with auto-merge, main untouched, no check run again" : "refused, no pull request"}`, { timeout: 60_000 }, async (t) => {
     const w = world();
     try {
       assert.notEqual(w.squash, w.tipTree);

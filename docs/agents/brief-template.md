@@ -19,7 +19,7 @@ The lead writes one brief per ticket into `crew/t-<ticket>.md` and names it in t
 | Planner notes | <the lines for this ticket from the planner's notes for briefs, or "none"> |
 | Pane | keep the pane name `w-<ticket>` (do not rename it) |
 | Load | machine load is normal: never wait, retry or raise limits because of it. Never load the Mac on purpose. No broad pkill |
-| Check and land | steps 4 to 9 of `docs/agents/orchestration.md`. The checker gets `docs/agents/failure-list.md`. `--last` on the last slice |
+| Check and land | steps 4 to 9 of `docs/agents/orchestration.md`. The checker gets `docs/agents/failure-list.md` |
 | After the PR | mail the lead, release the card, set done, stop |
 ```
 
