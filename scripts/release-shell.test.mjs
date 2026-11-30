@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SLOT, releaseEngineViolations, releaseShellViolations } from "./release-shell.mjs";
+import { SLOT, releaseEngineHookViolations, releaseEngineViolations, releaseShellViolations } from "./release-shell.mjs";
 
 const NAMES = ["HOOK_A", "hook-b"];
 
@@ -14,6 +14,17 @@ const cases = [
 for (const [release, debug, expected] of cases) {
   test(`release ${JSON.stringify(release)}, debug ${JSON.stringify(debug)}`, () =>
     assert.deepEqual(releaseShellViolations(release, debug, NAMES), expected));
+}
+
+const ENGINE_NAMES = ["HOOK_A", "hook-b"];
+const engineHookCases = [
+  ["plain", "HOOK_A hook-b", []],
+  ["HOOK_A", "HOOK_A hook-b", ["the release engine holds the debug-only HOOK_A"]],
+  ["plain", "HOOK_A", ["the debug engine has no hook-b: update ENGINE_DEBUG_ONLY"]],
+];
+for (const [release, debug, expected] of engineHookCases) {
+  test(`release engine hooks ${JSON.stringify(release)}, ${JSON.stringify(debug)}`, () =>
+    assert.deepEqual(releaseEngineHookViolations(release, debug, ENGINE_NAMES), expected));
 }
 
 const SOURCE = `const NAME: &str = "${SLOT}";`;

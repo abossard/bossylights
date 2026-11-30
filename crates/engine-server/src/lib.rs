@@ -14,10 +14,11 @@
 //! | `GET /version` | the API version, as text: a client checks it before it talks |
 //! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures` in, JSON replies out |
 //!
+//! The server accepts a listener only on `127.0.0.1`.
 //! The plain routes allow any origin, so a web page can read them: they change nothing.
-//! The WebSocket commands the lights, so only the pages in `ORIGINS` and in the
-//! comma-separated `BOSSYLIGHTS_ORIGINS` (one more page per test run) may open it, and
-//! clients that are no web page (they send no `Origin`). Any other page gets 403.
+//! The WebSocket commands the lights, so only the pages in `ORIGINS`, plus one
+//! comma-separated `BOSSYLIGHTS_ORIGINS` page in a debug test run, may open it. Clients
+//! that are no web page (they send no `Origin`) are allowed. Any other page gets 403.
 
 #![forbid(unsafe_code)]
 
@@ -41,6 +42,7 @@ use engine_core::{HeldLight, ShowFile, Text};
 use library::Shelf;
 use std::collections::VecDeque;
 use std::io;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
@@ -101,10 +103,22 @@ impl ServerState {
     }
 }
 
-/// Serves the API on `listener` until a client sends `Stop`. Then every connection is
-/// closed, the last change is saved, and this returns the engine: the caller reports and
-/// drops it. The fixture library is read from `fixtures` while the engine runs. The patch
-/// and the groups are opened from the show file `show` and saved to it after every change.
+/// Refuses any server address except `127.0.0.1`.
+pub fn check_listen_address(address: SocketAddr) -> Result<(), String> {
+    if address.ip() == Ipv4Addr::LOCALHOST {
+        Ok(())
+    } else {
+        Err(format!(
+            "refusing listen address {address}: only 127.0.0.1 is allowed"
+        ))
+    }
+}
+
+/// Serves the API on `listener` on `127.0.0.1` until a client sends `Stop`. Then every
+/// connection is closed, the last change is saved, and this returns the engine: the caller
+/// reports and drops it. The fixture library is read from `fixtures` while the engine
+/// runs. The patch and the groups are opened from the show file `show` and saved to it
+/// after every change.
 pub async fn serve(
     listener: TcpListener,
     mut engine: Engine,
@@ -112,6 +126,9 @@ pub async fn serve(
     fixtures: Option<PathBuf>,
     show: Option<PathBuf>,
 ) -> io::Result<Engine> {
+    let address = listener.local_addr()?;
+    check_listen_address(address)
+        .map_err(|problem| io::Error::new(io::ErrorKind::InvalidInput, problem))?;
     let (state, _) = watch::channel(ServerState::Running);
     let shelf = library::start(fixtures);
     let opened = show
@@ -164,9 +181,7 @@ pub async fn serve(
         state: state.clone(),
         pictures,
         shelf,
-        origins: std::env::var("BOSSYLIGHTS_ORIGINS")
-            .map(|list| list.split(',').map(str::to_owned).collect())
-            .unwrap_or_default(),
+        origins: test_origins(),
     });
     let keeper = show.filter(|_| opened.saves()).map(|path| {
         tokio::spawn(show::keep(
@@ -206,7 +221,7 @@ async fn terminal(mut state: watch::Receiver<ServerState>) {
 }
 
 struct Api {
-    /// Pages allowed besides `ORIGINS`, from the environment at start.
+    /// Test pages allowed besides `ORIGINS` in a debug build.
     origins: Vec<String>,
     /// The engine front; connections take turns. Nobody holds it while a device opens.
     /// The tick thread never sees this lock.
@@ -436,6 +451,18 @@ const ORIGINS: [&str; 3] = [
     "http://tauri.localhost", // the app window on Windows
     "http://127.0.0.1:5174",  // the UI in a browser, `npm run ui`
 ];
+
+#[cfg(debug_assertions)]
+fn test_origins() -> Vec<String> {
+    std::env::var("BOSSYLIGHTS_ORIGINS")
+        .map(|list| list.split(',').map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
+#[cfg(not(debug_assertions))]
+fn test_origins() -> Vec<String> {
+    Vec::new()
+}
 
 async fn engine_health(State(api): State<Arc<Api>>) -> Response {
     let (status, body) = api.server_state().await.health();

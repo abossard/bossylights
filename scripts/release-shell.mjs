@@ -3,6 +3,8 @@
 
 /** Names of the debug-only test hooks, as they stand in the program's bytes. */
 export const DEBUG_ONLY = ["BOSSYLIGHTS_UI", "BOSSYLIGHTS_WINDOW_SCRIPT", "BOSSYLIGHTS_HIDDEN_WINDOW", "test-page-closes-the-window"];
+/** Names of the engine hooks that a release build must not hold. */
+export const ENGINE_DEBUG_ONLY = ["BOSSYLIGHTS_ORIGINS", "BOSSYLIGHTS_TEST_TICK_UNWIND"];
 
 /** The names of `names` found in a program's bytes (read as latin1). */
 export function found(bytes, names) {
@@ -14,6 +16,14 @@ export function releaseShellViolations(release, debug, names) {
   return [
     ...found(release, names).map((name) => `the release shell holds the debug-only ${name}`),
     ...names.filter((name) => !debug.includes(name)).map((name) => `the debug shell has no ${name}: update DEBUG_ONLY`),
+  ];
+}
+
+/** What is wrong: a debug-only engine hook leaked into release, or its stale list names nothing. */
+export function releaseEngineHookViolations(release, debug, names) {
+  return [
+    ...found(release, names).map((name) => `the release engine holds the debug-only ${name}`),
+    ...names.filter((name) => !debug.includes(name)).map((name) => `the debug engine has no ${name}: update ENGINE_DEBUG_ONLY`),
   ];
 }
 

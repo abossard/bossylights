@@ -134,17 +134,17 @@ Released comes from: `ReleaseHold`, `EndFlash` of a Manual play, `StopLook` when
 
 ## API
 
-Version 12. `GET /version` returns the API version. `GET /health` returns `200 ok` while the engine runs and `503 tick failed` after a tick unwind. Clients send commands on the WebSocket at `GET /api`. Generate the TypeScript types in `ui/src/engine-api.ts` with `UPDATE_TS=1 cargo test -p wire` (`crates/wire`).
+Version 12. The engine listens only on `127.0.0.1`; any other `--listen` address is refused before it starts. `GET /version` returns the API version. `GET /health` returns `200 ok` while the engine runs and `503 tick failed` after a tick unwind. Clients send commands on the WebSocket at `GET /api`. Generate the TypeScript types in `ui/src/engine-api.ts` with `UPDATE_TS=1 cargo test -p wire` (`crates/wire`).
 
 | Who may open `/api` | Why |
 |---|---|
 | a client that is no web page (sends no `Origin`) | the shell, tests, scripts |
 | the app window (`tauri://localhost`, `http://tauri.localhost`) | the desk itself |
 | the UI in a browser (`http://127.0.0.1:5174`) | development |
-| the page of an end-to-end run, named in `BOSSYLIGHTS_ORIGINS` (`e2e/ports.ts`) | the tests, one page per run |
+| a debug engine's test page, named in `BOSSYLIGHTS_ORIGINS` (`e2e/ports.ts`) | the tests, one page per run; a release build never reads it |
 | any other web page | refused with 403: a page must not stop or steer the lights. `/health` and `/version` stay open, they change nothing |
 
-The list is `ORIGINS` in `crates/engine-server/src/lib.rs`. No pairing or token yet: that comes with a remote on a tablet or phone.
+The list is `ORIGINS` in `crates/engine-server/src/lib.rs`. The local listen address and exact Origin check are the admission boundary.
 
 | Request or delivery | Engine answers |
 |---|---|
