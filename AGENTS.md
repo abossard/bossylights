@@ -88,7 +88,13 @@ The owner has ADHD and is a visual learner. This applies to every output: docs, 
 
 ### How the work is run
 
-The crew in tuios: planner, lead, workers and checker, the lead's loop, a worker's steps, mail, step gates. See `docs/agents/orchestration.md`.
+| What | Where |
+|---|---|
+| The crew in tuios: planner, lead, workers and checker, a worker's steps, mail, hand-over, step gates | `docs/agents/orchestration.md` |
+| The lead's playbook: loop, audits, cockpit, hand-over | `docs/agents/lead.md` |
+| The owner's standing rules beyond this file | `docs/agents/owner-rules.md` |
+| A worker brief / what a checker tries to break | `docs/agents/brief-template.md` / `docs/agents/failure-list.md` |
+| The tuios board kept in step with the issues | `scripts/agents/board-watch`, `board-sync`, `board-context` |
 
 ### Issue tracker
 
