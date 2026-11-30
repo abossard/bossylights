@@ -1,0 +1,24 @@
+{"page":1,"name":"colours 0-63 at full brightness","at":"2026-11-30T21:44:56.552Z"}
+{"page":1,"answer":39,"row":5,"column":8,"at":"2026-11-30T21:45:25.038Z"}
+{"page":1,"answer":31,"row":4,"column":8,"at":"2026-11-30T21:45:27.880Z"}
+{"page":1,"answer":15,"row":2,"column":8,"at":"2026-11-30T21:45:31.797Z"}
+{"page":1,"answer":50,"row":7,"column":3,"at":"2026-11-30T21:45:36.356Z"}
+{"page":1,"answer":42,"row":6,"column":3,"at":"2026-11-30T21:45:37.502Z"}
+{"page":1,"answer":34,"row":5,"column":3,"at":"2026-11-30T21:45:39.985Z"}
+{"page":1,"answer":22,"row":3,"column":7,"at":"2026-11-30T21:45:43.502Z"}
+{"page":1,"answer":5,"row":1,"column":6,"at":"2026-11-30T21:45:46.504Z"}
+{"page":1,"answer":14,"row":2,"column":7,"at":"2026-11-30T21:45:47.877Z"}
+{"page":1,"answer":24,"row":4,"column":1,"at":"2026-11-30T21:45:51.655Z"}
+{"page":1,"answer":57,"row":8,"column":2,"at":"2026-11-30T21:45:55.380Z"}
+{"page":2,"name":"colours 64-127 at full brightness","at":"2026-11-30T21:46:21.374Z"}
+{"page":2,"answer":53,"row":7,"column":6,"at":"2026-11-30T21:46:33.519Z"}
+{"page":2,"answer":27,"row":4,"column":4,"at":"2026-11-30T21:46:37.500Z"}
+{"page":2,"answer":2,"row":1,"column":3,"at":"2026-11-30T21:46:41.403Z"}
+{"page":2,"answer":21,"row":3,"column":6,"at":"2026-11-30T21:46:50.189Z"}
+{"page":2,"answer":21,"row":3,"column":6,"at":"2026-11-30T21:46:54.813Z"}
+{"page":2,"answer":11,"row":2,"column":4,"at":"2026-11-30T21:46:56.053Z"}
+{"page":2,"answer":10,"row":2,"column":3,"at":"2026-11-30T21:46:56.414Z"}
+{"page":2,"answer":51,"row":7,"column":4,"at":"2026-11-30T21:47:01.083Z"}
+{"page":3,"name":"brightness: row 1 = channel 0 (dimmest) ... row 7 = channel 6 (full); 8 sample colours","at":"2026-11-30T21:47:06.787Z"}
+{"page":4,"name":"pulse: rows 1-4 = channels 7-10; 8 sample colours","at":"2026-11-30T21:48:32.425Z"}
+{"page":5,"name":"blink: rows 1-5 = channels 11-15; 8 sample colours","at":"2026-11-30T21:50:22.781Z"}
