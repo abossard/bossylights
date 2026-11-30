@@ -1,7 +1,7 @@
 // `npm run land` as a worker runs it (#335): the real script in a throwaway repository, with fake gh and npm.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -9,10 +9,11 @@ import { recordPath } from "./verify.mjs";
 
 const script = join(import.meta.dirname, "land-run.mjs");
 const fakes = {
-  // CI is green for every commit asked about, no "CI red on main" issue is open
+  // every call logged; the branch has no open pull request yet, then #9
   gh: `const args = process.argv.slice(2);
-const commit = args[args.indexOf("--commit") + 1];
-console.log(JSON.stringify(args[0] === "issue" ? [] : [{ headSha: commit, status: "completed", conclusion: "success", url: "https://github.com/o/r/actions/runs/7" }]));`,
+require("node:fs").appendFileSync(process.env.FAKE_GH, JSON.stringify(args) + "\\n");
+if (args[1] === "list") console.log("[]");
+if (args[1] === "view") console.log(JSON.stringify({ number: 9, url: "https://github.com/o/r/pull/9" }));`,
   // land runs no check: any npm call is logged
   npm: `require("node:fs").appendFileSync(process.env.FAKE_NPM, process.argv.slice(2).join(" ") + "\\n");
 process.exit(1);`,
@@ -28,7 +29,7 @@ function world() {
     chmodSync(join(bin, name), 0o755);
   }
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
-  Object.assign(env, { PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", FAKE_NPM: join(root, "npm.log") });
+  Object.assign(env, { PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", FAKE_NPM: join(root, "npm.log"), FAKE_GH: join(root, "gh.log") });
   const git = (cwd, ...args) => {
     const r = spawnSync("git", args, { cwd, env, encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
@@ -62,7 +63,7 @@ function world() {
     record: (tree) => {
       const path = recordPath(join(main, ".git"), tree); // the git folder every worktree shares, where verify writes it
       mkdirSync(join(path, ".."), { recursive: true });
-      writeFileSync(path, JSON.stringify({ tree, commit: tip, base, suites: ["test:checks"], left: [], mutants: { caught: 1, missed: 0, timeout: 0, unviable: 0 } }));
+      writeFileSync(path, JSON.stringify({ tree, commit: tip, base, suites: ["test:checks"], left: [] }));
     },
     // land from the worktree other: neither the branch's own nor the main checkout
     land: () => {
@@ -73,6 +74,7 @@ function world() {
       return { child, ended: new Promise((ended) => child.on("close", (status) => ended({ status, out }))) };
     },
     originMain: () => git(main, "ls-remote", "origin", "refs/heads/main").split("\t")[0],
+    gh: () => (existsSync(env.FAKE_GH) ? readFileSync(env.FAKE_GH, "utf8") : "").split("\n").filter(Boolean).map((l) => JSON.parse(l)),
   };
 }
 
@@ -82,8 +84,7 @@ const landCases = [
   ["the branch alone", false],
 ];
 for (const [recorded, lands] of landCases) {
-  // asks CI right after the push: no 30 s wait before the first answer
-  test(`land run: recorded is ${recorded}: ${lands ? "lands that tree onto main, no check run again" : "refused, nothing pushed"}`, { timeout: 20_000 }, async (t) => {
+  test(`land run: recorded is ${recorded}: ${lands ? "a pull request with auto-merge, main untouched, no check run again" : "refused, no pull request"}`, { timeout: 60_000 }, async (t) => {
     const w = world();
     try {
       assert.notEqual(w.squash, w.tipTree);
@@ -93,16 +94,16 @@ for (const [recorded, lands] of landCases) {
       const ran = await landing.ended;
       const out = ran.out;
       assert.equal(existsSync(w.env.FAKE_NPM), false, "land ran npm");
+      assert.equal(w.originMain(), w.base, "land pushed to main");
+      const asked = w.gh().map((args) => args.slice(0, 2).join(" "));
       if (lands) {
         assert.equal(ran.status, 0, out);
-        const landed = w.originMain();
-        assert.equal(w.git(w.root, "--git-dir=origin.git", "rev-parse", `${landed}^{tree}`), w.squash);
-        assert.equal(w.git(w.root, "--git-dir=origin.git", "rev-parse", `${landed}^`), w.base);
-        assert.match(out, /CI on main is green/);
+        assert.deepEqual(asked, ["pr list", "pr create", "pr merge", "pr view"]);
+        assert.match(out, /pull request #9, auto-merge on/);
       } else {
         assert.equal(ran.status, 1, out);
         assert.match(out, /another tree than wip\/x/);
-        assert.equal(w.originMain(), w.base);
+        assert.deepEqual(asked, []);
       }
     } finally {
       rmSync(w.root, { recursive: true, force: true });

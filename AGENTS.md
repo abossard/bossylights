@@ -10,8 +10,8 @@ Rust engine, web UI in a Tauri shell, Apache-2.0. Where the project stands: the 
 | Install | `npm install` |
 | Run (desktop app, dev) | `npm run dev` |
 | Test and check everything (lints, layers, generated types, tests, scorecard). CI runs the same | `npm test` |
-| Check what a commit can reach, in your own clean worktree, and record it for `land`. Names what it leaves to CI. Its mutants run on GitHub's machine: push the commit first | `npm run verify -- <commit> --mutants` |
-| Land a reviewed `wip/` branch on `main` (`--last` on a ticket's last slice) | `npm run land -- wip/<ticket> <message-file> [--last]` |
+| Check what a commit can reach, in your own clean worktree, and record it for `land`. Names what it leaves to CI | `npm run verify -- <commit>` |
+| Hand a reviewed `wip/` branch to GitHub: a pull request with auto-merge, merged when CI and mutants are green | `npm run land -- wip/<ticket> <message-file>` |
 | Scorecard with timings / mutation score | `npm run scorecard` / `npm run mutants` (needs `cargo-mutants`) |
 | What each test reaches and kills, which tests overlap (`docs/testing.md`) | `npm run test-reach -- rust\|node\|kills <crate>\|report` |
 | Build | `npm run build` |
@@ -76,8 +76,8 @@ The owner has ADHD and is a visual learner. This applies to every output: docs, 
 | Rule | How |
 |---|---|
 | One ticket, one branch | `wip/<ticket>` in its own worktree, folder named like the branch: `git worktree add -b wip/<ticket> ../wip-<ticket> origin/main`. Push the branch, never `main` |
-| Lands as one commit | after `npm run verify -- <sha> --mutants` passed and the Opus review: `npm run land -- wip/<ticket> <message-file>` lands that same tree with no second check. Main moved: merge `origin/main`, push, verify again. The worktree stays, moved onto `main`, build kept; `--last` removes it. Same day |
-| `main` stays green | CI on `main` is the full check. `land` starts only on a finished green run, or a red one when the message names the open `CI red on main:` issue, and waits for the run of its own commit. Red: open a `CI red on main:` issue, then fix forward or revert, each a landing that names it. Never force-push or rewrite `main` |
+| Lands as one commit | after `npm run verify -- <sha>` passed and the Opus review: `npm run land -- wip/<ticket> <message-file>` opens the pull request with auto-merge and returns. GitHub squashes it onto `main` when CI and the mutants of the diff are green. Main moved: merge `origin/main`, push, verify again. Same day |
+| `main` stays green | `main` takes no direct push: only pull requests with green required checks. CI on `main` runs every commit again. Red: open a `CI red on main:` issue, then fix forward or revert, each a pull request that names it. Never force-push or rewrite `main` |
 | Plan before code | a ticket that changes behaviour or a module edge starts with an Opus explain-back of the plan against the theory (`docs/design/theory.md`). Test, CI and doc fixes skip it |
 | State machines first | written in the design doc before code. The tests walk every row |
 | Expected answers from outside the code | charts, QLC+, hand-worked tables, saved real output |
@@ -88,7 +88,13 @@ The owner has ADHD and is a visual learner. This applies to every output: docs, 
 
 ### How the work is run
 
-The crew in tuios: planner, lead, workers and checker, the lead's loop, a worker's steps, mail, step gates. See `docs/agents/orchestration.md`.
+| What | Where |
+|---|---|
+| The crew in tuios: planner, lead, workers and checker, a worker's steps, mail, hand-over, step gates | `docs/agents/orchestration.md` |
+| The lead's playbook: loop, audits, cockpit, hand-over | `docs/agents/lead.md` |
+| The owner's standing rules beyond this file | `docs/agents/owner-rules.md` |
+| A worker brief / what a checker tries to break | `docs/agents/brief-template.md` / `docs/agents/failure-list.md` |
+| The tuios board kept in step with the issues | `scripts/agents/board-watch`, `board-sync`, `board-context` |
 
 ### Issue tracker
 

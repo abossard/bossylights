@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { firstFailure, leftovers, logPath, mutantsReport, mutantsSummary, parseArgs, reachOf, readsOf, recordOf, recordPath, recordStep, runOf, rustCommands, stepsOf, suitesOf, testSummary } from "./verify.mjs";
+import { firstFailure, leftovers, logPath, mutantsReport, mutantsSummary, mutantsVerdict, parseArgs, reachOf, readsOf, recordOf, recordPath, recordStep, rustCommands, stepsOf, suitesOf, testSummary } from "./verify.mjs";
 
 test("suites are the npm run parts of the test script", () => {
   assert.deepEqual(suitesOf("npm run test:checks && npm run test:rust && npm run test:ui"), ["test:checks", "test:rust", "test:ui"]);
@@ -8,9 +8,8 @@ test("suites are the npm run parts of the test script", () => {
 
 // [argv, parsed or null]
 const argCases = [
-  [["abc123"], { commit: "abc123", mutants: false }],
-  [["abc123", "--mutants"], { commit: "abc123", mutants: true }],
-  [["--mutants", "abc123"], { commit: "abc123", mutants: true }],
+  [["abc123"], { commit: "abc123" }],
+  [["abc123", "--mutants"], null],
   [[], null],
   [["a", "b"], null],
   [["--mutants"], null],
@@ -122,34 +121,31 @@ for (const [name, status, given, ok, text, counts] of reportCases) {
   });
 }
 
-// [what gh workflow run printed, run id or null]
-const runIdCases = [
-  ["https://github.com/abossard/bossylights/actions/runs/45759402228\n", "45759402228"],
-  ["Created workflow_dispatch event for mutants-diff.yml at main\nhttps://github.com/o/r/actions/runs/12\n", "12"],
-  ["/actions/runs/12 without an address\n", null],
-  ["https://github.com/o/r/pull/12\n", null],
-  ["Created workflow_dispatch event for mutants-diff.yml at main\n", null],
-  ["https://github.com/o/r/actions/workflows/mutants-diff.yml\n", null],
+const ran = (missed, timeout = 0) => ({ ok: true, text: "t", counts: { caught: 4, missed, timeout, unviable: 1 } });
+// [name, mutantsReport's report, merge passes, why matches]
+const verdictCases = [
+  ["none missed", ran(0), true, null],
+  ["none in the diff", { ok: true, text: "mutants: none in this diff", counts: { caught: 0, missed: 0, timeout: 0, unviable: 0 } }, true, null],
+  ["one missed", ran(1), false, /1 mutant\(s\) missed: kill each, or pin it where it lives with why/],
+  ["missed and timed out", ran(2, 1), false, /2 mutant\(s\) missed/],
+  ["the job left no result", { ok: false, text: "mutants: the job left no result: r", counts: null }, false, /the job left no result/],
 ];
-for (const [printed, id] of runIdCases) {
-  test(`run id of ${JSON.stringify(printed)}`, () => {
-    assert.deepEqual(runOf(printed), id && { id, url: printed.match(/https:\S+/)[0] });
+for (const [name, report, ok, why] of verdictCases) {
+  test(`mutants verdict: ${name}`, () => {
+    const verdict = mutantsVerdict(report);
+    assert.equal(verdict.ok, ok);
+    if (why) assert.match(verdict.why, why);
+    else assert.equal(verdict.why, null);
   });
 }
 
-const counts = (missed, timeout = 0) => ({ caught: 4, missed, timeout, unviable: 1 });
 const allPass = [{ suite: "test:checks", ok: true }, { suite: "test:rust", ok: true }];
-const run = { commit: "c".repeat(40), tree: "f".repeat(40), base: "b".repeat(40), results: allPass, left: ["test:scorecard"], mutants: { ok: true, counts: counts(0) } };
-// [name, what differs from a passed run with mutants, why there is no record, or null when it records]
+const run = { commit: "c".repeat(40), tree: "f".repeat(40), base: "b".repeat(40), results: allPass, left: ["test:scorecard"] };
+// [name, what differs from a passed run, why there is no record, or null when it records]
 const recordCases = [
-  ["every suite passed, mutants none missed", {}, null],
-  ["mutants timed out, none missed", { mutants: { ok: true, counts: counts(0, 2) } }, null],
+  ["every suite passed", {}, null],
   ["a red run never records", { results: [allPass[0], { suite: "test:rust", ok: false }] }, /a suite failed/],
   ["no suite ran", { results: [] }, /a suite failed/],
-  ["mutants missed never records", { mutants: { ok: true, counts: counts(1) } }, /1 mutant\(s\) missed: kill each, or pin it/],
-  ["mutants missed and timed out never records", { mutants: { ok: true, counts: counts(1, 2) } }, /1 mutant\(s\) missed/],
-  ["mutants not asked", { mutants: null }, /verify with --mutants/],
-  ["mutants did not run through", { mutants: { ok: false, counts: null } }, /did not run through/],
 ];
 for (const [name, differs, why] of recordCases) {
   test(`record: ${name}`, () => {
@@ -158,7 +154,7 @@ for (const [name, differs, why] of recordCases) {
       assert.equal(made.record, null);
       assert.match(made.why, why);
     } else {
-      assert.deepEqual(made, { record: { tree: run.tree, commit: run.commit, base: run.base, suites: ["test:checks", "test:rust"], left: ["test:scorecard"], mutants: (differs.mutants ?? run.mutants).counts }, why: null });
+      assert.deepEqual(made, { record: { tree: run.tree, commit: run.commit, base: run.base, suites: ["test:checks", "test:rust"], left: ["test:scorecard"] }, why: null });
     }
   });
 }
