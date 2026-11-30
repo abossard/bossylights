@@ -35,6 +35,26 @@ export function reachOf(files, crates) {
 }
 
 /**
+ * The mutation scope a pull-request diff needs. A diff of only Rust test files runs
+ * its owning Cargo package; a diff with any production Rust stays limited to its lines.
+ */
+export function mutantsPlan(files, crates) {
+  const owner = (file) => crates
+    .filter((crate) => crate.dir === "" || file === crate.dir || file.startsWith(`${crate.dir}/`))
+    .sort((a, b) => b.dir.length - a.dir.length)[0];
+  const rust = files.filter((file) => file.endsWith(".rs"));
+  if (rust.length === 0) return { rust: false, packages: [] };
+  const tests = rust.map((file) => {
+    const crate = owner(file);
+    if (!crate) return null;
+    const relative = crate.dir ? file.slice(crate.dir.length + 1) : file;
+    return /(^|\/)tests(?:\/|\.rs$)/.test(relative) ? crate.name : null;
+  });
+  if (tests.some((name) => name === null)) return { rust: true, packages: [] };
+  return { rust: true, packages: [...new Set(tests)] };
+}
+
+/**
  * The cargo commands of the test:rust script, narrowed to `crates`: --workspace becomes -p of each, a -p list keeps the
  * reached ones (none left: the command goes), any other command stays. [[program, ...args]].
  */
@@ -137,18 +157,28 @@ export function mutantsSummary({ caught, missed, timeout, unviable, outcomes }) 
 }
 
 // What the mutants job of a pull request left (#340, #383): cargo-mutants' exit code (null when the job left no
-// result), its outcomes (or none), and the run's address. Exit 0 with no outcomes file means it found nothing to
-// mutate. counts: caught, missed, timeout, unviable, or null when it did not run through.
-export function mutantsReport({ status, outcomes, run }) {
+// result), its outcomes (or none), whether Rust changed, and the run's address. "None" is evidence only without Rust.
+// counts: caught, missed, timeout, unviable, or null when it did not run through.
+export function mutantsReport({ status, outcomes, rust, run }) {
   const RAN = [0, 2, 3]; // exit codes of cargo-mutants: 0 all caught, 2 missed, 3 timeout
-  const fail = (why) => ({ ok: false, text: `mutants: ${why}: ${run}`, counts: null });
+  const fail = (why, counts = null) => ({ ok: false, text: `mutants: ${why}: ${run}`, counts, rust });
   if (status === null) return fail("the job left no result");
   if (!RAN.includes(status)) return fail(`cargo mutants failed (exit ${status})`);
   if (outcomes) {
     const { caught, missed, timeout, unviable } = outcomes;
-    return { ok: true, text: `${mutantsSummary(outcomes)}\n  run     ${run}`, counts: { caught, missed, timeout, unviable } };
+    const counts = { caught, missed, timeout, unviable };
+    const text = `${mutantsSummary(outcomes)}\n  run     ${run}`;
+    if (caught + missed + timeout + unviable === 0) {
+      if (rust || status !== 0) return fail(status === 0 ? "none in a Rust diff" : `none (cargo mutants exit ${status})`, counts);
+      return { ok: true, text: `mutants: none in this diff\n  run     ${run}`, counts, rust };
+    }
+    if (status === 3 || timeout > 0) return { ok: false, text, counts, rust };
+    if (status === 2 && missed === 0) return fail("cargo mutants exit 2 with no missed mutant", counts);
+    return { ok: true, text, counts, rust };
   }
-  if (status === 0) return { ok: true, text: `mutants: none in this diff\n  run     ${run}`, counts: { caught: 0, missed: 0, timeout: 0, unviable: 0 } };
+  if (status === 0 && !rust) {
+    return { ok: true, text: `mutants: none in this diff\n  run     ${run}`, counts: { caught: 0, missed: 0, timeout: 0, unviable: 0 }, rust };
+  }
   return fail(`no outcomes file (cargo mutants exit ${status})`);
 }
 
@@ -158,8 +188,10 @@ export function mutantsReport({ status, outcomes, run }) {
  */
 export function mutantsVerdict(report) {
   if (!report.ok) return { ok: false, why: report.text };
-  const { missed } = report.counts;
+  const { caught, missed, timeout, unviable } = report.counts;
   if (missed > 0) return { ok: false, why: `${missed} mutant(s) missed: kill each, or pin it where it lives with why (#[mutants::skip], .cargo/mutants.toml)` };
+  if (timeout > 0) return { ok: false, why: `${timeout} mutant(s) timed out: rerun until every outcome is conclusive` };
+  if (report.rust && caught + missed + timeout + unviable === 0) return { ok: false, why: "Rust changed, but cargo mutants produced zero mutants" };
   return { ok: true, why: null };
 }
 

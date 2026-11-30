@@ -18,6 +18,9 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
       - name: What the pull request adds
         id: diff
         env:
@@ -26,12 +29,10 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/out"
           fork="$(git merge-base "$BASE" "$HEAD")"
-          git diff "$fork" "$HEAD" > "$RUNNER_TEMP/slice.diff"
-          if git diff --name-only "$fork" "$HEAD" | grep -q '\.rs$'; then
-            echo "rust=true" >> "$GITHUB_OUTPUT"
-          else
-            echo 0 > "$RUNNER_TEMP/out/exit"  # no Rust file: nothing to mutate
-          fi
+          node scripts/mutants-scope.mjs "$fork" "$HEAD" "$RUNNER_TEMP/slice.diff" "$GITHUB_OUTPUT"
+      - name: No Rust file
+        if: steps.diff.outputs.rust == 'false'
+        run: echo 0 > "$RUNNER_TEMP/out/exit"
       - if: steps.diff.outputs.rust == 'true'
         run: rustup toolchain install  # the pin in rust-toolchain.toml
       - if: steps.diff.outputs.rust == 'true'
@@ -42,20 +43,25 @@ jobs:
           tool: cargo-mutants
       - name: Mutants of the diff
         if: steps.diff.outputs.rust == 'true'
+        env:
+          PACKAGES: ${{ steps.diff.outputs.packages }}
         # The checkout is thrown away, so mutate it in place with the cached build.
         # A mutant can make a test allocate without end. The cap kills that test, not the runner (#272).
         run: |
+          scope=(--in-diff "$RUNNER_TEMP/slice.diff")
+          if [ -n "$PACKAGES" ]; then
+            scope=(--all-features)
+            IFS=, read -ra packages <<< "$PACKAGES"
+            for package in "${packages[@]}"; do scope+=(--package "$package"); done
+          fi
           set +e
           sudo env "PATH=$PATH" "HOME=$HOME" "CARGO_INCREMENTAL=$CARGO_INCREMENTAL" \
             systemd-run --scope --quiet --uid="$(id -u)" --gid="$(id -g)" \
             -p MemoryMax=12G -p MemorySwapMax=0 -p OOMPolicy=continue \
-            cargo mutants --no-shuffle --in-place --in-diff "$RUNNER_TEMP/slice.diff" --output "$RUNNER_TEMP/out"
+            cargo mutants --no-shuffle --in-place "${scope[@]}" --output "$RUNNER_TEMP/out"
           echo $? > "$RUNNER_TEMP/out/exit"
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
       - name: Verdict
-        run: node scripts/mutants-check.mjs "$RUNNER_TEMP/out" "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        run: node scripts/mutants-check.mjs "$RUNNER_TEMP/out" "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" "${{ steps.diff.outputs.rust }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

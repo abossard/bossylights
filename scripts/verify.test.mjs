@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { firstFailure, leftovers, logPath, mutantsReport, mutantsSummary, mutantsVerdict, parseArgs, reachOf, readsOf, recordOf, recordPath, recordStep, rustCommands, stepsOf, suitesOf, testSummary } from "./verify.mjs";
+import { firstFailure, leftovers, logPath, mutantsPlan, mutantsReport, mutantsSummary, mutantsVerdict, parseArgs, reachOf, readsOf, recordOf, recordPath, recordStep, rustCommands, stepsOf, suitesOf, testSummary } from "./verify.mjs";
 
 test("suites are the npm run parts of the test script", () => {
   assert.deepEqual(suitesOf("npm run test:checks && npm run test:rust && npm run test:ui"), ["test:checks", "test:rust", "test:ui"]);
@@ -104,31 +104,39 @@ test("mutants list every missed and timeout line, never the caught ones", () => 
 
 const RUN = "https://github.com/o/r/actions/runs/7";
 const outcomes = { caught: 4, missed: 1, timeout: 0, unviable: 2, outcomes: [mutant("b.rs", 7, "b.rs:7:9: replace g -> u8 with 1", "MissedMutant")] };
-// [name, exit code (null: no result), outcomes, ok, text, counts]
+const caught = { caught: 4, missed: 0, timeout: 0, unviable: 2, outcomes: [] };
+const none = { caught: 0, missed: 0, timeout: 0, unviable: 0, outcomes: [] };
+const timedOut = { caught: 4, missed: 0, timeout: 1, unviable: 2, outcomes: [mutant("c.rs", 9, "c.rs:9:1: replace h with ()", "Timeout")] };
+// [name, exit code (null: no result), outcomes, changed Rust, ok, text, counts]
 const reportCases = [
-  ["the job left no result", null, null, false, `mutants: the job left no result: ${RUN}`, null],
-  ["exit 1 is a failure even with outcomes", 1, outcomes, false, `mutants: cargo mutants failed (exit 1): ${RUN}`, null],
-  ["exit 137 (memory cap) is a failure", 137, null, false, `mutants: cargo mutants failed (exit 137): ${RUN}`, null],
-  ["exit 0 with no outcomes is none in the diff", 0, null, true, `mutants: none in this diff\n  run     ${RUN}`, { caught: 0, missed: 0, timeout: 0, unviable: 0 }],
-  ["exit 0 with outcomes lists them and the run", 0, outcomes, true, `${mutantsSummary(outcomes)}\n  run     ${RUN}`, { caught: 4, missed: 1, timeout: 0, unviable: 2 }],
-  ["exit 2 with no outcomes is a failure", 2, null, false, `mutants: no outcomes file (cargo mutants exit 2): ${RUN}`, null],
-  ["exit 2 with outcomes lists them and the run", 2, outcomes, true, `${mutantsSummary(outcomes)}\n  run     ${RUN}`, { caught: 4, missed: 1, timeout: 0, unviable: 2 }],
-  ["exit 3 with outcomes ran through", 3, outcomes, true, `${mutantsSummary(outcomes)}\n  run     ${RUN}`, { caught: 4, missed: 1, timeout: 0, unviable: 2 }],
+  ["the job left no result", null, null, true, false, `mutants: the job left no result: ${RUN}`, null],
+  ["exit 1 is a failure even with outcomes", 1, outcomes, true, false, `mutants: cargo mutants failed (exit 1): ${RUN}`, null],
+  ["exit 137 (memory cap) is a failure", 137, null, true, false, `mutants: cargo mutants failed (exit 137): ${RUN}`, null],
+  ["no Rust and no outcomes is none in the diff", 0, null, false, true, `mutants: none in this diff\n  run     ${RUN}`, { caught: 0, missed: 0, timeout: 0, unviable: 0 }],
+  ["test-only diff with caught mutants", 0, caught, true, true, `${mutantsSummary(caught)}\n  run     ${RUN}`, { caught: 4, missed: 0, timeout: 0, unviable: 2 }],
+  ["none in a Rust diff", 0, none, true, false, `mutants: none in a Rust diff: ${RUN}`, { caught: 0, missed: 0, timeout: 0, unviable: 0 }],
+  ["timeout fails", 3, timedOut, true, false, `${mutantsSummary(timedOut)}\n  run     ${RUN}`, { caught: 4, missed: 0, timeout: 1, unviable: 2 }],
+  ["missing outcomes fail", 0, null, true, false, `mutants: no outcomes file (cargo mutants exit 0): ${RUN}`, null],
+  ["exit 2 with no outcomes is a failure", 2, null, true, false, `mutants: no outcomes file (cargo mutants exit 2): ${RUN}`, null],
+  ["exit 2 with outcomes lists them and the run", 2, outcomes, true, true, `${mutantsSummary(outcomes)}\n  run     ${RUN}`, { caught: 4, missed: 1, timeout: 0, unviable: 2 }],
 ];
-for (const [name, status, given, ok, text, counts] of reportCases) {
+for (const [name, status, given, rust, ok, text, counts] of reportCases) {
   test(`mutants report: ${name}`, () => {
-    assert.deepEqual(mutantsReport({ status, outcomes: given, run: RUN }), { ok, text, counts });
+    assert.deepEqual(mutantsReport({ status, outcomes: given, rust, run: RUN }), { ok, text, counts, rust });
   });
 }
 
-const ran = (missed, timeout = 0) => ({ ok: true, text: "t", counts: { caught: 4, missed, timeout, unviable: 1 } });
+const ran = (missed, timeout = 0, rust = true) => ({ ok: true, text: "t", counts: { caught: 4, missed, timeout, unviable: 1 }, rust });
 // [name, mutantsReport's report, merge passes, why matches]
 const verdictCases = [
-  ["none missed", ran(0), true, null],
-  ["none in the diff", { ok: true, text: "mutants: none in this diff", counts: { caught: 0, missed: 0, timeout: 0, unviable: 0 } }, true, null],
+  ["test-only diff with proof", ran(0), true, null],
+  ["none in a no-Rust diff", { ok: true, text: "mutants: none in this diff", counts: { caught: 0, missed: 0, timeout: 0, unviable: 0 }, rust: false }, true, null],
+  ["none", { ok: true, text: "t", counts: { caught: 0, missed: 0, timeout: 0, unviable: 0 }, rust: true }, false, /Rust changed, but cargo mutants produced zero mutants/],
+  ["timeout", ran(0, 1), false, /1 mutant\(s\) timed out/],
+  ["missing outcomes", { ok: false, text: "mutants: no outcomes file", counts: null, rust: true }, false, /no outcomes file/],
   ["one missed", ran(1), false, /1 mutant\(s\) missed: kill each, or pin it where it lives with why/],
   ["missed and timed out", ran(2, 1), false, /2 mutant\(s\) missed/],
-  ["the job left no result", { ok: false, text: "mutants: the job left no result: r", counts: null }, false, /the job left no result/],
+  ["the job left no result", { ok: false, text: "mutants: the job left no result: r", counts: null, rust: true }, false, /the job left no result/],
 ];
 for (const [name, report, ok, why] of verdictCases) {
   test(`mutants verdict: ${name}`, () => {
@@ -192,6 +200,19 @@ const workspace = [
   { name: "shell", dir: "shell", deps: ["wire"], reads: [] },
 ];
 const all = workspace.map((c) => c.name);
+// [name, changed files, evidence required, packages instead of an in-diff run]
+const mutantPlanCases = [
+  ["docs and scripts", ["docs/coding.md", "scripts/check.mjs"], false, []],
+  ["Rust source uses the diff", ["crates/engine/src/lib.rs"], true, []],
+  ["test-only diff", ["crates/engine/tests/commands.rs", "crates/engine/tests/routes.rs"], true, ["engine"]],
+  ["test modules", ["crates/engine/src/front/tests.rs", "crates/rig/tests/patch.rs"], true, ["engine", "rig"]],
+  ["a non-Rust fixture in tests needs no mutants", ["crates/fixture-library/tests/definitions/A.qxf"], false, []],
+  ["source and test use the source diff", ["crates/engine/src/lib.rs", "crates/rig/tests/patch.rs"], true, []],
+];
+for (const [name, files, rust, packages] of mutantPlanCases) {
+  test(`mutants plan: ${name}`, () => assert.deepEqual(mutantsPlan(files, workspace), { rust, packages }));
+}
+
 // [name, changed files, everything (pattern) or null, crates reached, UI suites]
 const reachCases = [
   ["a leaf crate", ["crates/audio-in/src/lib.rs"], null, ["audio-in"], false],
