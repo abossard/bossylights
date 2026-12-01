@@ -204,7 +204,7 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
     }
     // below `end`, so it fits
     let at = |index: usize| first.saturating_add(u32::try_from(index).unwrap_or(u32::MAX));
-    let carried = carries(&mode.channels, &mode.pixels);
+    let carried = carries(&mode.channels, mode.heads());
     let heads = heads(mode);
     let mut groups: BTreeMap<Option<usize>, Vec<(usize, &Channel)>> = BTreeMap::new();
     for ((index, channel), head) in mode.channels.iter().enumerate().zip(&heads) {
@@ -466,7 +466,7 @@ impl<'a> PairChannel<'a> {
 
     fn of_mode(mode: &'a Mode) -> Vec<Self> {
         let mut channels: Vec<_> = mode.channels.iter().map(Self::new).collect();
-        for (head, numbers) in mode.pixels.iter().enumerate() {
+        for (head, numbers) in mode.heads().iter().enumerate() {
             for &number in numbers {
                 if let Some(channel) = channels.get_mut(usize::from(number)) {
                     channel.heads.push(head);

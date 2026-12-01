@@ -201,6 +201,17 @@ Helpers (pure calculations, table-tested, in `rig`):
 - Channels without a known type stay addressable on their own, with their named ranges or a fader. Never a bare number only (UX rule).
 - Heads: a fixture with pixels gets one compound per head. A shared master dimmer is one channel in one compound.
 
+### Headless fixtures with named beam sections
+
+| Evidence in the mode | Controls |
+|---|---|
+| Explicit QXF heads | Keep the declared ownership, shared channels and pixel layout. |
+| No heads and at least two distinct, consistently qualified dimmer sections, each with its own qualified shutter | Each section has an independently addressable dimmer. A colour wheel and emitters in separate sections can operate simultaneously. |
+| Missing corroboration or contradictory qualifiers | Leave the historical grouping in place. |
+| Shared movement, fixture controls, or a channel with an unrecognised role | Keep its own channel. A section's dimmer cannot write an unrelated CTO, macro or reset. |
+
+The fixture file supplies the qualifiers, such as the Hero's `Spot:` and `Wash:`. A section begins at its declared coarse dimmer. Its unqualified optical channels belong to that section. On release its independent colour wheel returns to its DMX default, zero when the fixture gives none. An additive section's colour macro keeps its bypass. Beam sections supply no matrix geometry.
+
 ## Who wins per channel, one table
 
 One function, `mix`, in `engine-core`, one panel in the app. Each channel is won on its own (cx-1): a look that cares about colour sets all its channels, so no split appears.

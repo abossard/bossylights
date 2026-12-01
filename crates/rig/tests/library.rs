@@ -717,12 +717,12 @@ fn chart_pairs(fines: &[(usize, Fine)]) -> Vec<(usize, usize)> {
     pairs
 }
 
-/// Whether an emitter shares a head with this channel, or, in no head, the mode has no
-/// heads and declares an emitter.
+/// Fog dimmer recognition uses declared QXF heads. Without any, an emitter anywhere
+/// in the mode qualifies a plain dimmer before named beam ownership is decided.
 fn emitter_in(mode: &Mode, heads: &[Vec<usize>], i: usize) -> bool {
     let channels = &mode.channels;
-    if heads[i].is_empty() {
-        mode.pixels.is_empty() && channels.iter().any(|c| colour(c).is_some())
+    if mode.pixels.is_empty() {
+        channels.iter().any(|c| colour(c).is_some())
     } else {
         (0..channels.len()).any(|j| {
             heads[i].iter().any(|h| heads[j].contains(h)) && colour(&channels[j]).is_some()
@@ -732,7 +732,7 @@ fn emitter_in(mode: &Mode, heads: &[Vec<usize>], i: usize) -> bool {
 
 fn head_lists(mode: &Mode) -> Vec<Vec<usize>> {
     let mut heads = vec![Vec::new(); mode.channels.len()];
-    for (head, indices) in mode.pixels.iter().enumerate() {
+    for (head, indices) in mode.heads().iter().enumerate() {
         for &i in indices {
             heads[usize::from(i)].push(head);
         }

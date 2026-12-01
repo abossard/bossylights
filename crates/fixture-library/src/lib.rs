@@ -23,6 +23,7 @@
 //! | what a range does | [`Range::does`]: open, closed, strobe and its pace, a colour, rotation, prism, gobo and its picture, lamp, reset |
 //! | the value of a shutter or strobe that lets light out | [`Channel::open`], one rule |
 //! | pixels | [`Mode::pixels`]: each head's channels, all in the mode |
+//! | beams in headless fixtures | [`Mode::beams`]: named dimmer sections corroborated by their shutters |
 //! | how far it pans and tilts | [`Mode::degrees`] |
 //!
 //! Left out: lens, bulb and dimensions.
@@ -38,6 +39,7 @@
 
 extern crate alloc;
 
+mod beams;
 mod capability;
 mod error;
 mod function;

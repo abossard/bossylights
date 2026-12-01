@@ -12,10 +12,9 @@
 //! the bytes its writers write, but a colour alone is not dimmed (cx-4). The tick does
 //! not use them until one mixer decides per channel (#250).
 //!
-//! A fixture is one or more lights. A mode without heads is one light. A mode with N
-//! heads (pixels) is one light per head in the order of the definition, after the fixture
-//! itself when some channel is in no head or in more than one (a master dimmer): N + 1,
-//! else N.
+//! A fixture has one light per declared head or named beam, in the order of the mode.
+//! The fixture itself comes first when it has a shared channel. A mode without heads
+//! or beams is one light.
 //!
 //! Each channel of a light, by what it does and what else the light has:
 //!
@@ -133,7 +132,14 @@ pub fn compile(
         .collect::<Option<Vec<_>>>()
         .ok_or(Unfit::TooManyLights { needs })?;
     let mut of_light: Vec<Vec<(usize, &fixture_library::Channel)>> = vec![vec![]; needs];
+    let named_beams = mode.pixels.is_empty() && !mode.beams.is_empty();
     for ((index, channel), owner) in mode.channels.iter().enumerate().zip(owners(mode)) {
+        // Legacy Intensity groups can describe CTO. Only a declared dimmer takes
+        // a beam's intensity. The independent channel still has its config and byte.
+        if named_beams && channel.function == Function::Dimmer && channel.role() != Function::Dimmer
+        {
+            continue;
+        }
         if let Some(channels) = of_light.get_mut(owner) {
             channels.push((index, channel));
         }
@@ -259,19 +265,19 @@ fn followers(lowered: &channels::Lowered) -> Vec<Field> {
 /// How many lights `mode` makes: one per head, and the fixture itself when it has a
 /// channel of its own.
 fn lights_of(mode: &Mode) -> usize {
-    mode.pixels.len() + usize::from(has_own(mode))
+    mode.heads().len() + usize::from(has_own(mode))
 }
 
 /// True when the fixture itself is a light: it has no heads, or a channel in none.
 fn has_own(mode: &Mode) -> bool {
-    mode.pixels.is_empty() || heads(mode).iter().any(Option::is_none)
+    mode.heads().is_empty() || heads(mode).iter().any(Option::is_none)
 }
 
 /// The one head of each channel. `None` for a channel in no head, and for one two heads
 /// name: it is the fixture's own.
 fn heads(mode: &Mode) -> Vec<Option<usize>> {
     let mut heads: Vec<Vec<usize>> = vec![Vec::new(); mode.channels.len()];
-    for (head, channels) in mode.pixels.iter().enumerate() {
+    for (head, channels) in mode.heads().iter().enumerate() {
         for &channel in channels {
             if let Some(slot) = heads.get_mut(usize::from(channel))
                 && slot.last() != Some(&head)
@@ -326,6 +332,7 @@ fn strip(pixels: Pixels, color: Color) -> (&'static str, Mode) {
         channels: (0..pixels.count())
             .flat_map(|_| functions.iter().map(channel))
             .collect(),
+        beams: vec![],
         pixels: (0..usize::from(pixels.count()))
             .map(|pixel| {
                 (pixel * size..(pixel + 1) * size)

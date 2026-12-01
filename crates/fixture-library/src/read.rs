@@ -346,6 +346,11 @@ fn mode<'a>(
         pixels.push(numbers.into_iter().map(|(_, number)| number).collect());
     }
     set_dimming(kind, &mut channels, &pixels);
+    let beams = if pixels.is_empty() {
+        crate::beams::sections(&channels).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let found = layout_in(node).or_else(|| {
         root.children()
             .find(|n| n.has_tag_name("Physical"))
@@ -376,6 +381,7 @@ fn mode<'a>(
             name,
             channels,
             pixels,
+            beams,
             layout,
             degrees,
         },

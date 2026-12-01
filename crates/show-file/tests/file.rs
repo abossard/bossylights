@@ -151,6 +151,119 @@ fn lib(command: PatchCommand) -> Step {
     (command, library())
 }
 
+/// A show with the real 12-channel Hero followed by a PAR, and the Hero's mode key.
+fn hero_and_par() -> (serde_json::Value, String) {
+    let hero = parse(
+        "Hero.qxf",
+        include_bytes!(
+            "../../../research/rig-viz/fixtures/Varytec/Varytec-Hero-Spot-Wash-140-2in1-RGBW+W.qxf"
+        ),
+    )
+    .unwrap();
+    let command = PatchCommand::Patch {
+        name: text("Hero"),
+        maker: text(&hero.maker),
+        model: text(&hero.model),
+        mode: text("12 Channel"),
+        at: at(1, 1),
+    };
+    let fresh = patched(vec![(command, vec![hero]), lib(par("PAR", 50))]);
+    let show: serde_json::Value = serde_json::from_str(&write(&fresh).unwrap()).unwrap();
+    let key = show["patch"][0]["mode"].as_str().unwrap().to_owned();
+    assert_eq!(show["modes"][&key]["mode"]["pixels"], serde_json::json!([]));
+    (show, key)
+}
+
+#[test]
+fn a_show_with_inconsistent_beam_membership_is_broken() {
+    let (show, key) = hero_and_par();
+    for (case, invalid) in [
+        ("empty membership", serde_json::json!([])),
+        ("empty section", serde_json::json!([[2, 3, 4], []])),
+        ("duplicate", serde_json::json!([[2, 3, 4, 4], [5, 6, 8, 9]])),
+        ("overlap", serde_json::json!([[2, 3, 4], [4, 5, 6, 8, 9]])),
+        ("outside mode", serde_json::json!([[2, 3], [5, 12]])),
+        ("wrong beam", serde_json::json!([[5, 6], [2, 3]])),
+    ] {
+        let mut damaged = show.clone();
+        damaged["modes"][&key]["mode"]["beams"] = invalid;
+        assert!(
+            matches!(
+                read(&damaged.to_string(), &empty()),
+                Err(Unopened::Broken { .. })
+            ),
+            "{case}"
+        );
+    }
+    let mut with_heads = show;
+    with_heads["modes"][&key]["mode"]["pixels"] = serde_json::json!([[2, 3]]);
+    assert!(matches!(
+        read(&with_heads.to_string(), &empty()),
+        Err(Unopened::Broken { .. })
+    ));
+}
+
+#[test]
+fn named_beams_with_a_layout_have_no_matrix_pixels() {
+    let (mut with_layout, key) = hero_and_par();
+    // A fixture-level Layout can also exist without QXF heads. Its two cells
+    // must not turn independently aimed Spot and Wash beams into matrix pixels.
+    with_layout["modes"][&key]["mode"]["layout"] = serde_json::json!({"width":2, "height":1});
+    let with_layout = read(&with_layout.to_string(), &empty()).unwrap();
+    assert!(matches!(
+        with_layout.bind_wave(engine_core::WaveTarget::Matrix { fixture: 1 }),
+        Err(Refusal::NoMatrix)
+    ));
+}
+
+#[test]
+fn named_beams_keep_their_targets_when_moved_or_reopened_beside_an_older_fixture() {
+    // The 12-channel mode patched as one light in older shows. The PAR immediately
+    // after it and any group naming that PAR must keep the number saved in the file.
+    let (mut show, key) = hero_and_par();
+    let targets = |patch: &Patch| {
+        patch
+            .fixtures()
+            .iter()
+            .map(|f| (f.first, f.lights))
+            .collect::<Vec<_>>()
+    };
+    for (has_beams, par_number, par_index) in [(true, 4, 3), (false, 2, 1)] {
+        if !has_beams {
+            // The old mode had the same channels and no saved beam sections.
+            assert!(
+                show["modes"][&key]["mode"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("beams")
+                    .is_some()
+            );
+            show["patch"][1]["first"] = serde_json::json!(par_number);
+        }
+        show["groups"] =
+            serde_json::json!([{"name": "other", "members": [{"Light": {"light": par_number}}]}]);
+        let saved = read(&show.to_string(), &empty()).unwrap();
+        let expected = [(1, par_number - 1), (par_number, 1)];
+        assert_eq!(targets(&saved), expected);
+        assert_eq!(saved.ordered_group(text("other")).unwrap(), [par_index]);
+        let moved = saved
+            .update(
+                PatchCommand::Move {
+                    fixture: 1,
+                    at: at(2, 30),
+                },
+                &[],
+            )
+            .unwrap()
+            .0
+            .unwrap();
+        let again = read(&write(&moved).unwrap(), &empty()).unwrap();
+        assert_eq!(targets(&again), expected);
+        assert_eq!(again.fixtures()[0].universe, 2);
+        assert_eq!(again.ordered_group(text("other")).unwrap(), [par_index]);
+    }
+}
+
 #[test]
 fn a_reopened_fixture_keeps_what_each_channel_declares() {
     // The rig lowers a mode by what each channel declares (its role): a reopened show must
