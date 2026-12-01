@@ -265,8 +265,8 @@ The union of what the controls send: the first list of engine commands. A propos
 | `RenameLook` | Another name for a look, everywhere it is used | look, name |  | `looks.name` |
 | `CopyLook` | A copy of a look, in the same groups | look |  | `looks.copy` |
 | `DeleteLook` | Remove a look from the library, its pads and its sections. Refused while a sequence uses it | look | `RemoveLook` | `looks.delete` |
-| `AddSequenceEntry` | One more item at the end of a sequence | sequence, look |  | `looks.seq.add` |
-| `RemoveSequenceEntry` | Take one item out of a sequence | sequence, entry |  | `looks.seq.take-out` |
+| `AddSequenceEntry` | One more item at the end of a sequence | sequence, look | `PutSequence` | `looks.seq.add` |
+| `RemoveSequenceEntry` | Take one item out of a sequence | sequence, entry | `PutSequence` | `looks.seq.take-out` |
 | `AddGroup` | A new, empty group |  |  | `looks.library.new-group` |
 | `RenameGroup` | Another name for a group, in the autopilot rules too | group, name |  | `looks.library.group.name` |
 | `DeleteGroup` | Remove a group. Its looks stay | group |  | `looks.library.group.delete` |
@@ -283,11 +283,11 @@ The union of what the controls send: the first list of engine commands. A propos
 | `SetNeverDark` | What plays when nothing else does | look or none |  | `looks.autopilot.never-dark` |
 | `AddFixture` | A light joins the patch | model, mode, universe, address | `Patch` | `patch.add.confirm` |
 | `SetAddress` | Another address for a light | fixture, universe, address | `Move` | `patch.grid.light` `patch.details.address` `patch.details.move-to-free` |
-| `ReorderFixture` | Move a light inside its group: the order is left to right | fixture, by |  | `patch.fixtures.order` `patch.fixtures.move` |
+| `ReorderFixture` | Move a light inside its group: the order is left to right | fixture, by | `SetGroup` | `patch.fixtures.order` `patch.fixtures.move` |
 | `Identify` | One light flashes so it can be found in the room, or stops | fixture or none |  | `patch.details.flash` `patch.add.next` `patch.add.confirm` `patch.add.nothing-flashed` |
 | `RenameFixture` | Another name for a light | fixture, name | `Rename` | `patch.details.name` |
 | `SetFixtureMode` | Another mode of the same model. Refused where its channels do not fit | fixture, mode |  | `patch.details.mode` |
-| `SetFixtureGroup` | A light joins another group, as its last | fixture, group |  | `patch.details.group` |
+| `SetFixtureGroup` | A light joins another group, as its last | fixture, group | `SetGroup` | `patch.details.group` |
 | `RemoveFixture` | A light leaves the patch | fixture | `Unpatch` | `patch.details.remove` |
 | `RunFixtureAction` | A light does one thing its file names, outside any look: reset, lamp on, lamp off | fixture, action |  | `patch.details.reset` `patch.details.lamp-on` `patch.details.lamp-off` |
 | `RemovePanel` | A pixel panel leaves the patch | panel |  | `patch.panel.remove` |
