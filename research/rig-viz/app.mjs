@@ -153,14 +153,6 @@ async function main() {
     ' universes · ' +
     slots.toLocaleString('en-US') +
     ' patched slots';
-  for (const name of rig.desks) {
-    const a = document.createElement('a');
-    a.href = '/desks/' + encodeURIComponent(name) + '?dmx';
-    a.target = '_blank';
-    a.rel = 'noopener';
-    a.textContent = 'Open ' + name + ' ↗';
-    $('#desks').append(a);
-  }
   function onCamera(lens) {
     $('#view-name').textContent = lens.name;
     $('#lens').textContent =
@@ -251,20 +243,32 @@ async function main() {
     return runtimes.get(source);
   }
   const shown = new Map();
+  function addSource(name) {
+    if (shown.has(name)) return;
+    const option = new Option(name, name);
+    select.add(option);
+    shown.set(name, option);
+  }
+  for (const name of rig.desks) {
+    const link = document.createElement('a');
+    link.href = '/desks/' + encodeURIComponent(name) + '?dmx';
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.textContent = 'Open ' + name + ' ↗';
+    link.onclick = () => {
+      addSource(name);
+      select.value = name;
+      dmx.select(name);
+    };
+    $('#desks').append(link);
+  }
   function ui(now, current, states) {
     for (const [name, option] of shown)
       if (!dmx.sources.has(name) && dmx.selected !== name) {
         option.remove();
         shown.delete(name);
       }
-    for (const name of dmx.sources.keys())
-      if (!shown.has(name)) {
-        const opt = document.createElement('option');
-        opt.value = name;
-        opt.textContent = name;
-        select.append(opt);
-        shown.set(name, opt);
-      }
+    for (const name of dmx.sources.keys()) addSource(name);
     const socket = dmx.status === 'Listening';
     const held = current && now - current.last > 2500;
     $('#connection').textContent = socket
