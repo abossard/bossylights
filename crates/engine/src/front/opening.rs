@@ -62,6 +62,7 @@ pub(super) enum DeviceSource<Probe = Arc<AtomicBool>> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum OpenAction {
+    Stop,
     Wait,
     Open,
     Reuse,
@@ -73,7 +74,11 @@ pub(super) fn open_action(
     port: DeviceSource<bool>,
     reclaiming: bool,
     elapsed: Duration,
+    life: life::Life,
 ) -> OpenAction {
+    if !life.sends() {
+        return OpenAction::Stop;
+    }
     match port {
         DeviceSource::Exclusive | DeviceSource::Reusable(true) => OpenAction::Reuse,
         DeviceSource::Fresh if !reclaiming => OpenAction::Open,
@@ -228,7 +233,7 @@ impl Opening {
                 CutoverEffect::Open | CutoverEffect::Wait
             )
         });
-        let reuse = loop {
+        let action = loop {
             let port = match &self.source {
                 DeviceSource::Fresh => DeviceSource::Fresh,
                 DeviceSource::Exclusive => DeviceSource::Exclusive,
@@ -236,18 +241,25 @@ impl Opening {
                     DeviceSource::Reusable(ready.load(Ordering::Acquire))
                 }
             };
-            match open_action(port, waits(&self.shared, self.devices), started.elapsed()) {
-                OpenAction::Reuse => break true,
-                OpenAction::Open => break false,
+            let action = open_action(
+                port,
+                waits(&self.shared, self.devices),
+                started.elapsed(),
+                self.shared.life.get(),
+            );
+            match action {
                 OpenAction::Wait => {
                     self.free.unpark();
                     thread::sleep(Duration::from_millis(1));
                 }
+                OpenAction::Open | OpenAction::Reuse | OpenAction::Stop => break action,
             }
         };
+        let reuse = action == OpenAction::Reuse;
         // Opening the device and starting the thread may both fail. The accepted
         // lane keeps sending until finish publishes a fully prepared replacement.
         let lane = (|| {
+            // A stop can arrive after the reclamation wait chose a device.
             if !prior_visible || !self.shared.life.get().sends() {
                 return Err(OpenFailure::Unavailable);
             }

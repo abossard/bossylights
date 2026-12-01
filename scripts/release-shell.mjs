@@ -20,10 +20,16 @@ export function releaseShellViolations(release, debug, names) {
 /** The file of the machine's engine slot (crates/engine-slot, #319): only a test build may name it. */
 export const SLOT = "bossylights-engine.slot";
 
-/** What is wrong: the release engine names the slot (it would wait for a test's engine), or the slot's source no longer names SLOT (stale). */
-export function releaseEngineViolations(release, slotSource) {
+/** Distinctive diagnostic emitted by the stepped test clock when it unwinds the real tick. */
+const TICK_UNWIND = "injected tick failure at a test wake";
+const TEST_CHILD = "BOSSYLIGHTS_PROCESS_TEST_CHILD";
+
+/** Each test-only name must stay out of the release engine and match its source. */
+export function releaseEngineViolations(release, slotSource, wakeSource, childSource) {
   return [
-    ...found(release, [SLOT]).map((name) => `the release engine holds the test-only ${name}`),
+    ...found(release, [SLOT, TICK_UNWIND, TEST_CHILD]).map((name) => `the release engine holds the test-only ${name}`),
     ...(slotSource.includes(`"${SLOT}"`) ? [] : [`crates/engine-slot names no ${SLOT}: update SLOT`]),
+    ...(wakeSource.includes(`"${TICK_UNWIND}"`) ? [] : [`the stepped clock names no ${TICK_UNWIND}: update TICK_UNWIND`]),
+    ...(childSource.includes(`"${TEST_CHILD}"`) ? [] : [`the process test names no ${TEST_CHILD}: update TEST_CHILD`]),
   ];
 }

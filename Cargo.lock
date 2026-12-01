@@ -854,6 +854,7 @@ checksum = "4ef6b89e5b37196644d8796de5268852ff179b44e96276cf4290264843743bb7"
 name = "engine"
 version = "0.0.0"
 dependencies = [
+ "engine",
  "engine-core",
  "engine-slot",
  "fixture-library",
@@ -879,6 +880,7 @@ dependencies = [
  "axum",
  "engine",
  "engine-core",
+ "engine-server",
  "fixture-library",
  "futures-util",
  "nix",

@@ -191,7 +191,7 @@ mod stepped {
     use engine_core::{Outcome, OutputNumber};
     use std::io;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::SeqCst};
+    use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::SeqCst};
     use std::thread;
     use std::time::Duration;
 
@@ -247,6 +247,7 @@ mod stepped {
         /// The engine's time, nanoseconds since it started.
         now: AtomicU64,
         mode: AtomicU8,
+        fail_tick: AtomicBool,
         waits: AtomicU64,
         woke: AtomicU64,
         /// The wait in which the tick last saw `Hold`.
@@ -274,12 +275,21 @@ mod stepped {
             }
         }
 
+        /// Only the stepped tick reads this test trigger.
+        fn check_failure(&self) {
+            assert!(
+                !self.fail_tick.load(SeqCst),
+                "injected tick failure at a test wake"
+            );
+        }
+
         /// The tick's wait until its next wake at `until`.
         pub(super) fn wait(&self, until: Duration, stop: &EngineLife) {
             let wait = self.waits.fetch_add(1, SeqCst) + 1;
             let entered = Instant::now();
             let rest = until.saturating_sub(self.now());
             while !stop.get().over() {
+                self.check_failure();
                 match self.mode() {
                     Mode::Hold => {
                         self.held.store(wait, SeqCst);
@@ -313,6 +323,7 @@ mod stepped {
             }
             self.at_cut.store(wake, SeqCst);
             while self.released.load(SeqCst) < wake && !stop.get().over() {
+                self.check_failure();
                 thread::sleep(LOOK);
             }
         }
@@ -334,6 +345,7 @@ mod stepped {
         let steps = Arc::new(Steps {
             now: AtomicU64::new(0),
             mode: AtomicU8::new(Mode::Run as u8),
+            fail_tick: AtomicBool::new(false),
             waits: AtomicU64::new(0),
             woke: AtomicU64::new(0),
             held: AtomicU64::new(0),
@@ -365,6 +377,11 @@ mod stepped {
     }
 
     impl Wakes {
+        /// Requests an unwind from the real tick on its next wait, including a held cutoff.
+        pub fn fail_tick(&self) {
+            self.steps.fail_tick.store(true, SeqCst);
+        }
+
         /// Holds the tick at its next wait: from now on each wake waits for
         /// [`Wakes::wake`] or [`Wakes::cut`]. Returns once the tick holds.
         pub fn hold(&self) -> io::Result<()> {

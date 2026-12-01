@@ -1,6 +1,7 @@
 //! The engine's life and the tick's wake phase: two small machines every thread of
 //! the engine reads. Tables in `docs/engine.md` ("Engine life").
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 /// Where the engine is in its life. Ordered: a life never goes back.
@@ -85,6 +86,17 @@ impl EngineLife {
                 Err(actual) => word = actual,
             }
         }
+    }
+}
+
+/// Read-only observation of the engine's tick thread, including during shutdown.
+#[derive(Clone)]
+pub struct TickStatus(pub(crate) Arc<EngineLife>);
+
+impl TickStatus {
+    /// True once the tick unwound, including if its outputs had already stopped.
+    pub fn failed(&self) -> bool {
+        self.0.get() == Life::TickFailed
     }
 }
 

@@ -86,8 +86,8 @@ mod lane;
 mod life;
 mod recovery;
 pub use lane::Route;
-pub use life::TickFailed;
 use life::{EngineLife, LifeEvent, TickGuard};
+pub use life::{TickFailed, TickStatus};
 use publication::Reader;
 pub use snapshot::{Lateness, Snapshot};
 #[cfg(feature = "test-support")]
@@ -334,8 +334,13 @@ impl Engine {
         })?;
         let life = Arc::clone(&shared.life);
         let (tick, priority) = rt_thread::spawn("tick", move |priority| {
-            let _unwinds = TickGuard(&life);
-            ticker.run(priority)
+            let mut ticker = ticker;
+            // The joiner owns device cleanup, even on unwind. A failed ticker is only dropped.
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _unwinds = TickGuard(&life);
+                ticker.run(priority);
+            }));
+            ticker
         })?;
         let (readings, open) = Readings::noting(open);
         let (sender, in_flight) = Sender::new(
@@ -369,6 +374,11 @@ impl Engine {
 
     pub fn universes(&self) -> Universes {
         self.universes
+    }
+
+    /// A read-only handle for observing failure independently of snapshot polling.
+    pub fn tick_status(&self) -> TickStatus {
+        TickStatus(Arc::clone(&self.shared.life))
     }
 
     /// The newest picture the tick thread sent back, and asks for the next one. Never

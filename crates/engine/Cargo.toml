@@ -25,6 +25,7 @@ engine-slot = { path = "../engine-slot", optional = true } # test-support: an en
 test-support = ["engine-core/test-support", "dep:engine-slot", "rt-thread/test-support"]
 
 [dev-dependencies]
+engine = { path = ".", features = ["test-support"] } # engine-only tests and mutants exercise the stepped clock
 engine-slot = { path = "../engine-slot" } # the unit tests take the slot without test-support too
 
 [[test]]

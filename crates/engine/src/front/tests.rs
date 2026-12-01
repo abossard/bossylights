@@ -147,7 +147,7 @@ fn a_refused_restart_with_the_recovery_worker_gone_strands_the_lost_lane() {
 #[test]
 fn opening_uses_the_reserved_device_or_waits_for_reclamation() {
     use DeviceSource::{Exclusive, Fresh, Reusable};
-    use OpenAction::{Open, Reuse, Wait};
+    use OpenAction::{Open, Reuse, Stop, Wait};
     let before = FREE_WITHIN - Duration::from_nanos(1);
     for (port, reclaiming, elapsed, expected) in [
         (Exclusive, true, before, Reuse),
@@ -159,7 +159,19 @@ fn opening_uses_the_reserved_device_or_waits_for_reclamation() {
         (Reusable(false), false, before, Wait),
         (Reusable(false), false, FREE_WITHIN, Open),
     ] {
-        assert_eq!(open_action(port, reclaiming, elapsed), expected);
+        assert_eq!(
+            open_action(port, reclaiming, elapsed, life::Life::Running),
+            expected
+        );
+    }
+    for stopped in [
+        life::Life::OutputsStopped,
+        life::Life::Ended,
+        life::Life::TickFailed,
+    ] {
+        for port in [Fresh, Exclusive, Reusable(false), Reusable(true)] {
+            assert_eq!(open_action(port, true, before, stopped), Stop);
+        }
     }
 }
 
@@ -1951,4 +1963,28 @@ fn a_dropped_sender_leaves_its_grab_boxes_with_the_engine() {
         1,
         "the drop hands the book to the engine"
     );
+}
+
+/// Both publication paths check life even if the queue has room. The grab callback cannot mutate the book.
+#[test]
+#[expect(
+    clippy::unwrap_used,
+    reason = "the engine starts for the admission table"
+)]
+fn a_failed_tick_refuses_single_and_batch_publications() {
+    let (_engine, mut sender) = Engine::start(Universes::ONE).unwrap();
+    sender.shared.life.apply(LifeEvent::TickPanicked);
+    let first = sender.sent();
+    let single = sender.push(EngineCommand::ReleaseChannels, Brings::Nothing);
+    let batch = sender.publish(Vec::new(), None, None).map(drop);
+    let mut changed = false;
+    let grab = sender.grab_changes(1, false, |_| {
+        changed = true;
+        Vec::new()
+    });
+    for (name, result) in [("press", single), ("edit", batch), ("grab", grab)] {
+        assert_eq!(result, Err(Refusal::TickFailed), "{name}");
+    }
+    assert_eq!(sender.sent(), first);
+    assert!(!changed);
 }
