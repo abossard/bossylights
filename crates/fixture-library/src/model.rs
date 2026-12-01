@@ -47,12 +47,48 @@ pub struct Mode {
     /// of that pixel. Empty for a fixture without pixels. A head that names a channel the
     /// mode does not have refuses the mode (`Problem::HeadPastEnd`).
     pub pixels: Vec<Vec<u16>>,
+    /// Named beam sections in a QXF without heads. Older show files omit them and
+    /// keep their original channel ownership.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "nonempty_beams"
+    )]
+    pub beams: Vec<Vec<u16>>,
     /// The grid of the pixels, from the mode or else the fixture. Left out, with a
     /// warning, when the mode has heads and the grid does not have exactly one cell for each.
     pub layout: Option<Layout>,
     /// How far the head pans and tilts, from the mode or else the fixture. `None` when
     /// the definition says 0 for both, or nothing.
     pub degrees: Option<Degrees>,
+}
+
+fn nonempty_beams<'de, D: serde::Deserializer<'de>>(data: D) -> Result<Vec<Vec<u16>>, D::Error> {
+    let beams = Vec::<Vec<u16>>::deserialize(data)?;
+    if beams.is_empty() {
+        return Err(serde::de::Error::custom("empty beam membership"));
+    }
+    Ok(beams)
+}
+
+impl Mode {
+    /// Channel ownership for the rig. Only explicit QXF heads supply pixel geometry.
+    #[must_use]
+    pub fn heads(&self) -> &[Vec<u16>] {
+        if self.pixels.is_empty() {
+            &self.beams
+        } else {
+            &self.pixels
+        }
+    }
+
+    /// A saved beam membership must agree with the QXF declarations pinned in this mode.
+    #[must_use]
+    pub fn valid_beams(&self) -> bool {
+        self.beams.is_empty()
+            || (self.pixels.is_empty()
+                && crate::beams::sections(&self.channels).as_ref() == Some(&self.beams))
+    }
 }
 
 /// The full pan and tilt range of a moving head or scanner, in degrees.

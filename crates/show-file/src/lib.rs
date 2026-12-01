@@ -453,8 +453,8 @@ struct DefinitionIn {
     mode: Mode,
 }
 
-/// A mode whose every head names a channel of the mode: one that names another is
-/// refused, as the library refuses it (owner decision Q18).
+/// Saved heads must name channels in this mode (Q18). Named beam sections must
+/// agree with the channels pinned in the show.
 fn whole_heads<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Mode, D::Error> {
     let mode = Mode::deserialize(deserializer)?;
     let channels = mode.channels.len();
@@ -466,6 +466,11 @@ fn whole_heads<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Mode, D::Er
     {
         return Err(serde::de::Error::custom(
             "a head names a channel the mode does not have",
+        ));
+    }
+    if !mode.valid_beams() {
+        return Err(serde::de::Error::custom(
+            "the saved beam sections disagree with the pinned mode",
         ));
     }
     Ok(mode)

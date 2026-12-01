@@ -56,6 +56,7 @@ fn hand(channels: Vec<fixture_library::Channel>, pixels: &[&[u16]]) -> Mode {
         name: "hand".to_string(),
         channels,
         pixels: pixels.iter().map(|head| head.to_vec()).collect(),
+        beams: vec![],
         layout: None,
         degrees: None,
     }
@@ -1999,4 +2000,39 @@ fn only_a_free_lookalike_makes_an_adjacent_pair_uncertain() {
         let pairs: Vec<_> = result.pairs.iter().map(|p| (p.coarse, p.fine)).collect();
         assert_eq!(pairs, expected, "{name}");
     }
+}
+
+/// A named section's dimmer carries only its emitters. Its fine byte has the same owner.
+#[test]
+fn named_beams_constrain_pairs_and_dimmer_followers() {
+    let xml = br#"<FixtureDefinition><Manufacturer>Example</Manufacturer><Model>M</Model><Type>Moving Head</Type>
+        <Channel Name="Pan" Preset="PositionPan"/>
+        <Channel Name="East: Level" Preset="IntensityDimmer"/>
+        <Channel Name="East: Gate"><Group Byte="0">Shutter</Group></Channel>
+        <Channel Name="West: Level" Preset="IntensityDimmer"/>
+        <Channel Name="West: Gate"><Group Byte="0">Shutter</Group></Channel>
+        <Channel Name="Red" Preset="IntensityRed"/>
+        <Channel Name="West: Level fine" Preset="IntensityDimmerFine"/>
+        <Mode Name="Mode">
+          <Channel Number="0">Pan</Channel><Channel Number="1">East: Level</Channel>
+          <Channel Number="2">East: Gate</Channel><Channel Number="3">West: Level</Channel>
+          <Channel Number="4">West: Gate</Channel><Channel Number="5">Red</Channel>
+          <Channel Number="6">West: Level fine</Channel>
+        </Mode></FixtureDefinition>"#;
+    let mode = fixture_library::parse("named.qxf", xml)
+        .unwrap()
+        .modes
+        .remove(0);
+    let lowered = lower(&mode, 0, SPACE).unwrap();
+    assert_eq!(lowered.pairs, [rig::channels::Pair { coarse: 3, fine: 6 }]);
+    let both = Follows::MASTER.with(Follows::BLACKOUT);
+    assert_eq!(
+        lowered.channels[6].follows, both,
+        "the paired fine follows its West dimmer"
+    );
+    assert_eq!(
+        lowered.channels[5].follows,
+        Follows::NONE,
+        "the West dimmer carries its emitter"
+    );
 }

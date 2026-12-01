@@ -397,3 +397,6 @@ async fn every_client_sees_the_same_patch_and_project_in_the_same_frame() {
     }
     assert!(same >= 10, "too few frames both saw: {same}");
 }
+
+#[path = "patch/hero_beams.rs"]
+mod hero_beams;

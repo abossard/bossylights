@@ -10,6 +10,9 @@ use engine_core::{
 use fixture_library::{Byte, Does, Function, Mode};
 use rig::{Rigged, Unfit, compile, supports};
 
+const HERO: &[u8] = include_bytes!(
+    "../../../research/rig-viz/fixtures/Varytec/Varytec-Hero-Spot-Wash-140-2in1-RGBW+W.qxf"
+);
 const FULL: u16 = u16::MAX;
 const RED: Rgb = Rgb {
     red: FULL,
@@ -664,4 +667,86 @@ fn each_hybrid_holds_its_wheel_where_the_mix_goes_through() {
         })
         .collect();
     assert_eq!(found, expected);
+}
+
+/// The two named beams of this headless mover have independent DMX controls.
+#[test]
+fn a_spot_wheel_and_a_wash_mix_have_their_own_targets() {
+    use rig::channels::{Field, Shape, lower};
+
+    let fixture = fixture_library::parse("hero.qxf", HERO).unwrap();
+    let mode = fixture
+        .modes
+        .iter()
+        .find(|m| m.name == "23 Channel")
+        .unwrap();
+    let rig = rigged(mode);
+    assert_eq!(rig.lights, 3, "shared motion, Spot, Wash");
+    let lowered = lower(mode, 0, 512).unwrap();
+    assert!(
+        lowered
+            .compounds
+            .iter()
+            .any(|c| c.head == Some(0) && matches!(c.shape, Shape::Slot { at: 7, .. }))
+    );
+    assert!(lowered.compounds.iter().any(|c| c.head == Some(1)
+        && c.shape == Shape::Rgbw([15, 16, 17, 18].map(Field::Byte))));
+
+    let spot = Light {
+        intensity: Some(203 * 257),
+        colour: Some(RED),
+        ..Light::DARK
+    };
+    let wash = Light {
+        intensity: Some(57 * 257),
+        colour: Some(Rgb {
+            red: 93 * 257,
+            green: 17 * 257,
+            blue: 61 * 257,
+        }),
+        ..Light::DARK
+    };
+    // The fixture-wide motion target holds a value too: its unrelated CTO stays at rest.
+    let shared = Light {
+        intensity: Some(FULL),
+        ..Light::DARK
+    };
+    let white = Light {
+        colour: Some(WHITE),
+        ..spot
+    };
+    // Selecting White chooses the midpoint of 0..4. Releasing restores the file default.
+    for (spot, spot_dimmer, wheel) in [(spot, 203, 18), (white, 203, 2), (Light::DARK, 0, 0)] {
+        let mut out = [Levels::ZERO];
+        common::shown(&[shared, spot, wash], &rig, &mut out);
+        let bytes = &out[0].0;
+        assert_eq!((bytes[5], bytes[7], bytes[13]), (spot_dimmer, wheel, 57));
+        assert_eq!(&bytes[15..=22], &[76, 0, 44, 17, 0, 5, 0, 0]);
+    }
+}
+
+/// A saved 12-channel mode without beam ownership keeps its original intensity mapping.
+#[test]
+fn a_headless_mode_saved_before_beams_keeps_its_untyped_intensity_writer() {
+    let fixture = fixture_library::parse("hero.qxf", HERO).unwrap();
+    let mut mode = fixture
+        .modes
+        .into_iter()
+        .find(|m| m.name == "12 Channel")
+        .unwrap();
+    mode.beams.clear();
+    let rig = rigged(&mode);
+    assert_eq!(rig.lights, 1);
+    let held = Light {
+        intensity: Some(117 * 257),
+        ..Light::DARK
+    };
+    let mut out = [Levels::ZERO];
+    common::shown(&[held], &rig, &mut out);
+    let bytes = &out[0].0;
+    assert_eq!(
+        [bytes[2], bytes[5], bytes[7]],
+        [117; 3],
+        "legacy Spot, Wash, CTO"
+    );
 }
