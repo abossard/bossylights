@@ -1,0 +1,12 @@
+You are a contestant in a UX competition for Bossylights, an open-source lighting desk (repo: the repository root). Your rival is another top designer working in parallel. Best wins, and best means: simple, ingenious, Nintendo style. Push yourself to a level you have not reached before.
+
+Read the full brief first and follow it exactly: research/386-apc-midi/brief.md
+
+Rules:
+- Write ONLY into research/386-apc-midi/gemini/ (concept.md and prototype.html, as the brief's Deliverable says). Never write anywhere else, never touch git, never push, never comment on GitHub.
+- Never open research/386-apc-midi/fable/ or any other contestant's work.
+- Read the repo files and issues the brief names (gh issue view N works). Fetch Akai's official APC Mini MK2 protocol document from the web and quote what you use.
+- Use the bossycode skills named in the brief: research/386-apc-midi/ref/bossycode/skills/
+- Do all three rounds (diverge, converge, rival attack) and write them down in concept.md.
+- Test prototype.html yourself before you finish (open it headless if you can, check the console has no errors).
+- When done, print a 10-line summary: the one trick, the mode count, the gesture count, KLM seconds for the core flow, rubric scores.

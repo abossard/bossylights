@@ -1,0 +1,14 @@
+P1 boot, before any press: {"spot":90,"wash":110,"haze":64,"fan":110,"uv":0,"ballDim":0,"strobeR":120} | cue running: Intro Warm | song: Midnight Drive 130
+   faders the desk believes at boot: [["Mover",24,false],["Haze!",78,false],["UV Wash",0,false],["Ball",32,false],["Strobe",54,false],["Rows",64,false],["Beams!",64,false],["FX Spd",64,true],["Master",127,true]]
+P2 first message ever from fader 2 (value 20): haze 64 -> 40 | caught: true
+   first message ever from fader 9 (value 1): master 255 -> 2 | spot 90 -> 1
+   Mover locked, first message from fader 1 (127): spot dimmer 90 -> 255 | lens fader 1: {"index":0,"cc":48,"label":"Spot Dim","phys":24,"caught":false,"target":90,"overlayActive":false}
+P3 before: step st_mover_0 = Warm Low | used by looks: ["Intro Warm","UV Break","Warm Outro"]
+   after T1, hold CLEAR + pad 8: step now = null | looks still naming it: ["Intro Warm","UV Break","Warm Outro"] | refusal: null
+   Intro on stage after that: spot 90 -> 0 wash 110 -> 0
+P4 BACK lamp at cue 1: {"note":118,"channel":0,"colour":0} | press BACK: cue 0 -> 7 Intro Warm
+P5 T6, pad 2, pad 8 (no Save): saved patterns changed: true | saved looks changed: false
+    ["Plasma Pat: st_rows_2 -> st_rows_0"]
+P6 LIVE: true | CLEAR twice: emitters {"spot":90,"wash":110,"haze":64,"fan":110,"uv":0,"ballDim":0,"strobeR":120} -> {"spot":0,"wash":0,"haze":64,"fan":110,"uv":0,"ballDim":0,"strobeR":0} | cue: null
+P7 Shift + GO through the hook (a real device would not send note 117 here, it sends the mode SysEx): cue 0 -> 1
+   after the device's own mode message (62 00 01 02): state keys mention a mode: [] | lastRefusal: null

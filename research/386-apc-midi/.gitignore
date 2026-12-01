@@ -1,0 +1,7 @@
+ref/bossycode/
+fable/duel/**/*.png
+gemini/duel/**/*.png
+fable/duel/*.png
+gemini/duel/*.png
+node_modules/
+test-results/
