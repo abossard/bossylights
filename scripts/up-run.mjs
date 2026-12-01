@@ -41,26 +41,31 @@ function start(part) {
   started.set(part, { child, log });
 }
 
+const pause = (ms) => new Promise((later) => setTimeout(later, ms));
+/** Once a stop began, the rest of the start waits here until the stop ends the process. */
+const halted = () => new Promise(() => {});
+
 async function ready(part) {
   const until = Date.now() + LIMITS[part];
   while (Date.now() < until) {
-    if (stopping) return;
+    if (stopping) return halted();
     const all = await Promise.all(READY[part].map(async (p) => kindOf(p, await look(p))));
     if (all.every((kind) => kind === "ours")) return;
-    await new Promise((later) => setTimeout(later, 500));
+    await pause(500);
   }
   throw new Error(`${PARTS[part].name} did not answer within ${LIMITS[part] / 1000} s, log ${started.get(part).log}`);
 }
 
-function ended(child, ms) {
-  if (!alive(child)) return Promise.resolve();
-  return new Promise((done) => {
-    child.once("exit", done);
-    setTimeout(done, ms);
-  });
+/** Whether any process of the child's group still runs. Its first process may have ended before the rest. */
+function groupAlive(child) {
+  if (windows) return child.exitCode === null && child.signalCode === null;
+  try {
+    process.kill(-child.pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }
-
-const alive = (child) => child.exitCode === null && child.signalCode === null;
 const signal = (child, name) => {
   try {
     process.kill(-child.pid, name);
@@ -68,47 +73,51 @@ const signal = (child, name) => {
     // The group is gone already.
   }
 };
-
-/** Stops a started part's process group: SIGTERM, then SIGKILL after 2 s for a group that ignores it. */
-async function kill(child) {
-  if (!alive(child)) return;
-  if (windows) {
-    spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore" });
-    return ended(child, 5000);
-  }
-  signal(child, "SIGTERM");
-  await ended(child, 2000);
-  signal(child, "SIGKILL");
+async function gone(child, ms) {
+  const until = Date.now() + ms;
+  while (groupAlive(child) && Date.now() < until) await pause(100);
 }
 
-/** Asks the engine to stop: it saves the show first. Answers when it replied, closed or 5 s passed. */
-function stopEngine() {
+/** Stops a started part's process group: SIGTERM, then SIGKILL after 2 s for any process that ignores it. */
+async function kill(child) {
+  if (!groupAlive(child)) return;
+  if (windows) {
+    spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore" });
+    return gone(child, 5000);
+  }
+  signal(child, "SIGTERM");
+  await gone(child, 2000);
+  signal(child, "SIGKILL");
+  await gone(child, 2000);
+}
+
+/** Asks the engine to stop: it saves the show first. Answers when it replied or closed the socket. */
+function askStop() {
   return new Promise((done) => {
     const socket = new WebSocket(`ws://127.0.0.1:${PARTS.engine.port}/api`);
-    const timer = setTimeout(done, 5000);
-    const finish = () => {
-      clearTimeout(timer);
-      done();
-    };
     socket.onopen = () => socket.send(JSON.stringify("Stop"));
     socket.onmessage = (event) => {
-      if (JSON.parse(String(event.data)) === "Stopping") finish();
+      if (JSON.parse(String(event.data)) === "Stopping") done();
     };
-    socket.onerror = finish;
-    socket.onclose = finish;
+    socket.onerror = done;
+    socket.onclose = done;
   });
 }
 
 /**
  * The shell starts the engine in a process group of its own, so stopping the app leaves it running. A Ctrl+C while
- * the shell waits for it may come before it answers: look for it a little longer than the shell waits (5 s).
+ * the shell waits for it may come before it answers: look for it a little longer than the shell waits (5 s). After
+ * Stop, waits until its port is free: it saves the show before it lets go.
  */
-async function stopEngineOnceUp() {
+async function stopEngine() {
   const until = Date.now() + 6000;
-  while (Date.now() < until) {
-    if (kindOf("engine", await look("engine")) === "ours") return stopEngine();
-    await new Promise((later) => setTimeout(later, 300));
+  while (kindOf("engine", await look("engine")) !== "ours") {
+    if (Date.now() >= until) return;
+    await pause(300);
   }
+  await Promise.race([askStop(), pause(5000)]);
+  const free = Date.now() + 10_000;
+  while (Date.now() < free && (await look("engine")) !== null) await pause(200);
 }
 
 let stopsEngine = false;
@@ -119,7 +128,7 @@ async function stopAll(code) {
   if (app) {
     await kill(app.child);
   }
-  if (stopsEngine) await stopEngineOnceUp();
+  if (stopsEngine) await stopEngine();
   const rig = started.get("rig");
   if (rig) {
     await kill(rig.child);
@@ -138,6 +147,7 @@ try {
   for (const part of planned.starts) start(part);
   if (planned.starts.length) console.log(`up: starting ${planned.starts.map((p) => PARTS[p].name).join(" and ")}…`);
   await Promise.all(planned.starts.map(ready));
+  if (stopping) await halted();
   const rig = await look("rig");
   const desks = rig ? JSON.parse(rig.body).desks : [];
   for (const tab of tabs(desks)) {

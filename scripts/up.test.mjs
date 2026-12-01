@@ -18,6 +18,7 @@ const kindCases = [
   ["rig", null, "none"],
   ["rig", answer(200, "", { "x-bossylights-rig": "1" }), "ours"],
   ["rig", answer(200, ""), "stranger"],
+  ["rig", answer(500, "", { "x-bossylights-rig": "1" }), "stranger"],
 ];
 for (const [part, found, kind] of kindCases) {
   test(`${part} answering ${JSON.stringify(found)} is ${kind}`, () => assert.equal(kindOf(part, found), kind));

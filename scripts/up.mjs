@@ -24,7 +24,7 @@ export function kindOf(part, found) {
   const ours = {
     app: () => ok && found.body.includes("<title>Bossylights</title>"),
     engine: () => ok && /^\d+$/.test(found.body.trim()),
-    rig: () => found.headers["x-bossylights-rig"] === "1",
+    rig: () => ok && found.headers["x-bossylights-rig"] === "1",
   }[part]();
   return ours ? "ours" : "stranger";
 }
