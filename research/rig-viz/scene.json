@@ -1,0 +1,178 @@
+{
+  "name": "Garage",
+  "room": {
+    "width": 5,
+    "length": 12,
+    "height": 2.6,
+    "wallColor": "#45494c",
+    "floorColor": "#777779",
+    "ceilingColor": "#42464b",
+    "workLight": 3.6,
+    "exposure": 0.12,
+    "airDecaySeconds": 90
+  },
+  "pixelOptics": { "lensRadiance": 3, "spillCandela": 30, "fullAngle": 150 },
+  "fixtures": [
+    {
+      "id": "hero",
+      "name": "Mover",
+      "kind": "mover",
+      "file": "fixtures/Varytec/Varytec-Hero-Spot-Wash-140-2in1-RGBW+W.qxf",
+      "mode": "23 Channel",
+      "universe": 1,
+      "address": 1,
+      "mount": "ceiling",
+      "position": [-0.94, 2.58, -3.4],
+      "rotation": [0, 0, 180],
+      "optics": { "spotAngle": 18, "washAngle": 25, "spotCd": 24000, "washCd": 5800 },
+      "simulation": { "strobeHz": [0.5, 20] }
+    },
+    {
+      "id": "hazer",
+      "name": "Haze",
+      "kind": "haze",
+      "file": "fixtures/Stairville/Stairville-Hz-200-DMX.qxf",
+      "mode": "Default",
+      "universe": 1,
+      "address": 25,
+      "mount": "floor",
+      "position": [-1.85, 0, 4.75],
+      "rotation": [0, 158, 0],
+      "simulation": { "outputM3Min": 34 }
+    },
+    {
+      "id": "thunder",
+      "name": "UV wash",
+      "kind": "uv",
+      "file": "fixtures/Cameo/Cameo-Thunderwash-600-UV.qxf",
+      "mode": "4 Channel",
+      "universe": 1,
+      "address": 27,
+      "mount": "wall",
+      "position": [-2.4, 1.96, -3.0],
+      "rotation": [22, 55, 0],
+      "optics": { "uvAngle": 75, "uvCd": 160 },
+      "simulation": {
+        "strobeHz": [0.5, 30],
+        "strobeOpenThrough": 5,
+        "emissionRgb": [0.18, 0.001, 0.65]
+      }
+    },
+    {
+      "id": "ball",
+      "name": "Ball",
+      "kind": "ball",
+      "file": "fixtures/Stairville/Stairville-Beam-Ball-100-Quad-LED.qxf",
+      "mode": "49-Channel",
+      "universe": 1,
+      "address": 31,
+      "mount": "ceiling",
+      "position": [0.98, 2.58, -3.4],
+      "rotation": [0, 0, 180],
+      "optics": { "ballAngle": 4, "ballCd": 22000 },
+      "simulation": { "strobeHz": [1, 20] }
+    },
+    {
+      "id": "frost",
+      "name": "Strobe",
+      "kind": "strobe",
+      "file": "fixtures/Eurolite/Eurolite-LED-IP-PIX-Strobe-Frost.qxf",
+      "mode": "7 Channel",
+      "universe": 1,
+      "address": 81,
+      "mount": "wall",
+      "position": [2.4, 1.96, -3.0],
+      "rotation": [22, -55, 0],
+      "optics": { "strobeAngle": 120, "strobeCd": 3183 },
+      "simulation": { "strobeHz": [1, 25], "whiteBank": true }
+    },
+    {
+      "id": "strip1",
+      "name": "Row 1",
+      "kind": "pixels",
+      "file": null,
+      "mode": "RGBW",
+      "universe": 2,
+      "address": 1,
+      "pixels": 80,
+      "length": 5,
+      "mount": "ceiling",
+      "position": [0, 2.52, -2.78],
+      "rotation": [0, 0, 0]
+    },
+    {
+      "id": "strip2",
+      "name": "Row 2",
+      "kind": "pixels",
+      "file": null,
+      "mode": "RGBW",
+      "universe": 3,
+      "address": 1,
+      "pixels": 80,
+      "length": 5,
+      "mount": "ceiling",
+      "position": [0, 2.52, -2.28],
+      "rotation": [0, 0, 0]
+    },
+    {
+      "id": "strip3",
+      "name": "Row 3",
+      "kind": "pixels",
+      "file": null,
+      "mode": "RGBW",
+      "universe": 4,
+      "address": 1,
+      "pixels": 80,
+      "length": 5,
+      "mount": "ceiling",
+      "position": [0, 2.52, -1.78],
+      "rotation": [0, 0, 0]
+    },
+    {
+      "id": "strip4",
+      "name": "Row 4",
+      "kind": "pixels",
+      "file": null,
+      "mode": "RGBW",
+      "universe": 5,
+      "address": 1,
+      "pixels": 80,
+      "length": 5,
+      "mount": "ceiling",
+      "position": [0, 2.52, -1.28],
+      "rotation": [0, 0, 0]
+    }
+  ],
+  "cameras": [
+    {
+      "id": "audience",
+      "name": "Audience",
+      "position": [1.12, 1.36, 2.3],
+      "target": [-0.32, 1.61, -3.5],
+      "up": [0, 1, 0],
+      "focalLength": 22,
+      "aperture": 2.8,
+      "focusDistance": 5.8
+    },
+    {
+      "id": "side",
+      "name": "Side",
+      "position": [6.95, 2.12, -0.12],
+      "target": [0, 1.14, -0.9],
+      "up": [0, 1, 0],
+      "focalLength": 18,
+      "aperture": 4,
+      "focusDistance": 7.1
+    },
+    {
+      "id": "top",
+      "name": "Top",
+      "position": [0, 9, 0],
+      "target": [0, 0, 0],
+      "up": [-1, 0, 0],
+      "focalLength": 22,
+      "aperture": 8,
+      "focusDistance": 8.2
+    }
+  ]
+}
