@@ -157,7 +157,7 @@ Default rules, from the fixture file (cx-3: unknown channels start independent).
 
 | Function of the channel | Master | Blackout | Dark |
 |---|---|---|---|
-| Dimmer from a preset, a dimmer pack, or an ordinary brightness name and compatible ranges in the Intensity group | yes, except a shared dimmer alongside head dimmers | yes | 0, or the closed value of a reverse dimmer |
+| Dimmer from a preset, a dimmer pack, or an ordinary brightness name and compatible ranges in the Intensity group | yes, except a shared dimmer alongside cell dimmers | yes | 0, or the closed value of a reverse dimmer |
 | Emitters (R, G, B, White, Amber, UV, Lime, Indigo) that **no dimmer channel controls** | yes | yes | 0 |
 | Emitters that a dimmer controls (the dimmer is in the same head; or it is the fixture's shared dimmer and no head has a dimmer; or it is the shared dimmer beside head dimmers and the emitter is in no head, like the one RGBW of the Cameo HydraBeam 4000's four dimmed heads) | no | no | the dimmer carries it |
 | C, M, Y on a fixture without a dimmer | yes | yes | 255 (subtractive) |
