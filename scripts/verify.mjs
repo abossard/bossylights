@@ -137,7 +137,7 @@ export function mutantsSummary({ caught, missed, timeout, unviable, outcomes }) 
 }
 
 // cargo-mutants includes the baseline in the outcomes list, but excludes it from every mutant count.
-const countForSummary = new Map([
+export const countForSummary = new Map([
   ["CaughtMutant", "caught"], ["MissedMutant", "missed"], ["Timeout", "timeout"], ["Unviable", "unviable"],
 ]);
 

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { mutationKey, mutationPanel } from "./mutation-panel.mjs";
 import { readMutants } from "./mutants-check.mjs";
-import { mutantsVerdict } from "./verify.mjs";
+import { countForSummary, mutantsReport, mutantsVerdict } from "./verify.mjs";
 
 function list(root, name, scope = []) {
   const result = execFileSync("cargo", ["mutants", "--package", name, "--list", "--json", ...scope], {
@@ -21,6 +21,20 @@ export function requireComplete(expected, result) {
   if (!result.end_time || JSON.stringify(actual) !== JSON.stringify(names(expected))) {
     throw new Error(`incomplete mutation evidence: expected ${expected.length} outcomes, received ${actual.length}`);
   }
+}
+
+// cargo-mutants 27.1.0 ignores --re for StructField mutants (src/visit.rs:747), so an exact run
+// also tests those of the visited files. Judge only the selected ones; any other extra is refused.
+export function selectedOutcomes(expected, result) {
+  const names = new Set(expected.map((m) => m.name));
+  const extra = mutantRows(result.outcomes).filter((row) => !names.has(row.scenario.Mutant.name));
+  const stray = extra.filter((row) => row.scenario.Mutant.genre !== "StructField");
+  if (stray.length) throw new Error(`cargo mutants ran ${stray.length} unselected mutant(s): ${stray[0].scenario.Mutant.name}`);
+  const outcomes = result.outcomes.filter((row) => !extra.includes(row));
+  const counts = { caught: 0, missed: 0, timeout: 0, unviable: 0 };
+  for (const row of mutantRows(outcomes)) counts[countForSummary.get(row.summary)]++;
+  const total_mutants = counts.caught + counts.missed + counts.timeout + counts.unviable;
+  return { ...result, ...counts, total_mutants, outcomes };
 }
 
 // One physical change can be built by multiple Cargo targets. Every comparison must agree.
@@ -44,7 +58,12 @@ function run(root, name, scope, expected, out, url) {
   });
   if (proc.status === null) throw new Error(`cargo mutants stopped: ${proc.error ?? proc.signal}`);
   writeFileSync(join(out, "exit"), String(proc.status));
-  const { report, outcomes } = readMutants(out, url);
+  const read = readMutants(out, url);
+  if (!read.report.ok) throw new Error(read.report.text); // the whole run's exit code agrees with its outcomes
+  const outcomes = selectedOutcomes(expected, read.outcomes);
+  writeFileSync(join(out, "selected.json"), JSON.stringify(outcomes));
+  const status = outcomes.timeout > 0 ? 3 : outcomes.missed > 0 ? 2 : 0;
+  const report = mutantsReport({ status, outcomes, run: url });
   if (!report.ok) throw new Error(report.text);
   console.log(report.text);
   requireComplete(expected, outcomes);
@@ -60,7 +79,8 @@ function requireVerdict(report, inherited = 0) {
 function exactRun(root, name, candidates, selected, out, url) {
   const names = new Set(selected.map((m) => m.name));
   const escaped = [...names].map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  return run(root, name, ["--re", `^(?:${escaped.join("|")})$`], candidates.filter((m) => names.has(m.name)), out, url);
+  const files = [...new Set(selected.map((m) => m.file))].flatMap((file) => ["--file", file]);
+  return run(root, name, [...files, "--re", `^(?:${escaped.join("|")})$`], candidates.filter((m) => names.has(m.name)), out, url);
 }
 
 async function reach(root, name, files, out, revision, options) {

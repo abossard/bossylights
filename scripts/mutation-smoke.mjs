@@ -22,6 +22,17 @@ pub fn lamp(on: bool) -> Lamp {
 pub fn dark(lamp: &Lamp) -> bool {
     !lamp.0
 }
+
+#[derive(Default)]
+pub struct Look {
+    pub level: u8,
+    pub on: bool,
+}
+
+// No test reaches it. cargo-mutants 27.1.0 still runs its StructField mutant in every exact run of this file.
+pub fn bright() -> Look {
+    Look { level: 255, ..Look::default() }
+}
 `;
 const strong = product + `
 #[cfg(test)]
@@ -67,8 +78,12 @@ function check(label, fork, status, expected, reached) {
   assert.equal(run.status, status, label + "\n" + log);
   if (status) assert.match(log, expected.head ? /1 mutant\(s\) missed/ : /no covered mutation available/, label);
   for (const [scope, counts] of Object.entries(expected)) {
-    const result = json(join(out, scope, "mutants.out", "outcomes.json"));
+    const result = json(join(out, scope, "selected.json"));
     assert.deepEqual([result.caught, result.missed, result.unviable, result.timeout], counts, label + " " + scope);
+    // The exact runs also ran bright's unselected StructField mutant, and it did not count.
+    const ran = json(join(out, scope, "mutants.out", "outcomes.json")).outcomes.filter((row) => row.scenario?.Mutant);
+    const spilled = ran.filter((row) => row.scenario.Mutant.genre === "StructField").length;
+    assert.equal(spilled, scope === "diff" ? 0 : 1, label + " " + scope + " StructField spill");
   }
   for (const [revision, hasReach] of Object.entries(reached)) {
     assert.equal(json(join(out, revision + "-regions.json")).length > 0, hasReach, label + " " + revision + " reach");
