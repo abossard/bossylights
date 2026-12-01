@@ -153,17 +153,20 @@ For a channel with value `v`, dark `d`, following modifiers with levels `m1..mn`
 - **Owner (cm-master-scale-or-cap, cm-master-ceiling, 2026-11-21): Master scales, with the formula above** (like QLC+'s default and ONYX): a dimmer at 70% under Master 50% sends 35%. On a fixture with head dimmers and a shared dimmer, Master follows the head dimmers only and the shared dimmer keeps its value (it follows Blackout). An emitter in a head without a dimmer of its own then follows Master itself, so Master reaches each emitter once (this last rule: plan #251, from the Cameo HydraBeam 4000, not an owner answer). On a fixture with no dimmer, Master scales the colour bytes, so the hue stays. Built (#251, slice 2). Sources: #251.
 - Master and the virtual dimmers apply to the winner and the raw hold. Identify is written after them and before Blackout, so a low Master never hides it, and Blackout always does. A raw hold on one byte of a pair under Master shows the assembled, scaled word. Explain gives both the held byte and the sent one.
 
-Default rules, from the fixture file (cx-3: unknown channels start independent). The table says what follows Master and Blackout, not where a v11 brightness goes:
+**Blackout and Master act only on channels that control light leaving a lamp. Every other channel keeps its value.** The fixture file supplies the evidence for each channel through its group, ranges, links and cell. Unknown channels start independent (cx-3).
+
+The table gives the default rules. A dimmer can carry the change for several emitters.
 
 | Function of the channel | Master | Blackout | Dark |
 |---|---|---|---|
 | Dimmer from a preset, a dimmer pack, or an ordinary brightness name and compatible ranges in the Intensity group | yes, except a shared dimmer alongside cell dimmers | yes | 0, or the closed value of a reverse dimmer |
 | Emitters (R, G, B, White, Amber, UV, Lime, Indigo) that **no dimmer channel controls** | yes | yes | 0 |
-| Emitters that a dimmer controls (the dimmer is in the same head; or it is the fixture's shared dimmer and no head has a dimmer; or it is the shared dimmer beside head dimmers and the emitter is in no head, like the one RGBW of the Cameo HydraBeam 4000's four dimmed heads) | no | no | the dimmer carries it |
+| Emitters controlled by a dimmer in their cell, or by a shared dimmer when no cell has its own. A shared dimmer also carries emitters outside the cells, as on the Cameo HydraBeam 4000 | no | no | the dimmer carries it |
 | C, M, Y on a fixture without a dimmer | yes | yes | 255 (subtractive) |
 | Shutter | no | yes | the first byte of its Closed range. A shutter with no Closed range does not follow Blackout |
 | Strobe, pan, tilt, zoom, focus, iris, wheels, prism | no | no | |
-| Fog, haze, fan, unknown, other. On a smoke machine or hazer a dimmer preset is the fog output unless it is a plain byte (a level with steps, "fog off" then "fog output", is a pump) and it shares a head with an emitter, or the mode has no heads and has emitters | no | no | |
+| Fog output, haze amount and fan speed. These channels move fluid or air. On a mixed fog and LED fixture the LEDs use the emitter rows above. A plain dimmer sharing their cell, or sharing a mode with them when there are no cells, can dim the LEDs. Fog-off and fog-output steps identify a pump | no | no | |
+| Unknown function | no | no | |
 
 - No virtual dimmer exists unless a user creates one (cx-4). Creating one is: pick a slot, pick follower channels in Patch. Looks can then set its control channel like any channel.
 - Brightness on a dimmerless fixture is baked into the emitter bytes (cx-4) unless such a virtual dimmer exists.

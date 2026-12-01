@@ -409,6 +409,26 @@ fn the_same_indexed_interval_sets_native_travel_and_the_position_writer() {
     }
 }
 
+#[test]
+fn a_single_untyped_movement_range_sets_both_ends_of_the_position_writer() {
+    use rig::channels::{Width, lower, to_native};
+
+    let channels = r#"<Channel Name="Pan" Preset="PositionPan">
+        <Capability Min="30" Max="170">Horizontal movement</Capability>
+        </Channel><Channel Name="Tilt" Preset="PositionTilt"/>"#;
+    let mode = made(channels, &["Pan", "Tilt"]);
+    let travel = lower(&mode, 0, 512).unwrap().channels[0].travel;
+    let compiled = rigged(&mode);
+    let endpoints = [0, u16::MAX].map(|pan| {
+        let position = Value::Position(Position { pan, tilt: 0x6700 }).light();
+        let mut frame = [Levels::ZERO];
+        common::shown(&[position], &compiled, &mut frame);
+        let [pan_byte, tilt_byte, ..] = frame[0].0;
+        (to_native(pan, travel, Width::Byte), pan_byte, tilt_byte)
+    });
+    assert_eq!(endpoints, [(30, 30, 0x67), (170, 170, 0x67)]);
+}
+
 /// Without a unique position interval, a raw axis stays available and XY cannot drive it.
 #[test]
 fn ambiguous_rotating_axes_do_not_accept_a_typed_position() {

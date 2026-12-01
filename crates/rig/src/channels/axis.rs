@@ -24,13 +24,15 @@ pub(crate) fn classify(channel: &Channel) -> Axis {
     let ranges = &channel.ranges;
     match ranges.as_slice() {
         [] => return Axis::Plain(travel(channel)),
-        [range] if positional(range) => return Axis::Plain(band(channel, range)),
         [range]
             if range.min != range.max
-                && matches!(range.does, None | Some(Does::Runs(_)))
+                && matches!(
+                    range.does,
+                    None | Some(Does::Runs(_) | Does::Rotation(Turn::Indexed))
+                )
                 && !competes(range) =>
         {
-            return Axis::Plain(travel(channel));
+            return Axis::Plain(band(channel, range));
         }
         _ => {}
     }

@@ -33,6 +33,54 @@ async fn an_ordinary_dimmer_follows_master_and_blackout_on_the_wire() {
     }
 }
 
+#[tokio::test]
+async fn master_and_blackout_change_leds_but_hold_haze_fan_and_fog_on_the_wire() {
+    let mut desk = Desk::patch(
+        "../rig/tests/definitions",
+        "Hazer",
+        "Stairville",
+        "Hz-200 DMX",
+        "Default",
+    )
+    .await;
+    for (id, address, maker, model, mode) in [
+        (2, 3, "American DJ", "Fog Fury Jett", "5 Channel"),
+        (3, 8, "Test", "Group-only smoke pump", "Default"),
+    ] {
+        let patch = json!({"Patch": {
+            "name": model, "maker": maker, "model": model, "mode": mode,
+            "at": {"universe": 1, "address": address}
+        }});
+        assert_eq!(
+            super::patch_once_read(&mut desk.socket, &patch).await,
+            json!({"Patched": {"fixture": id}})
+        );
+    }
+
+    // Hz-200: Haze, Fan Speed. Jett 5 Channel: Fog (32..255 = Max Fog), R, G, B, Amber.
+    // Address 8 is a handwritten Smoke definition that labels its only channel "Intensity".
+    let fixture = json!({"Fixture": {"fixture": 2}});
+    desk.send(json!({"SetIntensity": {"target": fixture, "intensity": 65535}}))
+        .await;
+    desk.send(json!({"SetColour": {"target": fixture,
+        "red": 240 * 257, "green": 160 * 257, "blue": 64 * 257}}))
+        .await;
+    for (address, value) in [(1, 173), (2, 91), (3, 203), (7, 80), (8, 181)] {
+        desk.send(raw(address, value)).await;
+    }
+    desk.expect(&[173, 91, 203, 240, 160, 64, 80, 181]).await;
+    for (command, [red, green, blue, amber]) in [
+        (json!({"SetMaster": {"level": 128}}), [120, 80, 32, 40]),
+        (json!({"Blackout": {"on": true}}), [0, 0, 0, 0]),
+        (json!({"Blackout": {"on": false}}), [120, 80, 32, 40]),
+        (json!({"SetMaster": {"level": 255}}), [240, 160, 64, 80]),
+    ] {
+        desk.send(command).await;
+        desk.expect(&[173, 91, 203, red, green, blue, amber, 181])
+            .await;
+    }
+}
+
 /// Pan remains 0x1234. Tilt's fixed positions end at 191, before clockwise spin.
 /// At 16 bits the last fixed position spans 0xbf00..0xbfff.
 async fn position(channels: usize) {

@@ -378,8 +378,18 @@ fn a_channel_that_declares_nothing_opens_and_is_written_the_same() {
 
 #[test]
 fn saved_declarations_decide_which_historical_dimmer_can_take_brightness() {
-    // Old v7 writers pinned both as Dimmer. Only the original SlimPAR channel
-    // controls brightness. Reopen each pinned channel without a fixture library.
+    // Put each real channel beside the same three RGB emitters. In v7 the cached
+    // function could miss the SlimPAR dimmer or claim the Hero CTO was a dimmer.
+    let rgb = write(&patched(vec![lib(par("RGB", 1))])).unwrap();
+    let held = Light {
+        intensity: Some(0x8000),
+        colour: Some(Rgb {
+            red: u16::MAX,
+            green: 0x8000,
+            blue: 0x4000,
+        }),
+        ..Light::DARK
+    };
     let fixtures: &[(&str, &[u8], &str, usize, bool)] = &[
         (
             "SlimPAR",
@@ -400,6 +410,7 @@ fn saved_declarations_decide_which_historical_dimmer_can_take_brightness() {
     ];
     let light = engine_core::LightNumber::new(0, Lights::MOST).unwrap();
     let both = engine_core::Follows::MASTER.with(engine_core::Follows::BLACKOUT);
+    let mut rendered = Vec::new();
     for &(file, bytes, mode, index, dims) in fixtures {
         let fixture = parse(file, bytes).unwrap();
         let channel = &fixture
@@ -408,10 +419,18 @@ fn saved_declarations_decide_which_historical_dimmer_can_take_brightness() {
             .find(|m| m.name == mode)
             .unwrap()
             .channels[index];
-        let mut data: serde_json::Value = serde_json::from_str(DIMMER).unwrap();
-        let pinned = &mut data["modes"]["Generic / Dimmer / 1ch"]["mode"]["channels"][0];
-        *pinned = serde_json::to_value(channel).unwrap();
-        pinned["function"] = serde_json::json!("Dimmer");
+        let mut data: serde_json::Value = serde_json::from_str(&rgb).unwrap();
+        assert_eq!(data["version"], 7);
+        let mut pinned = serde_json::to_value(channel).unwrap();
+        pinned["function"] = if dims {
+            serde_json::json!({"Other": "Intensity"})
+        } else {
+            serde_json::json!("Dimmer")
+        };
+        data["modes"]["Generic / Generic RGB / RGB"]["mode"]["channels"]
+            .as_array_mut()
+            .unwrap()
+            .push(pinned);
         let restored = read(&data.to_string(), &empty()).unwrap();
         let reopened = read(&write(&restored).unwrap(), &empty()).unwrap();
         let expected = if dims {
@@ -420,7 +439,19 @@ fn saved_declarations_decide_which_historical_dimmer_can_take_brightness() {
             engine_core::Follows::NONE
         };
         for patch in [&restored, &reopened] {
-            assert_eq!(patch.prepare().configured()[0].follows, expected, "{file}");
+            let plan = patch.prepare();
+            assert_eq!(plan.configured()[3].follows, expected, "{file}");
+            let mut frame = [0; 4];
+            for config in plan.configured() {
+                frame[config.at as usize] = config.rest;
+            }
+            for (field, word) in patch.fields(light).unwrap().offers(&held) {
+                let engine_core::Field::Byte(at) = field else {
+                    panic!("{file}: expected four coarse channels");
+                };
+                frame[at as usize] = word.to_be_bytes()[0];
+            }
+            rendered.push((file, frame));
             assert_eq!(
                 patch.fields(light).unwrap().dimmers().count(),
                 usize::from(dims),
@@ -428,6 +459,16 @@ fn saved_declarations_decide_which_historical_dimmer_can_take_brightness() {
             );
         }
     }
+    // Read from v7, then written and reopened again. Only one stage dims the RGB.
+    assert_eq!(
+        rendered,
+        [
+            ("SlimPAR", [255, 128, 64, 128]),
+            ("SlimPAR", [255, 128, 64, 128]),
+            ("Hero", [128, 64, 32, 0]),
+            ("Hero", [128, 64, 32, 0]),
+        ]
+    );
 }
 
 #[test]

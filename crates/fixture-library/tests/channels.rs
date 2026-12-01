@@ -75,6 +75,8 @@ fn the_parsed_function_and_role_agree_on_group_only_dimmers() {
         ),
         ("Moving Head", "Colour temperature", "", false),
         ("Other", "Foggy dimmer", "", false),
+        ("Color Changer", "Intensity", "0-100%", true),
+        ("Smoke", "Intensity", "0-100%", false),
         ("Smoke", "Intensity", "Fog at variable density", false),
         ("Hazer", "Haze", "", false),
     ];

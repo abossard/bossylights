@@ -1,6 +1,6 @@
 # Test data: QLC+ fixture definitions for the rig
 
-Real `.qxf` files, copied unchanged from
+The `.qxf` files in the table are copied unchanged from
 [mcallegari/qlcplus](https://github.com/mcallegari/qlcplus), `resources/fixtures/`,
 commit `b02dc4a2336964d3a6810ddd77fe4d883f143ba2`. The rig tests also read the fixture
 library's definitions (`crates/fixture-library/tests/definitions`).
@@ -9,10 +9,15 @@ Licence: Apache-2.0. QLC+ publishes the whole repository, these files included, 
 the Apache License 2.0 (`COPYING` in the repository root, copied here as
 `LICENSE-QLCPLUS.txt`). No GPL or AGPL material is copied.
 
+`handwritten/smoke-intensity.qxf` is a local test fixture. Its one pump channel
+declares only `Intensity` and `0-100%`. The file's Smoke type and lack of a lamp
+are the only clues that this channel controls fog.
+
 | File | Maker folder | Used as |
 |---|---|---|
 | Stairville-SF-1500.qxf | Stairville | Independent fog amount and stepped duration bands |
 | `Chauvet-SlimPAR-38.qxf` | Chauvet | group-only Dimmer on a colour changer, beside strobe and operating mode |
+| `American-DJ-Fog-Fury-Jett.qxf` | American_DJ | fog output and four independent LED colours in 5 Channel mode |
 | `Martin-Rush-MH6-Wash.qxf` | Martin | a moving head with a 16-bit dimmer, RGBW and a shutter marked open |
 | `Griven-Kolorado-2500.qxf` | Griven | a dimmer and cyan, magenta, yellow |
 | `GLP-Impression-X4.qxf` | GLP | a hybrid: RGBW beside a colour wheel whose bypass is 0 to 7, fixed white at 112 to 119 |
