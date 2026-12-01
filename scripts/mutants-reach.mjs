@@ -6,14 +6,19 @@ import { cargoManifest } from "./cargo-manifest.mjs";
 import { isProductFile, rustReach, testCode, testCodeAt } from "./test-reach.mjs";
 import { readsOf } from "./verify.mjs";
 
-// A libtest descriptor gives the file that declared each named test. For helpers and data,
-// run the complete binaries that depend on them. A path absent on this revision can
-// still affect a removed test. Without an owner, measure the package conservatively.
-export function testGroups(targets, files) {
+// files are present on this revision. Libtest names the tests declared in each one.
+// A package's integration binaries link its production library, so their dep-info
+// omits the library's Rust sources. Include them when a source has no inline test.
+export function testGroups(targets, files, { wholePackage = false } = {}) {
+  if (!files.length) return [];
   const all = () => targets.map((target) => ({ target, names: [] }));
-  if (!files.length) return all();
+  if (wholePackage) return all();
   const groups = new Map();
   for (const file of files) {
+    const libraryInput = targets.some((t) => t.productTarget && (t.src === file || t.inputs.includes(file)));
+    const product = file.endsWith(".rs") && (isProductFile(file) || (libraryInput && !file.split("/").includes("tests")));
+    const inline = targets.some((t) => t.tests?.some((test) => test.source_path === file));
+    if (product && !inline) return all();
     let matched = false;
     for (const target of targets) {
       const names = (target.tests ?? []).filter((t) => t.source_path === file).map((t) => t.name);
@@ -57,8 +62,10 @@ export function characterRegion(region, sourceLines) {
 
 /** Product regions run by the affected tests of one package, as file:line:col-line:col.
  * out contains an instrumented target directory. Only profiles from this invocation count. */
-export function coveredRegions(root, packageName, changedFiles, out) {
+export function coveredRegions(root, packageName, changedFiles, out, options) {
   root = realpathSync(root);
+  const files = changedFiles.filter((file) => existsSync(join(root, file)));
+  if (!files.length) return [];
   out = resolve(out);
   mkdirSync(out, { recursive: true });
   const work = mkdtempSync(join(out, "reach-"));
@@ -84,7 +91,8 @@ export function coveredRegions(root, packageName, changedFiles, out) {
       cwd, env: { ...env, CARGO_MANIFEST_DIR: cwd, RUSTC_BOOTSTRAP: "1" }, // only libtest discovery needs the JSON output flag
     })).filter((entry) => entry.event === "discovered" && !entry.ignore)
       .map((entry) => ({ name: entry.name, source_path: relative(root, resolve(root, entry.source_path)) }));
-    return { exe: artifact.executable, cwd, src, tests, inputs: binaryInputs(root, artifact) };
+    const productTarget = artifact.target.kind.some((kind) => kind === "lib" || kind === "bin");
+    return { exe: artifact.executable, cwd, src, tests, productTarget, inputs: binaryInputs(root, artifact) };
   });
 
   const llvmRoot = read("rustc", ["--print", "sysroot"], { cwd: root }).trim();
@@ -100,7 +108,7 @@ export function coveredRegions(root, packageName, changedFiles, out) {
   })));
   const programs = artifacts.filter((a) => !a.profile.test && a.target.kind.includes("bin")).flatMap((a) => ["-object", a.executable]);
   const regions = new Set();
-  for (const { target, names } of testGroups(targets, changedFiles)) {
+  for (const { target, names } of testGroups(targets, files, options)) {
     const profiles = mkdtempSync(join(work, "test-"));
     const args = target.tests === null ? [] : ["--quiet", "--test-threads=1", "--exact", ...names];
     execFileSync(target.exe, args, { cwd: target.cwd, stdio: "inherit", env: {

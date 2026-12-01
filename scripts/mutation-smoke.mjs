@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 const gate = join(import.meta.dirname, "mutants-pr.mjs");
 const toolchain = execFileSync("rustup", ["show", "active-toolchain"], { cwd: import.meta.dirname, encoding: "utf8" }).split(/\s+/)[0];
@@ -13,7 +13,7 @@ const root = realpathSync(mkdtempSync(join(tmpdir(), "bossylights-mutants-smoke-
 const head = join(root, "head");
 const base = join(root, "base");
 const source = "crates/lamp/src/lib.rs";
-const strong = `pub struct Lamp(bool);
+const product = `pub struct Lamp(bool);
 
 pub fn lamp(on: bool) -> Lamp {
     Lamp(on)
@@ -22,7 +22,8 @@ pub fn lamp(on: bool) -> Lamp {
 pub fn dark(lamp: &Lamp) -> bool {
     !lamp.0
 }
-
+`;
+const strong = product + `
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -38,24 +39,44 @@ const weak = strong.replace("        assert!(!dark(&lamp(true)));\n", "");
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, env, encoding: "utf8" });
 const json = (path) => JSON.parse(readFileSync(path, "utf8"));
 
-// Compare scopes and real outcomes as well as process status. A tool error must never satisfy a red case.
-function check(label, fork, text, status, expected) {
+// Commit each head so git inventories added and deleted test files as it does on a PR runner.
+function commit(message, edits) {
+  for (const [file, body] of Object.entries(edits)) {
+    const path = join(head, file);
+    if (body === null) rmSync(path);
+    else {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, body);
+    }
+  }
+  git(head, "add", "-A", "--", "Cargo.toml", "Cargo.lock", "crates");
+  git(head, "commit", "--quiet", "-m", message);
+  return git(head, "rev-parse", "HEAD").trim();
+}
+
+// The empty-panel case has no mutation run. Verify its reason and both revisions' measured reach.
+function check(label, fork, status, expected, reached) {
   git(base, "switch", "--quiet", "--detach", fork);
-  writeFileSync(join(head, source), text);
   const out = join(root, label);
   const files = join(root, "changed");
   const diff = join(root, "slice.diff");
-  writeFileSync(files, git(head, "diff", "--no-renames", "--name-only", "-z", fork));
-  writeFileSync(diff, git(head, "diff", "--no-renames", fork));
+  writeFileSync(files, git(head, "diff", "--no-renames", "--name-only", "-z", fork, "HEAD"));
+  writeFileSync(diff, git(head, "diff", "--no-renames", fork, "HEAD"));
   const run = spawnSync(process.execPath, [gate, "check", files, "lamp", diff, base, out, label], { cwd: head, env, encoding: "utf8" });
-  assert.equal(run.status, status, run.stdout + run.stderr);
+  const log = run.stdout + run.stderr;
+  assert.equal(run.status, status, label + "\n" + log);
+  if (status) assert.match(log, expected.head ? /1 mutant\(s\) missed/ : /no covered mutation available/, label);
   for (const [scope, counts] of Object.entries(expected)) {
     const result = json(join(out, scope, "mutants.out", "outcomes.json"));
     assert.deepEqual([result.caught, result.missed, result.unviable, result.timeout], counts, label + " " + scope);
   }
+  for (const [revision, hasReach] of Object.entries(reached)) {
+    assert.equal(json(join(out, revision + "-regions.json")).length > 0, hasReach, label + " " + revision + " reach");
+  }
   const panel = json(join(out, "panel.json"));
   assert.equal(panel.package, "lamp");
-  assert.equal(panel.selected.length, expected.head[0] + expected.head[1] + expected.head[2]);
+  const counts = expected.head ?? [0, 0, 0, 0];
+  assert.equal(panel.selected.length, counts[0] + counts[1] + counts[2]);
   assert.equal(panel.eligible, panel.selected.length);
   console.log(`${label}: exit ${status}, ${panel.selected.length} covered mutations`);
 }
@@ -69,19 +90,36 @@ try {
   git(head, "init", "--quiet");
   git(head, "config", "user.name", "Mutation smoke test");
   git(head, "config", "user.email", "smoke@example.invalid");
-  git(head, "add", "Cargo.toml", "Cargo.lock", "crates");
-  git(head, "commit", "--quiet", "-m", "Check both lamp states");
-  const original = git(head, "rev-parse", "HEAD").trim();
+  const original = commit("Check both lamp states", {});
   git(head, "worktree", "add", "--quiet", "--detach", base, original);
 
   // dark has three viable mutations. Constant true survives when the only remaining lamp is off.
-  check("new-miss", original, weak, 1, { head: [2, 1, 1, 0], base: [1, 0, 0, 0] });
-  git(head, "commit", "--quiet", "-am", "Check only the off state");
-  const previouslyWeak = git(head, "rev-parse", "HEAD").trim();
-  check("inherited-miss", previouslyWeak, weak.replace("checks_lamp", "checks_off"), 0, { head: [2, 1, 1, 0], base: [0, 1, 0, 0] });
+  const previouslyWeak = commit("Check only the off state", { [source]: weak });
+  const missed = [2, 1, 1, 0];
+  const both = { head: true, base: true };
+  check("new-miss", original, 1, { head: missed, base: [1, 0, 0, 0] }, both);
+  commit("Rename the off test", { [source]: weak.replace("checks_lamp", "checks_off") });
+  check("inherited-miss", previouslyWeak, 0, { head: missed, base: [0, 1, 0, 0] }, both);
 
-  // Lamp lacks Default. The direct return-value mutation cannot compile; its callers still exercise dark.
-  check("unviable-diff", original, strong.replace("    Lamp(on)", "    return Lamp(on);"), 0, { diff: [0, 0, 1, 0], head: [3, 0, 0, 0] });
+  const on = "crates/lamp/tests/on.rs";
+  const integrationTest = (name, assertion) => `use lamp::{dark, lamp};\n#[test]\nfn ${name}() { ${assertion} }\n`;
+  const integration = commit("Test both states in separate integration targets", {
+    [source]: product,
+    [on]: integrationTest("on", "assert!(!dark(&lamp(true)));"),
+    "crates/lamp/tests/off.rs": integrationTest("off", "assert!(dark(&lamp(false)));"),
+  });
+
+  // Lamp lacks Default. The direct change is unviable, and only integration binaries can supply kills.
+  commit("Spell out the return", { [source]: product.replace("    Lamp(on)", "    return Lamp(on);") });
+  check("unviable-diff", integration, 0, { diff: [0, 0, 1, 0], head: [3, 0, 0, 0] }, both);
+
+  git(head, "switch", "--quiet", "--detach", integration);
+  commit("Add an empty integration test", { "crates/lamp/tests/noop.rs": "#[test]\nfn noop() {}\n" });
+  check("added-noop", integration, 1, {}, { head: false, base: false });
+
+  git(head, "switch", "--quiet", "--detach", integration);
+  commit("Delete the on-state integration test", { [on]: null });
+  check("deleted-test", integration, 1, { head: missed, base: [1, 0, 0, 0] }, { head: false, base: true });
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

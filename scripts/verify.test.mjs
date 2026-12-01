@@ -150,19 +150,23 @@ for (const [name, status, given, ok, says] of reportCases) {
   });
 }
 
-// [name, cargo-mutants exit code, artifact, merge passes, why matches]
+// [case, cargo-mutants exit, artifact, passes, diagnostic, misses confirmed on the base]
 const verdictCases = [
   ["caught and unviable", 0, clean, true, null],
   ["baseline only", 0, empty, false, /no mutant caught/],
   ["all unviable", 0, { ...empty, unviable: 1, total_mutants: 1, outcomes: [baseline, unviable] }, false, /no mutant caught/],
   ["one missed", 2, withMiss, false, /1 mutant\(s\) missed: kill each, or pin it where it lives with why/],
+  ["the sole miss is inherited and another mutant was caught", 2, withMiss, true, null, 1],
+  ["an inherited miss cannot satisfy the positive evidence rule", 2, { ...empty, missed: 1, total_mutants: 1, outcomes: [baseline, missed] }, false, /no mutant caught/, 1],
+  ["an inherited miss cannot excuse a timeout", 3, withTimeout, false, /1 mutant\(s\) timed out/, 1],
+  ["one inherited and one new miss", 2, { ...withMiss, missed: 2, total_mutants: 4, outcomes: [...withMiss.outcomes, mutant("x.rs", 8, "x.rs:8:5: replace f with 0", "MissedMutant")] }, false, /1 mutant\(s\) missed/, 1],
   ["timeout only", 3, { ...empty, timeout: 1, total_mutants: 1, outcomes: [baseline, timeout] }, false, /1 mutant\(s\) timed out/],
   ["missed and timed out", 3, withTimeout, false, /1 mutant\(s\) missed/],
   ["the job left no result", null, null, false, /the job left no result/],
 ];
-for (const [name, status, given, ok, why] of verdictCases) {
+for (const [name, status, given, ok, why, inherited = 0] of verdictCases) {
   test(`mutants verdict: ${name}`, () => {
-    const verdict = mutantsVerdict(mutantsReport({ status, outcomes: given, run: RUN }));
+    const verdict = mutantsVerdict(mutantsReport({ status, outcomes: given, run: RUN }), inherited);
     assert.equal(verdict.ok, ok);
     if (why) assert.match(verdict.why, why);
     else assert.equal(verdict.why, null);

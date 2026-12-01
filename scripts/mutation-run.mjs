@@ -63,12 +63,12 @@ function exactRun(root, name, candidates, selected, out, url) {
   return run(root, name, ["--re", `^(?:${escaped.join("|")})$`], candidates.filter((m) => names.has(m.name)), out, url);
 }
 
-async function reach(root, name, files, out, revision) {
+async function reach(root, name, files, out, revision, options) {
   const { coveredRegions } = await import("./mutants-reach.mjs");
   mkdirSync(out, { recursive: true });
   const scratch = mkdtempSync(join(out, revision + "-coverage-"));
   try {
-    const regions = coveredRegions(root, name, files, scratch);
+    const regions = coveredRegions(root, name, files, scratch, options);
     writeFileSync(join(out, revision + "-regions.json"), JSON.stringify(regions));
     return regions;
   } finally {
@@ -84,12 +84,13 @@ export async function checkPackage({ head, base, name, files, diff, out, url }) 
     // Only an entirely unviable, completed diff run qualifies for coverage fallback.
     if (report.counts.unviable !== direct.length) return requireVerdict(report);
   }
+  const options = { wholePackage: direct.length > 0 }; // every direct mutant failed to compile
   const headCandidates = list(head, name);
-  const headReach = await reach(head, name, files, out, "head");
+  const headReach = await reach(head, name, files, out, "head", options);
   const metadata = JSON.parse(execFileSync("cargo", ["metadata", "--format-version=1", "--no-deps", "--locked"], { cwd: base, encoding: "utf8" }));
   const existed = metadata.packages.some((p) => p.name === name);
   const baseCandidates = existed ? list(base, name) : [];
-  const baseReach = existed ? await reach(base, name, files, out, "base") : [];
+  const baseReach = existed ? await reach(base, name, files, out, "base", options) : [];
   const { selected, eligible } = mutationPanel({ headCandidates, baseCandidates, headReach, baseReach, excludeKeys: direct.map(mutationKey) });
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, "panel.json"), JSON.stringify({ package: name, eligible, selected: selected.map((m) => m.name) }, null, 2));
