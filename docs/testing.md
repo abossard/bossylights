@@ -45,6 +45,8 @@ Both measured, or the test stays. Its kills are not fully known, so it stays, wh
 | any test that alone kills a mutant | the guard of #300 |
 | a test that reaches no measured code | a spawned process or a fact the compiler checks: coverage cannot see it |
 
+A test whose verdict depends on machine load is not kept: it is rewritten to check what is set or sent, or dropped (`docs/coding.md` rule 8).
+
 ## Measure
 
 | Step | Command | Writes |
