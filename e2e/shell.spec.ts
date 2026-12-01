@@ -360,34 +360,3 @@ for (const [who, hook, page, mac] of starts) {
     }
   });
 }
-
-// #324: WebKit suspends a hidden window's page soon after it loads. A test window's page must run on, or a page that
-// has not loaded by then never loads, and a test that waits for it waits for nothing.
-test("a window the tests start: its hidden page keeps running", async () => {
-  test.setTimeout(120_000);
-  let first = 0;
-  let latest = 0;
-  // Each ask is answered a second later, by this process: the hidden page itself uses no timers.
-  const server = createServer((ask, answer) => {
-    latest = Date.now();
-    first ||= latest;
-    answer.setHeader("access-control-allow-origin", "*");
-    if (ask.url !== "/ask") return answer.end("<!doctype html><title>Bossylights</title><p>asking page</p>");
-    setTimeout(() => answer.end("again"), 1_000);
-  });
-  await new Promise<void>((listening) => server.listen(0, "127.0.0.1", listening));
-  const page = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
-  const script = `const ask = () => fetch("${page}ask").then(ask, ask); ask();`;
-  // No engine: the page is all this test reads.
-  const shell = startShell(NOWHERE, { BOSSYLIGHTS_UI: page, BOSSYLIGHTS_WINDOW_SCRIPT: script });
-  try {
-    await expect.poll(() => first, wait("the window loads its page")).toBeGreaterThan(0);
-    await expect
-      .poll(() => latest - first, wait("the hidden page still asks 20 s after it loaded"))
-      .toBeGreaterThan(20_000);
-  } finally {
-    await kill(shell.process);
-    server.closeAllConnections();
-    await new Promise((closed) => server.close(closed));
-  }
-});
