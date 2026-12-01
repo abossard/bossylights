@@ -199,9 +199,9 @@ fn a_full_queue_refuses_and_says_so() {
 
 #[test]
 fn after_the_last_output_is_removed_a_command_still_lands_and_the_engine_stops() {
-    // Hang guards of seconds, not a rate. Three seconds of output frames used to push the
-    // next beat so far ahead that the engine slept longer than the guard (#111).
-    let guard = Duration::from_secs(2);
+    // Hang guards of seconds, not a rate. How soon the engine wakes after three seconds of
+    // output frames is engine-core's check (#111).
+    let guard = Duration::from_secs(10);
     // (outputs: number, rate, frames taken first: three seconds at that rate)
     let cases: [&[(u8, Rate, u64)]; 2] = [
         &[(1, Rate::Sixty, 180)],
@@ -279,31 +279,25 @@ impl Drop for SlowToFree {
 
 #[test]
 fn a_device_the_full_queue_refuses_is_freed_without_holding_up_the_sender() {
-    // (attempt) until one attach finds the queue full: a wake may empty it in between.
-    // Counts the time with an engine only: the wait for the machine's engine slot is not trying.
-    let mut tried = Duration::ZERO;
-    loop {
-        assert!(tried < Duration::from_secs(10), "the queue was never full");
-        let (_engine, mut sender) = Engine::start(Universes::ONE).unwrap();
-        let attempt = Instant::now();
-        let run = run(1, 1).check(Universes::ONE).unwrap();
-        let (let_go, hold) = mpsc::channel();
-        let device = Box::new(SlowToFree(hold));
-        while sender.send(set(1, 1, 1)) != Err(Unsent::Refused(Refusal::QueueFull)) {}
-        let (done, answered) = mpsc::channel();
-        let attaching = thread::spawn(move || {
-            let _ = done.send(sender.attach(output(1), device, run, Rate::Sixty));
-        });
-        let answer = answered.recv_timeout(Duration::from_secs(2));
-        drop(let_go);
-        attaching.join().unwrap();
-        match answer {
-            Ok(Err(Refusal::QueueFull)) => return,
-            Ok(_) => {} // a wake emptied the queue first: try again
-            Err(_) => panic!("the sender waited for the refused device to be freed"),
-        }
-        tried += attempt.elapsed();
-    }
+    // The tick is held: no wake empties the queue.
+    let (_engine, mut sender, wakes) =
+        Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+    wakes.hold().unwrap();
+    let run = run(1, 1).check(Universes::ONE).unwrap();
+    let (let_go, hold) = mpsc::channel();
+    let device = Box::new(SlowToFree(hold));
+    while sender.send(set(1, 1, 1)) != Err(Unsent::Refused(Refusal::QueueFull)) {}
+    let (done, answered) = mpsc::channel();
+    let attaching = thread::spawn(move || {
+        let _ = done.send(sender.attach(output(1), device, run, Rate::Sixty));
+    });
+    let answer = answered.recv_timeout(Duration::from_secs(10));
+    // the device is still held while its receiver lives
+    let held = let_go.send(()).is_ok();
+    drop(let_go);
+    attaching.join().unwrap();
+    assert_eq!(answer, Ok(Err(Refusal::QueueFull)));
+    assert!(held, "the sender waited for the refused device to be freed");
 }
 
 /// Keep the removed device on its way back until the caller drops the handle.

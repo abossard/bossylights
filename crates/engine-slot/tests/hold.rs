@@ -1,11 +1,11 @@
 //! `engine-slot <program>` holds the machine's engine slot while the program runs.
 
+use std::fs::{File, TryLockError};
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread;
-use std::time::Duration;
+
+/// The slot's file.
+const SLOT: &str = "/tmp/bossylights-engine.slot";
 
 #[test]
 fn the_slot_is_held_while_the_program_runs_and_free_once_it_ended() {
@@ -20,52 +20,39 @@ fn the_slot_is_held_while_the_program_runs_and_free_once_it_ended() {
         .read_line(&mut line)
         .unwrap();
     assert_eq!(line, "running\n");
-    let taken = Arc::new(AtomicBool::new(false));
-    let taking = thread::spawn({
-        let taken = Arc::clone(&taken);
-        move || {
-            let _slot = engine_slot::take().unwrap();
-            taken.store(true, Ordering::Release);
-        }
-    });
-    thread::sleep(Duration::from_secs(1));
+    let probe = File::open(SLOT).unwrap();
     assert!(
-        !taken.load(Ordering::Acquire),
-        "taken while the program ran"
+        matches!(probe.try_lock(), Err(TryLockError::WouldBlock)),
+        "free while the program ran"
+    );
+    assert_eq!(
+        std::fs::read_to_string(SLOT).unwrap(),
+        holding.id().to_string(),
+        "held by another process while the program ran"
     );
     drop(holding.stdin.take()); // `cat` ends
     assert!(holding.wait().unwrap().success());
-    taking.join().unwrap();
-    assert!(taken.load(Ordering::Acquire), "never taken");
+    let _slot = engine_slot::take().unwrap();
 }
 
 #[test]
 fn the_program_starts_only_once_the_slot_is_free() {
     let held = engine_slot::take().unwrap();
-    let mut waiting = Command::new(env!("CARGO_BIN_EXE_engine-slot"))
-        .args(["sh", "-c", "echo running"])
+    // the program prints the process the slot's file names: whoever took the slot last
+    let waiting = Command::new(env!("CARGO_BIN_EXE_engine-slot"))
+        .args(["cat", SLOT])
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let ran = Arc::new(AtomicBool::new(false));
-    let reading = thread::spawn({
-        let ran = Arc::clone(&ran);
-        let stdout = waiting.stdout.take().unwrap();
-        move || {
-            let mut line = String::new();
-            BufReader::new(stdout).read_line(&mut line).unwrap();
-            ran.store(line == "running\n", Ordering::Release);
-        }
-    });
-    thread::sleep(Duration::from_secs(1));
-    assert!(
-        !ran.load(Ordering::Acquire),
-        "the program ran while the slot was held"
-    );
+    let waiter = waiting.id().to_string();
     drop(held);
-    reading.join().unwrap();
-    assert!(waiting.wait().unwrap().success());
-    assert!(ran.load(Ordering::Acquire), "never ran");
+    let ran = waiting.wait_with_output().unwrap();
+    assert!(ran.status.success());
+    assert_eq!(
+        String::from_utf8(ran.stdout).unwrap(),
+        waiter,
+        "the program ran while this test held the slot"
+    );
 }
 
 #[test]

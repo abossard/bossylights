@@ -57,11 +57,7 @@ impl Heard {
     /// the commands were sent, and the next one.
     pub fn two_more_frames(&self) {
         let before = self.frames();
-        let started = Instant::now();
-        while self.frames() < before + 2 {
-            assert!(started.elapsed() < Duration::from_secs(2), "no frames");
-            thread::sleep(Duration::from_millis(1)); // poll
-        }
+        wait_until("no frames", || self.frames() >= before + 2);
     }
 
     /// Waits until the device took a frame that carries every command `sender` queued
