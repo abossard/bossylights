@@ -247,13 +247,13 @@ fn stage(path: &Path) -> io::Result<NamedTempFile> {
 /// Publish a synced snapshot all at once. Save As uses the system's no-replace
 /// rename where available and reports an occupied destination to the caller.
 fn write_file(path: &Path, text: &str, fresh: bool) -> Result<(), SaveFailure> {
-    match path.symlink_metadata() {
-        Ok(_) if fresh => return Err(SaveFailure::AlreadyExists),
-        Ok(info) if !info.is_file() || info.permissions().readonly() => {
-            return Err(SaveFailure::CannotWrite);
-        }
-        Err(error) if error.kind() != ErrorKind::NotFound => return Err(SaveFailure::CannotWrite),
-        _ => {}
+    // Save As needs no look first: the no-replace rename refuses anything already there.
+    if !fresh
+        && path
+            .symlink_metadata()
+            .is_ok_and(|info| !info.is_file() || info.permissions().readonly())
+    {
+        return Err(SaveFailure::CannotWrite);
     }
     let mut file = stage(path).map_err(|_| SaveFailure::CannotWrite)?;
     file.write_all(text.as_bytes())
