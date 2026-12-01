@@ -937,7 +937,7 @@ const Dmx = {ws: null, wait: 0, retry: 4000, last: {}, sentAt: {}, at: 0,
   tick(now) {
     if (!this.want || location.search.includes('nodmx')) return;
     if (!this.ws) { if (Date.now() < this.wait) return; this.wait = Date.now() + this.retry; this.retry = Math.min(this.retry * 2, 60000);
-      try { const ws = new WebSocket('ws://127.0.0.1:7477/dmx'); this.ws = ws; ws.onopen = () => { this.retry = 4000; this.last = {}; }; ws.onclose = ws.onerror = () => { if (this.ws === ws) this.ws = null; }; } catch (e) { this.ws = null; }
+      try { const ws = new WebSocket('ws://127.0.0.1:7477/dmx'); this.ws = ws; ws.onopen = () => { this.retry = 4000; this.last = {}; }; ws.onmessage = hiddenTick; ws.onclose = ws.onerror = () => { if (this.ws === ws) this.ws = null; }; } catch (e) { this.ws = null; }
       return; }
     if (this.ws.readyState !== 1) return;
     const due = [1, 2, 3, 4, 5].filter(u => now - (this.sentAt[u] || -1e9) >= (u === 1 ? 85 : 128));      // 43 frames a second in all, the relay allows 44
@@ -948,9 +948,17 @@ const Dmx = {ws: null, wait: 0, retry: 4000, last: {}, sentAt: {}, at: 0,
       this.last[u] = key; this.sentAt[u] = now; this.ws.send(JSON.stringify({type: 'frame', source: 'fable', universe: u, data})); }
   }};
 
+/** Everything that must go on whether or not anyone looks: the beat, the lamps, the bytes to the rig. */
+function engine(now) { settle(S, now); sendClock(now); flush(now); Dmx.tick(now); }
+// A hidden window must never stop the lights (AGENTS.md). Animation frames pause in a hidden tab, so there a worker's timer keeps the engine going,
+// and so does every frame that comes back from the rig relay. A page timer is the last, slower resort.
+function hiddenTick() { if (document.hidden) engine(performance.now()); }
+try { const w = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 25)'], {type: 'text/javascript'}))); w.onmessage = hiddenTick; } catch (e) { /* no worker here: the timer below still runs */ }
+setInterval(hiddenTick, 250);
+
 function frame() {
   const now = performance.now();
-  settle(S, now); sendClock(now); flush(now); paintDevice(now); paintStage(now); Dmx.tick(now);
+  engine(now); paintDevice(now); paintStage(now);
   if (dirty || now - (frame.t || 0) > 200) { paintScreen(now); dirty = false; frame.t = now; }
   requestAnimationFrame(frame);
 }

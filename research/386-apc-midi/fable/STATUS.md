@@ -39,3 +39,4 @@
 | Never send MIDI to the real APC from a test | the spec never asks for MIDI access. The page connects by itself only where MIDI is already allowed and no test driver runs |
 | The Introduction SysEx left the owner's pads dead until replug | the prototype sends no SysEx at all |
 | Tests use a paused fake clock | `page.clock.pauseAt`, then `runFor`. Real time would make the taps drift |
+| A hidden tab pauses animation frames | the engine (`engine()` in the prototype) then runs from a worker's timer. Checked in Chromium (`dmx-check.mjs`). Not checked in Safari: WebKit is not installed for Playwright on this Mac. If Safari slows worker timers in a hidden tab, the rig view updates about once a second instead of freezing |

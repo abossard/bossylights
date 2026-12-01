@@ -17,5 +17,11 @@ const state = await (await fetch("http://127.0.0.1:7477/state")).json();
 console.log("prototype:", JSON.stringify(want));
 console.log("relay /state keys:", JSON.stringify(Object.keys(state)).slice(0, 300));
 console.log(JSON.stringify(state).slice(0, 700));
+// A hidden tab: animation frames stop there. The engine must go on (found by viz-codex: the owner's rig view froze).
+await page.evaluate(() => { Object.defineProperty(document, "hidden", { get: () => true }); window.requestAnimationFrame = () => 0; });
+await page.waitForTimeout(700);
+const rows = async () => JSON.stringify((await (await fetch("http://127.0.0.1:7477/state")).json()).sources.fable["2"].data.slice(0, 64));
+const a = await rows(); await page.waitForTimeout(700); const b = await rows();
+console.log("hidden tab, no animation frames: the pixel rows still move at the relay:", a !== b ? "yes" : "NO, FROZEN");
 console.log("page errors:", errors.length ? errors : "none");
 await browser.close();

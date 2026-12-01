@@ -449,6 +449,7 @@ Full record: `duel.md`. Every row is a change made after reading the rival's att
 | Added | Why |
 |---|---|
 | Live DMX to the rig visualisation of #387 (`ws://127.0.0.1:7477/dmx`, 43 frames a second, quiet when nobody listens). Checked by `dmx-check.mjs` | the owner sees the real rig move while the pads are played |
+| The engine goes on in a hidden tab: a worker's timer drives the beat, the lamps and the DMX when animation frames pause (found by viz-codex when the owner's rig view froze). Checked in Chromium by `dmx-check.mjs`, not yet in Safari | "a hidden window never touches the lights" is a rule of the product |
 | MIDI clock and Start to the device | the owner's wish: pads that blink on the beat, by themselves |
 | The simulated APC is driven only by MIDI bytes, as the real one | one stream, two devices: what the photo test of the brief needs |
 | Six show-off scenarios, B1 to B3 and X1 to X3 | a beginner cannot break it (600 random inputs), an expert stacks by property and never gets a fader jump |
