@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 344" role="img">
+<title>The four domains of the design world</title>
+<desc>Customer, functional, physical and process domains in a row, each holding its vector CA, FR, DP or PV. A mapping arrow joins each neighbouring pair. Under each pair the left domain is marked what and the right domain how.</desc>
+<style>
+.bg{fill:#ffffff}
+text{font-family:system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;fill:#191919}
+.title{font-size:18px;font-weight:600}
+.sub{fill:#666666;font-size:13px}
+.b{font-weight:600}
+.big{font-size:17px}
+.mid{text-anchor:middle}
+.end{text-anchor:end}
+.line{stroke:#191919;stroke-width:1.5;fill:none}
+.thin{stroke:#191919;stroke-width:1;fill:none}
+.hair{stroke:#c8c8c8;stroke-width:1;fill:none}
+.dash{stroke-dasharray:5 4}
+.panel{fill:#f5f5f5;stroke:#c8c8c8;stroke-width:1}
+.frame{fill:none;stroke:#9a9a9a;stroke-width:1;stroke-dasharray:5 4}
+.fr{fill:#e5f0fc;stroke:#257de0;stroke-width:1.5}
+.dp{fill:#fdebe1;stroke:#f47230;stroke-width:1.5}
+.ok{fill:#d9f5ef;stroke:#00b894;stroke-width:1.5}
+.warn{fill:#fbe3e3;stroke:#dc3c3d;stroke-width:1.5}
+.s-fr{stroke:#257de0}.s-dp{stroke:#f47230}.s-ok{stroke:#00b894}.s-warn{stroke:#dc3c3d}.s-ink{stroke:#191919}.s-ink2{stroke:#666666}
+.f-fr{fill:#257de0}.f-dp{fill:#f47230}.f-ok{fill:#00b894}.f-warn{fill:#dc3c3d}.f-ink{fill:#191919}.f-ink2{fill:#666666}.f-bg{fill:#ffffff}
+.band{fill:#257de0;fill-opacity:.14;stroke:none}
+.none{fill:none}
+@media (prefers-color-scheme: dark){
+.bg{fill:#191919}
+text{fill:#efefef}
+.sub{fill:#9c9c9c}
+.line,.thin{stroke:#efefef}
+.hair{stroke:#4d4d4d}
+.panel{fill:#242424;stroke:#4d4d4d}
+.frame{stroke:#7a7a7a}
+.fr{fill:#172f4b;stroke:#338ced}
+.dp{fill:#4a2514;stroke:#e76624}
+.ok{fill:#0c3a32;stroke:#00a888}
+.warn{fill:#4a1b1b;stroke:#eb6263}
+.s-fr{stroke:#338ced}.s-dp{stroke:#e76624}.s-ok{stroke:#00a888}.s-warn{stroke:#eb6263}.s-ink{stroke:#efefef}.s-ink2{stroke:#9c9c9c}
+.f-fr{fill:#338ced}.f-dp{fill:#e76624}.f-ok{fill:#00a888}.f-warn{fill:#eb6263}.f-ink{fill:#efefef}.f-ink2{fill:#9c9c9c}.f-bg{fill:#191919}
+.band{fill:#338ced;fill-opacity:.22}
+}
+</style>
+<defs>
+<pattern id="h-ok" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" class="s-ok" stroke-width="2.4"/></pattern>
+<pattern id="h-warn" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><line x1="0" y1="0" x2="0" y2="7" class="s-warn" stroke-width="2.4"/></pattern>
+<pattern id="h-ink2" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" class="s-ink2" stroke-width="1.6"/></pattern>
+</defs>
+<rect class="bg" x="0" y="0" width="960" height="344" rx="10"/>
+<text x="24" y="34" class="title">The four domains of the design world</text>
+<rect x="20" y="62" width="140" height="150" rx="44" class="panel"/>
+<text x="90" y="120" class="mid b" style="font-size:24px">{CA}</text>
+<text x="90" y="154" class="mid">customer</text>
+<text x="90" y="172" class="mid">attributes</text>
+<text x="90" y="238" class="mid b">Customer domain</text>
+<rect x="280" y="62" width="140" height="150" rx="44" class="fr"/>
+<text x="350" y="120" class="mid b" style="font-size:24px">{FR}</text>
+<text x="350" y="154" class="mid">functional</text>
+<text x="350" y="172" class="mid">requirements</text>
+<text x="350" y="238" class="mid b">Functional domain</text>
+<rect x="540" y="62" width="140" height="150" rx="44" class="dp"/>
+<text x="610" y="120" class="mid b" style="font-size:24px">{DP}</text>
+<text x="610" y="154" class="mid">design</text>
+<text x="610" y="172" class="mid">parameters</text>
+<text x="610" y="238" class="mid b">Physical domain</text>
+<rect x="800" y="62" width="140" height="150" rx="44" class="panel"/>
+<text x="870" y="120" class="mid b" style="font-size:24px">{PV}</text>
+<text x="870" y="154" class="mid">process</text>
+<text x="870" y="172" class="mid">variables</text>
+<text x="870" y="238" class="mid b">Process domain</text>
+<text x="90" y="256" class="mid sub">(Homay: business domain)</text>
+<line x1="170" y1="137" x2="260.6" y2="137" class="line s-ink" stroke-width="2"/><polygon points="270,137 259,132.4 259,141.6" class="f-ink"/>
+<text x="220" y="125" class="mid b">mapping</text>
+<text x="220" y="159" class="mid sub">translation</text>
+<line x1="439.4" y1="137" x2="520.6" y2="137" class="line s-ink" stroke-width="2"/><polygon points="530,137 519,132.4 519,141.6" class="f-ink"/><polygon points="430,137 441,141.6 441,132.4" class="f-ink"/>
+<text x="480" y="125" class="mid b">mapping</text>
+<text x="480" y="159" class="mid sub">decomposition</text>
+<text x="480" y="175" class="mid sub">by zigzagging</text>
+<line x1="690" y1="137" x2="780.6" y2="137" class="line s-ink" stroke-width="2"/><polygon points="790,137 779,132.4 779,141.6" class="f-ink"/>
+<text x="740" y="125" class="mid b">mapping</text>
+<text x="740" y="159" class="mid sub">transformation</text>
+<text x="90" y="295" class="mid b">what</text>
+<text x="350" y="295" class="mid b">how</text>
+<line x1="116" y1="290" x2="320.4" y2="290" class="line s-ink2" stroke-width="1.5"/><polygon points="328,290 319,286.2 319,293.8" class="f-ink2"/>
+<text x="350" y="327" class="mid b">what</text>
+<text x="610" y="327" class="mid b">how</text>
+<line x1="376" y1="322" x2="580.4" y2="322" class="line s-ink2" stroke-width="1.5"/><polygon points="588,322 579,318.2 579,325.8" class="f-ink2"/>
+<text x="610" y="295" class="mid b">what</text>
+<text x="870" y="295" class="mid b">how</text>
+<line x1="636" y1="290" x2="840.4" y2="290" class="line s-ink2" stroke-width="1.5"/><polygon points="848,290 839,286.2 839,293.8" class="f-ink2"/>
+</svg>

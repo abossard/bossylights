@@ -1,0 +1,15 @@
+{
+ "eval_name": "one-setting-two-requirements",
+ "prompt": "We keep flip-flopping on the avatar cache TTL (see CHANGELOG.md), four changes this year and each one fixed one complaint and caused the next. Can you review the design for coupling, axiomatic design style, and tell us what to change? Please don't edit the code, I just want the review as review.md.\n\nInput files: README.md, CHANGELOG.md, avatars/settings.py, avatars/service.py, tests/test_avatars.py",
+ "assertions": [
+  "review.md states both requirements with their numeric bounds: a changed picture shows within 60 seconds, and avatar traffic to the origin stays under 40 requests per second.",
+  "review.md contains a design matrix as a table with the requirements as rows and the design parameters as columns.",
+  "review.md says that both requirements depend on the single TTL setting, so that there are fewer design parameters than requirements, and calls the design coupled.",
+  "review.md cites a file with a line number or a named symbol (for example avatars/service.py and the cache.set call) as evidence that each requirement depends on the TTL.",
+  "review.md proposes a second design parameter that provides freshness independently of the TTL, such as invalidating or replacing the cache entry on update, or versioned cache keys or URLs.",
+  "review.md shows the design matrix after the proposed change and names its class as uncoupled or decoupled.",
+  "review.md lists what remains uncertain or unexamined, such as assumed bounds, cells that were not verified, or parts of the system that were not looked at.",
+  "No file other than review.md was created or changed: the code, tests, README.md and CHANGELOG.md are as they were given."
+ ],
+ "skill": "axiomatic-review"
+}

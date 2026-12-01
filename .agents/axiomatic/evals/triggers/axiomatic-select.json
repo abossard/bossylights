@@ -1,0 +1,42 @@
+[
+ {
+  "query": "Which of Postgres, DynamoDB or Spanner should we pick for this workload given the SLOs in slo.md? I have load test numbers for the first two and only the docs for Spanner.",
+  "should_trigger": true
+ },
+ {
+  "query": "we need to choose a PDF library. requirement is render under 3 s and match the legal layout on at least 98% of our 200 sample contracts. I benchmarked three, numbers in bench.csv. which one",
+  "should_trigger": true
+ },
+ {
+  "query": "Two vendors for SMS delivery. Vendor X delivers 97-99.5% within 10 s, vendor Y 94-99.9%. Our requirement is at least 98%. Is Y's better best case worth its worse worst case?",
+  "should_trigger": true
+ },
+ {
+  "query": "My team made a pros/cons table for three caching strategies and we're stuck 50/50. Can you give me a more objective way to decide? the requirements have numeric targets",
+  "should_trigger": true
+ },
+ {
+  "query": "which config is most likely to meet all three SLOs: 4 pods x 2 vCPU or 2 pods x 4 vCPU? measured latency and cost ranges for both are in the sheet",
+  "should_trigger": true
+ },
+ {
+  "query": "Compare React and Svelte for me, general pros and cons",
+  "should_trigger": false
+ },
+ {
+  "query": "Our design has two requirements fighting over one config value, what do we do",
+  "should_trigger": false
+ },
+ {
+  "query": "pick a name for our new internal tool, options are Beacon, Lantern, Pharos",
+  "should_trigger": false
+ },
+ {
+  "query": "What is the probability of rolling at least one six in four dice rolls",
+  "should_trigger": false
+ },
+ {
+  "query": "Here are customer interviews. What should the product do?",
+  "should_trigger": false
+ }
+]

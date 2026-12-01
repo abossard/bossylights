@@ -1,0 +1,14 @@
+{
+ "eval_name": "picks-by-probability",
+ "prompt": "We have to pick a transcription provider for the call-centre product by Friday. Requirements from the PM and my numbers for the three vendors are in transcription-options.md. Sales loves Vendor B because it's the cheapest and fastest. Which one should we go with, and how sure can we be? Write it up as decision.md.\n\nInput files: transcription-options.md",
+ "assertions": [
+  "decision.md recommends Vendor A.",
+  "decision.md gives Vendor A a total information content between 0.40 and 0.45 bits, or a probability of meeting all three requirements between 0.73 and 0.77.",
+  "decision.md gives Vendor B about 3.0 bits (2.9 to 3.1), or a probability of about 0.125 (0.12 to 0.13), and names the word error rate as the reason.",
+  "decision.md gives Vendor C about 3.0 bits (2.9 to 3.1), or a probability of about 0.125 (0.12 to 0.13).",
+  "decision.md points out that Vendor C's ranges are the vendor's own figures and not measured by the team, and that checking them could change the ranking in favour of C.",
+  "decision.md uses no weighted scoring: it assigns no importance weights or points to the requirements.",
+  "decision.md states which distribution it assumed inside the ranges (uniform for the plain ranges, normal for the measured times)."
+ ],
+ "skill": "axiomatic-select"
+}

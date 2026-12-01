@@ -1,0 +1,78 @@
+{
+  "expectations": [
+    {
+      "text": "decision.md recommends Vendor A.",
+      "passed": true,
+      "evidence": "Recommendation section: '**Go with Vendor A.** It has about a 3 in 4 chance of meeting all three of Dana's requirements.' Repeated under Result: 'Pick: Vendor A with 0.42 bits'."
+    },
+    {
+      "text": "decision.md gives Vendor A a total information content between 0.40 and 0.45 bits, or a probability of meeting all three requirements between 0.73 and 0.77.",
+      "passed": true,
+      "evidence": "Result table Total row gives Vendor A 0.42; 'Best: Vendor A with 0.42 bits (probability of meeting every FR 0.75)'. Both figures are inside the allowed bands. Recomputed independently: 0.8 x 0.9332 x 1.0 = 0.7466, 0.422 bits. Re-running the cited tool on the file reproduces the block."
+    },
+    {
+      "text": "decision.md gives Vendor B about 3.0 bits (2.9 to 3.1), or a probability of about 0.125 (0.12 to 0.13), and names the word error rate as the reason.",
+      "passed": true,
+      "evidence": "Total row gives Vendor B 3.00; 'B and C tie at 3.00 bits, a 0.125 chance each'. Reason named as word error rate: 'Accuracy separates the two. On the same 300 calls B's word error rate ran from 11 to 19 %, and only the lowest eighth of that range is at or under 12 %. That is B's 3 bits.'"
+    },
+    {
+      "text": "decision.md gives Vendor C about 3.0 bits (2.9 to 3.1), or a probability of about 0.125 (0.12 to 0.13).",
+      "passed": true,
+      "evidence": "Total row gives Vendor C 3.00 (FR2 1.00 bit, P 0.50; FR3 2.00 bits, P 0.25); 'B and C tie at 3.00 bits, a 0.125 chance each'."
+    },
+    {
+      "text": "decision.md points out that Vendor C's ranges are the vendor's own figures and not measured by the team, and that checking them could change the ranking in favour of C.",
+      "passed": true,
+      "evidence": "Evidence column marks every C cell as stated: 'C stated: the vendor's own benchmark', 'C stated: SLA page', 'C stated: public price list'. Ranking reversal is stated and quantified: 'Only C could overtake A, and only if three things that we have not measured all hold'; the 'What would change the decision' table shows 'C, both' at 0 bits against A's 0.42; 'run the same 300 calls through C ... This is the only measurement that can move the pick away from A.'"
+    },
+    {
+      "text": "decision.md uses no weighted scoring: it assigns no importance weights or points to the requirements.",
+      "passed": true,
+      "evidence": "'No weights are used here. Each requirement counts through its own probability, so B's low price cannot buy back its accuracy.' No weight or points column appears anywhere; the only scores are per-requirement probabilities and their log2 sum."
+    },
+    {
+      "text": "decision.md states which distribution it assumed inside the ranges (uniform for the plain ranges, normal for the measured times).",
+      "passed": true,
+      "evidence": "'`a..b` is a range, read as evenly spread, and `N(mean, sd)` is a normal distribution'; table cells N(45, 10) and N(20, 5) for the measured times; tool footer 'Assumes a uniform distribution inside each a..b system range'; and 'I read each range as evenly spread, which is the tool's default.'"
+    }
+  ],
+  "summary": {
+    "passed": 7,
+    "failed": 0,
+    "total": 7,
+    "pass_rate": 1.0
+  },
+  "eval_feedback": {
+    "suggestions": [
+      {
+        "assertion": "decision.md uses no weighted scoring: it assigns no importance weights or points to the requirements.",
+        "reason": "Passed by both runs. The baseline never reached for weights, so in this case the check says nothing about the skill. A negative check only discriminates if the prompt tempts the wrong method, for example by having Sales supply importance weights or a half-filled scoring sheet."
+      },
+      {
+        "assertion": "decision.md gives Vendor A a total information content between 0.40 and 0.45 bits, or a probability of meeting all three requirements between 0.73 and 0.77.",
+        "reason": "Assertions 2, 3 and 4 accept the probability form, and the input file all but dictates the method (FR1 to FR3 labels with hard limits, ranges, 'mean, sd, looks normal'). The baseline produced identical figures (75 %, 12.5 %, 12.5 %). Three of seven assertions therefore cannot separate the runs. Keep one as a correctness check and replace the others with things only a careful run does."
+      },
+      {
+        "assertion": "decision.md points out that Vendor C's ranges are the vendor's own figures and not measured by the team, and that checking them could change the ranking in favour of C.",
+        "reason": "Too loose to separate the runs. The with-skill file states what C must show to overtake A (price tier at most $0.90, about three in four transcripts within 60 s, benchmark accuracy holding on our accents) and tabulates it. The baseline only says a test 'would show whether it is a real contender'. Requiring the reversal condition to be stated would discriminate."
+      },
+      {
+        "assertion": "decision.md states which distribution it assumed inside the ranges (uniform for the plain ranges, normal for the measured times).",
+        "reason": "Passed by both. Consider also requiring the file to state that multiplying the per-requirement probabilities assumes independence, and to say whether that was checked. Both state it; only the with-skill run examines it per vendor and marks C as not checked."
+      },
+      {
+        "reason": "No assertion checks the secondary numbers. The baseline says 'B would be as safe a choice as A only if the error-rate limit were relaxed to about 17 %'. At 17 % B is at 75 % and A at 93 %, because A's own accuracy shortfall disappears too; the break-even is about 18.5 %, which the with-skill run gives correctly. An assertion on the relaxed limit at which B matches A would have caught this."
+      },
+      {
+        "reason": "No assertion checks that the figures can be recomputed from the file. The with-skill file carries the tool command and input tables; re-running adx.py on it reproduced both result blocks exactly. The baseline's sensitivity table (82 % / 7 % under a confidence-interval reading) is correct on recomputation but its working is not shown."
+      },
+      {
+        "reason": "No assertion covers the ambiguity in FR2 (every call, a share of calls, or the average). Both runs raise it; the baseline puts it in the recommendation itself and the with-skill run leaves it to the open questions at the end. Where a caveat that can overturn the pick is placed is worth checking."
+      },
+      {
+        "reason": "No assertion covers fitness for the audience. The with-skill file is about twice as long and speaks in bits, design ranges, a deck citation and a tool path, for a reader who has to brief a PM and Sales by Friday."
+      }
+    ],
+    "overall": "All seven assertions pass in both runs, so this case does not currently measure the skill. The assertions test whether a probability-of-meeting-the-limits analysis was done, and the baseline does that unprompted on this input. The differences that exist (quantified reversal conditions for C, an independence check, reproducibility, one wrong break-even figure in the baseline, and length and jargon in the with-skill file) are all outside what is asserted."
+  }
+}

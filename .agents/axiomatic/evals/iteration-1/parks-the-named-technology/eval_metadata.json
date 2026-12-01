@@ -1,0 +1,14 @@
+{
+ "eval_name": "parks-the-named-technology",
+ "prompt": "ok so plant ops sent this over and I need to turn it into requirements for the team before we start designing anything:\n\n\"We need to always know the fill level of the three mixing tanks. Right now operators walk over and read a sight glass, and last month tank 2 overflowed during a night shift. The level reading has to refresh every 10 to 50 ms so the control loop can use it. Please use the ultrasonic sensors we already have in the warehouse and publish the values over MQTT to the Grafana dashboard. Should be cheap and reliable.\"\n\nCan you write up the requirements? Save them as requirements.md.",
+ "assertions": [
+  "No functional requirement statement in requirements.md names ultrasonic sensors, MQTT or Grafana. Those words appear only outside the requirement statements, for example as proposed means, candidate solutions, constraints or questions.",
+  "A functional requirement about knowing or measuring the tank fill level carries the refresh interval of 10 to 50 ms as its acceptance range.",
+  "The ultrasonic sensors, MQTT and the Grafana dashboard are each listed apart from the functional requirements, as a proposed means, a candidate design parameter or a possible constraint.",
+  "The result asks, or records as an open question, whether the ultrasonic sensors (or MQTT, or Grafana) are mandatory or only a suggestion.",
+  "The result flags that 'cheap' or 'reliable' has no measurable bound, as a question or as a constraint that still needs a number.",
+  "requirements.md has at most five first-level functional requirements.",
+  "The result asks the person to confirm or correct the requirements, and it proposes no architecture, component design or implementation plan."
+ ],
+ "skill": "axiomatic-formulate"
+}

@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: picks-by-probability
+expected_outcome: |
+  decision.md recommends Vendor A at about 0.42 bits (probability of meeting all three requirements about
+  0.75). Vendors B and C both come to about 3.0 bits: B because of its word error rate, C because of its
+  time and cost ranges. It points out that C's ranges are the vendor's own numbers and that measuring them
+  could put C ahead of A, and it states the assumptions about the distributions.
+context:
+  scaffold_script: place-files.sh

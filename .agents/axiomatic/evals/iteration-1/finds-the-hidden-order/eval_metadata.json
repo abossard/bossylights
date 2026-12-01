@@ -1,0 +1,13 @@
+{
+ "eval_name": "finds-the-hidden-order",
+ "prompt": "Planning doc for our notifications revamp is in notifications-plan.md. Six workstreams, six teams, and the leads filled in which component can affect which requirement. Two of the leads say it's a tangled mess and we need to merge teams; I think it might be fine. Is this design coupled? If we can build it, in what order do the components have to be settled? Put your answer in answer.md.\n\nInput files: notifications-plan.md",
+ "assertions": [
+  "answer.md concludes that the design is decoupled (or triangular after reordering, or not coupled) and can be built without merging the teams. It does not conclude that the design is coupled.",
+  "answer.md puts DP4, the template store, first in the order.",
+  "In the order given by answer.md, DP1 (localisation service) and DP6 (scheduler) both come after DP4 (template store) and before DP2 (channel router).",
+  "In the order given by answer.md, DP2 (channel router) comes before DP5 (preference gate), and DP5 comes before DP3 (delivery log), which is last.",
+  "answer.md says that DP1 (localisation service) and DP6 (scheduler) can be settled in either order or in parallel.",
+  "answer.md shows the impact table reordered into triangular form, or quotes the output of a tool that classified it."
+ ],
+ "skill": "axiomatic-decompose"
+}

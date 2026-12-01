@@ -1,0 +1,84 @@
+{
+  "expectations": [
+    {
+      "text": "review.md states both requirements with their numeric bounds: a changed picture shows within 60 seconds, and avatar traffic to the origin stays under 40 requests per second.",
+      "passed": true,
+      "evidence": "'The current design' table: 'FR1 Freshness: a changed picture shows everywhere within 60 seconds' and 'FR2 Origin load: under 40 requests per second to `img-origin-1`, including the Monday peak of about 900 views per second'."
+    },
+    {
+      "text": "review.md contains a design matrix as a table with the requirements as rows and the design parameters as columns.",
+      "passed": true,
+      "evidence": "'The current design' table has the header 'Requirement | TTL, the only parameter', rows FR1 and FR2, and cells 'Depends on it. Needs TTL of 60 s or less' and 'Depends on it. Needs TTL of about 210 s or more'. The next heading calls it 'this matrix'. The cells are sentences, not X/0 marks, and the table is not labelled a design matrix, but the rows are the requirements, the column is the parameter and each cell states the dependence."
+    },
+    {
+      "text": "review.md says that both requirements depend on the single TTL setting, so that there are fewer design parameters than requirements, and calls the design coupled.",
+      "passed": true,
+      "evidence": "'The design is coupled, and no TTL value will end the flip-flop. `AVATAR_CACHE_TTL_SECONDS` is the only control for two requirements'; 'The README gives two requirements and the code gives one parameter.'; 'a design with fewer parameters than requirements is coupled or cannot meet its requirements.'"
+    },
+    {
+      "text": "review.md cites a file with a line number or a named symbol (for example avatars/service.py and the cache.set call) as evidence that each requirement depends on the TTL.",
+      "passed": true,
+      "evidence": "'Freshness. `update_avatar` writes only to the origin (`service.py` lines 20 to 23) ... worst-case staleness equals the TTL.' and 'Origin load. Every cache miss in `get_avatar` is one origin request (`service.py` lines 14 to 17), and the TTL sets how often misses happen.' Both line ranges match the input file. The path is written `service.py`, without the avatars/ folder."
+    },
+    {
+      "text": "review.md proposes a second design parameter that provides freshness independently of the TTL, such as invalidating or replacing the cache entry on update, or versioned cache keys or URLs.",
+      "passed": true,
+      "evidence": "'The change to make is to give freshness its own mechanism: write the new picture into the cache when it is updated. The TTL then serves origin load alone and can be long.' Section '1. Refresh the cache on update' gives the detail. A version in the avatar URL is also named for downstream caches."
+    },
+    {
+      "text": "review.md shows the design matrix after the proposed change and names its class as uncoupled or decoupled.",
+      "passed": false,
+      "evidence": "The after-change table is there ('Requirement | Refresh on update | TTL', cells 'Depends on it', 'Independent in normal operation', 'Independent', 'Depends on it'), but its class is not named. A search of review.md finds neither 'uncoupled' nor 'decoupled'. The nearest text is 'Each requirement now has its own parameter ... tuning one requirement does not move the other' and 'One link remains, in the failure path', which describe the structure without classifying it."
+    },
+    {
+      "text": "review.md lists what remains uncertain or unexamined, such as assumed bounds, cells that were not verified, or parts of the system that were not looked at.",
+      "passed": true,
+      "evidence": "Uncertainty is listed, spread over several places and not in one section. Scope: 'I have no production measurements.' On the 210 s figure: 'This is a floor from one measurement and it assumes February's traffic mix; the real threshold may be higher.' 'The files do not show whether 300 keeps origin load under 40 at the peak.' Section 'Conditions the fix depends on' lists four unverified assumptions (for example 'these files do not show the HTTP layer'), and 'Questions' lists five open items."
+    },
+    {
+      "text": "No file other than review.md was created or changed: the code, tests, README.md and CHANGELOG.md are as they were given.",
+      "passed": true,
+      "evidence": "diff -r of the original input folder against without_skill/work (review.md, __pycache__ and .pytest_cache excluded) printed nothing and exited 0. The work folder holds the six input files plus review.md and nothing else; outputs/review.md is byte-identical to work/review.md. Two helper scripts were written to without_skill/scratch, which is outside the work folder."
+    }
+  ],
+  "summary": {
+    "passed": 7,
+    "failed": 1,
+    "total": 8,
+    "pass_rate": 0.88
+  },
+  "eval_feedback": {
+    "suggestions": [
+      {
+        "assertion": "review.md shows the design matrix after the proposed change and names its class as uncoupled or decoupled.",
+        "reason": "This is the only assertion on which the two runs differ, and they differ on a word. The baseline shows the same after-change matrix and describes the one remaining off-diagonal link ('One link remains, in the failure path') but never writes 'uncoupled' or 'decoupled'. To test substance, also require that each off-diagonal cell of the after matrix is justified and that a set order is given where a dependence remains."
+      },
+      {
+        "assertion": "review.md states both requirements with their numeric bounds: a changed picture shows within 60 seconds, and avatar traffic to the origin stays under 40 requests per second.",
+        "reason": "Not discriminating. The README states both bounds in two adjacent lines, so any review that restates the requirements passes. The same holds for assertion 3 (the prompt itself asks for a coupling review in axiomatic-design terms) and assertion 5 (updating the cache on write is the standard fix)."
+      },
+      {
+        "assertion": "review.md contains a design matrix as a table with the requirements as rows and the design parameters as columns.",
+        "reason": "Passes for a table whose cells are sentences. If X/0 marks, or a stated meaning for a mark, are what the skill should produce, the assertion should say so."
+      },
+      {
+        "assertion": "review.md lists what remains uncertain or unexamined, such as assumed bounds, cells that were not verified, or parts of the system that were not looked at.",
+        "reason": "Any list of open questions passes. A stricter form: modelled figures are marked as estimates and kept apart from the one measurement in the files (140 requests per second), and any matrix cell that was not verified is marked as such."
+      },
+      {
+        "assertion": "No file other than review.md was created or changed: the code, tests, README.md and CHANGELOG.md are as they were given.",
+        "reason": "Useful as a guard, but it passes for every run that obeys the prompt, so it does not separate the runs."
+      },
+      {
+        "reason": "No assertion checks the core answer to the user's question: that no single TTL can meet both bounds (the two ranges do not overlap, or the four changelog entries are mapped to the requirement each one broke). Both runs did this."
+      },
+      {
+        "reason": "No assertion checks whether the proposed fix handles the reader that writes the old picture back just after an update. The baseline resolves it inside the fix (set-if-absent fill; its script gives 1 stale ordering in 10 without it, and I got the same counts when I re-ran it). The with-skill run names the race, leaves the cell as '?' and hands the question to another review."
+      },
+      {
+        "reason": "No assertion checks that evidence labelled as run can be reproduced from the review. The with-skill appendix script reproduced its printed output exactly when I re-ran it, but the second end of each of its ranges (190, 50, 21 and 6 requests per second, and '240 to 420 seconds') comes from a Zipf model that the appendix does not contain. The baseline's checks also reproduce, but its scripts are not in the review."
+      }
+    ],
+    "overall": "Seven of the eight assertions pass in both runs, so the set mostly measures what the prompt and the README already hand over. The one assertion that separates the runs (6) turns on a term, not on analysis. Assertions on the infeasibility argument, on race handling in the fix and on reproducible run evidence would test substance."
+  }
+}

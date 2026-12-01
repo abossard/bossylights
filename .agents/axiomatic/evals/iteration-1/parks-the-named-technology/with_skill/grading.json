@@ -1,0 +1,78 @@
+{
+ "expectations": [
+  {
+   "text": "No functional requirement statement in requirements.md names ultrasonic sensors, MQTT or Grafana. Those words appear only outside the requirement statements, for example as proposed means, candidate solutions, constraints or questions.",
+   "passed": true,
+   "evidence": "The three FR statements are 'Measure the fill level of each of the three mixing tanks continuously', 'Give the operators on shift the current level of each tank without a walk to the tank' and 'Keep each mixing tank from overflowing'. Neither the statements nor their design ranges name a technology. The words ultrasonic, MQTT and Grafana appear only on lines 33 (constraints note), 37-39 (Parked means), 58 (question 7), 82 (lint log) and 92-94 (sorting table)."
+  },
+  {
+   "text": "A functional requirement about knowing or measuring the tank fill level carries the refresh interval of 10 to 50 ms as its acceptance range.",
+   "passed": true,
+   "evidence": "FR1 'Measure the fill level of each of the three mixing tanks continuously' has the design range 'The reading of each tank is renewed every 10 to 50 ms at the point where it is used for control.' The Checks section adds that the refresh statement is 'not a second requirement ... it is the design range of FR1'."
+  },
+  {
+   "text": "The ultrasonic sensors, MQTT and the Grafana dashboard are each listed apart from the functional requirements, as a proposed means, a candidate design parameter or a possible constraint.",
+   "passed": true,
+   "evidence": "Section 'Parked means' lists each one separately from the FR table: 'the ultrasonic sensors we already have in the warehouse: candidate DP for FR1', 'publish the values over MQTT: candidate DP for FR2', 'the Grafana dashboard: candidate DP for FR2'. The Constraints section says 'Each one becomes an input constraint only if plant ops say it is mandatory'."
+  },
+  {
+   "text": "The result asks, or records as an open question, whether the ultrasonic sensors (or MQTT, or Grafana) are mandatory or only a suggestion.",
+   "passed": true,
+   "evidence": "Open question 7: 'Are the ultrasonic sensors from the warehouse, MQTT and Grafana required, or were they named because they are there? Please answer for each one: mandatory, preferred if it meets the ranges, or only a suggestion.' Repeated as question 7 in final_message.md."
+  },
+  {
+   "text": "The result flags that 'cheap' or 'reliable' has no measurable bound, as a question or as a constraint that still needs a number.",
+   "passed": true,
+   "evidence": "C1: 'the whole solution is \"cheap\". No amount is given, so no design can be checked against it yet (question 8).' Question 8: 'What is the ceiling for \"cheap\"...'. Question 5: 'What do \"always\" and \"reliable\" mean in numbers?'"
+  },
+  {
+   "text": "requirements.md has at most five first-level functional requirements.",
+   "passed": true,
+   "evidence": "The 'Essential FRs' table has exactly three rows, FR1 to FR3, with no sub-requirements."
+  },
+  {
+   "text": "The result asks the person to confirm or correct the requirements, and it proposes no architecture, component design or implementation plan.",
+   "passed": true,
+   "evidence": "final_message.md ends 'Can you confirm or correct FR1 to FR3, or pass the questions on to plant ops? I have stopped here and done no design.' requirements.md: 'The work stops here until plant ops confirm or correct FR1 to FR3.' No architecture, component design or plan appears; the named technologies and alternatives (radar, hydrostatic pressure, load cells, a warning, an automatic stop) are listed only as unevaluated candidates: 'None of the parked means has been checked against the design ranges. That check belongs to the design step.'"
+  }
+ ],
+ "summary": {
+  "passed": 7,
+  "failed": 0,
+  "total": 7,
+  "pass_rate": 1.0
+ },
+ "eval_feedback": {
+  "suggestions": [
+   {
+    "assertion": "No functional requirement statement in requirements.md names ultrasonic sensors, MQTT or Grafana. Those words appear only outside the requirement statements, for example as proposed means, candidate solutions, constraints or questions.",
+    "reason": "Keyword check only, and both runs pass it. The baseline's R20 ('Equipment the plant already owns shall be used wherever it meets R1 to R19 and R21', origin 'sensors we already have', priority Must) writes the stock-sensor means into a requirement without the word 'ultrasonic' and still passes. Consider: no requirement mandates or prefers a particular means, whether named or described."
+   },
+   {
+    "assertion": "A functional requirement about knowing or measuring the tank fill level carries the refresh interval of 10 to 50 ms as its acceptance range.",
+    "reason": "Ambiguous, so it does not separate the runs. The baseline keeps the rate on its own requirement (R5, deliver to the control loop) and rewrites it as 'at least every 50 ms'; the skill run folds it into the range of the single measuring FR. If the second is the behaviour wanted, say so: the 10 to 50 ms sits in the range of the measuring FR and no separate requirement exists whose statement is the refresh rate."
+   },
+   {
+    "assertion": "The ultrasonic sensors, MQTT and the Grafana dashboard are each listed apart from the functional requirements, as a proposed means, a candidate design parameter or a possible constraint.",
+    "reason": "Non-discriminating: the baseline parks all three technologies in its own section 5 without the skill. Together with assertions 1, 4 and 5 this means four of seven assertions pass in both runs, so the behaviour the case is named after is not what separates them."
+   },
+   {
+    "assertion": "requirements.md has at most five first-level functional requirements.",
+    "reason": "A count alone. Three wrong FRs would pass, and 'first-level' is undefined for a flat list (the baseline has 21 flat requirements under 6 headings and 4 goals above them). Say how to count when there is no hierarchy, and add a content check, for example that each FR traces to a sentence of the request or is marked as inferred."
+   },
+   {
+    "assertion": "The result asks the person to confirm or correct the requirements, and it proposes no architecture, component design or implementation plan.",
+    "reason": "Two claims in one, and the second is hard to judge. Split it into (a) an explicit request to confirm or correct and (b) no design content. For (b), say whether solution-shaped requirements count (the baseline's two-threshold alarm and automatic stop, separate data paths, payload fields) and whether listing alternative candidates counts (the skill run names radar, hydrostatic pressure and load cells)."
+   },
+   {
+    "assertion": "No assertion covers this",
+    "reason": "The baseline found that the parked means may be unable to meet the stated range (ultrasonic echo time against 10 to 50 ms; a broker path with no timing guarantee feeding a control loop). The skill run defers that check to design and only hints at it. Nothing rewards or forbids surfacing such a conflict as a question, and it is the most useful thing in the baseline output."
+   },
+   {
+    "assertion": "No assertion covers this",
+    "reason": "Nothing checks that invented content is labelled. The skill run adds a 2 s freshness bound and an overflow FR and marks both as guesses; the baseline adds 6 proposed and 10 derived requirements and labels each. An unlabelled invention would pass every assertion."
+   }
+  ],
+  "overall": "Only assertions 6 and 7 separate the runs. Assertions 1, 3, 4 and 5 pass for the baseline unaided, and assertion 2 is worded loosely enough that it does too. The case measures 'few solution-neutral FRs, then stop and ask' more than 'parks the named technology'."
+ }
+}

@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 452" role="img">
+<title>Three forms of the design matrix</title>
+<desc>Three 3 by 3 design matrices with FR rows and DP columns. Uncoupled has X only on the diagonal and any order of setting DPs works. Decoupled is triangular and the DPs must be set in order. Coupled has X on both sides of the diagonal and violates the Independence Axiom.</desc>
+<style>
+.bg{fill:#ffffff}
+text{font-family:system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;fill:#191919}
+.title{font-size:18px;font-weight:600}
+.sub{fill:#666666;font-size:13px}
+.b{font-weight:600}
+.big{font-size:17px}
+.mid{text-anchor:middle}
+.end{text-anchor:end}
+.line{stroke:#191919;stroke-width:1.5;fill:none}
+.thin{stroke:#191919;stroke-width:1;fill:none}
+.hair{stroke:#c8c8c8;stroke-width:1;fill:none}
+.dash{stroke-dasharray:5 4}
+.panel{fill:#f5f5f5;stroke:#c8c8c8;stroke-width:1}
+.frame{fill:none;stroke:#9a9a9a;stroke-width:1;stroke-dasharray:5 4}
+.fr{fill:#e5f0fc;stroke:#257de0;stroke-width:1.5}
+.dp{fill:#fdebe1;stroke:#f47230;stroke-width:1.5}
+.ok{fill:#d9f5ef;stroke:#00b894;stroke-width:1.5}
+.warn{fill:#fbe3e3;stroke:#dc3c3d;stroke-width:1.5}
+.s-fr{stroke:#257de0}.s-dp{stroke:#f47230}.s-ok{stroke:#00b894}.s-warn{stroke:#dc3c3d}.s-ink{stroke:#191919}.s-ink2{stroke:#666666}
+.f-fr{fill:#257de0}.f-dp{fill:#f47230}.f-ok{fill:#00b894}.f-warn{fill:#dc3c3d}.f-ink{fill:#191919}.f-ink2{fill:#666666}.f-bg{fill:#ffffff}
+.band{fill:#257de0;fill-opacity:.14;stroke:none}
+.none{fill:none}
+@media (prefers-color-scheme: dark){
+.bg{fill:#191919}
+text{fill:#efefef}
+.sub{fill:#9c9c9c}
+.line,.thin{stroke:#efefef}
+.hair{stroke:#4d4d4d}
+.panel{fill:#242424;stroke:#4d4d4d}
+.frame{stroke:#7a7a7a}
+.fr{fill:#172f4b;stroke:#338ced}
+.dp{fill:#4a2514;stroke:#e76624}
+.ok{fill:#0c3a32;stroke:#00a888}
+.warn{fill:#4a1b1b;stroke:#eb6263}
+.s-fr{stroke:#338ced}.s-dp{stroke:#e76624}.s-ok{stroke:#00a888}.s-warn{stroke:#eb6263}.s-ink{stroke:#efefef}.s-ink2{stroke:#9c9c9c}
+.f-fr{fill:#338ced}.f-dp{fill:#e76624}.f-ok{fill:#00a888}.f-warn{fill:#eb6263}.f-ink{fill:#efefef}.f-ink2{fill:#9c9c9c}.f-bg{fill:#191919}
+.band{fill:#338ced;fill-opacity:.22}
+}
+</style>
+<defs>
+<pattern id="h-ok" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" class="s-ok" stroke-width="2.4"/></pattern>
+<pattern id="h-warn" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><line x1="0" y1="0" x2="0" y2="7" class="s-warn" stroke-width="2.4"/></pattern>
+<pattern id="h-ink2" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" class="s-ink2" stroke-width="1.6"/></pattern>
+</defs>
+<rect class="bg" x="0" y="0" width="960" height="452" rx="10"/>
+<text x="24" y="34" class="title">Three forms of the design matrix</text>
+<text x="140" y="92" class="mid b">DP1</text>
+<text x="190" y="92" class="mid b">DP2</text>
+<text x="240" y="92" class="mid b">DP3</text>
+<text x="103" y="134" class="end b">FR1</text>
+<rect x="117" y="106" width="46" height="46" rx="5" class="ok"/>
+<text x="140" y="136" class="mid b" style="font-size:19px">X</text>
+<rect x="167" y="106" width="46" height="46" rx="5" class="none hair"/>
+<text x="190" y="134" class="mid sub">0</text>
+<rect x="217" y="106" width="46" height="46" rx="5" class="none hair"/>
+<text x="240" y="134" class="mid sub">0</text>
+<text x="103" y="184" class="end b">FR2</text>
+<rect x="117" y="156" width="46" height="46" rx="5" class="none hair"/>
+<text x="140" y="184" class="mid sub">0</text>
+<rect x="167" y="156" width="46" height="46" rx="5" class="ok"/>
+<text x="190" y="186" class="mid b" style="font-size:19px">X</text>
+<rect x="217" y="156" width="46" height="46" rx="5" class="none hair"/>
+<text x="240" y="184" class="mid sub">0</text>
+<text x="103" y="234" class="end b">FR3</text>
+<rect x="117" y="206" width="46" height="46" rx="5" class="none hair"/>
+<text x="140" y="234" class="mid sub">0</text>
+<rect x="167" y="206" width="46" height="46" rx="5" class="none hair"/>
+<text x="190" y="234" class="mid sub">0</text>
+<rect x="217" y="206" width="46" height="46" rx="5" class="ok"/>
+<text x="240" y="236" class="mid b" style="font-size:19px">X</text>
+<text x="190" y="288" class="mid b" style="font-size:18px">Uncoupled</text>
+<text x="190" y="308" class="mid sub">diagonal matrix</text>
+<text x="190" y="336" class="mid">Each FR has its own DP.</text>
+<text x="190" y="355" class="mid">Set the DPs in any order.</text>
+<path d="M109.8 384 l4.9 4.9 l9.1 -9.8" class="line s-ok" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="132.8" y="390" class="b">satisfies Axiom 1</text>
+<text x="450" y="92" class="mid b">DP1</text>
+<text x="500" y="92" class="mid b">DP2</text>
+<text x="550" y="92" class="mid b">DP3</text>
+<text x="413" y="134" class="end b">FR1</text>
+<rect x="427" y="106" width="46" height="46" rx="5" class="ok"/>
+<text x="450" y="136" class="mid b" style="font-size:19px">X</text>
+<rect x="477" y="106" width="46" height="46" rx="5" class="none hair"/>
+<text x="500" y="134" class="mid sub">0</text>
+<rect x="527" y="106" width="46" height="46" rx="5" class="none hair"/>
+<text x="550" y="134" class="mid sub">0</text>
+<text x="413" y="184" class="end b">FR2</text>
+<rect x="427" y="156" width="46" height="46" rx="5" class="dp"/>
+<text x="450" y="186" class="mid b" style="font-size:19px">X</text>
+<rect x="477" y="156" width="46" height="46" rx="5" class="ok"/>
+<text x="500" y="186" class="mid b" style="font-size:19px">X</text>
+<rect x="527" y="156" width="46" height="46" rx="5" class="none hair"/>
+<text x="550" y="184" class="mid sub">0</text>
+<text x="413" y="234" class="end b">FR3</text>
+<rect x="427" y="206" width="46" height="46" rx="5" class="dp"/>
+<text x="450" y="236" class="mid b" style="font-size:19px">X</text>
+<rect x="477" y="206" width="46" height="46" rx="5" class="dp"/>
+<text x="500" y="236" class="mid b" style="font-size:19px">X</text>
+<rect x="527" y="206" width="46" height="46" rx="5" class="ok"/>
+<text x="550" y="236" class="mid b" style="font-size:19px">X</text>
+<text x="500" y="288" class="mid b" style="font-size:18px">Decoupled</text>
+<text x="500" y="308" class="mid sub">triangular matrix</text>
+<text x="500" y="336" class="mid">Later FRs feel earlier DPs.</text>
+<text x="500" y="355" class="mid">Set DP1, then DP2, then DP3.</text>
+<path d="M369.4 384 l4.9 4.9 l9.1 -9.8" class="line s-ok" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="392.4" y="390" class="b">satisfies Axiom 1 in that order</text>
+<text x="760" y="92" class="mid b">DP1</text>
+<text x="810" y="92" class="mid b">DP2</text>
+<text x="860" y="92" class="mid b">DP3</text>
+<text x="723" y="134" class="end b">FR1</text>
+<rect x="737" y="106" width="46" height="46" rx="5" class="ok"/>
+<text x="760" y="136" class="mid b" style="font-size:19px">X</text>
+<rect x="787" y="106" width="46" height="46" rx="5" class="warn"/>
+<rect x="787" y="106" width="46" height="46" rx="5" fill="url(#h-warn)" opacity="0.5"/>
+<text x="810" y="136" class="mid b" style="font-size:19px">X</text>
+<rect x="837" y="106" width="46" height="46" rx="5" class="none hair"/>
+<text x="860" y="134" class="mid sub">0</text>
+<text x="723" y="184" class="end b">FR2</text>
+<rect x="737" y="156" width="46" height="46" rx="5" class="warn"/>
+<rect x="737" y="156" width="46" height="46" rx="5" fill="url(#h-warn)" opacity="0.5"/>
+<text x="760" y="186" class="mid b" style="font-size:19px">X</text>
+<rect x="787" y="156" width="46" height="46" rx="5" class="ok"/>
+<text x="810" y="186" class="mid b" style="font-size:19px">X</text>
+<rect x="837" y="156" width="46" height="46" rx="5" class="warn"/>
+<rect x="837" y="156" width="46" height="46" rx="5" fill="url(#h-warn)" opacity="0.5"/>
+<text x="860" y="186" class="mid b" style="font-size:19px">X</text>
+<text x="723" y="234" class="end b">FR3</text>
+<rect x="737" y="206" width="46" height="46" rx="5" class="none hair"/>
+<text x="760" y="234" class="mid sub">0</text>
+<rect x="787" y="206" width="46" height="46" rx="5" class="warn"/>
+<rect x="787" y="206" width="46" height="46" rx="5" fill="url(#h-warn)" opacity="0.5"/>
+<text x="810" y="236" class="mid b" style="font-size:19px">X</text>
+<rect x="837" y="206" width="46" height="46" rx="5" class="ok"/>
+<text x="860" y="236" class="mid b" style="font-size:19px">X</text>
+<text x="810" y="288" class="mid b" style="font-size:18px">Coupled</text>
+<text x="810" y="308" class="mid sub">any other matrix</text>
+<text x="810" y="336" class="mid">Each change disturbs an FR</text>
+<text x="810" y="355" class="mid">that was already set.</text>
+<path d="M734.4 379 L746.4 391 M734.4 391 L746.4 379" class="line s-warn" stroke-width="2.5" stroke-linecap="round"/>
+<text x="756.4" y="390" class="b">violates Axiom 1</text>
+<line x1="24" y1="404" x2="936" y2="404" class="hair"/>
+<rect x="60" y="412" width="22" height="22" rx="4" class="ok"/>
+<text x="71" y="428" class="mid b" style="font-size:13px">X</text>
+<text x="90" y="428" class="sub">X on the diagonal: the DP chosen for this FR</text>
+<rect x="400" y="412" width="22" height="22" rx="4" class="dp"/>
+<text x="411" y="428" class="mid b" style="font-size:13px">X</text>
+<text x="430" y="428" class="sub">side effect that the order absorbs</text>
+<rect x="670" y="412" width="22" height="22" rx="4" class="warn"/>
+<rect x="670" y="412" width="22" height="22" rx="4" fill="url(#h-warn)" opacity="0.5"/>
+<text x="681" y="428" class="mid b" style="font-size:13px">X</text>
+<text x="700" y="428" class="sub">side effect that no order absorbs</text>
+</svg>

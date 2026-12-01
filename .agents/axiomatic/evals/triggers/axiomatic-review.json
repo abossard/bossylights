@@ -1,0 +1,42 @@
+[
+ {
+  "query": "Our checkout keeps breaking whenever someone touches the inventory sync. Review the existing code in services/checkout and services/inventory and tell me why.",
+  "should_trigger": true
+ },
+ {
+  "query": "every time we tune the worker pool size to fix queue latency, memory alarms go off, and when we fix memory the latency comes back. been going on for months. look at config/workers.yaml and worker/pool.py",
+  "should_trigger": true
+ },
+ {
+  "query": "Can you do a coupling review of this PR? It adds a `mode` flag whose meaning depends on the existing `strict` flag and that smells wrong to me.",
+  "should_trigger": true
+ },
+ {
+  "query": "three teams have to release together every single time for the notifications feature. is that a design problem or just process? repo layout is in ARCHITECTURE.md",
+  "should_trigger": true
+ },
+ {
+  "query": "do an axiomatic design review of our rate limiter, design doc attached",
+  "should_trigger": true
+ },
+ {
+  "query": "Review this PR for bugs and style",
+  "should_trigger": false
+ },
+ {
+  "query": "Is this module too shallow? It mostly passes calls through to the repository layer.",
+  "should_trigger": false
+ },
+ {
+  "query": "I need to plan a brand new service from these requirements, no code exists yet",
+  "should_trigger": false
+ },
+ {
+  "query": "This function mutates its input list and I think that's causing the flaky test. Can you check the data flow?",
+  "should_trigger": false
+ },
+ {
+  "query": "which of these two library options is more likely to meet our latency target",
+  "should_trigger": false
+ }
+]

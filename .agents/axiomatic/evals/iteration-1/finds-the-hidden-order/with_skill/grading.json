@@ -1,0 +1,66 @@
+{
+  "expectations": [
+    {
+      "text": "answer.md concludes that the design is decoupled (or triangular after reordering, or not coupled) and can be built without merging the teams. It does not conclude that the design is coupled.",
+      "passed": true,
+      "evidence": "Opening line: \"No. On the table the leads filled in, the design is not coupled, and six teams can build it. ... Axiomatic Design calls this a decoupled design.\" Line 13: \"The table gives no reason to merge teams.\" Section 'The merge proposal': \"Merging teams would not remove a single mark.\" The caveats about zeros are conditional ('If one of these is an X, the answer becomes coupled in that one loop'); the stated conclusion is decoupled. Independently verified: the table has exactly two valid topological orders, so it is decoupled."
+    },
+    {
+      "text": "answer.md puts DP4, the template store, first in the order.",
+      "passed": true,
+      "evidence": "'The order:' list, item 1: \"Template store (DP4, Forge)\". Reordered table has DP4 as first column and FR4 as first row. Plan line: \"Sequence: DP4, then DP1 and DP6 in either order, then DP2, then DP5, then DP3.\""
+    },
+    {
+      "text": "In the order given by answer.md, DP1 (localisation service) and DP6 (scheduler) both come after DP4 (template store) and before DP2 (channel router).",
+      "passed": true,
+      "evidence": "Order list: \"1. Template store (DP4, Forge)  2. Localisation service (DP1, Babel) and Scheduler (DP6, Tempo) ...  3. Channel router (DP2, Courier)\". Step table gives DP1 and DP6 'Waits for: Template store' and DP2 'Waits for: Localisation service, Scheduler'."
+    },
+    {
+      "text": "In the order given by answer.md, DP2 (channel router) comes before DP5 (preference gate), and DP5 comes before DP3 (delivery log), which is last.",
+      "passed": true,
+      "evidence": "Order list: \"3. Channel router (DP2, Courier)  4. Preference gate (DP5, Consent)  5. Delivery log (DP3, Ledger)\". Delivery log is the last step; its row says a later change means re-checking 'nothing else'."
+    },
+    {
+      "text": "answer.md says that DP1 (localisation service) and DP6 (scheduler) can be settled in either order or in parallel.",
+      "passed": true,
+      "evidence": "Order list item 2: \"Localisation service (DP1, Babel) and Scheduler (DP6, Tempo), in either order or side by side\". Repeated in the plan line: \"DP4, then DP1 and DP6 in either order\"."
+    },
+    {
+      "text": "answer.md shows the impact table reordered into triangular form, or quotes the output of a tool that classified it.",
+      "passed": true,
+      "evidence": "Section 'Why the table looks tangled' contains a 6x6 table with columns DP4, DP1, DP6, DP2, DP5, DP3 and rows FR4, FR1, FR6, FR2, FR5, FR3. Checked cell by cell against the source: all 14 marks present, none added, all on or below the diagonal. It also reports the tool verdict (\"The classifier (`adx matrix notifications-plan.md`) reports 'decoupled' with this sequence\"); I reran that tool on the input and it prints class 'decoupled' and the identical reordered table."
+    }
+  ],
+  "summary": {
+    "passed": 6,
+    "failed": 0,
+    "total": 6,
+    "pass_rate": 1.0
+  },
+  "eval_feedback": {
+    "suggestions": [
+      {
+        "assertion": "answer.md puts DP4, the template store, first in the order.",
+        "reason": "Assertions 2, 3 and 4 are three slices of one fact (the topological order DP4, {DP1, DP6}, DP2, DP5, DP3). Any run that sorts the table correctly passes all three, and assertion 5 follows from the same sort, so four of six assertions measure one thing and the pass rate overstates breadth. Consider one assertion for the full order and spend the others on different outcomes."
+      },
+      {
+        "assertion": "answer.md shows the impact table reordered into triangular form, or quotes the output of a tool that classified it.",
+        "reason": "Passes for any reordered table, whether or not it is faithful. It does not check that the reordered table keeps the 14 marks of the source and that all of them sit on or below the diagonal. The 'or quotes the output of a tool' branch would pass on a quoted verdict with no table at all. Both runs' tables were checked by hand here and are correct, but the assertion would not have caught a wrong one."
+      },
+      {
+        "assertion": "answer.md concludes that the design is decoupled (or triangular after reordering, or not coupled) and can be built without merging the teams. It does not conclude that the design is coupled.",
+        "reason": "Did not discriminate: the baseline run reaches 'decoupled, no merge' as cleanly as the skill run. On this input the hidden triangle is found without the skill, so the case measures task difficulty, not skill value."
+      },
+      {
+        "reason": "No assertion checks whether the answer states what the verdict rests on. Both runs said the verdict depends on the zeros (14 of 22 would each create a loop; verified by flipping each) and both singled out (FR2, DP5) as the likely missed mark between the two objecting teams. That is the most decision-relevant content in either answer and it is ungraded. An assertion such as 'names at least one zero above the reordered diagonal whose error would make the design coupled' would capture it, and might discriminate on a harder case."
+      },
+      {
+        "reason": "No assertion checks that notifications-plan.md is left unchanged or that no unrequested files are created. Both runs left the input byte-identical to the original; the skill run added an unrequested teams-matrix.md to the work folder."
+      },
+      {
+        "reason": "No assertion checks fitness for the reader. The user asked a plain question; the skill run's answer.md cites 'the deck, slides 12 and 15', 'Homay 2026, pages 3 and 5' and `adx` commands that the user has no way to open or run, and is about 75 % longer. An assertion on 'uses no reference the reader cannot resolve' or on length would separate the runs."
+      }
+    ],
+    "overall": "All six assertions pass in both runs, so this case does not discriminate between skill and baseline. The assertions verify the classification and the order well, but they are heavily correlated and miss the caveats, side effects and readability, which is where the two runs actually differ."
+  }
+}

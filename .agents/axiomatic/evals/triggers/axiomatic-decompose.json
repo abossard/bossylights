@@ -1,0 +1,42 @@
+[
+ {
+  "query": "Requirements are agreed (see docs/reqs.md, signed off by Priya). Now split this into services and tell me which team builds what first.",
+  "should_trigger": true
+ },
+ {
+  "query": "I have 5 FRs for the ingestion pipeline and a rough idea of the components. Help me map each requirement to one component and check that I'm not creating a mess where everything depends on everything.",
+  "should_trigger": true
+ },
+ {
+  "query": "here's our planned module breakdown for the billing rewrite (billing-plan.md). before we start coding, is there an order we must build these in? I suspect the ledger has to come before invoicing but not sure about tax",
+  "should_trigger": true
+ },
+ {
+  "query": "Design the data model and API boundaries for a seat-booking system given these four requirements: hold a seat for 10 min, never double-sell, show availability within 2 s, refund within 24 h.",
+  "should_trigger": true
+ },
+ {
+  "query": "we chose event sourcing for the order service. what does that choice force on the next level down, like what sub-requirements fall out of it?",
+  "should_trigger": true
+ },
+ {
+  "query": "Our checkout keeps breaking whenever someone touches the inventory sync. Review the existing code in services/checkout and services/inventory and tell me why.",
+  "should_trigger": false
+ },
+ {
+  "query": "I need the top-level requirements for a new feature, here are the customer emails",
+  "should_trigger": false
+ },
+ {
+  "query": "Break this epic into Jira tickets of at most 3 points each",
+  "should_trigger": false
+ },
+ {
+  "query": "Which of Postgres, DynamoDB or Spanner should we pick for this workload given the SLOs in slo.md?",
+  "should_trigger": false
+ },
+ {
+  "query": "Decompose this 400 line function into smaller functions, it's unreadable",
+  "should_trigger": false
+ }
+]

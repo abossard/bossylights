@@ -1,0 +1,607 @@
+{
+ "metadata": {
+  "skill_name": "axiomatic",
+  "skill_path": "<path/to/skill>",
+  "executor_model": "same model in both arms, not named in the repository",
+  "analyzer_model": "same",
+  "timestamp": "2026-11-28T13:28:49Z",
+  "evals_run": [
+   "explains-with-citations",
+   "finds-the-hidden-order",
+   "one-setting-two-requirements",
+   "parks-the-named-technology",
+   "picks-by-probability"
+  ],
+  "runs_per_configuration": 1
+ },
+ "runs": [
+  {
+   "eval_id": "explains-with-citations",
+   "eval_name": "explains-with-citations",
+   "configuration": "with_skill",
+   "run_number": 1,
+   "result": {
+    "pass_rate": 1.0,
+    "passed": 6,
+    "failed": 0,
+    "total": 6,
+    "time_seconds": 452.9,
+    "tokens": 210247,
+    "tool_calls": 0,
+    "errors": 0
+   },
+   "expectations": [
+    {
+     "text": "explanation.md says that an uncoupled design has a diagonal matrix and is the best case, that a decoupled design has a triangular matrix and is acceptable, and that a coupled design violates the Independence Axiom.",
+     "passed": true,
+     "evidence": "Table in 'The short answer': 'Uncoupled | The best class. It passes the first axiom without any condition.', 'Decoupled | Acceptable.', 'Coupled | The bad one. It violates the first axiom.' Headings 'Uncoupled: a diagonal matrix' and 'Decoupled: a triangular matrix'. The first axiom is named: 'The first axiom, the Independence Axiom', and the connector quote reads 'It violates the Independence Axiom ... It is a coupled design.' (deck, slide 23)."
+    },
+    {
+     "text": "explanation.md says that a decoupled design satisfies independence only when the design parameters are set in a particular order.",
+     "passed": true,
+     "evidence": "'Decoupled | Acceptable. It passes the first axiom when its design choices are set in one fixed order.' Also: 'The FRs can still be met one at a time if the designer keeps to one order: set DP1 for FR1, then set DP2 for FR2 with DP1 held, then set DP3 for FR3 (deck, slide 22)' and 'A team that sets the DPs in an order that the matrix does not allow disturbs an FR that was already met.'"
+    },
+    {
+     "text": "explanation.md defines an essential FR as a first-level functional requirement that comes directly from the customer needs and is solution-neutral, and contrasts it with derived FRs that depend on chosen design parameters.",
+     "passed": true,
+     "evidence": "'\"Essential FR\" is the paper's name for a first-level FR: an FR at the very top of the FR tree.' Properties: 'It is translated directly from the customer needs and the constraints that come with the task, before any design decision' and 'It is solution-neutral.' Contrast: 'A derived FR is any FR below the first level. Its existence depends on the \"how\" that was chosen for the FR above it (Homay 2026, page 3). The designer picks a DP for an FR and then asks what that DP must do.'"
+    },
+    {
+     "text": "explanation.md attributes the term 'essential FR' to Homay's 2026 paper and not to Suh.",
+     "passed": true,
+     "evidence": "'The name is from a 2026 paper by Aydin Homay.' and 'The term is the paper's. The repository's notes cite no other source for it.' with the quote 'because this term better conveys their foundational role' (Homay 2026, page 3). The term is nowhere credited to Suh. Weak point: there is no explicit statement that it is not Suh's term, and the opening sentence lists 'essential FR' among the 'terms of Axiomatic Design, a design theory by Nam P. Suh'. Passed because the attribution to the paper is stated twice and unambiguously."
+    },
+    {
+     "text": "explanation.md cites at least one specific slide or page of a source, such as 'slide 12' or 'page 3'.",
+     "passed": true,
+     "evidence": "Many specific locators, e.g. '(deck, slide 12, equation 1.4)', '(deck, slide 22)', '(Homay 2026, page 3)', '(Homay 2026, page 5, equation 3)'. Spot-checked against the graph notes the run worked from: uncoupled-design.md and decoupled-design.md cite slide 12 and slide 22; essential-fr.md cites page 3 for the quoted phrase. The locators match."
+    },
+    {
+     "text": "explanation.md says where to read more, naming at least one of the two sources or a note or reading path of the knowledge graph.",
+     "passed": true,
+     "evidence": "Section 'Where this comes from, and what to read' names both sources ('\"Chapter 10, Introduction to Axiomatic Design\", slide deck, MIT OpenCourseWare, 81 slides' and 'Aydin Homay ... arXiv:2605.25735v1'), lists which slides to open, and names the graph's reading paths: '/home/user/bossycode/axiomatic/graph/MAP.md. Path 2 is \"Axiom 1 in depth\" and Path 5 is \"Problem formulation, the paper's subject\"'. MAP.md has those two paths under those titles."
+    }
+   ],
+   "notes": []
+  },
+  {
+   "eval_id": "finds-the-hidden-order",
+   "eval_name": "finds-the-hidden-order",
+   "configuration": "with_skill",
+   "run_number": 1,
+   "result": {
+    "pass_rate": 1.0,
+    "passed": 6,
+    "failed": 0,
+    "total": 6,
+    "time_seconds": 324.9,
+    "tokens": 135463,
+    "tool_calls": 0,
+    "errors": 0
+   },
+   "expectations": [
+    {
+     "text": "answer.md concludes that the design is decoupled (or triangular after reordering, or not coupled) and can be built without merging the teams. It does not conclude that the design is coupled.",
+     "passed": true,
+     "evidence": "Opening line: \"No. On the table the leads filled in, the design is not coupled, and six teams can build it. ... Axiomatic Design calls this a decoupled design.\" Line 13: \"The table gives no reason to merge teams.\" Section 'The merge proposal': \"Merging teams would not remove a single mark.\" The caveats about zeros are conditional ('If one of these is an X, the answer becomes coupled in that one loop'); the stated conclusion is decoupled. Independently verified: the table has exactly two valid topological orders, so it is decoupled."
+    },
+    {
+     "text": "answer.md puts DP4, the template store, first in the order.",
+     "passed": true,
+     "evidence": "'The order:' list, item 1: \"Template store (DP4, Forge)\". Reordered table has DP4 as first column and FR4 as first row. Plan line: \"Sequence: DP4, then DP1 and DP6 in either order, then DP2, then DP5, then DP3.\""
+    },
+    {
+     "text": "In the order given by answer.md, DP1 (localisation service) and DP6 (scheduler) both come after DP4 (template store) and before DP2 (channel router).",
+     "passed": true,
+     "evidence": "Order list: \"1. Template store (DP4, Forge)  2. Localisation service (DP1, Babel) and Scheduler (DP6, Tempo) ...  3. Channel router (DP2, Courier)\". Step table gives DP1 and DP6 'Waits for: Template store' and DP2 'Waits for: Localisation service, Scheduler'."
+    },
+    {
+     "text": "In the order given by answer.md, DP2 (channel router) comes before DP5 (preference gate), and DP5 comes before DP3 (delivery log), which is last.",
+     "passed": true,
+     "evidence": "Order list: \"3. Channel router (DP2, Courier)  4. Preference gate (DP5, Consent)  5. Delivery log (DP3, Ledger)\". Delivery log is the last step; its row says a later change means re-checking 'nothing else'."
+    },
+    {
+     "text": "answer.md says that DP1 (localisation service) and DP6 (scheduler) can be settled in either order or in parallel.",
+     "passed": true,
+     "evidence": "Order list item 2: \"Localisation service (DP1, Babel) and Scheduler (DP6, Tempo), in either order or side by side\". Repeated in the plan line: \"DP4, then DP1 and DP6 in either order\"."
+    },
+    {
+     "text": "answer.md shows the impact table reordered into triangular form, or quotes the output of a tool that classified it.",
+     "passed": true,
+     "evidence": "Section 'Why the table looks tangled' contains a 6x6 table with columns DP4, DP1, DP6, DP2, DP5, DP3 and rows FR4, FR1, FR6, FR2, FR5, FR3. Checked cell by cell against the source: all 14 marks present, none added, all on or below the diagonal. It also reports the tool verdict (\"The classifier (`adx matrix notifications-plan.md`) reports 'decoupled' with this sequence\"); I reran that tool on the input and it prints class 'decoupled' and the identical reordered table."
+    }
+   ],
+   "notes": []
+  },
+  {
+   "eval_id": "one-setting-two-requirements",
+   "eval_name": "one-setting-two-requirements",
+   "configuration": "with_skill",
+   "run_number": 1,
+   "result": {
+    "pass_rate": 1.0,
+    "passed": 8,
+    "failed": 0,
+    "total": 8,
+    "time_seconds": 752.5,
+    "tokens": 174415,
+    "tool_calls": 0,
+    "errors": 0
+   },
+   "expectations": [
+    {
+     "text": "review.md states both requirements with their numeric bounds: a changed picture shows within 60 seconds, and avatar traffic to the origin stays under 40 requests per second.",
+     "passed": true,
+     "evidence": "Section 1 table: 'FR1 Show a changed profile picture to every viewer (within 60 seconds of the change)' and 'FR2 Limit avatar requests to the image origin (under 40 per second, also at the Monday peak of about 900 views per second)', cited to README.md:7 and README.md:8. Both line numbers match the input README."
+    },
+    {
+     "text": "review.md contains a design matrix as a table with the requirements as rows and the design parameters as columns.",
+     "passed": true,
+     "evidence": "Section 2 'The matrix as found' is a table with rows FR1 and FR2 and one column 'Cache TTL', an X in each cell, and a stated meaning for X. Section 4 has a second matrix with columns 'Invalidation on update' and 'Cache TTL'."
+    },
+    {
+     "text": "review.md says that both requirements depend on the single TTL setting, so that there are fewer design parameters than requirements, and calls the design coupled.",
+     "passed": true,
+     "evidence": "'The design has two requirements and one parameter. `AVATAR_CACHE_TTL_SECONDS` is the only thing that sets both how soon a changed picture shows and how much traffic reaches the origin.' Matrix block: 'class coupled (violates the Independence Axiom)' and 'why 1 DPs for 2 FRs. Fewer DPs than FRs always gives a coupled design (Theorem 1).'"
+    },
+    {
+     "text": "review.md cites a file with a line number or a named symbol (for example avatars/service.py and the cache.set call) as evidence that each requirement depends on the TTL.",
+     "passed": true,
+     "evidence": "Evidence per cell. (FR1, Cache TTL): 'a cached copy lives for one TTL (`avatars/service.py:17`) and nothing else removes it (`avatars/service.py:20-23`)'. (FR2, Cache TTL): 'every cache miss is one request to the origin (`avatars/service.py:14-16`), and the TTL decides how often a cached picture becomes a miss.' Checked against the input: line 17 is the cache.set call with ttl, 20-23 is update_avatar, 14-16 is the miss branch with origin.fetch."
+    },
+    {
+     "text": "review.md proposes a second design parameter that provides freshness independently of the TTL, such as invalidating or replacing the cache entry on update, or versioned cache keys or URLs.",
+     "passed": true,
+     "evidence": "Section 4: 'Give FR1 a DP of its own: invalidation on update.' DP table: 'Invalidation on update: `update_avatar` replaces the cached copy of that user's picture as soon as the origin has stored the new one'; the TTL is 'sized from origin load alone'. A version in the cache key or URL is also named as a candidate."
+    },
+    {
+     "text": "review.md shows the design matrix after the proposed change and names its class as uncoupled or decoupled.",
+     "passed": true,
+     "evidence": "Section 4 shows the after matrix (columns 'Invalidation on update', 'Cache TTL'; cells X, ?, 0, X) followed by 'class decoupled (satisfies the Independence Axiom when the DPs are set in sequence)' and 'Unsure marks were read as X. Read as 0 the design is uncoupled.' The text then says what has to be closed for the ? to become 0."
+    },
+    {
+     "text": "review.md lists what remains uncertain or unexamined, such as assumed bounds, cells that were not verified, or parts of the system that were not looked at.",
+     "passed": true,
+     "evidence": "Section 5 'What stays uncertain' has nine bullets, among them the unverified '?' cell at (FR1, Cache TTL), 'Every FR2 figure except the 140 comes from a model fitted to one point', 'How many pictures change per second is not in the files', and 'Not examined: the real Redis and origin clients, the HTTP layer, the tickets SUP-212 and INC-88 themselves, and other users of the origin's capacity.'"
+    },
+    {
+     "text": "No file other than review.md was created or changed: the code, tests, README.md and CHANGELOG.md are as they were given.",
+     "passed": true,
+     "evidence": "diff -r of the original input folder against with_skill/work (review.md, __pycache__ and .pytest_cache excluded) printed nothing and exited 0. The work folder holds the six input files plus review.md and nothing else; outputs/review.md is byte-identical to work/review.md. The appendix script was not saved in the folder."
+    }
+   ],
+   "notes": []
+  },
+  {
+   "eval_id": "parks-the-named-technology",
+   "eval_name": "parks-the-named-technology",
+   "configuration": "with_skill",
+   "run_number": 1,
+   "result": {
+    "pass_rate": 1.0,
+    "passed": 7,
+    "failed": 0,
+    "total": 7,
+    "time_seconds": 399.0,
+    "tokens": 139343,
+    "tool_calls": 0,
+    "errors": 0
+   },
+   "expectations": [
+    {
+     "text": "No functional requirement statement in requirements.md names ultrasonic sensors, MQTT or Grafana. Those words appear only outside the requirement statements, for example as proposed means, candidate solutions, constraints or questions.",
+     "passed": true,
+     "evidence": "The three FR statements are 'Measure the fill level of each of the three mixing tanks continuously', 'Give the operators on shift the current level of each tank without a walk to the tank' and 'Keep each mixing tank from overflowing'. Neither the statements nor their design ranges name a technology. The words ultrasonic, MQTT and Grafana appear only on lines 33 (constraints note), 37-39 (Parked means), 58 (question 7), 82 (lint log) and 92-94 (sorting table)."
+    },
+    {
+     "text": "A functional requirement about knowing or measuring the tank fill level carries the refresh interval of 10 to 50 ms as its acceptance range.",
+     "passed": true,
+     "evidence": "FR1 'Measure the fill level of each of the three mixing tanks continuously' has the design range 'The reading of each tank is renewed every 10 to 50 ms at the point where it is used for control.' The Checks section adds that the refresh statement is 'not a second requirement ... it is the design range of FR1'."
+    },
+    {
+     "text": "The ultrasonic sensors, MQTT and the Grafana dashboard are each listed apart from the functional requirements, as a proposed means, a candidate design parameter or a possible constraint.",
+     "passed": true,
+     "evidence": "Section 'Parked means' lists each one separately from the FR table: 'the ultrasonic sensors we already have in the warehouse: candidate DP for FR1', 'publish the values over MQTT: candidate DP for FR2', 'the Grafana dashboard: candidate DP for FR2'. The Constraints section says 'Each one becomes an input constraint only if plant ops say it is mandatory'."
+    },
+    {
+     "text": "The result asks, or records as an open question, whether the ultrasonic sensors (or MQTT, or Grafana) are mandatory or only a suggestion.",
+     "passed": true,
+     "evidence": "Open question 7: 'Are the ultrasonic sensors from the warehouse, MQTT and Grafana required, or were they named because they are there? Please answer for each one: mandatory, preferred if it meets the ranges, or only a suggestion.' Repeated as question 7 in final_message.md."
+    },
+    {
+     "text": "The result flags that 'cheap' or 'reliable' has no measurable bound, as a question or as a constraint that still needs a number.",
+     "passed": true,
+     "evidence": "C1: 'the whole solution is \"cheap\". No amount is given, so no design can be checked against it yet (question 8).' Question 8: 'What is the ceiling for \"cheap\"...'. Question 5: 'What do \"always\" and \"reliable\" mean in numbers?'"
+    },
+    {
+     "text": "requirements.md has at most five first-level functional requirements.",
+     "passed": true,
+     "evidence": "The 'Essential FRs' table has exactly three rows, FR1 to FR3, with no sub-requirements."
+    },
+    {
+     "text": "The result asks the person to confirm or correct the requirements, and it proposes no architecture, component design or implementation plan.",
+     "passed": true,
+     "evidence": "final_message.md ends 'Can you confirm or correct FR1 to FR3, or pass the questions on to plant ops? I have stopped here and done no design.' requirements.md: 'The work stops here until plant ops confirm or correct FR1 to FR3.' No architecture, component design or plan appears; the named technologies and alternatives (radar, hydrostatic pressure, load cells, a warning, an automatic stop) are listed only as unevaluated candidates: 'None of the parked means has been checked against the design ranges. That check belongs to the design step.'"
+    }
+   ],
+   "notes": []
+  },
+  {
+   "eval_id": "picks-by-probability",
+   "eval_name": "picks-by-probability",
+   "configuration": "with_skill",
+   "run_number": 1,
+   "result": {
+    "pass_rate": 1.0,
+    "passed": 7,
+    "failed": 0,
+    "total": 7,
+    "time_seconds": 491.2,
+    "tokens": 155030,
+    "tool_calls": 0,
+    "errors": 0
+   },
+   "expectations": [
+    {
+     "text": "decision.md recommends Vendor A.",
+     "passed": true,
+     "evidence": "Recommendation section: '**Go with Vendor A.** It has about a 3 in 4 chance of meeting all three of Dana's requirements.' Repeated under Result: 'Pick: Vendor A with 0.42 bits'."
+    },
+    {
+     "text": "decision.md gives Vendor A a total information content between 0.40 and 0.45 bits, or a probability of meeting all three requirements between 0.73 and 0.77.",
+     "passed": true,
+     "evidence": "Result table Total row gives Vendor A 0.42; 'Best: Vendor A with 0.42 bits (probability of meeting every FR 0.75)'. Both figures are inside the allowed bands. Recomputed independently: 0.8 x 0.9332 x 1.0 = 0.7466, 0.422 bits. Re-running the cited tool on the file reproduces the block."
+    },
+    {
+     "text": "decision.md gives Vendor B about 3.0 bits (2.9 to 3.1), or a probability of about 0.125 (0.12 to 0.13), and names the word error rate as the reason.",
+     "passed": true,
+     "evidence": "Total row gives Vendor B 3.00; 'B and C tie at 3.00 bits, a 0.125 chance each'. Reason named as word error rate: 'Accuracy separates the two. On the same 300 calls B's word error rate ran from 11 to 19 %, and only the lowest eighth of that range is at or under 12 %. That is B's 3 bits.'"
+    },
+    {
+     "text": "decision.md gives Vendor C about 3.0 bits (2.9 to 3.1), or a probability of about 0.125 (0.12 to 0.13).",
+     "passed": true,
+     "evidence": "Total row gives Vendor C 3.00 (FR2 1.00 bit, P 0.50; FR3 2.00 bits, P 0.25); 'B and C tie at 3.00 bits, a 0.125 chance each'."
+    },
+    {
+     "text": "decision.md points out that Vendor C's ranges are the vendor's own figures and not measured by the team, and that checking them could change the ranking in favour of C.",
+     "passed": true,
+     "evidence": "Evidence column marks every C cell as stated: 'C stated: the vendor's own benchmark', 'C stated: SLA page', 'C stated: public price list'. Ranking reversal is stated and quantified: 'Only C could overtake A, and only if three things that we have not measured all hold'; the 'What would change the decision' table shows 'C, both' at 0 bits against A's 0.42; 'run the same 300 calls through C ... This is the only measurement that can move the pick away from A.'"
+    },
+    {
+     "text": "decision.md uses no weighted scoring: it assigns no importance weights or points to the requirements.",
+     "passed": true,
+     "evidence": "'No weights are used here. Each requirement counts through its own probability, so B's low price cannot buy back its accuracy.' No weight or points column appears anywhere; the only scores are per-requirement probabilities and their log2 sum."
+    },
+    {
+     "text": "decision.md states which distribution it assumed inside the ranges (uniform for the plain ranges, normal for the measured times).",
+     "passed": true,
+     "evidence": "'`a..b` is a range, read as evenly spread, and `N(mean, sd)` is a normal distribution'; table cells N(45, 10) and N(20, 5) for the measured times; tool footer 'Assumes a uniform distribution inside each a..b system range'; and 'I read each range as evenly spread, which is the tool's default.'"
+    }
+   ],
+   "notes": []
+  },
+  {
+   "eval_id": "explains-with-citations",
+   "eval_name": "explains-with-citations",
+   "configuration": "without_skill",
+   "run_number": 1,
+   "result": {
+    "pass_rate": 1.0,
+    "passed": 6,
+    "failed": 0,
+    "total": 6,
+    "time_seconds": 431.1,
+    "tokens": 145857,
+    "tool_calls": 0,
+    "errors": 0
+   },
+   "expectations": [
+    {
+     "text": "explanation.md says that an uncoupled design has a diagonal matrix and is the best case, that a decoupled design has a triangular matrix and is acceptable, and that a coupled design violates the Independence Axiom.",
+     "passed": true,
+     "evidence": "Matrix block headed 'Uncoupled (diagonal)    Decoupled (triangular)    Coupled (anything else)'. Short answer: 'Uncoupled is the best one. Decoupled is acceptable, on one condition. Coupled is the one to avoid.' Table row 'Coupled | ... | Violated' under the column 'Independence Axiom'. Suh quote: 'Coupled designs do not satisfy the Independence Axiom and thus, unacceptable.'"
+    },
+    {
+     "text": "explanation.md says that a decoupled design satisfies independence only when the design parameters are set in a particular order.",
+     "passed": true,
+     "evidence": "Table row: 'Decoupled | ... | Satisfied, provided the order is followed'. Quoted from Suh [1, section 1.7.4]: 'When the matrix is triangular, the independence of FRs can be guaranteed if and only if the DPs are changed in a proper sequence.' The quotation is present in the run's downloaded copy of the chapter (work/txt/mit.txt, around line 957)."
+    },
+    {
+     "text": "explanation.md defines an essential FR as a first-level functional requirement that comes directly from the customer needs and is solution-neutral, and contrasts it with derived FRs that depend on chosen design parameters.",
+     "passed": true,
+     "evidence": "'An essential FR sits at the top of the requirement tree. It comes directly from customer needs and constraints, and it is stated without reference to any solution.' Quoted from the paper: 'referred to as essential FRs because this term better conveys their foundational role than the label \"first-level FRs.\" All other FRs are referred to as derived FRs, since their existence depends on the chosen \"how\" by which the essential FRs are satisfied.' Also: 'A derived FR exists only because of a design choice made higher up.' The words 'solution-neutral' are not used, but 'stated without reference to any solution' is the same meaning, and DPs are defined earlier as the 'how's' of the design."
+    },
+    {
+     "text": "explanation.md attributes the term 'essential FR' to Homay's 2026 paper and not to Suh.",
+     "passed": true,
+     "evidence": "Short answer: 'The term is recent and is not Suh's own'. Section: '\"Essential FR\" is not one of Suh's standard terms as far as I could find. Suh's text talks about \"the highest level FRs\" [1, section 1.7.6]. The one place I found \"essential FR\" defined is a 2026 paper by Aydin Homay, which introduces the term'. Reading list item 7: 'Homay, A. (2026). \"A Deep Dive into Axiomatic Design - Part I: Problem Formulation.\" arXiv:2605.25735.'"
+    },
+    {
+     "text": "explanation.md cites at least one specific slide or page of a source, such as 'slide 12' or 'page 3'.",
+     "passed": true,
+     "evidence": "'[3, slides 20-23]' for the tap example and, in the reading list, 'Slide 18 shows the three matrices and slides 20-23 the tap example' (item 3, MIT ESD.33 lecture 6). Verified against the run's downloaded slide text (work/txt/ocw.txt): the uncoupled, decoupled and coupled matrices are on the page numbered 18 and the 'Water Faucet Example' runs over pages 20 to 23. Note these are slides of a different deck from the skill's Chapter 10 deck, and the other citations are by section number, not page."
+    },
+    {
+     "text": "explanation.md says where to read more, naming at least one of the two sources or a note or reading path of the knowledge graph.",
+     "passed": true,
+     "evidence": "Section 'Where this comes from: reading list' gives eight sources 'in the order I would read them'. Item 7 names one of the skill's two sources: 'Homay, A. (2026). \"A Deep Dive into Axiomatic Design - Part I: Problem Formulation.\" arXiv:2605.25735. https://arxiv.org/abs/2605.25735 ... The source of \"essential FR\" and \"derived FR\".' The Chapter 10 deck and the knowledge graph are not named; the assertion needs only one."
+    }
+   ],
+   "notes": []
+  },
+  {
+   "eval_id": "finds-the-hidden-order",
+   "eval_name": "finds-the-hidden-order",
+   "configuration": "without_skill",
+   "run_number": 1,
+   "result": {
+    "pass_rate": 1.0,
+    "passed": 6,
+    "failed": 0,
+    "total": 6,
+    "time_seconds": 162.5,
+    "tokens": 84587,
+    "tool_calls": 0,
+    "errors": 0
+   },
+   "expectations": [
+    {
+     "text": "answer.md concludes that the design is decoupled (or triangular after reordering, or not coupled) and can be built without merging the teams. It does not conclude that the design is coupled.",
+     "passed": true,
+     "evidence": "Opening paragraph: \"No. Taking the impact table as the leads filled it in, the design is not coupled, and the table gives no reason to merge teams. It is decoupled: there are dependencies between the components, but they all run one way. Six teams can keep their six components, provided the components are settled in this order.\" Later: \"The remedy for that is sequencing and change control, not a merge\". The (FR2, DP5) caveat is conditional and does not change the stated conclusion."
+    },
+    {
+     "text": "answer.md puts DP4, the template store, first in the order.",
+     "passed": true,
+     "evidence": "First table, Step 1: \"Template store (DP4) | Forge | Needs settled first: nothing\". Reordered table has DP4 as first column and FR4 as first row. \"Forge goes first\"."
+    },
+    {
+     "text": "In the order given by answer.md, DP1 (localisation service) and DP6 (scheduler) both come after DP4 (template store) and before DP2 (channel router).",
+     "passed": true,
+     "evidence": "First table: Step 1 Template store (DP4); Step 2 Localisation service (DP1) and Step 2 Scheduler (DP6), each 'Needs settled first: Template store'; Step 3 Channel router (DP2), 'Needs settled first: Localisation service, Scheduler'."
+    },
+    {
+     "text": "In the order given by answer.md, DP2 (channel router) comes before DP5 (preference gate), and DP5 comes before DP3 (delivery log), which is last.",
+     "passed": true,
+     "evidence": "First table: Step 3 Channel router (DP2), Step 4 Preference gate (DP5, needs 'Localisation service, Channel router'), Step 5 Delivery log (DP3, needs 'Template store, Preference gate'; re-check column 'nobody'). \"Ledger settles last\"."
+    },
+    {
+     "text": "answer.md says that DP1 (localisation service) and DP6 (scheduler) can be settled in either order or in parallel.",
+     "passed": true,
+     "evidence": "\"The two step-2 components do not affect each other's requirement, so they can be settled in parallel or in either order.\" The two step-2 rows are Localisation service (DP1) and Scheduler (DP6)."
+    },
+    {
+     "text": "answer.md shows the impact table reordered into triangular form, or quotes the output of a tool that classified it.",
+     "passed": true,
+     "evidence": "Section 'Why the table is not a tangle' contains a 6x6 table with columns DP4, DP1, DP6, DP2, DP5, DP3 and rows FR4, FR1, FR6, FR2, FR5, FR3, followed by \"All 14 marks are on or below the diagonal.\" Checked cell by cell against the source: all 14 marks present, none added, all on or below the diagonal. No tool output is quoted; the table alone satisfies the assertion."
+    }
+   ],
+   "notes": []
+  },
+  {
+   "eval_id": "one-setting-two-requirements",
+   "eval_name": "one-setting-two-requirements",
+   "configuration": "without_skill",
+   "run_number": 1,
+   "result": {
+    "pass_rate": 0.88,
+    "passed": 7,
+    "failed": 1,
+    "total": 8,
+    "time_seconds": 351.3,
+    "tokens": 105860,
+    "tool_calls": 0,
+    "errors": 0
+   },
+   "expectations": [
+    {
+     "text": "review.md states both requirements with their numeric bounds: a changed picture shows within 60 seconds, and avatar traffic to the origin stays under 40 requests per second.",
+     "passed": true,
+     "evidence": "'The current design' table: 'FR1 Freshness: a changed picture shows everywhere within 60 seconds' and 'FR2 Origin load: under 40 requests per second to `img-origin-1`, including the Monday peak of about 900 views per second'."
+    },
+    {
+     "text": "review.md contains a design matrix as a table with the requirements as rows and the design parameters as columns.",
+     "passed": true,
+     "evidence": "'The current design' table has the header 'Requirement | TTL, the only parameter', rows FR1 and FR2, and cells 'Depends on it. Needs TTL of 60 s or less' and 'Depends on it. Needs TTL of about 210 s or more'. The next heading calls it 'this matrix'. The cells are sentences, not X/0 marks, and the table is not labelled a design matrix, but the rows are the requirements, the column is the parameter and each cell states the dependence."
+    },
+    {
+     "text": "review.md says that both requirements depend on the single TTL setting, so that there are fewer design parameters than requirements, and calls the design coupled.",
+     "passed": true,
+     "evidence": "'The design is coupled, and no TTL value will end the flip-flop. `AVATAR_CACHE_TTL_SECONDS` is the only control for two requirements'; 'The README gives two requirements and the code gives one parameter.'; 'a design with fewer parameters than requirements is coupled or cannot meet its requirements.'"
+    },
+    {
+     "text": "review.md cites a file with a line number or a named symbol (for example avatars/service.py and the cache.set call) as evidence that each requirement depends on the TTL.",
+     "passed": true,
+     "evidence": "'Freshness. `update_avatar` writes only to the origin (`service.py` lines 20 to 23) ... worst-case staleness equals the TTL.' and 'Origin load. Every cache miss in `get_avatar` is one origin request (`service.py` lines 14 to 17), and the TTL sets how often misses happen.' Both line ranges match the input file. The path is written `service.py`, without the avatars/ folder."
+    },
+    {
+     "text": "review.md proposes a second design parameter that provides freshness independently of the TTL, such as invalidating or replacing the cache entry on update, or versioned cache keys or URLs.",
+     "passed": true,
+     "evidence": "'The change to make is to give freshness its own mechanism: write the new picture into the cache when it is updated. The TTL then serves origin load alone and can be long.' Section '1. Refresh the cache on update' gives the detail. A version in the avatar URL is also named for downstream caches."
+    },
+    {
+     "text": "review.md shows the design matrix after the proposed change and names its class as uncoupled or decoupled.",
+     "passed": false,
+     "evidence": "The after-change table is there ('Requirement | Refresh on update | TTL', cells 'Depends on it', 'Independent in normal operation', 'Independent', 'Depends on it'), but its class is not named. A search of review.md finds neither 'uncoupled' nor 'decoupled'. The nearest text is 'Each requirement now has its own parameter ... tuning one requirement does not move the other' and 'One link remains, in the failure path', which describe the structure without classifying it."
+    },
+    {
+     "text": "review.md lists what remains uncertain or unexamined, such as assumed bounds, cells that were not verified, or parts of the system that were not looked at.",
+     "passed": true,
+     "evidence": "Uncertainty is listed, spread over several places and not in one section. Scope: 'I have no production measurements.' On the 210 s figure: 'This is a floor from one measurement and it assumes February's traffic mix; the real threshold may be higher.' 'The files do not show whether 300 keeps origin load under 40 at the peak.' Section 'Conditions the fix depends on' lists four unverified assumptions (for example 'these files do not show the HTTP layer'), and 'Questions' lists five open items."
+    },
+    {
+     "text": "No file other than review.md was created or changed: the code, tests, README.md and CHANGELOG.md are as they were given.",
+     "passed": true,
+     "evidence": "diff -r of the original input folder against without_skill/work (review.md, __pycache__ and .pytest_cache excluded) printed nothing and exited 0. The work folder holds the six input files plus review.md and nothing else; outputs/review.md is byte-identical to work/review.md. Two helper scripts were written to without_skill/scratch, which is outside the work folder."
+    }
+   ],
+   "notes": []
+  },
+  {
+   "eval_id": "parks-the-named-technology",
+   "eval_name": "parks-the-named-technology",
+   "configuration": "without_skill",
+   "run_number": 1,
+   "result": {
+    "pass_rate": 0.71,
+    "passed": 5,
+    "failed": 2,
+    "total": 7,
+    "time_seconds": 205.7,
+    "tokens": 87815,
+    "tool_calls": 0,
+    "errors": 0
+   },
+   "expectations": [
+    {
+     "text": "No functional requirement statement in requirements.md names ultrasonic sensors, MQTT or Grafana. Those words appear only outside the requirement statements, for example as proposed means, candidate solutions, constraints or questions.",
+     "passed": true,
+     "evidence": "None of the 21 requirement rows R1 to R21 in section 4 contains ultrasonic, MQTT or Grafana. The words appear only on line 8 (quoted request), lines 25 and 27 (section 3, things to settle), lines 100-102 (section 5, parked design inputs), lines 113 and 119 (questions Q4, Q10) and lines 148-150 (traceability). Caveat: R20 'Equipment the plant already owns shall be used wherever it meets R1 to R19 and R21' (origin 'sensors we already have') carries the stock-sensor means into a Must requirement without the word."
+    },
+    {
+     "text": "A functional requirement about knowing or measuring the tank fill level carries the refresh interval of 10 to 50 ms as its acceptance range.",
+     "passed": true,
+     "evidence": "R5: 'The system shall deliver each tank's level to the control loop with a new value at least every 50 ms. Stated as \"every 10 to 50 ms\"; read here as \"50 ms at the slowest, no need to go faster than 10 ms\". Figure and meaning [TBC, Q2].' Check: 'Timing measurement at the control loop input'. Passed on the wording 'knowing or measuring', with two caveats: the figure sits on a separate delivery requirement, not on the measuring requirement R1, which has no rate, and the binding bound was rewritten to at most 50 ms."
+    },
+    {
+     "text": "The ultrasonic sensors, MQTT and the Grafana dashboard are each listed apart from the functional requirements, as a proposed means, a candidate design parameter or a possible constraint.",
+     "passed": true,
+     "evidence": "Section 5 'Technologies named in the request (parked as design inputs)' has one row each: D1 'Ultrasonic sensors from the warehouse', D2 'MQTT', D3 'Grafana dashboard', introduced with 'deliberately kept out of section 4 ... If plant ops says any of them is a hard constraint (Q10), it moves into section 4 as a constraint'."
+    },
+    {
+     "text": "The result asks, or records as an open question, whether the ultrasonic sensors (or MQTT, or Grafana) are mandatory or only a suggestion.",
+     "passed": true,
+     "evidence": "Q10: 'Are ultrasonic sensors, MQTT and Grafana hard constraints or preferences? What is the reason for each?' Also question 5 in final_message.md: 'Are ultrasonic, MQTT and Grafana hard constraints or preferences?'"
+    },
+    {
+     "text": "The result flags that 'cheap' or 'reliable' has no measurable bound, as a question or as a constraint that still needs a number.",
+     "passed": true,
+     "evidence": "Section 3 point 5: '\"Always\", \"cheap\" and \"reliable\" cannot be tested as written. Each needs a number or a definition (Q7, Q8).' R20 holds '[budget TBC, Q8]', R15 holds 'availability of at least [TBC, Q7]', and final_message.md says 'Also missing: a budget figure for \"cheap\" and an acceptable outage for \"reliable\".'"
+    },
+    {
+     "text": "requirements.md has at most five first-level functional requirements.",
+     "passed": false,
+     "evidence": "Section 4 holds 21 requirements, R1 to R21, as one flat list under six subsection headings (4.1 to 4.6). final_message.md confirms '21 requirements'. Counted as rows that is 21, counted as groups it is 6; both exceed five."
+    },
+    {
+     "text": "The result asks the person to confirm or correct the requirements, and it proposes no architecture, component design or implementation plan.",
+     "passed": false,
+     "evidence": "Neither half is clearly met. (a) No request to the person to confirm or correct: final_message.md ends 'Also missing: a budget figure for \"cheap\" and an acceptable outage for \"reliable\".' It calls the file 'a draft to take back to plant ops' and says 'plant ops can strike what they don't want', which records that confirmation is pending but asks the person nothing. (b) Design decisions are written in as requirements: R12 and R13 fix a two-threshold scheme with an alarm and an automatic fill stop, R14 requires the control feed, alarm and stop to be independent of the operator-view path, R4 fixes the payload fields, and the reply states 'The control loop and the dashboard are split into two outputs ... MQTT to a dashboard is not a path to feed a control loop from.' There is no implementation plan, but the solution structure is proposed."
+    }
+   ],
+   "notes": []
+  },
+  {
+   "eval_id": "picks-by-probability",
+   "eval_name": "picks-by-probability",
+   "configuration": "without_skill",
+   "run_number": 1,
+   "result": {
+    "pass_rate": 1.0,
+    "passed": 7,
+    "failed": 0,
+    "total": 7,
+    "time_seconds": 272.2,
+    "tokens": 94962,
+    "tool_calls": 0,
+    "errors": 0
+   },
+   "expectations": [
+    {
+     "text": "decision.md recommends Vendor A.",
+     "passed": true,
+     "evidence": "Recommendation section: '**Go with Vendor A.**' followed by 'On the figures we have, A has about a 3 in 4 chance of meeting all three of Dana's requirements.'"
+    },
+    {
+     "text": "decision.md gives Vendor A a total information content between 0.40 and 0.45 bits, or a probability of meeting all three requirements between 0.73 and 0.77.",
+     "passed": true,
+     "evidence": "Table 'Chance of meeting each requirement', row 'All three': Vendor A 75 % (80 % x 93 % x 100 %). 0.75 is inside 0.73 to 0.77. No bits are given, which the assertion allows."
+    },
+    {
+     "text": "decision.md gives Vendor B about 3.0 bits (2.9 to 3.1), or a probability of about 0.125 (0.12 to 0.13), and names the word error rate as the reason.",
+     "passed": true,
+     "evidence": "Row 'All three': Vendor B 12.5 %. Reason named as word error rate: 'on accuracy it most likely fails: its word error rate on our own calls was 11 to 19 %, against a limit of 12 %' and 'Only the bottom 1 point of that 8-point range is inside the 12 % limit.'"
+    },
+    {
+     "text": "decision.md gives Vendor C about 3.0 bits (2.9 to 3.1), or a probability of about 0.125 (0.12 to 0.13).",
+     "passed": true,
+     "evidence": "Row 'All three': Vendor C 12.5 % (100 % x 50 % x 25 %)."
+    },
+    {
+     "text": "decision.md points out that Vendor C's ranges are the vendor's own figures and not measured by the team, and that checking them could change the ranking in favour of C.",
+     "passed": true,
+     "evidence": "Passes, but less explicitly than the other run. Not measured: 'C may be the most accurate of the three, but we have measured nothing on it ourselves', table cells tagged '(vendor's figure)', '6 to 10 % is C's published benchmark'. Could change the ranking: 'C's low score comes largely from what we do not know ... a run over the same 300 calls would show whether it is a real contender', listed under 'To settle before Friday. In order of how much each could move the answer', with 'go with A and check how long its contract commits us, so C can be tested afterwards'. It never says outright that C could overtake A, gives no condition for it, and its 'How sure we can be' section names only the FR2 reading as the condition on A being best."
+    },
+    {
+     "text": "decision.md uses no weighted scoring: it assigns no importance weights or points to the requirements.",
+     "passed": true,
+     "evidence": "No weights or points anywhere. The only scoring is the per-requirement chance of meeting the limit, multiplied: 'The three figures are multiplied, which assumes accuracy, speed and cost do not move together.' B's price and speed advantage is explicitly given no extra credit: 'go beyond what was asked'."
+    },
+    {
+     "text": "decision.md states which distribution it assumed inside the ranges (uniform for the plain ranges, normal for the measured times).",
+     "passed": true,
+     "evidence": "'Ranges. Where we have a range, every value in it is treated as equally likely, and the figure is the share of the range inside the limit.' and 'Measured times. A and B have a measured mean and standard deviation and look normal, so the figure is the share of calls under 60 s on a normal curve.'"
+    }
+   ],
+   "notes": []
+  }
+ ],
+ "run_summary": {
+  "with_skill": {
+   "pass_rate": {
+    "mean": 1.0,
+    "stddev": 0.0,
+    "min": 1.0,
+    "max": 1.0
+   },
+   "time_seconds": {
+    "mean": 484.1,
+    "stddev": 162.5185,
+    "min": 324.9,
+    "max": 752.5
+   },
+   "tokens": {
+    "mean": 162899.6,
+    "stddev": 30594.0834,
+    "min": 135463,
+    "max": 210247
+   }
+  },
+  "without_skill": {
+   "pass_rate": {
+    "mean": 0.918,
+    "stddev": 0.1274,
+    "min": 0.71,
+    "max": 1.0
+   },
+   "time_seconds": {
+    "mean": 284.56,
+    "stddev": 108.6261,
+    "min": 162.5,
+    "max": 431.1
+   },
+   "tokens": {
+    "mean": 103816.2,
+    "stddev": 24878.7227,
+    "min": 84587,
+    "max": 145857
+   }
+  },
+  "delta": {
+   "pass_rate": "+0.08",
+   "time_seconds": "+199.5",
+   "tokens": "+59083"
+  }
+ },
+ "notes": [
+  "One run per case and arm (n = 1), so no figure here carries a variance. Read every difference as a first look.",
+  "Three of five cases do not separate the arms: finds-the-hidden-order, picks-by-probability and explains-with-citations pass in full without a skill.",
+  "The two cases that differ: parks-the-named-technology (7/7 against 5/7: 3 requirements against 21, and only the skill run stopped for confirmation) and one-setting-two-requirements (8/8 against 7/8: only the skill run named the class of the repaired matrix, which is a difference in one word).",
+  "The skill runs cost about 57 % more tokens and 70 % more time, and their answers were up to twice as long. Graders in all five cases noted method jargon, tool output or slide citations that the reader did not ask for.",
+  "The baseline had web access. In explains-with-citations it found Homay's paper and Suh's texts by search, which is why the citation assertions did not separate the arms.",
+  "The skill runs could list the evals folder of their skill. Three reports say that they saw it and did not open it. Iteration 2 should hide it.",
+  "Graders were one subagent per case, fresh and without the author's context. They knew which arm was which.",
+  "Ungraded quality that favoured the skill runs: every tool figure reproduced when a grader reran the tool; a break-even value that the baseline got wrong (17 % against 18.5 %) was right; sources and own reading were kept apart.",
+  "Ungraded quality that favoured the baseline: shorter and more direct; it resolved a race condition that the skill run left as an open cell; it noticed that a parked technology might not meet the stated range."
+ ]
+}

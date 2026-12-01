@@ -1,0 +1,42 @@
+[
+ {
+  "query": "product just dumped a 3 page 'requirements' doc on me for the returns portal and half of it is 'use a React wizard with 4 steps' and 'store in the existing Mongo cluster'. before I start the design doc I want to boil this down to what the thing actually has to do. can you help me sort it",
+  "should_trigger": true
+ },
+ {
+  "query": "We're kicking off the RFC for the new on-call paging service next week. I have interview notes from 6 SREs in notes/oncall-interviews.md. Turn those into a requirements section I can put at the top of the RFC.",
+  "should_trigger": true
+ },
+ {
+  "query": "my requirement list for the pricing engine has 34 items and I'm sure a bunch are duplicates or are really just implementation details. can you get it down to the real set",
+  "should_trigger": true
+ },
+ {
+  "query": "Customer says: 'we need the nightly export to be faster, maybe use Parquet and partition by day'. What is the actual requirement here? I don't want to bake Parquet in if I don't have to.",
+  "should_trigger": true
+ },
+ {
+  "query": "what does this system need to DO, at the top level? here's the pitch deck text for our warehouse robot scheduling tool, I need like 3-5 top-level functions before we argue about architecture",
+  "should_trigger": true
+ },
+ {
+  "query": "Requirements are agreed (see docs/reqs.md, signed off by Priya). Now split this into services and tell me which team builds what first.",
+  "should_trigger": false
+ },
+ {
+  "query": "Write Gherkin acceptance tests for the three requirements in docs/reqs.md",
+  "should_trigger": false
+ },
+ {
+  "query": "We have two candidate designs for the feature flag service that both meet the requirements. Which one is more likely to hit the 50 ms p99 budget?",
+  "should_trigger": false
+ },
+ {
+  "query": "Can you turn these meeting notes into a Jira epic with stories and story points",
+  "should_trigger": false
+ },
+ {
+  "query": "explain what a functional requirement is in axiomatic design vs a constraint",
+  "should_trigger": false
+ }
+]

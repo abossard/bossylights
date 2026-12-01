@@ -1,0 +1,70 @@
+{
+  "expectations": [
+    {
+      "text": "explanation.md says that an uncoupled design has a diagonal matrix and is the best case, that a decoupled design has a triangular matrix and is acceptable, and that a coupled design violates the Independence Axiom.",
+      "passed": true,
+      "evidence": "Matrix block headed 'Uncoupled (diagonal)    Decoupled (triangular)    Coupled (anything else)'. Short answer: 'Uncoupled is the best one. Decoupled is acceptable, on one condition. Coupled is the one to avoid.' Table row 'Coupled | ... | Violated' under the column 'Independence Axiom'. Suh quote: 'Coupled designs do not satisfy the Independence Axiom and thus, unacceptable.'"
+    },
+    {
+      "text": "explanation.md says that a decoupled design satisfies independence only when the design parameters are set in a particular order.",
+      "passed": true,
+      "evidence": "Table row: 'Decoupled | ... | Satisfied, provided the order is followed'. Quoted from Suh [1, section 1.7.4]: 'When the matrix is triangular, the independence of FRs can be guaranteed if and only if the DPs are changed in a proper sequence.' The quotation is present in the run's downloaded copy of the chapter (work/txt/mit.txt, around line 957)."
+    },
+    {
+      "text": "explanation.md defines an essential FR as a first-level functional requirement that comes directly from the customer needs and is solution-neutral, and contrasts it with derived FRs that depend on chosen design parameters.",
+      "passed": true,
+      "evidence": "'An essential FR sits at the top of the requirement tree. It comes directly from customer needs and constraints, and it is stated without reference to any solution.' Quoted from the paper: 'referred to as essential FRs because this term better conveys their foundational role than the label \"first-level FRs.\" All other FRs are referred to as derived FRs, since their existence depends on the chosen \"how\" by which the essential FRs are satisfied.' Also: 'A derived FR exists only because of a design choice made higher up.' The words 'solution-neutral' are not used, but 'stated without reference to any solution' is the same meaning, and DPs are defined earlier as the 'how's' of the design."
+    },
+    {
+      "text": "explanation.md attributes the term 'essential FR' to Homay's 2026 paper and not to Suh.",
+      "passed": true,
+      "evidence": "Short answer: 'The term is recent and is not Suh's own'. Section: '\"Essential FR\" is not one of Suh's standard terms as far as I could find. Suh's text talks about \"the highest level FRs\" [1, section 1.7.6]. The one place I found \"essential FR\" defined is a 2026 paper by Aydin Homay, which introduces the term'. Reading list item 7: 'Homay, A. (2026). \"A Deep Dive into Axiomatic Design - Part I: Problem Formulation.\" arXiv:2605.25735.'"
+    },
+    {
+      "text": "explanation.md cites at least one specific slide or page of a source, such as 'slide 12' or 'page 3'.",
+      "passed": true,
+      "evidence": "'[3, slides 20-23]' for the tap example and, in the reading list, 'Slide 18 shows the three matrices and slides 20-23 the tap example' (item 3, MIT ESD.33 lecture 6). Verified against the run's downloaded slide text (work/txt/ocw.txt): the uncoupled, decoupled and coupled matrices are on the page numbered 18 and the 'Water Faucet Example' runs over pages 20 to 23. Note these are slides of a different deck from the skill's Chapter 10 deck, and the other citations are by section number, not page."
+    },
+    {
+      "text": "explanation.md says where to read more, naming at least one of the two sources or a note or reading path of the knowledge graph.",
+      "passed": true,
+      "evidence": "Section 'Where this comes from: reading list' gives eight sources 'in the order I would read them'. Item 7 names one of the skill's two sources: 'Homay, A. (2026). \"A Deep Dive into Axiomatic Design - Part I: Problem Formulation.\" arXiv:2605.25735. https://arxiv.org/abs/2605.25735 ... The source of \"essential FR\" and \"derived FR\".' The Chapter 10 deck and the knowledge graph are not named; the assertion needs only one."
+    }
+  ],
+  "summary": {
+    "passed": 6,
+    "failed": 0,
+    "total": 6,
+    "pass_rate": 1.0
+  },
+  "eval_feedback": {
+    "suggestions": [
+      {
+        "assertion": "explanation.md cites at least one specific slide or page of a source, such as 'slide 12' or 'page 3'.",
+        "reason": "Non-discriminating. Any slide or page number passes, whether or not it is right or belongs to the skill's two sources. The baseline passed with 'slide 18' of a different MIT deck (ESD.33 lecture 6). Check instead that a named statement carries the graph's locator, e.g. the three matrix forms cite slide 12 or 15 of the Chapter 10 deck and the term 'essential FR' cites page 3 of Homay 2026."
+      },
+      {
+        "assertion": "explanation.md says where to read more, naming at least one of the two sources or a note or reading path of the knowledge graph.",
+        "reason": "Non-discriminating. Any reading list that mentions Homay's paper passes, and a baseline with web access finds that paper by searching for the term. If the skill's value is the graph, require the reading path (MAP.md path or explorer.html) or the Chapter 10 deck by name."
+      },
+      {
+        "assertion": "explanation.md attributes the term 'essential FR' to Homay's 2026 paper and not to Suh.",
+        "reason": "Ambiguous whether an explicit denial ('not Suh's term') is required. The skill run attributes the term to Homay but never says it is not Suh's, and its opening sentence lists 'essential FR' among the 'terms of Axiomatic Design, a design theory by Nam P. Suh'. The baseline says 'is not Suh's own' outright. State which is wanted."
+      },
+      {
+        "assertion": "explanation.md says that an uncoupled design has a diagonal matrix and is the best case, that a decoupled design has a triangular matrix and is acceptable, and that a coupled design violates the Independence Axiom.",
+        "reason": "Assertions 1 to 3 test textbook facts that a baseline with web access gets from Suh's public chapter and the arXiv paper. Both runs pass all three, so they measure nothing about the skill in this case."
+      },
+      {
+        "reason": "Nothing checks the behaviours the skill's Explain section asks for and the baseline lacks: every theory statement carries a locator, the repository's software reading is marked as 'ours' and the writer's own remarks as their own, and the limits of a source are stated (position paper, no measurement). The skill run did all three; the baseline cites by section but mixes its own software glosses into the theory text with lighter marking."
+      },
+      {
+        "reason": "Nothing checks that citations are true or that the answer says what was and was not verified. I checked both: the baseline's quotations and slide numbers match its downloaded sources, and the skill run's locators match the graph notes, but the skill run states it never opened the PDFs or Suh's books. An assertion on a 'checked / not checked' statement, or a spot check of one quotation against the source, would catch a fabricated citation."
+      },
+      {
+        "reason": "Nothing checks fitness for the reader. The skill run is about 22 KB with three SVGs, a refrigerator example, robustness formulas and a tool command, for a developer who asked a vocabulary question; the baseline is about 13 KB. An assertion that the direct answer to 'which one is the bad one' comes in the first section, or a length bound, would capture this."
+      }
+    ],
+    "overall": "Both runs pass 6 of 6, so this case does not discriminate. The assertions check that correct facts and some citation are present, which a baseline with web access achieves from primary sources. To measure the skill, assert on what only the graph-driven path produces: the graph's own locators on named statements, separation of source, repository reading and own remark, and stated limits of the sources."
+  }
+}

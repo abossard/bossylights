@@ -1,0 +1,42 @@
+[
+ {
+  "query": "explain what a functional requirement is in axiomatic design vs a constraint",
+  "should_trigger": true
+ },
+ {
+  "query": "what's the difference between uncoupled and decoupled design matrices? my lead keeps using these words",
+  "should_trigger": true
+ },
+ {
+  "query": "I read about Suh's information axiom. How do you actually compute information content for a requirement with a tolerance?",
+  "should_trigger": true
+ },
+ {
+  "query": "why do requirements interfere with each other in some designs and not others? is there a principled way to tell before you build",
+  "should_trigger": true
+ },
+ {
+  "query": "take this idea from customer need all the way to a chosen design for me, I want to see the whole axiomatic design process on a small example: a parking-spot reservation feature",
+  "should_trigger": true
+ },
+ {
+  "query": "What is SOLID and how does it relate to clean architecture",
+  "should_trigger": false
+ },
+ {
+  "query": "Explain the axiom of choice",
+  "should_trigger": false
+ },
+ {
+  "query": "write a design doc for a URL shortener",
+  "should_trigger": false
+ },
+ {
+  "query": "What's a design system and should we use Material or build our own",
+  "should_trigger": false
+ },
+ {
+  "query": "Summarize this PDF about transformer architectures",
+  "should_trigger": false
+ }
+]

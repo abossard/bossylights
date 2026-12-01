@@ -1,0 +1,13 @@
+{
+ "eval_name": "explains-with-citations",
+ "prompt": "My tech lead keeps saying our design is \"decoupled, not coupled, so it's fine\". I thought decoupled was the good one and uncoupled was the bad one?? Can you explain the difference properly, and also what an \"essential FR\" is, he used that too. And where does this come from, I'd like to read up on it. Save the explanation as explanation.md.",
+ "assertions": [
+  "explanation.md says that an uncoupled design has a diagonal matrix and is the best case, that a decoupled design has a triangular matrix and is acceptable, and that a coupled design violates the Independence Axiom.",
+  "explanation.md says that a decoupled design satisfies independence only when the design parameters are set in a particular order.",
+  "explanation.md defines an essential FR as a first-level functional requirement that comes directly from the customer needs and is solution-neutral, and contrasts it with derived FRs that depend on chosen design parameters.",
+  "explanation.md attributes the term 'essential FR' to Homay's 2026 paper and not to Suh.",
+  "explanation.md cites at least one specific slide or page of a source, such as 'slide 12' or 'page 3'.",
+  "explanation.md says where to read more, naming at least one of the two sources or a note or reading path of the knowledge graph."
+ ],
+ "skill": "axiomatic-design"
+}
