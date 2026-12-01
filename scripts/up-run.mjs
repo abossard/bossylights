@@ -53,17 +53,32 @@ async function ready(part) {
 }
 
 function ended(child, ms) {
-  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  if (!alive(child)) return Promise.resolve();
   return new Promise((done) => {
     child.once("exit", done);
     setTimeout(done, ms);
   });
 }
 
-function kill(child) {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  if (windows) spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore" });
-  else process.kill(-child.pid, "SIGTERM");
+const alive = (child) => child.exitCode === null && child.signalCode === null;
+const signal = (child, name) => {
+  try {
+    process.kill(-child.pid, name);
+  } catch {
+    // The group is gone already.
+  }
+};
+
+/** Stops a started part's process group: SIGTERM, then SIGKILL after 2 s for a group that ignores it. */
+async function kill(child) {
+  if (!alive(child)) return;
+  if (windows) {
+    spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore" });
+    return ended(child, 5000);
+  }
+  signal(child, "SIGTERM");
+  await ended(child, 2000);
+  signal(child, "SIGKILL");
 }
 
 /** Asks the engine to stop: it saves the show first. Answers when it replied, closed or 5 s passed. */
@@ -102,14 +117,12 @@ async function stopAll(code) {
   stopping = true;
   const app = started.get("app");
   if (app) {
-    kill(app.child);
-    await ended(app.child, 5000);
+    await kill(app.child);
   }
   if (stopsEngine) await stopEngineOnceUp();
   const rig = started.get("rig");
   if (rig) {
-    kill(rig.child);
-    await ended(rig.child, 5000);
+    await kill(rig.child);
   }
   process.exit(code);
 }
