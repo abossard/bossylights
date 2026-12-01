@@ -29,4 +29,7 @@ exclude_re = [
   'outputs/src/dmx_usb_pro\.rs:714:\d+: replace == with != in PortThread::try_ask',
   # Debug of the field table prints its name only, for diagnostics.
   'rig/src/table\.rs:34:9: replace <impl fmt::Debug for FieldPlan>::fmt -> fmt::Result with Ok\(Default::default\(\)\)',
+  # Killed outside cargo: the shell's `main` starts the window, which only the Playwright shell
+  # tests (e2e/shell.spec.ts, run by npm test) start. cargo mutants runs the crate's unit tests only.
+  'shell/src/main\.rs:\d+:\d+: replace main with \(\)',
 ]
