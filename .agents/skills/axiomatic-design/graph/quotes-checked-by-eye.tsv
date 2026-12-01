@@ -1,0 +1,22 @@
+# Quotations that quote_check.py cannot find in the PDF text, compared with the slide image by eye.
+# Slides 16, 56 and 72 hold only an image. Slides 14 and 19 hold their labels in scrambled order.
+# Checked on 2026-11-28 against renders of the deck at 110 dpi. Columns: note, slide, quotation as the note has it.
+bias-and-variance	s19	Variation from the peak value
+system-range	s19	variation from the peak value
+zigzagging	s14	process of developing detailed requirements and concepts by moving between functional and physical domain
+v-model	s16	System Design & Development
+v-model	s16	Build FR-DP hierarchy (Top-down)
+v-model	s16	Mapping DPs into physical entities
+v-model	s16	Integrate physical entities (Bottom-up)
+fig-v-model	s16	System Design & Development
+fig-v-model	s16	Build FR-DP hierarchy (Top-down)
+fig-v-model	s16	Mapping DPs into physical entities
+fig-v-model	s16	Integrate physical entities (Bottom-up)
+ex-van-seat	s56	What we want to do is to make δF=0.
+mistake-not-robust	s56	What we want to do is to make δF=0
+robust-design	s56	What we want to do is to make δF=0
+redundant-design	s56	This design has one FR ... This is a function of 10 DPs
+redundant-design	s72	Theorem 3 in Appendix 1-A
+ideal-design	s72	Case 3: Number of DPs = Number of FRs: Ideal Design
+ideal-design	s72	When the number of FRs and DPs are the same, the design is an ideal design, provided that the Independence Axiom is satisfied.
+ideal-design	s72	Theorem 4 in Appendix 1-A

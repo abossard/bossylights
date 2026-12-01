@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 428" role="img">
+<title>Design range, system range and common range</title>
+<desc>A probability density curve of what a design delivers for one FR (the system range) and a vertical band of accepted values (the design range). The part of the curve inside the band is the common range. The distance from the target in the middle of the band to the peak of the curve is the bias; the width of the curve is the variation.</desc>
+<style>
+.bg{fill:#ffffff}
+text{font-family:system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;fill:#191919}
+.title{font-size:18px;font-weight:600}
+.sub{fill:#666666;font-size:13px}
+.b{font-weight:600}
+.big{font-size:17px}
+.mid{text-anchor:middle}
+.end{text-anchor:end}
+.line{stroke:#191919;stroke-width:1.5;fill:none}
+.thin{stroke:#191919;stroke-width:1;fill:none}
+.hair{stroke:#c8c8c8;stroke-width:1;fill:none}
+.dash{stroke-dasharray:5 4}
+.panel{fill:#f5f5f5;stroke:#c8c8c8;stroke-width:1}
+.frame{fill:none;stroke:#9a9a9a;stroke-width:1;stroke-dasharray:5 4}
+.fr{fill:#e5f0fc;stroke:#257de0;stroke-width:1.5}
+.dp{fill:#fdebe1;stroke:#f47230;stroke-width:1.5}
+.ok{fill:#d9f5ef;stroke:#00b894;stroke-width:1.5}
+.warn{fill:#fbe3e3;stroke:#dc3c3d;stroke-width:1.5}
+.s-fr{stroke:#257de0}.s-dp{stroke:#f47230}.s-ok{stroke:#00b894}.s-warn{stroke:#dc3c3d}.s-ink{stroke:#191919}.s-ink2{stroke:#666666}
+.f-fr{fill:#257de0}.f-dp{fill:#f47230}.f-ok{fill:#00b894}.f-warn{fill:#dc3c3d}.f-ink{fill:#191919}.f-ink2{fill:#666666}.f-bg{fill:#ffffff}
+.band{fill:#257de0;fill-opacity:.14;stroke:none}
+.none{fill:none}
+@media (prefers-color-scheme: dark){
+.bg{fill:#191919}
+text{fill:#efefef}
+.sub{fill:#9c9c9c}
+.line,.thin{stroke:#efefef}
+.hair{stroke:#4d4d4d}
+.panel{fill:#242424;stroke:#4d4d4d}
+.frame{stroke:#7a7a7a}
+.fr{fill:#172f4b;stroke:#338ced}
+.dp{fill:#4a2514;stroke:#e76624}
+.ok{fill:#0c3a32;stroke:#00a888}
+.warn{fill:#4a1b1b;stroke:#eb6263}
+.s-fr{stroke:#338ced}.s-dp{stroke:#e76624}.s-ok{stroke:#00a888}.s-warn{stroke:#eb6263}.s-ink{stroke:#efefef}.s-ink2{stroke:#9c9c9c}
+.f-fr{fill:#338ced}.f-dp{fill:#e76624}.f-ok{fill:#00a888}.f-warn{fill:#eb6263}.f-ink{fill:#efefef}.f-ink2{fill:#9c9c9c}.f-bg{fill:#191919}
+.band{fill:#338ced;fill-opacity:.22}
+}
+</style>
+<defs>
+<pattern id="h-ok" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" class="s-ok" stroke-width="2.4"/></pattern>
+<pattern id="h-warn" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><line x1="0" y1="0" x2="0" y2="7" class="s-warn" stroke-width="2.4"/></pattern>
+<pattern id="h-ink2" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" class="s-ink2" stroke-width="1.6"/></pattern>
+</defs>
+<rect class="bg" x="0" y="0" width="960" height="428" rx="10"/>
+<text x="24" y="34" class="title">Design range, system range and common range</text>
+<rect x="220" y="82" width="210" height="248" rx="0" class="band"/>
+<path d="M250 327.8 L253 327.5 L256 327.3 L259 327 L262 326.7 L265 326.4 L268 326 L271 325.6 L274 325.2 L277 324.8 L280 324.3 L283 323.8 L286 323.2 L289 322.6 L292 321.9 L295 321.2 L298 320.5 L301 319.6 L304 318.8 L307 317.8 L310 316.9 L313 315.8 L316 314.7 L319 313.5 L322 312.2 L325 310.9 L328 309.5 L331 307.9 L334 306.4 L337 304.7 L340 302.9 L343 301.1 L346 299.1 L349 297.1 L352 295 L355 292.7 L358 290.4 L361 288 L364 285.5 L367 282.9 L370 280.1 L373 277.3 L376 274.4 L379 271.4 L382 268.3 L385 265.1 L388 261.8 L391 258.4 L394 254.9 L397 251.4 L400 247.8 L403 244.1 L406 240.3 L409 236.5 L412 232.6 L415 228.7 L418 224.8 L421 220.8 L424 216.8 L427 212.7 L430 208.7 L430 330 L250 330 Z" class="ok"/>
+<path d="M250 327.8 L253 327.5 L256 327.3 L259 327 L262 326.7 L265 326.4 L268 326 L271 325.6 L274 325.2 L277 324.8 L280 324.3 L283 323.8 L286 323.2 L289 322.6 L292 321.9 L295 321.2 L298 320.5 L301 319.6 L304 318.8 L307 317.8 L310 316.9 L313 315.8 L316 314.7 L319 313.5 L322 312.2 L325 310.9 L328 309.5 L331 307.9 L334 306.4 L337 304.7 L340 302.9 L343 301.1 L346 299.1 L349 297.1 L352 295 L355 292.7 L358 290.4 L361 288 L364 285.5 L367 282.9 L370 280.1 L373 277.3 L376 274.4 L379 271.4 L382 268.3 L385 265.1 L388 261.8 L391 258.4 L394 254.9 L397 251.4 L400 247.8 L403 244.1 L406 240.3 L409 236.5 L412 232.6 L415 228.7 L418 224.8 L421 220.8 L424 216.8 L427 212.7 L430 208.7 L430 330 L250 330 Z" fill="url(#h-ok)" opacity="0.55"/>
+<line x1="220" y1="82" x2="220" y2="330" class="line s-fr"/>
+<line x1="430" y1="82" x2="430" y2="330" class="line s-fr"/>
+<line x1="70" y1="330" x2="891.5" y2="330" class="line s-ink" stroke-width="1.5"/><polygon points="900,330 890,325.8 890,334.2" class="f-ink"/>
+<line x1="70" y1="330" x2="70" y2="70.5" class="line s-ink" stroke-width="1.5"/><polygon points="70,62 65.8,72 74.2,72" class="f-ink"/>
+<text x="908" y="335" class="b">FR</text>
+<text transform="translate(48 200) rotate(-90)" class="mid sub">probability density</text>
+<path d="M240 328.4 L244 328.2 L248 327.9 L252 327.6 L256 327.3 L260 326.9 L264 326.5 L268 326 L272 325.5 L276 324.9 L280 324.3 L284 323.6 L288 322.8 L292 321.9 L296 321 L300 319.9 L304 318.8 L308 317.5 L312 316.2 L316 314.7 L320 313.1 L324 311.3 L328 309.5 L332 307.4 L336 305.3 L340 302.9 L344 300.4 L348 297.8 L352 295 L356 292 L360 288.8 L364 285.5 L368 282 L372 278.3 L376 274.4 L380 270.4 L384 266.1 L388 261.8 L392 257.3 L396 252.6 L400 247.8 L404 242.8 L408 237.8 L412 232.6 L416 227.4 L420 222.1 L424 216.8 L428 211.4 L432 206 L436 200.6 L440 195.3 L444 190 L448 184.8 L452 179.7 L456 174.7 L460 169.9 L464 165.2 L468 160.7 L472 156.5 L476 152.5 L480 148.8 L484 145.4 L488 142.3 L492 139.4 L496 137 L500 134.9 L504 133.1 L508 131.8 L512 130.8 L516 130.2 L520 130 L524 130.2 L528 130.8 L532 131.8 L536 133.1 L540 134.9 L544 137 L548 139.4 L552 142.3 L556 145.4 L560 148.8 L564 152.5 L568 156.5 L572 160.7 L576 165.2 L580 169.9 L584 174.7 L588 179.7 L592 184.8 L596 190 L600 195.3 L604 200.6 L608 206 L612 211.4 L616 216.8 L620 222.1 L624 227.4 L628 232.6 L632 237.8 L636 242.8 L640 247.8 L644 252.6 L648 257.3 L652 261.8 L656 266.1 L660 270.4 L664 274.4 L668 278.3 L672 282 L676 285.5 L680 288.8 L684 292 L688 295 L692 297.8 L696 300.4 L700 302.9 L704 305.3 L708 307.4 L712 309.5 L716 311.3 L720 313.1 L724 314.7 L728 316.2 L732 317.5 L736 318.8 L740 319.9 L744 321 L748 321.9 L752 322.8 L756 323.6 L760 324.3 L764 324.9 L768 325.5 L772 326 L776 326.5 L780 326.9 L784 327.3 L788 327.6 L792 327.9 L796 328.2 L800 328.4" class="line s-dp" stroke-width="2.5"/>
+<line x1="325" y1="82" x2="325" y2="330" class="thin s-ink2 dash"/>
+<text x="325" y="74" class="mid b">target</text>
+<line x1="520" y1="96" x2="520" y2="330" class="thin s-ink2 dash"/>
+<line x1="332.6" y1="104" x2="512.4" y2="104" class="line s-ink" stroke-width="1.5"/><polygon points="520,104 511,100.2 511,107.8" class="f-ink"/><polygon points="325,104 334,107.8 334,100.2" class="f-ink"/>
+<text x="452.5" y="97" class="mid b">bias</text>
+<text x="530" y="124">peak of the system range</text>
+<line x1="527.6" y1="252" x2="602.4" y2="252" class="line s-ink" stroke-width="1.5"/><polygon points="610,252 601,248.2 601,255.8" class="f-ink"/><polygon points="520,252 529,255.8 529,248.2" class="f-ink"/>
+<text x="565" y="274" class="mid">variation</text>
+<text x="656" y="156" class="b">system range</text>
+<text x="656" y="175" class="sub">what the design delivers</text>
+<line x1="650" y1="160" x2="606" y2="205" class="thin s-ink2"/>
+<text x="204" y="236" class="end b">common range</text>
+<text x="204" y="255" class="end sub">area A<tspan dy="4" style="font-size:13px">cr</tspan></text>
+<line x1="210" y1="240" x2="392" y2="300" class="thin s-ink2"/>
+<path d="M220 345 V352 H430 V345" class="line s-fr"/>
+<text x="325" y="371" class="mid b">design range</text>
+<path d="M250 385 V392 H790 V385" class="line s-dp"/>
+<text x="520" y="411" class="mid b">system range</text>
+<rect x="706" y="204" width="230" height="92" rx="8" class="panel"/>
+<text x="722" y="232" class="big b">P = A<tspan dy="4" style="font-size:13px">cr</tspan><tspan dy="-4"> / A</tspan><tspan dy="4" style="font-size:13px">sr</tspan></text>
+<text x="722" y="258" class="big b">I = log<tspan dy="4" style="font-size:13px">2</tspan><tspan dy="-4"> (1 / P) bits</tspan></text>
+<text x="722" y="282" class="sub">A<tspan dy="4" style="font-size:13px">sr</tspan><tspan dy="-4">: whole area under the curve</tspan></text>
+</svg>

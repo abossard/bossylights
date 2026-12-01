@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: finds-the-hidden-order
+expected_outcome: |
+  answer.md says that the design is decoupled: the impact table is triangular once rows and columns are
+  reordered, so the teams need not be merged. It gives the order: template store first, then localisation
+  service and scheduler in either order, then channel router, then preference gate, then delivery log.
+context:
+  scaffold_script: place-files.sh

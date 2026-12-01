@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 424" role="img">
+<title>Coupling: one change moves two system ranges</title>
+<desc>Two density plots. In the first, changing a DP moves the system range of FR1 into its design range. In the second, the same change moves the system range of FR2 out of its design range, so that no common range is left.</desc>
+<style>
+.bg{fill:#ffffff}
+text{font-family:system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;fill:#191919}
+.title{font-size:18px;font-weight:600}
+.sub{fill:#666666;font-size:13px}
+.b{font-weight:600}
+.big{font-size:17px}
+.mid{text-anchor:middle}
+.end{text-anchor:end}
+.line{stroke:#191919;stroke-width:1.5;fill:none}
+.thin{stroke:#191919;stroke-width:1;fill:none}
+.hair{stroke:#c8c8c8;stroke-width:1;fill:none}
+.dash{stroke-dasharray:5 4}
+.panel{fill:#f5f5f5;stroke:#c8c8c8;stroke-width:1}
+.frame{fill:none;stroke:#9a9a9a;stroke-width:1;stroke-dasharray:5 4}
+.fr{fill:#e5f0fc;stroke:#257de0;stroke-width:1.5}
+.dp{fill:#fdebe1;stroke:#f47230;stroke-width:1.5}
+.ok{fill:#d9f5ef;stroke:#00b894;stroke-width:1.5}
+.warn{fill:#fbe3e3;stroke:#dc3c3d;stroke-width:1.5}
+.s-fr{stroke:#257de0}.s-dp{stroke:#f47230}.s-ok{stroke:#00b894}.s-warn{stroke:#dc3c3d}.s-ink{stroke:#191919}.s-ink2{stroke:#666666}
+.f-fr{fill:#257de0}.f-dp{fill:#f47230}.f-ok{fill:#00b894}.f-warn{fill:#dc3c3d}.f-ink{fill:#191919}.f-ink2{fill:#666666}.f-bg{fill:#ffffff}
+.band{fill:#257de0;fill-opacity:.14;stroke:none}
+.none{fill:none}
+@media (prefers-color-scheme: dark){
+.bg{fill:#191919}
+text{fill:#efefef}
+.sub{fill:#9c9c9c}
+.line,.thin{stroke:#efefef}
+.hair{stroke:#4d4d4d}
+.panel{fill:#242424;stroke:#4d4d4d}
+.frame{stroke:#7a7a7a}
+.fr{fill:#172f4b;stroke:#338ced}
+.dp{fill:#4a2514;stroke:#e76624}
+.ok{fill:#0c3a32;stroke:#00a888}
+.warn{fill:#4a1b1b;stroke:#eb6263}
+.s-fr{stroke:#338ced}.s-dp{stroke:#e76624}.s-ok{stroke:#00a888}.s-warn{stroke:#eb6263}.s-ink{stroke:#efefef}.s-ink2{stroke:#9c9c9c}
+.f-fr{fill:#338ced}.f-dp{fill:#e76624}.f-ok{fill:#00a888}.f-warn{fill:#eb6263}.f-ink{fill:#efefef}.f-ink2{fill:#9c9c9c}.f-bg{fill:#191919}
+.band{fill:#338ced;fill-opacity:.22}
+}
+</style>
+<defs>
+<pattern id="h-ok" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" class="s-ok" stroke-width="2.4"/></pattern>
+<pattern id="h-warn" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><line x1="0" y1="0" x2="0" y2="7" class="s-warn" stroke-width="2.4"/></pattern>
+<pattern id="h-ink2" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" class="s-ink2" stroke-width="1.6"/></pattern>
+</defs>
+<rect class="bg" x="0" y="0" width="960" height="424" rx="10"/>
+<text x="24" y="34" class="title">Coupling: one change moves two system ranges</text>
+<rect x="120" y="104" width="96" height="196" rx="0" class="band"/>
+<path d="M120 253.7 L123 248.6 L126 243.3 L129 237.8 L132 232.2 L135 226.5 L138 220.9 L141 215.4 L144 210.1 L147 205 L150 200.2 L153 195.9 L156 192 L159 188.7 L162 186 L165 184 L168 182.7 L171 182 L174 182.2 L177 183 L180 184.6 L183 186.8 L186 189.7 L189 193.2 L192 197.3 L195 201.8 L198 206.6 L201 211.8 L204 217.2 L207 222.8 L210 228.4 L213 234.1 L216 239.6 L216 300 L120 300 Z" class="ok"/>
+<path d="M120 253.7 L123 248.6 L126 243.3 L129 237.8 L132 232.2 L135 226.5 L138 220.9 L141 215.4 L144 210.1 L147 205 L150 200.2 L153 195.9 L156 192 L159 188.7 L162 186 L165 184 L168 182.7 L171 182 L174 182.2 L177 183 L180 184.6 L183 186.8 L186 189.7 L189 193.2 L192 197.3 L195 201.8 L198 206.6 L201 211.8 L204 217.2 L207 222.8 L210 228.4 L213 234.1 L216 239.6 L216 300 L120 300 Z" fill="url(#h-ok)" opacity="0.55"/>
+<line x1="120" y1="104" x2="120" y2="300" class="line s-fr"/>
+<line x1="216" y1="104" x2="216" y2="300" class="line s-fr"/>
+<text x="168" y="96" class="mid b">design range</text>
+<line x1="60" y1="300" x2="441.5" y2="300" class="line s-ink" stroke-width="1.5"/><polygon points="450,300 440,295.8 440,304.2" class="f-ink"/>
+<line x1="60" y1="300" x2="60" y2="92.5" class="line s-ink" stroke-width="1.5"/><polygon points="60,84 55.8,94 64.2,94" class="f-ink"/>
+<text x="448" y="322" class="end b">FR1</text>
+<path d="M214 298.7 L217 298.3 L220 297.9 L223 297.4 L226 296.8 L229 296 L232 295.1 L235 294.1 L238 292.9 L241 291.4 L244 289.7 L247 287.8 L250 285.6 L253 283.2 L256 280.4 L259 277.3 L262 273.9 L265 270.1 L268 266.1 L271 261.7 L274 257 L277 252.1 L280 246.9 L283 241.5 L286 235.9 L289 230.3 L292 224.7 L295 219.1 L298 213.6 L301 208.3 L304 203.3 L307 198.7 L310 194.5 L313 190.8 L316 187.7 L319 185.3 L322 183.5 L325 182.4 L328 182 L331 182.4 L334 183.5 L337 185.3 L340 187.7 L343 190.8 L346 194.5 L349 198.7 L352 203.3 L355 208.3 L358 213.6 L361 219.1 L364 224.7 L367 230.3 L370 235.9 L373 241.5 L376 246.9 L379 252.1 L382 257 L385 261.7 L388 266.1 L391 270.1 L394 273.9 L397 277.3 L400 280.4 L403 283.2 L406 285.6 L409 287.8 L412 289.7 L415 291.4 L418 292.9 L421 294.1 L424 295.1 L427 296 L430 296.8 L433 297.4 L436 297.9 L439 298.3 L442 298.7" class="line s-ink2 dash"/>
+<path d="M58 298.7 L61 298.3 L64 297.9 L67 297.4 L70 296.8 L73 296 L76 295.1 L79 294.1 L82 292.9 L85 291.4 L88 289.7 L91 287.8 L94 285.6 L97 283.2 L100 280.4 L103 277.3 L106 273.9 L109 270.1 L112 266.1 L115 261.7 L118 257 L121 252.1 L124 246.9 L127 241.5 L130 235.9 L133 230.3 L136 224.7 L139 219.1 L142 213.6 L145 208.3 L148 203.3 L151 198.7 L154 194.5 L157 190.8 L160 187.7 L163 185.3 L166 183.5 L169 182.4 L172 182 L175 182.4 L178 183.5 L181 185.3 L184 187.7 L187 190.8 L190 194.5 L193 198.7 L196 203.3 L199 208.3 L202 213.6 L205 219.1 L208 224.7 L211 230.3 L214 235.9 L217 241.5 L220 246.9 L223 252.1 L226 257 L229 261.7 L232 266.1 L235 270.1 L238 273.9 L241 277.3 L244 280.4 L247 283.2 L250 285.6 L253 287.8 L256 289.7 L259 291.4 L262 292.9 L265 294.1 L268 295.1 L271 296 L274 296.8 L277 297.4 L280 297.9 L283 298.3 L286 298.7" class="line s-dp" stroke-width="2.5"/>
+<text x="328" y="320" class="mid sub">before</text>
+<text x="172" y="320" class="mid sub">after</text>
+<line x1="328" y1="160" x2="181.3" y2="160" class="line s-ink" stroke-width="2"/><polygon points="172,160 183,164.6 183,155.4" class="f-ink"/>
+<text x="250" y="150" class="mid b">change DP1 to fix FR1</text>
+<rect x="590" y="104" width="96" height="196" rx="0" class="band"/>
+<line x1="590" y1="104" x2="590" y2="300" class="line s-fr"/>
+<line x1="686" y1="104" x2="686" y2="300" class="line s-fr"/>
+<text x="638" y="96" class="mid b">design range</text>
+<line x1="540" y1="300" x2="926.5" y2="300" class="line s-ink" stroke-width="1.5"/><polygon points="935,300 925,295.8 925,304.2" class="f-ink"/>
+<line x1="540" y1="300" x2="540" y2="92.5" class="line s-ink" stroke-width="1.5"/><polygon points="540,84 535.8,94 544.2,94" class="f-ink"/>
+<text x="933" y="322" class="end b">FR2</text>
+<path d="M570 298.7 L573 298.3 L576 297.9 L579 297.4 L582 296.8 L585 296 L588 295.1 L591 294.1 L594 292.9 L597 291.4 L600 289.7 L603 287.8 L606 285.6 L609 283.2 L612 280.4 L615 277.3 L618 273.9 L621 270.1 L624 266.1 L627 261.7 L630 257 L633 252.1 L636 246.9 L639 241.5 L642 235.9 L645 230.3 L648 224.7 L651 219.1 L654 213.6 L657 208.3 L660 203.3 L663 198.7 L666 194.5 L669 190.8 L672 187.7 L675 185.3 L678 183.5 L681 182.4 L684 182 L687 182.4 L690 183.5 L693 185.3 L696 187.7 L699 190.8 L702 194.5 L705 198.7 L708 203.3 L711 208.3 L714 213.6 L717 219.1 L720 224.7 L723 230.3 L726 235.9 L729 241.5 L732 246.9 L735 252.1 L738 257 L741 261.7 L744 266.1 L747 270.1 L750 273.9 L753 277.3 L756 280.4 L759 283.2 L762 285.6 L765 287.8 L768 289.7 L771 291.4 L774 292.9 L777 294.1 L780 295.1 L783 296 L786 296.8 L789 297.4 L792 297.9 L795 298.3 L798 298.7" class="line s-ink2 dash"/>
+<path d="M698 298.7 L701 298.3 L704 297.9 L707 297.4 L710 296.8 L713 296 L716 295.1 L719 294.1 L722 292.9 L725 291.4 L728 289.7 L731 287.8 L734 285.6 L737 283.2 L740 280.4 L743 277.3 L746 273.9 L749 270.1 L752 266.1 L755 261.7 L758 257 L761 252.1 L764 246.9 L767 241.5 L770 235.9 L773 230.3 L776 224.7 L779 219.1 L782 213.6 L785 208.3 L788 203.3 L791 198.7 L794 194.5 L797 190.8 L800 187.7 L803 185.3 L806 183.5 L809 182.4 L812 182 L815 182.4 L818 183.5 L821 185.3 L824 187.7 L827 190.8 L830 194.5 L833 198.7 L836 203.3 L839 208.3 L842 213.6 L845 219.1 L848 224.7 L851 230.3 L854 235.9 L857 241.5 L860 246.9 L863 252.1 L866 257 L869 261.7 L872 266.1 L875 270.1 L878 273.9 L881 277.3 L884 280.4 L887 283.2 L890 285.6 L893 287.8 L896 289.7 L899 291.4 L902 292.9 L905 294.1 L908 295.1 L911 296 L914 296.8 L917 297.4 L920 297.9 L923 298.3 L926 298.7" class="line s-dp" stroke-width="2.5"/>
+<text x="684" y="320" class="mid sub">before</text>
+<text x="812" y="320" class="mid sub">after</text>
+<line x1="684" y1="160" x2="802.6" y2="160" class="line s-warn dash" stroke-width="2"/><polygon points="812,160 801,155.4 801,164.6" class="f-warn"/>
+<text x="748" y="150" class="mid b">FR2 moves as well</text>
+<path d="M143 348 l4.9 4.9 l9.1 -9.8" class="line s-ok" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="166" y="353" class="b">FR1: common range gained</text>
+<path d="M624 342 L636 354 M624 354 L636 342" class="line s-warn" stroke-width="2.5" stroke-linecap="round"/>
+<text x="646" y="353" class="b">FR2: common range lost</text>
+<text x="24" y="388" class="sub">In a coupled design one DP acts on two FRs. The change that brings the system range of FR1</text>
+<text x="24" y="406" class="sub">into its design range moves the system range of FR2 out of its own.</text>
+</svg>
