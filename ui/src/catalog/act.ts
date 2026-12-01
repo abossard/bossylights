@@ -1,7 +1,7 @@
 // What a gesture on a frame does: the look after it and the commands sent. A calculation.
 // The catalog has no engine: this stands in for one that always says yes, so a frame can be played.
 import type { CommandName } from "../controls/commands.ts";
-import { MACHINES, step, type Machine } from "../controls/machines.ts";
+import { MACHINES, blackoutGesture, step, type BlackoutGesture, type Machine } from "../controls/machines.ts";
 import type { Control } from "../controls/spec.ts";
 import { inState, type Look } from "./look.ts";
 import { place, placed, type Move } from "./place.ts";
@@ -83,7 +83,32 @@ export function act(control: Control, before: Look, gesture: Act): Result {
   return done;
 }
 
+function isBlackoutInput(value: string): value is BlackoutGesture {
+  return Object.hasOwn(MACHINES.blackout.states, value);
+}
+
+/** This frame plays an engine which accepts each command. The real window gets the same latch and hold from its subscription. */
+function blackoutAct(control: Control, look: Look, gesture: Act): Result {
+  const event = gestureOf(gesture);
+  const input = event === "lost" ? "cancel" : event === "keyDown" ? "spaceDown" : event === "keyUp" ? "spaceUp" : event;
+  if (input !== "down" && input !== "upShort" && input !== "upLong" && input !== "cancel" && input !== "spaceDown" && input !== "spaceUp") return { look, sent: [] };
+  let latched = look.variant === "latched";
+  const next = blackoutGesture(isBlackoutInput(look.at) ? look.at : "idle", input, latched);
+  const sent: Sent[] = [];
+  for (const command of next.commands) {
+    if ("SetBlackoutLatch" in command) {
+      latched = command.SetBlackoutLatch.on;
+      sent.push({ name: "SetBlackoutLatch", value: `on: ${latched}` });
+    } else {
+      sent.push({ name: "Blackout", value: `on: ${command.Blackout.on}` });
+    }
+  }
+  const picture = inState(control, latched ? "latched" : next.state === "idle" ? "off" : "held");
+  return { look: { ...picture, at: next.state, song: look.song, offline: look.offline }, sent };
+}
+
 function withMachine(control: Control, look: Look, gesture: Act): Result {
+  if (control.machine === "blackout") return blackoutAct(control, look, gesture);
   const result = plainAct(control, look, gesture);
   // Whether a song plays and whether the engine is there are facts of the frame: no gesture changes them.
   const plain = { ...result, look: { ...result.look, song: look.song, offline: look.offline } };
@@ -109,7 +134,7 @@ function machineAct(control: Control, look: Look, use: Use, events: readonly str
     const next = step(machine, from, event);
     at = next.to;
     // The row names what the control sends: an explainer plays the machine on its own model and sends nothing.
-    for (const name of (next.sends ?? []).filter((n) => control.sends.includes(n))) sent.push({ name, value: name === "Blackout" ? `on: ${at !== "off"}` : "" });
+    for (const name of (next.sends ?? []).filter((n) => control.sends.includes(n))) sent.push({ name, value: "" });
     // A lamp sends its own command. A drop sends the command of what was dragged, once. Dropped where it started, it sends nothing.
     if (use.machine === "indicator" && event === "press" && first) sent.push({ name: first, value: `on: ${at === "ready" || at === "on"}` });
     if (use.machine === "drag" && from === "dragging" && event === "up" && first && !stayed) sent.push({ name: first, value: placed(control.id) ? look.sub : "where it landed" });

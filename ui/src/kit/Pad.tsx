@@ -1,6 +1,6 @@
 import { createUniqueId, For, Show } from "solid-js";
 import { unbroken, type Pressable } from "./common.ts";
-import { capture } from "./dragging.ts";
+import { heldPointer } from "./holding.ts";
 import { Status } from "./Status.tsx";
 
 /**
@@ -37,32 +37,10 @@ const RUNS: Record<PadState, string> = { idle: "", manual: "Manual", flash: "Fla
  */
 export function Pad(props: PadProps) {
   const reason = createUniqueId();
-  let downAt = 0;
-  let down = false;
   const running = () => RUNS[props.state] !== "";
-
-  const pointerDown = (e: PointerEvent) => {
-    if (e.button > 0) return;
-    if (e.currentTarget instanceof Element) capture(e.currentTarget, e.pointerId);
-    down = true;
-    downAt = e.timeStamp;
-    props.onDown();
-  };
-  const pointerUp = (e: PointerEvent) => {
-    if (!down) return;
-    down = false;
-    props.onUp(e.timeStamp - downAt);
-  };
-  const pointerLost = () => {
-    if (!down) return;
-    down = false;
-    props.onLost();
-  };
-  // Enter: a click with no pointer behind it is a short press.
+  const contact = heldPointer(() => props.off !== undefined, () => props.onDown(), (ms) => props.onUp(ms), () => props.onLost());
   const click = (e: MouseEvent) => {
-    if (e.detail !== 0) return;
-    props.onDown();
-    props.onUp(0);
+    if (e.detail === 0) contact.activate();
   };
 
   return (
@@ -74,9 +52,10 @@ export function Pad(props: PadProps) {
       aria-label={running() ? `${props.label}, running: ${RUNS[props.state]}` : props.state === "kept" ? `${props.label}, off, still held until Release` : props.label}
       disabled={props.off !== undefined}
       aria-describedby={props.off === undefined ? undefined : reason}
-      onPointerDown={pointerDown}
-      onPointerUp={pointerUp}
-      onPointerCancel={pointerLost}
+      onPointerDown={contact.onPointerDown}
+      onPointerUp={contact.onPointerUp}
+      onPointerCancel={contact.onPointerCancel}
+      onLostPointerCapture={contact.onLostPointerCapture}
       onClick={click}
       onContextMenu={(e) => e.preventDefault()}
     >

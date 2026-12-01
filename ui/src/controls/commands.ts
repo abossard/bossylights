@@ -21,7 +21,8 @@ export const COMMANDS = {
   SetAutopilot: command("The autopilot plays, or not", "on"),
   SetAutopilotStyle: command("Which style the autopilot uses", "style"),
   SetLock: command("Lock what a press does while LIVE is on, or not: the Console layout, pads, pages, Learn and the mappings", "on"),
-  Blackout: command("Every channel goes out at zero. What is held stays held", "on", true),
+  Blackout: command("Hold or release Blackout for this connection. Channels that follow it go to their dark values", "on", true),
+  SetBlackoutLatch: command("Latch or clear Blackout in the engine. A latch survives closing the window", "on", true),
   Undo: command("Take back the last change to the show file"),
   Redo: command("Put back the last change Undo took away"),
 

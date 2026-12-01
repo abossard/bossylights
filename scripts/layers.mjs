@@ -39,6 +39,7 @@ export const UI_FILES = {
   "picture.ts": "calc",
   "engine.ts": "engine", // the only module that talks to the engine
   "main.tsx": "view",
+  "PlaybackControls.tsx": "view", // the live controls use the same gestures and kit as the catalog
   "controls/": "controls", // the behaviour table of every control, its commands and state machines (#102)
   "kit/": "kit", // the pure components the controls are drawn with: props in, a gesture out (#102)
   "catalog/": "catalog", // the storyboard catalog, its own app: `npm run catalog` (#102)
@@ -56,7 +57,7 @@ export const UI_LAYERS = {
   data: [],
   calc: ["data"],
   engine: ["calc", "data"],
-  view: ["engine", "calc", "data"],
+  view: ["engine", "calc", "data", "view", "kit", "controls"],
   controls: ["controls"], // data and calculations about controls. No engine, no view
   kit: ["kit", "controls"], // views with no engine: the only thing they know of a control is its machine
   catalog: ["catalog", "kit", "controls"], // draws the table with the kit. No engine

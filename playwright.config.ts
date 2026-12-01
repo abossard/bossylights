@@ -12,7 +12,7 @@ export default defineConfig({
   use: { baseURL: UI, browserName: "chromium" },
   webServer: [
     {
-      command: `cargo run -q -p engine-server -- --listen ${ENGINE}`,
+      command: `cargo run -q -p engine-server -- --listen ${ENGINE} --fixtures crates/rig/tests/definitions`,
       url: `http://${ENGINE}/health`,
       timeout: 600_000, // first run compiles the engine
     },

@@ -1,6 +1,7 @@
 // One control, live: the primitive of its row, drawn from its recipe and a `Look`, its gestures reported as acts.
 // The only place that turns a row into a primitive with props.
 import { createMemo, Show, type JSX } from "solid-js";
+import { pressUp } from "../controls/machines.ts";
 import type { Control } from "../controls/spec.ts";
 import { Block, Button, Fader, Field, Handle, Item, named, offWith, Pad, Picker, Status, XY, type PickOption, type StatusProps } from "../kit/index.ts";
 import type { Act } from "./act.ts";
@@ -11,9 +12,6 @@ import { dragged as stepsOf, placed, resizes } from "./place.ts";
 import { NOW } from "./samples.ts";
 import { SHAPES, tidy } from "./shapes.ts";
 import { USES } from "./uses.ts";
-
-/** A press that comes up within this is short. Longer, it was a hold (the pad machine). */
-const SHORT_PRESS_MS = 350;
 
 const oneOf = <const T extends string>(value: string | undefined, all: readonly T[], otherwise: T): T => all.find((v) => v === value) ?? otherwise;
 const oneOrNone = <const T extends string>(value: string | undefined, all: readonly T[]): T | undefined => all.find((v) => v === value);
@@ -60,7 +58,7 @@ export function Live(props: { control: Control; look: Look; act: (act: Act) => v
     colour: l().colour,
     holds,
     onPress: press,
-    ...(r.props.held ? { held: { onDown: () => props.act({ is: "down" }), onUp: (heldMs: number) => props.act({ is: "up", long: heldMs > SHORT_PRESS_MS }), onLost: () => props.act({ is: "lost" }) } } : {}),
+    ...(r.props.held ? { held: { onDown: () => props.act({ is: "down" }), onUp: (heldMs: number) => props.act({ is: "up", long: c.machine === "learn" ? heldMs > 350 : pressUp(heldMs) === "upLong" }), onLost: () => props.act({ is: "lost" }) } } : {}),
     ...off(),
     ...some("sub", l().sub),
     ...some("fires", oneOrNone(r.props.fires, ["down"])),
@@ -110,7 +108,7 @@ export function Live(props: { control: Control; look: Look; act: (act: Act) => v
           state={oneOf(l().variant, ["idle", "manual", "flash", "kept", "show", "autopilot"], "idle")}
           {...off()}
           onDown={() => props.act({ is: "down" })}
-          onUp={(heldMs) => props.act({ is: "up", long: heldMs > SHORT_PRESS_MS })}
+          onUp={(heldMs) => props.act({ is: "up", long: pressUp(heldMs) === "upLong" })}
           onLost={() => props.act({ is: "lost" })}
         />
       );

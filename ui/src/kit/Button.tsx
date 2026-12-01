@@ -1,6 +1,6 @@
 import { For, Show } from "solid-js";
 import { lampOf, type Colour, type Pressable, type Signal, type ToggleState } from "./common.ts";
-import { capture } from "./dragging.ts";
+import { heldPointer } from "./holding.ts";
 
 export type { ToggleState } from "./common.ts";
 
@@ -93,35 +93,16 @@ export function Button(props: ButtonProps) {
     return props.glyph === undefined ? undefined : props.label;
   };
 
-  let downAt = 0;
-  let isDown = false;
-  const down = (e: PointerEvent) => {
-    if (e.button !== 0) return;
-    if (props.held === undefined) {
-      if (props.fires === "down") props.onPress();
-      return;
-    }
-    if (e.currentTarget instanceof Element) capture(e.currentTarget, e.pointerId);
-    isDown = true;
-    downAt = e.timeStamp;
-    props.held.onDown();
-  };
-  const up = (e: PointerEvent) => {
-    if (!isDown) return;
-    isDown = false;
-    props.held?.onUp(e.timeStamp - downAt);
-  };
-  const lost = () => {
-    if (!isDown) return;
-    isDown = false;
-    props.held?.onLost();
+  const contact = heldPointer(() => props.off !== undefined, () => props.held?.onDown(), (ms) => props.held?.onUp(ms), () => props.held?.onLost());
+  const down = (event: PointerEvent) => {
+    if (props.held) contact.onPointerDown(event);
+    else if (event.button === 0 && props.fires === "down") props.onPress();
   };
   // A click with no pointer behind it (detail 0) is Enter or Space: a short press.
   const click = (e: MouseEvent) => {
     if (props.held !== undefined) {
       if (e.detail !== 0) return;
-      props.held.onDown();
-      props.held.onUp(0);
+      contact.activate();
       return;
     }
     if (props.fires !== "down" || e.detail === 0) props.onPress();
@@ -145,8 +126,9 @@ export function Button(props: ButtonProps) {
       aria-label={heard()}
       disabled={props.off !== undefined}
       onPointerDown={down}
-      onPointerUp={up}
-      onPointerCancel={lost}
+      onPointerUp={contact.onPointerUp}
+      onPointerCancel={contact.onPointerCancel}
+      onLostPointerCapture={contact.onLostPointerCapture}
       onClick={click}
     >
       <Show when={props.mapped}>

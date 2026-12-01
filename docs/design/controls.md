@@ -8,7 +8,7 @@ flowchart LR
   M["8 mockups<br/>281 elements in the code"] --> I["Inventory<br/>by script"]
   I --> R["228 controls<br/>one row each"]
   I --> N["37 not controls<br/>each with a reason"]
-  R --> C["103 commands"]
+  R --> C["104 commands"]
   R --> S["9 state machines"]
   R --> F["Function first<br/>181 keep, 40 change, 7 remove"]
 ```
@@ -196,7 +196,7 @@ A thing the product needs and no mockup shows. The owner's decision 29: it goes 
 | Screen | What cannot be done | Engine command that waits |
 | --- | --- | --- |
 
-## Commands: 103
+## Commands: 104
 
 The union of what the controls send: the first list of engine commands. A proposal for the engine, not a design of it.
 
@@ -208,7 +208,8 @@ The union of what the controls send: the first list of engine commands. A propos
 | `SetAutopilot` | The autopilot plays, or not | on |  | `top.indicator.autopilot` `console.autopilot.on` |
 | `SetAutopilotStyle` | Which style the autopilot uses | style |  | `console.autopilot.style` `looks.autopilot.use-style` |
 | `SetLock` | Lock what a press does while LIVE is on, or not: the Console layout, pads, pages, Learn and the mappings | on |  | `top.indicator.lock` |
-| `Blackout` | Every channel goes out at zero. What is held stays held | on | yes | `top.blackout` |
+| `Blackout` | Hold or release Blackout for this connection. Channels that follow it go to their dark values | on | yes | `top.blackout` |
+| `SetBlackoutLatch` | Latch or clear Blackout in the engine. A latch survives closing the window | on | yes | `top.blackout` |
 | `Undo` | Take back the last change to the show file |  |  | `top.undo` |
 | `Redo` | Put back the last change Undo took away |  |  | `top.redo` |
 | `RenameShow` | Another name for the show and its file | name |  | `top.show.name` |
@@ -321,11 +322,11 @@ stateDiagram-v2
   [*] --> off
   off --> flash: down / StartLook
   flash --> on: upShort
-  flash --> off: upLong / EndFlash, release
+  flash --> off: upLong / EndFlash, cancel / EndFlash, release
   on --> onDown: down
   on --> off: release
-  onDown --> kept: upShort / StopLook
-  onDown --> on: upLong
+  onDown --> kept: upShort / StopLook, upLong / StopLook
+  onDown --> on: cancel
   onDown --> off: release
   kept --> flash: down / StartLook
   kept --> off: release
@@ -342,8 +343,9 @@ stateDiagram-v2
 | Event | Caused by |
 | --- | --- |
 | down | finger, mouse or mapped pad goes down |
-| upShort | it comes up within 350 ms |
-| upLong | it comes up later, or the pointer is lost |
+| upShort | it comes up before 350 ms |
+| upLong | it comes up after 350 ms or more |
+| cancel | the pointer or its capture is lost |
 | release | Release for this look, or Release all |
 
 | From | Event | To | Note |
@@ -352,17 +354,17 @@ stateDiagram-v2
 | flash | upLong | off | it was a flash: nothing stays held |
 | flash | release | off | released under the finger: lifting it does nothing more |
 | onDown | upShort | kept | pad off. With 'manual control ends when the pad stops' it goes to off |
-| onDown | upLong | on | a long hold on a running pad changes nothing |
+| onDown | upLong | kept | the engine decides whether to keep what the pad touched |
 
 <details><summary>Every pair of state and event</summary>
 
-| State | down | upShort | upLong | release |
-| --- | --- | --- | --- | --- |
-| off | to flash, sends StartLook | stays | stays | stays |
-| flash | stays | to on | to off, sends EndFlash | to off |
-| on | to onDown | stays | stays | to off |
-| onDown | stays | to kept, sends StopLook | to on | to off |
-| kept | to flash, sends StartLook | stays | stays | to off |
+| State | down | upShort | upLong | cancel | release |
+| --- | --- | --- | --- | --- | --- |
+| off | to flash, sends StartLook | stays | stays | stays | stays |
+| flash | stays | to on | to off, sends EndFlash | to off, sends EndFlash | to off |
+| on | to onDown | stays | stays | stays | to off |
+| onDown | stays | to kept, sends StopLook | to kept, sends StopLook | to on | to off |
+| kept | to flash, sends StartLook | stays | stays | stays | to off |
 
 </details>
 
@@ -376,11 +378,11 @@ stateDiagram-v2
   [*] --> off
   off --> flash: down / StartLook
   flash --> on: upShort
-  flash --> off: upLong / EndFlash, release
+  flash --> off: upLong / EndFlash, cancel / EndFlash, release
   on --> onDown: down
   on --> off: release
-  onDown --> off: upShort / EndFlash, release
-  onDown --> on: upLong
+  onDown --> off: upShort / EndFlash, upLong / EndFlash, release
+  onDown --> on: cancel
 ```
 
 | State | On screen |
@@ -393,8 +395,9 @@ stateDiagram-v2
 | Event | Caused by |
 | --- | --- |
 | down | finger, mouse or mapped pad goes down |
-| upShort | it comes up within 350 ms |
-| upLong | it comes up later, or the pointer is lost |
+| upShort | it comes up before 350 ms |
+| upLong | it comes up after 350 ms or more |
+| cancel | the pointer or its capture is lost |
 | release | Release for this look, or Release all |
 
 | From | Event | To | Note |
@@ -403,12 +406,12 @@ stateDiagram-v2
 
 <details><summary>Every pair of state and event</summary>
 
-| State | down | upShort | upLong | release |
-| --- | --- | --- | --- | --- |
-| off | to flash, sends StartLook | stays | stays | stays |
-| flash | stays | to on | to off, sends EndFlash | to off |
-| on | to onDown | stays | stays | to off |
-| onDown | stays | to off, sends EndFlash | to on | to off |
+| State | down | upShort | upLong | cancel | release |
+| --- | --- | --- | --- | --- | --- |
+| off | to flash, sends StartLook | stays | stays | stays | stays |
+| flash | stays | to on | to off, sends EndFlash | to off, sends EndFlash | to off |
+| on | to onDown | stays | stays | stays | to off |
+| onDown | stays | to off, sends EndFlash | to off, sends EndFlash | to on | to off |
 
 </details>
 
@@ -419,51 +422,52 @@ Used by: `top.blackout`
 ```mermaid
 stateDiagram-v2
   direction LR
-  [*] --> off
-  off --> flash: down / Blackout
-  off --> held: spaceDown / Blackout
-  flash --> latched: upShort
-  flash --> off: upLong / Blackout
-  latched --> latchedDown: down
-  latchedDown --> off: upShort / Blackout
-  latchedDown --> latched: upLong
-  held --> flash: down
-  held --> off: spaceUp / Blackout
+  [*] --> idle
+  idle --> pointer: down / Blackout
+  idle --> unlatching: downLatched / Blackout
+  idle --> space: spaceDown / Blackout
+  space --> both: down
+  space --> bothUnlatching: downLatched
+  space --> idle: spaceUp / Blackout
+  pointer --> idle: upShort / SetBlackoutLatch, Blackout, upLong / Blackout, cancel / Blackout
+  pointer --> both: spaceDown
+  unlatching --> idle: upShort / SetBlackoutLatch, Blackout, upLong / SetBlackoutLatch, Blackout, cancel / Blackout
+  unlatching --> bothUnlatching: spaceDown
+  both --> space: upShort / SetBlackoutLatch, upLong, cancel
+  both --> pointer: spaceUp
+  bothUnlatching --> space: upShort / SetBlackoutLatch, upLong / SetBlackoutLatch, cancel
+  bothUnlatching --> unlatching: spaceUp
 ```
 
 | State | On screen |
 | --- | --- |
-| off | Lights follow the app. Red outline, 'Blackout' |
-| flash | Finger down on the button: dark. Red fill, 'Blackout on' |
-| latched | Dark until the next press. Red fill, 'Blackout on' |
-| latchedDown | Finger down on a latched Blackout: nothing changes yet |
-| held | Dark while Space is down. Red fill, 'Blackout on' |
+| idle | No input held here. The engine may still report a latch or a hold from another window |
+| space | Space held |
+| pointer | Pointer held, pressed while the latch was off |
+| unlatching | Pointer held, pressed while the latch was on |
+| both | Space and pointer held, pointer pressed while the latch was off |
+| bothUnlatching | Space and pointer held, pointer pressed while the latch was on |
 
 | Event | Caused by |
 | --- | --- |
-| down | finger, mouse or mapped control goes down on Blackout |
-| upShort | it comes up within 350 ms |
-| upLong | it comes up later, or the pointer is lost |
-| spaceDown | Space goes down, outside a text field |
-| spaceUp | Space comes up, or the window loses the keyboard |
-
-| From | Event | To | Note |
-| --- | --- | --- | --- |
-| flash | upShort | latched | it was a press: it stays dark |
-| flash | upLong | off | it was a hold: the lights are back |
-| latchedDown | upShort | off | pressed again: the lights are back |
-| latchedDown | upLong | latched | a long hold on a latched Blackout changes nothing |
-| held | down | flash | already dark: the button takes over from Space |
+| down | pointer down while the engine reports the latch off |
+| downLatched | pointer down while the engine reports the latch on |
+| upShort | pointer up before 350 ms |
+| upLong | pointer up after 350 ms or more |
+| cancel | pointer cancelled or capture lost |
+| spaceDown | Space down, outside a text field |
+| spaceUp | Space up, or the window loses focus or is hidden |
 
 <details><summary>Every pair of state and event</summary>
 
-| State | down | upShort | upLong | spaceDown | spaceUp |
-| --- | --- | --- | --- | --- | --- |
-| off | to flash, sends Blackout | stays | stays | to held, sends Blackout | stays |
-| flash | stays | to latched | to off, sends Blackout | stays | stays |
-| latched | to latchedDown | stays | stays | stays | stays |
-| latchedDown | stays | to off, sends Blackout | to latched | stays | stays |
-| held | to flash | stays | stays | stays | to off, sends Blackout |
+| State | down | downLatched | upShort | upLong | cancel | spaceDown | spaceUp |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| idle | to pointer, sends Blackout | to unlatching, sends Blackout | stays | stays | stays | to space, sends Blackout | stays |
+| space | to both | to bothUnlatching | stays | stays | stays | stays | to idle, sends Blackout |
+| pointer | stays | stays | to idle, sends SetBlackoutLatch, Blackout | to idle, sends Blackout | to idle, sends Blackout | to both | stays |
+| unlatching | stays | stays | to idle, sends SetBlackoutLatch, Blackout | to idle, sends SetBlackoutLatch, Blackout | to idle, sends Blackout | to bothUnlatching | stays |
+| both | stays | stays | to space, sends SetBlackoutLatch | to space | to space | stays | to pointer |
+| bothUnlatching | stays | stays | to space, sends SetBlackoutLatch | to space, sends SetBlackoutLatch | to space | stays | to unlatching |
 
 </details>
 
@@ -760,7 +764,7 @@ stateDiagram-v2
 | Trouble chip | `top.trouble` | Says what is wrong with the way to the lights, and opens In/Out | nothing: the open workspace | view |
 | Tap | `top.tap` | Sets the tempo by tapping along. After two taps the beat follows the taps, and stays with them until the words 'from Tap' are pressed | `TapTempo` | play |
 | Tempo source | `top.tempo.source` | Says who drives the beat: 'from Tap' or the name of the feed. While taps hold it, the words 'from Tap' are a button: a press gives the beat back to the picked feed. With the feed they are words, not a button. Checked with taps holding the beat | `ReleaseTempo` | play |
-| Blackout | `top.blackout` | Every light goes dark. The only way to go dark | `Blackout` | play |
+| Blackout | `top.blackout` | Every light goes dark. The only way to go dark | `Blackout` `SetBlackoutLatch` | play |
 | Undo | `top.undo` | Takes back the last change to the show file. Not what was played | `Undo` | edit |
 | Workspace tabs | `top.workspaces` | Opens one of the six workspaces: Console, Songs, Looks, Patch, DMX, In/Out | nothing: the open workspace | view |
 | Learn | `top.learn` | Maps a control on screen to a control on the hardware: pick one here, then move one there | `StartLearn` `CancelLearn` | view |
@@ -933,7 +937,7 @@ stateDiagram-v2
 | Trouble chip | Opens In/Out. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Tap | One tap. Fires on the way down | Nothing more: it fired on the way down | Two presses | Nothing. Sliding off does not take it back | Tab to it, then Enter or Space | As a press. 44 px or more |
 | Tempo source | Gives the beat back to the picked feed. Fires on the way down | Nothing more: it fired on the way down | Two presses | Nothing. Sliding off does not take it back | Tab to it, then Enter or Space | As a press. 44 px or more |
-| Blackout | Dark on the way down. A short press latches: dark until the next press. On a latched Blackout the lights are back when a short press comes up. Fires on the way down | Down for more than 350 ms it was a hold: the lights are back when the finger lifts. A long hold on a latched Blackout changes nothing | Two presses: dark, then back | Nothing. Sliding off does not take it back: lifting anywhere ends the press | Space, outside a text field: dark while it is down. On the button, Enter latches | As press and hold: the same as a pad. 44 px or more |
+| Blackout | Dark on the way down. A short press latches: dark until the next press. Lifting a press on a latched Blackout clears the latch. A cancelled press keeps the previous latch. Fires on the way down | At 350 ms or longer, lifting releases the hold. Another held input keeps the lights dark | Two presses: dark, then back | Nothing. Sliding off does not take it back: lifting anywhere ends the press | Space, outside a text field: dark while it is down. On the button, Enter latches | As press and hold: the same as a pad. 44 px or more |
 | Undo | Takes back one step. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Cmd or Ctrl and Z, outside a text field. On the button, Enter | As a press. 44 px |
 | Workspace tabs | Opens that workspace. Fires on the way up | Nothing more | As one press: the choice is already made | Nothing. Sliding to another option picks nothing | 1 to 6 from anywhere outside a text field. In the tabs, arrows move and open | As a press. 44 px |
 | Learn | Starts Learn. Pressed again: Learn ends, nothing is mapped. Fires on the way up | Held for more than 350 ms: Learn picks itself. Then move the hardware control that should start and end Learn | Two presses | Sliding off before lifting cancels the press | Tab to it, Enter or Space. Escape ends Learn from anywhere | As a press. 44 px |
@@ -1320,7 +1324,7 @@ stateDiagram-v2
 | Surprise me | Starts a random look. Fires on the way down | Nothing more: it fired on the way down | Two presses | Nothing. Sliding off does not take it back | Tab to it, then Enter or Space | As a press. 44 px or more |
 | Edit surface | Starts editing. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Done editing | Ends editing. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
-| Look pad | Starts its look by hand, on the way down. On a running pad: switches it off, and what it touched stays held until Release | Down for more than 350 ms it was a flash: the look ends when the finger lifts and nothing stays held | Two presses: on, then off and still held | Nothing. Sliding off does not take it back: lifting anywhere ends the press | Tab to it, Enter is a short press. There is no flash from the keyboard | As a press. Several pads at once work. 44 px or more |
+| Look pad | Starts its look by hand, on the way down. On a running pad: switches it off, and what it touched stays held until Release | At 350 ms or longer a new flash ends. A running pad stops with its usual hold rule. A cancelled press ends only a new flash | Two presses: on, then off and still held | Nothing. Sliding off does not take it back: lifting anywhere ends the press | Tab to it, Enter is a short press. There is no flash from the keyboard | As a press. Several pads at once work. 44 px or more |
 | Fader | A press on the track jumps the level to that place | Nothing more | Two jumps to the same place | the level follows the finger, also when it leaves the track | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The track is 44 px wide |
 | Movers position | A press jumps the movers to that point | Nothing more | Two jumps to the same point | The movers follow the finger, also when it leaves the pad | Arrows move by 1, with Shift by 10 | As a drag. One finger |
 | Go | Steps forward. Fires on the way down | Nothing more: it fired on the way down | Two presses | Nothing. Sliding off does not take it back | Tab to it, then Enter or Space | As a press. 44 px or more |
@@ -1833,7 +1837,7 @@ stateDiagram-v2
 | Back to the outer sequence | Goes one level up. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Remove from group | Takes the look out of that group. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Add to a group | Opens the list. A press on an entry: the look joins that group | Nothing more | Opens and closes the list | Nothing | Tab to it, arrows change the choice, Enter opens the list | Opens the system's picker. 44 px high |
-| Play on lights | Starts the look, on the way down. Pressed again: it stops and gives back what it touched | Down for more than 350 ms it was a flash: the look ends when the finger lifts | Two presses: on, then off | Nothing. Lifting anywhere ends the press | Tab to it, Enter is a short press | As a press. 44 px or more |
+| Play on lights | Starts the look, on the way down. Pressed again: it stops and gives back what it touched | At 350 ms or longer, lifting ends the look. Cancelling ends only a new flash | Two presses: on, then off | Nothing. Lifting anywhere ends the press | Tab to it, Enter is a short press | As a press. 44 px or more |
 | Put on Console | Puts the look on a pad. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Connection box | Jumps there. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Which fixtures | The step sets that group. Pressed again: the step leaves it alone. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
@@ -2616,7 +2620,7 @@ stateDiagram-v2
 
 | Control | Press | Hold | Double press | Drag | Keyboard | Touch |
 | --- | --- | --- | --- | --- | --- | --- |
-| Pad to try | Starts the look in the explainer, on the way down, as a real pad does. On a running pad: it stops | Down for more than 350 ms it was a flash: the look ends when the finger lifts | Two presses: on, then off | Nothing. Lifting anywhere ends the press | Tab to it, Enter is a short press | As a press. 44 px or more |
+| Pad to try | Starts the look in the explainer, on the way down, as a real pad does. On a running pad: it stops | At 350 ms or longer, lifting ends the look. Cancelling ends only a new flash | Two presses: on, then off | Nothing. Lifting anywhere ends the press | Tab to it, Enter is a short press | As a press. 44 px or more |
 | Master to try | A press on the track jumps the explainer's master to that place | Nothing more | Two jumps to the same place | the explainer's master follows the finger, also when it leaves the track | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The track is 44 px wide |
 | Record | Starts writing presses down. Pressed again: it stops. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Replay on Show | Replays what was written. Pressed again: the replay stops. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |

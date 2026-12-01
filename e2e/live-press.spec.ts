@@ -1,0 +1,292 @@
+import { expect, test as base, type Locator, type Page } from "@playwright/test";
+import { createSocket } from "node:dgram";
+import type { Command, Light, Reply, Request } from "../ui/src/engine-api.ts";
+import { query, send } from "./api";
+import { ENGINE } from "./ports";
+
+const liveUrl = `/?engine=ws://${ENGINE}/api`;
+const blackout = (page: Page) => page.getByRole("button", { name: /^Blackout/ });
+const pad = (page: Page) => page.getByRole("button", { name: /^Deep blue/ });
+const universe = 2;
+const output = 14;
+const look = 1;
+const channel = (address: number) => ({ universe, address });
+
+async function accepted(command: Command) {
+  expect(await send(ENGINE, command), JSON.stringify(command)).toBe("Accepted");
+}
+
+interface Rig {
+  fixture: number;
+  frame: (red: number, blue?: number) => Promise<void>;
+}
+
+// Universe 2: one RGB pixel, an independent channel, then the Hz-200 haze and fan at rest.
+// Each assertion changes that independent byte. Only a new output frame can pass.
+const test = base.extend<{ rig: Rig }>({
+  rig: async ({}, use) => {
+    const udp = createSocket("udp4");
+    let bytes: Buffer | undefined;
+    udp.on("message", (packet) => { bytes = packet.subarray(10, 16); }); // DDP has a ten-byte header.
+    await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+    try {
+      await accepted({ SetOutput: {
+        output, kind: { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } },
+        universes: { first: universe, count: 1 }, rate: "30",
+      } });
+      const fixtures: number[] = [];
+      try {
+        await expect.poll(async () => (await query(ENGINE)).library).toHaveProperty("Read");
+        const patch: Command[] = [
+          { PatchStrip: { name: "Pixel", pixels: 1, color: "Rgb", at: channel(1) } },
+          { Patch: { name: "Hazer", maker: "Stairville", model: "Hz-200 DMX", mode: "Default", at: channel(5) } },
+        ];
+        for (const command of patch) {
+          const reply = await send(ENGINE, command);
+          if (typeof reply !== "object" || !("Patched" in reply)) throw new Error(JSON.stringify(reply));
+          fixtures.push(reply.Patched.fixture);
+        }
+        await accepted({ SetChannel: { channel: channel(1), value: 200 } });
+        let marker = 90;
+        const frame = async (red: number, blue = 0) => {
+          marker++;
+          await accepted({ SetChannel: { channel: channel(4), value: marker } });
+          await expect.poll(() => bytes && [...bytes]).toEqual([red, 0, blue, marker, 0, 0]);
+        };
+        await frame(200);
+        await use({ fixture: fixtures[0], frame });
+      } finally {
+        await accepted({ SetBlackoutLatch: { on: false } });
+        await accepted({ ReleaseChannel: { channel: channel(1) } });
+        await accepted({ ReleaseChannel: { channel: channel(4) } });
+        for (const fixture of fixtures) await accepted({ Unpatch: { fixture } });
+      }
+    } finally {
+      udp.close();
+      await accepted({ RemoveOutput: { output } });
+    }
+  },
+});
+
+async function openDesk(page: Page) {
+  await page.goto(liveUrl);
+  await expect(blackout(page)).toBeEnabled();
+}
+
+async function hold(latched: boolean, holders: number) {
+  await expect.poll(async () => (await query(ENGINE)).state.blackout_hold).toEqual({ latched, holders });
+}
+
+type PointerSample = [event: "pointerdown" | "pointerup" | "pointercancel" | "lostpointercapture", time: number, id?: number];
+
+// The elapsed time is input to the gesture. Events in one call run before any engine reply.
+async function point(button: Locator, ...events: PointerSample[]) {
+  await button.evaluate((element, events) => {
+    for (const [event, time, pointerId = 1] of events) {
+      const input = new PointerEvent(event, { pointerId, isPrimary: true, button: 0, bubbles: true });
+      Object.defineProperty(input, "timeStamp", { value: time });
+      element.dispatchEvent(input);
+    }
+  }, events);
+}
+
+function sentCommands(page: Page): Command[] {
+  const commands: Command[] = [];
+  page.on("websocket", (ws) => {
+    if (ws.url() !== `ws://${ENGINE}/api`) return;
+    ws.on("framesent", ({ payload }) => {
+      const request: Request = JSON.parse(String(payload));
+      if (typeof request === "object" && "Send" in request) commands.push(request.Send.command);
+    });
+  });
+  return commands;
+}
+
+// Cut only this browser's connection. The next socket goes to the same running engine.
+// A delayed Started and the replies behind it are lost with the old socket.
+async function interruptible(page: Page, delayStarted = false) {
+  const newCommands: Command[] = [];
+  let opened = 0;
+  let disconnect: () => Promise<void>;
+  await page.routeWebSocket(`ws://${ENGINE}/api`, (client) => {
+    const server = client.connectToServer();
+    opened++;
+    disconnect = async () => { await Promise.all([server.close(), client.close()]); };
+    if (opened > 1) {
+      client.onMessage((message) => {
+        const request: Request = JSON.parse(String(message));
+        if (typeof request === "object" && "Send" in request) newCommands.push(request.Send.command);
+        server.send(message);
+      });
+    } else if (delayStarted) {
+      let delayed = false;
+      server.onMessage((message) => {
+        const reply: Reply = JSON.parse(String(message));
+        if (typeof reply === "object" && "Started" in reply) delayed = true;
+        if (!delayed) client.send(message);
+      });
+    }
+  });
+  return async () => {
+    const previous = opened;
+    await disconnect();
+    await expect.poll(() => opened).toBe(previous + 1);
+    await expect(blackout(page)).toBeEnabled();
+    return newCommands;
+  };
+}
+
+test("a tapped Blackout stays dark after the window closes until a long release, including after a cancelled press", async ({ page, context, rig }) => {
+  const commands = sentCommands(page);
+  await openDesk(page);
+  const other = await context.newPage();
+  await openDesk(other);
+
+  await point(blackout(page), ["pointerdown", 100], ["pointerup", 101], ["pointerdown", 110], ["pointerup", 111]);
+  await expect.poll(() => commands.flatMap((command) =>
+    typeof command === "object" && "SetBlackoutLatch" in command ? [command.SetBlackoutLatch.on] : []
+  )).toEqual([true, false]);
+  await hold(false, 0);
+  await rig.frame(200);
+
+  await point(blackout(page), ["pointerdown", 1000]);
+  await hold(false, 1);
+  await rig.frame(0);
+  await point(blackout(page), ["pointerup", 1349]);
+  await hold(true, 0);
+  await page.close();
+  await rig.frame(0);
+  await other.reload();
+  await expect(blackout(other)).toHaveAccessibleName("Blackout on");
+
+  await point(blackout(other), ["pointerdown", 2000]);
+  await point(blackout(other), ["pointerup", 2350]);
+  await hold(false, 0);
+  await rig.frame(200);
+
+  await accepted({ SetBlackoutLatch: { on: true } });
+  await expect(blackout(other)).toHaveAccessibleName("Blackout on");
+  await point(blackout(other), ["pointerdown", 3000]);
+  await point(blackout(other), ["pointercancel", 3001]);
+  await hold(true, 0);
+  await rig.frame(0);
+  await accepted({ SetBlackoutLatch: { on: false } });
+  await hold(false, 0);
+  await expect(blackout(other)).toHaveAccessibleName("Blackout");
+  await rig.frame(200);
+});
+
+test("Space, the pointer and another desk each keep Blackout dark until their own release", async ({ page, context, rig }) => {
+  const reconnect = await interruptible(page);
+  await openDesk(page);
+  const button = blackout(page);
+  await button.focus();
+  // Both release orders on one connection.
+  for (const first of ["pointer", "Space"]) {
+    await page.keyboard.down("Space");
+    await point(button, ["pointerdown", 1000]);
+    if (first === "pointer") await point(button, ["pointerup", 1350]);
+    else await page.keyboard.up("Space");
+    await hold(false, 1);
+    await rig.frame(0);
+    if (first === "pointer") await page.keyboard.up("Space");
+    else await point(button, ["pointercancel", 1001]);
+    await hold(false, 0);
+    await rig.frame(200);
+  }
+
+  const other = await context.newPage();
+  const otherCommands = sentCommands(other);
+  await openDesk(other);
+  await point(blackout(other), ["pointerdown", 2000], ["pointerup", 2350, 2]);
+  await hold(false, 1);
+  await rig.frame(0);
+  await point(button, ["pointerdown", 2000]);
+  await hold(false, 2);
+  const newCommands = await reconnect();
+  const otherStillHolds = async (message: string) => {
+    await expect.poll(async () => ({
+      hold: (await query(ENGINE)).state.blackout_hold, newCommands, otherCommands,
+    }), { message }).toEqual({
+      hold: { latched: false, holders: 1 }, newCommands: [], otherCommands: [{ Blackout: { on: true } }],
+    });
+  };
+  await otherStillHolds("reconnecting drops only this desk's hold");
+  await point(button, ["pointerup", 2001]); // The press belonged to the closed socket.
+  await otherStillHolds("a late up sends nothing on the new socket");
+  await rig.frame(0);
+  await point(blackout(other), ["lostpointercapture", 2001]);
+  await hold(false, 0);
+  await rig.frame(200);
+});
+
+test("a saved pad follows a play across windows, and a cancelled flash gives back its channels", async ({ page, context, rig }) => {
+  await openDesk(page);
+  const target = { Fixture: { fixture: rig.fixture } };
+  const values: Light = { intensity: 65535, colour: { red: 0, green: 0, blue: 65535 }, position: null, zoom: null, gobos: [null, null, null] };
+  await accepted({ PutStep: { look, name: "Deep blue", step: { target, values } } });
+  const other = await context.newPage();
+  try {
+    await openDesk(other);
+    await expect(pad(page)).toHaveAttribute("data-state", "idle");
+    await pad(page).focus();
+    await page.keyboard.down("Space");
+    await hold(false, 1);
+    await rig.frame(0);
+    await page.keyboard.up("Space");
+    await hold(false, 0);
+    await expect(pad(page)).toHaveAttribute("data-state", "idle");
+    await rig.frame(200);
+    await point(pad(page), ["pointerdown", 1000]);
+    await point(pad(page), ["pointerup", 1001]);
+    await expect(pad(other)).toHaveAttribute("data-state", "manual");
+    await rig.frame(200, 255);
+    await point(pad(other), ["pointerdown", 1500], ["pointercancel", 1501]);
+    await expect(pad(page)).toHaveAttribute("data-state", "manual");
+    await rig.frame(200, 255);
+    await point(pad(other), ["pointerdown", 2000]);
+    await point(pad(other), ["pointerup", 2350]);
+    await expect(pad(page)).toHaveAttribute("data-state", "kept");
+    await rig.frame(200, 255); // Manual's default stop keeps its channels until Release.
+
+    await point(pad(page), ["pointerdown", 3000]);
+    await rig.frame(200, 255);
+    await point(pad(page), ["pointercancel", 3001]);
+    await expect(pad(other)).toHaveAttribute("data-state", "idle");
+    await rig.frame(200);
+
+    // Both events run before the browser can receive Started. The engine must see
+    // the flash end with the exact play ID it returned to this connection.
+    const commands = sentCommands(page);
+    await page.reload();
+    await expect(pad(page)).toBeEnabled();
+    await point(pad(page), ["pointerdown", 4000], ["pointercancel", 4001]);
+    await expect.poll(() => commands.map((command) => Object.keys(command)[0])).toEqual(["StartLook", "EndFlash"]);
+    await expect.poll(async () => (await query(ENGINE)).state.plays.filter((play) => play.look === look)).toEqual([]);
+    await rig.frame(200);
+
+    const reconnect = await interruptible(page, true);
+    await page.reload();
+    await expect(pad(page)).toBeEnabled();
+    await point(pad(page), ["pointerdown", 5000]);
+    await rig.frame(200, 255); // The look really started. Its Started reply is still in transit.
+    await point(pad(page), ["pointercancel", 5001]);
+    const newCommands = await reconnect();
+    const restarted = await send(ENGINE, { StartLook: { look, rank: "Manual" } });
+    expect(restarted).toHaveProperty("Started");
+    await expect(pad(page)).toHaveAttribute("data-state", "manual");
+    // Exercise the fresh connection so a delayed end from the old one cannot hide.
+    await page.keyboard.down("Space");
+    await hold(false, 1);
+    await page.keyboard.up("Space");
+    await hold(false, 0);
+    await rig.frame(200, 255);
+    expect(newCommands).toEqual([{ Blackout: { on: true } }, { Blackout: { on: false } }]);
+  } finally {
+    for (const { play } of (await query(ENGINE)).state.plays.filter((play) => play.look === look)) {
+      await accepted({ EndFlash: { play } });
+      await accepted({ ReleaseHold: { play } });
+    }
+    await accepted({ RemoveLook: { look } });
+  }
+});

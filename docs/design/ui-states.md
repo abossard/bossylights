@@ -53,6 +53,18 @@ Effects run in their order: in `[shut, wait]` the shut cancels the old retry bef
 
 Start: a `ws:` or `wss:` address without `#` is `connecting [check]`; anything else is `no address`, and the page says which text it was given.
 
+## Live Blackout and pads
+
+| What the window receives | What it does |
+|---|---|
+| First Picture on this connection | Enable the controls. Draw Blackout from the engine's blackout state and pads from the saved looks and plays. |
+| Changed | Redraw from the engine. Keep the look list when its delta is null. |
+| Health | Keep the pending command replies in order. |
+| Command reply | Match the oldest command. A flash that ended before Started releases the play named in that reply. |
+| Connection lost | Disable the controls. Retire pending replies and contacts. The next connection starts with a fresh Picture. |
+
+The [control tables](controls.md#blackout) define short presses, holds and cancellation. Pointer and Space share one connection hold. A tap sends the latch change before it releases that hold.
+
 ## A text field
 
 Code: `ui/src/kit/editing.ts`, drawn by `ui/src/kit/Field.tsx`. A search field has no state: each letter is sent.
