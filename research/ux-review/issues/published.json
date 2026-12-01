@@ -1,0 +1,152 @@
+[
+  {
+    "idx": "01",
+    "number": 392,
+    "id": 6713904961,
+    "title": "Patch headless dual-beam fixtures without refusing colour wheels or merging beams",
+    "labels": "bug,severity:critical,review:architecture,area:fixtures,needs-triage",
+    "summary": "Varytec 140 2in1 16/23-Ch refused at patch; 12-Ch merges Spot, Wash, and CTO dimmers",
+    "url": "https://github.com/abossard/bossylights/issues/392",
+    "file": "research/ux-review/issues/01-dual-beam-hybrid-patching.md"
+  },
+  {
+    "idx": "02",
+    "number": 393,
+    "id": 6713906023,
+    "title": "Preserve dual-white and 5+ colour emitters in rig and effects instead of deduplicating or returning NoCell",
+    "labels": "bug,severity:critical,review:architecture,area:fixtures,needs-triage",
+    "summary": "WW+CW drops Cold White; Eurolite 25/26-Ch grid fails NoCell; 782 RGBAWUV/RGBL modes zeroed",
+    "url": "https://github.com/abossard/bossylights/issues/393",
+    "file": "research/ux-review/issues/02-emitter-dedup-and-effects-cellkind.md"
+  },
+  {
+    "idx": "03",
+    "number": 394,
+    "id": 6713907350,
+    "title": "Unify Channel::function and Channel::role and derive fade-vs-jump and positional Travel from range data",
+    "labels": "bug,severity:high,review:architecture,area:fixtures,needs-triage",
+    "summary": "352 dimmers ignore Blackout/Master; Beam Ball Tilt spins past 75%; variable ranges snap to midpoint",
+    "url": "https://github.com/abossard/bossylights/issues/394",
+    "file": "research/ux-review/issues/03-channel-role-travel-and-range-lowering.md"
+  },
+  {
+    "idx": "04",
+    "number": 395,
+    "id": 6713908502,
+    "title": "Degrade broken QLC+ Head indices cleanly, catch shifted heads, and eliminate shared-dimmer double-dimming",
+    "labels": "bug,severity:high,review:architecture,area:fixtures,needs-triage",
+    "summary": "Eurolite 32-Ch fails whole file; 33-Ch drives Frost as Blue; 367 multi-head modes double-dim to 25%",
+    "url": "https://github.com/abossard/bossylights/issues/395",
+    "file": "research/ux-review/issues/04-head-resilience-and-double-dimming.md"
+  },
+  {
+    "idx": "05",
+    "number": 396,
+    "id": 6713909548,
+    "title": "Expose lowered compounds on API_VERSION 13, generate commands.ts from engine-api.ts, and cut command lockstep",
+    "labels": "kind:task,severity:critical,review:architecture,area:foundation,needs-triage",
+    "summary": "Wire strips lowered shapes; API v12 already spent on legacy schema; 89/103 catalog commands unverified",
+    "url": "https://github.com/abossard/bossylights/issues/396",
+    "file": "research/ux-review/issues/05-wire-metadata-api-v13-and-command-parity.md"
+  },
+  {
+    "idx": "06",
+    "number": 397,
+    "id": 6713910500,
+    "title": "Replace 24 hardcoded looks.step.* rows with a metadata step control compiler and drive rig-viz from Rust metadata",
+    "labels": "kind:task,severity:critical,review:ux,area:looks,needs-triage",
+    "summary": "Catalog hardcodes Spot/Wash moving head; rig-viz hardcodes 6 kinds, 4-byte RGBW, and duplicate JS QXF parser",
+    "url": "https://github.com/abossard/bossylights/issues/397",
+    "file": "research/ux-review/issues/06-metadata-control-compiler-and-rig-viz.md"
+  },
+  {
+    "idx": "07",
+    "number": 398,
+    "id": 6713911645,
+    "title": "Give desktop cold start bundled fixtures, a persisted show path, 5+ universes, and version-mismatch recovery",
+    "labels": "bug,severity:critical,review:ux,area:first-five-minutes,needs-triage",
+    "summary": "shell omits --fixtures/--show, defaults to 4 universes, exits silently on 2nd launch, dead-ends other_version",
+    "url": "https://github.com/abossard/bossylights/issues/398",
+    "file": "research/ux-review/issues/07-desktop-cold-start-defaults-and-recovery.md"
+  },
+  {
+    "idx": "08",
+    "number": 399,
+    "id": 6713912836,
+    "title": "Surface ShowFile::LeftAlone and NotSaved in UI trouble states and allow live save recovery without restart",
+    "labels": "bug,severity:critical,review:reliability,area:project,needs-triage",
+    "summary": "UI drops show status; autosave dies for process life; Stop falsely promises file saved automatically",
+    "url": "https://github.com/abossard/bossylights/issues/399",
+    "file": "research/ux-review/issues/08-show-file-trouble-and-live-save-recovery.md"
+  },
+  {
+    "idx": "09",
+    "number": 400,
+    "id": 6713914037,
+    "title": "Add real transport fields to In/Out, allow offline or non-blinking Add lights, and fix AddFixture + Identify race",
+    "labels": "kind:task,severity:high,review:ux,area:outputs,needs-triage",
+    "summary": "In/Out omits DDP IP/RGBW/spans and USB picker; Add lights blocks hazer/offline; talk queue races edit worker",
+    "url": "https://github.com/abossard/bossylights/issues/400",
+    "file": "research/ux-review/issues/09-inout-transports-and-add-lights-race.md"
+  },
+  {
+    "idx": "10",
+    "number": 401,
+    "id": 6713915171,
+    "title": "Fix Blackout and pad release past 350 ms, emit SetBlackoutLatch, and derive UI state from the engine",
+    "labels": "bug,severity:critical,review:ux,area:playback,needs-triage",
+    "summary": "upLong and pointercancel wedge latched blackout/pads; UI reload snaps latched blackout bright",
+    "url": "https://github.com/abossard/bossylights/issues/401",
+    "file": "research/ux-review/issues/10-blackout-pad-traps-and-crash-safe-latch.md"
+  },
+  {
+    "idx": "11",
+    "number": 402,
+    "id": 6713916160,
+    "title": "Fit the top bar inside 1024 px with 44 px live targets, remove native selects, and close all 8 owner catalog reviews",
+    "labels": "bug,severity:high,review:ux,area:view,needs-triage",
+    "summary": "Top bar overflows +127 px at 1280 and +81 px at 1024; live targets <44 px; 8 owner reviews and stale mockups open",
+    "url": "https://github.com/abossard/bossylights/issues/402",
+    "file": "research/ux-review/issues/11-topbar-overflow-44px-targets-and-catalog-reviews.md"
+  },
+  {
+    "idx": "12",
+    "number": 403,
+    "id": 6713917149,
+    "title": "Unify raw channel holds, output fault alerts, mid-show output recovery, and Tap tempo safety during live sets",
+    "labels": "bug,severity:high,review:ux,area:playback,needs-triage",
+    "summary": "Tap #1 jumps beat and locks out VirtualDJ; raw holds invisible on Console/DMX; LIVE blocks SetOutput recovery",
+    "url": "https://github.com/abossard/bossylights/issues/403",
+    "file": "research/ux-review/issues/12-live-holds-fault-alerts-and-tap-safety.md"
+  },
+  {
+    "idx": "13",
+    "number": 404,
+    "id": 6713918146,
+    "title": "Add engine FaderPickup state machine, declarative controller profiles, and Guard! surface modes",
+    "labels": "kind:task,severity:critical,review:ux,area:surface,needs-triage",
+    "summary": "Non-motorized faders slam DMX on boot/page switch; no profile schema; #386 UX rules need graduation",
+    "url": "https://github.com/abossard/bossylights/issues/404",
+    "file": "research/ux-review/issues/13-fader-pickup-controller-profiles-and-guard.md"
+  },
+  {
+    "idx": "14",
+    "number": 405,
+    "id": 6713918970,
+    "title": "Isolate Learn clicks from stage output, support compound controls, and replace flat MIDI strings with a typed schema",
+    "labels": "kind:task,severity:high,review:ux,area:surface,needs-triage",
+    "summary": "Learn wait fires pads live; conflict wipes old target without Undo; drops MIDI channel, 14-bit CC, relative encoders",
+    "url": "https://github.com/abossard/bossylights/issues/405",
+    "file": "research/ux-review/issues/14-learn-stage-isolation-and-typed-midi.md"
+  },
+  {
+    "idx": "15",
+    "number": 406,
+    "id": 6713919987,
+    "title": "Resolve 5 cross-spec coupling contradictions across Overlaps, LIVE/Lock, global highest, and audio.input Undo",
+    "labels": "kind:task,severity:high,review:architecture,area:foundation,needs-triage",
+    "summary": "adx.py verifies 9 FRs x 7 DPs coupled design; 5 conflicting rules across specs, tick.rs, and catalog",
+    "url": "https://github.com/abossard/bossylights/issues/406",
+    "file": "research/ux-review/issues/15-cross-spec-coupling-and-invariants.md"
+  }
+]

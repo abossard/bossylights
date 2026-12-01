@@ -4,6 +4,7 @@
 |---|---|
 | [Open the viewer](http://127.0.0.1:7477/) | The `rig-relay` pane in `bossy-crew` serves the garage. Chrome reports three.js r187. |
 | Both real APC desks | Fable Drop lights 80/80 pixels in Row 1. Gemini's own WebSocket drives ten blue Ball heads, a steady red strobe and Plasma across all four rows. [Desk test](test/desks.mjs) |
+| Fable playback in a background tab | The macOS system WebKit test held the Fable desk hidden for 20 seconds. It sent 441 frames, alternated between two mover positions and produced 94 distinct patterns on each row. The old sender delivered zero frames under the same conditions. [Two-tab regression](test/desk-playback.mjs) |
 | Every patched byte has a capture | The nine Playwright sweeps passed. 85 conventional fixture channels and 1,280 pixel slots have 1,918 linked pictures. Pixel checks include colour, increasing brightness and physical order. [Local gallery](test/evidence/index.html) |
 | Source isolation and reconnect | Each desk keeps its own five universes, motor and haze history. The relay and fixture runtime passed 12 Node regressions. [Relay checks](test/relay.test.mjs) |
 | Independent review | Gemini 4 Neon passed 85/85 conventional channels, 1,280/1,280 individual pixel slots, 8/8 API checks and 5/5 viewer checks in Chrome. It recorded zero runtime errors. [Report](VERIFY.md) · [Pixel index](verify/wled-1280-slots.md) |

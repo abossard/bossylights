@@ -67,21 +67,23 @@ export function FrameView(props: { control: Control; frame: Frame; onSent: (fram
     e.preventDefault();
     if (e.type === "click") play({ is: "press" });
   };
-  // A key that holds: dark while Space is down. It lets go once: Space comes up anywhere, or the window loses the focus.
+  // A key that holds: dark while Space is down. It lets go once: Space comes up anywhere, the window loses focus or the document is hidden.
   // The click Space would make on the way up is swallowed.
   let holding = false;
   const letGo = () => {
     if (!holding) return;
     holding = false;
-    window.removeEventListener("keyup", spaceUp);
-    window.removeEventListener("blur", letGo);
+    stopListening();
     play({ is: "key", down: false });
   };
   const spaceUp = (e: KeyboardEvent) => e.key === " " && letGo();
-  onCleanup(() => {
+  const visibility = () => { if (document.hidden) letGo(); };
+  const stopListening = () => {
     window.removeEventListener("keyup", spaceUp);
     window.removeEventListener("blur", letGo);
-  });
+    document.removeEventListener("visibilitychange", visibility);
+  };
+  onCleanup(stopListening);
   const key = (down: boolean) => (e: KeyboardEvent) => {
     // Some browsers still click when Space comes up. That click comes before the next key goes down, or never.
     if (down) swallowClick = false;
@@ -94,6 +96,7 @@ export function FrameView(props: { control: Control; frame: Frame; onSent: (fram
     holding = true;
     window.addEventListener("keyup", spaceUp);
     window.addEventListener("blur", letGo);
+    document.addEventListener("visibilitychange", visibility);
     play({ is: "key", down: true });
   };
   const click = (e: MouseEvent) => {

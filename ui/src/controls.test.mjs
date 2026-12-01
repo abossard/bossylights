@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { findingFaults, inventoryFaults, machineFaults, rowFaults, unusedCommands } from "./controls/check.ts";
 import { CONTRADICTIONS } from "./controls/findings.ts";
-import { MACHINES, walk } from "./controls/machines.ts";
+import { MACHINES, blackoutGesture, padGesture, pressUp, walk } from "./controls/machines.ts";
 import { control, button, liveButton, yes, NOT_A_BUTTON } from "./controls/spec.ts";
 import { off } from "./controls/situations.ts";
 import { COMMANDS } from "./controls/commands.ts";
@@ -68,19 +68,11 @@ const walks = [
   ["pad", ["down", "upShort"], "on", ["StartLook"]],
   ["pad", ["down", "upLong"], "off", ["StartLook", "EndFlash"]],
   ["pad", ["down", "upShort", "down", "upShort"], "kept", ["StartLook", "StopLook"]],
-  ["pad", ["down", "upShort", "down", "upLong"], "on", ["StartLook"]],
+  ["pad", ["down", "upShort", "down", "upLong"], "kept", ["StartLook", "StopLook"]],
   ["pad", ["down", "upShort", "down", "upShort", "release"], "off", ["StartLook", "StopLook"]],
   ["pad", ["down", "upShort", "down", "upShort", "down", "upLong"], "off", ["StartLook", "StopLook", "StartLook", "EndFlash"]],
   ["pad", ["down", "release", "upLong"], "off", ["StartLook"]],
   ["playPad", ["down", "upShort", "down", "upShort"], "off", ["StartLook", "EndFlash"]],
-  ["blackout", ["down"], "flash", ["Blackout"]],
-  ["blackout", ["down", "upShort"], "latched", ["Blackout"]],
-  ["blackout", ["down", "upLong"], "off", ["Blackout", "Blackout"]],
-  ["blackout", ["down", "upShort", "down", "upShort"], "off", ["Blackout", "Blackout"]],
-  ["blackout", ["down", "upShort", "down", "upLong"], "latched", ["Blackout"]],
-  ["blackout", ["spaceDown", "spaceUp"], "off", ["Blackout", "Blackout"]],
-  ["blackout", ["spaceDown", "down", "upShort", "spaceUp"], "latched", ["Blackout"]],
-  ["blackout", ["down", "upShort", "spaceDown", "spaceUp"], "latched", ["Blackout"]],
   ["tempo", ["tap"], "oneTap", ["TapTempo"]],
   ["tempo", ["tap", "lapse"], "feed", ["TapTempo"]],
   ["tempo", ["tap", "tap", "lapse"], "tap", ["TapTempo", "TapTempo"]],
@@ -115,6 +107,73 @@ for (const [name, events, end, sent] of walks) {
     assert.equal(result.states.at(-1), end);
     assert.deepEqual(result.sent, sent);
   });
+}
+
+// Inputs span both values the snapshot can report when a finger lands.
+const blackoutEvents = [
+  ["down", false], ["down", true], ["upShort", false], ["upLong", true],
+  ["cancel", false], ["spaceDown", false], ["spaceUp", true],
+];
+const hold = { Blackout: { on: true } };
+const releaseHold = { Blackout: { on: false } };
+const latch = { SetBlackoutLatch: { on: true } };
+const unlatch = { SetBlackoutLatch: { on: false } };
+const blackoutRows = [
+  ["idle", ["pointer", hold], ["unlatching", hold], ["idle"], ["idle"], ["idle"], ["space", hold], ["idle"]],
+  ["space", ["both"], ["bothUnlatching"], ["space"], ["space"], ["space"], ["space"], ["idle", releaseHold]],
+  ["pointer", ["pointer"], ["pointer"], ["idle", latch, releaseHold], ["idle", releaseHold], ["idle", releaseHold], ["both"], ["pointer"]],
+  ["unlatching", ["unlatching"], ["unlatching"], ["idle", unlatch, releaseHold], ["idle", unlatch, releaseHold], ["idle", releaseHold], ["bothUnlatching"], ["unlatching"]],
+  ["both", ["both"], ["both"], ["space", latch], ["space"], ["space"], ["both"], ["pointer"]],
+  ["bothUnlatching", ["bothUnlatching"], ["bothUnlatching"], ["space", unlatch], ["space", unlatch], ["space"], ["bothUnlatching"], ["unlatching"]],
+];
+for (const [from, ...cells] of blackoutRows) {
+  for (const [index, [event, wasLatched]] of blackoutEvents.entries()) {
+    const [state, ...commands] = cells[index];
+    test(`Blackout from ${from}, ${event}, latch ${wasLatched}`, () => {
+      assert.deepEqual(blackoutGesture(from, event, wasLatched), { state, commands });
+    });
+  }
+}
+
+// Each state of the catalog pad and the editor's preview, including release by another control.
+const padTableEvents = ["down", "upShort", "upLong", "cancel", "release"];
+const padTableCases = [
+  ["pad", "off", ["flash", "StartLook"], ["off"], ["off"], ["off"], ["off"]],
+  ["pad", "flash", ["flash"], ["on"], ["off", "EndFlash"], ["off", "EndFlash"], ["off"]],
+  ["pad", "on", ["onDown"], ["on"], ["on"], ["on"], ["off"]],
+  ["pad", "onDown", ["onDown"], ["kept", "StopLook"], ["kept", "StopLook"], ["on"], ["off"]],
+  ["pad", "kept", ["flash", "StartLook"], ["kept"], ["kept"], ["kept"], ["off"]],
+  ["playPad", "off", ["flash", "StartLook"], ["off"], ["off"], ["off"], ["off"]],
+  ["playPad", "flash", ["flash"], ["on"], ["off", "EndFlash"], ["off", "EndFlash"], ["off"]],
+  ["playPad", "on", ["onDown"], ["on"], ["on"], ["on"], ["off"]],
+  ["playPad", "onDown", ["onDown"], ["off", "EndFlash"], ["off", "EndFlash"], ["on"], ["off"]],
+];
+for (const [machine, from, ...cells] of padTableCases) {
+  for (const [index, event] of padTableEvents.entries()) {
+    const [state, ...commands] = cells[index];
+    test(`${machine} from ${from} on ${event}`, () => {
+      const next = MACHINES[machine].table[from][event];
+      assert.deepEqual([next.to, ...(next.sends ?? [])], [state, ...commands]);
+    });
+  }
+}
+
+const padEvents = [["down", false], ["down", true], ["upShort", false], ["upLong", true], ["cancel", true]];
+const padRows = [
+  ["idle", ["starting", "StartLook"], ["stopping"], ["idle"], ["idle"], ["idle"]],
+  ["starting", ["starting"], ["starting"], ["idle"], ["idle", "EndFlash"], ["idle", "EndFlash"]],
+  ["stopping", ["stopping"], ["stopping"], ["idle", "StopLook"], ["idle", "StopLook"], ["idle"]],
+];
+for (const [from, ...cells] of padRows) {
+  for (const [index, [event, running]] of padEvents.entries()) {
+    const [state, command] = cells[index];
+    test(`Pad from ${from}, ${event}, running ${running}`, () => {
+      assert.deepEqual(padGesture(from, event, running), { state, command });
+    });
+  }
+}
+for (const [ms, event] of [[0, "upShort"], [349, "upShort"], [350, "upLong"], [500, "upLong"]]) {
+  test(`pointer up after ${ms} ms`, () => assert.equal(pressUp(ms), event));
 }
 
 // The names the engine takes, read from the generated engine-api.ts (from Rust): the variants of Command and Request.

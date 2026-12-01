@@ -1,17 +1,19 @@
 # Garage rig viewer
 
-| Start from the repository root | Open in Chrome |
+| Start from the repository root | Open in your browser |
 |---|---|
 | `node research/rig-viz/server.mjs` | [Open the garage](http://127.0.0.1:7477/) |
 
-Open **fable** or **gemini** in the source panel to use an installed APC simulation. Play a look on the desk, then select its name in **DMX source**. **Follow newest** switches to the desk that sent the latest frame.
+Choose **Open fable** or **Open gemini** in the source panel. The garage selects that desk. Start a look in the desk tab, then switch back to the garage. **Follow newest** switches to whichever desk sent the latest frame.
 
 | First look | On the APC desk |
 |---|---|
-| Fable | Choose **Example show**, press **AUTO**, then **Drop**. All four ceiling strips light up. |
+| Fable | Choose **Example show**, press **AUTO**, then **Drop**. The mover changes position and Plasma travels along all four ceiling strips. |
 | Gemini | Press **T1** to select the mover, then its red swatch. The mover changes colour in the garage. |
 
 The room's work lights stay on before the first frame. Closing the control desk holds its last universe values. The time beside the picture shows when the viewer last heard from that desk.
+
+If an older Fable tab freezes when you switch to the garage, reload the desk and start the look again. Reloading the desk resets its in-memory show. The updated Fable sender continues its DMX clock while Safari pauses drawing in the background tab.
 
 | View | Control |
 |---|---|
@@ -97,6 +99,7 @@ To patch another fixture, copy its licensed QXF under `fixtures/` and add a scen
 | Relay regression, isolated loopback ports | `node --test research/rig-viz/test/relay.test.mjs` |
 | Builder's per-channel Playwright captures, after repository npm dependencies are installed | `npx playwright test -c research/rig-viz/test/playwright.config.mjs` |
 | Live APC desks in Chrome, with the default relay running | `node research/rig-viz/test/desks.mjs` |
+| Sustained Fable playback with the garage in front, using private relays | `node research/rig-viz/test/desk-playback.mjs` runs Playwright WebKit and Chrome. Set `WEBKIT_EXECUTABLE_PATH` to use an existing WebKit runner. |
 | Optical shutter rates and long-pulse overlap | `node research/rig-viz/test/optical-cadence.mjs` |
 | Independent verification | [Verifier's report](VERIFY.md) |
 

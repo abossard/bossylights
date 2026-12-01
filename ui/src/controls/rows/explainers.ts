@@ -18,7 +18,7 @@ export const EXPLAINERS: Control[] = [
     does: "Starts or flashes a look in the explainer, so the command can be watched travelling to the lights",
     gestures: {
       press: "Starts the look in the explainer, on the way down, as a real pad does. On a running pad: it stops",
-      hold: "Down for more than 350 ms it was a flash: the look ends when the finger lifts",
+      hold: "At 350 ms or longer, lifting ends the look. Cancelling ends only a new flash",
       "double press": "Two presses: on, then off",
       drag: "Nothing. Lifting anywhere ends the press",
       keyboard: "Tab to it, Enter is a short press",

@@ -104,7 +104,6 @@ test("every control has its page: the element alone, a frame per situation and p
 
 // [control, frame, the control in the frame by role and name, the command shown]
 const presses = [
-  ["top.blackout", "alone", "button", "Blackout", "Blackout on: true"],
   ["top.live", "alone", "switch", "LIVE off", "SetLive on: true"],
   ["top.tap", "alone", "button", "Tap", "TapTempo"],
   ["top.tap", "learn", "button", "Tap", "StartLearn top.tap"],
@@ -171,9 +170,11 @@ test("Blackout: Space holds it, a short press latches it, the next one brings th
   await expect(sent(page, "alone")).toHaveText("Blackout on: false");
   await page.keyboard.press("Enter");
   await expect(button).toHaveText(/Blackout on/);
+  const commands = sent(page, "alone").locator(".c-command");
+  await expect(commands).toHaveText(["SetBlackoutLatch on: true", "Blackout on: false"]);
   await button.click();
   await expect(button).toHaveText("Blackout");
-  await expect(sent(page, "alone")).toHaveText("Blackout on: false");
+  await expect(commands).toHaveText(["SetBlackoutLatch on: false", "Blackout on: false"]);
 });
 
 // [control, the top of its range, what End sends]. A level is 0 to 100, a raw DMX channel 0 to 255 (DMX512).
@@ -232,6 +233,12 @@ const away = [
   ["Space comes up with the focus outside the frame", async (page: Page) => {
     await page.getByLabel("What works, what does not?").focus();
     await page.keyboard.up("Space");
+  }],
+  ["the page is hidden", async (page: Page) => {
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
   }],
   ["the window loses the focus", async (page: Page) => {
     await page.evaluate(() => window.dispatchEvent(new Event("blur")));

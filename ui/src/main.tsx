@@ -1,10 +1,11 @@
 import { For, onCleanup } from "solid-js";
 import { render } from "solid-js/web";
+import { PlaybackControls } from "./PlaybackControls";
 import { connectEngine, engineAddress } from "./engine";
 import { outputLines } from "./picture";
 import "./style.css";
 
-/** The status page until the approved screens: the connection, the engine and its outputs, nothing that changes them. */
+/** The playback controls and the engine that drives them. */
 function App() {
   const address = engineAddress();
   const engine = connectEngine(address);
@@ -16,6 +17,7 @@ function App() {
   };
   return (
     <main>
+      <PlaybackControls engine={engine} />
       <p class="status" data-status={engine.connection()} data-testid="status">
         {engine.connection()}
       </p>

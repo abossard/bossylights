@@ -20,8 +20,8 @@ export interface Use {
 const lamp = (ready: string): Use => ({ machine: "indicator", on: { press: ["press"] }, shows: { ready, on: "on", off: "off", offLive: "off" } });
 const INDICATOR = lamp("ready");
 
-/** Down, then up short or long: the grammar of the pad. A `Button` that listens to these is drawn as one that is held. A lost touch ends like a hold: no press. */
-const PAD_PRESS = { down: ["down"], upShort: ["upShort"], upLong: ["upLong"], lost: ["upLong"] } as const;
+/** Down, then up short or long: the grammar of the pad. A `Button` that listens to these is drawn as one that is held. A lost touch cancels the press. */
+const PAD_PRESS = { down: ["down"], upShort: ["upShort"], upLong: ["upLong"], lost: ["cancel"] } as const;
 const PAD_ON = { ...PAD_PRESS, release: ["release"] } as const;
 
 /** A control whose short press and hold mean two things: it reports down and up, never a press. */
@@ -46,7 +46,7 @@ export const USES: Record<string, Use> = {
   "top.blackout": {
     machine: "blackout",
     on: { ...PAD_PRESS, keyDown: ["spaceDown"], keyUp: ["spaceUp"] },
-    shows: { off: "off", flash: "held", held: "held", latched: "latched", latchedDown: "latched" },
+    shows: { idle: "off", space: "held" },
   },
   "top.tap": { machine: "tempo", on: { press: ["tap"] } },
   "top.tempo.source": { machine: "tempo", on: { press: ["back"] }, at: "tap", shows: { tap: "from Tap", feed: "from the feed", oneTap: "from the feed" } },

@@ -184,7 +184,7 @@ export const STATE_LOOKS: Record<string, Record<string, Sample>> = {
     "output lost": { label: "Output lost", sub: "DMX USB Pro" },
     "no engine": { label: "Engine not connected" },
   },
-  "top.blackout": { off: { on: false }, held: { on: true, label: "Blackout on", sub: "While held" }, latched: { on: true, label: "Blackout on" } },
+  "top.blackout": { off: { on: false }, held: { on: true, label: "Blackout on", sub: "While held" }, latched: { on: true, label: "Blackout on", variant: "latched" } },
   "top.redo": { "nothing to redo": { off: "Nothing to redo", sub: "" }, "has a step": {} },
   "top.learn": { off: { on: false }, pick: { on: true, sub: "Pick a control" }, wait: { on: true, sub: "Move a control on the hardware" } },
   "top.tempo.source": { "from Tap": {}, "from the feed": { label: "from VirtualDJ", colour: "plain", words: true } },

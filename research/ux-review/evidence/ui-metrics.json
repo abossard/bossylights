@@ -1,0 +1,4784 @@
+[
+  {
+    "label": "product-ui-disconnected-640x420",
+    "viewport": {
+      "vw": 640,
+      "vh": 420
+    },
+    "scroll": {
+      "w": 640,
+      "h": 420
+    },
+    "horizOverflow": false,
+    "vertOverflow": false,
+    "interactiveCount": 0,
+    "smallTargetsCount": 0,
+    "smallTargetsSample": [],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [],
+    "focusableNoLabelCount": 0
+  },
+  {
+    "label": "product-ui-other-version-640x420",
+    "viewport": {
+      "vw": 640,
+      "vh": 420
+    },
+    "scroll": {
+      "w": 640,
+      "h": 420
+    },
+    "horizOverflow": false,
+    "vertOverflow": false,
+    "interactiveCount": 0,
+    "smallTargetsCount": 0,
+    "smallTargetsSample": [],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [],
+    "focusableNoLabelCount": 0
+  },
+  {
+    "label": "catalog-index-1280x800",
+    "viewport": {
+      "vw": 1280,
+      "vh": 800
+    },
+    "scroll": {
+      "w": 1280,
+      "h": 800
+    },
+    "horizOverflow": false,
+    "vertOverflow": false,
+    "interactiveCount": 255,
+    "smallTargetsCount": 249,
+    "smallTargetsSample": [
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Storyboard catalog",
+        "w": 266,
+        "h": 26
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Button1105",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Pad35",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Fader145",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "XY35",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Picker455",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Field255",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Status5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Item195",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Block55",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Handle45",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Preview5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Trouble chipchangeTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "TapTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Tempo sourceTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "BlackoutchangeTop bar4",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "UndochangeTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Cancel LearnremoveTop bar1",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "RedoTop bar",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "New show fileTop bar",
+        "w": 266,
+        "h": 32
+      }
+    ],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [],
+    "focusableNoLabelCount": 1
+  },
+  {
+    "label": "catalog-#/kit/Pad",
+    "viewport": {
+      "vw": 1280,
+      "vh": 800
+    },
+    "scroll": {
+      "w": 1280,
+      "h": 800
+    },
+    "horizOverflow": false,
+    "vertOverflow": false,
+    "interactiveCount": 259,
+    "smallTargetsCount": 241,
+    "smallTargetsSample": [
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Storyboard catalog",
+        "w": 266,
+        "h": 26
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Button1105",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Pad35",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Fader145",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "XY35",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Picker455",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Field255",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Status5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Item195",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Block55",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Handle45",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Preview5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Trouble chipchangeTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "TapTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Tempo sourceTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "BlackoutchangeTop bar4",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "UndochangeTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Cancel LearnremoveTop bar1",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "RedoTop bar",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "New show fileTop bar",
+        "w": 266,
+        "h": 32
+      }
+    ],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [],
+    "focusableNoLabelCount": 2
+  },
+  {
+    "label": "catalog-#/kit/Fader",
+    "viewport": {
+      "vw": 1280,
+      "vh": 800
+    },
+    "scroll": {
+      "w": 1280,
+      "h": 800
+    },
+    "horizOverflow": false,
+    "vertOverflow": false,
+    "interactiveCount": 266,
+    "smallTargetsCount": 252,
+    "smallTargetsSample": [
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Storyboard catalog",
+        "w": 266,
+        "h": 26
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Button1105",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Pad35",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Fader145",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "XY35",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Picker455",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Field255",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Status5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Item195",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Block55",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Handle45",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Preview5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Trouble chipchangeTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "TapTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Tempo sourceTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "BlackoutchangeTop bar4",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "UndochangeTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Cancel LearnremoveTop bar1",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "RedoTop bar",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "New show fileTop bar",
+        "w": 266,
+        "h": 32
+      }
+    ],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [],
+    "focusableNoLabelCount": 2
+  },
+  {
+    "label": "catalog-#/kit/Picker",
+    "viewport": {
+      "vw": 1280,
+      "vh": 800
+    },
+    "scroll": {
+      "w": 1280,
+      "h": 800
+    },
+    "horizOverflow": false,
+    "vertOverflow": false,
+    "interactiveCount": 355,
+    "smallTargetsCount": 285,
+    "smallTargetsSample": [
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Storyboard catalog",
+        "w": 266,
+        "h": 26
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Button1105",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Pad35",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Fader145",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "XY35",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Picker455",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Field255",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Status5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Item195",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Block55",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Handle45",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Preview5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Trouble chipchangeTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "TapTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Tempo sourceTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "BlackoutchangeTop bar4",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "UndochangeTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Cancel LearnremoveTop bar1",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "RedoTop bar",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "New show fileTop bar",
+        "w": 266,
+        "h": 32
+      }
+    ],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [],
+    "focusableNoLabelCount": 2
+  },
+  {
+    "label": "catalog-#/kit/Button",
+    "viewport": {
+      "vw": 1280,
+      "vh": 800
+    },
+    "scroll": {
+      "w": 1280,
+      "h": 800
+    },
+    "horizOverflow": false,
+    "vertOverflow": false,
+    "interactiveCount": 415,
+    "smallTargetsCount": 350,
+    "smallTargetsSample": [
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Storyboard catalog",
+        "w": 266,
+        "h": 26
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Button1105",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Pad35",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Fader145",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "XY35",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Picker455",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Field255",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Status5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Item195",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Block55",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Handle45",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Preview5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Trouble chipchangeTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "TapTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Tempo sourceTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "BlackoutchangeTop bar4",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "UndochangeTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Cancel LearnremoveTop bar1",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "RedoTop bar",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "New show fileTop bar",
+        "w": 266,
+        "h": 32
+      }
+    ],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [],
+    "focusableNoLabelCount": 2
+  },
+  {
+    "label": "catalog-#/top.live",
+    "viewport": {
+      "vw": 1280,
+      "vh": 800
+    },
+    "scroll": {
+      "w": 1280,
+      "h": 800
+    },
+    "horizOverflow": false,
+    "vertOverflow": false,
+    "interactiveCount": 265,
+    "smallTargetsCount": 239,
+    "smallTargetsSample": [
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Storyboard catalog",
+        "w": 266,
+        "h": 26
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Button1105",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Pad35",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Fader145",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "XY35",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Picker455",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Field255",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Status5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Item195",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Block55",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Handle45",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Preview5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Trouble chipchangeTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "TapTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Tempo sourceTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "BlackoutchangeTop bar4",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "UndochangeTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Cancel LearnremoveTop bar1",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "RedoTop bar",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "New show fileTop bar",
+        "w": 266,
+        "h": 32
+      }
+    ],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [],
+    "focusableNoLabelCount": 2
+  },
+  {
+    "label": "catalog-#/top.blackout",
+    "viewport": {
+      "vw": 1280,
+      "vh": 800
+    },
+    "scroll": {
+      "w": 1280,
+      "h": 800
+    },
+    "horizOverflow": false,
+    "vertOverflow": false,
+    "interactiveCount": 266,
+    "smallTargetsCount": 239,
+    "smallTargetsSample": [
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Storyboard catalog",
+        "w": 266,
+        "h": 26
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Button1105",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Pad35",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Fader145",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "XY35",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Picker455",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Field255",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Status5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Item195",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Block55",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Handle45",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Preview5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Trouble chipchangeTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "TapTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Tempo sourceTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "BlackoutchangeTop bar4",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "UndochangeTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Cancel LearnremoveTop bar1",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "RedoTop bar",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "New show fileTop bar",
+        "w": 266,
+        "h": 32
+      }
+    ],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [],
+    "focusableNoLabelCount": 2
+  },
+  {
+    "label": "catalog-#/top.now-strip",
+    "viewport": {
+      "vw": 1280,
+      "vh": 800
+    },
+    "scroll": {
+      "w": 1280,
+      "h": 800
+    },
+    "horizOverflow": false,
+    "vertOverflow": false,
+    "interactiveCount": 268,
+    "smallTargetsCount": 239,
+    "smallTargetsSample": [
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Storyboard catalog",
+        "w": 266,
+        "h": 26
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Button1105",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Pad35",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Fader145",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "XY35",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Picker455",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Field255",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Status5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Item195",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Block55",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Handle45",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Preview5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Trouble chipchangeTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "TapTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Tempo sourceTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "BlackoutchangeTop bar4",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "UndochangeTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Cancel LearnremoveTop bar1",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "RedoTop bar",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "New show fileTop bar",
+        "w": 266,
+        "h": 32
+      }
+    ],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [],
+    "focusableNoLabelCount": 2
+  },
+  {
+    "label": "catalog-#/looks.step.dimmer",
+    "viewport": {
+      "vw": 1280,
+      "vh": 800
+    },
+    "scroll": {
+      "w": 1280,
+      "h": 800
+    },
+    "horizOverflow": false,
+    "vertOverflow": false,
+    "interactiveCount": 262,
+    "smallTargetsCount": 239,
+    "smallTargetsSample": [
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Storyboard catalog",
+        "w": 266,
+        "h": 26
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Button1105",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Pad35",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Fader145",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "XY35",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Picker455",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Field255",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Status5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Item195",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Block55",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Handle45",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Preview5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Trouble chipchangeTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "TapTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Tempo sourceTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "BlackoutchangeTop bar4",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "UndochangeTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Cancel LearnremoveTop bar1",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "RedoTop bar",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "New show fileTop bar",
+        "w": 266,
+        "h": 32
+      }
+    ],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [],
+    "focusableNoLabelCount": 2
+  },
+  {
+    "label": "catalog-#/looks.step.gobo",
+    "viewport": {
+      "vw": 1280,
+      "vh": 800
+    },
+    "scroll": {
+      "w": 1280,
+      "h": 800
+    },
+    "horizOverflow": false,
+    "vertOverflow": false,
+    "interactiveCount": 301,
+    "smallTargetsCount": 239,
+    "smallTargetsSample": [
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Storyboard catalog",
+        "w": 266,
+        "h": 26
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Button1105",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Pad35",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Fader145",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "XY35",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Picker455",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Field255",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Status5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Item195",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Block55",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Handle45",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Preview5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Trouble chipchangeTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "TapTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Tempo sourceTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "BlackoutchangeTop bar4",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "UndochangeTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Cancel LearnremoveTop bar1",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "RedoTop bar",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "New show fileTop bar",
+        "w": 266,
+        "h": 32
+      }
+    ],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [],
+    "focusableNoLabelCount": 2
+  },
+  {
+    "label": "catalog-#/dmx.who-wins.brightness",
+    "viewport": {
+      "vw": 1280,
+      "vh": 800
+    },
+    "scroll": {
+      "w": 1280,
+      "h": 800
+    },
+    "horizOverflow": false,
+    "vertOverflow": false,
+    "interactiveCount": 281,
+    "smallTargetsCount": 271,
+    "smallTargetsSample": [
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Storyboard catalog",
+        "w": 266,
+        "h": 26
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Button1105",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Pad35",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Fader145",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "XY35",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Picker455",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Field255",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Status5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Item195",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Block55",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Handle45",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Preview5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Trouble chipchangeTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "TapTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Tempo sourceTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "BlackoutchangeTop bar4",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "UndochangeTop bar5",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "Cancel LearnremoveTop bar1",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "RedoTop bar",
+        "w": 266,
+        "h": 32
+      },
+      {
+        "tag": "a",
+        "role": "",
+        "text": "New show fileTop bar",
+        "w": 266,
+        "h": 32
+      }
+    ],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [],
+    "focusableNoLabelCount": 2
+  },
+  {
+    "label": "mockup-console-1280x800",
+    "viewport": {
+      "vw": 1280,
+      "vh": 800
+    },
+    "scroll": {
+      "w": 1407,
+      "h": 800
+    },
+    "horizOverflow": true,
+    "vertOverflow": false,
+    "interactiveCount": 72,
+    "smallTargetsCount": 8,
+    "smallTargetsSample": [
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Friday at the Garage",
+        "w": 138,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "DJ link",
+        "w": 72,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Recording",
+        "w": 91,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Autopilot",
+        "w": 85,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Lock",
+        "w": 63,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Tap",
+        "w": 49,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Learn",
+        "w": 70,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Review this screen",
+        "w": 157,
+        "h": 36
+      }
+    ],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [
+      {
+        "label": "Autopilot style",
+        "w": 204,
+        "h": 44
+      }
+    ],
+    "focusableNoLabelCount": 0
+  },
+  {
+    "label": "mockup-songs-1280x800",
+    "viewport": {
+      "vw": 1280,
+      "vh": 800
+    },
+    "scroll": {
+      "w": 1407,
+      "h": 800
+    },
+    "horizOverflow": true,
+    "vertOverflow": false,
+    "interactiveCount": 90,
+    "smallTargetsCount": 34,
+    "smallTargetsSample": [
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Friday at the Garage",
+        "w": 138,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "DJ link",
+        "w": 72,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Recording",
+        "w": 91,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Autopilot",
+        "w": 85,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Lock",
+        "w": 63,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Tap",
+        "w": 49,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Learn",
+        "w": 70,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Review this screen",
+        "w": 157,
+        "h": 36
+      },
+      {
+        "tag": "input",
+        "role": "",
+        "text": "Search songs",
+        "w": 264,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Has a show",
+        "w": 78,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "No show yet",
+        "w": 82,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Has recordings",
+        "w": 97,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Needs review",
+        "w": 89,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Deck 1",
+        "w": 55,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Deck 2",
+        "w": 58,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Timecode",
+        "w": 75,
+        "h": 40
+      },
+      {
+        "tag": "span",
+        "role": "slider",
+        "text": "Edge between Intro and Build-up, at 4:00",
+        "w": 14,
+        "h": 56
+      },
+      {
+        "tag": "span",
+        "role": "slider",
+        "text": "Edge between Build-up and Drop, at 9:00",
+        "w": 14,
+        "h": 56
+      },
+      {
+        "tag": "span",
+        "role": "slider",
+        "text": "Edge between Drop and Break, at 13:00",
+        "w": 14,
+        "h": 56
+      },
+      {
+        "tag": "span",
+        "role": "slider",
+        "text": "Edge between Break and Drop, at 16:00",
+        "w": 14,
+        "h": 56
+      }
+    ],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [],
+    "focusableNoLabelCount": 0
+  },
+  {
+    "label": "mockup-looks-1280x800",
+    "viewport": {
+      "vw": 1280,
+      "vh": 800
+    },
+    "scroll": {
+      "w": 1407,
+      "h": 800
+    },
+    "horizOverflow": true,
+    "vertOverflow": false,
+    "interactiveCount": 154,
+    "smallTargetsCount": 64,
+    "smallTargetsSample": [
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Friday at the Garage",
+        "w": 138,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "DJ link",
+        "w": 72,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Recording",
+        "w": 91,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Autopilot",
+        "w": 85,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Lock",
+        "w": 63,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Tap",
+        "w": 49,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Learn",
+        "w": 70,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Review this screen",
+        "w": 157,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Looks",
+        "w": 63,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Autopilot",
+        "w": 87,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Widen",
+        "w": 66,
+        "h": 36
+      },
+      {
+        "tag": "input",
+        "role": "",
+        "text": "Search the library",
+        "w": 280,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "All",
+        "w": 69,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Step",
+        "w": 69,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Sequence",
+        "w": 69,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Pattern",
+        "w": 69,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "chases2",
+        "w": 208,
+        "h": 43
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Rename chases",
+        "w": 36,
+        "h": 43
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Delete chases. Its looks stay in the lib",
+        "w": 36,
+        "h": 43
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "colours6",
+        "w": 208,
+        "h": 43
+      }
+    ],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [
+      {
+        "label": "Add to a group",
+        "w": 119,
+        "h": 34
+      },
+      {
+        "label": "Add an item to the sequence",
+        "w": 140,
+        "h": 32
+      }
+    ],
+    "focusableNoLabelCount": 0
+  },
+  {
+    "label": "mockup-looks-autopilot-1280x800",
+    "viewport": {
+      "vw": 1280,
+      "vh": 800
+    },
+    "scroll": {
+      "w": 1407,
+      "h": 800
+    },
+    "horizOverflow": true,
+    "vertOverflow": false,
+    "interactiveCount": 154,
+    "smallTargetsCount": 64,
+    "smallTargetsSample": [
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Friday at the Garage",
+        "w": 138,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "DJ link",
+        "w": 72,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Recording",
+        "w": 91,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Autopilot",
+        "w": 85,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Lock",
+        "w": 63,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Tap",
+        "w": 49,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Learn",
+        "w": 70,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Review this screen",
+        "w": 157,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Looks",
+        "w": 63,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Autopilot",
+        "w": 87,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Widen",
+        "w": 66,
+        "h": 36
+      },
+      {
+        "tag": "input",
+        "role": "",
+        "text": "Search the library",
+        "w": 280,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "All",
+        "w": 69,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Step",
+        "w": 69,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Sequence",
+        "w": 69,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Pattern",
+        "w": 69,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "chases2",
+        "w": 208,
+        "h": 43
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Rename chases",
+        "w": 36,
+        "h": 43
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Delete chases. Its looks stay in the lib",
+        "w": 36,
+        "h": 43
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "colours6",
+        "w": 208,
+        "h": 43
+      }
+    ],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [
+      {
+        "label": "Add to a group",
+        "w": 119,
+        "h": 34
+      },
+      {
+        "label": "Add an item to the sequence",
+        "w": 140,
+        "h": 32
+      }
+    ],
+    "focusableNoLabelCount": 0
+  },
+  {
+    "label": "mockup-patch-1280x800",
+    "viewport": {
+      "vw": 1280,
+      "vh": 800
+    },
+    "scroll": {
+      "w": 1407,
+      "h": 800
+    },
+    "horizOverflow": true,
+    "vertOverflow": false,
+    "interactiveCount": 98,
+    "smallTargetsCount": 60,
+    "smallTargetsSample": [
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Friday at the Garage",
+        "w": 138,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "DJ link",
+        "w": 72,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Recording",
+        "w": 91,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Autopilot",
+        "w": 85,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Lock",
+        "w": 63,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Tap",
+        "w": 49,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Learn",
+        "w": 70,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Review this screen",
+        "w": 157,
+        "h": 36
+      },
+      {
+        "tag": "input",
+        "role": "",
+        "text": "Search universes",
+        "w": 230,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Mover L1",
+        "w": 320,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Mover L2",
+        "w": 320,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Laser",
+        "w": 200,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Mover R1",
+        "w": 320,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Mover R2",
+        "w": 320,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "PAR 1",
+        "w": 140,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "PAR 2",
+        "w": 140,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "PAR 3",
+        "w": 140,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "PAR 4",
+        "w": 140,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "PAR 5",
+        "w": 80,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "PAR 5, 93 to 99. Drag or use arrow keys ",
+        "w": 60,
+        "h": 22
+      }
+    ],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [
+      {
+        "label": "Mode of the light",
+        "w": 300,
+        "h": 32
+      },
+      {
+        "label": "Group of the light",
+        "w": 300,
+        "h": 32
+      }
+    ],
+    "focusableNoLabelCount": 0
+  },
+  {
+    "label": "mockup-patch-add-1280x800",
+    "viewport": {
+      "vw": 1280,
+      "vh": 800
+    },
+    "scroll": {
+      "w": 1407,
+      "h": 800
+    },
+    "horizOverflow": true,
+    "vertOverflow": false,
+    "interactiveCount": 99,
+    "smallTargetsCount": 58,
+    "smallTargetsSample": [
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Friday at the Garage",
+        "w": 138,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "DJ link",
+        "w": 72,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Recording",
+        "w": 91,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Autopilot",
+        "w": 85,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Lock",
+        "w": 63,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Tap",
+        "w": 49,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Learn",
+        "w": 70,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Review this screen",
+        "w": 157,
+        "h": 36
+      },
+      {
+        "tag": "input",
+        "role": "",
+        "text": "Search universes",
+        "w": 230,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Mover L1",
+        "w": 320,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Mover L2",
+        "w": 320,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Laser",
+        "w": 200,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Mover R1",
+        "w": 320,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Mover R2",
+        "w": 320,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "PAR 1",
+        "w": 140,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "PAR 2",
+        "w": 140,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "PAR 3",
+        "w": 140,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "PAR 4",
+        "w": 140,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "PAR 5",
+        "w": 80,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "PAR 5, 93 to 99. Drag or use arrow keys ",
+        "w": 60,
+        "h": 22
+      }
+    ],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [],
+    "focusableNoLabelCount": 0
+  },
+  {
+    "label": "mockup-dmx-1280x800",
+    "viewport": {
+      "vw": 1280,
+      "vh": 800
+    },
+    "scroll": {
+      "w": 1407,
+      "h": 800
+    },
+    "horizOverflow": true,
+    "vertOverflow": false,
+    "interactiveCount": 566,
+    "smallTargetsCount": 20,
+    "smallTargetsSample": [
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Friday at the Garage",
+        "w": 138,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "DJ link",
+        "w": 72,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Recording",
+        "w": 91,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Autopilot",
+        "w": 85,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Lock",
+        "w": 63,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Tap",
+        "w": 49,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Learn",
+        "w": 70,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Review this screen",
+        "w": 157,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Release",
+        "w": 78,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Release",
+        "w": 78,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Release",
+        "w": 78,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Universe 1",
+        "w": 78,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Universe 2",
+        "w": 78,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Universe 5",
+        "w": 78,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Latest",
+        "w": 51,
+        "h": 30
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Highest",
+        "w": 59,
+        "h": 30
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "On Release",
+        "w": 79,
+        "h": 30
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "When the pad stops",
+        "w": 124,
+        "h": 30
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Fall back",
+        "w": 65,
+        "h": 30
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Stay",
+        "w": 41,
+        "h": 30
+      }
+    ],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [],
+    "focusableNoLabelCount": 0
+  },
+  {
+    "label": "mockup-inout-1280x800",
+    "viewport": {
+      "vw": 1280,
+      "vh": 800
+    },
+    "scroll": {
+      "w": 1407,
+      "h": 800
+    },
+    "horizOverflow": true,
+    "vertOverflow": false,
+    "interactiveCount": 46,
+    "smallTargetsCount": 10,
+    "smallTargetsSample": [
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Friday at the Garage",
+        "w": 138,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "DJ link",
+        "w": 72,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Recording",
+        "w": 91,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Autopilot",
+        "w": 85,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Lock",
+        "w": 63,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Tap",
+        "w": 49,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Learn",
+        "w": 70,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Review this screen",
+        "w": 157,
+        "h": 36
+      },
+      {
+        "tag": "select",
+        "role": "",
+        "text": "Built-in inputUSB audio interfaceLoopbac",
+        "w": 401,
+        "h": 32
+      },
+      {
+        "tag": "input",
+        "role": "",
+        "text": "OSC port",
+        "w": 172,
+        "h": 38
+      }
+    ],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [
+      {
+        "label": "Audio input",
+        "w": 401,
+        "h": 32
+      }
+    ],
+    "focusableNoLabelCount": 0
+  },
+  {
+    "label": "mockup-console-1024x768",
+    "viewport": {
+      "vw": 1024,
+      "vh": 768
+    },
+    "scroll": {
+      "w": 1105,
+      "h": 768
+    },
+    "horizOverflow": true,
+    "vertOverflow": false,
+    "interactiveCount": 72,
+    "smallTargetsCount": 7,
+    "smallTargetsSample": [
+      {
+        "tag": "button",
+        "role": "",
+        "text": "DJ link",
+        "w": 72,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Recording",
+        "w": 91,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Autopilot",
+        "w": 85,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Lock",
+        "w": 63,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Tap",
+        "w": 49,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Learn",
+        "w": 70,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Review this screen",
+        "w": 157,
+        "h": 36
+      }
+    ],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [
+      {
+        "label": "Autopilot style",
+        "w": 96,
+        "h": 44
+      }
+    ],
+    "focusableNoLabelCount": 0
+  },
+  {
+    "label": "mockup-songs-1024x768",
+    "viewport": {
+      "vw": 1024,
+      "vh": 768
+    },
+    "scroll": {
+      "w": 1105,
+      "h": 768
+    },
+    "horizOverflow": true,
+    "vertOverflow": false,
+    "interactiveCount": 90,
+    "smallTargetsCount": 33,
+    "smallTargetsSample": [
+      {
+        "tag": "button",
+        "role": "",
+        "text": "DJ link",
+        "w": 72,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Recording",
+        "w": 91,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Autopilot",
+        "w": 85,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Lock",
+        "w": 63,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Tap",
+        "w": 49,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Learn",
+        "w": 70,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Review this screen",
+        "w": 157,
+        "h": 36
+      },
+      {
+        "tag": "input",
+        "role": "",
+        "text": "Search songs",
+        "w": 210,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Has a show",
+        "w": 78,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "No show yet",
+        "w": 82,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Has recordings",
+        "w": 97,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Needs review",
+        "w": 89,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Deck 1",
+        "w": 55,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Deck 2",
+        "w": 58,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Timecode",
+        "w": 75,
+        "h": 40
+      },
+      {
+        "tag": "span",
+        "role": "slider",
+        "text": "Edge between Intro and Build-up, at 4:00",
+        "w": 14,
+        "h": 56
+      },
+      {
+        "tag": "span",
+        "role": "slider",
+        "text": "Edge between Build-up and Drop, at 9:00",
+        "w": 14,
+        "h": 56
+      },
+      {
+        "tag": "span",
+        "role": "slider",
+        "text": "Edge between Drop and Break, at 13:00",
+        "w": 14,
+        "h": 56
+      },
+      {
+        "tag": "span",
+        "role": "slider",
+        "text": "Edge between Break and Drop, at 16:00",
+        "w": 14,
+        "h": 56
+      },
+      {
+        "tag": "span",
+        "role": "slider",
+        "text": "Edge between Drop and Outro, at 20:00",
+        "w": 14,
+        "h": 56
+      }
+    ],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [],
+    "focusableNoLabelCount": 0
+  },
+  {
+    "label": "mockup-looks-1024x768",
+    "viewport": {
+      "vw": 1024,
+      "vh": 768
+    },
+    "scroll": {
+      "w": 1105,
+      "h": 768
+    },
+    "horizOverflow": true,
+    "vertOverflow": false,
+    "interactiveCount": 154,
+    "smallTargetsCount": 63,
+    "smallTargetsSample": [
+      {
+        "tag": "button",
+        "role": "",
+        "text": "DJ link",
+        "w": 72,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Recording",
+        "w": 91,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Autopilot",
+        "w": 85,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Lock",
+        "w": 63,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Tap",
+        "w": 49,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Learn",
+        "w": 70,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Review this screen",
+        "w": 157,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Looks",
+        "w": 63,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Autopilot",
+        "w": 87,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Widen",
+        "w": 66,
+        "h": 36
+      },
+      {
+        "tag": "input",
+        "role": "",
+        "text": "Search the library",
+        "w": 228,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "All",
+        "w": 50,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Step",
+        "w": 50,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Sequence",
+        "w": 68,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Pattern",
+        "w": 55,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "chases2",
+        "w": 156,
+        "h": 43
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Rename chases",
+        "w": 36,
+        "h": 43
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Delete chases. Its looks stay in the lib",
+        "w": 36,
+        "h": 43
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "colours6",
+        "w": 156,
+        "h": 43
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Rename colours",
+        "w": 36,
+        "h": 43
+      }
+    ],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [
+      {
+        "label": "Add to a group",
+        "w": 119,
+        "h": 34
+      },
+      {
+        "label": "Add an item to the sequence",
+        "w": 140,
+        "h": 32
+      }
+    ],
+    "focusableNoLabelCount": 0
+  },
+  {
+    "label": "mockup-patch-1024x768",
+    "viewport": {
+      "vw": 1024,
+      "vh": 768
+    },
+    "scroll": {
+      "w": 1105,
+      "h": 768
+    },
+    "horizOverflow": true,
+    "vertOverflow": false,
+    "interactiveCount": 98,
+    "smallTargetsCount": 59,
+    "smallTargetsSample": [
+      {
+        "tag": "button",
+        "role": "",
+        "text": "DJ link",
+        "w": 72,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Recording",
+        "w": 91,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Autopilot",
+        "w": 85,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Lock",
+        "w": 63,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Tap",
+        "w": 49,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Learn",
+        "w": 70,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Review this screen",
+        "w": 157,
+        "h": 36
+      },
+      {
+        "tag": "input",
+        "role": "",
+        "text": "Search universes",
+        "w": 230,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Mover L1",
+        "w": 196,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Mover L2",
+        "w": 196,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Laser",
+        "w": 122,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Mover R1",
+        "w": 196,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Mover R2",
+        "w": 196,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "PAR 1",
+        "w": 86,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "PAR 2",
+        "w": 86,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "PAR 3",
+        "w": 86,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "PAR 4",
+        "w": 86,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "PAR 5",
+        "w": 49,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "PAR 5, 93 to 99. Drag or use arrow keys ",
+        "w": 37,
+        "h": 22
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "PAR 6",
+        "w": 86,
+        "h": 22
+      }
+    ],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [
+      {
+        "label": "Mode of the light",
+        "w": 300,
+        "h": 32
+      },
+      {
+        "label": "Group of the light",
+        "w": 300,
+        "h": 32
+      }
+    ],
+    "focusableNoLabelCount": 0
+  },
+  {
+    "label": "mockup-dmx-1024x768",
+    "viewport": {
+      "vw": 1024,
+      "vh": 768
+    },
+    "scroll": {
+      "w": 1105,
+      "h": 768
+    },
+    "horizOverflow": true,
+    "vertOverflow": false,
+    "interactiveCount": 566,
+    "smallTargetsCount": 19,
+    "smallTargetsSample": [
+      {
+        "tag": "button",
+        "role": "",
+        "text": "DJ link",
+        "w": 72,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Recording",
+        "w": 91,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Autopilot",
+        "w": 85,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Lock",
+        "w": 63,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Tap",
+        "w": 49,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Learn",
+        "w": 70,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Review this screen",
+        "w": 157,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Release",
+        "w": 78,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Release",
+        "w": 78,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Release",
+        "w": 78,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Universe 1",
+        "w": 78,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Universe 2",
+        "w": 78,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Universe 5",
+        "w": 78,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Latest",
+        "w": 51,
+        "h": 30
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Highest",
+        "w": 59,
+        "h": 30
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "On Release",
+        "w": 79,
+        "h": 30
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "When the pad stops",
+        "w": 124,
+        "h": 30
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Fall back",
+        "w": 65,
+        "h": 30
+      },
+      {
+        "tag": "button",
+        "role": "radio",
+        "text": "Stay",
+        "w": 41,
+        "h": 30
+      }
+    ],
+    "smallTextCount": 1,
+    "smallTextSample": [
+      {
+        "text": "Frames per second",
+        "fontSize": 0,
+        "tag": "th"
+      }
+    ],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [],
+    "focusableNoLabelCount": 0
+  },
+  {
+    "label": "mockup-inout-1024x768",
+    "viewport": {
+      "vw": 1024,
+      "vh": 768
+    },
+    "scroll": {
+      "w": 1105,
+      "h": 768
+    },
+    "horizOverflow": true,
+    "vertOverflow": false,
+    "interactiveCount": 46,
+    "smallTargetsCount": 9,
+    "smallTargetsSample": [
+      {
+        "tag": "button",
+        "role": "",
+        "text": "DJ link",
+        "w": 72,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Recording",
+        "w": 91,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Autopilot",
+        "w": 85,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Lock",
+        "w": 63,
+        "h": 40
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Tap",
+        "w": 49,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Learn",
+        "w": 70,
+        "h": 36
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Review this screen",
+        "w": 157,
+        "h": 36
+      },
+      {
+        "tag": "select",
+        "role": "",
+        "text": "Built-in inputUSB audio interfaceLoopbac",
+        "w": 321,
+        "h": 32
+      },
+      {
+        "tag": "input",
+        "role": "",
+        "text": "OSC port",
+        "w": 172,
+        "h": 38
+      }
+    ],
+    "smallTextCount": 0,
+    "smallTextSample": [],
+    "lowContrastCount": 0,
+    "lowContrastSample": [],
+    "nativeSelects": [
+      {
+        "label": "Audio input",
+        "w": 321,
+        "h": 32
+      }
+    ],
+    "focusableNoLabelCount": 0
+  },
+  {
+    "label": "apc-gemini-stage-boot",
+    "viewport": {
+      "vw": 1280,
+      "vh": 800
+    },
+    "scroll": {
+      "w": 1280,
+      "h": 1116
+    },
+    "horizOverflow": false,
+    "vertOverflow": true,
+    "interactiveCount": 108,
+    "smallTargetsCount": 100,
+    "smallTargetsSample": [
+      {
+        "tag": "button",
+        "role": "",
+        "text": "LIVE",
+        "w": 49,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Play",
+        "w": 43,
+        "h": 26
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Blackout",
+        "w": 71,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Undo",
+        "w": 52,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Connect APC Mini MK2",
+        "w": 161,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "3D Viz: Off",
+        "w": 94,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Vision: Normal",
+        "w": 101,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "1 Lock fixture",
+        "w": 98,
+        "h": 24
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "2 Tune + Catch",
+        "w": 105,
+        "h": 24
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "3 Save setup",
+        "w": 93,
+        "h": 24
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "4 Build look",
+        "w": 88,
+        "h": 24
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "5 Manage look",
+        "w": 103,
+        "h": 24
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "6 Beat & timeline",
+        "w": 117,
+        "h": 24
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "7 Run Go / Back",
+        "w": 112,
+        "h": 24
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "1 Intro8bt",
+        "w": 57,
+        "h": 42
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "2 Build16bt",
+        "w": 57,
+        "h": 42
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "3 Drop32bt",
+        "w": 57,
+        "h": 42
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "4 Break16bt",
+        "w": 57,
+        "h": 42
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "5 Outro16bt",
+        "w": 57,
+        "h": 42
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "6 Lift16bt",
+        "w": 57,
+        "h": 42
+      }
+    ],
+    "smallTextCount": 256,
+    "smallTextSample": [
+      {
+        "text": "BPM",
+        "fontSize": 11,
+        "tag": "span"
+      },
+      {
+        "text": "1 Lock fixture",
+        "fontSize": 12,
+        "tag": "button"
+      },
+      {
+        "text": "2 Tune + Catch",
+        "fontSize": 12,
+        "tag": "button"
+      },
+      {
+        "text": "3 Save setup",
+        "fontSize": 12,
+        "tag": "button"
+      },
+      {
+        "text": "4 Build look",
+        "fontSize": 12,
+        "tag": "button"
+      },
+      {
+        "text": "5 Manage look",
+        "fontSize": 12,
+        "tag": "button"
+      },
+      {
+        "text": "6 Beat & timeline",
+        "fontSize": 12,
+        "tag": "button"
+      },
+      {
+        "text": "7 Run Go / Back",
+        "fontSize": 12,
+        "tag": "button"
+      },
+      {
+        "text": "1 Intro",
+        "fontSize": 10.5,
+        "tag": "span"
+      },
+      {
+        "text": "8bt",
+        "fontSize": 8.5,
+        "tag": "span"
+      },
+      {
+        "text": "2 Build",
+        "fontSize": 10.5,
+        "tag": "span"
+      },
+      {
+        "text": "16bt",
+        "fontSize": 8.5,
+        "tag": "span"
+      },
+      {
+        "text": "3 Drop",
+        "fontSize": 10.5,
+        "tag": "span"
+      },
+      {
+        "text": "32bt",
+        "fontSize": 8.5,
+        "tag": "span"
+      },
+      {
+        "text": "4 Break",
+        "fontSize": 10.5,
+        "tag": "span"
+      },
+      {
+        "text": "16bt",
+        "fontSize": 8.5,
+        "tag": "span"
+      },
+      {
+        "text": "5 Outro",
+        "fontSize": 10.5,
+        "tag": "span"
+      },
+      {
+        "text": "16bt",
+        "fontSize": 8.5,
+        "tag": "span"
+      },
+      {
+        "text": "6 Lift",
+        "fontSize": 10.5,
+        "tag": "span"
+      },
+      {
+        "text": "16bt",
+        "fontSize": 8.5,
+        "tag": "span"
+      }
+    ],
+    "lowContrastCount": 4,
+    "lowContrastSample": [
+      {
+        "text": "LIVE",
+        "ratio": 3.82,
+        "required": 4.5,
+        "fg": "rgb(255, 74, 61)",
+        "bg": "rgb(54,50,44)",
+        "fontSize": 13
+      },
+      {
+        "text": "Blackout",
+        "ratio": 3.82,
+        "required": 4.5,
+        "fg": "rgb(255, 74, 61)",
+        "bg": "rgb(54,50,44)",
+        "fontSize": 13
+      },
+      {
+        "text": "1 Intro",
+        "ratio": 2.59,
+        "required": 4.5,
+        "fg": "rgb(255, 255, 255)",
+        "bg": "rgb(0,169,255)",
+        "fontSize": 10.5
+      },
+      {
+        "text": "8bt",
+        "ratio": 2.59,
+        "required": 4.5,
+        "fg": "rgb(255, 255, 255)",
+        "bg": "rgb(0,169,255)",
+        "fontSize": 8.5
+      }
+    ],
+    "nativeSelects": [],
+    "focusableNoLabelCount": 12
+  },
+  {
+    "label": "apc-gemini-mover-lens",
+    "viewport": {
+      "vw": 1280,
+      "vh": 800
+    },
+    "scroll": {
+      "w": 1280,
+      "h": 1152
+    },
+    "horizOverflow": false,
+    "vertOverflow": true,
+    "interactiveCount": 107,
+    "smallTargetsCount": 99,
+    "smallTargetsSample": [
+      {
+        "tag": "button",
+        "role": "",
+        "text": "LIVE",
+        "w": 49,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Play",
+        "w": 43,
+        "h": 26
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Blackout",
+        "w": 71,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Undo",
+        "w": 52,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Connect APC Mini MK2",
+        "w": 161,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "3D Viz: Off",
+        "w": 94,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Vision: Normal",
+        "w": 101,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "1 Lock fixture",
+        "w": 98,
+        "h": 24
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "2 Tune + Catch",
+        "w": 105,
+        "h": 24
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "3 Save setup",
+        "w": 93,
+        "h": 24
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "4 Build look",
+        "w": 88,
+        "h": 24
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "5 Manage look",
+        "w": 103,
+        "h": 24
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "6 Beat & timeline",
+        "w": 117,
+        "h": 24
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "7 Run Go / Back",
+        "w": 112,
+        "h": 24
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "1,1",
+        "w": 57,
+        "h": 42
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "2,1",
+        "w": 57,
+        "h": 42
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "3,1",
+        "w": 57,
+        "h": 42
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "4,1",
+        "w": 57,
+        "h": 42
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Warm W",
+        "w": 57,
+        "h": 42
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Cool W*",
+        "w": 57,
+        "h": 42
+      }
+    ],
+    "smallTextCount": 246,
+    "smallTextSample": [
+      {
+        "text": "BPM",
+        "fontSize": 11,
+        "tag": "span"
+      },
+      {
+        "text": "1 Lock fixture",
+        "fontSize": 12,
+        "tag": "button"
+      },
+      {
+        "text": "2 Tune + Catch",
+        "fontSize": 12,
+        "tag": "button"
+      },
+      {
+        "text": "3 Save setup",
+        "fontSize": 12,
+        "tag": "button"
+      },
+      {
+        "text": "4 Build look",
+        "fontSize": 12,
+        "tag": "button"
+      },
+      {
+        "text": "5 Manage look",
+        "fontSize": 12,
+        "tag": "button"
+      },
+      {
+        "text": "6 Beat & timeline",
+        "fontSize": 12,
+        "tag": "button"
+      },
+      {
+        "text": "7 Run Go / Back",
+        "fontSize": 12,
+        "tag": "button"
+      },
+      {
+        "text": "1,1",
+        "fontSize": 10.5,
+        "tag": "span"
+      },
+      {
+        "text": "2,1",
+        "fontSize": 10.5,
+        "tag": "span"
+      },
+      {
+        "text": "3,1",
+        "fontSize": 10.5,
+        "tag": "span"
+      },
+      {
+        "text": "4,1",
+        "fontSize": 10.5,
+        "tag": "span"
+      },
+      {
+        "text": "Warm W",
+        "fontSize": 10.5,
+        "tag": "span"
+      },
+      {
+        "text": "Cool W",
+        "fontSize": 10.5,
+        "tag": "span"
+      },
+      {
+        "text": "*",
+        "fontSize": 8.5,
+        "tag": "span"
+      },
+      {
+        "text": "Amber",
+        "fontSize": 10.5,
+        "tag": "span"
+      },
+      {
+        "text": "Red",
+        "fontSize": 10.5,
+        "tag": "span"
+      },
+      {
+        "text": "STAGE",
+        "fontSize": 10,
+        "tag": "span"
+      },
+      {
+        "text": "Hold=LIVE",
+        "fontSize": 8,
+        "tag": "span"
+      },
+      {
+        "text": "1,2",
+        "fontSize": 10.5,
+        "tag": "span"
+      }
+    ],
+    "lowContrastCount": 6,
+    "lowContrastSample": [
+      {
+        "text": "LIVE",
+        "ratio": 3.82,
+        "required": 4.5,
+        "fg": "rgb(255, 74, 61)",
+        "bg": "rgb(54,50,44)",
+        "fontSize": 13
+      },
+      {
+        "text": "Blackout",
+        "ratio": 3.82,
+        "required": 4.5,
+        "fg": "rgb(255, 74, 61)",
+        "bg": "rgb(54,50,44)",
+        "fontSize": 13
+      },
+      {
+        "text": "Open",
+        "ratio": 4,
+        "required": 4.5,
+        "fg": "rgb(255, 255, 255)",
+        "bg": "rgb(127,127,127)",
+        "fontSize": 10.5
+      },
+      {
+        "text": "*",
+        "ratio": 4,
+        "required": 4.5,
+        "fg": "rgb(255, 255, 255)",
+        "bg": "rgb(127,127,127)",
+        "fontSize": 8.5
+      },
+      {
+        "text": "drop",
+        "ratio": 3.81,
+        "required": 4.5,
+        "fg": "rgb(255, 255, 255)",
+        "bg": "rgb(148,131,22)",
+        "fontSize": 10.5
+      },
+      {
+        "text": "Grp",
+        "ratio": 3.81,
+        "required": 4.5,
+        "fg": "rgb(255, 255, 255)",
+        "bg": "rgb(148,131,22)",
+        "fontSize": 8.5
+      }
+    ],
+    "nativeSelects": [],
+    "focusableNoLabelCount": 1
+  },
+  {
+    "label": "apc-gemini-timeline",
+    "viewport": {
+      "vw": 1280,
+      "vh": 800
+    },
+    "scroll": {
+      "w": 1280,
+      "h": 1036
+    },
+    "horizOverflow": false,
+    "vertOverflow": true,
+    "interactiveCount": 107,
+    "smallTargetsCount": 99,
+    "smallTargetsSample": [
+      {
+        "tag": "button",
+        "role": "",
+        "text": "LIVE",
+        "w": 49,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Play",
+        "w": 43,
+        "h": 26
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Blackout",
+        "w": 71,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Undo",
+        "w": 52,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Connect APC Mini MK2",
+        "w": 161,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "3D Viz: Off",
+        "w": 94,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "Vision: Normal",
+        "w": 101,
+        "h": 32
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "1 Lock fixture",
+        "w": 98,
+        "h": 24
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "2 Tune + Catch",
+        "w": 105,
+        "h": 24
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "3 Save setup",
+        "w": 93,
+        "h": 24
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "4 Build look",
+        "w": 88,
+        "h": 24
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "5 Manage look",
+        "w": 103,
+        "h": 24
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "6 Beat & timeline",
+        "w": 117,
+        "h": 24
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "7 Run Go / Back",
+        "w": 112,
+        "h": 24
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "1 Intro8b",
+        "w": 57,
+        "h": 42
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "2 Build16b",
+        "w": 57,
+        "h": 42
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "3 Drop32b",
+        "w": 57,
+        "h": 42
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "4 Break16b",
+        "w": 57,
+        "h": 42
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "5 Outro16b",
+        "w": 57,
+        "h": 42
+      },
+      {
+        "tag": "button",
+        "role": "",
+        "text": "6 Lift16b",
+        "w": 57,
+        "h": 42
+      }
+    ],
+    "smallTextCount": 232,
+    "smallTextSample": [
+      {
+        "text": "BPM",
+        "fontSize": 11,
+        "tag": "span"
+      },
+      {
+        "text": "1 Lock fixture",
+        "fontSize": 12,
+        "tag": "button"
+      },
+      {
+        "text": "2 Tune + Catch",
+        "fontSize": 12,
+        "tag": "button"
+      },
+      {
+        "text": "3 Save setup",
+        "fontSize": 12,
+        "tag": "button"
+      },
+      {
+        "text": "4 Build look",
+        "fontSize": 12,
+        "tag": "button"
+      },
+      {
+        "text": "5 Manage look",
+        "fontSize": 12,
+        "tag": "button"
+      },
+      {
+        "text": "6 Beat & timeline",
+        "fontSize": 12,
+        "tag": "button"
+      },
+      {
+        "text": "7 Run Go / Back",
+        "fontSize": 12,
+        "tag": "button"
+      },
+      {
+        "text": "1 Intro",
+        "fontSize": 10.5,
+        "tag": "span"
+      },
+      {
+        "text": "8b",
+        "fontSize": 8.5,
+        "tag": "span"
+      },
+      {
+        "text": "2 Build",
+        "fontSize": 10.5,
+        "tag": "span"
+      },
+      {
+        "text": "16b",
+        "fontSize": 8.5,
+        "tag": "span"
+      },
+      {
+        "text": "3 Drop",
+        "fontSize": 10.5,
+        "tag": "span"
+      },
+      {
+        "text": "32b",
+        "fontSize": 8.5,
+        "tag": "span"
+      },
+      {
+        "text": "4 Break",
+        "fontSize": 10.5,
+        "tag": "span"
+      },
+      {
+        "text": "16b",
+        "fontSize": 8.5,
+        "tag": "span"
+      },
+      {
+        "text": "5 Outro",
+        "fontSize": 10.5,
+        "tag": "span"
+      },
+      {
+        "text": "16b",
+        "fontSize": 8.5,
+        "tag": "span"
+      },
+      {
+        "text": "6 Lift",
+        "fontSize": 10.5,
+        "tag": "span"
+      },
+      {
+        "text": "16b",
+        "fontSize": 8.5,
+        "tag": "span"
+      }
+    ],
+    "lowContrastCount": 4,
+    "lowContrastSample": [
+      {
+        "text": "LIVE",
+        "ratio": 3.82,
+        "required": 4.5,
+        "fg": "rgb(255, 74, 61)",
+        "bg": "rgb(54,50,44)",
+        "fontSize": 13
+      },
+      {
+        "text": "Blackout",
+        "ratio": 3.82,
+        "required": 4.5,
+        "fg": "rgb(255, 74, 61)",
+        "bg": "rgb(54,50,44)",
+        "fontSize": 13
+      },
+      {
+        "text": "QUANT",
+        "ratio": 2.59,
+        "required": 4.5,
+        "fg": "rgb(255, 255, 255)",
+        "bg": "rgb(0,169,255)",
+        "fontSize": 10.5
+      },
+      {
+        "text": "BEAT",
+        "ratio": 2.59,
+        "required": 4.5,
+        "fg": "rgb(255, 255, 255)",
+        "bg": "rgb(0,169,255)",
+        "fontSize": 8.5
+      }
+    ],
+    "nativeSelects": [],
+    "focusableNoLabelCount": 14
+  }
+]
