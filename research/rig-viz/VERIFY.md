@@ -2,7 +2,7 @@
 
 Updated: 2026-11-30T23:32:47.928Z | Verifier: `viz-verify` (independent QLC+ QXF ground truth, three.js r187)
 
-Status: ALL CHECKS PASSED (8/8 API, 5/5 UI, 85/85 U1 channels, 4/4 pixel rows, 1280/1280 WLED individual slots). Runtime errors: 0.
+Status: ALL `rig-viz` CHECKS PASSED (8/8 API, 5/5 UI, 85/85 U1 channels, 4/4 pixel rows, 1280/1280 WLED individual slots, 26/26 deep optical & multi-channel checks, Fable 5/5 looks + hidden-tab PASS). Runtime errors: 0. Open items outside `rig-viz` core: 3 show-playback defects in Gemini desk (`../wip-386/research/386-apc-midi/gemini/prototype.html`); viewer haze/volumetric sliders pending (`sliderCount: 0`).
 
 ## Summary
 
@@ -13,6 +13,9 @@ Status: ALL CHECKS PASSED (8/8 API, 5/5 UI, 85/85 U1 channels, 4/4 pixel rows, 1
 | Universe 1 fixture channels | 85 | 85 | 0 | 0 |
 | Pixel rows (U2-U5 room overview) | 4 | 4 | 0 | 0 |
 | WLED individual pixel slots (U2-U5, 4x80x4) | 1280 | 1280 | 0 | 0 |
+| Deep optical & full-input behavior (`optics-and-inputs-verify.mjs`) | 26 | 26 | 0 | 0 |
+| Show playback end-to-end: Fable desk (`show-playback-verify.mjs`) | 6 | 6 | 0 | 0 |
+| Show playback end-to-end: Gemini desk (`show-playback-verify.mjs`) | 9 | 6 | 3 | 0 |
 
 ## Defects Caught & Re-Verified Fixed
 
@@ -153,3 +156,40 @@ Per-slot index of all 1,280 individual slots tested one byte at a time: [verify/
 | Auto shows & colour sequences (Mover Ch 22-23, Ball Ch 48) | Capability ranges, DMX band switching, motion and 3s reset timing verified | Exact maker firmware cue choreography per show number is undocumented in QXF |
 | Optical photometry (RGBW lumen ratios, exact beam-angle falloff) | Color separation, dimmer monotonicity, frost diffusion, CTO warmth shift, focus blur verified | Real diode flux ratios and garage wall/floor albedo curves |
 | Beam Ball physical LED numbering (LED 1-10) | 10 distinct lens heads across sides A/B with 40 independent RGBW channels verified | Exact physical lens-to-channel order on the real dome |
+
+## 6. Deep Optical & Full-Input Verification (`verify/optics-and-inputs-verify.mjs`, 26/26 PASS)
+
+Run on an isolated private relay (`RIG_PORT=0`) with 60 fps hardware WebGL (macOS Metal ANGLE) and matched in-browser rAF frame pairs. Raw JSON: [verify/optics-and-inputs-results.json](verify/optics-and-inputs-results.json).
+
+| Subsystem | What was measured optically | Measured result | Status | Evidence |
+|---|---|---|---|---|
+| Mover Focus (`Ch 12`) near throw (~2.6 m floor) | Sharpness curve across `Focus=0,50,101,150,200,255` | Peaks cleanly at `Focus=101` (`lapRms=43.00`, `edge=1.220`) vs `0` (`21.13`) and `255` (`17.29`) | PASS | [deep-focus-floor.png](verify-shots/deep-focus-floor.png) |
+| Mover Focus (`Ch 12`) far throw (~9.54 m wall, `Tilt=235`) | Optimal focus shifts upward with throw distance | Peaks cleanly at `Focus=219` (`lapRms=18.89`, `edge=0.519`) vs `0` (`3.30`), `101` (`4.23`), `255` (`11.69`) | PASS | [deep-focus-far.png](verify-shots/deep-focus-far.png) |
+| All 15 Mover Gobos (`Ch 9` 8 static + `Ch 10` 7 rotating) | Load and project every QXF gobo SVG/PNG with 0 network errors | 15/15 distinct patterns (`minDiff=1,814 px`, 0 missing) | PASS | [deep-all-15-gobos.png](verify-shots/deep-all-15-gobos.png) |
+| Mover Gobo Rotation (`Ch 11`, `ActsOn=9`) | Signed angular velocity (CW/CCW slow/fast), stops, `ActsOn=9` isolation, dual-wheel, shake, wheel spins | Stop `0`/`131`=`0 px`; CW slow `25`=`+76.3°/s`, CW fast `115`=`+449.8°/s`; CCW fast `145`=`-465.5°/s`, CCW slow `245`=`-54.6°/s`; static `Ch 9` untouched (`0 px`); dual-wheel (`1,279 px`), shake (`1,243`/`2,355 px`), wheel spins (`2,634`/`2,792 px`) | PASS | [deep-gobo-rotation-strip.png](verify-shots/deep-gobo-rotation-strip.png) |
+| Mover 3-Facet Prism Split (`Ch 13`) | Floor 3-lobe beam expansion, static hold, CW slow/fast spin, volumetric haze split | Width `1.25x` (`63px -> 75px`), 3rd harmonic `0.414`, static hold `0 px`; CW slow `145`=`+55.7°/s`, CW fast `215`=`+345.3°/s`; haze diff `2,455 px` | PASS | [deep-prism-floor-compare.png](verify-shots/deep-prism-floor-compare.png), [deep-prism-haze-open.png](verify-shots/deep-prism-haze-open.png), [deep-prism-haze-split.png](verify-shots/deep-prism-haze-split.png) |
+| Mover remaining channels (`Ch 1..8, 14..23`) | 16-bit Pan/Tilt fine, `FastSlow` speed polarity, Spot/Wash strobes, half-color wheel + spin/stop, Wash CTO, Macro, Seq, Auto Show, 3 s Reset hold | Fine shifts telemetry; speed `0` (`198°`) >> `240` (`11.4°`); Spot strobe `4.52 / 17.28 Hz`, Wash `4.48 / 17.03 Hz`; half-color split + spin/stop; CTO `R/B 1.026 -> 1.285`; Reset holds at 1.2 s, homes by 3.5 s | PASS | `optics-and-inputs-results.json` |
+| Hazer (`Ch 25..26`) | Pump + Fan plume & room density persistence | `offVsFan255=149,035 px`, `fan0Vs255=168,940 px`, room haze `0.75% -> 1.17% -> 1.22%` after pump off | PASS | `optics-and-inputs-results.json` |
+| Cameo UV (`Ch 27..30`) | Dimmer monotonic, Strobe slow<fast, Duration duty, Sound+Mic trigger | Luma `34.26 < 34.43 < 34.59`; strobe `6.58 < 14.81 Hz`; Duration delta `+0.317`; Sound range `0.334` @ `2.29 Hz` | PASS | `optics-and-inputs-results.json` |
+| Beam Ball 100 Quad (`Ch 31..79`) | 16-bit fine, `SlowFast` polarity, endless tilt CW/Stop/CCW, Strobe, all 10 RGBW heads, Scenes, Programme 1, Sound+Mic | Speed `255` (`189°`) >> `10` (`9.2°`); endless tilt `+159.5° / +42.4° / 0° / -34.2° / -248.1°`; strobe `5.0 / 17.03 Hz`; 10/10 heads lit; Scene `2,186 px`, Prog 1 `2,364 px`, Sound `3,544 px` | PASS | `optics-and-inputs-results.json` |
+| Eurolite Strobe Frost (`Ch 81..87`) | RGB + WW vs CW tint + Frost diffuser + Strobe cadence | WW `R/B=2.854` vs CW `0.883`; Frost `0->255` diff `35,879 px`; Strobe `0 / 5.83 / 19.27 Hz` | PASS | [deep-strobe-frost-compare.png](verify-shots/deep-strobe-frost-compare.png) |
+| WLED 4x80 RGBW (`U2..U5`) | Simultaneous R/G/B/W segments on all 4 rows | `62,012 / 67,144 / 74,007 / 71,151 px` | PASS | `optics-and-inputs-results.json` |
+
+Viewer UI note: no haze/volumetric sliders exist yet (`sliderCount: 0`, `mentionsHazeControl: false`); the owner's request for stronger haze and exposed volumetric parameters was forwarded to `viz-codex` (tuios #85).
+
+## 7. Show-Programming End-to-End Verification (`verify/show-playback-verify.mjs`)
+
+Tested both desks (`fable` and `gemini` from `../wip-386/research/386-apc-midi`) against the live 3D visualizer on a private relay (`RIG_PORT=0`). Raw JSON: [verify/show-playback-results.json](verify/show-playback-results.json).
+
+| Desk | Show | Looks verified | Hidden-tab playback | Status | Screenshots |
+|---|---|---|---|---|---|
+| `fable` | Example show (5 looks: Intro, Build, Drop, Break, Outro) | 5/5 looks match DMX + 3D canvas (mover color/gobo/prism/pan-tilt, ball motion/RGBW, WLED chases, UV, strobe) | PASS (`distinctMoverPan=[102,179]`, `distinctRow2Frames=20`, `14,481 px` live canvas motion) | PASS | [show-fable-1-intro.png](verify-shots/show-fable-1-intro.png), [show-fable-2-build.png](verify-shots/show-fable-2-build.png), [show-fable-3-drop.png](verify-shots/show-fable-3-drop.png), [show-fable-4-break.png](verify-shots/show-fable-4-break.png), [show-fable-5-outro.png](verify-shots/show-fable-5-outro.png) |
+| `gemini` | Owner Rig Midnight Drive (7 looks: `lk0`..`lk6`) | Foreground look switching, motion & WLED rows work; 2 look/fade defects found below | FAIL: freezes when tab is hidden (`beatDelta=0.22`, `distinctMoverPan=[92]`, `distinctRow2Frames=1`) | 3 DEFECTS | [show-gemini-lk0-intro-warm.png](verify-shots/show-gemini-lk0-intro-warm.png), [show-gemini-lk1-build-wave.png](verify-shots/show-gemini-lk1-build-wave.png), [show-gemini-lk2-uv-stripes.png](verify-shots/show-gemini-lk2-uv-stripes.png), [show-gemini-lk3-full-drop.png](verify-shots/show-gemini-lk3-full-drop.png), [show-gemini-lk4-uv-break.png](verify-shots/show-gemini-lk4-uv-break.png), [show-gemini-lk5-white-peak.png](verify-shots/show-gemini-lk5-white-peak.png), [show-gemini-lk6-warm-outro.png](verify-shots/show-gemini-lk6-warm-outro.png) |
+
+### Confirmed Gemini Desk Defects (`../wip-386/research/386-apc-midi/gemini/prototype.html`)
+
+| Severity | Line(s) | Defect | Evidence |
+|---|---|---|---|
+| HIGH | `4839` | Hidden-tab playback freeze: `tick(now)` runs only via `requestAnimationFrame` with no Worker / timer fallback | Over 2 s hidden, `beatDelta=0.22`, `framesSentDelta=4`, `distinctMoverPan=[92]`, `distinctRow2Frames=1` |
+| HIGH | `1975-1985` | Discrete-channel fade interpolation: `evaluateMixer()` linearly interpolates all `showTarget` channels during look fades instead of snapping stepped channels | Caught mid-fade sweeping `colorWhl: 126->2` (`59`), `gobo1: 28->0` (`13`), `prism: 190->0` (`87`), `ball.tilt: 252->96` (`167`), `uv.strobe: 165->0` (`76`) |
+| MEDIUM | `1970` | Stale `uv.strobe=165` leaks into `lk5-white-peak` (`if (c.guarded && !(k in liveShow)) continue`); plus `st_uv_2` uses `strobe=165` (~19.3 Hz) + `duration=160` (~320 ms) = 100% duty (steady UV, not strobe) | `lk5-white-peak` omits UV yet retains `U1/28=165` from `lk4-uv-break` |
