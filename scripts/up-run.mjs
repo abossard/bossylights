@@ -1,0 +1,139 @@
+// `npm run up` (#423): starts what is missing of the desktop app and the garage and desks server, opens the tabs and
+// prints one table. Anything already running is reused. Ctrl+C stops what up started, and nothing else.
+// up.mjs decides; this file looks, starts and stops. Each started part writes its output to a log in the temp folder.
+import { spawn } from "node:child_process";
+import { openSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PARTS, kindOf, opener, plan, table, tabs } from "./up.mjs";
+
+const COMMANDS = { app: ["npm", ["run", "dev"]], rig: ["node", ["research/rig-viz/server.mjs"]] };
+/** Hang guards, generous because a busy machine is normal: the app builds the engine and the shell first. */
+const LIMITS = { app: 20 * 60_000, rig: 2 * 60_000 };
+/** What must answer before a started part counts as up. */
+const READY = { app: ["app", "engine"], rig: ["rig"] };
+const windows = process.platform === "win32";
+
+async function look(part) {
+  try {
+    const r = await fetch(PARTS[part].probe, { signal: AbortSignal.timeout(1500) });
+    return { status: r.status, body: await r.text(), headers: Object.fromEntries(r.headers) };
+  } catch {
+    return null;
+  }
+}
+const lookAll = async () =>
+  Object.fromEntries(await Promise.all(Object.keys(PARTS).map(async (part) => [part, kindOf(part, await look(part))])));
+
+const started = new Map(); // part -> { child, log }
+let stopping = false;
+
+function start(part) {
+  const log = join(tmpdir(), `bossylights-up-${part}.log`);
+  const out = openSync(log, "w");
+  const [command, args] = COMMANDS[part];
+  const child = spawn(command, args, { stdio: ["ignore", out, out], detached: !windows, shell: windows });
+  child.on("exit", (code) => {
+    if (stopping) return;
+    console.error(`up: ${PARTS[part].name} ended (exit ${code}), log ${log}. Stopping the rest.`);
+    void stopAll(code || 1);
+  });
+  started.set(part, { child, log });
+}
+
+async function ready(part) {
+  const until = Date.now() + LIMITS[part];
+  while (Date.now() < until) {
+    if (stopping) return;
+    const all = await Promise.all(READY[part].map(async (p) => kindOf(p, await look(p))));
+    if (all.every((kind) => kind === "ours")) return;
+    await new Promise((later) => setTimeout(later, 500));
+  }
+  throw new Error(`${PARTS[part].name} did not answer within ${LIMITS[part] / 1000} s, log ${started.get(part).log}`);
+}
+
+function ended(child, ms) {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  return new Promise((done) => {
+    child.once("exit", done);
+    setTimeout(done, ms);
+  });
+}
+
+function kill(child) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  if (windows) spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore" });
+  else process.kill(-child.pid, "SIGTERM");
+}
+
+/** Asks the engine to stop: it saves the show first. Answers when it replied, closed or 5 s passed. */
+function stopEngine() {
+  return new Promise((done) => {
+    const socket = new WebSocket(`ws://127.0.0.1:${PARTS.engine.port}/api`);
+    const timer = setTimeout(done, 5000);
+    const finish = () => {
+      clearTimeout(timer);
+      done();
+    };
+    socket.onopen = () => socket.send(JSON.stringify("Stop"));
+    socket.onmessage = (event) => {
+      if (JSON.parse(String(event.data)) === "Stopping") finish();
+    };
+    socket.onerror = finish;
+    socket.onclose = finish;
+  });
+}
+
+/**
+ * The shell starts the engine in a process group of its own, so stopping the app leaves it running. A Ctrl+C while
+ * the shell waits for it may come before it answers: look for it a little longer than the shell waits (5 s).
+ */
+async function stopEngineOnceUp() {
+  const until = Date.now() + 6000;
+  while (Date.now() < until) {
+    if (kindOf("engine", await look("engine")) === "ours") return stopEngine();
+    await new Promise((later) => setTimeout(later, 300));
+  }
+}
+
+let stopsEngine = false;
+async function stopAll(code) {
+  if (stopping) return;
+  stopping = true;
+  const app = started.get("app");
+  if (app) {
+    kill(app.child);
+    await ended(app.child, 5000);
+  }
+  if (stopsEngine) await stopEngineOnceUp();
+  const rig = started.get("rig");
+  if (rig) {
+    kill(rig.child);
+    await ended(rig.child, 5000);
+  }
+  process.exit(code);
+}
+
+process.on("SIGINT", () => void stopAll(0));
+process.on("SIGTERM", () => void stopAll(0));
+
+try {
+  const found = await lookAll();
+  const planned = plan(found);
+  if (planned.refusal) throw new Error(planned.refusal);
+  stopsEngine = planned.stopsEngine;
+  for (const part of planned.starts) start(part);
+  if (planned.starts.length) console.log(`up: starting ${planned.starts.map((p) => PARTS[p].name).join(" and ")}…`);
+  await Promise.all(planned.starts.map(ready));
+  const rig = await look("rig");
+  const desks = rig ? JSON.parse(rig.body).desks : [];
+  for (const tab of tabs(desks)) {
+    const [command, args] = opener(process.platform, tab.url);
+    spawn(command, args, { stdio: "ignore", detached: true }).unref();
+  }
+  console.log(table(found, planned.starts, desks));
+  if (!planned.starts.length) process.exit(0);
+} catch (error) {
+  console.error(`up: ${error.message}`);
+  await stopAll(1);
+}

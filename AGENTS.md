@@ -8,6 +8,7 @@ Rust engine, web UI in a Tauri shell, Apache-2.0. Where the project stands: the 
 | What | Command |
 |---|---|
 | Install | `npm install` |
+| Try everything: desktop app, garage and desks server, their tabs and the APC tutorial. Reuses what runs, Ctrl+C stops what it started | `npm run up` |
 | Run (desktop app, dev) | `npm run dev` |
 | Test and check everything (lints, layers, generated types, tests, scorecard). CI runs the same | `npm test` |
 | Check what a commit can reach, in your own clean worktree, and record it for `land`. Names what it leaves to CI | `npm run verify -- <commit>` |
