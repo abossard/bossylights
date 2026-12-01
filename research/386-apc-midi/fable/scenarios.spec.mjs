@@ -41,9 +41,9 @@ const cc = (fader, v) => input([0xB0, 48 + fader, v]);
 const state = () => page0.evaluate(() => window.apc.state());
 const leds = async () => Object.fromEntries((await page0.evaluate(() => window.apc.leds())).map(l => [l.note, l]));
 const reset = async example => { await page0.evaluate(e => window.apc.reset(e), !!example); await run(60); };
-const shot = async name => {                                                    // a picture a quarter into a beat: blinking pads are on, pulsing pads are bright
-  await run(120); const t = await page0.evaluate(() => window.apc.state().tempo);
-  await run(Math.round(((0.28 - t.phase + 1) % 1) * 60000 / t.bpm));
+const shot = async (name, phase = 0.28) => {                                    // a picture a quarter into a beat: blinking pads are on, pulsing pads are bright
+  await page0.evaluate(() => window.scrollTo(0, 0)); await run(120); const t = await page0.evaluate(() => window.apc.state().tempo);
+  await run(Math.round(((phase - t.phase + 1) % 1) * 60000 / t.bpm));
   await page0.screenshot({ path: path.join(dir, "shots", name + ".png") });
 };
 const afterBeat = async () => { const t = (await state()).tempo; await run(Math.round((1 - t.phase) * 60000 / t.bpm) + 12); };      // wait until just after a beat
@@ -505,6 +505,137 @@ await click(T.GO); s = await state();
 check("click GO twice: look 1, then look 2", first === 1 && s.playing.look === 2);
 await shot("C1-clicked-through");
 await click(T.RELEASE);
+
+// =====================================================================================================================
+begin("F1", "First look: within seconds it is clear what to press, and why");
+await reset(); await run(300);
+const gd = () => page0.evaluate(() => window.apc.guide());
+let q = await gd();
+const rings = await page0.evaluate(() => [...document.querySelectorAll("#apc .ring")].map(e => e.dataset.note || "fader " + e.dataset.i));
+check("exactly one control is ringed on the device: the first pad of the Mover", rings.length === 1 && rings[0] === String(cell(L.mover, 0)), rings);
+check("the guide says what to press in five words or fewer, and why in one short line", q.key === "lock" && q.title.split(" ").length <= 5 && q.why.split(" ").length <= 16, [q.title, q.why]);
+const tip = await page0.evaluate(() => { const t = document.querySelector("#tip"), r = document.querySelector("#apc .ring").getBoundingClientRect(), b = t.getBoundingClientRect();
+  return { text: t.textContent, shown: getComputedStyle(t).display !== "none", gap: Math.round(b.top - r.bottom), dx: Math.round(Math.abs((b.left + b.right) / 2 - (r.left + r.right) / 2)) }; });
+check("the verb sits at the ringed pad itself: PRESS, right under it", tip.shown && tip.text === "press" && tip.gap >= 0 && tip.gap < 24 && tip.dx <= 2, tip);
+const bezel = await page0.evaluate(() => [...document.querySelectorAll("#apc .bezel span")].map(e => e.textContent));
+check("the columns have names above them: six lights, and LOOKS", bezel.slice(0, 6).join() === "Mover,Ball,Rows,UV wash,Strobe,Haze" && bezel[7] === "LOOKS", bezel);
+const stops = await page0.evaluate(() => [...document.querySelectorAll("#quest .stop")].map(e => ({ word: e.querySelector("b").textContent.replace(/^\d+ /, ""), cls: e.className, pic: !!e.querySelector("svg"), cut: e.querySelector("small").scrollWidth > e.querySelector("small").clientWidth + 1 })));
+check("the path is ten words, each with its picture. None is ticked yet, the first one is lit", stops.length === 10 && stops.every(x => x.pic) && !stops.some(x => /done/.test(x.cls)) && /now/.test(stops[0].cls) && stops.map(x => x.word).join() === "LIGHT,TUNE,WHITE,STEP,LOOK,SEQUENCE,MANAGE,BEAT,SONG,WHO WINS", stops.map(x => x.word + ":" + x.cls));
+check("no caption of a word is cut off", stops.every(x => !x.cut), stops.filter(x => x.cut).map(x => x.word));
+const where = await page0.evaluate(() => [...document.querySelectorAll(".where")].map(e => e.textContent));
+check("the three places are named: on stage, on the screen, in your hands", where.length === 3 && /stage/i.test(where.join()) && /screen/i.test(where.join()) && /hands/i.test(where.join()), where);
+await page0.evaluate(() => window.scrollTo(0, 0));
+check("guide, pads and faders fit one screen of 1280 by 860", await page0.evaluate(() => scrollY === 0 && document.querySelector("#apc").getBoundingClientRect().bottom <= innerHeight && document.querySelector("#quest").getBoundingClientRect().top >= 0), await page0.evaluate(() => Math.round(document.querySelector("#apc").getBoundingClientRect().bottom)));
+const words = await page0.evaluate(() => { const n = sel => [...document.querySelectorAll(sel)].reduce((a, e) => a + (e.innerText || "").trim().split(/\s+/).filter(Boolean).length, 0); return { say: n("#quest .say"), page: n("#quest") + n(".left") + n("#apc") }; });
+check(`little to read: the instruction is ${words.say} words, the whole first screen ${words.page}`, words.say <= 20 && words.page <= 150, words);
+await shot("F1-1-first-look");
+
+// press only what the guide rings, until it is done or says stopAt
+const follow = async (stopAt, onStep) => {
+  let inputs = 0; const keys = [];
+  for (let i = 0; i < 90; i++) {
+    const q = await gd(); if (q.key === "done" || q.key === stopAt) break;
+    if (keys[keys.length - 1] !== q.key) keys.push(q.key);
+    if (onStep) await onStep(q);
+    const t = q.targets[0];
+    if (t.fader != null) { for (const v of [127, 110, 96, 80, 64, 48, 32, 16, 0, 32, 64, 96, 127]) { await cc(t.fader, v); if ((await gd()).key !== q.key) break; } inputs++; }
+    else if (t.lift) { await up(t.note); await run(60); inputs++; }
+    else if (t.hold) { await down(t.note); await run(420); const q2 = await gd(); if (onStep) await onStep(q2);
+      if (q2.key !== q.key && q2.targets[0] && q2.targets[0].note !== t.note) { await press(q2.targets[0].note); inputs++; } await up(t.note); await run(60); inputs++; }
+    else if (t.fast) { await press(t.note, 40); await press(t.note, 40); await run(200); inputs += 2; }
+    else if (t.times) { for (let n = 0; n < t.times; n++) { await down(t.note); await up(t.note); await run(469); } inputs += t.times; }
+    else { await press(t.note); await run(400); inputs++; }
+  }
+  return { inputs, keys };
+};
+
+begin("F2", "Follow the ring: a robot that presses only what the guide rings builds and plays a show");
+const shown = new Set(), once = async (key, name, phase) => { if (!shown.has(key)) { shown.add(key); await shot(name, phase); } };
+let padTags = [], keepTags = [], seqTags = [], whiteSaid = [], whiteTag = "", trailShown = false; const waits = {};
+const waiting = () => page0.evaluate(() => ({ cls: document.querySelector("#apc").className, tabs: document.querySelectorAll("#view .tabs").length, numbers: /bytes \d/.test(document.querySelector("#view").innerText) }));
+const tagsNow = () => page0.evaluate(() => [...document.querySelectorAll("#apc [data-tag]")].map(e => e.dataset.tag));
+const walk = await follow(null, async q => {
+  if (!waits[q.key] && ["tune", "page", "white", "keep"].includes(q.key)) { await run(40); waits[q.key] = await waiting(); }
+  if (q.key === "tune") await once("tune", "F2-1-inside-a-light");
+  if (q.key === "white" && !shown.has("white")) { whiteSaid.push(q.title); await cc(q.targets[0].fader, 30); await run(40); whiteSaid.push((await gd()).title);     // the fader stands somewhere else: its white pad shows where
+    padTags = await tagsNow(); whiteTag = await page0.textContent("#tip");
+    trailShown = await page0.evaluate(() => { const t = document.querySelector("#trail"), r = t.getBoundingClientRect(); return getComputedStyle(t).display === "block" && Math.max(r.width, r.height) > 40; });
+    await once("white", "F2-2-white-is-your-fader", 0.48); }
+  if (q.key === "keep" && !keepTags.length) { await run(40); keepTags = await tagsNow(); }
+  if (q.key === "addstep" && !seqTags.length) { await run(40); seqTags = await tagsNow(); }
+  if (q.key === "look") await once("look", "F2-3-a-step-is-kept");
+  if (q.key === "bars") await once("bars", "F2-4-a-look-is-held");
+  if (q.key === "hand") await once("hand", "F2-5-the-show-runs");
+});
+q = await gd(); s = await state();
+check("the robot reached the end of the guide", q.key === "done", walk.keys);
+check("on the way it made a step, a look of two lights, a sequence in a second look, set bars, tapped the tempo, walked, ran the show, took a light by hand and gave it back",
+  s.setups.length >= 3 && s.looks.length >= 2 && s.setups.some(x => x.kind === "sequence") && s.looks.some(k => Object.keys(k.parts).length >= 2) && s.looks.some(k => k.bars === 2) && s.tempo.source === "tap" && s.playing.onTheBeat === true && s.playing.heldByHand.length === 0,
+  [s.setups.length, s.looks.length, s.tempo, s.playing]);
+check(`it took ${walk.inputs} inputs and not one word of a manual`, walk.inputs <= 32, walk.inputs);
+check("the white lesson has two beats: move the fader and see its white pad, then slide up until white reaches the light", whiteSaid[0] === "Move the ringed fader" && whiteSaid[1] === "Slide up until white reaches the light", whiteSaid);
+check("it gives the way: an arrow on the fader, an arrow on its white pad, and a dotted line from that pad up to the light", whiteTag === "slide \u2191" && padTags.includes("fader \u2191") && padTags.includes("light") && trailShown, [whiteTag, padTags, trailShown]);
+check("the fader lesson is on a straight column that shows on stage: the fader, its white pad and the dimmer bar are one above the other", walk.keys.join().includes("tune,page,white") && padTags.length === 2, [walk.keys.slice(0, 5), padTags]);
+check("one new thing at a time inside a light: at first the top row, the red buttons and the faders wait, faded, and the screen shows no tabs and no numbers",
+  ["c-top", "c-red", "c-fad"].every(c => waits.tune.cls.includes(c)) && waits.tune.tabs === 0 && !waits.tune.numbers, waits.tune);
+check("each comes in with its lesson: the red buttons at pages, the faders at white, the top row at keep",
+  !waits.page.cls.includes("c-red") && waits.page.cls.includes("c-fad") && waits.page.tabs === 1 && !waits.white.cls.includes("c-fad") && waits.white.cls.includes("c-top") && !waits.keep.cls.includes("c-") && waits.keep.tabs === 2, waits);
+check("a name comes with its lesson: keep at the keep lesson, the steps at the sequence lesson", keepTags.includes("keep") && !keepTags.some(x => x.startsWith("step")) && seqTags.includes("step 1") && seqTags.includes("+ step"), [keepTags, seqTags]);
+check("all ten words are ticked", q.done.length === 10 && q.done.every(Boolean), q.done);
+const cutNow = await page0.evaluate(() => [...document.querySelectorAll("#quest .stop small")].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent));
+check("with every caption shown, none is cut off", cutNow.length === 0, cutNow);
+await shot("F2-6-done");
+
+begin("F3", "Show me: the page does the ringed step itself, and can play the whole path");
+await reset(); await run(200);
+await page0.click('#quest [data-show="one"]'); await run(700);
+s = await state();
+check("one click on Show me: the page pressed the ringed pad, and we are inside the Mover", s.view === "light" && s.locked && s.locked.light === "mover", s.view);
+await page0.click('#quest [data-show="all"]');
+let secs = 0; for (; secs < 150; secs++) { await run(1000); if ((await gd()).key === "done") break; }
+await run(3000); q = await gd(); s = await state();
+check(`Watch it all: the page plays the whole path by itself, in ${secs} seconds`, q.key === "done" && q.done.every(Boolean) && secs < 120, [q.key, secs]);
+check("what it made is a real show: two looks, a sequence, a tapped tempo, the show on the beat", s.looks.length >= 2 && s.setups.some(x => x.kind === "sequence") && s.tempo.source === "tap" && s.playing.onTheBeat === true, [s.looks.length, s.tempo.source, s.playing.onTheBeat]);
+const leftDown = await page0.evaluate(() => [...document.querySelectorAll("#apc .down, #apc .stuck")].map(e => e.dataset.note));
+check("it played on the simulated device as a hand would: no pad is left down, and it has stopped", leftDown.length === 0 && q.showing === false, [leftDown, q.showing]);
+await shot("F3-1-the-page-played-it");
+await reset(); await run(100); await page0.click('#quest [data-show="all"]'); await run(2500);
+await pad(T.TAP).click(); await run(1500); const keyThen = (await gd()).key; await run(6000); q = await gd();
+check("a press of yours stops it at once: it is your desk", q.showing === false && q.key === keyThen && q.key !== "done", [q.key, keyThen, q.showing]);
+
+begin("F4", "The guide never points at something that cannot work: dark, locked, a mouse, or a show that is there already");
+await reset(); await run(100);
+await press(107); q = await gd();
+check("LIVE is on and the next step would change the show: the guide asks to unlock first", q.key === "unlock" && q.targets[0].note === 107 && q.verb === "hold", [q.key, q.title]);
+await down(107); await run(420); await up(107); await run(60); q = await gd();
+check("held: unlocked, and the lesson goes on where it was", q.key === "lock" && (await state()).live === false, q.key);
+await follow("white"); await press(T.BLACKOUT); await run(60); q = await gd();
+check("Blackout is on: the guide rings BLACKOUT, nothing else", q.key === "blackout" && q.targets[0].note === T.BLACKOUT, [q.key, q.title]);
+await press(T.BLACKOUT); await run(60); q = await gd();
+check("pressed again: the lesson goes on", q.key === "white", q.key);
+await cc(8, 127); await cc(8, 60); await cc(8, 0); q = await gd();
+check("the Master is down: the guide rings the last fader", q.key === "master" && q.targets[0].fader === 8 && q.verb.startsWith("slide"), [q.key, (await state()).master]);
+await page0.evaluate(() => window.apc.show()); await run(2500); q = await gd(); s = await state();
+check("Show me pushes it up again, on the simulated fader", q.key === "white" && s.master === 255, [q.key, s.master]);
+await follow("manage"); q = await gd();
+const lookPadNote = q.targets[0].note;
+await pad(lookPadNote).click(); await run(450); q = await gd();
+check("a mouse has one finger: the look pad the guide wants held stays down by itself, and the pads show its bars", q.key === "bars" && (await page0.evaluate(n => document.querySelector(`#apc [data-note="${n}"]`).classList.contains("stuck"), lookPadNote)), q.key);
+await pad(q.targets[0].note).click(); await run(100); q = await gd();
+check("after the bars pad the guide says to let go, and rings the held pad", q.key === "letgo" && q.targets[0].note === lookPadNote && q.verb === "let go", [q.key, q.verb]);
+await pad(lookPadNote).click(); await run(100); q = await gd();
+check("clicked again: it is up, and the lesson moves on to the beat", q.key === "tap" && (await page0.evaluate(() => document.querySelectorAll("#apc .stuck").length)) === 0, q.key);
+await reset(); await run(100); await press(cell(L.haze, 0)); await run(100); q = await gd(); s = await state();
+check("inside the Haze the guide rings the way out, never a haze control: haze and fan stay 0", q.key === "out" && q.targets[0].note === DOOR && s.dmx["1.25"] === 0 && s.dmx["1.26"] === 0, [q.key, q.targets, s.dmx["1.25"]]);
+await follow("lock"); s = await state();
+check("followed: stepped out again, nothing saved, haze still 0", s.view === "looks" && s.setups.length === 0 && s.dmx["1.25"] === 0, [s.view, s.setups.length]);
+await reset(true); await run(200); q = await gd();
+check("the example show is built already: the guide starts with playing it, a pad in the right column", q.key === "play" && q.targets[0].note % 8 === 7 && (await page0.textContent("#now b")) === "Animals", [q.key, q.targets]);
+await shot("F4-1-example-show-first-look");
+await page0.click("#guideBtn"); await run(250);
+check("Guide off: no band, no ring, no tag. The desk alone", (await page0.evaluate(() => getComputedStyle(document.querySelector("#quest")).display === "none" && document.querySelectorAll("#apc .ring").length === 0 && getComputedStyle(document.querySelector("#tip")).display === "none")));
+await shot("F4-2-guide-off");
+await page0.click("#guideBtn"); await run(100);
 
 console.log(`\n${passed} passed, ${failed} failed, ${errors.length} page errors${errors.length ? ": " + errors.join(" | ") : ""}`);
 await browser.close();

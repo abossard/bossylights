@@ -16,23 +16,24 @@
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--ground);color:var(--paper);font:500 14px/1.3 var(--ui);-webkit-text-size-adjust:100%}
 button{font:inherit;color:inherit}
-header{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line)}
+header{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;padding:6px 16px;border-bottom:1px solid var(--line)}
 header h1{font:900 26px/1 var(--display);letter-spacing:.02em;margin:0;text-transform:uppercase}
 header h1 small{font:700 13px/1 var(--ui);color:var(--mute);letter-spacing:0;text-transform:none;margin-left:8px}
 .spacer{flex:1}
 .btn{height:44px;padding:0 14px;background:var(--ground);border:1px solid var(--edge);color:var(--paper);font-weight:700;cursor:pointer;touch-action:manipulation}
 .btn.on{background:var(--paper);color:var(--ground)}
+header .btn{height:36px;border-color:var(--line);font-weight:500;color:var(--mute)} header .btn.on{color:var(--ground);font-weight:700}
 .btn.live.on{background:var(--danger);border-color:var(--danger);color:var(--ground)}
 .btn[disabled]{border-style:dashed;color:var(--edge);cursor:default}
 .btn small{display:block;font-weight:500;font-size:11px;opacity:.8}
-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,520px);gap:16px;padding:16px;align-items:start}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,480px);gap:16px;padding:16px;align-items:start}
 .left{display:grid;gap:16px;min-width:0}
 #stageBox{position:relative;background:#000;border:1px solid var(--line);padding:8px}
-#stage{display:block;width:100%;aspect-ratio:16/6.2}
+#stage{display:block;width:100%;aspect-ratio:16/5}
 #stageBox .tag{position:absolute;left:16px;bottom:14px;font:700 11px/1 var(--ui);color:var(--mute);letter-spacing:.06em;text-transform:uppercase;opacity:.7}
 /* ---- the device */
 #apcBox{position:sticky;top:8px}
-#apc{background:#0e0d0c;border:1px solid #000;outline:1px solid var(--line);padding:3.2% 3.2% 5%;user-select:none;-webkit-user-select:none;touch-action:none;container-type:inline-size}
+#apc{position:relative;background:#0e0d0c;border:1px solid #000;outline:1px solid var(--line);padding:3.2% 3.2% 5%;user-select:none;-webkit-user-select:none;touch-action:none;container-type:inline-size}
 .rows{display:grid;grid-template-columns:repeat(8,1fr) .66fr;gap:2.2cqw}
 .pad{aspect-ratio:1;border:0;padding:0;background:#201f1e;border-radius:1.1cqw;position:relative;cursor:pointer;box-shadow:inset 0 0 0 1px #000}
 .pad.down{transform:scale(.94)}
@@ -49,22 +50,23 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,520px);gap:16
 .fader::before{content:"";position:absolute;left:50%;top:4%;bottom:4%;width:1.1cqw;margin-left:-.55cqw;background:#000;border-radius:1cqw;box-shadow:inset 0 0 0 1px #2a2826}
 .cap{position:absolute;left:14%;right:14%;height:5.2cqw;margin-top:-2.6cqw;background:linear-gradient(#5d5953,#3a3733 45%,#1f1e1c 46%,#45423d);border-radius:.6cqw;box-shadow:0 1px 3px #000}
 .fader.asleep .cap{opacity:.4}
-.fader small{position:absolute;left:-12%;right:-12%;bottom:-3.4cqw;text-align:center;font:700 1.75cqw/1 var(--ui);color:var(--edge);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fader small{position:absolute;left:-12%;right:-12%;bottom:-3.4cqw;text-align:center;font:700 2cqw/1 var(--ui);color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #devnote{display:none;margin-top:8px;padding:8px 10px;border:1px solid var(--danger);color:var(--danger);font-weight:700}
 .simbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;color:var(--mute);font-size:12.5px}
 .simbar .btn{height:36px}
 /* ---- the screen */
-#screen{background:var(--surface);border:1px solid var(--line);padding:12px 14px;min-width:0}
+#screen{position:relative;background:var(--surface);border:1px solid var(--line);padding:14px 14px 12px;min-width:0}
 #now{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 #now b{font:900 30px/1 var(--display);text-transform:uppercase;letter-spacing:.02em;margin-right:4px}
 .pill{font:700 12px/1 var(--ui);padding:5px 7px;border:1px solid var(--edge);color:var(--mute);white-space:nowrap}
 .pill.hand{border-color:var(--manual);color:var(--manual)} .pill.show{border-color:var(--show);color:var(--show)} .pill.danger{border-color:var(--danger);color:var(--danger)}
 .pill button{all:unset;cursor:pointer;padding:0 5px;font-weight:900;color:var(--paper)}
 #hint{margin:8px 0 12px;color:var(--paper);font-weight:700;min-height:18px}
+#hint:empty{visibility:hidden}
 #hint::before{content:"";display:inline-block;width:9px;height:9px;background:var(--paper);margin-right:8px}
 #hint.no{color:var(--danger)} #hint.no::before{background:var(--danger)}
 .sheet{display:grid;grid-template-columns:repeat(7,minmax(0,1fr)) minmax(74px,1.25fr);gap:4px;font-size:11.5px}
-.lhead{border-bottom:2px solid var(--line);padding:2px 2px 4px;font-weight:700;line-height:1.15;min-height:34px;overflow:hidden}
+.lhead{border-bottom:2px solid var(--line);padding:2px 2px 4px;font-weight:700;line-height:1.15;min-height:46px;overflow:hidden}
 .lhead small{display:block;font-weight:500;color:var(--mute);font-size:10.5px}
 .lhead.hand{border-color:var(--manual)} .lhead.hand small{color:var(--manual)}
 .lhead.none{color:var(--edge)}
@@ -76,7 +78,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,520px);gap:16
 .cell.hand{color:var(--paper);border-color:var(--manual);box-shadow:inset 0 0 0 1px var(--manual)}
 .cell.cover{border-style:dotted;color:var(--edge)}
 .look{border:1px solid var(--line);padding:3px 5px;color:var(--mute);min-height:30px;line-height:1.1;display:flex;flex-direction:column;justify-content:center}
-.look b{font:800 16px/1 var(--display);color:var(--paper);letter-spacing:.02em;text-transform:uppercase}
+.look b{font:800 16px/1 var(--display);color:var(--paper);letter-spacing:.02em;text-transform:uppercase} .look small{display:block;font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .look.has{border-color:var(--edge)}
 .look.now{background:var(--paper);color:var(--ground);border-color:var(--paper)} .look.now b{color:var(--ground)}
 .tabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px}
@@ -93,7 +95,8 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,520px);gap:16
 .strip .bar u{position:absolute;left:0;right:0;bottom:0;display:block}
 .strip.out .bar u{opacity:.3}
 .strip .bar em{position:absolute;left:-3px;right:-3px;height:3px;margin-bottom:-1px;background:var(--paper);box-shadow:0 0 0 1px var(--ground)}
-.xy{position:relative;aspect-ratio:8/5;background:#141311;border:1px solid var(--line);max-width:420px}
+.xy{position:relative;aspect-ratio:8/5;background:#141311 linear-gradient(to right,rgba(244,239,230,.08) 1px,transparent 1px) 0 0/calc(100%/6) 100%;border:1px solid var(--line);max-width:300px}
+.xy::before{content:"";position:absolute;inset:0;background:linear-gradient(to bottom,rgba(244,239,230,.08) 1px,transparent 1px) 0 0/100% calc(100%/6)}
 .xy s{position:absolute;width:14px;height:14px;margin:-7px;border-radius:50%;background:#00a9ff}
 .xy em{position:absolute;width:16px;height:16px;margin:-8px;border:2px solid var(--paper);border-radius:50%}
 .bytes{margin-top:10px;font:500 11px/1.5 ui-monospace,Menlo,monospace;color:var(--mute);overflow-wrap:anywhere}
@@ -101,49 +104,97 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,520px);gap:16
 .legend span{display:flex;gap:7px;align-items:center}
 .legend i{flex:none;width:14px;height:14px;border-radius:3px;background:#00a9ff}
 @keyframes pulse{50%{opacity:.25}} @keyframes blink{50%{opacity:0}}
+/* ---- the guide: what to press now, and why. It points at the control itself */
+#quest{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px;align-items:center;background:var(--surface);border-bottom:1px solid var(--line);padding:7px 16px 8px}
+#quest .say{min-width:0} #quest .help{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+#quest .do{font:900 28px/1.05 var(--display);text-transform:uppercase;letter-spacing:.02em;display:flex;align-items:center;gap:10px}
+#quest .do::before{content:"";flex:none;width:18px;height:18px;border:3px solid var(--paper);animation:ringbox 1s ease-in-out infinite}
+#quest.done .do::before{border-color:var(--ok);animation:none;background:var(--ok)} #quest .do.pic::before{display:none}
+#quest .why{margin-top:3px;color:var(--mute);font-weight:700}
+#quest .path{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:4px}
+#quest.slim{grid-template-columns:1fr} #quest.slim .path,#quest.slim .help{display:none} #quest.slim .say{display:flex;gap:4px 14px;align-items:baseline;flex-wrap:wrap} #quest.slim .do{font-size:20px} #quest.slim .do::before{width:12px;height:12px} #quest.slim .why{margin:0}
+.stop{display:flex;gap:7px;align-items:center;border:1px solid transparent;padding:4px 6px;min-width:0;color:var(--mute);opacity:.8}
+.stop svg{flex:none;overflow:visible} .stop span{min-width:0}
+.stop b{display:block;font:700 12px/1.15 var(--ui);white-space:nowrap}
+.stop small{display:block;font:500 10.5px/1.2 var(--ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stop.done{opacity:1} .stop.done b{color:var(--ok)} .stop.done b::after{content:" \2713"}
+.stop.now{opacity:1;border:1px solid var(--paper);background:#2b2721} .stop.now b{color:var(--paper)}
+.stop.pop{animation:pop .6s ease-out 2} @keyframes pop{35%{transform:scale(1.1);background:#1f3a28}}
+.a-s2{opacity:.7} .a-s3{opacity:.45} .a-s4{opacity:.28}
+.stop.now .a-s1,.stop.now .a-s2,.stop.now .a-s3,.stop.now .a-s4{animation:achase 1.6s steps(1) infinite}
+.stop.now .a-s2{animation-delay:.4s} .stop.now .a-s3{animation-delay:.8s} .stop.now .a-s4{animation-delay:1.2s}
+@keyframes achase{0%{opacity:1}25%{opacity:.3}}
+.stop.now .a-slide{animation:aslide 1.6s ease-in-out infinite} @keyframes aslide{0%,15%{transform:translateY(0)}70%,100%{transform:translateY(4px)}}
+.stop.now .a-beat{animation:pulse .5s ease-in-out infinite}
+@media (max-width:560px){#quest{grid-template-columns:1fr} #quest .do{font-size:22px} #quest .help{justify-content:flex-start}}
+/* the verb at the ringed control, and the three places: in your hands, on the screen, on stage */
+#tip{position:absolute;display:none;z-index:4;pointer-events:none;transform:translate(-50%,0);background:var(--paper);color:var(--ground);font:900 11px/1 var(--ui);letter-spacing:.06em;text-transform:uppercase;padding:4px 6px;white-space:nowrap}
+#tip::after{content:"";position:absolute;left:50%;margin-left:-5px;top:-5px;border:5px solid transparent;border-top:0;border-bottom-color:var(--paper)}
+#tip.up{transform:translate(-50%,-100%)} #tip.up::after{top:auto;bottom:-5px;border:5px solid transparent;border-bottom:0;border-top-color:var(--paper)}
+.pad[data-tag]::after{content:attr(data-tag);position:absolute;left:50%;bottom:7%;transform:translateX(-50%);font:900 1.9cqw/1 var(--ui);letter-spacing:.04em;text-transform:uppercase;color:#fff;background:rgba(0,0,0,.66);padding:.4cqw .6cqw;white-space:nowrap;pointer-events:none}
+.tabs .tcap{font:700 10.5px/1 var(--ui);letter-spacing:.06em;text-transform:uppercase;color:var(--edge);align-self:center;min-width:84px}
+#trail{position:absolute;display:none;height:0;border-top:3px dotted #fff;transform-origin:0 50%;pointer-events:none;z-index:3}
+#trail i{position:absolute;left:0;top:-7px;width:11px;height:11px;background:#fff;animation:trail 1.8s ease-in-out infinite} @keyframes trail{0%,12%{left:0;opacity:1}78%,100%{left:calc(100% - 11px);opacity:.12}}
+.empty{border:1px dashed var(--line);padding:14px 12px;color:var(--mute);font-weight:500}
+#trail::after{content:"";position:absolute;right:-3px;top:-8px;border:6.5px solid transparent;border-right:0;border-left-color:#fff}
+.sw{display:inline-block;width:8px;height:8px;margin-right:4px}
+/* one new thing at a time: inside a light, what the guide has not brought in yet waits, faded. The lamps stay true */
+#apc.c-top .toprow,#apc.c-red .track{opacity:.28} #apc.c-fad .fader{opacity:.3}
+.where{position:absolute;top:-8px;left:10px;z-index:1;background:var(--ground);padding:1px 6px;font:700 10.5px/1.2 var(--ui);letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.crumb{font:900 30px/1 var(--display);text-transform:uppercase;letter-spacing:.02em;color:var(--edge)} .crumb::after{content:" \203A"}
+.lhead small.w-hand{color:var(--manual)} .lhead small.w-show,.lhead small.w-look{color:var(--show)}
+.ring2{outline:2px solid var(--paper);outline-offset:2px;animation:ring2 1s ease-in-out infinite;position:relative;z-index:1} @keyframes ring2{50%{outline-color:rgba(244,239,230,.25)}}
+.mtr{display:flex;align-items:flex-end;gap:1px;height:10px;margin-top:3px} .mtr i{flex:1 1 0;min-width:1px;background:var(--mute)} .mtr.px{align-items:stretch;gap:0}
+@keyframes ringbox{50%{transform:scale(1.25);opacity:.45}}
+.ring{outline:.75cqw solid var(--paper)!important;outline-offset:.8cqw;animation:ring 1s ease-in-out infinite;z-index:2}
+@keyframes ring{50%{outline-offset:1.9cqw;outline-color:rgba(244,239,230,.3)}}
+.fader.ring{outline:none!important;animation:none} .fader.ring .cap{outline:.55cqw solid var(--paper);outline-offset:.8cqw;animation:ring 1s ease-in-out infinite}
+.bezel{margin-bottom:1.3cqw} .bezel span{font:700 2.3cqw/1.1 var(--ui);color:var(--mute);text-align:center;overflow:hidden;height:5.1cqw;display:flex;align-items:flex-end;justify-content:center}
+.wd{position:relative;flex:none;display:inline-grid;grid-template-rows:repeat(5,4px);gap:1px;width:8px} .wd i{background:#46413a} .wd i.c{background:#ffd400}
+.wd b{position:absolute;left:0;width:8px;height:4px;background:#fff;animation:wd 1.8s ease-in-out infinite} @keyframes wd{0%,12%{top:0}72%,100%{top:10px}}
+.legend2{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:10px;font-size:12px;color:var(--mute)} .legend2 span{display:flex;gap:6px;align-items:center} .legend2 i{flex:none;width:13px;height:13px;border-radius:3px;background:#00a9ff}
 @media (max-width:980px){
   main{grid-template-columns:minmax(0,1fr);padding:8px;gap:8px}
   #apcBox{position:static;order:2} .left{display:contents} #stageBox{order:1;position:sticky;top:0;z-index:5} #screen{order:3;padding:10px 8px}
   #stage{aspect-ratio:16/6}
-  header{padding:8px} header h1{font-size:21px} header h1 small{display:none}
+  header{padding:8px} header h1{font-size:21px} header h1 small{display:none} header .btn{height:36px;padding:0 9px;font-size:12px}
+  #quest{padding:6px 8px} #quest .do{font-size:22px} #quest .help .btn{height:36px;padding:0 9px;font-size:12px}
+  #quest .path{display:flex;flex-wrap:wrap;gap:2px 4px} .stop{padding:2px 3px} .stop span{display:none} .stop.now span{display:block} .stop.now small{display:none}
   .sheet{font-size:9.5px;gap:2px} .lhead small,.cell.has small{display:none} .strip{min-height:120px}
 }
 </style>
 </head>
 <body>
 <header>
-  <h1>White is you<small>Bossylights #386 · the rig from an APC mini mk2</small></h1>
+  <h1>Bossylights<small>a light show from the APC mini mk2</small></h1>
   <span class="spacer"></span>
   <button class="btn live" id="liveBtn" title="LIVE locks the surface: play only">LIVE</button>
-  <button class="btn" id="visionBtn" title="See the pads as someone who cannot tell red from green, or without any colour">Colours: all</button>
+  <button class="btn on" id="guideBtn" title="The guide shows what to press next, and why. It rings that control on the device">Guide: on</button>
   <button class="btn" id="exampleBtn">Example show</button>
   <button class="btn" id="emptyBtn">Empty show</button>
   <button class="btn" id="midiBtn">Connect APC mini mk2</button>
 </header>
+<section id="quest" aria-live="polite"></section>
 <svg width="0" height="0" style="position:absolute"><filter id="deutan"><feColorMatrix type="matrix" values="0.625 0.375 0 0 0  0.7 0.3 0 0 0  0 0.3 0.7 0 0  0 0 0 1 0"/></filter></svg>
 <main>
   <div class="left">
-    <div id="stageBox"><canvas id="stage" width="960" height="432"></canvas><span class="tag">the rig, simulated: Mover · Ball · four pixel rows · UV · Strobe · Haze</span></div>
+    <div id="stageBox"><span class="where">On stage: your rig</span><canvas id="stage" width="960" height="300"></canvas></div>
     <section id="screen" aria-live="polite">
+      <span class="where">On the screen: what is on the pads, with names</span>
       <div id="now"></div><div id="hint"></div><div id="view"></div>
-      <div class="legend">
-        <span><i style="opacity:.28"></i>dim: a free place</span>
-        <span><i style="opacity:.5"></i>low: saved, not on stage</span>
-        <span><i></i>full: on stage now</span>
-        <span><i style="opacity:.7;outline:1px dotted #fff"></i>half: the show's, under your hand</span>
-        <span><i style="animation:pulse 1s infinite"></i>pulse: the show runs here, on the beat</span>
-        <span><i style="animation:pulse 2s infinite"></i>slow pulse: off, still in your hand</span>
-        <span><i style="animation:blink .5s steps(1) infinite"></i>blink: press here</span>
-        <span><i style="background:#fff"></i>white: you (your fader, your way out)</span>
-        <span><i style="background:#f00;animation:blink .25s steps(1) infinite"></i>fast red: no</span>
-      </div>
     </section>
   </div>
   <div id="apcBox">
     <div id="apc"></div>
     <div id="devnote"></div>
+    <div class="legend2">
+      <span><i style="opacity:.28"></i>dim: free</span><span><i style="opacity:.5"></i>low: saved</span><span><i></i>full: on stage</span>
+      <span><i style="animation:pulse 1s infinite"></i>pulse: the show is here</span><span><i style="animation:blink .5s steps(1) infinite"></i>blink: press here</span>
+      <span><i style="background:#fff"></i>white: you</span><span><i style="background:#3cff5a;border-radius:50%"></i>green lamp: it works now</span><span><i style="opacity:.3;background:var(--mute)"></i>faded: comes later in the guide</span><span><i style="background:#f00;animation:blink .25s steps(1) infinite"></i>fast red: no</span>
+    </div>
     <div class="simbar">
       <button class="btn" id="holdBtn" title="For a mouse: the next press stays down until you press it again">✋ Hold next press</button>
+      <button class="btn" id="visionBtn" title="See the pads as someone who cannot tell red from green, or without any colour">Colours: all</button>
       <span>Two fingers work as on the device. With a mouse: ✋, then the pad that should stay down. Double click a saved pad to step inside it.</span>
     </div>
     <div class="simbar" id="midiLine"></div>
@@ -320,7 +371,7 @@ function freshState() {
     caps: Array(9).fill(null), capAt: Array(9).fill(-1e9), caught: Array(9).fill(false),
     master: 1, gm: LANES.map(() => 1), speed: 2, blackout: false,
     tempo: {bpm: 124, t0: 0, taps: [], src: 'feed'},
-    undo: [], redo: [], live: false, fx: [], devMode: 0, tickSent: 0, needStart: true,
+    undo: [], redo: [], live: false, fx: [], devMode: 0, tickSent: 0, needStart: true, g: {},
   };
 }
 let S = freshState();
@@ -424,6 +475,21 @@ const same = (t, cap) => t.snap ? Math.round(cap / 127 * t.snap) === Math.round(
 /** Where the white pad of a fader sits in its strip: [column offset, row]. */
 const ghostAt = (ctl, cap) => ctl && ctl.opts ? [Math.floor(ctl.at(cap / 127) / 7), ctl.at(cap / 127) % 7] : [0, Math.round(cap / 127 * 6)];
 
+/** Where the white pads stand inside a light: one for each fader that moved and does not hold its value yet. And the pad where the light is. */
+function whiteMarks(S) {
+  if (S.view !== 'light') return [];
+  const I = S.inside, pg = pagesOf(FX[LANES[I.light].fx])[I.page], out = [];
+  if (pg.kind === 'field') { const c = pg.control, s = st(I), known = [0, 1].filter(i => S.caps[i] != null);
+    if (known.some(i => !S.caught[i])) out.push({faders: known, light: Math.round(s.vals[c.y] * 6) * 8 + Math.round(s.vals[c.x] * 6), note: (S.caps[1] != null ? Math.round(S.caps[1] / 127 * 6) : Math.round(s.vals[c.y] * 6)) * 8 + (S.caps[0] != null ? Math.round(S.caps[0] / 127 * 6) : Math.round(s.vals[c.x] * 6))}); }
+  else colsOf(pg, I).forEach((col, x) => { if (col.part === 0 && S.caps[x] != null && !S.caught[x]) { const c = col.c, [dx, gy] = ghostAt(c, S.caps[x]), sel = c.opts ? c.sel(I) : 0; out.push({faders: [x], note: gy * 8 + x + dx, light: c.opts ? (sel % 7) * 8 + x + Math.floor(sel / 7) : Math.min(6, Math.floor(clamp(c.val(I)) * 6 + 1e-6)) * 8 + x}); } });
+  return out;
+}
+/** Who wins on a light right now, in plain words: your hand, the show on the beat, a look you started, or nobody. */
+function whoOf(S, E, l) {
+  if ((S.inside && S.inside.light === l) || S.plays.some(p => p.light === l) || S.holds[l]) return 'hand';
+  const w = E.src.filter(s => s.light === l && s.wins);
+  return w.some(s => s.by === 'show') ? 'show' : w.length ? 'look' : 'rest';
+}
 // ======================================================================= 4. UPDATE (every change of state is here)
 const project = S => JSON.stringify({cells: S.cells, clips: S.clips, looks: S.looks, nextId: S.nextId, names: S.names});
 function edit(S, fn) { const before = project(S); fn(); S.undo.push(before); S.redo = []; if (S.undo.length > 60) S.undo.shift(); }
@@ -445,7 +511,8 @@ function enter(S, light, look, now, editing) {
   if (editing) { const clip = S.clips[cell.clip]; steps = clip.steps.map(s => ({vals: {...e.vals, ...s.vals}, set: Object.fromEntries(Object.keys(s.vals).map(k => [k, true]))})); if (clip.pattern) pattern = JSON.parse(JSON.stringify(clip.pattern)); use = {beats: cell.beats, loop: cell.loop}; }
   else { const s = {vals: {...e.vals}, set: {}}; wake(fx, s, e); steps = [s]; }
   S.plays = S.plays.filter(p => !(p.light === light && p.look === look));
-  S.inside = {light, look, page: 0, steps, cur: 0, pattern, use, editing, id: editing ? cell.clip : null, beat0: beatAt(S, now)};
+  S.inside = {light, look, page: 0, steps, cur: 0, pattern, use, editing, id: editing ? cell.clip : null, beat0: beatAt(S, now), touched: {}};
+  S.g.entered = true;
   S.view = 'light'; S.held.cell = null; S.held.pin = null; S.lastDown = null; quiet(S); recatch(S, now);
 }
 /** The white corner pad: what you made stays in the pad you came in by, and goes on playing from there, by hand. */
@@ -477,7 +544,7 @@ function tap(S, now) {
   const t = S.tempo, old = Math.round(beatAt(S, now));
   if (t.taps.length && now - t.taps[t.taps.length - 1] > 2000) t.taps = [];
   t.taps.push(now); if (t.taps.length > 8) t.taps.shift();
-  if (t.taps.length >= 2) { t.bpm = clamp(60000 * (t.taps.length - 1) / (now - t.taps[0]), 40, 240); t.src = 'tap'; }     // two taps take over
+  if (t.taps.length >= 2) { t.bpm = clamp(60000 * (t.taps.length - 1) / (now - t.taps[0]), 40, 240); t.src = 'tap'; S.g.tapped = true; }     // two taps take over
   t.t0 = now - old * 60000 / t.bpm; S.needStart = true;                 // the beat lands on the tap, the count goes on
 }
 function setBpm(S, bpm, now) { const old = beatAt(S, now); S.tempo.bpm = clamp(bpm, 40, 240); S.tempo.t0 = now - old * 60000 / S.tempo.bpm; S.tempo.src = 'tap'; S.needStart = true; }
@@ -489,12 +556,13 @@ function padDown(S, note, now) {
   const x = note & 7, y = note >> 3;
   if ((S.view === 'looks' || x === 7) && S.caps[x] != null && !S.caught[x] && now - S.capAt[x] < 900 && y === Math.round(S.caps[x] / 127 * 7)) {
     const t = target(S, x, now);                                // the white pad above a fader that just moved: the level comes to the fader. The same rule as inside a light
-    if (t) { t.set(S.caps[x] / 127); S.caught[x] = true; S.capAt[x] = now; return; }
+    if (t) { t.set(S.caps[x] / 127); S.caught[x] = true; S.capAt[x] = now; S.g.white = true; return; }
   }
   if (x === 7) return lookPad(S, 7 - y, note, now);            // the right column is the looks, always
   if (S.view === 'light') return padLight(S, x, y, note, now);
   if (S.held.look >= 0 && now - S.held.lookAt >= HOLD) {                    // a look is held: the pads are its bars, a column is eight bars
     if (S.live) return refuse(S, note, now);
+    S.g.managed = true;
     return edit(S, () => { if (x === 6) S.looks[S.held.look].fade = 7 - y; else S.looks[S.held.look].bars = x * 8 + (7 - y) + 1; });      // six columns of bars, the seventh is how softly it comes in
   }
   const light = x, look = 7 - y, L = LANES[light];
@@ -524,7 +592,7 @@ function lookPad(S, k, note, now) {
     return edit(S, () => { S.cells.forEach(col => { col[k] = col[j] ? {...col[j]} : null; }); S.looks[k] = {...S.looks[j]}; });
   }
   if (!lookExists(S, k)) return refuse(S, note, now, 'No look here yet. A look is there as soon as one pad of its row is filled.');
-  goTo(S, k, now); S.held.look = k; S.held.lookAt = now;
+  goTo(S, k, now); S.held.look = k; S.held.lookAt = now; S.g.played = true;
 }
 function padUp(S, note, now) {
   const x = note & 7, look = 7 - (note >> 3);
@@ -555,14 +623,15 @@ function padLight(S, x, y, note, now) {
     if (S.held.clear) { delete s.set[c.x]; delete s.set[c.y]; return; }
     const gx = S.caps[0] != null ? Math.round(S.caps[0] / 127 * 6) : -1, gy = S.caps[1] != null ? Math.round(S.caps[1] / 127 * 6) : -1;
     s.vals[c.x] = x === gx ? S.caps[0] / 127 : x / 6; s.vals[c.y] = y === gy ? S.caps[1] / 127 : y / 6;      // press where the white pad is: the light comes to the faders
-    s.set[c.x] = s.set[c.y] = true; return recatch(S, now);
+    if (x === gx || y === gy) S.g.white = true;
+    s.set[c.x] = s.set[c.y] = true; S.g.tuned = true; I.touched[I.cur] = true; return recatch(S, now);
   }
   const col = colsOf(pg, I)[x]; if (!col) return refuse(S, note, now, 'No strip in this column on this page.');
   const c = col.c;
   if (S.held.clear) return c.leave(I);                 // leave it out: this step does not touch it
   if (c.opts) { const i = col.part * 7 + y; if (!c.opts[i]) return refuse(S, note, now); c.pick(I, i); }
-  else { const cap = S.caps[x]; c.put(I, cap != null && Math.round(cap / 127 * 6) === y ? cap / 127 : y / 6); }
-  recatch(S, now);
+  else { const cap = S.caps[x], onWhite = cap != null && Math.round(cap / 127 * 6) === y; if (onWhite && !S.caught[x]) S.g.white = true; c.put(I, onWhite ? cap / 127 : y / 6); }
+  S.g.tuned = true; I.touched[I.cur] = true; recatch(S, now);
 }
 function redDown(S, k, now) {
   const note = 100 + k;
@@ -571,12 +640,14 @@ function redDown(S, k, now) {
     if (S.live) S.held.live = now; else { S.live = true; S.held.clear = false; }
     return;
   }
-  if (S.view === 'light') { if (!pagesOf(FX[LANES[S.inside.light].fx])[k]) return refuse(S, note, now, 'This light has no page here.'); S.inside.page = k; return recatch(S, now); }      // inside a light: its pages
+  if (S.view === 'light') { if (!pagesOf(FX[LANES[S.inside.light].fx])[k]) return refuse(S, note, now, 'This light has no page here.'); S.inside.page = k; S.g.paged = true; return recatch(S, now); }      // inside a light: its pages
   if (S.held.look >= 0 && now - S.held.lookAt >= HOLD) {                     // a look is held: what part of the song it is
     if (S.live || k >= LABELS.length) return refuse(S, note, now);
+    S.g.managed = true;
     return edit(S, () => { const L = S.looks[S.held.look]; L.label = L.label === k ? -1 : k; });
   }
   if (!S.plays.some(p => p.light === k) && !S.holds[k]) return refuse(S, note, now, LANES[k] ? `Your hand does not hold the ${LANES[k].name}.` : 'No light in this column.');
+  S.g.gave = true;
   S.plays = S.plays.filter(p => p.light !== k); delete S.holds[k]; recatch(S, now);   // give this light back: what was underneath shows again
 }
 function redUp(S, k, now) {
@@ -590,10 +661,10 @@ function toolDown(S, i, now) {
   else if (i === T.CLEAR) { if (S.live) return refuse(S, note, now); S.held.clear = true; }
   else if (i === T.RELEASE) releaseAll(S, now);
   else if (i === T.BLACKOUT) { if (!S.blackout && !playsNow(S)) return refuse(S, note, now, 'Nothing is lit: there is nothing to black out.'); S.held.blackout = true; S.held.blackoutAt = now; }
-  else if (i === T.AUTO) { if (!existing(S).length) return refuse(S, note, now, 'No looks yet.'); S.auto = !S.auto; if (S.auto && S.run.look < 0) goTo(S, song(S)[0], now); }
+  else if (i === T.AUTO) { if (!existing(S).length) return refuse(S, note, now, 'No looks yet.'); S.auto = !S.auto; if (S.auto && S.run.look < 0) goTo(S, song(S)[0], now); if (S.auto) S.g.auto = S.g.played = true; }
   else if (i === T.TAP) { tap(S, now); S.held.tap = true; S.held.tapAt = now; }
-  else if (i === T.BACK) { if (!step(S, -1, now)) return refuse(S, note, now, 'Nothing runs: there is no look before this.'); }
-  else if (i === T.GO) { if (!step(S, +1, now)) return refuse(S, note, now, 'No looks yet.'); }
+  else if (i === T.BACK) { if (!step(S, -1, now)) return refuse(S, note, now, 'Nothing runs: there is no look before this.'); S.g.back = true; }
+  else if (i === T.GO) { if (!step(S, +1, now)) return refuse(S, note, now, 'No looks yet.'); S.g.go = S.g.played = true; }
 }
 function toolUp(S, i, now) {
   if (i === T.CLEAR) S.held.clear = false;
@@ -610,12 +681,13 @@ function fader(S, i, cap, now) {
     S.caught[i] = false; return;
   }
   const v7 = Math.round(t.get() * 127);
-  if (!S.caught[i] && ((prev != null && (prev - v7) * (cap - v7) <= 0) || same(t, cap))) { S.caught[i] = true; S.fx.push({kind: 'catch', i, until: now + 260}); }
-  if (S.caught[i]) t.set(cap / 127);
+  if (!S.caught[i] && ((prev != null && (prev - v7) * (cap - v7) <= 0) || same(t, cap))) { S.caught[i] = true; S.fx.push({kind: 'catch', i, until: now + 260}); if (prev != null) S.g.white = true; }
+  if (S.caught[i]) { t.set(cap / 127); if (S.view === 'light' && i < 7) { S.g.tuned = true; S.inside.touched[S.inside.cur] = true; if (prev != null) S.g.white = true; } }
 }
 /** After every input and every frame: drop what was fully covered, keep the run on a look that exists, move on with the beat. */
 function settle(S, now) {
   const E = effective(S, now);
+  if (S.auto && S.plays.some(p => p.st === 'on' || p.st === 'flash')) S.g.hand = true;
   S.plays = S.plays.filter(p => p.st === 'flash' || p.st === 'onDown' || E.src.some(s => s.play === p && s.wins));
   if (S.run.look >= 0 && !lookExists(S, S.run.look)) S.run = {look: -1, seq: 0, beat0: 0, beatEnd: 0};
   if (!existing(S).length) S.auto = false;
@@ -635,6 +707,91 @@ function onMidi(d, now) {
     else if (n === 122) S.held.shift = on;                                      // Shift does nothing here, on purpose
   }
   settle(S, now); flush(now); dirty = true;
+}
+
+// ======================================================================= 4b. THE GUIDE (a calculation: state in, the next press and its reason out)
+/** The path: ten stops, one word each. Every word is a place on the pads, so its picture is a tiny pad grid with those pads lit. */
+const PATH = [['light', 'LIGHT', 'a column'], ['tune', 'TUNE', 'pads and pages'], ['white', 'WHITE', 'your fader'], ['step', 'STEP', 'a saved pad'], ['look', 'LOOK', 'a row'], ['seq', 'SEQUENCE', 'steps in one pad'],
+  ['manage', 'MANAGE', 'hold a look'], ['beat', 'BEAT', 'one clock'], ['song', 'SONG', 'looks in order'], ['wins', 'WHO WINS', 'hand over show']];
+const PIC = (() => {
+  const Y = '#ffd400', O = '#ff7a1a', U = '#3d8bff', V = '#8a5cff', G = '#4ade80', W = '#ffffff';
+  const grid = (lit = {}, base = '#4a453d') => { let s = ''; for (let y = 0; y < 5; y++) for (let x = 0; x < 5; x++) { const c = lit[x + ',' + y]; s += `<rect x="${x * 4}" y="${y * 4}" width="3" height="3" fill="${c ? c[0] : base}"${c && c[1] ? ` class="${c[1]}"` : ''}/>`; } return s; };
+  const svg = body => `<svg width="19" height="19" viewBox="0 0 19 19" aria-hidden="true">${body}</svg>`;
+  return {
+    light: svg(grid({'1,0': [Y], '1,1': [Y], '1,2': [Y], '1,3': [Y], '1,4': [Y]})),
+    tune: svg(grid({'3,1': ['#19c8ff']}, '#2c3a8c')),
+    white: svg(grid({'2,2': [Y], '2,3': [Y], '2,4': [Y]}) + `<rect x="8" y="0" width="3" height="3" fill="${W}" class="a-slide"/>`),
+    step: svg(grid({'1,2': [Y]})),
+    look: svg(grid({'0,2': [Y], '1,2': [U], '2,2': [V], '4,2': [O]})),
+    seq: svg(grid({'1,0': [U, 'a-s1'], '2,0': [U, 'a-s2'], '3,0': [U, 'a-s3']})),
+    manage: svg(grid({'0,0': [G], '0,1': [G], '0,2': [G], '4,2': [O]}) + '<rect x="15" y="7" width="5" height="5" fill="none" stroke="#fff"/>'),
+    beat: svg(grid() + `<circle cx="9.5" cy="9.5" r="5" fill="${G}" class="a-beat"/>`),
+    song: svg(grid({'4,0': [O, 'a-s1'], '4,1': [O, 'a-s2'], '4,2': [O, 'a-s3'], '4,3': [O, 'a-s4']})),
+    wins: svg('<rect x="0" y="1" width="19" height="4" fill="#ef3e7b"/><rect x="0" y="7.5" width="13" height="4" fill="#20b2c9"/><rect x="0" y="14" width="7" height="4" fill="#6b655b"/>'),
+  };
+})();
+/** What to learn next. It reads what is there, not a script: do things in any order and it picks up where you are. */
+function lesson(S, now) {
+  const g = S.g, clips = Object.values(S.clips), ex = existing(S), lookNote = k => (7 - k) * 8 + 7, lights = k => S.cells.filter(c => c[k]).length;
+  const two = ex.some(k => lights(k) > 1), seq = clips.some(c => c.steps.length > 1), heldLook = S.held.look >= 0 && now - S.held.lookAt >= HOLD;
+  const done = [!!g.entered, !!(g.tuned && g.paged), !!g.white, clips.length > 0, two && !!g.played, seq && ex.length > 1, !!g.managed, !!g.tapped, !!(g.go && g.back), !!(g.auto && g.hand && g.gave)];
+  const first = (i => i < 0 ? 10 : i)(done.indexOf(false));
+  const mk = (stop, key, title, why, t) => ({stop, key, title, why, targets: t ? [t] : [], done,
+    verb: !t ? '' : t.fader != null ? 'slide' + (t.dir > 0 ? ' \u2191' : t.dir < 0 ? ' \u2193' : '') : t.lift ? 'let go' : t.hold ? 'hold' : t.fast ? 'twice' : t.times ? 'tap ×' + t.times : 'press'});
+  if (S.view === 'light') {
+    const I = S.inside, L = LANES[I.light], pages = pagesOf(FX[L.fx]).slice(0, 7), pg = pages[I.page], field = pg.kind === 'field', wantSeq = done[4] && !seq;
+    const dimAt = pgx => pgx.kind === 'field' ? -1 : colsOf(pgx, I).findIndex(c => c.part === 0 && c.c.kind === 'fader' && c.c.group === 'Intensity');      // a fader strip you can see on stage
+    let x = 3, y = 3, f = 0, word = 'a pad in the field';
+    if (field) { const s = st(I), c = pg.control; x = Math.round(s.vals[c.x] * 6) <= 3 ? 5 : 1; y = Math.round(s.vals[c.y] * 6) <= 3 ? 5 : 1; }      // not where it points already: the press must show on stage
+    if (!field) { const cols = colsOf(pg, I); let i = cols.findIndex(c => c.c.isHue); if (i < 0) i = cols.findIndex(c => c.c.opts && c.part === 0); if (i < 0) i = 0;
+      const c = cols[i].c; x = i; y = c.isHue ? (I.cur % 2 ? 0 : 5) : c.opts ? Math.min(2, c.opts.length - 1) : 4; f = Math.max(0, cols.findIndex(c => !c.c.opts && c.part === 0)); word = c.isHue ? 'a colour pad' : 'the ringed pad'; }
+    if (FX[L.fx].smoke && !I.touched[I.cur]) return mk(Math.max(first, 1), 'out', 'Press the white corner pad', 'Haze moves only when you set it yourself: the guide never does. The corner pad steps out.', {note: 56});
+    if (!I.touched[I.cur] && !(I.editing && !wantSeq)) return mk(done[1] ? first : 1, 'tune', 'Press ' + word, field ? `The pads are the stage, seen from above. The bright one is where the ${L.name} points. Press another.` : `These pads are the ${L.name}: its own controls. The stage answers.`, {note: y * 8 + x});
+    if (!g.paged && pages.length > 1) { let to = pages.findIndex((pgx, i) => i !== I.page && dimAt(pgx) >= 0); if (to < 0) to = (I.page + 1) % pages.length;
+      return mk(1, 'page', 'Press the ringed red button', 'A light has pages: the red buttons turn them. The lamp that winks is the page you are on.', {note: 100 + to}); }
+    if (!g.white) { const d = dimAt(pg), ff = field ? 0 : d >= 0 ? d : f, tg = target(S, ff, now), dir = tg && S.caps[ff] != null ? Math.sign(Math.round(tg.get() * 127) - S.caps[ff]) : 0;      // the white lesson, in two beats
+      if (S.caps[ff] == null) return mk(2, 'white', 'Move the ringed fader', 'A white pad will show where the fader is.', {fader: ff});
+      if (!S.caught[ff]) return mk(2, 'white', `Slide ${dir > 0 ? 'up ' : dir < 0 ? 'down ' : ''}until white reaches the light`, `The white pad is where your fader is. ${field ? 'The bright pad' : 'The top of the bar'} is where the light is. Bring white to it: there the fader takes over, so the light never jumps.`, {fader: ff, dir});
+      return mk(2, 'white', 'Slide the ringed fader', 'The fader moves the light now.', {fader: ff}); }
+    if (wantSeq && I.steps.length < 2) return mk(5, 'addstep', 'Press the dim pad at the top', 'A pad can hold more than one step. This adds a second.', {note: 57 + I.steps.length});
+    return mk(Math.max(first, 3), 'keep', 'Press the white corner pad', I.steps.length > 1 ? 'Two steps in one pad: a sequence. It walks on the beat.' : done[3] ? 'It keeps this in the pad you came by, and steps out.' : 'It keeps what you made in the pad you came by. That is a step.', {note: 56});
+  }
+  if (!done[3]) return mk(first, 'lock', 'Press the ringed pad', g.entered ? 'A dim pad is free. It takes you inside its light.' : 'A column is one light. This one is the Mover. Step inside it.', {note: padNote(0, 0)});
+  if (!two) { const k = ex[0], l = LANES.findIndex((L, i) => !S.cells[i][k] && !FX[L.fx].smoke); return mk(4, 'look', 'Press the ringed pad', 'A row is a look: what all the lights do together. Give this one a second light.', {note: padNote(l, k)}); }
+  if (!g.played) return mk(4, 'play', 'Press the ringed pad', 'The right column plays a whole row. Top to bottom, it is your song.', {note: lookNote(ex.find(k => lights(k) > 1))});
+  if (!seq || ex.length < 2) { const k = [...Array(8).keys()].find(k => !lookExists(S, k));
+    if (k != null) return mk(5, 'second', 'Press the ringed pad', seq ? 'A new row is a new look.' : 'A new row is a new look. This time its pad gets two steps.', {note: padNote(1, k)});
+    return mk(5, 'reopen', 'Press the ringed pad twice', 'Twice, quickly, opens what is in a pad.', {note: padNote(S.cells.findIndex(c => c[ex[0]]), ex[0]), times: 2, fast: true}); }
+  if (!g.managed) return heldLook ? mk(6, 'bars', 'Press the ringed green pad', 'Green pads are its length in bars. The cyan column is its fade. Red buttons name it.', {note: 48})
+    : mk(6, 'manage', 'Hold the ringed pad', 'Hold a look, and the pads show its length, its fade and its name.', {note: lookNote(ex[0]), hold: true, then: true});
+  if (heldLook) return mk(6, 'letgo', 'Let go of the look', 'It keeps what you set.', {note: lookNote(S.held.look), lift: true});
+  if (!g.tapped) return mk(7, 'tap', 'Tap TAP four times', 'One clock for everything. Tap along with the music: the lamp is the beat.', {note: 112 + T.TAP, times: 4});
+  if (!g.go || (!g.back && S.run.look < 0)) return mk(8, 'go', 'Press GO', 'GO walks the song: one look on.', {note: 112 + T.GO});
+  if (!g.back) return mk(8, 'back', 'Press BACK', 'And one look back.', {note: 112 + T.BACK});
+  if (!g.gave) {
+    const mine = LANES.findIndex((_, l) => S.plays.some(p => p.light === l) || S.holds[l]);
+    if (g.auto && g.hand && mine >= 0) return mk(9, 'give', 'Press the red lamp', 'The lamp says your hand holds that light. Press it: the show has it back.', {note: 100 + mine});
+    if (!S.auto) return mk(9, 'auto', 'Press AUTO', 'Now the show runs the song by itself, on the beat.', {note: 112 + T.AUTO});
+    let note = -1; LANES.forEach((_, l) => { for (let k = 0; k < 8; k++) if (note < 0 && S.cells[l][k] && k !== S.run.look) note = padNote(l, k); });
+    if (note >= 0) return mk(9, 'hand', 'Press the ringed pad', 'Your hand beats the show, on that one light. The rest runs on.', {note});
+  }
+  return mk(10, 'done', 'You know the desk', 'Play. Hold a thing to change it. UNDO takes it back. The last red button is LIVE: it locks the show.', null);
+}
+/** What the guide has brought in so far inside a light: the top row, the red buttons, the faders. The rest waits, faded. The ringed control never waits. */
+function broughtIn(S, q) {
+  const t = q.targets[0] || {}, all = q.key === 'done' || S.view !== 'light';
+  return {top: all || q.done[3] || ['keep', 'out', 'addstep'].includes(q.key) || (t.note >= 56 && t.note <= 62),
+    red: all || !!S.g.paged || q.key === 'page' || (t.note >= 100 && t.note <= 107),
+    fad: all || q.done[2] || q.key === 'white' || t.fader != null || S.caps.slice(0, 7).some(c => c != null)};
+}
+const EDITS = new Set(['lock', 'look', 'second', 'reopen', 'manage', 'bars']);
+/** The guide: the lesson, unless something stands in its way (dark by Blackout or by the Master, locked by LIVE). Then that comes first. */
+function guide(S, now) {
+  const q = lesson(S, now), over = (key, title, why, t, verb) => ({...q, key, title, why, targets: [t], verb});
+  if (S.blackout) return over('blackout', 'Press BLACKOUT', 'Blackout is on: every light stays dark until you press it again.', {note: 112 + T.BLACKOUT}, 'press');
+  if (S.master < 0.08) return over('master', 'Push the last fader up', 'The last fader is the Master. It is down, so every light is dark.', {fader: 8, to: 127}, 'slide \u2191');
+  if (S.live && EDITS.has(q.key)) return over('unlock', 'Hold the last red button', 'LIVE is on: the show is locked and nothing can change. Hold it to unlock.', {note: 107, hold: true}, 'hold');
+  return q;
 }
 
 // ======================================================================= 5. LEDS (a calculation: state and time in, 81 lamps out)
@@ -679,14 +836,12 @@ function ledFrame(S, now) {
       for (let y = 0; y < 7; y++) for (let x = 0; x < 7; x++) pad(y * 8 + x, C.BLUE, B.DIM);
       const dx = Math.round(s.vals[c.x] * 6), dy = Math.round(s.vals[c.y] * 6);
       pad(dy * 8 + dx, C.CYAN, s.set[c.x] ? B.FULL : B.HALF);
-      const known = [0, 1].filter(i => S.caps[i] != null);
-      if (known.some(i => !S.caught[i])) pad((S.caps[1] != null ? Math.round(S.caps[1] / 127 * 6) : dy) * 8 + (S.caps[0] != null ? Math.round(S.caps[0] / 127 * 6) : dx), C.WHITE, known.some(recent) ? B.PULSE8 : B.LOW);
     } else colsOf(pg, I).forEach((col, x) => {
       const c = col.c, has = c.has(I);                  // bright: this step sets it. Dim: only what the light does now
       if (c.opts) { const sel = c.sel(I); for (let y = 0; y < 7; y++) { const o = c.opts[col.part * 7 + y]; if (o) pad(y * 8 + x, o.colour, col.part * 7 + y === sel ? (has ? B.FULL : B.HALF) : has ? B.LOW : B.DIM); } }
       else { const top = clamp(c.val(I)) * 6; for (let y = 0; y < 7; y++) pad(y * 8 + x, c.colour, y <= Math.floor(top + 1e-6) ? (has ? B.FULL : B.LOW) : has && y - top < 1 ? LEVELS[Math.min(5, Math.floor((1 - (y - top)) * 6))] : B.DIM); }
-      if (col.part === 0 && S.caps[x] != null && !S.caught[x]) { const [dx, gy] = ghostAt(c, S.caps[x]); pad(gy * 8 + x + dx, C.WHITE, recent(x) ? B.PULSE8 : B.LOW); }   // white: where the fader stands
     });
+    for (const m of whiteMarks(S)) pad(m.note, C.WHITE, m.faders.some(recent) ? B.PULSE8 : B.LOW);          // white: where a fader stands
     for (const f of S.fx) if (f.kind === 'catch' && pg.kind === 'strips' && f.i < 7) { const t = target(S, f.i, now); if (t) { const [dx, gy] = ghostAt(t.ctl, S.caps[f.i]); pad(gy * 8 + f.i + dx, C.WHITE, B.FULL); } }
     pages.slice(0, 7).forEach((_, i) => { reds[i] = i === I.page ? 2 : 1; });                               // red lamps: the pages of this light, the open one blinks
   }
@@ -767,7 +922,7 @@ async function connectMidi() {
     const pick = list => [...list.values()].find(p => p.name === 'APC mini mk2 Control') || [...list.values()].find(p => /APC mini mk2/i.test(p.name) && !/Notes/i.test(p.name));
     const inp = pick(m.inputs), out = pick(m.outputs);
     if (!inp || !out) { midiState = 'No APC mini mk2 found. The simulation goes on.'; return paintMidiLine(); }
-    inp.onmidimessage = e => onMidi([...e.data], performance.now());
+    inp.onmidimessage = e => { Show.stop(); onMidi([...e.data], performance.now()); };
     sinks.length = 1; sinks.push(d => { try { out.send(d); } catch (e) { /* the device left */ } });
     sent = new Map();                                             // a full redraw: no stale lamp from before
     addEventListener('pagehide', () => { for (const n of NOTES) if (n !== 122) out.send([0x90, n, 0]); });   // leave the device dark, not stale
@@ -779,23 +934,25 @@ function paintMidiLine() { document.getElementById('midiLine').textContent = mid
 
 // ======================================================================= 7. THE PAGE (actions)
 const $ = id => document.getElementById(id);
-let dirty = true, armed = false;
+let dirty = true, armed = false, guideOn = !new URLSearchParams(location.search).has('noguide');
+const holdForMouse = (n, e) => guideOn && e.pointerType === 'mouse' && (t => !!t && !!t.then && t.note === n)(guide(S, performance.now()).targets[0]);   // a mouse has one finger: the pad the guide wants held stays down
 function buildDevice() {
-  const apc = $('apc'); let h = '<div class="rows">';
-  for (let y = 7; y >= 0; y--) { for (let x = 0; x < 8; x++) h += `<button class="pad" data-note="${y * 8 + x}" aria-label="pad ${y * 8 + x}"></button>`; h += `<button class="sb scene" data-note="${112 + 7 - y}" data-name="${TOOLS[7 - y]}" aria-label="${TOOLS[7 - y]}"></button>`; }
+  const apc = $('apc'); let h = '<div class="rows bezel">' + '<span></span>'.repeat(9) + '</div><div class="rows">';
+  for (let y = 7; y >= 0; y--) { for (let x = 0; x < 8; x++) h += `<button class="pad${y === 7 && x < 7 ? ' toprow' : ''}" data-note="${y * 8 + x}" aria-label="pad ${y * 8 + x}"></button>`; h += `<button class="sb scene" data-note="${112 + 7 - y}" data-name="${TOOLS[7 - y]}" aria-label="${TOOLS[7 - y]}"></button>`; }
   h += '</div><div class="rows trackrow">';
   for (let x = 0; x < 8; x++) h += `<button class="sb track" data-note="${100 + x}" aria-label="red button ${x + 1}"></button>`;
   h += '<button class="sb shift" data-note="122" aria-label="Shift"></button></div><div class="rows faders">';
   for (let i = 0; i < 9; i++) h += `<div class="fader" data-i="${i}"><div class="cap"></div><small></small></div>`;
-  apc.innerHTML = h + '</div>';
+  apc.innerHTML = '<span class="where" id="apcWhere"></span>' + h + '</div><div id="tip"></div><div id="trail"><i></i></div>';
   const START = [26, 96, 64, 12, 118, 50, 80, 38, 127];             // where the caps happen to stand. The desk does not know until one moves
   apc.querySelectorAll('.fader').forEach((f, i) => { f._v = START[i]; setCap(f); });
   apc.addEventListener('pointerdown', e => {
     const b = e.target.closest('[data-note]'), f = e.target.closest('.fader');
+    if (e.isTrusted) Show.stop();
     if (b) { e.preventDefault(); const n = +b.dataset.note;
       if (Dev.stuck.has(n)) { Dev.stuck.delete(n); b.classList.remove('stuck', 'down'); return Dev.lift(n); }
       b.classList.add('down'); try { b.setPointerCapture(e.pointerId); } catch (_) {}
-      if (armed || e.altKey) { Dev.stuck.add(n); b.classList.add('stuck'); setArmed(false); }
+      if (armed || e.altKey || holdForMouse(n, e)) { Dev.stuck.add(n); b.classList.add('stuck'); setArmed(false); }
       Dev.press(n); }
     else if (f) { e.preventDefault(); try { f.setPointerCapture(e.pointerId); } catch (_) {} f._drag = true; dragFader(f, e); }
   });
@@ -809,8 +966,20 @@ function setCap(f) { f.firstChild.style.top = (96 - f._v / 127 * 92) + '%'; }
 function dragFader(f, e) { const r = f.getBoundingClientRect(); const v = Math.round(clamp(1 - (e.clientY - r.top - r.height * .04) / (r.height * .92)) * 127); if (v !== f._v) { f._v = v; setCap(f); emit([0xB0, 48 + +f.dataset.i, v]); } }
 function setArmed(a) { armed = a; $('holdBtn').classList.toggle('on', a); }
 function paintDevice(now) {
+  const q = guideOn ? guide(S, now) : null, tg = (q && q.targets[0]) || null;
+  const bi = q ? broughtIn(S, q) : {top: true, red: true, fad: true};
+  $('apc').classList.toggle('c-top', !bi.top); $('apc').classList.toggle('c-red', !bi.red); $('apc').classList.toggle('c-fad', !bi.fad);
+  const tags = {}, arrow = (a, b) => { const ax = (b % 8) - (a % 8), ay = (b >> 3) - (a >> 3); return ax > 0 ? ' →' : ax < 0 ? ' ←' : ay > 0 ? ' ↑' : ay < 0 ? ' ↓' : ''; };
+  let trail = null;                                                  // with the guide on, the pads that mean something special say so: the way out, the steps, your fader, the light
+  if (guideOn && S.view === 'light') { const I = S.inside, n = I.steps.length, pg = pagesOf(FX[LANES[I.light].fx])[I.page], marks = whiteMarks(S);
+    if (q.key === 'keep' || q.key === 'out' || q.done[3]) tags[56] = 'keep';                                     // a name comes with its lesson, not before
+    if (q.key === 'addstep' || q.done[5] || n > 1) { for (let i = 0; i < n; i++) tags[57 + i] = 'step ' + (i + 1); if (n < 6) tags[57 + n] = '+ step'; }
+    if (pg.kind === 'field' && !q.done[2]) { const s = st(I), c = pg.control; tags[Math.round(s.vals[c.y] * 6) * 8 + Math.round(s.vals[c.x] * 6)] = LANES[I.light].name; }
+    for (const m of marks) { if (m.light !== m.note) tags[m.light] = pg.kind === 'field' ? LANES[I.light].name : 'light'; tags[m.note] = 'fader' + arrow(m.note, m.light); }
+    if (q.key === 'white' && marks.length && marks[0].light !== marks[0].note) trail = marks[0]; }
   for (const el of $('apc').querySelectorAll('[data-note]')) {
-    const n = +el.dataset.note; if (n === 122) continue;
+    const n = +el.dataset.note; el.classList.toggle('ring', !!tg && tg.note === n); if (n === 122) continue;
+    if ((el.dataset.tag || '') !== (tags[n] || '')) { if (tags[n]) el.dataset.tag = tags[n]; else delete el.dataset.tag; }
     const a = Dev.light(n, now), e = Dev.led.get(n);
     const rgb = n < 64 ? hex2rgb(PALETTE[e ? e[1] : 0]) : n < 108 ? [255, 40, 30] : [60, 255, 90];
     const key = a ? rgb.join() + '|' + a.toFixed(2) : '';
@@ -820,7 +989,23 @@ function paintDevice(now) {
     el.style.background = `radial-gradient(circle at 50% 42%, rgb(${c.map(x => Math.min(255, Math.round(x + 60 * g * g))).join()}), rgb(${c.join()}) 70%)`;
     el.style.boxShadow = `0 0 ${Math.round(2 + 20 * glow)}px rgba(${rgb.join()},${(0.9 * glow).toFixed(2)}), inset 0 0 0 1px #000`;
   }
-  $('apc').querySelectorAll('.fader').forEach((f, i) => { const t = target(S, i, now); f.classList.toggle('asleep', !t);
+  const tip = $('tip'), ringEl = !tg ? null : tg.fader != null ? Show.fad(tg.fader).firstChild : tg.note < 108 ? Show.btn(tg.note) : null;      // the verb sits at the control. A green button has its name already
+  const tk = ringEl ? [q.verb, tg.note, tg.fader, tg.fader != null ? ringEl.style.top : '', $('apc').clientWidth, S.view].join() : '';
+  if (tip._k !== tk) { tip._k = tk; tip.style.display = ringEl ? 'block' : 'none';
+    if (ringEl) { const r = ringEl.getBoundingClientRect(), a = $('apc').getBoundingClientRect(), up = tg.fader != null || tg.note >= 100 || tg.note < 8;
+      tip.textContent = q.verb; tip.classList.toggle('up', up); tip.style.left = (r.left + r.width / 2 - a.left) + 'px'; tip.style.top = (up ? r.top - a.top - 10 : r.bottom - a.top + 10) + 'px'; } }
+  const tr = $('trail'), trk = trail ? [trail.note, trail.light, $('apc').clientWidth].join() : '';          // a dotted arrow from your fader's pad to the light: the way to slide
+  if (tr._k !== trk) { tr._k = trk; tr.style.display = trail ? 'block' : 'none';
+    if (trail) { const a = $('apc').getBoundingClientRect(), p1 = Show.btn(trail.note).getBoundingClientRect(), p2 = Show.btn(trail.light).getBoundingClientRect(), cut = p1.width / 2 + 4;
+      const x1 = p1.left + p1.width / 2 - a.left, y1 = p1.top + p1.height / 2 - a.top, x2 = p2.left + p2.width / 2 - a.left, y2 = p2.top + p2.height / 2 - a.top, len = Math.hypot(x2 - x1, y2 - y1), ang = Math.atan2(y2 - y1, x2 - x1);
+      tr.style.left = (x1 + Math.cos(ang) * cut) + 'px'; tr.style.top = (y1 + Math.sin(ang) * cut - 1.5) + 'px'; tr.style.width = Math.max(0, len - 2 * cut) + 'px'; tr.style.transform = `rotate(${ang}rad)`; } }
+  const held = S.view === 'looks' && S.held.look >= 0 && now - S.held.lookAt >= HOLD, wtxt = 'In your hands · APC mini mk2 · ' + (S.view === 'light' ? 'inside the ' + LANES[S.inside.light].name : held ? 'a look, held' : 'the song');
+  if ($('apcWhere').textContent !== wtxt) $('apcWhere').textContent = wtxt;
+  let names = LANES.map(l => l.name);                    // the names above the columns: on the screen only, the device has none
+  if (S.view === 'light') { const I = S.inside, pg = pagesOf(FX[LANES[I.light].fx])[I.page]; names = pg.kind === 'field' ? ['Position'] : colsOf(pg, I).map(c => c.part ? '·' : c.c.name); }
+  else if (S.held.look >= 0 && now - S.held.lookAt >= HOLD) names = ['bars 1-8', '9-16', '17-24', '25-32', '33-40', '41-48', 'fade'];
+  $('apc').querySelectorAll('.bezel span').forEach((el, i) => { const tx = i === 7 ? 'LOOKS' : i < 7 ? names[i] || '' : ''; if (el.textContent !== tx) el.textContent = tx; });
+  $('apc').querySelectorAll('.fader').forEach((f, i) => { const t = target(S, i, now); f.classList.toggle('asleep', !t); f.classList.toggle('ring', !!tg && tg.fader === i);
     const name = i === 8 ? 'master' : i === 7 ? 'speed' : !t ? '' : S.view === 'light' ? (t.ctl ? t.ctl.name : i === 0 ? 'Pan' : 'Tilt') : LANES[i].name;
     if (f.lastChild.textContent !== name) f.lastChild.textContent = name; });
   const dn = $('devnote');
@@ -836,53 +1021,63 @@ function paintScreen(now) {
   const E = effective(S, now), ex = existing(S), bpm = S.tempo.bpm.toFixed(S.tempo.bpm % 1 ? 1 : 0);
   const kept = S.plays.some(p => p.st === 'kept'), lookHeld = S.view === 'looks' && S.held.look >= 0 && now - S.held.lookAt >= HOLD, carrying = S.held.cell && now - S.held.cell.at >= HOLD;
   const hands = LANES.map((_, l) => S.plays.some(p => p.light === l) || !!S.holds[l]);
+  const who = LANES.map((_, l) => whoOf(S, E, l)), WHO = {hand: 'your hand', show: 'the show', look: 'the look', rest: ''}, gg = guideOn ? guide(S, now) : null, gq = gg ? gg.key : '', gt = (gg && gg.targets[0]) || {}, bi = gg ? broughtIn(S, gg) : {top: true, red: true, fad: true}, deep = !gg || gq === 'done';
+  const mm = masterNow(S), sp = SPEEDS[S.speed];
+  /** What goes to the rig for one light, as a picture: a bar a channel, or the colours of its pixels. The engine knows channels, never a light. */
+  const meter = l => { const by = lightBytes(l, E, mm * S.gm[l], sp).map(x => x[2]), L = LANES[l], tip = `to the rig: ${by.length} channels, universe ${L.uni}, from address ${L.addr}`;
+    if (by.length > 64) { let s = ''; for (let i = 0; i < 20; i++) { const [r, g, b, w] = by.slice(i * 16, i * 16 + 4); s += r + g + b + w ? `<i style="background:rgb(${Math.min(255, r + w)},${Math.min(255, g + w)},${Math.min(255, b + w)})"></i>` : '<i style="opacity:.3;height:8%;align-self:flex-end"></i>'; } return `<span class="mtr px" title="${tip}">${s}</span>`; }
+    return `<span class="mtr" title="${tip}">${by.map(b => `<i style="height:${Math.max(8, Math.round(b / 2.55))}%;opacity:${b ? 1 : .3}"></i>`).join('')}</span>`; };
   let title, hint;
-  if (S.view === 'light') { const L = LANES[S.inside.light]; title = 'Inside ' + L.name; hint = FX[L.fx].smoke ? 'Haze makes no light of its own and never starts by itself: it moves only when you set it here. The blinking white corner pad keeps it.' : 'Colour is the light. White is you: the blinking corner pad keeps this and steps out. RELEASE drops it. The right column still plays the looks.'; }
-  else { title = SONG.title; hint = ex.length ? 'A pad on the right takes the show to that look. GO steps on. A dim pad is free: press it to step inside that light.' : 'Dim pads are free. Press one to step inside that light.'; }
-  if (S.view === 'looks' && hands.some(Boolean)) hint = 'A red lamp: your hand holds that light, it wins over the show. Press the red button to give it back.';
+  if (S.view === 'light') { const L = LANES[S.inside.light]; title = `<span class="crumb">${S.titled ? SONG.title : 'The song'}</span><b>${L.name}</b>`; hint = FX[L.fx].smoke ? 'Haze makes no light of its own and never starts by itself: it moves only when you set it here. The blinking white corner pad keeps it.' : 'Colour is the light. White is you: the blinking corner pad keeps this and steps out. RELEASE drops it. The right column still plays the looks.'; }
+  else { title = `<b>${S.titled ? SONG.title : 'The song'}</b>`; hint = ex.length ? 'A pad on the right takes the show to that look. GO steps on. A dim pad is free: press it to step inside that light.' : 'Dim pads are free. Press one to step inside that light.'; }
+  const base = hint;
+  if (!guideOn && S.view === 'looks' && hands.some(Boolean)) hint = 'A red lamp: your hand holds that light, it wins over the show. Press the red button to give it back.';
   if (S.live) hint = 'LIVE: play only. Nothing can be changed, cleared or opened. The red lamp under the looks says so: hold that button to unlock.';
   if (S.blackout) hint = 'Blackout is on: every light is dark. Press BLACKOUT to end it.';
   if (kept) hint = 'A slowly pulsing pad is off, but still in your hand. RELEASE lets go.';
   if (carrying && !S.live) hint = 'Blinking pads: press one and the same thing is there too.';
   if (S.held.clear) hint = 'CLEAR is down: press what should go.';
-  if (lookHeld) hint = `${lookName(S, S.held.look)}: the green pads are its bars, a column is eight. The cyan column is how softly it comes in: a cut at the top, down to 32 beats. Red buttons name the part: ${LABELS.map(l => l.name).join(', ')}. A blinking pad on the right takes a copy.`;
-  if ([...Array(9).keys()].some(i => target(S, i, now) && S.caps[i] != null && !S.caught[i] && now - S.capAt[i] < 1500)) hint = S.view === 'light' ? 'The white pad is your fader. Slide it to the light, or press the white pad and the light comes to it.' : 'The column above a moving fader shows its level. White is where the fader stands: slide it to the top of the bar, or press white, to take hold.';
-  setHtml($('now'), `<b>${title}</b><span class="pill"><button data-bpm="-1" aria-label="slower">−</button>${bpm} BPM${S.tempo.src === 'tap' ? ' · from Tap' : ''}<button data-bpm="1" aria-label="faster">+</button></span>` +
+  if (lookHeld && gq !== 'bars') hint = `${lookName(S, S.held.look)}: the green pads are its bars, a column is eight. The cyan column is how softly it comes in: a cut at the top, down to 32 beats. Red buttons name the part: ${LABELS.map(l => l.name).join(', ')}. A blinking pad on the right takes a copy.`;
+  if (gq !== 'white' && [...Array(9).keys()].some(i => target(S, i, now) && S.caps[i] != null && !S.caught[i] && now - S.capAt[i] < 1500)) hint = S.view === 'light' ? 'The white pad is your fader. Slide it to the light, or press the white pad and the light comes to it.' : 'The column above a moving fader shows its level. White is where the fader stands: slide it to the top of the bar, or press white, to take hold.';
+  setHtml($('now'), `${title}<span class="pill"><button data-bpm="-1" aria-label="slower">−</button>${bpm} BPM${S.tempo.src === 'tap' ? ' · from Tap' : ''}<button data-bpm="1" aria-label="faster">+</button></span>` +
     `<span class="pill ${S.run.look >= 0 ? (S.auto ? 'show' : 'hand') : ''}">${S.run.look >= 0 ? lookName(S, S.run.look) + (S.auto ? ' · the show runs' : ' · by hand') : 'nothing runs'}</span>` +
-    (S.plays.length || S.inside || Object.keys(S.holds).length ? '<span class="pill hand">held by hand</span>' : '') + (S.speed !== 2 ? `<span class="pill">speed x${SPEEDS[S.speed]}</span>` : '') +
+    ((S.plays.length || S.inside || Object.keys(S.holds).length) && (!gg || S.g.played) ? '<span class="pill hand">✋ your hand</span>' : '') + (S.speed !== 2 ? `<span class="pill">speed x${SPEEDS[S.speed]}</span>` : '') +
     (S.master < 0.995 ? `<span class="pill">Master ${pct(S.master)}</span>` : '') + (masterNow(S) === 0 && S.master > 0 ? '<span class="pill danger">Blackout</span>' : '') + (S.live ? '<span class="pill danger">LIVE</span>' : ''));
+  if (guideOn && (hint === base)) hint = '';
   const no = S.said && S.said.until > now; if (no) hint = S.said.text;
   if ($('hint').textContent !== hint) $('hint').textContent = hint; $('hint').classList.toggle('no', !!no);
   let h = '';
-  if (S.view === 'looks') {
+  if (S.view === 'looks' && !ex.length) h = '<div class="empty">Nothing kept yet. What you keep on the pads shows here, with its name.</div>';
+  else if (S.view === 'looks') {
     h = '<div class="sheet">';
-    for (let l = 0; l < 7; l++) { const L = LANES[l]; h += L ? `<div class="lhead ${hands[l] ? 'hand' : ''}">${L.name}<small>${hands[l] ? 'held by hand' : FX[L.fx].smoke ? 'fader: haze' : S.gm[l] < 0.995 ? 'group ' + pct(S.gm[l]) : 'fader: group'}</small></div>` : '<div class="lhead none">free</div>'; }
-    h += `<div class="lhead">Looks<small>${SONG.artist}, ${SONG.bpm} BPM</small></div>`;
-    for (let k = 0; k < 8; k++) {
-      for (let l = 0; l < 7; l++) { const cell = LANES[l] && S.cells[l][k]; if (!cell) { h += '<div class="cell">·</div>'; continue; }
+    for (let l = 0; l < 7; l++) { const L = LANES[l]; h += L ? `<div class="lhead ${who[l] === 'hand' ? 'hand' : ''}"><i class="sw" style="background:${css(L.colour)}"></i>${L.name}<small class="w-${who[l]}">${WHO[who[l]]}${S.gm[l] < 0.995 ? (WHO[who[l]] ? ' · ' : 'level ') + pct(S.gm[l]) : ''}&nbsp;</small>${meter(l)}</div>` : '<div class="lhead none">free</div>'; }
+    h += `<div class="lhead">Looks<small>${S.titled ? SONG.artist + ', ' + SONG.bpm + ' BPM' : 'top to bottom: the song'}</small></div>`;
+    const rowsShown = Math.min(8, Math.max(...ex, -1) + 2);
+    for (let k = 0; k < rowsShown; k++) {
+      for (let l = 0; l < 7; l++) { const cell = LANES[l] && S.cells[l][k], rg = !lookHeld && gt.note === padNote(l, k) ? 'ring2' : ''; if (!cell) { h += `<div class="cell ${rg}">·</div>`; continue; }
         const mine = E.src.filter(s => s.light === l && s.look === k), win = mine.filter(s => s.wins), c = S.clips[cell.clip], kind = clipKind(c);
         const cls = win.some(s => s.rank === 1 && s.by !== 'look') ? 'hand' : win.length ? 'play' : mine.length ? 'cover' : '';
-        h += `<div class="cell has ${cls}"><span><i style="background:${css(tint(LANES[l], c.steps[mine.length ? mine[mine.length - 1].step : 0].vals))}"></i>${clipName(S, cell.clip)}<small>${kind === 'pattern' ? c.pattern.kind : kind === 'sequence' ? c.steps.length + ' steps' : 'step'}</small></span></div>`; }
-      h += `<div class="look ${lookExists(S, k) ? 'has' : ''} ${S.run.look === k ? 'now' : ''}"><b>${lookName(S, k)}</b>${lookExists(S, k) ? S.looks[k].bars + (S.looks[k].bars === 1 ? ' bar · ' : ' bars · ') + S.looks[k].bars * 4 + ' beats' + (S.looks[k].fade ? ' · fade ' + FADES[S.looks[k].fade] : '') : ''}</div>`;
+        h += `<div class="cell has ${cls} ${rg}"><span><i style="background:${css(tint(LANES[l], c.steps[mine.length ? mine[mine.length - 1].step : 0].vals))}"></i>${clipName(S, cell.clip)}<small>${kind === 'pattern' ? c.pattern.kind : kind === 'sequence' ? c.steps.length + ' steps' : 'step'}</small></span></div>`; }
+      h += `<div class="look ${lookExists(S, k) ? 'has' : ''} ${S.run.look === k ? 'now' : ''} ${gt.note === (7 - k) * 8 + 7 ? 'ring2' : ''}"><b>${lookName(S, k)}</b>${lookExists(S, k) ? `<small title="${S.looks[k].bars * 4} beats${S.looks[k].fade ? ', it comes in over ' + FADES[S.looks[k].fade] + ' beats' : ''}">${S.looks[k].bars}${S.looks[k].bars === 1 ? ' bar' : ' bars'}${S.looks[k].fade ? ' · fade ' + FADES[S.looks[k].fade] : ''}</small>` : ''}</div>`;
     }
     h += '</div>';
   } else {
     const I = S.inside, L = LANES[I.light], fx = FX[L.fx], pages = pagesOf(fx), pg = pages[I.page], s = st(I);
-    h = '<div class="tabs">' + I.steps.map((x, i) => `<span class="tab ${i === I.cur ? 'on' : ''}"><i style="background:${css(tint(L, setVals(x)))}"></i>step ${i + 1}</span>`).join('') + `<span class="tab" style="border-style:dashed">${I.steps.length > 1 ? 'a sequence, ' + I.use.beats + (I.use.beats === 1 ? ' beat' : ' beats') + ' a step' : 'one step: it holds'}</span></div>`;
-    h += '<div class="tabs">' + pages.map((p, i) => `<span class="tab ${i === I.page ? 'on' : ''}">${i + 1} ${p.name}</span>`).join('') + '</div>';
+    h = !bi.top ? '' : '<div class="tabs"><span class="tcap">top row</span>' + I.steps.map((x, i) => `<span class="tab ${i === I.cur ? 'on' : ''}"><i style="background:${css(tint(L, setVals(x)))}"></i>step ${i + 1}</span>`).join('') + (I.steps.length > 1 ? `<span class="tab" style="border-style:dashed">a sequence, ${I.use.beats}${I.use.beats === 1 ? ' beat' : ' beats'} a step</span>` : '') + '</div>';
+    if (bi.red) h += '<div class="tabs"><span class="tcap">red buttons</span>' + pages.map((p, i) => `<span class="tab ${i === I.page ? 'on' : ''}">${i + 1} ${p.name}</span>`).join('') + '</div>';
     if (pg.kind === 'field') {
       const c = pg.control, g = S.caps[0] != null && S.caps[1] != null && !(S.caught[0] && S.caught[1]);
-      h += `<div class="xy"><s style="left:${s.vals[c.x] * 100}%;bottom:${s.vals[c.y] * 100}%;opacity:${s.set[c.x] ? 1 : .4}"></s>${g ? `<em style="left:${S.caps[0] / 1.27}%;bottom:${S.caps[1] / 1.27}%"></em>` : ''}</div><div class="bytes">Pan ${pct(s.vals[c.x])} · Tilt ${pct(s.vals[c.y])} · fader 1 pans, fader 2 tilts${s.set[c.x] ? '' : ' · not in this step yet'}</div>`;
+      h += `<div class="xy ${(gt.note < 56 && gt.note % 8 < 7) || gt.fader === 0 ? 'ring2' : ''}"><s style="left:${s.vals[c.x] * 100}%;bottom:${s.vals[c.y] * 100}%;opacity:${s.set[c.x] ? 1 : .4}"></s>${g ? `<em style="left:${S.caps[0] / 1.27}%;bottom:${S.caps[1] / 1.27}%"></em>` : ''}</div><div class="bytes">Pan ${pct(s.vals[c.x])} · Tilt ${pct(s.vals[c.y])}${bi.fad ? ' · fader 1 pans, fader 2 tilts' : ''}${s.set[c.x] ? '' : ' · not in this step yet'}</div>`;
     } else {
       const cols = colsOf(pg, I); h += '<div class="strips">';
       for (let x = 0; x < 7; x++) { const col = cols[x]; if (!col) { h += '<div class="strip none"></div>'; continue; }
         const c = col.c, has = c.has(I);
         if (col.part > 0) { h += `<div class="strip ${has ? '' : 'out'}"><div class="nm">${c.name} ·${col.part + 1}</div><div class="val"></div><div class="bar"></div></div>`; continue; }
         const ghost = S.caps[x] != null && !S.caught[x];
-        h += `<div class="strip ${has ? '' : 'out'}"><div class="nm">${c.name}</div><div class="val">${c.text(I)}${has ? '' : '<br>not set'}</div><div class="bar"><u style="height:${(c.opts ? (c.sel(I) + 1) / c.opts.length : clamp(c.val(I))) * 100}%;background:${css(c.opts ? c.opts[c.sel(I)].colour : c.colour)}"></u>${ghost ? `<em style="bottom:${S.caps[x] / 1.27}%"></em>` : ''}</div></div>`; }
+        h += `<div class="strip ${has ? '' : 'out'} ${(gt.note < 56 && gt.note % 8 === x) || gt.fader === x ? 'ring2' : ''}"><div class="nm">${c.name}</div><div class="val">${c.text(I)}${has ? '' : '<br>not set'}</div><div class="bar"><u style="height:${(c.opts ? (c.sel(I) + 1) / c.opts.length : clamp(c.val(I))) * 100}%;background:${css(c.opts ? c.opts[c.sel(I)].colour : c.colour)}"></u>${ghost ? `<em style="bottom:${S.caps[x] / 1.27}%"></em>` : ''}</div></div>`; }
       h += '</div>';
     }
-    h += `<div class="bytes">${L.name} · ${fx.name}, ${fx.mode} · universe ${L.uni}, address ${L.addr} · ${fx.matrix ? 'pixels painted by the effect' : 'bytes ' + lightBytes(I.light, E, masterNow(S) * S.gm[I.light], SPEEDS[S.speed]).map(b => b[2]).join(' ')}</div>`;
+    h += !deep ? `<div class="bytes">${meter(I.light)}</div>` : `<div class="bytes">${meter(I.light)}${L.name} · ${fx.name}, ${fx.mode} · universe ${L.uni}, address ${L.addr} · ${fx.matrix ? 'pixels painted by the effect' : 'bytes ' + lightBytes(I.light, E, masterNow(S) * S.gm[I.light], SPEEDS[S.speed]).map(b => b[2]).join(' ')}</div>`;
   }
   setHtml($('view'), h);
   $('liveBtn').classList.toggle('on', S.live); $('liveBtn').disabled = S.view === 'light';
@@ -898,14 +1093,14 @@ function paintStage(now) {
   g.globalCompositeOperation = 'source-over'; g.fillStyle = bg; g.fillRect(0, 0, W, H);
   g.fillStyle = '#1b191f'; g.fillRect(0, floor, W, 2);
   const px = matrixPixels(FX.rows, E.lights[2], M(2), E.beat, sp), x0 = W * 0.1, pw = W * 0.8 / 80;                   // the four rows
-  px.forEach((row, y) => { g.fillStyle = '#131216'; row.forEach((c, x) => g.fillRect(x0 + x * pw, H * (0.2 + y * 0.085), pw - 1.2, 4)); });
+  px.forEach((row, y) => { g.fillStyle = '#24222a'; row.forEach((c, x) => g.fillRect(x0 + x * pw, H * (0.2 + y * 0.085), pw - 1.2, 4)); });
   g.globalCompositeOperation = 'lighter';
   px.forEach((row, y) => { const yy = H * (0.2 + y * 0.085); row.forEach((c, x) => { if (!c || !c.some(v => v > 3)) return;
     g.fillStyle = rgba(c, 0.1 + 0.16 * haze); g.fillRect(x0 + x * pw - pw, yy - 9, pw * 3, 22); g.fillStyle = rgba(c, 1); g.fillRect(x0 + x * pw, yy, pw - 1.2, 4); }); });
   g.globalCompositeOperation = 'source-over';
   const sv = V(4), sw = E.lights[4].who.hue0 ? colourOf(sv.hue0, sv.white0, clamp(sv.level) * M(4)) : [0, 0, 0];                                                  // the strobe panel
   const sc = sw.map((c, i) => Math.min(255, c + 255 * M(4) * (sv.c3 * [1, .82, .6][i] + sv.c4 * [.75, .88, 1][i]))), son = sv.c5 > 8 / 255 ? frac(t * (2 + sv.c5 * 16)) < 0.4 : true;
-  g.fillStyle = '#111014'; g.fillRect(W * 0.42, H * 0.56, W * 0.16, H * 0.07);
+  g.fillStyle = '#24222a'; g.fillRect(W * 0.42, H * 0.56, W * 0.16, H * 0.07);
   if (son && sc.some(c => c > 2)) { g.globalCompositeOperation = 'lighter'; const sg = g.createRadialGradient(W / 2, H * 0.6, 4, W / 2, H * 0.6, W * (0.2 + 0.25 * haze + 0.1 * sv.c6)); sg.addColorStop(0, rgba(sc, .95)); sg.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = sg; g.fillRect(0, 0, W, H); g.fillStyle = rgba(sc, 1); g.fillRect(W * 0.42, H * 0.56, W * 0.16, H * 0.07); }
   g.globalCompositeOperation = 'source-over'; g.fillStyle = `rgba(205,215,235,${haze * 0.16})`; g.fillRect(0, 0, W, H);                                                  // haze: only from its own two channels
   const uv = V(3), uvOn = uv.c1 > 0.02 ? (frac(t * (1 + uv.c1 * 14)) < 0.5 ? 1 : 0) : 1;                                                                           // UV wash
@@ -927,8 +1122,13 @@ function paintStage(now) {
     const lg = g.createLinearGradient(bx, by, ex, ey); lg.addColorStop(0, rgba(c, a * (0.25 + 0.6 * haze))); lg.addColorStop(1, rgba(c, 0));
     g.strokeStyle = lg; g.lineWidth = 5; g.beginPath(); g.moveTo(bx, by); g.lineTo(ex, ey); g.stroke(); g.fillStyle = rgba(c, a); g.beginPath(); g.arc(bx + Math.cos(ang) * 11, by + Math.sin(ang) * 11, 2.6, 0, 7); g.fill(); }
   g.globalCompositeOperation = 'source-over';
-  g.fillStyle = '#0b0a09'; g.fillRect(W * 0.05, H * 0.035, W * 0.9, H * 0.03); g.fillStyle = '#17161a'; g.fillRect(hx - 9, hy - 16, 18, 18);
-  g.beginPath(); g.arc(bx, by, 11, 0, 7); g.fillStyle = '#1b1a1f'; g.fill();
+  g.fillStyle = '#17161b'; g.fillRect(W * 0.05, H * 0.035, W * 0.9, H * 0.03); g.fillStyle = '#34323c'; g.fillRect(hx - 9, hy - 16, 18, 18);
+  g.beginPath(); g.arc(bx, by, 11, 0, 7); g.fillStyle = '#34323c'; g.fill();
+  const inside = S.inside ? S.inside.light : -1;                                                                                                               // the lights have names, also in the dark
+  const WHOC = {hand: '#ef3e7b', show: '#20b2c9', look: '#20b2c9', rest: 'rgba(196,187,173,.85)'}, WHOW = {hand: ' · YOU', show: ' · SHOW', look: ' · LOOK', rest: ''};
+  const name = (l, x, y, align) => { const w = whoOf(S, E, l), text = (l === inside ? '▸ ' : '') + LANES[l].name.toUpperCase() + WHOW[w]; g.font = '700 14px Archivo, system-ui, sans-serif';      // its colour is the colour of its column of pads
+    const x0 = align === 'center' ? x - (g.measureText(text).width + 14) / 2 : x; g.fillStyle = PALETTE[LANES[l].colour]; g.fillRect(x0, y - 10, 9, 9); g.textAlign = 'left'; g.fillStyle = WHOC[w]; g.fillText(text, x0 + 14, y); };
+  name(0, hx + 16, hy - 3, 'left'); name(1, bx + 18, by + 5, 'left'); name(2, x0, H * 0.2 - 12, 'left'); name(4, W / 2, H * 0.56 + H * 0.07 + 16, 'center'); name(3, W / 2, H - 10, 'center'); name(5, W * 0.035, H - 10, 'left');
 }
 
 // ---- DMX out to the rig visualisation (#387): ws://127.0.0.1:7477/dmx, one JSON frame per universe. Quiet when nobody listens.
@@ -948,18 +1148,66 @@ const Dmx = {ws: null, wait: 0, retry: 4000, last: {}, sentAt: {}, at: 0,
       this.last[u] = key; this.sentAt[u] = now; this.ws.send(JSON.stringify({type: 'frame', source: 'fable', universe: u, data})); }
   }};
 
+/** "Show me": the page does the ringed thing itself, on the simulated device, as a hand would: the same bytes come out of it. Any press of yours stops it. */
+const Show = {q: [], all: false, pause: 0,
+  btn: n => $('apc').querySelector(`[data-note="${n}"]`), fad: i => $('apc').querySelectorAll('.fader')[i],
+  down(n) { this.btn(n).classList.add('down'); Dev.press(n); },
+  up(n) { Dev.stuck.delete(n); this.btn(n).classList.remove('down', 'stuck'); Dev.lift(n); },
+  slide(i, v) { const f = this.fad(i); f._v = v; setCap(f); emit([0xB0, 48 + i, v]); },
+  /** The ringed thing as timed moves. */
+  plan(now) {
+    const t = guide(S, now).targets[0], out = [], at = (ms, fn) => out.push([now + ms, fn]); if (!t) return out;
+    if (t.fader != null) {
+      const tg = target(S, t.fader, now), goal = t.to != null ? t.to : tg ? Math.round(tg.get() * 127) : 64;
+      let v = this.fad(t.fader)._v; if (t.to == null && Math.abs(v - goal) < 14) v = goal > 64 ? goal - 40 : goal + 40;          // start a little away, so the eye can follow
+      const end = t.to != null ? t.to : Math.round(clamp((goal + Math.sign(goal - v) * 12) / 127) * 127), dir = Math.sign(end - v) || 1; let ms = 0;
+      at(0, () => this.slide(t.fader, v));
+      for (let x = v + dir * 3; (end - x) * dir > 0; x += dir * 3) { const xx = x; at(ms += 26, () => this.slide(t.fader, xx)); }
+      at(ms + 26, () => this.slide(t.fader, end));
+    } else if (t.lift) at(0, () => this.up(t.note));
+    else if (t.hold) { let then = null;
+      at(0, () => this.down(t.note));
+      at(HOLD + 160, () => { const n = guide(S, performance.now()).targets[0]; if (n && n.note != null && n.note !== t.note) this.down(then = n.note); });
+      at(HOLD + 320, () => { if (then != null) this.up(then); });
+      at(HOLD + 520, () => this.up(t.note));
+    } else { const n = t.times || 1, gap = t.fast ? 170 : 469; for (let i = 0; i < n; i++) { at(i * gap, () => this.down(t.note)); at(i * gap + 110, () => this.up(t.note)); } }
+    return out;
+  },
+  one() { if (!this.q.length) this.q = this.plan(performance.now()); },
+  tick(now) {
+    while (this.q.length && this.q[0][0] <= now) { this.q.shift()[1](); this.pause = now + 1700; }      // time to read the next line before it is done
+    if (this.all && !this.q.length && now >= this.pause) { if (guide(S, now).key === 'done') { this.all = false; dirty = true; } else this.q = this.plan(now); }
+  },
+  stop() { if (this.all) { this.all = false; dirty = true; } },
+};
+
 /** Everything that must go on whether or not anyone looks: the beat, the lamps, the bytes to the rig. */
-function engine(now) { settle(S, now); sendClock(now); flush(now); Dmx.tick(now); }
+function engine(now) { Show.tick(now); settle(S, now); sendClock(now); flush(now); Dmx.tick(now); }
 // A hidden window must never stop the lights (AGENTS.md). Animation frames pause in a hidden tab, so there a worker's timer keeps the engine going,
 // and so does every frame that comes back from the rig relay. A page timer is the last, slower resort.
 function hiddenTick() { if (document.hidden) engine(performance.now()); }
 try { const w = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 25)'], {type: 'text/javascript'}))); w.onmessage = hiddenTick; } catch (e) { /* no worker here: the timer below still runs */ }
 setInterval(hiddenTick, 250);
 
+const WD = '<span class="wd"><i></i><i></i><i class="c"></i><i class="c"></i><i class="c"></i><b></b></span>';
+/** The guide band: one thing to do, one line why, and the path of nine words. A word is ticked when you have done it. Nothing here is needed to play: it only points. */
+function paintQuest(now) {
+  const el = $('quest'); el.style.display = guideOn ? '' : 'none'; if (!guideOn) return;
+  const q = guide(S, now), end = q.key === 'done', was = paintQuest.was;
+  if (was) q.done.forEach((d, i) => { if (d && !was[i]) paintQuest.pop = {i, until: now + 1300}; });
+  paintQuest.was = q.done;
+  const pop = paintQuest.pop && paintQuest.pop.until > now ? paintQuest.pop.i : -1;
+  if (!end) paintQuest.doneAt = null; else if (paintQuest.doneAt == null) paintQuest.doneAt = now;
+  el.classList.toggle('done', end); el.classList.toggle('slim', end && now - paintQuest.doneAt > 6000);      // learned: the guide steps out of the way
+  setHtml(el, `<div class="say"><div class="do ${q.key === 'white' ? 'pic' : ''}">${q.key === 'white' ? WD : ''}${q.title}</div><div class="why">${q.why}</div></div>` +
+    `<div class="help">${end ? '' : `<button class="btn" data-show="one" title="The page does this one step for you">▶ Show me</button><button class="btn ${Show.all ? 'on' : ''}" data-show="all" title="The page plays the whole path. Any press of yours stops it">${Show.all ? '■ Stop' : '▶▶ Watch it all'}</button>`}</div>` +
+    '<div class="path">' + PATH.map(([k, name, cap], i) => `<span class="stop ${q.done[i] ? 'done' : ''} ${i === q.stop && !end ? 'now' : ''} ${i === pop ? 'pop' : ''}" title="${name}: ${cap}">${PIC[k]}<span><b>${i + 1} ${name}</b><small>${q.done[i] || i === q.stop ? cap : ''}</small></span></span>`).join('') + '</div>');
+}
+
 function frame() {
   const now = performance.now();
   engine(now); paintDevice(now); paintStage(now);
-  if (dirty || now - (frame.t || 0) > 200) { paintScreen(now); dirty = false; frame.t = now; }
+  if (dirty || now - (frame.t || 0) > 200) { paintScreen(now); paintQuest(now); dirty = false; frame.t = now; }
   requestAnimationFrame(frame);
 }
 
@@ -981,6 +1229,8 @@ function loadExample() {
   put(1, 3, bBlue); put(2, 3, sparkle); put(3, 3, uvOn); put(2, 4, wave); put(0, 4, mA);
   S.looks = [{bars: 8, label: 0, fade: 4}, {bars: 8, label: 1, fade: 4}, {bars: 16, label: 2, fade: 0}, {bars: 8, label: 3, fade: 4}, {bars: 8, label: 4, fade: 5}, ...Array.from({length: 3}, () => ({bars: 1, label: -1, fade: 0}))];
   setBpm(S, SONG.bpm, performance.now()); dirty = true;
+  S.titled = true;
+  S.g = {entered: true, tuned: true, paged: true, white: true, managed: true};      // the example is built already: the guide starts with playing it
 }
 
 buildDevice();
@@ -989,6 +1239,8 @@ $('liveBtn').onclick = () => { if (S.view === 'light') return; S.live = !S.live;
 $('exampleBtn').onclick = loadExample;
 $('emptyBtn').onclick = () => { S = freshState(); sent = new Map(); dirty = true; };
 $('midiBtn').onclick = connectMidi;
+$('quest').addEventListener('click', e => { const b = e.target.closest('[data-show]'); if (!b) return; if (b.dataset.show === 'one') { Show.stop(); Show.one(); } else { Show.all = !Show.all; Show.pause = 0; } dirty = true; });
+$('guideBtn').onclick = () => { guideOn = !guideOn; $('guideBtn').textContent = guideOn ? 'Guide: on' : 'Guide: off'; $('guideBtn').classList.toggle('on', guideOn); dirty = true; };
 const VISION = [['Colours: all', ''], ['Colours: red-green blind', 'url(#deutan)'], ['Colours: none', 'grayscale(1)']]; let vision = 0;
 $('visionBtn').onclick = () => { vision = (vision + 1) % 3; $('visionBtn').textContent = VISION[vision][0]; $('apc').style.filter = VISION[vision][1]; };
 $('now').addEventListener('click', e => { const b = e.target.closest('[data-bpm]'); if (b) { setBpm(S, Math.round(S.tempo.bpm) + +b.dataset.bpm, performance.now()); dirty = true; } });
@@ -1037,7 +1289,12 @@ window.apc = {
   leds() { const now = performance.now(); settle(S, now); flush(now); return NOTES.map(note => { const e = Dev.led.get(note) || [0, 0]; return {note, channel: e[0], colour: e[1]}; }); },
   /** Plain JSON: what is locked, its values, setups, looks, timeline, the show, tempo, what plays and who wins, DMX per channel ("universe.address"). */
   state() { const now = performance.now(); settle(S, now); return JSON.parse(JSON.stringify(publicState(S, now))); },
-  reset(example) { if (example) loadExample(); else { S = freshState(); sent = new Map(); } dirty = true; },
+  /** What the guide says now: the control to press (a pad or button note, or a fader), and why. A robot that only follows it builds a show. */
+  guide() { const now = performance.now(); settle(S, now); const q = guide(S, now);
+    return JSON.parse(JSON.stringify({key: q.key, stop: q.stop < PATH.length ? PATH[q.stop][1] : '', title: q.title, why: q.why, verb: q.verb, targets: q.targets, done: q.done, path: PATH.map(p => p[1]), on: guideOn, showing: Show.all || Show.q.length > 0})); },
+  /** "Show me": the page does the ringed step itself (all: the whole path). The same as its two buttons. */
+  show(all) { if (all) { Show.all = true; Show.pause = 0; } else Show.one(); dirty = true; },
+  reset(example) { Show.all = false; Show.q = []; paintQuest.was = null; if (example) loadExample(); else { S = freshState(); sent = new Map(); } dirty = true; },
   palette: PALETTE, lanes: LANES.map(l => l.id),
 };
 </script>

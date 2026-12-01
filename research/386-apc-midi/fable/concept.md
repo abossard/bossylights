@@ -1,6 +1,6 @@
 # #386 ux-fable: White is you
 
-The rig from an Akai APC mini mk2. Play it: `prototype.html`. Proof: `scenarios.spec.mjs`, 136 checks, all pass, pictures in `shots/`. The duel with ux-gemini: `duel.md`.
+The rig from an Akai APC mini mk2. Play it: `prototype.html`. Proof: `scenarios.spec.mjs`, 174 checks, all pass, pictures in `shots/`. The duel with ux-gemini: `duel.md`. Round 5, the first look: `round5.md`.
 
 ## The idea in one picture
 
@@ -274,6 +274,53 @@ KLM operators (Card, Moran, Newell 1980; Kieras): M 1.35 s think, P 1.1 s reach 
 
 RELEASE gives back the hand. A show on the beat goes on: it is not yours. The surface adds no rule of its own: it only starts, stops and holds, and the one table decides.
 
+## The guide: the screen teaches while you play
+
+Round 5. The owner found the first look hard to understand. Now one control is ringed, one line says why, and ten words fill in as you do them.
+All of it is on the screen. The lamps of the device are as before. Before and after pictures, and what I took from ux-gemini: `round5.md`.
+
+![first look](shots/F1-1-first-look.png)
+
+```mermaid
+flowchart LR
+  S["State of the desk"] --> L["lesson: what comes next<br/>(a calculation)"]
+  L --> G["guide: unless Blackout, Master<br/>or LIVE stand in the way"]
+  G --> R["a ring and a verb<br/>on one control"]
+  G --> B["the band: what to press,<br/>why, the ten words"]
+  G --> A["Show me: the page<br/>presses it itself"]
+```
+
+| # | Word | Its place on the pads | You do | The brief calls it |
+|---|---|---|---|---|
+| 1 | LIGHT | a column | press a free pad: step inside | Lock |
+| 2 | TUNE | the pads of that light, and its pages | press a pad, press a red button | Tune |
+| 3 | WHITE | the pad that shows where a fader is | slide until white reaches the light | Tune |
+| 4 | STEP | a saved pad | press the white corner pad | Save |
+| 5 | LOOK | a row | give the row a second light, play it from the right column | Build looks |
+| 6 | SEQUENCE | steps in one pad | add a second step on the top row | Build looks |
+| 7 | MANAGE | a held look | hold it, press a bar pad | Manage looks |
+| 8 | BEAT | the TAP lamp | tap four times | Beat timing |
+| 9 | SONG | the right column, top to bottom | GO, BACK | Run |
+| 10 | WHO WINS | the red lamp under a light | AUTO, press a pad, give it back | who wins |
+
+| Rule of the guide | |
+|---|---|
+| It reads the state, not a script | do things in any order, load the example: the next line fits. `window.apc.guide()` |
+| One new thing at a time | inside a light the top row, the red buttons and the faders wait, faded, until their lesson. A name comes with its lesson |
+| It never points at what cannot work | Blackout, Master down and LIVE come first. Inside the Haze it rings the way out, never a haze control |
+| It can do it for you | Show me, Watch it all: the same bytes as a hand, on the simulated device |
+| It steps aside | all ten ticked: one line. "Guide: off": gone |
+
+| Checked | |
+|---|---|
+| F1 | one ring, its verb at it, the line in at most 5 and 16 words, ten words with pictures, one screen |
+| F2 | a robot that presses only the ringed control builds and plays a show in 25 inputs |
+| F3 | Watch it all: the page plays the whole path in 37 seconds. A press of yours stops it |
+| F4 | LIVE, Blackout, Master, Haze, a mouse, the example show, Guide off |
+| Judged by newcomers who know nothing | first look 3 of 10 before, 8 to 9 now. Method and table: `round5.md` |
+
+Credit: the stepper with the next step spelled out, names on controls, a named view, names on the stage and the engine output are ux-gemini's ways of teaching. Mine rings the control and brings each name in with its lesson.
+
 ## What the screen shows
 
 The screen only shows what the hands do. It is built from the kit (`docs/design/kit.md`).
@@ -292,10 +339,14 @@ The screen only shows what the hands do. It is built from the kit (`docs/design/
 | Not in this step | any of the above | **`set: false`**: quieter, says "not set" |
 | The one line that says what the lit things mean now, and why a press was refused | `Item` kind strip (the Now strip) | none |
 | The pads themselves, for a remote helper | `Preview` kind matrix, 8 by 8 | none |
+| The guide: what to press next and why, and the path of ten words | `Item` kind strip, twice | none |
+| Who has each light (you, a look, the show), at the light | `Status` pill, colour manual or show | none |
+| What goes out to each light | `Preview` kind matrix, one row: a bar a channel | none |
 
 ## A beginner's first two minutes, read from the lamps (S7)
 
 No manual. Only what is lit. Checked step by step in `scenarios.spec.mjs` (S7, B1).
+This is what the lamps alone say, with the guide off. With the guide on, the same path is ringed one press at a time (F1, F2).
 
 | # | What is lit | So the hand | What answers |
 |---|---|---|---|
@@ -328,6 +379,8 @@ No manual. Only what is lit. Checked step by step in `scenarios.spec.mjs` (S7, B
 | A look is held: bars `n` (1 to 48) | note `(7 - ((n - 1) & 7)) * 8 + ((n - 1) >> 3)` |
 | A look is held: fade step `i` (0 = cut, then 0.5, 1, 2, 4, 8, 16, 32 beats) | note `(7 - i) * 8 + 6` |
 | Fresh start | `window.apc.reset()`, or `reset(true)` for the example show |
+| What the guide asks for now | `window.apc.guide()`: `key`, `stop`, `title`, `why`, `verb`, `targets` (a note or a fader), `done` (ten flags) |
+| Let the page do it | `window.apc.show()` one step, `show(true)` the whole path |
 
 ## Targets
 
@@ -434,13 +487,19 @@ Full record: `duel.md`. Every row is a change made after reading the rival's att
 | 9 | its concept: the dead pads were Drum mode | both causes are now in "what to record" | |
 | kept | attack: RELEASE ends a haze hold | by design: the haze fader is a hold "kept until Release" (D18, `who-wins.md`) | S5 |
 
+### Round 5: the first look
+
+| Owner's verdict | What I did | Result |
+|---|---|---|
+| ux-gemini is far better at first look: its screen explains the concepts while it shows them | studied how it teaches, built the guide, had newcomers who know nothing judge the screenshots | first look from 3 of 10 to 8 to 9. `round5.md` |
+
 ## Rubric, final
 
 | Criterion | Score | Evidence |
 |---|---|---|
 | Simple | 4 | 2 views, 3 gestures, 8 tools that never change, no Shift. Core flow 37 presses, about 71 s. Not 5: a light with 23 channels has 6 pages |
 | Ingenious | 5 | the white pad: a motorless fader shown on the pads above it, three ways to take over, none jumps. And the pad as a door |
-| Nintendo feel | 4 | first press lights the light, 4 presses to a look, every press answers (a wrong one in red), 600 random inputs cannot break it. Not 5: names of strips are only on the screen |
+| Nintendo feel | 4 | first press lights the light, 4 presses to a look, every press answers (a wrong one in red), 600 random inputs cannot break it. Since round 5 the next press is ringed and a newcomer knows it in about 4 seconds. Not 5: the pick-up lesson is still the hard one |
 | Safe on stage | 5 | pick-up shown, the first message of a fader never moves anything, haze behind pick-up, LIVE on the device locks every change, Undo for all, no Shift, no SysEx, refusals with reasons |
 | Fits the project | 4 | the five primitives, show and manual rank, one who-wins rule, controls from fixture files, kit elements with 3 new parameters. Not 5: group levels need a virtual dimmer per light, and one colour with a pattern is my rule |
 
@@ -457,6 +516,9 @@ Full record: `duel.md`. Every row is a change made after reading the rival's att
 | Tune in context: looks play while you are inside a light | an expert tunes the Mover for the Drop while the Drop runs |
 | Tempo in digits on the pads | eyes stay on the controller |
 | An example show for the song, five parts | to play at once: `prototype.html?example` |
+| The guide (round 5): one ring, one line, ten words, Show me | the owner asked for a screen that teaches while it shows |
+| The first look judged by newcomers who know nothing | "clear in 10 seconds" becomes a number |
+| Who has each light and what goes out, written at the light | who wins and the engine output, without a panel to read |
 
 ## Requirements and how they are met
 
