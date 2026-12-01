@@ -1,0 +1,2341 @@
+{
+  "startedAt": "2026-12-01T03:36:57.760Z",
+  "live7477Passive": {
+    "newest": "gemini",
+    "fable": {
+      "u1": {
+        "hero": {
+          "pan": 128,
+          "panFine": 128,
+          "tilt": 128,
+          "tiltFine": 128,
+          "ptSpeed": 0,
+          "spotDim": 0,
+          "spotStrobe": 5,
+          "colorWhl": 0,
+          "gobo1": 0,
+          "gobo2": 0,
+          "goboRot": 0,
+          "focus": 0,
+          "prism": 0,
+          "washDim": 0,
+          "washStrobe": 5,
+          "rgbw": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "colTemp": 0,
+          "colMacro": 0,
+          "colSeq": 0,
+          "autoReset": 0
+        },
+        "haze": {
+          "haze": 0,
+          "fan": 0
+        },
+        "uv": {
+          "dim": 0,
+          "strobe": 0,
+          "duration": 0,
+          "sound": 0
+        },
+        "ball": {
+          "pan": 128,
+          "panFine": 128,
+          "tilt": 0,
+          "tiltFine": 0,
+          "ptSpeed": 0,
+          "dim": 0,
+          "strobe": 5,
+          "head1": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "head6": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "litHeads": 0,
+          "prog": 0,
+          "mic": 0
+        },
+        "strobe": {
+          "r": 0,
+          "g": 0,
+          "b": 0,
+          "ww": 0,
+          "cw": 0,
+          "strobe": 0,
+          "frost": 0
+        }
+      },
+      "rows": [
+        {
+          "u": 2,
+          "lit": 0,
+          "avg": [
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "u": 3,
+          "lit": 0,
+          "avg": [
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "u": 4,
+          "lit": 0,
+          "avg": [
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "u": 5,
+          "lit": 0,
+          "avg": [
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    "gemini": {
+      "u1": {
+        "hero": {
+          "pan": 128,
+          "panFine": 0,
+          "tilt": 140,
+          "tiltFine": 0,
+          "ptSpeed": 30,
+          "spotDim": 90,
+          "spotStrobe": 0,
+          "colorWhl": 2,
+          "gobo1": 0,
+          "gobo2": 0,
+          "goboRot": 0,
+          "focus": 120,
+          "prism": 0,
+          "washDim": 110,
+          "washStrobe": 0,
+          "rgbw": [
+            255,
+            185,
+            110,
+            180
+          ],
+          "colTemp": 0,
+          "colMacro": 0,
+          "colSeq": 0,
+          "autoReset": 0
+        },
+        "haze": {
+          "haze": 0,
+          "fan": 0
+        },
+        "uv": {
+          "dim": 0,
+          "strobe": 0,
+          "duration": 40,
+          "sound": 0
+        },
+        "ball": {
+          "pan": 128,
+          "panFine": 0,
+          "tilt": 96,
+          "tiltFine": 0,
+          "ptSpeed": 40,
+          "dim": 0,
+          "strobe": 0,
+          "head1": [
+            0,
+            200,
+            255,
+            0
+          ],
+          "head6": [
+            255,
+            0,
+            180,
+            0
+          ],
+          "litHeads": 10,
+          "prog": 0,
+          "mic": 0
+        },
+        "strobe": {
+          "r": 120,
+          "g": 85,
+          "b": 40,
+          "ww": 150,
+          "cw": 0,
+          "strobe": 0,
+          "frost": 185
+        }
+      },
+      "rows": [
+        {
+          "u": 2,
+          "lit": 80,
+          "avg": [
+            74,
+            37.5,
+            0,
+            56
+          ]
+        },
+        {
+          "u": 3,
+          "lit": 80,
+          "avg": [
+            74,
+            37.5,
+            0,
+            56
+          ]
+        },
+        {
+          "u": 4,
+          "lit": 80,
+          "avg": [
+            74,
+            37.5,
+            0,
+            56
+          ]
+        },
+        {
+          "u": 5,
+          "lit": 80,
+          "avg": [
+            74,
+            37.5,
+            0,
+            56
+          ]
+        }
+      ]
+    }
+  },
+  "fable": {
+    "meta": {
+      "lookCount": 5,
+      "bpm": 128,
+      "view": "looks"
+    },
+    "looks": [
+      {
+        "lookIndex": 0,
+        "part": "intro",
+        "fablePlaying": {
+          "look": 1,
+          "by": "hand",
+          "onTheBeat": false,
+          "speed": 1,
+          "cells": [
+            {
+              "light": "rows",
+              "look": 1,
+              "rank": "manual",
+              "by": "look",
+              "step": 1,
+              "wins": true
+            },
+            {
+              "light": "haze",
+              "look": 1,
+              "rank": "manual",
+              "by": "look",
+              "step": 1,
+              "wins": true
+            }
+          ],
+          "heldByHand": []
+        },
+        "u1": {
+          "hero": {
+            "pan": 128,
+            "panFine": 128,
+            "tilt": 128,
+            "tiltFine": 128,
+            "ptSpeed": 0,
+            "spotDim": 0,
+            "spotStrobe": 5,
+            "colorWhl": 0,
+            "gobo1": 0,
+            "gobo2": 0,
+            "goboRot": 0,
+            "focus": 0,
+            "prism": 0,
+            "washDim": 0,
+            "washStrobe": 5,
+            "rgbw": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "colTemp": 0,
+            "colMacro": 0,
+            "colSeq": 0,
+            "autoReset": 0
+          },
+          "haze": {
+            "haze": 115,
+            "fan": 128
+          },
+          "uv": {
+            "dim": 0,
+            "strobe": 0,
+            "duration": 0,
+            "sound": 0
+          },
+          "ball": {
+            "pan": 128,
+            "panFine": 128,
+            "tilt": 0,
+            "tiltFine": 0,
+            "ptSpeed": 0,
+            "dim": 0,
+            "strobe": 5,
+            "head1": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "head6": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "litHeads": 0,
+            "prog": 0,
+            "mic": 0
+          },
+          "strobe": {
+            "r": 0,
+            "g": 0,
+            "b": 0,
+            "ww": 0,
+            "cw": 0,
+            "strobe": 0,
+            "frost": 0
+          }
+        },
+        "rows": [
+          {
+            "u": 2,
+            "lit": 80,
+            "avg": [
+              76.5,
+              34,
+              204,
+              51
+            ]
+          },
+          {
+            "u": 3,
+            "lit": 80,
+            "avg": [
+              76.5,
+              34,
+              204,
+              51
+            ]
+          },
+          {
+            "u": 4,
+            "lit": 80,
+            "avg": [
+              76.5,
+              34,
+              204,
+              51
+            ]
+          },
+          {
+            "u": 5,
+            "lit": 80,
+            "avg": [
+              76.5,
+              34,
+              204,
+              51
+            ]
+          }
+        ],
+        "telemetry": "",
+        "diffFromDark": {
+          "pixels": 515108,
+          "meanAbsDiff": 13.468692002455677,
+          "rmsDiff": 26.022179774756662,
+          "changedPixels": 226624,
+          "changedPct": 43.99543396724571,
+          "maxPixelDiff": 159,
+          "meanDeltaR": 10.665763296240788,
+          "meanDeltaG": 9.143028258151688,
+          "meanDeltaB": 20.50234125659085,
+          "addedColorRatio": {
+            "r": 0.26558509606679087,
+            "g": 0.22831621431924484,
+            "b": 0.5060986896139643
+          },
+          "addedPixels": 226292,
+          "diffCentroid": {
+            "x": 491.3582832874148,
+            "y": 333.23844507740813
+          }
+        },
+        "shot": "show-fable-1-intro.png",
+        "dropMotion": null
+      },
+      {
+        "lookIndex": 1,
+        "part": "build",
+        "fablePlaying": {
+          "look": 2,
+          "by": "hand",
+          "onTheBeat": false,
+          "speed": 1,
+          "cells": [
+            {
+              "light": "mover",
+              "look": 2,
+              "rank": "manual",
+              "by": "look",
+              "step": 1,
+              "wins": true
+            },
+            {
+              "light": "rows",
+              "look": 2,
+              "rank": "manual",
+              "by": "look",
+              "step": 1,
+              "wins": true
+            },
+            {
+              "light": "uv",
+              "look": 2,
+              "rank": "manual",
+              "by": "look",
+              "step": 1,
+              "wins": true
+            },
+            {
+              "light": "haze",
+              "look": 2,
+              "rank": "manual",
+              "by": "look",
+              "step": 1,
+              "wins": true
+            }
+          ],
+          "heldByHand": []
+        },
+        "u1": {
+          "hero": {
+            "pan": 76,
+            "panFine": 205,
+            "tilt": 76,
+            "tiltFine": 205,
+            "ptSpeed": 0,
+            "spotDim": 255,
+            "spotStrobe": 5,
+            "colorWhl": 18,
+            "gobo1": 0,
+            "gobo2": 0,
+            "goboRot": 0,
+            "focus": 0,
+            "prism": 0,
+            "washDim": 0,
+            "washStrobe": 5,
+            "rgbw": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "colTemp": 0,
+            "colMacro": 0,
+            "colSeq": 0,
+            "autoReset": 0
+          },
+          "haze": {
+            "haze": 115,
+            "fan": 128
+          },
+          "uv": {
+            "dim": 255,
+            "strobe": 0,
+            "duration": 0,
+            "sound": 0
+          },
+          "ball": {
+            "pan": 128,
+            "panFine": 128,
+            "tilt": 0,
+            "tiltFine": 0,
+            "ptSpeed": 0,
+            "dim": 0,
+            "strobe": 5,
+            "head1": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "head6": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "litHeads": 0,
+            "prog": 0,
+            "mic": 0
+          },
+          "strobe": {
+            "r": 0,
+            "g": 0,
+            "b": 0,
+            "ww": 0,
+            "cw": 0,
+            "strobe": 0,
+            "frost": 0
+          }
+        },
+        "rows": [
+          {
+            "u": 2,
+            "lit": 80,
+            "avg": [
+              76.5,
+              34,
+              204,
+              51
+            ]
+          },
+          {
+            "u": 3,
+            "lit": 80,
+            "avg": [
+              76.5,
+              34,
+              204,
+              51
+            ]
+          },
+          {
+            "u": 4,
+            "lit": 80,
+            "avg": [
+              76.5,
+              34,
+              204,
+              51
+            ]
+          },
+          {
+            "u": 5,
+            "lit": 80,
+            "avg": [
+              76.5,
+              34,
+              204,
+              51
+            ]
+          }
+        ],
+        "telemetry": "",
+        "diffFromDark": {
+          "pixels": 515108,
+          "meanAbsDiff": 15.724811754686286,
+          "rmsDiff": 31.23773811996644,
+          "changedPixels": 236481,
+          "changedPct": 45.90901325547264,
+          "maxPixelDiff": 191.66666666666666,
+          "meanDeltaR": 14.332697220777002,
+          "meanDeltaG": 9.652218563873983,
+          "meanDeltaB": 23.100699270832525,
+          "addedColorRatio": {
+            "r": 0.3088243386838722,
+            "g": 0.21104347225448913,
+            "b": 0.4801321890616386
+          },
+          "addedPixels": 236221,
+          "diffCentroid": {
+            "x": 469.2612154439481,
+            "y": 336.4571800465688
+          }
+        },
+        "shot": "show-fable-2-build.png",
+        "dropMotion": null
+      },
+      {
+        "lookIndex": 2,
+        "part": "drop",
+        "fablePlaying": {
+          "look": 3,
+          "by": "hand",
+          "onTheBeat": false,
+          "speed": 1,
+          "cells": [
+            {
+              "light": "mover",
+              "look": 3,
+              "rank": "manual",
+              "by": "look",
+              "step": 2,
+              "wins": true
+            },
+            {
+              "light": "ball",
+              "look": 3,
+              "rank": "manual",
+              "by": "look",
+              "step": 1,
+              "wins": true
+            },
+            {
+              "light": "rows",
+              "look": 3,
+              "rank": "manual",
+              "by": "look",
+              "step": 1,
+              "wins": true
+            },
+            {
+              "light": "strobe",
+              "look": 3,
+              "rank": "manual",
+              "by": "look",
+              "step": 1,
+              "wins": true
+            },
+            {
+              "light": "haze",
+              "look": 3,
+              "rank": "manual",
+              "by": "look",
+              "step": 1,
+              "wins": true
+            }
+          ],
+          "heldByHand": []
+        },
+        "u1": {
+          "hero": {
+            "pan": 179,
+            "panFine": 51,
+            "tilt": 153,
+            "tiltFine": 153,
+            "ptSpeed": 0,
+            "spotDim": 255,
+            "spotStrobe": 5,
+            "colorWhl": 72,
+            "gobo1": 28,
+            "gobo2": 0,
+            "goboRot": 0,
+            "focus": 0,
+            "prism": 0,
+            "washDim": 0,
+            "washStrobe": 5,
+            "rgbw": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "colTemp": 0,
+            "colMacro": 0,
+            "colSeq": 0,
+            "autoReset": 0
+          },
+          "haze": {
+            "haze": 115,
+            "fan": 128
+          },
+          "uv": {
+            "dim": 0,
+            "strobe": 0,
+            "duration": 0,
+            "sound": 0
+          },
+          "ball": {
+            "pan": 128,
+            "panFine": 128,
+            "tilt": 0,
+            "tiltFine": 0,
+            "ptSpeed": 0,
+            "dim": 255,
+            "strobe": 5,
+            "head1": [
+              0,
+              0,
+              255,
+              0
+            ],
+            "head6": [
+              0,
+              0,
+              255,
+              0
+            ],
+            "litHeads": 10,
+            "prog": 0,
+            "mic": 0
+          },
+          "strobe": {
+            "r": 255,
+            "g": 255,
+            "b": 255,
+            "ww": 0,
+            "cw": 0,
+            "strobe": 191,
+            "frost": 0
+          }
+        },
+        "rows": [
+          {
+            "u": 2,
+            "lit": 80,
+            "avg": [
+              0,
+              110.2,
+              238.5,
+              16.5
+            ]
+          },
+          {
+            "u": 3,
+            "lit": 80,
+            "avg": [
+              16.1,
+              32.2,
+              255,
+              0
+            ]
+          },
+          {
+            "u": 4,
+            "lit": 80,
+            "avg": [
+              0,
+              110.2,
+              238.5,
+              16.5
+            ]
+          },
+          {
+            "u": 5,
+            "lit": 80,
+            "avg": [
+              16.1,
+              32.2,
+              255,
+              0
+            ]
+          }
+        ],
+        "telemetry": "",
+        "diffFromDark": {
+          "pixels": 515108,
+          "meanAbsDiff": 40.130553204376234,
+          "rmsDiff": 54.13241268887531,
+          "changedPixels": 435918,
+          "changedPct": 84.62652492292878,
+          "maxPixelDiff": 177.33333333333334,
+          "meanDeltaR": 33.80609503249804,
+          "meanDeltaG": 37.20028615358333,
+          "meanDeltaB": 49.27384936751128,
+          "addedColorRatio": {
+            "r": 0.28098436773424607,
+            "g": 0.3091607776305553,
+            "b": 0.40985485463519866
+          },
+          "addedPixels": 435852,
+          "diffCentroid": {
+            "x": 428.2879931141018,
+            "y": 256.0053010774331
+          }
+        },
+        "shot": "show-fable-3-drop.png",
+        "dropMotion": {
+          "distinctMoverPanValues": [
+            102,
+            179
+          ],
+          "distinctBallHead1Colors": [
+            "255,0,255,0",
+            "0,0,255,0",
+            "255,0,0,0"
+          ],
+          "distinctRow2Frames": 7,
+          "canvasDiffOverTime": {
+            "pixels": 515108,
+            "meanAbsDiff": 1.3374166194267698,
+            "rmsDiff": 3.99788661617108,
+            "changedPixels": 2954,
+            "changedPct": 0.5734719709264854,
+            "maxPixelDiff": 158,
+            "meanDeltaR": 0.4774610372970329,
+            "meanDeltaG": 0.4737666664078213,
+            "meanDeltaB": 0.6940583333980447,
+            "addedColorRatio": {
+              "r": 0.3059951359275053,
+              "g": 0.12759861407249468,
+              "b": 0.56640625
+            },
+            "addedPixels": 1271,
+            "diffCentroid": {
+              "x": 421.94158249545677,
+              "y": 336.2128575701504
+            }
+          }
+        }
+      },
+      {
+        "lookIndex": 3,
+        "part": "break",
+        "fablePlaying": {
+          "look": 4,
+          "by": "hand",
+          "onTheBeat": false,
+          "speed": 1,
+          "cells": [
+            {
+              "light": "ball",
+              "look": 4,
+              "rank": "manual",
+              "by": "look",
+              "step": 1,
+              "wins": true
+            },
+            {
+              "light": "rows",
+              "look": 4,
+              "rank": "manual",
+              "by": "look",
+              "step": 1,
+              "wins": true
+            },
+            {
+              "light": "uv",
+              "look": 4,
+              "rank": "manual",
+              "by": "look",
+              "step": 1,
+              "wins": true
+            }
+          ],
+          "heldByHand": []
+        },
+        "u1": {
+          "hero": {
+            "pan": 128,
+            "panFine": 128,
+            "tilt": 128,
+            "tiltFine": 128,
+            "ptSpeed": 0,
+            "spotDim": 0,
+            "spotStrobe": 5,
+            "colorWhl": 0,
+            "gobo1": 0,
+            "gobo2": 0,
+            "goboRot": 0,
+            "focus": 0,
+            "prism": 0,
+            "washDim": 0,
+            "washStrobe": 5,
+            "rgbw": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "colTemp": 0,
+            "colMacro": 0,
+            "colSeq": 0,
+            "autoReset": 0
+          },
+          "haze": {
+            "haze": 0,
+            "fan": 0
+          },
+          "uv": {
+            "dim": 255,
+            "strobe": 0,
+            "duration": 0,
+            "sound": 0
+          },
+          "ball": {
+            "pan": 128,
+            "panFine": 128,
+            "tilt": 0,
+            "tiltFine": 0,
+            "ptSpeed": 0,
+            "dim": 153,
+            "strobe": 5,
+            "head1": [
+              0,
+              0,
+              255,
+              0
+            ],
+            "head6": [
+              0,
+              0,
+              255,
+              0
+            ],
+            "litHeads": 10,
+            "prog": 0,
+            "mic": 0
+          },
+          "strobe": {
+            "r": 0,
+            "g": 0,
+            "b": 0,
+            "ww": 0,
+            "cw": 0,
+            "strobe": 0,
+            "frost": 0
+          }
+        },
+        "rows": [
+          {
+            "u": 2,
+            "lit": 11,
+            "avg": [
+              0,
+              0,
+              0,
+              30.5
+            ]
+          },
+          {
+            "u": 3,
+            "lit": 3,
+            "avg": [
+              0,
+              0,
+              0,
+              8.3
+            ]
+          },
+          {
+            "u": 4,
+            "lit": 9,
+            "avg": [
+              0,
+              0,
+              0,
+              25
+            ]
+          },
+          {
+            "u": 5,
+            "lit": 12,
+            "avg": [
+              0,
+              0,
+              0,
+              33.3
+            ]
+          }
+        ],
+        "telemetry": "",
+        "diffFromDark": {
+          "pixels": 515108,
+          "meanAbsDiff": 3.909992985288396,
+          "rmsDiff": 10.138513267410884,
+          "changedPixels": 55376,
+          "changedPct": 10.750366913346328,
+          "maxPixelDiff": 159.33333333333334,
+          "meanDeltaR": 3.239299331402347,
+          "meanDeltaG": 2.5682128796291264,
+          "meanDeltaB": 5.834690977426093,
+          "addedColorRatio": {
+            "r": 0.29863463116127775,
+            "g": 0.24720326430808223,
+            "b": 0.45416210453064
+          },
+          "addedPixels": 55067,
+          "diffCentroid": {
+            "x": 471.6708310352316,
+            "y": 300.9604265544524
+          }
+        },
+        "shot": "show-fable-4-break.png",
+        "dropMotion": null
+      },
+      {
+        "lookIndex": 4,
+        "part": "outro",
+        "fablePlaying": {
+          "look": 5,
+          "by": "hand",
+          "onTheBeat": false,
+          "speed": 1,
+          "cells": [
+            {
+              "light": "mover",
+              "look": 5,
+              "rank": "manual",
+              "by": "look",
+              "step": 1,
+              "wins": true
+            },
+            {
+              "light": "rows",
+              "look": 5,
+              "rank": "manual",
+              "by": "look",
+              "step": 1,
+              "wins": true
+            }
+          ],
+          "heldByHand": []
+        },
+        "u1": {
+          "hero": {
+            "pan": 82,
+            "panFine": 74,
+            "tilt": 82,
+            "tiltFine": 74,
+            "ptSpeed": 0,
+            "spotDim": 228,
+            "spotStrobe": 5,
+            "colorWhl": 18,
+            "gobo1": 0,
+            "gobo2": 0,
+            "goboRot": 0,
+            "focus": 0,
+            "prism": 0,
+            "washDim": 0,
+            "washStrobe": 5,
+            "rgbw": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "colTemp": 0,
+            "colMacro": 0,
+            "colSeq": 0,
+            "autoReset": 0
+          },
+          "haze": {
+            "haze": 0,
+            "fan": 0
+          },
+          "uv": {
+            "dim": 27,
+            "strobe": 0,
+            "duration": 0,
+            "sound": 0
+          },
+          "ball": {
+            "pan": 128,
+            "panFine": 128,
+            "tilt": 0,
+            "tiltFine": 0,
+            "ptSpeed": 0,
+            "dim": 16,
+            "strobe": 5,
+            "head1": [
+              27,
+              5,
+              0,
+              228
+            ],
+            "head6": [
+              27,
+              5,
+              0,
+              228
+            ],
+            "litHeads": 10,
+            "prog": 0,
+            "mic": 0
+          },
+          "strobe": {
+            "r": 0,
+            "g": 0,
+            "b": 0,
+            "ww": 0,
+            "cw": 0,
+            "strobe": 0,
+            "frost": 0
+          }
+        },
+        "rows": [
+          {
+            "u": 2,
+            "lit": 80,
+            "avg": [
+              4.3,
+              91.3,
+              161.8,
+              52.7
+            ]
+          },
+          {
+            "u": 3,
+            "lit": 80,
+            "avg": [
+              4.3,
+              91.3,
+              161.8,
+              52.7
+            ]
+          },
+          {
+            "u": 4,
+            "lit": 80,
+            "avg": [
+              4.3,
+              91.3,
+              161.8,
+              52.7
+            ]
+          },
+          {
+            "u": 5,
+            "lit": 80,
+            "avg": [
+              4.3,
+              91.3,
+              161.8,
+              52.7
+            ]
+          }
+        ],
+        "telemetry": "",
+        "diffFromDark": {
+          "pixels": 515108,
+          "meanAbsDiff": 14.911084018627104,
+          "rmsDiff": 30.748300846121992,
+          "changedPixels": 231561,
+          "changedPct": 44.95387375074741,
+          "maxPixelDiff": 192,
+          "meanDeltaR": 13.27506464663721,
+          "meanDeltaG": 10.193840903266887,
+          "meanDeltaB": 21.17372861613487,
+          "addedColorRatio": {
+            "r": 0.29897193087769625,
+            "g": 0.2300314200089325,
+            "b": 0.47099664911337125
+          },
+          "addedPixels": 231300,
+          "diffCentroid": {
+            "x": 468.94925838616524,
+            "y": 338.25332889604255
+          }
+        },
+        "shot": "show-fable-5-outro.png",
+        "dropMotion": null
+      }
+    ],
+    "hiddenTab": {
+      "distinctMoverPan": [
+        102,
+        179
+      ],
+      "distinctBallColors": [
+        "255,0,255",
+        "255,0,0",
+        "0,0,255"
+      ],
+      "distinctRow2Frames": 20,
+      "canvasDiff": {
+        "pixels": 515108,
+        "meanAbsDiff": 2.0136592714543475,
+        "rmsDiff": 8.303311922512588,
+        "changedPixels": 14481,
+        "changedPct": 2.8112551154321035,
+        "maxPixelDiff": 95.33333333333333,
+        "meanDeltaR": 1.1982729835296675,
+        "meanDeltaG": 0.07427180319466986,
+        "meanDeltaB": 0.8843854104381994,
+        "addedColorRatio": {
+          "r": 0.254813455983376,
+          "g": 0.40480730318334457,
+          "b": 0.3403792408332794
+        },
+        "addedPixels": 12386,
+        "diffCentroid": {
+          "x": 548.7280163353796,
+          "y": 148.09006699455966
+        }
+      },
+      "passed": true
+    },
+    "pageErrors": []
+  },
+  "gemini": {
+    "looks": [
+      {
+        "cueIdx": 0,
+        "look": "lk0-intro-warm",
+        "label": "Intro Warm",
+        "triggered": "fn:applyCueToShow",
+        "u1": {
+          "hero": {
+            "pan": 128,
+            "panFine": 0,
+            "tilt": 139,
+            "tiltFine": 0,
+            "ptSpeed": 30,
+            "spotDim": 88,
+            "spotStrobe": 0,
+            "colorWhl": 2,
+            "gobo1": 0,
+            "gobo2": 0,
+            "goboRot": 0,
+            "focus": 120,
+            "prism": 0,
+            "washDim": 108,
+            "washStrobe": 0,
+            "rgbw": [
+              255,
+              186,
+              112,
+              180
+            ],
+            "colTemp": 0,
+            "colMacro": 0,
+            "colSeq": 0,
+            "autoReset": 0
+          },
+          "haze": {
+            "haze": 0,
+            "fan": 0
+          },
+          "uv": {
+            "dim": 0,
+            "strobe": 0,
+            "duration": 40,
+            "sound": 0
+          },
+          "ball": {
+            "pan": 128,
+            "panFine": 0,
+            "tilt": 96,
+            "tiltFine": 0,
+            "ptSpeed": 40,
+            "dim": 0,
+            "strobe": 0,
+            "head1": [
+              0,
+              200,
+              255,
+              0
+            ],
+            "head6": [
+              255,
+              0,
+              180,
+              0
+            ],
+            "litHeads": 10,
+            "prog": 0,
+            "mic": 0
+          },
+          "strobe": {
+            "r": 118,
+            "g": 84,
+            "b": 39,
+            "ww": 147,
+            "cw": 0,
+            "strobe": 0,
+            "frost": 182
+          }
+        },
+        "rows": [
+          {
+            "u": 2,
+            "lit": 80,
+            "avg": [
+              71.8,
+              36,
+              0,
+              55.6
+            ]
+          },
+          {
+            "u": 3,
+            "lit": 80,
+            "avg": [
+              71.8,
+              36,
+              0,
+              55.6
+            ]
+          },
+          {
+            "u": 4,
+            "lit": 80,
+            "avg": [
+              71.8,
+              36,
+              0,
+              55.6
+            ]
+          },
+          {
+            "u": 5,
+            "lit": 80,
+            "avg": [
+              71.8,
+              36,
+              0,
+              55.6
+            ]
+          }
+        ],
+        "telemetry": "",
+        "diffFromDark": {
+          "pixels": 515108,
+          "meanAbsDiff": 16.908559628917818,
+          "rmsDiff": 26.552030470520894,
+          "changedPixels": 339174,
+          "changedPct": 65.84522080806356,
+          "maxPixelDiff": 216,
+          "meanDeltaR": 20.892430325291006,
+          "meanDeltaG": 5.15165169246061,
+          "meanDeltaB": -19.051457170146843,
+          "addedColorRatio": {
+            "r": 0.6230175503854998,
+            "g": 0.31917200348909397,
+            "b": 0.05781044612540622
+          },
+          "addedPixels": 126786,
+          "diffCentroid": {
+            "x": 500.94027216908665,
+            "y": 263.29159059777396
+          }
+        },
+        "shot": "show-gemini-lk0-intro-warm.png",
+        "dropMotion": null
+      },
+      {
+        "cueIdx": 1,
+        "look": "lk1-build-wave",
+        "label": "Build Wave",
+        "triggered": "fn:applyCueToShow",
+        "u1": {
+          "hero": {
+            "pan": 92,
+            "panFine": 0,
+            "tilt": 92,
+            "tiltFine": 0,
+            "ptSpeed": 30,
+            "spotDim": 220,
+            "spotStrobe": 0,
+            "colorWhl": 108,
+            "gobo1": 20,
+            "gobo2": 0,
+            "goboRot": 0,
+            "focus": 160,
+            "prism": 0,
+            "washDim": 165,
+            "washStrobe": 0,
+            "rgbw": [
+              0,
+              195,
+              255,
+              40
+            ],
+            "colTemp": 0,
+            "colMacro": 0,
+            "colSeq": 0,
+            "autoReset": 0
+          },
+          "haze": {
+            "haze": 0,
+            "fan": 0
+          },
+          "uv": {
+            "dim": 0,
+            "strobe": 0,
+            "duration": 40,
+            "sound": 0
+          },
+          "ball": {
+            "pan": 128,
+            "panFine": 0,
+            "tilt": 252,
+            "tiltFine": 0,
+            "ptSpeed": 40,
+            "dim": 255,
+            "strobe": 0,
+            "head1": [
+              255,
+              255,
+              255,
+              255
+            ],
+            "head6": [
+              255,
+              220,
+              160,
+              255
+            ],
+            "litHeads": 10,
+            "prog": 0,
+            "mic": 0
+          },
+          "strobe": {
+            "r": 0,
+            "g": 175,
+            "b": 235,
+            "ww": 0,
+            "cw": 55,
+            "strobe": 0,
+            "frost": 60
+          }
+        },
+        "rows": [
+          {
+            "u": 2,
+            "lit": 80,
+            "avg": [
+              13.3,
+              111.8,
+              184.1,
+              23.5
+            ]
+          },
+          {
+            "u": 3,
+            "lit": 80,
+            "avg": [
+              13.3,
+              111.8,
+              184.1,
+              23.5
+            ]
+          },
+          {
+            "u": 4,
+            "lit": 80,
+            "avg": [
+              13.3,
+              111.8,
+              184.1,
+              23.5
+            ]
+          },
+          {
+            "u": 5,
+            "lit": 80,
+            "avg": [
+              13.3,
+              111.8,
+              184.1,
+              23.5
+            ]
+          }
+        ],
+        "telemetry": "",
+        "diffFromDark": {
+          "pixels": 515108,
+          "meanAbsDiff": 17.10268461500847,
+          "rmsDiff": 25.179944109976947,
+          "changedPixels": 290245,
+          "changedPct": 56.346436087189474,
+          "maxPixelDiff": 238.33333333333334,
+          "meanDeltaR": -13.004542736668816,
+          "meanDeltaG": 15.096236129122437,
+          "meanDeltaB": 15.654202613820791,
+          "addedColorRatio": {
+            "r": 0.03662287199083899,
+            "g": 0.443852369199452,
+            "b": 0.519524758809709
+          },
+          "addedPixels": 284515,
+          "diffCentroid": {
+            "x": 351.4511670589393,
+            "y": 226.89634290578738
+          }
+        },
+        "shot": "show-gemini-lk1-build-wave.png",
+        "dropMotion": null
+      },
+      {
+        "cueIdx": 5,
+        "look": "lk2-uv-stripes",
+        "label": "UV Stripes (Lift)",
+        "triggered": "fn:applyCueToShow",
+        "u1": {
+          "hero": {
+            "pan": 128,
+            "panFine": 0,
+            "tilt": 54,
+            "tiltFine": 0,
+            "ptSpeed": 30,
+            "spotDim": 255,
+            "spotStrobe": 0,
+            "colorWhl": 126,
+            "gobo1": 28,
+            "gobo2": 0,
+            "goboRot": 0,
+            "focus": 180,
+            "prism": 190,
+            "washDim": 240,
+            "washStrobe": 0,
+            "rgbw": [
+              239,
+              62,
+              123,
+              0
+            ],
+            "colTemp": 0,
+            "colMacro": 0,
+            "colSeq": 0,
+            "autoReset": 0
+          },
+          "haze": {
+            "haze": 0,
+            "fan": 0
+          },
+          "uv": {
+            "dim": 140,
+            "strobe": 0,
+            "duration": 80,
+            "sound": 0
+          },
+          "ball": {
+            "pan": 128,
+            "panFine": 0,
+            "tilt": 252,
+            "tiltFine": 0,
+            "ptSpeed": 40,
+            "dim": 255,
+            "strobe": 0,
+            "head1": [
+              255,
+              255,
+              255,
+              255
+            ],
+            "head6": [
+              255,
+              220,
+              160,
+              255
+            ],
+            "litHeads": 10,
+            "prog": 0,
+            "mic": 0
+          },
+          "strobe": {
+            "r": 0,
+            "g": 0,
+            "b": 0,
+            "ww": 0,
+            "cw": 0,
+            "strobe": 0,
+            "frost": 0
+          }
+        },
+        "rows": [
+          {
+            "u": 2,
+            "lit": 80,
+            "avg": [
+              148.6,
+              118.6,
+              146.6,
+              7.6
+            ]
+          },
+          {
+            "u": 3,
+            "lit": 80,
+            "avg": [
+              148.6,
+              118.6,
+              146.6,
+              7.6
+            ]
+          },
+          {
+            "u": 4,
+            "lit": 80,
+            "avg": [
+              148.6,
+              118.6,
+              146.6,
+              7.6
+            ]
+          },
+          {
+            "u": 5,
+            "lit": 80,
+            "avg": [
+              148.6,
+              118.6,
+              146.6,
+              7.6
+            ]
+          }
+        ],
+        "telemetry": "",
+        "diffFromDark": {
+          "pixels": 515108,
+          "meanAbsDiff": 31.717226290406945,
+          "rmsDiff": 49.98022817801795,
+          "changedPixels": 340451,
+          "changedPct": 66.09312998439162,
+          "maxPixelDiff": 240.33333333333334,
+          "meanDeltaR": -14.729664458715455,
+          "meanDeltaG": -21.146644975422628,
+          "meanDeltaB": -29.213922128951598,
+          "addedColorRatio": {
+            "r": 0.4898576126877062,
+            "g": 0.29185045646445407,
+            "b": 0.2182919308478397
+          },
+          "addedPixels": 74035,
+          "diffCentroid": {
+            "x": 415.7922968986026,
+            "y": 228.02814954947294
+          }
+        },
+        "shot": "show-gemini-lk2-uv-stripes.png",
+        "dropMotion": null
+      },
+      {
+        "cueIdx": 2,
+        "look": "lk3-full-drop",
+        "label": "Full Drop",
+        "triggered": "fn:applyCueToShow",
+        "u1": {
+          "hero": {
+            "pan": 128,
+            "panFine": 0,
+            "tilt": 54,
+            "tiltFine": 0,
+            "ptSpeed": 30,
+            "spotDim": 255,
+            "spotStrobe": 0,
+            "colorWhl": 126,
+            "gobo1": 28,
+            "gobo2": 0,
+            "goboRot": 0,
+            "focus": 180,
+            "prism": 190,
+            "washDim": 240,
+            "washStrobe": 0,
+            "rgbw": [
+              239,
+              62,
+              123,
+              0
+            ],
+            "colTemp": 0,
+            "colMacro": 0,
+            "colSeq": 0,
+            "autoReset": 0
+          },
+          "haze": {
+            "haze": 0,
+            "fan": 0
+          },
+          "uv": {
+            "dim": 255,
+            "strobe": 165,
+            "duration": 160,
+            "sound": 0
+          },
+          "ball": {
+            "pan": 128,
+            "panFine": 0,
+            "tilt": 252,
+            "tiltFine": 0,
+            "ptSpeed": 40,
+            "dim": 255,
+            "strobe": 0,
+            "head1": [
+              255,
+              255,
+              255,
+              255
+            ],
+            "head6": [
+              255,
+              220,
+              160,
+              255
+            ],
+            "litHeads": 10,
+            "prog": 0,
+            "mic": 0
+          },
+          "strobe": {
+            "r": 255,
+            "g": 255,
+            "b": 255,
+            "ww": 210,
+            "cw": 255,
+            "strobe": 0,
+            "frost": 0
+          }
+        },
+        "rows": [
+          {
+            "u": 2,
+            "lit": 80,
+            "avg": [
+              31.6,
+              117.4,
+              127,
+              57
+            ]
+          },
+          {
+            "u": 3,
+            "lit": 80,
+            "avg": [
+              80.4,
+              109.3,
+              44.3,
+              74.8
+            ]
+          },
+          {
+            "u": 4,
+            "lit": 80,
+            "avg": [
+              103.6,
+              130.6,
+              40.3,
+              63
+            ]
+          },
+          {
+            "u": 5,
+            "lit": 80,
+            "avg": [
+              13.9,
+              107.4,
+              132.4,
+              63.5
+            ]
+          }
+        ],
+        "telemetry": "",
+        "diffFromDark": {
+          "pixels": 515108,
+          "meanAbsDiff": 43.81735545425861,
+          "rmsDiff": 60.60720525703371,
+          "changedPixels": 354499,
+          "changedPct": 68.82032505804608,
+          "maxPixelDiff": 226,
+          "meanDeltaR": 48.450326921732916,
+          "meanDeltaG": 42.37776155679974,
+          "meanDeltaB": 32.30984958494141,
+          "addedColorRatio": {
+            "r": 0.38603559435385504,
+            "g": 0.33666980909223376,
+            "b": 0.2772945965539112
+          },
+          "addedPixels": 351465,
+          "diffCentroid": {
+            "x": 338.79322447586134,
+            "y": 242.7496478428299
+          }
+        },
+        "shot": "show-gemini-lk3-full-drop.png",
+        "dropMotion": {
+          "distinctMoverPan": [
+            128,
+            92
+          ],
+          "distinctMoverPrism": [
+            190,
+            0
+          ],
+          "distinctBallTilt": [
+            252,
+            215,
+            196
+          ],
+          "distinctRow2Frames": 6,
+          "canvasDiffOverTime": {
+            "pixels": 515108,
+            "meanAbsDiff": 1.5974662918579712,
+            "rmsDiff": 9.573522738923677,
+            "changedPixels": 15342,
+            "changedPct": 2.9784045287590177,
+            "maxPixelDiff": 239,
+            "meanDeltaR": 0.5127021906085714,
+            "meanDeltaG": 0.23568261413140545,
+            "meanDeltaB": -0.6488503381815076,
+            "addedColorRatio": {
+              "r": 0.5800243058692554,
+              "g": 0.14368877995610954,
+              "b": 0.276286914174635
+            },
+            "addedPixels": 8729,
+            "diffCentroid": {
+              "x": 540.9733186711062,
+              "y": 192.99816854060117
+            }
+          }
+        }
+      },
+      {
+        "cueIdx": 3,
+        "look": "lk4-uv-break",
+        "label": "UV Break",
+        "triggered": "fn:applyCueToShow",
+        "u1": {
+          "hero": {
+            "pan": 128,
+            "panFine": 0,
+            "tilt": 140,
+            "tiltFine": 0,
+            "ptSpeed": 30,
+            "spotDim": 90,
+            "spotStrobe": 0,
+            "colorWhl": 2,
+            "gobo1": 0,
+            "gobo2": 0,
+            "goboRot": 0,
+            "focus": 120,
+            "prism": 0,
+            "washDim": 110,
+            "washStrobe": 0,
+            "rgbw": [
+              255,
+              185,
+              110,
+              180
+            ],
+            "colTemp": 0,
+            "colMacro": 0,
+            "colSeq": 0,
+            "autoReset": 0
+          },
+          "haze": {
+            "haze": 0,
+            "fan": 0
+          },
+          "uv": {
+            "dim": 255,
+            "strobe": 165,
+            "duration": 160,
+            "sound": 0
+          },
+          "ball": {
+            "pan": 128,
+            "panFine": 0,
+            "tilt": 96,
+            "tiltFine": 0,
+            "ptSpeed": 40,
+            "dim": 0,
+            "strobe": 0,
+            "head1": [
+              0,
+              200,
+              255,
+              0
+            ],
+            "head6": [
+              255,
+              0,
+              180,
+              0
+            ],
+            "litHeads": 10,
+            "prog": 0,
+            "mic": 0
+          },
+          "strobe": {
+            "r": 0,
+            "g": 0,
+            "b": 0,
+            "ww": 0,
+            "cw": 0,
+            "strobe": 0,
+            "frost": 0
+          }
+        },
+        "rows": [
+          {
+            "u": 2,
+            "lit": 80,
+            "avg": [
+              12.4,
+              114.1,
+              184.5,
+              23.3
+            ]
+          },
+          {
+            "u": 3,
+            "lit": 80,
+            "avg": [
+              12.4,
+              114.1,
+              184.5,
+              23.3
+            ]
+          },
+          {
+            "u": 4,
+            "lit": 80,
+            "avg": [
+              12.4,
+              114.1,
+              184.5,
+              23.3
+            ]
+          },
+          {
+            "u": 5,
+            "lit": 80,
+            "avg": [
+              12.4,
+              114.1,
+              184.5,
+              23.3
+            ]
+          }
+        ],
+        "telemetry": "",
+        "diffFromDark": {
+          "pixels": 515108,
+          "meanAbsDiff": 28.61782254077497,
+          "rmsDiff": 43.80345712965334,
+          "changedPixels": 292910,
+          "changedPct": 56.86380331891564,
+          "maxPixelDiff": 216,
+          "meanDeltaR": -26.403051398929932,
+          "meanDeltaG": -23.24162117458863,
+          "meanDeltaB": -27.27275833417458,
+          "addedColorRatio": {
+            "r": 0.3017588607333132,
+            "g": 0.6009965498650023,
+            "b": 0.09724458940168447
+          },
+          "addedPixels": 26664,
+          "diffCentroid": {
+            "x": 379.0169606476801,
+            "y": 222.44905292374347
+          }
+        },
+        "shot": "show-gemini-lk4-uv-break.png",
+        "dropMotion": null
+      },
+      {
+        "cueIdx": 6,
+        "look": "lk5-white-peak",
+        "label": "White Peak",
+        "triggered": "fn:applyCueToShow",
+        "u1": {
+          "hero": {
+            "pan": 128,
+            "panFine": 0,
+            "tilt": 54,
+            "tiltFine": 0,
+            "ptSpeed": 30,
+            "spotDim": 255,
+            "spotStrobe": 0,
+            "colorWhl": 126,
+            "gobo1": 28,
+            "gobo2": 0,
+            "goboRot": 0,
+            "focus": 180,
+            "prism": 190,
+            "washDim": 240,
+            "washStrobe": 0,
+            "rgbw": [
+              239,
+              62,
+              123,
+              0
+            ],
+            "colTemp": 0,
+            "colMacro": 0,
+            "colSeq": 0,
+            "autoReset": 0
+          },
+          "haze": {
+            "haze": 0,
+            "fan": 0
+          },
+          "uv": {
+            "dim": 0,
+            "strobe": 165,
+            "duration": 40,
+            "sound": 0
+          },
+          "ball": {
+            "pan": 128,
+            "panFine": 0,
+            "tilt": 252,
+            "tiltFine": 0,
+            "ptSpeed": 40,
+            "dim": 255,
+            "strobe": 0,
+            "head1": [
+              255,
+              255,
+              255,
+              255
+            ],
+            "head6": [
+              255,
+              220,
+              160,
+              255
+            ],
+            "litHeads": 10,
+            "prog": 0,
+            "mic": 0
+          },
+          "strobe": {
+            "r": 255,
+            "g": 255,
+            "b": 255,
+            "ww": 210,
+            "cw": 255,
+            "strobe": 0,
+            "frost": 0
+          }
+        },
+        "rows": [
+          {
+            "u": 2,
+            "lit": 80,
+            "avg": [
+              105.3,
+              107.4,
+              34.3,
+              70.5
+            ]
+          },
+          {
+            "u": 3,
+            "lit": 80,
+            "avg": [
+              65.4,
+              115.3,
+              48.1,
+              77.1
+            ]
+          },
+          {
+            "u": 4,
+            "lit": 80,
+            "avg": [
+              26.6,
+              129,
+              119.2,
+              58.9
+            ]
+          },
+          {
+            "u": 5,
+            "lit": 80,
+            "avg": [
+              141,
+              111.6,
+              0.5,
+              70.4
+            ]
+          }
+        ],
+        "telemetry": "",
+        "diffFromDark": {
+          "pixels": 515108,
+          "meanAbsDiff": 44.119297959522505,
+          "rmsDiff": 60.68785219377939,
+          "changedPixels": 360087,
+          "changedPct": 69.90514610528278,
+          "maxPixelDiff": 241.33333333333334,
+          "meanDeltaR": 48.92071759708644,
+          "meanDeltaG": 42.50466698245805,
+          "meanDeltaB": 30.698298220955607,
+          "addedColorRatio": {
+            "r": 0.38964293466771976,
+            "g": 0.33769211063511534,
+            "b": 0.2726649546971649
+          },
+          "addedPixels": 356846,
+          "diffCentroid": {
+            "x": 343.85618421722137,
+            "y": 243.04573160842526
+          }
+        },
+        "shot": "show-gemini-lk5-white-peak.png",
+        "dropMotion": null
+      },
+      {
+        "cueIdx": 4,
+        "look": "lk6-warm-outro",
+        "label": "Warm Outro",
+        "triggered": "fn:applyCueToShow",
+        "u1": {
+          "hero": {
+            "pan": 128,
+            "panFine": 0,
+            "tilt": 101,
+            "tiltFine": 0,
+            "ptSpeed": 30,
+            "spotDim": 166,
+            "spotStrobe": 0,
+            "colorWhl": 59,
+            "gobo1": 13,
+            "gobo2": 0,
+            "goboRot": 0,
+            "focus": 147,
+            "prism": 87,
+            "washDim": 170,
+            "washStrobe": 0,
+            "rgbw": [
+              248,
+              129,
+              116,
+              98
+            ],
+            "colTemp": 0,
+            "colMacro": 0,
+            "colSeq": 0,
+            "autoReset": 0
+          },
+          "haze": {
+            "haze": 0,
+            "fan": 0
+          },
+          "uv": {
+            "dim": 0,
+            "strobe": 76,
+            "duration": 40,
+            "sound": 0
+          },
+          "ball": {
+            "pan": 128,
+            "panFine": 0,
+            "tilt": 167,
+            "tiltFine": 0,
+            "ptSpeed": 40,
+            "dim": 117,
+            "strobe": 0,
+            "head1": [
+              117,
+              225,
+              255,
+              117
+            ],
+            "head6": [
+              255,
+              101,
+              171,
+              117
+            ],
+            "litHeads": 10,
+            "prog": 0,
+            "mic": 0
+          },
+          "strobe": {
+            "r": 182,
+            "g": 163,
+            "b": 139,
+            "ww": 177,
+            "cw": 117,
+            "strobe": 0,
+            "frost": 100
+          }
+        },
+        "rows": [
+          {
+            "u": 2,
+            "lit": 80,
+            "avg": [
+              75.2,
+              35.6,
+              14.5,
+              79.8
+            ]
+          },
+          {
+            "u": 3,
+            "lit": 80,
+            "avg": [
+              75.2,
+              35.6,
+              14.5,
+              79.8
+            ]
+          },
+          {
+            "u": 4,
+            "lit": 80,
+            "avg": [
+              75.2,
+              35.6,
+              14.5,
+              79.8
+            ]
+          },
+          {
+            "u": 5,
+            "lit": 80,
+            "avg": [
+              75.2,
+              35.6,
+              14.5,
+              79.8
+            ]
+          }
+        ],
+        "telemetry": "",
+        "diffFromDark": {
+          "pixels": 515108,
+          "meanAbsDiff": 18.152389401830472,
+          "rmsDiff": 27.91260505898071,
+          "changedPixels": 346077,
+          "changedPct": 67.185328125364,
+          "maxPixelDiff": 237.66666666666666,
+          "meanDeltaR": 26.51134907631021,
+          "meanDeltaG": 12.586269287217437,
+          "meanDeltaB": -7.6780461573107,
+          "addedColorRatio": {
+            "r": 0.625554694610191,
+            "g": 0.3151562155466413,
+            "b": 0.05928908984316772
+          },
+          "addedPixels": 314096,
+          "diffCentroid": {
+            "x": 493.1536256103947,
+            "y": 259.4328728722577
+          }
+        },
+        "shot": "show-gemini-lk6-warm-outro.png",
+        "dropMotion": null
+      }
+    ],
+    "foregroundAutoAdvance": {
+      "activeCue": 0,
+      "beatPhase": 7.15,
+      "playing": true
+    },
+    "hiddenTab": {
+      "start": {
+        "globalBeat": 24.55,
+        "framesSent": 350
+      },
+      "end": {
+        "globalBeat": 24.77,
+        "framesSent": 354
+      },
+      "framesSentDelta": 4,
+      "beatDelta": 0.22,
+      "distinctMoverPan": [
+        92
+      ],
+      "distinctBallTilt": [
+        196
+      ],
+      "distinctRow2Frames": 1,
+      "canvasDiff": {
+        "pixels": 515108,
+        "meanAbsDiff": 0.7308959156785256,
+        "rmsDiff": 10.07421587195076,
+        "changedPixels": 5483,
+        "changedPct": 1.064436972440731,
+        "maxPixelDiff": 242.33333333333334,
+        "meanDeltaR": 0.19554928286883527,
+        "meanDeltaG": 0.16561381302561792,
+        "meanDeltaB": 0.25457379811612324,
+        "addedColorRatio": {
+          "r": 0.30045682818638364,
+          "g": 0.2990153253033779,
+          "b": 0.4005278465102385
+        },
+        "addedPixels": 3477,
+        "diffCentroid": {
+          "x": 795.7636032727462,
+          "y": 248.897850758288
+        }
+      },
+      "passed": false
+    },
+    "pageErrors": []
+  },
+  "defects": [
+    {
+      "severity": "high",
+      "area": "gemini-desk",
+      "summary": "Gemini desk freezes completely when its tab is hidden (rAF-only clock, no Worker/timer/ws fallback)",
+      "evidence": {
+        "start": {
+          "globalBeat": 24.55,
+          "framesSent": 350
+        },
+        "end": {
+          "globalBeat": 24.77,
+          "framesSent": 354
+        },
+        "framesSentDelta": 4,
+        "beatDelta": 0.22,
+        "distinctMoverPan": [
+          92
+        ],
+        "distinctBallTilt": [
+          196
+        ],
+        "distinctRow2Frames": 1,
+        "canvasDiff": {
+          "pixels": 515108,
+          "meanAbsDiff": 0.7308959156785256,
+          "rmsDiff": 10.07421587195076,
+          "changedPixels": 5483,
+          "changedPct": 1.064436972440731,
+          "maxPixelDiff": 242.33333333333334,
+          "meanDeltaR": 0.19554928286883527,
+          "meanDeltaG": 0.16561381302561792,
+          "meanDeltaB": 0.25457379811612324,
+          "addedColorRatio": {
+            "r": 0.30045682818638364,
+            "g": 0.2990153253033779,
+            "b": 0.4005278465102385
+          },
+          "addedPixels": 3477,
+          "diffCentroid": {
+            "x": 795.7636032727462,
+            "y": 248.897850758288
+          }
+        },
+        "passed": false
+      }
+    }
+  ],
+  "finishedAt": "2026-12-01T03:39:04.089Z"
+}

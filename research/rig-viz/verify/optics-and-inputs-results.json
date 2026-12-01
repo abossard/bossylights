@@ -1,0 +1,868 @@
+{
+  "startedAt": "2026-12-01T04:04:40.097Z",
+  "hazeUiControlsCheck": {
+    "sliderCount": 0,
+    "sliders": [],
+    "mentionsHazeControl": false
+  },
+  "networkErrors": [],
+  "pageErrors": [],
+  "focus": {
+    "floorCurve": [
+      {
+        "focus": 0,
+        "sharpness": 128.038,
+        "normSharpness": 1.0264,
+        "lapRms": 21.132,
+        "maxL": 213.3,
+        "litCount": 1858
+      },
+      {
+        "focus": 50,
+        "sharpness": 138.05,
+        "normSharpness": 1.1682,
+        "lapRms": 30.485,
+        "maxL": 219.2,
+        "litCount": 1892
+      },
+      {
+        "focus": 101,
+        "sharpness": 137.688,
+        "normSharpness": 1.2196,
+        "lapRms": 43.002,
+        "maxL": 222.2,
+        "litCount": 1944
+      },
+      {
+        "focus": 150,
+        "sharpness": 135.271,
+        "normSharpness": 1.1301,
+        "lapRms": 27.224,
+        "maxL": 218.2,
+        "litCount": 1885
+      },
+      {
+        "focus": 200,
+        "sharpness": 125.188,
+        "normSharpness": 0.9942,
+        "lapRms": 19.749,
+        "maxL": 212.2,
+        "litCount": 1859
+      },
+      {
+        "focus": 255,
+        "sharpness": 120.154,
+        "normSharpness": 0.9074,
+        "lapRms": 17.294,
+        "maxL": 206.2,
+        "litCount": 1823
+      }
+    ],
+    "farCurve": [
+      {
+        "focus": 0,
+        "sharpness": 17.455,
+        "normSharpness": 0.2775,
+        "lapRms": 3.299,
+        "maxL": 186.4,
+        "litCount": 11397
+      },
+      {
+        "focus": 101,
+        "sharpness": 34.374,
+        "normSharpness": 0.4217,
+        "lapRms": 4.231,
+        "maxL": 186.4,
+        "litCount": 9649
+      },
+      {
+        "focus": 165,
+        "sharpness": 58.216,
+        "normSharpness": 0.489,
+        "lapRms": 8.49,
+        "maxL": 186.4,
+        "litCount": 7203
+      },
+      {
+        "focus": 219,
+        "sharpness": 77.928,
+        "normSharpness": 0.5193,
+        "lapRms": 18.893,
+        "maxL": 186.4,
+        "litCount": 6076
+      },
+      {
+        "focus": 255,
+        "sharpness": 67.12,
+        "normSharpness": 0.5031,
+        "lapRms": 11.689,
+        "maxL": 186.4,
+        "litCount": 6605
+      }
+    ],
+    "focusFloorSheet": "deep-focus-floor.png",
+    "focusFarSheet": "deep-focus-far.png"
+  },
+  "goboRotation": {
+    "rotStop0": 0,
+    "rotCwSlow": 76.3,
+    "rotCwFast": 449.8,
+    "midStopStillDiff": 0,
+    "rotCcwFast": -465.5,
+    "rotCcwSlow": -54.6,
+    "staticIsolationDiff": 0,
+    "dualWheelDiff": 1279,
+    "staticShakeDiff": 1243,
+    "rotShakeComboDiff": 2355,
+    "staticWheelSpinDiff": 2634,
+    "rotWheelSpinDiff": 2792,
+    "sheet": "deep-gobo-rotation-strip.png"
+  },
+  "allGobos": {
+    "goboReport": [
+      {
+        "wheel": "static",
+        "gobo": 1,
+        "dmx": 12,
+        "diffVsOpen": 2726,
+        "rmsVsOpen": 8.94
+      },
+      {
+        "wheel": "static",
+        "gobo": 2,
+        "dmx": 20,
+        "diffVsOpen": 2955,
+        "rmsVsOpen": 10.18
+      },
+      {
+        "wheel": "static",
+        "gobo": 3,
+        "dmx": 28,
+        "diffVsOpen": 2256,
+        "rmsVsOpen": 5.29
+      },
+      {
+        "wheel": "static",
+        "gobo": 4,
+        "dmx": 36,
+        "diffVsOpen": 2041,
+        "rmsVsOpen": 3.94
+      },
+      {
+        "wheel": "static",
+        "gobo": 5,
+        "dmx": 44,
+        "diffVsOpen": 2475,
+        "rmsVsOpen": 6.39
+      },
+      {
+        "wheel": "static",
+        "gobo": 6,
+        "dmx": 52,
+        "diffVsOpen": 2641,
+        "rmsVsOpen": 6.48
+      },
+      {
+        "wheel": "static",
+        "gobo": 7,
+        "dmx": 60,
+        "diffVsOpen": 2727,
+        "rmsVsOpen": 7.3
+      },
+      {
+        "wheel": "static",
+        "gobo": 8,
+        "dmx": 70,
+        "diffVsOpen": 2848,
+        "rmsVsOpen": 8.58
+      },
+      {
+        "wheel": "rotating",
+        "gobo": 1,
+        "dmx": 12,
+        "diffVsOpen": 2874,
+        "rmsVsOpen": 8.2
+      },
+      {
+        "wheel": "rotating",
+        "gobo": 2,
+        "dmx": 22,
+        "diffVsOpen": 2987,
+        "rmsVsOpen": 10.03
+      },
+      {
+        "wheel": "rotating",
+        "gobo": 3,
+        "dmx": 32,
+        "diffVsOpen": 2554,
+        "rmsVsOpen": 6.3
+      },
+      {
+        "wheel": "rotating",
+        "gobo": 4,
+        "dmx": 42,
+        "diffVsOpen": 2780,
+        "rmsVsOpen": 7.61
+      },
+      {
+        "wheel": "rotating",
+        "gobo": 5,
+        "dmx": 52,
+        "diffVsOpen": 2729,
+        "rmsVsOpen": 7.68
+      },
+      {
+        "wheel": "rotating",
+        "gobo": 6,
+        "dmx": 62,
+        "diffVsOpen": 1814,
+        "rmsVsOpen": 3.61
+      },
+      {
+        "wheel": "rotating",
+        "gobo": 7,
+        "dmx": 72,
+        "diffVsOpen": 3004,
+        "rmsVsOpen": 9.78
+      }
+    ],
+    "sheet": "deep-all-15-gobos.png"
+  },
+  "prismSplit": {
+    "widthRatio": 1.25,
+    "lobesOpen": {
+      "peaks": [
+        {
+          "deg": 15,
+          "val": 135.2
+        },
+        {
+          "deg": 45,
+          "val": 146
+        },
+        {
+          "deg": 125,
+          "val": 117.9
+        },
+        {
+          "deg": 155,
+          "val": 141.5
+        },
+        {
+          "deg": 260,
+          "val": 151.4
+        }
+      ],
+      "peakCount": 5,
+      "harmonic3Ratio": 0.414,
+      "peakMin": 47.2,
+      "peakMax": 151.4
+    },
+    "lobesG3": {
+      "peaks": [
+        {
+          "deg": 15,
+          "val": 95.8
+        },
+        {
+          "deg": 45,
+          "val": 112.9
+        },
+        {
+          "deg": 145,
+          "val": 103.7
+        },
+        {
+          "deg": 255,
+          "val": 135.8
+        },
+        {
+          "deg": 280,
+          "val": 117.8
+        }
+      ],
+      "peakCount": 5,
+      "harmonic3Ratio": 0.261,
+      "peakMin": 50.6,
+      "peakMax": 135.8
+    },
+    "prismStaticHoldDiff": 0,
+    "prismRotSlow": 55.7,
+    "prismRotFast": 345.3,
+    "hazePrismDiff": 2455,
+    "prismFloorSheet": "deep-prism-floor-compare.png"
+  },
+  "heroOtherInputs": {},
+  "hazer": {},
+  "uv": {},
+  "ball": {},
+  "strobe": {},
+  "wled": {},
+  "checks": [
+    {
+      "group": "mover-focus",
+      "name": "Floor throw (~2.6m): Focus=101 sharper than Focus=0 and Focus=255",
+      "pass": true,
+      "detail": {
+        "f0": 1.0264,
+        "f101": 1.2196,
+        "f255": 0.9074,
+        "curve": [
+          {
+            "focus": 0,
+            "sharpness": 128.038,
+            "normSharpness": 1.0264,
+            "lapRms": 21.132,
+            "maxL": 213.3,
+            "litCount": 1858
+          },
+          {
+            "focus": 50,
+            "sharpness": 138.05,
+            "normSharpness": 1.1682,
+            "lapRms": 30.485,
+            "maxL": 219.2,
+            "litCount": 1892
+          },
+          {
+            "focus": 101,
+            "sharpness": 137.688,
+            "normSharpness": 1.2196,
+            "lapRms": 43.002,
+            "maxL": 222.2,
+            "litCount": 1944
+          },
+          {
+            "focus": 150,
+            "sharpness": 135.271,
+            "normSharpness": 1.1301,
+            "lapRms": 27.224,
+            "maxL": 218.2,
+            "litCount": 1885
+          },
+          {
+            "focus": 200,
+            "sharpness": 125.188,
+            "normSharpness": 0.9942,
+            "lapRms": 19.749,
+            "maxL": 212.2,
+            "litCount": 1859
+          },
+          {
+            "focus": 255,
+            "sharpness": 120.154,
+            "normSharpness": 0.9074,
+            "lapRms": 17.294,
+            "maxL": 206.2,
+            "litCount": 1823
+          }
+        ],
+        "sheet": "deep-focus-floor.png"
+      }
+    },
+    {
+      "group": "mover-focus",
+      "name": "Longer throw shifts optimal Focus higher",
+      "pass": true,
+      "detail": {
+        "bestFloorFocus": 101,
+        "bestFarFocus": 219,
+        "farCurve": [
+          {
+            "focus": 0,
+            "sharpness": 17.455,
+            "normSharpness": 0.2775,
+            "lapRms": 3.299,
+            "maxL": 186.4,
+            "litCount": 11397
+          },
+          {
+            "focus": 101,
+            "sharpness": 34.374,
+            "normSharpness": 0.4217,
+            "lapRms": 4.231,
+            "maxL": 186.4,
+            "litCount": 9649
+          },
+          {
+            "focus": 165,
+            "sharpness": 58.216,
+            "normSharpness": 0.489,
+            "lapRms": 8.49,
+            "maxL": 186.4,
+            "litCount": 7203
+          },
+          {
+            "focus": 219,
+            "sharpness": 77.928,
+            "normSharpness": 0.5193,
+            "lapRms": 18.893,
+            "maxL": 186.4,
+            "litCount": 6076
+          },
+          {
+            "focus": 255,
+            "sharpness": 67.12,
+            "normSharpness": 0.5031,
+            "lapRms": 11.689,
+            "maxL": 186.4,
+            "litCount": 6605
+          }
+        ],
+        "sheet": "deep-focus-far.png"
+      }
+    },
+    {
+      "group": "mover-gobos",
+      "name": "All 8 Static + 7 Rotating gobos load and project distinct patterns (0 missing)",
+      "pass": true,
+      "detail": {
+        "count": 15,
+        "missingGobos": [],
+        "minDiff": 1814,
+        "sheet": "deep-all-15-gobos.png"
+      }
+    },
+    {
+      "group": "mover-gobo-rot",
+      "name": "Ch11 Stop (0) stationary, Mid-Stop (131) holds still",
+      "pass": true,
+      "detail": {
+        "stop0Diff": 0,
+        "midStopDiff": 0
+      }
+    },
+    {
+      "group": "mover-gobo-rot",
+      "name": "Ch11 CW slow (25) < CW fast (115), same sign",
+      "pass": true,
+      "detail": {
+        "cwSlow": 76.3,
+        "cwFast": 449.8
+      }
+    },
+    {
+      "group": "mover-gobo-rot",
+      "name": "Ch11 CCW fast (145) > CCW slow (245) & opposite sign to CW",
+      "pass": true,
+      "detail": {
+        "ccwFast": -465.5,
+        "ccwSlow": -54.6,
+        "cwFast": 449.8
+      }
+    },
+    {
+      "group": "mover-gobo-rot",
+      "name": "ActsOn=9 isolation (Static gobo untouched) + Dual-wheel superposition + Shake + Wheel Spin",
+      "pass": true,
+      "detail": {
+        "staticIsolationDiff": 0,
+        "dualWheelDiff": 1279,
+        "staticShakeDiff": 1243,
+        "rotShakeComboDiff": 2355,
+        "staticWheelSpinDiff": 2634,
+        "rotWheelSpinDiff": 2792,
+        "sheet": "deep-gobo-rotation-strip.png"
+      }
+    },
+    {
+      "group": "mover-prism",
+      "name": "Static Prism (64) expands beam (~1.2-1.4x), produces 3-fold lobes, and stays steady",
+      "pass": true,
+      "detail": {
+        "widthRatio": 1.25,
+        "g3WidthRatio": 1.19,
+        "openW": 63,
+        "prismW": 75,
+        "lobesOpen": {
+          "peaks": [
+            {
+              "deg": 15,
+              "val": 135.2
+            },
+            {
+              "deg": 45,
+              "val": 146
+            },
+            {
+              "deg": 125,
+              "val": 117.9
+            },
+            {
+              "deg": 155,
+              "val": 141.5
+            },
+            {
+              "deg": 260,
+              "val": 151.4
+            }
+          ],
+          "peakCount": 5,
+          "harmonic3Ratio": 0.414,
+          "peakMin": 47.2,
+          "peakMax": 151.4
+        },
+        "lobesG3": {
+          "peaks": [
+            {
+              "deg": 15,
+              "val": 95.8
+            },
+            {
+              "deg": 45,
+              "val": 112.9
+            },
+            {
+              "deg": 145,
+              "val": 103.7
+            },
+            {
+              "deg": 255,
+              "val": 135.8
+            },
+            {
+              "deg": 280,
+              "val": 117.8
+            }
+          ],
+          "peakCount": 5,
+          "harmonic3Ratio": 0.261,
+          "peakMin": 50.6,
+          "peakMax": 135.8
+        },
+        "staticHoldDiff": 0,
+        "sheet": "deep-prism-floor-compare.png"
+      }
+    },
+    {
+      "group": "mover-prism",
+      "name": "Prism CW rotation: Fast (215) > Slow (145) & visible in volumetric haze",
+      "pass": true,
+      "detail": {
+        "slowDegPerSec": 55.7,
+        "fastDegPerSec": 345.3,
+        "hazePrismDiff": 2455
+      }
+    },
+    {
+      "group": "mover",
+      "name": "16-bit Pan Fine (Ch2) & Tilt Fine (Ch4) shift telemetry angle cleanly",
+      "pass": true,
+      "detail": {
+        "teleFine0": "Pan -54.054°   Tilt 0.001°\nSpot 100%   Wash 0%\nFocus 0%   Prism out\nShutters   Spot 0 Hz   Wash 0 Hz",
+        "teleFine200": "Pan 1.652°   Tilt 0.581°\nSpot 100%   Wash 0%\nFocus 0%   Prism out\nShutters   Spot 0 Hz   Wash 0 Hz"
+      }
+    },
+    {
+      "group": "mover",
+      "name": "Pan/Tilt Speed (Ch5 FastSlow): speed=0 travels much farther than speed=240",
+      "pass": true,
+      "detail": {
+        "heroSpeedFast": {
+          "speedVal": 0,
+          "startPan": -185.624,
+          "midPan": 12.34,
+          "traveledDeg": 198
+        },
+        "heroSpeedSlow": {
+          "speedVal": 240,
+          "startPan": -185.624,
+          "midPan": -174.259,
+          "traveledDeg": 11.4
+        }
+      }
+    },
+    {
+      "group": "mover",
+      "name": "Spot Stroboscope (Ch7): 0 & 253 steady open, 60 slow < 220 fast Hz",
+      "pass": true,
+      "detail": {
+        "open0": 0,
+        "slow60": 4.52,
+        "fast220": 17.28,
+        "open253": 0
+      }
+    },
+    {
+      "group": "mover",
+      "name": "Color Wheel (Ch8): Blue/Yellow half-color splits spatially + Spin (245) moves + Stop (197) holds",
+      "pass": true,
+      "detail": {
+        "lAvg": [
+          141,
+          121.3,
+          136.2
+        ],
+        "rAvg": [
+          41.4,
+          39.5,
+          38.9
+        ],
+        "halfColorDiff": 161.5,
+        "spinDiff": 3937,
+        "stopDiff": 0
+      }
+    },
+    {
+      "group": "mover",
+      "name": "Wash Colour Temperature (Ch20): 255 visibly warms white (higher R/B ratio than 0)",
+      "pass": true,
+      "detail": {
+        "coolAvg": [
+          131.8,
+          130.2,
+          128.4
+        ],
+        "warmAvg": [
+          157.2,
+          140.4,
+          122.3
+        ],
+        "coolRB": 1.026,
+        "warmRB": 1.285
+      }
+    },
+    {
+      "group": "mover",
+      "name": "Wash Stroboscope (Ch15): 60 slow < 220 fast Hz",
+      "pass": true,
+      "detail": {
+        "slow60": 4.48,
+        "fast220": 17.03
+      }
+    },
+    {
+      "group": "mover",
+      "name": "Color Macro (Ch21), Colour Seq (Ch22), Auto Show (Ch23=15), Reset hold (<3s no / >=3s yes)",
+      "pass": true,
+      "detail": {
+        "macDiff": 4813,
+        "seqDiff": 3819,
+        "autoMoved": true,
+        "midResetTele": "Pan 215.164°   Tilt 53.440°\nSpot 100%   Wash 0%\nFocus 0%   Prism out\nShutters   Spot 0 Hz   Wash 0 Hz",
+        "postResetTele": "Pan 0.000°   Tilt 0.000°\nSpot 0%   Wash 0%\nFocus 0%   Prism out\nShutters   Spot 0 Hz   Wash 0 Hz"
+      }
+    },
+    {
+      "group": "hazer",
+      "name": "Pump (Ch25) & Fan (Ch26) visibly build plume + airborne haze, Fan=255 > Fan=0, survives pump off",
+      "pass": true,
+      "detail": {
+        "offVsFan255": 149035,
+        "fan0Vs255": 168940,
+        "hzFan0Tele": "Pump 100%   Fan 0%\nRoom haze 0.75%",
+        "hzFan255Tele": "Pump 100%   Fan 100%\nRoom haze 1.17%",
+        "hzDecayTele": "Pump 0%   Fan 0%\nRoom haze 1.22%"
+      }
+    },
+    {
+      "group": "uv",
+      "name": "Dimmer (27) monotonic, Strobe (28) slow<fast, Duration (29) short<long mean luma, Sound (30) pulses with audio",
+      "pass": true,
+      "detail": {
+        "luma": [
+          34.2606340910947,
+          34.43238212957821,
+          34.59414802337042
+        ],
+        "strobeHz": [
+          6.58,
+          14.81
+        ],
+        "durMean": [
+          34.084,
+          34.401
+        ],
+        "durDelta": 0.317,
+        "soundRange": 0.334,
+        "soundHz": 2.29
+      }
+    },
+    {
+      "group": "ball",
+      "name": "16-bit Pan Fine (32) & Tilt Fine (34) update telemetry",
+      "pass": true,
+      "detail": {
+        "bFine0": "Pan 0.004°   Tilt 0.004°\n1 / 10 emitters lit\nStrobe 0 Hz",
+        "bFine200": "Pan 1.652°   Tilt 1.469°\n1 / 10 emitters lit\nStrobe 0 Hz"
+      }
+    },
+    {
+      "group": "ball",
+      "name": "Pan/Tilt Speed (Ch35 SlowFast): 255 faster than 10 (opposite polarity from Hero)",
+      "pass": true,
+      "detail": {
+        "ballSpeedFast": {
+          "speedVal": 255,
+          "traveledDeg": 189
+        },
+        "ballSpeedSlow": {
+          "speedVal": 10,
+          "traveledDeg": 9.2
+        }
+      }
+    },
+    {
+      "group": "ball",
+      "name": "Endless Tilt (Ch33): CW fast(196) > CW slow(218), Stop(223)=0, CCW fast(252) > CCW slow(230) & opposite sign",
+      "pass": true,
+      "detail": {
+        "bCwFast": {
+          "tiltByte": 196,
+          "a0": 86.99,
+          "a1": 246.48,
+          "deltaDeg": 159.5
+        },
+        "bCwSlow": {
+          "tiltByte": 218,
+          "a0": 296.358,
+          "a1": 338.744,
+          "deltaDeg": 42.4
+        },
+        "bStop": {
+          "tiltByte": 223,
+          "a0": 341.311,
+          "a1": 341.311,
+          "deltaDeg": 0
+        },
+        "bCcwSlow": {
+          "tiltByte": 230,
+          "a0": 321.095,
+          "a1": 286.86,
+          "deltaDeg": -34.2
+        },
+        "bCcwFast": {
+          "tiltByte": 252,
+          "a0": 233.965,
+          "a1": -14.15,
+          "deltaDeg": -248.1
+        }
+      }
+    },
+    {
+      "group": "ball",
+      "name": "Ball Strobe (Ch37): 60 slow < 220 fast Hz",
+      "pass": true,
+      "detail": {
+        "slow60": 5,
+        "fast220": 17.03
+      }
+    },
+    {
+      "group": "ball",
+      "name": "All 10 Ball RGBW heads (Ch38..77) respond optically",
+      "pass": true,
+      "detail": {
+        "headDiffs": [
+          {
+            "head": 1,
+            "base": 38,
+            "diff": 4514
+          },
+          {
+            "head": 2,
+            "base": 42,
+            "diff": 144
+          },
+          {
+            "head": 3,
+            "base": 46,
+            "diff": 509
+          },
+          {
+            "head": 4,
+            "base": 50,
+            "diff": 1938
+          },
+          {
+            "head": 5,
+            "base": 54,
+            "diff": 2097
+          },
+          {
+            "head": 6,
+            "base": 58,
+            "diff": 1521
+          },
+          {
+            "head": 7,
+            "base": 62,
+            "diff": 2068
+          },
+          {
+            "head": 8,
+            "base": 66,
+            "diff": 323
+          },
+          {
+            "head": 9,
+            "base": 70,
+            "diff": 253
+          },
+          {
+            "head": 10,
+            "base": 74,
+            "diff": 2682
+          }
+        ]
+      }
+    },
+    {
+      "group": "ball",
+      "name": "Scenes (Ch78=55 Red), Programme 1 (145), and Sound+Mic (252/220) all respond",
+      "pass": true,
+      "detail": {
+        "sceneRedDiff": 2186,
+        "prog1Diff": 2364,
+        "soundDiff": 3544
+      }
+    },
+    {
+      "group": "strobe",
+      "name": "RGB + Warm White warmer than Cold White + Frost (0 vs 255) + Strobe (8 steady, 60<220 Hz)",
+      "pass": true,
+      "detail": {
+        "wwRB": 2.854,
+        "cwRB": 0.883,
+        "frostDiff": 35879,
+        "strobeHz": [
+          0,
+          5.83,
+          19.27
+        ],
+        "sheet": "deep-strobe-frost-compare.png"
+      }
+    },
+    {
+      "group": "wled",
+      "name": "All 4 WLED RGBW rows (U2..U5) render R/G/B/W segments cleanly",
+      "pass": true,
+      "detail": {
+        "rowChecks": [
+          {
+            "universe": 2,
+            "diff": 62012
+          },
+          {
+            "universe": 3,
+            "diff": 67144
+          },
+          {
+            "universe": 4,
+            "diff": 74007
+          },
+          {
+            "universe": 5,
+            "diff": 71151
+          }
+        ]
+      }
+    }
+  ],
+  "finishedAt": "2026-12-01T04:06:18.046Z",
+  "summary": {
+    "total": 26,
+    "passed": 26,
+    "failed": 0
+  }
+}
