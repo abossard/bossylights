@@ -21,6 +21,8 @@ use std::process::{Child, Command};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use tauri::utils::config::BackgroundThrottlingPolicy;
+
 /// Where the engine listens. `BOSSYLIGHTS_ENGINE=127.0.0.1:7798` picks another port (tests).
 const ADDRESS: &str = "127.0.0.1:7744";
 /// How long an engine this shell started may take to answer, or to end. Longer than the
@@ -90,11 +92,9 @@ fn main() {
                 .visible(showing.visible)
                 .focused(showing.activates)
                 .initialization_script(script);
-            let window = match showing.hidden_page {
-                HiddenPage::Sleeps => window,
-                HiddenPage::Runs => window.background_throttling(
-                    tauri::utils::config::BackgroundThrottlingPolicy::Disabled,
-                ),
+            let window = match throttling(showing.hidden_page) {
+                None => window,
+                Some(policy) => window.background_throttling(policy),
             };
             window.build()?;
             Ok(())
@@ -142,7 +142,8 @@ enum HiddenPage {
     /// It sleeps (WebKit's default, `Suspend`).
     Sleeps,
     /// It runs. A hidden window whose page sleeps before it has loaded never loads it:
-    /// under load, a test window then never closes (#324).
+    /// under load, a test window then never closes (#324). WebKit still lowers its process
+    /// to background priority, so on a busy Mac it may get no time at all (#413).
     Runs,
 }
 
@@ -158,6 +159,14 @@ fn showing(start: Start) -> Showing {
         } else {
             HiddenPage::Runs
         },
+    }
+}
+
+/// The policy WebKit is given for a hidden page, `None` for its default. A calculation.
+fn throttling(page: HiddenPage) -> Option<BackgroundThrottlingPolicy> {
+    match page {
+        HiddenPage::Sleeps => None,
+        HiddenPage::Runs => Some(BackgroundThrottlingPolicy::Disabled),
     }
 }
 
@@ -471,6 +480,18 @@ mod tests {
                 local,
                 "{host}"
             );
+        }
+    }
+
+    #[test]
+    fn a_hidden_page_that_runs_tells_webkit_not_to_throttle_it() {
+        // (what the hidden page does, the policy WebKit is given). #324, #413
+        let cases = [
+            (HiddenPage::Sleeps, None),
+            (HiddenPage::Runs, Some(BackgroundThrottlingPolicy::Disabled)),
+        ];
+        for (page, policy) in cases {
+            assert_eq!(throttling(page), policy, "{page:?}");
         }
     }
 
