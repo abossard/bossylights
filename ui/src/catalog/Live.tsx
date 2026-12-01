@@ -55,7 +55,7 @@ function ShowFileDialog(props: { stop?: boolean; act: (act: Act) => void }) {
         </Show>
         <div class="c-show-actions">
           <Button label="Cancel" onPress={cancel} />
-          <Show when={props.stop} fallback={<button class="k-button" type="submit">Save</button>}>
+          <Show when={props.stop} fallback={<button class="k-btn is-filled" data-kind="action" data-colour="plain" type="submit">Save</button>}>
             <Button label="Stop without saving" colour="danger" onPress={() => props.act({ is: "pick", option: "Stop without saving" })} />
           </Show>
         </div>

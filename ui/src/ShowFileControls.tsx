@@ -54,6 +54,11 @@ function ConnectedShowFile(props: { show: ShowFile; save: Engine["save"] }) {
     if (selected !== null) await save({ SaveShowAs: { path: nativeShowPath(selected) } });
   }
 
+  function cancel() {
+    setPath(undefined);
+    setError(undefined);
+  }
+
   function submit(event: SubmitEvent) {
     event.preventDefault();
     const file = path();
@@ -74,7 +79,12 @@ function ConnectedShowFile(props: { show: ShowFile; save: Engine["save"] }) {
         </Show>
       </div>
       <Show when={path() !== undefined}>
-        <form class="save-form" onSubmit={submit}>
+        <form class="save-form" onSubmit={submit} onKeyDown={(event) => {
+          if (event.key === "Escape" && activity() === "ready") {
+            event.preventDefault();
+            cancel();
+          }
+        }}>
           <label class="k-field" for="show-file-path">
             <span class="k-field-label">New file on the engine</span>
             <input id="show-file-path" class="k-input" type="text" required autofocus
@@ -86,7 +96,7 @@ function ConnectedShowFile(props: { show: ShowFile; save: Engine["save"] }) {
             <button type="submit" class="k-btn is-filled" data-kind="action" data-colour="plain" disabled={!!busy()}>
               {activity() === "saving" ? "Saving…" : "Save here"}
             </button>
-            <Button label="Cancel" off={busy()} onPress={() => { setPath(undefined); setError(undefined); }} />
+            <Button label="Cancel" off={busy()} onPress={cancel} />
           </div>
         </form>
       </Show>

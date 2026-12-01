@@ -3,7 +3,7 @@
 import { expect, test } from "@playwright/test";
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { createSocket } from "node:dgram";
-import { mkdir, mkdtemp, readFile, rm, rmdir } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type ServerResponse } from "node:http";
@@ -99,13 +99,16 @@ test.afterEach(async () => {
 test("save trouble and recovery follow the running show in both windows", async ({ page, context }) => {
   test.setTimeout(90_000); // Includes both process-cleanup waits in afterEach.
   const folder = await mkdtemp(join(tmpdir(), "bossylights-save-"));
+  const newer = join(folder, "Newer.bossylights");
+  const protectedBytes = '{"version":999}';
+  await writeFile(newer, protectedBytes);
   const original = join(folder, "First.bossylights");
   const copy = join(folder, "Second.bossylights");
   const udp = createSocket("udp4");
   let levels: number[] = [];
   udp.on("message", (packet) => { levels = [...packet.subarray(10, 13)]; }); // RGB strip after the DDP header.
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
-  const engine = spawn(programs["bossylights-engine"], ["--listen", ADDRESS, "--show", original]);
+  const engine = spawn(programs["bossylights-engine"], ["--listen", ADDRESS, "--show", newer]);
   started.add(engine);
   try {
     await expect.poll(health, wait("the show engine listens")).toBe(200);
@@ -114,7 +117,12 @@ test("save trouble and recovery follow the running show in both windows", async 
     await Promise.all([page.goto(url), other.goto(url)]);
     const show = page.getByRole("region", { name: "Show file" });
     const observer = other.getByRole("region", { name: "Show file" });
-    await expect(show.getByRole("button", { name: "Save as…" })).toBeEnabled();
+    const saveAs = show.getByRole("button", { name: "Save as…" });
+    const path = show.getByRole("textbox", { name: "New file on the engine" });
+    const saveHere = show.getByRole("button", { name: "Save here" });
+    const leftAlone = "This show uses a newer file format (version 999). Changes are unsaved.";
+    await expect(show.getByRole("status")).toHaveText(leftAlone);
+    await expect(show.getByRole("button", { name: "Retry save" })).toHaveCount(0);
 
     const patch = (name: string, address: number) => send(ADDRESS, { PatchStrip: {
       name, pixels: 1, color: "Rgb", at: { universe: 1, address },
@@ -125,6 +133,25 @@ test("save trouble and recovery follow the running show in both windows", async 
       expect(await send(ADDRESS, { SetChannel: { channel: { universe: 1, address: 1 }, value } })).toBe("Accepted");
       await expect.poll(() => levels).toEqual([value, 0, 0]);
     };
+    // A refusal keeps both the form and the running show. Escape returns to the same warning.
+    await saveAs.click();
+    await path.fill(newer);
+    await saveHere.click();
+    await expect(show.getByRole("alert")).toHaveText("A file already exists there. Choose a new name.");
+    await expect(path).toHaveValue(newer);
+    await expect(observer.getByRole("status")).toHaveText(leftAlone);
+    expect(await readFile(newer, "utf8")).toBe(protectedBytes);
+    await drive(39);
+    await path.press("Escape");
+    await expect(path).toHaveCount(0);
+    await expect(show.getByRole("alert")).toHaveCount(0);
+    await expect(show.getByRole("status")).toHaveText(leftAlone);
+    await saveAs.click();
+    await expect(path).toHaveValue("");
+    await path.fill(original);
+    await saveHere.click();
+    await expect(observer.getByRole("status")).toHaveText("Autosave on");
+
     await mkdir(`${original}.saving`);
     expect(await patch("First strip", 1)).toEqual({ Patched: { fixture: 1 } });
     await expect(show).toContainText("Changes are unsaved");
@@ -139,15 +166,26 @@ test("save trouble and recovery follow the running show in both windows", async 
     await mkdir(`${original}.saving`);
     expect(await patch("Second strip", 4)).toEqual({ Patched: { fixture: 2 } });
     await expect(show).toContainText("Changes are unsaved");
-    await show.getByRole("button", { name: "Save as…" }).click();
-    await show.getByRole("textbox", { name: "New file on the engine" }).fill(copy);
-    await show.getByRole("button", { name: "Save here" }).click();
+    await saveAs.click();
+    await path.fill(copy);
+    await saveHere.click();
     await expect(observer).toContainText("Autosave on");
     expect(await readFile(copy, "utf8")).toContain("Second strip");
     expect(await patch("Third strip", 7)).toEqual({ Patched: { fixture: 3 } });
     await expect.poll(() => readFile(copy, "utf8")).toContain("Third strip");
     expect(await readFile(original, "utf8")).not.toContain("Second strip");
     await drive(92);
+
+    // An open form cannot submit a path from a previous connection.
+    await saveAs.click();
+    await path.fill(copy);
+    await kill(engine);
+    for (const window of [show, observer]) {
+      await expect(window.getByRole("status")).toHaveText("Save status unknown");
+      await expect(window.getByRole("button")).toHaveCount(0);
+      await expect(window.getByRole("textbox")).toHaveCount(0);
+    }
+    expect(await readFile(newer, "utf8")).toBe(protectedBytes);
   } finally {
     await kill(engine);
     udp.close();

@@ -49,7 +49,7 @@ use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
 use tokio::time::MissedTickBehavior;
-use wire::{API_VERSION, Library, OutputRow, Reply, Request};
+use wire::{API_VERSION, Library, OutputRow, Reply, Request, SaveFailure};
 
 /// Serves the API on `listener` until Stop or a failed tick. Failure closes connections
 /// and returns [`engine::TickFailed`]. A clean Stop saves the last change and returns the engine: the caller reports and
@@ -617,7 +617,8 @@ async fn deliver(
 )]
 enum Job {
     Edit(Command),
-    Save(show::Destination),
+    // Invalid paths are discarded before queuing. The worker answers after checking Stop.
+    Save(Result<show::Destination, SaveFailure>),
 }
 
 fn queue(jobs: &mpsc::UnboundedSender<Job>, job: Job) -> Slot {
@@ -644,11 +645,8 @@ async fn take(api: &Arc<Api>, text: &str, jobs: &mpsc::UnboundedSender<Job>, han
             Slot::Ready(json(&replied(send(api, command, hand).await)))
         }
         Request::Send { command } => queue(jobs, Job::Edit(command)),
-        Request::RetrySave => queue(jobs, Job::Save(show::Destination::Current)),
-        Request::SaveShowAs { path } => match show::Destination::try_from(path) {
-            Ok(target) => queue(jobs, Job::Save(target)),
-            Err(why) => Slot::Ready(json(&Reply::SaveFailed { why })),
-        },
+        Request::RetrySave => queue(jobs, Job::Save(Ok(show::Destination::Current))),
+        Request::SaveShowAs { path } => queue(jobs, Job::Save(show::Destination::try_from(path))),
         Request::Stop => {
             api.stopping().await;
             Slot::Ready(json(&Reply::Stopping))
@@ -1052,13 +1050,16 @@ async fn edit(
 }
 
 impl Api {
-    async fn save(&self, destination: show::Destination) -> Reply<'static> {
+    async fn save(&self, destination: Result<show::Destination, SaveFailure>) -> Reply<'static> {
         let reply = {
             let _front = self.sender.lock().await;
             if !self.running() {
                 return Reply::Stopping;
             }
-            self.saves.queue(destination)
+            match destination {
+                Ok(file) => self.saves.queue(file),
+                Err(why) => return Reply::SaveFailed { why },
+            }
         };
         match reply.await {
             Ok(Ok(())) => Reply::Accepted,
@@ -2269,6 +2270,55 @@ mod tests {
             };
             assert_eq!(replied, now, "{request}");
             assert_eq!(worker.try_recv().ok(), job, "{request}");
+        }
+    }
+
+    #[tokio::test]
+    async fn stop_closes_save_admission_even_for_a_job_already_on_the_worker_queue() {
+        let (_engine, _wakes, api, _front) = desk(1, &[], []);
+        let (waiting, mut held) = mpsc::unbounded_channel();
+        let chosen = std::env::temp_dir().join("Friday.bossylights");
+        let requests = [
+            ("retry", serde_json::json!("RetrySave").to_string()),
+            (
+                "new show",
+                serde_json::json!({"SaveShowAs": {"path": chosen}}).to_string(),
+            ),
+            (
+                "invalid path",
+                serde_json::json!({"SaveShowAs":{"path":"relative.bossylights"}}).to_string(),
+            ),
+        ];
+
+        // This connection read all three requests, but its edit worker has not run them yet.
+        for (name, request) in &requests {
+            assert!(
+                matches!(
+                    take(&api, request, &waiting, Hand::ENGINE).await,
+                    Slot::Working
+                ),
+                "{name}"
+            );
+        }
+        api.stopping().await;
+        let (jobs, mut answers) = worker(Arc::clone(&api), Hand::ENGINE);
+        for (name, _) in &requests {
+            jobs.send(held.try_recv().unwrap()).unwrap();
+            assert_eq!(
+                answers.recv().await.unwrap().as_deref(),
+                Some(r#""Stopping""#),
+                "queued before Stop: {name}"
+            );
+        }
+
+        // Checking even a bad destination must respect Stop if the request is read after it.
+        for (name, request) in requests {
+            let reply = match take(&api, &request, &jobs, Hand::ENGINE).await {
+                Slot::Working => answers.recv().await.unwrap(),
+                Slot::Ready(reply) => reply,
+                Slot::Later(_) => panic!("save deferred to a picture"),
+            };
+            assert_eq!(reply.as_deref(), Some(r#""Stopping""#), "{name} after Stop");
         }
     }
 

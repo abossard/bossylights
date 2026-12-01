@@ -869,7 +869,13 @@ test("the save trouble notice offers a new destination or retries the active one
   await expect(none).toContainText("No show file chosen");
   await none.getByRole("button", { name: "Save as…" }).click();
   await dialog.getByRole("textbox", { name: "New show file" }).fill("/Shows/New.bossylights");
-  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  const save = dialog.getByRole("button", { name: "Save", exact: true });
+  const [ink, paper] = await save.evaluate((button) => {
+    const style = getComputedStyle(button);
+    return [style.color, style.backgroundColor] as const;
+  });
+  expect(contrast(ink, paper)).toBeGreaterThanOrEqual(4.5);
+  await save.click();
   await expect(sent(page, "state:no show file")).toContainText("SaveShowAs /Shows/New.bossylights");
   await frame(page, "state:show not saved").getByRole("button", { name: "Retry save" }).click();
   await expect(sent(page, "state:show not saved")).toHaveText("RetrySave");

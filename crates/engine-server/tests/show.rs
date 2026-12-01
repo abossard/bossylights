@@ -50,13 +50,17 @@ impl Drop for Running {
 /// Starts the engine on a port the system gives with the show file `show`, and the test
 /// definitions when `library`. Returns once it listens, with the address it listens on.
 fn engine(show: &Path, library: bool) -> (Running, String) {
+    engine_with_show(Some(show), library)
+}
+
+fn engine_with_show(show: Option<&Path>, library: bool) -> (Running, String) {
     let definitions =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixture-library/tests/definitions");
     let mut command = Command::new(env!("CARGO_BIN_EXE_bossylights-engine"));
-    command
-        .args(["--listen", "127.0.0.1:0"])
-        .arg("--show")
-        .arg(show);
+    command.args(["--listen", "127.0.0.1:0"]);
+    if let Some(path) = show {
+        command.arg("--show").arg(path);
+    }
     if library {
         command.arg("--fixtures").arg(definitions);
     }
@@ -451,6 +455,78 @@ async fn save_recovery_keeps_the_original_and_flushes_the_selected_copy() {
     std::fs::remove_file(staging).unwrap();
     std::fs::remove_file(copy).unwrap();
     std::fs::remove_file(original).unwrap();
+}
+
+/// A failed Save As keeps both the reported state and the current autosave destination.
+/// Make the rejected location writable afterwards: a later edit must never land there.
+#[tokio::test]
+async fn a_failed_save_as_preserves_each_state_and_the_next_edits_destination() {
+    let newer = show_file::VERSION + 1;
+    let unopened = json!({"version": newer}).to_string();
+    let left = json!({"LeftAlone": {"why": {"Newer": {"version": newer}}}});
+    for expected in [
+        json!("Kept"),
+        json!("NotSaved"),
+        json!("None"),
+        left.clone(),
+    ] {
+        let folder = tempfile::tempdir().unwrap();
+        let original = folder.path().join("original.bossylights");
+        let missing = folder.path().join("missing");
+        let rejected = missing.join("rejected.bossylights");
+        if expected == left {
+            std::fs::write(&original, &unopened).unwrap();
+        }
+        let start = (expected != "None").then_some(original.as_path());
+        let (mut running, listen) = engine_with_show(start, false);
+        let mut socket = connect(&listen).await;
+        let failed = json!({"SaveFailed": {"why": "CannotWrite"}});
+        if expected == "NotSaved" {
+            std::fs::create_dir(saving(&original)).unwrap();
+            assert_eq!(answer_to(&mut socket, &json!("RetrySave")).await, failed);
+        }
+        assert_eq!(
+            answer_to(&mut socket, &json!("Query")).await["Picture"]["show"],
+            expected
+        );
+        let save_as = json!({"SaveShowAs": {"path": rejected}});
+        assert_eq!(answer_to(&mut socket, &save_as).await, failed, "{expected}");
+        assert_eq!(
+            answer_to(&mut socket, &json!("Query")).await["Picture"]["show"],
+            expected,
+            "{expected}: failed Save As changed the status"
+        );
+
+        std::fs::create_dir(missing).unwrap();
+        if expected == "NotSaved" {
+            std::fs::remove_dir(saving(&original)).unwrap();
+        }
+        assert_eq!(
+            command(&mut socket, strip("Next edit", 1)).await,
+            json!({"Patched":{"fixture":1}})
+        );
+        if expected == left || expected == "None" {
+            assert_eq!(
+                answer_to(&mut socket, &json!("RetrySave")).await,
+                json!({"SaveFailed": {"why": "ChooseFile"}})
+            );
+        } else {
+            until_saved(&original, "\"Next edit\"").await;
+        }
+        stop(&mut socket, &mut running).await;
+        assert!(
+            !rejected.exists(),
+            "{expected}: the rejected file became the destination"
+        );
+        if expected == left {
+            assert_eq!(std::fs::read_to_string(&original).unwrap(), unopened);
+        } else if expected == "None" {
+            assert!(!original.exists());
+        } else {
+            let saved: Value = serde_json::from_slice(&std::fs::read(&original).unwrap()).unwrap();
+            assert_eq!(saved["patch"][0]["name"], "Next edit", "{expected}");
+        }
+    }
 }
 
 /// A folder this test run can write to and empty, not there yet.
