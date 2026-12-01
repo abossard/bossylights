@@ -98,7 +98,7 @@ The owner has ADHD and is a visual learner. This applies to every output: docs, 
 
 ### Design and writing skills
 
-`.agents/skills/` (also seen as `.claude/skills/`), from [bossycode](https://github.com/abossard/bossycode) (MIT). Use them; do not copy them.
+`.agents/skills/` (linked into `.claude/skills/`), installed from [bossycode](https://github.com/abossard/bossycode) (MIT) with the skills CLI and pinned in `skills-lock.json`. Update: `npm run skills:update`. Use them; never edit them here.
 
 | Skill | When |
 |---|---|

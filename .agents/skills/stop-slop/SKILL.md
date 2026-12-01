@@ -6,7 +6,7 @@ when_to_use: "Before drafting text for a reader, and when asked to review or rew
 
 # Stop Slop
 
-Frontier models write English that is correct and slow to read. Compared with human writing, they use more word pairs that people rarely use and more human verbs on things. Most also stack more nouns, drop "that" more often, and put more words between words that belong together. Earlier reading studies tie each of these to slower reading. The source is one 2026 study, summarized in [research](../../stop-slop/references/research.md).
+Frontier models write English that is correct and slow to read. Compared with human writing, they use more word pairs that people rarely use and more human verbs on things. Most also stack more nouns, drop "that" more often, and put more words between words that belong together. Earlier reading studies tie each of these to slower reading. The source is one 2026 study, summarized in [research](references/research.md).
 
 People choose the short or the long way to say something by what the listener needs. The study's explanation is that training for the right answer in few tokens teaches a model to choose the short way every time. The steps below choose for the reader.
 
@@ -18,7 +18,7 @@ People choose the short or the long way to say something by what the listener ne
 
 ## Six things to write out
 
-Each "instead of" is model output quoted in the study. More examples, and the reason for each row: [constructions](../../stop-slop/references/constructions.md). Texts before and after: [examples](../../stop-slop/references/examples.md).
+Each "instead of" is model output quoted in the study. More examples, and the reason for each row: [constructions](references/constructions.md). Texts before and after: [examples](references/examples.md).
 
 | Write out | Instead of | Write |
 |-----------|------------|-------|
@@ -39,7 +39,7 @@ Three limits keep these rules from going too far:
 
 1. Read each sentence as a translator would. Where a translator would have to stop and ask what you mean, rewrite the sentence. In the study, translating model text to Japanese and back kept the meaning and removed many of these constructions.
 2. For a saved draft over about 150 words, run the checker once:
-   `../../stop-slop/tools/readcheck --file <path>`
+   `tools/readcheck --file <path>`
    The path is relative to this file, like the links. The shell starts in the user's project, so resolve it first.
    It prints one line per finding: the kind, the phrase, the fix and the sentence. It finds noun stacks, clauses without "that", some human verbs on things, and subjects or objects that are 10 or more words from their verb. A parser makes mistakes, so fix a finding only where it is right. It cannot find coined phrases or nouns used as verbs, so look for those yourself. Exit code 3 means that dependencies are missing: tell the user and continue without it.
 3. Each fix costs a word or two. Add no sentences: no summary, no second explanation.

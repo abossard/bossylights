@@ -17,9 +17,9 @@ description: Explain and apply Suh's Axiomatic Design from a cited knowledge gra
 
 Answer from what you know, at the length the question deserves. Use the notes only for what you cannot know or must not guess:
 
-- **A citation.** Each note in [the graph](../../axiomatic/graph/INDEX.md) names the slide of the MIT deck or the page of Homay's 2026 paper that it restates. Find a note with `python3 ../../axiomatic/tools/adx.py` (path relative to this file; resolve it first, the shell starts in the user's project), as `adx.py graph search <words>`.
-- **Homay's terms,** which are recent: [essential FR](../../axiomatic/graph/nodes/essential-fr.md), [derived FR](../../axiomatic/graph/nodes/derived-fr.md), [Theorem S3](../../axiomatic/graph/nodes/theorem-s3.md).
+- **A citation.** Each note in [the graph](graph/INDEX.md) names the slide of the MIT deck or the page of Homay's 2026 paper that it restates. Find a note with `python3 tools/adx.py` (path relative to this file; resolve it first, the shell starts in the user's project), as `adx.py graph search <words>`.
+- **Homay's terms,** which are recent: [essential FR](graph/nodes/essential-fr.md), [derived FR](graph/nodes/derived-fr.md), [Theorem S3](graph/nodes/theorem-s3.md).
 - **This repository's reading for software,** in the notes whose names start with `sw-`. Present it as ours, not as the sources'.
 - **What the deck leaves open.** It asks about the beverage can, the knob and the mayor of Boston and gives no answer. Say so and do not supply one.
 
-Cite a slide or page only when the person wants sources. A person who wants to study reads [the map](../../axiomatic/graph/MAP.md).
+Cite a slide or page only when the person wants sources. A person who wants to study reads [the map](graph/MAP.md).

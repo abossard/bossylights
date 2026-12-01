@@ -10,7 +10,7 @@ You know the method. These are the moves that get skipped without a reminder.
 1. **Start from confirmed requirements.** With none, use `axiomatic-formulate` first. With unconfirmed ones, design one level and call it provisional.
 2. **One DP per requirement,** named as a noun. Where several candidates could serve, choose with `axiomatic-select`.
 3. **Write the matrix as a Markdown table** of X and 0, requirements as rows. An X means: a change to this DP can push this requirement out of its range. Use `?` for a cell nobody checked, and give the reason for each X off the diagonal.
-4. **Let the tool classify it:** `python3 ../../axiomatic/tools/adx.py` (path relative to this file; resolve it first, the shell starts in the user's project), as `adx.py matrix <file>`. Do not reorder by hand.
+4. **Let the tool classify it:** `python3 tools/adx.py` (path relative to this file; resolve it first, the shell starts in the user's project), as `adx.py matrix <file>`. Do not reorder by hand.
    - Uncoupled: go on.
    - Decoupled: fine. Write the sequence into the record. It is the order to build, tune and change.
    - Coupled: repair before going deeper. Remove a mark the tool names by redefining a DP, or add or split a DP, or choose another DP. If nothing works, take the requirements back to the person.
@@ -30,4 +30,4 @@ Why (FR2, DP1): <reason>
 Constraints from DP1: <what lower levels must respect>
 ```
 
-Number children with a dot (FR1.1). A worked design over two levels: [documentation search](../../axiomatic/examples/decompose-doc-search.md). When a repair moves a module boundary, check it with `ousterhout-review`.
+Number children with a dot (FR1.1). A worked design over two levels: [documentation search](examples/decompose-doc-search.md). When a repair moves a module boundary, check it with `ousterhout-review`.
