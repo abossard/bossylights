@@ -999,10 +999,10 @@ fn a_spot_wheel_and_a_wash_mix_have_their_own_targets() {
     }
 }
 
-/// Before beam ownership the Spot and Wash shared a light. The saved CTO declaration
-/// still distinguishes it from both dimmers, even with an older cached function.
+/// Without beam sections the Spot and Wash share a light. The CTO's declaration keeps
+/// it apart from both dimmers.
 #[test]
-fn a_headless_mode_saved_before_beams_dims_its_spot_and_wash_only() {
+fn a_headless_mode_without_beams_dims_its_spot_and_wash_only() {
     let fixture = fixture_library::parse("hero.qxf", HERO).unwrap();
     let mut mode = fixture
         .modes
@@ -1010,7 +1010,6 @@ fn a_headless_mode_saved_before_beams_dims_its_spot_and_wash_only() {
         .find(|m| m.name == "12 Channel")
         .unwrap();
     mode.beams.clear();
-    mode.channels[7].function = Function::Dimmer;
     let rig = rigged(&mode);
     assert_eq!(rig.lights, 1);
     let held = Light {
@@ -1023,7 +1022,7 @@ fn a_headless_mode_saved_before_beams_dims_its_spot_and_wash_only() {
     assert_eq!(
         [bytes[2], bytes[5], bytes[7]],
         [117, 117, 0],
-        "legacy Spot, Wash, CTO"
+        "Spot, Wash, CTO"
     );
 }
 

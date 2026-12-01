@@ -23,8 +23,7 @@ impl Channel {
             };
         }
         let Some(group) = declared.group.as_deref() else {
-            // Older shows sometimes have a writer but carry no declarations for
-            // modifier rules. A new unknown channel retains its original name.
+            // A channel without a group keeps the name it was read with.
             if let Function::Other(name) = &self.function {
                 return Function::Other(name.clone());
             }
@@ -44,23 +43,6 @@ impl Channel {
             "Maintenance" => Function::Control,
             "Nothing" => Function::NoFunction,
             group => Function::Other(group.into()),
-        }
-    }
-
-    /// A writer in an old show without any role declarations keeps its pinned
-    /// function. All declared channels, including older cached dimmers, use their role.
-    #[must_use]
-    pub fn writer_function(&self) -> Function {
-        if self.declared.group.is_none()
-            && self.declared.preset.is_none()
-            && self.declared.colour.is_none()
-        {
-            if self.function == Function::Dimmer && self.runs_fog() {
-                return Function::Other(String::new());
-            }
-            self.function.clone()
-        } else {
-            self.role()
         }
     }
 

@@ -2,7 +2,6 @@
 //! starts at a qualified dimmer and contains its own qualified shutter. A conflicting
 //! name or link leaves the mode with its original ownership.
 
-use crate::model::Dimming;
 use crate::{Byte, Channel, Function};
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
@@ -15,36 +14,11 @@ struct Section<'a> {
 
 /// Beam memberships in DMX order, when the QXF provides enough evidence for all of them.
 pub(crate) fn sections(channels: &[Channel]) -> Option<Vec<Vec<u16>>> {
-    assign(channels, Channel::role)
-}
-
-/// A v7 show pins its layout. Before group-only brightness, colours and optics
-/// were recognised, those channels stayed on the fixture's shared light.
-pub(crate) fn matches_saved(channels: &[Channel], beams: &[Vec<u16>]) -> bool {
-    if sections(channels).as_deref() == Some(beams) {
-        return true;
-    }
-    let historic = |channel: &Channel| {
-        let declared = &channel.declared;
-        let group = declared.group.as_deref();
-        if declared.preset.is_none()
-            && declared.colour.is_none()
-            && (group == Some("Beam")
-                || (group == Some("Intensity") && declared.dimming != Dimming::DimmerPack))
-        {
-            return Function::Other(group.unwrap_or_default().into());
-        }
-        channel.role()
-    };
-    assign(channels, historic).as_deref() == Some(beams)
-}
-
-fn assign(channels: &[Channel], role_of: impl Fn(&Channel) -> Function) -> Option<Vec<Vec<u16>>> {
     let mut sections: Vec<Section<'_>> = Vec::new();
     let mut names = BTreeSet::new();
     let mut owners = Vec::new();
     for (index, channel) in channels.iter().enumerate() {
-        let role = role_of(channel);
+        let role = channel.role();
         if !optical(&role) {
             owners.push(None);
             continue;

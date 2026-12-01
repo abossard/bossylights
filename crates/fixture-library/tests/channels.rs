@@ -114,34 +114,6 @@ fn numbered_dimmer_selections_and_mixed_shutters_are_independent() {
 }
 
 #[test]
-fn a_pinned_fog_dimmer_only_writes_when_its_role_actually_emits_light() {
-    let mut saved = serde_json::to_value(only_channel(r#"<Channel Name="Legacy"/>"#)).unwrap();
-    saved["declared"] = serde_json::json!({"dimming": "Fog"});
-    for (cached, writer) in [(Dimmer, other("")), (Red, Red)] {
-        saved["function"] = serde_json::to_value(&cached).unwrap();
-        let c: Channel = serde_json::from_value(saved.clone()).unwrap();
-        assert_eq!(c.function, cached);
-        assert_eq!(c.writer_function(), writer);
-    }
-}
-
-#[test]
-fn a_saved_writer_uses_each_kind_of_identifying_declaration() {
-    let mut saved = serde_json::to_value(only_channel(r#"<Channel Name="Legacy"/>"#)).unwrap();
-    saved["function"] = serde_json::json!("Dimmer");
-    for (declared, expected) in [
-        (serde_json::json!({}), Dimmer),
-        (serde_json::json!({"group":"Maintenance"}), Control),
-        (serde_json::json!({"preset":"PositionPan"}), Pan),
-        (serde_json::json!({"colour":"Green"}), Green),
-    ] {
-        saved["declared"] = declared;
-        let c: Channel = serde_json::from_value(saved.clone()).unwrap();
-        assert_eq!(c.writer_function(), expected);
-    }
-}
-
-#[test]
 fn dimmer_range_labels_distinguish_a_level_from_a_second_function() {
     let channel = |bands: &str| {
         only_channel(&format!(

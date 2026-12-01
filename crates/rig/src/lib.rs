@@ -422,7 +422,7 @@ impl Has {
             white: false,
         };
         for channel in channels.filter(|c| c.byte == Byte::Coarse) {
-            let function = channel.writer_function();
+            let function = channel.role();
             has.dimmer |= function == Function::Dimmer;
             has.white |= function == Function::White;
         }
@@ -483,7 +483,7 @@ fn take(channel: &fixture_library::Channel, has: Has) -> Option<Take> {
             high: travel.high,
         },
     };
-    let take = match channel.writer_function() {
+    let take = match channel.role() {
         Function::Dimmer => travels(Part::Intensity, channels::travel(channel)),
         Function::Pan => travels(Part::Pan, channels::axis::classify(channel).travel()?),
         Function::Tilt => travels(Part::Tilt, channels::axis::classify(channel).travel()?),
