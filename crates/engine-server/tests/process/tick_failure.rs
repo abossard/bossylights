@@ -213,7 +213,10 @@ async fn an_unwound_tick_closes_clients_and_exits_without_replacing_the_last_fra
         }
         // The failure is published or the process has already exited.
         let probe = json!({"Send":{"command":level(217)}});
-        let _ = writer.send(Message::text(probe.to_string())).await;
+        let _ = tokio::join!(
+            writer.send(Message::text(probe.to_string())),
+            observer.send(Message::text(json!("Stop").to_string())),
+        );
         match health(address).await {
             Ok(response) if !response.is_empty() => {
                 assert_eq!(

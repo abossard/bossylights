@@ -1825,6 +1825,54 @@ mod tests {
     const ALL: usize = 67_108_864;
 
     #[tokio::test]
+    async fn the_reader_observes_the_tick_after_a_clean_stop_has_settled() {
+        use std::task::Poll;
+
+        let (engine, wakes, api, front) = desk(1, &[], []);
+        let health = health::Reader::new(engine.readings());
+        let (painted, _) = watch::channel(Arc::clone(&api.pictures.borrow()));
+        let (finish, finished) = oneshot::channel();
+        api.stopping().await;
+        let mut reader = std::pin::pin!(read(
+            engine,
+            front,
+            health,
+            painted,
+            Arc::clone(&api),
+            finished
+        ));
+
+        // Only the reader's own timer can wake it here. Let it wait, wake and wait
+        // again while the tick is healthy and the server is already Stopping.
+        let mut waited = false;
+        let stopped_poll = std::future::poll_fn(|cx| {
+            assert!(
+                reader.as_mut().poll(cx).is_pending(),
+                "the reader ended on clean Stop"
+            );
+            if std::mem::replace(&mut waited, true) {
+                Poll::Ready(())
+            } else {
+                Poll::Pending
+            }
+        });
+        tokio::time::timeout(Duration::from_secs(10), stopped_poll)
+            .await
+            .expect("the reader must keep polling after clean Stop");
+
+        let mut life = api.life.subscribe();
+        wakes.fail_tick();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::select! {
+                _ = &mut reader => panic!("the reader ended before shutdown finished"),
+                result = life.wait_for(|life| *life == ServerLife::TickFailed) => { result.unwrap(); }
+            }
+        }).await.expect("the reader must report a tick failure during the drain");
+        finish.send(()).unwrap();
+        drop(reader.await);
+    }
+
+    #[tokio::test]
     async fn server_life_moves_forward_once_for_each_stop_or_failure() {
         use ServerLife::{Running, Stopping, TickFailed};
         let (_engine, wakes, api, _front) = desk(1, &[], []);
@@ -1850,6 +1898,78 @@ mod tests {
         wakes.run();
     }
 
+    /// Wait only for the tick's own flag. The server still has to observe it.
+    async fn unwind(engine: &Engine, wakes: &engine::Wakes) {
+        let tick = engine.tick_status();
+        wakes.fail_tick();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !tick.failed() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the tick published its failure");
+    }
+
+    #[tokio::test]
+    async fn stop_after_the_tick_unwinds_closes_the_socket_without_stopping_reply() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::{Error, Message as WsMessage, error::ProtocolError};
+
+        let (engine, wakes, api, _front) = desk(1, &[], []);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let routes = Router::new()
+            .route("/api", get(connect))
+            .with_state(Arc::clone(&api));
+        let server = tokio::spawn(async move { axum::serve(listener, routes).await.unwrap() });
+        let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{address}/api"))
+            .await
+            .unwrap();
+
+        // The real connection answers a request before the fault. With no snapshot reader,
+        // only its next request can discover the unwind and wake the socket cancellation.
+        socket.send(WsMessage::text(r#""Query""#)).await.unwrap();
+        let reply = tokio::time::timeout(Duration::from_secs(10), socket.next())
+            .await
+            .expect("the healthy socket must answer Query")
+            .unwrap()
+            .unwrap()
+            .into_text()
+            .unwrap();
+        assert!(
+            serde_json::from_str::<serde_json::Value>(&reply)
+                .unwrap()
+                .get("Picture")
+                .is_some()
+        );
+        unwind(&engine, &wakes).await;
+        assert_eq!(*api.life.borrow(), ServerLife::Running);
+        socket.send(WsMessage::text(r#""Stop""#)).await.unwrap();
+        let reply = tokio::time::timeout(Duration::from_secs(10), socket.next())
+            .await
+            .expect("Stop after tick failure must close the connection");
+        let closed = match &reply {
+            Some(Err(Error::Io(error))) => matches!(
+                error.kind(),
+                io::ErrorKind::ConnectionReset
+                    | io::ErrorKind::ConnectionAborted
+                    | io::ErrorKind::UnexpectedEof
+            ),
+            _ => matches!(
+                reply,
+                None | Some(
+                    Ok(WsMessage::Close(_))
+                        | Err(Error::ConnectionClosed
+                            | Error::Protocol(ProtocolError::ResetWithoutClosingHandshake))
+                )
+            ),
+        };
+        assert!(closed, "Stop on the dead tick returned {reply:?}");
+        assert_eq!(*api.life.borrow(), ServerLife::TickFailed);
+        server.abort();
+    }
+
     #[tokio::test]
     async fn tick_failure_closes_http_admission_even_before_the_listener_closes() {
         use axum::extract::FromRequestParts;
@@ -1869,15 +1989,7 @@ mod tests {
                     StatusCode::SERVICE_UNAVAILABLE
                 );
             }
-            let tick = engine.tick_status();
-            wakes.fail_tick();
-            tokio::time::timeout(Duration::from_secs(10), async {
-                while !tick.failed() {
-                    tokio::task::yield_now().await;
-                }
-            })
-            .await
-            .expect("the tick published its failure");
+            unwind(&engine, &wakes).await;
             // There is no reader task here. Each handler observes the unwind itself.
             let response = if route == "/health" {
                 health_status(state).await

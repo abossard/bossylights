@@ -77,10 +77,26 @@ fn a_failed_tick_discards_buffered_replies_even_if_stop_is_draining_them() {
             if stop_first {
                 send(&mut other, &json!("Stop")).await;
                 assert_eq!(answer(&mut other).await, "Stopping");
+                closed(&mut other).await;
+                // The listener has shut down. Only the pending socket still has replies to drain.
+                timeout(DEADLINE, async {
+                    loop {
+                        match tokio::net::TcpStream::connect(address).await {
+                            Ok(stream) => drop(stream),
+                            Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => break,
+                            Err(error) => panic!("could not check the listener: {error}"),
+                        }
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await
+                .expect("Stop must close the listener before the tick fails");
             }
             wakes.fail_tick();
             closed(&mut pending).await;
-            closed(&mut other).await;
+            if !stop_first {
+                closed(&mut other).await;
+            }
             let result = timeout(DEADLINE, server)
                 .await
                 .expect("failure must end serve with the prepare still parked")
