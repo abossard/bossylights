@@ -220,7 +220,7 @@ export function controlsDoc(inventory) {
     "",
     table(
       ["Command", "Does", "Fields", "In the engine today", "Sent by"],
-      commands.map(([name, spec]) => [code(name), spec.does, spec.fields, "engine" in spec ? "yes" : "", senders(name).join(" ") || (Object.values(MACHINES).some((m) => JSON.stringify(m.table).includes(`"${name}"`)) ? "a state machine" : "no control: see Missing")]),
+      commands.map(([name, spec]) => [code(name), spec.does, spec.fields, "engine" in spec ? code(spec.engine) : "", senders(name).join(" ") || (Object.values(MACHINES).some((m) => JSON.stringify(m.table).includes(`"${name}"`)) ? "a state machine" : "no control: see Missing")]),
     ),
     "",
     `## State machines: ${Object.keys(MACHINES).length}`,

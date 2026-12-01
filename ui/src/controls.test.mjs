@@ -6,7 +6,7 @@ import { CONTRADICTIONS } from "./controls/findings.ts";
 import { MACHINES, blackoutGesture, padGesture, pressUp, walk } from "./controls/machines.ts";
 import { control, button, liveButton, yes, NOT_A_BUTTON } from "./controls/spec.ts";
 import { off } from "./controls/situations.ts";
-import { COMMANDS } from "./controls/commands.ts";
+import { COMMANDS, NO_CONTROL_YET } from "./controls/commands.ts";
 import { RATES } from "./controls/rows/inout.ts";
 import { CONTROLS, NOT_CONTROLS } from "./controls/table.ts";
 
@@ -183,13 +183,18 @@ const variants = (type) => {
   return [...text.matchAll(/(?:\| |^)(?:\{ )?"(\w+)"/g)].map((m) => m[1]);
 };
 const live = new Set([...variants("Command"), ...variants("Request")]);
-test("the catalog marks live exactly its commands the engine takes", () => {
-  const names = Object.keys(COMMANDS);
-  assert.deepEqual(
-    names.filter((name) => COMMANDS[name].engine),
-    names.filter((name) => live.has(name)),
-  );
-});
+const linked = new Set(Object.values(COMMANDS).flatMap((spec) => spec.engine ?? []));
+const listed = Object.keys(NO_CONTROL_YET);
+// [rule, the names that break it] (#396): each engine name is carried by a catalog command, or waits with its reason.
+for (const [rule, broken] of [
+  ["every catalog link names an engine command or request", [...linked].filter((name) => !live.has(name))],
+  ["every name without a control is an engine name", listed.filter((name) => !live.has(name))],
+  ["every engine name is linked or waits for a control", [...live].filter((name) => !linked.has(name) && !listed.includes(name))],
+  ["no engine name is linked and waits for a control", listed.filter((name) => linked.has(name))],
+  ["every name without a control says why", listed.filter((name) => !NO_CONTROL_YET[name].trim())],
+]) {
+  test(`catalog and engine commands: ${rule}`, () => assert.deepEqual(broken, []));
+}
 
 // Identify only (AGENTS.md): no control drives every channel of an output.
 test("no control tests a whole output", () => {
