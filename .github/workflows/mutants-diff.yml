@@ -34,6 +34,11 @@ jobs:
           fi
       - if: steps.diff.outputs.rust == 'true'
         run: rustup toolchain install  # the pin in rust-toolchain.toml
+      - name: System libraries for the shell (Tauri), as in ci.yml
+        if: steps.diff.outputs.rust == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
       - if: steps.diff.outputs.rust == 'true'
         uses: Swatinem/rust-cache@v2
       - if: steps.diff.outputs.rust == 'true'
