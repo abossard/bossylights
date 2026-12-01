@@ -1,6 +1,7 @@
 import { For, onCleanup } from "solid-js";
 import { render } from "solid-js/web";
 import { PlaybackControls } from "./PlaybackControls";
+import { ShowFileControls } from "./ShowFileControls";
 import { connectEngine, engineAddress } from "./engine";
 import { outputLines } from "./picture";
 import "./style.css";
@@ -17,6 +18,7 @@ function App() {
   };
   return (
     <main>
+      <ShowFileControls engine={engine} />
       <PlaybackControls engine={engine} />
       <p class="status" data-status={engine.connection()} data-testid="status">
         {engine.connection()}

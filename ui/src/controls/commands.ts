@@ -35,7 +35,8 @@ export const COMMANDS = {
   RenameShow: command("Another name for the show and its file", "name"),
   NewShow: command("An empty show file. The open one is saved first"),
   OpenShow: command("Open another show file. The open one is saved first", "file"),
-  SaveShowAs: command("Write a copy of the show file. The copy becomes the open one", "file"),
+  SaveShowAs: command("Save the show to a new file and keep saving there", "path", "SaveShowAs"),
+  RetrySave: command("Write the current show to its file again", "", "RetrySave"),
 
   // ---- tempo
   TapTempo: command("One tap. After two taps the beat follows the taps, until ReleaseTempo", "", "TapTempo"),

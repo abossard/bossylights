@@ -77,10 +77,41 @@ export function act(control: Control, before: Look, gesture: Act): Result {
     if (gesture.is === "cancel") return { look: { ...look, learn: false }, sent: [] };
     return gesture.is === "press" || gesture.is === "down" ? { look, sent: [{ name: "StartLearn", value: control.id }] } : nothing;
   }
+  if (control.id === "top.trouble" || control.id === "top.show.save-as") return saveAct(control.id, look, gesture);
+  if (control.id === "menubar.stop-engine") return stopAct(look, gesture);
   const done = withMachine(control, look, gesture);
   // Without the engine, a drop that would send is refused: the drag ends, nothing is sent.
   if (look.offline && gesture.is === "drop" && done.sent.length > 0) return { look: { ...done.look, refused: "Engine not connected" }, sent: [] };
   return done;
+}
+
+/** Saving from a trouble notice or from the show menu. The catalog stands in for a successful write. */
+function saveAct(id: string, look: Look, gesture: Act): Result {
+  const saved = { ...look, on: false, gone: id === "top.trouble" ? "Show file saved" : "" };
+  if (look.on) {
+    if (gesture.is === "text" && gesture.text.trim()) {
+      return { look: saved, sent: [{ name: "SaveShowAs", value: gesture.text }] };
+    }
+    return { look: gesture.is === "cancel" ? { ...look, on: false } : look, sent: [] };
+  }
+  if (gesture.is === "pick" && look.options.includes(gesture.option)) {
+    if (gesture.option === "Retry save") return { look: saved, sent: [{ name: "RetrySave", value: "" }] };
+    if (gesture.option === "Save as…") return { look: { ...look, on: true }, sent: [] };
+  }
+  const choosing = id === "top.show.save-as" && gesture.is === "press";
+  return { look: choosing ? { ...look, on: true } : look, sent: [] };
+}
+
+/** Press with autosave active stops at once. A save problem first opens the choice to cancel or stop. */
+function stopAct(look: Look, gesture: Act): Result {
+  if (look.on) {
+    if (gesture.is === "pick" && gesture.option === "Stop without saving") {
+      return { look: { ...look, on: false, gone: "Engine stopped" }, sent: [{ name: "Stop", value: "" }] };
+    }
+    return { look: gesture.is === "cancel" ? { ...look, on: false } : look, sent: [] };
+  }
+  if (gesture.is !== "press") return { look, sent: [] };
+  return look.variant ? { look: { ...look, on: true }, sent: [] } : { look, sent: [{ name: "Stop", value: "" }] };
 }
 
 function isBlackoutInput(value: string): value is BlackoutGesture {

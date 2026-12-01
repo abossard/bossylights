@@ -113,7 +113,7 @@ Released comes from: `ReleaseHold`, `EndFlash` of a Manual play, `StopLook` when
 
 ## API
 
-Version 12. `GET /version` returns the API version. `GET /health` returns `ok` while the engine runs. Clients send commands on the WebSocket at `GET /api`. Generate the TypeScript types in `ui/src/engine-api.ts` with `UPDATE_TS=1 cargo test -p wire` (`crates/wire`).
+Version 13. `GET /version` returns the API version. `GET /health` returns `ok` while the engine runs. Clients send commands on the WebSocket at `GET /api`. Generate the TypeScript types in `ui/src/engine-api.ts` with `UPDATE_TS=1 cargo test -p wire` (`crates/wire`).
 
 | Who may open `/api` | Why |
 |---|---|
@@ -130,6 +130,8 @@ The list is `ORIGINS` in `crates/engine-server/src/lib.rs`. No pairing or token 
 | `{"Send": {"command": {"SetChannel": {"channel": {"universe": 1, "address": 1}, "value": 255}}}}` | `"Accepted"`, or `{"Refused": {"reason": "NoSuchAddress"}}` and nothing changes |
 | `{"Send": {"command": {"Patch": ...}}}` | `{"Patched": {"fixture": 1}}`: its number |
 | any `Send` | `"Stopping"` when the engine stops first: nothing changed. `"Failed"` when the server failed while working on it (API 12): the picture says what is live |
+| `"RetrySave"` | Writes the current show to its active file again. Returns `"Accepted"` once the file is synced and published (including a directory sync on Unix), or `SaveFailed` |
+| `{"SaveShowAs":{"path":"/shows/Friday.bossylights"}}` | Writes a new show at an absolute path on the engine computer. The request accepts up to 128 KiB of UTF-8 path text. Success makes it the active autosave file. Failure keeps the previous destination. `SaveFailed.why` names `ChooseFile`, `InvalidPath`, `AlreadyExists` or `CannotWrite` |
 | `"Query"` | `{"Picture": {"state": ..., "project": ..., "library": ..., "patch": [...], "universes": [[...512 levels]], "health": ...}}`. Each `project.outputs` entry is `null`, `{"Kind": {"kind": ..., "universes": {"first": 1, "count": 3}}}` or `{"Attached": {"universes": ...}}` for a test device. `project.acceptable_delays_us` holds each output's acceptable delay in µs, by number, `null` where none is set. |
 | `{"Send": {"command": {"SetAcceptableDelay": {"output": 1, "delay_us": 80000}}}}` | `"Accepted"`: from a press to the light, this much is acceptable on output 1, as the user set it on its card (`null` clears it). `{"Refused": {"reason": "NoSuchOutput"}}` while the output shows nothing. 0, a negative or more than 4,294,967,295: `NotACommand`. An output that becomes empty loses its number; a replace or a restore keeps it (table "An output in the project") |
 | In every `Picture` | `health` gives each attached output's status and timing over four seconds. With no outputs it is `{"window_ms":4000,"outputs":[]}`. |
@@ -151,12 +153,12 @@ One connection (`talk` in `crates/engine-server/src/lib.rs`). An edit is a comma
 | Event \ connection | Idle (nothing waiting) | Editing (an edit of this connection is pending) |
 |---|---|---|
 | a press arrives | admitted now, reply now | admitted now; its reply in its turn. A press after a pending edit on the same connection runs against the state before that edit |
-| an edit arrives | the worker starts it; its reply is first in line | queued on the worker behind the one running |
+| An edit, RetrySave or SaveShowAs arrives | The worker starts it | Queued on the same worker in request order |
 | `Query`, `Subscribe`, `Search`, `Fixture`, `Failures` | answered now | answered when its turn comes. A subscription starts as its picture goes out, so no `Changed` comes before it |
 | bad JSON or Binary | `NotACommand` now | `NotACommand` in its turn |
 | `Stop` | stops the engine, `Stopping` | stops the engine at once; `Stopping` in its turn |
 | the edit is answered | | its reply and every ready reply behind it go out; the next edit starts, or Idle |
-| a picture or health is due | sent | sent |
+| A picture, show-file change or health update is due | Sent | Sent |
 | the engine stops | close | every waiting request is answered in order (an edit `Stopping`), then close |
 | the client closes | end | end; the running edit finishes alone, its reply dropped; edits not started are dropped |
 | 32 requests wait (`WAITING`) | | the connection is read no further until a reply goes out |
@@ -361,16 +363,22 @@ stateDiagram-v2
   [*] --> Kept: opened, or not there yet
   [*] --> LeftAlone: newer, broken,<br/>refused by a check
   Kept --> NotSaved: a save failed
-  NotSaved --> Kept: the next save
+  NotSaved --> Kept: next edit saves or Retry save succeeds
+  None --> Kept: Save as succeeds
+  LeftAlone --> Kept: Save as succeeds
+  NotSaved --> Kept: Save as succeeds
+  Kept --> Kept: Save as succeeds
 ```
 
 | | |
 |---|---|
 | Start | `npm run engine -- --show <file>`: the patch and the groups, opened at start, saved after every change and on `Stop` |
 | Holds | each fixture by number with its mode whole (opens without the library), its first light, the groups in order. Not the outputs yet |
-| A save | a new file `<file>.saving`, then renamed over the file, on the blocking pool. Never half written, never on the tick thread |
-| Opening | Show file v6 stores Waves and step swatches. It reads v6 only: an older file is left alone (`Older`), no migration. It applies the same checks as the commands. A file that fails one is left alone: empty patch, never written. Nothing half opens: the patch, the looks and the Mixer's settings go to the tick in one chunk (2 places of the queue) or not at all, and only onto a front as it starts (no fixture, the default Mixer settings; else `Stale`). Every row: the table below. Format: `crates/show-file` |
-| State | `show` in `Picture` and `Changed`: `None`, `Kept`, `NotSaved`, `LeftAlone { why }`: `CannotRead`, `Broken { line, column }`, `Newer { version }`, `Older { version }`, `Taken { fixture }`, `LookTaken { look }`, `Refused { reason }` |
+| Autosave | One writer syncs the bytes in a sibling file and replaces the active show. Edits during a write get saved next. Stop flushes the final admitted edit |
+| Save as | The desktop asks the system for a new filename. Browser clients enter the full path on the engine computer. The new file ends in `.bossylights`. An existing file stays untouched |
+| Recovery | The window shows trouble for `None`, `LeftAlone` and `NotSaved`. Every state offers Save as. `NotSaved` also offers Retry save without another edit |
+| Opening | Version 7 pins the fixture metadata used by the show. An older file reports `Older`. It applies the same checks as the commands. A file that fails one is left alone: empty patch, never written. Nothing half opens: the patch, the looks and the Mixer's settings go to the tick in one chunk (2 places of the queue) or not at all, and only onto a front as it starts (no fixture, the default Mixer settings; else `Stale`). Every row: the table below. Format: `crates/show-file` |
+| State | Query and subscribers see each new save status independently of the lighting tick. `show` in `Picture` and `Changed`: `None`, `Kept`, `NotSaved`, `LeftAlone { why }`: `CannotRead`, `Broken { line, column }`, `Newer { version }`, `Older { version }`, `Taken { fixture }`, `LookTaken { look }`, `Refused { reason }`, `TooBig { most }` |
 
 The open, all or nothing (`show::open`, `Sender::open`). Every `LeftAlone` row leaves the patch, the looks and the Mixer's settings as they start; only `Kept` writes to the queue.
 
