@@ -132,3 +132,7 @@ b[data-verdict="change"], b[data-verdict="remove"] { text-decoration: underline;
   /* a narrow screen: one specimen a line, as wide as it needs */
   .c-specimens[data-across] { grid-template-columns: 1fr; }
 }
+
+.c-show-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
+.c-show-dialog { margin: auto; padding: var(--sp-4); max-width: min(400px, 90vw); background: var(--bg); color: var(--paper); border: var(--rule) solid var(--line); }
+.c-show-dialog::backdrop { background: rgb(0 0 0 / 0.55); }

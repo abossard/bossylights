@@ -44,6 +44,7 @@ fixture-library = { path = "../fixture-library" }
 show-file = { path = "../show-file" }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
 serde_json = "1.0.154"
+tempfile = "3.27.0" # publish a show without replacing an existing destination
 tokio = { version = "1.54.1", features = ["rt", "macros", "net", "time", "sync"] }
 
 [features]

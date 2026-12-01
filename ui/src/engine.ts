@@ -6,6 +6,8 @@ import { pickEngine, start, transition, versionEvent, type Address, type Connect
 import { API_VERSION, type Command, type Reply, type Request } from "./engine-api";
 import { decode, receive, type Picture } from "./picture";
 
+export type SaveRequest = Extract<Request, "RetrySave" | { SaveShowAs: unknown }>;
+
 export interface Engine {
   picture: Accessor<Picture | undefined>;
   connection: Accessor<Connection>;
@@ -13,6 +15,7 @@ export interface Engine {
   ready: Accessor<boolean>;
   /** Replies follow command order. A lost connection retires its requests with undefined. */
   command: (command: Command) => Promise<Reply | undefined>;
+  save: (request: SaveRequest) => Promise<Reply | undefined>;
   close: () => void;
 }
 
@@ -37,11 +40,11 @@ export function connectEngine(address: Address): Engine {
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
   };
 
-  const command = (command: Command): Promise<Reply | undefined> => {
+  const answered = (message: Request): Promise<Reply | undefined> => {
     if (!ready() || socket?.readyState !== WebSocket.OPEN) return Promise.resolve(undefined);
     return new Promise((resolve) => {
       pending.push(resolve);
-      request({ Send: { command } });
+      request(message);
     });
   };
 
@@ -107,5 +110,5 @@ export function connectEngine(address: Address): Engine {
   };
 
   startEffects.forEach(perform);
-  return { picture, connection, ready, command, close: () => send("close") };
+  return { picture, connection, ready, command: (command) => answered({ Send: { command } }), save: answered, close: () => send("close") };
 }
