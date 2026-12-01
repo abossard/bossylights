@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 458" role="img">
+<title>System design and development as a V</title>
+<desc>A V of ten stations. Down the left arm: customer needs, define FRs, map to DPs, decompose. At the bottom: define modules. Up the right arm: identify physical components, establish interfaces, construct local assemblies, satisfy system morphology, detailed system.</desc>
+<style>
+.bg{fill:#ffffff}
+text{font-family:system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;fill:#191919}
+.title{font-size:18px;font-weight:600}
+.sub{fill:#666666;font-size:13px}
+.b{font-weight:600}
+.big{font-size:17px}
+.mid{text-anchor:middle}
+.end{text-anchor:end}
+.line{stroke:#191919;stroke-width:1.5;fill:none}
+.thin{stroke:#191919;stroke-width:1;fill:none}
+.hair{stroke:#c8c8c8;stroke-width:1;fill:none}
+.dash{stroke-dasharray:5 4}
+.panel{fill:#f5f5f5;stroke:#c8c8c8;stroke-width:1}
+.frame{fill:none;stroke:#9a9a9a;stroke-width:1;stroke-dasharray:5 4}
+.fr{fill:#e5f0fc;stroke:#257de0;stroke-width:1.5}
+.dp{fill:#fdebe1;stroke:#f47230;stroke-width:1.5}
+.ok{fill:#d9f5ef;stroke:#00b894;stroke-width:1.5}
+.warn{fill:#fbe3e3;stroke:#dc3c3d;stroke-width:1.5}
+.s-fr{stroke:#257de0}.s-dp{stroke:#f47230}.s-ok{stroke:#00b894}.s-warn{stroke:#dc3c3d}.s-ink{stroke:#191919}.s-ink2{stroke:#666666}
+.f-fr{fill:#257de0}.f-dp{fill:#f47230}.f-ok{fill:#00b894}.f-warn{fill:#dc3c3d}.f-ink{fill:#191919}.f-ink2{fill:#666666}.f-bg{fill:#ffffff}
+.band{fill:#257de0;fill-opacity:.14;stroke:none}
+.none{fill:none}
+@media (prefers-color-scheme: dark){
+.bg{fill:#191919}
+text{fill:#efefef}
+.sub{fill:#9c9c9c}
+.line,.thin{stroke:#efefef}
+.hair{stroke:#4d4d4d}
+.panel{fill:#242424;stroke:#4d4d4d}
+.frame{stroke:#7a7a7a}
+.fr{fill:#172f4b;stroke:#338ced}
+.dp{fill:#4a2514;stroke:#e76624}
+.ok{fill:#0c3a32;stroke:#00a888}
+.warn{fill:#4a1b1b;stroke:#eb6263}
+.s-fr{stroke:#338ced}.s-dp{stroke:#e76624}.s-ok{stroke:#00a888}.s-warn{stroke:#eb6263}.s-ink{stroke:#efefef}.s-ink2{stroke:#9c9c9c}
+.f-fr{fill:#338ced}.f-dp{fill:#e76624}.f-ok{fill:#00a888}.f-warn{fill:#eb6263}.f-ink{fill:#efefef}.f-ink2{fill:#9c9c9c}.f-bg{fill:#191919}
+.band{fill:#338ced;fill-opacity:.22}
+}
+</style>
+<defs>
+<pattern id="h-ok" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" class="s-ok" stroke-width="2.4"/></pattern>
+<pattern id="h-warn" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><line x1="0" y1="0" x2="0" y2="7" class="s-warn" stroke-width="2.4"/></pattern>
+<pattern id="h-ink2" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" class="s-ink2" stroke-width="1.6"/></pattern>
+</defs>
+<rect class="bg" x="0" y="0" width="960" height="458" rx="10"/>
+<text x="24" y="34" class="title">System design and development as a V</text>
+<line x1="110" y1="96" x2="143.3" y2="121.8" class="line s-ink" stroke-width="2"/><polygon points="150,127 144.7,117.6 139.5,124.2" class="f-ink"/>
+<line x1="190" y1="173" x2="223.3" y2="198.8" class="line s-ink" stroke-width="2"/><polygon points="230,204 224.7,194.6 219.5,201.2" class="f-ink"/>
+<line x1="270" y1="250" x2="303.3" y2="275.8" class="line s-ink" stroke-width="2"/><polygon points="310,281 304.7,271.6 299.5,278.2" class="f-ink"/>
+<line x1="350" y1="327" x2="403" y2="363.2" class="line s-ink" stroke-width="2"/><polygon points="410,368 404.1,358.9 399.4,365.8" class="f-ink"/>
+<line x1="550" y1="368" x2="603" y2="331.8" class="line s-ink" stroke-width="2"/><polygon points="610,327 599.4,329.2 604.1,336.1" class="f-ink"/>
+<line x1="650" y1="281" x2="677" y2="271.8" class="line s-ink" stroke-width="2"/><polygon points="685,269 674.2,268.3 676.9,276.2" class="f-ink"/>
+<line x1="715" y1="223" x2="742" y2="213.8" class="line s-ink" stroke-width="2"/><polygon points="750,211 739.2,210.3 741.9,218.2" class="f-ink"/>
+<line x1="780" y1="165" x2="807" y2="155.8" class="line s-ink" stroke-width="2"/><polygon points="815,153 804.2,152.3 806.9,160.2" class="f-ink"/>
+<line x1="845" y1="107" x2="862.3" y2="98.7" class="line s-ink" stroke-width="2"/><polygon points="870,95 859.2,95.5 862.8,103.1" class="f-ink"/>
+<rect x="20" y="50" width="140" height="46" rx="6" class="panel"/><text x="90" y="78" class="mid" style="font-size:14px">Customer needs</text>
+<rect x="100" y="127" width="140" height="46" rx="6" class="fr"/><text x="170" y="155" class="mid" style="font-size:14px">Define FRs</text>
+<rect x="180" y="204" width="140" height="46" rx="6" class="fr"/><text x="250" y="232" class="mid" style="font-size:14px">Map to DPs</text>
+<rect x="260" y="281" width="140" height="46" rx="6" class="fr"/><text x="330" y="309" class="mid" style="font-size:14px">Decompose</text>
+<rect x="410" y="345" width="140" height="46" rx="6" class="dp"/><text x="480" y="373" class="mid" style="font-size:14px">Define modules</text>
+<rect x="560" y="281" width="140" height="46" rx="6" class="dp"/><text x="630" y="300.5" class="mid" style="font-size:14px">Identify physical</text><text x="630" y="317.5" class="mid" style="font-size:14px">components</text>
+<rect x="625" y="223" width="140" height="46" rx="6" class="dp"/><text x="695" y="242.5" class="mid" style="font-size:14px">Establish</text><text x="695" y="259.5" class="mid" style="font-size:14px">interfaces</text>
+<rect x="690" y="165" width="140" height="46" rx="6" class="dp"/><text x="760" y="184.5" class="mid" style="font-size:14px">Construct local</text><text x="760" y="201.5" class="mid" style="font-size:14px">assemblies</text>
+<rect x="755" y="107" width="140" height="46" rx="6" class="dp"/><text x="825" y="126.5" class="mid" style="font-size:14px">Satisfy system</text><text x="825" y="143.5" class="mid" style="font-size:14px">morphology</text>
+<rect x="810" y="49" width="140" height="46" rx="6" class="panel"/><text x="880" y="77" class="mid" style="font-size:14px">Detailed system</text>
+<text x="28" y="350" class="b">Build the FR and DP hierarchy</text>
+<text x="28" y="369" class="sub">top-down</text>
+<text x="932" y="372" class="end b">Integrate the physical entities</text>
+<text x="932" y="391" class="end sub">bottom-up</text>
+<line x1="420" y1="414" x2="531.5" y2="414" class="line s-ink2" stroke-width="2"/><polygon points="540,414 530,409.8 530,418.2" class="f-ink2"/>
+<text x="480" y="438" class="mid b">Map the DPs into physical entities</text>
+</svg>

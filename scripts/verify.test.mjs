@@ -103,36 +103,70 @@ test("mutants list every missed and timeout line, never the caught ones", () => 
 });
 
 const RUN = "https://github.com/o/r/actions/runs/7";
-const outcomes = { caught: 4, missed: 1, timeout: 0, unviable: 2, outcomes: [mutant("b.rs", 7, "b.rs:7:9: replace g -> u8 with 1", "MissedMutant")] };
-// [name, exit code (null: no result), outcomes, ok, text, counts]
+// Fields used by this check from cargo-mutants' outcomes.json. The baseline is outside the mutant counts.
+const baseline = { scenario: "Baseline", summary: "Success" };
+const caught = mutant("a.rs", 3, "a.rs:3:5: replace f with 0", "CaughtMutant");
+const missed = mutant("b.rs", 7, "b.rs:7:9: replace g with 1", "MissedMutant");
+const timeout = mutant("c.rs", 9, "c.rs:9:1: replace h with ()", "Timeout");
+const unviable = mutant("d.rs", 2, "d.rs:2:1: delete guard", "Unviable");
+const empty = { caught: 0, missed: 0, timeout: 0, unviable: 0, success: 0, total_mutants: 0, outcomes: [baseline] };
+const clean = { ...empty, caught: 1, unviable: 1, total_mutants: 2, outcomes: [baseline, caught, unviable] };
+const withMiss = { ...clean, missed: 1, total_mutants: 3, outcomes: [...clean.outcomes, missed] };
+const withTimeout = { ...withMiss, timeout: 1, total_mutants: 4, outcomes: [...withMiss.outcomes, timeout] };
+// [name, exit code (null: no result), outcomes, readable report, text]
 const reportCases = [
-  ["the job left no result", null, null, false, `mutants: the job left no result: ${RUN}`, null],
-  ["exit 1 is a failure even with outcomes", 1, outcomes, false, `mutants: cargo mutants failed (exit 1): ${RUN}`, null],
-  ["exit 137 (memory cap) is a failure", 137, null, false, `mutants: cargo mutants failed (exit 137): ${RUN}`, null],
-  ["exit 0 with no outcomes is none in the diff", 0, null, true, `mutants: none in this diff\n  run     ${RUN}`, { caught: 0, missed: 0, timeout: 0, unviable: 0 }],
-  ["exit 0 with outcomes lists them and the run", 0, outcomes, true, `${mutantsSummary(outcomes)}\n  run     ${RUN}`, { caught: 4, missed: 1, timeout: 0, unviable: 2 }],
-  ["exit 2 with no outcomes is a failure", 2, null, false, `mutants: no outcomes file (cargo mutants exit 2): ${RUN}`, null],
-  ["exit 2 with outcomes lists them and the run", 2, outcomes, true, `${mutantsSummary(outcomes)}\n  run     ${RUN}`, { caught: 4, missed: 1, timeout: 0, unviable: 2 }],
-  ["exit 3 with outcomes ran through", 3, outcomes, true, `${mutantsSummary(outcomes)}\n  run     ${RUN}`, { caught: 4, missed: 1, timeout: 0, unviable: 2 }],
+  ["the job left no result", null, null, false, /the job left no result/],
+  ["exit 1 is a failure even with outcomes", 1, clean, false, /cargo mutants failed \(exit 1\)/],
+  ["exit 137 (memory cap) is a failure", 137, null, false, /cargo mutants failed \(exit 137\)/],
+  ["exit 0 requires outcomes", 0, null, false, /no outcomes file/],
+  ["exit 2 requires outcomes", 2, null, false, /no outcomes file/],
+  ["caught and unviable with a successful baseline", 0, clean, true, /caught 1, missed 0, timeout 0, unviable 1/],
+  ["exit 2 names a missed line", 2, withMiss, true, /missed  b.rs:7  replace g with 1/],
+  ["exit 3 names a timeout line even with misses", 3, withTimeout, true, /timeout c.rs:9  replace h with \(\)/],
+  ["exit 0 with a missed mutant", 0, withMiss, false, /exit 0 disagrees/],
+  ["exit 2 without a miss", 2, clean, false, /exit 2 disagrees/],
+  ["exit 2 even though a mutant timed out", 2, withTimeout, false, /exit 2 disagrees/],
+  ["exit 3 without a timeout", 3, clean, false, /exit 3 disagrees/],
+  ["missing outcomes array", 0, { ...clean, outcomes: null }, false, /invalid outcomes/],
+  ["reported catch with no corresponding mutant", 0, { ...clean, outcomes: [baseline, unviable] }, false, /invalid outcomes/],
+  ["miss hidden by a zero counter", 0, { ...withMiss, missed: 0 }, false, /invalid outcomes/],
+  ["timeout hidden by a zero counter", 0, { ...withTimeout, timeout: 0 }, false, /invalid outcomes/],
+  ["missing count", 0, { ...clean, missed: undefined }, false, /invalid outcomes/],
+  ["negative count", 0, { ...clean, timeout: -1 }, false, /invalid outcomes/],
+  ["fractional count", 0, { ...clean, caught: 1.5 }, false, /invalid outcomes/],
+  ["string count", 0, { ...clean, caught: "1" }, false, /invalid outcomes/],
+  ["total disagrees with entries", 0, { ...clean, total_mutants: 1 }, false, /invalid outcomes/],
+  ["check-only mutants counted as successes", 0, { ...clean, success: 1 }, false, /invalid outcomes/],
+  ["unknown mutant summary", 0, { ...clean, outcomes: [baseline, caught, { ...unviable, summary: "Other" }] }, false, /invalid outcomes/],
+  ["a mutant must identify its location", 0, { ...clean, outcomes: [baseline, { summary: "CaughtMutant" }, unviable] }, false, /invalid outcomes/],
+  ["a failed baseline", 0, { ...clean, outcomes: [{ ...baseline, summary: "Failure" }, caught, unviable] }, false, /invalid outcomes/],
 ];
-for (const [name, status, given, ok, text, counts] of reportCases) {
+for (const [name, status, given, ok, says] of reportCases) {
   test(`mutants report: ${name}`, () => {
-    assert.deepEqual(mutantsReport({ status, outcomes: given, run: RUN }), { ok, text, counts });
+    const report = mutantsReport({ status, outcomes: given, run: RUN });
+    assert.equal(report.ok, ok);
+    assert.match(report.text, says);
+    assert.ok(report.text.includes(RUN));
   });
 }
 
-const ran = (missed, timeout = 0) => ({ ok: true, text: "t", counts: { caught: 4, missed, timeout, unviable: 1 } });
-// [name, mutantsReport's report, merge passes, why matches]
+// [case, cargo-mutants exit, artifact, passes, diagnostic, misses confirmed on the base]
 const verdictCases = [
-  ["none missed", ran(0), true, null],
-  ["none in the diff", { ok: true, text: "mutants: none in this diff", counts: { caught: 0, missed: 0, timeout: 0, unviable: 0 } }, true, null],
-  ["one missed", ran(1), false, /1 mutant\(s\) missed: kill each, or pin it where it lives with why/],
-  ["missed and timed out", ran(2, 1), false, /2 mutant\(s\) missed/],
-  ["the job left no result", { ok: false, text: "mutants: the job left no result: r", counts: null }, false, /the job left no result/],
+  ["caught and unviable", 0, clean, true, null],
+  ["baseline only", 0, empty, false, /no mutant caught/],
+  ["all unviable", 0, { ...empty, unviable: 1, total_mutants: 1, outcomes: [baseline, unviable] }, false, /no mutant caught/],
+  ["one missed", 2, withMiss, false, /1 mutant\(s\) missed: kill each, or pin it where it lives with why/],
+  ["the sole miss is inherited and another mutant was caught", 2, withMiss, true, null, 1],
+  ["an inherited miss cannot satisfy the positive evidence rule", 2, { ...empty, missed: 1, total_mutants: 1, outcomes: [baseline, missed] }, false, /no mutant caught/, 1],
+  ["an inherited miss cannot excuse a timeout", 3, withTimeout, false, /1 mutant\(s\) timed out/, 1],
+  ["one inherited and one new miss", 2, { ...withMiss, missed: 2, total_mutants: 4, outcomes: [...withMiss.outcomes, mutant("x.rs", 8, "x.rs:8:5: replace f with 0", "MissedMutant")] }, false, /1 mutant\(s\) missed/, 1],
+  ["timeout only", 3, { ...empty, timeout: 1, total_mutants: 1, outcomes: [baseline, timeout] }, false, /1 mutant\(s\) timed out/],
+  ["missed and timed out", 3, withTimeout, false, /1 mutant\(s\) missed/],
+  ["the job left no result", null, null, false, /the job left no result/],
 ];
-for (const [name, report, ok, why] of verdictCases) {
+for (const [name, status, given, ok, why, inherited = 0] of verdictCases) {
   test(`mutants verdict: ${name}`, () => {
-    const verdict = mutantsVerdict(report);
+    const verdict = mutantsVerdict(mutantsReport({ status, outcomes: given, run: RUN }), inherited);
     assert.equal(verdict.ok, ok);
     if (why) assert.match(verdict.why, why);
     else assert.equal(verdict.why, null);

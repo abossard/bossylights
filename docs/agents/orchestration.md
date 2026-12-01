@@ -75,7 +75,7 @@ In short. The whole playbook: [lead.md](lead.md).
 
 | What GitHub does with the pull request | |
 |---|---|
-| Required checks | CI (`ci.yml`, macOS and Ubuntu) and `Mutants of a diff` (`mutants-diff.yml`): the mutants of what the branch adds since it left `main`. No Rust file changed: green at once. A missed mutant or a broken run: red |
+| Required checks | CI (`ci.yml`, macOS and Ubuntu) and `Mutants of a diff` (`mutants-diff.yml`): the mutants of what the branch adds since it left `main`. Each package checks its changed Rust lines. Test-only changes and entirely unviable diffs check up to 12 mutations in code the affected tests reach on either revision. Each selected package must catch a mutation. Missing evidence, a timeout or a new miss fails. The package jobs run concurrently |
 | Merge | auto-merge squashes it onto `main` once both are green, with the landing message. The branch need not be on the newest `main` (owner, 30 Nov): GitHub refuses only real conflicts, CI on `main` catches a rare clash |
 | A newer push | stops the older runs of the same pull request |
 | Red on `main` | open a `CI red on main:` issue, then fix forward or revert, each a pull request that names it |

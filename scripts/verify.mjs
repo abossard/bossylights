@@ -136,30 +136,56 @@ export function mutantsSummary({ caught, missed, timeout, unviable, outcomes }) 
   return lines.join("\n");
 }
 
-// What the mutants job of a pull request left (#340, #383): cargo-mutants' exit code (null when the job left no
-// result), its outcomes (or none), and the run's address. Exit 0 with no outcomes file means it found nothing to
-// mutate. counts: caught, missed, timeout, unviable, or null when it did not run through.
+// cargo-mutants includes the baseline in the outcomes list, but excludes it from every mutant count.
+export const countForSummary = new Map([
+  ["CaughtMutant", "caught"], ["MissedMutant", "missed"], ["Timeout", "timeout"], ["Unviable", "unviable"],
+]);
+
+function countsOf(result) {
+  if (!Array.isArray(result.outcomes)) return null;
+  const counts = { caught: 0, missed: 0, timeout: 0, unviable: 0 };
+  for (const entry of result.outcomes) {
+    if (entry?.scenario === "Baseline" && entry.summary === "Success") continue;
+    const key = countForSummary.get(entry?.summary);
+    const mutant = entry?.scenario?.Mutant;
+    const line = mutant?.span?.start?.line;
+    if (!key || typeof mutant?.file !== "string" || !mutant.file || typeof mutant.name !== "string" || !mutant.name
+      || !Number.isSafeInteger(line) || line < 1) return null;
+    counts[key]++;
+  }
+  if (Object.keys(counts).some((key) => counts[key] !== result[key])) return null;
+  const total = counts.caught + counts.missed + counts.timeout + counts.unviable;
+  if (result.total_mutants !== total || result.success !== 0) return null;
+  return counts;
+}
+
+// Read the evidence for a required run. ok means its report and exit code agree. The verdict judges its mutants.
 export function mutantsReport({ status, outcomes, run }) {
-  const RAN = [0, 2, 3]; // exit codes of cargo-mutants: 0 all caught, 2 missed, 3 timeout
   const fail = (why) => ({ ok: false, text: `mutants: ${why}: ${run}`, counts: null });
   if (status === null) return fail("the job left no result");
-  if (!RAN.includes(status)) return fail(`cargo mutants failed (exit ${status})`);
-  if (outcomes) {
-    const { caught, missed, timeout, unviable } = outcomes;
-    return { ok: true, text: `${mutantsSummary(outcomes)}\n  run     ${run}`, counts: { caught, missed, timeout, unviable } };
-  }
-  if (status === 0) return { ok: true, text: `mutants: none in this diff\n  run     ${run}`, counts: { caught: 0, missed: 0, timeout: 0, unviable: 0 } };
-  return fail(`no outcomes file (cargo mutants exit ${status})`);
+  if (!Number.isSafeInteger(status)) return fail("invalid exit code");
+  if (![0, 2, 3].includes(status)) return fail(`cargo mutants failed (exit ${status})`);
+  if (outcomes === null) return fail(`no outcomes file (cargo mutants exit ${status})`);
+  const counts = countsOf(outcomes);
+  if (!counts) return fail("invalid outcomes from cargo mutants");
+
+  const summary = mutantsSummary(outcomes);
+  // cargo-mutants reports a timeout ahead of a miss when both occur.
+  const expectedStatus = counts.timeout > 0 ? 3 : counts.missed > 0 ? 2 : 0;
+  if (status !== expectedStatus) return fail(`cargo mutants exit ${status} disagrees with its outcomes\n${summary}`);
+  return { ok: true, text: `${summary}\n  run     ${run}`, counts };
 }
 
 /**
  * Whether the mutants check of a pull request passes (#383): report is what mutantsReport gave.
  * { ok, why }: why says what blocks the merge, or null.
  */
-export function mutantsVerdict(report) {
+export function mutantsVerdict(report, inheritedMisses = 0) {
   if (!report.ok) return { ok: false, why: report.text };
-  const { missed } = report.counts;
-  if (missed > 0) return { ok: false, why: `${missed} mutant(s) missed: kill each, or pin it where it lives with why (#[mutants::skip], .cargo/mutants.toml)` };
+  const { caught, missed, timeout } = report.counts;
+  if (missed > inheritedMisses) return { ok: false, why: `${missed - inheritedMisses} mutant(s) missed: kill each, or pin it where it lives with why (#[mutants::skip], .cargo/mutants.toml)` };
+  if (timeout > 0) return { ok: false, why: `${timeout} mutant(s) timed out` };
+  if (caught === 0) return { ok: false, why: "no mutant caught in this required run" };
   return { ok: true, why: null };
 }
 
