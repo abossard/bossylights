@@ -750,3 +750,28 @@ fn a_headless_mode_saved_before_beams_keeps_its_untyped_intensity_writer() {
         "legacy Spot, Wash, CTO"
     );
 }
+
+/// With every channel owned by a named beam, the first target is the first beam.
+#[test]
+fn two_beams_without_shared_channels_start_at_the_first_light() {
+    let mode = made(
+        r#"<Channel Name="East: Level" Preset="IntensityDimmer"/>
+           <Channel Name="East: Gate"><Group Byte="0">Shutter</Group></Channel>
+           <Channel Name="West: Level" Preset="IntensityDimmer"/>
+           <Channel Name="West: Gate"><Group Byte="0">Shutter</Group></Channel>"#,
+        &["East: Level", "East: Gate", "West: Level", "West: Gate"],
+    );
+    let rig = rigged(&mode);
+    for (east, west) in [(203u8, 0u8), (0, 57), (203, 57)] {
+        let held = [east, west].map(|level| Light {
+            intensity: Some(u16::from(level) * 257),
+            ..Light::DARK
+        });
+        let mut out = [Levels::ZERO];
+        common::shown(&held, &rig, &mut out);
+        assert_eq!(
+            (rig.lights, &out[0].0[..4]),
+            (2, [east, 0, west, 0].as_slice())
+        );
+    }
+}

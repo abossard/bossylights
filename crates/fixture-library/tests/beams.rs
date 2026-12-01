@@ -25,6 +25,11 @@ fn linked_sections(order: &[&str], head: &str, links: &[(usize, usize)]) -> Mode
       <Channel Name="north : Gate"><Group Byte="0">Shutter</Group></Channel>
       <Channel Name="South: Level" Preset="IntensityDimmer"/>
       <Channel Name="South: Gate" Preset="ShutterStrobeSlowFast"/>
+      <Channel Name="north: Level" Preset="IntensityDimmer"/>
+      <Channel Name="North Level" Preset="IntensityDimmer"/>
+      <Channel Name="North Gate"><Group Byte="0">Shutter</Group></Channel>
+      <Channel Name="South Level" Preset="IntensityDimmer"/>
+      <Channel Name="South Gate" Preset="ShutterStrobeSlowFast"/>
       <Channel Name="South: Gate fine" Preset="ShutterStrobeSlowFastFine"/>
       <Channel Name="Third: Level" Preset="IntensityDimmer"/>
       <Channel Name="Third: Gate" Preset="ShutterStrobeFastSlow"/>
@@ -50,6 +55,7 @@ fn linked_sections(order: &[&str], head: &str, links: &[(usize, usize)]) -> Mode
       <Channel Name="Reset"><Group Byte="0">Maintenance</Group></Channel>
       <Channel Name="CTO"><Group Byte="0">Intensity</Group></Channel>
       <Channel Name="CTB" Preset="ColorCTBMixer"/>
+      <Channel Name="Reserved"><Group Byte="0">Nothing</Group></Channel>
     "#;
     let entries: String = order
         .iter()
@@ -116,6 +122,7 @@ fn named_beams_keep_their_optics_without_adding_pixels() {
             "CTB",
             "Third: Level",
             "Third: Gate",
+            "Reserved",
         ],
         "",
     );
@@ -145,6 +152,8 @@ fn declared_heads_and_insufficient_or_crossed_evidence_keep_the_original_ownersh
         &["mAsTer: Level", "MASTER: Gate", south, south_gate],
         &["North: Global", north_gate, south, south_gate],
         &[north, north_gate, north, north_gate],
+        &[north, north_gate, "north: Level", north_gate],
+        &["North Level", "North Gate", "South Level", "South Gate"],
         &[north, south, south_gate],
         &[north, south, north_gate, south_gate],
         &[north, north_gate, south, "Gate"],
