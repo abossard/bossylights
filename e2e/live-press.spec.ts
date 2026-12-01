@@ -68,6 +68,20 @@ const test = base.extend<{ rig: Rig }>({
   },
 });
 
+async function putBlueLook(fixture: number) {
+  const target = { Fixture: { fixture } };
+  const values: Light = { intensity: 65535, colour: { red: 0, green: 0, blue: 65535 }, position: null, zoom: null, gobos: [null, null, null] };
+  await accepted({ PutStep: { look, name: "Deep blue", step: { target, values } } });
+}
+
+async function removeTestLook() {
+  for (const { play } of (await query(ENGINE)).state.plays.filter((play) => play.look === look)) {
+    await accepted({ EndFlash: { play } });
+    await accepted({ ReleaseHold: { play } });
+  }
+  await accepted({ RemoveLook: { look } });
+}
+
 async function openDesk(page: Page) {
   await page.goto(liveUrl);
   await expect(blackout(page)).toBeEnabled();
@@ -176,6 +190,67 @@ test("a tapped Blackout stays dark after the window closes until a long release,
   await rig.frame(200);
 });
 
+async function enter(page: Page, repeat: boolean) {
+  await page.keyboard.down("Enter");
+  if (repeat) {
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+  }
+  await page.keyboard.up("Enter");
+}
+
+test("one Enter press or a held Enter toggles focused Blackout exactly once", async ({ page, rig }) => {
+  const commands = sentCommands(page);
+  await openDesk(page);
+  await blackout(page).focus();
+  for (const repeat of [false, true]) {
+    const start = commands.length;
+    await enter(page, repeat);
+    await hold(!repeat, 0);
+    await rig.frame(repeat ? 200 : 0);
+    expect(commands.slice(start)).toEqual([
+      { Blackout: { on: true } }, { SetBlackoutLatch: { on: !repeat } }, { Blackout: { on: false } },
+    ]);
+  }
+});
+
+type WindowLoss = "blur" | "hidden";
+
+async function loseWindow(page: Page, loss: WindowLoss) {
+  await page.evaluate((loss) => {
+    if (loss === "blur") {
+      window.dispatchEvent(new Event("blur"));
+    } else {
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      Reflect.deleteProperty(document, "hidden");
+    }
+  }, loss);
+}
+
+for (const loss of ["blur", "hidden"] as const) {
+  test(`Blackout releases each held input once when the window reports ${loss}`, async ({ page, rig }) => {
+    const commands = sentCommands(page);
+    await openDesk(page);
+    for (const [source, latched] of [["Space", false], ["pointer", false], ["both", false], ["both", true]] as const) {
+      await accepted({ SetBlackoutLatch: { on: latched } });
+      await expect(blackout(page)).toHaveAccessibleName(latched ? "Blackout on" : "Blackout");
+      const start = commands.length;
+      if (source !== "pointer") await page.keyboard.down("Space");
+      if (source !== "Space") await point(blackout(page), ["pointerdown", 1000]);
+      await hold(latched, 1);
+      await rig.frame(0);
+      await loseWindow(page, loss);
+      await hold(latched, 0);
+      await rig.frame(latched ? 0 : 200);
+      await page.keyboard.up("Space");
+      await point(blackout(page), ["pointerup", 1001], ["pointerup", 1002], ["lostpointercapture", 1003]);
+      await rig.frame(latched ? 0 : 200);
+      expect(commands.slice(start), source).toEqual([{ Blackout: { on: true } }, { Blackout: { on: false } }]);
+    }
+  });
+}
+
 test("Space, the pointer and another desk each keep Blackout dark until their own release", async ({ page, context, rig }) => {
   const reconnect = await interruptible(page);
   await openDesk(page);
@@ -220,13 +295,13 @@ test("Space, the pointer and another desk each keep Blackout dark until their ow
   await rig.frame(200);
 });
 
-test("a saved pad follows a play across windows, and a cancelled flash gives back its channels", async ({ page, context, rig }) => {
+test("a saved pad follows the engine through held Enter, cancelled flashes and reconnect", async ({ page, context, rig }) => {
+  const commands = sentCommands(page);
   await openDesk(page);
-  const target = { Fixture: { fixture: rig.fixture } };
-  const values: Light = { intensity: 65535, colour: { red: 0, green: 0, blue: 65535 }, position: null, zoom: null, gobos: [null, null, null] };
-  await accepted({ PutStep: { look, name: "Deep blue", step: { target, values } } });
-  const other = await context.newPage();
+  await putBlueLook(rig.fixture);
   try {
+    const other = await context.newPage();
+    const otherCommands = sentCommands(other);
     await openDesk(other);
     await expect(pad(page)).toHaveAttribute("data-state", "idle");
     await pad(page).focus();
@@ -241,27 +316,46 @@ test("a saved pad follows a play across windows, and a cancelled flash gives bac
     await point(pad(page), ["pointerup", 1001]);
     await expect(pad(other)).toHaveAttribute("data-state", "manual");
     await rig.frame(200, 255);
-    await point(pad(other), ["pointerdown", 1500], ["pointercancel", 1501]);
-    await expect(pad(page)).toHaveAttribute("data-state", "manual");
-    await rig.frame(200, 255);
+    for (const loss of ["pointercancel", "blur", "hidden"] as const) {
+      await point(pad(other), ["pointerdown", 1500]);
+      if (loss === "pointercancel") await point(pad(other), ["pointercancel", 1501]);
+      else await loseWindow(other, loss);
+      await point(pad(other), ["pointerup", 1502]);
+      await expect(pad(page)).toHaveAttribute("data-state", "manual");
+      await rig.frame(200, 255);
+      expect(otherCommands, loss).toEqual([]);
+    }
     await point(pad(other), ["pointerdown", 2000]);
     await point(pad(other), ["pointerup", 2350]);
     await expect(pad(page)).toHaveAttribute("data-state", "kept");
     await rig.frame(200, 255); // Manual's default stop keeps its channels until Release.
 
-    await point(pad(page), ["pointerdown", 3000]);
-    await rig.frame(200, 255);
-    await point(pad(page), ["pointercancel", 3001]);
-    await expect(pad(other)).toHaveAttribute("data-state", "idle");
-    await rig.frame(200);
+    for (const loss of ["pointercancel", "blur", "hidden"] as const) {
+      await point(pad(page), ["pointerdown", 3000]);
+      await rig.frame(200, 255);
+      if (loss === "pointercancel") await point(pad(page), ["pointercancel", 3001]);
+      else await loseWindow(page, loss);
+      await expect(pad(other)).toHaveAttribute("data-state", "idle");
+      await point(pad(page), ["pointerup", 3002], ["pointerup", 3003]);
+      await rig.frame(200);
+    }
+
+    await pad(page).focus();
+    for (const repeat of [false, true]) {
+      const start = commands.length;
+      await enter(page, repeat);
+      await expect(pad(other)).toHaveAttribute("data-state", repeat ? "kept" : "manual");
+      await rig.frame(200, 255);
+      expect(commands.slice(start).map((command) => Object.keys(command)[0])).toEqual([repeat ? "StopLook" : "StartLook"]);
+    }
 
     // Both events run before the browser can receive Started. The engine must see
     // the flash end with the exact play ID it returned to this connection.
-    const commands = sentCommands(page);
+    const start = commands.length;
     await page.reload();
     await expect(pad(page)).toBeEnabled();
     await point(pad(page), ["pointerdown", 4000], ["pointercancel", 4001]);
-    await expect.poll(() => commands.map((command) => Object.keys(command)[0])).toEqual(["StartLook", "EndFlash"]);
+    await expect.poll(() => commands.slice(start).map((command) => Object.keys(command)[0])).toEqual(["StartLook", "EndFlash"]);
     await expect.poll(async () => (await query(ENGINE)).state.plays.filter((play) => play.look === look)).toEqual([]);
     await rig.frame(200);
 
@@ -283,10 +377,59 @@ test("a saved pad follows a play across windows, and a cancelled flash gives bac
     await rig.frame(200, 255);
     expect(newCommands).toEqual([{ Blackout: { on: true } }, { Blackout: { on: false } }]);
   } finally {
-    for (const { play } of (await query(ENGINE)).state.plays.filter((play) => play.look === look)) {
-      await accepted({ EndFlash: { play } });
-      await accepted({ ReleaseHold: { play } });
-    }
-    await accepted({ RemoveLook: { look } });
+    await removeTestLook();
+  }
+});
+
+test("a refused press is shown, and a health push cannot take the next flash's Started reply", async ({ page, rig }) => {
+  const health: Reply = { Health: { health: (await query(ENGINE)).health, events: [], missed: 0 } };
+  const refused: Reply = { Refused: { reason: "QueueFull" } };
+  type Id = Extract<Reply, { Started: unknown }>["Started"]["play"];
+  const started: Id[] = [];
+  const ended: Id[] = [];
+  let refuseFirstStart = true;
+  await page.routeWebSocket(`ws://${ENGINE}/api`, (client) => {
+    const server = client.connectToServer();
+    client.onMessage((message) => {
+      const request: Request = JSON.parse(String(message));
+      if (typeof request === "object" && "Send" in request && typeof request.Send.command === "object") {
+        const command = request.Send.command;
+        if ("StartLook" in command && command.StartLook.look === look && refuseFirstStart) {
+          refuseFirstStart = false;
+          client.send(JSON.stringify(refused));
+          return;
+        }
+        if ("EndFlash" in command) ended.push(command.EndFlash.play);
+      }
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      const reply: Reply = JSON.parse(String(message));
+      if (typeof reply === "object" && "Started" in reply) {
+        started.push(reply.Started.play);
+        client.send(JSON.stringify(health)); // A subscription push between Send and its ordered reply.
+      }
+      client.send(message);
+    });
+  });
+
+  await putBlueLook(rig.fixture);
+  try {
+    await openDesk(page);
+    await point(pad(page), ["pointerdown", 1000], ["pointerup", 1001]);
+    await expect(page.getByRole("alert")).toHaveText("The engine's command queue is full.");
+    await expect(pad(page)).toHaveAttribute("data-state", "idle");
+    await rig.frame(200);
+
+    await point(pad(page), ["pointerdown", 2000]);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await rig.frame(200, 255);
+    await expect.poll(() => started).toHaveLength(1);
+    await point(pad(page), ["pointercancel", 2001]);
+    await expect.poll(() => ended).toEqual(started);
+    await expect(pad(page)).toHaveAttribute("data-state", "idle");
+    await rig.frame(200);
+  } finally {
+    await removeTestLook();
   }
 });

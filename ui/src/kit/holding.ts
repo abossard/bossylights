@@ -38,6 +38,10 @@ export function heldPointer(disabled: () => boolean, down: () => void, up: (ms: 
       clear();
       up(elapsed);
     },
+    onKeyDown: (event: KeyboardEvent) => {
+      // Enter produces a native click for every keydown, even while the same key is held.
+      if (event.key === "Enter" && event.repeat) event.preventDefault();
+    },
     onPointerCancel: cancelPointer,
     onLostPointerCapture: cancelPointer,
     /** Assistive activation or Enter, with no pointer behind the click. */

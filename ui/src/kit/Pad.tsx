@@ -56,6 +56,7 @@ export function Pad(props: PadProps) {
       onPointerUp={contact.onPointerUp}
       onPointerCancel={contact.onPointerCancel}
       onLostPointerCapture={contact.onLostPointerCapture}
+      onKeyDown={contact.onKeyDown}
       onClick={click}
       onContextMenu={(e) => e.preventDefault()}
     >

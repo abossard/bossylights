@@ -57,6 +57,12 @@ main {
   color: var(--danger);
 }
 
+.refusal {
+  margin: var(--sp-2) 0 0;
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+
 .label {
   font-size: 14px;
   color: var(--mute);
