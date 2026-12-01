@@ -1,8 +1,7 @@
-//! The v11 function of a channel and its declared channel-model role.
-//! Both use the QLC+ preset table. Only v11 interprets a channel name.
+//! A channel role from its QXF declarations and what its mode says it dims.
 
-use crate::model::{Byte, Channel, Declared, Dimming, Direction, Function};
-use alloc::string::{String, ToString};
+use crate::model::{Channel, Declared, Dimming, Direction, Function};
+use alloc::string::String;
 
 impl Channel {
     /// The declared colour, else preset, else group. A Smoke or Hazer dimmer preset
@@ -23,8 +22,17 @@ impl Channel {
                 None => Function::Other(preset.clone()),
             };
         }
-        match declared.group.as_deref().unwrap_or_default() {
-            "Intensity" if declared.dimming == Dimming::DimmerPack => Function::Dimmer,
+        let Some(group) = declared.group.as_deref() else {
+            // Older shows sometimes have a writer but carry no declarations for
+            // modifier rules. A new unknown channel retains its original name.
+            if let Function::Other(name) = &self.function {
+                return Function::Other(name.clone());
+            }
+            return Function::Other(String::new());
+        };
+        match group {
+            "Intensity" => crate::group::intensity(self),
+            "Beam" => crate::group::beam(self),
             "Pan" => Function::Pan,
             "Tilt" => Function::Tilt,
             "Colour" => Function::ColorWheel,
@@ -36,6 +44,23 @@ impl Channel {
             "Maintenance" => Function::Control,
             "Nothing" => Function::NoFunction,
             group => Function::Other(group.into()),
+        }
+    }
+
+    /// A writer in an old show without any role declarations keeps its pinned
+    /// function. All declared channels, including older cached dimmers, use their role.
+    #[must_use]
+    pub fn writer_function(&self) -> Function {
+        if self.declared.group.is_none()
+            && self.declared.preset.is_none()
+            && self.declared.colour.is_none()
+        {
+            if self.function == Function::Dimmer && self.runs_fog() {
+                return Function::Other(String::new());
+            }
+            self.function.clone()
+        } else {
+            self.role()
         }
     }
 
@@ -189,73 +214,6 @@ fn from_preset(stem: &str) -> Option<Function> {
         _ => return preset_colour(stem),
     };
     Some(function)
-}
-
-/// A channel's colour or dimmer, said only by its name inside the Intensity group.
-fn intensity_by_name(name: &str) -> Function {
-    match name.trim().to_ascii_lowercase().as_str() {
-        "red" => Function::Red,
-        "green" => Function::Green,
-        "blue" => Function::Blue,
-        "white" => Function::White,
-        "amber" => Function::Amber,
-        "uv" => Function::Uv,
-        _ => Function::Dimmer,
-    }
-}
-
-/// The Beam group holds zoom, focus, iris and more: only its name tells which.
-fn beam_by_name(name: &str) -> Option<Function> {
-    let name = name.to_ascii_lowercase();
-    if name.contains("focus") {
-        Some(Function::Focus)
-    } else if name.contains("zoom") {
-        Some(Function::Zoom)
-    } else if name.contains("iris") {
-        Some(Function::Iris)
-    } else if name.contains("frost") {
-        Some(Function::Frost)
-    } else {
-        None
-    }
-}
-
-/// What a channel does: its preset if it has one, else its group, else it is `Other`.
-/// `group` is the group's name and the byte it says. A preset ending in `Fine` is the
-/// fine byte, also when the list does not know the preset.
-pub fn function_of(
-    preset: Option<&str>,
-    group: Option<(&str, Byte)>,
-    name: &str,
-) -> (Function, Byte) {
-    let other = || Function::Other(name.to_string());
-    if let Some(preset) = preset {
-        let (stem, byte) = match preset.strip_suffix("Fine") {
-            Some(stem) => (stem, Byte::Fine),
-            None => (preset, Byte::Coarse),
-        };
-        let function = from_preset(stem).unwrap_or_else(|| Function::Other(String::from(preset)));
-        return (function, byte);
-    }
-    let Some((group, byte)) = group else {
-        return (other(), Byte::Coarse);
-    };
-    let function = match group {
-        "Intensity" => intensity_by_name(name),
-        "Pan" => Function::Pan,
-        "Tilt" => Function::Tilt,
-        "Colour" => Function::ColorWheel,
-        "Gobo" => Function::Gobo,
-        "Shutter" => Function::Shutter,
-        "Speed" => Function::Speed,
-        "Effect" => Function::Effect,
-        "Prism" => Function::Prism,
-        "Beam" => beam_by_name(name).unwrap_or_else(other),
-        "Maintenance" => Function::Control,
-        "Nothing" => Function::NoFunction,
-        _ => other(),
-    };
-    (function, byte)
 }
 
 /// Which way a channel preset's values run. Only the presets that say it, and never a

@@ -86,8 +86,7 @@ impl Mode {
     #[must_use]
     pub fn valid_beams(&self) -> bool {
         self.beams.is_empty()
-            || (self.pixels.is_empty()
-                && crate::beams::sections(&self.channels).as_ref() == Some(&self.beams))
+            || (self.pixels.is_empty() && crate::beams::matches_saved(&self.channels, &self.beams))
     }
 }
 
@@ -176,8 +175,9 @@ pub enum LeftOut {
     Layout { layout: Layout, heads: usize },
 }
 
-/// One DMX channel. The v11 writers use its `function`. Its [`Self::role`] comes from
-/// the declarations in its fixture and mode. Pairing also uses its ranges and heads.
+/// One DMX channel. A QXF pins its resolved [`Self::role`] in `function`. A show
+/// without declarations can carry a historical writer there. Pairing also uses the
+/// channel's ranges and heads.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Channel {
@@ -328,11 +328,12 @@ pub enum Pace {
     Unsaid,
     /// From slow to fast (up) or fast to slow (down) across the range.
     Goes(Direction),
-    /// At random. `StrobeRandomSlowToFast` and its reverse keep only this: 469 ranges of
-    /// the library lose which way they run.
+    /// At random, with no stated rate direction. Also how older show files saved random strobes.
     Random,
     /// In hertz, from the start of the range to its end.
     Hertz(Hertz),
+    /// Random flashes or turns whose rate increases or decreases across the range.
+    RandomGoes(Direction),
 }
 
 /// A frequency from the start of a range to its end, in millihertz: 0.5 Hz is 500.

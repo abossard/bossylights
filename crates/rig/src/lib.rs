@@ -70,7 +70,7 @@ use engine_core::{
     ADDRESSES, Channel, ChannelNumbers, Color, Configured, Flags, LightNumber, Lights, Pixels,
     Refusal, Universes,
 };
-use fixture_library::{Byte, Direction, Does, Function, Layout, Mode};
+use fixture_library::{Byte, Function, Layout, Mode};
 use writer::{Less, Part, Place, Scale, Sense, Take, Travel, Writer};
 
 /// A mode at an address, compiled.
@@ -132,14 +132,7 @@ pub fn compile(
         .collect::<Option<Vec<_>>>()
         .ok_or(Unfit::TooManyLights { needs })?;
     let mut of_light: Vec<Vec<(usize, &fixture_library::Channel)>> = vec![vec![]; needs];
-    let named_beams = mode.pixels.is_empty() && !mode.beams.is_empty();
     for ((index, channel), owner) in mode.channels.iter().enumerate().zip(owners(mode)) {
-        // Legacy Intensity groups can describe CTO. Only a declared dimmer takes
-        // a beam's intensity. The independent channel still has its config and byte.
-        if named_beams && channel.function == Function::Dimmer && channel.role() != Function::Dimmer
-        {
-            continue;
-        }
         if let Some(channels) = of_light.get_mut(owner) {
             channels.push((index, channel));
         }
@@ -429,8 +422,9 @@ impl Has {
             white: false,
         };
         for channel in channels.filter(|c| c.byte == Byte::Coarse) {
-            has.dimmer |= channel.function == Function::Dimmer && !channel.runs_fog();
-            has.white |= channel.function == Function::White;
+            let function = channel.writer_function();
+            has.dimmer |= function == Function::Dimmer;
+            has.white |= function == Function::White;
         }
         has
     }
@@ -451,24 +445,8 @@ fn coarse(
     })
 }
 
-/// What a channel takes from its light. `None` for what this slice does not write. A
-/// dimmer, pan, tilt and zoom travel over the first range that says which way it runs,
-/// that way, else over every byte the way the channel runs.
+/// What a channel takes from its light, using the same travel as its lowered config.
 fn take(channel: &fixture_library::Channel, has: Has) -> Option<Take> {
-    let runs = channel.ranges.iter().find_map(|range| match range.does {
-        Some(Does::Runs(direction)) => Some((range, direction)),
-        _ => None,
-    });
-    let (travel, direction) =
-        runs.map_or((Travel::FULL, channel.direction), |(range, direction)| {
-            (
-                Travel {
-                    low: range.min,
-                    high: range.max,
-                },
-                Some(direction),
-            )
-        });
     let scale = if has.dimmer {
         Scale::Whole
     } else {
@@ -492,23 +470,24 @@ fn take(channel: &fixture_library::Channel, has: Has) -> Option<Take> {
         sense: Sense::Falling,
         travel: Travel::FULL,
     };
-    let travels = |of| Take {
+    let travels = |of, travel: channels::Travel| Take {
         of,
         less: Less::Nothing,
         scale: Scale::Whole,
-        sense: match direction {
-            Some(Direction::Down) => Sense::Falling,
-            Some(Direction::Up) | None => Sense::Rising,
+        sense: match travel.sense {
+            channels::Sense::Falling => Sense::Falling,
+            channels::Sense::Rising => Sense::Rising,
         },
-        travel,
+        travel: Travel {
+            low: travel.low,
+            high: travel.high,
+        },
     };
-    let take = match &channel.function {
-        // fog and haze never take a brightness (#295)
-        Function::Dimmer if channel.runs_fog() => return None,
-        Function::Dimmer => travels(Part::Intensity),
-        Function::Pan => travels(Part::Pan),
-        Function::Tilt => travels(Part::Tilt),
-        Function::Zoom => travels(Part::Zoom),
+    let take = match channel.writer_function() {
+        Function::Dimmer => travels(Part::Intensity, channels::travel(channel)),
+        Function::Pan => travels(Part::Pan, channels::axis::classify(channel).travel()?),
+        Function::Tilt => travels(Part::Tilt, channels::axis::classify(channel).travel()?),
+        Function::Zoom => travels(Part::Zoom, channels::travel(channel)),
         Function::Red => primary(Part::Red),
         Function::Green => primary(Part::Green),
         Function::Blue => primary(Part::Blue),

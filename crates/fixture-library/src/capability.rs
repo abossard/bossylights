@@ -74,12 +74,20 @@ fn pace(preset: &str, said: &Said) -> Pace {
         let (from, to) = (millihertz(from?)?, millihertz(to?)?);
         Some(Pace::Hertz(Hertz { from, to }))
     };
-    let found = if preset.contains("Random") {
-        Some(Pace::Random)
-    } else if preset.ends_with("SlowToFast") {
-        Some(Pace::Goes(Direction::Up))
+    let random = preset.contains("Random");
+    let sweep = |direction| {
+        if random {
+            Pace::RandomGoes(direction)
+        } else {
+            Pace::Goes(direction)
+        }
+    };
+    let found = if preset.ends_with("SlowToFast") {
+        Some(sweep(Direction::Up))
     } else if preset.ends_with("FastToSlow") {
-        Some(Pace::Goes(Direction::Down))
+        Some(sweep(Direction::Down))
+    } else if random {
+        Some(Pace::Random)
     } else if preset.ends_with("Frequency") {
         hertz(said.first, said.first)
     } else if preset.ends_with("FreqRange") {

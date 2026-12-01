@@ -157,7 +157,7 @@ Default rules, from the fixture file (cx-3: unknown channels start independent).
 
 | Function of the channel | Master | Blackout | Dark |
 |---|---|---|---|
-| Dimmer | yes | yes | 0, or the closed value of a reverse dimmer |
+| Dimmer from a preset, a dimmer pack, or an ordinary brightness name and compatible ranges in the Intensity group | yes, except a shared dimmer alongside head dimmers | yes | 0, or the closed value of a reverse dimmer |
 | Emitters (R, G, B, White, Amber, UV, Lime, Indigo) that **no dimmer channel controls** | yes | yes | 0 |
 | Emitters that a dimmer controls (the dimmer is in the same head; or it is the fixture's shared dimmer and no head has a dimmer; or it is the shared dimmer beside head dimmers and the emitter is in no head, like the one RGBW of the Cameo HydraBeam 4000's four dimmed heads) | no | no | the dimmer carries it |
 | C, M, Y on a fixture without a dimmer | yes | yes | 255 (subtractive) |
@@ -182,9 +182,9 @@ The tick sees bytes and 16-bit pairs. Everything else is the API and the Rig (ch
 |---|---|---|
 | `Byte` | one | every channel, always |
 | `Word` | coarse, fine | only when certain, and the definition is the truth: where it contradicts the maker's chart (a slot moved, a fine declared coarse, a fog switch declared a shutter), the lowering follows the definition, with no rule for one fixture; the fix is the definition (Patch, T5, and upstream to QLC+). Both in the same heads, the same colour, the coarse has no fine yet, never an index with a wheel selector; never a fog output to a light dimmer (on Smoke and Hazer the Fog row decides: a pump with "no fog", then "fog" declared a dimmer fine stays apart from the LED dimmer). Evidence in order, each kind choosing before the next. 1 `ActsOn`: the fine joins the channel acting on the same one as it (a rotation fine names the wheel, as its rotation does), else the named channel; sharing what they act on stands for the group (Ayrton: the rotation in group Speed, its fine in Gobo); the one right before it if several; none, it stays apart. 2 Preset: the coarse with its preset (the way it runs and other names, Master, X axis, do not count) before the fine, or right after it when that is the only coarse of its control (Briteq BT-250-EZ: Dimmer fine, then Dimmer): one, unless another coarse of its group is right before the fine; several, the one right before the fine unless a fine follows (Showtec Acrobat: Pan 1, Tilt, Pan 2, then their fines); none, it waits for 3, taking only a coarse that declares no preset (Zoom never takes a Focus fine). 3 Adjacent: the coarse right before it when it is of its group and fits (a plain fine, one range over the whole byte included, fits any coarse; a fine with steps only the same steps), not in blocks (the channel before that coarse looks the same and a fine of its group follows: Shutter B, C, D, then their fines). Every other fine stays a single byte, shown in Patch as "fine, not joined", where the user joins it (T5): a wrong pair moves the wrong thing, a lone fine only loses precision. The fixtures the reviews named are checked against hand-written charts; a chart row the definition contradicts says "definition error, follows the definition" |
-| `Xy` | pan word or byte, tilt word or byte | Pan and Tilt functions, degrees from the mode |
+| `Xy` | pan word or byte, tilt word or byte | Both axes have proved position travel. Degrees come from the mode. |
 | `Rgb`, `Rgbw`, `Rgba`, `Cmy` | the colour channels | R, G, B, White, Amber, C, M, Y functions in one mode or head. No `Cmyk` (owner, cm-cmyk, 2026-11-21): no fixture definition has a black function; it comes back with the first one that does |
-| `Slot` | one wheel channel | colour wheel, gobo, prism and mode ranges: named slots |
+| `Slot` | one coarse channel | Named selections on wheels, prisms, shutters and other controls. A variable band keeps its inclusive bounds and direction. |
 | `Components` | up to 8 named, ordered | anything a mode or the user groups |
 
 Helpers (pure calculations, table-tested, in `rig`):
@@ -211,6 +211,17 @@ Helpers (pure calculations, table-tested, in `rig`):
 | Shared movement, fixture controls, or a channel with an unrecognised role | Keep its own channel. A section's dimmer cannot write an unrelated CTO, macro or reset. |
 
 The fixture file supplies the qualifiers, such as the Hero's `Spot:` and `Wash:`. A section begins at its declared coarse dimmer. Its unqualified optical channels belong to that section. On release its independent colour wheel returns to its DMX default, zero when the fixture gives none. An additive section's colour macro keeps its bypass. Beam sections supply no matrix geometry.
+
+### Reading a channel's ranges
+
+| What the fixture says | What the desk can do |
+|---|---|
+| Ordinary brightness control with no second function | Master scales its light and Blackout takes it to dark. A fog pump, colour-temperature adjustment or lamp program stays independent. |
+| A position band beside spin or control modes | XY spans only proved positions, at the resolution of the coarse/fine pair. Conflicting position evidence leaves raw control of the axis. |
+| Fixed named range | Select the lower midpoint. |
+| Named range with a variable rate or amount | Select its midpoint or sweep the inclusive range in its declared direction. A channel with several modes jumps between them. |
+| A continuous band covering 0..255, or a fog pump with a dimmer preset and no ranges | Fade across the channel. A fog timer with fixed duration bands jumps. |
+| A channel linked to another control through `ActsOn` | Keep its target’s patched address on that byte. A gobo rotation control can name the wheel it turns. |
 
 ## Who wins per channel, one table
 

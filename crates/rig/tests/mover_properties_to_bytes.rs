@@ -286,6 +286,260 @@ fn made(channels: &str, names: &[&str]) -> Mode {
         .remove(0)
 }
 
+/// The Beam Ball uses its Tilt bytes above 191 for endless rotation.
+#[test]
+fn the_beam_balls_position_ends_before_its_endless_rotation() {
+    use rig::channels::{Change, Sense, Shape, Travel, Width, lower, to_native};
+
+    let qxf = include_bytes!(
+        "../../../research/rig-viz/fixtures/Stairville/Stairville-Beam-Ball-100-Quad-LED.qxf"
+    );
+    let fixture = fixture_library::parse("beam-ball.qxf", qxf).unwrap();
+    for (name, tilt_index, paired) in [("15-Channel", 1, false), ("49-Channel", 2, true)] {
+        let mode = fixture.modes.iter().find(|m| m.name == name).unwrap();
+        let table = lower(mode, 0, 512).unwrap();
+        let travel = Travel {
+            low: 0,
+            high: 191,
+            sense: Sense::Rising,
+        };
+        assert_eq!(table.channels[tilt_index].travel, travel, "{name}");
+        assert_eq!(table.channels[tilt_index].change, Change::Jump);
+        assert!(table.compounds.iter().any(|c| {
+            matches!(c.shape, Shape::Slot { at, .. } if at == table.channels[tilt_index].at)
+        }));
+        if paired {
+            assert_eq!(table.channels[tilt_index + 1].travel, travel, "Tilt fine");
+        }
+        let compiled = rigged(mode);
+        for (tilt, high, low, native_byte) in [
+            (0, 0, 0, 0),
+            (0x4000, 48, 0, 48),
+            (0x8000, 96, 0, 96),
+            (0xc000, 144, 0, 143),
+            (u16::MAX, 191, 255, 191),
+        ] {
+            // The legacy byte writer takes the high byte of the word. A native byte
+            // rounds the normalised position directly onto 0..191.
+            assert_eq!(to_native(tilt, travel, Width::Byte), native_byte);
+            assert_eq!(
+                to_native(tilt, travel, Width::Word),
+                u16::from_be_bytes([high, low])
+            );
+            let position = Value::Position(Position { pan: 0x1234, tilt }).light();
+            let mut frame = [Levels::ZERO];
+            common::shown(&[position], &compiled, &mut frame);
+            let bytes = &frame[0].0;
+            if paired {
+                assert_eq!(bytes[..4], [0x12, 0x34, high, low], "{name} {tilt}");
+            } else {
+                assert_eq!(bytes[..2], [0x12, high], "{name} {tilt}");
+            }
+        }
+    }
+}
+
+/// Asteroid 1200 has a separate continuous-rotation channel. MAC500 annotates a plain
+/// axis with its left, centre and right positions. These are the QXF ranges of each.
+#[test]
+fn a_spin_axis_stays_out_of_xy_and_a_full_positional_axis_keeps_its_travel() {
+    use engine_core::Field;
+    use rig::channels::{Change, Shape, lower};
+
+    let channels = r#"<Channel Name="Pan Continuous Rotation"><Group Byte="0">Pan</Group>
+        <Capability Min="0" Max="127">No function</Capability>
+        <Capability Min="128" Max="189" Preset="RotationClockwiseFastToSlow">Clockwise Rotation Fast-&gt;Slow</Capability>
+        <Capability Min="190" Max="193" Preset="RotationStop">No function</Capability>
+        <Capability Min="194" Max="255" Preset="RotationCounterClockwiseSlowToFast">Counter-Clockwise Rotation Slow-&gt;Fast</Capability>
+        </Channel>
+        <Channel Name="Pan"><Group Byte="0">Pan</Group>
+        <Capability Min="0" Max="126">Left</Capability>
+        <Capability Min="127" Max="127">Center</Capability>
+        <Capability Min="128" Max="255">Right</Capability>
+        </Channel><Channel Name="Tilt" Preset="PositionTilt"/>"#;
+    let mode = made(channels, &["Pan Continuous Rotation", "Pan", "Tilt"]);
+    let table = lower(&mode, 0, 512).unwrap();
+    assert_eq!(table.channels[0].change, Change::Jump);
+    assert_eq!(table.channels[1].change, Change::Fade);
+    assert!(table.compounds.iter().any(|c| matches!(
+        c.shape,
+        Shape::Xy {
+            pan: Field::Byte(1),
+            tilt: Field::Byte(2),
+            ..
+        }
+    )));
+    let compiled = rigged(&mode);
+    for pan in [0, 0x8000, u16::MAX] {
+        let position = Value::Position(Position { pan, tilt: 0x3a00 }).light();
+        let mut frame = [Levels::ZERO];
+        common::shown(&[position], &compiled, &mut frame);
+        assert_eq!(frame[0].0[..3], [0, pan.to_be_bytes()[0], 0x3a]);
+    }
+}
+
+/// A position can occupy an interior band and run backwards. Pan keeps its full travel.
+#[test]
+fn the_same_indexed_interval_sets_native_travel_and_the_position_writer() {
+    use rig::channels::{Sense, Travel, lower};
+
+    let channels = r#"<Channel Name="Pan" Preset="PositionPan"/>
+        <Channel Name="Tilt"><Group Byte="0">Tilt</Group>
+            <Capability Min="0" Max="31" Preset="RotationClockwiseFastToSlow">Spin</Capability>
+            <Capability Min="32" Max="191" Preset="RotationIndexed">Indexed</Capability>
+            <Capability Min="192" Max="255" Preset="ResetPanTilt">Reset</Capability>
+        </Channel>"#;
+    let mut mode = made(channels, &["Pan", "Tilt"]);
+    mode.channels[1].direction = Some(fixture_library::Direction::Down);
+    let table = lower(&mode, 0, 512).unwrap();
+    assert_eq!(
+        table.channels[1].travel,
+        Travel {
+            low: 32,
+            high: 191,
+            sense: Sense::Falling
+        }
+    );
+    let compiled = rigged(&mode);
+    for (tilt, expected) in [(0, 191), (u16::MAX, 32)] {
+        let position = Value::Position(Position { pan: 0x6700, tilt }).light();
+        let mut frame = [Levels::ZERO];
+        common::shown(&[position], &compiled, &mut frame);
+        assert_eq!(frame[0].0[..2], [0x67, expected]);
+    }
+}
+
+/// Without a unique position interval, a raw axis stays available and XY cannot drive it.
+#[test]
+fn ambiguous_rotating_axes_do_not_accept_a_typed_position() {
+    use rig::channels::{Shape, lower};
+
+    let stop = r#"<Capability Min="0" Max="31" Preset="RotationStop">Stopped</Capability>"#;
+    let fixed = r#"<Capability Min="0" Max="31">Fixed position</Capability>"#;
+    let indexed = r#"<Capability Min="64" Max="95" Preset="RotationIndexed">Indexed</Capability>"#;
+    let spin =
+        r#"<Capability Min="96" Max="255" Preset="RotationClockwiseSlowToFast">Spin</Capability>"#;
+    let overlaps = r#"<Capability Min="16" Max="31" Preset="ResetPanTilt">Reset</Capability>"#;
+    for bands in [
+        format!("{stop}{spin}"),
+        format!("{fixed}{indexed}{spin}"),
+        format!("{fixed}{overlaps}{spin}"),
+    ] {
+        let channels = format!(
+            r#"<Channel Name="Pan" Preset="PositionPan"/>
+            <Channel Name="Tilt" Default="7"><Group Byte="0">Tilt</Group>{bands}</Channel>"#
+        );
+        let mode = made(&channels, &["Pan", "Tilt"]);
+        let table = lower(&mode, 0, 512).unwrap();
+        assert!(table.compounds.iter().any(|c| c.shape == Shape::Byte(1)));
+        assert!(
+            !table
+                .compounds
+                .iter()
+                .any(|c| matches!(c.shape, Shape::Xy { .. }))
+        );
+        let position = Value::Position(Position {
+            pan: 0xAB00,
+            tilt: u16::MAX,
+        })
+        .light();
+        let mut frame = [Levels::ZERO];
+        common::shown(&[position], &rigged(&mode), &mut frame);
+        assert_eq!(frame[0].0[..2], [0xAB, 7], "{bands}");
+    }
+}
+
+/// A label's qualifying words can prove positional travel. A stop, a singleton, a
+/// different function or incomplete positional annotations never prove a sweep.
+#[test]
+fn axis_metadata_separates_position_evidence_from_other_functions() {
+    use rig::channels::{
+        Change::{Fade, Jump},
+        Sense::{Falling, Rising},
+        Shape, lower,
+    };
+
+    let cap = |lo: u8, hi: u8, preset: &str, label: &str| {
+        format!(r#"<Capability Min="{lo}" Max="{hi}" Preset="{preset}">{label}</Capability>"#)
+    };
+    let stop = cap(200, 255, "RotationStop", "Stop");
+    let mixed = |label: &str, preset: &str| cap(30, 170, preset, label) + &stop;
+    let down = Some((30, 170, Falling));
+    let up = Some((30, 170, Rising));
+    let full = Some((0, 255, Rising));
+    let left = cap(0, 126, "", "-90° to -0.7°");
+    let center = cap(127, 128, "", "Center");
+    let right = cap(129, 255, "", "+0.7° to +90°");
+    let cases = [
+        (cap(0, 255, "", "Horizontal movement"), Fade, full),
+        (
+            cap(30, 170, "RotationIndexed", "Indexed rotation"),
+            Fade,
+            up,
+        ),
+        (cap(30, 170, "FarToNear", "Position"), Fade, down),
+        (stop.clone(), Jump, None),
+        (cap(0, 255, "", "Pan speed"), Jump, None),
+        (cap(0, 255, "", "Rotate"), Jump, None),
+        (cap(0, 255, "", "Fixed position and shutter"), Jump, None),
+        (cap(30, 30, "", "Fixed position"), Jump, None),
+        (
+            mixed("128 different fixed positions on X-axis", "FarToNear"),
+            Jump,
+            down,
+        ),
+        (mixed("Manual pan (128 horizontal points)", ""), Jump, up),
+        (mixed("Indexing", ""), Jump, up),
+        (mixed("Pan", "SlowToFast"), Jump, None),
+        (mixed("Tilt positions", ""), Jump, None),
+        (mixed("Manual points", ""), Jump, None),
+        (mixed("Fixed position and shutter", ""), Jump, None),
+        (mixed("Manual position", "ResetPanTilt"), Jump, None),
+        (mixed("Indexed speed", "RotationIndexed"), Jump, None),
+        (left.clone() + &center + &right, Fade, full),
+        (
+            left.clone() + &cap(127, 128, "", "123") + &right,
+            Jump,
+            None,
+        ),
+        (left.clone() + &cap(127, 128, "", "°") + &right, Jump, None),
+        (
+            left.clone() + &cap(127, 128, "", "12° in Mode 2") + &right,
+            Jump,
+            None,
+        ),
+        (
+            left.clone() + &cap(127, 128, "ResetPanTilt", "Center") + &right,
+            Jump,
+            None,
+        ),
+        (
+            left.clone() + &cap(128, 128, "", "Center") + &right,
+            Jump,
+            None,
+        ),
+        (left + &center, Jump, None),
+    ];
+    for (ranges, change, position) in cases {
+        let channels = format!(
+            r#"<Channel Name="Pan" Preset="PositionPan">{ranges}</Channel>
+            <Channel Name="Tilt" Preset="PositionTilt"/>"#
+        );
+        let table = lower(&made(&channels, &["Pan", "Tilt"]), 0, 512).unwrap();
+        let config = table.channels[0];
+        assert_eq!(config.change, change, "{ranges}");
+        let xy = table
+            .compounds
+            .iter()
+            .any(|c| matches!(c.shape, Shape::Xy { .. }));
+        assert_eq!(
+            xy.then_some((config.travel.low, config.travel.high, config.travel.sense)),
+            position,
+            "{ranges}"
+        );
+    }
+}
+
 #[test]
 fn a_hybrid_binds_its_companions_to_neutral_or_is_refused() {
     let red = r#"<Channel Name="Red" Preset="IntensityRed"/>"#;
@@ -725,9 +979,10 @@ fn a_spot_wheel_and_a_wash_mix_have_their_own_targets() {
     }
 }
 
-/// A saved 12-channel mode without beam ownership keeps its original intensity mapping.
+/// Before beam ownership the Spot and Wash shared a light. The saved CTO declaration
+/// still distinguishes it from both dimmers, even with an older cached function.
 #[test]
-fn a_headless_mode_saved_before_beams_keeps_its_untyped_intensity_writer() {
+fn a_headless_mode_saved_before_beams_dims_its_spot_and_wash_only() {
     let fixture = fixture_library::parse("hero.qxf", HERO).unwrap();
     let mut mode = fixture
         .modes
@@ -735,6 +990,7 @@ fn a_headless_mode_saved_before_beams_keeps_its_untyped_intensity_writer() {
         .find(|m| m.name == "12 Channel")
         .unwrap();
     mode.beams.clear();
+    mode.channels[7].function = Function::Dimmer;
     let rig = rigged(&mode);
     assert_eq!(rig.lights, 1);
     let held = Light {
@@ -746,7 +1002,7 @@ fn a_headless_mode_saved_before_beams_keeps_its_untyped_intensity_writer() {
     let bytes = &out[0].0;
     assert_eq!(
         [bytes[2], bytes[5], bytes[7]],
-        [117; 3],
+        [117, 117, 0],
         "legacy Spot, Wash, CTO"
     );
 }

@@ -154,6 +154,7 @@ fn tally(fixtures: &[Fixture]) {
             Some(Does::Strobe(Pace::Hertz(_))) => "strobe, in hertz",
             Some(Does::Strobe(Pace::Goes(_))) => "strobe, slow to fast or back",
             Some(Does::Strobe(Pace::Random)) => "strobe, at random",
+            Some(Does::Strobe(Pace::RandomGoes(_))) => "strobe, at random with variable speed",
             Some(Does::Strobe(Pace::Unsaid)) => "strobe, pace not said",
             Some(Does::Color(_)) => "a colour",
             Some(Does::Colors(..)) => "two colours",

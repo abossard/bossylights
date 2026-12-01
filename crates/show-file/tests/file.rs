@@ -204,6 +204,48 @@ fn a_show_with_inconsistent_beam_membership_is_broken() {
 }
 
 #[test]
+fn a_saved_beam_layout_keeps_the_ownership_proved_when_it_was_written() {
+    let fixture = parse("beams.qxf", br#"
+        <FixtureDefinition><Manufacturer>Test</Manufacturer><Model>Beams</Model><Type>Moving Head</Type>
+        <Channel Name="A: Dimmer" Preset="IntensityDimmer"/><Channel Name="A: Gate"><Group>Shutter</Group></Channel>
+        <Channel Name="Focus"><Group>Beam</Group></Channel><Channel Name="Red"><Group>Intensity</Group></Channel>
+        <Channel Name="B: Dimmer" Preset="IntensityDimmer"/><Channel Name="B: Gate"><Group>Shutter</Group></Channel>
+        <Mode Name="Six"><Channel Number="0">A: Dimmer</Channel><Channel Number="1">A: Gate</Channel>
+        <Channel Number="2">Focus</Channel><Channel Number="3">Red</Channel>
+        <Channel Number="4">B: Dimmer</Channel><Channel Number="5">B: Gate</Channel></Mode></FixtureDefinition>"#).unwrap();
+    let add = PatchCommand::Patch {
+        name: text("Beams"),
+        maker: text("Test"),
+        model: text("Beams"),
+        mode: text("Six"),
+        at: at(1, 1),
+    };
+    let fresh = patched(vec![(add, vec![fixture]), lib(par("PAR", 50))]);
+    let mut show: serde_json::Value = serde_json::from_str(&write(&fresh).unwrap()).unwrap();
+    let key = show["patch"][0]["mode"].as_str().unwrap().to_owned();
+    let current = serde_json::json!([[0, 1, 2, 3], [4, 5]]);
+    let historic = serde_json::json!([[0, 1], [4, 5]]);
+    assert_eq!(show["modes"][&key]["mode"]["beams"], current);
+    for (beams, par) in [(current, 3), (historic, 4)] {
+        show["modes"][&key]["mode"]["beams"] = beams.clone();
+        show["patch"][1]["first"] = serde_json::json!(par);
+        let restored = read(&show.to_string(), &empty()).unwrap();
+        let reopened = read(&write(&restored).unwrap(), &empty()).unwrap();
+        assert_eq!(reopened.fixtures()[1].first, par);
+        assert_eq!(
+            serde_json::to_value(&reopened.mode(1).unwrap().beams).unwrap(),
+            beams
+        );
+    }
+    // Neither generation assigned just Focus to beam A.
+    show["modes"][&key]["mode"]["beams"] = serde_json::json!([[0, 1, 2], [4, 5]]);
+    assert!(matches!(
+        read(&show.to_string(), &empty()),
+        Err(Unopened::Broken { .. })
+    ));
+}
+
+#[test]
 fn named_beams_with_a_layout_have_no_matrix_pixels() {
     let (mut with_layout, key) = hero_and_par();
     // A fixture-level Layout can also exist without QXF heads. Its two cells
@@ -318,6 +360,7 @@ fn a_channel_that_declares_nothing_opens_and_is_written_the_same() {
     let restored = read(DIMMER, &empty()).unwrap();
     let channel = &restored.mode(1).unwrap().channels[0];
     assert_eq!(channel.function, fixture_library::Function::Dimmer);
+    assert_eq!(channel.writer_function(), fixture_library::Function::Dimmer);
     assert_eq!(
         channel.role(),
         fixture_library::Function::Other(String::new())
@@ -325,6 +368,66 @@ fn a_channel_that_declares_nothing_opens_and_is_written_the_same() {
     let original: serde_json::Value = serde_json::from_str(DIMMER).unwrap();
     let written: serde_json::Value = serde_json::from_str(&write(&restored).unwrap()).unwrap();
     assert_eq!(written, original);
+    assert_eq!(
+        restored.prepare().configured()[0].follows,
+        engine_core::Follows::NONE
+    );
+    let light = engine_core::LightNumber::new(0, Lights::MOST).unwrap();
+    assert_eq!(restored.fields(light).unwrap().dimmers().count(), 1);
+}
+
+#[test]
+fn saved_declarations_decide_which_historical_dimmer_can_take_brightness() {
+    // Old v7 writers pinned both as Dimmer. Only the original SlimPAR channel
+    // controls brightness. Reopen each pinned channel without a fixture library.
+    let fixtures: &[(&str, &[u8], &str, usize, bool)] = &[
+        (
+            "SlimPAR",
+            include_bytes!("../../rig/tests/definitions/Chauvet-SlimPAR-38.qxf"),
+            "7 channel",
+            6,
+            true,
+        ),
+        (
+            "Hero",
+            include_bytes!(
+                "../../../research/rig-viz/fixtures/Varytec/Varytec-Hero-Spot-Wash-140-2in1-RGBW+W.qxf"
+            ),
+            "12 Channel",
+            7,
+            false,
+        ),
+    ];
+    let light = engine_core::LightNumber::new(0, Lights::MOST).unwrap();
+    let both = engine_core::Follows::MASTER.with(engine_core::Follows::BLACKOUT);
+    for &(file, bytes, mode, index, dims) in fixtures {
+        let fixture = parse(file, bytes).unwrap();
+        let channel = &fixture
+            .modes
+            .iter()
+            .find(|m| m.name == mode)
+            .unwrap()
+            .channels[index];
+        let mut data: serde_json::Value = serde_json::from_str(DIMMER).unwrap();
+        let pinned = &mut data["modes"]["Generic / Dimmer / 1ch"]["mode"]["channels"][0];
+        *pinned = serde_json::to_value(channel).unwrap();
+        pinned["function"] = serde_json::json!("Dimmer");
+        let restored = read(&data.to_string(), &empty()).unwrap();
+        let reopened = read(&write(&restored).unwrap(), &empty()).unwrap();
+        let expected = if dims {
+            both
+        } else {
+            engine_core::Follows::NONE
+        };
+        for patch in [&restored, &reopened] {
+            assert_eq!(patch.prepare().configured()[0].follows, expected, "{file}");
+            assert_eq!(
+                patch.fields(light).unwrap().dimmers().count(),
+                usize::from(dims),
+                "{file}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -948,5 +1051,57 @@ fn an_older_file_is_left_alone() {
         let text = file.replace(&now, &format!("\"version\": {version}"));
         let read = show_file::read(&text, &empty()).map(|(patch, _)| patch.fixtures().len());
         assert_eq!(read, answer, "version {version}");
+    }
+}
+
+#[test]
+fn old_random_strobes_and_new_directional_random_strobes_survive_reopening() {
+    use fixture_library::{Direction, Does, Pace};
+
+    // Focus Spot 4Z, 16 Channel: shutter at DMX 6, random slow-to-fast at 192..223.
+    let fixture = parse(
+        "American-DJ-Focus-Spot-4Z.qxf",
+        include_bytes!("../../rig/tests/definitions/American-DJ-Focus-Spot-4Z.qxf"),
+    )
+    .unwrap();
+    let patch = patched(vec![(
+        PatchCommand::Patch {
+            name: text("Spot"),
+            maker: text(&fixture.maker),
+            model: text(&fixture.model),
+            mode: text("16 Channel"),
+            at: at(1, 1),
+        },
+        vec![fixture],
+    )]);
+    let fresh = write(&patch).unwrap();
+    // Previous v7 show files stored only the unit variant for this same QXF preset.
+    let mut old: serde_json::Value = serde_json::from_str(&fresh).unwrap();
+    let mode = &mut old["modes"]["American DJ / Focus Spot 4Z / 16 Channel"]["mode"];
+    let band = mode["channels"][5]["ranges"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|r| r["min"] == 192 && r["max"] == 223)
+        .unwrap();
+    assert_eq!(
+        band["does"],
+        serde_json::json!({"Strobe": {"RandomGoes": "Up"}})
+    );
+    band["does"] = serde_json::json!({"Strobe": "Random"});
+    for (file, pace) in [
+        (fresh, Pace::RandomGoes(Direction::Up)),
+        (old.to_string(), Pace::Random),
+    ] {
+        let restored = read(&file, &empty()).unwrap();
+        let reopened = read(&write(&restored).unwrap(), &empty()).unwrap();
+        for patch in [restored, reopened] {
+            let band = patch.mode(1).unwrap().channels[5]
+                .ranges
+                .iter()
+                .find(|r| (r.min, r.max) == (192, 223))
+                .unwrap();
+            assert_eq!(band.does, Some(Does::Strobe(pace)));
+        }
     }
 }

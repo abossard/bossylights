@@ -244,3 +244,42 @@ fn a_saved_membership_must_agree_with_the_pinned_channels() {
     assert_eq!(mode.heads(), [vec![1, 2]]);
     assert!(!mode.valid_beams());
 }
+
+#[test]
+fn historic_beam_validation_excludes_only_previously_untyped_optics() {
+    // A preset remains evidence even when it also names a group. A declared
+    // <Colour> remains an emitter. Group-only Focus and Blue became optics later.
+    let mut mode = sections(
+        &[
+            "North: Level",
+            "north : Gate",
+            "Focus",
+            "Blue",
+            "South: Level",
+            "South: Gate",
+        ],
+        "",
+    );
+    mode.channels[0].declared.group = Some("Intensity".into());
+    mode.channels[2].declared.preset = None;
+    mode.channels[2].declared.group = Some("Beam".into());
+    mode.channels[3].declared.preset = None;
+    mode.channels[3].declared.group = Some("Intensity".into());
+    mode.channels[3].declared.colour = Some(fixture_library::Function::Blue);
+    mode.beams = vec![vec![0, 1, 3], vec![4, 5]];
+    assert!(mode.valid_beams());
+    mode.beams = vec![vec![0, 1], vec![4, 5]];
+    assert!(!mode.valid_beams());
+
+    // A dimmer pack has always treated its group-only Intensity as a dimmer.
+    let mut pack = saved(&mode);
+    for i in [0, 4] {
+        pack["channels"][i]["declared"] = json!({"group":"Intensity", "dimming":"DimmerPack"});
+    }
+    pack["beams"] = json!([[0, 1, 3], [4, 5]]);
+    let pack: Mode = serde_json::from_value(pack).unwrap();
+    assert!(pack.valid_beams());
+
+    mode.channels[3].declared.colour = None;
+    assert!(mode.valid_beams());
+}
