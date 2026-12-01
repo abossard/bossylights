@@ -1,0 +1,347 @@
+read 1782, failed 0, of 1782 files
+
+2 modes refused, the file's other modes read
+Eurolite/Eurolite-LED-IP-PIX-Strobe-Frost.qxf: mode "32 Channel": line 475: head 11 names channel 32, the mode has 32
+Eurolite/Eurolite-LED-IP-PIX-Strobe-MK2.qxf: mode "32 Channel": line 279: head 11 names channel 32, the mode has 32
+
+244 warnings: left out, the rest read
+Acme/Acme-Ginamp.qxf: mode "36 Channel": line 1157: the layout is 10 by 4, the mode has 10 heads: the layout is left out
+Acme/Acme-Ginamp.qxf: mode "126 Channel": line 445: the layout is 10 by 5, the mode has 46 heads: the layout is left out
+Acme/Acme-Ginamp.qxf: mode "131 Channel": line 799: the layout is 10 by 5, the mode has 46 heads: the layout is left out
+Acme/Acme-Oxygen.qxf: mode "37 Channel": line 360: the layout is 3 by 3, the mode has 7 heads: the layout is left out
+Acme/Acme-Pixel-Line-IP.qxf: mode "70 Channel (M11)": line 1683: the layout is 8 by 2, the mode has 32 heads: the layout is left out
+Acme/Acme-Super-Dotline.qxf: mode "99 Channel": line 2481: the layout is 12 by 3, the mode has 35 heads: the layout is left out
+Acme/Acme-Super-Dotline.qxf: mode "108 Channel": line 2481: the layout is 12 by 3, the mode has 34 heads: the layout is left out
+Acme/Acme-Super-Dotline.qxf: mode "168 Channel": line 1212: the layout is 24 by 3, the mode has 58 heads: the layout is left out
+Acme/Acme-Super-Dotline.qxf: mode "8+100 Channels (Art-Net)": line 2481: the layout is 12 by 3, the mode has 34 heads: the layout is left out
+Acme/Acme-Super-Dotline.qxf: mode "8+160 Channels (Art-Net)": line 1992: the layout is 24 by 3, the mode has 58 heads: the layout is left out
+Acme/Acme-Super-Dotline.qxf: mode "21 Channel": line 2481: the layout is 12 by 3, the mode has 4 heads: the layout is left out
+American_DJ/American-DJ-FREQ-Matrix-Quad.qxf: mode "18 channel": line 337: the layout is 4 by 4, the mode has 4 heads: the layout is left out
+American_DJ/American-DJ-Mega-Panel-LED.qxf: mode "14 Channel": line 255: the layout is 4 by 2, the mode has 4 heads: the layout is left out
+American_DJ/American-DJ-Mega-Tri-Bar.qxf: mode "12 Channel Mode": line 345: the layout is 18 by 1, the mode has 3 heads: the layout is left out
+American_DJ/American-DJ-Tribar-Spot2.qxf: mode "8 Channek DMX Mode 2": line 257: the layout is 6 by 1, the mode has 2 heads: the layout is left out
+American_DJ/American-DJ-Tribar-Spot2.qxf: mode "11 Channel DMX Mode": line 257: the layout is 6 by 1, the mode has 3 heads: the layout is left out
+American_DJ/American-DJ-UB-12H.qxf: mode "36 Channel": line 299: the layout is 12 by 1, the mode has 6 heads: the layout is left out
+American_DJ/American-DJ-UB-6H.qxf: mode "18 channel": line 173: the layout is 6 by 1, the mode has 3 heads: the layout is left out
+American_DJ/American-DJ-Ultra-Bar-12.qxf: mode "9 Channels mode": line 354: the layout is 12 by 1, the mode has 3 heads: the layout is left out
+American_DJ/American-DJ-Ultra-Bar-12.qxf: mode "11 Channels mode": line 354: the layout is 12 by 1, the mode has 3 heads: the layout is left out
+American_DJ/American-DJ-Ultra-Bar-12.qxf: mode "18 Channels mode": line 354: the layout is 12 by 1, the mode has 6 heads: the layout is left out
+American_DJ/American-DJ-Ultra-Bar-12.qxf: mode "20 Channels mode": line 354: the layout is 12 by 1, the mode has 6 heads: the layout is left out
+American_DJ/American-DJ-Ultra-Bar-6.qxf: mode "9 Channels mode": line 234: the layout is 6 by 1, the mode has 3 heads: the layout is left out
+American_DJ/American-DJ-Ultra-Bar-6.qxf: mode "11 Channels mode": line 234: the layout is 6 by 1, the mode has 3 heads: the layout is left out
+American_DJ/American-DJ-Ultra-Bar-9.qxf: mode "9 Channels mode": line 234: the layout is 9 by 1, the mode has 3 heads: the layout is left out
+American_DJ/American-DJ-Ultra-Bar-9.qxf: mode "11 Channels mode": line 234: the layout is 9 by 1, the mode has 3 heads: the layout is left out
+American_DJ/American-DJ-Ultra-Hex-Bar-12.qxf: mode "36 Channel": line 303: the layout is 12 by 1, the mode has 6 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "17: RGB.RGB. (Pixel = 4, Strobe = off)": line 4507: the layout is 16 by 1, the mode has 4 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "18: RGB RGB (Pixel = 4, Strobe = off)": line 4507: the layout is 16 by 1, the mode has 4 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "19: RGBW RGBW (Pixel = 4, Strobe = off)": line 4507: the layout is 16 by 1, the mode has 4 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "20: RGBAW RGBAW (Pixel = 4, Strobe = off)": line 4507: the layout is 16 by 1, the mode has 4 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "21: DIM RGB DIM RGB (Pixel = 4, Strobe = off)": line 4507: the layout is 16 by 1, the mode has 4 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "22: DIM RGBW DIM RGBW (Pixel = 4, Strobe = off)": line 4507: the layout is 16 by 1, the mode has 4 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "23: DIM RGBAW DIM RGBAW (Pixel = 4, Strobe = off)": line 4507: the layout is 16 by 1, the mode has 4 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "25: RGB.RGBS (Pixel = 4, Strobe = single)": line 4507: the layout is 16 by 1, the mode has 4 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "26: RGB RGB..S (Pixel = 4, Strobe = single)": line 4507: the layout is 16 by 1, the mode has 4 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "27: RGBW RGBW..S (Pixel = 4, Strobe = single)": line 4507: the layout is 16 by 1, the mode has 4 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "28: RGBAW RGBAW..S (Pixel = 4, Strobe = single)": line 4507: the layout is 16 by 1, the mode has 4 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "29: DIM RGB DIM RGB..S (Pixel = 4, Strobe = single)": line 4507: the layout is 16 by 1, the mode has 4 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "30: DIM RGBW DIM RGBW..S (Pixel = 4, Strobe = single)": line 4507: the layout is 16 by 1, the mode has 4 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "31: DIM RGBAW DIM RGBAW..S (Pixel = 4, Strobe = single)": line 4507: the layout is 16 by 1, the mode has 4 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "65: RGB.RGB. (Pixel = 8, Strobe = off)": line 4507: the layout is 16 by 1, the mode has 8 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "66: RGB RGB (Pixel = 8, Strobe = off)": line 4507: the layout is 16 by 1, the mode has 8 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "67: RGBW RGBW (Pixel = 8, Strobe = off)": line 4507: the layout is 16 by 1, the mode has 8 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "68: RGBAW RGBAW (Pixel = 8, Strobe = off)": line 4507: the layout is 16 by 1, the mode has 8 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "69: DIM RGB DIM RGB (Pixel = 8, Strobe = off)": line 4507: the layout is 16 by 1, the mode has 8 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "70: DIM RGBW DIM RGBW (Pixel = 8, Strobe = off)": line 4507: the layout is 16 by 1, the mode has 8 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "71: DIM RGBAW DIM RGBAW (Pixel = 8, Strobe = off)": line 4507: the layout is 16 by 1, the mode has 8 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "73: RGB.RGBS (Pixel = 8, Strobe = single)": line 4507: the layout is 16 by 1, the mode has 8 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "74: RGB RGB..S (Pixel = 8, Strobe = single)": line 4507: the layout is 16 by 1, the mode has 8 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "75: RGBW RGBW..S (Pixel = 8, Strobe = single)": line 4507: the layout is 16 by 1, the mode has 8 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "76: RGBAW RGBAW..S (Pixel = 8, Strobe = single)": line 4507: the layout is 16 by 1, the mode has 8 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "77: DIM RGB DIM RGB..S (Pixel = 8, Strobe = single)": line 4507: the layout is 16 by 1, the mode has 8 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "78: DIM RGBW DIM RGBW..S (Pixel = 8, Strobe = single)": line 4507: the layout is 16 by 1, the mode has 8 heads: the layout is left out
+Astera/Astera-Titan-Tube-FP1.qxf: mode "79: DIM RGBAW DIM RGBAW..S (Pixel = 8, Strobe = single)": line 4507: the layout is 16 by 1, the mode has 8 heads: the layout is left out
+Blizzard_Lighting/Blizzard-Lighting-Pixellicious.qxf: mode "35 Channel": line 1923: the layout is 40 by 4, the mode has 10 heads: the layout is left out
+BoomToneDJ/BoomToneDJ-Sky-Bar-288-LED.qxf: mode "10 channels": line 267: the layout is 8 by 1, the mode has 2 heads: the layout is left out
+BoomToneDJ/BoomToneDJ-Sky-Bar-288-LED.qxf: mode "16 channels": line 267: the layout is 8 by 1, the mode has 4 heads: the layout is left out
+Briteq/Briteq-Stagepainter-12.qxf: mode "6 Channel 2": line 181: the layout is 4 by 1, the mode has 2 heads: the layout is left out
+Briteq/Briteq-Stagepainter-12.qxf: mode "9 Channel": line 181: the layout is 4 by 1, the mode has 2 heads: the layout is left out
+Cameo/Cameo-CLM-PAR-COB-1.qxf: mode "6-channel": line 353: the layout is 4 by 1, the mode has 2 heads: the layout is left out
+Cameo/Cameo-CLMPAR3.qxf: mode "8 Channel": line 361: the layout is 4 by 1, the mode has 2 heads: the layout is left out
+Cameo/Cameo-LED-MultiPAR-CLM-PAR-COB1.qxf: mode "6 Channel": line 291: the layout is 4 by 1, the mode has 2 heads: the layout is left out
+Cameo/Cameo-Multi-FX-Bar-EZ.qxf: mode "25 Channel": line 598: the layout is 4 by 2, the mode has 4 heads: the layout is left out
+Cameo/Cameo-Multi-FX-Bar-EZ.qxf: mode "36 Channel": line 598: the layout is 4 by 2, the mode has 10 heads: the layout is left out
+Cameo/Cameo-Multi-FX-Bar.qxf: mode "29 Channel": line 291: the layout is 4 by 1, the mode has 9 heads: the layout is left out
+Cameo/Cameo-Multi-PAR-1.qxf: mode "9 CH - Mode ": line 129: the layout is 4 by 1, the mode has 2 heads: the layout is left out
+Cameo/Cameo-Multi-PAR-3.qxf: mode "8-Channel": line 360: the layout is 4 by 1, the mode has 2 heads: the layout is left out
+Cameo/Cameo-Multi-PAR-3.qxf: mode "9-Channel": line 360: the layout is 4 by 1, the mode has 2 heads: the layout is left out
+Cameo/Cameo-Pixbar-600-PRO.qxf: mode "38-CH": line 740: the layout is 12 by 1, the mode has 6 heads: the layout is left out
+Cameo/Cameo-Pixbar-600-PRO.qxf: mode "42-CH": line 740: the layout is 12 by 1, the mode has 6 heads: the layout is left out
+Chauvet/Chauvet-COLORpalette.qxf: mode "9 Ch": line 211: the layout is 4 by 2, the mode has 2 heads: the layout is left out
+Chauvet/Chauvet-COLORpalette.qxf: mode "15 Ch": line 211: the layout is 4 by 2, the mode has 4 heads: the layout is left out
+Chauvet/Chauvet-COLORrail-IRC2.qxf: mode "14 Channel": line 219: the layout is 8 by 1, the mode has 4 heads: the layout is left out
+Chauvet/Chauvet-ColorBand-Pix-IP.qxf: mode "6 Channel": line 321: the layout is 12 by 1, the mode has 2 heads: the layout is left out
+Chauvet/Chauvet-ColorBand-Pix-IP.qxf: mode "9 Channel": line 321: the layout is 12 by 1, the mode has 3 heads: the layout is left out
+Chauvet/Chauvet-ColorBand-Pix-IP.qxf: mode "12 Channel": line 321: the layout is 12 by 1, the mode has 4 heads: the layout is left out
+Chauvet/Chauvet-ColorBand-Pix-IP.qxf: mode "18 Channel": line 321: the layout is 12 by 1, the mode has 6 heads: the layout is left out
+Chauvet/Chauvet-ColorBand-Pix-M-USB.qxf: mode "8 Channel": line 349: the layout is 10 by 1, the mode has 2 heads: the layout is left out
+Chauvet/Chauvet-ColorBand-Pix-M-USB.qxf: mode "17 Channel": line 349: the layout is 10 by 1, the mode has 5 heads: the layout is left out
+Chauvet/Chauvet-ColorBand-Pix-M.qxf: mode "8 Channel": line 471: the layout is 12 by 1, the mode has 2 heads: the layout is left out
+Chauvet/Chauvet-ColorBand-Pix-M.qxf: mode "11 Channel": line 471: the layout is 12 by 1, the mode has 3 heads: the layout is left out
+Chauvet/Chauvet-ColorBand-Pix-M.qxf: mode "14 Channel": line 471: the layout is 12 by 1, the mode has 4 heads: the layout is left out
+Chauvet/Chauvet-ColorBand-Pix-M.qxf: mode "20 Channel": line 471: the layout is 12 by 1, the mode has 6 heads: the layout is left out
+Chauvet/Chauvet-Colorpalette-II.qxf: mode "15 Channel": line 216: the layout is 4 by 2, the mode has 4 heads: the layout is left out
+Chauvet/Chauvet-Colorpalette-II.qxf: mode "9 Channel": line 216: the layout is 4 by 2, the mode has 2 heads: the layout is left out
+Chauvet/Chauvet-FXpar9.qxf: mode "9 Channel": line 188: the layout is 2 by 2, the mode has 2 heads: the layout is left out
+Chauvet/Chauvet-GigBAR-Flex.qxf: mode "20 Channel": line 161: the layout is 6 by 1, the mode has 5 heads: the layout is left out
+Chauvet/Chauvet-Swarm-4-FX.qxf: mode "12 Channel": line 210: the layout is 4 by 2, the mode has 4 heads: the layout is left out
+Clay_Paky/Clay-Paky-A.LEDA-Wash-K10.qxf: mode "Extended": line 771: the layout is 6 by 3, the mode has 19 heads: the layout is left out
+Clay_Paky/Clay-Paky-A.LEDA-Wash-K10.qxf: mode "Extended RGBW": line 771: the layout is 6 by 3, the mode has 19 heads: the layout is left out
+Clay_Paky/Clay-Paky-A.LEDA-Wash-K20.qxf: mode "Extended": line 1173: the layout is 6 by 6, the mode has 37 heads: the layout is left out
+Clay_Paky/Clay-Paky-A.LEDA-Wash-K20.qxf: mode "Extended RGBW": line 1173: the layout is 6 by 6, the mode has 37 heads: the layout is left out
+Clay_Paky/Clay-Paky-A.LEDA-Wash-K5.qxf: mode "Extended": line 502: the layout is 3 by 2, the mode has 7 heads: the layout is left out
+Clay_Paky/Clay-Paky-A.LEDA-Wash-K5.qxf: mode "Extended RGBW": line 502: the layout is 3 by 2, the mode has 7 heads: the layout is left out
+Clay_Paky/Clay-Paky-A.leda-B-EYE-K10-EASY.qxf: mode "Extended RGBW": line 782: the layout is 6 by 3, the mode has 19 heads: the layout is left out
+Clay_Paky/Clay-Paky-A.leda-B-EYE-K10-EASY.qxf: mode "Extended RGB": line 782: the layout is 6 by 3, the mode has 19 heads: the layout is left out
+Clay_Paky/Clay-Paky-A.leda-B-EYE-K10.qxf: mode "Extended RGBW": line 809: the layout is 6 by 3, the mode has 19 heads: the layout is left out
+Clay_Paky/Clay-Paky-A.leda-B-EYE-K10.qxf: mode "Extended RGB": line 809: the layout is 6 by 3, the mode has 19 heads: the layout is left out
+Clay_Paky/Clay-Paky-A.leda-B-EYE-K20.qxf: mode "Extended RGBW": line 1213: the layout is 6 by 6, the mode has 37 heads: the layout is left out
+Clay_Paky/Clay-Paky-A.leda-B-EYE-K20.qxf: mode "Extended RGB": line 1213: the layout is 6 by 6, the mode has 37 heads: the layout is left out
+Clay_Paky/Clay-Paky-HY-B-EYE-K15.qxf: mode "RGB": line 791: the layout is 5 by 4, the mode has 19 heads: the layout is left out
+Clay_Paky/Clay-Paky-HY-B-EYE-K15.qxf: mode "RGBW": line 791: the layout is 5 by 4, the mode has 19 heads: the layout is left out
+Clay_Paky/Clay-Paky-HY-B-EYE-K25.qxf: mode "RGB": line 1187: the layout is 6 by 6, the mode has 37 heads: the layout is left out
+Clay_Paky/Clay-Paky-HY-B-EYE-K25.qxf: mode "RGBW": line 1187: the layout is 6 by 6, the mode has 37 heads: the layout is left out
+Clay_Paky/Clay-Paky-Tambora-Batten.qxf: mode "RGB": line 772: the layout is 8 by 1, the mode has 16 heads: the layout is left out
+Clay_Paky/Clay-Paky-Tambora-Batten.qxf: mode "RGBW": line 772: the layout is 8 by 1, the mode has 16 heads: the layout is left out
+Clay_Paky/Clay-Paky-Tambora-Linear-100.qxf: mode "Advanced": line 979: the layout is 25 by 1, the mode has 3 heads: the layout is left out
+Coemar/Coemar-Stage-Lite-LED.qxf: mode "Zone": line 291: the layout is 3 by 2, the mode has 2 heads: the layout is left out
+Coemar/Coemar-Stage-Lite-LED.qxf: mode "Line": line 291: the layout is 3 by 2, the mode has 3 heads: the layout is left out
+Dune_Lighting/Dune-Lighting-LED-Blender-220.qxf: mode "8 Channel": line 94: the layout is 2 by 2, the mode has 2 heads: the layout is left out
+Electroconcept/Electroconcept-SPC029.qxf: mode "d-p2 (13 CHS)": line 201: the layout is 8 by 1, the mode has 4 heads: the layout is left out
+Eliminator_Lighting/Eliminator-Lighting-Frost-FX-Bar-W.qxf: mode "17 Channel": line 1014: the layout is 14 by 2, the mode has 2 heads: the layout is left out
+Eliminator_Lighting/Eliminator-Lighting-Frost-FX-Bar-W.qxf: mode "14 Channel": line 1014: the layout is 14 by 2, the mode has 2 heads: the layout is left out
+Eliminator_Lighting/Eliminator-Lighting-Frost-FX-Bar-W.qxf: mode "14 Channel2": line 1014: the layout is 14 by 2, the mode has 2 heads: the layout is left out
+Eliminator_Lighting/Eliminator-Lighting-Frost-FX-Bar-W.qxf: mode "8 Channel": line 1014: the layout is 14 by 2, the mode has 2 heads: the layout is left out
+Epsilon/Epsilon-PixBeam.qxf: mode "38 Channel": line 169: the layout is 3 by 2, the mode has 7 heads: the layout is left out
+Equinox/Equinox-Microbar-Quad-System.qxf: mode "10 channel": line 180: the layout is 4 by 1, the mode has 2 heads: the layout is left out
+Equinox/Equinox-SpectraPix-Batten.qxf: mode "24 Channel": line 511: the layout is 12 by 1, the mode has 8 heads: the layout is left out
+Equinox/Equinox-SpectraPix-Batten.qxf: mode "48 Channelù": line 511: the layout is 12 by 1, the mode has 16 heads: the layout is left out
+Equinox/Equinox-SpectraPix-Batten.qxf: mode "53 Channel": line 511: the layout is 12 by 1, the mode has 16 heads: the layout is left out
+Eurolite/Eurolite-LED-IP-PIX-Strobe-RGB-CW-WW.qxf: mode "24 Channel": line 430: the layout is 4 by 2, the mode has 4 heads: the layout is left out
+Eurolite/Eurolite-LED-IP-PIX-Strobe-RGB-CW-WW.qxf: mode "25 Channel": line 430: the layout is 4 by 2, the mode has 4 heads: the layout is left out
+Eurolite/Eurolite-LED-KLS-Laser-Bar-FX-Light-Set.qxf: mode "9 Channels": line 298: the layout is 4 by 2, the mode has 3 heads: the layout is left out
+Eurolite/Eurolite-LED-KLS-Laser-Bar-FX-Light-Set.qxf: mode "27 Channels": line 298: the layout is 4 by 2, the mode has 9 heads: the layout is left out
+Eurolite/Eurolite-LED-PIX-12-HCL-Bar.qxf: mode "36 Channel": line 1034: the layout is 12 by 1, the mode has 6 heads: the layout is left out
+Eurolite/Eurolite-LED-PIX-16-QCL-Bar.qxf: mode "21-1 Channel": line 563: the layout is 16 by 1, the mode has 4 heads: the layout is left out
+Eurolite/Eurolite-LED-PIX-16-QCL-Bar.qxf: mode "21-2 Channel": line 563: the layout is 16 by 1, the mode has 4 heads: the layout is left out
+Eurolite/Eurolite-LED-PT-100-32-Pixel-DMX-Tube.qxf: mode "48 Channels": line 640: the layout is 32 by 1, the mode has 16 heads: the layout is left out
+Event_Lighting/Event-Lighting-Pixbar12x12.qxf: mode "24 Channel": line 619: the layout is 12 by 1, the mode has 4 heads: the layout is left out
+Expolite/Expolite-TourBar-32PIX-RGBW.qxf: mode "24 Channel": line 494: the layout is 8 by 1, the mode has 4 heads: the layout is left out
+Fun-Generation/Fun-Generation-MiniSpider-FX.qxf: mode "7 Channel": line 118: the layout is 4 by 2, the mode has 2 heads: the layout is left out
+Fun-Generation/Fun-Generation-MiniSpider-FX.qxf: mode "11 Channel": line 118: the layout is 4 by 2, the mode has 2 heads: the layout is left out
+Fun-Generation/Fun-Generation-MiniSpider-FX.qxf: mode "17 Channel": line 118: the layout is 4 by 2, the mode has 2 heads: the layout is left out
+GLP/GLP-Impression-X4-Bar-10.qxf: mode "Normal": line 742: the layout is 10 by 1, the mode has 3 heads: the layout is left out
+GLP/GLP-Impression-X4-Bar-10.qxf: mode "High-Resolution (Extended)": line 742: the layout is 10 by 1, the mode has 3 heads: the layout is left out
+GLP/GLP-Impression-X4-Bar-10.qxf: mode "Dual Pixel": line 742: the layout is 10 by 1, the mode has 5 heads: the layout is left out
+GLP/GLP-Impression-X4-Bar-10.qxf: mode "Dual Pixel High Resolution": line 742: the layout is 10 by 1, the mode has 5 heads: the layout is left out
+Involight/Involight-COBBAR815.qxf: mode "6 channel": line 219: the layout is 8 by 1, the mode has 2 heads: the layout is left out
+Involight/Involight-COBBAR815.qxf: mode "12 channel": line 219: the layout is 8 by 1, the mode has 4 heads: the layout is left out
+Involight/Involight-SBL3000.qxf: mode "8 channel (d-P.3)": line 205: the layout is 4 by 1, the mode has 2 heads: the layout is left out
+JB-Lighting/JB-Lighting-A12-Tunable-White.qxf: mode "Extended 8 Bit (E8)": line 316: the layout is 2 by 2, the mode has 6 heads: the layout is left out
+Lanta/Lanta-Orion-Link-V2.qxf: mode "14 Channel": line 232: the layout is 8 by 1, the mode has 4 heads: the layout is left out
+Ledj/Ledj-Colour-Storm-Quad.qxf: mode "8 channel": line 756: the layout is 16 by 1, the mode has 2 heads: the layout is left out
+Ledj/Ledj-Colour-Storm-Quad.qxf: mode "11 channel": line 756: the layout is 16 by 1, the mode has 2 heads: the layout is left out
+Ledj/Ledj-Colour-Storm-Quad.qxf: mode "16 channel": line 756: the layout is 16 by 1, the mode has 4 heads: the layout is left out
+Ledj/Ledj-Colour-Storm-Quad.qxf: mode "19 channel": line 756: the layout is 16 by 1, the mode has 4 heads: the layout is left out
+Ledj/Ledj-Colour-Storm-Quad.qxf: mode "32 channel": line 756: the layout is 16 by 1, the mode has 8 heads: the layout is left out
+Ledj/Ledj-Stage-Color-24.qxf: mode "9 channel": line 217: the layout is 4 by 2, the mode has 2 heads: the layout is left out
+Ledj/Ledj-Stage-Color-24.qxf: mode "15 channel": line 217: the layout is 4 by 2, the mode has 4 heads: the layout is left out
+Light_Emotion/Light-Emotion-LED-Parbar.qxf: mode "9Ch mode": line 131: the layout is 4 by 1, the mode has 2 heads: the layout is left out
+MARQ/MARQ-Colormax-Bat.qxf: mode "17 Channel": line 254: the layout is 8 by 1, the mode has 4 heads: the layout is left out
+Mac_Mah/Mac-Mah-Moving-FX-Bar.qxf: mode "26 Channel": line 475: the layout is 7 by 1, the mode has 8 heads: the layout is left out
+Mac_Mah/Mac-Mah-Moving-FX-Bar.qxf: mode "46 Channel": line 475: the layout is 7 by 1, the mode has 8 heads: the layout is left out
+Mac_Mah/Mac-Mah-Multi-FX-Bar.qxf: mode "26 Channel": line 156: the layout is 7 by 1, the mode has 6 heads: the layout is left out
+Martin/Martin-MAC-401-Dual-CT.qxf: mode "HSVX 2V": line 470: the layout is 2 by 2, the mode has 2 heads: the layout is left out
+Martin/Martin-MAC-401-Dual-CT.qxf: mode "HSVX 2H": line 470: the layout is 2 by 2, the mode has 2 heads: the layout is left out
+Martin/Martin-MAC-401-Dual-CT.qxf: mode "HSV 2V": line 470: the layout is 2 by 2, the mode has 2 heads: the layout is left out
+Martin/Martin-MAC-401-Dual-CT.qxf: mode "HSV 2H": line 470: the layout is 2 by 2, the mode has 2 heads: the layout is left out
+Martin/Martin-MAC-401-Dual-RGB.qxf: mode "RGBX 2V": line 859: the layout is 2 by 2, the mode has 2 heads: the layout is left out
+Martin/Martin-MAC-401-Dual-RGB.qxf: mode "HSVX 2V": line 859: the layout is 2 by 2, the mode has 2 heads: the layout is left out
+Martin/Martin-MAC-401-Dual-RGB.qxf: mode "RGBX 2H": line 859: the layout is 2 by 2, the mode has 2 heads: the layout is left out
+Martin/Martin-MAC-401-Dual-RGB.qxf: mode "HSVX 2H": line 859: the layout is 2 by 2, the mode has 2 heads: the layout is left out
+Martin/Martin-MAC-401-Dual-RGB.qxf: mode "RGB 2V": line 859: the layout is 2 by 2, the mode has 2 heads: the layout is left out
+Martin/Martin-MAC-401-Dual-RGB.qxf: mode "HSV 2V": line 859: the layout is 2 by 2, the mode has 2 heads: the layout is left out
+Martin/Martin-MAC-401-Dual-RGB.qxf: mode "RGB 2H": line 859: the layout is 2 by 2, the mode has 2 heads: the layout is left out
+Martin/Martin-MAC-401-Dual-RGB.qxf: mode "HSV 2H": line 859: the layout is 2 by 2, the mode has 2 heads: the layout is left out
+OXO/OXO-LED-Funstrip-DMX.qxf: mode "8-Channel": line 220: the layout is 10 by 1, the mode has 2 heads: the layout is left out
+OXO/OXO-LED-Funstrip-DMX.qxf: mode "11-Channel": line 220: the layout is 10 by 1, the mode has 5 heads: the layout is left out
+PSL/PSL-Strip-Led-RGB-code-K2014.qxf: mode "8Ch P Mode (2 Section)": line 123: the layout is 4 by 1, the mode has 2 heads: the layout is left out
+Philips_Selecon/Philips-ColorBlaze-72.qxf: mode "2 groups": line 288: the layout is 12 by 1, the mode has 2 heads: the layout is left out
+Philips_Selecon/Philips-ColorBlaze-72.qxf: mode "3 groups": line 288: the layout is 12 by 1, the mode has 3 heads: the layout is left out
+Philips_Selecon/Philips-ColorBlaze-72.qxf: mode "4 groups": line 288: the layout is 12 by 1, the mode has 4 heads: the layout is left out
+Philips_Selecon/Philips-ColorBlaze-72.qxf: mode "6 groups": line 288: the layout is 12 by 1, the mode has 6 heads: the layout is left out
+Pro-Lights/Pro-Lights-SunPix-12TRI.qxf: mode "12 Channel": line 287: the layout is 4 by 3, the mode has 4 heads: the layout is left out
+Pulse/Pulse-LEDBAR-320.qxf: mode "Mode 3 (d-P3)": line 223: the layout is 8 by 1, the mode has 4 heads: the layout is left out
+Robe/Robe-LED-Blinder-196LT.qxf: mode "15 Channel": line 164: the layout is 2 by 4, the mode has 4 heads: the layout is left out
+Robe/Robe-LED-Blinder-196LT.qxf: mode "12 Channels": line 164: the layout is 2 by 4, the mode has 4 heads: the layout is left out
+Robert_Juliat/Robert-Juliat-Dalis-860.qxf: mode "1 Full 4 Groups 16bit": line 529: the layout is 4 by 2, the mode has 4 heads: the layout is left out
+Robert_Juliat/Robert-Juliat-Dalis-860.qxf: mode "6 Full 4 Groups Individual 16bit": line 529: the layout is 4 by 2, the mode has 4 heads: the layout is left out
+Rockville/Rockville-Battery-Strip-24.qxf: mode "16 Channel": line 387: the layout is 24 by 1, the mode has 2 heads: the layout is left out
+Rockville/Rockville-Battery-Strip-24.qxf: mode "30 Channel": line 387: the layout is 24 by 1, the mode has 4 heads: the layout is left out
+Rockville/Rockville-Battery-Strip-24.qxf: mode "58 Channel": line 387: the layout is 24 by 1, the mode has 8 heads: the layout is left out
+SGM/SGM-Idea-Led-Bar-100.qxf: mode "15 channels": line 515: the layout is 20 by 1, the mode has 12 heads: the layout is left out
+Shehds/Shehds-ShockCore200B.qxf: mode "302 Channel": line 1213: the layout is 48 by 18, the mode has 108 heads: the layout is left out
+Showlite/Showlite-LED-Stage-Bar.qxf: mode "14 Channel": line 282: the layout is 8 by 1, the mode has 4 heads: the layout is left out
+Showlite/Showlite-LED-Stage-Bar.qxf: mode "8 Channel": line 282: the layout is 8 by 1, the mode has 2 heads: the layout is left out
+Showtec/Showtec-Compact-Power-Lightset-COB.qxf: mode "8 Channels": line 203: the layout is 4 by 1, the mode has 2 heads: the layout is left out
+Showtec/Showtec-LED-Light-Bar-8.qxf: mode "d-P3": line 215: the layout is 8 by 1, the mode has 4 heads: the layout is left out
+Showtec/Showtec-LED-Pixel-Track-Pro.qxf: mode "20 Channels": line 861: the layout is 20 by 2, the mode has 5 heads: the layout is left out
+Showtec/Showtec-LED-Pixel-Track-Pro.qxf: mode "40 Channels": line 861: the layout is 20 by 2, the mode has 10 heads: the layout is left out
+Showtec/Showtec-Pixel-Bar-12-RGBW.qxf: mode "18 Channel": line 429: the layout is 12 by 1, the mode has 4 heads: the layout is left out
+Showtec/Showtec-Pixel-Bar-12-RGBW.qxf: mode "10 Channel": line 429: the layout is 12 by 1, the mode has 2 heads: the layout is left out
+Showtec/Showtec-Pixel-Bar-12.qxf: mode "6 Channels": line 352: the layout is 12 by 1, the mode has 2 heads: the layout is left out
+Showtec/Showtec-Pixel-Bar-12.qxf: mode "9 Channels": line 352: the layout is 12 by 1, the mode has 3 heads: the layout is left out
+Showtec/Showtec-Pixel-Bar-12.qxf: mode "12 Channels": line 352: the layout is 12 by 1, the mode has 4 heads: the layout is left out
+Showtec/Showtec-Pixel-Bar-12.qxf: mode "18 Channels": line 352: the layout is 12 by 1, the mode has 6 heads: the layout is left out
+Showtec/Showtec-Pixel-Bar-8-COB.qxf: mode "6 Channel": line 300: the layout is 8 by 1, the mode has 2 heads: the layout is left out
+Showtec/Showtec-Pixel-Bar-8-COB.qxf: mode "12 Channel": line 300: the layout is 8 by 1, the mode has 4 heads: the layout is left out
+Showtec/Showtec-Slidebar-4.qxf: mode "Default": line 39: the layout is 3 by 3, the mode has 4 heads: the layout is left out
+Showtec/Showtec-Sunstrip-Active.qxf: mode "2 Channels Mode": line 104: the layout is 10 by 1, the mode has 2 heads: the layout is left out
+Showtec/Showtec-Sunstrip-Active.qxf: mode "5 Channels Mode": line 104: the layout is 10 by 1, the mode has 5 heads: the layout is left out
+Stage_Right/Stage-Right-3-Color-LED-Light-Bar.qxf: mode "E": line 235: the layout is 8 by 1, the mode has 4 heads: the layout is left out
+Stairville/Stairville-Beam-Ball-100-Quad-LED.qxf: mode "15-Channel": line 277: the layout is 5 by 2, the mode has 2 heads: the layout is left out
+Stairville/Stairville-CLB2.4-CompactLED.qxf: mode "8 Channel": line 160: the layout is 4 by 1, the mode has 2 heads: the layout is left out
+Stairville/Stairville-CLB4-RGB-Compact-LED-Bar-4.qxf: mode "8 Channel": line 195: the layout is 4 by 1, the mode has 2 heads: the layout is left out
+Stairville/Stairville-CLB5-Compact-LED-Bar-RGBW-RGBWW.qxf: mode " 8 channel": line 258: the layout is 4 by 1, the mode has 2 heads: the layout is left out
+Stairville/Stairville-Crown-FX-PAR77.qxf: mode "9 Channel": line 235: the layout is 2 by 2, the mode has 2 heads: the layout is left out
+Stairville/Stairville-LED-Show-Bar-Tri-18x3W-RGB.qxf: mode "18-channel": line 463: the layout is 18 by 1, the mode has 6 heads: the layout is left out
+Stairville/Stairville-LED-Show-Bar-Tri-18x3W-RGB.qxf: mode "27-channel": line 463: the layout is 18 by 1, the mode has 9 heads: the layout is left out
+Varytec/Varytec-ARC-One.qxf: mode "17 Channel": line 141: the layout is 5 by 1, the mode has 6 heads: the layout is left out
+Varytec/Varytec-Blitz-Bar-240.qxf: mode "232 Channel": line 399: the layout is 32 by 3, the mode has 104 heads: the layout is left out
+Varytec/Varytec-Colors-NerveStrobe-HP.qxf: mode "12 Channel": line 502: the layout is 6 by 1, the mode has 2 heads: the layout is left out
+Varytec/Varytec-Colors-NerveStrobe-HP.qxf: mode "16 Channel": line 502: the layout is 6 by 1, the mode has 3 heads: the layout is left out
+Varytec/Varytec-Colors-NerveStrobe-HP.qxf: mode "56 Channel": line 502: the layout is 6 by 1, the mode has 12 heads: the layout is left out
+Varytec/Varytec-Colors-NerveStrobe-HP.qxf: mode "68 Channel": line 502: the layout is 6 by 1, the mode has 12 heads: the layout is left out
+Varytec/Varytec-Gigabar-II.qxf: mode "8 Channel": line 282: the layout is 8 by 1, the mode has 2 heads: the layout is left out
+Varytec/Varytec-Gigabar-II.qxf: mode "14 Channel": line 282: the layout is 8 by 1, the mode has 4 heads: the layout is left out
+Varytec/Varytec-LED-Giga-bar-4-MKII.qxf: mode "Mode 3 - 12 Channels": line 374: the layout is 16 by 1, the mode has 2 heads: the layout is left out
+Varytec/Varytec-LED-Giga-bar-4-MKII.qxf: mode "Mode 4 - 20 Channels": line 374: the layout is 16 by 1, the mode has 4 heads: the layout is left out
+Varytec/Varytec-LED-Giga-bar-4-MKII.qxf: mode "Mode 5 - 32 Channels": line 374: the layout is 16 by 1, the mode has 8 heads: the layout is left out
+Varytec/Varytec-LED-Giga-bar-4-MKII.qxf: mode "Mode 6 - 36 Channels": line 374: the layout is 16 by 1, the mode has 8 heads: the layout is left out
+Varytec/Varytec-LED-Pad-Bar-Compact-ST-RGB.qxf: mode "24 Channel": line 154: the layout is 4 by 1, the mode has 5 heads: the layout is left out
+Varytec/Varytec-Street-Bar.qxf: mode "10 Channel": line 292: the layout is 16 by 1, the mode has 2 heads: the layout is left out
+Varytec/Varytec-Street-Bar.qxf: mode "16 Channel": line 292: the layout is 16 by 1, the mode has 4 heads: the layout is left out
+Varytec/Varytec-Street-Bar.qxf: mode "24 Channel": line 292: the layout is 16 by 1, the mode has 8 heads: the layout is left out
+Varytec/Varytec-Street-Bar.qxf: mode "28 Channel": line 292: the layout is 16 by 1, the mode has 8 heads: the layout is left out
+Venue/Venue-Tetra-Bar.qxf: mode "12-CH": line 353: the layout is 12 by 1, the mode has 4 heads: the layout is left out
+Venue/Venue-Tetra-Bar.qxf: mode "16-CH": line 353: the layout is 12 by 1, the mode has 4 heads: the layout is left out
+Venue/Venue-Tetra-Bar.qxf: mode "20-CH": line 353: the layout is 12 by 1, the mode has 4 heads: the layout is left out
+Venue/Venue-Tetra-Bar.qxf: mode "24-CH": line 353: the layout is 12 by 1, the mode has 4 heads: the layout is left out
+Venue/Venue-Tetra-Bar.qxf: mode "28-CH (Tetra Control)": line 353: the layout is 12 by 1, the mode has 4 heads: the layout is left out
+XStatic/XStatic-X-240Bar-RGB.qxf: mode "14 Channel": line 208: the layout is 8 by 1, the mode has 4 heads: the layout is left out
+beamZ/beamZ-LCB-252.qxf: mode "12 Ch.": line 322: the layout is 8 by 1, the mode has 2 heads: the layout is left out
+beamZ/beamZ-LCB-252.qxf: mode "24 Ch.": line 322: the layout is 8 by 1, the mode has 4 heads: the layout is left out
+beamZ/beamZ-LCB1215IP.qxf: mode "41 Channel": line 690: the layout is 12 by 1, the mode has 6 heads: the layout is left out
+beamZ/beamZ-LCB244.qxf: mode "16 Channel": line 397: the layout is 24 by 1, the mode has 2 heads: the layout is left out
+beamZ/beamZ-LCB244.qxf: mode "30 Channel": line 397: the layout is 24 by 1, the mode has 4 heads: the layout is left out
+beamZ/beamZ-LCB244.qxf: mode "58 Channel": line 397: the layout is 24 by 1, the mode has 8 heads: the layout is left out
+beamZ/beamZ-STB448-Strobe-Bar-RGBAW.qxf: mode "82 Channel": line 1384: the layout is 32 by 3, the mode has 48 heads: the layout is left out
+beamZ/beamZ-STB448-Strobe-Bar-RGBAW.qxf: mode "130 Channel": line 1384: the layout is 32 by 3, the mode has 64 heads: the layout is left out
+beamZ/beamZ-STB448-Strobe-Bar-RGBAW.qxf: mode "135 Channel": line 1384: the layout is 32 by 3, the mode has 64 heads: the layout is left out
+lightmaXX/lightmaXX-Platinum-CLS-1.qxf: mode "9 channel": line 133: the layout is 4 by 1, the mode has 2 heads: the layout is left out
+lightmaXX/lightmaXX-Platinum-CLS-2.qxf: mode "9 channel": line 130: the layout is 4 by 1, the mode has 2 heads: the layout is left out
+
+5236 modes, 69807 channels in modes
+
+| Channels that are | Count | Share |
+|---|---|---|
+| Blue | 9217 | 13.2% |
+| Green | 9200 | 13.2% |
+| Red | 9187 | 13.2% |
+| Dimmer | 6340 | 9.1% |
+| White | 5177 | 7.4% |
+| Effect | 3907 | 5.6% |
+| ColorWheel | 3361 | 4.8% |
+| Shutter | 3346 | 4.8% |
+| Speed | 3104 | 4.4% |
+| Tilt | 3006 | 4.3% |
+| Pan | 2712 | 3.9% |
+| Control | 1859 | 2.7% |
+| Gobo | 1840 | 2.6% |
+| Amber | 1138 | 1.6% |
+| Zoom | 895 | 1.3% |
+| Prism | 814 | 1.2% |
+| Focus | 596 | 0.9% |
+| Strobe | 594 | 0.9% |
+| NoFunction | 564 | 0.8% |
+| Uv | 543 | 0.8% |
+| Other | 463 | 0.7% |
+| Yellow | 369 | 0.5% |
+| Cyan | 320 | 0.5% |
+| Magenta | 300 | 0.4% |
+| Lime | 204 | 0.3% |
+| Iris | 176 | 0.3% |
+| Frost | 161 | 0.2% |
+| ColorTemperature | 125 | 0.2% |
+| Hue | 101 | 0.1% |
+| Saturation | 81 | 0.1% |
+| Indigo | 48 | 0.1% |
+| Value | 45 | 0.1% |
+| Lightness | 14 | 0.0% |
+
+| Also | Count | Share |
+|---|---|---|
+| fine bytes | 5088 | 7.3% |
+| "fine" in the name, read as coarse | 25 | 0.0% |
+| with a default | 950 | 1.4% |
+| with a direction | 2456 | 3.5% |
+
+| Most common "other" | Count |
+|---|---|
+| Beam | 13 |
+| Beam Shaper | 8 |
+| PositionYAxis | 8 |
+| Barrel Roll | 7 |
+| Beam shape | 6 |
+| Beam shaper | 6 |
+| Edge | 6 |
+| Frame All Rot | 6 |
+| PositionXAxis | 5 |
+| Barndoor 1 (Upper) | 4 |
+| Barndoor 2 (Lower) | 4 |
+| Barndoor 3 (Left) | 4 |
+| Barndoor 4 (Right) | 4 |
+| Blade Down 1 | 4 |
+| Blade Down 2 | 4 |
+
+| Ranges that say | Count | Share |
+|---|---|---|
+| a colour | 29842 | 14.8% |
+| closed | 1740 | 0.9% |
+| gobo, no picture | 1280 | 0.6% |
+| gobo, with a picture | 11234 | 5.6% |
+| lamp off | 381 | 0.2% |
+| lamp on | 349 | 0.2% |
+| nothing said | 128398 | 63.8% |
+| open | 6826 | 3.4% |
+| prism | 225 | 0.1% |
+| prism off | 215 | 0.1% |
+| reset | 2164 | 1.1% |
+| rotation | 4134 | 2.1% |
+| runs up or down | 606 | 0.3% |
+| strobe, at random | 2334 | 1.2% |
+| strobe, in hertz | 942 | 0.5% |
+| strobe, pace not said | 35 | 0.0% |
+| strobe, slow to fast or back | 4351 | 2.2% |
+| two colours | 6063 | 3.0% |
+
+| Shutters and strobes | Count | Share |
+|---|---|---|
+| modes with a shutter or strobe channel | 3118 | 59.5% |
+| channels: a range says open | 2599 | 66.0% |
+| channels: open by the rule | 1341 | 34.0% |
+
+| Pixels and movement | Count | Share |
+|---|---|---|
+| modes with heads | 891 | 17.0% |
+| of those: no layout, or one that does not fit the heads | 442 | 49.6% |
+| modes with a pan and tilt range in degrees | 1764 | 33.7% |

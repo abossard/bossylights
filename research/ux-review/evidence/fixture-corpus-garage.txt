@@ -1,0 +1,62 @@
+read 5, failed 0, of 5 files
+
+1 modes refused, the file's other modes read
+Eurolite/Eurolite-LED-IP-PIX-Strobe-Frost.qxf: mode "32 Channel": line 475: head 11 names channel 32, the mode has 32
+
+1 warnings: left out, the rest read
+Stairville/Stairville-Beam-Ball-100-Quad-LED.qxf: mode "15-Channel": line 277: the layout is 5 by 2, the mode has 2 heads: the layout is left out
+
+19 modes, 299 channels in modes
+
+| Channels that are | Count | Share |
+|---|---|---|
+| White | 47 | 15.7% |
+| Blue | 43 | 14.4% |
+| Green | 43 | 14.4% |
+| Red | 43 | 14.4% |
+| Effect | 27 | 9.0% |
+| Dimmer | 23 | 7.7% |
+| Shutter | 19 | 6.4% |
+| Speed | 14 | 4.7% |
+| Pan | 9 | 3.0% |
+| Tilt | 9 | 3.0% |
+| ColorWheel | 7 | 2.3% |
+| Gobo | 6 | 2.0% |
+| Focus | 3 | 1.0% |
+| Strobe | 3 | 1.0% |
+| Prism | 2 | 0.7% |
+| Control | 1 | 0.3% |
+
+| Also | Count | Share |
+|---|---|---|
+| fine bytes | 4 | 1.3% |
+| "fine" in the name, read as coarse | 0 | 0.0% |
+| with a default | 0 | 0.0% |
+| with a direction | 11 | 3.7% |
+
+| Most common "other" | Count |
+|---|---|
+
+| Ranges that say | Count | Share |
+|---|---|---|
+| a colour | 58 | 9.9% |
+| gobo, with a picture | 64 | 11.0% |
+| nothing said | 356 | 61.0% |
+| open | 16 | 2.7% |
+| reset | 5 | 0.9% |
+| rotation | 38 | 6.5% |
+| strobe, at random | 1 | 0.2% |
+| strobe, slow to fast or back | 20 | 3.4% |
+| two colours | 26 | 4.5% |
+
+| Shutters and strobes | Count | Share |
+|---|---|---|
+| modes with a shutter or strobe channel | 16 | 84.2% |
+| channels: a range says open | 10 | 45.5% |
+| channels: open by the rule | 12 | 54.5% |
+
+| Pixels and movement | Count | Share |
+|---|---|---|
+| modes with heads | 8 | 42.1% |
+| of those: no layout, or one that does not fit the heads | 1 | 12.5% |
+| modes with a pan and tilt range in degrees | 7 | 36.8% |
