@@ -7,7 +7,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { logPath, parseArgs, reachOf, readsOf, recordOf, recordPath, recordStep, stepsOf, testSummary } from "./verify.mjs";
+import { logPath, parseArgs, reachOf, recordOf, recordPath, recordStep, stepsOf, testSummary } from "./verify.mjs";
+import { crateReads } from "./crate-reads.mjs";
 import { running, stopLeftovers } from "./verify-leftovers.mjs";
 
 const run = (command, args, cwd, options = {}) =>
@@ -60,11 +61,10 @@ try {
   const files = git("diff", "--name-only", base, commit).stdout.split("\n").filter(Boolean);
   const metadata = run("cargo", ["metadata", "-q", "--format-version", "1", "--no-deps", "--locked"], dir, { env });
   if (metadata.status !== 0) throw new Error(`cargo metadata failed: ${metadata.stderr.split("\n").find(Boolean)}`);
+  const reads = crateReads(dir);
   const crates = JSON.parse(metadata.stdout).packages.map((p) => {
     const crateDir = dirname(p.manifest_path).slice(dir.length + 1);
-    const sources = git("ls-files", "--", `${crateDir}/*.rs`).stdout.split("\n").filter(Boolean)
-      .map((path) => ({ path, text: readFileSync(join(dir, path), "utf8") }));
-    return { name: p.name, dir: crateDir, deps: p.dependencies.filter((d) => d.path).map((d) => d.name), reads: readsOf(crateDir, sources) };
+    return { name: p.name, dir: crateDir, deps: p.dependencies.filter((d) => d.path).map((d) => d.name), reads: reads.get(crateDir) ?? [] };
   });
   const reach = reachOf(files, crates);
   const plan = stepsOf(reach, JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).scripts, crates.map((c) => c.name));
