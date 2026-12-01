@@ -29,6 +29,7 @@ const SCRIPTS = [
   [{ is: "key", down: true }, { is: "key", down: false }],
   [{ is: "set", value: 10, value2: 20 }],
   [{ is: "text", text: "x" }],
+  [{ is: "press" }, { is: "text", text: "Friday.bossylights" }],
   [{ is: "step", by: -1 }, { is: "step", by: 1 }],
   [{ is: "lift" }, { is: "drop" }],
   [{ is: "lift" }, { is: "cancel" }],
@@ -42,7 +43,7 @@ const play = (control, look, script) => script.reduce((at, gesture) => {
 function fired(control) {
   const names = new Set();
   for (const f of framesOf(control)) {
-    for (const script of [...SCRIPTS, ...f.look.options.map((option) => [{ is: "pick", option }])]) {
+    for (const script of [...SCRIPTS, ...f.look.options.map((option) => [{ is: "pick", option }, { is: "text", text: "Friday.bossylights" }])]) {
       for (const sent of play(control, f.look, script).sent) names.add(sent.name);
     }
   }
@@ -192,6 +193,42 @@ for (const [what, id, key, gestures, sent, after] of plays) {
     const result = play(byId(id), frame(id, key).look, gestures);
     assert.deepEqual(result.sent.map((s) => `${s.name} ${s.value}`.trim()), sent);
     for (const [field, value] of Object.entries(after)) assert.deepEqual(result.look[field], value, field);
+  });
+}
+
+// Hand-worked show-file rows from plans/399.md. A failed write has an active file to retry.
+for (const [state, notice, canRetry] of [
+  ["no show file", "No show file chosen", false],
+  ["show file left alone", "Show file could not be opened", false],
+  ["show not saved", "Changes are unsaved", true],
+]) {
+  test(`save trouble and recovery when ${state}`, () => {
+    const control = byId("top.trouble");
+    const before = frame(control.id, `state:${state}`).look;
+    assert.equal(before.label, notice);
+    assert.deepEqual(before.options, canRetry ? ["Retry save", "Save as…"] : ["Save as…"]);
+    const retry = act(control, before, { is: "pick", option: "Retry save" });
+    assert.deepEqual(retry.sent.map((s) => s.name), canRetry ? ["RetrySave"] : []);
+    assert.equal(Boolean(retry.look.gone), canRetry);
+    const choosing = act(control, before, { is: "pick", option: "Save as…" });
+    assert.deepEqual(choosing.sent, []);
+    assert.deepEqual(act(control, choosing.look, { is: "cancel" }), { look: before, sent: [] });
+    const copy = act(control, choosing.look, { is: "text", text: "/Shows/New.bossylights" });
+    assert.deepEqual(copy.sent, [{ name: "SaveShowAs", value: "/Shows/New.bossylights" }]);
+    assert.ok(copy.look.gone);
+  });
+
+  test(`Stop waits for a choice when ${state}`, () => {
+    const control = byId("menubar.stop-engine");
+    const before = frame(control.id, `state:${state}`).look;
+    const warn = act(control, before, { is: "press" });
+    assert.deepEqual(warn.sent, []);
+    assert.equal(warn.look.on, true);
+    assert.deepEqual(act(control, warn.look, { is: "cancel" }), { look: before, sent: [] });
+    assert.deepEqual(act(control, before, { is: "pick", option: "Stop without saving" }).sent, []);
+    const stop = act(control, warn.look, { is: "pick", option: "Stop without saving" });
+    assert.deepEqual(stop.sent, [{ name: "Stop", value: "" }]);
+    assert.ok(stop.look.gone);
   });
 }
 

@@ -63,7 +63,7 @@ fn main() {
     let page = window_page();
     let script = window_script(address) + &test_script();
     let showing = showing(start());
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     #[cfg(target_os = "macos")]
     let builder = builder.activate_ignoring_other_apps(showing.activates);
     #[cfg_attr(
@@ -225,7 +225,19 @@ fn test_script() -> String {
 
 /// What the window runs before its page: which engine it talks to.
 fn window_script(address: SocketAddr) -> String {
-    format!("window.__BOSSYLIGHTS_ENGINE__ = \"ws://{address}/api\";")
+    let mut script = format!("window.__BOSSYLIGHTS_ENGINE__ = \"ws://{address}/api\";");
+    // A path picked on this computer names a file on the engine only for a local engine.
+    if address.ip().is_loopback() {
+        script.push_str(
+            r#"
+window.__BOSSYLIGHTS_PICK_SHOW__ = () => window.__TAURI__.dialog.save({
+  title: "Save a new show file",
+  defaultPath: "Show.bossylights",
+  filters: [{ name: "Bossylights show", extensions: ["bossylights"] }]
+});"#,
+        );
+    }
+    script
 }
 
 /// Adopts the engine on `address`, or starts one, or says why it starts nothing.
@@ -447,6 +459,22 @@ mod tests {
     }
 
     #[test]
+    fn only_a_local_engine_uses_the_system_save_dialog() {
+        for (host, local) in [
+            ("127.0.0.1:7744", true),
+            ("[::1]:7744", true),
+            ("192.0.2.1:7744", false),
+        ] {
+            let script = window_script(host.parse().unwrap());
+            assert_eq!(
+                script.contains("__BOSSYLIGHTS_PICK_SHOW__"),
+                local,
+                "{host}"
+            );
+        }
+    }
+
+    #[test]
     fn the_window_is_told_which_engine_to_talk_to() {
         // (address, the script the window runs before the page)
         let cases = [
@@ -460,7 +488,7 @@ mod tests {
             ),
         ];
         for (address, script) in cases {
-            assert_eq!(window_script(address.parse().unwrap()), script);
+            assert!(window_script(address.parse().unwrap()).starts_with(script));
         }
     }
 }

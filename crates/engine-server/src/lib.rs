@@ -65,13 +65,24 @@ pub async fn serve(
     let (life, mut stopped) = watch::channel(ServerLife::Running);
     let (save_last, keeper_stop) = watch::channel(false);
     let shelf = library::start(fixtures);
+    let show = show.map(show::startup_path);
     let opened = show
         .as_deref()
         .map_or(ShowFile::None, |path| show::open(path, &mut sender));
+    if !opened.saves() {
+        sender.keep_show_in(show_file::LIMIT);
+    }
     let (kept, shown) = watch::channel(opened);
     let (moments, taken) = mpsc::unbounded_channel();
     let saved = show::Kept::of(&sender);
     let (patch, _) = watch::channel(saved.clone());
+    let (saves, keeper) = show::keep(
+        show.filter(|_| opened.saves()),
+        saved,
+        patch.subscribe(),
+        kept,
+        keeper_stop,
+    );
     let mut health = health::Reader::new(engine.readings());
     let first = Moment::of(&sender);
     // A snapshot of a wake after every command queued so far: taken under `first`.
@@ -82,27 +93,21 @@ pub async fn serve(
     };
     health.observe(|output, sample| snapshot.health_sample(output, sample));
     let published = health.publish();
-    let picture = Picture::of(
-        snapshot.clone(),
-        requested_at,
-        &first,
-        &shelf,
-        &shown,
-        published,
-    );
+    let picture = Picture::of(snapshot.clone(), requested_at, &first, &shelf, published);
     let through = Arc::clone(&first.through);
     let grabs = sender.grabs_revision();
     let front = Front {
         shelf: shelf.clone(),
         moments: taken,
         kept: VecDeque::from([first]),
-        show: shown,
     };
     let (painted, pictures) = watch::channel(Arc::new(picture));
     let (history, spare) = history();
     let api = Arc::new(Api {
         moments,
         patch,
+        saves,
+        show: shown,
         sender: Mutex::new(Publisher {
             sender,
             through,
@@ -119,15 +124,7 @@ pub async fn serve(
             .map(|list| list.split(',').map(str::to_owned).collect())
             .unwrap_or_default(),
     });
-    let keeper = show.filter(|_| opened.saves()).map(|path| {
-        tokio::spawn(show::keep(
-            path,
-            saved,
-            api.patch.subscribe(),
-            kept,
-            keeper_stop,
-        ))
-    });
+    let keeper = tokio::spawn(keeper);
     let (finish_reader, finished) = oneshot::channel();
     let reader = tokio::spawn(read(
         engine,
@@ -158,11 +155,7 @@ pub async fn serve(
     // Axum runs upgraded sockets in detached tasks. The reader must still observe a
     // failure that cancels their clean Stop drains, including a blocked socket write.
     api.connections.closed().await;
-    let saved = if let Some(keeper) = keeper {
-        keeper.await
-    } else {
-        Ok(())
-    };
+    let saved = keeper.await;
     let _ = finish_reader.send(());
     let engine = reader.await.map_err(io::Error::other)?;
     if api.tick_failed() {
@@ -204,6 +197,9 @@ struct Api {
     moments: mpsc::UnboundedSender<Moment>,
     /// The front's patch and looks after the last command, for the show file.
     patch: watch::Sender<show::Kept>,
+    saves: show::Saves,
+    /// Disk state is live even between lighting frames. The keeper owns it.
+    show: watch::Receiver<ShowFile>,
     /// The tick's own failure flag, read before admission and before answering a client.
     tick: TickStatus,
     life: watch::Sender<ServerLife>,
@@ -216,7 +212,7 @@ struct Api {
 }
 
 /// A frame as every connection shows it: the engine's snapshot, and the library, the
-/// project, the patch and the show file as they were when the snapshot was taken.
+/// project and patch as they were when the snapshot was taken.
 struct Picture {
     snapshot: Snapshot,
     /// Host-clock lower bound on when the reader requested this snapshot.
@@ -228,7 +224,6 @@ struct Picture {
     looks: Arc<[SavedLook]>,
     /// Compare authored revisions for deltas without pinning their compiled plans.
     source: Weak<Looks>,
-    show: ShowFile,
     /// What the grabs hold, in light order.
     held: Arc<[HeldLight]>,
 }
@@ -239,7 +234,6 @@ impl Picture {
         requested_at: Instant,
         moment: &Moment,
         shelf: &watch::Receiver<Arc<Shelf>>,
-        show: &watch::Receiver<ShowFile>,
         health: health::View,
     ) -> Self {
         let project = moment.project.at(&snapshot);
@@ -252,7 +246,6 @@ impl Picture {
             patch: Arc::clone(&moment.patch),
             looks: Arc::clone(moment.rows.get_or_init(|| moment.looks.all().into())),
             source: Arc::downgrade(&moment.looks),
-            show: *show.borrow(),
             held: Arc::clone(&moment.held),
         }
     }
@@ -330,7 +323,6 @@ struct Front {
     moments: mpsc::UnboundedReceiver<Moment>,
     /// The moments a coming snapshot may be taken under, oldest first.
     kept: VecDeque<Moment>,
-    show: watch::Receiver<ShowFile>,
 }
 
 impl Front {
@@ -351,7 +343,6 @@ impl Front {
             requested_at,
             moment,
             &self.shelf,
-            &self.show,
             health,
         ))
     }
@@ -500,6 +491,7 @@ async fn serve_socket(mut socket: WebSocket, api: Arc<Api>) {
         hand,
     };
     let mut pictures = api.pictures.clone();
+    let mut shown = api.show.clone();
     // What a subscribed connection sent last.
     let mut subscription: Option<Subscription> = None;
     let mut stopped = api.life.subscribe();
@@ -561,9 +553,15 @@ async fn serve_socket(mut socket: WebSocket, api: Arc<Api>) {
                     *slot = Slot::Ready(reply);
                 }
             }
-            Ok(()) = pictures.changed(), if subscription.is_some() => {
+            Ok(()) = async {
+                tokio::select! {
+                    result = pictures.changed() => result,
+                    result = shown.changed() => result,
+                }
+            }, if subscription.is_some() => {
                 let now = Arc::clone(&pictures.borrow_and_update());
-                let changed = subscription.as_mut().and_then(|sub| sub.changed(now));
+                let show = *shown.borrow_and_update();
+                let changed = subscription.as_mut().and_then(|sub| sub.changed(now, show));
                 if !deliver(&api, &mut socket, changed, &mut subscription).await {
                     return;
                 }
@@ -611,15 +609,28 @@ async fn deliver(
     true
 }
 
+/// Edits and saves of one socket share a FIFO. A save following an edit includes it.
+#[derive(Debug, PartialEq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "moves the existing command once into its worker queue"
+)]
+enum Job {
+    Edit(Command),
+    Save(show::Destination),
+}
+
+fn queue(jobs: &mpsc::UnboundedSender<Job>, job: Job) -> Slot {
+    match jobs.send(job) {
+        Ok(()) => Slot::Working,
+        Err(_) => Slot::Ready(json(&Reply::Stopping)),
+    }
+}
+
 /// The slot of one request of a connection. A press is admitted here, at once, even
 /// behind a pending edit of this connection; every edit goes to the worker, behind what
 /// is there. Replies keep the order of the requests. `Stop` stops the engine at once.
-async fn take(
-    api: &Arc<Api>,
-    text: &str,
-    jobs: &mpsc::UnboundedSender<Command>,
-    hand: Hand,
-) -> Slot {
+async fn take(api: &Arc<Api>, text: &str, jobs: &mpsc::UnboundedSender<Job>, hand: Hand) -> Slot {
     if api.tick_failed() {
         return Slot::Ready(None);
     }
@@ -632,9 +643,11 @@ async fn take(
         Request::Send { command } if !is_edit(&command) => {
             Slot::Ready(json(&replied(send(api, command, hand).await)))
         }
-        Request::Send { command } => match jobs.send(command) {
-            Ok(()) => Slot::Working,
-            Err(_) => Slot::Ready(json(&Reply::Stopping)), // the worker ends only as the server stops
+        Request::Send { command } => queue(jobs, Job::Edit(command)),
+        Request::RetrySave => queue(jobs, Job::Save(show::Destination::Current)),
+        Request::SaveShowAs { path } => match show::Destination::try_from(path) {
+            Ok(target) => queue(jobs, Job::Save(target)),
+            Err(why) => Slot::Ready(json(&Reply::SaveFailed { why })),
         },
         Request::Stop => {
             api.stopping().await;
@@ -655,23 +668,28 @@ fn worker(
     api: Arc<Api>,
     hand: Hand,
 ) -> (
-    mpsc::UnboundedSender<Command>,
+    mpsc::UnboundedSender<Job>,
     mpsc::UnboundedReceiver<Option<String>>,
 ) {
-    let (jobs, mut todo) = mpsc::unbounded_channel::<Command>();
+    let (jobs, mut todo) = mpsc::unbounded_channel::<Job>();
     let (done, results) = mpsc::unbounded_channel();
     tokio::spawn(async move {
-        while let Some(command) = todo.recv().await {
+        while let Some(job) = todo.recv().await {
             if done.is_closed() {
                 return;
             }
             // Its own task: a panic in it answers `Failed`, and the next command runs.
             let job = tokio::spawn({
                 let api = Arc::clone(&api);
-                async move { send(&api, command, hand).await }
+                async move {
+                    match job {
+                        Job::Edit(command) => replied(send(&api, command, hand).await),
+                        Job::Save(target) => api.save(target).await,
+                    }
+                }
             });
             let reply = match job.await {
-                Ok(sent) => replied(sent),
+                Ok(reply) => reply,
                 Err(_) => failed(&api, "a command"),
             };
             let _ = done.send(json(&reply));
@@ -694,13 +712,15 @@ fn answer(
     match later {
         Later::Query => {
             let now = Arc::clone(&pictures.borrow());
-            picture(&now)
+            let show = *api.show.borrow();
+            picture(&now, show)
         }
         // The subscription starts as its picture goes out: no change comes before it.
         Later::Subscribe => {
             let now = Arc::clone(&pictures.borrow_and_update());
-            let reply = picture(&now);
-            *subscription = Some(Subscription::new(now));
+            let show = *api.show.borrow();
+            let reply = picture(&now, show);
+            *subscription = Some(Subscription::new(now, show));
             reply
         }
         Later::Search { text } => api.shelf.borrow().found(text.as_str()),
@@ -1032,6 +1052,21 @@ async fn edit(
 }
 
 impl Api {
+    async fn save(&self, destination: show::Destination) -> Reply<'static> {
+        let reply = {
+            let _front = self.sender.lock().await;
+            if !self.running() {
+                return Reply::Stopping;
+            }
+            self.saves.queue(destination)
+        };
+        match reply.await {
+            Ok(Ok(())) => Reply::Accepted,
+            Ok(Err(why)) => Reply::SaveFailed { why },
+            Err(_) => Reply::Failed,
+        }
+    }
+
     fn advance(&self, to: ServerLife) {
         self.life.send_if_modified(|life| {
             if *life >= to {
@@ -1120,7 +1155,7 @@ impl Api {
     }
 }
 
-fn picture(now: &Picture) -> Option<String> {
+fn picture(now: &Picture, show: ShowFile) -> Option<String> {
     let rows = now.health_rows();
     json(&Reply::Picture {
         state: now.snapshot.performance(),
@@ -1130,7 +1165,7 @@ fn picture(now: &Picture) -> Option<String> {
         patch: &now.patch.fixtures(),
         groups: &now.patch.groups(),
         looks: &now.looks,
-        show: now.show,
+        show,
         universes: now.snapshot.universes(),
         lights: &now.held,
     })
@@ -1139,6 +1174,7 @@ fn picture(now: &Picture) -> Option<String> {
 /// Each subscriber tracks frame deltas and health deliveries independently.
 struct Subscription {
     last: Arc<Picture>,
+    show: ShowFile,
     revision: u64,
     cursor: u64,
     pacing: HealthPacing,
@@ -1215,8 +1251,9 @@ impl HealthPacing {
 }
 
 impl Subscription {
-    fn new(picture: Arc<Picture>) -> Self {
+    fn new(picture: Arc<Picture>, show: ShowFile) -> Self {
         Self {
+            show,
             revision: picture.health.revision(),
             cursor: picture.health.end(),
             last: picture,
@@ -1253,17 +1290,18 @@ impl Subscription {
         })
     }
 
-    fn changed(&mut self, now: Arc<Picture>) -> Option<String> {
+    fn changed(&mut self, now: Arc<Picture>, show: ShowFile) -> Option<String> {
         let last = std::mem::replace(&mut self.last, now);
-        if last.snapshot.frame() == self.last.snapshot.frame() {
+        let previous = std::mem::replace(&mut self.show, show);
+        if last.snapshot.frame() == self.last.snapshot.frame() && previous == show {
             return None;
         }
-        changed(&last, &self.last)
+        changed(&last, &self.last, show)
     }
 }
 
 /// The channels and lights that differ from this connection's last frame.
-fn changed(last: &Picture, now: &Picture) -> Option<String> {
+fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
     let channels: Vec<ChannelLevel> = now.snapshot.channel_changes_since(&last.snapshot).collect();
     let lights = held_changes(&last.held, &now.held);
     let new = !Arc::ptr_eq(&last.patch, &now.patch);
@@ -1277,7 +1315,7 @@ fn changed(last: &Picture, now: &Picture) -> Option<String> {
         patch: fixtures.as_deref(),
         groups: groups.as_deref(),
         looks,
-        show: now.show,
+        show,
         channels: &channels,
         lights: &lights,
     })
@@ -1367,7 +1405,6 @@ mod tests {
             shelf: library::start(None),
             moments: taken,
             kept: VecDeque::from([Moment::of(&sender)]),
-            show: watch::channel(ShowFile::None).1,
         };
         // as `changing` does: each change, then its moment
         let mut change = |command| {
@@ -1430,19 +1467,50 @@ mod tests {
             assert_eq!([1, 2, 3].map(|at| picture.snapshot.sent(1, at)), bytes);
         }
         // Query: each picture as it is
-        let query: Value = serde_json::from_str(&picture(&a).unwrap()).unwrap();
+        let query: Value = serde_json::from_str(&picture(&a, ShowFile::None).unwrap()).unwrap();
         assert_eq!(query["Picture"]["looks"][0]["look"], 1);
         assert_eq!(query["Picture"]["state"]["plays"][play.slot()]["look"], 1);
         // Subscribe: A delivered, then B's change carries B's looks
-        let mut subscription = Subscription::new(Arc::new(a));
+        let mut subscription = Subscription::new(Arc::new(a), ShowFile::None);
         let changed: Value =
-            serde_json::from_str(&subscription.changed(Arc::new(b)).unwrap()).unwrap();
+            serde_json::from_str(&subscription.changed(Arc::new(b), ShowFile::None).unwrap())
+                .unwrap();
         let looks = &changed["Changed"]["looks"];
         assert_eq!(
             (looks[0]["look"].clone(), looks[1].clone()),
             (2.into(), Value::Null)
         );
         assert!(changed["Changed"]["state"]["plays"][play.slot()].is_null());
+    }
+
+    #[tokio::test]
+    async fn a_save_change_reaches_queries_and_subscribers_on_the_same_frame() {
+        let (_engine, _wakes, mut api, _front) = desk(1, &[], []);
+        let (state, shown) = watch::channel(ShowFile::NotSaved);
+        Arc::get_mut(&mut api).unwrap().show = shown;
+        let mut pictures = api.pictures.clone();
+        let mut subscription = None;
+        let answer_json =
+            |text: Option<String>| serde_json::from_str::<Value>(&text.unwrap()).unwrap();
+        let first = answer_json(answer(
+            &api,
+            Later::Subscribe,
+            &mut pictures,
+            &mut subscription,
+        ));
+        assert_eq!(first["Picture"]["show"], "NotSaved");
+        let frame = first["Picture"]["state"]["frame"].clone();
+
+        state.send_replace(ShowFile::Kept);
+        let query = answer_json(answer(&api, Later::Query, &mut pictures, &mut subscription));
+        assert_eq!(query["Picture"]["show"], "Kept");
+        let mut sub = subscription.unwrap();
+        let now = Arc::clone(&pictures.borrow());
+        let delta = answer_json(sub.changed(now.clone(), *api.show.borrow()));
+        assert_eq!(delta["Changed"]["show"], "Kept");
+        assert_eq!(delta["Changed"]["state"]["frame"], frame);
+        assert_eq!(delta["Changed"]["channels"], serde_json::json!([]));
+        assert!(sub.changed(now, *api.show.borrow()).is_none());
     }
 
     #[test]
@@ -1466,7 +1534,6 @@ mod tests {
             Instant::now(),
             &Moment::of(&sender),
             &library::start(None),
-            &watch::channel(ShowFile::None).1,
             health::View::default(),
         );
         sender.send(Command::RemoveLook { look: 1 }).unwrap();
@@ -1474,7 +1541,8 @@ mod tests {
             plan.upgrade().is_none(),
             "readback still owns the compiled plan"
         );
-        let reply: Value = serde_json::from_str(&picture(&delivered).unwrap()).unwrap();
+        let reply: Value =
+            serde_json::from_str(&picture(&delivered, ShowFile::None).unwrap()).unwrap();
         assert_eq!(reply["Picture"]["looks"][0]["look"], 1);
     }
 
@@ -1509,7 +1577,6 @@ mod tests {
                 shelf: library::start(None),
                 moments: taken,
                 kept: VecDeque::from([Moment::of(&sender)]),
-                show: watch::channel(ShowFile::None).1,
             };
             // as `changing` does: each change, then its moment
             let mut change = |command| {
@@ -1694,7 +1761,7 @@ mod tests {
     /// the returned front and passes a snapshot only when it says so ([`pass`]).
     fn stalled(engine: &mut Engine, sender: Sender) -> (Arc<Api>, Front) {
         let shelf = library::start(None);
-        let show = watch::channel(ShowFile::None).1;
+        let (state, show) = watch::channel(ShowFile::None);
         let first = Moment::of(&sender);
         let saved = show::Kept::of(&sender);
         let picture = Picture::of(
@@ -1702,11 +1769,12 @@ mod tests {
             Instant::now(),
             &first,
             &shelf,
-            &show,
             health::View::default(),
         );
         let (moments, taken) = mpsc::unbounded_channel();
         let (history, spare) = history();
+        let (patch, changes) = watch::channel(saved.clone());
+        let (saves, _keeper) = show::keep(None, saved, changes, state, watch::channel(false).1);
         let api = Api {
             origins: Vec::new(),
             sender: Mutex::new(Publisher {
@@ -1717,7 +1785,9 @@ mod tests {
             history,
             spare,
             moments,
-            patch: watch::channel(saved).0,
+            patch,
+            saves,
+            show,
             tick: engine.tick_status(),
             life: watch::channel(ServerLife::Running).0,
             connections: watch::channel(()).0,
@@ -1728,7 +1798,6 @@ mod tests {
             shelf,
             moments: taken,
             kept: VecDeque::from([first]),
-            show,
         };
         (Arc::new(api), front)
     }
@@ -2188,7 +2257,7 @@ mod tests {
             (
                 serde_json::json!({"Send": {"command": {"RemoveGroup": {"name": "front"}}}}),
                 None,
-                Some(edit),
+                Some(Job::Edit(edit)),
             ),
         ];
         for (request, now, job) in cases {

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decode, merge, outputLine, outputLines, receive } from "./picture.ts";
+import { decode, nativeShowPath, merge, outputLine, outputLines, receive, saveError, showTrouble } from "./picture.ts";
 
 const state = (frame) => ({ frame, priority: "RealTime", blackout: false, blackout_hold: { latched: false, holders: 0 }, plays: [], outputs: [] });
 const read = { Read: { read: 10, failed: 1 } };
 const none = { outputs: [null, null] };
 const ddp = { outputs: [{ Kind: { kind: { Ddp: { address: "127.0.0.1:4048", color: "Rgb" } } } }, null] };
 const saved = [{ look: 2, name: "Amber", step: { values: { colour: null } } }];
-const picture = { looks: saved, state: state(1), project: none, library: "Reading", universes: [[0, 0, 0], [0, 0, 0]] };
+const picture = { show: "Kept", looks: saved, state: state(1), project: none, library: "Reading", universes: [[0, 0, 0], [0, 0, 0]] };
 
 // [picture before, reply, picture after]
 const table = [
@@ -19,11 +19,11 @@ const table = [
   [picture, { Found: { fixtures: [] } }, picture],
   [picture, { Fixture: { maker: "Generic", model: "Generic RGB", kind: "ColorChanger", modes: [] } }, picture],
   [picture, { Failures: { failures: [] } }, picture],
-  [undefined, { Changed: { state: state(2), project: none, library: read, channels: [] } }, undefined],
+  [undefined, { Changed: { state: state(2), project: none, library: read, show: "NotSaved", channels: [] } }, undefined],
   [
     picture,
-    { Changed: { state: state(2), project: ddp, library: read, channels: [] } },
-    { looks: saved, state: state(2), project: ddp, library: read, universes: picture.universes },
+    { Changed: { state: state(2), project: ddp, library: read, show: "NotSaved", channels: [] } },
+    { looks: saved, state: state(2), project: ddp, library: read, show: "NotSaved", universes: picture.universes },
   ],
   [
     picture,
@@ -32,10 +32,11 @@ const table = [
         state: state(3),
         project: none,
         library: "Reading",
+        show: "None",
         channels: [{ universe: 2, address: 3, value: 9 }],
       },
     },
-    { looks: saved, state: state(3), project: none, library: "Reading", universes: [[0, 0, 0], [0, 0, 9]] },
+    { looks: saved, state: state(3), project: none, library: "Reading", show: "None", universes: [[0, 0, 0], [0, 0, 9]] },
   ],
 ];
 for (const [before, reply, after] of table) {
@@ -45,7 +46,7 @@ for (const [before, reply, after] of table) {
 // A null delta means the library of looks did not change. Removing its last look sends [].
 for (const [change, expected] of [[null, saved], [[], []], [[{ ...saved[0], name: "Blue" }], [{ ...saved[0], name: "Blue" }]]]) {
   test(`saved looks after delta ${JSON.stringify(change)}`, () => {
-    const next = receive(picture, { Changed: { state: state(2), project: none, library: read, channels: [], looks: change } });
+    const next = receive(picture, { Changed: { state: state(2), project: none, library: read, show: "NotSaved", channels: [], looks: change } });
     assert.deepEqual(next.looks, expected);
     if (change === null) assert.equal(next.looks, saved);
   });
@@ -68,9 +69,12 @@ for (const [channels, expected] of merges) {
 
 // A reply as text, whether this UI can read it. serde's externally tagged JSON: a unit variant is a string,
 // any other an object of exactly one key. Picture and Changed carry a state with outputs, a project and a library.
-const parts = { looks: [], state: state(1), project: { outputs: [] }, library: "Reading" };
+const parts = { show: "Kept", looks: [], state: state(1), project: { outputs: [] }, library: "Reading" };
 const chan = { universe: 1, address: 2, value: 3 };
 const texts = [
+  [JSON.stringify({ SaveFailed: { why: "AlreadyExists" } }), true],
+  [JSON.stringify({ SaveFailed: { why: "Unexpected" } }), false],
+  [JSON.stringify({ SaveFailed: null }), false],
   [JSON.stringify({ Started: { play: { slot: 1, generation: 9 } } }), true],
   [JSON.stringify({ Started: { play: { slot: 1 } } }), false],
   [JSON.stringify({ Picture: { ...parts, universes: [], looks: saved } }), true],
@@ -104,6 +108,67 @@ const texts = [
 ];
 for (const [text, readable] of texts) {
   test(`decode ${text}: ${readable ? "read" : "unreadable"}`, () => assert.equal(decode(text) !== undefined, readable));
+}
+
+// Hand-worked rows from the show-file state table in plans/399.md.
+const unopened = [
+  ["CannotRead", "The engine could not read the show file."],
+  [{ Broken: { line: 4, column: 17 } }, "The show file has an error at line 4, column 17."],
+  [{ Newer: { version: 99 } }, "This show uses a newer file format (version 99)."],
+  [{ Older: { version: 3 } }, "This show uses an older file format (version 3)."],
+  [{ Taken: { fixture: 12 } }, "Fixture 12 repeats a fixture or light number."],
+  [{ LookTaken: { look: 7 } }, "More than one look uses number 7."],
+  [{ Refused: { reason: "NoSuchMode" } }, "The engine could not apply the settings in this show."],
+  [{ Refused: { reason: { LookInUse: { look: 7 } } } }, "The engine could not apply the settings in this show."],
+  [{ TooBig: { most: 67_108_864 } }, "The show file exceeds the size limit of 67,108,864 bytes."],
+];
+const saves = [
+  ["Kept", undefined],
+  ["None", "No show file chosen. Changes are unsaved."],
+  ["NotSaved", "Changes are unsaved."],
+  ...unopened.map(([why, message]) => [{ LeftAlone: { why } }, `${message} Changes are unsaved.`]),
+];
+for (const [show, trouble] of saves) {
+  test(`both subscription messages carry the show file state ${JSON.stringify(show)}`, () => {
+    const full = decode(JSON.stringify({ Picture: { ...picture, show } }));
+    const delta = decode(JSON.stringify({ Changed: { ...parts, show, looks: null, channels: [] } }));
+    assert.deepEqual(receive(undefined, full).show, show);
+    assert.deepEqual(receive(picture, delta).show, show);
+    assert.equal(showTrouble(show), trouble);
+  });
+}
+const badReasons = [
+  null, "", "Missing", {}, [], { CannotRead: {} }, { Other: {} },
+  { Broken: null }, { Broken: { line: 3 } }, { Broken: { line: "3", column: 6 } },
+  { Broken: { line: 3, column: -1 } }, { Newer: { version: 1.25 } }, { Older: { version: 2 ** 32 } },
+  { Taken: { fixture: 65_536 } }, { LookTaken: { look: -1 } }, { TooBig: { most: Number.MAX_SAFE_INTEGER + 1 } },
+  { Refused: {} }, { Refused: { reason: null } }, { Refused: { reason: "" } },
+  { Refused: { reason: { LookInUse: 1 } } }, { Refused: { reason: { Foo: {}, Bar: {} } } },
+  { Newer: { version: 99 }, Older: { version: 1 } },
+];
+for (const show of [
+  undefined, null, "Saved", {}, { LeftAlone: null }, { LeftAlone: {} },
+  { LeftAlone: { why: "CannotRead" }, Kept: {} },
+  ...badReasons.map((why) => ({ LeftAlone: { why } })),
+]) {
+  test(`refuses a picture or change with an unreadable show state ${JSON.stringify(show)}`, () => {
+    assert.equal(decode(JSON.stringify({ Picture: { ...picture, show } })), undefined);
+    assert.equal(decode(JSON.stringify({ Changed: { ...parts, show, looks: null, channels: [] } })), undefined);
+  });
+}
+
+const saveReplies = [
+  ["Accepted", undefined],
+  [{ SaveFailed: { why: "ChooseFile" } }, "Choose a new show file with Save as."],
+  [{ SaveFailed: { why: "InvalidPath" } }, "Enter a full path ending in .bossylights."],
+  [{ SaveFailed: { why: "AlreadyExists" } }, "A file already exists there. Choose a new name."],
+  [{ SaveFailed: { why: "CannotWrite" } }, "Could not write the show. Choose a writable folder or check the disk space."],
+  ["Stopping", "The engine is stopping."],
+  ["Failed", "Save failed. Try again."],
+  [undefined, "The engine disconnected before confirming the save."],
+];
+for (const [reply, message] of saveReplies) {
+  test(`saving feedback for ${JSON.stringify(reply)}`, () => assert.equal(saveError(reply), message));
 }
 
 // An output in plain words: where it sends, its state, and the rate while it runs. Written by hand (owner, #266).
@@ -141,3 +206,12 @@ test("output lines: one per output the engine runs, in order", () => {
   const shown = { ...picture, state: { ...picture.state, outputs: [output("Running"), null, output("NotFound")] }, project: { outputs: [usb(1), null, ddpTo("10.0.0.5:4048")] } };
   assert.deepEqual(outputLines(shown, "now"), ["DMX USB Pro, running, 44 a second", "DDP to 10.0.0.5:4048, not found"]);
 });
+
+
+for (const [picked, file] of [
+  ["/home/operator/Friday", "/home/operator/Friday.bossylights"],
+  ["/home/operator/Friday.bossylights", "/home/operator/Friday.bossylights"],
+  ["/folder.with.dots/Friday", "/folder.with.dots/Friday.bossylights"],
+  ["/home/operator/old.json", "/home/operator/old.json"],
+  ["C:\\Shows\\Friday", "C:\\Shows\\Friday.bossylights"],
+]) test(`new show picked as ${picked}`, () => assert.equal(nativeShowPath(picked), file));

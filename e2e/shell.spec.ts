@@ -3,6 +3,9 @@
 import { expect, test } from "@playwright/test";
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { createSocket } from "node:dgram";
+import { mkdir, mkdtemp, readFile, rm, rmdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Command, OutputKind } from "../ui/src/engine-api.ts";
@@ -91,6 +94,65 @@ test.afterEach(async () => {
   const limit = test.info().timeout;
   expect(inTest, "the test's waits added up fit in its own limit").toBeLessThanOrEqual(limit);
   expect(waited, "afterEach's waits added up fit in the test's limit").toBeLessThanOrEqual(limit);
+});
+
+test("save trouble and recovery follow the running show in both windows", async ({ page, context }) => {
+  test.setTimeout(90_000); // Includes both process-cleanup waits in afterEach.
+  const folder = await mkdtemp(join(tmpdir(), "bossylights-save-"));
+  const original = join(folder, "First.bossylights");
+  const copy = join(folder, "Second.bossylights");
+  const udp = createSocket("udp4");
+  let levels: number[] = [];
+  udp.on("message", (packet) => { levels = [...packet.subarray(10, 13)]; }); // RGB strip after the DDP header.
+  await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+  const engine = spawn(programs["bossylights-engine"], ["--listen", ADDRESS, "--show", original]);
+  started.add(engine);
+  try {
+    await expect.poll(health, wait("the show engine listens")).toBe(200);
+    const other = await context.newPage();
+    const url = `/?engine=ws://${ADDRESS}/api`;
+    await Promise.all([page.goto(url), other.goto(url)]);
+    const show = page.getByRole("region", { name: "Show file" });
+    const observer = other.getByRole("region", { name: "Show file" });
+    await expect(show.getByRole("button", { name: "Save as…" })).toBeEnabled();
+
+    const patch = (name: string, address: number) => send(ADDRESS, { PatchStrip: {
+      name, pixels: 1, color: "Rgb", at: { universe: 1, address },
+    } });
+    const output: OutputKind = { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } };
+    expect(await send(ADDRESS, { SetOutput: { output: 1, kind: output, universes: { first: 1, count: 1 }, rate: "30" } })).toBe("Accepted");
+    const drive = async (value: number) => {
+      expect(await send(ADDRESS, { SetChannel: { channel: { universe: 1, address: 1 }, value } })).toBe("Accepted");
+      await expect.poll(() => levels).toEqual([value, 0, 0]);
+    };
+    await mkdir(`${original}.saving`);
+    expect(await patch("First strip", 1)).toEqual({ Patched: { fixture: 1 } });
+    await expect(show).toContainText("Changes are unsaved");
+    await expect(observer).toContainText("Changes are unsaved");
+    await drive(71);
+
+    await rmdir(`${original}.saving`);
+    await show.getByRole("button", { name: "Retry save" }).click();
+    await expect(observer).toContainText("Autosave on");
+    expect(await readFile(original, "utf8")).toContain("First strip");
+
+    await mkdir(`${original}.saving`);
+    expect(await patch("Second strip", 4)).toEqual({ Patched: { fixture: 2 } });
+    await expect(show).toContainText("Changes are unsaved");
+    await show.getByRole("button", { name: "Save as…" }).click();
+    await show.getByRole("textbox", { name: "New file on the engine" }).fill(copy);
+    await show.getByRole("button", { name: "Save here" }).click();
+    await expect(observer).toContainText("Autosave on");
+    expect(await readFile(copy, "utf8")).toContain("Second strip");
+    expect(await patch("Third strip", 7)).toEqual({ Patched: { fixture: 3 } });
+    await expect.poll(() => readFile(copy, "utf8")).toContain("Third strip");
+    expect(await readFile(original, "utf8")).not.toContain("Second strip");
+    await drive(92);
+  } finally {
+    await kill(engine);
+    udp.close();
+    await rm(folder, { recursive: true, force: true });
+  }
 });
 
 test("kill the shell: the engine keeps sending, a new shell adopts it and the frame count goes on", async () => {
