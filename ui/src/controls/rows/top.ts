@@ -179,10 +179,10 @@ export const TOP: Control[] = [
     kit: "Button.action",
     kind: "play",
     does: "Every light goes dark. The only way to go dark",
-    sends: ["Blackout"],
+    sends: ["Blackout", "SetBlackoutLatch"],
     gestures: {
-      press: "Dark on the way down. A short press latches: dark until the next press. On a latched Blackout the lights are back when a short press comes up. Fires on the way down",
-      hold: "Down for more than 350 ms it was a hold: the lights are back when the finger lifts. A long hold on a latched Blackout changes nothing",
+      press: "Dark on the way down. A short press latches: dark until the next press. Lifting a press on a latched Blackout clears the latch. A cancelled press keeps the previous latch. Fires on the way down",
+      hold: "At 350 ms or longer, lifting releases the hold. Another held input keeps the lights dark",
       "double press": "Two presses: dark, then back",
       drag: "Nothing. Sliding off does not take it back: lifting anywhere ends the press",
       keyboard: "Space, outside a text field: dark while it is down. On the button, Enter latches",

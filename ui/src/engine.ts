@@ -3,12 +3,16 @@
 // engine reported is kept by picture.ts.
 import { createSignal, type Accessor } from "solid-js";
 import { pickEngine, start, transition, versionEvent, type Address, type Connection, type ConnectionEvent, type Effect } from "./connection";
-import { API_VERSION, type Request } from "./engine-api";
+import { API_VERSION, type Command, type Reply, type Request } from "./engine-api";
 import { decode, receive, type Picture } from "./picture";
 
 export interface Engine {
   picture: Accessor<Picture | undefined>;
   connection: Accessor<Connection>;
+  /** The current socket delivered its first full picture. */
+  ready: Accessor<boolean>;
+  /** Replies follow command order. A lost connection retires its requests with undefined. */
+  command: (command: Command) => Promise<Reply | undefined>;
   close: () => void;
 }
 
@@ -23,12 +27,27 @@ export function engineAddress(): Address {
 export function connectEngine(address: Address): Engine {
   const [first, startEffects] = start(address);
   const [picture, setPicture] = createSignal<Picture>();
+  const [ready, setReady] = createSignal(false);
+  const pending: ((reply: Reply | undefined) => void)[] = [];
   const [connection, setConnection] = createSignal<Connection>(first);
   let socket: WebSocket | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
 
   const request = (message: Request) => {
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+  };
+
+  const command = (command: Command): Promise<Reply | undefined> => {
+    if (!ready() || socket?.readyState !== WebSocket.OPEN) return Promise.resolve(undefined);
+    return new Promise((resolve) => {
+      pending.push(resolve);
+      request({ Send: { command } });
+    });
+  };
+
+  const disconnected = () => {
+    setReady(false);
+    for (const answer of pending.splice(0)) answer(undefined);
   };
 
   const send = (event: ConnectionEvent) => {
@@ -56,11 +75,19 @@ export function connectEngine(address: Address): Engine {
           send("opened");
           request("Subscribe");
         };
-        opened.onclose = () => send("lost");
+        opened.onclose = () => {
+          disconnected();
+          send("lost");
+        };
         opened.onmessage = (message: MessageEvent<string>) => {
           const reply = decode(message.data);
           if (reply === undefined) send("garbled");
-          else setPicture((before) => receive(before, reply));
+          else if (typeof reply === "object" && ("Picture" in reply || "Changed" in reply)) {
+            setPicture((before) => receive(before, reply));
+            if ("Picture" in reply) setReady(true);
+          } else if (!(typeof reply === "object" && "Health" in reply)) {
+            pending.shift()?.(reply);
+          }
         };
         return;
       }
@@ -68,6 +95,7 @@ export function connectEngine(address: Address): Engine {
         retry = setTimeout(() => send("retry"), RETRY_MS);
         return;
       case "shut":
+        disconnected();
         clearTimeout(retry);
         if (socket !== undefined) {
           socket.onopen = socket.onclose = socket.onmessage = null;
@@ -79,5 +107,5 @@ export function connectEngine(address: Address): Engine {
   };
 
   startEffects.forEach(perform);
-  return { picture, connection, close: () => send("close") };
+  return { picture, connection, ready, command, close: () => send("close") };
 }

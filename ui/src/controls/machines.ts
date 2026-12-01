@@ -4,14 +4,14 @@
 import type { CommandName } from "./commands.ts";
 
 /** Where a pair of state and event leads, and what is sent on the way. */
-export interface Step<S extends string> {
+export interface Step<S extends string, C extends CommandName = CommandName> {
   to: S;
-  sends?: readonly CommandName[];
+  sends?: readonly C[];
   /** What happens, when the new state alone does not say it. */
   note?: string;
 }
 
-export interface Machine<S extends string, E extends string> {
+export interface Machine<S extends string, E extends string, T extends Step<S> = Step<S>> {
   title: string;
   start: S;
   /** Every state, with what it means on screen. */
@@ -19,7 +19,7 @@ export interface Machine<S extends string, E extends string> {
   /** Every event, with what causes it. */
   events: Record<E, string>;
   /** Every pair. A pair that changes nothing leads to its own state. */
-  table: Record<S, Record<E, Step<S>>>;
+  table: Record<S, Record<E, T>>;
 }
 
 /** The one transition function of every machine: state and event in, new state and commands out. */
@@ -39,21 +39,28 @@ export function walk<S extends string, E extends string>(machine: Machine<S, E>,
   return { states, sent };
 }
 
-const stay = <S extends string>(to: S): Step<S> => ({ to });
-const go = <S extends string>(to: S, sends: readonly CommandName[] = [], note?: string): Step<S> =>
+const stay = <S extends string>(to: S): Step<S, never> => ({ to });
+const go = <S extends string, C extends CommandName = never>(to: S, sends: readonly C[] = [], note?: string): Step<S, C> =>
   note === undefined ? { to, sends } : { to, sends, note };
 
 // ---- a look pad
 
 type PadState = "off" | "flash" | "on" | "onDown" | "kept";
-type PadEvent = "down" | "upShort" | "upLong" | "release";
+export type PressEvent = "down" | "upShort" | "upLong" | "cancel";
+type PadEvent = PressEvent | "release";
+type PadCommand = "StartLook" | "EndFlash" | "StopLook";
+
+/** The pointer's measured time decides whether the press was a flash. */
+export function pressUp(heldMs: number): "upShort" | "upLong" {
+  return heldMs < 350 ? "upShort" : "upLong";
+}
 
 /**
  * A look pad on the Console. It fires on finger down, so it feels instant: a short press latches,
  * a long hold was a flash. Who else runs the look (show, autopilot) is the engine's report and
  * changes the pad's colour, not this machine: for the hand, a pad run by others is `off`.
  */
-export const pad: Machine<PadState, PadEvent> = {
+export const pad: Machine<PadState, PadEvent, Step<PadState, PadCommand>> = {
   title: "Look pad",
   start: "off",
   states: {
@@ -65,28 +72,39 @@ export const pad: Machine<PadState, PadEvent> = {
   },
   events: {
     down: "finger, mouse or mapped pad goes down",
-    upShort: "it comes up within 350 ms",
-    upLong: "it comes up later, or the pointer is lost",
+    upShort: "it comes up before 350 ms",
+    upLong: "it comes up after 350 ms or more",
+    cancel: "the pointer or its capture is lost",
     release: "Release for this look, or Release all",
   },
   table: {
-    off: { down: go("flash", ["StartLook"]), upShort: stay("off"), upLong: stay("off"), release: stay("off") },
+    off: { down: go("flash", ["StartLook"]), upShort: stay("off"), upLong: stay("off"), cancel: stay("off"), release: stay("off") },
     flash: {
       down: stay("flash"),
       upShort: go("on", [], "it was a press: the look stays on"),
       upLong: go("off", ["EndFlash"], "it was a flash: nothing stays held"),
+      cancel: go("off", ["EndFlash"]),
       release: go("off", [], "released under the finger: lifting it does nothing more"),
     },
-    on: { down: stay("onDown"), upShort: stay("on"), upLong: stay("on"), release: go("off") },
+    on: { down: stay("onDown"), upShort: stay("on"), upLong: stay("on"), cancel: stay("on"), release: go("off") },
     onDown: {
       down: stay("onDown"),
       upShort: go("kept", ["StopLook"], "pad off. With 'manual control ends when the pad stops' it goes to off"),
-      upLong: go("on", [], "a long hold on a running pad changes nothing"),
+      upLong: go("kept", ["StopLook"], "the engine decides whether to keep what the pad touched"),
+      cancel: stay("on"),
       release: go("off"),
     },
-    kept: { down: go("flash", ["StartLook"]), upShort: stay("kept"), upLong: stay("kept"), release: go("off") },
+    kept: { down: go("flash", ["StartLook"]), upShort: stay("kept"), upLong: stay("kept"), cancel: stay("kept"), release: go("off") },
   },
 };
+
+/** Only the press belongs to the window. On down, the engine picture says whether a manual play already exists. */
+export type PadGesture = "idle" | "starting" | "stopping";
+export function padGesture(gesture: PadGesture, event: PressEvent, running: boolean): { state: PadGesture; command: PadCommand | undefined } {
+  const from = gesture === "starting" ? "flash" : gesture === "stopping" ? "onDown" : running ? "on" : "off";
+  const next = pad.table[from][event];
+  return { state: next.to === "flash" ? "starting" : next.to === "onDown" ? "stopping" : "idle", command: next.sends?.[0] };
+}
 
 // ---- Play on lights
 
@@ -104,66 +122,74 @@ export const playPad: Machine<PlayState, PadEvent> = {
   },
   events: pad.events,
   table: {
-    off: { down: go("flash", ["StartLook"]), upShort: stay("off"), upLong: stay("off"), release: stay("off") },
-    flash: { down: stay("flash"), upShort: go("on"), upLong: go("off", ["EndFlash"]), release: go("off") },
-    on: { down: stay("onDown"), upShort: stay("on"), upLong: stay("on"), release: go("off") },
-    onDown: { down: stay("onDown"), upShort: go("off", ["EndFlash"], "it gives back what it touched"), upLong: stay("on"), release: go("off") },
+    off: { down: go("flash", ["StartLook"]), upShort: stay("off"), upLong: stay("off"), cancel: stay("off"), release: stay("off") },
+    flash: { down: stay("flash"), upShort: go("on"), upLong: go("off", ["EndFlash"]), cancel: go("off", ["EndFlash"]), release: go("off") },
+    on: { down: stay("onDown"), upShort: stay("on"), upLong: stay("on"), cancel: stay("on"), release: go("off") },
+    onDown: { down: stay("onDown"), upShort: go("off", ["EndFlash"], "it gives back what it touched"), upLong: go("off", ["EndFlash"]), cancel: stay("on"), release: go("off") },
   },
 };
 
 // ---- Blackout
 
-type BlackoutState = "off" | "flash" | "latched" | "latchedDown" | "held";
-type BlackoutEvent = "down" | "upShort" | "upLong" | "spaceDown" | "spaceUp";
+/** Local input sources only. A pointer remembers the latch the engine reported when the press began. */
+export type BlackoutGesture = "idle" | "space" | "pointer" | "unlatching" | "both" | "bothUnlatching";
+type BlackoutEvent = PressEvent | "spaceDown" | "spaceUp";
+type BlackoutInput = BlackoutEvent | "downLatched";
+type BlackoutCommand = { Blackout: { on: boolean } } | { SetBlackoutLatch: { on: boolean } };
+interface BlackoutStep extends Step<BlackoutGesture> {
+  commands: readonly BlackoutCommand[];
+}
 
-/**
- * Blackout, in the grammar of the pad (owner's decision 30): dark on the way down, a short press latches,
- * a long hold was dark only while held. Space is always a hold. Leaving the window counts as Space up.
- * With the button and Space down at once, the button decides.
- */
-export const blackout: Machine<BlackoutState, BlackoutEvent> = {
+const hold: BlackoutCommand = { Blackout: { on: true } };
+const letGo: BlackoutCommand = { Blackout: { on: false } };
+const latch: BlackoutCommand = { SetBlackoutLatch: { on: true } };
+const unlatch: BlackoutCommand = { SetBlackoutLatch: { on: false } };
+
+function blackoutTo(to: BlackoutGesture, ...commands: BlackoutCommand[]): BlackoutStep {
+  return { to, commands, sends: commands.map((c) => "Blackout" in c ? "Blackout" : "SetBlackoutLatch") };
+}
+
+/** Repeated downs and unmatched ups leave the inputs as they were. */
+function blackoutRow(state: BlackoutGesture, changes: Partial<Record<BlackoutInput, BlackoutStep>>): Record<BlackoutInput, BlackoutStep> {
+  const same = blackoutTo(state);
+  return { down: same, downLatched: same, upShort: same, upLong: same, cancel: same, spaceDown: same, spaceUp: same, ...changes };
+}
+
+export const blackout: Machine<BlackoutGesture, BlackoutInput, BlackoutStep> = {
   title: "Blackout",
-  start: "off",
+  start: "idle",
   states: {
-    off: "Lights follow the app. Red outline, 'Blackout'",
-    flash: "Finger down on the button: dark. Red fill, 'Blackout on'",
-    latched: "Dark until the next press. Red fill, 'Blackout on'",
-    latchedDown: "Finger down on a latched Blackout: nothing changes yet",
-    held: "Dark while Space is down. Red fill, 'Blackout on'",
+    idle: "No input held here. The engine may still report a latch or a hold from another window",
+    space: "Space held",
+    pointer: "Pointer held, pressed while the latch was off",
+    unlatching: "Pointer held, pressed while the latch was on",
+    both: "Space and pointer held, pointer pressed while the latch was off",
+    bothUnlatching: "Space and pointer held, pointer pressed while the latch was on",
   },
   events: {
-    down: "finger, mouse or mapped control goes down on Blackout",
-    upShort: "it comes up within 350 ms",
-    upLong: "it comes up later, or the pointer is lost",
-    spaceDown: "Space goes down, outside a text field",
-    spaceUp: "Space comes up, or the window loses the keyboard",
+    down: "pointer down while the engine reports the latch off",
+    downLatched: "pointer down while the engine reports the latch on",
+    upShort: "pointer up before 350 ms",
+    upLong: "pointer up after 350 ms or more",
+    cancel: "pointer cancelled or capture lost",
+    spaceDown: "Space down, outside a text field",
+    spaceUp: "Space up, or the window loses focus or is hidden",
   },
   table: {
-    off: { down: go("flash", ["Blackout"]), upShort: stay("off"), upLong: stay("off"), spaceDown: go("held", ["Blackout"]), spaceUp: stay("off") },
-    flash: {
-      down: stay("flash"),
-      upShort: go("latched", [], "it was a press: it stays dark"),
-      upLong: go("off", ["Blackout"], "it was a hold: the lights are back"),
-      spaceDown: stay("flash"),
-      spaceUp: stay("flash"),
-    },
-    latched: { down: stay("latchedDown"), upShort: stay("latched"), upLong: stay("latched"), spaceDown: stay("latched"), spaceUp: stay("latched") },
-    latchedDown: {
-      down: stay("latchedDown"),
-      upShort: go("off", ["Blackout"], "pressed again: the lights are back"),
-      upLong: go("latched", [], "a long hold on a latched Blackout changes nothing"),
-      spaceDown: stay("latchedDown"),
-      spaceUp: stay("latchedDown"),
-    },
-    held: {
-      down: go("flash", [], "already dark: the button takes over from Space"),
-      upShort: stay("held"),
-      upLong: stay("held"),
-      spaceDown: stay("held"),
-      spaceUp: go("off", ["Blackout"]),
-    },
+    idle: blackoutRow("idle", { down: blackoutTo("pointer", hold), downLatched: blackoutTo("unlatching", hold), spaceDown: blackoutTo("space", hold) }),
+    space: blackoutRow("space", { down: blackoutTo("both"), downLatched: blackoutTo("bothUnlatching"), spaceUp: blackoutTo("idle", letGo) }),
+    pointer: blackoutRow("pointer", { upShort: blackoutTo("idle", latch, letGo), upLong: blackoutTo("idle", letGo), cancel: blackoutTo("idle", letGo), spaceDown: blackoutTo("both") }),
+    unlatching: blackoutRow("unlatching", { upShort: blackoutTo("idle", unlatch, letGo), upLong: blackoutTo("idle", unlatch, letGo), cancel: blackoutTo("idle", letGo), spaceDown: blackoutTo("bothUnlatching") }),
+    both: blackoutRow("both", { upShort: blackoutTo("space", latch), upLong: blackoutTo("space"), cancel: blackoutTo("space"), spaceUp: blackoutTo("pointer") }),
+    bothUnlatching: blackoutRow("bothUnlatching", { upShort: blackoutTo("space", unlatch), upLong: blackoutTo("space", unlatch), cancel: blackoutTo("space"), spaceUp: blackoutTo("unlatching") }),
   },
 };
+
+/** Apply the latch change before releasing the temporary hold, so a tap has no intervening bright frame. */
+export function blackoutGesture(state: BlackoutGesture, event: BlackoutEvent, latched: boolean): { state: BlackoutGesture; commands: readonly BlackoutCommand[] } {
+  const next = blackout.table[state][event === "down" && latched ? "downLatched" : event];
+  return { state: next.to, commands: next.commands };
+}
 
 // ---- the tempo: the picked feed, or the hand
 

@@ -207,7 +207,7 @@ export const LOOKS: Control[] = [
     sends: ["StartLook", "EndFlash"],
     gestures: {
       press: "Starts the look, on the way down. Pressed again: it stops and gives back what it touched",
-      hold: "Down for more than 350 ms it was a flash: the look ends when the finger lifts",
+      hold: "At 350 ms or longer, lifting ends the look. Cancelling ends only a new flash",
       "double press": "Two presses: on, then off",
       drag: "Nothing. Lifting anywhere ends the press",
       keyboard: "Tab to it, Enter is a short press",

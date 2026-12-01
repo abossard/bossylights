@@ -223,7 +223,7 @@ export const CONSOLE: Control[] = [
     sends: ["StartLook", "StopLook", "EndFlash"],
     gestures: {
       press: "Starts its look by hand, on the way down. On a running pad: switches it off, and what it touched stays held until Release",
-      hold: "Down for more than 350 ms it was a flash: the look ends when the finger lifts and nothing stays held",
+      hold: "At 350 ms or longer a new flash ends. A running pad stops with its usual hold rule. A cancelled press ends only a new flash",
       "double press": "Two presses: on, then off and still held",
       drag: "Nothing. Sliding off does not take it back: lifting anywhere ends the press",
       keyboard: "Tab to it, Enter is a short press. There is no flash from the keyboard",

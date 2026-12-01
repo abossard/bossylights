@@ -20,6 +20,23 @@ body {
 
 main {
   text-align: center;
+  max-width: min(64rem, calc(100vw - 2rem));
+  padding-block: 1rem;
+}
+
+.pads {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-2);
+}
+
+.pads:not(:empty) {
+  margin-top: var(--sp-4);
+}
+
+.playback.is-dark .k-pad-field {
+  opacity: 0.45;
 }
 
 .status {
@@ -38,6 +55,12 @@ main {
 .status[data-status="unreadable reply"],
 .status[data-status="no address"] {
   color: var(--danger);
+}
+
+.refusal {
+  margin: var(--sp-2) 0 0;
+  color: var(--danger);
+  font-size: var(--text-sm);
 }
 
 .label {

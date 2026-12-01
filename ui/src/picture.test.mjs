@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decode, merge, outputLine, outputLines, receive } from "./picture.ts";
 
-const state = (frame) => ({ frame, priority: "RealTime", blackout: false });
+const state = (frame) => ({ frame, priority: "RealTime", blackout: false, blackout_hold: { latched: false, holders: 0 }, plays: [], outputs: [] });
 const read = { Read: { read: 10, failed: 1 } };
 const none = { outputs: [null, null] };
 const ddp = { outputs: [{ Kind: { kind: { Ddp: { address: "127.0.0.1:4048", color: "Rgb" } } } }, null] };
-const picture = { state: state(1), project: none, library: "Reading", universes: [[0, 0, 0], [0, 0, 0]] };
+const saved = [{ look: 2, name: "Amber", step: { values: { colour: null } } }];
+const picture = { looks: saved, state: state(1), project: none, library: "Reading", universes: [[0, 0, 0], [0, 0, 0]] };
 
 // [picture before, reply, picture after]
 const table = [
@@ -22,7 +23,7 @@ const table = [
   [
     picture,
     { Changed: { state: state(2), project: ddp, library: read, channels: [] } },
-    { state: state(2), project: ddp, library: read, universes: picture.universes },
+    { looks: saved, state: state(2), project: ddp, library: read, universes: picture.universes },
   ],
   [
     picture,
@@ -34,11 +35,20 @@ const table = [
         channels: [{ universe: 2, address: 3, value: 9 }],
       },
     },
-    { state: state(3), project: none, library: "Reading", universes: [[0, 0, 0], [0, 0, 9]] },
+    { looks: saved, state: state(3), project: none, library: "Reading", universes: [[0, 0, 0], [0, 0, 9]] },
   ],
 ];
 for (const [before, reply, after] of table) {
   test(`receive ${JSON.stringify(reply)}`, () => assert.deepEqual(receive(before, reply), after));
+}
+
+// A null delta means the library of looks did not change. Removing its last look sends [].
+for (const [change, expected] of [[null, saved], [[], []], [[{ ...saved[0], name: "Blue" }], [{ ...saved[0], name: "Blue" }]]]) {
+  test(`saved looks after delta ${JSON.stringify(change)}`, () => {
+    const next = receive(picture, { Changed: { state: state(2), project: none, library: read, channels: [], looks: change } });
+    assert.deepEqual(next.looks, expected);
+    if (change === null) assert.equal(next.looks, saved);
+  });
 }
 
 // [channels, universes after]
@@ -58,13 +68,23 @@ for (const [channels, expected] of merges) {
 
 // A reply as text, whether this UI can read it. serde's externally tagged JSON: a unit variant is a string,
 // any other an object of exactly one key. Picture and Changed carry a state with outputs, a project and a library.
-const parts = { state: { outputs: [] }, project: { outputs: [] }, library: "Reading" };
+const parts = { looks: [], state: state(1), project: { outputs: [] }, library: "Reading" };
 const chan = { universe: 1, address: 2, value: 3 };
 const texts = [
+  [JSON.stringify({ Started: { play: { slot: 1, generation: 9 } } }), true],
+  [JSON.stringify({ Started: { play: { slot: 1 } } }), false],
+  [JSON.stringify({ Picture: { ...parts, universes: [], looks: saved } }), true],
+  [JSON.stringify({ Picture: { ...parts, universes: [], looks: [{ look: 1, name: "Incomplete", step: {} }] } }), false],
+  [JSON.stringify({ Picture: { ...parts, universes: [], looks: [{ look: 1, name: "Incomplete", pattern: {} }] } }), false],
   ['"Accepted"', true],
   ['{"Refused":{"reason":"QueueFull"}}', true],
   [JSON.stringify({ Picture: { ...parts, universes: [] } }), true],
   [JSON.stringify({ Changed: { ...parts, channels: [] } }), true],
+  [JSON.stringify({ Picture: { ...parts, universes: [], looks: null } }), false],
+  [JSON.stringify({ Changed: { ...parts, channels: [], looks: null } }), true],
+  [JSON.stringify({ Changed: { ...parts, channels: [], looks: ["Blue"] } }), false],
+  [JSON.stringify({ Picture: { ...parts, universes: [], state: { ...state(1), blackout_hold: {} } } }), false],
+  [JSON.stringify({ Picture: { ...parts, universes: [], state: { ...state(1), plays: [null] } } }), false],
   ["null", false],
   ["[]", false],
   ["{}", false],
