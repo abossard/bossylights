@@ -52,6 +52,7 @@ tokio = { version = "1.54.1", features = ["rt", "macros", "net", "time", "sync"]
 test-support = []
 
 [dev-dependencies]
+engine-server = { path = ".", features = ["test-support"] } # run the admission and API suites in package tests
 engine = { path = "../engine", features = ["test-support"] } # first_due_frame steps the tick
 outputs = { path = "../outputs" } # the hands-on checks find the adapter of a port
 rtrb = "0.4.1"

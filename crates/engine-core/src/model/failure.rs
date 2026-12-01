@@ -31,6 +31,8 @@ pub enum Refusal {
     NoSuchAddress,
     /// More commands are waiting than the engine takes in one frame. Send again.
     QueueFull,
+    /// The tick thread failed. This engine can no longer apply a command.
+    TickFailed,
     /// The output's device or socket could not be opened, and why.
     CannotOpen {
         why: OpenFailure,

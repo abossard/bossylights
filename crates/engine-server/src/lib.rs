@@ -28,6 +28,7 @@ pub mod show;
 
 use axum::Router;
 use axum::extract::State;
+use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, ORIGIN};
 use axum::http::{HeaderMap, StatusCode};
@@ -35,7 +36,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use engine::{
     Begun, ChannelLevel, Command, Engine, Grouped, Hand, Looks, Patch, Patched, Project,
-    ProjectOutput, ProjectView, Refusal, SavedLook, Sender, Snapshot,
+    ProjectOutput, ProjectView, Refusal, SavedLook, Sender, Snapshot, TickStatus,
 };
 use engine_core::{HeldLight, ShowFile, Text};
 use library::Shelf;
@@ -46,12 +47,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
-use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore, mpsc, watch};
+use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
 use tokio::time::MissedTickBehavior;
 use wire::{API_VERSION, Library, OutputRow, Reply, Request};
 
-/// Serves the API on `listener` until a client sends `Stop`. Then every connection is
-/// closed, the last change is saved, and this returns the engine: the caller reports and
+/// Serves the API on `listener` until Stop or a failed tick. Failure closes connections
+/// and returns [`engine::TickFailed`]. A clean Stop saves the last change and returns the engine: the caller reports and
 /// drops it. The fixture library is read from `fixtures` while the engine runs. The patch
 /// and the groups are opened from the show file `show` and saved to it after every change.
 pub async fn serve(
@@ -61,7 +62,8 @@ pub async fn serve(
     fixtures: Option<PathBuf>,
     show: Option<PathBuf>,
 ) -> io::Result<Engine> {
-    let (stop, mut stopped) = watch::channel(false);
+    let (life, mut stopped) = watch::channel(ServerLife::Running);
+    let (save_last, keeper_stop) = watch::channel(false);
     let shelf = library::start(fixtures);
     let opened = show
         .as_deref()
@@ -70,20 +72,14 @@ pub async fn serve(
     let (moments, taken) = mpsc::unbounded_channel();
     let saved = show::Kept::of(&sender);
     let (patch, _) = watch::channel(saved.clone());
-    let keeper = show.filter(|_| opened.saves()).map(|path| {
-        tokio::spawn(show::keep(
-            path,
-            saved,
-            patch.subscribe(),
-            kept,
-            stop.subscribe(),
-        ))
-    });
     let mut health = health::Reader::new(engine.readings());
     let first = Moment::of(&sender);
     // A snapshot of a wake after every command queued so far: taken under `first`.
     let requested_at = Instant::now();
-    let snapshot = engine.fresh().map_err(io::Error::other)?;
+    let snapshot = match engine.fresh() {
+        Ok(snapshot) => snapshot,
+        Err(_) => return Err(failed_engine(engine, sender)),
+    };
     health.observe(|output, sample| snapshot.health_sample(output, sample));
     let published = health.publish();
     let picture = Picture::of(
@@ -103,7 +99,6 @@ pub async fn serve(
         show: shown,
     };
     let (painted, pictures) = watch::channel(Arc::new(picture));
-    let reader = tokio::spawn(read(engine, front, health, painted, stop.subscribe()));
     let (history, spare) = history();
     let api = Arc::new(Api {
         moments,
@@ -115,16 +110,36 @@ pub async fn serve(
         }),
         history,
         spare,
-        stop,
+        tick: engine.tick_status(),
+        life,
+        connections: watch::channel(()).0,
         pictures,
         shelf,
         origins: std::env::var("BOSSYLIGHTS_ORIGINS")
             .map(|list| list.split(',').map(str::to_owned).collect())
             .unwrap_or_default(),
     });
+    let keeper = show.filter(|_| opened.saves()).map(|path| {
+        tokio::spawn(show::keep(
+            path,
+            saved,
+            api.patch.subscribe(),
+            kept,
+            keeper_stop,
+        ))
+    });
+    let (finish_reader, finished) = oneshot::channel();
+    let reader = tokio::spawn(read(
+        engine,
+        front,
+        health,
+        painted,
+        Arc::clone(&api),
+        finished,
+    ));
     let any = || [(ACCESS_CONTROL_ALLOW_ORIGIN, "*")];
     let routes = Router::new()
-        .route("/health", get(move || async move { (any(), "ok") }))
+        .route("/health", get(health_status))
         .route(
             "/version",
             get(move || async move { (any(), API_VERSION.to_string()) }),
@@ -133,15 +148,44 @@ pub async fn serve(
         .with_state(Arc::clone(&api));
     let served = axum::serve(listener, routes)
         .with_graceful_shutdown(async move {
-            let _ = stopped.wait_for(|stop| *stop).await;
+            let _ = stopped.wait_for(|life| *life != ServerLife::Running).await;
         })
         .await;
     api.stopping().await;
-    if let Some(keeper) = keeper {
-        keeper.await.map_err(io::Error::other)?;
-    }
+    // stopping() crossed the publisher lock: even an edit racing the unwind has now
+    // given its admitted patch to the keeper. No later admission can change it.
+    save_last.send_replace(true);
+    // Axum runs upgraded sockets in detached tasks. The reader must still observe a
+    // failure that cancels their clean Stop drains, including a blocked socket write.
+    api.connections.closed().await;
+    let saved = if let Some(keeper) = keeper {
+        keeper.await
+    } else {
+        Ok(())
+    };
+    let _ = finish_reader.send(());
     let engine = reader.await.map_err(io::Error::other)?;
+    if api.tick_failed() {
+        return Err(failed_engine(engine, api));
+    }
+    saved.map_err(io::Error::other)?;
     served.map(|()| engine)
+}
+
+/// The tick is gone. Joining its output cleanup can wait on a stuck driver. Give the
+/// engine and its front to the blocking pool so the executable can report the failure
+/// and exit. A normal Stop still returns the engine for its final report and joins.
+fn failed_engine(engine: Engine, front: impl Send + 'static) -> io::Error {
+    drop(tokio::task::spawn_blocking(move || drop((front, engine))));
+    io::Error::other(engine::TickFailed)
+}
+
+/// The API state table in docs/engine.md. A failure supersedes a clean Stop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum ServerLife {
+    Running,
+    Stopping,
+    TickFailed,
 }
 
 struct Api {
@@ -160,8 +204,11 @@ struct Api {
     moments: mpsc::UnboundedSender<Moment>,
     /// The front's patch and looks after the last command, for the show file.
     patch: watch::Sender<show::Kept>,
-    /// Turns true once, on `Stop`. Every connection and the server watch it.
-    stop: watch::Sender<bool>,
+    /// The tick's own failure flag, read before admission and before answering a client.
+    tick: TickStatus,
+    life: watch::Sender<ServerLife>,
+    /// One receiver per upgrade, held until its socket finishes or the handshake fails.
+    connections: watch::Sender<()>,
     /// The newest frame and its output health, shared by every connection.
     pictures: watch::Receiver<Arc<Picture>>,
     /// The fixture library, once it is read.
@@ -317,7 +364,8 @@ async fn read(
     mut front: Front,
     mut health: health::Reader,
     painted: watch::Sender<Arc<Picture>>,
-    mut stopped: watch::Receiver<bool>,
+    api: Arc<Api>,
+    mut finished: oneshot::Receiver<()>,
 ) -> Engine {
     let mut poll = tokio::time::interval(engine::BEAT / 2);
     poll.set_missed_tick_behavior(MissedTickBehavior::Skip);
@@ -326,8 +374,12 @@ async fn read(
     let mut next_request = Instant::now();
     loop {
         tokio::select! {
-            _ = stopped.wait_for(|stop| *stop) => return engine,
+            _ = &mut finished => return engine,
             _ = poll.tick() => {
+                // After Stop this poll still wakes sockets if their drain loses the tick.
+                if !api.running() {
+                    continue;
+                }
                 let poll_started = Instant::now();
                 let snapshot = engine.latest();
                 let frame = snapshot.frame();
@@ -344,7 +396,7 @@ async fn read(
                     frame != last.snapshot.frame()
                         || health.revision() != last.health.revision()
                 };
-                if changed && let Some(picture) = front.picture(snapshot, requested_at, health) {
+                if changed && let Some(picture) = front.picture(snapshot, requested_at, health) && api.running() {
                     painted.send_replace(Arc::new(picture));
                 }
             }
@@ -361,11 +413,27 @@ const ORIGINS: [&str; 3] = [
     "http://127.0.0.1:5174",  // the UI in a browser, `npm run ui`
 ];
 
+async fn health_status(State(api): State<Arc<Api>>) -> Response {
+    let (code, message) = if api.running() {
+        (StatusCode::OK, "ok")
+    } else {
+        (StatusCode::SERVICE_UNAVAILABLE, "engine unavailable")
+    };
+    (code, [(ACCESS_CONTROL_ALLOW_ORIGIN, "*")], message).into_response()
+}
+
 async fn connect(
     headers: HeaderMap,
-    socket: WebSocketUpgrade,
+    socket: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
     State(api): State<Arc<Api>>,
 ) -> Response {
+    if !api.running() {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    let socket = match socket {
+        Ok(socket) => socket,
+        Err(error) => return error.into_response(),
+    };
     match headers.get(ORIGIN) {
         Some(origin)
             if !ORIGINS.iter().any(|allowed| origin == allowed)
@@ -373,7 +441,13 @@ async fn connect(
         {
             StatusCode::FORBIDDEN.into_response()
         }
-        _ => socket.on_upgrade(move |socket| talk(socket, api)),
+        _ => {
+            let connection = api.connections.subscribe();
+            socket.on_upgrade(move |socket| async move {
+                talk(socket, api).await;
+                drop(connection);
+            })
+        }
     }
 }
 
@@ -410,7 +484,16 @@ enum Later {
 /// on a client. A pending edit or device open never stops it reading: only edits go to
 /// the connection's worker, one after another; a press runs at once (the socket table in
 /// docs/engine.md, API).
-async fn talk(mut socket: WebSocket, api: Arc<Api>) {
+async fn talk(socket: WebSocket, api: Arc<Api>) {
+    let mut life = api.life.subscribe();
+    tokio::select! {
+        biased;
+        _ = life.wait_for(|life| *life == ServerLife::TickFailed) => {}
+        () = serve_socket(socket, api) => {}
+    }
+}
+
+async fn serve_socket(mut socket: WebSocket, api: Arc<Api>) {
     let hand = api.hand().await;
     let _holding = Holding {
         api: Arc::clone(&api),
@@ -419,7 +502,7 @@ async fn talk(mut socket: WebSocket, api: Arc<Api>) {
     let mut pictures = api.pictures.clone();
     // What a subscribed connection sent last.
     let mut subscription: Option<Subscription> = None;
-    let mut stopped = api.stop.subscribe();
+    let mut stopped = api.life.subscribe();
     let (jobs, mut results) = worker(Arc::clone(&api), hand);
     let mut waiting: VecDeque<Slot> = VecDeque::with_capacity(WAITING);
     loop {
@@ -432,7 +515,7 @@ async fn talk(mut socket: WebSocket, api: Arc<Api>) {
                     break;
                 }
             };
-            if !deliver(&mut socket, reply, &mut subscription).await {
+            if !deliver(&api, &mut socket, reply, &mut subscription).await {
                 return; // client gone
             }
         }
@@ -441,13 +524,13 @@ async fn talk(mut socket: WebSocket, api: Arc<Api>) {
             sub.health(&now)
         });
         if health.is_some() {
-            if !deliver(&mut socket, health, &mut subscription).await {
+            if !deliver(&api, &mut socket, health, &mut subscription).await {
                 return;
             }
             continue;
         }
         tokio::select! {
-            () = async { let _ = stopped.wait_for(|stop| *stop).await; } => {
+            () = async { let _ = stopped.wait_for(|life| *life != ServerLife::Running).await; } => {
                 // Every request read gets its reply, then the connection closes.
                 while let Some(slot) = waiting.pop_front() {
                     let reply = match slot {
@@ -455,7 +538,7 @@ async fn talk(mut socket: WebSocket, api: Arc<Api>) {
                         Slot::Later(later) => answer(&api, later, &mut pictures, &mut subscription),
                         Slot::Working => results.recv().await.flatten(),
                     };
-                    if !deliver(&mut socket, reply, &mut subscription).await {
+                    if !deliver(&api, &mut socket, reply, &mut subscription).await {
                         return;
                     }
                 }
@@ -481,7 +564,7 @@ async fn talk(mut socket: WebSocket, api: Arc<Api>) {
             Ok(()) = pictures.changed(), if subscription.is_some() => {
                 let now = Arc::clone(&pictures.borrow_and_update());
                 let changed = subscription.as_mut().and_then(|sub| sub.changed(now));
-                if !deliver(&mut socket, changed, &mut subscription).await {
+                if !deliver(&api, &mut socket, changed, &mut subscription).await {
                     return;
                 }
             }
@@ -508,10 +591,14 @@ impl Drop for Holding {
 
 /// Sends `reply`, if any. `false` once the client is gone.
 async fn deliver(
+    api: &Api,
     socket: &mut WebSocket,
     reply: Option<String>,
     subscription: &mut Option<Subscription>,
 ) -> bool {
+    if api.tick_failed() {
+        return false;
+    }
     let Some(reply) = reply else {
         return true;
     };
@@ -533,6 +620,9 @@ async fn take(
     jobs: &mpsc::UnboundedSender<Command>,
     hand: Hand,
 ) -> Slot {
+    if api.tick_failed() {
+        return Slot::Ready(None);
+    }
     let Ok(request) = serde_json::from_str::<Request>(text) else {
         return Slot::Ready(json(&Reply::Refused {
             reason: Refusal::NotACommand,
@@ -796,7 +886,7 @@ async fn send(api: &Arc<Api>, command: Command, hand: Hand) -> Result<Reply<'sta
         Edited::Begun(begun) => match *begun {
             Begun::Opening(opening) => {
                 let opener = Arc::clone(api);
-                let mut stopped = api.stop.subscribe();
+                let mut stopped = api.life.subscribe();
                 // Keep the opener through the handoff. A busy blocking pool cannot
                 // put another job between publication and delivery of the device.
                 let worker = tokio::task::spawn_blocking(move || {
@@ -817,7 +907,7 @@ async fn send(api: &Arc<Api>, command: Command, hand: Hand) -> Result<Reply<'sta
                 // the old device. The worker finishes cleanup when the driver returns.
                 tokio::select! {
                     biased;
-                    _ = stopped.wait_for(|stop| *stop) => Ok(Reply::Stopping),
+                    _ = stopped.wait_for(|life| *life != ServerLife::Running) => Ok(Reply::Stopping),
                     answer = worker => answer.unwrap_or_else(|_| Ok(failed(api, "a device open"))),
                 }
             }
@@ -852,7 +942,7 @@ impl Edited {
 /// `Failed`, told on the process's error output, or `Stopping` once the engine stops:
 /// then a cancelled task is no fault.
 fn failed(api: &Api, work: &str) -> Reply<'static> {
-    if *api.stop.borrow() {
+    if !api.running() {
         return Reply::Stopping;
     }
     eprintln!("{}", report_line::failed(work));
@@ -875,7 +965,7 @@ async fn edit(
         // Refusal and stop can both end the wait while the engine clock is held.
         let base = loop {
             let front = api.sender.lock().await;
-            if *api.stop.borrow() {
+            if !api.running() {
                 return Edited::Stopped;
             }
             if !matches!(
@@ -915,6 +1005,9 @@ async fn edit(
             Ok((prepared, credit))
         })
         .await;
+        if !api.running() {
+            return Edited::Stopped;
+        }
         begun = match prepared {
             Ok(Ok((prepared, credit))) => {
                 let mut credit = Some(credit);
@@ -928,10 +1021,7 @@ async fn edit(
                 }
                 admitted.map_or(Edited::Stopped, Edited::from_result)
             }
-            // refused before the engine stops, or answered `Stopping` as an admitted one is
-            Ok(Err(reason)) if !*api.stop.borrow() => Edited::Refused(reason),
-            Ok(Err(_)) => Edited::Stopped,
-            Err(_) if *api.stop.borrow() => Edited::Stopped, // cancelled: the engine stops
+            Ok(Err(reason)) => Edited::Refused(reason),
             Err(_) => Edited::Failed,
         };
         if !matches!(begun, Edited::Refused(Refusal::Stale)) {
@@ -942,6 +1032,29 @@ async fn edit(
 }
 
 impl Api {
+    fn advance(&self, to: ServerLife) {
+        self.life.send_if_modified(|life| {
+            if *life >= to {
+                return false;
+            }
+            *life = to;
+            true
+        });
+    }
+
+    /// Consult the tick directly. Any observer can wake shutdown and every socket.
+    fn tick_failed(&self) -> bool {
+        let failed = self.tick.failed();
+        if failed {
+            self.advance(ServerLife::TickFailed);
+        }
+        failed
+    }
+
+    fn running(&self) -> bool {
+        !self.tick_failed() && *self.life.borrow() == ServerLife::Running
+    }
+
     /// Changes the front with `change`, and tells the reader the front as `change` left
     /// it, before another change: each moment is one the engine was in, paid by
     /// `credit` until a snapshot passes it. A press that changes what the grabs hold is a
@@ -955,7 +1068,7 @@ impl Api {
         change: impl FnOnce(&mut Sender) -> T,
     ) -> Option<T> {
         let mut publisher = self.sender.lock().await;
-        if *self.stop.borrow() {
+        if !self.running() {
             return None;
         }
         let publisher = &mut *publisher;
@@ -1001,7 +1114,9 @@ impl Api {
     async fn stopping(&self) {
         let front = self.sender.lock().await;
         front.sender.stop_outputs();
-        self.stop.send_replace(true);
+        if !self.tick_failed() {
+            self.advance(ServerLife::Stopping);
+        }
     }
 }
 
@@ -1603,7 +1718,9 @@ mod tests {
             spare,
             moments,
             patch: watch::channel(saved).0,
-            stop: watch::channel(false).0,
+            tick: engine.tick_status(),
+            life: watch::channel(ServerLife::Running).0,
+            connections: watch::channel(()).0,
             pictures: watch::channel(Arc::new(picture)).1,
             shelf: shelf.clone(),
         };
@@ -1706,6 +1823,193 @@ mod tests {
     const REVISION: usize = 262_144;
     /// 64 MiB, by hand.
     const ALL: usize = 67_108_864;
+
+    #[tokio::test]
+    async fn the_reader_observes_the_tick_after_a_clean_stop_has_settled() {
+        use std::task::Poll;
+
+        let (engine, wakes, api, front) = desk(1, &[], []);
+        let health = health::Reader::new(engine.readings());
+        let (painted, _) = watch::channel(Arc::clone(&api.pictures.borrow()));
+        let (finish, finished) = oneshot::channel();
+        api.stopping().await;
+        let mut reader = std::pin::pin!(read(
+            engine,
+            front,
+            health,
+            painted,
+            Arc::clone(&api),
+            finished
+        ));
+
+        // Only the reader's own timer can wake it here. Let it wait, wake and wait
+        // again while the tick is healthy and the server is already Stopping.
+        let mut waited = false;
+        let stopped_poll = std::future::poll_fn(|cx| {
+            assert!(
+                reader.as_mut().poll(cx).is_pending(),
+                "the reader ended on clean Stop"
+            );
+            if std::mem::replace(&mut waited, true) {
+                Poll::Ready(())
+            } else {
+                Poll::Pending
+            }
+        });
+        tokio::time::timeout(Duration::from_secs(10), stopped_poll)
+            .await
+            .expect("the reader must keep polling after clean Stop");
+
+        let mut life = api.life.subscribe();
+        wakes.fail_tick();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::select! {
+                _ = &mut reader => panic!("the reader ended before shutdown finished"),
+                result = life.wait_for(|life| *life == ServerLife::TickFailed) => { result.unwrap(); }
+            }
+        }).await.expect("the reader must report a tick failure during the drain");
+        finish.send(()).unwrap();
+        drop(reader.await);
+    }
+
+    #[tokio::test]
+    async fn server_life_moves_forward_once_for_each_stop_or_failure() {
+        use ServerLife::{Running, Stopping, TickFailed};
+        let (_engine, wakes, api, _front) = desk(1, &[], []);
+        let mut seen = api.life.subscribe();
+        for (from, event, to) in [
+            (Running, Stopping, Stopping),
+            (Running, TickFailed, TickFailed),
+            (Stopping, Stopping, Stopping),
+            (Stopping, TickFailed, TickFailed),
+            (TickFailed, Stopping, TickFailed),
+            (TickFailed, TickFailed, TickFailed),
+        ] {
+            api.life.send_replace(from);
+            seen.borrow_and_update();
+            api.advance(event);
+            assert_eq!(*seen.borrow(), to, "{from:?} + {event:?}");
+            assert_eq!(
+                seen.has_changed().unwrap(),
+                from != to,
+                "{from:?} + {event:?}"
+            );
+        }
+        wakes.run();
+    }
+
+    /// Wait only for the tick's own flag. The server still has to observe it.
+    async fn unwind(engine: &Engine, wakes: &engine::Wakes) {
+        let tick = engine.tick_status();
+        wakes.fail_tick();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !tick.failed() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the tick published its failure");
+    }
+
+    #[tokio::test]
+    async fn stop_after_the_tick_unwinds_closes_the_socket_without_stopping_reply() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::{Error, Message as WsMessage, error::ProtocolError};
+
+        let (engine, wakes, api, _front) = desk(1, &[], []);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let routes = Router::new()
+            .route("/api", get(connect))
+            .with_state(Arc::clone(&api));
+        let server = tokio::spawn(async move { axum::serve(listener, routes).await.unwrap() });
+        let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{address}/api"))
+            .await
+            .unwrap();
+
+        // The real connection answers a request before the fault. With no snapshot reader,
+        // only its next request can discover the unwind and wake the socket cancellation.
+        socket.send(WsMessage::text(r#""Query""#)).await.unwrap();
+        let reply = tokio::time::timeout(Duration::from_secs(10), socket.next())
+            .await
+            .expect("the healthy socket must answer Query")
+            .unwrap()
+            .unwrap()
+            .into_text()
+            .unwrap();
+        assert!(
+            serde_json::from_str::<serde_json::Value>(&reply)
+                .unwrap()
+                .get("Picture")
+                .is_some()
+        );
+        unwind(&engine, &wakes).await;
+        assert_eq!(*api.life.borrow(), ServerLife::Running);
+        socket.send(WsMessage::text(r#""Stop""#)).await.unwrap();
+        let reply = tokio::time::timeout(Duration::from_secs(10), socket.next())
+            .await
+            .expect("Stop after tick failure must close the connection");
+        let closed = match &reply {
+            Some(Err(Error::Io(error))) => matches!(
+                error.kind(),
+                io::ErrorKind::ConnectionReset
+                    | io::ErrorKind::ConnectionAborted
+                    | io::ErrorKind::UnexpectedEof
+            ),
+            _ => matches!(
+                reply,
+                None | Some(
+                    Ok(WsMessage::Close(_))
+                        | Err(Error::ConnectionClosed
+                            | Error::Protocol(ProtocolError::ResetWithoutClosingHandshake))
+                )
+            ),
+        };
+        assert!(closed, "Stop on the dead tick returned {reply:?}");
+        assert_eq!(*api.life.borrow(), ServerLife::TickFailed);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn tick_failure_closes_http_admission_even_before_the_listener_closes() {
+        use axum::extract::FromRequestParts;
+        for (stopping, route) in [
+            (false, "/health"),
+            (false, "/api"),
+            (true, "/health"),
+            (true, "/api"),
+        ] {
+            let (engine, wakes, api, _front) = desk(1, &[], []);
+            let state = State(Arc::clone(&api));
+            assert_eq!(health_status(state.clone()).await.status(), StatusCode::OK);
+            if stopping {
+                api.stopping().await;
+                assert_eq!(
+                    health_status(state.clone()).await.status(),
+                    StatusCode::SERVICE_UNAVAILABLE
+                );
+            }
+            unwind(&engine, &wakes).await;
+            // There is no reader task here. Each handler observes the unwind itself.
+            let response = if route == "/health" {
+                health_status(state).await
+            } else {
+                let mut parts = axum::http::Request::new(()).into_parts().0;
+                let socket = WebSocketUpgrade::from_request_parts(&mut parts, &()).await;
+                connect(HeaderMap::new(), socket, state).await
+            };
+            assert_eq!(
+                response.status(),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "{route}, stop={stopping}"
+            );
+            assert_eq!(
+                *api.life.borrow(),
+                ServerLife::TickFailed,
+                "{route}, stop={stopping}"
+            );
+        }
+    }
 
     #[tokio::test]
     async fn a_press_pays_for_its_moment_as_the_history_table_says() {

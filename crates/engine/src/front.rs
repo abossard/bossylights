@@ -106,6 +106,15 @@ struct CommandQueue {
     held: usize,
 }
 
+/// A stopped output still permits a final frame. After a tick failure no command can apply.
+fn require_tick(life: &EngineLife) -> Result<(), Refusal> {
+    if life.get() == life::Life::TickFailed {
+        Err(Refusal::TickFailed)
+    } else {
+        Ok(())
+    }
+}
+
 impl CommandQueue {
     fn slots(&self) -> usize {
         self.fifo
@@ -116,7 +125,9 @@ impl CommandQueue {
     fn write_chunk_uninit(
         &mut self,
         n: usize,
+        life: &EngineLife,
     ) -> Result<rtrb::chunks::WriteChunkUninit<'_, Sent>, Refusal> {
+        require_tick(life)?;
         if n > self.slots() {
             return Err(Refusal::QueueFull);
         }
@@ -916,6 +927,7 @@ impl Sender {
     /// `hand` is gone: what it holds goes in the next frame. Its let-go kept a place in
     /// the queue since it first held something, so it is never refused for room.
     pub fn drop_hand(&mut self, hand: Hand) -> Result<(), Refusal> {
+        require_tick(&self.shared.life)?;
         self.blackout(hand, blackout::Event::Drops)
     }
 
@@ -970,6 +982,7 @@ impl Sender {
 
     /// [`Sender::admit`], sent by `hand`.
     pub fn admit_as(&mut self, hand: Hand, prepared: Prepared) -> Result<Begun, Refusal> {
+        require_tick(&self.shared.life)?;
         let Prepared {
             base,
             project,
@@ -1527,8 +1540,7 @@ impl Sender {
         let at = self.clock.now();
         let chunk = self
             .commands
-            .write_chunk_uninit(places + changed.len())
-            .map_err(|_| Refusal::QueueFull)?;
+            .write_chunk_uninit(places + changed.len(), &self.shared.life)?;
         let mut queued = Vec::with_capacity(places + changed.len());
         let mut begun = Begun::Queued;
         let mut sets = Vec::new();
@@ -1618,10 +1630,7 @@ impl Sender {
         if check {
             self.check_work(self.playing_work(), visits)?;
         }
-        let chunk = self
-            .commands
-            .write_chunk_uninit(1)
-            .map_err(|_| Refusal::QueueFull)?;
+        let chunk = self.commands.write_chunk_uninit(1, &self.shared.life)?;
         let sets: Changes = make(&mut self.grabs).into();
         let sent = chunk.fill_from_iter(std::iter::once(Sent {
             command: EngineCommand::Grabs,
@@ -1707,6 +1716,7 @@ impl Sender {
                 free_elsewhere(Brings::Device(lane));
             }
             self.project = self.project.update(ProjectEvent::OpenFailed { output })?.0;
+            require_tick(&self.shared.life)?;
             return Ok(Some(Handoff {
                 stopped: true,
                 previous: None,
@@ -2053,14 +2063,18 @@ impl Sender {
         let cutover = matches!(brings, Brings::Reroute(_, _));
         let next_is_keep = matches!(brings, Brings::Nothing);
         let at = self.clock.now();
-        if let Err(rtrb::PushError::Full(refused)) = self.commands.fifo.push(Sent {
+        let chunk = match self.commands.write_chunk_uninit(1, &self.shared.life) {
+            Ok(chunk) => chunk,
+            Err(reason) => {
+                free_elsewhere(brings);
+                return Err(reason);
+            }
+        };
+        chunk.fill_from_iter(std::iter::once(Sent {
             command,
             at,
             brings,
-        }) {
-            free_elsewhere(refused.brings);
-            return Err(Refusal::QueueFull);
-        }
+        }));
         if let (Some(slot), Some(next)) = (
             changes.and_then(|output| self.lanes.get_mut(output.slot())),
             next,

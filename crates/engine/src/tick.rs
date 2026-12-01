@@ -399,8 +399,8 @@ impl Ticker {
 
     /// The real-time loop, an action: reads the clock, waits, hands frames over and
     /// the snapshot. The logic is in `engine-core`. Nothing here may lock, allocate,
-    /// block, log or call out. Returns itself, so its devices are freed by whoever joins it.
-    pub(crate) fn run(mut self, priority: Priority) -> Self {
+    /// block, log or call out. Its devices stay with the caller, including on unwind.
+    pub(crate) fn run(&mut self, priority: Priority) {
         self.state = State::new(priority);
         while !self.shared.life.get().over() {
             // Sleep, then spin the last millisecond before an output: a sleep can wake
@@ -516,7 +516,7 @@ impl Ticker {
                     #[cfg(feature = "test-support")]
                     ref channels,
                     ..
-                } = self;
+                } = *self;
                 hand.fill(
                     asked,
                     Publication {
@@ -537,7 +537,6 @@ impl Ticker {
         for lane in self.devices.iter().flatten() {
             lane.stop_cutover();
         }
-        self
     }
 
     /// Cross waiting launches and once ends before the next FIFO event. The last

@@ -402,3 +402,96 @@ fn a_reopen_gives_a_closing_port_its_full_second_before_trying_again() {
     let attempted = attempts.try_recv().unwrap();
     assert!(attempted.duration_since(before) >= Duration::from_secs(1));
 }
+
+/// A device is still in its last write. Reporting the failed tick must not wait for that device to return.
+#[test]
+fn tick_failure_ends_admission_before_device_cleanup() {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a test device holds its last write until released"
+    )]
+    struct InWrite {
+        entered: mpsc::Sender<()>,
+        release: mpsc::Receiver<()>,
+    }
+    impl engine::Device for InWrite {
+        fn take(&mut self, bytes: &[u8]) -> engine::Outcome {
+            if bytes.first() == Some(&91) {
+                let _ = self.entered.send(());
+                let _ = self.release.recv();
+            }
+            engine::Outcome::Accepted
+        }
+    }
+
+    for stop_first in [false, true] {
+        let (attempted, attempts) = mpsc::channel();
+        let open = Box::new(move |_| {
+            attempted.send(()).unwrap();
+            Err(std::io::Error::other("the tick already failed"))
+        });
+        let (mut engine, mut sender, wakes) = Engine::start_stepped(Universes::ONE, open).unwrap();
+        let status = engine.tick_status();
+        let (entered, writing) = mpsc::channel();
+        let (release, wait) = mpsc::channel();
+        sender
+            .attach(
+                output(1),
+                Box::new(InWrite {
+                    entered,
+                    release: wait,
+                }),
+                run(1, 1).check(Universes::ONE).unwrap(),
+                Rate::FortyFour,
+            )
+            .unwrap();
+        sender.send(set(1, 1, 91)).unwrap();
+        writing.recv_timeout(Duration::from_secs(10)).unwrap();
+        let project = sender.project();
+        let set_output = Command::SetOutput {
+            output: output(2),
+            kind: engine_core::TEST_STREAM_KIND,
+            universes: run(1, 1),
+            rate: None,
+        };
+        let Begun::Opening(opening) = sender.begin(set_output, &[]).unwrap() else {
+            panic!("output 2 opens a device");
+        };
+        let hand = sender.hand();
+        if stop_first {
+            wakes.hold().unwrap();
+            wakes.cut().unwrap();
+            sender.stop_outputs();
+        }
+        assert!(
+            !status.failed(),
+            "an ordinary stop still permits the final report"
+        );
+        wakes.fail_tick();
+        mock::wait_until("the failed tick waited for the device", || status.failed());
+        let sent = sender.sent();
+        assert_eq!(
+            sender.finish(opening.open()),
+            Err(Unsent::Refused(Refusal::TickFailed))
+        );
+        assert!(
+            attempts.try_recv().is_err(),
+            "a late opening touched the device"
+        );
+        assert_eq!(sender.project(), project);
+        assert_eq!(sender.drop_hand(hand), Err(Refusal::TickFailed));
+        for command in [set(1, 1, 217), Command::Blackout { on: false }] {
+            assert_eq!(
+                sender.send(command),
+                Err(Unsent::Refused(Refusal::TickFailed))
+            );
+        }
+        assert_eq!(
+            sender.sent(),
+            sent,
+            "the late command did not enter the queue"
+        );
+        assert_eq!(engine.fresh().err(), Some(engine::TickFailed));
+        drop(release);
+    }
+}

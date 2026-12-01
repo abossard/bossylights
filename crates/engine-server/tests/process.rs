@@ -1,21 +1,14 @@
 //! The engine process: one per machine and port, and an orderly stop over the API.
 
+#[path = "process/child.rs"]
+mod child;
+
+use child::{Running, exited, stderr};
 use futures_util::{SinkExt, StreamExt};
-use std::io::{BufRead, BufReader, Read};
-use std::process::{Child, Command, ExitStatus, Stdio};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::io::{BufRead, BufReader};
+use std::process::{Command, Stdio};
+use std::time::Duration;
 use tokio_tungstenite::tungstenite::Message;
-
-/// An engine process, killed when the test ends however it ends.
-struct Running(Child);
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
 
 fn engine(listen: &str) -> Running {
     Running(
@@ -39,29 +32,6 @@ fn listening(Running(engine): &mut Running) -> String {
         .and_then(|(_, rest)| rest.split_once(','))
         .map(|(address, _)| address.to_string())
         .unwrap_or_else(|| panic!("not listening: {line}"))
-}
-
-/// The exit status, waiting at most 10 s.
-fn exited(Running(engine): &mut Running) -> ExitStatus {
-    let until = Instant::now() + Duration::from_secs(10);
-    loop {
-        if let Some(status) = engine.try_wait().unwrap() {
-            return status;
-        }
-        assert!(Instant::now() < until, "the engine did not end within 10 s");
-        thread::sleep(Duration::from_millis(50)); // poll
-    }
-}
-
-fn stderr(Running(engine): &mut Running) -> String {
-    let mut text = String::new();
-    engine
-        .stderr
-        .as_mut()
-        .unwrap()
-        .read_to_string(&mut text)
-        .unwrap();
-    text
 }
 
 /// Sends `Stop` and returns the answer.
