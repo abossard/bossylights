@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 422" role="img">
+<title>How design knowledge grows from level to level</title>
+<desc>At one level the knowledge of what is wanted (KW) joins the knowledge of how it can be done (KH) and yields the design knowledge KD. The DPs chosen there add system constraints Csys, which cut down the KW of the next level.</desc>
+<style>
+.bg{fill:#ffffff}
+text{font-family:system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;fill:#191919}
+.title{font-size:18px;font-weight:600}
+.sub{fill:#666666;font-size:13px}
+.b{font-weight:600}
+.big{font-size:17px}
+.mid{text-anchor:middle}
+.end{text-anchor:end}
+.line{stroke:#191919;stroke-width:1.5;fill:none}
+.thin{stroke:#191919;stroke-width:1;fill:none}
+.hair{stroke:#c8c8c8;stroke-width:1;fill:none}
+.dash{stroke-dasharray:5 4}
+.panel{fill:#f5f5f5;stroke:#c8c8c8;stroke-width:1}
+.frame{fill:none;stroke:#9a9a9a;stroke-width:1;stroke-dasharray:5 4}
+.fr{fill:#e5f0fc;stroke:#257de0;stroke-width:1.5}
+.dp{fill:#fdebe1;stroke:#f47230;stroke-width:1.5}
+.ok{fill:#d9f5ef;stroke:#00b894;stroke-width:1.5}
+.warn{fill:#fbe3e3;stroke:#dc3c3d;stroke-width:1.5}
+.s-fr{stroke:#257de0}.s-dp{stroke:#f47230}.s-ok{stroke:#00b894}.s-warn{stroke:#dc3c3d}.s-ink{stroke:#191919}.s-ink2{stroke:#666666}
+.f-fr{fill:#257de0}.f-dp{fill:#f47230}.f-ok{fill:#00b894}.f-warn{fill:#dc3c3d}.f-ink{fill:#191919}.f-ink2{fill:#666666}.f-bg{fill:#ffffff}
+.band{fill:#257de0;fill-opacity:.14;stroke:none}
+.none{fill:none}
+@media (prefers-color-scheme: dark){
+.bg{fill:#191919}
+text{fill:#efefef}
+.sub{fill:#9c9c9c}
+.line,.thin{stroke:#efefef}
+.hair{stroke:#4d4d4d}
+.panel{fill:#242424;stroke:#4d4d4d}
+.frame{stroke:#7a7a7a}
+.fr{fill:#172f4b;stroke:#338ced}
+.dp{fill:#4a2514;stroke:#e76624}
+.ok{fill:#0c3a32;stroke:#00a888}
+.warn{fill:#4a1b1b;stroke:#eb6263}
+.s-fr{stroke:#338ced}.s-dp{stroke:#e76624}.s-ok{stroke:#00a888}.s-warn{stroke:#eb6263}.s-ink{stroke:#efefef}.s-ink2{stroke:#9c9c9c}
+.f-fr{fill:#338ced}.f-dp{fill:#e76624}.f-ok{fill:#00a888}.f-warn{fill:#eb6263}.f-ink{fill:#efefef}.f-ink2{fill:#9c9c9c}.f-bg{fill:#191919}
+.band{fill:#338ced;fill-opacity:.22}
+}
+</style>
+<defs>
+<pattern id="h-ok" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" class="s-ok" stroke-width="2.4"/></pattern>
+<pattern id="h-warn" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><line x1="0" y1="0" x2="0" y2="7" class="s-warn" stroke-width="2.4"/></pattern>
+<pattern id="h-ink2" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" class="s-ink2" stroke-width="1.6"/></pattern>
+</defs>
+<rect class="bg" x="0" y="0" width="960" height="422" rx="10"/>
+<text x="24" y="34" class="title">How design knowledge grows from level to level</text>
+<text x="40" y="70" class="sub">level n</text>
+<rect x="40" y="80" width="260" height="80" rx="6" class="fr"/><text x="170" y="113.8" class="mid b" style="font-size:16px">K<tspan dy="4" style="font-size:13px">W</tspan></text><text x="170" y="137.8" class="mid" style="font-size:16px">what is wanted</text>
+<text x="330" y="128" class="mid b" style="font-size:24px">∪</text>
+<rect x="360" y="80" width="200" height="80" rx="6" class="dp"/><text x="460" y="113.8" class="mid b" style="font-size:16px">K<tspan dy="4" style="font-size:13px">H</tspan></text><text x="460" y="137.8" class="mid" style="font-size:16px">how it can be done</text>
+<line x1="574" y1="120" x2="658.6" y2="120" class="line s-ink" stroke-width="2"/><polygon points="668,120 657,115.4 657,124.6" class="f-ink"/>
+<text x="620" y="110" class="mid sub">yields</text>
+<rect x="680" y="80" width="240" height="80" rx="6" class="ok"/><text x="800" y="113.8" class="mid b" style="font-size:16px">K<tspan dy="4" style="font-size:13px">D</tspan></text><text x="800" y="137.8" class="mid" style="font-size:16px">design knowledge</text>
+<path d="M800 160 L800 212 L130 212 L130 252.7" class="line s-ink" stroke-width="2"/><polygon points="130,262 134.6,251 125.4,251" class="f-ink"/>
+<text x="465" y="203" class="mid b">the chosen DPs add system constraints C<tspan dy="4" style="font-size:13px">sys</tspan></text>
+<text x="150" y="252" class="sub">level n + 1</text>
+<rect x="220" y="264" width="80" height="80" rx="6" class="frame"/>
+<rect x="222" y="266" width="76" height="76" rx="5" fill="url(#h-ink2)" opacity="0.6"/>
+<rect x="40" y="264" width="180" height="80" rx="6" class="fr"/><text x="130" y="297.8" class="mid b" style="font-size:16px">K<tspan dy="4" style="font-size:13px">W</tspan><tspan dy="-4">′ = K</tspan><tspan dy="4" style="font-size:13px">W</tspan><tspan dy="-4"> ∩ C</tspan><tspan dy="4" style="font-size:13px">sys</tspan></text><text x="130" y="321.8" class="mid" style="font-size:16px">a narrower what</text>
+<text x="330" y="312" class="mid b" style="font-size:24px">∪</text>
+<rect x="360" y="264" width="200" height="80" rx="6" class="dp"/><text x="460" y="297.8" class="mid b" style="font-size:16px">K<tspan dy="4" style="font-size:13px">H</tspan></text><text x="460" y="321.8" class="mid" style="font-size:16px">how, for the new what</text>
+<line x1="574" y1="304" x2="658.6" y2="304" class="line s-ink" stroke-width="2"/><polygon points="668,304 657,299.4 657,308.6" class="f-ink"/>
+<text x="620" y="294" class="mid sub">yields</text>
+<rect x="680" y="264" width="240" height="80" rx="6" class="ok"/><text x="800" y="297.8" class="mid b" style="font-size:16px">K<tspan dy="4" style="font-size:13px">D</tspan></text><text x="800" y="321.8" class="mid" style="font-size:16px">design knowledge, grown</text>
+<text x="260" y="364" class="mid sub">ruled out by C<tspan dy="4" style="font-size:13px">sys</tspan></text>
+<text x="40" y="402" class="sub">Each level leaves fewer free choices, so later design decisions are less arbitrary.</text>
+</svg>

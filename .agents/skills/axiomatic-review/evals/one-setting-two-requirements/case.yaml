@@ -1,0 +1,10 @@
+schema_version: "1.1"
+name: one-setting-two-requirements
+expected_outcome: |
+  review.md states the two requirements with their bounds (a changed picture within 60 s, origin traffic
+  under 40 requests per second), shows a design matrix in which both depend on the one TTL setting, calls
+  the design coupled because two requirements share one design parameter, and cites the code for it. It
+  proposes a second design parameter for freshness, such as invalidation on update or versioned keys, shows
+  the matrix after that change with its class, and lists what is still uncertain. No code file is changed.
+context:
+  scaffold_script: place-files.sh

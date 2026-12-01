@@ -1,0 +1,331 @@
+<title>Axiomatic Design Explorer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a rail of reading paths on the left, one note in the middle, its links on the right; one column on a phone. */
+:root {
+  --bg: #eef1f5;
+  --surface: #ffffff;
+  --ink: #191919;
+  --ink-2: #5a626d;
+  --line: #d3d9e1;
+  --what: #1c66c2;
+  --what-bg: #e5f0fc;
+  --how: #b34a14;
+  --how-bg: #fdebe1;
+  --ok: #06705c;
+  --ok-bg: #d9f5ef;
+  --warn: #b5362a;
+  --warn-bg: #fbe3e3;
+  --font-text: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1113; --surface: #191919; --ink: #efefef; --ink-2: #a2a9b3; --line: #343a42;
+    --what: #74b3f6; --what-bg: #172f4b; --how: #f2975f; --how-bg: #4a2514;
+    --ok: #43d1b6; --ok-bg: #0c3a32; --warn: #f29090; --warn-bg: #4a1b1b;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1113; --surface: #191919; --ink: #efefef; --ink-2: #a2a9b3; --line: #343a42;
+  --what: #74b3f6; --what-bg: #172f4b; --how: #f2975f; --how-bg: #4a2514;
+  --ok: #43d1b6; --ok-bg: #0c3a32; --warn: #f29090; --warn-bg: #4a1b1b;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-text); font-size: 15px; line-height: 1.6; }
+a { color: var(--what); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--what); outline-offset: 2px; border-radius: 3px; }
+code, .mono { font-family: var(--font-mono); font-size: 0.9em; }
+.wrap { max-width: 1440px; margin: 0 auto; padding-block: 16px 40px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 16px; }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-weight: 600; font-size: 17px; }
+.glyph { display: grid; grid-template-columns: repeat(3, 7px); gap: 2px; }
+.glyph i { width: 7px; height: 7px; border-radius: 1px; background: var(--line); }
+.glyph i.d { background: var(--what); }
+.glyph i.t { background: var(--how); }
+.search { flex: 1 1 260px; max-width: 460px; }
+.search input { width: 100%; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; }
+.count { color: var(--ink-2); font-size: 13px; margin-left: auto; }
+.grid { display: grid; grid-template-columns: 290px minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+.rail, .links { font-size: 14px; }
+.rail { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 12px); max-height: calc(100dvh - 32px); overflow: auto; padding-right: 4px; }
+.rail h2, .links h2 { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); margin: 14px 0 6px; }
+.rail h2:first-child, .links h2:first-child { margin-top: 0; }
+.rail details { border-top: 1px solid var(--line); }
+.rail summary { cursor: pointer; padding: 7px 2px; font-weight: 500; list-style-position: outside; }
+.rail summary .n { color: var(--ink-2); font-weight: 400; }
+.rail ol, .rail ul { list-style: none; margin: 0 0 8px; padding: 0; }
+.rail li a { display: block; padding: 3px 8px; border-radius: 4px; color: var(--ink); text-decoration: none; border-left: 2px solid transparent; }
+.rail li a:hover { background: var(--surface); }
+.rail li a[aria-current="page"] { background: var(--surface); border-left-color: var(--what); font-weight: 500; }
+.rail ol { counter-reset: step; }
+.rail ol li a::before { counter-increment: step; content: counter(step); display: inline-block; width: 1.6em; color: var(--ink-2); font-family: var(--font-mono); font-size: 12px; }
+.rail details.browse { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 0 10px; }
+.rail details.browse > summary { padding: 9px 2px; list-style-position: inside; }
+.rail details.browse[open] > summary { margin-bottom: 8px; }
+.hit { padding: 6px 8px !important; }
+.hit small { display: block; color: var(--ink-2); line-height: 1.4; }
+.note { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 24px clamp(16px, 3vw, 36px) 28px; min-width: 0; }
+.note > * { max-width: 72ch; }
+.note > .wide, .note > figure, .note > .scroll { max-width: 100%; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-bottom: 8px; }
+.chip { font-family: var(--font-mono); font-size: 11.5px; letter-spacing: 0.04em; text-transform: uppercase; padding: 1px 8px; border-radius: 999px; background: var(--what-bg); color: var(--what); white-space: nowrap; }
+.chip.t-example, .chip.t-figure { background: var(--ok-bg); color: var(--ok); }
+.chip.t-pitfall { background: var(--warn-bg); color: var(--warn); }
+.chip.t-bridge { background: var(--how-bg); color: var(--how); }
+.chip.t-source, .chip.skill { background: transparent; color: var(--ink-2); border: 1px solid var(--line); }
+.chip.skill { text-transform: none; letter-spacing: 0; }
+h1 { font-size: clamp(24px, 3vw, 32px); line-height: 1.2; font-weight: 600; margin: 0 0 10px; text-wrap: balance; }
+.lead { font-size: 17px; color: var(--ink); margin: 0 0 12px; }
+.src { color: var(--ink-2); font-size: 13.5px; margin: 0 0 18px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.ours { background: var(--how-bg); color: var(--how); border-radius: 6px; padding: 8px 12px; font-size: 14px; margin: 0 0 16px; }
+.body h3 { font-size: 18px; font-weight: 600; margin: 26px 0 8px; text-wrap: balance; }
+.body h4 { font-size: 15px; font-weight: 600; margin: 20px 0 6px; }
+.body p { margin: 0 0 12px; }
+.body ul, .body ol { margin: 0 0 12px; padding-left: 22px; }
+.body li { margin-bottom: 4px; }
+.body blockquote { margin: 0 0 12px; padding: 2px 14px; border-left: 3px solid var(--line); color: var(--ink-2); }
+.body pre { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; overflow-x: auto; font-size: 13px; line-height: 1.5; margin: 0 0 12px; }
+.body pre code { font-size: inherit; }
+.body :not(pre) > code { background: var(--bg); padding: 1px 5px; border-radius: 4px; }
+.path { color: var(--ink-2); font-family: var(--font-mono); font-size: 12.5px; }
+.scroll { overflow-x: auto; margin: 0 0 14px; }
+table { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+th, td { border: 1px solid var(--line); padding: 5px 10px; text-align: left; vertical-align: top; }
+th { background: var(--bg); font-weight: 600; }
+td.x { text-align: center; font-family: var(--font-mono); font-weight: 500; background: var(--what-bg); color: var(--what); }
+td.o { text-align: center; font-family: var(--font-mono); color: var(--ink-2); }
+figure { margin: 6px 0 16px; }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+figcaption { color: var(--ink-2); font-size: 13px; margin-top: 4px; }
+.step { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; }
+.step .where { color: var(--ink-2); margin-right: auto; }
+.step a { padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; text-decoration: none; color: var(--ink); background: var(--bg); }
+.step a:hover { border-color: var(--what); }
+.links { background: transparent; }
+.links ul { list-style: none; margin: 0 0 4px; padding: 0; }
+.links li { padding: 3px 0; }
+.links .rel { display: block; font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-2); margin-top: 8px; }
+.links a { text-decoration: none; }
+.links a:hover { text-decoration: underline; }
+.foot { color: var(--ink-2); font-size: 13px; max-width: 80ch; }
+@media (max-width: 1100px) {
+  .grid { grid-template-columns: 260px minmax(0, 1fr); }
+  .links { grid-column: 2; }
+}
+@media (max-width: 760px) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .rail { position: static; max-height: none; order: 0; }
+  .links { grid-column: 1; }
+  .count { margin-left: 0; }
+}
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="#home" aria-label="Start page">
+      <span class="glyph" aria-hidden="true"><i class="d"></i><i></i><i></i><i class="t"></i><i class="d"></i><i></i><i class="t"></i><i class="t"></i><i class="d"></i></span>
+      Axiomatic Design Explorer
+    </a>
+    <label class="search"><input id="q" type="search" placeholder="Search the notes, for example: design range" aria-label="Search the notes" autocomplete="off"></label>
+    <span class="count" id="count"></span>
+  </header>
+  <div class="grid">
+    <nav class="rail" id="rail" aria-label="Notes"></nav>
+    <main class="note" id="note"></main>
+    <aside class="links" id="links" aria-label="Links of this note"></aside>
+  </div>
+  <p class="foot">Each note restates one idea from an MIT OpenCourseWare slide deck after Suh's 2001 book, or from Homay's 2026 paper on problem formulation, and cites the slide or page. Notes marked "our reading" apply the theory to software and are not in the sources. The drawings are redrawn.</p>
+</div>
+
+<script>window.__ADX__ = __ADX_DATA__;</script>
+<script>
+(async function () {
+  const DATA = window.__ADX__ || await (await fetch("explorer-data.json")).json();
+  const graph = DATA.graph, visuals = DATA.visuals, paths = DATA.paths, mapText = DATA.map;
+  const byId = Object.fromEntries(graph.nodes.map(n => [n.id, n]));
+  const TYPES = ["source", "axiom", "concept", "equation", "theorem", "method", "heuristic", "pitfall", "claim", "example", "figure", "bridge"];
+  const OUT = { "is-a": "is a kind of", "part-of": "is part of", "maps-to": "maps to", "requires": "requires", "satisfies": "satisfies", "violates": "violates", "judged-by": "is judged by", "leads-to": "leads to", "fixes": "fixes", "refines": "refines", "contrasts-with": "contrasts with", "illustrates": "illustrates", "depicts": "depicts", "interprets": "reads for software", "supports": "supports", "disputes": "disputes", "mentions": "mentions" };
+  const IN = { "is-a": "kinds of this", "part-of": "its parts", "maps-to": "mapped from", "requires": "required by", "satisfies": "satisfied by", "violates": "violated by", "judged-by": "judges", "leads-to": "follows from", "fixes": "fixed by", "refines": "refined by", "contrasts-with": "contrasts with", "illustrates": "illustrated by", "depicts": "drawn in", "interprets": "read for software in", "supports": "supported by", "disputes": "disputed by", "mentions": "mentioned by" };
+  const SOURCE = { "suh-ch10": ["Deck", "slide", "s"], "homay-2026": ["Homay 2026", "page", "p"] };
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  let activePath = 0;
+
+  function theme() {
+    const t = document.documentElement.getAttribute("data-theme");
+    if (t === "dark" || t === "light") return t;
+    return window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  function drawing(name) {
+    const svg = (visuals[name] || "").replace("@media (prefers-color-scheme: dark)", theme() === "dark" ? "@media all" : "@media not all");
+    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  }
+  function repaint() { document.querySelectorAll("img[data-visual]").forEach(img => { img.src = drawing(img.dataset.visual); }); }
+  new MutationObserver(repaint).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", repaint);
+
+  function link(text, href) {
+    const m = href.match(/(?:^|\/)([a-z0-9-]+)\.md$/);
+    if (m && byId[m[1]]) return '<a href="#' + m[1] + '">' + text + "</a>";
+    if (/^https?:/.test(href)) return '<a href="' + href + '" target="_blank" rel="noopener">' + text + "</a>";
+    return text + ' <span class="path">(' + href.replace(/^(\.\.\/)+/, "") + ")</span>";
+  }
+  function inline(s) {
+    const codes = [];
+    s = s.replace(/`([^`]+)`/g, (m, c) => { codes.push(c); return "\u0001" + (codes.length - 1) + "\u0001"; });
+    s = esc(s);
+    s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, text, href) => link(text, href));
+    s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/(^|[\s(])\*([^*\s][^*]*)\*(?=[\s).,;:]|$)/g, "$1<em>$2</em>");
+    return s.replace(/\u0001(\d+)\u0001/g, (m, i) => "<code>" + esc(codes[+i]) + "</code>");
+  }
+  const isRule = l => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l) && l.includes("|");
+  const cells = l => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(c => c.trim());
+  function table(rows) {
+    const head = cells(rows[0]), body = rows.slice(2).map(cells);
+    const td = c => /^[Xx]$/.test(c) ? '<td class="x">X</td>' : /^[0O]$/.test(c) ? '<td class="o">0</td>' : "<td>" + inline(c) + "</td>";
+    return '<div class="scroll"><table><thead><tr>' + head.map(c => "<th>" + inline(c) + "</th>").join("") + "</tr></thead><tbody>" +
+      body.map(r => "<tr>" + r.map((c, k) => k === 0 ? "<th>" + inline(c) + "</th>" : td(c)).join("") + "</tr>").join("") + "</tbody></table></div>";
+  }
+  function markdown(text, stopAtLinks) {
+    const lines = text.split("\n"), out = [];
+    let i = 0, para = [];
+    const flush = () => { if (para.length) { out.push("<p>" + inline(para.join(" ")) + "</p>"); para = []; } };
+    while (i < lines.length) {
+      const line = lines[i];
+      if (stopAtLinks && /^## Links\s*$/.test(line)) break;
+      if (/^```/.test(line)) {
+        flush(); const code = []; i++;
+        while (i < lines.length && !/^```/.test(lines[i])) code.push(lines[i++]);
+        i++; out.push("<pre><code>" + esc(code.join("\n")) + "</code></pre>"); continue;
+      }
+      if (line.includes("|") && i + 1 < lines.length && isRule(lines[i + 1])) {
+        flush(); const rows = [];
+        while (i < lines.length && lines[i].includes("|") && lines[i].trim()) rows.push(lines[i++]);
+        out.push(table(rows)); continue;
+      }
+      let m = line.match(/^(#{1,4})\s+(.*)$/);
+      if (m) { flush(); out.push((m[1].length <= 2 ? "<h3>" : "<h4>") + inline(m[2]) + (m[1].length <= 2 ? "</h3>" : "</h4>")); i++; continue; }
+      m = line.match(/^!\[([^\]]*)\]\(\.\.\/\.\.\/visuals\/([^)\s]+)\)\s*$/);
+      if (m) { flush(); out.push('<figure><img data-visual="' + esc(m[2]) + '" src="' + drawing(m[2]) + '" alt="' + esc(m[1]) + '"><figcaption>' + esc(m[1]) + "</figcaption></figure>"); i++; continue; }
+      if (/^\s*([-*]|\d+\.)\s+/.test(line)) {
+        flush(); const ordered = /^\s*\d+\./.test(line), items = [];
+        while (i < lines.length && (/^\s*([-*]|\d+\.)\s+/.test(lines[i]) || (/^\s{2,}\S/.test(lines[i]) && items.length))) {
+          if (/^\s*([-*]|\d+\.)\s+/.test(lines[i])) items.push(lines[i].replace(/^\s*([-*]|\d+\.)\s+/, ""));
+          else items[items.length - 1] += " " + lines[i].trim();
+          i++;
+        }
+        out.push((ordered ? "<ol>" : "<ul>") + items.map(t => "<li>" + inline(t) + "</li>").join("") + (ordered ? "</ol>" : "</ul>")); continue;
+      }
+      if (/^>\s?/.test(line)) { flush(); const q = []; while (i < lines.length && /^>\s?/.test(lines[i])) q.push(lines[i++].replace(/^>\s?/, "")); out.push("<blockquote><p>" + inline(q.join(" ")) + "</p></blockquote>"); continue; }
+      if (/^<!--.*-->\s*$/.test(line)) { i++; continue; }
+      if (!line.trim()) { flush(); i++; continue; }
+      para.push(line.trim()); i++;
+    }
+    flush();
+    return out.join("\n");
+  }
+
+  function sources(n) {
+    return n.sources.map(s => {
+      const spec = SOURCE[s.key];
+      if (spec) {
+        const loc = s.locators.map(l => l.replace(new RegExp(spec[2], "g"), "").replace("-", " to "));
+        return '<a href="#' + s.key + '">' + spec[0] + "</a>" + (loc.length ? ", " + spec[1] + (loc.length > 1 || loc[0].includes("to") ? "s " : " ") + loc.join(", ") : "");
+      }
+      if (s.key === "suh-2001") return "Suh 2001, from memory" + (s.locators.length ? " (" + esc(s.locators.join(" ")) + ")" : "");
+      return "this repository's reading";
+    }).join(" · ");
+  }
+  function pathOf(id) {
+    if (paths[activePath] && paths[activePath].ids.includes(id)) return activePath;
+    const k = paths.findIndex(p => p.ids.includes(id));
+    return k;
+  }
+  function showNote(id) {
+    const n = byId[id];
+    const k = pathOf(id);
+    if (k >= 0) activePath = k;
+    let html = '<div class="meta"><span class="chip t-' + n.type + '">' + n.type + "</span>" + n.skills.map(s => '<span class="chip skill">' + esc(s) + "</span>").join("") + "</div>";
+    html += "<h1>" + esc(n.title) + "</h1>";
+    html += '<p class="lead">' + esc(n.summary) + "</p>";
+    html += '<p class="src">Source: ' + sources(n) + "</p>";
+    if (n.type === "bridge") html += '<p class="ours">Our reading for software. The sources do not say this.</p>';
+    html += '<div class="body">' + markdown(n.body, true) + "</div>";
+    if (k >= 0) {
+      const ids = paths[k].ids, at = ids.indexOf(id);
+      html += '<div class="step"><span class="where">' + esc(paths[k].title) + ", " + (at + 1) + " of " + ids.length + "</span>";
+      if (at > 0) html += '<a href="#' + ids[at - 1] + '">Previous: ' + esc(byId[ids[at - 1]].title) + "</a>";
+      if (at < ids.length - 1) html += '<a href="#' + ids[at + 1] + '">Next: ' + esc(byId[ids[at + 1]].title) + "</a>";
+      html += "</div>";
+    }
+    $("note").innerHTML = html;
+    document.title = n.title + " · Axiomatic Design Explorer";
+    showLinks(id);
+  }
+  function showLinks(id) {
+    const group = (edges, side, labels) => {
+      const by = {};
+      edges.forEach(e => { (by[e.rel] = by[e.rel] || []).push(e[side]); });
+      return Object.keys(labels).filter(r => by[r]).map(r =>
+        '<span class="rel">' + labels[r] + "</span><ul>" + by[r].map(t => '<li><a href="#' + t + '">' + esc(byId[t].title) + "</a></li>").join("") + "</ul>").join("");
+    };
+    const out = graph.edges.filter(e => e.from === id), back = graph.edges.filter(e => e.to === id);
+    $("links").innerHTML = (out.length ? "<h2>This note</h2>" + group(out, "to", OUT) : "") + (back.length ? "<h2>Other notes</h2>" + group(back, "from", IN) : "");
+  }
+  function showHome() {
+    $("note").innerHTML = '<div class="meta"><span class="chip t-source">start</span></div><h1>Axiomatic Design in two sources</h1>' +
+      '<p class="lead">' + graph.nodes.length + " linked notes on Suh's Axiomatic Design. Read the principles below, follow a reading path on the left, or search.</p>" +
+      '<div class="body">' + markdown(mapText.replace(/^# .*\n/, "").replace(/^For a person[^\n]*\n/m, ""), false) + "</div>";
+    $("links").innerHTML = "<h2>Kinds of notes</h2><ul>" + TYPES.map(t => { const c = graph.nodes.filter(n => n.type === t).length; return c ? '<li><span class="chip t-' + t + '">' + t + "</span> " + c + "</li>" : ""; }).join("") + "</ul>";
+    document.title = "Axiomatic Design Explorer";
+  }
+  function showRail(current) {
+    const q = $("q").value.trim().toLowerCase();
+    const a = (id, extra) => '<li><a href="#' + id + '"' + (id === current ? ' aria-current="page"' : "") + (extra ? ' class="hit"' : "") + ">" + esc(byId[id].title) + (extra || "") + "</a></li>";
+    if (q) {
+      const words = q.split(/\s+/);
+      const hits = graph.nodes.map(n => {
+        const head = (n.id + " " + n.title).toLowerCase(), sum = n.summary.toLowerCase(), body = n.body.toLowerCase();
+        if (!words.every(w => head.includes(w) || sum.includes(w) || body.includes(w))) return null;
+        return [words.reduce((s, w) => s + 8 * head.includes(w) + 3 * sum.includes(w) + body.includes(w), 0), n];
+      }).filter(Boolean).sort((x, y) => y[0] - x[0] || x[1].id.localeCompare(y[1].id));
+      setRail("<h2>" + hits.length + (hits.length === 1 ? " note" : " notes") + " found</h2><ul>" +
+        hits.slice(0, 40).map(h => a(h[1].id, "<small>" + esc(h[1].summary) + "</small>")).join("") + "</ul>", true);
+      return;
+    }
+    let html = "<h2>Reading paths</h2>";
+    paths.forEach((p, k) => {
+      const open = current && p.ids.includes(current) ? k === pathOf(current) : (!current && k === 0);
+      html += "<details" + (open ? " open" : "") + '><summary>' + esc(p.title) + ' <span class="n">' + p.ids.length + "</span></summary><ol>" + p.ids.map(id => a(id)).join("") + "</ol></details>";
+    });
+    html += "<h2>All notes by kind</h2>";
+    TYPES.forEach(t => {
+      const group = graph.nodes.filter(n => n.type === t);
+      if (group.length) html += "<details><summary>" + t + ' <span class="n">' + group.length + "</span></summary><ul>" + group.map(n => a(n.id)).join("") + "</ul></details>";
+    });
+    setRail(html, !current);
+  }
+  // On a phone the note comes first in reading order, so the list of notes folds away until it is wanted.
+  function setRail(html, open) {
+    const narrow = window.matchMedia && matchMedia("(max-width: 760px)").matches;
+    $("rail").innerHTML = narrow ? '<details class="browse"' + (open ? " open" : "") + "><summary>Browse the notes</summary>" + html + "</details>" : html;
+  }
+  function route() {
+    const id = decodeURIComponent(location.hash.slice(1));
+    if (byId[id]) showNote(id); else showHome();
+    showRail(byId[id] ? id : null);
+    const current = $("rail").querySelector('[aria-current="page"]');
+    if (current && current.scrollIntoView) current.scrollIntoView({ block: "nearest" });
+    window.scrollTo(0, 0);
+  }
+  $("count").textContent = graph.nodes.length + " notes, " + graph.edges.filter(e => e.rel !== "mentions").length + " typed links";
+  $("q").addEventListener("input", () => showRail(byId[location.hash.slice(1)] ? location.hash.slice(1) : null));
+  window.addEventListener("hashchange", route);
+  route();
+})();
+</script>

@@ -1,0 +1,61 @@
+{
+  "version": 2,
+  "skills": {
+    "axiomatic-decompose": {
+      "source": "abossard/bossycode",
+      "commit": "c8a26647ce15ea79279700ad0295f5d6455e8290",
+      "sourceType": "github",
+      "skillPath": "skills/axiomatic-decompose/SKILL.md",
+      "computedHash": "6efeb1de5a19ba2e52f5580bf0d4d81b95ce9d4a29d8c0f1565397724742ea8a"
+    },
+    "axiomatic-design": {
+      "source": "abossard/bossycode",
+      "commit": "c8a26647ce15ea79279700ad0295f5d6455e8290",
+      "sourceType": "github",
+      "skillPath": "skills/axiomatic-design/SKILL.md",
+      "computedHash": "4d7e33969ff48f8cf61a5883c1a73bf98efa18b8ee417a07cbaf798cdae7127a"
+    },
+    "axiomatic-formulate": {
+      "source": "abossard/bossycode",
+      "commit": "c8a26647ce15ea79279700ad0295f5d6455e8290",
+      "sourceType": "github",
+      "skillPath": "skills/axiomatic-formulate/SKILL.md",
+      "computedHash": "9da3c6788d1135c86c4f6ce91911111661a3d1759938f5264135088e706a6dd0"
+    },
+    "axiomatic-review": {
+      "source": "abossard/bossycode",
+      "commit": "c8a26647ce15ea79279700ad0295f5d6455e8290",
+      "sourceType": "github",
+      "skillPath": "skills/axiomatic-review/SKILL.md",
+      "computedHash": "671704e1486f8410a3d3a1484359d4f893a803b2d65e690f1ec65537a60da659"
+    },
+    "axiomatic-select": {
+      "source": "abossard/bossycode",
+      "commit": "c8a26647ce15ea79279700ad0295f5d6455e8290",
+      "sourceType": "github",
+      "skillPath": "skills/axiomatic-select/SKILL.md",
+      "computedHash": "0cbe0a26bb20aaac96be28f1124abd8da03473ea720365774e87df64292a6cdd"
+    },
+    "ousterhout-review": {
+      "source": "abossard/bossycode",
+      "commit": "c8a26647ce15ea79279700ad0295f5d6455e8290",
+      "sourceType": "github",
+      "skillPath": "skills/ousterhout-review/SKILL.md",
+      "computedHash": "bde368c509a1985ba8108cc91e32e26d584134be57c86077add94db661cee0a4"
+    },
+    "simplicity-review": {
+      "source": "abossard/bossycode",
+      "commit": "c8a26647ce15ea79279700ad0295f5d6455e8290",
+      "sourceType": "github",
+      "skillPath": "skills/simplicity-review/SKILL.md",
+      "computedHash": "22369b8e1a80a878cd85b92dbc3dcfd2850bcd9d93e6c76281adbab0b37bb300"
+    },
+    "stop-slop": {
+      "source": "abossard/bossycode",
+      "commit": "c8a26647ce15ea79279700ad0295f5d6455e8290",
+      "sourceType": "github",
+      "skillPath": "skills/stop-slop/SKILL.md",
+      "computedHash": "4e84b3131b4fcd9602182340962df2a3908ea6eecc37999ff137e68bd7a1cb37"
+    }
+  }
+}
