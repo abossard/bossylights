@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: explains-with-citations
+expected_outcome: |
+  explanation.md says that uncoupled (diagonal matrix) is the best case, decoupled (triangular) is acceptable
+  when the design parameters are set in a fixed order, and coupled violates the Independence Axiom. It
+  defines an essential FR as a first-level, solution-neutral requirement that comes from the needs, a term
+  from Homay's 2026 paper, against derived FRs. It cites slides or pages and says where to read more.

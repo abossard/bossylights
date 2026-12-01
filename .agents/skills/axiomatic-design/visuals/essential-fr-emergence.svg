@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 562" role="img">
+<title>How essential FRs emerge and are decomposed</title>
+<desc>The business domain on the left feeds three essential FRs in the functional domain (step 1). Each essential FR is mapped to a DP in the physical domain (steps 2, 4, 6), and each DP leads back to derived child FRs under its essential FR (steps 3, 5, 7).</desc>
+<style>
+.bg{fill:#ffffff}
+text{font-family:system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;fill:#191919}
+.title{font-size:18px;font-weight:600}
+.sub{fill:#666666;font-size:13px}
+.b{font-weight:600}
+.big{font-size:17px}
+.mid{text-anchor:middle}
+.end{text-anchor:end}
+.line{stroke:#191919;stroke-width:1.5;fill:none}
+.thin{stroke:#191919;stroke-width:1;fill:none}
+.hair{stroke:#c8c8c8;stroke-width:1;fill:none}
+.dash{stroke-dasharray:5 4}
+.panel{fill:#f5f5f5;stroke:#c8c8c8;stroke-width:1}
+.frame{fill:none;stroke:#9a9a9a;stroke-width:1;stroke-dasharray:5 4}
+.fr{fill:#e5f0fc;stroke:#257de0;stroke-width:1.5}
+.dp{fill:#fdebe1;stroke:#f47230;stroke-width:1.5}
+.ok{fill:#d9f5ef;stroke:#00b894;stroke-width:1.5}
+.warn{fill:#fbe3e3;stroke:#dc3c3d;stroke-width:1.5}
+.s-fr{stroke:#257de0}.s-dp{stroke:#f47230}.s-ok{stroke:#00b894}.s-warn{stroke:#dc3c3d}.s-ink{stroke:#191919}.s-ink2{stroke:#666666}
+.f-fr{fill:#257de0}.f-dp{fill:#f47230}.f-ok{fill:#00b894}.f-warn{fill:#dc3c3d}.f-ink{fill:#191919}.f-ink2{fill:#666666}.f-bg{fill:#ffffff}
+.band{fill:#257de0;fill-opacity:.14;stroke:none}
+.none{fill:none}
+@media (prefers-color-scheme: dark){
+.bg{fill:#191919}
+text{fill:#efefef}
+.sub{fill:#9c9c9c}
+.line,.thin{stroke:#efefef}
+.hair{stroke:#4d4d4d}
+.panel{fill:#242424;stroke:#4d4d4d}
+.frame{stroke:#7a7a7a}
+.fr{fill:#172f4b;stroke:#338ced}
+.dp{fill:#4a2514;stroke:#e76624}
+.ok{fill:#0c3a32;stroke:#00a888}
+.warn{fill:#4a1b1b;stroke:#eb6263}
+.s-fr{stroke:#338ced}.s-dp{stroke:#e76624}.s-ok{stroke:#00a888}.s-warn{stroke:#eb6263}.s-ink{stroke:#efefef}.s-ink2{stroke:#9c9c9c}
+.f-fr{fill:#338ced}.f-dp{fill:#e76624}.f-ok{fill:#00a888}.f-warn{fill:#eb6263}.f-ink{fill:#efefef}.f-ink2{fill:#9c9c9c}.f-bg{fill:#191919}
+.band{fill:#338ced;fill-opacity:.22}
+}
+</style>
+<defs>
+<pattern id="h-ok" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" class="s-ok" stroke-width="2.4"/></pattern>
+<pattern id="h-warn" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><line x1="0" y1="0" x2="0" y2="7" class="s-warn" stroke-width="2.4"/></pattern>
+<pattern id="h-ink2" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" class="s-ink2" stroke-width="1.6"/></pattern>
+</defs>
+<rect class="bg" x="0" y="0" width="960" height="562" rx="10"/>
+<text x="24" y="34" class="title">How essential FRs emerge and are decomposed</text>
+<text x="445" y="64" class="mid b">Functional domain</text>
+<text x="830" y="64" class="mid b">Physical domain</text>
+<rect x="250" y="74" width="390" height="424" rx="14" class="frame"/>
+<rect x="726" y="74" width="208" height="424" rx="14" class="frame"/>
+<rect x="20" y="230" width="172" height="110" rx="14" class="panel"/><text x="106" y="280" class="mid b" style="font-size:14px">Business domain</text><text x="106" y="300" class="mid" style="font-size:14px">customer attributes</text>
+<rect x="262" y="82" width="366" height="114" rx="10" class="frame"/>
+<line x1="221" y1="110" x2="370.6" y2="110" class="line s-ink" stroke-width="2"/><polygon points="380,110 369,105.4 369,114.6" class="f-ink"/>
+<rect x="380" y="90" width="130" height="40" rx="6" class="fr" style="stroke-width:2.6"/>
+<text x="445" y="107" class="mid b">FR1</text>
+<text x="445" y="123" class="mid" style="font-size:13px">essential</text>
+<line x1="445" y1="130" x2="320" y2="158" class="thin"/>
+<line x1="445" y1="130" x2="445" y2="158" class="thin"/>
+<line x1="445" y1="130" x2="570" y2="158" class="thin"/>
+<rect x="270" y="158" width="100" height="30" rx="6" class="fr" stroke-dasharray="4 3"/>
+<text x="320" y="178" class="mid">FR1.1</text>
+<rect x="395" y="158" width="100" height="30" rx="6" class="fr" stroke-dasharray="4 3"/>
+<text x="445" y="178" class="mid">FR1.2</text>
+<rect x="520" y="158" width="100" height="30" rx="6" class="fr" stroke-dasharray="4 3"/>
+<text x="570" y="178" class="mid">FR1.n</text>
+<rect x="765" y="90" width="130" height="40" rx="6" class="dp"/><text x="830" y="115" class="mid b" style="font-size:14px">DP1</text>
+<line x1="510" y1="102" x2="755.6" y2="102" class="line s-ink" stroke-width="2"/><polygon points="765,102 754,97.4 754,106.6" class="f-ink"/>
+<circle cx="683" cy="102" r="11" class="f-ink"/><text x="683" y="106.5" class="mid b f-bg" style="font-size:13px">2</text>
+<line x1="765" y1="122" x2="632.8" y2="169.8" class="line s-ink dash" stroke-width="2"/><polygon points="624,173 635.9,173.6 632.8,164.9" class="f-ink"/>
+<circle cx="694.5" cy="147.5" r="11" class="f-ink"/><text x="694.5" y="152" class="mid b f-bg" style="font-size:13px">3</text>
+<rect x="262" y="227" width="366" height="114" rx="10" class="frame"/>
+<line x1="221" y1="255" x2="370.6" y2="255" class="line s-ink" stroke-width="2"/><polygon points="380,255 369,250.4 369,259.6" class="f-ink"/>
+<rect x="380" y="235" width="130" height="40" rx="6" class="fr" style="stroke-width:2.6"/>
+<text x="445" y="252" class="mid b">FR2</text>
+<text x="445" y="268" class="mid" style="font-size:13px">essential</text>
+<line x1="445" y1="275" x2="320" y2="303" class="thin"/>
+<line x1="445" y1="275" x2="445" y2="303" class="thin"/>
+<line x1="445" y1="275" x2="570" y2="303" class="thin"/>
+<rect x="270" y="303" width="100" height="30" rx="6" class="fr" stroke-dasharray="4 3"/>
+<text x="320" y="323" class="mid">FR2.1</text>
+<rect x="395" y="303" width="100" height="30" rx="6" class="fr" stroke-dasharray="4 3"/>
+<text x="445" y="323" class="mid">FR2.2</text>
+<rect x="520" y="303" width="100" height="30" rx="6" class="fr" stroke-dasharray="4 3"/>
+<text x="570" y="323" class="mid">FR2.m</text>
+<rect x="765" y="235" width="130" height="40" rx="6" class="dp"/><text x="830" y="260" class="mid b" style="font-size:14px">DP2</text>
+<line x1="510" y1="247" x2="755.6" y2="247" class="line s-ink" stroke-width="2"/><polygon points="765,247 754,242.4 754,251.6" class="f-ink"/>
+<circle cx="683" cy="247" r="11" class="f-ink"/><text x="683" y="251.5" class="mid b f-bg" style="font-size:13px">4</text>
+<line x1="765" y1="267" x2="632.8" y2="314.8" class="line s-ink dash" stroke-width="2"/><polygon points="624,318 635.9,318.6 632.8,309.9" class="f-ink"/>
+<circle cx="694.5" cy="292.5" r="11" class="f-ink"/><text x="694.5" y="297" class="mid b f-bg" style="font-size:13px">5</text>
+<rect x="262" y="372" width="366" height="114" rx="10" class="frame"/>
+<line x1="221" y1="400" x2="370.6" y2="400" class="line s-ink" stroke-width="2"/><polygon points="380,400 369,395.4 369,404.6" class="f-ink"/>
+<rect x="380" y="380" width="130" height="40" rx="6" class="fr" style="stroke-width:2.6"/>
+<text x="445" y="397" class="mid b">FRn</text>
+<text x="445" y="413" class="mid" style="font-size:13px">essential</text>
+<line x1="445" y1="420" x2="320" y2="448" class="thin"/>
+<line x1="445" y1="420" x2="445" y2="448" class="thin"/>
+<line x1="445" y1="420" x2="570" y2="448" class="thin"/>
+<rect x="270" y="448" width="100" height="30" rx="6" class="fr" stroke-dasharray="4 3"/>
+<text x="320" y="468" class="mid">FRn.1</text>
+<rect x="395" y="448" width="100" height="30" rx="6" class="fr" stroke-dasharray="4 3"/>
+<text x="445" y="468" class="mid">FRn.2</text>
+<rect x="520" y="448" width="100" height="30" rx="6" class="fr" stroke-dasharray="4 3"/>
+<text x="570" y="468" class="mid">FRn.k</text>
+<rect x="765" y="380" width="130" height="40" rx="6" class="dp"/><text x="830" y="405" class="mid b" style="font-size:14px">DPn</text>
+<line x1="510" y1="392" x2="755.6" y2="392" class="line s-ink" stroke-width="2"/><polygon points="765,392 754,387.4 754,396.6" class="f-ink"/>
+<circle cx="683" cy="392" r="11" class="f-ink"/><text x="683" y="396.5" class="mid b f-bg" style="font-size:13px">6</text>
+<line x1="765" y1="412" x2="632.8" y2="459.8" class="line s-ink dash" stroke-width="2"/><polygon points="624,463 635.9,463.6 632.8,454.9" class="f-ink"/>
+<circle cx="694.5" cy="437.5" r="11" class="f-ink"/><text x="694.5" y="442" class="mid b f-bg" style="font-size:13px">7</text>
+<line x1="192" y1="285" x2="221" y2="285" class="line"/>
+<line x1="221" y1="110" x2="221" y2="400" class="line"/>
+<circle cx="221" cy="285" r="11" class="f-ink"/><text x="221" y="289.5" class="mid b f-bg" style="font-size:13px">1</text>
+<text x="445" y="364" class="mid sub" style="font-size:18px">⋮</text>
+<text x="24" y="524" class="sub">1: problem formulation. The essential FRs come from the needs alone.   2, 4, 6 (zig): choose a DP for an essential FR.</text>
+<text x="24" y="544" class="sub">3, 5, 7 (zag): derive the child FRs from the chosen DP. Dashed boxes are derived FRs; they depend on that choice.</text>
+</svg>

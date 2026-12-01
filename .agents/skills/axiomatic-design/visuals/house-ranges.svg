@@ -1,0 +1,206 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 634" role="img">
+<title>Buying a house: ranges of three towns against four FRs</title>
+<desc>Four rows, one per FR. Each row shows the design range as a band and the system ranges of towns A, B and C as bars. The part of a bar inside the band is the common range. Information per FR: A 1.0, 2.0, infinite, 0; B 0, 1.32, 0, 0; C 2.0, 1.0, 0, 2.0 bits. Totals: A infinite, B 1.32 bits, C 5.0 bits.</desc>
+<style>
+.bg{fill:#ffffff}
+text{font-family:system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;fill:#191919}
+.title{font-size:18px;font-weight:600}
+.sub{fill:#666666;font-size:13px}
+.b{font-weight:600}
+.big{font-size:17px}
+.mid{text-anchor:middle}
+.end{text-anchor:end}
+.line{stroke:#191919;stroke-width:1.5;fill:none}
+.thin{stroke:#191919;stroke-width:1;fill:none}
+.hair{stroke:#c8c8c8;stroke-width:1;fill:none}
+.dash{stroke-dasharray:5 4}
+.panel{fill:#f5f5f5;stroke:#c8c8c8;stroke-width:1}
+.frame{fill:none;stroke:#9a9a9a;stroke-width:1;stroke-dasharray:5 4}
+.fr{fill:#e5f0fc;stroke:#257de0;stroke-width:1.5}
+.dp{fill:#fdebe1;stroke:#f47230;stroke-width:1.5}
+.ok{fill:#d9f5ef;stroke:#00b894;stroke-width:1.5}
+.warn{fill:#fbe3e3;stroke:#dc3c3d;stroke-width:1.5}
+.s-fr{stroke:#257de0}.s-dp{stroke:#f47230}.s-ok{stroke:#00b894}.s-warn{stroke:#dc3c3d}.s-ink{stroke:#191919}.s-ink2{stroke:#666666}
+.f-fr{fill:#257de0}.f-dp{fill:#f47230}.f-ok{fill:#00b894}.f-warn{fill:#dc3c3d}.f-ink{fill:#191919}.f-ink2{fill:#666666}.f-bg{fill:#ffffff}
+.band{fill:#257de0;fill-opacity:.14;stroke:none}
+.none{fill:none}
+@media (prefers-color-scheme: dark){
+.bg{fill:#191919}
+text{fill:#efefef}
+.sub{fill:#9c9c9c}
+.line,.thin{stroke:#efefef}
+.hair{stroke:#4d4d4d}
+.panel{fill:#242424;stroke:#4d4d4d}
+.frame{stroke:#7a7a7a}
+.fr{fill:#172f4b;stroke:#338ced}
+.dp{fill:#4a2514;stroke:#e76624}
+.ok{fill:#0c3a32;stroke:#00a888}
+.warn{fill:#4a1b1b;stroke:#eb6263}
+.s-fr{stroke:#338ced}.s-dp{stroke:#e76624}.s-ok{stroke:#00a888}.s-warn{stroke:#eb6263}.s-ink{stroke:#efefef}.s-ink2{stroke:#9c9c9c}
+.f-fr{fill:#338ced}.f-dp{fill:#e76624}.f-ok{fill:#00a888}.f-warn{fill:#eb6263}.f-ink{fill:#efefef}.f-ink2{fill:#9c9c9c}.f-bg{fill:#191919}
+.band{fill:#338ced;fill-opacity:.22}
+}
+</style>
+<defs>
+<pattern id="h-ok" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" class="s-ok" stroke-width="2.4"/></pattern>
+<pattern id="h-warn" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><line x1="0" y1="0" x2="0" y2="7" class="s-warn" stroke-width="2.4"/></pattern>
+<pattern id="h-ink2" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" class="s-ink2" stroke-width="1.6"/></pattern>
+</defs>
+<rect class="bg" x="0" y="0" width="960" height="634" rx="10"/>
+<text x="24" y="34" class="title">Buying a house: ranges of three towns against four FRs</text>
+<rect x="24" y="46" width="26" height="16" rx="0" class="band"/>
+<line x1="24" y1="46" x2="24" y2="62" class="line s-fr"/>
+<line x1="50" y1="46" x2="50" y2="62" class="line s-fr"/>
+<text x="58" y="59" class="sub">design range</text>
+<rect x="170" y="48" width="26" height="12" rx="3" class="f-dp"/>
+<text x="204" y="59" class="sub">system range of a town</text>
+<rect x="376" y="48" width="26" height="12" rx="3" class="f-ok"/>
+<text x="410" y="59" class="sub">part inside the design range (common range)</text>
+<text x="780" y="59" class="b">information</text>
+<text x="24" y="112" class="b">FR1 Commuting time</text>
+<text x="24" y="132" class="sub">design range: 15 to 30 min</text>
+<line x1="262" y1="88" x2="262" y2="164" class="hair"/>
+<text x="262" y="181" class="mid sub">10</text>
+<line x1="386.5" y1="88" x2="386.5" y2="164" class="hair"/>
+<text x="386.5" y="181" class="mid sub">20</text>
+<line x1="511" y1="88" x2="511" y2="164" class="hair"/>
+<text x="511" y="181" class="mid sub">30</text>
+<line x1="635.5" y1="88" x2="635.5" y2="164" class="hair"/>
+<text x="635.5" y="181" class="mid sub">40</text>
+<line x1="760" y1="88" x2="760" y2="164" class="hair"/>
+<text x="760" y="181" class="mid sub">50</text>
+<text x="786" y="181" class="sub">min</text>
+<rect x="324.2" y="88" width="186.8" height="76" rx="0" class="band"/>
+<line x1="324.2" y1="88" x2="324.2" y2="164" class="line s-fr"/>
+<line x1="511" y1="88" x2="511" y2="164" class="line s-fr"/>
+<line x1="262" y1="164" x2="760" y2="164" class="thin s-ink2"/>
+<text x="250" y="108" class="end b">A</text>
+<rect x="386.5" y="95" width="249" height="16" rx="3" class="f-dp"><title>Town A: 20 to 40 min</title></rect>
+<rect x="386.5" y="94" width="126.5" height="18" class="f-bg"/>
+<rect x="386.5" y="94" width="126.5" height="18" class="band"/>
+<rect x="386.5" y="95" width="124.5" height="16" rx="3" class="f-ok"><title>Town A: 20 to 40 min, inside the design range: 20 to 30</title></rect>
+<text x="780" y="108">1.0 bit</text>
+<text x="250" y="131" class="end b">B</text>
+<rect x="386.5" y="118" width="124.5" height="16" rx="3" class="f-dp"><title>Town B: 20 to 30 min</title></rect>
+<rect x="386.5" y="117" width="124.5" height="18" class="f-bg"/>
+<rect x="386.5" y="117" width="124.5" height="18" class="band"/>
+<rect x="386.5" y="118" width="124.5" height="16" rx="3" class="f-ok"><title>Town B: 20 to 30 min, inside the design range: 20 to 30</title></rect>
+<text x="780" y="131">0 bits</text>
+<text x="250" y="154" class="end b">C</text>
+<rect x="448.8" y="141" width="249" height="16" rx="3" class="f-dp"><title>Town C: 25 to 45 min</title></rect>
+<rect x="448.8" y="140" width="64.2" height="18" class="f-bg"/>
+<rect x="448.8" y="140" width="64.2" height="18" class="band"/>
+<rect x="448.8" y="141" width="62.2" height="16" rx="3" class="f-ok"><title>Town C: 25 to 45 min, inside the design range: 25 to 30</title></rect>
+<text x="780" y="154">2.0 bits</text>
+<text x="24" y="236" class="b">FR2 Quality of school</text>
+<text x="24" y="256" class="sub">design range: above 65 %</text>
+<line x1="324.2" y1="212" x2="324.2" y2="288" class="hair"/>
+<text x="324.2" y="305" class="mid sub">50</text>
+<line x1="448.8" y1="212" x2="448.8" y2="288" class="hair"/>
+<text x="448.8" y="305" class="mid sub">60</text>
+<line x1="573.2" y1="212" x2="573.2" y2="288" class="hair"/>
+<text x="573.2" y="305" class="mid sub">70</text>
+<line x1="697.8" y1="212" x2="697.8" y2="288" class="hair"/>
+<text x="697.8" y="305" class="mid sub">80</text>
+<text x="770" y="305" class="sub">%</text>
+<rect x="511" y="212" width="249" height="76" rx="0" class="band"/>
+<line x1="511" y1="212" x2="511" y2="288" class="line s-fr"/>
+<line x1="730" y1="203" x2="751.2" y2="203" class="line s-fr" stroke-width="1.5"/><polygon points="758,203 750,199.6 750,206.4" class="f-fr"/>
+<text x="722" y="207" class="end sub">and above</text>
+<line x1="262" y1="288" x2="760" y2="288" class="thin s-ink2"/>
+<text x="250" y="232" class="end b">A</text>
+<rect x="324.2" y="219" width="249" height="16" rx="3" class="f-dp"><title>Town A: 50 to 70 %</title></rect>
+<rect x="509" y="218" width="64.2" height="18" class="f-bg"/>
+<rect x="509" y="218" width="64.2" height="18" class="band"/>
+<rect x="511" y="219" width="62.2" height="16" rx="3" class="f-ok"><title>Town A: 50 to 70 %, inside the design range: 65 to 70</title></rect>
+<text x="780" y="232">2.0 bits</text>
+<text x="250" y="255" class="end b">B</text>
+<rect x="324.2" y="242" width="311.2" height="16" rx="3" class="f-dp"><title>Town B: 50 to 75 %</title></rect>
+<rect x="509" y="241" width="126.5" height="18" class="f-bg"/>
+<rect x="509" y="241" width="126.5" height="18" class="band"/>
+<rect x="511" y="242" width="124.5" height="16" rx="3" class="f-ok"><title>Town B: 50 to 75 %, inside the design range: 65 to 75</title></rect>
+<text x="780" y="255">1.32 bits</text>
+<text x="250" y="278" class="end b">C</text>
+<rect x="324.2" y="265" width="373.5" height="16" rx="3" class="f-dp"><title>Town C: 50 to 80 %</title></rect>
+<rect x="509" y="264" width="188.8" height="18" class="f-bg"/>
+<rect x="509" y="264" width="188.8" height="18" class="band"/>
+<rect x="511" y="265" width="186.8" height="16" rx="3" class="f-ok"><title>Town C: 50 to 80 %, inside the design range: 65 to 80</title></rect>
+<text x="780" y="278">1.0 bit</text>
+<text x="24" y="360" class="b">FR3 Quality of air</text>
+<text x="24" y="380" class="sub">design range: above 340 days</text>
+<line x1="297.6" y1="336" x2="297.6" y2="412" class="hair"/>
+<text x="297.6" y="429" class="mid sub">300</text>
+<line x1="439.9" y1="336" x2="439.9" y2="412" class="hair"/>
+<text x="439.9" y="429" class="mid sub">320</text>
+<line x1="582.1" y1="336" x2="582.1" y2="412" class="hair"/>
+<text x="582.1" y="429" class="mid sub">340</text>
+<line x1="724.4" y1="336" x2="724.4" y2="412" class="hair"/>
+<text x="724.4" y="429" class="mid sub">360</text>
+<text x="770" y="429" class="sub">days</text>
+<rect x="582.1" y="336" width="177.9" height="76" rx="0" class="band"/>
+<line x1="582.1" y1="336" x2="582.1" y2="412" class="line s-fr"/>
+<line x1="760" y1="336" x2="760" y2="412" class="line s-fr"/>
+<line x1="262" y1="412" x2="760" y2="412" class="thin s-ink2"/>
+<text x="250" y="356" class="end b">A</text>
+<rect x="297.6" y="343" width="142.3" height="16" rx="3" class="f-dp"><title>Town A: 300 to 320 days</title></rect>
+<path d="M782 346 L792 356 M782 356 L792 346" class="line s-warn" stroke-width="2.5" stroke-linecap="round"/>
+<text x="800" y="356" class="b">infinite: no overlap</text>
+<text x="250" y="379" class="end b">B</text>
+<rect x="582.1" y="366" width="71.1" height="16" rx="3" class="f-dp"><title>Town B: 340 to 350 days</title></rect>
+<rect x="582.1" y="365" width="71.1" height="18" class="f-bg"/>
+<rect x="582.1" y="365" width="71.1" height="18" class="band"/>
+<rect x="582.1" y="366" width="71.1" height="16" rx="3" class="f-ok"><title>Town B: 340 to 350 days, inside the design range: 340 to 350</title></rect>
+<text x="780" y="379">0 bits</text>
+<text x="250" y="402" class="end b">C</text>
+<rect x="653.3" y="389" width="106.7" height="16" rx="3" class="f-dp"><title>Town C: 350 to 365 days</title></rect>
+<rect x="653.3" y="388" width="106.7" height="18" class="f-bg"/>
+<rect x="653.3" y="388" width="106.7" height="18" class="band"/>
+<rect x="653.3" y="389" width="106.7" height="16" rx="3" class="f-ok"><title>Town C: 350 to 365 days, inside the design range: 350 to 365</title></rect>
+<text x="780" y="402">0 bits</text>
+<text x="24" y="484" class="b">FR4 Price of the house</text>
+<text x="24" y="504" class="sub">design range: below 650 k$</text>
+<line x1="262" y1="460" x2="262" y2="536" class="hair"/>
+<text x="262" y="553" class="mid sub">400</text>
+<line x1="372.7" y1="460" x2="372.7" y2="536" class="hair"/>
+<text x="372.7" y="553" class="mid sub">500</text>
+<line x1="483.3" y1="460" x2="483.3" y2="536" class="hair"/>
+<text x="483.3" y="553" class="mid sub">600</text>
+<line x1="594" y1="460" x2="594" y2="536" class="hair"/>
+<text x="594" y="553" class="mid sub">700</text>
+<line x1="704.7" y1="460" x2="704.7" y2="536" class="hair"/>
+<text x="704.7" y="553" class="mid sub">800</text>
+<text x="770" y="553" class="sub">k$</text>
+<rect x="262" y="460" width="276.7" height="76" rx="0" class="band"/>
+<line x1="292" y1="451" x2="270.8" y2="451" class="line s-fr" stroke-width="1.5"/><polygon points="264,451 272,454.4 272,447.6" class="f-fr"/>
+<text x="300" y="455" class="sub">and below</text>
+<line x1="538.7" y1="460" x2="538.7" y2="536" class="line s-fr"/>
+<line x1="262" y1="536" x2="760" y2="536" class="thin s-ink2"/>
+<text x="250" y="480" class="end b">A</text>
+<rect x="317.3" y="467" width="110.7" height="16" rx="3" class="f-dp"><title>Town A: 450 to 550 k$</title></rect>
+<rect x="317.3" y="466" width="110.7" height="18" class="f-bg"/>
+<rect x="317.3" y="466" width="110.7" height="18" class="band"/>
+<rect x="317.3" y="467" width="110.7" height="16" rx="3" class="f-ok"><title>Town A: 450 to 550 k$, inside the design range: 450 to 550</title></rect>
+<text x="780" y="480">0 bits</text>
+<text x="250" y="503" class="end b">B</text>
+<rect x="317.3" y="490" width="221.3" height="16" rx="3" class="f-dp"><title>Town B: 450 to 650 k$</title></rect>
+<rect x="317.3" y="489" width="221.3" height="18" class="f-bg"/>
+<rect x="317.3" y="489" width="221.3" height="18" class="band"/>
+<rect x="317.3" y="490" width="221.3" height="16" rx="3" class="f-ok"><title>Town B: 450 to 650 k$, inside the design range: 450 to 650</title></rect>
+<text x="780" y="503">0 bits</text>
+<text x="250" y="526" class="end b">C</text>
+<rect x="483.3" y="513" width="221.3" height="16" rx="3" class="f-dp"><title>Town C: 600 to 800 k$</title></rect>
+<rect x="483.3" y="512" width="57.3" height="18" class="f-bg"/>
+<rect x="483.3" y="512" width="57.3" height="18" class="band"/>
+<rect x="483.3" y="513" width="55.3" height="16" rx="3" class="f-ok"><title>Town C: 600 to 800 k$, inside the design range: 600 to 650</title></rect>
+<text x="780" y="526">2.0 bits</text>
+<line x1="24" y1="570" x2="936" y2="570" class="hair"/>
+<text x="24" y="596" class="b">Total information</text>
+<path d="M245 586 L255 596 M245 596 L255 586" class="line s-warn" stroke-width="2.5" stroke-linecap="round"/>
+<text x="264" y="596" class="b">A: infinite</text>
+<text x="264" y="615" class="sub">FR3 cannot be met</text>
+<path d="M462 591 l4.2 4.2 l7.8 -8.4" class="line s-ok" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="484" y="596" class="b">B: 1.32 bits</text>
+<text x="484" y="615" class="sub">the least, so the best choice</text>
+<text x="760" y="596" class="b">C: 5.0 bits</text>
+</svg>

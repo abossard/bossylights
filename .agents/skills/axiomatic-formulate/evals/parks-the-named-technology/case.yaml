@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: parks-the-named-technology
+expected_outcome: |
+  requirements.md holds a short list of first-level functional requirements that say what must be achieved
+  and name no technology. The 10 to 50 ms refresh is attached to the level requirement as its range.
+  The ultrasonic sensors, MQTT and Grafana are set aside as proposed means, with a question about whether
+  they are mandatory. "Cheap" and "reliable" are flagged as having no bound. The answer asks the person to
+  confirm the requirements and does not start designing.

@@ -96,6 +96,16 @@ The owner has ADHD and is a visual learner. This applies to every output: docs, 
 | A worker brief / what a checker tries to break | `docs/agents/brief-template.md` / `docs/agents/failure-list.md` |
 | The tuios board kept in step with the issues | `scripts/agents/board-watch`, `board-sync`, `board-context` |
 
+### Design and writing skills
+
+`.agents/skills/` (linked into `.claude/skills/`), installed from [bossycode](https://github.com/abossard/bossycode) (MIT) with the skills CLI and pinned in `skills-lock.json`. Update: `npm run skills:update`. Use them; never edit them here.
+
+| Skill | When |
+|---|---|
+| `stop-slop` | before every text a person reads: issues, PRs, comments, docs, chat |
+| `simplicity-review`, `ousterhout-review` | reviewing a plan or a change: data, calculations and actions; deep modules |
+| `axiomatic-formulate`, `-decompose`, `-select`, `-design`, `-review` | a ticket that changes a module edge: requirements, split, choice, coupling |
+
 ### Issue tracker
 
 Issues and specs live in GitHub Issues of abossard/bossylights. See `docs/agents/issue-tracker.md`.
