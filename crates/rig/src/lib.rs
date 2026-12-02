@@ -388,7 +388,7 @@ pub(crate) fn flat(at: ChannelNumbers) -> usize {
 }
 
 /// The channel `flat` counts, as a client counts it.
-pub(crate) fn unflat(flat: usize) -> Option<ChannelNumbers> {
+pub fn unflat(flat: usize) -> Option<ChannelNumbers> {
     Some(ChannelNumbers {
         universe: u16::try_from(flat / ADDRESSES + 1).ok()?,
         address: u16::try_from(flat % ADDRESSES + 1).ok()?,

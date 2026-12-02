@@ -41,6 +41,7 @@ engine = { path = "../engine" }
 engine-core = { path = "../engine-core" }
 wire = { path = "../wire" } # the messages it moves
 fixture-library = { path = "../fixture-library" }
+rig = { path = "../rig" } # the controls of a patched fixture (#396)
 show-file = { path = "../show-file" }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
 serde_json = "1.0.154"

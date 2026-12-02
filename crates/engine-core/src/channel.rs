@@ -493,8 +493,9 @@ fn held(raw: &Raw) -> impl Iterator<Item = usize> + '_ {
         })
 }
 
-/// A channel as a client sends it, counted from 1. Not checked yet.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+/// A channel as a client sends it, counted from 1. Not checked yet. `Controls` answers
+/// with it too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ChannelNumbers {

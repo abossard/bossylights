@@ -12,7 +12,7 @@ flowchart LR
     RIG --> PRJ[("Project<br/>outputs and routes,<br/>channel config, rules,<br/>looks, groups")]
     SCR["Screens<br/>controls from metadata,<br/>build curves and recipes"] --> API
   end
-  API{{"One API v12<br/>typed values on channels"}} --> FRONT["Engine front<br/>checks, compiles,<br/>reserves memory"]
+  API{{"One channel API<br/>typed values on channels"}} --> FRONT["Engine front<br/>checks, compiles,<br/>reserves memory"]
   PRJ --> FRONT
   FRONT -- "FIFO, fixed-size<br/>commands + prepared plans" --> TICK
   subgraph TICK["Tick thread: channels only"]
@@ -44,11 +44,11 @@ flowchart LR
 | ch-6 | engine plays curves, screens build them | [curves](#curves-on-the-beat) |
 | ch-7 | fresh show files | [show file](#show-file-v7) |
 | ch-8 | core first, main green and real | [tickets](#rebuild-order) |
-| ch-9, UX rule | screens know fixtures, controls come from metadata | [API](#api-v12) |
+| ch-9, UX rule | screens know fixtures, controls come from metadata | [API](#the-channel-api) |
 | cx-1 | each channel is won on its own | [who wins](#who-wins-per-channel-one-table) |
 | cx-6 | one space of 1,024 universes | [channel space](#one-channel-space) |
 | Reality check, LED walls | not DMX-shaped, DDP is an IP and a range | [adapters](#adapters-and-the-ddp-fix) |
-| s1-* | Identify only, output fields, haze fader, one WLED four rows | [adapters](#adapters-and-the-ddp-fix), [API](#api-v12) |
+| s1-* | Identify only, output fields, haze fader, one WLED four rows | [adapters](#adapters-and-the-ddp-fix), [API](#the-channel-api) |
 
 ## One channel space
 
@@ -377,7 +377,9 @@ flowchart LR
 - Groups are ordered lists of fixture ids in the Project, for the screens. Changing a group changes no look (ch-5).
 - Apply to new fixtures (cx-5) is a screens action: it reads the recipe, builds curves for the new fixtures only, appends them to the end, keeps existing timing, previews first, and sends one `PutLook` with the base revision. A repeat Apply adds nothing.
 
-## API v12
+## The channel API
+
+The API number rises with every landing that changes the app messages (15 since #396 slice 2). The cut of #253 takes the next free number.
 
 One Rust wire schema in `engine-core::api`, generated TypeScript as today. The screens spec (`docs/history/screens-slice-1.md`) is built on this table.
 
@@ -402,7 +404,7 @@ One Rust wire schema in `engine-core::api`, generated TypeScript as today. The s
 | `Query`, `Subscribe` | frame, revision, outputs with routes and health per output generation, plays (with `started` in engine time), grabs, holds, blackout `{latched, holders}`, master. Channel bytes as pages and deltas of `(channel, byte)` |
 | `Channels{range}` | effective bytes and source per channel, paged |
 | `Looks` pages | look definitions and recipes, so a screen can read them back |
-| `Patch` pages | fixtures, modes, per-channel config with its source (file or changed), compounds, followers, so the screens choose controls from metadata. Also channel to (output, slot) and to fixture name and channel |
+| `Patch` pages | fixtures, modes, per-channel config with its source (file or changed), compounds, followers, so the screens choose controls from metadata. Also channel to (output, slot) and to fixture name and channel. Built early for one fixture: `Controls { fixture }` (`docs/engine.md`), without the source |
 | `Explain{channel}` | `Decided{origin: Look, Raw or Fixed, channel, winner, under, modifiers}`. An unpatched or fixed byte gives an origin, never an error |
 
 - Typed values are checked once, at the front. A stale compound or look reference is refused `Stale`, with nothing changed.
@@ -450,7 +452,7 @@ Test shows that model a light record are rewritten (the feature files `who_wins_
 
 ```mermaid
 flowchart LR
-  T1["T1 Channel core"] --> T2["T2 Routes, adapters<br/>and the DDP fix"] --> T4["T4 Tick on channels<br/>(the big cut)"] --> T5["T5 Patch, rules,<br/>typed grabs"] --> T6["T6 Readback<br/>and Explain"] --> T7["T7 API and<br/>show file cutover"] --> T8["T8 Identify<br/>and haze"] --> T9["T9 Scale to<br/>1,024 universes"]
+  T1["T1 Channel core"] --> T2["T2 Routes, adapters<br/>and the DDP fix"] --> T4["T4 Tick on channels<br/>(the big cut)"] --> T5["T5 Patch, rules,<br/>typed grabs"] --> T6["T6 Readback<br/>and Explain"] --> T7["T7 the channel API<br/>and its show file"] --> T8["T8 Identify<br/>and haze"] --> T9["T9 Scale to<br/>1,024 universes"]
   T3["T3 Rig lowering<br/>(calc, parallel)"] --> T4
 ```
 
@@ -469,7 +471,7 @@ Rules for every ticket:
 | T4 | **Tick on channels** (the one big cut, all crates but `outputs`, `fixture-library`, `shell`, `ui`) | plays, grabs and holds become sparse offers and curves on the tick, with `Gap` knots. The source table comes with them: each play, grab or Identify offers under its own entry, so `source` names it. Rank, ties, highest by brightness, pairs as words. The front compiles today's light steps, patterns and sequences into channel plans off tick and bakes brightness into colour on dimmerless fixtures (cx-4). `Light`, `Property` and `Rgb` stay as **wire-only** types until T7. `Writer`, `Take`, per-property Claims, `Snapshot.lights` go: the held-light reply (`HeldLight` moves to `api.rs`) is built by the front from the grabs it sent. `SetMixRules.brightness` becomes the bulk edit of `highest` flags. `rig`, `looks`, `show-file`, `engine-server` change with it | existing feature end-to-end expectations hold byte for byte except those cx-4 or fade rounding change, listed in the commit. New: rank and tie table in both orders, highest on a reverse dimmer and a 16-bit dimmer, a pair torn by nothing, sequence gaps revealing Autopilot (`17` to `91`), stay and reveal, kept play released, no-alloc with press bursts |
 | T5 | **Patch, rules, typed grabs** | `Patch` builds channel config, compounds, the `follows` and `dark` bytes and the follower index through T3. Master, Blackout and virtual dimmers follow rules, not "every channel". `Grab` with typed values. `SetChannelRules`, `SetVirtualDimmer`, connection-owned holds and the Blackout latch (front) | Blackout changes only the dimmer, emitters and shutter of a mixed fog and LED fixture, and the second head of a two-head fixture. Reverse dimmer, shared master once, 16-bit dimmer, RGBW grab bytes, a seventh virtual dimmer refused, A on, B on, A off stays dark, dropped socket releases finger holds |
 | T6 | **Readback and Explain** | channel pages and deltas, raw holds and source table in the snapshot, `Explain` by recomputing with `mix`, `Channels{range}`, channel to output slot map (the salvaged #203 work) | Explain equals the tick for every channel in a property test, including `under` with a raw hold over two different grabs, expired frame reports so, backpressured subscriber still gets the press |
-| T7 | **API and show file cutover** | one cutover: look definitions in refs with recipes, curves API, routes on the wire, light commands and types removed, v7 file, generated `engine-api.ts`, rewritten test shows. The front and server features of the screens spec (Live, Lock, undo, show operations, console pages, look groups) | move a fixture and reuse its old address: the look is at the new address only, a kept offer on the old one is gone. Group edit changes no byte. Restart without library or hardware, replay, same bytes. An old file stays intact after Stop |
+| T7 | **The channel API and its show file** | one cutover: look definitions in refs with recipes, curves API, routes on the wire, light commands and types removed, v7 file, generated `engine-api.ts`, rewritten test shows. The front and server features of the screens spec (Live, Lock, undo, show operations, console pages, look groups) | move a fixture and reuse its old address: the look is at the new address only, a kept offer on the old one is gone. Group edit changes no byte. Restart without library or hardware, replay, same bytes. An old file stays intact after Stop |
 | T8 | **Identify and haze** | Identify source kind, `Identify` and probe, brightness and colour channels only, refused when the shutter rest is not steady open. Haze fader is a channel hold | haze `73` as a channel hold with an unrelated byte `19`, Identify, a later Manual `0` and a Master at 0 do not hide it, cancel reveals the moving look, `ReleaseChannel` reveals the lower value, Blackout hides it, timeout, disconnect, a fixture whose shutter rest is not steady open refused |
 | T9 | **Scale** | `CHANNELS` to 524,288 after the gate, caps and scorecard, last scaffolding out | USB mirror of universe 1,024, last-byte sentinels on 16 max routes, one-over refusal, 60 s timing gate |
 

@@ -9,7 +9,7 @@ One current theory, rewritten on 2026-11-21. Details live in [channel-model.md](
 | Outputs at their own rate, patch, show file, looks, tempo | built |
 | Channel core, routes and the DDP fix, the Rig turning a mode into channels (#247, #248, #249) | built |
 | The tick on channels: plays, grabs and holds offer channel words, one winner per channel (#250) | built |
-| Rules from metadata, readback, API v12 and show file v7, Identify, 1,024 universes (#251 to #255) | designed |
+| Rules from metadata, readback, the channel API and its show file, Identify, 1,024 universes (#251 to #255) | designed |
 
 ## The whole theory in one picture
 

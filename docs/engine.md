@@ -31,7 +31,7 @@ An output's route lists channel spans in stream order. The tick gathers those sp
 |---|---|
 | DDP | Spans join end to end. Four 320-byte RGBW rows in four universes become one 1,280-byte packet. Longer streams split every 1,440 bytes, with PUSH on the last packet. |
 | DMX USB Pro | One span of up to 512 channels. The adapter sends a zero start code, the span's bytes, and zeros through slot 512. |
-| API v11 | `SetOutput.universes` becomes one span, rounded down to a whole pixel for DDP. The project and state show the first through last universe. |
+| `SetOutput` | `universes` becomes one span, rounded down to a whole pixel for DDP. The project and state show the first through last universe. |
 
 | Step | Where | What |
 |---|---|---|
@@ -113,7 +113,7 @@ Released comes from: `ReleaseHold`, `EndFlash` of a Manual play, `StopLook` when
 
 ## API
 
-Version 14. `GET /version` returns the API version. `GET /health` returns `ok` while the engine runs. Clients send commands on the WebSocket at `GET /api`. Generate the TypeScript types in `ui/src/engine-api.ts` with `UPDATE_TS=1 cargo test -p wire` (`crates/wire`).
+Version 15. `GET /version` returns the API version. `GET /health` returns `ok` while the engine runs. Clients send commands on the WebSocket at `GET /api`. Generate the TypeScript types in `ui/src/engine-api.ts` with `UPDATE_TS=1 cargo test -p wire` (`crates/wire`).
 
 | Who may open `/api` | Why |
 |---|---|
@@ -154,7 +154,7 @@ One connection (`talk` in `crates/engine-server/src/lib.rs`). An edit is a comma
 |---|---|---|
 | a press arrives | admitted now, reply now | admitted now; its reply in its turn. A press after a pending edit on the same connection runs against the state before that edit |
 | An edit, RetrySave or SaveShowAs arrives | The worker starts it | Queued on the same worker in request order |
-| `Query`, `Subscribe`, `Search`, `Fixture`, `Failures` | answered now | answered when its turn comes. A subscription starts as its picture goes out, so no `Changed` comes before it |
+| `Query`, `Subscribe`, `Search`, `Fixture`, `Failures`, `Controls` | answered now | answered when its turn comes. A subscription starts as its picture goes out, so no `Changed` comes before it |
 | bad JSON or Binary | `NotACommand` now | `NotACommand` in its turn |
 | `Stop` | stops the engine, `Stopping` | stops the engine at once; `Stopping` in its turn |
 | the edit is answered | | its reply and every ready reply behind it go out; the next edit starts, or Idle |
@@ -355,6 +355,31 @@ flowchart LR
 | Port held | something else answers on the engine's port (another API version, or not Bossylights): the shell says so, asks again every second and starts its engine once the port is free, or adopts one of its own version that someone else started. On an address of another machine it starts nothing |
 | State | `library` in `Picture` and `Changed`: `NoFolder`, `Reading`, `Read { read, failed }`, `CannotOpen`. `read` counts files on the shelf; `failed` counts rows of `Failures`: a file, or one refused mode |
 | Requests | `Search { text }`: best matches, each mode with its channel count. `Fixture { maker, model }`: each mode's channels by name and function. `Failures`: each file that could not be read, and each refused mode (`mode "…": why`), its line and why. A mode with a problem inside it is refused and the file's other modes are read (owner decision Q18); a file with no mode left is not read. A broken file never stops the engine |
+
+## Controls of a patched fixture
+
+`Controls { fixture }` (#396): what the app can set on one patched fixture, read from the newest patch, off the tick. No screen asks yet (#397, #404).
+
+```mermaid
+flowchart LR
+  A["Controls { fixture: 3 }"] --> P["newest patch:<br/>the mode, lowered again"]
+  P --> C["every channel in one control,<br/>controls in cells"]
+  C --> R["Controls { fixture, cells }"]
+```
+
+| The rig has | Control | Order when a channel fits two |
+|---|---|---|
+| pan and tilt | `Position`: each axis its positional travel, the channel's other ranges in `beyond` | 1 |
+| colour channels, any number of roles | `Colour`: a part per role and channel | 2 |
+| named ranges | `Choice`: label, the byte in the middle of each range, its band, what it does. One range over every byte is a `Level` | 3 |
+| any other channel or 16-bit pair | `Level` | 4 |
+
+| Answer part | What |
+|---|---|
+| `cells` | the fixture's own first, then each cell. Neighbours equal in everything but their addresses, in one universe, are one run: `count`, `stride` |
+| `channels` of a cell | each channel's rules: rest, dark, fade or jump, latest or highest, follows Master and Blackout, travel, pair, acts on |
+| `guarded` | haze, strobe, effects, maintenance, an intensity not shown to dim light: never moved unless a look or a hand sets it (`Channel::guarded`) |
+| no fixture of that number | `Refused { reason: NotPatched }` |
 
 ## Show file
 
