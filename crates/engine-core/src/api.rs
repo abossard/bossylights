@@ -479,3 +479,52 @@ pub struct HeldLight {
     pub intensity: Option<u16>,
     pub colour: Option<crate::Rgb>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{AuthoredStep, Definition, Palette, Pattern, Period, Row, Sequence, Step};
+    use crate::{Light, Target, Text, WaveTarget};
+
+    type Case = (
+        Option<AuthoredStep>,
+        Option<Sequence>,
+        Option<Pattern>,
+        Option<Definition>,
+    );
+
+    #[test]
+    fn a_saved_row_holds_exactly_one_definition() {
+        let step = AuthoredStep::from(Step {
+            target: Target::Fixture { fixture: 1 },
+            values: Light::DARK,
+        });
+        let sequence = Sequence::new(&[]).unwrap();
+        let pattern = Pattern::Wave {
+            target: WaveTarget::Matrix { fixture: 1 },
+            period: Period::new(1).unwrap(),
+            palette: Palette::Step { look: 1 },
+        };
+        let (s, q, p) = (Some(step), Some(sequence), Some(pattern));
+        let cases: [Case; 8] = [
+            (s, None, None, Some(Definition::Step(step))),
+            (None, q, None, Some(Definition::Sequence(sequence))),
+            (None, None, p, Some(Definition::Pattern(pattern))),
+            (None, None, None, None),
+            (s, q, None, None),
+            (s, None, p, None),
+            (None, q, p, None),
+            (s, q, p, None),
+        ];
+        for (step, sequence, pattern, expected) in cases {
+            let row = Row {
+                look: 1,
+                name: Text::new("row").unwrap(),
+                step,
+                sequence,
+                pattern,
+            };
+            let checked = row.checked::<serde::de::value::Error>();
+            assert_eq!(checked.ok().map(|saved| saved.definition), expected);
+        }
+    }
+}
