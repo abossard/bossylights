@@ -76,9 +76,14 @@ fn locate(locator: &Path) -> Result<PathBuf, Unopened> {
 }
 
 /// The show file a locator's bytes name: one path as Save as takes it, then one `\n` at
-/// most. Broken at line 2 when there is more, else at line 1. Column 1: it has one field.
+/// most. Longer than the longest path and its `\n`: broken at line 1, whatever follows, so
+/// the answer does not hang on how much [`locate`] read. Broken at line 2 when there is
+/// more, else at line 1. Column 1: it has one field.
 pub(crate) fn located(text: &[u8]) -> Result<PathBuf, Unopened> {
     let broken = |line| Unopened::Broken { line, column: 1 };
+    if text.len() > MOST_PATH_BYTES + 1 {
+        return Err(broken(1));
+    }
     let text = std::str::from_utf8(text).map_err(|_| broken(1))?;
     let line = text.strip_suffix('\n').unwrap_or(text);
     if line.contains('\n') {
@@ -483,7 +488,13 @@ mod tests {
         let longest = format!("/{}.bossylights", "a".repeat(MOST_PATH_BYTES - 13));
         assert_eq!(longest.len(), MOST_PATH_BYTES);
         fs::write(&locator, format!("{longest}\n")).unwrap();
-        assert_eq!(locate(&locator), Ok(PathBuf::from(longest)));
+        assert_eq!(locate(&locator), Ok(PathBuf::from(longest.clone())));
+        // one byte longer, then a second line past the read bound: still line 1
+        fs::write(&locator, format!("{longest}a\nx")).unwrap();
+        assert_eq!(
+            locate(&locator),
+            Err(Unopened::Broken { line: 1, column: 1 })
+        );
     }
 
     #[test]
@@ -491,8 +502,9 @@ mod tests {
         let broken = |line| Err(Unopened::Broken { line, column: 1 });
         let friday = || Ok(PathBuf::from("/shows/Friday.bossylights"));
         let long = format!("/{}.bossylights", "a".repeat(MOST_PATH_BYTES));
+        let long_two_lines = format!("{long}\n/shows/Friday.bossylights\n");
         // (the locator's bytes, the show it names or where it is broken)
-        let cases: [(&[u8], Result<PathBuf, Unopened>); 12] = [
+        let cases: [(&[u8], Result<PathBuf, Unopened>); 13] = [
             (b"/shows/Friday.bossylights\n", friday()),
             (b"/shows/Friday.bossylights", friday()),
             (b"", broken(1)),
@@ -502,6 +514,7 @@ mod tests {
             (b"/shows/\0.bossylights\n", broken(1)),
             (b"/shows/\xff.bossylights\n", broken(1)),
             (long.as_bytes(), broken(1)),
+            (long_two_lines.as_bytes(), broken(1)),
             (b"/shows/Friday.bossylights\n\n", broken(2)),
             (
                 b"/shows/Friday.bossylights\n/shows/Saturday.bossylights\n",

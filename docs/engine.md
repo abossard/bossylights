@@ -392,6 +392,7 @@ stateDiagram-v2
 | one path | that file | as `--show` | |
 | cannot be read (a folder, no rights, a dangling link) | nothing, never written | `LeftAlone(CannotRead)` | names L. Save as fails too: make L a readable, writable file or remove it |
 | anything else (empty, relative, not `.bossylights`, a second line, not UTF-8) | nothing, never written | `LeftAlone(Broken { line, column: 1 })`, line 2 for a second line | names L. Save as replaces it |
+| longer than the longest path (128 KiB) and its newline | nothing, never written | `LeftAlone(Broken { line: 1, column: 1 })`, also with a second line | names L. Save as replaces it |
 
 | Event | Show file | L | Reply |
 |---|---|---|---|

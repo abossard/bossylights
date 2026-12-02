@@ -34,7 +34,8 @@ flowchart LR
 | B2 | one valid path | that path | as `--show` | L unchanged |
 | B3 | cannot read (a folder, no rights) | nothing: empty patch | `LeftAlone { why: CannotRead }` | nothing written |
 | B4a | a second line (anything after the first `\n`) | as B3 | `LeftAlone { why: Broken { line: 2, column: 1 } }` | nothing written |
-| B4b | empty, relative, not `.bossylights`, NUL, not UTF-8, over 128 KiB | as B3 | `LeftAlone { why: Broken { line: 1, column: 1 } }` | nothing written |
+| B4b | empty, relative, not `.bossylights`, NUL, not UTF-8 | as B3 | `LeftAlone { why: Broken { line: 1, column: 1 } }` | nothing written |
+| B4c | longer than the longest path (128 KiB) and its `\n`, whatever follows (a second line too) | as B3 | `LeftAlone { why: Broken { line: 1, column: 1 } }`: checked first, so the read bound does not change it | nothing written |
 | B5 | `--show` given too | process exits 2 with the usage line | | |
 
 Column is always 1: the locator has one field, a spot inside it says nothing more.
@@ -72,7 +73,7 @@ Callers of `serve` in other tests change one argument (`Option<PathBuf>` to `Opt
 
 | Rows | Test | Expected from outside the code |
 |---|---|---|
-| B4a, B4b | `show.rs` unit table `located` | hand-written strings |
+| B4a, B4b, B4c | `show.rs` unit table `located`; B4c also through `locate` (`the_longest_locator_is_read_whole`) | hand-written strings |
 | B5 | `main.rs` unit table `settings` (one more column) | usage text |
 | B1, B2, B3, B4 | `tests/show.rs` table, real process: `Query` `show`, where an edit lands, the folder's names and L's bytes after `Stop`, stderr names L in B3, B4 only | bytes written by the test |
 | C1 to C5 | `tests/show.rs` table, real process; C3 by a folder at `L.saving` (as #399 does) and by a read-only L; checks `p` is gone, L bytes unchanged, the next edit lands in the old file | |
