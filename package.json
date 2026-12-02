@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "cargo build -p engine-server && tauri dev",
+    "up": "node scripts/up-run.mjs",
     "engine": "cargo run -p engine-server",
     "ui": "vite ui",
     "catalog": "vite ui/src/catalog --open",

@@ -254,7 +254,6 @@ With no lights connected a red-outlined chip says so and opens In/Out.
 |---|---|
 | Lane label | Name in the row's colour (20 px), one state word, one short line |
 | State word | holding, playing (filled) or idle, waiting, off (outlined) |
-| Held, pad off | The Manual block goes on as a dashed tail "held, pad off" until Release |
 | Take (Songs) | Red while it records ("Recording"), then the Show colour ("Recorded today 21:58") |
 | Block, now or later | Flat fill, ink text |
 | Block, past | 2 px outline in the row's colour |
@@ -279,7 +278,7 @@ Decks are numbered 1 and 2. Their states are Playing, Cued and Stopped. The deck
 | Toggle on | Paper fill | Any pressed toggle |
 | Disabled with reason | Dashed outline, the reason under the label | "Edit surface / Locked while LIVE is on" |
 
-44 px high, square, hover brightens the border, pressed darkens the fill. Focus: 3 px paper outline, 2 px off the control. It wins over every other mark: kept, picked and lifted are drawn inside the control, Learn on its stage.
+44 px high, square, hover brightens the border, pressed darkens the fill. Focus: 3 px paper outline, 2 px off the control. It wins over every other mark: picked and lifted are drawn inside the control, Learn on its stage.
 
 ### Tabs, Segmented, Fader, XY pad
 
@@ -290,13 +289,11 @@ Decks are numbered 1 and 2. Their states are Playing, Cued and Stopped. The deck
 
 ### Held until Release
 
-What you touch on the Console stays yours until Release. Three marks say so, all pink:
+What your hand moves on the Console stays yours until Release. A pad that is switched off leaves nothing: what is under it shows. One mark says what you hold, in pink:
 
 | Where | Mark |
 |---|---|
-| Notice above the pads | "You hold, until Release", one line per pad or control with what it touched ("brightness of PAR 1-8"), a dashed "pad off" chip, and the Release button |
-| Pad that is off but still held | 3 px pink edge inside the pad and a pink "held" tag in the corner. No NOW flag, no fill |
-| Timetable, Manual row | The block continues as a dashed tail "held, pad off" |
+| Notice above the pads | "You hold, until Release", one line per control with what it touched ("brightness of PAR 1-8"), and the Release button |
 
 ### Who wins (DMX)
 
@@ -310,10 +307,10 @@ One panel, full width, on top. Its height never changes while you play.
 |---|---|
 | Header, 52 px | Fold button and "Running", the two decks (compact), the hold count in pink, "Release all". The same line folded or not |
 | Row | Name in its row colour with one status line, then what runs now, then the time line with the NOW line |
-| Running look | 44 px chip outlined in the row colour: swatch, name, and its button filled in the row colour ("Release" or "Stop"). Dashed and "pad off" when the pad is off but still held |
+| Running look | 44 px chip outlined in the row colour: swatch, name, and its button filled in the row colour ("Release" or "Stop") |
 | Many at once | The list scrolls sideways. On the time line they become thin bars without words |
 | Hold notice | One reserved 30 px line at the bottom, pink edge while you hold something, mute text when not |
-| Folded | The header alone: chips of what runs, filled in the row colour (dashed outline for "pad off") |
+| Folded | The header alone: chips of what runs, filled in the row colour |
 
 ### Connections (Looks)
 

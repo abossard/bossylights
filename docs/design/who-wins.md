@@ -11,7 +11,7 @@ There are no layers to manage. Only the normal primitives play: steps, sequences
 ```mermaid
 flowchart LR
   A["Several sources offer<br/>a value for<br/>the same channel"] --> B{"Is one of them<br/>under manual control?"}
-  B -- "yes" --> M(["Manual wins,<br/>until Release"])
+  B -- "yes" --> M(["Manual wins:<br/>a pad while it is on,<br/>a hand until Release"])
   B -- "no" --> C{"Show or autopilot?"}
   C -- "show" --> S(["Show wins"])
   C -- "both autopilot,<br/>or both show" --> D(["Started last wins,<br/>or highest if the<br/>channel says so"])
@@ -24,7 +24,7 @@ flowchart LR
 | 1 | What is decided | each channel on its own. A coarse and fine pair is one 16-bit word | fixed | built |
 | 2 | Rank | manual beats show, show beats autopilot. A direct grab is manual | fixed for now | built |
 | 3 | Among equals | the one that started last wins; first in breaks an equal instant | per channel: the highest wins (the greater distance from `dark`, so a reverse dimmer at 0 beats 255). The Who wins row sets it on every dimmer | built. A light without a dimmer has none: Highest leaves its colour latest-wins |
-| 4 | Manual control ends | when you press **Release** | when the pad or fader stops | built |
+| 4 | Manual control ends | a pad: when it is switched off, what is under it shows. A hand on a fader or colour: when you press **Release** | fixed, no setting (owner, #416) | built |
 | 5 | When a show or autopilot look ends | what was underneath shows again | it stays as it was left, until released | built |
 
 ## After the winner: one pass per channel
@@ -59,10 +59,14 @@ sequenceDiagram
   Note over L: autopilot plays a chase
   You->>C: press "Red alert"
   C->>L: colour channels of PAR 1 to 8: red
-  Note over C,L: the Console now holds those channels
+  Note over C,L: the pad is on: the Console holds those channels
   Note over L: the autopilot changes its look. The PARs stay red
+  You->>C: press "Red alert" again (pad off)
+  C->>L: in the next frame those channels come from the autopilot again
+  You->>C: pull the PAR 1 dimmer to 200, let go
+  Note over C,L: a hand stays: 200 until Release
   You->>C: press Release
-  C->>L: those channels come from the autopilot again
+  C->>L: the dimmer comes from the autopilot again
 ```
 
 - The Console holds only the channels you touched. The dimmer and the movers stay with the show or the autopilot.
@@ -81,7 +85,9 @@ sequenceDiagram
 
 | Case | Result |
 |---|---|
-| Manual ends | until Release: keeps its last offer. Until stop: gone when the pad or fader stops. A haze fader is a channel hold, kept until released |
+| A pad is switched off (Manual `StopLook`) | gone: what is under it shows in the next frame |
+| A pad's once look reaches its end (Manual) | gone, as if the pad were switched off: what is under it shows |
+| A hand lets go (a grab ends) | kept: its offers stay at their start, until Release. No setting frees it. A haze fader is a channel hold, kept until released |
 | Show or Autopilot ends | reveal: gone. Stay: each channel keeps its last offer at its rank, until released |
 | A new grab on the same target | replaces the earlier one, whoever made it. Ending it never brings an older grab back |
 | A light moves, is unpatched or changes mode | every kept offer on its channels ends in the same edit |

@@ -46,7 +46,7 @@ export const CONSOLE: Control[] = [
       "edit-surface": works("Works. Running is not part of the layout"),
     },
     feedback: { screen: "Its chip leaves the Manual row and the hold count drops, when the engine reports it", controller: "The pad of the look goes back to idle" },
-    states: ["pad on", "pad off, still held"],
+    states: ["pad on"],
   }),
   control({
     id: "console.running.stop",
@@ -222,9 +222,9 @@ export const CONSOLE: Control[] = [
     does: "Starts or stops its look by hand. Held down, it flashes the look until the finger lifts",
     sends: ["StartLook", "StopLook", "EndFlash"],
     gestures: {
-      press: "Starts its look by hand, on the way down. On a running pad: switches it off, and what it touched stays held until Release",
-      hold: "At 350 ms or longer a new flash ends. A running pad stops with its usual hold rule. A cancelled press ends only a new flash",
-      "double press": "Two presses: on, then off and still held",
+      press: "Starts its look by hand, on the way down. On a running pad: switches it off, and what is under it shows in the next frame",
+      hold: "At 350 ms or longer a new flash ends. A running pad stops as on a press. A cancelled press ends only a new flash",
+      "double press": "Two presses: on, then off",
       drag: "Nothing. Sliding off does not take it back: lifting anywhere ends the press",
       keyboard: "Tab to it, Enter is a short press. There is no flash from the keyboard",
       touch: "As a press. Several pads at once work. 44 px or more",
@@ -238,11 +238,11 @@ export const CONSOLE: Control[] = [
     },
     feedback: {
       screen: "A 4 px paper frame on the way down, drawn by the screen. Pink body and the NOW flag when the engine reports it runs, in the same screen frame",
-      controller: "The mapped pad shows the look's colour, bright while it runs, and pink while held with the pad off",
+      controller: "The mapped pad shows the look's colour, bright while it runs",
     },
     first: keep("The primary control. Its colour field, its name and who runs it each say one thing"),
     machine: "pad",
-    states: ["idle", "running by hand", "flash", "pad off, still held", "run by the show", "run by the autopilot"],
+    states: ["idle", "running by hand", "flash", "run by the show", "run by the autopilot"],
   }),
   control({
     id: "console.fader",

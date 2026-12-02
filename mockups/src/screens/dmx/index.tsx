@@ -335,20 +335,6 @@ export function Screen() {
             </span>
           </li>
           <li>
-            <b>Manual control ends</b>
-            <span>
-              <Segmented
-                label="Manual control ends"
-                value={store.state.rules.manualEnds}
-                onChange={(v) => store.setRule("manualEnds", v)}
-                options={[
-                  { value: "release", label: "On Release" },
-                  { value: "pad", label: "When the pad stops" },
-                ]}
-              />
-            </span>
-          </li>
-          <li>
             <b>When a look ends</b>
             <span>
               <Segmented
