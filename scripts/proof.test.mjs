@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { countProblems, listedTests, playwrightTests, problems, rows, rustTests, table } from "./proof.mjs";
+import { countProblems, levelOf, listedTests, playwrightTests, problems, rows, rustTests, table, unreadConfigs } from "./proof.mjs";
 
 // [case, text, rows] (the shapes of docs/plan/requirements.md)
 const rowCases = [
@@ -68,6 +68,25 @@ test("playwright tests: a list with errors is refused", () => {
   assert.throws(() => playwrightTests({ suites: [], errors: [{ message: "Error: No tests found" }] }, "e2e", "playwright.shell.config.ts", "app"), /playwright\.shell\.config\.ts: Error: No tests found/);
 });
 
+// [config, level]
+const levelCases = [
+  ["playwright.config.ts", "app"],
+  ["playwright.shell.config.ts", "app"],
+  ["ui/src/catalog/playwright.config.ts", "catalog"],
+];
+for (const [config, level] of levelCases) {
+  test(`level: ${config} is ${level}`, () => assert.equal(levelOf(config), level));
+}
+// [case, the Playwright configs in the repository, problems]
+const unreadCases = [
+  ["each config is read", levelCases.map(([config]) => config), []],
+  ["a config that the table does not read", ["playwright.config.ts", "e2e/slow/playwright.config.ts"], ["e2e/slow/playwright.config.ts: the proof table does not read this Playwright config"]],
+  ["no config", [], []],
+];
+for (const [name, files, found] of unreadCases) {
+  test(`configs: ${name}`, () => assert.deepEqual(unreadConfigs(files), found));
+}
+
 const LIST = [{ id: "f-panic", text: "Blackout" }, { id: "f-ddp", text: "DDP pixel output" }];
 const t = (name, rowsOf, level = "engine") => ({ file: "a.rs", name, level, rows: rowsOf });
 const from = (tests, source = "scenarios") => ({ source, tests });
@@ -112,7 +131,10 @@ for (const [name, tests, lines] of tableCases) {
   test(`table: ${name}`, () => assert.deepEqual(table(LIST, tests).split("\n").slice(4), lines));
 }
 test("table: the head has a column for each level and for the real light", () => {
-  assert.equal(table(LIST, []).split("\n")[2], "| Row | What the owner gets | Engine: a command to bytes | App: a press in the window | Controls: a control alone, no engine | Real light: the owner tried it |");
+  assert.deepEqual(table(LIST, []).split("\n").slice(2, 4), [
+    "| Row | What the owner gets | Engine: a command to bytes | App: a press in the window | Controls: a control alone, no engine | Real light: the owner tried it |",
+    "|---|---|---|---|---|---|",
+  ]);
 });
 test("table: the real light is never tried in each row", () => {
   assert.ok(table(LIST, [t("one", ["f-panic"])]).split("\n").slice(4).every((line) => line.endsWith("| never |")));
