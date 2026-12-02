@@ -29,8 +29,8 @@
 //! output streams is one it sends. What an output sends is the outputs' to know
 //! (`crates/outputs`), so [`Whole`] brings it in.
 
-use crate::writer::{Part, Writer};
 use crate::channels::{self, Lowered};
+use crate::writer::{Part, Writer};
 use crate::{
     ADDRESSES, FieldPlan, LightFields, Unfit, Words, compile, flat, lights_of, strip, supports,
     unflat,
