@@ -7,6 +7,7 @@ const rowCases = [
   ["a table row", "| r-first60 | A press on a pad changes the real lights at once | The app opens |", [{ id: "r-first60", text: "A press on a pad changes the real lights at once" }]],
   ["a bold line with a letter", "- **f-engine (Q)** DMX engine", [{ id: "f-engine", text: "DMX engine" }]],
   ["a bold line with two letters", "- **f-tempo (Q, F)** One tempo: tap, audio beat.", [{ id: "f-tempo", text: "One tempo: tap, audio beat." }]],
+  ["a bold line with the letter of a new feature", "- **f-shell (N)** The app: one window and one engine.", [{ id: "f-shell", text: "The app: one window and one engine." }]],
   ["a bold line with no letter", "- **t-laser-id** Identify the laser and its inputs.", [{ id: "t-laser-id", text: "Identify the laser and its inputs." }]],
   ["the head of the table", "| ID | Requirement | Passes when |", []],
   ["a line with no id", "## Foundation", []],
@@ -95,6 +96,11 @@ for (const [name, tests, lines] of tableCases) {
 test("table: the real light is never tried in each row", () => {
   assert.ok(table(LIST, [t("one", ["f-panic"])]).split("\n").slice(4).every((line) => line.endsWith("| never |")));
 });
-test("table: the first line counts the rows", () => {
-  assert.equal(table(LIST, [t("one", ["f-panic"])]).split("\n")[0], "2 rows: 1 with a test, 1 with no test.");
-});
+// [case, tests, the first line]
+const countCases = [
+  ["one row with an engine test", [t("one", ["f-panic"])], "2 rows: 1 with a test, 1 with no test."],
+  ["a row with only an app test counts", [t("one", ["f-panic"]), t("tap", ["f-ddp"], "app")], "2 rows: 2 with a test, 0 with no test."],
+];
+for (const [name, tests, line] of countCases) {
+  test(`table: the first line counts the rows: ${name}`, () => assert.equal(table(LIST, tests).split("\n")[0], line));
+}
