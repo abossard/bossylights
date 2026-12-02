@@ -861,7 +861,13 @@ async fn serve_refuses_a_listener_on_any_address_but_127_0_0_1_before_it_starts(
     let port = listener.local_addr().unwrap().port();
     let served = tokio::time::timeout(
         Duration::from_secs(2),
-        engine_server::serve(listener, engine, sender, None, Some(show.clone())),
+        engine_server::serve(
+            listener,
+            engine,
+            sender,
+            None,
+            Some(engine_server::show::Source::File(show.clone())),
+        ),
     )
     .await
     .expect("refused at once, not served");

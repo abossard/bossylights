@@ -29,6 +29,7 @@
 //! output streams is one it sends. What an output sends is the outputs' to know
 //! (`crates/outputs`), so [`Whole`] brings it in.
 
+use crate::channels::{self, Lowered};
 use crate::writer::{Part, Writer};
 use crate::{
     ADDRESSES, FieldPlan, LightFields, Unfit, Words, compile, flat, lights_of, strip, supports,
@@ -435,6 +436,21 @@ impl Patch {
     /// The mode fixture `fixture` is patched in.
     pub fn mode(&self, fixture: u16) -> Option<&Mode> {
         self.entry(fixture).ok().map(|e| &e.mode)
+    }
+
+    /// The mode fixture `fixture` is patched in, lowered again at its first channel: what
+    /// each channel is and how its controls group (`Controls`, #396). Off the tick.
+    pub fn lowered(&self, fixture: u16) -> Result<(&Mode, Lowered), Refusal> {
+        let entry = self.entry(fixture)?;
+        let space = usize::from(self.universes.count()) * ADDRESSES;
+        let lowered = u32::try_from(flat(entry.at))
+            .ok()
+            .zip(u32::try_from(space).ok())
+            .and_then(|(first, space)| channels::lower(&entry.mode, first, space).ok())
+            .ok_or(Refusal::PastTheEnd {
+                channels: u16::try_from(entry.mode.channels.len()).unwrap_or(u16::MAX),
+            })?;
+        Ok((&entry.mode, lowered))
     }
 
     /// The fields of `light` and what a value offers on them. `None` for a light no

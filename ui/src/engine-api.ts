@@ -1,7 +1,7 @@
 // Generated from crates/wire. Do not edit.
 // Update: UPDATE_TS=1 cargo test -p wire
 
-export type Request = { "Send": { command: Command, } } | "Query" | "Subscribe" | "Stop" | "RetrySave" | { "SaveShowAs": { path: string, } } | { "Search": { text: string, } } | { "Fixture": { maker: string, model: string, } } | "Failures";
+export type Request = { "Send": { command: Command, } } | "Query" | "Subscribe" | "Stop" | "RetrySave" | { "SaveShowAs": { path: string, } } | { "Search": { text: string, } } | { "Fixture": { maker: string, model: string, } } | "Failures" | { "Controls": { fixture: number, } };
 
 export type Command = { "SetChannel": { channel: ChannelNumbers, value: number, } } | { "ReleaseChannel": { channel: ChannelNumbers, } } | "ReleaseChannels" | "ReleaseAll" | { "Blackout": { on: boolean, } } | { "SetBlackoutLatch": { on: boolean, } } | { "SetMaster": { level: number, } } | { "SetOutput": { output: OutputNumber, kind: OutputKind, universes: RunNumbers, rate: Rate | null, } } | { "RemoveOutput": { output: OutputNumber, } } | { "SetAcceptableDelay": { output: OutputNumber, delay_us: number | null, } } | { "Patch": { name: string, maker: string, model: string, mode: string, at: ChannelNumbers, } } | { "PatchStrip": { name: string, pixels: Pixels, color: Color, at: ChannelNumbers, } } | { "Move": { fixture: number, at: ChannelNumbers, } } | { "Unpatch": { fixture: number, } } | { "Rename": { fixture: number, name: string, } } | { "SetIntensity": { target: Target, intensity: number, } } | { "SetColour": { target: Target, red: number, green: number, blue: number, } } | { "ReleaseIntensity": { target: Target, } } | { "ReleaseColour": { target: Target, } } | { "SetProperty": { target: Target, value: Value, } } | { "UpdateGrab": { grab: GrabId, value: Value, } } | { "EndGrab": { grab: GrabId, } } | { "ReleaseProperty": { target: Target, property: Property, } } | { "SetGroup": { name: string, members: Array<Member>, } } | { "RemoveGroup": { name: string, } } | { "PutStep": { look: number, name: string, step: AuthoredStep, } } | { "PutPattern": { look: number, name: string, pattern: Pattern, } } | { "PutSequence": { look: number, name: string, sequence: Sequence, } } | { "RemoveLook": { look: number, } } | { "StartLook": { look: number, use?: Use, rank?: Rank, 
 /**
@@ -69,7 +69,7 @@ show: ShowFile, channels: Array<ChannelLevel>,
  * Every light whose held parts changed, as it holds them now: a part let go is
  * `None`.
  */
-lights: Array<HeldLight>, } } | { "Found": { fixtures: Array<Match>, } } | { "Fixture": { maker: string, model: string, kind: FixtureKind, modes: Array<ModeChannels>, } } | { "Failures": { failures: Array<Failure>, } } | { "SaveFailed": { why: SaveFailure, } };
+lights: Array<HeldLight>, } } | { "Found": { fixtures: Array<Match>, } } | { "Fixture": { maker: string, model: string, kind: FixtureKind, modes: Array<ModeChannels>, } } | { "Failures": { failures: Array<Failure>, } } | { "Controls": { fixture: number, cells: Array<Cell>, } } | { "SaveFailed": { why: SaveFailure, } };
 
 export type SaveFailure = "ChooseFile" | "InvalidPath" | "AlreadyExists" | "CannotWrite";
 
@@ -285,6 +285,58 @@ export type Failure = { file: string, line: number | null, why: Why, };
 export type Why = { "CannotRead": { with: number | null, } } | "NotAFile" | { "Definition": { problem: Problem, } } | { "ModeRefused": { mode: string, problem: Problem, } } | { "TooLong": { what: Asked, } } | { "SameModelAs": { file: string, } };
 
 export type Asked = "Maker" | "Model";
+
+export type Cell = { cell: number | null, count: number, stride: number, controls: Array<Control>, channels: Array<ChannelRule>, };
+
+export type Control = { "Colour": { parts: Array<ColourPart>, } } | { "Position": { pan: Axis, tilt: Axis, degrees: Degrees | null, } } | { "Choice": { label: string, value: ControlValue, guarded: boolean, choices: Array<ChoiceItem>, } } | { "Level": { label: string, does: ChannelFunction, value: ControlValue, guarded: boolean, } };
+
+export type ColourPart = { role: ChannelFunction, label: string, value: ControlValue, };
+
+export type ControlValue = { "Byte": { channel: ChannelNumbers, } } | { "Word": { coarse: ChannelNumbers, fine: ChannelNumbers, } };
+
+export type Axis = { value: ControlValue, travel: Band, beyond: Array<ChoiceItem>, };
+
+export type Degrees = { pan: number, tilt: number, };
+
+export type ChoiceItem = { label: string, byte: number, band: Band | null, does: Does | null, };
+
+export type Band = { low: number, high: number, sense: Sense, };
+
+export type Sense = "Rising" | "Falling";
+
+export type Does = "Open" | "Closed" | { "Strobe": { pace: Pace, } } | { "Colour": { colour: RangeColour, } } | { "Colours": { first: RangeColour, second: RangeColour, } } | { "Rotation": { turn: Turn, } } | { "Prism": { faces: number | null, } } | "PrismOff" | { "Gobo": { picture: string | null, shakes: boolean, } } | "LampOn" | "LampOff" | "Reset" | { "Runs": { direction: Direction, } };
+
+export type RangeColour = { red: number, green: number, blue: number, };
+
+export type Direction = "Up" | "Down";
+
+export type Pace = "Unsaid" | { "Goes": { direction: Direction, } } | "Random" | { "Hertz": { from: number, to: number, } } | { "RandomGoes": { direction: Direction, } };
+
+export type Turn = "Stop" | "Indexed" | { "Clockwise": { pace: Pace, } } | { "CounterClockwise": { pace: Pace, } };
+
+export type ChannelRule = { channel: ChannelNumbers, name: string, function: ChannelFunction, 
+/**
+ * Its value when nothing sets it.
+ */
+rest: number, 
+/**
+ * Its value under Blackout.
+ */
+dark: number, change: Change, ties: Ties, follows: ChannelFollows, travel: Band, 
+/**
+ * The other half of its 16-bit pair.
+ */
+pair: ChannelNumbers | null, 
+/**
+ * The channel it acts on (a fine control, a dimmer of one emitter).
+ */
+acts_on: ChannelNumbers | null, };
+
+export type Change = "Fade" | "Jump";
+
+export type Ties = "Latest" | "Highest";
+
+export type ChannelFollows = { master: boolean, blackout: boolean, };
 
 export type Problem = "NotText" | { "NotXml": string } | "Declarations" | { "TooLarge": { bytes: number, most: number, } } | { "WrongRoot": string } | { "Missing": string } | { "BadNumber": { what: string, text: string, } } | { "UnknownChannel": string } | { "DuplicateNumber": number } | { "SkippedNumber": number } | { "BackwardsRange": { min: number, max: number, } } | { "HeadPastEnd": { head: number, channel: number, channels: number, } } | { "ActsOnPastEnd": { channel: number, channels: number, } } | { "CellsShifted": { by: number, } } | { "LayoutTooSmall": { width: number, height: number, heads: number, } } | "NoMode" | { "NoModeKept": Array<Refused> };
 

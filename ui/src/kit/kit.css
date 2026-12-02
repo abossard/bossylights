@@ -1,5 +1,9 @@
 /* The look of the kit (DESIGN.md). Flat colour, square corners, no shadow. Ten primitives, one block each. */
 
+/* The two fonts, from the kit's own files (#377): nothing comes from the internet. Each carries its licence beside it */
+@font-face { font-family: Archivo; src: url("./fonts/Archivo-wdth-wght.ttf") format("truetype"); font-weight: 100 900; font-stretch: 62% 125%; font-display: block; }
+@font-face { font-family: "Big Shoulders Display"; src: url("./fonts/BigShouldersDisplay-wght.ttf") format("truetype"); font-weight: 100 900; font-display: block; }
+
 :root {
   --bg: #1c1a17;
   --s1: #26231f;
