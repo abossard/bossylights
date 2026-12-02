@@ -124,7 +124,8 @@ export function table(list, tests) {
 export const tables = (proofTable, rulesTable) => `${proofTable}\n\n## Rules of \`AGENTS.md\`\n\n${rulesTable}`;
 
 // What `proof.json` holds: the run, each row of the list with its tests, and the rows of the rules table in the
-// order of `AGENTS.md`. run: { sha, result, url }: the commit, the result of the job `test` and the link of the run.
+// order of `AGENTS.md`. run: { of, sha, result, url }: what the commit is ("`main`", or the merge commit of a pull request),
+// the commit, the result of the job `test` and the link of the run.
 export function data(list, tests, rules, ruleRows, run) {
   const of = (row, level) => tests.filter((test) => test.level === level && test.rows.includes(row.id)).map((test) => test.name);
   return {
@@ -135,9 +136,9 @@ export function data(list, tests, rules, ruleRows, run) {
 }
 
 // The first line of the page: a red run must not read as proof.
-function ran({ sha, result, url }) {
+function ran({ of, sha, result, url }) {
   if (!result) return "A local tree: no run of CI made this page.";
-  const commit = `\`main\` at \`${sha.slice(0, 8)}\`.`;
+  const commit = `${of} at \`${sha.slice(0, 8)}\`.`;
   return result === "success"
     ? `${commit} Each test in the proof table passed in [this run](${url}).`
     : `${commit} **\`npm test\` did not pass in [this run](${url}): ${result}.** The table shows which tests name a row, not that they pass.`;
