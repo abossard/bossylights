@@ -1084,9 +1084,11 @@ fn linked_ends() {
     let mut previous = [prime; PLAYS];
     let mut value = 1;
     // (rank, what a stopped Show or Autopilot play leaves, release one first). Kept: an
-    // Autopilot play under Stay; a Manual one would leave nothing (#416).
+    // Autopilot play under Stay. A Manual one, a pad's once look, leaves nothing under any
+    // rules (#416).
     for (rank, other_end, release_first) in [
         (Rank::Autopilot, OtherEnd::Stay, false),
+        (Rank::Manual, OtherEnd::Stay, false),
         (Rank::Show, OtherEnd::Reveal, true),
         (Rank::Show, OtherEnd::Reveal, false),
     ] {
@@ -1175,7 +1177,7 @@ fn linked_ends() {
         wakes.wake_at(at).unwrap();
         let snapshot = engine.latest();
         assert_eq!(snapshot.applied(), full);
-        if other_end == OtherEnd::Stay {
+        if rank != Rank::Manual && other_end == OtherEnd::Stay {
             assert_eq!(snapshot.active_plays().count(), PLAYS);
             assert!(snapshot.active_plays().all(|p| p.state == PlayState::Kept));
             assert!((1..=93).all(|light| u16::from(red(snapshot, light)) == value));
