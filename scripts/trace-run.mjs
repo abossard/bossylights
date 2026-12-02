@@ -22,6 +22,15 @@ let state = begin(engine, api, utcOffset(east));
 let socket = null;
 
 function feed(event) {
+  try {
+    handle(event);
+  } catch (error) {
+    appendFileSync(file, `${stamp(new Date(), east)} frame=- end the trace failed: ${error}\n`);
+    process.exit(1);
+  }
+}
+
+function handle(event) {
   const now = new Date();
   const result = step(state, event, stamp(now, -now.getTimezoneOffset()));
   state = result.state;
@@ -47,7 +56,7 @@ process.on("SIGINT", () => feed("stop"));
 process.on("SIGTERM", () => feed("stop"));
 
 try {
-  const answer = await fetch(`http://${engine}/version`);
+  const answer = await fetch(`http://${engine}/version`, { signal: AbortSignal.timeout(10_000) });
   feed({ version: Number((await answer.text()).trim()) });
 } catch {
   feed("close");

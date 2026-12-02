@@ -139,6 +139,7 @@ Origin: **Q** = QLC+ v5 parity, **F** = built in the fork, **N** = new.
 - **f-2d (Q)** 2D rig view with live output.
 - **f-blind (N)** Preview-only mode.
 - **f-monitor (Q)** DMX monitor and channel tester (Simple Desk).
+- **f-trace (N)** Trace: one log file for each session says each press, each Blackout and what each output did.
 - **f-3d (Q)** 3D preview with beams.
 
 ## First five minutes

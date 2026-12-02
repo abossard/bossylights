@@ -54,7 +54,7 @@ async function connection() {
   };
 }
 
-test("the trace writes a pad press, Blackout and an output that goes away, in this order", async () => {
+test("the trace writes a pad press, Blackout and an output that goes away, in this order", { tag: "@f-trace" }, async () => {
   const folder = mkdtempSync(join(tmpdir(), "trace-"));
   const trace: ChildProcess = spawn(process.execPath, ["scripts/trace-run.mjs", "--engine", ENGINE], {
     env: { ...process.env, BOSSYLIGHTS_DATA_DIR: folder },
@@ -66,8 +66,12 @@ test("the trace writes a pad press, Blackout and an output that goes away, in th
     const files = readdirSync(join(folder, "traces"), { withFileTypes: true }).filter((f) => f.isFile());
     return files.length === 1 ? readFileSync(join(folder, "traces", files[0].name), "utf8").split("\n").filter(Boolean) : [];
   };
-  const index = (pattern: RegExp) => lines().findIndex((line) => pattern.test(line));
-  const written = (pattern: RegExp) => expect.poll(() => index(pattern), String(pattern)).toBeGreaterThanOrEqual(0);
+  // Other spec files can write lines of their own Blackout: each order check looks after a line.
+  const index = (pattern: RegExp, after = -1) => lines().findIndex((line, at) => at > after && pattern.test(line));
+  const written = async (pattern: RegExp, after = -1) => {
+    await expect.poll(() => index(pattern, after), String(pattern)).toBeGreaterThan(after);
+    return index(pattern, after);
+  };
 
   const udp = createSocket("udp4");
   let bytes: number[] = [];
@@ -99,15 +103,15 @@ test("the trace writes a pad press, Blackout and an output that goes away, in th
     play = pressed;
     await expect.poll(() => bytes).toEqual([255, 0, 0]);
     const press = new RegExp(` play ${pressed.slot}\\.${pressed.generation} started look=${look} rank=Manual `);
-    await written(press);
+    const pressedAt = await written(press);
 
     // Step 3: Blackout, held on an open connection.
+    let blackoutAt = -1;
     const desk = await connection();
     try {
       await desk.send({ Blackout: { on: true } });
       await expect.poll(() => bytes).toEqual([0, 0, 0]);
-      await written(/ blackout on$/);
-      expect(index(press)).toBeLessThan(index(/ blackout on$/));
+      blackoutAt = await written(/ blackout on$/, pressedAt);
       await desk.send({ Blackout: { on: false } });
     } finally {
       desk.close();
@@ -115,19 +119,21 @@ test("the trace writes a pad press, Blackout and an output that goes away, in th
 
     // Step 4: the output goes away.
     await accepted({ RemoveOutput: { output } });
-    await written(new RegExp(` output ${output} gone$`));
-    expect(index(/ blackout on$/)).toBeLessThan(index(new RegExp(` output ${output} gone$`)));
+    await written(new RegExp(` output ${output} gone$`), blackoutAt);
   } finally {
-    // Step 5.
-    if (play) {
-      await accepted({ EndFlash: { play } });
-      await accepted({ ReleaseHold: { play } });
+    // Step 5: every step runs, also when one before it is refused.
+    try {
+      if (play) {
+        await send(ENGINE, { EndFlash: { play } });
+        await send(ENGINE, { ReleaseHold: { play } });
+      }
+      await send(ENGINE, { RemoveLook: { look } });
+      if (fixture !== undefined) await send(ENGINE, { Unpatch: { fixture } });
+      await send(ENGINE, { RemoveOutput: { output } });
+    } finally {
+      udp.close();
+      trace.kill("SIGINT");
     }
-    await send(ENGINE, { RemoveLook: { look } });
-    if (fixture !== undefined) await accepted({ Unpatch: { fixture } });
-    await send(ENGINE, { RemoveOutput: { output } });
-    udp.close();
-    trace.kill("SIGINT");
   }
   expect(await ended).toBe(0);
   expect(lines().at(-1)).toMatch(/ end stopped$/);

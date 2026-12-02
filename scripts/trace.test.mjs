@@ -11,14 +11,16 @@ const ddp = { Kind: { kind: { Ddp: { address: "127.0.0.1:4048", color: "Rgb" } }
 const pixel = { fixture: 3, name: "Pixel", maker: "", model: "", mode: "", universe: 4, address: 1, channels: 3 };
 const red = { look: 13, name: "Red", step: { target: { Fixture: { fixture: 3 } }, values: { intensity: 65535 } } };
 const play = { play: { slot: 0, generation: 2 }, look: 13, rank: "Manual", state: "Playing", start: 0 };
-const state = (frame) => ({ frame, blackout: false, blackout_hold: { latched: false, holders: 0 }, master: 255, outputs: [], plays: [] });
+// The wire sends every one of the 16 output slots, `null` where there is none.
+const slots = () => Array(16).fill(null);
+const state = (frame) => ({ frame, blackout: false, blackout_hold: { latched: false, holders: 0 }, master: 255, outputs: slots(), plays: [] });
 const picture = (edit = () => {}) => {
-  const m = { state: state(100), project: { outputs: [] }, patch: [], groups: [], looks: [], show: "None", universes: [[0, 0, 0, 0], [0, 0]], lights: [] };
+  const m = { state: state(100), project: { outputs: slots() }, patch: [], groups: [], looks: [], show: "None", universes: [[0, 0, 0, 0], [0, 0]], lights: [] };
   edit(m);
   return { Picture: m };
 };
 const changed = (edit = () => {}) => {
-  const m = { state: state(101), project: { outputs: [] }, patch: null, groups: null, looks: null, show: "None", channels: [], lights: [] };
+  const m = { state: state(101), project: { outputs: slots() }, patch: null, groups: null, looks: null, show: "None", channels: [], lights: [] };
   edit(m);
   return { Changed: m };
 };
@@ -90,11 +92,13 @@ const lineCases = [
   ["P3", picture((m) => { m.state.plays = [play]; }), changed((m) => { m.state.plays = [{ ...play, state: { Waiting: { beat: 4 } } }]; }), ["play 0.2 Waiting(beat=4) look=13"]],
   ["B1", picture(), changed((m) => { m.state.blackout = true; }), ["blackout on"]],
   ["B2", picture(), changed((m) => { m.state.blackout_hold = { latched: true, holders: 1 }; }), ["latch on holders=1"]],
+  ["B2, holders only", picture(), changed((m) => { m.state.blackout_hold = { latched: false, holders: 2 }; }), ["latch off holders=2"]],
   ["M", picture(), changed((m) => { m.state.master = 128; }), ["master 128"]],
   ["X1", picture(), changed((m) => { m.patch = [pixel]; }), ['patch 3 added name="Pixel" at=u4/1']],
   ["X2", picture((m) => { m.patch = [pixel]; }), changed((m) => { m.patch = []; }), ['patch 3 removed name="Pixel"']],
   ["X3", picture((m) => { m.patch = [pixel]; }), changed((m) => { m.patch = [{ ...pixel, address: 7 }]; }), ['patch 3 name="Pixel" at=u4/7']],
-  ["X, patch null", picture((m) => { m.patch = [pixel]; }), changed(), []],
+  ["X3, other universe", picture((m) => { m.patch = [pixel]; }), changed((m) => { m.patch = [{ ...pixel, universe: 2 }]; }), ['patch 3 name="Pixel" at=u2/1']],
+  ["X, K, G: null keeps the last", picture((m) => { m.patch = [pixel]; m.looks = [red]; m.groups = [{ name: "Front", members: [] }]; }), changed(), []],
   ["K1", picture(), changed((m) => { m.looks = [red]; }), ['look 13 saved name="Red"']],
   ["K2", picture((m) => { m.looks = [red]; }), changed((m) => { m.looks = []; }), ['look 13 removed name="Red"']],
   ["K3", picture((m) => { m.looks = [red]; }), changed((m) => { m.looks = [{ ...red, name: "Deep red" }]; }), ['look 13 changed name="Deep red"']],
@@ -103,15 +107,42 @@ const lineCases = [
   ["F", picture(), changed((m) => { m.show = { LeftAlone: { why: { Broken: { line: 3, column: 9 } } } }; }), ["show LeftAlone(why=Broken(line=3,column=9))"]],
   ["O1", picture(), changed((m) => { m.project.outputs[12] = ddp; }), ["output 13 added kind=Ddp(address=127.0.0.1:4048,color=Rgb) universes=4+1"]],
   ["O2", picture((m) => { m.project.outputs[12] = ddp; m.state.outputs[12] = running; }), changed(), ["output 13 gone"]],
+  ["O2, still in the state", picture((m) => { m.project.outputs[12] = ddp; m.state.outputs[12] = running; }), changed((m) => { m.state.outputs[12] = running; }), ["output 13 gone"]],
+  ["O1, attached", picture(), changed((m) => { m.project.outputs[12] = { Attached: { universes: { first: 2, count: 1 } } }; }), ["output 13 added kind=Attached universes=2+1"]],
   ["O4", picture((m) => { m.project.outputs[12] = ddp; }), changed((m) => { m.project.outputs[12] = { Kind: { kind: { DmxUsbPro: { adapter: 0 } }, universes: { first: 1, count: 1 } } }; }), ["output 13 set kind=DmxUsbPro(adapter=0) universes=1+1"]],
   ["O3, appears", picture((m) => { m.project.outputs[12] = ddp; }), changed((m) => { m.project.outputs[12] = ddp; m.state.outputs[12] = running; }), ["output 13 status=Running rate=30 accepted=10 dropped=0 failed=0"]],
   ["O3, status", picture((m) => { m.project.outputs[12] = ddp; m.state.outputs[12] = running; }), changed((m) => { m.project.outputs[12] = ddp; m.state.outputs[12] = { ...running, status: { Reconnecting: { failures: 2 } }, counters: { ...running.counters, failed: 2 } }; }), ["output 13 status=Reconnecting(failures=2) rate=30 accepted=10 dropped=0 failed=2"]],
+  ["O3, more failures", picture((m) => { m.project.outputs[12] = ddp; m.state.outputs[12] = { ...running, status: { Reconnecting: { failures: 2 } } }; }), changed((m) => { m.project.outputs[12] = ddp; m.state.outputs[12] = { ...running, status: { Reconnecting: { failures: 3 } } }; }), []],
   ["O3, rate", picture((m) => { m.project.outputs[12] = ddp; m.state.outputs[12] = running; }), changed((m) => { m.project.outputs[12] = ddp; m.state.outputs[12] = { ...running, rate: "44" }; }), ["output 13 status=Running rate=44 accepted=10 dropped=0 failed=0"]],
   ["O3, gone from the state only", picture((m) => { m.project.outputs[12] = ddp; m.state.outputs[12] = running; }), changed((m) => { m.project.outputs[12] = ddp; }), ["output 13 status=none"]],
   ["L", picture(), changed((m) => { m.channels = [{ universe: 4, address: 2, value: 0 }, { universe: 1, address: 5, value: 9 }, { universe: 4, address: 1, value: 255 }]; }), ["held u1 5=9", "held u4 1=255 2=0"]],
   ["D", picture(), changed((m) => { m.lights = [{ light: 3, intensity: 40000, colour: { red: 65535, green: 0, blue: 0 } }, { light: 4, intensity: null, colour: null }]; }), ["light 3 intensity=40000 colour=65535,0,0", "light 4 intensity=- colour=-"]],
   ["E", picture((m) => { m.project.outputs[12] = ddp; m.state.outputs[12] = running; }), changed((m) => { m.project.outputs[12] = ddp; m.state.outputs[12] = { ...running, counters: { ...running.counters, accepted: 11 } }; }), []],
-  ["order", picture(), changed((m) => { m.channels = [{ universe: 4, address: 1, value: 255 }]; m.state.blackout = true; m.state.plays = [play]; }), ["play 0.2 started look=13 rank=Manual state=Playing", "blackout on", "held u4 1=255"]],
+  ["order", picture(), changed((m) => {
+    m.channels = [{ universe: 4, address: 1, value: 255 }];
+    m.lights = [{ light: 3, intensity: 1, colour: null }];
+    m.project.outputs[12] = ddp;
+    m.show = "Kept";
+    m.groups = [{ name: "Front", members: [] }];
+    m.looks = [red];
+    m.patch = [pixel];
+    m.state.master = 9;
+    m.state.blackout_hold = { latched: true, holders: 0 };
+    m.state.blackout = true;
+    m.state.plays = [play];
+  }), [
+    "play 0.2 started look=13 rank=Manual state=Playing",
+    "blackout on",
+    "latch on holders=0",
+    "master 9",
+    'patch 3 added name="Pixel" at=u4/1',
+    'look 13 saved name="Red"',
+    'groups 1 names="Front"',
+    "show Kept",
+    "output 13 added kind=Ddp(address=127.0.0.1:4048,color=Rgb) universes=4+1",
+    "held u4 1=255",
+    "light 3 intensity=1 colour=-",
+  ]],
 ];
 for (const [row, before, after, lines] of lineCases) {
   test(`row ${row}`, () => assert.deepEqual(step(tracingFrom(before), after, T).lines, lines.map((line) => at(101, line))));
@@ -121,6 +152,7 @@ for (const [row, before, after, lines] of lineCases) {
 const healthCases = [
   ["H1", health([{ output: 13, generation: 1, at_ms: 5, event: { RunningLate: { reason: "Both" } } }, { output: 2, generation: 1, at_ms: 9, event: { Recovered: { reason: "OutputAvailable" } } }], 0), ["health output=13 RunningLate(reason=Both)", "health output=2 Recovered(reason=OutputAvailable)"]],
   ["H2", health([], 3), ["health missed=3 events"]],
+  ["H2, one", health([], 1), ["health missed=1 events"]],
   ["H2, none missed", health([], 0), []],
 ];
 for (const [row, message, lines] of healthCases) {

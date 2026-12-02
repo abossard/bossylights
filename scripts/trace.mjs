@@ -106,6 +106,8 @@ const looks = (a, b) => rows(a, b, (l) => l.look,
 
 const covers = (o) => (o.Kind ?? o.Attached).universes;
 const kind = (o) => ("Kind" in o ? word(o.Kind.kind) : "Attached");
+// `Reconnecting` counts its failures in each frame: only a new name of the status is a line.
+const named = (status) => (typeof status === "string" ? status : Object.keys(status)[0]);
 const counters = (s) => `accepted=${s.counters.accepted} dropped=${s.counters.dropped} failed=${s.counters.failed}`;
 
 function outputs(a, b) {
@@ -118,7 +120,7 @@ function outputs(a, b) {
     if (!p0 && p1) lines.push(`output ${n} added kind=${kind(p1)} universes=${first}+${count}`);
     if (p0 && !p1) lines.push(`output ${n} gone`);
     if (p0 && p1 && !same(p0, p1)) lines.push(`output ${n} set kind=${kind(p1)} universes=${first}+${count}`);
-    if (s1 && (!s0 || !same(s0.status, s1.status) || s0.rate !== s1.rate)) lines.push(`output ${n} status=${word(s1.status)} rate=${s1.rate} ${counters(s1)}`);
+    if (s1 && (!s0 || named(s0.status) !== named(s1.status) || s0.rate !== s1.rate)) lines.push(`output ${n} status=${word(s1.status)} rate=${s1.rate} ${counters(s1)}`);
     if (s0 && !s1 && p1) lines.push(`output ${n} status=none`);
   }
   return lines;
