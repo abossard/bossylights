@@ -66,7 +66,8 @@ fn main() {
     };
     let page = window_page();
     let script = window_script(address) + &test_script();
-    let showing = showing(start());
+    let start = start();
+    let showing = showing(start);
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     #[cfg(target_os = "macos")]
     let builder = builder.activate_ignoring_other_apps(showing.activates);
@@ -112,7 +113,31 @@ fn main() {
     } else {
         tauri::ActivationPolicy::Accessory
     });
-    app.run(|_, _| {});
+    app.run(move |app, event| {
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { .. } = event
+            && on_reopen(start) == Reopen::Raise
+        {
+            raise(app);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (app, event);
+    });
+}
+
+/// Shows the window, out of the Dock if minimised, and gives it the keyboard.
+#[cfg(target_os = "macos")]
+fn raise(app: &tauri::AppHandle) {
+    let Some(window) = tauri::Manager::get_webview_window(app, "main") else {
+        return;
+    };
+    let shown = window
+        .show()
+        .and_then(|()| window.unminimize())
+        .and_then(|()| window.set_focus());
+    if let Err(error) = shown {
+        eprintln!("bossylights: the window could not be raised: {error}");
+    }
 }
 
 /// Who started the window.
@@ -163,6 +188,31 @@ fn showing(start: Start) -> Showing {
         } else {
             HiddenPage::Runs
         },
+    }
+}
+
+/// What a Dock click or `open -a` does while the app runs (macOS).
+#[cfg_attr(
+    all(not(target_os = "macos"), not(test)),
+    expect(dead_code, reason = "only macOS reopens an app")
+)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reopen {
+    /// The window shows, out of the Dock if minimised, and takes the keyboard.
+    Raise,
+    /// Nothing: a test window never steals focus (#316).
+    Ignore,
+}
+
+/// What reopening the app does to the window of a start. A calculation.
+#[cfg_attr(
+    all(not(target_os = "macos"), not(test)),
+    expect(dead_code, reason = "only macOS reopens an app")
+)]
+fn on_reopen(start: Start) -> Reopen {
+    match start {
+        Start::Person => Reopen::Raise,
+        Start::Test => Reopen::Ignore,
     }
 }
 
@@ -518,6 +568,18 @@ mod tests {
         ];
         for (start, expected) in cases {
             assert_eq!(showing(start), expected, "{start:?}");
+        }
+    }
+
+    #[test]
+    fn reopening_the_app_raises_only_a_window_a_person_started() {
+        // (who started the window, what a Dock click does). Rows D2, D3 of plans/398.md
+        let cases = [
+            (Start::Person, Reopen::Raise),
+            (Start::Test, Reopen::Ignore),
+        ];
+        for (start, expected) in cases {
+            assert_eq!(on_reopen(start), expected, "{start:?}");
         }
     }
 
