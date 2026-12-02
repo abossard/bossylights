@@ -75,7 +75,7 @@ The [control tables](controls.md#blackout) define short presses, holds and cance
 | `NotSaved` | Changes are unsaved. | Retry save or Save as |
 | `Kept` | Autosave on | Save as |
 
-The window keeps the Show file notice visible alongside output status, including when the patch is empty or an output is lost. On `LeftAlone`, it reports a read failure, the error location, an older or newer file version, a repeated fixture or look number, refused settings, or the file size limit.
+The window keeps the Show file notice visible alongside output status, including when the patch is empty or an output is lost. On `LeftAlone`, it reports a read failure, the error location, a repeated fixture or look number, refused settings, or the file size limit.
 
 Commands and save requests share one reply queue. A disconnect retires each pending request. The window discards a late file choice and waits for the new connection's picture before offering Save as again.
 

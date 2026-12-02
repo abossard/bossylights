@@ -12,7 +12,6 @@
 //!
 //! ```text
 //! {
-//!   "version": 10,
 //!   "patch": [
 //!     {"fixture":1,"name":"PAR 1","mode":"Generic / Generic RGB / RGB","at":{"universe":1,"address":37},"first":1}
 //!   ],
@@ -35,7 +34,6 @@
 //!
 //! | Key | Holds |
 //! |---|---|
-//! | `version` | [`VERSION`]. A newer or an older one is not read: no reader, no migration |
 //! | `patch` | each fixture by number: its name, its mode (a key of `modes`), where, its first light |
 //! | `groups` | in the order they were made, each member a light or a fixture |
 //! | `looks` | each saved look by number: its name and a Wave, a sequence, or a step. A step can store up to four RGB swatches and the slot of each gobo wheel in `gobos` |
@@ -66,7 +64,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::num::{NonZeroU16, NonZeroU32};
+use core::num::NonZeroU16;
 use engine_core::{
     ChannelNumbers, LOOKS, Member, Members, MixRules, PatchCommand, Refusal, SavedLook, Sequence,
     Text, Unopened,
@@ -76,10 +74,6 @@ use looks::{Looks, Unrestored};
 use rig::{Limit, Patch, Placed, Unplaced};
 use serde::de::{IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
-
-/// The version of the file this engine writes and reads. Raise it with every change an
-/// engine of the old version would read wrong. An engine never reads a newer file.
-pub const VERSION: u32 = 10;
 
 /// The longest file, in bytes: 64 MiB. Far over any show, so no show meets it, and a file
 /// of gigabytes is not read whole at start.
@@ -194,7 +188,7 @@ impl Parts {
 
     fn frame(patch: &str, groups: &str, looks: &str, rules: &str, modes: &str) -> String {
         format!(
-            "{{\n  \"version\": {VERSION},\n  \"patch\": {patch},\n  \"groups\": {groups},\n  \"looks\": {looks},\n  \"rules\": {rules},\n  \"modes\": {modes}\n}}\n",
+            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},\n  \"looks\": {looks},\n  \"rules\": {rules},\n  \"modes\": {modes}\n}}\n",
         )
     }
 
@@ -289,14 +283,6 @@ pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks), Unopened> {
     if text.len() > MOST_BYTES {
         return Err(too_big);
     }
-    let Head { version } = serde_json::from_str(text).map_err(broken)?;
-    let version = version.get();
-    if version > VERSION {
-        return Err(Unopened::Newer { version });
-    }
-    if version < VERSION {
-        return Err(Unopened::Older { version });
-    }
     let Counts { looks: look_count } = serde_json::from_str(text).map_err(broken)?;
     if look_count > LOOKS {
         return Err(Unopened::Refused {
@@ -304,7 +290,6 @@ pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks), Unopened> {
         });
     }
     let File {
-        version: _,
         patch,
         groups,
         looks: saved,
@@ -381,12 +366,6 @@ struct Definition<'a> {
     mode: &'a Mode,
 }
 
-/// Only the version: read before the rest, so a newer file is told apart from a broken one.
-#[derive(Deserialize)]
-struct Head {
-    version: NonZeroU32,
-}
-
 /// Count the looks before reading them. All other fields are skipped during this pass,
 /// so an oversized look list never materializes a typed project.
 #[derive(Deserialize)]
@@ -418,8 +397,6 @@ fn count_looks<'de, D: Deserializer<'de>>(d: D) -> Result<usize, D::Error> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
-    #[expect(dead_code, reason = "read first, by `Head`: here so the key is known")]
-    version: NonZeroU32,
     patch: Vec<RowIn>,
     groups: Vec<GroupIn>,
     looks: Vec<SavedLook>,
@@ -551,15 +528,6 @@ mod sequence_tests {
                 assert_eq!(read(&invalid_modes, &empty), result);
             }
         }
-        let newer = VERSION + 1;
-        let many = alloc::vec!["null"; LOOKS + 1].join(",");
-        for looks in [format!("[{many}]"), r#"{"future":"shape"}"#.into()] {
-            let future = format!(r#"{{"looks":{looks},"version":{newer}}}"#);
-            assert_eq!(
-                read(&future, &empty),
-                Err(Unopened::Newer { version: newer })
-            );
-        }
     }
 
     #[test]
@@ -651,7 +619,7 @@ mod sequence_tests {
         clippy::indexing_slicing,
         reason = "the JSON fixture uses named fields"
     )]
-    fn waves_and_swatches_open_only_in_this_version_and_round_trip_together() {
+    fn waves_and_swatches_open_and_round_trip_together() {
         let empty = Patch::new(
             Universes::new(1).unwrap(),
             Lights::new(8).unwrap(),
@@ -696,18 +664,9 @@ mod sequence_tests {
             serde_json::json!([parent, wave, step]),
         ] {
             file["looks"] = looks;
-            for version in [5, 6, 7, 8, 9, VERSION] {
-                file["version"] = version.into();
-                let opened = read(&file.to_string(), &empty);
-                if version == VERSION {
-                    let (rig, looks) = opened.unwrap();
-                    let canonical = write(&rig, &looks).unwrap();
-                    assert!(canonical.contains(r#""version": 10"#));
-                    assert_eq!(read(&canonical, &empty), Ok((rig, looks)));
-                } else {
-                    assert_eq!(opened, Err(Unopened::Older { version }), "v{version}");
-                }
-            }
+            let (rig, looks) = read(&file.to_string(), &empty).unwrap();
+            let canonical = write(&rig, &looks).unwrap();
+            assert_eq!(read(&canonical, &empty), Ok((rig, looks)));
         }
     }
 

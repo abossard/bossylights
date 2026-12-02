@@ -336,7 +336,12 @@ fn a_reopened_fixture_keeps_what_each_channel_declares() {
     )]);
     let saved_text = write(&patch).unwrap();
     let show: serde_json::Value = serde_json::from_str(&saved_text).unwrap();
-    assert_eq!(show["version"], 10);
+    // The keys of the file in the order of show-file-format.md, "The example show": in the text, not a map.
+    let keys: Vec<&str> = saved_text
+        .lines()
+        .filter_map(|line| line.strip_prefix("  \"")?.split('"').next())
+        .collect();
+    assert_eq!(keys, ["patch", "groups", "looks", "rules", "modes"]);
     let mode = show["modes"].as_object().unwrap().values().next().unwrap();
     let channels = mode["mode"]["channels"].as_array().unwrap();
     assert_eq!(
@@ -358,7 +363,6 @@ fn a_reopened_fixture_keeps_what_each_channel_declares() {
 
 /// A channel that declares nothing: no `declared` in the file.
 const DIMMER: &str = r#"{
-        "version": 10,
         "patch": [{"fixture":1,"name":"Dimmer","mode":"Generic / Dimmer / 1ch","at":{"universe":1,"address":1},"first":1}],
         "groups": [], "looks": [],
         "rules": {"brightness":"Latest","other_end":"Reveal"},
@@ -384,7 +388,7 @@ fn a_channel_that_declares_nothing_opens_and_is_written_the_same() {
 #[test]
 fn a_channel_field_the_file_does_not_know_is_refused() {
     for (field, value) in [
-        // the role comes from `declared` only (version 9)
+        // the role comes from `declared` only
         ("function", serde_json::json!("Dimmer")),
         ("colour", serde_json::json!("Red")),
         (
@@ -480,36 +484,16 @@ fn a_file_that_fails_a_check_of_the_commands_is_not_read() {
     let row2 = r#"{"fixture":2,"name":"PAR 2","mode":"Generic / Generic RGB / RGB","at":{"universe":1,"address":4},"first":2}"#;
     assert!(file.contains(row1) && file.contains(row2), "{file}");
     let long = "x".repeat(Text::MOST + 1);
-    let version = format!("\"version\": {}", show_file::VERSION);
-    let newer = format!("\"version\": {}", show_file::VERSION + 1);
-    let versioned = format!("{version},\n");
     let refused = |reason| Unopened::Refused { reason };
     // (case, what is replaced, by what, why the file is not read)
     let cases = [
         (
-            "a newer version",
-            version.as_str(),
-            newer.as_str(),
-            Unopened::Newer {
-                version: show_file::VERSION + 1,
-            },
-        ),
-        (
-            "version 0",
-            version.as_str(),
-            r#""version": 0"#,
+            "a version key",
+            "\"patch\": ",
+            "\"version\": 10, \"patch\": ",
             Unopened::Broken {
                 line: 2,
-                column: 14,
-            },
-        ),
-        (
-            "no version",
-            versioned.as_str(),
-            "",
-            Unopened::Broken {
-                line: 53,
-                column: 1,
+                column: 11,
             },
         ),
         (
@@ -517,7 +501,7 @@ fn a_file_that_fails_a_check_of_the_commands_is_not_read() {
             "\"groups\": []",
             "\"groups\": [",
             Unopened::Broken {
-                line: 7,
+                line: 6,
                 column: 14,
             },
         ),
@@ -526,7 +510,7 @@ fn a_file_that_fails_a_check_of_the_commands_is_not_read() {
             "\"groups\": []",
             "\"groups\": [], \"outputs\": []",
             Unopened::Broken {
-                line: 7,
+                line: 6,
                 column: 25,
             },
         ),
@@ -535,7 +519,7 @@ fn a_file_that_fails_a_check_of_the_commands_is_not_read() {
             r#""fixture":2"#,
             r#""fixture":0"#,
             Unopened::Broken {
-                line: 5,
+                line: 4,
                 column: 16,
             },
         ),
@@ -544,7 +528,7 @@ fn a_file_that_fails_a_check_of_the_commands_is_not_read() {
             r#""name":"PAR 2""#,
             &format!(r#""name":"{long}""#),
             Unopened::Broken {
-                line: 5,
+                line: 4,
                 column: 155,
             },
         ),
@@ -983,32 +967,6 @@ fn a_file_without_one_of_its_keys_is_broken() {
             }),
             "without {key}"
         );
-    }
-}
-
-/// No reader for an older file, no migration (owner): it is left alone, and says which
-/// version it is in (show-file-format.md, "Older, newer and broken files").
-#[test]
-fn an_older_file_is_left_alone() {
-    let file = write(&patched(vec![lib(par("PAR", 1))])).unwrap();
-    let now = format!("\"version\": {}", show_file::VERSION);
-    // (version, read)
-    let cases = [
-        (1, Err(Unopened::Older { version: 1 })),
-        (2, Err(Unopened::Older { version: 2 })),
-        (3, Err(Unopened::Older { version: 3 })),
-        (4, Err(Unopened::Older { version: 4 })),
-        (5, Err(Unopened::Older { version: 5 })),
-        (6, Err(Unopened::Older { version: 6 })),
-        (7, Err(Unopened::Older { version: 7 })),
-        (8, Err(Unopened::Older { version: 8 })),
-        (9, Err(Unopened::Older { version: 9 })),
-        (10, Ok(1)),
-    ];
-    for (version, answer) in cases {
-        let text = file.replace(&now, &format!("\"version\": {version}"));
-        let read = show_file::read(&text, &empty()).map(|(patch, _)| patch.fixtures().len());
-        assert_eq!(read, answer, "version {version}");
     }
 }
 

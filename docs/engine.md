@@ -388,7 +388,7 @@ stateDiagram-v2
   direction LR
   [*] --> None: no --show
   [*] --> Kept: opened, or not there yet
-  [*] --> LeftAlone: newer, broken,<br/>refused by a check
+  [*] --> LeftAlone: broken,<br/>refused by a check
   Kept --> NotSaved: a save failed
   NotSaved --> Kept: next edit saves or Retry save succeeds
   None --> Kept: Save as succeeds
@@ -404,8 +404,8 @@ stateDiagram-v2
 | Autosave | One writer syncs the bytes in a sibling file and replaces the active show. Edits during a write get saved next. Stop flushes the final admitted edit |
 | Save as | The desktop asks the system for a new filename. Browser clients enter the full path on the engine computer. The new file ends in `.bossylights`. An existing file stays untouched |
 | Recovery | The window shows trouble for `None`, `LeftAlone` and `NotSaved`. Every state offers Save as. `NotSaved` also offers Retry save without another edit |
-| Opening | Version 7 pins the fixture metadata used by the show. An older file reports `Older`. It applies the same checks as the commands. A file that fails one is left alone: empty patch, never written. Nothing half opens: the patch, the looks and the Mixer's settings go to the tick in one chunk (2 places of the queue) or not at all, and only onto a front as it starts (no fixture, the default Mixer settings; else `Stale`). Every row: the table below. Format: `crates/show-file` |
-| State | Query and subscribers see each new save status independently of the lighting tick. `show` in `Picture` and `Changed`: `None`, `Kept`, `NotSaved`, `LeftAlone { why }`: `CannotRead`, `Broken { line, column }`, `Newer { version }`, `Older { version }`, `Taken { fixture }`, `LookTaken { look }`, `Refused { reason }`, `TooBig { most }` |
+| Opening | The show pins the fixture metadata it uses. A file in another shape is `Broken`. It applies the same checks as the commands. A file that fails one is left alone: empty patch, never written. Nothing half opens: the patch, the looks and the Mixer's settings go to the tick in one chunk (2 places of the queue) or not at all, and only onto a front as it starts (no fixture, the default Mixer settings; else `Stale`). Every row: the table below. Format: `crates/show-file` |
+| State | Query and subscribers see each new save status independently of the lighting tick. `show` in `Picture` and `Changed`: `None`, `Kept`, `NotSaved`, `LeftAlone { why }`: `CannotRead`, `Broken { line, column }`, `Taken { fixture }`, `LookTaken { look }`, `Refused { reason }`, `TooBig { most }` |
 
 ### Show locator
 
@@ -432,7 +432,7 @@ The open, all or nothing (`show::open`, `Sender::open`). Every `LeftAlone` row l
 |---|---|---|---|
 | Reading | file not there | Opening (empty patch, no looks) | |
 | Reading | cannot read (a folder, no rights) | `LeftAlone(CannotRead)` | as they start |
-| Reading | over the most bytes, broken (including a head past its channels or saved beam sections that disagree with their pinned mode), newer, older, taken, refused by a check | `LeftAlone(why)` | as they start |
+| Reading | over the most bytes, broken (including a head past its channels or saved beam sections that disagree with their pinned mode), taken, refused by a check | `LeftAlone(why)` | as they start |
 | Reading | read | Opening (the file's patch and looks) | |
 | Opening | front not as it starts: a fixture patched, or Mixer settings other than the defaults | `LeftAlone(Refused(Stale))` | unchanged |
 | Opening | patch refused as a change of the patch (`NotStreamed`, …) | `LeftAlone(Refused(reason))` | as they start |
