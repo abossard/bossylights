@@ -1,6 +1,46 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SET_OUTPUT, adapterReport, dmxOutStep, notEmpty, notRunning, outputPlan, waitStep, widget } from "./hardware.mjs";
+import {
+  SET_OUTPUT,
+  adapterReport,
+  dmxOutStep,
+  noEngine,
+  notEmpty,
+  notRunning,
+  outputPlan,
+  setReply,
+  startStep,
+  waitStep,
+  widget,
+} from "./hardware.mjs";
+
+test("no engine: the owner starts it with the fixture library", () =>
+  assert.equal(
+    noEngine("127.0.0.1:7744"),
+    "No engine at 127.0.0.1:7744. Start it: npm run engine -- --fixtures fixtures/qlcplus",
+  ));
+
+// [what the wait for the first picture ended with, why the check stops]
+const startCases = [
+  ["ready", null],
+  ["closed", "The engine is gone"],
+  ["guard", "The engine sent no picture"],
+];
+for (const [seen, why] of startCases) {
+  test(`start: ${seen}`, () => assert.equal(startStep(seen), why));
+}
+
+// [the reply to SetOutput, why the check stops]
+const setCases = [
+  ["Accepted", null],
+  ["Closed", "The engine is gone"],
+  [{ Refused: { reason: { TooManyUniverses: { most: 1 } } } }, 'The engine refused output 1: {"TooManyUniverses":{"most":1}}'],
+  [{ Refused: { reason: "Opening" } }, 'The engine refused output 1: "Opening"'],
+  ["Failed", 'The engine refused output 1: "Failed"'],
+];
+for (const [reply, why] of setCases) {
+  test(`SetOutput answered ${JSON.stringify(reply)}`, () => assert.equal(setReply(reply), why));
+}
 
 const usbPro = (adapter, first) => ({ Kind: { kind: { DmxUsbPro: { adapter } }, universes: { first, count: 1 } } });
 const ddp = { Kind: { kind: { Ddp: { address: "10.0.0.5:4048", color: "Rgb" } }, universes: { first: 1, count: 2 } } };
@@ -88,8 +128,14 @@ const emptyCases = [
   ["a fixture in universe 2 only", { patch: [patched(1, 2, 1, 4)], universes: [] }, 1, null],
   ["a fixture of universe 1 into universe 2", { patch: [patched(1, 1, 510, 6)], universes: [] }, 2, /^Fixture 1 "F1"/],
   ["a fixture that ends at 512", { patch: [patched(1, 1, 509, 4)], universes: [] }, 2, null],
+  ["a fixture that ends at 512, in universe 1", { patch: [patched(1, 1, 509, 4)], universes: [] }, 1, /^Fixture 1 "F1"/],
+  ["a fixture that ends at slot 1 of universe 2", { patch: [patched(1, 1, 509, 5)], universes: [] }, 2, /^Fixture 1 "F1"/],
+  ["one channel at 512", { patch: [patched(1, 1, 512, 1)], universes: [] }, 1, /^Fixture 1 "F1"/],
+  ["one channel at 512, output on 2", { patch: [patched(1, 1, 512, 1)], universes: [] }, 2, null],
+  ["one channel at 1 of universe 2, output on 1", { patch: [patched(1, 2, 1, 1)], universes: [] }, 1, null],
   ["a raw level", { patch: [], universes: [held(100, 200)] }, 1, /^Channel 100 of universe 1 is held at 200\./],
   ["a raw level at 0", { patch: [], universes: [held(100, 0)] }, 1, null],
+  ["a raw level at 1", { patch: [], universes: [held(512, 1)] }, 1, /^Channel 512 of universe 1 is held at 1\./],
   ["a raw level in universe 1, output on 2", { patch: [], universes: [held(1, 255), new Array(512).fill(0)] }, 2, null],
 ];
 for (const [row, picture, universe, refusal] of emptyCases) {
@@ -101,17 +147,22 @@ for (const [row, picture, universe, refusal] of emptyCases) {
 }
 
 const counters = (accepted, dropped, failed) => ({ accepted, dropped, failed, off_beat: 0 });
-// [row, before, now, status, seconds passed, step]
+// [row, before, now, status, phase, step]. The hang guard runs only once the seconds passed.
 const dmxOutCases = [
-  ["counting", counters(10, 0, 0), counters(50, 0, 0), "Running", false, "wait"],
-  ["passed, no frame yet", counters(10, 0, 0), counters(10, 0, 0), "Running", true, "wait"],
-  ["passed", counters(10, 1, 0), counters(450, 3, 0), "Running", true, { code: 0, text: "440 frames accepted, 2 dropped, 0 failed" }],
-  ["passed with a failed send", counters(10, 0, 0), counters(400, 0, 2), "Running", true, { code: 1, text: "390 frames accepted, 0 dropped, 2 failed" }],
-  ["lost", counters(10, 0, 0), counters(30, 0, 1), { Reconnecting: { failures: 1 } }, false,
+  ["counting", counters(10, 0, 0), counters(50, 0, 0), "Running", "counting", "wait"],
+  ["counting, no frame yet", counters(10, 0, 0), counters(10, 0, 0), "Running", "counting", "wait"],
+  ["passed, no frame yet", counters(10, 0, 0), counters(10, 0, 0), "Running", "passed", "wait"],
+  ["passed", counters(10, 1, 0), counters(450, 3, 0), "Running", "passed", { code: 0, text: "440 frames accepted, 2 dropped, 0 failed" }],
+  ["passed, one frame", counters(10, 0, 0), counters(11, 0, 0), "Running", "passed", { code: 0, text: "1 frames accepted, 0 dropped, 0 failed" }],
+  ["passed with a failed send", counters(10, 0, 0), counters(400, 0, 2), "Running", "passed", { code: 1, text: "390 frames accepted, 0 dropped, 2 failed" }],
+  ["hung, no frame", counters(10, 0, 0), counters(10, 4, 0), "Running", "hung",
+    { code: 1, text: "The adapter accepted no frame. 0 frames accepted, 4 dropped, 0 failed" }],
+  ["hung, then a frame", counters(10, 0, 0), counters(12, 0, 0), "Running", "hung", { code: 0, text: "2 frames accepted, 0 dropped, 0 failed" }],
+  ["lost", counters(10, 0, 0), counters(30, 0, 1), { Reconnecting: { failures: 1 } }, "counting",
     { code: 1, text: "Output 1 is Reconnecting (1 failed sends) now. 20 frames accepted, 0 dropped, 1 failed" }],
-  ["not found", counters(0, 0, 0), counters(0, 0, 0), "NotFound", true, { code: 1, text: "Output 1 is NotFound now. 0 frames accepted, 0 dropped, 0 failed" }],
-  ["removed", counters(5, 0, 0), counters(5, 0, 0), null, false, { code: 1, text: "Output 1 is removed now. 0 frames accepted, 0 dropped, 0 failed" }],
+  ["not found", counters(0, 0, 0), counters(0, 0, 0), "NotFound", "passed", { code: 1, text: "Output 1 is NotFound now. 0 frames accepted, 0 dropped, 0 failed" }],
+  ["removed", counters(5, 0, 0), counters(5, 0, 0), null, "counting", { code: 1, text: "Output 1 is removed now. 0 frames accepted, 0 dropped, 0 failed" }],
 ];
-for (const [row, before, now, status, passed, step] of dmxOutCases) {
-  test(`dmx out: ${row}`, () => assert.deepEqual(dmxOutStep(before, now, status, passed), step));
+for (const [row, before, now, status, phase, step] of dmxOutCases) {
+  test(`dmx out: ${row}`, () => assert.deepEqual(dmxOutStep(before, now, status, phase), step));
 }

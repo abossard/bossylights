@@ -5,9 +5,12 @@ import {
   HELP,
   adapterReport,
   dmxOutStep,
+  noEngine,
   notEmpty,
   notRunning,
   outputPlan,
+  setReply,
+  startStep,
   waitStep,
   widget,
 } from "./hardware.mjs";
@@ -42,15 +45,18 @@ function connect(address) {
       send(command) {
         return this.ask({ Send: { command } });
       },
-      /** Resolves with the first value of `look(picture)` other than "wait", or "guard" after `--wait` seconds. */
-      until(look) {
+      /**
+       * Resolves with the first value of `look(picture)` other than "wait", "closed" when the engine is gone, or
+       * "guard" after `--wait` seconds when `guarded`.
+       */
+      until(look, guarded = true) {
         return new Promise((done) => {
           const check = () => {
             if (engine.closed) return finish("closed");
             const seen = engine.picture === null ? "wait" : look(engine.picture);
             if (seen !== "wait") finish(seen);
           };
-          const guard = setTimeout(() => finish("guard"), Number(options.wait) * 1000);
+          const guard = guarded ? setTimeout(() => finish("guard"), Number(options.wait) * 1000) : undefined;
           const finish = (value) => {
             clearTimeout(guard);
             watchers.delete(check);
@@ -71,7 +77,7 @@ function connect(address) {
       socket.send(JSON.stringify("Subscribe"));
       ready(engine);
     };
-    socket.onerror = () => fail(new Error(`No engine at ${address}. Start it: ${START}`));
+    socket.onerror = () => fail(new Error(noEngine(address)));
     socket.onclose = () => {
       engine.closed = true;
       for (const reply of replies.splice(0)) reply("Closed");
@@ -98,8 +104,6 @@ function update(picture, changed) {
   }
 }
 
-/** The engine with the fixture library of the repository. */
-const START = "npm run engine -- --fixtures fixtures/qlcplus";
 const status = (picture) => picture.state.outputs[0]?.status ?? null;
 
 class Stop extends Error {}
@@ -112,8 +116,8 @@ async function running(engine) {
   const plan = outputPlan(engine.picture.project);
   if (plan.refusal) stop(plan.refusal);
   if (plan.set) {
-    const reply = await engine.send(plan.set);
-    if (reply !== "Accepted") stop(`The engine refused output 1: ${JSON.stringify(reply)}`);
+    const why = setReply(await engine.send(plan.set));
+    if (why) stop(why);
   }
   const seen = await engine.until((picture) => waitStep(status(picture)));
   if (seen === "closed") stop("The engine is gone");
@@ -141,15 +145,21 @@ async function dmxOut(engine) {
   const before = engine.picture.state.outputs[0].counters;
   const counters = () => engine.picture.state.outputs[0]?.counters ?? before;
   console.log(`Output 1 sends universe ${universe}, each channel 0. The DMX light on the adapter blinks.`);
-  let passed = false;
-  const timer = setTimeout(() => {
-    passed = true;
+  // The hang guard runs once the seconds passed, so that any number of seconds can pass first.
+  let phase = "counting";
+  let guard;
+  const next = (to) => () => {
+    phase = to;
     engine.nudge();
+  };
+  const timer = setTimeout(() => {
+    next("passed")();
+    guard = setTimeout(next("hung"), Number(options.wait) * 1000);
   }, Number(options.seconds) * 1000);
-  const seen = await engine.until((picture) => dmxOutStep(before, counters(), status(picture), passed));
+  const seen = await engine.until((picture) => dmxOutStep(before, counters(), status(picture), phase), false);
   clearTimeout(timer);
+  clearTimeout(guard);
   if (seen === "closed") stop("The engine is gone");
-  if (seen === "guard") stop("The adapter accepted no frame");
   if (seen.code !== 0) stop(seen.text);
   console.log(`${seen.text} in ${options.seconds} s`);
 }
@@ -165,7 +175,8 @@ if (!run || options.help) {
   let engine = null;
   try {
     engine = await connect(options.engine);
-    await engine.until(() => "ready");
+    const why = startStep(await engine.until(() => "ready"));
+    if (why) stop(why);
     await run(engine);
   } catch (error) {
     if (!(error instanceof Stop) && engine !== null) throw error;

@@ -26,6 +26,19 @@ About 44 frames a second. "Accepted": the engine gave the frame to the adapter.
 The widget sends no answer for a frame.`,
 };
 
+/** How the owner starts the engine with the fixture library of the repository. */
+export const START = "npm run engine -- --fixtures fixtures/qlcplus";
+
+/** What the owner reads when nothing answers at `address`. */
+export const noEngine = (address) => `No engine at ${address}. Start it: ${START}`;
+
+/** Why a check cannot start from the first picture: `seen` is what the wait for it ended with. Else null. */
+export function startStep(seen) {
+  if (seen === "closed") return "The engine is gone";
+  if (seen === "guard") return "The engine sent no picture";
+  return null;
+}
+
 /** Output 1 as the checks set it when there is none: adapter 1, universe 1, the default rate. */
 export const SET_OUTPUT = {
   SetOutput: { output: 1, kind: { DmxUsbPro: { adapter: 1 } }, universes: { first: 1, count: 1 }, rate: null },
@@ -44,6 +57,13 @@ function outputName(output) {
   if (kind?.Ddp) return `DDP to ${kind.Ddp.address}`;
   if (kind?.DmxUsbPro) return `DMX USB Pro adapter ${kind.DmxUsbPro.adapter}`;
   return "a device attached by hand";
+}
+
+/** Why the `reply` to `SetOutput` stops the check, or null when the engine took it. */
+export function setReply(reply) {
+  if (reply === "Accepted") return null;
+  if (reply === "Closed") return "The engine is gone";
+  return `The engine refused output 1: ${JSON.stringify(reply.Refused?.reason ?? reply)}`;
 }
 
 /** While a check waits for output 1: "ok" when it runs, "wait", or a refusal. `status` is null with no output. */
@@ -110,10 +130,11 @@ export function notEmpty(picture, universe) {
 }
 
 /**
- * `hardware:dmx-out` once output 1 runs: `before` and `now` are its counters, `passed` whether the seconds passed.
- * "wait" until they passed and a frame was accepted, else the verdict.
+ * `hardware:dmx-out` once output 1 runs: `before` and `now` are its counters. `phase` is counting (the seconds run),
+ * passed (they passed: the hang guard runs from here) or hung (the hang guard ended). "wait" until the seconds passed
+ * and a frame was accepted, else the verdict.
  */
-export function dmxOutStep(before, now, status, passed) {
+export function dmxOutStep(before, now, status, phase) {
   const change = {
     accepted: now.accepted - before.accepted,
     dropped: now.dropped - before.dropped,
@@ -121,7 +142,8 @@ export function dmxOutStep(before, now, status, passed) {
   };
   const counted = `${change.accepted} frames accepted, ${change.dropped} dropped, ${change.failed} failed`;
   if (status !== "Running") return { code: 1, text: `Output 1 is ${statusName(status)} now. ${counted}` };
-  if (!passed || change.accepted === 0) return "wait";
+  if (phase === "counting") return "wait";
+  if (change.accepted === 0) return phase === "hung" ? { code: 1, text: `The adapter accepted no frame. ${counted}` } : "wait";
   return { code: change.failed === 0 ? 0 : 1, text: counted };
 }
 
