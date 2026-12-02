@@ -17,7 +17,7 @@ export function Home(props: { controls: readonly Control[]; primitives: readonly
     void navigator.clipboard?.writeText(text?.value ?? "");
   };
   return (
-    <article class="c-page c-homepage">
+    <article class="c-page">
       <header class="c-page-head">
         <h1>Storyboard catalog</h1>
         <p class="c-does">Eleven primitives, named by what they are for. Every control is one of them with props, shown alone in every situation. Play a frame: the command shows as it fires. Rate each one.</p>
@@ -130,7 +130,7 @@ export function Home(props: { controls: readonly Control[]; primitives: readonly
       <h2>Take the reviews away</h2>
       <div class="c-export">
         <textarea readonly rows={8} aria-label="Review Markdown" data-export value={asMarkdown(props.reviews, props.controls, props.primitives)} />
-        <button type="button" class="c-rate c-copy" onClick={copy}>
+        <button type="button" class="c-rate" onClick={copy}>
           Copy as Markdown
         </button>
       </div>
