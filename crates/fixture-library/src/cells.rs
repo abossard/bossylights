@@ -71,7 +71,8 @@ fn all_alike(cells: &[Vec<Role>]) -> bool {
     })
 }
 
-/// The same roles, in any order: each role of `a` takes one equal role of `b`, none is left.
+/// Two cells of one size do the same roles, in any order: each role of `a` takes one
+/// equal role of `b`.
 fn alike(a: &[Role], b: &[Role]) -> bool {
     let mut left = b.to_vec();
     a.iter().all(|role| {
@@ -79,5 +80,5 @@ fn alike(a: &[Role], b: &[Role]) -> bool {
             .position(|other| other == role)
             .map(|at| left.swap_remove(at))
             .is_some()
-    }) && left.is_empty()
+    })
 }
