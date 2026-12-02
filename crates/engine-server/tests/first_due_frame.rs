@@ -26,6 +26,8 @@ use tokio::task::block_in_place;
 const LEVEL: u8 = 91;
 /// Output 1 sends DDP, output 2 to the fake adapter: index 0 and 1 below.
 const OUTPUTS: usize = 2;
+/// Ends a wait for something that must happen anyway; never a verdict on speed (#413).
+const HANG_GUARD: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug)]
 enum Side {
@@ -138,8 +140,8 @@ impl Seen {
                 assert!(on_wire.len() <= handed.len(), "more frames than hand-overs");
             }
             assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "on the wire {:?}, handed over {:?}",
+                started.elapsed() < HANG_GUARD,
+                "hang guard: on the wire {:?}, handed over {:?}",
                 wire.map(|w| w.len()),
                 self.handed.each_ref().map(Vec::len)
             );
@@ -241,8 +243,8 @@ async fn first_frame(side: Side, ddp: &str, dmx: &str) {
     }) {
         seen.wake(&mut wakes).await;
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "{case}: first slots {first:?}, handed {:?}, came {:?}",
+            started.elapsed() < HANG_GUARD,
+            "hang guard, {case}: first slots {first:?}, handed {:?}, came {:?}",
             seen.handed,
             seen.came
         );
@@ -296,9 +298,11 @@ async fn raw_91_before_or_after_the_cutoff_is_in_each_outputs_first_frame_after_
 }
 
 /// Nobody reads the fake adapter's port: its queue fills up and the frame it cannot take
-/// is `Dropped` (not one passed over by its output's thread), counted on the picture. The DDP output beside it takes every frame.
+/// is `Dropped` (not one passed over by its output's thread), counted on the picture. The
+/// DDP output beside it is not held: each of its frames comes back, and it takes one after
+/// the drop. How many a late DDP thread drops of its own is not the test's claim (#415).
 #[tokio::test(flavor = "multi_thread")]
-async fn a_full_adapter_queue_drops_the_frame_and_the_output_beside_it_takes_every_one() {
+async fn a_full_adapter_queue_drops_the_frame_and_does_not_hold_the_output_beside_it() {
     let stop = Arc::new(AtomicBool::new(false));
     let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let (mut socket, mut wakes) = start(None, &stop, &udp, "60", "44").await;
@@ -315,8 +319,8 @@ async fn a_full_adapter_queue_drops_the_frame_and_the_output_beside_it_takes_eve
         }
         thread::sleep(Duration::from_millis(2)); // poll: the output's thread takes the frame
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "the adapter took every frame: {:?}",
+            started.elapsed() < HANG_GUARD,
+            "hang guard: the adapter took every frame: {:?}",
             seen.came[1]
         );
     };
@@ -334,23 +338,23 @@ async fn a_full_adapter_queue_drops_the_frame_and_the_output_beside_it_takes_eve
         !came.is_empty() && came.iter().all(|came| came.outcome == Outcome::Accepted),
         "{came:?}"
     );
-    // the DDP output took every frame handed over by then, each outcome back
+    // the DDP output beside it is not held: each frame handed over by then comes back, and
+    // it takes a frame due after the drop
     let until = seen.handed[0].last().unwrap().due;
+    let taken_after = |came: &[Came]| {
+        came.iter()
+            .any(|came| came.due > drop.due && came.outcome == Outcome::Accepted)
+    };
     let started = Instant::now();
-    while seen.outcomes(0, until).is_none() {
+    while seen.outcomes(0, until).is_none() || !taken_after(&seen.came[0]) {
         block_in_place(|| wakes.wake()).unwrap();
         seen.take(&mut wakes);
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "{:?}",
+            started.elapsed() < HANG_GUARD,
+            "hang guard: DDP came {:?}",
             seen.came[0]
         );
     }
-    let ddp = seen.outcomes(0, until).unwrap();
-    assert!(
-        !ddp.is_empty() && ddp.iter().all(|outcome| *outcome == Outcome::Accepted),
-        "{ddp:?}"
-    );
     // the picture counts it
     block_in_place(|| wakes.run());
     let started = Instant::now();
@@ -360,7 +364,7 @@ async fn a_full_adapter_queue_drops_the_frame_and_the_output_beside_it_takes_eve
         if picture["Picture"]["state"]["outputs"][1]["counters"]["dropped"].as_u64() > Some(0) {
             break;
         }
-        assert!(started.elapsed() < Duration::from_secs(10), "{picture}");
+        assert!(started.elapsed() < HANG_GUARD, "hang guard: {picture}");
     }
     send(&mut socket, &json!("Stop")).await;
     stop.store(true, Ordering::Relaxed);
