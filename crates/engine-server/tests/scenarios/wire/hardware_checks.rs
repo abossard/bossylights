@@ -44,7 +44,8 @@ impl Rig {
     }
 
     /// Runs `npm run hardware:<check>` as the owner does, with `options`. Its waits are
-    /// hang guards as long as the test's.
+    /// hang guards as long as the test's; the test waits for it off the served engine's
+    /// threads.
     async fn check(&self, check: &str, options: &[&str]) -> Output {
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/hardware-run.mjs");
         let mut node = Command::new("node");
@@ -53,8 +54,11 @@ impl Rig {
             .args(["--engine", &self.address.to_string()])
             .args(["--wait", &HANG_GUARD.as_secs().to_string()])
             .args(options);
-        tokio::task::spawn_blocking(move || node.output().unwrap())
+        let run = tokio::task::spawn_blocking(move || node.output().unwrap());
+        let limit = HANG_GUARD * 2; // guard
+        tokio::time::timeout(limit, run)
             .await
+            .expect("hang: the check never ended")
             .unwrap()
     }
 }
@@ -69,6 +73,7 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
+// proves: f-usbdmx
 #[tokio::test(flavor = "multi_thread")]
 async fn adapter_found_names_the_usb_id_and_the_answer_of_the_widget() {
     let rig = Rig::new().await;
@@ -86,6 +91,7 @@ async fn adapter_found_names_the_usb_id_and_the_answer_of_the_widget() {
     );
 }
 
+// proves: f-usbdmx
 #[tokio::test(flavor = "multi_thread")]
 async fn dmx_out_sends_each_channel_at_0_and_counts_the_frames() {
     let rig = Rig::new().await;

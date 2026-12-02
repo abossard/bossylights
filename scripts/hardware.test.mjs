@@ -27,18 +27,22 @@ test("output 1 set by a check: adapter 1, universe 1, the default rate", () =>
     SetOutput: { output: 1, kind: { DmxUsbPro: { adapter: 1 } }, universes: { first: 1, count: 1 }, rate: null },
   }));
 
-// [status of output 1, step, text when the wait ends]
+const counted = (accepted, dropped, failed) => ({ accepted, dropped, failed, off_beat: 0 });
+// [status of output 1, its counters, step, text when the wait ends]. The adapter drops each frame until its widget
+// answers label 3, and fails each frame while there is no port (crates/outputs/src/dmx_usb_pro.rs, take).
 const waitCases = [
-  [null, "wait", /finds no USB device 0403:6001 "DMX USB PRO"/],
-  ["NotFound", "wait", /finds no USB device 0403:6001 "DMX USB PRO"/],
-  ["Connecting", "wait", /the widget gives no answer/],
-  ["Running", "ok", null],
-  [{ Reconnecting: { failures: 3 } }, { refusal: "The adapter is lost (3 failed sends). Check the USB cable" }, null],
+  [null, undefined, "wait", /finds no USB device 0403:6001 "DMX USB PRO"/],
+  ["NotFound", counted(0, 0, 0), "wait", /finds no USB device 0403:6001 "DMX USB PRO"/],
+  ["NotFound", counted(0, 0, 90), "wait", /finds no USB device 0403:6001 "DMX USB PRO"/],
+  ["NotFound", counted(0, 3, 90), "wait", /a device is there, but the widget gives no answer/i],
+  ["Connecting", counted(0, 0, 0), "wait", /the widget gives no answer/],
+  ["Running", counted(1, 3, 0), "ok", null],
+  [{ Reconnecting: { failures: 3 } }, counted(9, 0, 3), { refusal: "The adapter is lost (3 failed sends). Check the USB cable" }, null],
 ];
-for (const [status, step, ends] of waitCases) {
-  test(`waiting for output 1 at ${JSON.stringify(status)}`, () => {
+for (const [status, counters, step, ends] of waitCases) {
+  test(`waiting for output 1 at ${JSON.stringify(status)}, ${JSON.stringify(counters)}`, () => {
     assert.deepEqual(waitStep(status), step);
-    if (ends) assert.match(notRunning(status), ends);
+    if (ends) assert.match(notRunning(status, counters), ends);
   });
 }
 

@@ -55,9 +55,14 @@ export function waitStep(status) {
   return "wait";
 }
 
-/** What the owner reads when the wait ends and output 1 is still `status`. */
-export function notRunning(status) {
-  if (status === "Connecting") return "A device is there, but the widget gives no answer. Unplug the adapter and plug it in again";
+/**
+ * What the owner reads when the wait ends and output 1 is still `status`, with `counters` since it was set. A widget
+ * that does not answer label 3 leaves the status at NotFound: the adapter drops each frame until it answers.
+ */
+export function notRunning(status, counters) {
+  if (status === "Connecting" || counters?.dropped > 0) {
+    return "A device is there, but the widget gives no answer. Unplug the adapter and plug it in again";
+  }
   return `The engine finds no USB device ${USB_ID}. Check the USB cable`;
 }
 

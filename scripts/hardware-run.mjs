@@ -34,6 +34,7 @@ function connect(address) {
       closed: false,
       ask(request) {
         return new Promise((reply) => {
+          if (engine.closed) return reply("Closed");
           replies.push(reply);
           socket.send(JSON.stringify(request));
         });
@@ -70,9 +71,10 @@ function connect(address) {
       socket.send(JSON.stringify("Subscribe"));
       ready(engine);
     };
-    socket.onerror = () => fail(new Error(`No engine at ${address}. Start it: npm run engine`));
+    socket.onerror = () => fail(new Error(`No engine at ${address}. Start it: ${START}`));
     socket.onclose = () => {
       engine.closed = true;
+      for (const reply of replies.splice(0)) reply("Closed");
       changed();
     };
     socket.onmessage = (event) => {
@@ -96,6 +98,8 @@ function update(picture, changed) {
   }
 }
 
+/** The engine with the fixture library of the repository. */
+const START = "npm run engine -- --fixtures fixtures/qlcplus";
 const status = (picture) => picture.state.outputs[0]?.status ?? null;
 
 class Stop extends Error {}
@@ -113,7 +117,7 @@ async function running(engine) {
   }
   const seen = await engine.until((picture) => waitStep(status(picture)));
   if (seen === "closed") stop("The engine is gone");
-  if (seen === "guard") stop(notRunning(status(engine.picture)));
+  if (seen === "guard") stop(notRunning(status(engine.picture), engine.picture.state.outputs[0]?.counters));
   if (seen.refusal) stop(seen.refusal);
   return plan.universe;
 }
