@@ -531,12 +531,42 @@ for (const width of [320, 1280]) {
   });
 }
 
-test("UX-09 the Now strip follows the situation: its lanes and the two decks", async ({ page }) => {
+const stripPills = (page: Page, key: string) => frame(page, key).locator('.k-item[data-kind="strip"] > .k-status[data-kind="pill"]');
+
+// #428 [frame, what Manual, Show, Autopilot, deck 1 and deck 2 say]: the usual runs nothing, each situation adds its one fact
+const nowSays = [
+  ["alone", ["nothing", "nothing", "nothing", "Stopped", "Stopped"]],
+  ["no-song", ["nothing", "nothing", "nothing", "Stopped", "Stopped"]],
+  ["empty", ["nothing", "nothing", "nothing", "Stopped", "Stopped"]],
+  ["holding", ["Warm wash", "nothing", "nothing", "Stopped", "Stopped"]],
+  ["song", ["nothing", "Drop", "nothing", "Playing: Night drive, Kaito", "Cued: Sunrise, Mira"]],
+  ["autopilot", ["nothing", "nothing", "Slow sweep", "Stopped", "Stopped"]],
+  ["state:no song plays", ["nothing", "nothing", "nothing", "Stopped", "Cued: Sunrise, Mira"]],
+] as const;
+for (const [key, says] of nowSays) {
+  test(`#428 the Now strip in ${key} says ${says.join(", ")}`, async ({ page }) => {
+    await page.goto("/#/top.now-strip");
+    await expect(stripPills(page, key).locator(".k-status-label")).toHaveText([...says]);
+  });
+}
+
+for (const width of [1024, 1280]) {
+  test(`#428 at ${width} px no label of the Now strip is cut`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/#/top.now-strip");
+    await expect(stripPills(page, "song")).toHaveCount(5);
+    const cut = await page.locator('.k-item[data-kind="strip"] .k-status-label').evaluateAll((labels) =>
+      labels.filter((l) => l.scrollWidth > l.clientWidth).map((l) => `${l.closest("[data-frame]")?.getAttribute("data-frame")}: ${l.textContent}`),
+    );
+    expect(cut).toEqual([]);
+  });
+}
+
+test("#428 at 1024 px an empty lane of the Now strip is narrower than a deck with a song", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 900 });
   await page.goto("/#/top.now-strip");
-  const says = async (key: string) => (await frame(page, key).locator(".c-stage").innerText()).replace(/\s+/g, " ");
-  const texts = { usual: await says("alone"), song: await says("song"), autopilot: await says("autopilot"), empty: await says("empty") };
-  expect(new Set(Object.values(texts)).size).toBe(Object.keys(texts).length);
-  expect(texts.autopilot).not.toMatch(/Autopilot\s?nothing/);
+  const widths = await stripPills(page, "song").evaluateAll((pills) => pills.map((p) => p.getBoundingClientRect().width));
+  expect(widths[2]).toBeLessThan(widths[4] ?? 0);
 });
 
 // [frame, a song plays]: only a frame with a song has a deck that plays and a Show lane that runs
