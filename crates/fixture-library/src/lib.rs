@@ -41,6 +41,7 @@ extern crate alloc;
 
 mod beams;
 mod capability;
+mod cells;
 mod error;
 mod function;
 mod group;

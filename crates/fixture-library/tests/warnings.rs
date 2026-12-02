@@ -57,12 +57,35 @@ fn what_does_not_fit_is_left_out_with_a_warning() {
             vec![],
         ),
         (
-            "the mode's layout has a cell too many",
+            // Acme Ginamp "126 Channel": 46 heads in 10 x 5. Heads row by row, the spare
+            // places last (QLC+ engine/src/fixturegroup.cpp, assignFixture).
+            "the mode's own layout has a cell too many: kept, the spare place dark",
             definition(2, &[&[0], &[1]], &layout(3, 1), ""),
             vec![vec![0], vec![1]],
+            Some(grid(3, 1)),
+            vec![],
+        ),
+        (
+            "the mode's own layout has too few cells",
+            definition(3, &[&[0], &[1], &[2]], &layout(2, 1), ""),
+            vec![vec![0], vec![1], vec![2]],
             None,
             vec![warning(
                 3,
+                LeftOut::Layout {
+                    layout: grid(2, 1),
+                    heads: 3,
+                },
+            )],
+        ),
+        (
+            // Beam Ball "15-Ch": 2 heads, the fixture's 5 x 2 is the grid of another mode.
+            "the fixture's layout has a cell too many",
+            definition(2, &[&[0], &[1]], "", &layout(3, 1)),
+            vec![vec![0], vec![1]],
+            None,
+            vec![warning(
+                2,
                 LeftOut::Layout {
                     layout: grid(3, 1),
                     heads: 2,
