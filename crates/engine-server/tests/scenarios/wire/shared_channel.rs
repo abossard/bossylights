@@ -142,6 +142,7 @@ async fn until(udp: &UdpSocket, bytes: &[(usize, u8)]) {
     }
 }
 
+// proves: f-patch
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dimmer_two_heads_name_is_the_fixtures_own_light_and_nothing_overlaps_it() {
     let address = serve().await;
@@ -178,6 +179,7 @@ async fn a_dimmer_two_heads_name_is_the_fixtures_own_light_and_nothing_overlaps_
     until(&udp, &[(37, 255), (38, 255), (39, 0)]).await;
 }
 
+// proves: f-fixlib
 #[tokio::test(flavor = "multi_thread")]
 async fn a_master_dimmer_is_the_only_dimming_of_cells_without_one() {
     let address = serve().await;
@@ -208,6 +210,7 @@ async fn a_master_dimmer_is_the_only_dimming_of_cells_without_one() {
     until(&udp, &[(37, 128), (38, 255), (39, 0)]).await;
 }
 
+// proves: f-fixlib
 #[tokio::test(flavor = "multi_thread")]
 async fn a_master_dimmer_beside_head_dimmers_rests_open() {
     let address = serve().await;

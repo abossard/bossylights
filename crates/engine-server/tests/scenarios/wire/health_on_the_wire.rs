@@ -455,6 +455,7 @@ impl Rig {
     }
 }
 
+// proves: f-health
 #[tokio::test(flavor = "multi_thread")]
 async fn frames_2_ms_late_warn_once_at_the_second_bad_window_then_recover_once_on_time() {
     let (mut rig, _) = Rig::start().await;
@@ -556,6 +557,7 @@ async fn frames_2_ms_late_warn_once_at_the_second_bad_window_then_recover_once_o
 
 /// #318 P1c: each row names what follows its output's handoff, for its kind and over its
 /// patched slots, as they are now. Strips of one RGB pixel at 1.1 and 1.48: slots 1 to 50.
+// proves: f-health
 #[tokio::test(flavor = "multi_thread")]
 async fn a_row_names_what_follows_its_handoff_for_its_kind_and_patched_slots() {
     let (mut rig, _) = Rig::start().await;
@@ -621,6 +623,7 @@ async fn a_row_names_what_follows_its_handoff_for_its_kind_and_patched_slots() {
 /// numbers in its row, worked by hand: a frame every 1 s / 30, 33,333.3 µs; slot n ends at
 /// 20 x 10.67 + 4 x 10.67 + (n + 1) x 44 µs: slot 1 at 344.08, slot 50 at 2,500.08. The
 /// press is on the wire as with a widget that answers the API's defaults.
+// proves: f-health
 #[tokio::test(flavor = "multi_thread")]
 async fn a_widget_that_answers_has_its_own_break_mark_and_rate_in_its_row() {
     let (mut rig, _) = Rig::start_answering(Some([20, 4, 30])).await;
@@ -678,6 +681,7 @@ async fn a_widget_that_answers_has_its_own_break_mark_and_rate_in_its_row() {
 
 /// #318 P1c: a device a test brought through the attach door has no kind, so its row names
 /// one part after its handoff, not known.
+// proves: f-health
 #[tokio::test(flavor = "multi_thread")]
 async fn a_row_of_a_device_brought_by_a_test_names_its_one_part_not_known() {
     struct Taker;
@@ -716,6 +720,7 @@ async fn a_row_of_a_device_brought_by_a_test_names_its_one_part_not_known() {
     send(&mut desk, &json!("Stop")).await;
 }
 
+// proves: f-health
 #[tokio::test(flavor = "multi_thread")]
 async fn a_press_1_ms_before_a_deadline_served_2_ms_after_is_in_the_first_eligible_frame_and_its_window()
  {
@@ -766,6 +771,7 @@ async fn a_press_1_ms_before_a_deadline_served_2_ms_after_is_in_the_first_eligib
     rig.stop().await;
 }
 
+// proves: f-health
 #[tokio::test(flavor = "multi_thread")]
 async fn a_device_that_fails_then_takes_frames_is_lost_once_then_back_once() {
     let (mut rig, _) = Rig::start().await;
@@ -814,6 +820,7 @@ async fn a_device_that_fails_then_takes_frames_is_lost_once_then_back_once() {
     rig.stop().await;
 }
 
+// proves: f-health
 #[tokio::test(flavor = "multi_thread")]
 async fn a_query_keeps_pending_events_and_health_waits_500_ms_of_engine_time() {
     let (mut rig, _) = Rig::start().await;
@@ -879,6 +886,7 @@ async fn a_query_keeps_pending_events_and_health_waits_500_ms_of_engine_time() {
     rig.stop().await;
 }
 
+// proves: f-health
 #[tokio::test(flavor = "multi_thread")]
 async fn first_health_waits_after_a_subscribe_picture_with_an_old_snapshot() {
     let (mut rig, _) = Rig::start().await;
@@ -922,6 +930,7 @@ async fn first_health_waits_after_a_subscribe_picture_with_an_old_snapshot() {
     rig.stop().await;
 }
 
+// proves: f-health
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unchanged_health_revision_is_not_resent_while_frames_keep_arriving() {
     let (mut rig, _) = Rig::start().await;
@@ -954,6 +963,7 @@ async fn an_unchanged_health_revision_is_not_resent_while_frames_keep_arriving()
     rig.stop().await;
 }
 
+// proves: f-health
 #[tokio::test(flavor = "multi_thread")]
 async fn a_loss_at_the_last_grid_time_resets_the_timing_state() {
     let (mut rig, _) = Rig::start().await;
@@ -997,6 +1007,7 @@ async fn a_loss_at_the_last_grid_time_resets_the_timing_state() {
     rig.stop().await;
 }
 
+// proves: f-health
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unavailable_repeat_cannot_confirm_lateness_on_the_wire() {
     let (mut rig, _) = Rig::start().await;
@@ -1048,6 +1059,7 @@ async fn an_unavailable_repeat_cannot_confirm_lateness_on_the_wire() {
     rig.stop().await;
 }
 
+// proves: f-health
 #[tokio::test(flavor = "multi_thread")]
 async fn a_return_after_the_grid_does_not_warn_at_the_unavailable_endpoint() {
     let (mut rig, _) = Rig::start().await;
@@ -1089,6 +1101,7 @@ async fn a_return_after_the_grid_does_not_warn_at_the_unavailable_endpoint() {
     rig.stop().await;
 }
 
+// proves: f-health
 #[tokio::test(flavor = "multi_thread")]
 async fn a_fresh_engine_has_no_health_and_a_slow_socket_counts_what_it_missed_and_stays_open() {
     assert_eq!(wire::API_VERSION, 16);

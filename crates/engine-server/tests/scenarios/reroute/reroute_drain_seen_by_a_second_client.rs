@@ -48,6 +48,7 @@ async fn next_picture(client: &mut common::Socket, wakes: &Wakes, at: Duration) 
     .expect("hang: a picture from a new wake")
 }
 
+// proves: f-reroute
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_second_clients_picture_keeps_the_old_run_until_the_reroute_is_accepted() {
     let (wire, kind) = stream::receiver(Color::Rgb);

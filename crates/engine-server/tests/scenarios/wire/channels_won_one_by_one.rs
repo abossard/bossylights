@@ -102,6 +102,7 @@ async fn desk(folder: &str, fixtures: &[(&str, &str, &str, u16)]) -> (Socket, He
 /// word wins whichever started last, under Latest the later start wins; either way both
 /// bytes come from one look. A patch edit after the rule (one more spot, at 1:100, then at
 /// 1:200) keeps it.
+// proves: f-engine
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sixteen_bit_dimmer_is_won_as_one_word_in_both_orders() {
     let (mut socket, heard) = desk(
@@ -149,6 +150,7 @@ async fn a_sixteen_bit_dimmer_is_won_as_one_word_in_both_orders() {
 /// Two Generic RGB PARs at 1:1 and 1:4. The Autopilot holds PAR 1 at red 17. A Show
 /// sequence plays red 91 on PAR 1, then a look on PAR 2 only: in that item PAR 1 is not
 /// offered, so the Autopilot's 17 shows through, then 91 again on the next loop.
+// proves: f-playbacks
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sequence_item_that_leaves_a_light_out_reveals_the_autopilot_under_it() {
     let par = ("Generic", "Generic RGB", "RGB");
@@ -182,6 +184,7 @@ async fn a_sequence_item_that_leaves_a_light_out_reveals_the_autopilot_under_it(
 /// blue stays; colour with brightness offers the colour scaled; a brightness grab alone
 /// offers nothing. Each row ends released, back to blue. A raw 9 on PAR 2 marks a frame
 /// that carries the row.
+// proves: f-playbacks
 #[tokio::test(flavor = "multi_thread")]
 async fn brightness_on_a_dimmerless_par_is_baked_into_its_colour() {
     let par = ("Generic", "Generic RGB", "RGB");
@@ -264,6 +267,7 @@ async fn brightness_on_a_dimmerless_par_is_baked_into_its_colour() {
 /// Stopped in its second item: under Stay each channel keeps its last offer, so PAR 2
 /// stays 50 and PAR 1, in a gap, keeps none and shows 17; releasing the kept play reveals
 /// 33. Under Reveal the stop gives both back to the Autopilot at once.
+// proves: f-playbacks
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stopped_show_stays_or_reveals_per_channel_and_a_kept_play_is_released() {
     let par = ("Generic", "Generic RGB", "RGB");

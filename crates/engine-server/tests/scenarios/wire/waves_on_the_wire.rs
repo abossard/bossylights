@@ -186,6 +186,7 @@ fn panel(name: &str, firsts: &[usize], own: bool) -> PathBuf {
 /// The fixture's grid with a spare place belongs to a mode with more heads: it is left
 /// out, and a Wave over the grid is refused.
 // whose grid, the triples in DMX order at 0 ms and at 500 ms (cells 2, 1, 0), or the refusal
+// proves: f-fx
 #[tokio::test(flavor = "multi_thread")]
 async fn a_grid_with_a_spare_place_takes_its_heads_row_by_row() {
     type Frames = Result<[[[u8; 3]; 3]; 2], Value>;
@@ -247,6 +248,7 @@ async fn a_grid_with_a_spare_place_takes_its_heads_row_by_row() {
     }
 }
 
+// proves: f-fx
 #[tokio::test(flavor = "multi_thread")]
 async fn matrix_columns_follow_head_order_at_beat_tempo_and_wrap_boundaries() {
     let folder = matrix_definition();
@@ -342,6 +344,7 @@ fn group(name: &str, first: u16, second: u16) -> Value {
     json!({"SetGroup":{"name":name,"members":[{"Light":{"light":first}},{"Light":{"light":second}}]}})
 }
 
+// proves: f-fx
 #[tokio::test(flavor = "multi_thread")]
 async fn one_beat_wave_rounds_exact_swatch_midpoints_on_dmx() {
     let mut desk = Desk::new(None).await;
@@ -386,6 +389,7 @@ async fn one_beat_wave_rounds_exact_swatch_midpoints_on_dmx() {
     assert_eq!(actual, expected);
 }
 
+// proves: f-chaser
 #[tokio::test(flavor = "multi_thread")]
 async fn a_once_sequence_keeps_the_left_limit_of_its_fade_into_a_wave() {
     let mut desk = Desk::new(None).await;
@@ -437,6 +441,7 @@ async fn a_once_sequence_keeps_the_left_limit_of_its_fade_into_a_wave() {
     );
 }
 
+// proves: f-palettes
 #[tokio::test(flavor = "multi_thread")]
 async fn group_reorder_and_palette_edits_reach_a_wave_and_a_playing_sequence() {
     let mut desk = Desk::new(None).await;
@@ -585,6 +590,7 @@ async fn group_reorder_and_palette_edits_reach_a_wave_and_a_playing_sequence() {
     desk.finish().await;
 }
 
+// proves: f-fx
 #[tokio::test(flavor = "multi_thread")]
 async fn one_beat_wave_rounds_both_channels_up_at_an_exact_midpoint() {
     let mut desk = Desk::new(None).await;

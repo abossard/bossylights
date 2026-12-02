@@ -337,6 +337,7 @@ impl Desk {
     }
 }
 
+// proves: f-project
 #[tokio::test(flavor = "multi_thread")]
 async fn the_night_and_its_replay_reach_each_outputs_first_due_frame() {
     let file = std::env::temp_dir().join(format!("bossylights-night-{}.json", std::process::id()));

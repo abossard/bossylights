@@ -39,6 +39,7 @@ fn output(number: u8) -> OutputNumber {
     OutputNumber::try_from(number).unwrap()
 }
 
+// proves: f-patch
 #[test]
 fn a_patch_and_the_outputs_never_leave_a_fixture_over_universes_no_output_streams() {
     let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();

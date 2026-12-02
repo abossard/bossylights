@@ -14,7 +14,7 @@ const levels = [
 ];
 
 for (const [address, value] of levels) {
-  test(`channel ${address} set through the API goes out as DDP and the page says where the output sends`, async ({ page }) => {
+  test(`channel ${address} set through the API goes out as DDP and the page says where the output sends`, { tag: "@f-ddp" }, async ({ page }) => {
     const udp = createSocket("udp4");
     const packets: Buffer[] = [];
     udp.on("message", (packet) => packets.push(packet));
@@ -44,18 +44,18 @@ for (const [address, value] of levels) {
 }
 
 const states = [
-  { engine: `ws://${ENGINE}/api`, status: "connected" },
-  { engine: "ws://127.0.0.1:9/api", status: "disconnected" },
+  { name: "the test engine", engine: `ws://${ENGINE}/api`, status: "connected" },
+  { name: "an address with no engine", engine: "ws://127.0.0.1:9/api", status: "disconnected" },
 ];
 
-for (const { engine, status } of states) {
-  test(`shows ${status} for ${engine}`, async ({ page }) => {
+for (const { name, engine, status } of states) {
+  test(`shows ${status} for ${name}`, { tag: "@r-visible" }, async ({ page }) => {
     await page.goto(`/?engine=${engine}`);
     await expect(page.getByTestId("status")).toHaveText(status);
   });
 }
 
-test("shows other version for an engine that speaks another API version", async ({ page }) => {
+test("shows other version for an engine that speaks another API version", { tag: "@r-visible" }, async ({ page }) => {
   const other = createServer((ask, answer) => {
     answer.setHeader("access-control-allow-origin", "*");
     if (ask.url === "/version") answer.end("0");
@@ -78,7 +78,7 @@ const appFonts = [
   ["Big Shoulders Display", '800 16px "Big Shoulders Display"'],
 ] as const;
 for (const [family, font] of appFonts) {
-  test(`the app loads ${family} from its own files, nothing from off the machine`, async ({ page }) => {
+  test(`the app loads ${family} from its own files, nothing from off the machine`, { tag: "@r-offline" }, async ({ page }) => {
     // The page and the engine: both on this machine
     const elsewhere: string[] = [];
     page.on("request", (request) => {

@@ -27,6 +27,7 @@ impl Device for HeldOutput {
     }
 }
 
+// proves: f-reroute
 #[test]
 fn stopping_cancels_a_queued_frame_even_with_a_remove_at_the_next_cutoff() {
     let (_engine, mut sender, wakes) =
@@ -80,6 +81,7 @@ fn stopping_cancels_a_queued_frame_even_with_a_remove_at_the_next_cutoff() {
 
 /// output-cutover T13 and "any other pair": in Stopped, `begin` starts no switch. The
 /// edit is refused `Opening` and the project stays.
+// proves: f-reroute
 #[test]
 fn a_stopped_engine_begins_no_switch() {
     use engine::{Color, OutputKind, Refusal};
@@ -110,6 +112,7 @@ fn a_stopped_engine_begins_no_switch() {
     );
 }
 
+// proves: f-reroute
 #[test]
 fn finishing_an_open_after_stop_does_not_accept_or_queue_the_route() {
     use engine::{Begun, Color, OutputKind};
@@ -150,6 +153,7 @@ fn finishing_an_open_after_stop_does_not_accept_or_queue_the_route() {
     );
 }
 
+// proves: f-reroute
 #[test]
 fn a_stop_after_the_switch_is_queued_still_answers_stopping() {
     use engine::{Begun, Color, OutputKind};
@@ -185,6 +189,7 @@ fn a_stop_after_the_switch_is_queued_still_answers_stopping() {
     assert!(!handoff.wait(), "T13: the waiting writer gets Stopping");
 }
 
+// proves: f-reroute
 #[test]
 fn abandoning_an_opening_does_not_hold_the_only_opener_forever() {
     use engine::{Begun, Color, OutputKind};
@@ -212,6 +217,7 @@ fn abandoning_an_opening_does_not_hold_the_only_opener_forever() {
 
 /// output-cutover T4, "opening abandoned": an opened lane let go before `finish` gives
 /// the opener back, the old lane serves on, the project is as before.
+// proves: f-reroute
 #[test]
 fn abandoning_an_opened_restart_puts_the_output_back() {
     use engine::{Begun, Color, OutputKind};
@@ -261,6 +267,7 @@ fn abandoning_an_opened_restart_puts_the_output_back() {
 
 /// output-cutover T13: a stop between `begin` and `open` opens no device; the writer
 /// hears `Stopping`, nothing is queued, the project stays.
+// proves: f-reroute
 #[test]
 fn a_stop_before_open_opens_no_device() {
     use engine::{Begun, Color, OutputKind};
