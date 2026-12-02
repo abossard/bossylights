@@ -19,13 +19,13 @@ const CLB4: &str = "Stairville-CLB4-RGB-Compact-LED-Bar-4.qxf";
 const ELATION: &str = "Elation-Platinum-Spot-5R.qxf";
 const SMOKE: &str = "Generic-Generic-Smoke.qxf";
 const CAMEO: &str = "Cameo-CLBARL10RGBA.qxf";
+const FROST: &str = "Eurolite-LED-IP-PIX-Strobe-Frost.qxf";
 const SPACE: u32 = 524_288;
 
-/// All synthetic channels have the same name and v11 function. Only their declarations differ.
+/// All synthetic channels have the same name. Only their declarations differ.
 fn declared(preset: Option<&str>, group: Option<&str>, byte: Byte) -> fixture_library::Channel {
     let mut channel = fixture_library::Channel {
         name: "test".into(),
-        function: Function::Dimmer,
         declared: Default::default(),
         byte,
         default: None,
@@ -1166,7 +1166,26 @@ fn compounds_come_from_metadata() {
         &[],
     );
     let one = hand(vec![channel("IntensityRed")], &[]);
+    let two_reds = hand(
+        vec![
+            channel("IntensityRed"),
+            channel("IntensityRed"),
+            channel("IntensityGreen"),
+            channel("IntensityBlue"),
+        ],
+        &[],
+    );
+    let nine = hand(
+        [
+            "Red", "Green", "Blue", "White", "Amber", "UV", "Lime", "Indigo", "White",
+        ]
+        .map(|colour| channel(&format!("Intensity{colour}")))
+        .to_vec(),
+        &[],
+    );
     let cameo = mode(CAMEO, "19-Channel");
+    let frost_7 = mode(FROST, "7 Channel");
+    let frost_19 = mode(FROST, "19 Channel");
     let cases: &[(&Mode, &[&str])] = &[
         (
             &shehds,
@@ -1219,6 +1238,38 @@ fn compounds_come_from_metadata() {
         // in the order of the shape, not of the mode
         (&cmy, &["cmy 2 1 0"]),
         (&one, &[]),
+        // two of one role: both stay, by channel
+        (&two_reds, &["components Red 0, Red 1, Green 2, Blue 3"]),
+        // past 8 colour channels: no colour compound
+        (&nine, &[]),
+        // warm and cold white, both declared White, in one head
+        (
+            &frost_7,
+            &[
+                "components Red 0, Green 1, Blue 2, White 3, White 4",
+                "slot 5: 2 slots",
+                "slot 6: 1 slots",
+            ],
+        ),
+        // and in a head of their own
+        (
+            &frost_19,
+            &[
+                "slot 6: 35 slots",
+                "slot 7: 13 slots",
+                "slot 8: 1 slots",
+                "slot 9: 2 slots",
+                "slot 10: 4 slots",
+                "slot 11: 31 slots",
+                "slot 12: 1 slots",
+                "slot 13: 2 slots",
+                "slot 17: 2 slots",
+                "slot 18: 1 slots",
+                "head 0: rgb 1 2 3",
+                "head 1: components White 4, White 5",
+                "head 2: rgb 14 15 16",
+            ],
+        ),
         (
             &cameo,
             &[
@@ -1307,13 +1358,31 @@ fn hue_saturation_lightness_and_value_make_a_compound_in_channel_order() {
         vec![channel("IntensityValue"), channel("IntensityHue")],
         &[&[1, 0]],
     );
+    let nine = hand(
+        [
+            "Hue",
+            "Saturation",
+            "Lightness",
+            "Value",
+            "Hue",
+            "Saturation",
+            "Lightness",
+            "Value",
+            "Hue",
+        ]
+        .map(|part| channel(&format!("Intensity{part}")))
+        .to_vec(),
+        &[],
+    );
     let cases: &[(&Mode, &[&str])] = &[
         (&hsv, &["components Hue 40, Saturation 41, Value 42"]),
+        // past 8: none
+        (&nine, &[]),
         (
             &mixed,
             &[
                 "head 0: rgb 44 46 41",
-                "head 0: components Lightness 40, Hue 42+43, Value 47, Saturation 48",
+                "head 0: components Lightness 40, Hue 42+43, Hue 45, Value 47, Saturation 48",
             ],
         ),
         (&separate, &[]),
@@ -1640,18 +1709,8 @@ fn dimmer_curves_and_fog_outputs_are_independent_of_brightness() {
     for (fixture, mode, label, change) in cases {
         let lowered = lower(&mode, 0, SPACE).unwrap();
         for (channel, config) in mode.channels.iter().zip(lowered.channels) {
-            let actual = (
-                channel.function.clone(),
-                channel.role(),
-                config.change,
-                config.follows,
-            );
-            let expected = (
-                Function::Other(label.into()),
-                Function::Other(label.into()),
-                change,
-                Follows::NONE,
-            );
+            let actual = (channel.role(), config.change, config.follows);
+            let expected = (Function::Other(label.into()), change, Follows::NONE);
             if actual != expected {
                 wrong.push((fixture, channel.name.clone(), actual));
             }
@@ -1678,7 +1737,6 @@ fn every_channel_of_the_botex_dimmer_pack_fades_with_master_and_blackout() {
     for mode in common::fixture("Botex-DSP-405.qxf").modes {
         let lowered = lower(&mode, 0, SPACE).unwrap();
         for (channel, config) in mode.channels.iter().zip(lowered.channels) {
-            assert_eq!(channel.function, Function::Dimmer);
             assert_eq!(channel.role(), Function::Dimmer);
             assert_eq!(
                 (config.change, config.follows.bits()),
@@ -1714,8 +1772,8 @@ fn fresh_strip_emitters_follow_master_and_blackout_and_form_a_colour_per_pixel()
         let mode = patch.mode(1).unwrap();
         for channel in &mode.channels {
             assert_eq!(
-                channel.declared.colour.as_ref(),
-                Some(&channel.function),
+                channel.declared.colour.as_ref().map(|c| format!("{c:?}")),
+                Some(channel.name.clone()),
                 "{color:?}"
             );
         }

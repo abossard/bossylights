@@ -9,7 +9,9 @@
 //! cannot be read is a failure on the shelf; the engine runs on.
 
 use engine_core::{Refusal, Text};
-use fixture_library::{Fixture, Function, Kind, MOST_BYTES, Problem, Refused, parse, search};
+use fixture_library::{
+    Channel, Fixture, Function, Kind, MOST_BYTES, Problem, Refused, parse, search,
+};
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -311,12 +313,17 @@ impl Shelf {
                 reason: Refusal::NoSuchFixture,
             });
         };
+        let roles: Vec<Vec<Function>> = (fixture.modes.iter())
+            .map(|mode| mode.channels.iter().map(Channel::role).collect())
+            .collect();
         let channels: Vec<Vec<NamedChannel>> = (fixture.modes.iter())
-            .map(|mode| {
+            .zip(&roles)
+            .map(|(mode, roles)| {
                 (mode.channels.iter())
-                    .map(|channel| NamedChannel {
+                    .zip(roles)
+                    .map(|(channel, role)| NamedChannel {
                         name: &channel.name,
-                        function: function(&channel.function),
+                        function: function(role),
                     })
                     .collect()
             })

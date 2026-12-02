@@ -89,12 +89,7 @@ fn the_parsed_function_and_role_agree_on_group_only_dimmers() {
         let definition =
             format!(r#"<Channel Name="{name}"><Group Byte="0">Intensity</Group>{range}</Channel>"#);
         let c = channel_of_kind(&definition, kind);
-        assert_eq!(
-            c.function == Dimmer,
-            dims,
-            "{kind}: {name} ({label}), function"
-        );
-        assert_eq!(c.role(), c.function, "{kind}: {name} ({label}), role");
+        assert_eq!(c.role() == Dimmer, dims, "{kind}: {name} ({label}), role");
     }
 }
 
@@ -109,7 +104,6 @@ fn numbered_dimmer_selections_and_mixed_shutters_are_independent() {
             r#"<Channel Name="Dimmer"><Group>Intensity</Group>{dim}{selection}</Channel>"#
         ));
         assert_ne!(c.role(), Dimmer, "{selection}");
-        assert_eq!(c.function, c.role(), "{selection}");
     }
 }
 
@@ -167,11 +161,7 @@ fn group_only_beam_fallback_preserves_a_single_optic() {
         let c = only_channel(&format!(
             r#"<Channel Name="{name}"><Group>Beam</Group>{ranges}</Channel>"#
         ));
-        assert_eq!(
-            (&c.function, c.role()),
-            (&expected, expected.clone()),
-            "{name}"
-        );
+        assert_eq!(c.role(), expected, "{name}");
     }
 }
 
@@ -300,8 +290,7 @@ fn every_qlc_channel_preset_has_a_function_and_keeps_its_byte() {
     for (preset, function, byte) in cases {
         let channel = format!(r#"<Channel Name="C" Preset="{preset}"/>"#);
         let found = only_channel(&channel);
-        assert_eq!((&found.function, found.byte), (&function, byte), "{preset}");
-        assert_eq!(found.role(), function, "{preset}");
+        assert_eq!((found.role(), found.byte), (function, byte), "{preset}");
         assert_eq!(found.declared.preset.as_deref(), Some(preset));
         assert_eq!(
             found.declared.preset_stem(),
@@ -470,11 +459,7 @@ fn a_channel_does_what_its_group_or_name_says() {
     ];
     for (channel, function, byte) in cases {
         let found = only_channel(channel);
-        assert_eq!(
-            (&found.function, found.byte),
-            (&function, byte),
-            "{channel}"
-        );
+        assert_eq!((found.role(), found.byte), (function, byte), "{channel}");
     }
 }
 
@@ -513,9 +498,8 @@ fn roles_without_a_preset_come_from_the_group() {
     });
     assert_eq!(actual, cases.map(|(_, _, expected)| expected));
 
-    let mut undeclared = only_channel(r#"<Channel Name="Dimmer"/>"#);
-    undeclared.function = Dimmer;
-    assert_eq!(undeclared.role(), other(""));
+    let undeclared = only_channel(r#"<Channel Name="Dimmer"/>"#);
+    assert_eq!(undeclared.role(), other("Dimmer"));
 }
 
 #[test]
@@ -723,8 +707,8 @@ fn a_declared_colour_sets_both_the_role_and_the_writer_function() {
             let expected_role = colour.clone().unwrap_or(fallback);
             assert_eq!(channel.declared.emitter_colour(), colour);
             assert_eq!(
-                (channel.role(), &channel.declared.colour, channel.function),
-                (expected_role.clone(), &colour, expected_role),
+                (channel.role(), &channel.declared.colour),
+                (expected_role, &colour),
                 "{name} in {group}"
             );
         }
@@ -785,7 +769,7 @@ fn a_mode_finds_a_channel_whose_name_has_spaces_at_the_end() {
             .first()
             .and_then(|m| m.channels.first())
             .expect("one channel");
-        assert_eq!(channel.function, Strobe, "{defined:?} / {used:?}");
+        assert_eq!(channel.role(), Strobe, "{defined:?} / {used:?}");
     }
 }
 

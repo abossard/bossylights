@@ -257,6 +257,54 @@ async fn patch_stop_start_the_patch_and_groups_are_there_and_light_up_without_th
     let _ = std::fs::remove_file(&file);
 }
 
+/// Sends universe 1 over DDP to `udp`, lights fixture 1 full white, waits for `bytes` from 37.
+async fn full_white(socket: &mut Socket, udp: &UdpSocket, bytes: &[u8]) {
+    let ddp = json!({"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}});
+    let set = json!({"SetOutput": {
+        "output": 1, "kind": ddp, "universes": {"first": 1, "count": 1}, "rate": null,
+    }});
+    assert_eq!(command(socket, set).await, json!("Accepted"));
+    let fixture = json!({"Fixture": {"fixture": 1}});
+    let full = json!({"SetIntensity": {"target": fixture, "intensity": 65535}});
+    let white =
+        json!({"SetColour": {"target": fixture, "red": 65535, "green": 65535, "blue": 65535}});
+    assert!(taken(&command(socket, full).await));
+    assert!(taken(&command(socket, white).await));
+    until_ddp(udp, bytes).await;
+}
+
+/// Eurolite LED IP PIX Strobe Frost, "7 Channel": red, green, blue, warm white, cold white,
+/// strobe, frost. QLC+ declares both whites `White`: each takes the part red, green and blue
+/// share, before and after the show is saved and opened without the library.
+#[tokio::test]
+async fn warm_and_cold_white_both_light_before_and_after_reopening() {
+    let file = show_file("two-whites");
+    let frost = json!({"Patch": {
+        "name": "Frost", "maker": "Eurolite", "model": "LED IP PIX Strobe Frost",
+        "mode": "7 Channel", "at": {"universe": 1, "address": 37},
+    }});
+    let white = [0, 0, 0, 255, 255, 0, 0];
+    let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+
+    let (mut first, listen) = engine(&file, true);
+    let mut socket = connect(&listen).await;
+    until_show(&mut socket, &json!("Kept")).await;
+    assert_eq!(
+        patch_once_read(&mut socket, frost).await,
+        json!({"Patched": {"fixture": 1}})
+    );
+    full_white(&mut socket, &udp, &white).await;
+    stop(&mut socket, &mut first).await;
+    assert!(file.exists(), "saved");
+
+    let (mut second, listen) = engine(&file, false);
+    let mut socket = connect(&listen).await;
+    until_show(&mut socket, &json!("Kept")).await;
+    full_white(&mut socket, &udp, &white).await;
+    stop(&mut socket, &mut second).await;
+    let _ = std::fs::remove_file(&file);
+}
+
 #[tokio::test]
 async fn a_file_the_engine_cannot_open_is_left_alone_and_the_picture_says_why() {
     let mode = r#"{"name":"RGB","channels":[],"pixels":[],"layout":null,"degrees":null}"#;
@@ -1079,7 +1127,7 @@ fn a_show_opens_whole_or_not_at_all() {
           "looks": [{{"look":1,"name":"Full","step":{{"target":{{"Fixture":{{"fixture":1}}}},"values":{{"intensity":65535}}}}}}],
           "rules": {{"brightness":"Highest","manual_end":"UntilStop","other_end":"Stay"}},
           "modes": {{"m":{{"maker":"Example","model":"Dimmer","mode":{{
-            "name":"1ch","channels":[{{"name":"Dimmer","function":"Dimmer","byte":"Coarse","default":null,"direction":null,"ranges":[]}}],
+            "name":"1ch","channels":[{{"name":"Dimmer","byte":"Coarse","default":null,"direction":null,"ranges":[]}}],
             "pixels":[],"layout":null,"degrees":null
           }}}}}}
         }}"#,

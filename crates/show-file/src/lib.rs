@@ -79,7 +79,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 /// The version of the file this engine writes and reads. Raise it with every change an
 /// engine of the old version would read wrong. An engine never reads a newer file.
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 9;
 
 /// The longest file, in bytes: 64 MiB. Far over any show, so no show meets it, and a file
 /// of gigabytes is not read whole at start.
@@ -702,13 +702,13 @@ mod sequence_tests {
             serde_json::json!([parent, wave, step]),
         ] {
             file["looks"] = looks;
-            for version in [5, 6, VERSION] {
+            for version in [5, 6, 7, 8, VERSION] {
                 file["version"] = version.into();
                 let opened = read(&file.to_string(), &empty);
                 if version == VERSION {
                     let (rig, looks) = opened.unwrap();
                     let canonical = write(&rig, &looks).unwrap();
-                    assert!(canonical.contains(r#""version": 7"#));
+                    assert!(canonical.contains(r#""version": 9"#));
                     assert_eq!(read(&canonical, &empty), Ok((rig, looks)));
                 } else {
                     assert_eq!(opened, Err(Unopened::Older { version }), "v{version}");
