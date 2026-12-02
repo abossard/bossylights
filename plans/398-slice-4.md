@@ -26,6 +26,8 @@ flowchart LR
 | A3 | a folder | cannot be made | A1 without `--show-locator`: `show` is `None`, Save as still works (#399) |
 | A4 | missing | cannot be made | `--listen <a> --universes 16` |
 
+A3, A4 in the window: show `None` says "No show file chosen. Changes are unsaved." with Save as (`ui/src/picture.ts`, since #399). No new UI.
+
 What the engine does with the locator is slice 3 (tables B, C of `plans/398-slice-3.md`): first start opens `<data>/Show.bossylights` (B1), autosave keeps it, Save as moves the locator.
 
 ## Where the data folder is: `data_folder(dir)`
@@ -55,7 +57,7 @@ Which dir is asked for: debug build, `BOSSYLIGHTS_DATA_DIR` when set; else `app.
 | A1 to A4 | `shell/src/main.rs` unit table `what_the_shell_starts_the_engine_with`, one more column | hand-written args |
 | F1 to F3 | `shell/src/main.rs` unit table on a temp folder: there, new two levels deep, below a file | the folder on disk after |
 | `DEBUG_ONLY` | `npm run test:release-shell` (exists): the release shell holds no `BOSSYLIGHTS_DATA_DIR`, the debug one does | |
-| A1 + universe 5 end to end | `e2e/shell.spec.ts` "the engine the shell starts reads the fixtures shipped with the app and has universe 5": fresh data folder; `show` is `Kept` at `<data>/Show.bossylights`; patch Generic RGB at u5 a1, DDP `[200, 0, 0, 0]` as today; `Stop`, kill the shell; start the shell again on the same data folder: `patch` holds the Wash at u5 a1 without a new `Patch`, output and `SetChannel` again, DDP `[200, 0, 0, 0]` | bytes hand-worked in `plans/398.md`; file path from table B1 |
+| A1 + universe 5 end to end | `e2e/shell.spec.ts` "the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show": fresh data folder; `show` is `Kept` at `<data>/Show.bossylights`; patch Generic RGB at u5 a1, DDP `[200, 0, 0, 0]` as today; `Stop`, kill the shell; start the shell again on the same data folder: `patch` holds the Wash at u5 a1 without a new `Patch`, output and `SetChannel` again, DDP `[200, 0, 0, 0]` | bytes hand-worked in `plans/398.md`; file path from table B1 |
 
 F4 is not tested: Tauri's macOS app data dir is always there; the branch shares F3's line.
 A3 is not run end to end: the engine side of "no locator" is today's start without `--show`, walked by the existing tests.

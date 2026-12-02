@@ -103,7 +103,8 @@ fn main() {
     let mut app = builder
         .setup(move |app| {
             // Before the window is built: it shows the engine found or started here.
-            let engine = meet(address, shelf(app).as_deref());
+            let args = engine_args(address, shelf(app).as_deref(), data(app).as_deref());
+            let engine = meet(address, args);
             eprintln!("bossylights: {}", window_engine(address, &engine));
             #[cfg(debug_assertions)]
             if let tauri::WebviewUrl::External(test_page) = &page {
@@ -336,8 +337,36 @@ fn shelf(app: &tauri::App) -> Option<PathBuf> {
     shelf.is_dir().then_some(shelf)
 }
 
-/// Adopts the engine on `address`, or starts one, or says why it starts nothing.
-fn meet(address: SocketAddr, shelf: Option<&Path>) -> Engine {
+/// Where the app keeps its show, `None` when there is no such folder. A debug build (the
+/// tests) takes `BOSSYLIGHTS_DATA_DIR` first; a release build never reads it.
+fn data(app: &tauri::App) -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(dir) = std::env::var_os("BOSSYLIGHTS_DATA_DIR") {
+        return data_folder(Some(PathBuf::from(dir)));
+    }
+    data_folder(tauri::Manager::path(app).app_data_dir().ok())
+}
+
+/// `dir`, made with its missing parents, or `None` when it cannot be: then the show is not
+/// kept, and stderr says why.
+fn data_folder(dir: Option<PathBuf>) -> Option<PathBuf> {
+    let Some(dir) = dir else {
+        eprintln!("bossylights: no data folder: the show is not kept");
+        return None;
+    };
+    std::fs::create_dir_all(&dir)
+        .inspect_err(|error| {
+            eprintln!(
+                "bossylights: cannot make the data folder {}: {error}; the show is not kept",
+                dir.display()
+            );
+        })
+        .ok()
+        .map(|()| dir)
+}
+
+/// Adopts the engine on `address`, or starts one with `args`, or says why it starts nothing.
+fn meet(address: SocketAddr, args: Vec<OsString>) -> Engine {
     let found = found(ask_version(address).as_deref());
     let next = next(&found, this_machine(address));
     if let Found::Other(answer) = &found {
@@ -352,11 +381,10 @@ fn meet(address: SocketAddr, shelf: Option<&Path>) -> Engine {
         );
     }
     match next {
-        Next::Start => start_ours(address, shelf),
+        Next::Start => start_ours(address, &args),
         Next::Adopt => adopted(address),
         Next::Wait => {
-            let shelf = shelf.map(Path::to_path_buf);
-            thread::spawn(move || watch(address, shelf.as_deref()));
+            thread::spawn(move || watch(address, &args));
             Engine::NotOurs
         }
         Next::Nothing => Engine::NotOurs,
@@ -365,12 +393,12 @@ fn meet(address: SocketAddr, shelf: Option<&Path>) -> Engine {
 
 /// Asks `address` every [`POLL`] until what holds it is gone, then starts an engine there or
 /// adopts the one someone else started. The window, asking too, connects by itself.
-fn watch(address: SocketAddr, shelf: Option<&Path>) {
+fn watch(address: SocketAddr, args: &[OsString]) {
     loop {
         thread::sleep(POLL);
         match next(&found(ask_version(address).as_deref()), true) {
             Next::Start => {
-                start_ours(address, shelf);
+                start_ours(address, args);
                 return;
             }
             Next::Adopt => {
@@ -382,10 +410,9 @@ fn watch(address: SocketAddr, shelf: Option<&Path>) {
     }
 }
 
-/// Starts an engine on `address` and waits until it answers or ends.
-fn start_ours(address: SocketAddr, shelf: Option<&Path>) -> Engine {
-    start_engine(&engine_args(address, shelf))
-        .map_or(Engine::Gone, |child| answered(address, child))
+/// Starts an engine with `args` and waits until it answers on `address` or ends.
+fn start_ours(address: SocketAddr, args: &[OsString]) -> Engine {
+    start_engine(args).map_or(Engine::Gone, |child| answered(address, child))
 }
 
 /// Says the shell adopted the engine on `address`.
@@ -425,9 +452,9 @@ fn start_engine(args: &[OsString]) -> Option<Child> {
         .ok()
 }
 
-/// What the shell starts the engine with. Without a shelf the engine reads no fixtures. A
-/// calculation.
-fn engine_args(address: SocketAddr, shelf: Option<&Path>) -> Vec<OsString> {
+/// What the shell starts the engine with. Without a shelf the engine reads no fixtures; without
+/// a data folder it keeps no show. A calculation.
+fn engine_args(address: SocketAddr, shelf: Option<&Path>, data: Option<&Path>) -> Vec<OsString> {
     let mut args: Vec<OsString> = vec![
         "--listen".into(),
         address.to_string().into(),
@@ -436,6 +463,9 @@ fn engine_args(address: SocketAddr, shelf: Option<&Path>) -> Vec<OsString> {
     ];
     if let Some(shelf) = shelf {
         args.extend(["--fixtures".into(), shelf.into()]);
+    }
+    if let Some(data) = data {
+        args.extend(["--show-locator".into(), data.join("show-location").into()]);
     }
     args
 }
@@ -484,29 +514,52 @@ mod tests {
 
     #[test]
     fn what_the_shell_starts_the_engine_with() {
-        // (shelf, engine args). Rows A1, A2 of plans/398.md.
+        // (shelf, data folder, engine args). Table A of plans/398-slice-4.md.
         let shelf = "/Applications/Bossylights.app/Contents/Resources/fixtures";
+        let data = "/Users/someone/Library/Application Support/app.bossylights.desk";
+        let locator =
+            "/Users/someone/Library/Application Support/app.bossylights.desk/show-location";
+        let start = ["--listen", "127.0.0.1:7744", "--universes", "16"];
         let cases = [
             (
                 Some(shelf),
-                vec![
-                    "--listen",
-                    "127.0.0.1:7744",
-                    "--universes",
-                    "16",
-                    "--fixtures",
-                    shelf,
-                ],
+                Some(data),
+                vec!["--fixtures", shelf, "--show-locator", locator],
             ),
-            (
-                None,
-                vec!["--listen", "127.0.0.1:7744", "--universes", "16"],
-            ),
+            (None, Some(data), vec!["--show-locator", locator]),
+            (Some(shelf), None, vec!["--fixtures", shelf]),
+            (None, None, vec![]),
         ];
-        for (shelf, expected) in cases {
-            let args = engine_args("127.0.0.1:7744".parse().unwrap(), shelf.map(Path::new));
-            assert_eq!(args, expected, "{shelf:?}");
+        for (shelf, data, then) in cases {
+            let args = engine_args(
+                "127.0.0.1:7744".parse().unwrap(),
+                shelf.map(Path::new),
+                data.map(Path::new),
+            );
+            let expected: Vec<&str> = start.iter().copied().chain(then).collect();
+            assert_eq!(args, expected, "{shelf:?} {data:?}");
         }
+    }
+
+    #[test]
+    fn the_data_folder_is_made_or_the_show_is_not_kept() {
+        // (path below the test folder, made). Table F of plans/398-slice-4.md: F1 to F3.
+        let root = std::env::temp_dir().join(format!("bossylights-data-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("there")).unwrap();
+        std::fs::write(root.join("a file"), "").unwrap();
+        let cases = [
+            ("there", true),
+            ("new/two deep", true),
+            ("a file/below", false),
+        ];
+        for (below, made) in cases {
+            let dir = root.join(below);
+            let expected = made.then(|| dir.clone());
+            assert_eq!(data_folder(Some(dir.clone())), expected, "{below}");
+            assert_eq!(dir.is_dir(), made, "{below}");
+        }
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
