@@ -10,7 +10,7 @@
 
 use engine_core::{Refusal, Text};
 use fixture_library::{
-    Channel, Fixture, Function, Kind, MOST_BYTES, Problem, Refused, parse, search,
+    Channel, Fixture, Function, Kind, LeftOut, MOST_BYTES, Problem, Refused, Warning, parse, search,
 };
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -20,8 +20,8 @@ use std::sync::Arc;
 use std::thread;
 use tokio::sync::watch;
 use wire::{
-    Asked, ChannelFunction, Failure, FixtureKind, Library, MATCHES, Match, ModeChannels, ModeSize,
-    NamedChannel, Reply, Why,
+    Asked, ChannelFunction, Failure, FixtureKind, LeftOutLayout, Library, MATCHES, Match,
+    ModeChannels, ModeSize, NamedChannel, Reply, Why,
 };
 
 /// Where reading the folder is, and what it read.
@@ -333,6 +333,7 @@ impl Shelf {
             .map(|(mode, channels)| ModeChannels {
                 name: &mode.name,
                 channels,
+                left_out: left_out(&fixture.warnings, &mode.name),
             })
             .collect();
         json(&Reply::Fixture {
@@ -367,6 +368,20 @@ fn json(reply: &Reply) -> Option<String> {
     serde_json::to_string(reply).ok()
 }
 
+/// The grid the definition gives `mode`, when it was left out.
+fn left_out(warnings: &[Warning], mode: &str) -> Option<LeftOutLayout> {
+    warnings
+        .iter()
+        .find(|warning| warning.mode == mode)
+        .map(|warning| match warning.left_out {
+            LeftOut::Layout { layout, heads } => LeftOutLayout {
+                width: layout.width,
+                height: layout.height,
+                heads,
+            },
+        })
+}
+
 fn kind(kind: &Kind) -> FixtureKind<'_> {
     match kind {
         Kind::ColorChanger => FixtureKind::ColorChanger,
@@ -387,7 +402,7 @@ fn kind(kind: &Kind) -> FixtureKind<'_> {
     }
 }
 
-fn function(function: &Function) -> ChannelFunction<'_> {
+pub(crate) fn function(function: &Function) -> ChannelFunction<'_> {
     match function {
         Function::Dimmer => ChannelFunction::Dimmer,
         Function::Red => ChannelFunction::Red,

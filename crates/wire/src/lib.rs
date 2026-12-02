@@ -13,6 +13,7 @@
 //! | `{"Search": {"text": ...}}` | `{"Found": ...}`: the best matches of the fixture library |
 //! | `{"Fixture": {"maker": ..., "model": ...}}` | `{"Fixture": ...}`: its modes and channels, or `NoSuchFixture` |
 //! | `"Failures"` | `{"Failures": ...}`: the definition files that could not be read |
+//! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, and each channel's rules, or `NotPatched` |
 //! | anything else | `{"Refused": {"reason": "NotACommand"}}` |
 
 #![cfg_attr(not(test), no_std)] // the TypeScript generator test writes a file
@@ -28,16 +29,21 @@ extern crate alloc;
 
 use alloc::string::String;
 
+mod controls;
 mod health;
 mod library;
 
+pub use controls::{
+    Axis, Band, Cell, Change, ChannelFollows, ChannelRule, ChoiceItem, ColourPart, Control,
+    ControlValue, Degrees, Direction, Does, Pace, RangeColour, Sense, Ties, Turn,
+};
 pub use health::{
     Health, HealthEvent, LateReason, LatenessWindow, OutputHealth, OutputHealthEvent,
     OutputHealthState, OutputMeasurement, OutputRow, PressWindow, RecoveredReason,
 };
 pub use library::{
-    Asked, ChannelFunction, Failure, FixtureKind, Library, Match, ModeChannels, ModeSize,
-    NamedChannel, Why,
+    Asked, ChannelFunction, Failure, FixtureKind, LeftOutLayout, Library, Match, ModeChannels,
+    ModeSize, NamedChannel, Why,
 };
 
 use engine_core::{
@@ -48,7 +54,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 14;
+pub const API_VERSION: u16 = 16;
 
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
 /// the request: a misspelled field would otherwise be ignored without a word.
@@ -86,6 +92,8 @@ pub enum Request {
     },
     /// The definition files that could not be read, and why.
     Failures,
+    /// The controls of patched fixture `fixture`, from the newest patch.
+    Controls { fixture: u16 },
 }
 
 /// Why the show could not be written where requested.
@@ -172,6 +180,8 @@ pub enum Reply<'a> {
     },
     /// The answer to `Failures`, in the order of the files' names.
     Failures { failures: &'a [Failure<'a>] },
+    /// The answer to `Controls`: the fixture's own cell first, then its cells in order.
+    Controls { fixture: u16, cells: &'a [Cell<'a>] },
     /// A requested show save did not complete.
     SaveFailed { why: SaveFailure },
 }
@@ -324,10 +334,29 @@ mod tests {
                 Match::decl(&config),
                 ModeSize::decl(&config),
                 ModeChannels::decl(&config),
+                LeftOutLayout::decl(&config),
                 NamedChannel::decl(&config),
                 Failure::decl(&config),
                 Why::decl(&config),
                 Asked::decl(&config),
+                Cell::decl(&config),
+                Control::decl(&config),
+                ColourPart::decl(&config),
+                ControlValue::decl(&config),
+                Axis::decl(&config),
+                Degrees::decl(&config),
+                ChoiceItem::decl(&config),
+                Band::decl(&config),
+                Sense::decl(&config),
+                Does::decl(&config),
+                RangeColour::decl(&config),
+                Direction::decl(&config),
+                Pace::decl(&config),
+                Turn::decl(&config),
+                ChannelRule::decl(&config),
+                Change::decl(&config),
+                Ties::decl(&config),
+                ChannelFollows::decl(&config),
                 Problem::decl(&config),
                 Refused::decl(&config),
                 FixtureKind::decl(&config),

@@ -55,8 +55,9 @@ pub struct Mode {
         deserialize_with = "nonempty_beams"
     )]
     pub beams: Vec<Vec<u16>>,
-    /// The grid of the pixels, from the mode or else the fixture. Left out, with a
-    /// warning, when the mode has heads and the grid does not have exactly one cell for each.
+    /// The grid of the pixels, from the mode or else the fixture. The heads go in row by
+    /// row, spare places last and dark. Left out, with a warning, when the mode has heads
+    /// and the grid has too few places, or is the fixture's and has places to spare.
     pub layout: Option<Layout>,
     /// How far the head pans and tilts, from the mode or else the fixture. `None` when
     /// the definition says 0 for both, or nothing.
@@ -79,6 +80,47 @@ impl Mode {
             &self.beams
         } else {
             &self.pixels
+        }
+    }
+
+    /// The checks a mode gets whether it is read from a definition or from a show file:
+    /// every channel a head or an `ActsOn` names is in the mode, the layout has a place
+    /// for each head, no cells are shifted.
+    ///
+    /// # Errors
+    /// The first check that fails.
+    pub fn check(&self) -> Result<(), Problem> {
+        let channels = self.channels.len();
+        for (head, cell) in self.pixels.iter().enumerate() {
+            if let Some(&channel) = cell.iter().find(|&&n| usize::from(n) >= channels) {
+                return Err(Problem::HeadPastEnd {
+                    head,
+                    channel,
+                    channels,
+                });
+            }
+        }
+        if let Some(channel) = self
+            .channels
+            .iter()
+            .filter_map(|c| c.declared.acts_on)
+            .find(|&on| usize::from(on) >= channels)
+        {
+            return Err(Problem::ActsOnPastEnd { channel, channels });
+        }
+        if let Some(Layout { width, height }) = self.layout {
+            let heads = self.pixels.len();
+            if usize::from(width) * usize::from(height) < heads {
+                return Err(Problem::LayoutTooSmall {
+                    width,
+                    height,
+                    heads: u16::try_from(heads).unwrap_or(u16::MAX),
+                });
+            }
+        }
+        match crate::cells::shifted(self) {
+            Some(by) => Err(Problem::CellsShifted { by }),
+            None => Ok(()),
         }
     }
 
@@ -143,6 +185,17 @@ pub enum Problem {
         channel: u16,
         channels: usize,
     },
+    /// Every cell of one size starts `by` channels off: moved by `by`, they all do the same.
+    CellsShifted {
+        by: i8,
+    },
+    /// A saved layout has fewer places than the mode has heads. A definition's is left
+    /// out with a warning instead.
+    LayoutTooSmall {
+        width: u16,
+        height: u16,
+        heads: u16,
+    },
     /// The file has no `<Mode>`.
     NoMode,
     /// Every mode of the file is refused: each one, in the file's order. Never empty.
@@ -172,8 +225,9 @@ pub struct Warning {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LeftOut {
-    /// A layout without exactly one cell for each head the mode keeps.
-    Layout { layout: Layout, heads: usize },
+    /// A layout without a place for each head the mode keeps, or the fixture's layout
+    /// with places to spare.
+    Layout { layout: Layout, heads: u16 },
 }
 
 /// One DMX channel. A QXF pins its resolved [`Self::role`] in `function`. Pairing also
