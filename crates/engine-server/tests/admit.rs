@@ -797,7 +797,7 @@ fn an_edit_admitted_after_stop_is_answered_stopping_so_every_accepted_one_is_sav
                 engine,
                 sender,
                 Some(definitions),
-                Some(file.clone()),
+                Some(engine_server::show::Source::File(file.clone())),
             ));
             let (mut a, mut b) = (connect(address).await, connect(address).await);
             let par = json!({"Patch": {

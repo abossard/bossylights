@@ -63,7 +63,7 @@ impl Desk {
             engine,
             sender,
             None,
-            Some(show.into()),
+            Some(engine_server::show::Source::File(show.into())),
         ));
         let client = connect(address).await;
         block_in_place(|| wakes.hold()).unwrap();
