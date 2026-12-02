@@ -55,6 +55,7 @@ A harness without skills reads the file at its step.
 | You work in the crew (tuios) | `docs/agents/orchestration.md` |
 | Owner rules beyond this file | `docs/agents/owner-rules.md` |
 | You check a change | `docs/agents/failure-list.md` |
+| You change a rule above | `docs/agents/rules.md` |
 | A skill asks for the issue tracker, labels or domain docs | `docs/agents/issue-tracker.md` |
 
 Skills in `skills-lock.json` are pinned from bossycode (`npm run skills:update`). Never edit them here.
