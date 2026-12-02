@@ -190,7 +190,7 @@ export const STATE_LOOKS: Record<string, Record<string, Sample>> = {
   "top.tempo.source": { "from Tap": {}, "from the feed": { label: "from VirtualDJ", colour: "plain", words: true } },
   // It waits for LIVE only while it is ready: on and off say nothing of it.
   "console.autopilot.on": { on: { on: true, variant: "on", sub: "" }, off: { on: false, variant: "off", sub: "" } },
-  "console.running.release": { "pad on": { variant: "" }, "pad off, still held": { on: false, variant: "dashed", sub: "Warm wash, pad off" } },
+  "console.running.release": { "pad on": { variant: "" } },
   "console.edit-surface": { there: {}, "primary on an empty page": { colour: "paper", on: true } },
   "console.cue.go": { "not started": { sub: "Not started" }, "on a cue": { sub: "Cue 3 of 12" } },
   "console.cue.back": { "on a cue": { sub: "Cue 3 of 12" } },
@@ -222,7 +222,7 @@ export const SITUATION_STATE: Record<string, Partial<Record<SituationId, string>
   "top.learn": { learn: "pick" },
   "top.now-strip": { empty: "nothing runs", song: "a song plays", recording: "a song plays", autopilot: "the autopilot plays", "no-song": "no song plays" },
   "console.running.release-all": { holding: "something held" },
-  "console.pad": { holding: "pad off, still held", autopilot: "run by the autopilot", song: "run by the show" },
+  "console.pad": { holding: "running by hand", autopilot: "run by the autopilot", song: "run by the show" },
   "console.xy": { holding: "held" },
   "console.edit-surface": { empty: "primary on an empty page" },
   "dmx.universe": { "output-lost": "marked: trouble" },

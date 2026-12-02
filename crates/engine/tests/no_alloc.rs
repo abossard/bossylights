@@ -31,9 +31,9 @@ mod mock;
 
 use engine::Unsent;
 use engine::{
-    Begun, Brightness, ChannelNumbers, Color, Command, Engine, Fixture, Light, ManualEnd, Member,
-    MemberList, Members, MixRules, OtherEnd, OutputNumber, PlayId, Property, Rank, Rate, Refusal,
-    Rgb, RunNumbers, Sender, Target, Text, Universes, Value,
+    Begun, Brightness, ChannelNumbers, Color, Command, Engine, Fixture, Light, Member, MemberList,
+    Members, MixRules, OtherEnd, OutputNumber, PlayId, Property, Rank, Rate, Refusal, Rgb,
+    RunNumbers, Sender, Target, Text, Universes, Value,
 };
 use engine_core::{Pixels, Step};
 
@@ -328,7 +328,6 @@ fn main() {
                 } else {
                     Brightness::Latest
                 },
-                manual_end: ManualEnd::UntilRelease,
                 other_end: if stay {
                     OtherEnd::Stay
                 } else {
@@ -367,16 +366,10 @@ fn main() {
             }
         }
         if value % 16 == 14 {
-            // a grab on one run and on two: updated, then ended under the Manual end
-            // rule, kept or let go; a kept one is cleared by the next change to UntilStop
-            let manual_end = if value % 32 == 14 {
-                ManualEnd::UntilRelease
-            } else {
-                ManualEnd::UntilStop
-            };
+            // a grab on one run and on two: updated, then ended and kept until a release
+            // or a newer grab; a rules change leaves the kept ones (#416)
             let rules = MixRules {
                 brightness: Brightness::Latest,
-                manual_end,
                 other_end: OtherEnd::Reveal,
             };
             assert!(
@@ -455,13 +448,17 @@ fn main() {
         .step_by(2)
         .filter(|&light| green_byte(picture, light) == u8::MAX)
         .count();
-    // Nested transition, a shared step replan, and a once-use frozen between wakes.
+    // Nested transition, a shared step replan, and a once-use frozen between wakes: a Show
+    // play under Stay (a Manual one leaves nothing, #416).
     // Start and finish inside the allocator window on the production tick.
     counting::uncounted(|| {
         use engine_core::{Repeat, Sequence, SequenceItem, Use};
         sender
             .send(Command::SetMixRules {
-                rules: MixRules::default(),
+                rules: MixRules {
+                    other_end: OtherEnd::Stay,
+                    ..MixRules::default()
+                },
             })
             .unwrap();
         for (look, child) in [(2, 1), (3, 2)] {
@@ -482,7 +479,7 @@ fn main() {
         sender
             .send(Command::StartLook {
                 look: 3,
-                rank: Rank::Manual,
+                rank: Rank::Show,
                 when: engine::When::Now,
                 usage: Use {
                     repeat: Repeat::Once,
@@ -1086,11 +1083,18 @@ fn linked_ends() {
     let before = counters();
     let mut previous = [prime; PLAYS];
     let mut value = 1;
-    for (rank, release_first) in [
-        (Rank::Manual, false),
-        (Rank::Show, true),
-        (Rank::Show, false),
+    // (rank, what a stopped Show or Autopilot play leaves, release one first). Kept: an
+    // Autopilot play under Stay; a Manual one would leave nothing (#416).
+    for (rank, other_end, release_first) in [
+        (Rank::Autopilot, OtherEnd::Stay, false),
+        (Rank::Show, OtherEnd::Reveal, true),
+        (Rank::Show, OtherEnd::Reveal, false),
     ] {
+        let rules = MixRules {
+            other_end,
+            ..MixRules::default()
+        };
+        assert!(send(&mut sender, Command::SetMixRules { rules }, &[]));
         let ids: [PlayId; PLAYS] = std::array::from_fn(|slot| start(&mut sender, slot, rank));
         engine.latest();
         wakes.wake_at(at).unwrap();
@@ -1171,7 +1175,7 @@ fn linked_ends() {
         wakes.wake_at(at).unwrap();
         let snapshot = engine.latest();
         assert_eq!(snapshot.applied(), full);
-        if rank == Rank::Manual {
+        if other_end == OtherEnd::Stay {
             assert_eq!(snapshot.active_plays().count(), PLAYS);
             assert!(snapshot.active_plays().all(|p| p.state == PlayState::Kept));
             assert!((1..=93).all(|light| u16::from(red(snapshot, light)) == value));

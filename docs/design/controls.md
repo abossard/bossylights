@@ -5,12 +5,12 @@ This is the paper form of the storyboard catalog of issue #102. The catalog show
 
 ```mermaid
 flowchart LR
-  M["8 mockups<br/>281 elements in the code"] --> I["Inventory<br/>by script"]
-  I --> R["228 controls<br/>one row each"]
+  M["8 mockups<br/>280 elements in the code"] --> I["Inventory<br/>by script"]
+  I --> R["227 controls<br/>one row each"]
   I --> N["37 not controls<br/>each with a reason"]
   R --> C["104 commands"]
   R --> S["9 state machines"]
-  R --> F["Function first<br/>181 keep, 40 change, 7 remove"]
+  R --> F["Function first<br/>180 keep, 40 change, 7 remove"]
 ```
 
 | Where | What |
@@ -222,7 +222,7 @@ The union of what the controls send: the first list of engine commands. A propos
 | `SetFollows` | Which deck or timecode gives the song and its position | source: deck 1, deck 2, timecode |  | `inout.follows` |
 | `SetSpeed` | Sequences and patterns run at half, normal or double speed | factor |  | `console.speed` |
 | `StartLook` | A look runs by hand, in the next frame | look | yes | `console.pad` `looks.try` |
-| `StopLook` | A look that runs by hand is switched off. What it touched stays held until Release | look | yes | `console.pad` |
+| `StopLook` | A look that runs by hand is switched off. What is under it shows in the next frame | look | yes | `console.pad` |
 | `EndFlash` | A look that was flashed ends and gives back what it touched | look | yes | `console.pad` `looks.try` |
 | `SkipLook` | One look of the show or the autopilot stops for the rest of the section | look |  | `console.running.stop` |
 | `ReleaseHold` | Give back one thing held by hand | hold | yes | `console.running.release` |
@@ -295,7 +295,7 @@ The union of what the controls send: the first list of engine commands. A propos
 | `SetChannel` | Hold one channel by hand at a value | channel, value | yes | `dmx.channel.fader` `dmx.channel.zero` `dmx.channel.full` |
 | `ReleaseChannel` | Give one channel back | channel | yes | `dmx.channel.release` `dmx.held.release` |
 | `ReleaseChannels` | Give back every channel held by hand, and nothing else |  | yes | `dmx.held.release-all` |
-| `SetWhoWins` | One setting of the who-wins rules | rule, value |  | `dmx.who-wins.brightness` `dmx.who-wins.manual-ends` `dmx.who-wins.look-ends` |
+| `SetWhoWins` | One setting of the who-wins rules | rule, value |  | `dmx.who-wins.brightness` `dmx.who-wins.look-ends` |
 | `StartLearn` | Wait for a hardware control to map to this control | control |  | `top.learn` |
 | `CancelLearn` | Stop waiting |  |  | `top.learn` `top.learn.cancel` |
 | `UpdateMapping` | Change a mapping: device, note or controller number, feedback | mapping, change |  | `inout.mapping.device` `inout.mapping.message` `inout.mapping.feedback` |
@@ -325,11 +325,8 @@ stateDiagram-v2
   flash --> off: upLong / EndFlash, cancel / EndFlash, release
   on --> onDown: down
   on --> off: release
-  onDown --> kept: upShort / StopLook, upLong / StopLook
+  onDown --> off: upShort / StopLook, upLong / StopLook, release
   onDown --> on: cancel
-  onDown --> off: release
-  kept --> flash: down / StartLook
-  kept --> off: release
 ```
 
 | State | On screen |
@@ -338,7 +335,6 @@ stateDiagram-v2
 | flash | Finger down on a pad that was off: the look runs, pink, with the paper frame |
 | on | Runs by hand, latched: pink, NOW flag |
 | onDown | Finger down on a pad that runs: nothing changes yet |
-| kept | Pad off, but what it touched is still yours: pink outline and a 'held' tag |
 
 | Event | Caused by |
 | --- | --- |
@@ -353,8 +349,8 @@ stateDiagram-v2
 | flash | upShort | on | it was a press: the look stays on |
 | flash | upLong | off | it was a flash: nothing stays held |
 | flash | release | off | released under the finger: lifting it does nothing more |
-| onDown | upShort | kept | pad off. With 'manual control ends when the pad stops' it goes to off |
-| onDown | upLong | kept | the engine decides whether to keep what the pad touched |
+| onDown | upShort | off | pad off: what is under it shows in the next frame |
+| onDown | upLong | off | pad off: what is under it shows in the next frame |
 
 <details><summary>Every pair of state and event</summary>
 
@@ -363,8 +359,7 @@ stateDiagram-v2
 | off | to flash, sends StartLook | stays | stays | stays | stays |
 | flash | stays | to on | to off, sends EndFlash | to off, sends EndFlash | to off |
 | on | to onDown | stays | stays | stays | to off |
-| onDown | stays | to kept, sends StopLook | to kept, sends StopLook | to on | to off |
-| kept | to flash, sends StartLook | stays | stays | stays | to off |
+| onDown | stays | to off, sends StopLook | to off, sends StopLook | to on | to off |
 
 </details>
 
@@ -1324,7 +1319,7 @@ stateDiagram-v2
 | Surprise me | Starts a random look. Fires on the way down | Nothing more: it fired on the way down | Two presses | Nothing. Sliding off does not take it back | Tab to it, then Enter or Space | As a press. 44 px or more |
 | Edit surface | Starts editing. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Done editing | Ends editing. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
-| Look pad | Starts its look by hand, on the way down. On a running pad: switches it off, and what it touched stays held until Release | At 350 ms or longer a new flash ends. A running pad stops with its usual hold rule. A cancelled press ends only a new flash | Two presses: on, then off and still held | Nothing. Sliding off does not take it back: lifting anywhere ends the press | Tab to it, Enter is a short press. There is no flash from the keyboard | As a press. Several pads at once work. 44 px or more |
+| Look pad | Starts its look by hand, on the way down. On a running pad: switches it off, and what is under it shows in the next frame | At 350 ms or longer a new flash ends. A running pad stops as on a press. A cancelled press ends only a new flash | Two presses: on, then off | Nothing. Sliding off does not take it back: lifting anywhere ends the press | Tab to it, Enter is a short press. There is no flash from the keyboard | As a press. Several pads at once work. 44 px or more |
 | Fader | A press on the track jumps the level to that place | Nothing more | Two jumps to the same place | the level follows the finger, also when it leaves the track | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The track is 44 px wide |
 | Movers position | A press jumps the movers to that point | Nothing more | Two jumps to the same point | The movers follow the finger, also when it leaves the pad | Arrows move by 1, with Shift by 10 | As a drag. One finger |
 | Go | Steps forward. Fires on the way down | Nothing more: it fired on the way down | Two presses | Nothing. Sliding off does not take it back | Tab to it, then Enter or Space | As a press. 44 px or more |
@@ -1359,7 +1354,7 @@ stateDiagram-v2
 | Surprise me | Pressed look on the way down, before the engine answers. Its state when the engine reports it, in the same screen frame | The mapped control shows the same state | no. Playing is not a change to the show file. Its opposite is at hand: stop, Release | yes. A button or a value: one mapping | **remove**. The owner's decision 24: it goes. It does not say what a press will do, and what it starts is held until Release. The autopilot is the surprise |
 | Edit surface | At once: the screen owns this state | None | no. Nothing in the show file changes | yes. A button or a value: one mapping | **change**. An empty page shows it twice. One stays, in the page bar, paper while the page is empty |
 | Done editing | At once: the screen owns this state | None | no. Nothing in the show file changes | yes. A button or a value: one mapping | **keep**. It says what it is and what a press does |
-| Look pad | A 4 px paper frame on the way down, drawn by the screen. Pink body and the NOW flag when the engine reports it runs, in the same screen frame | The mapped pad shows the look's colour, bright while it runs, and pink while held with the pad off | no. Playing is not a change to the show file. Its opposite is at hand: stop, Release | yes. A button or a value: one mapping | **keep**. The primary control. Its colour field, its name and who runs it each say one thing |
+| Look pad | A 4 px paper frame on the way down, drawn by the screen. Pink body and the NOW flag when the engine reports it runs, in the same screen frame | The mapped pad shows the look's colour, bright while it runs | no. Playing is not a change to the show file. Its opposite is at hand: stop, Release | yes. A button or a value: one mapping | **keep**. The primary control. Its colour field, its name and who runs it each say one thing |
 | Fader | The thumb follows the finger at once. The number above is the value the engine reports | A motor fader follows. A plain fader takes over when it crosses the value | no. Playing is not a change to the show file. Its opposite is at hand: stop, Release | yes. A button or a value: one mapping | **keep**. It says what it is and what a press does |
 | Movers position | The crosshair follows the finger at once. Pan and tilt beside the title are the values the engine reports | Two faders or knobs, one for pan and one for tilt | no. Playing is not a change to the show file. Its opposite is at hand: stop, Release | yes. A button or a value: one mapping | **keep**. It says what it is and what a press does |
 | Go | Pressed look on the way down, before the engine answers. Its state when the engine reports it, in the same screen frame | The mapped control shows the same state | no. Playing is not a change to the show file. Its opposite is at hand: stop, Release | yes. A button or a value: one mapping | **keep**. It stays as the widget. The cue list itself is not designed yet (#70) |
@@ -2274,7 +2269,7 @@ stateDiagram-v2
 
 ## DMX
 
-15 controls.
+14 controls.
 
 | Control | Name | Does | Sends | Kind |
 | --- | --- | --- | --- | --- |
@@ -2291,7 +2286,6 @@ stateDiagram-v2
 | Release channels | `dmx.held.release-all` | Gives back every raw channel held by hand. Looks held on the Console stay held | `ReleaseChannels` | play |
 | Output row | `dmx.output.row` | Shows the universe of that output | nothing: the universe shown | view |
 | Brightness among equals | `dmx.who-wins.brightness` | Among looks of the same rank, the brightness comes from the one started last, or from the highest | `SetWhoWins` | setting |
-| Manual control ends | `dmx.who-wins.manual-ends` | What you touch stays yours until Release, or only while its pad is on | `SetWhoWins` | setting |
 | When a look ends | `dmx.who-wins.look-ends` | When a show or autopilot look ends, what was underneath shows again, or the lights stay as it left them | `SetWhoWins` | setting |
 
 ### DMX: in each situation
@@ -2311,7 +2305,6 @@ stateDiagram-v2
 | Release channels | ○ | ● | ● | ◆ | ◆ | ◆ | ○ | ◆ | ● | ● | ● | ● | ◆ | – |
 | Output row | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | – |
 | Brightness among equals | ● | ◆ | ● | ● | ● | ◆ | ○ | ● | ● | ● | ● | ● | ● | – |
-| Manual control ends | ● | ◆ | ● | ● | ● | ◆ | ○ | ● | ● | ● | ● | ● | ● | – |
 | When a look ends | ● | ◆ | ● | ● | ● | ◆ | ○ | ● | ● | ● | ● | ● | ● | – |
 
 ### DMX: where a cell is not the usual of its kind
@@ -2360,8 +2353,6 @@ stateDiagram-v2
 | Release channels | An output lost | works | Works. Releasing needs no output |
 | Brightness among equals | LIVE on | works | Works mid-show. Who wins is decided again in the next frame: lights may jump |
 | Brightness among equals | Something held | works | Works. It decides among looks of one rank, so what you hold still beats show and autopilot |
-| Manual control ends | LIVE on | works | Works mid-show. Who wins is decided again in the next frame: lights may jump |
-| Manual control ends | Something held | works | Works. Set to 'When the pad stops', everything held with its pad off is given back at once |
 | When a look ends | LIVE on | works | Works mid-show. Who wins is decided again in the next frame: lights may jump |
 | When a look ends | Something held | works | Works. It is about show and autopilot looks. What you hold is not touched |
 
@@ -2382,7 +2373,6 @@ stateDiagram-v2
 | Release channels | Releases every raw channel. Fires on the way down | Nothing more: it fired on the way down | Two presses | Nothing. Sliding off does not take it back | Tab to it, then Enter or Space | As a press. 44 px or more |
 | Output row | Shows that universe. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Brightness among equals | Sets the rule. Fires on the way up | Nothing more | As one press: the choice is already made | Nothing. Sliding to another option picks nothing | Tab to the group, arrows move and pick | As a press. 30 px high: an expert screen, not pressed during a show |
-| Manual control ends | Sets the rule. Fires on the way up | Nothing more | As one press: the choice is already made | Nothing. Sliding to another option picks nothing | Tab to the group, arrows move and pick | As a press. 30 px high: an expert screen, not pressed during a show |
 | When a look ends | Sets the rule. Fires on the way up | Nothing more | As one press: the choice is already made | Nothing. Sliding to another option picks nothing | Tab to the group, arrows move and pick | As a press. 30 px high: an expert screen, not pressed during a show |
 
 ### DMX: feedback, undo, Learn, Function first
@@ -2402,7 +2392,6 @@ stateDiagram-v2
 | Release channels | Pressed look on the way down, before the engine answers. Its state when the engine reports it, in the same screen frame | The mapped control shows the same state | no. Playing is not a change to the show file. Its opposite is at hand: stop, Release | yes. A button or a value: one mapping | **change**. The mockup says 'Release all', the words of the Console button that gives back everything. The owner's decision 22: this one gives back raw channels only and says 'Release channels' |
 | Output row | At once: the screen owns this state | None | no. Nothing in the show file changes | yes. A button or a value: one mapping | **remove**. Two controls for one thing: the universe tabs open a universe. A status table whose rows are also buttons says two things |
 | Brightness among equals | The new setting shows when the engine reports it, in the same screen frame | The mapped control shows on or off | yes. One step in Undo | yes. A button or a value: one mapping | **keep**. The one place where who wins is decided |
-| Manual control ends | The new setting shows when the engine reports it, in the same screen frame | The mapped control shows on or off | yes. One step in Undo | yes. A button or a value: one mapping | **keep**. The one place where who wins is decided |
 | When a look ends | The new setting shows when the engine reports it, in the same screen frame | The mapped control shows on or off | yes. One step in Undo | yes. A button or a value: one mapping | **keep**. The one place where who wins is decided |
 
 ## In/Out
@@ -2752,7 +2741,7 @@ stateDiagram-v2
 
 ## The inventory
 
-281 elements. The key is the stable name of an element: where it is, its component, what it says.
+280 elements. The key is the stable name of an element: where it is, its component, what it says.
 
 <details><summary>Every element and the row that stands for it</summary>
 
@@ -2831,8 +2820,7 @@ stateDiagram-v2
 | `dmx/Screen/release-all` | screens/dmx/index.tsx:284 | Release all | `dmx.held.release-all` |
 | `dmx/Screen/table` | screens/dmx/index.tsx:292 |  | `dmx.output.row` |
 | `dmx/Screen/brightness-among-equals` | screens/dmx/index.tsx:326 | Brightness among equals | `dmx.who-wins.brightness` |
-| `dmx/Screen/manual-control-ends` | screens/dmx/index.tsx:340 | Manual control ends | `dmx.who-wins.manual-ends` |
-| `dmx/Screen/when-a-show-or-autopilot` | screens/dmx/index.tsx:354 | When a show or autopilot look ends | `dmx.who-wins.look-ends` |
+| `dmx/Screen/when-a-show-or-autopilot` | screens/dmx/index.tsx:340 | When a show or autopilot look ends | `dmx.who-wins.look-ends` |
 | `how/Screen/pad` | screens/how/index.tsx:189 | … | `how.pad` |
 | `how/Screen/master` | screens/how/index.tsx:199 | Master | `how.master` |
 | `how/Screen/stop-recording` | screens/how/index.tsx:209 | Stop recording \| Record | `how.record` |

@@ -1282,9 +1282,8 @@ impl Sender {
             }
             Change::EndGrab { grab } => {
                 if self.grabs.property(grab).is_some() {
-                    let end = stops(Rank::Manual, self.looks.rules());
                     let held = self.grabs.held(grab);
-                    self.grab_changes(run_visits(&held), false, |grabs| grabs.end(grab, end))?;
+                    self.grab_changes(run_visits(&held), false, |grabs| grabs.end(grab))?;
                 }
                 Begun::Queued
             }
@@ -1292,10 +1291,6 @@ impl Sender {
                 let rules = looks.rules();
                 self.push(EngineCommand::Rules { rules }, Brings::Nothing)?;
                 self.forget(|live| unkept(live.rank, live.hold.state(), rules));
-                if unkept(Rank::Manual, PlayState::Kept, rules) {
-                    self.grabs.clear_kept();
-                    self.grabs.sent(self.sent, None);
-                }
                 self.looks = Arc::new(looks);
                 Begun::Queued
             }

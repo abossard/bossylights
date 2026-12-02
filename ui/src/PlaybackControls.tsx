@@ -123,10 +123,9 @@ function BlackoutButton(props: ConnectedControl) {
   );
 }
 
-/** A held manual play still owns its channels when its pad is off. The other ranks can also run this look. */
+/** A pad switched off leaves nothing: a Manual play is one that runs. The other ranks can also run this look. */
 function padState(plays: readonly Play[]): PadState {
-  if (plays.some((play) => play.rank === "Manual" && play.state !== "Kept")) return "manual";
-  if (plays.some((play) => play.rank === "Manual")) return "kept";
+  if (plays.some((play) => play.rank === "Manual")) return "manual";
   if (plays.some((play) => play.rank === "Show")) return "show";
   if (plays.some((play) => play.rank === "Autopilot")) return "autopilot";
   return "idle";
@@ -159,7 +158,7 @@ function LookPad(props: ConnectedControl & { look: SavedLook }) {
     if (!connection || !state) return;
     if (event === "down" && gesture === "idle") {
       feedback.clear();
-      const manual = plays().find((play) => play.rank === "Manual" && play.state !== "Kept");
+      const manual = plays().find((play) => play.rank === "Manual");
       finger = target.read(manual && Promise.resolve(manual.play));
     }
     const next = padGesture(gesture, event, finger !== undefined);

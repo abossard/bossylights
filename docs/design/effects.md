@@ -273,8 +273,8 @@ The play machine of the channel design (Queued, Waiting, Playing, Kept, Ended), 
 | Playing | `PutLook`: other kind, colours, measure, settings or `on` | Playing | the edited look in the frame that applies the edit, same beats since start. Live values go back to the saved ones. Channels only an old `on` had stop offering |
 | Playing | a fixture of the matrix moves, changes mode, `ChangePanel` | Playing | the same edit rebuilds the cells: new channels, same `t` |
 | Playing | tempo change, `SetSpeed` | Playing | `t` continues from where it is, at the new rate |
-| Playing | `Stop`, policy Reveal (or `UntilStop`) | Ended | none: lower sources show |
-| Playing | `Stop`, policy Stay (or `UntilRelease`) | Kept | the frozen moment (beats since the start), every frame: exactly the last frame, Sparkle included |
+| Playing | `Stop` of a Manual play, or policy Reveal | Ended | none: lower sources show |
+| Playing | `Stop` of a Show or Autopilot play, policy Stay | Kept | the frozen moment (beats since the start), every frame: exactly the last frame, Sparkle included |
 | Playing | repeat Once, `t` reaches the end | Kept or Ended by the policy | the last moment |
 | Playing | `EndFlash`, or its connection drops (a Manual flash) | Ended | none |
 | Kept | `SetEffect`, `PutLook`, a matrix fixture moves | Kept | the frozen moment, sampled with the new values, at the new channels |

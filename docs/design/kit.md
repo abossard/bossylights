@@ -5,7 +5,7 @@ The catalog shows the same as live pages, primitives first: `npm run catalog`.
 
 ```mermaid
 flowchart LR
-  R["228 controls<br/>one row each"] --> K["11 primitives<br/>named by what they are for"]
+  R["227 controls<br/>one row each"] --> K["11 primitives<br/>named by what they are for"]
   K --> V["25 kinds in use"]
   K --> C["colour<br/>one prop on all of them"]
   R -. "where it lives" .-> T["a tag:<br/>the screen"]
@@ -26,7 +26,7 @@ flowchart LR
 | **Pad** | Play a look | one | 3 | – |
 | **Fader** | Set one value | percent, byte | 14 | – |
 | **XY** | Set two values at once | position, colour | 3 | – |
-| **Picker** | Choose one of a few | tabs, segments, cards, pictures, list | 45 | – |
+| **Picker** | Choose one of a few | tabs, segments, cards, pictures, list | 44 | – |
 | **Field** | Give a value in words or in steps | text, search, steps | 25 | – |
 | **Status** | Read a state. Never pressed: no control is one, many carry one | lamp, pill, flag, value | – | 37 |
 | **Item** | A thing where it lives: pick it, open it, take it out | row, tile, cell, entry, chip, strip | 19 | – |
@@ -64,7 +64,7 @@ Fixed props are the ones that never change for the control. Its words, its state
 | New show file | `top.show.new` | Top bar | plain |  |  |
 | Open a show file | `top.show.open` | Top bar | plain |  |  |
 | Save as | `top.show.save-as` | Top bar | plain |  |  |
-| Release one | `console.running.release` | Console | manual | fires: down, holds: 3 lines |  |
+| Release one | `console.running.release` | Console | manual | fires: down, holds: 2 lines |  |
 | Stop one | `console.running.stop` | Console | show | fires: down, holds: 2 lines |  |
 | Release all | `console.running.release-all` | Console | manual | fires: down |  |
 | Add page | `console.pages.add` | Console | plain |  |  |
@@ -223,7 +223,7 @@ Fixed props are the ones that never change for the control. Its words, its state
 | Console pages | `console.pages` | Console | plain |  |  |
 | Universe tabs | `dmx.universe` | DMX | plain |  |  |
 
-### Picker, segments (18)
+### Picker, segments (17)
 
 | Control | Name | Where | Colour | Fixed props | Carries |
 | --- | --- | --- | --- | --- | --- |
@@ -239,7 +239,6 @@ Fixed props are the ones that never change for the control. Its words, its state
 | Wiring | `patch.panel.wiring` | Patch | plain |  |  |
 | Pixel type | `patch.panel.pixel` | Patch | plain |  |  |
 | Brightness among equals | `dmx.who-wins.brightness` | DMX | plain | size: small |  |
-| Manual control ends | `dmx.who-wins.manual-ends` | DMX | plain | size: small |  |
 | When a look ends | `dmx.who-wins.look-ends` | DMX | plain | size: small |  |
 | Follows | `inout.follows` | In/Out | plain |  |  |
 | Frames a second, DDP | `inout.out.rate` | In/Out | plain |  |  |

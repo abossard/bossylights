@@ -4,18 +4,18 @@
 //! ones, so ending it never brings an older grab back. Each live light property reserves
 //! work for an end and a release; a kept one needs only its release.
 //!
-//! | State \ event | Grab (newer, its lights) | Update | End | Release, Gone | ReleaseAll | Rules unkeep |
-//! |---|---|---|---|---|---|---|
-//! | (free) | Live | nothing | nothing | nothing | (free) | (free) |
-//! | Live | Live without them, or (free) | Live, new words | Keep: Kept; Remove: (free) | Live without them, or (free) | (free) | Live |
-//! | Kept | Kept without them, or (free) | nothing | nothing | Kept without them, or (free) | (free) | (free) |
+//! | State \ event | Grab (newer, its lights) | Update | End | Release, Gone | ReleaseAll |
+//! |---|---|---|---|---|---|
+//! | (free) | Live | nothing | nothing | nothing | (free) |
+//! | Live | Live without them, or (free) | Live, new words | Kept | Live without them, or (free) | (free) |
+//! | Kept | Kept without them, or (free) | nothing | nothing | Kept without them, or (free) | (free) |
 //!
 //! The tick never frees a box: the book keeps a clone of every box the tick may hold,
 //! and lets one go only once the tick applied the command that dropped it ([`Grabs::passed`]).
 
 use engine_core::{
-    End, GRABS, GrabChange, GrabEntry, GrabId, HeldLight, LightNumber, LightRun, Lights,
-    MAX_LIGHTS, Property, Refusal, Value,
+    GRABS, GrabChange, GrabEntry, GrabId, HeldLight, LightNumber, LightRun, Lights, MAX_LIGHTS,
+    Property, Refusal, Value,
 };
 use rig::{Patch, Words};
 use std::collections::{HashMap, VecDeque};
@@ -277,8 +277,8 @@ impl Grabs {
         }]
     }
 
-    /// The live grab `id` ends: kept on the lights it still holds, or let go.
-    pub(crate) fn end(&mut self, id: GrabId, end: End) -> Vec<Change> {
+    /// The live grab `id` ends: kept on the lights it still holds, until released.
+    pub(crate) fn end(&mut self, id: GrabId) -> Vec<Change> {
         let Some(entry) = self.live.remove(&id) else {
             return Vec::new();
         };
@@ -286,21 +286,11 @@ impl Grabs {
             self.runs -= grab.runs.len();
             grab.id = None;
         }
-        match end {
-            End::Keep => vec![Change {
-                entry,
-                change: GrabChange::Keep,
-                words: None,
-            }],
-            End::Remove => {
-                for light in lights(&self.held_by(entry)) {
-                    if let Some(property) = self.grab(entry).map(|grab| grab.property) {
-                        self.set_holder(light, property, None);
-                    }
-                }
-                vec![self.free(entry)]
-            }
-        }
+        vec![Change {
+            entry,
+            change: GrabChange::Keep,
+            words: None,
+        }]
     }
 
     /// The entry is free: its box goes once the tick passed the command.
@@ -371,23 +361,6 @@ impl Grabs {
     /// Whether a grab holds `property` on a light of `runs`: a release has work.
     pub fn releasing(&self, property: Property, runs: &[LightRun]) -> Vec<LightRun> {
         selected(runs, |light| self.holder(light, property).is_some())
-    }
-
-    /// The kept grabs let go: rules that no longer keep them (the tick does the same
-    /// with the `Rules` command).
-    pub fn clear_kept(&mut self) {
-        let kept: Vec<GrabEntry> = (0..GRABS)
-            .filter_map(GrabEntry::new)
-            .filter(|entry| self.grab(*entry).is_some_and(|grab| grab.id.is_none()))
-            .collect();
-        for entry in kept {
-            for light in lights(&self.held_by(entry)) {
-                if let Some(property) = self.grab(entry).map(|grab| grab.property) {
-                    self.set_holder(light, property, None);
-                }
-            }
-            self.free(entry);
-        }
     }
 
     /// Every grab ends (the tick does the same with `ReleaseAll`).
@@ -492,7 +465,7 @@ fn selected(runs: &[LightRun], matches: impl Fn(usize) -> bool) -> Vec<LightRun>
 #[expect(clippy::unwrap_used, reason = "a test that cannot set itself up fails")]
 mod tests {
     use super::*;
-    use engine_core::{End, Gobo, Position, Rgb, Universes};
+    use engine_core::{Gobo, Position, Rgb, Universes};
     use rig::Whole;
     use std::num::NonZeroU16;
 
@@ -514,7 +487,7 @@ mod tests {
                 "grab {generation}"
             );
             grabs.hold(id, value, runs.clone(), &patch);
-            grabs.end(id, End::Keep);
+            grabs.end(id);
         }
     }
 
@@ -546,7 +519,7 @@ mod tests {
         for (case, taken, told, left) in cases {
             let mut grabs = Grabs::new();
             grabs.hold(kept, value, run(0, 2), &patch);
-            grabs.end(kept, End::Keep);
+            grabs.end(kept);
             let changes = grabs.hold(newer, value, taken.clone(), &patch);
             let changes: Vec<_> = changes
                 .iter()
@@ -619,7 +592,7 @@ mod tests {
                 let id = GrabId { generation };
                 grabs.hold(id, value, run(first, count), &patch);
                 if kept {
-                    grabs.end(id, End::Keep);
+                    grabs.end(id);
                 }
             }
             assert_eq!(grabs.reserved(), booked, "{case}: booked");
@@ -635,7 +608,7 @@ mod tests {
     #[derive(Clone, Copy, Debug)]
     enum Step {
         Grab(u32, &'static [u16]),
-        End(u32, End),
+        End(u32),
     }
 
     #[test]
@@ -685,15 +658,15 @@ mod tests {
         let cases = [
             (vec![], &[4][..], most),
             (vec![], &[0, 2][..], Ok(0)),
-            (vec![Step::End(0, End::Keep)], &[0, 2][..], Ok(2)),
-            (vec![Step::End(0, End::Keep)], &[0, 2, 4][..], most),
+            (vec![Step::End(0)], &[0, 2][..], Ok(2)),
+            (vec![Step::End(0)], &[0, 2, 4][..], most),
             (
-                vec![Step::Grab(100, &[0, 2]), Step::End(100, End::Remove)],
+                vec![Step::Grab(100, &[0, 2]), Step::End(100)],
                 &[0, 2][..],
-                Ok(4),
+                Ok(2),
             ),
             (
-                vec![Step::Grab(100, &[0, 2]), Step::End(100, End::Remove)],
+                vec![Step::Grab(100, &[0, 2]), Step::End(100)],
                 &[0, 2, 4][..],
                 most,
             ),
@@ -711,7 +684,7 @@ mod tests {
                             &patch,
                         );
                     }
-                    Step::End(generation, end) => drop(grabs.end(GrabId { generation }, end)),
+                    Step::End(generation) => drop(grabs.end(GrabId { generation })),
                 }
             }
             let asked = runs(&mut asked.iter().copied());
@@ -763,16 +736,14 @@ mod tests {
     }
 
     /// What the book gets from an event: a newer grab, an update or the end of grab 0, a
-    /// release or an unpatch of the first lights, every grab let go, rules that no longer
-    /// keep.
+    /// release or an unpatch of the first lights, every grab let go.
     #[derive(Clone, Copy, Debug)]
     enum Event {
         Grab(u16),
         Update,
-        EndGrab(End),
+        EndGrab,
         Release(u16),
         ReleaseAll,
-        Unkeep,
         Unpatch(u16),
     }
 
@@ -788,14 +759,10 @@ mod tests {
             match self {
                 Event::Grab(count) => grabs.hold(newer, Value::Intensity(1), first(count), patch),
                 Event::Update => grabs.update(id, Value::Intensity(1), patch),
-                Event::EndGrab(end) => grabs.end(id, end),
+                Event::EndGrab => grabs.end(id),
                 Event::Release(count) => grabs.let_go(Some(intensity), &first(count), patch),
                 Event::ReleaseAll => {
                     grabs.clear();
-                    Vec::new()
-                }
-                Event::Unkeep => {
-                    grabs.clear_kept();
                     Vec::new()
                 }
                 Event::Unpatch(count) => grabs.let_go(None, &first(count), patch),
@@ -814,16 +781,14 @@ mod tests {
         let id = GrabId { generation: 0 };
         // (kept on both lights, or (free), event, the lights each grab of the book holds)
         let cases = [
-            (false, Event::EndGrab(End::Keep), vec![]),
+            (false, Event::EndGrab, vec![]),
             (false, Event::Release(2), vec![]),
             (false, Event::ReleaseAll, vec![]),
-            (false, Event::Unkeep, vec![]),
             (false, Event::Unpatch(2), vec![]),
-            (true, Event::EndGrab(End::Keep), vec![run(0, 2)]),
+            (true, Event::EndGrab, vec![run(0, 2)]),
             (true, Event::Release(1), vec![run(1, 1)]),
             (true, Event::Release(2), vec![]),
             (true, Event::ReleaseAll, vec![]),
-            (true, Event::Unkeep, vec![]),
             (true, Event::Unpatch(1), vec![run(1, 1)]),
             (true, Event::Unpatch(2), vec![]),
         ];
@@ -831,7 +796,7 @@ mod tests {
             let mut grabs = Grabs::new();
             if kept {
                 grabs.hold(id, value, run(0, 2), &patch);
-                grabs.end(id, End::Keep);
+                grabs.end(id);
             }
             drop(event.reach(&mut grabs, &patch));
             let book: Vec<_> = (0..GRABS)
@@ -879,18 +844,11 @@ mod tests {
                 run(0, 2),
             ),
             (
-                Event::EndGrab(End::Keep),
+                Event::EndGrab,
                 vec![(0, Keep)],
                 vec![],
                 vec![run(0, 2)],
                 run(0, 2),
-            ),
-            (
-                Event::EndGrab(End::Remove),
-                vec![(0, Free)],
-                vec![],
-                vec![],
-                vec![],
             ),
             (
                 Event::Release(1),
@@ -901,7 +859,6 @@ mod tests {
             ),
             (Event::Release(2), vec![(0, Free)], vec![], vec![], vec![]),
             (Event::ReleaseAll, vec![], vec![], vec![], vec![]),
-            (Event::Unkeep, vec![], run(0, 2), vec![], run(0, 2)),
             (
                 Event::Unpatch(1),
                 vec![(0, Offers)],
@@ -947,13 +904,13 @@ mod tests {
         let run = vec![LightRun::new(LightNumber::new(0, lights).unwrap(), 2, lights).unwrap()];
         let id = GrabId { generation: 0 };
         let mut grabs = Grabs::new();
-        let start = grabs.hold(id, Value::Intensity(u16::MAX), run, &patch);
+        let start = grabs.hold(id, Value::Intensity(u16::MAX), run.clone(), &patch);
         let words = start
             .first()
             .and_then(|change| change.words.clone())
             .unwrap();
         grabs.sent(1, Some(start.into()));
-        let free = grabs.end(id, End::Remove);
+        let free = grabs.let_go(Some(Property::Intensity), &run, &patch);
         grabs.sent(2, Some(free.into()));
         assert_eq!(grabs.revision(), 2, "one more for each command");
         // docs/engine.md, "The tick never frees a box": the front keeps the change list and

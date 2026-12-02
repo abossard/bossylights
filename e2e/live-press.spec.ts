@@ -327,8 +327,8 @@ test("a saved pad follows the engine through held Enter, cancelled flashes and r
     }
     await point(pad(other), ["pointerdown", 2000]);
     await point(pad(other), ["pointerup", 2350]);
-    await expect(pad(page)).toHaveAttribute("data-state", "kept");
-    await rig.frame(200, 255); // Manual's default stop keeps its channels until Release.
+    await expect(pad(page)).toHaveAttribute("data-state", "idle");
+    await rig.frame(200); // A pad switched off shows what is under it in the next frame (#416).
 
     for (const loss of ["pointercancel", "blur", "hidden"] as const) {
       await point(pad(page), ["pointerdown", 3000]);
@@ -344,8 +344,8 @@ test("a saved pad follows the engine through held Enter, cancelled flashes and r
     for (const repeat of [false, true]) {
       const start = commands.length;
       await enter(page, repeat);
-      await expect(pad(other)).toHaveAttribute("data-state", repeat ? "kept" : "manual");
-      await rig.frame(200, 255);
+      await expect(pad(other)).toHaveAttribute("data-state", repeat ? "idle" : "manual");
+      await (repeat ? rig.frame(200) : rig.frame(200, 255));
       expect(commands.slice(start).map((command) => Object.keys(command)[0])).toEqual([repeat ? "StopLook" : "StartLook"]);
     }
 

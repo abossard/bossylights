@@ -674,9 +674,15 @@ fn a_kept_plays_frozen_lights_cannot_be_unpatched_under_it() {
         assert_eq!(send(&mut sender, par("A", 1, 1)), Ok(Some(1)));
         assert_eq!(send(&mut sender, par("B", 1, 4)), Ok(Some(2)));
         assert_eq!(send(&mut sender, red_on(1)), Ok(None));
+        // a stopped Show play is kept under Stay; a Manual one would leave nothing (#416)
+        let rules = engine::MixRules {
+            other_end: engine::OtherEnd::Stay,
+            ..engine::MixRules::default()
+        };
+        assert_eq!(send(&mut sender, Command::SetMixRules { rules }), Ok(None));
         let start = Command::StartLook {
             look: 1,
-            rank: engine::Rank::Manual,
+            rank: engine::Rank::Show,
             when: engine::When::Now,
             usage: Default::default(),
         };
@@ -684,7 +690,7 @@ fn a_kept_plays_frozen_lights_cannot_be_unpatched_under_it() {
             panic!("look 1 plays");
         };
         if stopped {
-            // kept under UntilRelease: its plan stays red on A
+            // kept under Stay: its plan stays red on A
             assert_eq!(send(&mut sender, Command::StopLook { play }), Ok(None));
         }
         assert_eq!(send(&mut sender, red_on(2)), Ok(None), "stopped {stopped}");
