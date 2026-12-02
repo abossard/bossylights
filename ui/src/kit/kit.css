@@ -363,14 +363,14 @@
 .k-item[data-kind="chip"] .k-btn:hover:not(:disabled) { background: var(--s2); }
 /* the reason of an off chip stands once, beside its name */
 .k-item[data-kind="chip"] .k-btn .k-reason { display: none; }
-/* strip: a full line of statuses. Its lanes share the width, and stack their name over what runs when it gets narrow */
+/* strip: a full line of statuses. Each lane starts from what its text needs and shares the rest. They stack their name over what runs when it gets narrow */
 .k-item[data-kind="strip"] { container-type: inline-size; width: 100%; min-height: 56px; padding: 0 var(--sp-3) 0 0; align-items: stretch; gap: var(--sp-4); background: none; border-bottom: var(--rule) solid var(--line); }
 .k-item[data-kind="strip"]:hover:not(:disabled) { background: var(--s1); }
 .k-item[data-kind="strip"] .k-item-text { display: none; }
 .k-item[data-kind="strip"]:disabled .k-item-text { display: flex; flex: none; justify-content: center; }
 .k-item[data-kind="strip"]:disabled .k-label { display: none; }
 .k-item[data-kind="strip"] > .k-status[data-kind="flag"] { align-self: flex-start; }
-.k-item[data-kind="strip"] > .k-status[data-kind="pill"] { flex: 1 1 0; gap: var(--sp-2); }
+.k-item[data-kind="strip"] > .k-status[data-kind="pill"] { flex: 1 1 auto; gap: var(--sp-2); }
 @container (max-width: 720px) {
   .k-item[data-kind="strip"] > .k-status[data-kind="pill"] { flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; }
   .k-item[data-kind="strip"] > .k-status[data-kind="pill"] .k-status-label { max-width: 100%; }

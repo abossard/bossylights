@@ -129,18 +129,23 @@ async fn read(socket: &mut Socket) -> Value {
     }
 }
 
-/// The answer to `request`, past the `Changed` of a subscription.
+/// The answer to `request`, past the `Changed` of a subscription. None in 10 s fails.
 async fn ask(socket: &mut Socket, request: &Value) -> Value {
     socket
         .send(Message::text(request.to_string()))
         .await
         .unwrap();
-    loop {
-        let reply = next(socket).await;
-        if reply.get("Changed").is_none() {
-            return reply;
+    let answer = async {
+        loop {
+            let reply = next(socket).await;
+            if reply.get("Changed").is_none() {
+                return reply;
+            }
         }
-    }
+    };
+    tokio::time::timeout(Duration::from_secs(10), answer)
+        .await
+        .unwrap_or_else(|_| panic!("no answer to {request} in 10 s"))
 }
 
 /// The replies to patching each of `modes` (by name, at addresses 1, 2, ...) from files

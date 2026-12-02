@@ -182,7 +182,6 @@ pub enum LeftOut {
 #[serde(deny_unknown_fields)]
 pub struct Channel {
     pub name: String,
-    pub function: Function,
     /// The QXF declarations, kept in a show file so a show lowers the same without the
     /// library. Left out of the file when it declares nothing.
     #[serde(default, skip_serializing_if = "Declared::is_empty")]
