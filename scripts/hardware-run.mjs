@@ -6,6 +6,7 @@ import {
   NAME,
   START,
   adapterReport,
+  answerEvent,
   broken,
   dimmed,
   dmxOutStep,
@@ -205,6 +206,7 @@ async function light(engine) {
   if (reply === "Closed") stop("The engine is gone");
   if (!reply.Fixture) {
     const found = await engine.ask({ Search: { text: `${maker} ${model}` } });
+    if (found === "Closed") stop("The engine is gone");
     stop(notFound(maker, model, found.Found?.fixtures ?? []));
   }
   const plan = lightPlan(reply.Fixture, mode);
@@ -217,16 +219,10 @@ async function light(engine) {
     events.push(event);
     wake();
   };
-  const eventOf = (to, answer) => {
-    if (answer === "Closed") return { type: "closed" };
-    if (answer.Patched) return { type: "patched", fixture: answer.Patched.fixture };
-    if (answer.Refused) return { type: "refused", to, reason: answer.Refused.reason };
-    return { type: "taken", to };
-  };
   const seconds = Number(options.seconds ?? 5);
   const perform = (effects, fixture) => {
     for (const effect of effects) {
-      if (effect.send) void engine.send(effect.send).then((answer) => post(eventOf(effect.as, answer)));
+      if (effect.send) void engine.send(effect.send).then((answer) => post(answerEvent(effect.as, answer)));
       if (effect.say) console.log(effect.say);
       if (effect.timer) setTimeout(() => post({ type: "elapsed" }), seconds * 1000).unref();
       if (effect.watch === "frame") {

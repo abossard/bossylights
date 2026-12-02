@@ -4,6 +4,7 @@ import {
   NAME,
   SET_OUTPUT,
   adapterReport,
+  answerEvent,
   broken,
   dimmed,
   dmxOutStep,
@@ -311,7 +312,8 @@ const frameCases = [
   ["the first light holds", null, 100, [{ light: 9, intensity: 65535, colour: null }], { seen: 100, given: false }],
   ["the last light holds a colour", null, 100, [{ light: 12, intensity: null, colour: { red: 1, green: 1, blue: 1 } }], { seen: 100, given: false }],
   ["seen, no frame since", 100, 100, [], { seen: 100, given: false }],
-  ["seen, a frame since", 100, 101, [], { seen: 100, given: true }],
+  ["seen, one frame since: it can be from before the holds", 100, 101, [], { seen: 100, given: false }],
+  ["seen, two frames since", 100, 102, [], { seen: 100, given: true }],
 ];
 for (const [row, seen, accepted, lights, step] of frameCases) {
   test(`frame: ${row}`, () => assert.deepEqual(frameStep(seen, picture(accepted, lights), 4), step));
@@ -357,7 +359,8 @@ const rows = [
   [at("patching", null), "closed", at("end", null, 1), [{ say: "The engine is gone." }]],
   [at("stopping", null), "patched", at("unpatching", 4, 1), [unpatchIt]],
   [at("stopping", null), "patch refused", at("end", null, 1), [{ say: 'The engine refused the patch: {"Overlaps":{"fixture":2}}' }]],
-  [at("stopping", null), "interrupt", at("stopping", null), []],
+  [at("stopping", null), "interrupt", at("end", null, 1),
+    [{ say: 'Stopped by a second Ctrl-C. The fixture "hardware check" can stay patched: the next check removes it.' }]],
   [at("stopping", null), "closed", at("end", null, 1), [{ say: "The engine is gone." }]],
   [at("lighting"), "hold refused", at("unpatching", 4, 1), [{ say: "The engine refused the hold: NoSuchLight" }, unpatchIt]],
   [at("lighting"), "given", at("on"), [{ say: "The light is on." }, { timer: "seconds" }, { watch: "light" }]],
@@ -376,7 +379,37 @@ const rows = [
   [at("unpatching"), "closed", at("end", 4, 1), [{ say: "The engine is gone. Fixture 4 can stay patched and lit" }]],
   [at("unpatching", 4, 1), "unpatch refused", at("end", 4, 1), [{ say: "Fixture 4 stays patched: NotPatched" }]],
   [at("unpatching", 4, 1), "closed", at("end", 4, 1), [{ say: "The engine is gone. Fixture 4 can stay patched and lit" }]],
+  [at("unpatching"), "interrupt", at("end", 4, 1),
+    [{ say: "Stopped by a second Ctrl-C. Fixture 4 can stay patched and lit: the next check removes it." }]],
+  [at("unpatching", 4, 1), "interrupt", at("end", 4, 1),
+    [{ say: "Stopped by a second Ctrl-C. Fixture 4 can stay patched and lit: the next check removes it." }]],
 ];
+
+// Each answer of the engine (crates/wire/src/lib.rs, Reply) to each command of the machine: [sent as, answer, event]
+const answerCases = [
+  ["patch", { Patched: { fixture: 4 } }, { type: "patched", fixture: 4 }],
+  ["patch", { Refused: { reason: { Overlaps: { fixture: 2 } } } }, { type: "refused", to: "patch", reason: { Overlaps: { fixture: 2 } } }],
+  ["patch", "Accepted", { type: "refused", to: "patch", reason: "Accepted" }],
+  ["patch", "Failed", { type: "refused", to: "patch", reason: "Failed" }],
+  ["patch", "Stopping", { type: "refused", to: "patch", reason: "Stopping" }],
+  ["patch", "Closed", { type: "closed" }],
+  ["hold", { Grabbed: { grab: { slot: 1, generation: 1 } } }, { type: "taken", to: "hold" }],
+  ["hold", "Accepted", { type: "taken", to: "hold" }],
+  ["hold", { Refused: { reason: "NoSuchLight" } }, { type: "refused", to: "hold", reason: "NoSuchLight" }],
+  ["hold", "Failed", { type: "refused", to: "hold", reason: "Failed" }],
+  ["hold", "Stopping", { type: "refused", to: "hold", reason: "Stopping" }],
+  ["hold", { Patched: { fixture: 4 } }, { type: "refused", to: "hold", reason: { Patched: { fixture: 4 } } }],
+  ["hold", "Closed", { type: "closed" }],
+  ["unpatch", "Accepted", { type: "taken", to: "unpatch" }],
+  ["unpatch", { Refused: { reason: "NotPatched" } }, { type: "refused", to: "unpatch", reason: "NotPatched" }],
+  ["unpatch", "Failed", { type: "refused", to: "unpatch", reason: "Failed" }],
+  ["unpatch", "Stopping", { type: "refused", to: "unpatch", reason: "Stopping" }],
+  ["unpatch", { Grabbed: { grab: { slot: 1, generation: 1 } } }, { type: "refused", to: "unpatch", reason: { Grabbed: { grab: { slot: 1, generation: 1 } } } }],
+  ["unpatch", "Closed", { type: "closed" }],
+];
+for (const [to, answer, event] of answerCases) {
+  test(`${to} answered ${JSON.stringify(answer)}`, () => assert.deepEqual(answerEvent(to, answer), event));
+}
 const STATES = [at("patching", null), at("stopping", null), at("lighting"), at("on"), at("unpatching"), at("unpatching", 4, 1), at("end")];
 for (const state of STATES) {
   for (const [name, event] of Object.entries(EVENTS)) {

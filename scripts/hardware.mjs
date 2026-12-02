@@ -230,11 +230,12 @@ export function holds(fixture, plan) {
 /**
  * Whether a frame with the holds on `fixture` went to the adapter. `seen` is null, or the accepted count of output 1
  * in the first picture whose held lights show a part of the fixture: that picture's frame has the holds. Answers
- * the new `seen`, and `given` once the count rose past it.
+ * the new `seen`, and `given` once the count rose by 2 past it: the count of a picture can be one frame behind its
+ * held lights, so one more frame never counts a frame from before the holds.
  */
 export function frameStep(seen, picture, fixture) {
   const accepted = picture.state.outputs[0]?.counters.accepted ?? 0;
-  if (seen !== null) return { seen, given: accepted > seen };
+  if (seen !== null) return { seen, given: accepted > seen + 1 };
   const patched = picture.patch.find((p) => p.fixture === fixture);
   const held = (light) =>
     light.light >= patched.first &&
@@ -250,6 +251,19 @@ export function broken(picture) {
   if (picture.state.blackout) return "Blackout went on: the light cannot answer";
   if (picture.state.master !== 255) return `Master went to ${picture.state.master}: the light cannot answer at full`;
   return null;
+}
+
+/**
+ * The event of the engine's `answer` to a command sent `to` patch, hold or unpatch. The engine can also answer
+ * "Stopping" or "Failed" (`crates/wire/src/lib.rs`, Reply): the command was not done, as a refusal.
+ */
+export function answerEvent(to, answer) {
+  if (answer === "Closed") return { type: "closed" };
+  if (answer?.Refused) return { type: "refused", to, reason: answer.Refused.reason };
+  if (to === "patch" && answer?.Patched) return { type: "patched", fixture: answer.Patched.fixture };
+  if (to === "hold" && (answer === "Accepted" || answer?.Grabbed)) return { type: "taken", to };
+  if (to === "unpatch" && answer === "Accepted") return { type: "taken", to };
+  return { type: "refused", to, reason: answer };
 }
 
 /**
@@ -291,6 +305,9 @@ export function lightStep(state, event) {
         };
       }
       if (refused?.to === "patch") return end(1, `The engine refused the patch: ${reason(refused.reason)}`);
+      if (event.type === "interrupt" && state.name === "stopping") {
+        return end(1, `${STOPPED} The fixture "${NAME}" can stay patched: the next check removes it.`);
+      }
       if (event.type === "interrupt") return to("stopping", state.code, []);
       return same;
     case "lighting":
@@ -310,10 +327,14 @@ export function lightStep(state, event) {
         return end(state.code, state.code === 0 ? "The light is dark again. Did it go on, then dark?" : "The light is dark again.");
       }
       if (refused?.to === "unpatch") return end(1, `Fixture ${state.fixture} stays patched: ${reason(refused.reason)}`);
+      if (event.type === "interrupt") {
+        return end(1, `${STOPPED} Fixture ${state.fixture} can stay patched and lit: the next check removes it.`);
+      }
       return same;
     default:
       return same;
   }
 }
 
+const STOPPED = "Stopped by a second Ctrl-C.";
 const reason = (refusal) => (typeof refusal === "string" ? refusal : JSON.stringify(refusal));
