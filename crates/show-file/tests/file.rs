@@ -216,6 +216,65 @@ fn named_beams_with_a_layout_have_no_matrix_pixels() {
     ));
 }
 
+/// A saved mode gets the check a read one does (`Mode::check`): one that fails is refused
+/// on open, never loaded and flagged. A grid with spare places opens.
+// name, the change to the X-240Bar's saved "26 Channel" (8 heads of R, G, B from channel
+// 1), whether it opens
+#[test]
+fn a_saved_mode_is_checked_as_a_read_one() {
+    type Change = fn(&mut serde_json::Value);
+    let cases: [(&str, Change, bool); 6] = [
+        ("as saved", |_| {}, true),
+        (
+            "a grid with spare places",
+            |mode| mode["layout"] = serde_json::json!({"width": 3, "height": 3}),
+            true,
+        ),
+        (
+            "a grid with too few places",
+            |mode| mode["layout"] = serde_json::json!({"width": 7, "height": 1}),
+            false,
+        ),
+        (
+            "a head past the end",
+            |mode| mode["pixels"][7][2] = 26.into(),
+            false,
+        ),
+        (
+            "ActsOn past the end",
+            |mode| mode["channels"][0]["declared"]["acts_on"] = 26.into(),
+            false,
+        ),
+        (
+            // Every cell starts on Green, the last ends on Flash, Red 1 is in no cell.
+            "every cell starts one late",
+            |mode| {
+                mode["pixels"] = (0..8u16)
+                    .map(|head| (0..3).map(|c| 2 + 3 * head + c).collect::<Vec<_>>())
+                    .collect::<Vec<_>>()
+                    .into();
+            },
+            false,
+        ),
+    ];
+    let saved: serde_json::Value =
+        serde_json::from_str(&write(&patched(vec![lib(bar())])).unwrap()).unwrap();
+    let key = saved["patch"][0]["mode"].as_str().unwrap().to_owned();
+    for (name, change, opens) in cases {
+        let mut show = saved.clone();
+        change(&mut show["modes"][&key]["mode"]);
+        let opened = read(&show.to_string(), &empty());
+        assert!(
+            if opens {
+                opened.is_ok()
+            } else {
+                matches!(opened, Err(Unopened::Broken { .. }))
+            },
+            "{name}: {opened:?}"
+        );
+    }
+}
+
 #[test]
 fn named_beams_keep_their_targets_when_moved_or_reopened() {
     // The 12-channel mode has three beams. The PAR after it and a group naming that PAR
@@ -277,7 +336,7 @@ fn a_reopened_fixture_keeps_what_each_channel_declares() {
     )]);
     let saved_text = write(&patch).unwrap();
     let show: serde_json::Value = serde_json::from_str(&saved_text).unwrap();
-    assert_eq!(show["version"], 9);
+    assert_eq!(show["version"], 10);
     let mode = show["modes"].as_object().unwrap().values().next().unwrap();
     let channels = mode["mode"]["channels"].as_array().unwrap();
     assert_eq!(
@@ -299,7 +358,7 @@ fn a_reopened_fixture_keeps_what_each_channel_declares() {
 
 /// A channel that declares nothing: no `declared` in the file.
 const DIMMER: &str = r#"{
-        "version": 9,
+        "version": 10,
         "patch": [{"fixture":1,"name":"Dimmer","mode":"Generic / Dimmer / 1ch","at":{"universe":1,"address":1},"first":1}],
         "groups": [], "looks": [],
         "rules": {"brightness":"Latest","other_end":"Reveal"},
@@ -943,7 +1002,8 @@ fn an_older_file_is_left_alone() {
         (6, Err(Unopened::Older { version: 6 })),
         (7, Err(Unopened::Older { version: 7 })),
         (8, Err(Unopened::Older { version: 8 })),
-        (9, Ok(1)),
+        (9, Err(Unopened::Older { version: 9 })),
+        (10, Ok(1)),
     ];
     for (version, answer) in cases {
         let text = file.replace(&now, &format!("\"version\": {version}"));

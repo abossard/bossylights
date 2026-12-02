@@ -54,6 +54,21 @@ impl fmt::Display for Problem {
             Self::ActsOnPastEnd { channel, channels } => {
                 write!(f, "ActsOn names channel {channel}, the mode has {channels}")
             }
+            Self::CellsShifted { by } => write!(
+                f,
+                "every cell starts {} channel{} {}",
+                by.unsigned_abs(),
+                if by.unsigned_abs() == 1 { "" } else { "s" },
+                if *by < 0 { "late" } else { "early" }
+            ),
+            Self::LayoutTooSmall {
+                width,
+                height,
+                heads,
+            } => write!(
+                f,
+                "the layout is {width} by {height}, the mode has {heads} heads"
+            ),
             Self::NoMode => write!(f, "the file has no <Mode>"),
             Self::NoModeKept(refused) => {
                 write!(f, "no mode can be used")?;

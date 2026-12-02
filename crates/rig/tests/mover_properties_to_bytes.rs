@@ -879,7 +879,7 @@ fn each_hybrid_holds_its_wheel_where_the_mix_goes_through() {
         (robin, "38 Channel", 32, Ok((175, "Red"))),
         (robin, "22 Channel", 16, Ok((0, "No function"))),
         (robin, "16 Channel", 12, Ok((0, "No function"))),
-        (robin, "38 Channel #2", 14, Ok((0, "No function"))),
+        // "38 Channel #2" is refused: its zone heads start one channel early (#395).
         (robin, "37 Channel", 32, Ok((175, "Red"))),
         // "No function" with a white preset: the macro is off
         (spikie, "Standard 16-bit (RGB)", 9, Ok((0, default))),

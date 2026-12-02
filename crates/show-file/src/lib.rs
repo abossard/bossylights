@@ -12,7 +12,7 @@
 //!
 //! ```text
 //! {
-//!   "version": 9,
+//!   "version": 10,
 //!   "patch": [
 //!     {"fixture":1,"name":"PAR 1","mode":"Generic / Generic RGB / RGB","at":{"universe":1,"address":37},"first":1}
 //!   ],
@@ -79,7 +79,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 /// The version of the file this engine writes and reads. Raise it with every change an
 /// engine of the old version would read wrong. An engine never reads a newer file.
-pub const VERSION: u32 = 9;
+pub const VERSION: u32 = 10;
 
 /// The longest file, in bytes: 64 MiB. Far over any show, so no show meets it, and a file
 /// of gigabytes is not read whole at start.
@@ -453,20 +453,13 @@ struct DefinitionIn {
     mode: Mode,
 }
 
-/// Saved heads must name channels in this mode (Q18). Named beam sections must
+/// A saved mode gets the check a read one does (`Mode::check`: heads and `ActsOn` in the
+/// mode, a place for each head, no shifted cells; Q18, #395). Named beam sections must
 /// agree with the channels pinned in the show.
 fn whole_heads<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Mode, D::Error> {
     let mode = Mode::deserialize(deserializer)?;
-    let channels = mode.channels.len();
-    if mode
-        .pixels
-        .iter()
-        .flatten()
-        .any(|&channel| usize::from(channel) >= channels)
-    {
-        return Err(serde::de::Error::custom(
-            "a head names a channel the mode does not have",
-        ));
+    if let Err(problem) = mode.check() {
+        return Err(serde::de::Error::custom(problem));
     }
     if !mode.valid_beams() {
         return Err(serde::de::Error::custom(
@@ -703,13 +696,13 @@ mod sequence_tests {
             serde_json::json!([parent, wave, step]),
         ] {
             file["looks"] = looks;
-            for version in [5, 6, 7, 8, VERSION] {
+            for version in [5, 6, 7, 8, 9, VERSION] {
                 file["version"] = version.into();
                 let opened = read(&file.to_string(), &empty);
                 if version == VERSION {
                     let (rig, looks) = opened.unwrap();
                     let canonical = write(&rig, &looks).unwrap();
-                    assert!(canonical.contains(r#""version": 9"#));
+                    assert!(canonical.contains(r#""version": 10"#));
                     assert_eq!(read(&canonical, &empty), Ok((rig, looks)));
                 } else {
                     assert_eq!(opened, Err(Unopened::Older { version }), "v{version}");
