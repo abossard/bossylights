@@ -36,7 +36,7 @@ async fn serve(
         engine,
         sender,
         definitions,
-        Some(show.to_path_buf()),
+        Some(engine_server::show::Source::File(show.to_path_buf())),
     ));
     let mut socket = connect(address).await;
     let dmx = json!({"SetOutput": {

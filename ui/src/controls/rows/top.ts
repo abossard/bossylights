@@ -83,7 +83,7 @@ export const TOP: Control[] = [
     song: works("On: the show of the song that plays runs at the deck's position"),
     "no-song": works("On, and waiting: the show starts with the next song"),
     empty: works("Works. No song has a show yet, so nothing starts"),
-  }),
+  }, ["searching", "lost"]),
   indicator("recording", "Recording", "SetRecording", "While LIVE is on and a song plays, what you play is written into its Recorded row", {
     recording: works("Turns recording off. The pass being written ends and is kept"),
     "no-song": works("Ready, as LIVE is off: with LIVE on it is armed and writes when a song starts. The lamp is red only while it writes"),

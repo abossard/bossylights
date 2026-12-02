@@ -4,7 +4,8 @@
 //! written leaves the file as it was, and the picture says so until the next save. A
 //! change that would take the file over its most bytes is refused, and the file kept. So
 //! is a step over a patch that leaves the looks no room. A refused edit saves nothing.
-//! An edit made before the keeper first looks is saved.
+//! An edit made before the keeper first looks is saved. With `--show-locator` the show is
+//! the file the locator names, and a Save as names its new file there or does not happen.
 
 mod common;
 
@@ -54,12 +55,22 @@ fn engine(show: &Path, library: bool) -> (Running, String) {
 }
 
 fn engine_with_show(show: Option<&Path>, library: bool) -> (Running, String) {
+    engine_with(show.map(|path| ("--show", path)), library)
+}
+
+/// As [`engine`], the show located by the file `locator`.
+fn engine_with_locator(locator: &Path, library: bool) -> (Running, String) {
+    engine_with(Some(("--show-locator", locator)), library)
+}
+
+/// As [`engine`], the show given by `show`: a flag and its file.
+fn engine_with(show: Option<(&str, &Path)>, library: bool) -> (Running, String) {
     let definitions =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixture-library/tests/definitions");
     let mut command = Command::new(env!("CARGO_BIN_EXE_bossylights-engine"));
     command.args(["--listen", "127.0.0.1:0"]);
-    if let Some(path) = show {
-        command.arg("--show").arg(path);
+    if let Some((flag, path)) = show {
+        command.arg(flag).arg(path);
     }
     if library {
         command.arg("--fixtures").arg(definitions);
@@ -67,7 +78,7 @@ fn engine_with_show(show: Option<&Path>, library: bool) -> (Running, String) {
     let mut running = Running(
         command
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .unwrap(),
     );
@@ -919,7 +930,7 @@ async fn mix_rules_must_fit_before_the_next_frame_or_save() {
         // Stop flushes the last revision, as it does in the server.
         let (state, shown) = watch::channel(ShowFile::Kept);
         let (_stop, stopped) = watch::channel(true);
-        keep(Some(file.clone()), original, changes, state, stopped)
+        keep(Some(file.clone()), None, original, changes, state, stopped)
             .1
             .await;
         assert_eq!(*shown.borrow(), ShowFile::Kept);
@@ -1017,6 +1028,7 @@ async fn an_edit_admitted_before_the_keeper_first_looks_is_saved_on_stop() {
     let (stop, _) = tokio::sync::watch::channel(false);
     let (_saves, keeper) = keep(
         Some(file.clone()),
+        None,
         opened,
         patches.subscribe(),
         state,
@@ -1394,4 +1406,376 @@ async fn a_new_show_can_retry_after_its_missing_folder_is_created() {
     stop(&mut socket, &mut running).await;
     let saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(saved["patch"][0]["name"], "Friday");
+}
+
+/// The locator of a test: `show-location` in a folder of its own.
+const LOCATOR: &str = "show-location";
+
+/// What an engine that has ended wrote to stderr.
+fn stderr_of(Running(engine): &mut Running) -> String {
+    let mut text = String::new();
+    std::io::Read::read_to_string(engine.stderr.as_mut().unwrap(), &mut text).unwrap();
+    text
+}
+
+/// The names in `folder`, sorted.
+fn names_in(folder: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// The bytes of `path`, or `None` for anything but a file this test can read.
+fn bytes_of(path: &Path) -> Option<Vec<u8>> {
+    std::fs::read(path).ok()
+}
+
+#[cfg(unix)]
+fn set_mode(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+/// A locator's line for the show `name` beside it.
+fn beside(locator: &Path, name: &str) -> String {
+    format!("{}\n", locator.with_file_name(name).display())
+}
+
+/// A locator that holds this text.
+fn write_locator(locator: &Path, text: &[u8]) {
+    std::fs::write(locator, text).unwrap();
+}
+
+/// A row of table B: the row, the locator before start, `Picture.show`, the file an edit
+/// lands in, the names in the folder after.
+type AtStart = (
+    &'static str,
+    fn(&Path),
+    Value,
+    Option<&'static str>,
+    &'static [&'static str],
+);
+
+/// Table B of `plans/398-slice-3.md`: the show the locator names at start, where an edit
+/// lands, and that nothing else is written, not even by Retry save (C1).
+#[cfg(unix)]
+#[tokio::test]
+async fn a_locator_names_the_show_at_start_and_nothing_else_is_written() {
+    let broken = |line| json!({"LeftAlone": {"why": {"Broken": {"line": line, "column": 1}}}});
+    let cannot_read = json!({"LeftAlone": {"why": "CannotRead"}});
+    // Stderr names the locator unless the show is kept.
+    let cases: [AtStart; 10] = [
+        (
+            "B1 not there",
+            |_| {},
+            json!("Kept"),
+            Some("Show.bossylights"),
+            &["Show.bossylights"],
+        ),
+        (
+            "B2 one path",
+            |l| write_locator(l, beside(l, "named.bossylights").as_bytes()),
+            json!("Kept"),
+            Some("named.bossylights"),
+            &["named.bossylights", LOCATOR],
+        ),
+        (
+            "B2 no newline",
+            |l| write_locator(l, beside(l, "named.bossylights").trim_end().as_bytes()),
+            json!("Kept"),
+            Some("named.bossylights"),
+            &["named.bossylights", LOCATOR],
+        ),
+        (
+            "B3 a folder",
+            |l| std::fs::create_dir(l).unwrap(),
+            cannot_read.clone(),
+            None,
+            &[LOCATOR],
+        ),
+        (
+            "B3 a dangling link",
+            |l| std::os::unix::fs::symlink(l.with_file_name("absent"), l).unwrap(),
+            cannot_read.clone(),
+            None,
+            &[LOCATOR],
+        ),
+        (
+            "B3 no rights",
+            |l| {
+                write_locator(l, beside(l, "named.bossylights").as_bytes());
+                set_mode(l, 0o000);
+            },
+            cannot_read,
+            None,
+            &[LOCATOR],
+        ),
+        (
+            "B4 empty",
+            |l| write_locator(l, b""),
+            broken(1),
+            None,
+            &[LOCATOR],
+        ),
+        (
+            "B4 relative",
+            |l| write_locator(l, b"named.bossylights\n"),
+            broken(1),
+            None,
+            &[LOCATOR],
+        ),
+        (
+            "B4 not UTF-8",
+            |l| write_locator(l, b"/\xff.bossylights\n"),
+            broken(1),
+            None,
+            &[LOCATOR],
+        ),
+        (
+            "B4 two lines",
+            |l| {
+                write_locator(
+                    l,
+                    format!(
+                        "{}{}",
+                        beside(l, "named.bossylights"),
+                        beside(l, "named.bossylights")
+                    )
+                    .as_bytes(),
+                )
+            },
+            broken(2),
+            None,
+            &[LOCATOR],
+        ),
+    ];
+    for (row, before, show, lands, after) in cases {
+        let folder = tempfile::tempdir().unwrap();
+        let locator = folder.path().join(LOCATOR);
+        before(&locator);
+        let locator_bytes = bytes_of(&locator);
+        let (mut running, listen) = engine_with_locator(&locator, false);
+        let mut socket = connect(&listen).await;
+        assert_eq!(
+            answer_to(&mut socket, &json!("Query")).await["Picture"]["show"],
+            show,
+            "{row}"
+        );
+        assert_eq!(
+            command(&mut socket, strip("Edit", 1)).await,
+            json!({"Patched": {"fixture": 1}}),
+            "{row}"
+        );
+        if let Some(name) = lands {
+            until_saved(&folder.path().join(name), "\"Edit\"").await;
+        }
+        // C1: Retry save writes the show it opened, never the locator
+        let retried = if lands.is_some() {
+            json!("Accepted")
+        } else {
+            json!({"SaveFailed": {"why": "ChooseFile"}})
+        };
+        assert_eq!(
+            answer_to(&mut socket, &json!("RetrySave")).await,
+            retried,
+            "{row}"
+        );
+        stop(&mut socket, &mut running).await;
+        let said = stderr_of(&mut running);
+        let named = said.contains(&format!("show locator {}", locator.display()));
+        assert_eq!(named, show != "Kept", "{row}: {said}");
+        assert_eq!(names_in(folder.path()), after, "{row}");
+        assert_eq!(
+            bytes_of(&locator),
+            locator_bytes,
+            "{row}: the locator changed"
+        );
+        if locator.is_file() {
+            set_mode(&locator, 0o644);
+        }
+    }
+}
+
+/// What a Save as leaves in the locator.
+enum Names {
+    /// The new show file, its folder resolved, and a newline.
+    New,
+    /// The bytes it had before, or nothing as before.
+    AsBefore,
+}
+
+/// A row of table C: the row, the locator before start, a break before Save as, Save as
+/// into a missing folder, its reply, the locator after, the file the next edit lands in,
+/// the names in the folder after.
+type SavedAs = (
+    &'static str,
+    fn(&Path),
+    fn(&Path),
+    bool,
+    Value,
+    Names,
+    Option<&'static str>,
+    &'static [&'static str],
+);
+
+/// Table C of `plans/398-slice-3.md`: a Save as names its new file in the locator, or
+/// does not happen; edits and Retry save never touch the locator.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_save_as_names_its_file_in_the_locator_or_does_not_happen() {
+    let failed = json!({"SaveFailed": {"why": "CannotWrite"}});
+    let cases: [SavedAs; 6] = [
+        (
+            "C2",
+            |_| {},
+            |_| {},
+            false,
+            json!("Accepted"),
+            Names::New,
+            Some("Friday.bossylights"),
+            &["Friday.bossylights", LOCATOR],
+        ),
+        (
+            "C3 locator staging taken",
+            |_| {},
+            |l| std::fs::create_dir(engine_server::show::saving(l)).unwrap(),
+            false,
+            failed.clone(),
+            Names::AsBefore,
+            Some("Show.bossylights"),
+            &["Show.bossylights", "show-location.saving"],
+        ),
+        (
+            "C3 locator read-only",
+            |l| {
+                write_locator(l, beside(l, "Show.bossylights").as_bytes());
+                set_mode(l, 0o444);
+            },
+            |_| {},
+            false,
+            failed.clone(),
+            Names::AsBefore,
+            Some("Show.bossylights"),
+            &["Show.bossylights", LOCATOR],
+        ),
+        (
+            "C3 from B3",
+            |l| std::fs::create_dir(l).unwrap(),
+            |_| {},
+            false,
+            failed.clone(),
+            Names::AsBefore,
+            None,
+            &[LOCATOR],
+        ),
+        (
+            "C4",
+            |_| {},
+            |_| {},
+            true,
+            failed,
+            Names::AsBefore,
+            Some("Show.bossylights"),
+            &["Show.bossylights"],
+        ),
+        (
+            "C5 from B4",
+            |l| write_locator(l, b"relative.bossylights\n"),
+            |_| {},
+            false,
+            json!("Accepted"),
+            Names::New,
+            Some("Friday.bossylights"),
+            &["Friday.bossylights", LOCATOR],
+        ),
+    ];
+    for (row, before, broken, missing, reply, names, lands, after) in cases {
+        let folder = tempfile::tempdir().unwrap();
+        let locator = folder.path().join(LOCATOR);
+        before(&locator);
+        let locator_bytes = bytes_of(&locator);
+        let target = if missing {
+            folder.path().join("missing/Friday.bossylights")
+        } else {
+            folder.path().join("Friday.bossylights")
+        };
+        let (mut running, listen) = engine_with_locator(&locator, false);
+        let mut socket = connect(&listen).await;
+        broken(&locator);
+        let save_as = json!({"SaveShowAs": {"path": target}});
+        assert_eq!(answer_to(&mut socket, &save_as).await, reply, "{row}");
+        assert_eq!(
+            command(&mut socket, strip("Next edit", 1)).await,
+            json!({"Patched": {"fixture": 1}}),
+            "{row}"
+        );
+        if let Some(name) = lands {
+            until_saved(&folder.path().join(name), "\"Next edit\"").await;
+        }
+        stop(&mut socket, &mut running).await;
+        let resolved = folder
+            .path()
+            .canonicalize()
+            .unwrap()
+            .join("Friday.bossylights");
+        let expected = match names {
+            Names::New => Some(format!("{}\n", resolved.display()).into_bytes()),
+            Names::AsBefore => locator_bytes,
+        };
+        assert_eq!(bytes_of(&locator), expected, "{row}: the locator");
+        assert_eq!(names_in(folder.path()), after, "{row}");
+        if locator.is_file() {
+            set_mode(&locator, 0o644);
+        }
+    }
+}
+
+/// A show saved as with a locator opens from it at the next start, without the library,
+/// and lights up on DDP.
+#[tokio::test]
+async fn a_show_saved_as_opens_from_the_locator_and_lights_up() {
+    let folder = tempfile::tempdir().unwrap();
+    let locator = folder.path().join(LOCATOR);
+    let friday = folder.path().join("Friday.bossylights");
+    let (mut first, listen) = engine_with_locator(&locator, true);
+    let mut socket = connect(&listen).await;
+    assert_eq!(
+        patch_once_read(&mut socket, par("PAR 1", 37)).await,
+        json!({"Patched": {"fixture": 1}})
+    );
+    let save_as = json!({"SaveShowAs": {"path": friday}});
+    assert_eq!(answer_to(&mut socket, &save_as).await, json!("Accepted"));
+    // only in Friday: the default holds PAR 1 alone
+    assert_eq!(
+        command(&mut socket, par("PAR 2", 40)).await,
+        json!({"Patched": {"fixture": 2}})
+    );
+    stop(&mut socket, &mut first).await;
+
+    let (mut second, listen) = engine_with_locator(&locator, false);
+    let mut socket = connect(&listen).await;
+    let after = until_show(&mut socket, &json!("Kept")).await;
+    let names: Vec<&Value> = after["patch"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| &row["name"])
+        .collect();
+    assert_eq!(names, [&json!("PAR 1"), &json!("PAR 2")]);
+    let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let ddp = json!({"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}});
+    let set = json!({"SetOutput": {
+        "output": 1, "kind": ddp, "universes": {"first": 1, "count": 1}, "rate": null,
+    }});
+    assert_eq!(command(&mut socket, set).await, json!("Accepted"));
+    let par = json!({"Fixture": {"fixture": 1}});
+    let full = json!({"SetIntensity": {"target": par, "intensity": 65535}});
+    let red = json!({"SetColour": {"target": par, "red": 65535, "green": 0, "blue": 0}});
+    assert!(taken(&command(&mut socket, full).await));
+    assert!(taken(&command(&mut socket, red).await));
+    until_ddp(&udp, &[255, 0, 0]).await;
+    stop(&mut socket, &mut second).await;
 }
