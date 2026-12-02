@@ -412,24 +412,45 @@ test("a second shell for the same engine opens no window and stops nothing", asy
   expect(await health()).toBe(200);
 });
 
-test("another engine version on the port: the shell says so and starts nothing", async () => {
-  test.setTimeout(120_000);
-  const [host, port] = ADDRESS.split(":");
-  const other = createServer((ask, answer) => {
-    if (ask.url === "/version") answer.end("0");
-    else answer.writeHead(404).end();
+// [what holds the engine's port, how it answers GET /version, what the shell says]. Rows E1, E2, E3 of plans/398.md.
+const holders = [
+  ["another engine version", (answer: ServerResponse) => answer.end("0"), "speaks api 0"],
+  ["something that is not Bossylights", (answer: ServerResponse) => answer.writeHead(404).end(), "speaks api unknown (HTTP/1.1 404 Not Found)"],
+] as const;
+for (const [holder, answers, says] of holders) {
+  test(`${holder} on the port: the shell says so and starts its engine once the port is free`, async () => {
+    test.setTimeout(150_000);
+    const udp = createSocket("udp4");
+    let first = -1;
+    udp.on("message", (packet) => (first = packet[10])); // DDP has a ten-byte header.
+    await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+    const [host, port] = ADDRESS.split(":");
+    const other = createServer((ask, answer) => (ask.url === "/version" ? answers(answer) : answer.writeHead(404).end()));
+    await new Promise<void>((listening) => other.listen(Number(port), host, listening));
+    const shell = startShell();
+    try {
+      await expect.poll(shell.said, wait()).toContain(`the engine on ${ADDRESS} ${says}`);
+      expect(shell.said()).toContain("starting one once it is gone");
+      expect(shell.said()).not.toContain("started the engine");
+
+      other.closeAllConnections();
+      await new Promise((closed) => other.close(closed));
+      await expect.poll(shell.said, wait()).toContain(`started the engine on ${ADDRESS}`);
+      await expect.poll(health, wait()).toBe(200);
+      const kind: OutputKind = { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } };
+      expect(await send(ADDRESS, { SetOutput: { output: 16, kind, universes: { first: 1, count: 1 }, rate: "30" } })).toBe(
+        "Accepted",
+      );
+      expect(await send(ADDRESS, { SetChannel: { channel: { universe: 1, address: 1 }, value: 77 } })).toBe("Accepted");
+      await expect.poll(() => first, wait()).toBe(77);
+    } finally {
+      await kill(shell.process);
+      other.closeAllConnections();
+      if (other.listening) await new Promise((closed) => other.close(closed));
+      udp.close();
+    }
   });
-  await new Promise<void>((listening) => other.listen(Number(port), host, listening));
-  const shell = startShell();
-  try {
-    await expect.poll(shell.said, wait()).toContain(`the engine on ${ADDRESS} speaks api 0`);
-    expect(shell.said()).toContain("starting nothing");
-    expect(shell.said()).not.toContain("started the engine");
-  } finally {
-    await kill(shell.process);
-    await new Promise((closed) => other.close(closed));
-  }
-});
+}
 
 test("an engine of its own that ends at start: the shell does not say the window talks to it", async () => {
   test.setTimeout(120_000);

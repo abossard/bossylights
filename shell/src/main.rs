@@ -8,7 +8,8 @@
 //! ```text
 //! GET /version --> nothing answers --> start one   (Ours, or Gone if it ends first)
 //!              --> same version    --> adopt it    (Ours)
-//!              --> anything else   --> start nothing, say so (NotOurs)
+//!              --> anything else   --> say so (NotOurs); on this machine ask again every
+//!                                      second, and start one or adopt one once it is gone
 //! ```
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -32,6 +33,8 @@ const ADDRESS: &str = "127.0.0.1:7744";
 const START: Duration = Duration::from_secs(5);
 /// How many universes the engine the desktop app starts has. The headless engine has 4.
 const UNIVERSES: u16 = 16;
+/// How often the shell asks the address again while something else holds it.
+const POLL: Duration = Duration::from_secs(1);
 
 /// What answered on the engine's address.
 #[derive(Debug, PartialEq, Eq)]
@@ -41,6 +44,28 @@ enum Found {
     Same,
     /// Something else: another API version, an engine too old to say, or no engine.
     Other(String),
+}
+
+/// What the shell does about what answered on the engine's address. Table E of plans/398.md.
+#[derive(Debug, PartialEq, Eq)]
+enum Next {
+    Start,
+    Adopt,
+    /// Ask again: what holds the address may go.
+    Wait,
+    /// Something holds an address of another machine: the shell can start nothing there.
+    Nothing,
+}
+
+/// What the shell does about `found` on an address of this machine (`local`) or another. A
+/// calculation.
+fn next(found: &Found, local: bool) -> Next {
+    match found {
+        Found::Nothing => Next::Start,
+        Found::Same => Next::Adopt,
+        Found::Other(_) if local => Next::Wait,
+        Found::Other(_) => Next::Nothing,
+    }
 }
 
 /// The engine this shell found or started. Whichever it is, the window closing leaves it running.
@@ -246,11 +271,16 @@ fn one_window(address: SocketAddr) -> Option<File> {
 /// they share a name. An address of another machine has its own. A calculation but for
 /// asking the system whether the address is ours.
 fn lock_name(address: SocketAddr) -> String {
-    if std::net::TcpListener::bind((address.ip(), 0)).is_ok() {
+    if this_machine(address) {
         format!("bossylights-local-{}.lock", address.port())
     } else {
         format!("bossylights-{}-{}.lock", address.ip(), address.port())
     }
+}
+
+/// Whether `address` is one of this machine. Asks the system.
+fn this_machine(address: SocketAddr) -> bool {
+    std::net::TcpListener::bind((address.ip(), 0)).is_ok()
 }
 
 /// Which engine the window talks to, if any. A calculation.
@@ -314,24 +344,63 @@ fn shelf(app: &tauri::App) -> Option<PathBuf> {
 
 /// Adopts the engine on `address`, or starts one, or says why it starts nothing.
 fn meet(address: SocketAddr, shelf: Option<&Path>) -> Engine {
-    match found(ask_version(address).as_deref()) {
-        Found::Same => {
-            eprintln!(
-                "bossylights: adopted the engine on {address} (api {})",
-                wire::API_VERSION
-            );
-            Engine::Ours
-        }
-        Found::Other(answer) => {
-            eprintln!(
-                "bossylights: the engine on {address} speaks api {answer}, this app {}: starting nothing",
-                wire::API_VERSION
-            );
+    let found = found(ask_version(address).as_deref());
+    let next = next(&found, this_machine(address));
+    if let Found::Other(answer) = &found {
+        let then = if next == Next::Wait {
+            "starting one once it is gone"
+        } else {
+            "starting nothing"
+        };
+        eprintln!(
+            "bossylights: the engine on {address} speaks api {answer}, this app {}: {then}",
+            wire::API_VERSION
+        );
+    }
+    match next {
+        Next::Start => start_ours(address, shelf),
+        Next::Adopt => adopted(address),
+        Next::Wait => {
+            let shelf = shelf.map(Path::to_path_buf);
+            thread::spawn(move || watch(address, shelf.as_deref()));
             Engine::NotOurs
         }
-        Found::Nothing => start_engine(&engine_args(address, shelf))
-            .map_or(Engine::Gone, |child| answered(address, child)),
+        Next::Nothing => Engine::NotOurs,
     }
+}
+
+/// Asks `address` every [`POLL`] until what holds it is gone, then starts an engine there or
+/// adopts the one someone else started. The window, asking too, connects by itself.
+fn watch(address: SocketAddr, shelf: Option<&Path>) {
+    loop {
+        thread::sleep(POLL);
+        match next(&found(ask_version(address).as_deref()), true) {
+            Next::Start => {
+                start_ours(address, shelf);
+                return;
+            }
+            Next::Adopt => {
+                adopted(address);
+                return;
+            }
+            Next::Wait | Next::Nothing => {}
+        }
+    }
+}
+
+/// Starts an engine on `address` and waits until it answers or ends.
+fn start_ours(address: SocketAddr, shelf: Option<&Path>) -> Engine {
+    start_engine(&engine_args(address, shelf))
+        .map_or(Engine::Gone, |child| answered(address, child))
+}
+
+/// Says the shell adopted the engine on `address`.
+fn adopted(address: SocketAddr) -> Engine {
+    eprintln!(
+        "bossylights: adopted the engine on {address} (api {})",
+        wire::API_VERSION
+    );
+    Engine::Ours
 }
 
 /// Waits until the engine this shell started answers on `address`, or ends. One that ends
@@ -443,6 +512,26 @@ mod tests {
         for (shelf, expected) in cases {
             let args = engine_args("127.0.0.1:7744".parse().unwrap(), shelf.map(Path::new));
             assert_eq!(args, expected, "{shelf:?}");
+        }
+    }
+
+    #[test]
+    fn what_the_shell_does_about_what_answered() {
+        // (found, on this machine, next). Table E of plans/398.md.
+        let other = || Found::Other("11".to_owned());
+        let stranger = || Found::Other("unknown (HTTP/1.1 404 Not Found)".to_owned());
+        let cases = [
+            (Found::Nothing, true, Next::Start),  // E3
+            (Found::Nothing, false, Next::Start), // as today: an engine that cannot listen ends
+            (Found::Same, true, Next::Adopt),     // E5
+            (Found::Same, false, Next::Adopt),
+            (other(), true, Next::Wait),        // E1
+            (stranger(), true, Next::Wait),     // E2
+            (other(), false, Next::Nothing),    // E6
+            (stranger(), false, Next::Nothing), // E6
+        ];
+        for (found, local, expected) in cases {
+            assert_eq!(next(&found, local), expected, "{found:?} local {local}");
         }
     }
 
