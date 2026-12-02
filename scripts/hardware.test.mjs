@@ -1,11 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  NAME,
   SET_OUTPUT,
   adapterReport,
+  broken,
+  dimmed,
   dmxOutStep,
+  frameStep,
+  holds,
+  leftOver,
+  leftOverReply,
+  libraryStep,
+  lightPlan,
+  lightStep,
   noEngine,
   notEmpty,
+  notFound,
   notRunning,
   outputPlan,
   setReply,
@@ -183,3 +194,197 @@ for (const [status, name] of stoppedCases) {
       }));
   }
 }
+
+// --- hardware:light ---
+
+test("a check finds the fixture an earlier run left by its name", () => {
+  assert.equal(leftOver([patched(3, 1, 1, 3), { ...patched(7, 1, 20, 3), name: NAME }]), 7);
+  assert.equal(leftOver([patched(3, 1, 1, 3)]), null);
+});
+
+// [reply to the Unpatch of fixture 7, left by an earlier run; why the check stops]
+const leftOverCases = [
+  ["Accepted", null],
+  ["Closed", "The engine is gone"],
+  [{ Refused: { reason: "NotPatched" } }, 'The engine refused to remove fixture 7: "NotPatched"'],
+];
+for (const [reply, why] of leftOverCases) {
+  test(`left over, Unpatch answered ${JSON.stringify(reply)}`, () => assert.equal(leftOverReply(7, reply), why));
+}
+
+const match = (maker, model) => ({ maker, model, kind: "Other", modes: [] });
+// [row, matches of Search, text]
+const notFoundCases = [
+  ["no match", [], 'No fixture "Generic" "RGB Par" in the library.'],
+  ["two matches", [match("Generic", "Generic RGB"), match("Generic", "Generic RGBW")],
+    'No fixture "Generic" "RGB Par" in the library.\nBest matches:\n  --maker "Generic" --model "Generic RGB"\n  --maker "Generic" --model "Generic RGBW"'],
+  ["seven matches: the best five", Array.from({ length: 7 }, (_, i) => match("M", `P${i}`)),
+    ['No fixture "Generic" "RGB Par" in the library.', "Best matches:", ...[0, 1, 2, 3, 4].map((i) => `  --maker "M" --model "P${i}"`)].join("\n")],
+];
+for (const [row, matches, text] of notFoundCases) {
+  test(`not found: ${row}`, () => assert.equal(notFound("Generic", "RGB Par", matches), text));
+}
+
+// [row, state of the picture, why the light cannot answer]
+const dimmedCases = [
+  ["Blackout off, Master full", { blackout: false, master: 255 }, null],
+  ["Blackout on", { blackout: true, master: 255 }, /^Blackout is on/],
+  ["Master 128", { blackout: false, master: 128 }, /^Master is at 128/],
+  ["Master 0, Blackout on", { blackout: true, master: 0 }, /^Blackout is on/],
+];
+for (const [row, state, why] of dimmedCases) {
+  test(`light at start: ${row}`, () => {
+    const got = dimmed(state);
+    if (why) assert.match(got, why);
+    else assert.equal(got, null);
+  });
+}
+
+// [library of the picture, step]
+const libraryCases = [
+  ["Reading", "wait"],
+  [{ Read: { read: 1782, failed: 3 } }, "ok"],
+  ["NoFolder", { refusal: "The engine has no fixture library" }],
+  ["CannotOpen", { refusal: "The engine has no fixture library" }],
+];
+for (const [library, step] of libraryCases) {
+  test(`library ${JSON.stringify(library)}`, () => assert.deepEqual(libraryStep(library), step));
+}
+
+// The functions of each mode as the engine's `Fixture` reply gives them (its roles, from the QLC+ files named).
+const reply = (maker, model, modes) => ({
+  maker,
+  model,
+  modes: Object.entries(modes).map(([name, functions]) => ({ name, channels: functions.map((f) => ({ name: "", function: f })) })),
+});
+const fr50z = reply("American DJ", "Encore FR50z", {
+  "1-Channel": ["Dimmer"],
+  "2-Channel": ["Dimmer", "Shutter"],
+  "2-2-Channel": ["Dimmer", "Dimmer"],
+});
+const genericRgb = reply("Generic", "Generic RGB", { RGB: ["Red", "Green", "Blue"], "Dimmer RGB": ["Dimmer", "Red", "Green", "Blue"] });
+const af150 = reply("Stairville", "AF-150", { "1ch": [{ Other: { name: "Intensity" } }] });
+const zf1500 = reply("Stairville", "ZF-1500", { Normal: ["Shutter", { Other: { name: "IntensityDimmer" } }, "Speed", "Speed"] });
+const uvCannon = reply("American DJ", "UV COB Cannon", { "1 Channel": ["Uv"] });
+const rgbaw = reply("Maker", "Par", { "6ch": ["Dimmer", "Red", "Green", "Blue", "Amber", "White"] });
+const mover = reply("Maker", "Spot", { "8ch": ["Pan", "Tilt", "Dimmer", "Shutter", "ColorWheel", "Gobo", "Speed", "Control"] });
+const cmy = reply("Maker", "Wash", { "4ch": ["Cyan", "Magenta", "Yellow", "Dimmer"] });
+// [row, reply, mode, plan]
+const planCases = [
+  ["dimmer only", fr50z, "1-Channel", { colour: false }],
+  ["shutter closed at 0", fr50z, "2-Channel", { colour: false }],
+  ["16-bit dimmer", fr50z, "2-2-Channel", { colour: false }],
+  ["RGB only", genericRgb, "RGB", { colour: true }],
+  ["dimmer and RGB", genericRgb, "Dimmer RGB", { colour: true }],
+  ["RGBAW with a dimmer", rgbaw, "6ch", { colour: true }],
+  ["CMY and a dimmer", cmy, "4ch", { colour: true }],
+  ["a mover: the dimmer only", mover, "8ch", { colour: false }],
+  ["fog in the Intensity group", af150, "1ch", { refusal: "Nothing to light: the mode has no intensity and no colour channel" }],
+  ["fog dimmer preset", zf1500, "Normal", { refusal: "Nothing to light: the mode has no intensity and no colour channel" }],
+  ["UV only: no colour the rig writes", uvCannon, "1 Channel", { refusal: "Nothing to light: the mode has no intensity and no colour channel" }],
+  ["no such mode", genericRgb, "RGBW", { refusal: 'Generic Generic RGB has no mode "RGBW". Its modes: "RGB", "Dimmer RGB"' }],
+];
+for (const [row, fixture, mode, plan] of planCases) {
+  test(`light plan: ${row}`, () => assert.deepEqual(lightPlan(fixture, mode), plan));
+}
+
+const fixtureTarget = { Fixture: { fixture: 4 } };
+test("holds: intensity only", () =>
+  assert.deepEqual(holds(4, { colour: false }), [{ SetIntensity: { target: fixtureTarget, intensity: 65535 } }]));
+test("holds: intensity, then white", () =>
+  assert.deepEqual(holds(4, { colour: true }), [
+    { SetIntensity: { target: fixtureTarget, intensity: 65535 } },
+    { SetColour: { target: fixtureTarget, red: 65535, green: 65535, blue: 65535 } },
+  ]));
+
+// Fixture 4 has lights 9 to 12. [row, seen, accepted now, held lights, step]
+const picture = (accepted, lights) => ({
+  state: { outputs: [{ status: "Running", counters: counters(accepted, 0, 0) }] },
+  patch: [{ ...patched(4, 1, 1, 12), first: 9, lights: 4 }],
+  lights,
+});
+const frameCases = [
+  ["nothing held yet", null, 100, [], { seen: null, given: false }],
+  ["another fixture's light", null, 100, [{ light: 8, intensity: 65535, colour: null }], { seen: null, given: false }],
+  ["a light past the fixture", null, 100, [{ light: 13, intensity: 65535, colour: null }], { seen: null, given: false }],
+  ["a light let go", null, 100, [{ light: 9, intensity: null, colour: null }], { seen: null, given: false }],
+  ["the first light holds", null, 100, [{ light: 9, intensity: 65535, colour: null }], { seen: 100, given: false }],
+  ["the last light holds a colour", null, 100, [{ light: 12, intensity: null, colour: { red: 1, green: 1, blue: 1 } }], { seen: 100, given: false }],
+  ["seen, no frame since", 100, 100, [], { seen: 100, given: false }],
+  ["seen, a frame since", 100, 101, [], { seen: 100, given: true }],
+];
+for (const [row, seen, accepted, lights, step] of frameCases) {
+  test(`frame: ${row}`, () => assert.deepEqual(frameStep(seen, picture(accepted, lights), 4), step));
+}
+
+// [row, output 1, blackout, master, why]
+const brokenCases = [
+  ["all well", { status: "Running" }, false, 255, null],
+  ["lost", { status: { Reconnecting: { failures: 2 } } }, false, 255, "Output 1 is Reconnecting (2 failed sends) now"],
+  ["removed", null, false, 255, "Output 1 is removed now"],
+  ["Blackout", { status: "Running" }, true, 255, "Blackout went on: the light cannot answer"],
+  ["Master", { status: "Running" }, false, 128, "Master went to 128: the light cannot answer at full"],
+];
+for (const [row, output, blackout, master, why] of brokenCases) {
+  test(`light on: ${row}`, () => assert.equal(broken({ state: { outputs: [output], blackout, master } }), why));
+}
+
+// The machine of hardware:light (plans/505.md, part 2): every state against every event. A cell not in `rows`
+// leaves the state as it is, with no effect.
+const plan = { colour: true };
+const at = (name, fixture = 4, code = 0) => ({ name, fixture, code, plan });
+const EVENTS = {
+  patched: { type: "patched", fixture: 4 },
+  "patch refused": { type: "refused", to: "patch", reason: { Overlaps: { fixture: 2 } } },
+  "hold Grabbed": { type: "taken", to: "hold" },
+  "hold refused": { type: "refused", to: "hold", reason: "NoSuchLight" },
+  "unpatch Accepted": { type: "taken", to: "unpatch" },
+  "unpatch refused": { type: "refused", to: "unpatch", reason: "NotPatched" },
+  given: { type: "given" },
+  elapsed: { type: "elapsed" },
+  guard: { type: "guard" },
+  interrupt: { type: "interrupt" },
+  broken: { type: "broken", why: "Blackout went on: the light cannot answer" },
+  closed: { type: "closed" },
+};
+const unpatchIt = { send: { Unpatch: { fixture: 4 } }, as: "unpatch" };
+const [setIntensity, setColour] = holds(4, plan);
+// [state, event, next state, effects]
+const rows = [
+  [at("patching", null), "patched", at("lighting"), [{ send: setIntensity, as: "hold" }, { send: setColour, as: "hold" }, { watch: "frame" }]],
+  [at("patching", null), "patch refused", at("end", null, 1), [{ say: 'The engine refused the patch: {"Overlaps":{"fixture":2}}' }]],
+  [at("patching", null), "interrupt", at("stopping", null), []],
+  [at("patching", null), "closed", at("end", null, 1), [{ say: "The engine is gone." }]],
+  [at("stopping", null), "patched", at("unpatching", 4, 1), [unpatchIt]],
+  [at("stopping", null), "patch refused", at("end", null, 1), [{ say: 'The engine refused the patch: {"Overlaps":{"fixture":2}}' }]],
+  [at("stopping", null), "interrupt", at("stopping", null), []],
+  [at("stopping", null), "closed", at("end", null, 1), [{ say: "The engine is gone." }]],
+  [at("lighting"), "hold refused", at("unpatching", 4, 1), [{ say: "The engine refused the hold: NoSuchLight" }, unpatchIt]],
+  [at("lighting"), "given", at("on"), [{ say: "The light is on." }, { timer: "seconds" }, { watch: "light" }]],
+  [at("lighting"), "guard", at("unpatching", 4, 1), [{ say: "The adapter accepts no frame" }, unpatchIt]],
+  [at("lighting"), "interrupt", at("unpatching", 4, 1), [unpatchIt]],
+  [at("lighting"), "broken", at("unpatching", 4, 1), [{ say: "Blackout went on: the light cannot answer" }, unpatchIt]],
+  [at("lighting"), "closed", at("end", 4, 1), [{ say: "The engine is gone. Fixture 4 can stay patched and lit" }]],
+  [at("on"), "hold refused", at("unpatching", 4, 1), [{ say: "The engine refused the hold: NoSuchLight" }, unpatchIt]],
+  [at("on"), "elapsed", at("unpatching"), [unpatchIt]],
+  [at("on"), "interrupt", at("unpatching"), [unpatchIt]],
+  [at("on"), "broken", at("unpatching", 4, 1), [{ say: "Blackout went on: the light cannot answer" }, unpatchIt]],
+  [at("on"), "closed", at("end", 4, 1), [{ say: "The engine is gone. Fixture 4 can stay patched and lit" }]],
+  [at("unpatching"), "unpatch Accepted", at("end"), [{ say: "The light is dark again. Did it go on, then dark?" }]],
+  [at("unpatching", 4, 1), "unpatch Accepted", at("end", 4, 1), [{ say: "The light is dark again." }]],
+  [at("unpatching"), "unpatch refused", at("end", 4, 1), [{ say: "Fixture 4 stays patched: NotPatched" }]],
+  [at("unpatching"), "closed", at("end", 4, 1), [{ say: "The engine is gone. Fixture 4 can stay patched and lit" }]],
+  [at("unpatching", 4, 1), "unpatch refused", at("end", 4, 1), [{ say: "Fixture 4 stays patched: NotPatched" }]],
+  [at("unpatching", 4, 1), "closed", at("end", 4, 1), [{ say: "The engine is gone. Fixture 4 can stay patched and lit" }]],
+];
+const STATES = [at("patching", null), at("stopping", null), at("lighting"), at("on"), at("unpatching"), at("unpatching", 4, 1), at("end")];
+for (const state of STATES) {
+  for (const [name, event] of Object.entries(EVENTS)) {
+    const row = rows.find(([from, on]) => on === name && JSON.stringify(from) === JSON.stringify(state));
+    const [next, effects] = row ? [row[2], row[3]] : [state, []];
+    test(`light machine: ${state.name} (code ${state.code}) x ${name}`, () =>
+      assert.deepEqual(lightStep(state, event), { state: next, effects }));
+  }
+}
+test("light machine: every row is a cell of the matrix", () =>
+  assert.ok(rows.every(([from]) => STATES.some((state) => JSON.stringify(state) === JSON.stringify(from)))));

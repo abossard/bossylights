@@ -8,6 +8,7 @@
     "up": "node scripts/up-run.mjs",
     "hardware:adapter": "node scripts/hardware-run.mjs adapter",
     "hardware:dmx-out": "node scripts/hardware-run.mjs dmx-out",
+    "hardware:light": "node scripts/hardware-run.mjs light",
     "engine": "cargo run -p engine-server",
     "ui": "vite ui",
     "catalog": "vite ui/src/catalog --open",
