@@ -172,16 +172,17 @@ test.afterEach(async () => {
 
 test("save trouble and recovery follow the running show in both windows", async ({ page, context }) => {
   const folder = await mkdtemp(join(tmpdir(), "bossylights-save-"));
-  const newer = join(folder, "Newer.bossylights");
-  const protectedBytes = '{"version":999}';
-  await writeFile(newer, protectedBytes);
+  const broken = join(folder, "Broken.bossylights");
+  // `looks` is missing when the reader meets `}`, at column 2.
+  const protectedBytes = "{}";
+  await writeFile(broken, protectedBytes);
   const original = join(folder, "First.bossylights");
   const copy = join(folder, "Second.bossylights");
   const udp = createSocket("udp4");
   let levels: number[] = [];
   udp.on("message", (packet) => { levels = [...packet.subarray(10, 13)]; }); // RGB strip after the DDP header.
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
-  const engine = spawn(programs["bossylights-engine"], ["--listen", ADDRESS, "--show", newer]);
+  const engine = spawn(programs["bossylights-engine"], ["--listen", ADDRESS, "--show", broken]);
   started.add(engine);
   try {
     await until("the show engine listens", health, (status) => status === 200);
@@ -193,7 +194,7 @@ test("save trouble and recovery follow the running show in both windows", async 
     const saveAs = show.getByRole("button", { name: "Save as…" });
     const path = show.getByRole("textbox", { name: "New file on the engine" });
     const saveHere = show.getByRole("button", { name: "Save here" });
-    const leftAlone = "This show uses a newer file format (version 999). Changes are unsaved.";
+    const leftAlone = "The show file has an error at line 1, column 2. Changes are unsaved.";
     await expect(show.getByRole("status")).toHaveText(leftAlone);
     await expect(show.getByRole("button", { name: "Retry save" })).toHaveCount(0);
 
@@ -209,12 +210,12 @@ test("save trouble and recovery follow the running show in both windows", async 
     };
     // A refusal keeps both the form and the running show. Escape returns to the same warning.
     await saveAs.click();
-    await path.fill(newer);
+    await path.fill(broken);
     await saveHere.click();
     await expect(show.getByRole("alert")).toHaveText("A file already exists there. Choose a new name.");
-    await expect(path).toHaveValue(newer);
+    await expect(path).toHaveValue(broken);
     await expect(observer.getByRole("status")).toHaveText(leftAlone);
-    expect(await readFile(newer, "utf8")).toBe(protectedBytes);
+    expect(await readFile(broken, "utf8")).toBe(protectedBytes);
     await drive(39);
     await path.press("Escape");
     await expect(path).toHaveCount(0);
@@ -259,7 +260,7 @@ test("save trouble and recovery follow the running show in both windows", async 
       await expect(window.getByRole("button")).toHaveCount(0);
       await expect(window.getByRole("textbox")).toHaveCount(0);
     }
-    expect(await readFile(newer, "utf8")).toBe(protectedBytes);
+    expect(await readFile(broken, "utf8")).toBe(protectedBytes);
   } finally {
     await kill(engine);
     udp.close();
