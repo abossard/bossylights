@@ -179,7 +179,7 @@ export const STATE_LOOKS: Record<string, Record<string, Sample>> = {
   "top.indicator.recording": { armed: { on: true, colour: "plain", sub: "Armed", at: "on", song: false }, on: { on: true, variant: "on", song: true } },
   // Its lanes and decks, by `NOW`.
   "top.now-strip": {
-    "something runs": { on: true, variant: "" },
+    "something runs": { on: true, variant: "something" },
     "nothing runs": { on: false, variant: "nothing" },
     "a song plays": { on: true, variant: "song" },
     "the autopilot plays": { on: true, variant: "autopilot" },
@@ -231,7 +231,7 @@ export const SITUATION_STATE: Record<string, Partial<Record<SituationId, string>
   "console.autopilot.on": { "live-on": "on", lock: "on", recording: "on", autopilot: "on" },
   "top.trouble": { "no-engine": "no engine", empty: "no lights", "output-lost": "output lost" },
   "top.learn": { learn: "pick" },
-  "top.now-strip": { empty: "nothing runs", song: "a song plays", recording: "a song plays", autopilot: "the autopilot plays", "no-song": "no song plays" },
+  "top.now-strip": { holding: "something runs", empty: "nothing runs", song: "a song plays", recording: "a song plays", autopilot: "the autopilot plays" },
   "console.running.release-all": { holding: "something held" },
   "console.pad": { holding: "running by hand", autopilot: "run by the autopilot", song: "run by the show" },
   "console.xy": { holding: "held" },
@@ -257,14 +257,15 @@ export interface Now {
 const STOPPED: Deck = { state: "Stopped", song: "" };
 const CUED: Deck = { state: "Cued", song: "Sunrise, Mira" };
 
-/** The usual state has no song: no deck plays and the Show lane is empty. Every other is the usual plus one fact. */
-const USUAL_NOW: Now = { manual: "Warm wash", show: "", autopilot: "", decks: [STOPPED, CUED] };
+/** The usual state runs nothing: nothing held, no song, autopilot off. Every other is the usual plus one fact. */
+const USUAL_NOW: Now = { manual: "", show: "", autopilot: "", decks: [STOPPED, STOPPED] };
 
 /** The Now strip by the variant of its look. */
 export const NOW: Record<string, Now> = {
   "": USUAL_NOW,
-  nothing: { manual: "", show: "", autopilot: "", decks: [STOPPED, STOPPED] },
+  something: { ...USUAL_NOW, manual: "Warm wash" },
+  nothing: USUAL_NOW,
   song: { ...USUAL_NOW, show: "Drop", decks: [{ state: "Playing", song: "Night drive, Kaito" }, CUED] },
   autopilot: { ...USUAL_NOW, autopilot: "Slow sweep" },
-  "no song": { ...USUAL_NOW, decks: [STOPPED, STOPPED] },
+  "no song": { ...USUAL_NOW, decks: [STOPPED, CUED] },
 };

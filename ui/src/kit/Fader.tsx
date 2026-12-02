@@ -107,6 +107,7 @@ export function Fader(props: FaderProps) {
         // Off, it keeps the focus: the keyboard hears why.
         tabindex={0}
         aria-label={props.label}
+        aria-orientation="vertical"
         aria-describedby={props.off === undefined ? undefined : reason}
         aria-valuemin={0}
         aria-valuemax={props.most}
