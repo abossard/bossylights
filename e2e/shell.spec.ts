@@ -1,6 +1,6 @@
 // The real shell and engine processes: the engine outlives the window (#107).
 // Its own free port, so it never meets the engine of `npm run dev`, the other tests or another run.
-import { expect, test } from "@playwright/test";
+import { expect as base, test } from "@playwright/test";
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { createSocket } from "node:dgram";
 import { mkdtempSync } from "node:fs";
@@ -11,22 +11,81 @@ import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Command, Library, OutputKind } from "../ui/src/engine-api.ts";
 import { cargoBuild } from "../scripts/cargo-build.mjs";
-import { query, request, send } from "./api";
+import * as api from "./api";
 import { NOWHERE, SHELL_ENGINE } from "./ports";
 
 const ADDRESS = SHELL_ENGINE;
 /** Where cargo put the shell and the engine: filled before the tests. */
 let programs: Record<string, string> = {};
-/** How long one wait may take. */
-const WAIT_MS = 30_000;
-/** The waits the running test, or its `afterEach`, has started, added up. */
-let waited = 0;
 
-/** One wait: its own limit, and what it waits for when `message` is given. It counts towards its test's limit (#334). */
-function wait(message?: string) {
-  waited += WAIT_MS;
-  return { timeout: WAIT_MS, message };
+/** How long one test may wait for its events, all waits together: far past any run on a busy machine (plans/469.md). No wait has a limit of its own. */
+const HANG_MS = 600_000;
+/** How long `afterEach` may take to stop what the test left. */
+const TEARDOWN_MS = 120_000;
+// #334: a hang ends at the named deadline, before the test's limit. The limit has room for `afterEach` too.
+test.describe.configure({ timeout: HANG_MS + TEARDOWN_MS + 60_000 });
+/** A locator expect ends on its event; a text that never comes ends at the test's limit, which names the locator. */
+const expect = base.configure({ timeout: HANG_MS });
+
+/** When the running test, or its `afterEach`, hangs, and how the failure says so. */
+let deadline = { at: 0, hang: "a hang" };
+
+/** Rejects with a named hang at the deadline; `stop` ends it. Every wait races it, so none outlives the deadline. */
+function hangAt(what: string, last: () => string) {
+  let stop = () => {};
+  const hang = new Promise<never>((_, failed) => {
+    const left = Math.max(0, deadline.at - Date.now()); // guard
+    const timer = setTimeout(() => failed(new Error(`${deadline.hang}: ${what}; last: ${last()}`)), left);
+    stop = () => clearTimeout(timer);
+  });
+  return { hang, stop };
 }
+
+/** `answer`, or a named hang at the deadline. */
+async function inTime<T>(what: string, answer: Promise<T>): Promise<T> {
+  const { hang, stop } = hangAt(what, () => "no answer");
+  try {
+    return await Promise.race([answer, hang]);
+  } finally {
+    stop();
+  }
+}
+
+/** Asks `probe` until its value is `ready`, and gives that value: the caller's expect compares it once. A probe that throws is
+ * asked again. With `engine`, a wait for an engine the test has seen: it fails at once when the engine process ended. */
+async function until<T>(what: string, probe: () => T | Promise<T>, ready: (value: T) => boolean, { engine = false } = {}): Promise<T> {
+  let last = "nothing yet";
+  const { hang, stop } = hangAt(what, () => last);
+  try {
+    for (;;) {
+      const asked = Promise.resolve().then(probe).then((value) => ({ value }), (error: Error) => ({ error }));
+      const answer = await Promise.race([asked, hang]);
+      if ("value" in answer && ready(answer.value)) return answer.value;
+      last = "value" in answer ? JSON.stringify(answer.value) : `an error: ${answer.error.message}`;
+      let over = false;
+      if (engine) {
+        try {
+          over = gone();
+        } catch (error) {
+          last += `; ${(error as Error).message}`; // not known: the next poll asks again
+        }
+      }
+      if (over) throw new Error(`the engine ended: ${what}; last: ${last}`);
+      await Promise.race([new Promise((later) => setTimeout(later, 200)), hang]); // poll
+    }
+  } finally {
+    stop();
+  }
+}
+
+/** The text of a shell, once it holds `line`. */
+const said = (shell: Shell, line: string, engine = false) =>
+  until(`the shell says "${line}"`, shell.said, (text) => text.includes(line), { engine });
+
+/** The engine API, each answer raced against the deadline: a frozen engine is named. */
+const request = (address: string, message: Parameters<typeof api.request>[1]) => inTime(`the engine's answer to ${JSON.stringify(message)}`, api.request(address, message));
+const send = (address: string, command: Command) => inTime(`the engine's answer to ${JSON.stringify(command)}`, api.send(address, command));
+const query = (address: string) => inTime("the engine's answer to a Query", api.query(address));
 
 interface Shell {
   process: ChildProcess;
@@ -68,44 +127,27 @@ async function kill(child: ChildProcess) {
 
 /** No engine process for this address is left. The engine answers no more before it ends, and keeps the port's lock until it has: a new engine started too early is refused. */
 const gone = () => {
-  try {
-    execFileSync("pgrep", ["-f", `bossylights-engine --listen ${ADDRESS}`], { stdio: "ignore" });
-    return false;
-  } catch {
-    return true; // pgrep exits 1 when it finds none
-  }
+  const pgrep = spawnSync("pgrep", ["-f", `bossylights-engine --listen ${ADDRESS}`], { stdio: "ignore" });
+  if (pgrep.status === 0) return false;
+  if (pgrep.status === 1) return true; // pgrep exits 1 when it finds none
+  throw new Error(`pgrep could not look for the engine: ${pgrep.error?.message ?? `it ended with ${pgrep.signal ?? pgrep.status}`}`);
 };
 
 const health = () =>
-  fetch(`http://${ADDRESS}/health`).then(
-    (response) => response.status,
-    () => "nobody",
+  inTime(
+    "health",
+    fetch(`http://${ADDRESS}/health`).then(
+      (response) => response.status,
+      () => "nobody",
+    ),
   );
 
-/** How long the engine may read the shelf before the test calls it a hang: far past any read on a busy machine (37 s seen at load 240, #468). */
-const HANG_MS = 600_000;
-
-/** The library once the engine is past `Reading`. No cap of its own: a slow read is no failure (#468). It fails at once when
- * the engine process is gone, and names a hang after `HANG_MS`, also when a query never comes back. */
-async function libraryRead(): Promise<Library> {
-  waited += HANG_MS;
-  let last = "nothing";
-  let hung = (_: Error) => {};
-  const hang = new Promise<never>((_, failed) => (hung = failed));
-  const guard = setTimeout(() => hung(new Error(`the engine never finished reading the shelf: a hang; Query said library ${last}`)), HANG_MS);
-  try {
-    for (;;) {
-      const library = await Promise.race([query(ADDRESS).then((picture) => picture.library, () => undefined), hang]);
-      // No answer from a process that is still there: it is still starting.
-      if (library === undefined && gone()) throw new Error("the engine ended while reading the shelf");
-      if (library !== undefined && library !== "Reading") return library;
-      if (library !== undefined) last = JSON.stringify(library);
-      await Promise.race([new Promise((later) => setTimeout(later, 200)), hang]);
-    }
-  } finally {
-    clearTimeout(guard);
-  }
-}
+/** The library once the engine is past `Reading`: a slow read is no failure (#468). A query that has no answer while the
+ * process is still there: the engine is still starting. */
+const libraryRead = (): Promise<Library> =>
+  until("the engine reads the shelf", () => api.query(ADDRESS).then((picture) => picture.library), (library) => library !== "Reading", {
+    engine: true,
+  });
 
 test.beforeAll(() => {
   test.setTimeout(600_000); // the first run compiles the shell
@@ -113,29 +155,22 @@ test.beforeAll(() => {
 });
 
 test.beforeEach(() => {
-  waited = 0;
+  deadline = { at: Date.now() + HANG_MS, hang: "a hang" };
 });
 
-// However the test ended: no window, no engine on the test port and no data folder are left.
-// #334: a slow start ends at a named wait, never at the test's own limit. So the test's waits added up, and those of
-// `afterEach`, fit in the test's limit (`afterEach` runs in a slot of its own, at least as long).
+// However the test ended, also at its deadline: no window, no engine on the test port and no data folder are left.
 test.afterEach(async () => {
-  const inTest = waited;
-  waited = 0;
+  deadline = { at: Date.now() + TEARDOWN_MS, hang: "a hang in teardown" };
   for (const child of started) await kill(child);
   started.clear();
   if ((await health()) === 200) expect(await request(ADDRESS, "Stop")).toBe("Stopping");
-  await expect.poll(health, wait()).toBe("nobody");
-  await expect.poll(gone, wait()).toBe(true);
+  await until("the engine stops listening", health, (status) => status === "nobody");
+  await until("the engine process ends", gone, (ended) => ended);
   for (const folder of folders) await rm(folder, { recursive: true, force: true });
   folders.clear();
-  const limit = test.info().timeout;
-  expect(inTest, "the test's waits added up fit in its own limit").toBeLessThanOrEqual(limit);
-  expect(waited, "afterEach's waits added up fit in the test's limit").toBeLessThanOrEqual(limit);
 });
 
 test("save trouble and recovery follow the running show in both windows", async ({ page, context }) => {
-  test.setTimeout(90_000); // Includes both process-cleanup waits in afterEach.
   const folder = await mkdtemp(join(tmpdir(), "bossylights-save-"));
   const newer = join(folder, "Newer.bossylights");
   const protectedBytes = '{"version":999}';
@@ -149,7 +184,7 @@ test("save trouble and recovery follow the running show in both windows", async 
   const engine = spawn(programs["bossylights-engine"], ["--listen", ADDRESS, "--show", newer]);
   started.add(engine);
   try {
-    await expect.poll(health, wait("the show engine listens")).toBe(200);
+    await until("the show engine listens", health, (status) => status === 200);
     const other = await context.newPage();
     const url = `/?engine=ws://${ADDRESS}/api`;
     await Promise.all([page.goto(url), other.goto(url)]);
@@ -169,7 +204,8 @@ test("save trouble and recovery follow the running show in both windows", async 
     expect(await send(ADDRESS, { SetOutput: { output: 1, kind: output, universes: { first: 1, count: 1 }, rate: "30" } })).toBe("Accepted");
     const drive = async (value: number) => {
       expect(await send(ADDRESS, { SetChannel: { channel: { universe: 1, address: 1 }, value } })).toBe("Accepted");
-      await expect.poll(() => levels).toEqual([value, 0, 0]);
+      await until(`a DDP packet with ${value}`, () => levels, (rgb) => rgb[0] === value, { engine: true });
+      expect(levels).toEqual([value, 0, 0]);
     };
     // A refusal keeps both the form and the running show. Escape returns to the same warning.
     await saveAs.click();
@@ -210,7 +246,7 @@ test("save trouble and recovery follow the running show in both windows", async 
     await expect(observer).toContainText("Autosave on");
     expect(await readFile(copy, "utf8")).toContain("Second strip");
     expect(await patch("Third strip", 7)).toEqual({ Patched: { fixture: 3 } });
-    await expect.poll(() => readFile(copy, "utf8")).toContain("Third strip");
+    await until("the copy keeps the third strip", () => readFile(copy, "utf8"), (text) => text.includes("Third strip"), { engine: true });
     expect(await readFile(original, "utf8")).not.toContain("Second strip");
     await drive(92);
 
@@ -232,16 +268,15 @@ test("save trouble and recovery follow the running show in both windows", async 
 });
 
 test("kill the shell: the engine keeps sending, a new shell adopts it and the frame count goes on", async () => {
-  test.setTimeout(150_000);
   const udp = createSocket("udp4");
   let level = -1;
   udp.on("message", (packet) => (level = packet[10])); // DDP has a ten-byte header.
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const first = startShell();
   try {
-    await expect.poll(first.said, wait()).toContain(`started the engine on ${ADDRESS}`);
-    await expect.poll(first.said, wait()).toContain(`the window talks to the engine on ${ADDRESS}`);
-    await expect.poll(health, wait()).toBe(200);
+    await said(first, `started the engine on ${ADDRESS}`);
+    await said(first, `the window talks to the engine on ${ADDRESS}`);
+    await until("the engine listens", health, (status) => status === 200, { engine: true });
     const kind: OutputKind = { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } };
     const command: Command = { SetOutput: { output: 16, kind, universes: { first: 1, count: 1 }, rate: "30" } };
     expect(await send(ADDRESS, command)).toBe("Accepted");
@@ -250,11 +285,11 @@ test("kill the shell: the engine keeps sending, a new shell adopts it and the fr
     await kill(first.process);
     // Still sending, with no shell: a value set now reaches the wire.
     expect(await send(ADDRESS, { SetChannel: { channel: { universe: 1, address: 1 }, value: 88 } })).toBe("Accepted");
-    await expect.poll(() => level, wait()).toBe(88);
+    await until("a DDP packet with 88", () => level, (value) => value === 88, { engine: true });
     expect(await health()).toBe(200);
 
     const second = startShell();
-    await expect.poll(second.said, wait()).toContain(`adopted the engine on ${ADDRESS}`);
+    await said(second, `adopted the engine on ${ADDRESS}`, true);
     const state = (await query(ADDRESS)).state;
     expect(state.frame).toBeGreaterThan(before);
     expect(state.outputs[15]?.rate).toBe("30"); // the same engine: it still has the output
@@ -264,7 +299,6 @@ test("kill the shell: the engine keeps sending, a new shell adopts it and the fr
 });
 
 test("the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show", async () => {
-  test.setTimeout(HANG_MS + 240_000); // The read, six waits in the test, two in afterEach.
   const udp = createSocket("udp4");
   let bytes: number[] = [];
   udp.on("message", (packet) => (bytes = [...packet.subarray(10, 14)])); // DDP has a ten-byte header.
@@ -278,12 +312,13 @@ test("the engine the shell starts reads the fixtures shipped with the app, has u
     );
     expect(await send(ADDRESS, { SetChannel: { channel: at, value: 200 } })).toBe("Accepted");
     // Red, green, blue of the fixture, then address 4, which nobody patched.
-    await expect.poll(() => bytes, wait()).toEqual([200, 0, 0, 0]);
+    await until("a DDP packet with 200", () => bytes, (rgbw) => rgbw[0] === 200, { engine: true });
+    expect(bytes).toEqual([200, 0, 0, 0]);
   };
   const patched = async () => (await query(ADDRESS)).patch.map(({ name, universe, address }) => ({ name, universe, address }));
   try {
     const first = startShell(ADDRESS, { BOSSYLIGHTS_DATA_DIR: data });
-    await expect.poll(first.said, wait()).toContain(`started the engine on ${ADDRESS}`);
+    await said(first, `started the engine on ${ADDRESS}`);
     // The shelf: fixtures/qlcplus, 1,782 files read, 5 modes refused (its README).
     expect(await libraryRead()).toEqual({ Read: { read: 1782, failed: 5 } });
     // No show-location yet: the engine keeps Show.bossylights beside it (plans/398-slice-3.md, row B1).
@@ -294,12 +329,13 @@ test("the engine the shell starts reads the fixtures shipped with the app, has u
     // The engine finishes its saves when it stops; the shell is gone first, as when the app quits and the engine ends.
     await kill(first.process);
     expect(await request(ADDRESS, "Stop")).toBe("Stopping");
-    await expect.poll(gone, wait()).toBe(true);
+    await until("the stopped engine ends", gone, (ended) => ended);
     expect((await stat(join(data, "Show.bossylights"))).isFile()).toBe(true);
     // The app again, on the same data folder: the patch is back without a Patch.
     const second = startShell(ADDRESS, { BOSSYLIGHTS_DATA_DIR: data });
-    await expect.poll(second.said, wait()).toContain(`started the engine on ${ADDRESS}`);
-    await expect.poll(patched, wait()).toEqual([{ name: "Wash", universe: 5, address: 1 }]);
+    await said(second, `started the engine on ${ADDRESS}`);
+    const back = await until("the patch from the show file", patched, (patch) => patch.length > 0, { engine: true });
+    expect(back).toEqual([{ name: "Wash", universe: 5, address: 1 }]);
     expect((await query(ADDRESS)).show).toBe("Kept");
     bytes = [];
     await lightUp();
@@ -350,33 +386,34 @@ const engines = [
 ] as const;
 for (const [whose, before] of engines) {
   test(`close the window: the engine ${whose} keeps sending its DDP bytes`, async () => {
-    test.setTimeout(210_000);
     const udp = createSocket("udp4");
     let level = -1;
     udp.on("message", (packet) => (level = packet[10])); // DDP (3waylabs): a 10 byte header, then channel 1 of universe 1.
     await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
     if (before) started.add(spawn(programs["bossylights-engine"], ["--listen", ADDRESS], { stdio: "ignore", detached: true }));
-    if (before) await expect.poll(health, wait()).toBe(200);
+    if (before) await until("the engine listens", health, (status) => status === 200);
     const window = await closingPage();
     const shell = startShell(ADDRESS, { BOSSYLIGHTS_UI: window.page, BOSSYLIGHTS_WINDOW_SCRIPT: window.script });
     try {
-      await expect.poll(shell.said, wait()).toContain(`${before ? "adopted" : "started"} the engine on ${ADDRESS}`);
-      await expect.poll(health, wait()).toBe(200);
+      await said(shell, `${before ? "adopted" : "started"} the engine on ${ADDRESS}`);
+      await until("the engine listens", health, (status) => status === 200, { engine: true });
       const kind: OutputKind = { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } };
       const output: Command = { SetOutput: { output: 16, kind, universes: { first: 1, count: 1 }, rate: "30" } };
       expect(await send(ADDRESS, output)).toBe("Accepted");
       expect(await send(ADDRESS, { SetChannel: { channel: { universe: 1, address: 1 }, value: 77 } })).toBe("Accepted");
 
       window.close();
-      await expect.poll(window.heard, wait("the window's page asks whether to close")).toBe(true);
-      await expect
-        .poll(() => shell.process.exitCode, wait("the app ends after its last window closed"))
-        .toBe(0);
+      await until("the window's page asks whether to close", window.heard, (heard) => heard, { engine: true });
+      const exit = await until("the app ends after its last window closed", () => shell.process.exitCode, (code) => code !== null, {
+        engine: true,
+      });
+      expect(exit).toBe(0);
       // The close left the level alone, and a value set now still reaches the wire.
       level = -1;
-      await expect.poll(() => level, wait()).toBe(77);
+      await until("a fresh DDP packet with 77", () => level, (value) => value !== -1, { engine: true });
+      expect(level).toBe(77);
       expect(await send(ADDRESS, { SetChannel: { channel: { universe: 1, address: 1 }, value: 78 } })).toBe("Accepted");
-      await expect.poll(() => level, wait()).toBe(78);
+      await until("a DDP packet with 78", () => level, (value) => value === 78, { engine: true });
       expect(await health()).toBe(200);
     } finally {
       await kill(shell.process);
@@ -441,11 +478,10 @@ function windowProcesses(): string {
 
 // The page's text as laid out in the window's web view is read, not its pixels.
 test("the window shows the engine on the test port", async ({ baseURL }) => {
-  test.setTimeout(120_000);
   const window = await windowText();
   const shell = startShell(ADDRESS, { BOSSYLIGHTS_UI: baseURL!, BOSSYLIGHTS_WINDOW_SCRIPT: window.script });
   try {
-    await expect.poll(window.lines, wait()).toContain("connected");
+    await until("the window shows connected", window.lines, (lines) => lines.includes("connected"));
     expect(window.lines()).toContain(`engine on ${ADDRESS}`);
   } catch (cause) {
     throw new Error(
@@ -460,13 +496,13 @@ test("the window shows the engine on the test port", async ({ baseURL }) => {
 });
 
 test("a second shell for the same engine opens no window and stops nothing", async () => {
-  test.setTimeout(120_000);
   const first = startShell();
-  await expect.poll(first.said, wait()).toContain("the window talks to");
-  await expect.poll(health, wait()).toBe(200); // the engine the first shell started is up
+  await said(first, "the window talks to");
+  await until("the engine the first shell started listens", health, (status) => status === 200);
   const second = startShell();
-  await expect.poll(second.said, wait()).toContain("a window for the engine on");
-  await expect.poll(() => second.process.exitCode, wait()).toBe(0);
+  await said(second, "a window for the engine on", true);
+  const exit = await until("the second shell ends", () => second.process.exitCode, (code) => code !== null, { engine: true });
+  expect(exit).toBe(0);
   expect(second.said()).not.toContain("the window talks to");
   expect(await health()).toBe(200);
 });
@@ -478,7 +514,6 @@ const holders = [
 ] as const;
 for (const [holder, answers, says] of holders) {
   test(`${holder} on the port: the shell says so and starts its engine once the port is free`, async () => {
-    test.setTimeout(150_000);
     const udp = createSocket("udp4");
     let first = -1;
     udp.on("message", (packet) => (first = packet[10])); // DDP has a ten-byte header.
@@ -488,20 +523,20 @@ for (const [holder, answers, says] of holders) {
     await new Promise<void>((listening) => other.listen(Number(port), host, listening));
     const shell = startShell();
     try {
-      await expect.poll(shell.said, wait()).toContain(`the engine on ${ADDRESS} ${says}`);
+      await said(shell, `the engine on ${ADDRESS} ${says}`);
       expect(shell.said()).toContain("starting one once it is gone");
       expect(shell.said()).not.toContain("started the engine");
 
       other.closeAllConnections();
       await new Promise((closed) => other.close(closed));
-      await expect.poll(shell.said, wait()).toContain(`started the engine on ${ADDRESS}`);
-      await expect.poll(health, wait()).toBe(200);
+      await said(shell, `started the engine on ${ADDRESS}`);
+      await until("the engine listens", health, (status) => status === 200);
       const kind: OutputKind = { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } };
       expect(await send(ADDRESS, { SetOutput: { output: 16, kind, universes: { first: 1, count: 1 }, rate: "30" } })).toBe(
         "Accepted",
       );
       expect(await send(ADDRESS, { SetChannel: { channel: { universe: 1, address: 1 }, value: 77 } })).toBe("Accepted");
-      await expect.poll(() => first, wait()).toBe(77);
+      await until("a DDP packet with 77", () => first, (value) => value === 77, { engine: true });
     } finally {
       await kill(shell.process);
       other.closeAllConnections();
@@ -512,11 +547,10 @@ for (const [holder, answers, says] of holders) {
 }
 
 test("an engine of its own that ends at start: the shell does not say the window talks to it", async () => {
-  test.setTimeout(120_000);
   // An address of no machine here (TEST-NET-1): nothing answers on it, and the engine cannot listen on it.
   const nowhere = NOWHERE;
   const shell = startShell(nowhere);
-  await expect.poll(shell.said, wait()).toContain(`the window has no engine on ${nowhere}`);
+  await said(shell, `the window has no engine on ${nowhere}`);
   expect(shell.said()).not.toContain("the window talks to");
 });
 
@@ -547,7 +581,6 @@ const starts = [
 ] as const;
 for (const [who, hook, page, mac] of starts) {
   test(`a window ${who}: ${page.visibility}, focus ${page.focus}`, async ({ baseURL }) => {
-    test.setTimeout(120_000); // before the skip: a skipped test's `afterEach` still waits
     // A person's start takes the focus: on the owner's Mac that is what #316 removes, so it runs in CI only.
     test.skip(hook === undefined && !process.env.CI, "it would take the focus from the person at this computer");
     const window = await windowText();
@@ -556,7 +589,8 @@ for (const [who, hook, page, mac] of starts) {
     try {
       // Linux CI runs on a display with no window manager: no window there gets the focus.
       const seen = hook === undefined && process.platform === "linux" ? { visibility: page.visibility } : page;
-      await expect.poll(window.showing, wait()).toMatchObject(seen);
+      const showing = await until("the window shows as asked", window.showing, (shown) => Object.entries(seen).every(([key, value]) => shown[key as keyof typeof shown] === value));
+      expect(showing).toMatchObject(seen);
       if (process.platform === "darwin") expect(macApp(shell.process.pid!)).toEqual(mac);
     } catch (cause) {
       throw new Error(`Shell output:\n${shell.said() || "(none)"}\n${window.status()}`, { cause });
