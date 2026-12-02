@@ -576,7 +576,8 @@ fn the_port_thread_asks_the_widget_its_settings_at_most_twice_before_its_first_m
 }
 
 /// #293, the Ask table's Refused cell: two tries that hear no answer in range close the
-/// port. Not a DMX USB Pro: no label 6 ever reaches it, `take` fails and the cause says why.
+/// port. Not a DMX USB Pro: no label 6 ever reaches it, `take` fails and the cause says why,
+/// and its finder is dropped: the port is never looked for again.
 #[test]
 fn a_widget_that_never_answers_in_range_is_refused_as_not_a_dmx_usb_pro() {
     // (case, the answer to each try)
@@ -588,7 +589,13 @@ fn a_widget_that_never_answers_in_range_is_refused_as_not_a_dmx_usb_pro() {
         ),
     ];
     for (case, answers) in cases {
-        let (find, mut fake) = Fake::silent(true);
+        let (mut fake_find, mut fake) = Fake::silent(true);
+        // Each look is a message; the channel closes when the finder is dropped.
+        let (looked, looks) = mpsc::channel();
+        let find: Find = Box::new(move || {
+            let _ = looked.send(());
+            fake_find()
+        });
         let mut device = DmxUsbPro::open(find).unwrap();
         let mut end = fake.next_end();
         assert_eq!(device.take(&[7; 512]), Outcome::Dropped, "{case}: asking");
@@ -615,6 +622,17 @@ fn a_widget_that_never_answers_in_range_is_refused_as_not_a_dmx_usb_pro() {
             .map_or_else(|e| e.kind() != io::ErrorKind::TimedOut, |_| true);
         assert!(closed, "{case}: the port is still open: {read:?}");
         assert!(rest.is_empty(), "{case}: {rest:?}");
+        assert_eq!(
+            looks.recv_timeout(NEVER),
+            Ok(()),
+            "{case}: the look at open"
+        );
+        assert_eq!(
+            looks.recv_timeout(NEVER), // guard
+            Err(mpsc::RecvTimeoutError::Disconnected),
+            "{case}: the finder was kept"
+        );
+        drop(device);
     }
 }
 
