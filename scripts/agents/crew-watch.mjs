@@ -1,0 +1,168 @@
+// Calculations for `scripts/agents/crew-watch` (#473): facts and memory in, effects and memory out.
+// No processes, no clock: the time comes in as `now` (ms). Rules and their tables: plans/473.md.
+
+export const REVIEW_WAIT_MS = 15 * 60_000;
+export const CONTEXT_LIMIT_PERCENT = 30;
+const WINDOW_TOKENS = 1_000_000;
+const AT_REST = new Set(["idle", "done"]);
+const NAMES_TICKET = /#\d+|wip\/\d+|plans\/\d+/;
+const ASKS = /\b(verify|review|verdict)\b|\bplan #\d+/i;
+const RULE_LINE = /^─{10,}$/;
+// eslint-disable-next-line no-control-regex
+const COLOUR = /\x1b\[[0-9;]*m/g;
+
+export const emptyMemory = () => ({ started: false, woken: {}, waiting: {}, focused: {}, drafts: {}, persons: {}, pending: {}, reported: [], contextReported: [] });
+
+const plain = (line) => line.replace(COLOUR, "").trimEnd();
+const short = (id) => id.slice(0, 8);
+const ms = (ns) => ns / 1e6;
+
+// The text typed in Claude Code's prompt box, white space and line breaks as one space, "" for an empty box,
+// null when the screen shows no box or a grey suggestion (it starts with a colour code).
+export function draftOf(screen) {
+  const lines = (screen ?? "").split("\n");
+  const rules = lines.flatMap((line, i) => (RULE_LINE.test(plain(line)) ? [i] : []));
+  const top = rules.findLast((i) => plain(lines[i + 1] ?? "").startsWith("❯"));
+  if (top === undefined) return null;
+  const end = rules.find((i) => i > top) ?? lines.length;
+  const first = lines[top + 1].replace(/^.*?❯ ?/, "");
+  if (first.startsWith("\x1b[")) return null;
+  return [first, ...lines.slice(top + 2, end)].map(plain).join(" ").replace(/\s+/g, " ").trim();
+}
+
+// Requests to the reviewer panes (names or ids) that name a ticket and ask (verify, review, verdict, plan #N):
+// mail, and prompts in their agent logs (`ask-agent`).
+// Status words that look like an ask: pane names (ux-review-2) and a verify run ("verify green", "run verify").
+const NOT_ASKS = /[\w-]+-review[\w-]*|\brun verify\b|\bverify (green|passed|running)\b/gi;
+const isRequest = (text) => NAMES_TICKET.test(text) && ASKS.test(text.replace(NOT_ASKS, ""));
+
+// A mail answers the receiver when the receiver's last request to the sender (a reviewer) came before it and
+// the sender has not mailed back since: then it is an answer, not a new request.
+const answersAsk = (m, mail) => {
+  const ask = mail.findLast((r) => r.from === m.to && r.to === m.from && r.sent_at < m.sent_at && isRequest(r.text));
+  return !!ask && !mail.some((r) => r.from === m.from && r.to === m.to && r.sent_at > ask.sent_at && r.sent_at < m.sent_at);
+};
+
+// A mail request is answered by mail back from the reviewer, a prompt by the end of a turn in the reviewer's pane.
+// Both are looked for in what is there now, so a request whose own entry has left the ring is answered too.
+export const isAnswered = (request, mail, logs) =>
+  request.key.startsWith("mail:")
+    ? mail.some((r) => r.from === request.pane && r.to === request.fromPane && ms(r.sent_at) > request.at)
+    : (logs[request.pane] ?? []).some((t) => t.kind === "turn_end" && ms(t.at) > request.at);
+
+export function reviewRequests(reviewers, agents, mail, logs) {
+  const panes = new Map(
+    agents
+      .filter((a) => reviewers.some((r) => r === a.name || (r.length >= 8 && a.window_id.startsWith(r))))
+      .map((a) => [a.window_id, a.name]),
+  );
+  const mailed = mail
+    .filter((m) => panes.has(m.to) && isRequest(m.text) && !(panes.has(m.from) && answersAsk(m, mail)))
+    .map((m) => ({
+      key: `mail:${m.id}`,
+      pane: m.to,
+      name: panes.get(m.to),
+      text: m.text,
+      at: ms(m.sent_at),
+      from: m.from_label,
+      fromPane: m.from,
+    }));
+  const asked = [...panes].flatMap(([pane, name]) =>
+    (logs[pane] ?? [])
+      .filter((e) => e.kind === "prompt" && isRequest(e.text))
+      .map((e) => ({ key: `prompt:${pane}:${e.seq}`, pane, name, text: e.text, at: ms(e.at), from: null, fromPane: null })),
+  );
+  return [...mailed, ...asked].map((r) => ({ ...r, answered: isAnswered(r, mail, logs) }));
+}
+
+const contextPercent = (agent) =>
+  agent.context?.percent ?? (agent.context?.tokens ? (agent.context.tokens * 100) / WINDOW_TOKENS : 0);
+
+const wakeLine = (session, agent) =>
+  `You have ${agent.unread} unread tuios message${agent.unread === 1 ? "" : "s"}. ` +
+  `Read them: tuios read-agent-messages -s ${session} -w ${short(agent.window_id)} --unread`;
+
+// One pass. facts: { session, self, lead, planner, reviewers, agents, screens, mail, logs }.
+// Effects: { kind: "queue", pane, text } | { kind: "mail", to, text }. The watch never sends a draft.
+export function tick(memory, facts, now) {
+  const { session, self, lead, planner, screens } = facts;
+  const agents = facts.agents.filter((a) => a.window_id !== self);
+  const effects = [];
+  const woken = {};
+  const waiting = {};
+  const focused = {};
+  const drafts = {};
+  const persons = {};
+
+  for (const a of agents) {
+    const id = a.window_id;
+    const atRest = AT_REST.has(a.state);
+    const typable = atRest && !a.focused;
+    if (a.unread > 0) woken[id] = memory.woken[id] ?? 0;
+    const draft = atRest && a.harness_id === "claude-code" ? draftOf(screens[id]) : null;
+    // Drafts are compared with no white space: a pane of another width breaks the text at other places.
+    const key = draft === null ? null : draft.replace(/ /g, "");
+    // A focus is kept until the box is read at rest once, so a draft typed into a busy pane is the person's too.
+    if (a.focused || (memory.focused[id] && key === null)) focused[id] = true;
+    // A draft seen while its pane has the focus, or had it since the box was last read, is the person's: no report.
+    // It stays the person's through turns and busy scans, until the box shows another text.
+    let person = memory.persons[id];
+    if (key !== null && key !== person) person = undefined;
+    // At the first scan after a start, the watch knows no focus: every draft it sees then is the person's.
+    if (key && (a.focused || memory.focused[id] || !memory.started)) person = key;
+    if (person !== undefined) persons[id] = person;
+    if (key) {
+      const held = memory.drafts[id];
+      const same = held && held.text === key && held.seq === a.completion_seq;
+      if (key === person) continue;
+      if (same && typable && !held.reported) {
+        const text = `crew-watch: a draft waits unsent in ${a.name} (${short(id)}): "${draft.slice(0, 80)}"`;
+        effects.push({ kind: "mail", to: lead, text });
+        drafts[id] = { ...held, reported: true };
+      } else drafts[id] = same ? held : { text: key, seq: a.completion_seq, reported: !!(held?.text === key && held.reported) };
+      continue;
+    }
+    // Only a box read empty takes the wake line: in a box the watch cannot read, the person may have typed.
+    if (!typable || draft !== "" || a.unread <= (woken[id] ?? 0)) continue;
+    // tuios wakes a pane itself once; crew-watch wakes it when the mail is still unread a scan later.
+    if (memory.waiting[id] && !a.queued) {
+      effects.push({ kind: "queue", pane: id, text: wakeLine(session, a) });
+      woken[id] = a.unread;
+    } else waiting[id] = true;
+  }
+
+  const reported = new Set(memory.reported);
+  const live = new Set(agents.map((a) => a.window_id));
+  const pending = Object.fromEntries(Object.entries(memory.pending).filter(([, r]) => live.has(r.pane)));
+  for (const r of reviewRequests(facts.reviewers, agents, facts.mail, facts.logs)) {
+    if (r.answered || reported.has(r.key)) delete pending[r.key];
+    else pending[r.key] = r;
+  }
+  for (const r of Object.values(pending)) {
+    if (isAnswered(r, facts.mail, facts.logs)) {
+      delete pending[r.key];
+      continue;
+    }
+    if (now - r.at < REVIEW_WAIT_MS) continue;
+    const from = r.from ? ` from ${r.from}` : "";
+    const text = `crew-watch: ${r.name} has not answered for ${Math.floor((now - r.at) / 60_000)} min a request${from}: "${r.text.slice(0, 100)}"`;
+    effects.push({ kind: "mail", to: lead, text }, { kind: "mail", to: planner, text });
+    reported.add(r.key);
+    delete pending[r.key];
+  }
+
+  const contextReported = new Set(memory.contextReported);
+  for (const a of agents) {
+    const key = a.agent_session_id || a.window_id;
+    const percent = contextPercent(a);
+    if (percent < CONTEXT_LIMIT_PERCENT || contextReported.has(key)) continue;
+    const text = `crew-watch: ${a.name} (${short(a.window_id)}) is at ${Math.round(percent)}% context. Hand-over is due at ${CONTEXT_LIMIT_PERCENT}%.`;
+    effects.push({ kind: "mail", to: lead, text });
+    contextReported.add(key);
+  }
+
+  return {
+    memory: { started: true, woken, waiting, focused, drafts, persons, pending, reported: [...reported], contextReported: [...contextReported] },
+    effects,
+  };
+}
