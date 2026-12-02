@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { act } from "./catalog/act.ts";
-import { byFunction, linesOf, recipe } from "./catalog/compose.ts";
+import { byFunction, linesOf, recipe, TOP_BAR } from "./catalog/compose.ts";
 import { framesOf, screensOf, search } from "./catalog/frames.ts";
 import { inSituation, inState, usual } from "./catalog/look.ts";
 import { place } from "./catalog/place.ts";
@@ -556,6 +556,11 @@ test("#431 no file under ui/src speaks of HTP or LTP", () => {
   const files = readdirSync(new URL("./", import.meta.url), { recursive: true }).filter((f) => /\.(ts|tsx|mjs|css|json)$/.test(f) && !f.endsWith("catalog.test.mjs"));
   const said = files.filter((f) => /\b(HTP|LTP)\b/.test(readFileSync(new URL(`./${f}`, import.meta.url), "utf8")));
   assert.deepEqual(said, []);
+});
+
+test("#433 every row of the top bar is on the Top bar page, but the Now strip under it, the show file menu and a removed row", () => {
+  const elsewhere = CONTROLS.filter((c) => c.screen === "Top bar" && !TOP_BAR.flat().includes(c.id)).map((c) => c.id);
+  assert.deepEqual(elsewhere, ["top.learn.cancel", "top.now-strip", "top.show.name", "top.show.new", "top.show.open", "top.show.save-as"]);
 });
 
 test("#433 the words for a lost engine are written once, in situations.ts", () => {

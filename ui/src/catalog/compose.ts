@@ -86,3 +86,12 @@ export function byFunction(controls: readonly Control[], primitives: readonly Pr
   }
   return primitives.flatMap(kitNames).flatMap((name) => groups.get(name) ?? []);
 }
+
+/**
+ * Where each control of the top bar sits, left to right: Row 1 the status, Row 2 the workspaces (DESIGN.md, Layout).
+ * The trouble chip ends Row 2: when it comes, nothing beside it moves (#433).
+ */
+export const TOP_BAR: readonly (readonly string[])[] = [
+  ["top.show", "top.live", "top.indicator.dj", "top.indicator.recording", "top.indicator.autopilot", "top.indicator.lock", "top.tempo.source", "top.tap", "top.blackout", "top.undo", "top.redo"],
+  ["top.workspaces", "top.learn", "top.trouble"],
+];

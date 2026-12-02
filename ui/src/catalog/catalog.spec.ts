@@ -1810,3 +1810,98 @@ test("#432 Enter in an off text field submits no form around it", async ({ page 
   await page.keyboard.press("Enter");
   expect(await page.evaluate(() => document.body.dataset.submitted)).toBeUndefined();
 });
+
+// ---- #433: the top bar says a lost engine once, and no control in it changes its width
+
+const barSituations = SITUATIONS.filter((s) => s.id !== "window-closed");
+const bar = (page: Page) => page.locator("[data-bar]");
+async function seeTheBarIn(page: Page, name: string) {
+  await page.locator('[data-top-bar-page] .k-list-button').click();
+  await page.getByRole("option", { name, exact: true }).click();
+  await expect(page.locator('[data-top-bar-page] .k-list-button')).toContainText(name);
+}
+/** Where each control of the bar is, by its row id: left edge and width in px. */
+const placesIn = (page: Page): Promise<Record<string, { x: number; w: number }>> =>
+  bar(page).locator("[data-control]").evaluateAll((all) =>
+    Object.fromEntries(all.map((el) => [el.getAttribute("data-control") ?? "", { x: Math.round(el.getBoundingClientRect().left), w: Math.round(el.getBoundingClientRect().width) }])),
+  );
+
+test("#433 the Top bar page: each control is as wide in every situation, Row 2 fits, Row 1 shows its width, every description finds its line", async ({ page }) => {
+  await page.goto("/#/top-bar");
+  await seeTheBarIn(page, "LIVE off");
+  const usual = await placesIn(page);
+  for (const { name } of barSituations) {
+    await seeTheBarIn(page, name);
+    const here = await placesIn(page);
+    for (const [id, { w }] of Object.entries(here)) expect(w, `${id} in ${name}`).toBe(usual[id]?.w ?? w);
+    const rows = await bar(page).locator(".c-bar-row").evaluateAll((all) =>
+      all.map((row) => {
+        const kids = [...row.querySelectorAll(":scope > *")].map((k) => k.getBoundingClientRect());
+        const box = row.getBoundingClientRect();
+        const gap = parseFloat(getComputedStyle(row).columnGap);
+        return { right: box.right, last: Math.max(...kids.map((k) => k.right)), sum: kids.reduce((n, k) => n + k.width, 0) + gap * (kids.length - 1) };
+      }),
+    );
+    expect(rows[1]?.last ?? Infinity, `Row 2 fits in ${name}`).toBeLessThanOrEqual(rows[1]?.right ?? 0);
+    const shown = Number(/Row 1 is ([\d,]+) px/.exec(await page.locator("[data-row-width]").innerText())?.[1]?.replace(/,/g, ""));
+    expect(Math.abs(shown - (rows[0]?.sum ?? 0)), `Row 1 says ${shown} px in ${name}`).toBeLessThanOrEqual(1);
+    const unsaid = await bar(page).locator("[aria-describedby]").evaluateAll((all) =>
+      all.flatMap((el) => (el.getAttribute("aria-describedby") ?? "").split(" ").filter((id) => !document.getElementById(id)?.textContent?.trim())),
+    );
+    expect(unsaid, name).toEqual([]);
+  }
+});
+
+test("#433 without the engine the bar says it once, in the banner. Every off control points there, Blackout and the lamps stay where they are", async ({ page }) => {
+  await page.goto("/#/top-bar");
+  await seeTheBarIn(page, "LIVE off");
+  const usual = await placesIn(page);
+  await seeTheBarIn(page, "Engine not connected");
+  expect((await bar(page).innerText()).split("Engine not connected").length - 1).toBe(1);
+  await expect(bar(page).locator(".c-bar-end")).toContainText("Engine not connected");
+  const offs = bar(page).locator('[aria-disabled="true"]');
+  expect(await offs.count()).toBeGreaterThan(5);
+  for (const off of await offs.all()) await expect(off).toHaveAccessibleDescription("Engine not connected");
+  const here = await placesIn(page);
+  for (const id of ["top.blackout", "top.indicator.dj", "top.indicator.recording", "top.indicator.autopilot", "top.indicator.lock"]) expect(here[id], id).toEqual(usual[id]);
+});
+
+// [situation, what the trouble chip at the end of Row 2 says: nothing when it is not there]
+const troubles = [
+  ["LIVE off", ""],
+  ["Engine not connected", "Engine not connected"],
+  ["Nothing patched", "No lights connected"],
+  ["An output lost", "Output lost"],
+] as const;
+for (const [name, says] of troubles) {
+  test(`#433 the trouble chip in "${name}" ${says ? `says "${says}"` : "is not there"}`, async ({ page }) => {
+    await page.goto("/#/top-bar");
+    await seeTheBarIn(page, name);
+    const chip = bar(page).locator('.c-bar-end [data-control="top.trouble"]');
+    if (says) await expect(chip).toContainText(says);
+    else await expect(chip).toHaveCount(0);
+  });
+}
+
+test("#433 the Learn bar says the step, the Learn button keeps its width", async ({ page }) => {
+  await page.goto("/#/top-bar");
+  await seeTheBarIn(page, "LIVE off");
+  const learnBar = bar(page).locator(".c-bar-learn");
+  const learn = bar(page).locator('[data-control="top.learn"] button');
+  const width = await learn.evaluate((b) => b.getBoundingClientRect().width);
+  await expect(learnBar).toHaveCount(0);
+  await seeTheBarIn(page, "Learn mode");
+  await expect(learnBar).toHaveText("Pick a control");
+  await seeTheBarIn(page, "LIVE off");
+  // Held, Learn picks itself and waits for the hardware.
+  const box = await learn.boundingBox();
+  if (!box) throw new Error("Learn is not on screen");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(500);
+  await page.mouse.up();
+  await expect(learnBar).toHaveText("Move a control on the hardware");
+  expect(await learn.evaluate((b) => b.getBoundingClientRect().width)).toBe(width);
+  await learn.click();
+  await expect(learnBar).toHaveCount(0);
+});
