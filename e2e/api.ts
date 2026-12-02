@@ -11,7 +11,8 @@ export async function request(address: string, message: Request): Promise<Reply>
     socket.onopen = opened;
     socket.onerror = failed;
   });
-  const reply = new Promise<Reply>((answered) => {
+  const reply = new Promise<Reply>((answered, failed) => {
+    socket.onclose = () => failed(new Error("the engine closed the connection before it answered"));
     socket.onmessage = (event) => {
       const data: Reply = JSON.parse(String(event.data));
       if (typeof data === "string" || !("Changed" in data)) answered(data);
