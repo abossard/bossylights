@@ -1,4 +1,4 @@
-// Prints the proof table (#499): each row of `docs/plan/requirements.md` with the end-to-end tests that name it.
+// Prints the proof table (#499): each row of `docs/plan/requirements.md` with the tests that name it, level by level.
 import { table } from "./proof.mjs";
 import { read } from "./proof-read.mjs";
 

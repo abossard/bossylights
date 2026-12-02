@@ -81,6 +81,7 @@ for (const [config, level] of levelCases) {
 const unreadCases = [
   ["each config is read", levelCases.map(([config]) => config), []],
   ["a config that the table does not read", ["playwright.config.ts", "e2e/slow/playwright.config.ts"], ["e2e/slow/playwright.config.ts: the proof table does not read this Playwright config"]],
+  ["a config of a spike is no suite of npm test", ["spikes/surface-scale/playwright.config.ts"], []],
   ["no config", [], []],
 ];
 for (const [name, files, found] of unreadCases) {

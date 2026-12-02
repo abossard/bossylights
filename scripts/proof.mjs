@@ -36,10 +36,20 @@ export function rustTests(file, source) {
   });
 }
 
+// The Playwright configs that the proof table reads.
+export const CONFIGS = ["playwright.config.ts", "playwright.shell.config.ts", "ui/src/catalog/playwright.config.ts"];
+
+// The level of the tests of a config: the catalog has no engine, each other config starts the app.
+export const levelOf = (config) => (config.startsWith("ui/src/catalog/") ? "catalog" : "app");
+
+// What stops the check: a Playwright config of the repository that the table does not read. Its tests would name no row.
+// A config under `spikes/` is a trial that `npm test` never runs: it is no suite.
+export const unreadConfigs = (files) =>
+  files.filter((file) => !CONFIGS.includes(file) && !file.startsWith("spikes/")).map((file) => `${file}: the proof table does not read this Playwright config`);
+
 // The tests of one Playwright config, from the JSON of `playwright test --list --reporter=json`.
 // A test names its rows as tags: `test("...", { tag: "@f-panic" }, ...)`. dir: the config's testDir.
-// level: "app" for a config that starts the engine, "catalog" for the catalog, which has none.
-// A list with an error is refused: it can hide tests.
+// level: the level of `levelOf`. A list with an error is refused: it can hide tests.
 export function playwrightTests(json, dir, config, level) {
   if (json.errors?.length) throw new Error(`${config}: ${json.errors[0].message}`);
   const specs = (suite) => [...(suite.specs ?? []), ...(suite.suites ?? []).flatMap(specs)];
