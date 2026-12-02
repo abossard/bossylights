@@ -14,8 +14,8 @@ flowchart LR
 
 | Number | Used in | Source now | What replaces it |
 |---|---|---|---|
-| DMX slot of 44 µs, 250 kbit/s, 513 slots | `DmxWire` | secondary: Wikipedia "DMX512", Open Lighting wiki "DMX" | E1.11-2024 from ESTA (question Q3) |
-| sACN: 638 bytes, 2.5 s data loss, sequence window of 20, 3 packets at the end | not in a budget | secondary: the ETC sACN library, commit `92cfafcc` | E1.31-2025 from ESTA (Q3) |
+| DMX slot of 44 µs, 250 kbit/s, 513 slots | `DmxWire` | secondary: Wikipedia "DMX512", Open Lighting wiki "DMX" | E1.11 from ESTA: the owner gives a local path (Q3) |
+| sACN: 638 bytes, 2.5 s data loss, sequence window of 20, 3 packets at the end | not in a budget | secondary: the ETC sACN library, commit `92cfafcc` | E1.31 from ESTA: the owner gives a local path (Q3) |
 | USB speed of the APC mini mk2 | Before(MIDI) | not known | `system_profiler SPUSBDataType` on the device |
 | Whether VirtualDJ sets `TCP_NODELAY`, and when it sends a beat | Before(OS2L) | not known | a capture of a real session |
 | 30 µs for each WS2812B pixel | floor behind WLED | our arithmetic: 24 bits of 1.25 µs | |

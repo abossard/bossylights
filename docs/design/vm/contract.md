@@ -181,11 +181,11 @@ A cell of the 4 by 4 table is the budget of its column, plus the parts that its 
 
 | Part | What gives it a number | Who |
 |---|---|---|
-| Scan of the APC mini, USB transfer | a capture of a fast fader move with the time stamps of the host: the shortest time between two messages | owner: the device |
+| Scan of the APC mini, USB transfer | a capture of a fast fader move with the time stamps of the host: the shortest time between two messages | owner: the device, in Phase 3 |
 | USB speed of the APC mini | `system_profiler SPUSBDataType` with the device connected | owner: the device |
-| Beat time and framing of VirtualDJ, Nagle | a capture of the TCP stream on loopback, with times, from a real session | owner: VirtualDJ |
-| `HostToAdapter`, `SlotGap`, the real `AdapterFrame` and `DmxWire` | a logic analyser on the DMX wire | owner: an instrument |
-| Network, controller, node | a capture on the wire beside the receive stamps of the host | owner: the devices |
+| Beat time and framing of VirtualDJ, Nagle | a capture of the TCP stream on loopback, with times, from a real session | owner: VirtualDJ, in Phase 3 |
+| `HostToAdapter`, `SlotGap`, the real `AdapterFrame` and `DmxWire` | nothing: there is no instrument for the DMX wire (Q4). The first two stay not known, the last two stay computed | |
+| Network, controller, node | a Wireshark capture beside the receive stamps of the host | owner: the devices, in Phase 3 |
 | C at the size limit | a histogram of cutoff to last hand, in Phase 3 | the proof slice |
 
 ### What the contract does not promise
@@ -225,20 +225,22 @@ A cell of the 4 by 4 table is the budget of its column, plus the parts that its 
 |---|---|---|---|
 | M1 | The design share | a stepped clock: a table test of R1 to R4 for each pair of input and output. It checks the frame number that carries the command | a calculation, no machine in it |
 | M2 | The cost bound | for each program of the test set, each measured C is at most the time of its cost bound, and no wake is over the compute budget | histogram |
-| M3 | The floor | a capture on the wire agrees with each computed part, in bytes and in time | real device |
+| M3 | The wire | DMX: the debug output of the engine shows what the adapter accepted for each frame, with the frame number and the time stamps, and a person sees the real lights do it. Network outputs: a Wireshark capture has the bytes of the frame | real device |
 | M4 | The report is true | P3 for each measured segment of each path | real device |
 | M5 | Keep or beat | old engine, new engine, old engine, in one session, with the same rig and the same commands. At p50, p95, p99 and worst, the new value is at most the larger old value plus one bucket (100 µs) | histogram |
 
 M5 compares two engines on one machine at one time. It sets no limit in milliseconds.
+
+No instrument checks the computed parts of the DMX wire (owner, Q4). They stay calculations from the spec, and each report says so (P1).
 
 ## Raw material
 
 | # | What | We have | Missing | Needed for |
 |---|---|---|---|---|
 | 1 | Specs | each in [sources.md](sources.md), with edition and link | the text of E1.11 and E1.31: ESTA asks for a sign-in with personal data. MIDI 1.0 Detailed Specification: a login at midi.org | Phase 0: the slot time has a secondary source only |
-| 2 | APC mini mk2 | a real capture of 847 messages (`research/386-apc-midi/ref/apc/controls-live.log`), the LED check of the owner, the protocol of Akai by link | time stamps: the capture has none. The rate of a fast fader move | K4, Phase 2 |
-| 3 | OS2L | nothing | JSON and a TCP capture from a real VirtualDJ session | N6, Phase 2 |
-| 4 | Art-Net, sACN, DDP on the wire | nothing captured. The test receivers come from our own pages, checked against two crates | a capture of our output, and of QLC+ for the same show | M3, Phase 3 |
+| 2 | APC mini mk2 | a real capture of 847 messages (`research/386-apc-midi/ref/apc/controls-live.log`), the LED check of the owner, the protocol of Akai by link | time stamps: the capture has none. The rate of a fast fader move | Phase 3. K4 holds for each rate without it |
+| 3 | OS2L | nothing | JSON and a TCP capture from a real VirtualDJ session | Phase 3. N6 holds without it |
+| 4 | Art-Net, sACN, DDP on the wire | nothing captured. The test receivers come from our own pages, checked against two crates | a Wireshark capture of our network outputs, and of QLC+ for the same show | M3, Phase 3 |
 | 5 | The real rig | `research/386-apc-midi/ref/rig.md`, 1,782 fixture files in `fixtures/qlcplus/` | the QLC+ workspaces of the owner: not in the repo | Phase 3, Phase 4 |
 | 6 | Oracle: the old engine | the mixed frame in the snapshot, for tests only (`engine/src/snapshot.rs:22-24`). Expected bytes in tests are written by hand | a record of the inputs of each wake: wake number, frame time, commands, due outputs | Phase 4 |
 | 7 | Oracle: QLC+ | nothing | QLC+ output for the same show. It decides who wins in another way (`docs/design/who-wins.md`), so only a show with one source for each channel can be equal byte for byte | Phase 4 |
@@ -296,13 +298,13 @@ M5 compares two engines on one machine at one time. It sets no limit in millisec
 
 ## Questions and answers
 
-Answers: the lead, 2 Dec (crew mail 341). Q3, Q4 and Q6 wait for the owner.
+Answers: the lead and the owner, 2 Dec (crew mail 341 and 342; #519, Decisions).
 
 | # | Question | Options | Recommended | Answer |
 |---|---|---|---|---|
 | Q1 | #519 asks for a worst-case budget. The owner forbids a fixed limit in milliseconds | A: a budget is a calculation of floor and design share, used only as evidence in this track; the machine share is reported and compared with the old engine (M5). B: fixed limits for each path. C: no budgets, reports only | **A** | **A** (owner rule of 25 Nov) |
 | Q2 | The reference interpreter of Phase 1 is code. The brief says docs only until Phase 3 | A: a Rust package in `docs/design/vm/reference/`, outside the workspace, run by hand, never built into the product. B: text only. C: a dark crate in Phase 1 | **A**: the breakers can run a failing scenario | **A**: outside the workspace, never in the product |
-| Q3 | E1.11 and E1.31: the free download at ESTA asks for name, email, company and phone | A: the owner or the lead gets E1.11-2024 and E1.31-2025 and gives the local path, outside the repo. B: secondary sources stay, marked | **A** | open: the owner. Until then B |
-| Q4 | Evidence on the DMX wire needs an instrument. The spike had none | A: a logic analyser with an RS-485 receiver, for bytes and times. B: a second DMX USB Pro as a receiver (label 5). It gives bytes only: the FTDI latency timer makes its stamps 16 ms coarse. C: bytes only, no times | **A**, and B until it is there | open: the owner. Until then B |
+| Q3 | E1.11 and E1.31: the free download at ESTA asks for name, email, company and phone | A: the owner or the lead gets E1.11-2024 and E1.31-2025 and gives the local path, outside the repo. B: secondary sources stay, marked | **A** | **B** until the owner gives a local path of both standards (owner, 2 Dec) |
+| Q4 | Evidence on the DMX wire needs an instrument. The spike had none | A: a logic analyser with an RS-485 receiver, for bytes and times. B: a second DMX USB Pro as a receiver (label 5). It gives bytes only: the FTDI latency timer makes its stamps 16 ms coarse. C: bytes only, no times | **A**, and B until it is there | none of them: no instrument. "We check it just with debug output and of course the actual light control" (owner, 2 Dec). Wireshark for network outputs only |
 | Q5 | An OSC bundle with a time tag in the future | A: apply it at the next cutoff after arrival and write the tag to the trace. B: hold it until its time | **A**: OSC 1.1 allows it, B needs clocks in step, and "Pressed is pressed" | **A** |
-| Q6 | Captures that need the devices of the owner: APC mini with time stamps, VirtualDJ on loopback, our outputs on the wire | A: before Phase 2 ends, for rows 2 and 3 of the raw material. B: in Phase 3 | **A**: K4 and N6 depend on them | open: the owner. The plan is A |
+| Q6 | Captures that need the devices of the owner: APC mini with time stamps, VirtualDJ on loopback, our outputs on the wire | A: before Phase 2 ends, for rows 2 and 3 of the raw material. B: in Phase 3 | **A**: K4 and N6 depend on them | **B**: in Phase 3 (owner, 2 Dec) |
