@@ -1,6 +1,6 @@
 # Public text in Simplified Technical English
 
-Owner rule (2 Dec 2026): public text follows ASD-STE100: issues and their comments, pull requests, review comments, commit (land) messages, `README.md`, the cockpit. Not product docs in `docs/`, not crew mail, not chat with the owner.
+Owner rule (2 Dec 2026): public text follows ASD-STE100: issues and their comments, pull requests, review comments, commit (land) messages, `README.md`, every artifact page (cockpit, tutorials, review pages). Product terms in `GLOSSARY.md` are technical names and stay. Not product docs in `docs/`, not crew mail, not chat with the owner.
 
 ## The rules
 

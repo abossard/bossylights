@@ -39,3 +39,4 @@ Rules `AGENTS.md` does not state. Only the owner or the planner changes one.
 |---|---|---|
 | Chat with the owner: no ticket numbers, milestone codes or engine terms without a one-line meaning. A new term goes into `GLOSSARY.md` | the owner follows the result | 20 Nov |
 | No AI attribution. Never push `main` by hand, force-push, delete someone's work, or create issues in another repository | | standing |
+| Simplified Technical English (ASD-STE100) for public text: issues, pull requests, commits, review comments, README, every artifact page. Terms in `GLOSSARY.md` stay. Not product docs, not crew mail: `docs/agents/ste.md` | non-native readers and translation tools read it one way | 2 Dec |
