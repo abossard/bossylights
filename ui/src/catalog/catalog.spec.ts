@@ -1420,6 +1420,7 @@ test("#430 every universe tab is at least 44 px wide", async ({ page }) => {
   const widths = await frame(page, "alone").getByRole("tab").evaluateAll((tabs) => tabs.map((t) => t.getBoundingClientRect().width));
   expect(widths.length).toBeGreaterThan(1);
   expect(Math.min(...widths)).toBeGreaterThanOrEqual(44);
+});
 
 // ---- #431: catalog pages
 
