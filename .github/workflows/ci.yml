@@ -45,10 +45,11 @@ jobs:
       - name: The proof table, in the summary of the job
         if: runner.os == 'Linux'
         run: |
+          table=$(node scripts/print-proof.mjs)
           {
             echo "## Proof table"
             echo
             echo "Each test in this table passed in this run."
             echo
-            node scripts/print-proof.mjs
+            echo "$table"
           } >> "$GITHUB_STEP_SUMMARY"

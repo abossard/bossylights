@@ -74,10 +74,10 @@ export function listedTests(text) {
 const notIn = (names, others) =>
   names.filter((name, at) => names.slice(0, at + 1).filter((same) => same === name).length > others.filter((same) => same === name).length);
 
-// What stops the count check: a scenario test that cargo runs and the scan of the source did not find (a macro made it),
-// or one that the scan found and cargo does not run (no `mod` line names its file). One line, or none.
-// scanned: the tests of `rustTests`. listed: the names of `listedTests`. A test is known by its function name:
-// `scenarios.rs` names its module, the file does not.
+// What stops the count check: a scenario test that cargo lists and the scan of the source did not find (a macro made it,
+// or it is in a file outside the scenario folder), or one that the scan found and cargo does not list (no `mod` line
+// names its file). One line, or none. scanned: the tests of `rustTests`. listed: the names of `listedTests`.
+// A test is known by its function name: `scenarios.rs` names its module, the file does not.
 export function countProblems(source, scanned, listed) {
   const found = scanned.map((test) => test.name ?? `a test with no function name in ${test.file}`);
   const run = listed.map((name) => name.split("::").at(-1));
