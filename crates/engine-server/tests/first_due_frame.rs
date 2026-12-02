@@ -13,7 +13,7 @@
 
 mod common;
 
-use common::{Heard, Socket, command, connect, open, send, serve};
+use common::{HANG_GUARD, Heard, Socket, command, connect, open, send, serve};
 use engine::{Engine, Event, Outcome, Rate, Universes, Wakes};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -26,8 +26,6 @@ use tokio::task::block_in_place;
 const LEVEL: u8 = 91;
 /// Output 1 sends DDP, output 2 to the fake adapter: index 0 and 1 below.
 const OUTPUTS: usize = 2;
-/// Ends a wait for something that must happen anyway; never a verdict on speed (#413).
-const HANG_GUARD: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug)]
 enum Side {
@@ -141,7 +139,7 @@ impl Seen {
             }
             assert!(
                 started.elapsed() < HANG_GUARD, // guard
-                "hang guard: on the wire {:?}, handed over {:?}",
+                "hang: on the wire {:?}, handed over {:?}",
                 wire.map(|w| w.len()),
                 self.handed.each_ref().map(Vec::len)
             );
@@ -244,7 +242,7 @@ async fn first_frame(side: Side, ddp: &str, dmx: &str) {
         seen.wake(&mut wakes).await;
         assert!(
             started.elapsed() < HANG_GUARD, // guard
-            "hang guard, {case}: first slots {first:?}, handed {:?}, came {:?}",
+            "hang: {case}: first slots {first:?}, handed {:?}, came {:?}",
             seen.handed,
             seen.came
         );
@@ -319,7 +317,7 @@ async fn a_full_adapter_queue_drops_the_frame_and_does_not_hold_the_output_besid
             seen.take(&mut wakes);
             assert!(
                 started.elapsed() < HANG_GUARD, // guard
-                "hang guard: handed {:?}, came {:?}",
+                "hang: handed {:?}, came {:?}",
                 seen.handed[1],
                 seen.came[1]
             );
@@ -332,7 +330,7 @@ async fn a_full_adapter_queue_drops_the_frame_and_does_not_hold_the_output_besid
         }
         assert!(
             started.elapsed() < HANG_GUARD, // guard
-            "hang guard: the adapter took every frame: {:?}",
+            "hang: the adapter took every frame: {:?}",
             seen.came[1]
         );
     };
@@ -363,7 +361,7 @@ async fn a_full_adapter_queue_drops_the_frame_and_does_not_hold_the_output_besid
         seen.take(&mut wakes);
         assert!(
             started.elapsed() < HANG_GUARD, // guard
-            "hang guard: DDP came {:?}",
+            "hang: DDP came {:?}",
             seen.came[0]
         );
     }
@@ -378,7 +376,7 @@ async fn a_full_adapter_queue_drops_the_frame_and_does_not_hold_the_output_besid
         }
         assert!(
             started.elapsed() < HANG_GUARD, // guard
-            "hang guard: {picture}"
+            "hang: {picture}"
         );
     }
     send(&mut socket, &json!("Stop")).await;

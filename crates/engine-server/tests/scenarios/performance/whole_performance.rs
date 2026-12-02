@@ -3,7 +3,7 @@
 
 use crate::wire_common as common;
 
-use common::{Heard, Socket, answer, command, connect, open, send};
+use common::{HANG_GUARD, Heard, Socket, answer, command, connect, open, send};
 use engine::{Engine, Event, Outcome, Universes, Wakes};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -222,17 +222,17 @@ impl Desk {
                     break;
                 }
                 assert!(
-                    waited.elapsed() < Duration::from_secs(5),
-                    "no DMX at {at:?}"
+                    waited.elapsed() < HANG_GUARD, // guard
+                    "hang: no DMX at {at:?}"
                 );
                 tokio::time::sleep(Duration::from_millis(1)).await; // poll
             }
         }
         if handed[1] {
             let mut packet = [0; 1500];
-            let count = tokio::time::timeout(Duration::from_secs(5), self.udp.recv(&mut packet))
+            let count = tokio::time::timeout(HANG_GUARD, self.udp.recv(&mut packet))
                 .await
-                .expect("DDP frame")
+                .expect("hang: no DDP frame came")
                 .unwrap();
             // One universe of whole RGB pixels, from offset zero, with PUSH.
             assert_eq!(count, 10 + 510);
@@ -323,7 +323,7 @@ impl Desk {
                 assert_eq!(picture["lights"][0]["intensity"], 65535);
                 return;
             }
-            assert!(waited.elapsed() < Duration::from_secs(5), "no live picture");
+            assert!(waited.elapsed() < HANG_GUARD, "hang: no live picture"); // guard
             tokio::time::sleep(engine::BEAT).await; // poll
         }
     }

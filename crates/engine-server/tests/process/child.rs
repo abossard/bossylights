@@ -1,3 +1,4 @@
+use super::HANG_GUARD;
 use std::io::Read;
 use std::process::{Child, ExitStatus};
 use std::thread;
@@ -13,14 +14,14 @@ impl Drop for Running {
     }
 }
 
-/// The exit status, waiting at most 10 s.
+/// The exit status, once the engine ended.
 pub(super) fn exited(Running(engine): &mut Running) -> ExitStatus {
-    let until = Instant::now() + Duration::from_secs(10);
+    let until = Instant::now() + HANG_GUARD;
     loop {
         if let Some(status) = engine.try_wait().unwrap() {
             return status;
         }
-        assert!(Instant::now() < until, "the engine did not end within 10 s");
+        assert!(Instant::now() < until, "hang: the engine did not end");
         thread::sleep(Duration::from_millis(50)); // poll
     }
 }

@@ -29,7 +29,7 @@ fn a_fresh_device_waits_for_the_last_old_send_before_accepting_a_reroute() {
     }
     sender.send(set(1)).unwrap();
     wakes.wake().unwrap();
-    taking.recv_timeout(usb::NEVER).unwrap();
+    taking.recv_timeout(HANG_GUARD).expect("hang: the adapter took no frame");
     wakes.events();
 
     // Keep the device on its way back while the blocking worker opens a fresh socket.
@@ -64,7 +64,7 @@ fn a_fresh_device_waits_for_the_last_old_send_before_accepting_a_reroute() {
         completed,
         &[11, 73],
         || sender.finish(restart.open()).unwrap(),
-        || reopened.recv_timeout(usb::NEVER).unwrap(),
+        || reopened.recv_timeout(HANG_GUARD).expect("hang: no reopen came"),
     );
     engine.stall_reclamation(false);
     wakes.wake().unwrap();
@@ -105,7 +105,7 @@ fn old_send_at_acceptance(
         ready();
         let early = accepted.recv_timeout(Duration::from_secs(1));
         release.send(()).unwrap();
-        let sent = early.unwrap_or_else(|_| accepted.recv_timeout(usb::NEVER).unwrap());
+        let sent = early.unwrap_or_else(|_| accepted.recv_timeout(HANG_GUARD).expect("hang: no write was accepted"));
         let expected: Vec<_> = old_markers
             .iter()
             .map(|&marker| (marker, Outcome::Accepted))
@@ -145,7 +145,7 @@ fn an_explicit_reroute_waits_for_the_last_send_in_the_old_lane() {
         })
         .unwrap();
     wakes.wake().unwrap();
-    taking.recv_timeout(usb::NEVER).unwrap();
+    taking.recv_timeout(HANG_GUARD).expect("hang: the adapter took no frame");
 
     // Moving to channel 15 changes the route within the same displayed universe.
     let (started, attaching) = mpsc::channel();
@@ -158,7 +158,7 @@ fn an_explicit_reroute_waits_for_the_last_send_in_the_old_lane() {
             started.send(()).unwrap();
             attach_ddp(&mut sender, kind, &[span(15, 3)]);
         },
-        || attaching.recv_timeout(usb::NEVER).unwrap(),
+        || attaching.recv_timeout(HANG_GUARD).expect("hang: no attach came"),
     );
     wakes.wake().unwrap();
     assert_eq!(packet(&socket, 0x41, 0x0B, 0, 3).2[0], 91);
@@ -319,7 +319,7 @@ fn a_reroute_after_cutoff_keeps_the_due_press_on_the_old_run() {
         wakes.finish().unwrap();
         wakes.wake().unwrap();
         if early.is_err() {
-            finished.recv_timeout(usb::NEVER).unwrap();
+            finished.recv_timeout(HANG_GUARD).expect("hang: the write did not finish");
         }
     });
     for marker in [73, 91] {
@@ -377,14 +377,14 @@ fn finishing_a_prepared_reroute_needs_no_second_blocking_worker() {
                 }}}}),
             )
             .await;
-            tokio::time::timeout(usb::NEVER, async {
+            tokio::time::timeout(HANG_GUARD, async {
                 while starting.try_recv().is_err() {
                     wakes.wake_at(last).unwrap();
                     tokio::task::yield_now().await;
                 }
             })
             .await
-            .expect("replacement reached Lane::start");
+            .expect("hang: replacement reached Lane::start");
 
             // The queued job occupies the only worker as soon as the opener returns.
             // Dropping its gate also releases it if an assertion unwinds.
@@ -419,7 +419,7 @@ async fn press_during_setup(at: Pause) {
             Box::new(move |kind| {
                 if kind == paused_kind {
                     entered.send(()).unwrap();
-                    gate.recv_timeout(usb::NEVER).unwrap();
+                    gate.recv_timeout(HANG_GUARD).expect("hang: the test did not open the gate");
                 }
                 outputs::open(kind)
             }),
@@ -453,7 +453,7 @@ async fn press_during_setup(at: Pause) {
         &json!({"Send": {"command": set(1, paused_kind)}}),
     )
     .await;
-    tokio::task::block_in_place(|| opening.recv_timeout(usb::NEVER)).unwrap();
+    tokio::task::block_in_place(|| opening.recv_timeout(HANG_GUARD)).expect("hang: no open began");
     let press = json!({"SetChannel": {"channel": {"universe": 1, "address": 1}, "value": 91}});
     assert_eq!(common::command(&mut second, press).await, "Accepted");
     wakes.wake().unwrap();

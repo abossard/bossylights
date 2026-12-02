@@ -13,7 +13,7 @@ mod common;
 #[path = "counting/mod.rs"]
 mod counting;
 
-use common::NEVER;
+use common::HANG_GUARD;
 
 use nix::errno::Errno;
 use nix::unistd::read;
@@ -38,7 +38,7 @@ fn fake_port() -> (TTYPort, thread::JoinHandle<()>) {
         let mut bytes = [0; 4096];
         end.read_exact(&mut bytes[..1]).unwrap();
         ready.send(()).unwrap();
-        end.set_timeout(NEVER).unwrap();
+        end.set_timeout(HANG_GUARD).unwrap();
         common::answer_ask(&mut end);
         // Read the blocking descriptor directly. TTYPort's idle timeouts allocate.
         loop {
@@ -80,7 +80,7 @@ fn measure(kind: &str, device: &mut dyn Device, expected: Outcome, frame: &[u8])
 /// It runs alone, before the other rows; the counter leaves out the discovery thread.
 fn found_nodes(frame: &[u8]) {
     let node = UdpSocket::bind("127.0.0.1:0").unwrap();
-    node.set_read_timeout(Some(NEVER)).unwrap();
+    node.set_read_timeout(Some(HANG_GUARD)).unwrap();
     let port = node.local_addr().unwrap().port();
     let on = SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0);
     let discovery = Discovery::start(on, port, vec![Ipv4Addr::LOCALHOST]).unwrap();
@@ -90,7 +90,7 @@ fn found_nodes(frame: &[u8]) {
         .unwrap();
     let started = Instant::now();
     while discovery.nodes().first().map(|n| n.presence) != Some(Presence::Seen) {
-        assert!(started.elapsed() < NEVER, "the node was never found"); // guard
+        assert!(started.elapsed() < HANG_GUARD, "the node was never found"); // guard
         thread::sleep(Duration::from_millis(5)); // poll
     }
     let mut device = discovery.open(PortAddress::new(1).unwrap()).unwrap();
@@ -100,7 +100,7 @@ fn found_nodes(frame: &[u8]) {
         .unwrap();
     let started = Instant::now();
     while discovery.nodes().first().map(|n| n.outputs.len()) != Some(2) {
-        assert!(started.elapsed() < NEVER, "the new ports never came"); // guard
+        assert!(started.elapsed() < HANG_GUARD, "the new ports never came"); // guard
         thread::sleep(Duration::from_millis(5)); // poll
     }
     measure(
@@ -113,7 +113,7 @@ fn found_nodes(frame: &[u8]) {
     let mut packet = [0; 600];
     let started = Instant::now();
     loop {
-        assert!(started.elapsed() < NEVER, "universe 2 never came"); // guard
+        assert!(started.elapsed() < HANG_GUARD, "universe 2 never came"); // guard
         let (size, _) = node.recv_from(&mut packet).unwrap();
         if packet[8..10] == [0x00, 0x50] && packet[14..16] == [2, 0] {
             assert_eq!(size, 18 + 512, "one universe");
@@ -200,7 +200,10 @@ fn main() {
     drop(discovery);
     let started = Instant::now();
     while !reader.is_finished() {
-        assert!(started.elapsed() < NEVER, "the fake port was never closed"); // guard
+        assert!(
+            started.elapsed() < HANG_GUARD,
+            "the fake port was never closed"
+        ); // guard
         thread::sleep(Duration::from_millis(5)); // poll
     }
     reader.join().unwrap();

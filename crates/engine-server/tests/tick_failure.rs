@@ -2,21 +2,18 @@
 
 mod common;
 
-use common::{Socket, answer, command, connect, send};
+use common::{HANG_GUARD, Socket, answer, command, connect, send};
 use engine::{Engine, Universes};
 use futures_util::StreamExt;
 use serde_json::json;
-use std::time::Duration;
 use tokio::net::{TcpListener, UdpSocket};
 use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::Message;
 
-const DEADLINE: Duration = Duration::from_secs(10);
-
 async fn closed(socket: &mut Socket) {
-    let message = timeout(DEADLINE, socket.next())
+    let message = timeout(HANG_GUARD, socket.next())
         .await
-        .expect("the failed tick must close every socket while the prepare is still parked");
+        .expect("hang: the failed tick must close every socket while the prepare is still parked");
     assert!(
         matches!(message, None | Some(Err(_) | Ok(Message::Close(_)))),
         "a failed tick still delivered {message:?}"
@@ -63,7 +60,7 @@ fn a_failed_tick_discards_buffered_replies_even_if_stop_is_draining_them() {
 
             // The byte proves the server took all four ordered requests. The press's
             // Accepted and both pictures are behind the parked edit on this connection.
-            timeout(DEADLINE, async {
+            timeout(HANG_GUARD, async {
                 let mut packet = [0; 2048];
                 loop {
                     let size = udp.recv(&mut packet).await.unwrap();
@@ -73,13 +70,13 @@ fn a_failed_tick_discards_buffered_replies_even_if_stop_is_draining_them() {
                 }
             })
             .await
-            .expect("the press behind the edit must reach the adapter");
+            .expect("hang: the press behind the edit must reach the adapter");
             if stop_first {
                 send(&mut other, &json!("Stop")).await;
                 assert_eq!(answer(&mut other).await, "Stopping");
                 closed(&mut other).await;
                 // The listener has shut down. Only the pending socket still has replies to drain.
-                timeout(DEADLINE, async {
+                timeout(HANG_GUARD, async {
                     loop {
                         match tokio::net::TcpStream::connect(address).await {
                             Ok(stream) => drop(stream),
@@ -90,16 +87,16 @@ fn a_failed_tick_discards_buffered_replies_even_if_stop_is_draining_them() {
                     }
                 })
                 .await
-                .expect("Stop must close the listener before the tick fails");
+                .expect("hang: Stop must close the listener before the tick fails");
             }
             wakes.fail_tick();
             closed(&mut pending).await;
             if !stop_first {
                 closed(&mut other).await;
             }
-            let result = timeout(DEADLINE, server)
+            let result = timeout(HANG_GUARD, server)
                 .await
-                .expect("failure must end serve with the prepare still parked")
+                .expect("hang: failure must end serve with the prepare still parked")
                 .unwrap();
             let error = result.err().expect("a tick unwind must fail serve");
             assert!(error.get_ref().is_some_and(|e| e.is::<engine::TickFailed>()), "{error}");

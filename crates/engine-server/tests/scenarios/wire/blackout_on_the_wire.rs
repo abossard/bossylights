@@ -29,7 +29,7 @@
 
 use crate::wire_common as common;
 
-use common::{Heard, Socket, answer, command, connect, send, serve};
+use common::{HANG_GUARD, Heard, Socket, answer, command, connect, send, serve};
 use engine::{Engine, Universes};
 use serde_json::{Value, json};
 use std::net::SocketAddr;
@@ -196,7 +196,7 @@ impl Desk {
                 if reply != json!({"Refused": {"reason": "NoSuchFixture"}}) {
                     break reply;
                 }
-                assert!(started.elapsed() < Duration::from_secs(10), "no library");
+                assert!(started.elapsed() < HANG_GUARD, "hang: no library"); // guard
                 tokio::task::yield_now().await;
             };
             assert_eq!(
@@ -254,8 +254,8 @@ fn until_heard(heard: &Heard, at: &[u16], want: &[u8], step: &str) {
             return;
         }
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "{step}: last frame {last:?}, want {want:?}"
+            started.elapsed() < HANG_GUARD, // guard
+            "hang: {step}: last frame {last:?}, want {want:?}"
         );
         std::thread::sleep(Duration::from_millis(10)); // poll
     }
@@ -354,8 +354,8 @@ async fn until_read(socket: &mut Socket, want: Value, step: &str) {
             return;
         }
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "{step}: read back {read}, want {want}"
+            started.elapsed() < HANG_GUARD, // guard
+            "hang: {step}: read back {read}, want {want}"
         );
         tokio::time::sleep(Duration::from_millis(10)).await; // poll
     }

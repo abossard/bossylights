@@ -8,7 +8,7 @@
 
 mod common;
 
-use common::{Heard, Socket, answer, command, connect, open, send, serve};
+use common::{HANG_GUARD, Heard, Socket, answer, command, connect, open, send, serve};
 use engine::Unsent;
 use engine::{
     Adapter, Begun, ChannelNumbers, Color, Command, Engine, Event, Fixture, Light, Member,
@@ -191,8 +191,8 @@ impl Front {
                 }
                 drop(frames);
                 assert!(
-                    started.elapsed() < Duration::from_secs(10),
-                    "no frame heard"
+                    started.elapsed() < HANG_GUARD, // guard
+                    "hang: no frame heard"
                 );
                 std::thread::yield_now();
             }
@@ -663,8 +663,8 @@ impl Served {
         let started = Instant::now();
         while self.out != 0 {
             assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "no frame outcome"
+                started.elapsed() < HANG_GUARD, // guard
+                "hang: no frame outcome"
             );
             self.wakes.wake_at(at).unwrap();
             assert_eq!(self.count_frames(), 0, "an early wake handed a frame");
@@ -672,8 +672,8 @@ impl Served {
         let started = Instant::now();
         while self.heard.lock().unwrap().len() != self.accepted {
             assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "waiting to hear {} accepted frames",
+                started.elapsed() < HANG_GUARD, // guard
+                "hang: waiting to hear {} accepted frames",
                 self.accepted
             );
             std::thread::yield_now();
@@ -692,8 +692,8 @@ impl Served {
                 break at;
             }
             assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "no frame handed"
+                started.elapsed() < HANG_GUARD, // guard
+                "hang: no frame handed"
             );
         };
         self.settle(at);
@@ -764,9 +764,11 @@ fn a_press_over_the_api_is_in_the_first_frame_after_it_while_the_blocking_pool_i
             let release = busy().await;
             let press = json!({"Send": {"command": press(served.play)}});
             send(&mut served.socket, &press).await;
-            let answered = tokio::time::timeout(Duration::from_secs(2), answer(&mut served.socket))
+            let answered = tokio::time::timeout(HANG_GUARD, answer(&mut served.socket))
                 .await
-                .unwrap_or_else(|_| panic!("{name}: no answer while the blocking pool is busy"));
+                .unwrap_or_else(|_| {
+                    panic!("hang: {name}: no answer while the blocking pool is busy")
+                });
             assert_eq!(named(&answered), reply, "{name}: {answered}");
             assert_eq!(served.first_frame(), frame, "{name}");
             drop(release);
@@ -811,12 +813,12 @@ fn an_edit_admitted_after_stop_is_answered_stopping_so_every_accepted_one_is_sav
                     assert_eq!(reply, json!({"Patched": {"fixture": 1}}));
                     break;
                 }
-                assert!(started.elapsed() < Duration::from_secs(10), "no library");
+                assert!(started.elapsed() < HANG_GUARD, "hang: no library"); // guard
             }
             while !std::fs::read_to_string(&file).is_ok_and(|text| text.contains("\"PAR\"")) {
                 assert!(
-                    started.elapsed() < Duration::from_secs(10),
-                    "the patch not saved"
+                    started.elapsed() < HANG_GUARD, // guard
+                    "hang: the patch not saved"
                 );
                 tokio::task::yield_now().await;
             }
@@ -833,8 +835,8 @@ fn an_edit_admitted_after_stop_is_answered_stopping_so_every_accepted_one_is_sav
             let waiting = Instant::now();
             while !engine_server::handed_to_the_pool(&look) {
                 assert!(
-                    waiting.elapsed() < Duration::from_secs(10),
-                    "{name}: A's step never reached the blocking pool"
+                    waiting.elapsed() < HANG_GUARD, // guard
+                    "hang: {name}: A's step never reached the blocking pool"
                 );
                 tokio::task::yield_now().await;
             }

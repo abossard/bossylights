@@ -3,6 +3,7 @@
 //! The reroute_* targets cover T8 to T11, including a return before the cutoff.
 use crate::output_stream as stream;
 use crate::wire_common as common;
+use crate::wire_common::HANG_GUARD;
 
 use engine::{Color, Device, Engine, Outcome, OutputKind, Universes, Unsent};
 use serde_json::{Value, json};
@@ -11,8 +12,6 @@ use std::net::UdpSocket;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
-
-const GUARD: Duration = Duration::from_secs(10);
 
 struct Drain {
     device: Box<dyn Device>,
@@ -34,7 +33,7 @@ impl Device for Drain {
     fn finish_route(&mut self) {
         if let Some((entered, release)) = self.gate.take() {
             let _ = entered.send(());
-            let _ = release.recv_timeout(GUARD);
+            let _ = release.recv_timeout(Duration::from_secs(10)); // #415 slice 2
         }
         self.device.finish_route();
     }
@@ -132,14 +131,14 @@ async fn walk(action: DuringDrain) {
         &json!({"Send": {"command": route(kind, 2, 2)}}),
     )
     .await;
-    tokio::time::timeout(GUARD, async {
+    tokio::time::timeout(HANG_GUARD, async {
         while draining.try_recv().is_err() {
             wakes.wake_at(at).unwrap();
             tokio::task::yield_now().await;
         }
     })
     .await
-    .expect("old device enters finish_route");
+    .expect("hang: old device enters finish_route");
 
     for level in 62..=67 {
         assert_eq!(
@@ -189,7 +188,9 @@ async fn walk(action: DuringDrain) {
             wakes.wake().unwrap();
             assert_eq!(read(&wire, 1023), 67);
             assert_eq!(common::answer(&mut second).await, "Accepted");
-            third_opened.recv_timeout(GUARD).unwrap();
+            third_opened
+                .recv_timeout(HANG_GUARD)
+                .expect("hang: no third open");
             wakes.wake().unwrap();
             assert_eq!(read(&third_wire, 510), 93);
             common::send(&mut performer, &json!("Stop")).await;
@@ -209,21 +210,21 @@ async fn walk(action: DuringDrain) {
         }
     }
     drop(
-        tokio::time::timeout(GUARD, server)
+        tokio::time::timeout(HANG_GUARD, server)
             .await
-            .unwrap()
+            .expect("hang: the server did not end")
             .unwrap()
             .unwrap(),
     );
     empty(&wire);
     empty(&third_wire);
-    tokio::time::timeout(GUARD, async {
+    tokio::time::timeout(HANG_GUARD, async {
         while live.load(Ordering::Acquire) != 0 {
             tokio::task::yield_now().await;
         }
     })
     .await
-    .expect("every opened adapter returned and was freed");
+    .expect("hang: every opened adapter returned and was freed");
 }
 
 /// A failed open (T4) registers recovery on the old lane. Its retry can finish
@@ -257,7 +258,7 @@ fn an_old_retry_in_flight_at_cutover_recovers_the_reused_adapter() {
                 _ => {
                     retry.send(attempt).unwrap();
                     if attempt == 3 {
-                        let _ = wait.recv_timeout(GUARD);
+                        let _ = wait.recv_timeout(Duration::from_secs(10)); // #415 slice 2
                     }
                     outputs::open(kind)
                 }
@@ -295,7 +296,12 @@ fn an_old_retry_in_flight_at_cutover_recovers_the_reused_adapter() {
         }))
     );
     let at = wakes.wake().unwrap();
-    assert_eq!(attempts.recv_timeout(GUARD).unwrap(), 3);
+    assert_eq!(
+        attempts
+            .recv_timeout(HANG_GUARD)
+            .expect("hang: no attempt came"),
+        3
+    );
     engine.stall_reclamation(false);
 
     let Begun::Opening(opening) = sender.begin(set(2), &[]).unwrap() else {
@@ -306,7 +312,9 @@ fn an_old_retry_in_flight_at_cutover_recovers_the_reused_adapter() {
     drop(release);
     wakes.wake().unwrap();
     assert_eq!(
-        attempts.recv_timeout(GUARD).unwrap(),
+        attempts
+            .recv_timeout(HANG_GUARD)
+            .expect("hang: no attempt came"),
         4,
         "the new lane inherits the failed adapter and its recovery"
     );
@@ -326,8 +334,8 @@ fn an_old_retry_in_flight_at_cutover_recovers_the_reused_adapter() {
             Err(e) => panic!("DDP read: {e}"),
         }
         assert!(
-            started.elapsed() < GUARD,
-            "the reused adapter did not return"
+            started.elapsed() < HANG_GUARD,
+            "hang: the reused adapter did not return"
         ); // guard
     }
 }
@@ -411,7 +419,9 @@ fn a_fresh_adapter_on_the_same_route_waits_for_the_old_frames_and_drain() {
         fn take(&mut self, bytes: &[u8]) -> Outcome {
             if let Some((entered, release)) = self.write.take() {
                 entered.send(()).unwrap();
-                release.recv_timeout(GUARD).unwrap();
+                release
+                    .recv_timeout(HANG_GUARD)
+                    .expect("hang: the test did not release");
             }
             self.device.take(bytes)
         }
@@ -419,7 +429,7 @@ fn a_fresh_adapter_on_the_same_route_waits_for_the_old_frames_and_drain() {
         fn finish_route(&mut self) {
             if let Some((stage, release)) = self.drain.take() {
                 let _ = stage.send(Stage::Draining);
-                let _ = release.recv_timeout(GUARD);
+                let _ = release.recv_timeout(Duration::from_secs(10)); // #415 slice 2
             }
             self.device.finish_route();
         }
@@ -457,7 +467,9 @@ fn a_fresh_adapter_on_the_same_route_waits_for_the_old_frames_and_drain() {
         )
         .unwrap();
     let at = wakes.wake().unwrap();
-    writing.recv_timeout(GUARD).unwrap();
+    writing
+        .recv_timeout(HANG_GUARD)
+        .expect("hang: no write began");
     sender.send(set(73)).unwrap();
     wakes.wake_at(at + Rate::Sixty.period()).unwrap();
     // The clock stays held through T8. The old adapter reports when both writes
@@ -476,7 +488,9 @@ fn a_fresh_adapter_on_the_same_route_waits_for_the_old_frames_and_drain() {
             stage.send(Stage::Accepted).unwrap();
         });
         send_old.send(()).unwrap();
-        let first = observed.recv_timeout(GUARD).unwrap();
+        let first = observed
+            .recv_timeout(HANG_GUARD)
+            .expect("hang: nothing observed");
         if first == Stage::Draining {
             assert_eq!([read(&old_wire, 3), read(&old_wire, 3)], [11, 73]);
             empty(&new_wire);
@@ -487,7 +501,12 @@ fn a_fresh_adapter_on_the_same_route_waits_for_the_old_frames_and_drain() {
             Stage::Draining,
             "writer returned before the old adapter drained"
         );
-        assert_eq!(observed.recv_timeout(GUARD).unwrap(), Stage::Accepted);
+        assert_eq!(
+            observed
+                .recv_timeout(HANG_GUARD)
+                .expect("hang: nothing observed"),
+            Stage::Accepted
+        );
     });
     sender.send(set(91)).unwrap();
     wakes.wake().unwrap();
@@ -559,8 +578,8 @@ fn the_new_run_shows_how_late_its_held_frames_were() {
     let started = std::time::Instant::now();
     // A later wake collects T8's receipt.
     while sample.lateness_worst != sent - newest {
-        let late = started.elapsed() > GUARD; // guard
-        assert!(!late, "the newest held frame, late until T8 sent it");
+        let late = started.elapsed() > HANG_GUARD; // guard
+        assert!(!late, "hang: the newest held frame, late until T8 sent it");
         engine.latest();
         wakes.wake().unwrap();
         assert!(engine.latest().health_sample(output, &mut sample));
@@ -666,8 +685,8 @@ fn an_open_begun_before_t9_waits_for_it_or_is_refused() {
             wakes.wake().unwrap(); // T9
         }
         let third = open
-            .recv_timeout(GUARD)
-            .expect("the open ends within its bound");
+            .recv_timeout(HANG_GUARD)
+            .expect("hang: the open did not end");
         assert!(sender.cutover_pending(output), "shown {shown}");
         assert_eq!(opens.load(Ordering::Acquire), opened, "shown {shown}");
         assert_eq!(

@@ -2,6 +2,7 @@
 
 use crate::output_stream as stream;
 use crate::wire_common as common;
+use crate::wire_common::HANG_GUARD;
 
 use engine::{Color, Device, Engine, Outcome, Rate, Universes, Wakes};
 use futures_util::{FutureExt, StreamExt};
@@ -9,8 +10,6 @@ use serde_json::{Value, json};
 use std::io;
 use std::sync::mpsc;
 use std::time::Duration;
-
-const GUARD: Duration = Duration::from_secs(10);
 
 struct Drain {
     device: Box<dyn Device>,
@@ -25,7 +24,9 @@ impl Device for Drain {
     fn finish_route(&mut self) {
         if let Some((entered, release)) = self.gate.take() {
             entered.send(()).unwrap();
-            release.recv_timeout(GUARD).unwrap();
+            release
+                .recv_timeout(HANG_GUARD)
+                .expect("hang: the test did not release");
         }
         self.device.finish_route();
     }
@@ -33,7 +34,7 @@ impl Device for Drain {
 
 async fn next_picture(client: &mut common::Socket, wakes: &Wakes, at: Duration) -> Value {
     let before = wakes.woke();
-    tokio::time::timeout(GUARD, async {
+    tokio::time::timeout(HANG_GUARD, async {
         loop {
             wakes.wake_at(at).unwrap();
             common::send(client, &json!("Query")).await;
@@ -44,7 +45,7 @@ async fn next_picture(client: &mut common::Socket, wakes: &Wakes, at: Duration) 
         }
     })
     .await
-    .expect("a picture from a new wake")
+    .expect("hang: a picture from a new wake")
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -95,14 +96,14 @@ async fn a_second_clients_picture_keeps_the_old_run_until_the_reroute_is_accepte
     assert_eq!(first_slot(), 11);
 
     common::send(&mut writer, &json!({"Send": {"command": set(2)}})).await;
-    tokio::time::timeout(GUARD, async {
+    tokio::time::timeout(HANG_GUARD, async {
         while draining.try_recv().is_err() {
             wakes.wake_at(at).unwrap();
             tokio::task::yield_now().await;
         }
     })
     .await
-    .expect("the old adapter starts draining");
+    .expect("hang: the old adapter starts draining");
     let pending = next_picture(&mut reader, &wakes, at).await;
     let early = writer.next().now_or_never();
 

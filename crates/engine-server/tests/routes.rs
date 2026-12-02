@@ -3,6 +3,7 @@
 mod common;
 #[path = "../../outputs/tests/common/stream.rs"]
 mod stream;
+use common::HANG_GUARD;
 use stream::receiver as ddp;
 #[path = "../../outputs/tests/common/mod.rs"]
 mod usb;
@@ -77,7 +78,10 @@ fn no_more_packets(socket: &UdpSocket, wakes: &mut Wakes, at: Duration) {
         }) {
             break;
         }
-        assert!(started.elapsed() < usb::NEVER, "frame never came back"); // guard
+        assert!(
+            started.elapsed() < HANG_GUARD,
+            "hang: frame never came back"
+        ); // guard
     }
     socket.set_nonblocking(true).unwrap();
     assert_eq!(
