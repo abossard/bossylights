@@ -87,7 +87,7 @@ async function libraryRead(): Promise<Library> {
     if (library === undefined && (await health()) === "nobody") throw new Error("the engine ended while reading the shelf");
     if (library !== undefined && library !== "Reading") return library;
     if (library !== undefined) last = JSON.stringify(library);
-    if (Date.now() > hang) throw new Error(`the engine never finished reading the shelf: a hang; Query said library ${last}`);
+    if (Date.now() > hang) throw new Error(`the engine never finished reading the shelf: a hang; Query said library ${last}`); // guard
     await new Promise((later) => setTimeout(later, 200));
   }
 }
