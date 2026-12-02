@@ -39,6 +39,10 @@ exclude_re = [
   'shell/src/main\.rs:\d+:\d+: replace start_engine -> Option<Child> with None',
   'shell/src/main\.rs:\d+:\d+: replace shelf -> Option<PathBuf> with None',
   'shell/src/main\.rs:\d+:\d+: replace shelf -> Option<PathBuf> with Some\(Default::default\(\)\)',
+  # The data folder (data) is what "... has universe 5 and keeps the show" checks: None leaves
+  # show None, an empty path keeps no Show.bossylights in the data folder (#398 part 4).
+  'shell/src/main\.rs:\d+:\d+: replace data -> Option<PathBuf> with None',
+  'shell/src/main\.rs:\d+:\d+: replace data -> Option<PathBuf> with Some\(Default::default\(\)\)',
   'shell/src/main\.rs:\d+:\d+: replace watch with \(\)',
   'shell/src/main\.rs:\d+:\d+: replace == with != in meet',
   # A larger read bound of the locator gives the same answer for every file: `located` says
