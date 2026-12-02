@@ -8,15 +8,18 @@
 //! ```text
 //! GET /version --> nothing answers --> start one   (Ours, or Gone if it ends first)
 //!              --> same version    --> adopt it    (Ours)
-//!              --> anything else   --> start nothing, say so (NotOurs)
+//!              --> anything else   --> say so (NotOurs); on this machine ask again every
+//!                                      second, and start one or adopt one once it is gone
 //! ```
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
 
+use std::ffi::OsString;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -28,6 +31,10 @@ const ADDRESS: &str = "127.0.0.1:7744";
 /// How long an engine this shell started may take to answer, or to end. Longer than the
 /// engine waits for the port of an engine that is stopping (3 s).
 const START: Duration = Duration::from_secs(5);
+/// How many universes the engine the desktop app starts has. The headless engine has 4.
+const UNIVERSES: u16 = 16;
+/// How often the shell asks the address again while something else holds it.
+const POLL: Duration = Duration::from_secs(1);
 
 /// What answered on the engine's address.
 #[derive(Debug, PartialEq, Eq)]
@@ -37,6 +44,28 @@ enum Found {
     Same,
     /// Something else: another API version, an engine too old to say, or no engine.
     Other(String),
+}
+
+/// What the shell does about what answered on the engine's address. Table E of plans/398.md.
+#[derive(Debug, PartialEq, Eq)]
+enum Next {
+    Start,
+    Adopt,
+    /// Ask again: what holds the address may go.
+    Wait,
+    /// Something holds an address of another machine: the shell can start nothing there.
+    Nothing,
+}
+
+/// What the shell does about `found` on an address of this machine (`local`) or another. A
+/// calculation.
+fn next(found: &Found, local: bool) -> Next {
+    match found {
+        Found::Nothing => Next::Start,
+        Found::Same => Next::Adopt,
+        Found::Other(_) if local => Next::Wait,
+        Found::Other(_) => Next::Nothing,
+    }
 }
 
 /// The engine this shell found or started. Whichever it is, the window closing leaves it running.
@@ -60,11 +89,10 @@ fn main() {
         eprintln!("bossylights: a window for the engine on {address} is already open");
         return;
     };
-    let engine = meet(address);
-    let window = window_engine(address, &engine);
     let page = window_page();
     let script = window_script(address) + &test_script();
-    let showing = showing(start());
+    let start = start();
+    let showing = showing(start);
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     #[cfg(target_os = "macos")]
     let builder = builder.activate_ignoring_other_apps(showing.activates);
@@ -74,7 +102,9 @@ fn main() {
     )]
     let mut app = builder
         .setup(move |app| {
-            eprintln!("bossylights: {window}");
+            // Before the window is built: it shows the engine found or started here.
+            let engine = meet(address, shelf(app).as_deref());
+            eprintln!("bossylights: {}", window_engine(address, &engine));
             #[cfg(debug_assertions)]
             if let tauri::WebviewUrl::External(test_page) = &page {
                 // The test page may close the window, as a person does: the tests see what follows.
@@ -108,7 +138,31 @@ fn main() {
     } else {
         tauri::ActivationPolicy::Accessory
     });
-    app.run(|_, _| {});
+    app.run(move |app, event| {
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { .. } = event
+            && on_reopen(start) == Reopen::Raise
+        {
+            raise(app);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (app, event);
+    });
+}
+
+/// Shows the window, out of the Dock if minimised, and gives it the keyboard.
+#[cfg(target_os = "macos")]
+fn raise(app: &tauri::AppHandle) {
+    let Some(window) = tauri::Manager::get_webview_window(app, "main") else {
+        return;
+    };
+    let shown = window
+        .show()
+        .and_then(|()| window.unminimize())
+        .and_then(|()| window.set_focus());
+    if let Err(error) = shown {
+        eprintln!("bossylights: the window could not be raised: {error}");
+    }
 }
 
 /// Who started the window.
@@ -162,6 +216,25 @@ fn showing(start: Start) -> Showing {
     }
 }
 
+/// What a Dock click or `open -a` does while the app runs (macOS).
+#[cfg(any(target_os = "macos", test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reopen {
+    /// The window shows, out of the Dock if minimised, and takes the keyboard.
+    Raise,
+    /// Nothing: a test window never steals focus (#316).
+    Ignore,
+}
+
+/// What reopening the app does to the window of a start. A calculation.
+#[cfg(any(target_os = "macos", test))]
+fn on_reopen(start: Start) -> Reopen {
+    match start {
+        Start::Person => Reopen::Raise,
+        Start::Test => Reopen::Ignore,
+    }
+}
+
 /// The policy WebKit is given for a hidden page, `None` for its default. A calculation.
 fn throttling(page: HiddenPage) -> Option<BackgroundThrottlingPolicy> {
     match page {
@@ -192,11 +265,16 @@ fn one_window(address: SocketAddr) -> Option<File> {
 /// they share a name. An address of another machine has its own. A calculation but for
 /// asking the system whether the address is ours.
 fn lock_name(address: SocketAddr) -> String {
-    if std::net::TcpListener::bind((address.ip(), 0)).is_ok() {
+    if this_machine(address) {
         format!("bossylights-local-{}.lock", address.port())
     } else {
         format!("bossylights-{}-{}.lock", address.ip(), address.port())
     }
+}
+
+/// Whether `address` is one of this machine. Asks the system.
+fn this_machine(address: SocketAddr) -> bool {
+    std::net::TcpListener::bind((address.ip(), 0)).is_ok()
 }
 
 /// Which engine the window talks to, if any. A calculation.
@@ -249,27 +327,74 @@ window.__BOSSYLIGHTS_PICK_SHOW__ = () => window.__TAURI__.dialog.save({
     script
 }
 
+/// The fixture folder that ships with the app, `None` when the install has none.
+fn shelf(app: &tauri::App) -> Option<PathBuf> {
+    let shelf = tauri::Manager::path(app)
+        .resource_dir()
+        .ok()?
+        .join("fixtures");
+    shelf.is_dir().then_some(shelf)
+}
+
 /// Adopts the engine on `address`, or starts one, or says why it starts nothing.
-fn meet(address: SocketAddr) -> Engine {
-    match found(ask_version(address).as_deref()) {
-        Found::Same => {
-            eprintln!(
-                "bossylights: adopted the engine on {address} (api {})",
-                wire::API_VERSION
-            );
-            Engine::Ours
-        }
-        Found::Other(answer) => {
-            eprintln!(
-                "bossylights: the engine on {address} speaks api {answer}, this app {}: starting nothing",
-                wire::API_VERSION
-            );
+fn meet(address: SocketAddr, shelf: Option<&Path>) -> Engine {
+    let found = found(ask_version(address).as_deref());
+    let next = next(&found, this_machine(address));
+    if let Found::Other(answer) = &found {
+        let then = if next == Next::Wait {
+            "starting one once it is gone"
+        } else {
+            "starting nothing"
+        };
+        eprintln!(
+            "bossylights: the engine on {address} speaks api {answer}, this app {}: {then}",
+            wire::API_VERSION
+        );
+    }
+    match next {
+        Next::Start => start_ours(address, shelf),
+        Next::Adopt => adopted(address),
+        Next::Wait => {
+            let shelf = shelf.map(Path::to_path_buf);
+            thread::spawn(move || watch(address, shelf.as_deref()));
             Engine::NotOurs
         }
-        Found::Nothing => {
-            start_engine(address).map_or(Engine::Gone, |child| answered(address, child))
+        Next::Nothing => Engine::NotOurs,
+    }
+}
+
+/// Asks `address` every [`POLL`] until what holds it is gone, then starts an engine there or
+/// adopts the one someone else started. The window, asking too, connects by itself.
+fn watch(address: SocketAddr, shelf: Option<&Path>) {
+    loop {
+        thread::sleep(POLL);
+        match next(&found(ask_version(address).as_deref()), true) {
+            Next::Start => {
+                start_ours(address, shelf);
+                return;
+            }
+            Next::Adopt => {
+                adopted(address);
+                return;
+            }
+            Next::Wait | Next::Nothing => {}
         }
     }
+}
+
+/// Starts an engine on `address` and waits until it answers or ends.
+fn start_ours(address: SocketAddr, shelf: Option<&Path>) -> Engine {
+    start_engine(&engine_args(address, shelf))
+        .map_or(Engine::Gone, |child| answered(address, child))
+}
+
+/// Says the shell adopted the engine on `address`.
+fn adopted(address: SocketAddr) -> Engine {
+    eprintln!(
+        "bossylights: adopted the engine on {address} (api {})",
+        wire::API_VERSION
+    );
+    Engine::Ours
 }
 
 /// Waits until the engine this shell started answers on `address`, or ends. One that ends
@@ -291,13 +416,28 @@ fn answered(address: SocketAddr, mut child: Child) -> Engine {
 
 /// Cargo builds the engine binary into the same folder as this one.
 /// If it does not start, the UI shows "disconnected".
-fn start_engine(address: SocketAddr) -> Option<Child> {
+fn start_engine(args: &[OsString]) -> Option<Child> {
     let name = format!("bossylights-engine{}", std::env::consts::EXE_SUFFIX);
     let path = std::env::current_exe().ok()?.with_file_name(name);
-    detach(Command::new(&path).args(["--listen", &address.to_string()]))
+    detach(Command::new(&path).args(args))
         .spawn()
         .inspect_err(|error| eprintln!("bossylights: cannot start {}: {error}", path.display()))
         .ok()
+}
+
+/// What the shell starts the engine with. Without a shelf the engine reads no fixtures. A
+/// calculation.
+fn engine_args(address: SocketAddr, shelf: Option<&Path>) -> Vec<OsString> {
+    let mut args: Vec<OsString> = vec![
+        "--listen".into(),
+        address.to_string().into(),
+        "--universes".into(),
+        UNIVERSES.to_string().into(),
+    ];
+    if let Some(shelf) = shelf {
+        args.extend(["--fixtures".into(), shelf.into()]);
+    }
+    args
 }
 
 /// The engine gets a process group of its own: a signal to the shell (Ctrl-C, a closing
@@ -340,6 +480,53 @@ mod tests {
 
     fn ok(body: &str) -> String {
         format!("HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\n\r\n{body}")
+    }
+
+    #[test]
+    fn what_the_shell_starts_the_engine_with() {
+        // (shelf, engine args). Rows A1, A2 of plans/398.md.
+        let shelf = "/Applications/Bossylights.app/Contents/Resources/fixtures";
+        let cases = [
+            (
+                Some(shelf),
+                vec![
+                    "--listen",
+                    "127.0.0.1:7744",
+                    "--universes",
+                    "16",
+                    "--fixtures",
+                    shelf,
+                ],
+            ),
+            (
+                None,
+                vec!["--listen", "127.0.0.1:7744", "--universes", "16"],
+            ),
+        ];
+        for (shelf, expected) in cases {
+            let args = engine_args("127.0.0.1:7744".parse().unwrap(), shelf.map(Path::new));
+            assert_eq!(args, expected, "{shelf:?}");
+        }
+    }
+
+    #[test]
+    fn what_the_shell_does_about_what_answered() {
+        // (found, on this machine, next). Table E of plans/398.md.
+        let other = || Found::Other("11".to_owned());
+        let stranger = || Found::Other("unknown (HTTP/1.1 404 Not Found)".to_owned());
+        let cases = [
+            (Found::Nothing, true, Next::Start),  // E3
+            (Found::Nothing, false, Next::Start), // as today: an engine that cannot listen ends
+            (Found::Same, true, Next::Adopt),     // E5
+            (Found::Same, false, Next::Adopt),
+            (other(), true, Next::Wait),        // E1
+            (stranger(), true, Next::Wait),     // E2
+            (other(), false, Next::Nothing),    // E6
+            (stranger(), false, Next::Nothing), // E6
+        ];
+        for (found, local, expected) in cases {
+            assert_eq!(next(&found, local), expected, "{found:?} local {local}");
+        }
     }
 
     #[test]
@@ -464,6 +651,18 @@ mod tests {
         ];
         for (start, expected) in cases {
             assert_eq!(showing(start), expected, "{start:?}");
+        }
+    }
+
+    #[test]
+    fn reopening_the_app_raises_only_a_window_a_person_started() {
+        // (who started the window, what a Dock click does). Rows D2, D3 of plans/398.md
+        let cases = [
+            (Start::Person, Reopen::Raise),
+            (Start::Test, Reopen::Ignore),
+        ];
+        for (start, expected) in cases {
+            assert_eq!(on_reopen(start), expected, "{start:?}");
         }
     }
 
