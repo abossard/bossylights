@@ -51,7 +51,7 @@ export function ruleRows(rulesText) {
 // A kind of file that a suite runs without its name in the script: [the paths, the suite, the words the suite must hold].
 const KINDS = [
   [/^(crates\/.+|Cargo\.toml)$/, "test:rust", ["cargo clippy --workspace", "cargo test --workspace"]],
-  [/^e2e\/[^/]+\.spec\.ts$/, "test:e2e", ["playwright test"]],
+  [/^e2e\/.+\.spec\.ts$/, "test:e2e", ["playwright test"]],
   [/^ui\/src\/catalog\/catalog\.spec\.ts$/, "test:catalog", ["playwright test -c ui/src/catalog"]],
 ];
 // A word of a script with a `*` stands for each file of that folder.
@@ -96,7 +96,7 @@ export function rulesTable(rules, rows) {
   return [
     `${rules.length} rules: ${checked} with a check, ${rules.length - checked} with no check.`,
     "",
-    `A person writes each row. A script checks that the rule is in \`${AGENTS}\` letter for letter, that each check is a file in git, and that \`npm test\` runs its suite. It cannot check that a check enforces its rule: the break in the column "Seen red with" is the evidence.`,
+    `A person writes each row. A script checks that the rule is in \`${AGENTS}\` letter for letter, that each check is a file in git, and that \`npm test\` runs its suite. It cannot check that the file runs in that suite, or that the check enforces its rule: the break in the column "Seen red with" is the evidence for both.`,
     "",
     `| Rule of \`${AGENTS}\` | Check | Seen red with | Not covered |`,
     "|---|---|---|---|",
