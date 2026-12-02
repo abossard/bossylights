@@ -22,8 +22,8 @@ let programs: Record<string, string> = {};
 const HANG_MS = 600_000;
 /** How long `afterEach` may take to stop what the test left. */
 const TEARDOWN_MS = 120_000;
-// #334: a hang ends at the named deadline, before the test's limit. `afterEach` has a slot of its own, as long.
-test.describe.configure({ timeout: HANG_MS + 60_000 });
+// #334: a hang ends at the named deadline, before the test's limit. The limit has room for `afterEach` too.
+test.describe.configure({ timeout: HANG_MS + TEARDOWN_MS + 60_000 });
 /** A locator expect ends on its event; a text that never comes ends at the test's limit, which names the locator. */
 const expect = base.configure({ timeout: HANG_MS });
 
@@ -62,7 +62,15 @@ async function until<T>(what: string, probe: () => T | Promise<T>, ready: (value
       const answer = await Promise.race([asked, hang]);
       if ("value" in answer && ready(answer.value)) return answer.value;
       last = "value" in answer ? JSON.stringify(answer.value) : `an error: ${answer.error.message}`;
-      if (engine && gone()) throw new Error(`the engine ended: ${what}; last: ${last}`);
+      let over = false;
+      if (engine) {
+        try {
+          over = gone();
+        } catch (error) {
+          last += `; ${(error as Error).message}`; // not known: the next poll asks again
+        }
+      }
+      if (over) throw new Error(`the engine ended: ${what}; last: ${last}`);
       await Promise.race([new Promise((later) => setTimeout(later, 200)), hang]); // poll
     }
   } finally {
@@ -126,9 +134,12 @@ const gone = () => {
 };
 
 const health = () =>
-  fetch(`http://${ADDRESS}/health`).then(
-    (response) => response.status,
-    () => "nobody",
+  inTime(
+    "health",
+    fetch(`http://${ADDRESS}/health`).then(
+      (response) => response.status,
+      () => "nobody",
+    ),
   );
 
 /** The library once the engine is past `Reading`: a slow read is no failure (#468). A query that has no answer while the
@@ -152,7 +163,7 @@ test.afterEach(async () => {
   deadline = { at: Date.now() + TEARDOWN_MS, hang: "a hang in teardown" };
   for (const child of started) await kill(child);
   started.clear();
-  if ((await inTime("health", health())) === 200) expect(await request(ADDRESS, "Stop")).toBe("Stopping");
+  if ((await health()) === 200) expect(await request(ADDRESS, "Stop")).toBe("Stopping");
   await until("the engine stops listening", health, (status) => status === "nobody");
   await until("the engine process ends", gone, (ended) => ended);
   for (const folder of folders) await rm(folder, { recursive: true, force: true });
