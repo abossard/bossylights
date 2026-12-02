@@ -762,6 +762,8 @@ fn haze_strobe_effects_and_maintenance_are_guarded_and_nothing_else() {
             r#"<Channel Name="Gobo"><Group Byte="0">Gobo</Group></Channel>"#,
             false,
         ),
+        // a name alone guards nothing: no group, only the name "Intensity"
+        ("Other", r#"<Channel Name="Intensity"/>"#, false),
         (
             "Other",
             r#"<Channel Name="Effect speed"><Group Byte="0">Nothing</Group></Channel>"#,
