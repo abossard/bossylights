@@ -42,7 +42,16 @@ Bossylights: an open-source lighting desk, easy first, deep on request. Rust eng
 
 ## How to write
 
-The owner has ADHD and is a visual learner. Every output: a picture or table first, one or two short lines per idea, choices as a table with the recommended one marked, more than five items is a table, mermaid with `<br/>` and no light fills, no em dashes. Run `stop-slop` first. Public text (issues, PRs, commits, review comments, README, every artifact page) is in Simplified Technical English, glossary terms stay: `docs/agents/ste.md`.
+The owner has ADHD and is a visual learner. Every output: a picture or table first, one or two short lines per idea, choices as a table with the recommended one marked, more than five items is a table, mermaid with `<br/>` and no light fills, no em dashes. Run `stop-slop` first. Public text is in Simplified Technical English: `public-text`.
+
+## Skills
+
+A harness without skills reads the file at its step.
+
+| Skill | Use |
+|---|---|
+| [public-text](.agents/skills/public-text/SKILL.md) | before an issue, comment, pull request text, commit message or artifact page |
+| [hand-over](.agents/skills/hand-over/SKILL.md) | when you stop: ticket done, 30% context, any other reason. When you take over |
 
 ## Read next
 
@@ -53,4 +62,4 @@ The owner has ADHD and is a visual learner. Every output: a picture or table fir
 | You check a change | `docs/agents/failure-list.md` |
 | A skill asks for the issue tracker, labels or domain docs | `docs/agents/issue-tracker.md` |
 
-Skills in `.agents/skills/` are pinned from bossycode (`npm run skills:update`). Never edit them here.
+Skills in `skills-lock.json` are pinned from bossycode (`npm run skills:update`). Never edit them here.
