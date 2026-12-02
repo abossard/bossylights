@@ -147,19 +147,19 @@ test("every control has its page: the element alone, a frame or a line per situa
   expect(elsewhere).toEqual([]);
 });
 
-// [control, frame, the control in the frame by role and name, the command shown]
+// [control, frame, the control in the frame by role and name, the command shown, the row that this press proves]
 const presses = [
-  ["top.live", "alone", "switch", "LIVE off", "SetLive on: true"],
-  ["top.tap", "alone", "button", "Tap", "TapTempo"],
-  ["top.tap", "learn", "button", "Tap", "StartLearn top.tap"],
-  ["console.pad", "alone", "button", "Warm wash", "StartLook"],
-  ["console.running.release-all", "holding", "button", "Release all", "ReleaseAll"],
-  ["console.speed", "alone", "radio", "double", "SetSpeed double"],
-  ["songs.section.remove-look", "alone", "button", "Take Warm wash out", "RemoveSectionLook"],
-  ["menubar.stop-engine", "window-closed", "menuitem", /Stop engine/, "Stop"],
+  ["top.live", "alone", "switch", "LIVE off", "SetLive on: true", "f-golive"],
+  ["top.tap", "alone", "button", "Tap", "TapTempo", "f-tempo"],
+  ["top.tap", "learn", "button", "Tap", "StartLearn top.tap", "f-midi"],
+  ["console.pad", "alone", "button", "Warm wash", "StartLook", "r-first60"],
+  ["console.running.release-all", "holding", "button", "Release all", "ReleaseAll", "f-playbacks"],
+  ["console.speed", "alone", "radio", "double", "SetSpeed double", "f-speed"],
+  ["songs.section.remove-look", "alone", "button", "Take Warm wash out", "RemoveSectionLook", "f-songdir"],
+  ["menubar.stop-engine", "window-closed", "menuitem", /Stop engine/, "Stop", "f-shell"],
 ] as const;
-for (const [id, key, role, name, command] of presses) {
-  test(`a press shows what is sent: ${id} in ${key}`, { tag: "@r-catalog" }, async ({ page }) => {
+for (const [id, key, role, name, command, row] of presses) {
+  test(`a press shows what is sent: ${id} in ${key}`, { tag: `@${row}` }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     await expect(sent(page, key)).toHaveText("Nothing sent yet");
     await frame(page, key).getByRole(role, { name }).click();
@@ -202,7 +202,7 @@ const windowClosed = [
   ["menubar.stop-engine", "frame"],
 ] as const;
 for (const [id, drawn] of windowClosed) {
-  test(`#439 ${id}: the window closed is a ${drawn}`, { tag: "@r-catalog" }, async ({ page }) => {
+  test(`#439 ${id}: the window closed is a ${drawn}`, { tag: "@f-shell" }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     await expect(frame(page, "alone")).toBeVisible();
     await expect(frame(page, "window-closed")).toHaveCount(drawn === "frame" ? 1 : 0);
@@ -383,7 +383,7 @@ const drags = [
   ["looks.seq.bar", 80, "At beat 2, 1 beat"],
 ] as const;
 for (const [id, dx, readout] of drags) {
-  test(`UX-05 ${id} dragged ${dx} px shows and sends where it landed`, { tag: "@f-patch" }, async ({ page }) => {
+  test(`UX-05 ${id} dragged ${dx} px shows and sends where it landed`, { tag: ["@f-patch", "@f-chaser"] }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     const bar = frame(page, "alone").getByRole("button");
     const box = await bar.boundingBox();
@@ -399,7 +399,7 @@ for (const [id, dx, readout] of drags) {
 
 // [px out, px back]: a thing that is not placed, dropped where it started, sends nothing
 for (const [out, back] of [[60, -60], [200, -200], [0, 0]] as const) {
-  test(`UX-05 songs.section.edge dragged ${out} px and back ${back} px sends nothing`, { tag: "@f-songdir" }, async ({ page }) => {
+  test(`UX-05 songs.section.edge dragged ${out} px and back ${back} px sends nothing`, { tag: "@f-timeline" }, async ({ page }) => {
     await page.goto("/#/songs.section.edge");
     const edge = frame(page, "alone").getByRole("separator");
     const box = await edge.boundingBox();
@@ -414,7 +414,7 @@ for (const [out, back] of [[60, -60], [200, -200], [0, 0]] as const) {
   });
 }
 
-test("UX-05 songs.section.edge dragged 80 px sends where it landed", { tag: "@f-songdir" }, async ({ page }) => {
+test("UX-05 songs.section.edge dragged 80 px sends where it landed", { tag: "@f-timeline" }, async ({ page }) => {
   await page.goto("/#/songs.section.edge");
   const edge = frame(page, "alone").getByRole("separator");
   const box = await edge.boundingBox();
@@ -465,7 +465,7 @@ for (const id of ["top.workspaces", "console.speed", "inout.tempo.feed", "looks.
     expect(new Set([start, once, twice]).size).toBe(3);
     await expect(frame(page, "alone").locator('.k-pick-opt[tabindex="0"]')).toBeFocused();
   });
-  test(`UX-08 a pick in ${id} keeps the option elements: nothing is drawn anew`, { tag: "@r-access" }, async ({ page }) => {
+  test(`UX-08 a pick in ${id} keeps the option elements: nothing is drawn anew`, { tag: "@r-catalog" }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     const options = frame(page, "alone").locator(".k-pick-opt");
     await options.evaluateAll((nodes) => nodes.forEach((n) => n.setAttribute("data-kept", "")));
@@ -554,7 +554,7 @@ const lockFrames = [
   ["state:off", "off"],
 ] as const;
 for (const [key, state] of lockFrames) {
-  test(`#194 the Lock lamp says ${state} by shape and word: ${key}`, { tag: "@f-kiosk" }, async ({ page }) => {
+  test(`#194 the Lock lamp says ${state} by shape and word: ${key}`, { tag: "@f-golive" }, async ({ page }) => {
     await page.goto("/#/top.indicator.lock");
     await lockShows(frame(page, key).getByRole("button"), state);
   });
@@ -576,7 +576,7 @@ const LOCK_IN: Record<SituationId, readonly [LockState, string, "on it" | "in th
   "output-lost": ["ready", "", "on it"],
   "window-closed": "gone",
 };
-test("#194 the Lock lamp shows its state by shape, word and name in every situation frame", { tag: "@f-kiosk" }, async ({ page }) => {
+test("#194 the Lock lamp shows its state by shape, word and name in every situation frame", { tag: "@f-golive" }, async ({ page }) => {
   await page.goto("/#/top.indicator.lock");
   for (const { id } of SITUATIONS) {
     const button = frame(page, id).locator(".c-stage button");
@@ -633,7 +633,7 @@ for (const width of [1024, 1280]) {
   });
 }
 
-test("#428 at 1024 px an empty lane of the Now strip is narrower than a deck with a song", { tag: "@r-visible" }, async ({ page }) => {
+test("#428 at 1024 px an empty lane of the Now strip is narrower than a deck with a song", { tag: "@r-steady" }, async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 900 });
   await page.goto("/#/top.now-strip");
   const widths = await stripPills(page, "song").evaluateAll((pills) => pills.map((p) => p.getBoundingClientRect().width));
@@ -959,7 +959,7 @@ test("UX-17 an offline pad says why", { tag: "@r-why" }, async ({ page }) => {
   await expect(frame(page, "no-engine").locator(".k-pad")).toHaveAccessibleDescription("Engine not connected");
 });
 
-test("unsaved show changes require confirmation before Stop", { tag: "@f-project" }, async ({ page }) => {
+test("unsaved show changes require confirmation before Stop", { tag: ["@f-project", "@f-shell"] }, async ({ page }) => {
   await page.goto("/#/menubar.stop-engine");
   const key = "state:show not saved";
   const example = frame(page, key);
@@ -1040,7 +1040,7 @@ test("UX-28 the tab of a lost output carries the trouble mark in its name", { ta
   await expect(frame(page, "output-lost").getByRole("tab", { name: "2 has trouble" })).toHaveCount(1);
 });
 
-test("UX-32 a lifted bar keeps its colour at full strength", { tag: "@f-chaser" }, async ({ page }) => {
+test("UX-32 a lifted bar keeps its colour at full strength", { tag: "@r-catalog" }, async ({ page }) => {
   await page.goto("/#/looks.seq.bar");
   await expect(frame(page, "state:dragged").locator(".k-block")).toHaveCSS("opacity", "1");
 });
@@ -1103,7 +1103,7 @@ test("UX-20 Redo with nothing to redo sends nothing", { tag: "@f-undo" }, async 
   await expect(sent(page, "alone")).toHaveText("Nothing sent yet");
 });
 
-test("UX-20 a number key in a frame of the workspaces picks that workspace", { tag: "@r-access" }, async ({ page }) => {
+test("UX-20 a number key in a frame of the workspaces picks that workspace", { tag: "@f-hid" }, async ({ page }) => {
   await page.goto("/#/top.workspaces");
   await frame(page, "alone").locator(".c-stage").click({ position: { x: 4, y: 4 } });
   await page.keyboard.press("2");
@@ -1229,7 +1229,7 @@ for (const width of [400, 1280]) {
   });
 }
 
-test("#191 N Escape in the review notes keeps Learn", { tag: "@r-catalog" }, async ({ page }) => {
+test("#191 N Escape in the review notes keeps Learn", { tag: "@f-midi" }, async ({ page }) => {
   await page.goto("/#/top.learn");
   const learn = frame(page, "state:wait").getByRole("button");
   await expect(learn).toHaveAttribute("aria-pressed", "true");
@@ -1349,7 +1349,7 @@ const heldFaders = [
   ["kit/Fader", (page: Page) => faderOf(page, "held by hand")],
   ["dmx.channel.fader", (page: Page) => frame(page, "state:held by hand").getByRole("slider")],
 ] as const;
-for (const [id, held] of heldFaders) test(`#435 a fader held by hand has a pink thumb: ${id}`, { tag: "@f-monitor" }, async ({ page }) => {
+for (const [id, held] of heldFaders) test(`#435 a fader held by hand has a pink thumb: ${id}`, { tag: ["@f-monitor", "@r-visible"] }, async ({ page }) => {
   await page.goto(`/#/${id}`);
   const colours = await held(page).locator(".k-fader-thumb").evaluate((thumb) => {
     const probe = document.body.appendChild(document.createElement("i"));
@@ -1503,7 +1503,7 @@ test("#431 at 1280 px the rating says 4 of 5 on one line", { tag: "@r-catalog" }
   expect((await says.boundingBox())?.height).toBeLessThanOrEqual(24);
 });
 
-test("#431 a refusal reads in the danger colour", { tag: "@r-catalog" }, async ({ page }) => {
+test("#431 a refusal reads in the danger colour", { tag: "@r-why" }, async ({ page }) => {
   await page.goto("/#/looks.library.look");
   await dragDown(page, "no-engine", 60);
   const refused = sent(page, "no-engine").locator(".c-refused");
@@ -1546,7 +1546,7 @@ test("#431 the Picker page speaks of Latest and Highest", { tag: "@r-words" }, a
   await expect(specimen(page, "segments, small").getByRole("radio")).toHaveText(["Latest", "Highest"]);
 });
 
-test("#431 an action button can carry a solid lamp in its colour", { tag: "@r-catalog" }, async ({ page }) => {
+test("#431 an action button can carry a solid lamp in its colour", { tag: "@r-visible" }, async ({ page }) => {
   await page.goto("/#/kit/Button");
   const lamp = specimen(page, "action, with a lamp").locator(".k-lamp");
   await expect(lamp).toHaveAttribute("data-colour", "danger");
@@ -1761,7 +1761,7 @@ for (const says of ["cards, one option off", "one option off"]) {
 }
 
 // The Show file form is not in the kit: its raw disabled elements wear kit classes.
-test("#432 a raw disabled element with a kit class looks as off as an aria-disabled one", { tag: "@r-why" }, async ({ page }) => {
+test("#432 a raw disabled element with a kit class looks as off as an aria-disabled one", { tag: "@r-catalog" }, async ({ page }) => {
   await page.goto("/#/kit/Button");
   const looks = await page.evaluate((tags) => {
     const look = (html: string) => {
@@ -1933,7 +1933,7 @@ for (const [presses, says] of learnPicks) {
   });
 }
 
-test("#433 top.tempo.source from the feed: the box of the button under the words is not seen, holds the words, and is no button", { tag: "@f-tempo" }, async ({ page }) => {
+test("#433 top.tempo.source from the feed: the box of the button under the words is not seen, holds the words, and is no button", { tag: ["@f-tempo", "@r-steady"] }, async ({ page }) => {
   await page.goto("/#/top.tempo.source");
   const stage = frame(page, "state:from the feed").locator(".c-stage");
   await expect(stage).toContainText("from VirtualDJ");
