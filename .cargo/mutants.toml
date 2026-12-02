@@ -44,7 +44,7 @@ exclude_re = [
   # A larger read bound of the locator gives the same answer for every file: `located` says
   # Broken 1:1 for anything over the longest path and its newline, before it looks at lines
   # or UTF-8. Only the bound on memory changes (#398 part 3).
-  'engine-server/src/show\.rs:\d+:\d+: replace \+ with \* in locate',
+  'engine-server/src/show\.rs:\d+:\d+: replace \+ with \* in locate$',
   # Killed by hand only: a Dock click on a running app (RunEvent::Reopen) raises its window.
   # No test may take the focus of the person at this Mac (#316); the verifier checks it by hand
   # (plans/398.md, table D). on_reopen, the decision, has its unit table.
