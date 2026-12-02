@@ -374,13 +374,31 @@ stateDiagram-v2
 
 | | |
 |---|---|
-| Start | `npm run engine -- --show <file>`: the patch and the groups, opened at start, saved after every change and on `Stop` |
+| Start | `npm run engine -- --show <file>`: the patch and the groups, opened at start, saved after every change and on `Stop`. Or `--show-locator <file>`: the show is the file the locator names (below). One of the two, once |
 | Holds | each fixture by number with its mode whole (opens without the library), its first light, the groups in order. Not the outputs yet |
 | Autosave | One writer syncs the bytes in a sibling file and replaces the active show. Edits during a write get saved next. Stop flushes the final admitted edit |
 | Save as | The desktop asks the system for a new filename. Browser clients enter the full path on the engine computer. The new file ends in `.bossylights`. An existing file stays untouched |
 | Recovery | The window shows trouble for `None`, `LeftAlone` and `NotSaved`. Every state offers Save as. `NotSaved` also offers Retry save without another edit |
 | Opening | Version 7 pins the fixture metadata used by the show. An older file reports `Older`. It applies the same checks as the commands. A file that fails one is left alone: empty patch, never written. Nothing half opens: the patch, the looks and the Mixer's settings go to the tick in one chunk (2 places of the queue) or not at all, and only onto a front as it starts (no fixture, the default Mixer settings; else `Stale`). Every row: the table below. Format: `crates/show-file` |
 | State | Query and subscribers see each new save status independently of the lighting tick. `show` in `Picture` and `Changed`: `None`, `Kept`, `NotSaved`, `LeftAlone { why }`: `CannotRead`, `Broken { line, column }`, `Newer { version }`, `Older { version }`, `Taken { fixture }`, `LookTaken { look }`, `Refused { reason }`, `TooBig { most }` |
+
+### Show locator
+
+`--show-locator L`: L holds one absolute path ending `.bossylights`, then a newline. The desktop app keeps its show this way across starts. Only the engine writes L, and only on a Save as.
+
+| L at start | Engine opens | `show` | stderr |
+|---|---|---|---|
+| not there | `Show.bossylights` beside L | as `--show` | |
+| one path | that file | as `--show` | |
+| cannot be read (a folder, no rights, a dangling link) | nothing, never written | `LeftAlone(CannotRead)` | names L. Save as fails too: make L a readable, writable file or remove it |
+| anything else (empty, relative, not `.bossylights`, a second line, not UTF-8) | nothing, never written | `LeftAlone(Broken { line, column: 1 })`, line 2 for a second line | names L. Save as replaces it |
+
+| Event | Show file | L | Reply |
+|---|---|---|---|
+| edit, Retry save, `Stop` | as without L | untouched | as without L |
+| Save as `p` | written, no clobber | written as an autosave writes: `L.saving`, sync, rename. `p` with its folder resolved | `Accepted` |
+| Save as `p`, L cannot be written (read-only, not a file, `L.saving` taken) | `p` removed: the Save as did not happen | as before | `SaveFailed(CannotWrite)` |
+| Save as `p` fails | not written | not tried | `SaveFailed(why)` |
 
 The open, all or nothing (`show::open`, `Sender::open`). Every `LeftAlone` row leaves the patch, the looks and the Mixer's settings as they start; only `Kept` writes to the queue.
 
