@@ -137,14 +137,25 @@ impl Desk {
 // The triples in DMX address order belong to cells 2, 1, 3, 0. Each head
 // also names channel zero, the one master owned by the fixture.
 fn matrix_definition() -> PathBuf {
-    let mut xml = String::from(
+    panel("m3-wave", &[10, 4, 1, 7], false)
+}
+
+/// A panel of one master and an RGB triple per head, a head per entry of `firsts` (its
+/// first channel), in a 2 x 2 grid of the mode's own (`own`) or the fixture's.
+fn panel(name: &str, firsts: &[usize], own: bool) -> PathBuf {
+    let grid = r#"<Physical><Layout Width="2" Height="2"/></Physical>"#;
+    let mut xml = format!(
         r#"<FixtureDefinition xmlns="http://www.qlcplus.org/FixtureDefinition">
         <Manufacturer>Test</Manufacturer><Model>Panel</Model><Type>LED Bar (Pixels)</Type>
-        <Physical><Layout Width="2" Height="2"/></Physical>
+        {}
         <Channel Name="Master" Preset="IntensityDimmer"/>"#,
+        if own { "" } else { grid }
     );
-    let mut mode = String::from(r#"<Mode Name="Grid"><Channel Number="0">Master</Channel>"#);
-    for triple in 0..4 {
+    let mut mode = format!(
+        r#"<Mode Name="Grid">{}<Channel Number="0">Master</Channel>"#,
+        if own { grid } else { "" }
+    );
+    for triple in 0..firsts.len() {
         for (component, name) in ["Red", "Green", "Blue"].iter().enumerate() {
             let channel = 1 + triple * 3 + component;
             write!(
@@ -160,14 +171,80 @@ fn matrix_definition() -> PathBuf {
         }
     }
     xml.push_str(&mode);
-    for first in [10, 4, 1, 7] {
+    for first in firsts {
         write!(xml,"<Head><Channel>0</Channel><Channel>{first}</Channel><Channel>{}</Channel><Channel>{}</Channel></Head>", first+1, first+2).unwrap();
     }
     xml.push_str("</Mode></FixtureDefinition>");
-    let folder = std::env::temp_dir().join(format!("bossylights-m3-wave-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("bossylights-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("Panel.qxf"), xml).unwrap();
     folder
+}
+
+/// Three heads in a 2 x 2 grid go in row by row, the spare place last (QLC+
+/// fixturegroup.cpp, #395): a Wave of two columns sends cells 0 and 2 the left colour.
+/// The fixture's grid with a spare place belongs to a mode with more heads: it is left
+/// out, and a Wave over the grid is refused.
+// whose grid, the triples in DMX order at 0 ms and at 500 ms (cells 2, 1, 0), or the refusal
+#[tokio::test(flavor = "multi_thread")]
+async fn a_grid_with_a_spare_place_takes_its_heads_row_by_row() {
+    type Frames = Result<[[[u8; 3]; 3]; 2], Value>;
+    let cases: [(&str, bool, Frames); 2] = [
+        (
+            "the mode's own",
+            true,
+            Ok([[RED, BLUE, RED], [BLUE, RED, BLUE]]),
+        ),
+        (
+            "the fixture's",
+            false,
+            Err(json!({"Refused":{"reason":"NoMatrix"}})),
+        ),
+    ];
+    for (whose, own, expected) in cases {
+        let folder = panel(&format!("spare-{own}"), &[7, 4, 1], own);
+        let mut desk = Desk::new(Some(folder.clone())).await;
+        let patch = json!({"Patch":{"name":"panel","maker":"Test","model":"Panel","mode":"Grid",
+            "at":{"universe":1,"address":1}}});
+        let waited = Instant::now();
+        loop {
+            let reply = command(&mut desk.socket, patch.clone()).await;
+            if reply != json!({"Refused":{"reason":"NoSuchFixture"}}) {
+                assert_eq!(reply, json!({"Patched":{"fixture":1}}), "{whose}");
+                break;
+            }
+            assert!(
+                waited.elapsed() < Duration::from_secs(10),
+                "fixture not loaded"
+            );
+            tokio::task::yield_now().await;
+        }
+        std::fs::remove_file(folder.join("Panel.qxf")).unwrap();
+        std::fs::remove_dir(folder).unwrap();
+        desk.intensity(json!({"Fixture":{"fixture":1}}), 255).await;
+        let put = command(
+            &mut desk.socket,
+            wave(
+                1,
+                json!({"Matrix":{"fixture":1}}),
+                json!({"Inline":swatches(&[RED, BLUE])}),
+            ),
+        )
+        .await;
+        match expected {
+            Ok(frames) => {
+                assert_eq!(put, json!("Accepted"), "{whose}");
+                desk.wakes.set_time(desk.zero);
+                start(&mut desk.socket, 1, 100, "Normal").await;
+                for (ms, cells) in [0, 500].into_iter().zip(frames) {
+                    let frame = desk.frame(ms).await;
+                    assert_eq!(frame[1..10], cells.concat(), "{whose} at {ms} ms");
+                }
+            }
+            Err(refused) => assert_eq!(put, refused, "{whose}"),
+        }
+        desk.finish().await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

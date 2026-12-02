@@ -354,23 +354,25 @@ fn mode<'a>(
     } else {
         Vec::new()
     };
-    let found = layout_in(node).or_else(|| {
+    // A layout must have a place for every head. The mode's own may have spare places,
+    // the last ones (Acme Ginamp "126 Channel": 46 heads in 10 x 5). The fixture's must fit
+    // exactly: one with spare places is the grid of a mode with more heads (Beam Ball
+    // "15-Ch": 2 heads, the fixture's 5 x 2). 240 modes of the QLC+ library give one
+    // that does not fit.
+    let own = layout_in(node);
+    let spare_allowed = own.is_some();
+    let found = own.or_else(|| {
         root.children()
             .find(|n| n.has_tag_name("Physical"))
             .and_then(layout_in)
     });
-    // A layout must have a cell for every head. 244 modes of the QLC+ library give one
-    // that does not (most share the fixture's grid with a mode of fewer heads).
     let layout = match found {
-        Some((layout, at))
-            if !pixels.is_empty()
-                && usize::from(layout.width) * usize::from(layout.height) != pixels.len() =>
-        {
+        Some((layout, at)) if !pixels.is_empty() && !fits(layout, pixels.len(), spare_allowed) => {
             warnings.push(warn(
                 at,
                 LeftOut::Layout {
                     layout,
-                    heads: pixels.len(),
+                    heads: u16::try_from(pixels.len()).unwrap_or(u16::MAX),
                 },
             ));
             None
@@ -379,17 +381,16 @@ fn mode<'a>(
         None => None,
     };
     let degrees = degrees_of(node, root)?;
-    Ok((
-        Mode {
-            name,
-            channels,
-            pixels,
-            beams,
-            layout,
-            degrees,
-        },
-        warnings,
-    ))
+    let mode = Mode {
+        name,
+        channels,
+        pixels,
+        beams,
+        layout,
+        degrees,
+    };
+    mode.check().map_err(|problem| (node, problem))?;
+    Ok((mode, warnings))
 }
 
 /// On fog fixtures a plain dimmer controls light when its head declares an emitter.
@@ -468,6 +469,16 @@ fn degrees_of<'a>(mode: Node<'a, 'a>, root: Node<'a, 'a>) -> Result<Option<Degre
 }
 
 /// The `Layout` under a mode or under the fixture's own `Physical`, and its node.
+/// A grid has a place for each of `heads`: exactly, or with spare places when they are allowed.
+fn fits(layout: Layout, heads: usize, spare_allowed: bool) -> bool {
+    let places = usize::from(layout.width) * usize::from(layout.height);
+    if spare_allowed {
+        places >= heads
+    } else {
+        places == heads
+    }
+}
+
 fn layout_in<'a>(node: Node<'a, 'a>) -> Option<(Layout, Node<'a, 'a>)> {
     let at = node.descendants().find(|n| n.has_tag_name("Layout"))?;
     let layout = Layout {
