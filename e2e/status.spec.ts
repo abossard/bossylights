@@ -71,3 +71,30 @@ test("shows other version for an engine that speaks another API version", async 
     await new Promise((closed) => other.close(closed));
   }
 });
+
+// #377 [family, the font the app asks for]: both come from the app's own files
+const appFonts = [
+  ["Archivo", "16px Archivo"],
+  ["Big Shoulders Display", '800 16px "Big Shoulders Display"'],
+] as const;
+for (const [family, font] of appFonts) {
+  test(`the app loads ${family} from its own files, nothing from off the machine`, async ({ page }) => {
+    // The page and the engine: both on this machine
+    const elsewhere: string[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.protocol !== "data:" && url.hostname !== "127.0.0.1" && url.hostname !== "localhost") elsewhere.push(url.href);
+    });
+    await page.goto(`/?engine=ws://${ENGINE}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    const loaded = await page.evaluate(
+      async ([name, asked]) => {
+        await document.fonts.load(asked);
+        return [...document.fonts].filter((face) => face.family.replaceAll('"', "") === name && face.status === "loaded").length;
+      },
+      [family, font] as const,
+    );
+    expect(loaded).toBeGreaterThan(0);
+    expect(elsewhere).toEqual([]);
+  });
+}
