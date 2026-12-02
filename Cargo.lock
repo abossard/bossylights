@@ -885,6 +885,7 @@ dependencies = [
  "futures-util",
  "nix",
  "outputs",
+ "rig",
  "rtrb",
  "serde_json",
  "serialport",
