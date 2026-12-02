@@ -22,7 +22,7 @@ export function ReviewBox(props: { review: Review; unsaved: string; onRate: (rat
         <span>What works, what does not?</span>
         <textarea rows={3} value={props.review.comment} onInput={(e) => props.onComment(e.currentTarget.value)} />
       </label>
-      <p class="c-unsaved" data-unsaved role="status">
+      <p data-unsaved role="status">
         <Show when={props.unsaved}>{(why) => <span class="k-reason">{why()}</span>}</Show>
       </p>
     </>

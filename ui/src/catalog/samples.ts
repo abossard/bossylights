@@ -185,6 +185,8 @@ export const STATE_LOOKS: Record<string, Record<string, Sample>> = {
     "the autopilot plays": { on: true, variant: "autopilot" },
     "no song plays": { on: true, variant: "no song" },
   },
+  // While on, the engine says how the link stands: searching is orange, lost is red (the owner's review).
+  "top.indicator.dj": { searching: { on: true, variant: "searching", sub: "Searching" }, lost: { on: true, variant: "lost", sub: "Lost" } },
   "top.live": { off: { on: false, label: "LIVE off" }, on: { on: true, label: "LIVE on" } },
   "top.trouble": {
     "no lights": { label: "No lights connected" },

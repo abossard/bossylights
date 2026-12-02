@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { act } from "./catalog/act.ts";
 import { byFunction, linesOf, recipe } from "./catalog/compose.ts";
@@ -343,7 +343,7 @@ const recipes = [
   ["console.speed", "Picker", "segments", "plain", { fires: "down" }, []],
   ["songs.play-from", "Button", "toggle", "plain", { fires: "down", holds: "3 lines" }, []],
   ["top.live", "Button", "toggle", "plain", { mark: "knob", size: "large", holds: "2 lines" }, []],
-  ["top.indicator.dj", "Button", "toggle", "plain", { mark: "lamp", quiet: "yes", lamp: "ok", holds: "2 lines" }, []],
+  ["top.indicator.dj", "Button", "toggle", "plain", { mark: "lamp", quiet: "yes", lamp: "ok", holds: "4 lines" }, []],
   ["top.indicator.autopilot", "Button", "toggle", "autopilot", { mark: "lamp", holds: "2 lines" }, []],
   ["top.indicator.recording", "Button", "toggle", "danger", { mark: "lamp", quiet: "yes", holds: "3 lines" }, []],
   ["console.pad", "Pad", "", "plain", {}, ["Status.flag", "Status.pill"]],
@@ -532,4 +532,24 @@ test("the export is a table: primitives first, then controls in the order of the
     "| LIVE switch | `top.live` | Top bar |  | wider |",
     "| Tap | `top.tap` | Top bar | 4 of 5 | fine \\| really yes |",
   ]);
+});
+
+// ---- #431: catalog pages
+
+test("#431 every catalog class that a page uses has a rule", () => {
+  const css = readFileSync(new URL("./catalog/catalog.css", import.meta.url), "utf8");
+  const pages = readdirSync(new URL("./catalog/", import.meta.url)).filter((f) => f.endsWith(".tsx"));
+  const used = pages.flatMap((f) => [...readFileSync(new URL(`./catalog/${f}`, import.meta.url), "utf8").matchAll(/class="([^"]+)"/g)].flatMap((m) => m[1].split(" ").map((c) => `${f}: ${c}`)));
+  const bare = used.filter((u) => u.split(": ")[1].startsWith("c-") && !new RegExp(`\\.${u.split(": ")[1]}\\b`).test(css));
+  assert.deepEqual(bare, []);
+});
+
+test("#431 the DJ link indicator shows ready, on, off, searching and lost", () => {
+  assert.deepEqual(byId("top.indicator.dj").states, ["ready", "on", "off", "searching", "lost"]);
+});
+
+test("#431 no file under ui/src speaks of HTP or LTP", () => {
+  const files = readdirSync(new URL("./", import.meta.url), { recursive: true }).filter((f) => /\.(ts|tsx|mjs|css|json)$/.test(f) && !f.endsWith("catalog.test.mjs"));
+  const said = files.filter((f) => /\b(HTP|LTP)\b/.test(readFileSync(new URL(`./${f}`, import.meta.url), "utf8")));
+  assert.deepEqual(said, []);
 });

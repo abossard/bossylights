@@ -1448,6 +1448,67 @@ test("#430 every universe tab is at least 44 px wide", async ({ page }) => {
   expect(Math.min(...widths)).toBeGreaterThanOrEqual(44);
 });
 
+// ---- #431: catalog pages
+
+test("#431 at 1280 px the rating says 4 of 5 on one line", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/#/top.tap");
+  await page.getByRole("button", { name: "4 of 5" }).click();
+  const says = page.locator(".c-rating-says");
+  await expect(says).toHaveText("4 of 5");
+  expect((await says.boundingBox())?.height).toBeLessThanOrEqual(24);
+});
+
+test("#431 a refusal reads in the danger colour", async ({ page }) => {
+  await page.goto("/#/looks.library.look");
+  await dragDown(page, "no-engine", 60);
+  const refused = sent(page, "no-engine").locator(".c-refused");
+  await expect(refused).toHaveText("Refused: Engine not connected");
+  const danger = await page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement("i"));
+    probe.style.color = "var(--danger)";
+    const colour = getComputedStyle(probe).color;
+    probe.remove();
+    return colour;
+  });
+  await expect(refused).toHaveCSS("color", danger);
+});
+
+test("#431 the trouble chip has a red lamp in every state", async ({ page }) => {
+  await page.goto("/#/top.trouble");
+  for (const state of CONTROLS.find((c) => c.id === "top.trouble")?.states ?? []) await expect(frame(page, `state:${state}`).locator('.c-stage :is(.k-lamp[data-colour="danger"], .k-status[data-colour="danger"] .k-lamp)'), state).toHaveCount(1);
+});
+
+// [state, lamp colour, lamp fill, the word under the name]: the DJ link is green, orange or red
+const djLamps = [
+  ["on", "ok", "solid", "On"],
+  ["searching", "warn", "solid", "Searching"],
+  ["lost", "danger", "solid", "Lost"],
+  ["ready", "mute", "outline", "Ready"],
+  ["off", "mute", "dashed", ""],
+] as const;
+for (const [state, colour, fill, word] of djLamps) {
+  test(`#431 the DJ link lamp when ${state}: ${colour}, ${fill}`, async ({ page }) => {
+    await page.goto("/#/top.indicator.dj");
+    const button = frame(page, `state:${state}`).getByRole("button");
+    await expect(button.locator(".k-lamp")).toHaveAttribute("data-colour", colour);
+    await expect(button.locator(".k-lamp")).toHaveAttribute("data-fill", fill);
+    await expect(button.locator(".k-reason")).toHaveText(word === "" ? [] : [word]);
+  });
+}
+
+test("#431 the Picker page speaks of Latest and Highest", async ({ page }) => {
+  await page.goto("/#/kit/Picker");
+  await expect(specimen(page, "segments, small").getByRole("radio")).toHaveText(["Latest", "Highest"]);
+});
+
+test("#431 an action button can carry a solid lamp in its colour", async ({ page }) => {
+  await page.goto("/#/kit/Button");
+  const lamp = specimen(page, "action, with a lamp").locator(".k-lamp");
+  await expect(lamp).toHaveAttribute("data-colour", "danger");
+  await expect(lamp).toHaveAttribute("data-fill", "solid");
+});
+
 // ---- #377: no font comes from the internet
 
 // [family, the font a page asks for]

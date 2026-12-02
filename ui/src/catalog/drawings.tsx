@@ -86,7 +86,7 @@ const wirings = (names: readonly string[]): PickOption[] =>
   names.map((name) => ({
     name,
     picture: () => (
-      <svg viewBox="0 0 40 28" class="c-drawing">
+      <svg viewBox="0 0 40 28">
         <path d={WIRING[name] ?? ""} fill="none" stroke="currentColor" stroke-width="2" />
       </svg>
     ),
@@ -95,20 +95,20 @@ const wirings = (names: readonly string[]): PickOption[] =>
 /** A model of light by its outline: a PAR can, a moving head, a strobe. Stand-ins for the library's pictures. */
 const MODEL: Record<string, () => JSX.Element> = {
   "LED PAR 64": () => (
-    <svg viewBox="0 0 40 28" class="c-drawing">
+    <svg viewBox="0 0 40 28">
       <rect x="8" y="6" width="22" height="16" fill="currentColor" />
       <circle cx="31" cy="14" r="6" fill="currentColor" />
     </svg>
   ),
   "Moving head 250": () => (
-    <svg viewBox="0 0 40 28" class="c-drawing">
+    <svg viewBox="0 0 40 28">
       <rect x="10" y="22" width="20" height="4" fill="currentColor" />
       <rect x="18" y="16" width="4" height="6" fill="currentColor" />
       <circle cx="20" cy="10" r="8" fill="currentColor" />
     </svg>
   ),
   "Strobe 1500": () => (
-    <svg viewBox="0 0 40 28" class="c-drawing">
+    <svg viewBox="0 0 40 28">
       <rect x="4" y="8" width="32" height="12" fill="currentColor" />
     </svg>
   ),
