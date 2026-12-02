@@ -1,5 +1,5 @@
-import { Show } from "solid-js";
-import { unbroken, type Colour, type Pressable, type Standing } from "./common.ts";
+import { createUniqueId, Show } from "solid-js";
+import { offSays, unbroken, type Colour, type Pressable, type Standing } from "./common.ts";
 import { dragHandlers } from "./dragging.ts";
 
 const ARROWS: Record<string, readonly [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
@@ -35,6 +35,7 @@ export interface BlockProps extends Pressable {
 
 /** A thing placed in time or on a grid. It is arranged: dragged, nudged, resized. Nothing is sent before it is dropped. */
 export function Block(props: BlockProps) {
+  const reason = createUniqueId();
   const off = () => props.off !== undefined;
   const drag = dragHandlers(() => ({
     // A pointer press comes from the drag machine: after a drop there is no press.
@@ -73,13 +74,19 @@ export function Block(props: BlockProps) {
           class="k-block"
           {...shared()}
           role="group"
-          tabindex={off() ? undefined : 0}
-          aria-disabled={off()}
+          tabindex={0}
           aria-label={`${props.label}${props.sub ? `, ${props.sub}` : ""}${off() ? "" : ". Arrows move, Shift and arrows resize, Delete removes"}`}
+          {...offSays(props.off, reason)}
           onPointerDown={(e) => off() || drag.onPointerDown(e)}
         >
           <span class="k-block-name">{props.label}</span>
-          <Show when={props.off ?? props.sub}>{(line) => <span class={off() ? "k-reason" : "k-sub"}>{line()}</span>}</Show>
+          <Show when={props.off ?? props.sub}>
+            {(line) => (
+              <span class={off() ? "k-reason" : "k-sub"} id={reason}>
+                {line()}
+              </span>
+            )}
+          </Show>
         </div>
       }
     >
@@ -88,12 +95,18 @@ export function Block(props: BlockProps) {
         class="k-block"
         {...shared()}
         aria-current={props.standing === "picked"}
-        disabled={off()}
-        onPointerDown={(e) => props.onDrop && drag.onPointerDown(e)}
-        onClick={(e) => (e.detail === 0 || !props.onDrop) && props.onPress?.()}
+        {...offSays(props.off, reason)}
+        onPointerDown={(e) => !off() && props.onDrop && drag.onPointerDown(e)}
+        onClick={(e) => !off() && (e.detail === 0 || !props.onDrop) && props.onPress?.()}
       >
         <span class="k-label">{unbroken(props.label)}</span>
-        <Show when={props.off ?? props.sub}>{(line) => <span class={off() ? "k-reason" : "k-sub"}>{line()}</span>}</Show>
+        <Show when={props.off ?? props.sub}>
+          {(line) => (
+            <span class={off() ? "k-reason" : "k-sub"} id={reason} aria-hidden={off() ? "true" : undefined}>
+              {line()}
+            </span>
+          )}
+        </Show>
       </button>
     </Show>
   );

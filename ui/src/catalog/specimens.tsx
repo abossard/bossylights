@@ -21,6 +21,16 @@ export interface Shelf {
 }
 
 const nothing = () => undefined;
+
+/** An off specimen that shows each gesture that reaches it, as `data-heard` around it: an off control hears none (#432). */
+function Heard(props: { draw: (heard: () => void) => JSX.Element }) {
+  const [count, setCount] = createSignal(0);
+  return (
+    <div data-heard={count()} style={{ display: "contents" }}>
+      {props.draw(() => setCount(count() + 1))}
+    </div>
+  );
+}
 const SIGNALS: readonly Signal[] = [...COLOURS, "mute", "ok", "warn"];
 const FILLS: readonly StatusFill[] = ["solid", "outline", "dashed"];
 const ROWS: readonly Colour[] = ["manual", "show", "autopilot"];
@@ -197,8 +207,9 @@ export const SHELVES: Record<Primitive, readonly Shelf[]> = {
       title: "Off, mapped, a width that holds",
       note: "Off is dashed and says why. A mapped control has a paper square. A button that changes its words keeps the width of the widest.",
       specimens: [
-        { says: "off, with the reason", draw: () => <Button label="Edit surface" off="Locked while LIVE is on" onPress={nothing} /> },
-        { says: "a toggle, off with the reason", draw: () => <Button kind="toggle" state="off" label="Recording" mark="lamp" quiet off="Engine not connected" onPress={nothing} /> },
+        { says: "off, with the reason", draw: () => <Heard draw={(h) => <Button label="Edit surface" off="Locked while LIVE is on" onPress={h} />} /> },
+        { says: "a play, off with the reason", draw: () => <Heard draw={(h) => <Button label="Go" fires="down" off="Engine not connected" onPress={h} />} /> },
+        { says: "a toggle, off with the reason", draw: () => <Heard draw={(h) => <Button kind="toggle" state="off" label="Recording" mark="lamp" quiet off="Engine not connected" onPress={h} />} /> },
         { says: "mapped to a hardware control", draw: () => <Button label="Tap" mapped onPress={nothing} /> },
         { says: "holds its width: off", draw: () => <Button label="Blackout" colour="danger" holds={["Blackout", "Blackout on", "While Space is down"]} onPress={nothing} /> },
         { says: "holds its width: on", draw: () => <Button label="Blackout on" sub="While Space is down" colour="danger" filled holds={["Blackout", "Blackout on", "While Space is down"]} onPress={nothing} /> },
@@ -211,7 +222,7 @@ export const SHELVES: Record<Primitive, readonly Shelf[]> = {
       note: "The body takes the colour of who started the look. The NOW flag says it runs. A finger down is a paper frame.",
       specimens: [
         ...PAD_STATES.map(([state, says]): Specimen => ({ says, draw: () => <Pad label="Warm wash" colours={["#ff9d2e", "#ffd27a"]} state={state} onDown={nothing} onUp={nothing} onLost={nothing} /> })),
-        { says: "off, with the reason", draw: () => <Pad label="Warm wash" colours={["#ff9d2e", "#ffd27a"]} state="idle" off="Engine not connected" onDown={nothing} onUp={nothing} onLost={nothing} /> },
+        { says: "off, with the reason", draw: () => <Heard draw={(h) => <Pad label="Warm wash" colours={["#ff9d2e", "#ffd27a"]} state="idle" off="Engine not connected" onDown={h} onUp={h} onLost={h} />} /> },
         { says: "mapped", draw: () => <Pad label="Chase L-R" colours={["#20b2c9"]} state="idle" mapped onDown={nothing} onUp={nothing} onLost={nothing} /> },
       ],
     },
@@ -270,6 +281,8 @@ export const SHELVES: Record<Primitive, readonly Shelf[]> = {
         { says: "segments, small", draw: () => <Pick kind="segments" label="Order" options={named(["Latest", "Highest"])} small /> },
         { says: "segments, off", draw: () => <Pick kind="segments" label="Speed" options={named(["half", "normal", "double"])} off="No song plays" /> },
         { says: "tabs, one option off", draw: () => <Pick kind="tabs" label="Workspace" options={[...WORDS.slice(0, 2), { name: "In/Out", off: "Engine not connected" }]} /> },
+        { says: "tabs, the picked one off", draw: () => <Pick kind="tabs" label="Workspace" options={[{ name: "Console", off: "Engine not connected" }, ...WORDS.slice(1)]} /> },
+        { says: "tabs, off", draw: () => <Pick kind="tabs" label="Workspace" options={WORDS} off="Engine not connected" /> },
         { says: "segments, one option off", draw: () => <Pick kind="segments" label="Speed" options={[...named(["half", "normal"]), { name: "double", off: "Only with a tempo" }]} /> },
         { says: "cards, one option off", draw: () => <Pick kind="cards" label="Tempo feed" options={CARDS} /> },
         { says: "list, one option off", draw: () => <Pick kind="list" label="Device" options={[...named(["APC mini", "Launchpad"]), { name: "nanoKONTROL", off: "Not plugged in" }]} /> },
@@ -305,7 +318,8 @@ export const SHELVES: Record<Primitive, readonly Shelf[]> = {
         { says: "search", draw: () => <Field kind="search" label="Search songs" value="" placeholder="title or artist" onText={nothing} /> },
         { says: "steps", draw: () => <Steps /> },
         { says: "steps, one side off", draw: () => <Steps lessOff="" /> },
-        { says: "text, off", draw: () => <Field kind="text" label="Section name" value="Drop" off="Locked while LIVE is on" onText={nothing} /> },
+        { says: "text, off", draw: () => <Heard draw={(h) => <Field kind="text" label="Section name" value="Drop" off="Locked while LIVE is on" onText={h} />} /> },
+        { says: "search, off", draw: () => <Heard draw={(h) => <Field kind="search" label="Find a look" value="Wash" off="Engine not connected" onText={h} />} /> },
         { says: "steps, off", draw: () => <Steps off="Engine not connected" /> },
       ],
     },
@@ -349,7 +363,7 @@ export const SHELVES: Record<Primitive, readonly Shelf[]> = {
         { says: "with trouble", draw: () => <Item kind="row" title="Universe 1" sub="15 lights" marks={[{ kind: "pill", label: "Clash", colour: "danger", fill: "outline" }]} onPress={nothing} /> },
         { says: "with its own colour", draw: () => <Item kind="row" title="Warm wash" sub="Step" swatch="#ff9d2e" onPress={nothing} /> },
         { says: "lifted: being dragged", draw: () => <Item kind="row" title="Warm wash" sub="Step" standing="lifted" onPress={nothing} /> },
-        { says: "off, with the reason", draw: () => <Item kind="row" title="DMX USB Pro" off="Engine not connected" onPress={nothing} /> },
+        { says: "off, with the reason", draw: () => <Heard draw={(h) => <Item kind="row" title="DMX USB Pro" off="Engine not connected" onPress={h} onDrop={h} onLift={h} onCancel={h} />} /> },
       ],
     },
     {
@@ -364,7 +378,7 @@ export const SHELVES: Record<Primitive, readonly Shelf[]> = {
         { says: "cell, changing", draw: () => <Item kind="cell" title="PAR 3 red" sub="17" marks={[{ kind: "value", label: "64" }]} standing="dashed" onPress={nothing} /> },
         { says: "cell, clash", draw: () => <Item kind="cell" title="PAR 3 red" sub="17" marks={[{ kind: "value", label: "128" }]} standing="clash" onPress={nothing} /> },
         { says: "entry", draw: () => <Item kind="entry" title="Open window" onPress={nothing} /> },
-        { says: "entry, off", draw: () => <Item kind="entry" title="Stop engine" off="LIVE is on" onPress={nothing} /> },
+        { says: "entry, off", draw: () => <Heard draw={(h) => <Item kind="entry" title="Stop engine" off="LIVE is on" onPress={h} />} /> },
         { says: "entry with a lamp: the menu bar item", draw: () => <Item kind="entry" title="Bossylights" sub="Running" lead={{ kind: "lamp", label: "Engine runs", colour: "mute" }} onPress={nothing} /> },
         { says: "chip: the cross takes it out", draw: () => <Item kind="chip" title="Warm wash" onRemove={nothing} /> },
       ],
@@ -387,6 +401,7 @@ export const SHELVES: Record<Primitive, readonly Shelf[]> = {
       specimens: [
         ...(["plain", ...ROWS] as const).flatMap((colour) => STANDINGS.map((standing): Specimen => ({ says: `${colour}, ${standing}`, draw: () => <Block kind="bar" label="Drop" sub="16 bars" colour={colour} standing={standing} onPress={nothing} /> }))),
         ...STANDINGS.map((standing): Specimen => ({ says: `own colour, ${standing}`, draw: () => <Block kind="bar" label="PAR 3" sub="17 to 23" own="#b48cff" standing={standing} onPress={nothing} /> })),
+        { says: "bar, off", draw: () => <Heard draw={(h) => <Block kind="bar" label="Drop" sub="16 bars" off="Engine not connected" onPress={h} onDrop={h} onLift={h} onCancel={h} />} /> },
       ],
     },
     {
@@ -395,6 +410,7 @@ export const SHELVES: Record<Primitive, readonly Shelf[]> = {
       specimens: [
         { says: "plain", draw: () => <Block kind="frame" label="Pads" sub="4 x 3" /> },
         { says: "lifted", draw: () => <Block kind="frame" label="Pads" sub="4 x 3" standing="lifted" /> },
+        { says: "frame, off", draw: () => <Heard draw={(h) => <Block kind="frame" label="Pads" sub="4 x 3" off="Locked while LIVE is on" onDrop={h} onLift={h} onCancel={h} onNudge={h} onResize={h} onRemove={h} />} /> },
       ],
     },
   ],
@@ -405,6 +421,8 @@ export const SHELVES: Record<Primitive, readonly Shelf[]> = {
       specimens: [
         { says: "edge", draw: () => <Handle kind="edge" label="Edge between Build and Drop" onDrop={nothing} onNudge={nothing} /> },
         { says: "corner", draw: () => <Handle kind="corner" label="Corner of Pads" onDrop={nothing} onNudge={nothing} /> },
+        { says: "edge, off", draw: () => <Heard draw={(h) => <Handle kind="edge" label="Edge between Build and Drop" off="Engine not connected" onDrop={h} onNudge={h} onLift={h} onCancel={h} />} /> },
+        { says: "corner, off", draw: () => <Heard draw={(h) => <Handle kind="corner" label="Corner of Pads" off="Locked while LIVE is on" onDrop={h} onNudge={h} onLift={h} onCancel={h} />} /> },
       ],
     },
   ],

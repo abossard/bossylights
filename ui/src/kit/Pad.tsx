@@ -1,5 +1,5 @@
 import { createUniqueId, For, Show } from "solid-js";
-import { unbroken, type Pressable } from "./common.ts";
+import { offSays, unbroken, type Pressable } from "./common.ts";
 import { heldPointer } from "./holding.ts";
 import { Status } from "./Status.tsx";
 
@@ -49,8 +49,7 @@ export function Pad(props: PadProps) {
       data-state={props.state}
       aria-pressed={running()}
       aria-label={running() ? `${props.label}, running: ${RUNS[props.state]}` : props.label}
-      disabled={props.off !== undefined}
-      aria-describedby={props.off === undefined ? undefined : reason}
+      {...offSays(props.off, reason)}
       onPointerDown={contact.onPointerDown}
       onPointerUp={contact.onPointerUp}
       onPointerCancel={contact.onPointerCancel}

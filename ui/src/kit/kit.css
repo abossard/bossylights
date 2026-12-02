@@ -109,26 +109,26 @@
   transition: background-color var(--t-fast), border-color var(--t-fast), color var(--t-fast);
 }
 .k-btn-text { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
-.k-btn:hover:not(:disabled) { border-color: var(--paper); }
-.k-btn:not([data-colour="plain"]):hover:not(:disabled) { border-color: var(--c); background: var(--s1); }
-.k-btn:active:not(:disabled) { background: var(--s2); }
+.k-btn:hover:not([aria-disabled="true"]) { border-color: var(--paper); }
+.k-btn:not([data-colour="plain"]):hover:not([aria-disabled="true"]) { border-color: var(--c); background: var(--s1); }
+.k-btn:active:not([aria-disabled="true"]) { background: var(--s2); }
 /* filled: a toggle that is on, the one main action, a drop that would land */
-.k-btn.is-filled, .k-btn.is-filled:hover:not(:disabled) { background: var(--c); border-color: var(--c); color: var(--ink); }
-.k-btn[data-colour="plain"].is-filled, .k-btn[data-colour="plain"].is-filled:hover:not(:disabled),
-.k-btn.is-over, .k-btn.is-over:hover:not(:disabled) { background: var(--paper); border-color: var(--paper); color: var(--ink); }
+.k-btn.is-filled, .k-btn.is-filled:hover:not([aria-disabled="true"]) { background: var(--c); border-color: var(--c); color: var(--ink); }
+.k-btn[data-colour="plain"].is-filled, .k-btn[data-colour="plain"].is-filled:hover:not([aria-disabled="true"]),
+.k-btn.is-over, .k-btn.is-over:hover:not([aria-disabled="true"]) { background: var(--paper); border-color: var(--paper); color: var(--ink); }
 .k-btn.is-filled .k-reason, .k-btn.is-over .k-reason { color: var(--ink); }
 .k-btn.is-filled .k-lamp, .k-btn.is-over .k-lamp { background: var(--ink); border-color: var(--ink); }
 /* off: dashed, and it says why */
-.k-btn:disabled { cursor: default; background: none; color: var(--mute); border-color: var(--line); border-style: dashed; padding-block: 5px; }
+.k-btn[aria-disabled="true"] { cursor: default; background: none; color: var(--mute); border-color: var(--line); border-style: dashed; padding-block: 5px; }
 /* a colour of its own: a swatch */
 .k-btn[style*="--own"] { background: var(--own); color: var(--ink); border-color: var(--ink); outline: var(--rule) solid var(--line); }
-.k-btn[style*="--own"]:hover:not(:disabled) { background: var(--own); border-color: var(--ink); outline-color: var(--paper); }
-.k-btn[style*="--own"]:disabled { opacity: 0.5; outline-style: dashed; }
+.k-btn[style*="--own"]:hover:not([aria-disabled="true"]) { background: var(--own); border-color: var(--ink); outline-color: var(--paper); }
+.k-btn[style*="--own"][aria-disabled="true"] { opacity: 0.5; outline-style: dashed; }
 /* one sign in place of the words */
 .k-btn.is-glyph { min-width: var(--target); padding: 0; justify-content: center; }
 .k-btn.is-glyph .k-btn-text { align-items: center; }
 .k-btn.is-glyph .k-label { font-size: 22px; line-height: 1; }
-.k-btn.is-glyph:disabled { padding: 5px 10px; }
+.k-btn.is-glyph[aria-disabled="true"] { padding: 5px 10px; }
 /* sizes */
 .k-btn[data-size="small"] { min-height: 30px; padding: 0 10px; font-size: var(--text-sm); }
 .k-btn[data-size="small"].is-glyph { min-width: 30px; padding: 0; }
@@ -139,13 +139,13 @@
 /* mark: lamp. A lamp and a word, no box */
 .k-btn[data-mark="lamp"] { padding: 0 10px; border-color: transparent; }
 .k-btn[data-mark="lamp"] .k-label { font-size: var(--text-sm); }
-.k-btn[data-mark="lamp"]:hover:not(:disabled):not(.is-filled) { background: var(--s1); border-color: transparent; }
+.k-btn[data-mark="lamp"]:hover:not([aria-disabled="true"]):not(.is-filled) { background: var(--s1); border-color: transparent; }
 .k-btn[data-mark="lamp"][data-state="off"] .k-label { color: var(--mute); text-decoration: line-through; }
-.k-btn[data-mark="lamp"]:disabled { border-color: var(--line); }
+.k-btn[data-mark="lamp"][aria-disabled="true"] { border-color: var(--line); }
 /* mark: chevron. The header of a part that folds */
 .k-btn[data-mark="chevron"] { min-width: 240px; }
 .k-btn[data-mark="chevron"]:not(.is-over) { background: var(--s1); border-color: var(--s1); }
-.k-btn[data-mark="chevron"]:hover:not(:disabled):not(.is-over) { background: var(--s2); border-color: var(--s2); }
+.k-btn[data-mark="chevron"]:hover:not([aria-disabled="true"]):not(.is-over) { background: var(--s2); border-color: var(--s2); }
 .k-btn[data-mark="chevron"] .k-btn-text { flex-direction: row; align-items: baseline; gap: var(--sp-2); }
 .k-btn[data-mark="chevron"][data-state="on"] .k-chevron { transform: rotate(90deg); }
 /* mark: knob. It changes side */
@@ -180,17 +180,17 @@
 .k-pad-flag { position: absolute; top: 0; right: 0; display: flex; }
 .k-pad-flag .k-status[data-kind="flag"] { border-left: var(--rule) solid var(--ink); border-bottom: var(--rule) solid var(--ink); }
 .k-pad-flag .k-status[data-kind="pill"] .k-status-label { padding: 2px 5px; border: 0; line-height: 1.1; }
-.k-pad:hover:not(:disabled) { background: var(--s2); }
+.k-pad:hover:not([aria-disabled="true"]) { background: var(--s2); }
 /* pressed: the frame answers before the state does */
-.k-pad:active:not(:disabled)::after,
+.k-pad:active:not([aria-disabled="true"])::after,
 .k-pad[data-state="flash"]::after { content: ""; position: absolute; inset: 0; border: 4px solid var(--paper); pointer-events: none; }
 .k-pad[data-state="autopilot"], .k-pad[data-state="autopilot"]:hover { background: var(--layer-autopilot); color: var(--ink); }
 .k-pad[data-state="show"], .k-pad[data-state="show"]:hover { background: var(--layer-show); color: var(--ink); }
 .k-pad[data-state="manual"], .k-pad[data-state="manual"]:hover,
 .k-pad[data-state="flash"], .k-pad[data-state="flash"]:hover { background: var(--layer-manual); color: var(--ink); }
 .k-pad:not([data-state="idle"]) .k-pad-field { border-bottom: var(--rule) solid var(--ink); }
-.k-pad:disabled { cursor: default; color: var(--mute); outline: var(--rule) dashed var(--line); outline-offset: -2px; }
-.k-pad:disabled .k-pad-field { opacity: 0.35; }
+.k-pad[aria-disabled="true"] { cursor: default; color: var(--mute); outline: var(--rule) dashed var(--line); outline-offset: -2px; }
+.k-pad[aria-disabled="true"] .k-pad-field { opacity: 0.35; }
 
 
 /* ---- Fader */
@@ -243,38 +243,38 @@
 .k-pick-wrap { display: inline-flex; flex-direction: column; gap: var(--sp-1); }
 .k-pick { position: relative; display: inline-flex; }
 .k-pick-opt { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; color: var(--paper); white-space: nowrap; cursor: pointer; transition: background-color var(--t-fast), border-color var(--t-fast), color var(--t-fast); }
-.k-pick-opt:disabled { cursor: default; color: var(--mute); }
+.k-pick-opt[aria-disabled="true"] { cursor: default; color: var(--mute); }
 .k-pick-mark { width: 9px; height: 9px; background: var(--danger); }
 /* tabs */
 .k-pick[data-kind="tabs"] { gap: var(--sp-1); max-width: 100%; overflow-x: auto; }
 .k-pick-wrap:has(> .k-pick-row > .k-pick[data-kind="tabs"]) { max-width: 100%; }
 .k-pick[data-kind="tabs"] .k-pick-opt { min-width: var(--target); height: var(--target); padding: 0 12px; justify-content: center; color: var(--mute); }
 .k-pick[data-kind="tabs"] .k-label { font: 800 20px / 1 var(--font-display); letter-spacing: 0.02em; }
-.k-pick[data-kind="tabs"] .k-pick-opt:hover:not(:disabled) { background: var(--s1); color: var(--paper); }
+.k-pick[data-kind="tabs"] .k-pick-opt:hover:not([aria-disabled="true"]) { background: var(--s1); color: var(--paper); }
 .k-pick[data-kind="tabs"] .k-pick-opt[aria-selected="true"], .k-pick[data-kind="tabs"] .k-pick-opt[aria-selected="true"]:hover { background: var(--paper); color: var(--ink); }
 /* segments */
 .k-pick[data-kind="segments"] { border: var(--rule) solid var(--line); }
 .k-pick[data-kind="segments"] .k-pick-opt { min-height: var(--target); min-width: var(--target); justify-content: center; padding: 0 14px; white-space: normal; text-align: center; }
 .k-pick[data-kind="segments"][data-size="small"] .k-pick-opt { min-height: 26px; padding: 0 10px; font-size: var(--text-sm); }
 .k-pick[data-kind="segments"] .k-pick-opt + .k-pick-opt { border-left: var(--rule) solid var(--line); }
-.k-pick[data-kind="segments"] .k-pick-opt:hover:not(:disabled) { background: var(--s1); }
+.k-pick[data-kind="segments"] .k-pick-opt:hover:not([aria-disabled="true"]) { background: var(--s1); }
 .k-pick[data-kind="segments"] .k-pick-opt[aria-checked="true"], .k-pick[data-kind="segments"] .k-pick-opt[aria-checked="true"]:hover { background: var(--paper); color: var(--ink); }
 .k-pick[data-kind="segments"].is-off { border-style: dashed; }
-.k-pick[data-kind="segments"] .k-pick-opt:disabled[aria-checked="true"] { background: var(--s2); color: var(--paper); }
+.k-pick[data-kind="segments"] .k-pick-opt[aria-disabled="true"][aria-checked="true"] { background: var(--s2); color: var(--paper); }
 /* cards */
 .k-pick[data-kind="cards"] { flex-wrap: wrap; gap: var(--sp-2); }
 .k-pick[data-kind="cards"] .k-pick-opt { min-height: 56px; min-width: 104px; padding: 6px 12px; flex-direction: column; justify-content: center; align-items: flex-start; gap: 2px; background: var(--bg); border: var(--rule) solid var(--line); }
-.k-pick[data-kind="cards"] .k-pick-opt:hover:not(:disabled) { border-color: var(--paper); }
+.k-pick[data-kind="cards"] .k-pick-opt:hover:not([aria-disabled="true"]) { border-color: var(--paper); }
 .k-pick[data-kind="cards"] .k-pick-opt[aria-checked="true"] { background: var(--paper); border-color: var(--paper); color: var(--ink); }
 .k-pick[data-kind="cards"] .k-pick-opt[aria-checked="true"] .k-sub { color: var(--ink); }
-.k-pick[data-kind="cards"] .k-pick-opt:disabled { border-style: dashed; }
+.k-pick[data-kind="cards"] .k-pick-opt[aria-disabled="true"] { border-style: dashed; }
 /* pictures: a drawing with its name under it */
 .k-pick[data-kind="pictures"] { flex-wrap: wrap; gap: var(--sp-2); }
 .k-pick[data-kind="pictures"] .k-pick-opt { min-width: 76px; padding: 6px 6px 4px; flex-direction: column; align-items: center; gap: 4px; background: var(--bg); border: var(--rule) solid var(--line); font-size: var(--text-sm); }
-.k-pick[data-kind="pictures"] .k-pick-opt:hover:not(:disabled) { border-color: var(--paper); }
+.k-pick[data-kind="pictures"] .k-pick-opt:hover:not([aria-disabled="true"]) { border-color: var(--paper); }
 .k-pick[data-kind="pictures"] .k-pick-opt[aria-checked="true"] { background: var(--paper); border-color: var(--paper); color: var(--ink); }
-.k-pick[data-kind="pictures"] .k-pick-opt:disabled { border-style: dashed; }
-.k-pick[data-kind="pictures"] .k-pick-opt:disabled .k-pick-picture { opacity: 0.35; }
+.k-pick[data-kind="pictures"] .k-pick-opt[aria-disabled="true"] { border-style: dashed; }
+.k-pick[data-kind="pictures"] .k-pick-opt[aria-disabled="true"] .k-pick-picture { opacity: 0.35; }
 .k-pick-picture { display: grid; place-items: center; min-width: 56px; min-height: 56px; background: #000; color: #fff; }
 .k-pick-picture svg { width: 48px; height: 48px; fill: currentColor; }
 .k-disc { display: block; width: 44px; height: 44px; border-radius: 50%; border: var(--rule) solid var(--line); }
@@ -285,16 +285,16 @@
 /* a scroller clips what lies past it: room for the whole focus ring (3 px, 2 px off), the strip stays where it was */
 .k-pick[data-kind="tabs"] { padding: 5px; margin: -5px; }
 .k-pick-after { flex: none; height: var(--target); padding: 0 12px; background: none; border: var(--rule) dashed var(--line); color: var(--paper); cursor: pointer; white-space: nowrap; }
-.k-pick-after:hover:not(:disabled) { border-color: var(--paper); border-style: solid; }
+.k-pick-after:hover:not([aria-disabled="true"]) { border-color: var(--paper); border-style: solid; }
 /* preview: an effect on a small model. Read only */
 .k-preview { display: block; background: #000; border: var(--rule) solid var(--line); image-rendering: pixelated; }
 /* list: the picked one alone, the others open below it. Drawn here, never by the system */
 .k-list-box { position: relative; }
 .k-list-button { position: relative; height: var(--target); min-width: 180px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); text-align: left; background: var(--s1); color: var(--paper); border: var(--rule) solid var(--edge); cursor: pointer; transition: border-color var(--t-fast); }
-.k-list-button:hover:not(:disabled), .k-list-button[aria-expanded="true"] { border-color: var(--paper); }
+.k-list-button:hover:not([aria-disabled="true"]), .k-list-button[aria-expanded="true"] { border-color: var(--paper); }
 .k-list-button .k-chevron { transform: rotate(90deg); }
 .k-list-button[aria-expanded="true"] .k-chevron { transform: rotate(-90deg); }
-.k-list-button:disabled { cursor: default; background: none; color: var(--mute); border-style: dashed; }
+.k-list-button[aria-disabled="true"] { cursor: default; background: none; color: var(--mute); border-style: dashed; }
 .k-list-options { position: absolute; z-index: 10; top: 100%; left: 0; min-width: 100%; max-height: 272px; margin-top: 2px; overflow-y: auto; background: var(--s1); border: var(--rule) solid var(--paper); }
 .k-list-opt { min-height: var(--target); padding: 4px 12px 4px 8px; display: flex; flex-direction: column; justify-content: center; white-space: nowrap; border-left: 4px solid transparent; cursor: pointer; }
 .k-list-opt + .k-list-opt { border-top: 1px solid var(--line); }
@@ -306,8 +306,9 @@
 /* ---- Field: text, search, steps */
 .k-field { display: inline-flex; flex-direction: column; gap: var(--sp-1); }
 .k-input { height: var(--target); min-width: 180px; padding: 0 12px; background: var(--s1); color: var(--paper); border: var(--rule) solid var(--edge); font: inherit; font-weight: 600; appearance: none; }
-.k-input:hover:not(:disabled) { border-color: var(--paper); }
-.k-input:disabled { border-style: dashed; color: var(--mute); background: none; }
+.k-input:hover:not([aria-disabled="true"]) { border-color: var(--paper); }
+.k-input[aria-disabled="true"] { border-style: dashed; color: var(--mute); background: none; }
+.k-input[aria-disabled="true"]::-webkit-search-cancel-button { display: none; }
 /* refused: a red edge, the reason under it, the old value kept */
 .k-field.is-refused .k-input, .k-field.is-refused .k-input:hover { border-color: var(--danger); }
 .k-field.is-refused .k-reason { color: var(--paper); }
@@ -323,21 +324,21 @@
 .k-item { position: relative; display: flex; align-items: center; gap: var(--sp-3); text-align: left; background: var(--bg); color: var(--paper); border: 0; cursor: pointer; transition: background-color var(--t-fast), border-color var(--t-fast), color var(--t-fast); }
 .k-item-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
 .k-item-swatch { flex: none; width: 14px; height: 28px; background: var(--line); }
-.k-item:disabled { cursor: default; color: var(--mute); }
+.k-item[aria-disabled="true"] { cursor: default; color: var(--mute); }
 .k-item[data-standing="picked"] .k-sub { color: var(--ink); }
 .k-item[data-standing="picked"] .k-status[data-colour="paper"] .k-status-label { border-color: var(--ink); }
 .k-item[data-standing="picked"] .k-status[data-kind="pill"][data-colour="danger"] .k-status-label { background: var(--danger); border-color: var(--danger); color: var(--ink); }
 .k-item[data-standing="picked"] .k-lamp { outline: 1px solid var(--ink); }
 /* row */
 .k-item[data-kind="row"] { min-height: var(--target); width: 280px; max-width: 100%; padding: 4px 12px; border-bottom: 1px solid var(--line); }
-.k-item[data-kind="row"]:hover:not(:disabled) { background: var(--s1); }
+.k-item[data-kind="row"]:hover:not([aria-disabled="true"]) { background: var(--s1); }
 .k-item[data-kind="row"][data-standing="picked"], .k-item[data-kind="row"][data-standing="picked"]:hover { background: var(--paper); color: var(--ink); }
 .k-item[data-kind="row"][data-standing="lifted"] { background: var(--s2); box-shadow: inset 0 0 0 var(--rule) var(--paper); cursor: grabbing; }
-.k-item[data-kind="row"]:disabled { border-bottom-style: dashed; }
+.k-item[data-kind="row"][aria-disabled="true"] { border-bottom-style: dashed; }
 /* tile: the small word for what it is stands above its name */
 .k-item[data-kind="tile"] { display: inline-flex; min-height: var(--target); min-width: 140px; padding: 4px 12px; border: var(--rule) solid var(--line); }
 .k-item[data-kind="tile"] .k-item-text { flex-direction: column-reverse; line-height: 1.15; }
-.k-item[data-kind="tile"]:hover:not(:disabled) { border-color: var(--paper); }
+.k-item[data-kind="tile"]:hover:not([aria-disabled="true"]) { border-color: var(--paper); }
 .k-item[data-kind="tile"][data-standing="picked"] { background: var(--paper); border-color: var(--paper); color: var(--ink); }
 /* cell: where it is, its reading, who uses it */
 .k-item[data-kind="cell"] { width: 72px; height: 56px; padding: 3px 5px; display: grid; grid-template: "where reading" auto "who who" 1fr / 1fr auto; gap: 0; background: var(--s1); border: var(--rule) solid var(--s1); }
@@ -357,22 +358,22 @@
 .k-item[data-kind="entry"] { min-width: 240px; min-height: 32px; padding: 0 10px; gap: var(--sp-2); background: var(--s1); border: 1px solid var(--line); cursor: default; }
 .k-item[data-kind="entry"]:has(> .k-status) { display: inline-flex; min-width: 0; min-height: 28px; background: var(--s2); border: 0; }
 .k-item[data-kind="entry"] .k-item-text { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--sp-3); }
-.k-item[data-kind="entry"]:hover:not(:disabled), .k-item[data-kind="entry"][data-standing="picked"] { background: var(--paper); color: var(--ink); }
-.k-item[data-kind="entry"]:hover:not(:disabled) .k-sub { color: var(--ink); }
-.k-item[data-kind="entry"]:hover:not(:disabled) .k-lamp { outline: 1px solid var(--ink); }
+.k-item[data-kind="entry"]:hover:not([aria-disabled="true"]), .k-item[data-kind="entry"][data-standing="picked"] { background: var(--paper); color: var(--ink); }
+.k-item[data-kind="entry"]:hover:not([aria-disabled="true"]) .k-sub { color: var(--ink); }
+.k-item[data-kind="entry"]:hover:not([aria-disabled="true"]) .k-lamp { outline: 1px solid var(--ink); }
 .k-item[data-kind="entry"] > .k-status .k-status-label { display: none; }
 /* chip: the cross is a Button */
 .k-item[data-kind="chip"] { display: inline-flex; min-height: var(--target); padding-left: 10px; gap: var(--sp-2); border: var(--rule) solid var(--line); cursor: default; }
 .k-item[data-kind="chip"] .k-btn { min-height: var(--target); border: 0; border-left: var(--rule) solid var(--line); }
-.k-item[data-kind="chip"] .k-btn:hover:not(:disabled) { background: var(--s2); }
+.k-item[data-kind="chip"] .k-btn:hover:not([aria-disabled="true"]) { background: var(--s2); }
 /* the reason of an off chip stands once, beside its name */
 .k-item[data-kind="chip"] .k-btn .k-reason { display: none; }
 /* strip: a full line of statuses. Each lane starts from what its text needs and shares the rest. They stack their name over what runs when it gets narrow */
 .k-item[data-kind="strip"] { container-type: inline-size; width: 100%; min-height: 56px; padding: 0 var(--sp-3) 0 0; align-items: stretch; gap: var(--sp-4); background: none; border-bottom: var(--rule) solid var(--line); }
-.k-item[data-kind="strip"]:hover:not(:disabled) { background: var(--s1); }
+.k-item[data-kind="strip"]:hover:not([aria-disabled="true"]) { background: var(--s1); }
 .k-item[data-kind="strip"] .k-item-text { display: none; }
-.k-item[data-kind="strip"]:disabled .k-item-text { display: flex; flex: none; justify-content: center; }
-.k-item[data-kind="strip"]:disabled .k-label { display: none; }
+.k-item[data-kind="strip"][aria-disabled="true"] .k-item-text { display: flex; flex: none; justify-content: center; }
+.k-item[data-kind="strip"][aria-disabled="true"] .k-label { display: none; }
 .k-item[data-kind="strip"] > .k-status[data-kind="flag"] { align-self: flex-start; }
 .k-item[data-kind="strip"] > .k-status[data-kind="pill"] { flex: 1 1 auto; gap: var(--sp-2); }
 @container (max-width: 720px) {
@@ -401,7 +402,7 @@
 .k-handle { width: var(--target); height: 64px; display: inline-block; background: linear-gradient(var(--paper), var(--paper)) 50% 0 / 4px 100% no-repeat; cursor: ew-resize; touch-action: none; }
 .k-handle[data-kind="corner"] { height: var(--target); background: linear-gradient(135deg, transparent 50%, var(--paper) 50%) 100% 100% / 20px 20px no-repeat; border: var(--rule) dashed var(--paper); cursor: nwse-resize; }
 /* off: dashed and mute, the reason under or beside it */
-.k-block[data-kind="bar"]:disabled { background: none; color: var(--mute); border-color: var(--line); border-style: dashed; cursor: default; }
+.k-block[data-kind="bar"][aria-disabled="true"] { background: none; color: var(--mute); border-color: var(--line); border-style: dashed; cursor: default; }
 .k-block[data-kind="frame"][aria-disabled="true"] { border-style: dashed; border-color: var(--line); cursor: default; }
 .k-handle[aria-disabled="true"] { background-image: linear-gradient(var(--mute), var(--mute)); opacity: 0.5; cursor: default; }
 .k-handle[data-kind="corner"][aria-disabled="true"] { background-image: linear-gradient(135deg, transparent 50%, var(--mute) 50%); border-color: var(--line); }

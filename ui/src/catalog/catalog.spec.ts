@@ -51,7 +51,7 @@ test("the index starts with the primitives, and where a control lives is a tag t
   await expect(page.locator(".c-list section").first()).toContainText("Primitives");
   await expect(page.locator('[data-link="top.blackout"]')).toContainText("Top bar");
   // The picker of the index is the kit's own list.
-  await page.getByRole("button", { name: /Where it lives/ }).click();
+  await page.getByRole("combobox", { name: /Where it lives/ }).click();
   await page.getByRole("option", { name: "Menu bar" }).click();
   await expect(page.locator("[data-link]")).toHaveCount(CONTROLS.filter((c) => c.screen === "Menu bar").length);
   await expect(page.locator("[data-kit-link]")).toHaveCount(KIT.length);
@@ -300,19 +300,39 @@ for (const [how, letGo] of away) {
   });
 }
 
-test("UX-02 every control that is off without the engine looks off and says why", async ({ page }) => {
-  const live: string[] = [];
+test("UX-02 every control that is off without the engine looks off, keeps its Tab stops and says why on each (#432)", async ({ page }) => {
+  const wrong: string[] = [];
   for (const control of CONTROLS) {
     const cell = control.cells["no-engine"];
     if (cell.is !== "off") continue;
     await page.goto(`/#/${control.id}`);
     const stage = frame(page, "no-engine").locator(".c-stage");
     await expect(stage).toBeVisible();
-    const enabled = await stage.evaluate((el) => [...el.querySelectorAll<HTMLElement>("button, input, [tabindex]")].filter((t) => !(t as HTMLButtonElement).disabled && t.getAttribute("aria-disabled") !== "true").length);
     const text = await stage.innerText();
-    if (enabled > 0 || !text.includes(cell.says)) live.push(`${control.id}: ${enabled} enabled, "${text.replace(/\s+/g, " ")}"`);
+    if (!text.includes(cell.says)) wrong.push(`${control.id}: "${text.replace(/\s+/g, " ")}" does not say "${cell.says}"`);
+    if ((await stage.locator("[disabled]").count()) > 0) wrong.push(`${control.id}: a native disabled drops a Tab stop`);
+    await stage.evaluate((s) => {
+      const before = document.createElement("span");
+      before.tabIndex = 0;
+      s.before(before);
+      before.focus();
+    });
+    for (let stops = 0; ; stops++) {
+      await page.keyboard.press("Tab");
+      const stop = await stage.evaluate((s) => {
+        const at = document.activeElement;
+        if (!(at instanceof HTMLElement) || !s.contains(at)) return undefined;
+        const said = [at.getAttribute("aria-label"), at.textContent, ...(at.getAttribute("aria-describedby") ?? "").split(" ").map((id) => (id ? document.getElementById(id)?.textContent : ""))].join(" ");
+        return { off: at.getAttribute("aria-disabled") === "true", said };
+      });
+      if (stop === undefined) {
+        if (stops === 0) wrong.push(`${control.id}: no Tab stop`);
+        break;
+      }
+      if (!stop.off || !stop.said.includes(cell.says)) wrong.push(`${control.id}: Tab stop ${stops + 1} ${stop.off ? "" : "is not said off, "}says "${stop.said.trim()}"`);
+    }
   }
-  expect(live).toEqual([]);
+  expect(wrong).toEqual([]);
 });
 
 // [control, keys, readout after, command sent]
@@ -497,7 +517,9 @@ const lockShows = async (button: Locator, state: LockState, reason = "") => {
   }
   const struck = await button.locator(".k-label").evaluate((e) => getComputedStyle(e).textDecorationLine);
   expect(struck.includes("line-through"), `the name is ${state === "off" ? "" : "not "}struck through`).toBe(state === "off");
-  await expect(button).toHaveAccessibleName(`Lock: ${reason || says}`);
+  // The name says what it is, the description why it is off (#432).
+  await expect(button).toHaveAccessibleName(`Lock: ${says}`);
+  if (reason !== "") await expect(button).toHaveAccessibleDescription(reason);
 };
 // [frame, the Lock's state there]
 const lockFrames = [
@@ -1531,3 +1553,154 @@ for (const [family, font] of families) {
     expect(elsewhere).toEqual([]);
   });
 }
+
+// ---- #432: an off control keeps its Tab stop, says why and does nothing
+
+/** Tabs into a stage from just before it: the first Tab stop inside it gets the focus. */
+async function tabInto(page: Page, stage: Locator) {
+  await stage.evaluate((s) => {
+    const before = document.createElement("span");
+    before.tabIndex = 0;
+    before.dataset.before = "";
+    s.before(before);
+    before.focus();
+  });
+  await page.keyboard.press("Tab");
+  expect(await stage.evaluate((s) => s.contains(document.activeElement)), "Tab reaches it").toBe(true);
+  return page.locator(":focus");
+}
+const words = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+
+// [kit page, specimen, why it is off]
+const offSpecimens = [
+  ["Button", "off, with the reason", "Locked while LIVE is on"],
+  ["Button", "a play, off with the reason", "Engine not connected"],
+  ["Button", "a toggle, off with the reason", "Engine not connected"],
+  ["Pad", "off, with the reason", "Engine not connected"],
+  ["Fader", "off, with the reason", "Engine not connected"],
+  ["XY", "off, with the reason", "No moving lights"],
+  ["XY", "colour, off", "This light has a colour wheel"],
+  ["Picker", "segments, off", "No song plays"],
+  ["Picker", "tabs, off", "Engine not connected"],
+  ["Picker", "list, off", "Engine not connected"],
+  ["Picker", "off", "This light has no gobos"],
+  ["Field", "text, off", "Locked while LIVE is on"],
+  ["Field", "search, off", "Engine not connected"],
+  ["Field", "steps, off", "Engine not connected"],
+  ["Item", "off, with the reason", "Engine not connected"],
+  ["Item", "entry, off", "LIVE is on"],
+  ["Block", "bar, off", "Engine not connected"],
+  ["Block", "frame, off", "Locked while LIVE is on"],
+  ["Handle", "edge, off", "Engine not connected"],
+  ["Handle", "corner, off", "Locked while LIVE is on"],
+] as const;
+// Every way to act on a control. An off one does nothing on any of them.
+const ways = ["click", "Enter", "Space", "ArrowUp", "ArrowRight", "Home", "Delete", "x", "drag"] as const;
+for (const [part, says, why] of offSpecimens) {
+  test(`#432 ${part} "${says}" keeps its Tab stop, says it is off and why, and does nothing`, async ({ page }) => {
+    await page.goto(`/#/kit/${part}`);
+    const stage = specimen(page, says).locator(".c-stage");
+    await expect(stage.locator("[disabled]")).toHaveCount(0);
+    const control = await tabInto(page, stage);
+    await expect(control).toHaveAttribute("aria-disabled", "true");
+    await expect(control).toHaveAccessibleDescription(why);
+    await expect(control).not.toHaveAccessibleName(words(why));
+    // What it shows, and how many gestures reached it (`data-heard`), stays as it is.
+    const before = await stage.innerHTML();
+    for (const way of ways) {
+      if (way === "click") await control.click({ force: true });
+      else if (way === "drag") {
+        const box = await control.boundingBox();
+        if (!box) throw new Error("the control is not on screen");
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2 - 40, { steps: 6 });
+        await page.mouse.up();
+      } else await control.press(way === "Space" ? " " : way);
+      expect(await stage.innerHTML(), way).toBe(before);
+    }
+  });
+}
+
+test("#432 the list picker is a combobox that names its open list", async ({ page }) => {
+  await page.goto("/#/console.autopilot.style");
+  const box = frame(page, "alone").getByRole("combobox", { name: /Autopilot style/ });
+  await expect(box).toHaveAttribute("aria-expanded", "false");
+  const picked = await box.innerText();
+  await box.focus();
+  await page.keyboard.press("Enter");
+  await expect(box).toHaveAttribute("aria-expanded", "true");
+  const list = page.locator(`#${await box.getAttribute("aria-controls")}`);
+  await expect(list).toHaveCount(1);
+  await expect(list).toBeVisible();
+  await expect(list).toHaveAttribute("role", "listbox");
+  const active = async () => list.locator(`[id="${await box.getAttribute("aria-activedescendant")}"][role="option"]`);
+  await expect(await active()).toHaveCount(1);
+  const first = await box.getAttribute("aria-activedescendant");
+  await page.keyboard.press("ArrowDown");
+  expect(await box.getAttribute("aria-activedescendant")).not.toBe(first);
+  await expect(await active()).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveAttribute("aria-expanded", "false");
+  await expect(box).toHaveText(picked);
+  await expect(sent(page, "alone")).toHaveText("Nothing sent yet");
+});
+
+test("#432 tabs whose picked one is off: Tab lands on the first open one, the arrows go on from there", async ({ page }) => {
+  await page.goto("/#/kit/Picker");
+  const stage = specimen(page, "tabs, the picked one off").locator(".c-stage");
+  await expect(stage.locator('[role="tab"][tabindex="0"]')).toHaveCount(1);
+  const tab = await tabInto(page, stage);
+  await expect(tab).toHaveAccessibleName("Songs");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator(":focus")).toHaveAccessibleName("Looks");
+  await expect(stage.getByRole("tab", { name: "Looks" })).toHaveAttribute("aria-selected", "true");
+  await expect(stage.locator('[role="tab"][tabindex="0"]')).toHaveCount(1);
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator(":focus"), "the off one is passed over").toHaveAccessibleName("Songs");
+});
+
+test("#432 tabs that are off keep one stop on the picked one, say why and pick nothing", async ({ page }) => {
+  await page.goto("/#/kit/Picker");
+  const stage = specimen(page, "tabs, off").locator(".c-stage");
+  await expect(stage.locator('[role="tab"][tabindex="0"]')).toHaveCount(1);
+  const tab = await tabInto(page, stage);
+  await expect(tab).toHaveAccessibleName("Console");
+  for (const key of ["ArrowRight", "ArrowLeft", "Enter", " "]) await page.keyboard.press(key);
+  await stage.getByRole("tab", { name: "Songs" }).click({ force: true });
+  await expect(stage.getByRole("tab", { name: "Console" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("#432 an off search field shows no clear cross, and keeps its value", async ({ page }) => {
+  await page.goto("/#/kit/Field");
+  const input = specimen(page, "search, off").locator("input");
+  const box = await input.boundingBox();
+  if (!box) throw new Error("the field is not on screen");
+  await page.mouse.click(box.x + box.width - 12, box.y + box.height / 2); // where the clear cross stands
+  await expect(input).toHaveValue("Wash");
+  await input.focus();
+  await page.keyboard.type("x");
+  await page.keyboard.press("Escape");
+  await input.evaluate((i: HTMLInputElement) => {
+    i.value = "";
+    i.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect(input).toHaveValue("Wash");
+});
+
+test("#432 Enter in an off text field submits no form around it", async ({ page }) => {
+  await page.goto("/#/kit/Field");
+  const input = specimen(page, "text, off").locator("input");
+  await input.evaluate((i) => {
+    const form = document.createElement("form");
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      document.body.dataset.submitted = "yes";
+    });
+    i.closest("label")?.replaceWith(form);
+    form.append(i.closest("label") ?? i);
+  });
+  await input.focus();
+  await page.keyboard.press("Enter");
+  expect(await page.evaluate(() => document.body.dataset.submitted)).toBeUndefined();
+});

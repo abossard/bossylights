@@ -433,3 +433,56 @@ test("a refused press is shown, and a health push cannot take the next flash's S
     await removeTestLook();
   }
 });
+
+test("#432 an off Blackout and an off pad keep the focus, say why and send nothing", async ({ page, rig }) => {
+  const commands: Command[] = [];
+  let cut = false;
+  let disconnect = async () => {};
+  await page.routeWebSocket(`ws://${ENGINE}/api`, (client) => {
+    if (cut) return client.close(); // The window stays without its engine until the cut ends.
+    const server = client.connectToServer();
+    disconnect = async () => { await Promise.all([server.close(), client.close()]); };
+    client.onMessage((message) => {
+      const request: Request = JSON.parse(String(message));
+      if (typeof request === "object" && "Send" in request) commands.push(request.Send.command);
+      server.send(message);
+    });
+  });
+  await putBlueLook(rig.fixture);
+  try {
+    await openDesk(page);
+    await expect(pad(page)).toBeEnabled();
+    cut = true;
+    await disconnect();
+    for (const control of [blackout(page), pad(page)]) {
+      await expect(control).toHaveAttribute("aria-disabled", "true");
+      await expect(control).toHaveAccessibleDescription("Engine not connected");
+    }
+    const reached = new Set<string>();
+    for (let tab = 0; tab < 20 && reached.size < 2; tab++) {
+      await page.keyboard.press("Tab");
+      const name = await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
+      if (name === "Blackout" || name === "Deep blue") reached.add(name);
+    }
+    expect([...reached].sort(), "Tab reaches both").toEqual(["Blackout", "Deep blue"]);
+
+    for (const control of [blackout(page), pad(page)]) {
+      await control.click({ force: true });
+      await control.focus();
+      await page.keyboard.press("Enter");
+      await page.keyboard.press(" ");
+      await point(control, ["pointerdown", 1000], ["pointerup", 1400]);
+    }
+    await rig.frame(200);
+    await hold(false, 0);
+
+    cut = false;
+    await expect(blackout(page)).toBeEnabled();
+    await expect(pad(page)).toHaveAttribute("data-state", "idle");
+    expect(commands).toEqual([]);
+    expect((await query(ENGINE)).state.plays.filter((play) => play.look === look)).toEqual([]);
+    await rig.frame(200);
+  } finally {
+    await removeTestLook();
+  }
+});

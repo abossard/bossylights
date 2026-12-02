@@ -1,5 +1,5 @@
 import { createEffect, createSignal, createUniqueId, For, Show, type JSX } from "solid-js";
-import { neighbour, type Pressable } from "./common.ts";
+import { neighbour, nextOpen, offSays, stopOf, type Pressable } from "./common.ts";
 
 export interface PickOption {
   name: string;
@@ -79,14 +79,25 @@ function Group(props: Inner) {
   // Tabs and segments have no room in an option: why one is off stands once under the group, with its name.
   // A picker that is off says only its own reason.
   const lineOf = (o: PickOption) => (props.off === undefined && (props.kind === "tabs" || props.kind === "segments") && o.off ? `${o.name}: ${o.off}` : undefined);
+  const names = () => props.options.map((o) => o.name);
+  const stop = () => stopOf(names(), props.open, props.picked);
+  const isOpen = (o: PickOption) => props.open.includes(o.name);
+  /** Why an option is off, by the id of its line: the picker's own reason, else the option's. */
+  const describedBy = (o: PickOption, at: number) => {
+    if (props.off !== undefined) return `${reason}-off`;
+    if (o.off === undefined) return undefined;
+    return lineOf(o) === undefined ? `${reason}-in-${at}` : `${reason}-${at}`;
+  };
   const key = (e: KeyboardEvent & { currentTarget: HTMLElement }) => {
-    const next = neighbour(props.open, props.picked, e.key);
+    // The arrows go on from the option with the focus: it may be off, or another than the picked one (#374).
+    const all = [...e.currentTarget.querySelectorAll<HTMLElement>(":scope > .k-pick-opt")];
+    const focused = all.findIndex((el) => el === document.activeElement);
+    const next = nextOpen(names(), props.open, names()[focused] ?? props.picked, e.key);
     if (next === undefined) return;
     e.preventDefault();
     props.onPick(next);
     // The picked option takes the focus: the next arrow goes on from there.
-    const at = props.options.findIndex((o) => o.name === next);
-    e.currentTarget.querySelectorAll<HTMLElement>(":scope > .k-pick-opt")[at]?.focus();
+    all[names().indexOf(next)]?.focus();
   };
   return (
     <div class="k-pick-wrap">
@@ -101,13 +112,13 @@ function Group(props: Inner) {
                 role={tabs() ? "tab" : "radio"}
                 aria-selected={tabs() ? option.name === props.picked : undefined}
                 aria-checked={tabs() ? undefined : option.name === props.picked}
-                tabindex={option.name === props.picked ? 0 : -1}
+                tabindex={option.name === stop() ? 0 : -1}
                 ref={(el) => createEffect(() => tabs() && option.name === props.picked && inStrip(el))}
-                disabled={!props.open.includes(option.name)}
-                aria-describedby={lineOf(option) === undefined ? undefined : `${reason}-${at()}`}
-                onPointerDown={(e) => props.fires === "down" && e.button === 0 && props.onPick(option.name)}
+                aria-disabled={isOpen(option) ? undefined : "true"}
+                aria-describedby={describedBy(option, at())}
+                onPointerDown={(e) => isOpen(option) && props.fires === "down" && e.button === 0 && props.onPick(option.name)}
                 // A click with no pointer behind it (detail 0) is Enter or Space.
-                onClick={(e) => (props.fires !== "down" || e.detail === 0) && props.onPick(option.name)}
+                onClick={(e) => isOpen(option) && (props.fires !== "down" || e.detail === 0) && props.onPick(option.name)}
               >
                 <Show when={option.picture}>
                   {(draw) => (
@@ -117,7 +128,17 @@ function Group(props: Inner) {
                   )}
                 </Show>
                 <span class="k-label">{option.name}</span>
-                <Show when={props.kind === "cards" ? (option.off ?? option.sub) : props.kind === "pictures" ? option.off : undefined}>{(line) => <span class={option.off === undefined ? "k-sub" : "k-reason"}>{line()}</span>}</Show>
+                <Show when={props.kind === "cards" ? (option.off ?? option.sub) : props.kind === "pictures" ? option.off : undefined}>
+                  {(line) =>
+                    option.off === undefined ? (
+                      <span class="k-sub">{line()}</span>
+                    ) : (
+                      <span class="k-reason" id={`${reason}-in-${at()}`} aria-hidden="true">
+                        {line()}
+                      </span>
+                    )
+                  }
+                </Show>
                 <Show when={option.marked}>
                   <i class="k-pick-mark" role="img" aria-label="has trouble" />
                 </Show>
@@ -130,7 +151,7 @@ function Group(props: Inner) {
         </div>
         <Show when={tabs() ? props.after : undefined}>
           {(after) => (
-            <button type="button" class="k-pick-after" disabled={props.off !== undefined} onClick={() => after().onPress()}>
+            <button type="button" class="k-pick-after" {...offSays(props.off, `${reason}-off`)} onClick={() => props.off === undefined && after().onPress()}>
               {after().label}
             </button>
           )}
@@ -147,7 +168,13 @@ function Group(props: Inner) {
           </Show>
         )}
       </For>
-      <Show when={props.off}>{(why) => <span class="k-reason">{why()}</span>}</Show>
+      <Show when={props.off}>
+        {(why) => (
+          <span class="k-reason" id={`${reason}-off`}>
+            {why()}
+          </span>
+        )}
+      </Show>
     </div>
   );
 }
@@ -162,6 +189,8 @@ function List(props: Inner) {
   const [at, setAt] = createSignal<string>();
   const isOpen = () => at() !== undefined;
   const close = () => setAt(undefined);
+  const off = () => props.off !== undefined;
+  createEffect(() => off() && close());
   const pick = (name: string) => {
     close();
     if (name !== props.picked) props.onPick(name);
@@ -191,12 +220,15 @@ function List(props: Inner) {
         <button
           type="button"
           class="k-list-button"
+          role="combobox"
           aria-haspopup="listbox"
+          aria-autocomplete="none"
           aria-expanded={isOpen()}
+          aria-controls={isOpen() ? `${id}-list` : undefined}
           aria-labelledby={`${id}-label ${id}-value`}
           aria-activedescendant={isOpen() ? `${id}-${props.options.findIndex((o) => o.name === at())}` : undefined}
-          disabled={props.off !== undefined}
-          onClick={() => (isOpen() ? close() : setAt(props.open.includes(props.picked) ? props.picked : (props.open[0] ?? props.picked)))}
+          {...offSays(props.off, `${id}-off`)}
+          onClick={() => off() || (isOpen() ? close() : setAt(props.open.includes(props.picked) ? props.picked : (props.open[0] ?? props.picked)))}
           onKeyDown={key}
         >
           <span class="k-label" id={`${id}-value`}>
@@ -208,7 +240,7 @@ function List(props: Inner) {
           </Show>
         </button>
         <Show when={isOpen()}>
-          <div class="k-list-options" role="listbox" aria-labelledby={`${id}-label`}>
+          <div class="k-list-options" id={`${id}-list`} role="listbox" aria-labelledby={`${id}-label`}>
             <For each={props.options}>
               {(option, i) => (
                 <div
@@ -231,7 +263,13 @@ function List(props: Inner) {
           </div>
         </Show>
       </div>
-      <Show when={props.off}>{(reason) => <span class="k-reason">{reason()}</span>}</Show>
+      <Show when={props.off}>
+        {(reason) => (
+          <span class="k-reason" id={`${id}-off`}>
+            {reason()}
+          </span>
+        )}
+      </Show>
     </div>
   );
 }

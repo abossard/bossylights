@@ -1,7 +1,7 @@
 import { createSignal, createUniqueId, Show } from "solid-js";
 import { Button } from "./Button.tsx";
 import { CLEAN, fieldStep, judge, type FieldEvent, type FieldState } from "./editing.ts";
-import { offWith, saidOnce, type Pressable } from "./common.ts";
+import { offSays, offWith, saidOnce, type Pressable } from "./common.ts";
 import { Status } from "./Status.tsx";
 
 interface Shared extends Pressable {
@@ -79,6 +79,8 @@ const NOT_SAVED = "Not saved. Enter saves it";
  * Text on screen is the value or says it is not saved: it never differs from the value unsaid.
  */
 function Text(props: TextProps) {
+  const reason = createUniqueId();
+  const off = () => props.off !== undefined;
   // What the field says under itself: the field's own state, gone with the next letter.
   const [state, setState] = createSignal<FieldState>(CLEAN);
   const refused = () => {
@@ -93,13 +95,15 @@ function Text(props: TextProps) {
   };
   const judged = (input: HTMLInputElement) => judge(input.value, props.value, props.refuse);
   const key = (e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
-    if (props.kind === "search") return;
+    // Off, Enter must not submit a form around it either: aria-disabled does not stop that, as disabled did.
+    if (off() && e.key === "Enter") e.preventDefault();
+    if (off() || props.kind === "search") return;
     if (e.key === "Enter") on(e.currentTarget, { is: "enter", text: judged(e.currentTarget) });
     if (e.key === "Escape") on(e.currentTarget, { is: "escape" });
   };
   // Leaving saves where it says so. Elsewhere a text that does not fit is refused on leaving too: it is never kept unsaid.
   const leave = (e: FocusEvent & { currentTarget: HTMLInputElement }) => {
-    if (props.kind === "search") return;
+    if (off() || props.kind === "search") return;
     on(e.currentTarget, { is: "leave", text: judged(e.currentTarget), saves: props.saves === "enter or leave" });
   };
   return (
@@ -110,9 +114,15 @@ function Text(props: TextProps) {
         type={props.kind === "search" ? "search" : "text"}
         value={props.value}
         placeholder={props.placeholder ?? ""}
-        disabled={props.off !== undefined}
+        readOnly={off()}
+        {...offSays(props.off, reason)}
         aria-invalid={refused() !== undefined}
         onInput={(e) => {
+          // Off, nothing changes it: the clear cross of a search may still fire.
+          if (off()) {
+            e.currentTarget.value = props.value;
+            return;
+          }
           if (props.kind === "search") props.onText(e.currentTarget.value);
           on(e.currentTarget, { is: "typed" });
         }}
@@ -120,7 +130,11 @@ function Text(props: TextProps) {
         onBlur={leave}
       />
       <Show when={props.off ?? refused()} fallback={<Show when={state().is === "unsaved"}><span class="k-sub k-unsaved">{NOT_SAVED}</span></Show>}>
-        {(reason) => <span class="k-reason">{reason()}</span>}
+        {(line) => (
+          <span class="k-reason" id={reason} aria-hidden={off() ? "true" : undefined}>
+            {line()}
+          </span>
+        )}
       </Show>
     </label>
   );
