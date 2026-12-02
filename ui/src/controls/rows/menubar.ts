@@ -72,7 +72,7 @@ export const MENUBAR: Control[] = [
     kind: "setting",
     does: "Ends the engine in an orderly way. No frame is sent after it: this is the one control that ends the lights",
     sends: ["Stop"],
-    gestures: entry("Stops the engine"),
+    gestures: entry("Stops the engine. If the show has unsaved changes, asks first"),
     in: {
       "live-off": works("Stops the engine. The window, if open, closes with it and the item goes"),
       "live-on": LIVE_IS_ON,
@@ -85,8 +85,8 @@ export const MENUBAR: Control[] = [
       "output-lost": works("Works the same"),
       "window-closed": works("Stops the engine. The item goes: nothing of the app runs any more"),
     },
-    feedback: { screen: "The item leaves the menu bar when the engine has ended", controller: "None" },
-    undo: no("Start the app again. The show file was saved by itself"),
-    states: ["works", "off: LIVE is on"],
+    feedback: { screen: "If the engine reports a missing, unreadable or unsaved show file, Cancel keeps the show running. Stop without saving ends it", controller: "None" },
+    undo: no("Start the app again to reopen the last saved show"),
+    states: ["works", "off: LIVE is on", "no show file", "show file left alone", "show not saved"],
   }),
 ];

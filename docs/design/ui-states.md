@@ -65,6 +65,20 @@ Start: a `ws:` or `wss:` address without `#` is `connecting [check]`; anything e
 
 The [control tables](controls.md#blackout) define short presses, holds and cancellation. Pointer and Space share one connection hold. A tap sends the latch change before it releases that hold.
 
+## Show file
+
+| Engine report | What the operator sees | Recovery |
+|---|---|---|
+| No current picture, including a lost connection | Save status unknown | Controls return with the next full picture |
+| `None` | No show file chosen. Changes are unsaved. | Save as |
+| `LeftAlone` | Why the file stayed closed. Changes are unsaved. | Save as to a new file |
+| `NotSaved` | Changes are unsaved. | Retry save or Save as |
+| `Kept` | Autosave on | Save as |
+
+The window keeps the Show file notice visible alongside output status, including when the patch is empty or an output is lost. On `LeftAlone`, it reports a read failure, the error location, an older or newer file version, a repeated fixture or look number, refused settings, or the file size limit.
+
+Commands and save requests share one reply queue. A disconnect retires each pending request. The window discards a late file choice and waits for the new connection's picture before offering Save as again.
+
 ## A text field
 
 Code: `ui/src/kit/editing.ts`, drawn by `ui/src/kit/Field.tsx`. A search field has no state: each letter is sent.

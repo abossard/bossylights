@@ -54,7 +54,7 @@ Fixed props are the ones that never change for the control. Its words, its state
 
 | Control | Name | Where | Colour | Fixed props | Carries |
 | --- | --- | --- | --- | --- | --- |
-| Trouble chip | `top.trouble` | Top bar | danger | holds: 4 lines |  |
+| Trouble chip | `top.trouble` | Top bar | danger | holds: 7 lines |  |
 | Tap | `top.tap` | Top bar | plain | fires: down |  |
 | Tempo source | `top.tempo.source` | Top bar | manual | fires: down, holds: 2 lines |  |
 | Blackout | `top.blackout` | Top bar | danger | fires: down, held: short press and hold, holds: 3 lines |  |

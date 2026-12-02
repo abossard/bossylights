@@ -1431,6 +1431,12 @@ impl Sender {
         Ok(())
     }
 
+    /// Set the file budget used to admit edits before serving a desk that can save
+    /// its show. Only the front's patch metadata changes; the live rig stays put.
+    pub fn keep_show_in(&mut self, limit: rig::Limit) {
+        self.patch = Arc::new((*self.patch).clone().kept_in(limit));
+    }
+
     /// Takes `patch` and `looks` in place of the empty patch and no looks, as a show file
     /// brings them: all of it in one chunk of the queue, or nothing. `patch` is made
     /// from [`Sender::patch`], so it has this engine's universes and lights.
