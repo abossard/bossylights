@@ -290,6 +290,28 @@ fn a_patch_the_front_refuses_changes_nothing() {
     assert_eq!(bytes(&heard, 1, 37), [255, 0, 0]);
 }
 
+#[test]
+fn applying_a_show_file_limit_keeps_the_patch_and_refuses_an_oversize_edit() {
+    let (_engine, mut sender, _heard) = start();
+    assert_eq!(send(&mut sender, par("Keep", 1, 1)), Ok(Some(1)));
+    let before = sender.patch();
+    let queued = sender.sent();
+
+    // A one-byte file with one byte per fixture can still hold the original patch.
+    sender.keep_show_in(rig::Limit {
+        most: 1,
+        fits: |patch, _| patch.fixtures().len() <= 1,
+        encode: |_, _, _| None,
+    });
+    assert_eq!(sender.patch().fixtures(), before.fixtures());
+    assert_eq!(
+        send(&mut sender, par("Too many", 1, 4)),
+        Err(Refusal::ShowFileFull { most: 1 })
+    );
+    assert_eq!(sender.patch().fixtures(), before.fixtures());
+    assert_eq!(sender.sent(), queued);
+}
+
 /// A strip of one pixel at 2:1, made from the patch of `sender` outside the front, as a
 /// show file brings it.
 fn a_strip_from(sender: &Sender) -> Patch {

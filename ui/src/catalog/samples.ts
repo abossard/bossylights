@@ -165,6 +165,13 @@ export const SAMPLES: Record<string, Sample> = {
   "menubar.item": { label: "Bossylights", variant: "mute", sub: "Running" },
 };
 
+const saveAs = ["Save as…"];
+const showTrouble = {
+  "no show file": { label: "No show file chosen", variant: "None", options: saveAs },
+  "show file left alone": { label: "Show file could not be opened", variant: "LeftAlone", options: saveAs },
+  "show not saved": { label: "Changes are unsaved", variant: "NotSaved", options: ["Retry save", ...saveAs] },
+};
+
 /** Looks of states that are written down, where the rules of `look.ts` would guess. */
 export const STATE_LOOKS: Record<string, Record<string, Sample>> = {
   // On while LIVE is on, red only while it writes into a song.
@@ -183,6 +190,7 @@ export const STATE_LOOKS: Record<string, Record<string, Sample>> = {
     "no lights": { label: "No lights connected" },
     "output lost": { label: "Output lost", sub: "DMX USB Pro" },
     "no engine": { label: "Engine not connected" },
+    ...showTrouble,
   },
   "top.blackout": { off: { on: false }, held: { on: true, label: "Blackout on", sub: "While held" }, latched: { on: true, label: "Blackout on", variant: "latched" } },
   "top.redo": { "nothing to redo": { off: "Nothing to redo", sub: "" }, "has a step": {} },
@@ -208,6 +216,7 @@ export const STATE_LOOKS: Record<string, Record<string, Sample>> = {
   "looks.autopilot.style": { open: { on: true }, "in use": { variant: "In use", colour: "autopilot" } },
   "looks.connection": { "made of": { sub: "Step" }, "used by": { sub: "Console", label: "Main, pad 4" }, lights: { sub: "Lights", label: "PAR 1-8" } },
   "menubar.item": { "menu open": { on: true } },
+  "menubar.stop-engine": Object.fromEntries(Object.entries(showTrouble).map(([state, trouble]) => [state, { sub: trouble.label, variant: trouble.variant }])),
 };
 
 /** The state a control is in when a situation is true, where that changes how it looks. */

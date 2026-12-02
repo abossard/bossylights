@@ -39,6 +39,7 @@ export const UI_FILES = {
   "picture.ts": "calc",
   "engine.ts": "engine", // the only module that talks to the engine
   "main.tsx": "view",
+  "ShowFileControls.tsx": "view",
   "PlaybackControls.tsx": "view", // the live controls use the same gestures and kit as the catalog
   "controls/": "controls", // the behaviour table of every control, its commands and state machines (#102)
   "kit/": "kit", // the pure components the controls are drawn with: props in, a gesture out (#102)
