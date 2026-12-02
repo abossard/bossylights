@@ -86,7 +86,7 @@ test("a button that changes its words keeps its width", async ({ page }) => {
   expect(await button.evaluate((el) => el.getBoundingClientRect().width)).toBe(before);
 });
 
-test("every control has its page: the element alone, a frame per situation and per state, no error", async ({ page }) => {
+test("every control has its page: the element alone, a frame or a line per situation, a frame per state, no error", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
@@ -96,7 +96,7 @@ test("every control has its page: the element alone, a frame per situation and p
   for (const control of CONTROLS) {
     await page.goto(`/#/${control.id}`);
     await expect(page.locator(`[data-page="${control.id}"] h1`)).toHaveText(control.name);
-    await expect(page.locator("[data-frame]")).toHaveCount(1 + SITUATIONS.length + control.states.length);
+    await expect(page.locator("[data-frame], [data-not-there]")).toHaveCount(1 + SITUATIONS.length + control.states.length);
     await expect(frame(page, "alone").locator(".c-stage > *")).toHaveCount(1);
   }
   expect(errors).toEqual([]);
@@ -142,10 +142,26 @@ for (const [id, key, reason] of offs) {
 }
 
 test("a control that is not there leaves an empty frame with the reason", async ({ page }) => {
-  await page.goto("/#/top.blackout");
-  await expect(frame(page, "window-closed").locator(".c-stage")).toHaveText("Not there");
-  await expect(frame(page, "window-closed")).toContainText("The window is closed");
+  await page.goto("/#/top.trouble");
+  await expect(frame(page, "live-off").locator(".c-stage")).toHaveText("Not there");
 });
+
+// #439 [page, the window closed is drawn as]
+const windowClosed = [
+  ["top.blackout", "line"],
+  ["patch.details.address", "line"],
+  ["menubar.item", "frame"],
+  ["menubar.open-window", "frame"],
+  ["menubar.stop-engine", "frame"],
+] as const;
+for (const [id, drawn] of windowClosed) {
+  test(`#439 ${id}: the window closed is a ${drawn}`, async ({ page }) => {
+    await page.goto(`/#/${id}`);
+    await expect(frame(page, "alone")).toBeVisible();
+    await expect(frame(page, "window-closed")).toHaveCount(drawn === "frame" ? 1 : 0);
+    await expect(page.locator('[data-not-there="window-closed"]')).toHaveText(drawn === "line" ? ["Not there when the window is closed."] : []);
+  });
+}
 
 test("the pad: a press latches it, a press on a running pad switches it off", async ({ page }) => {
   await page.goto("/#/console.pad");
