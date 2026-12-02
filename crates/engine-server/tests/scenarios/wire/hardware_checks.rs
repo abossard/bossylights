@@ -17,6 +17,7 @@ use crate::wire_common as common;
 use common::{HANG_GUARD, Heard, answer, command, connect, send, serve};
 use engine::{Engine, Universes};
 use serde_json::{Value, json};
+use std::io::{BufRead, BufReader};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::{self, Child, Command, Output, Stdio};
@@ -96,9 +97,11 @@ impl Rig {
 
     /// Waits until the patch is empty: the engine takes an `Unpatch` for its next frame.
     async fn until_unpatched(&self) {
+        let mut socket = connect(self.address).await;
         let started = Instant::now();
         loop {
-            let patch = self.patch().await;
+            send(&mut socket, &json!("Query")).await;
+            let patch = answer(&mut socket).await["Picture"]["patch"].clone();
             if patch == json!([]) {
                 return;
             }
@@ -422,10 +425,14 @@ async fn a_fixture_an_earlier_check_left_is_removed_first() {
         "at": {"universe": 1, "address": 100},
     }});
     // the library is read in the background: the first patches may find nothing
+    let mut socket = connect(rig.address).await;
     let started = Instant::now();
-    while rig.ask(left.clone()).await == json!({"Refused": {"reason": "NoSuchFixture"}}) {
+    while command(&mut socket, left.clone()).await
+        == json!({"Refused": {"reason": "NoSuchFixture"}})
+    {
         let hung = started.elapsed() > HANG_GUARD; // guard
         assert!(!hung, "hang: no library");
+        tokio::time::sleep(Duration::from_millis(10)).await; // poll
     }
     let run = rig.check("light", &options(&GENERIC_RGB, "0")).await;
     let (out, err) = (text(&run.stdout), text(&run.stderr));
@@ -461,7 +468,24 @@ async fn blackout_while_the_light_is_on_ends_the_check() {
 #[tokio::test(flavor = "multi_thread")]
 async fn ctrl_c_while_the_light_is_on_makes_it_dark() {
     let rig = Rig::with(Some(library(&[RGB])), Universes::ONE).await;
-    let check = rig.start("light", &options(&GENERIC_RGB, "600"));
+    let mut check = rig.start("light", &options(&GENERIC_RGB, "600"));
+    // the check says so once it is on: a Ctrl-C before that makes the light dark with exit 1
+    let stdout = BufReader::new(check.stdout.take().unwrap());
+    let on = tokio::task::spawn_blocking(move || {
+        let mut lines = stdout.lines();
+        loop {
+            match lines.next() {
+                Some(Ok(line)) if line == "The light is on." => return lines,
+                Some(Ok(_)) => {}
+                Some(Err(_)) | None => panic!("the check ended before the light was on"),
+            }
+        }
+    });
+    let limit = HANG_GUARD; // guard
+    let lines = tokio::time::timeout(limit, on)
+        .await
+        .expect("hang: the light never went on")
+        .unwrap();
     let lit = until_lit(&rig.heard, &[255; 3]).await;
     let interrupt = Command::new("kill")
         .args(["-INT", &check.id().to_string()])
@@ -469,11 +493,13 @@ async fn ctrl_c_while_the_light_is_on_makes_it_dark() {
         .unwrap();
     assert!(interrupt.success());
     let run = finish(check).await;
-    let (out, err) = (text(&run.stdout), text(&run.stderr));
-    assert!(run.status.success(), "{out}{err}");
-    assert!(
-        out.ends_with("The light is dark again. Did it go on, then dark?\n"),
-        "{out}"
+    let rest = tokio::task::spawn_blocking(move || lines.map_while(Result::ok).collect::<Vec<_>>());
+    let rest = rest.await.unwrap();
+    assert!(run.status.success(), "{rest:?}{}", text(&run.stderr));
+    let last = rest.last().map(String::as_str);
+    assert_eq!(
+        last,
+        Some("The light is dark again. Did it go on, then dark?")
     );
     until_dark(&rig.heard, lit);
     rig.until_unpatched().await;
