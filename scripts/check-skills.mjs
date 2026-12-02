@@ -2,18 +2,17 @@
 // wrong form, the AGENTS.md index does not match the skills, AGENTS.md grows past its limit,
 // or a relative link in the agent instructions finds no file (plans/472.md, "The check").
 import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import {
   AGENTS_MD,
   CLAUDE_SKILLS,
   LINKED,
   SKILLS,
   alwaysOnFindings,
+  brokenLinks,
   indexFindings,
-  indexOf,
   indexRows,
   localSkills,
-  relativeLinks,
   skillFindings,
 } from "./agents/skills.mjs";
 
@@ -40,12 +39,11 @@ const findings = [
   ...skills.flatMap((name) =>
     skillFindings({ name, text: read(join(SKILLS, name, "SKILL.md")), link: linkOf(join(CLAUDE_SKILLS, name)) }),
   ),
-  ...indexFindings(indexRows(indexOf(agentsMd)), skills),
+  ...indexFindings(indexRows(agentsMd), skills),
   ...alwaysOnFindings(agentsMd),
-  ...files.flatMap((file) =>
-    relativeLinks(readFileSync(file, "utf8"))
-      .filter((target) => !existsSync(join(dirname(file), target)))
-      .map((target) => `${file}: the link ${target} finds no file`),
+  ...brokenLinks(
+    files.map((path) => ({ path, text: readFileSync(path, "utf8") })),
+    existsSync,
   ),
 ];
 for (const finding of findings) console.error(`skills: ${finding}`);

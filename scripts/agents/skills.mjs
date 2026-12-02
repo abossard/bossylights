@@ -1,4 +1,5 @@
 // Calculations for `scripts/check-skills.mjs` (plans/472.md, "The check"): no files, no processes.
+import { dirname, join } from "node:path";
 
 export const SKILLS = ".agents/skills";
 export const CLAUDE_SKILLS = ".claude/skills";
@@ -40,14 +41,14 @@ export const skillFindings = ({ name, text, link }) => {
   return found;
 };
 
-export const indexOf = (agentsMd) => INDEX.exec(agentsMd)?.[0] ?? "";
+// The index is the table of the "## Skills" section. The rest of that section counts as always on.
+const tableOf = (agentsMd) => (INDEX.exec(agentsMd)?.[0] ?? "").split("\n").filter((line) => line.startsWith("|"));
 
-export const indexRows = (index) =>
-  index
-    .split("\n")
-    .map((line) => [line, /^\| \[([^\]]+)\]\(/.exec(line)?.[1]])
-    .filter(([, name]) => name)
-    .map(([line, name]) => ({ name, line }));
+export const indexRows = (agentsMd) =>
+  tableOf(agentsMd)
+    .map((line) => [line, /^\| \[([^\]]+)\]\(([^)\s]+)\)/.exec(line)])
+    .filter(([, link]) => link)
+    .map(([line, [, name, target]]) => ({ name, target, line }));
 
 export const indexFindings = (rows, skills) => {
   const named = rows.map((row) => row.name);
@@ -56,14 +57,20 @@ export const indexFindings = (rows, skills) => {
     ...named.filter((name, at) => named.indexOf(name) !== at).map((name) => `index: ${name} is in the index twice`),
     ...[...new Set(named)].filter((name) => !skills.includes(name)).map((name) => `index: ${name} has no folder in ${SKILLS}`),
     ...rows
+      .filter((row) => row.target !== `${SKILLS}/${row.name}/SKILL.md`)
+      .map((row) => `index: the line of ${row.name} links to ${row.target}, not to ${SKILLS}/${row.name}/SKILL.md`),
+    ...rows
       .filter((row) => words(row.line.replaceAll("|", " ")) > INDEX_LINE_WORDS)
       .map((row) => `index: the line of ${row.name} has more than ${INDEX_LINE_WORDS} words`),
   ];
 };
 
 export const alwaysOnFindings = (agentsMd, limit = ALWAYS_ON_WORDS) => {
-  const count = words(agentsMd.replace(indexOf(agentsMd), ""));
-  return count > limit ? [`${AGENTS_MD}: ${count} words without the index, the limit is ${limit}`] : [];
+  const table = new Set(tableOf(agentsMd));
+  const section = INDEX.exec(agentsMd)?.[0] ?? "";
+  const rest = section.split("\n").filter((line) => !table.has(line)).join("\n");
+  const count = words(agentsMd.replace(section, rest));
+  return count > limit ? [`${AGENTS_MD}: ${count} words without the index table, the limit is ${limit}`] : [];
 };
 
 // Targets of relative Markdown links, without their #part. Web, mail and #-only links are not files.
@@ -71,3 +78,11 @@ export const relativeLinks = (markdown) =>
   [...markdown.replace(/```[\s\S]*?```/g, "").matchAll(/\]\(([^)\s]+)\)/g)]
     .map((match) => match[1].split("#")[0])
     .filter((target) => target && !/^[a-z]+:/i.test(target));
+
+// files: [{ path, text }]. exists(path) says if a file is at that path. A link is read from the folder of its file.
+export const brokenLinks = (files, exists) =>
+  files.flatMap(({ path, text }) =>
+    relativeLinks(text)
+      .filter((target) => !exists(join(dirname(path), target)))
+      .map((target) => `${path}: the link ${target} finds no file`),
+  );

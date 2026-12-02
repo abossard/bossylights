@@ -42,11 +42,11 @@ Bossylights: an open-source lighting desk, easy first, deep on request. Rust eng
 
 ## How to write
 
-The owner has ADHD and is a visual learner. Every output: a picture or table first, one or two short lines per idea, choices as a table with the recommended one marked, more than five items is a table, mermaid with `<br/>` and no light fills, no em dashes. Run `stop-slop` first. Public text (issues, PRs, commits, review comments, README, every artifact page) is in Simplified Technical English, glossary terms stay: `public-text`.
+The owner has ADHD and is a visual learner. Every output: a picture or table first, one or two short lines per idea, choices as a table with the recommended one marked, more than five items is a table, mermaid with `<br/>` and no light fills, no em dashes. Run `stop-slop` first. Public text is in Simplified Technical English: `public-text`.
 
 ## Skills
 
-Each skill loads at its step. A harness without skills: read the file at that step.
+A harness without skills reads the file at its step.
 
 | Skill | Use |
 |---|---|

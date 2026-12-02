@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { alwaysOnFindings, indexFindings, indexOf, indexRows, localSkills, relativeLinks, skillFindings } from "./skills.mjs";
+import { alwaysOnFindings, brokenLinks, indexFindings, indexRows, localSkills, relativeLinks, skillFindings } from "./skills.mjs";
 
 const skillMd = (name, description) => `---\nname: ${name}\ndescription: ${description}\n---\n\n# Title\n`;
 const good = { name: "hand-over", text: skillMd("hand-over", "Use when you stop."), link: "../../.agents/skills/hand-over" };
@@ -18,6 +18,9 @@ const skillCases = [
   ["2: Use after", { ...good, text: skillMd("hand-over", "Use after a merge.") }, []],
   ["2: Use at", { ...good, text: skillMd("hand-over", "Use at 30% context.") }, []],
   ["2: starts otherwise", { ...good, text: skillMd("hand-over", "Write the hand-over.") }, [
+    "hand-over: description does not start with Use when, Use before, Use after, Use at",
+  ]],
+  ["2: the words later in the line", { ...good, text: skillMd("hand-over", "Hand-over. Use when you stop.") }, [
     "hand-over: description does not start with Use when, Use before, Use after, Use at",
   ]],
   ["2: empty", { ...good, text: skillMd("hand-over", "") }, [
@@ -39,7 +42,7 @@ for (const [name, skill, findings] of skillCases) {
 
 const agentsMd = (rows, rest = "") =>
   `# AGENTS.md\n\nIntro.\n\n## Skills\n\nEach skill loads at its step.\n\n| Skill | Use |\n|---|---|\n${rows.join("\n")}\n\n## Read next\n\nMore.${rest}\n`;
-const row = (name, use = "when you stop") => `| [${name}](.agents/skills/${name}/SKILL.md) | ${use} |`;
+const row = (name, use = "when you stop", target = `.agents/skills/${name}/SKILL.md`) => `| [${name}](${target}) | ${use} |`;
 const words = (count) => Array(count).fill("w").join(" ");
 
 // [case, AGENTS.md, local skills, findings] (rule 4 and rule 6)
@@ -53,19 +56,29 @@ const indexCases = [
     "index: lead-audit has no folder in .agents/skills",
   ]],
   ["4: no index", "# AGENTS.md\n\n## Read next\n", ["hand-over"], ["index: hand-over is not in the index of AGENTS.md"]],
+  ["4: a link to another skill", agentsMd([row("hand-over", "when you stop", ".agents/skills/public-text/SKILL.md")]), ["hand-over"], [
+    "index: the line of hand-over links to .agents/skills/public-text/SKILL.md, not to .agents/skills/hand-over/SKILL.md",
+  ]],
+  ["4: a ### heading inside the section", agentsMd(["### More", row("hand-over")]), ["hand-over"], []],
   ["4: the last section", "# AGENTS.md\n\n## Skills\n\n" + row("hand-over") + "\n", ["hand-over"], []],
   ["6: 25 words", agentsMd([row("hand-over", words(24))]), ["hand-over"], []],
   ["6: 26 words", agentsMd([row("hand-over", words(25))]), ["hand-over"], ["index: the line of hand-over has more than 25 words"]],
 ];
 for (const [name, text, skills, findings] of indexCases) {
-  test(`index: ${name}`, () => assert.deepEqual(indexFindings(indexRows(indexOf(text)), skills), findings));
+  test(`index: ${name}`, () => assert.deepEqual(indexFindings(indexRows(text), skills), findings));
 }
 
-// [case, AGENTS.md, limit, findings] (rule 5: the words outside the index; the fixture outside has 7: "# AGENTS.md Intro. ## Read next More.")
+// [case, AGENTS.md, limit, findings] (rule 5: the words outside the index table. Outside the table, the fixture
+// has 15: "# AGENTS.md Intro. ## Skills Each skill loads at its step. ## Read next More.")
 const alwaysOnCases = [
-  ["at the limit", agentsMd([row("hand-over", words(20))]), 7, []],
-  ["the index does not count", agentsMd([row("hand-over", words(200))]), 7, []],
-  ["the limit plus 1 word", agentsMd([row("hand-over")], " w"), 7, ["AGENTS.md: 8 words without the index, the limit is 7"]],
+  ["at the limit", agentsMd([row("hand-over", words(20))]), 15, []],
+  ["the index table does not count", agentsMd([row("hand-over", words(200))]), 15, []],
+  ["the limit plus 1 word", agentsMd([row("hand-over")], " w"), 15, ["AGENTS.md: 16 words without the index table, the limit is 15"]],
+  ["text in the Skills section counts", agentsMd(["w", row("hand-over")]), 15, ["AGENTS.md: 16 words without the index table, the limit is 15"]],
+  ["the limit of today: 719", agentsMd([row("hand-over")], ` ${words(704)}`), undefined, []],
+  ["the limit of today plus 1 word", agentsMd([row("hand-over")], ` ${words(705)}`), undefined, [
+    "AGENTS.md: 720 words without the index table, the limit is 719",
+  ]],
 ];
 for (const [name, text, limit, findings] of alwaysOnCases) {
   test(`always on: ${name}`, () => assert.deepEqual(alwaysOnFindings(text, limit), findings));
@@ -83,6 +96,23 @@ const linkCases = [
 ];
 for (const [name, markdown, targets] of linkCases) {
   test(`links: ${name}`, () => assert.deepEqual(relativeLinks(markdown), targets));
+}
+
+const there = (...paths) => (path) => paths.includes(path);
+// [case, files, files that exist, findings] (rule 7: a link is read from the folder of its file)
+const brokenCases = [
+  ["a link finds its file", [{ path: "docs/agents/owner-rules.md", text: "[p](../../.agents/skills/public-text/SKILL.md)" }],
+    there(".agents/skills/public-text/SKILL.md"), []],
+  ["a link to a moved file", [{ path: "docs/agents/owner-rules.md", text: "[s](ste.md)" }], there(), [
+    "docs/agents/owner-rules.md: the link ste.md finds no file",
+  ]],
+  ["read from the folder of the file, not the root", [{ path: "docs/agents/lead.md", text: "[o](orchestration.md)" }],
+    there("orchestration.md"), ["docs/agents/lead.md: the link orchestration.md finds no file"]],
+  ["two files", [{ path: "AGENTS.md", text: "[g](GLOSSARY.md)" }, { path: "docs/agents/lead.md", text: "[x](x.md)" }],
+    there("GLOSSARY.md"), ["docs/agents/lead.md: the link x.md finds no file"]],
+];
+for (const [name, files, exists, findings] of brokenCases) {
+  test(`broken links: ${name}`, () => assert.deepEqual(brokenLinks(files, exists), findings));
 }
 
 test("local skills: the pinned ones are not local", () =>
