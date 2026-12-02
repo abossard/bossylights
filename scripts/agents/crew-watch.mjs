@@ -31,10 +31,12 @@ export function draftOf(screen) {
 }
 
 // Requests to the reviewer panes (names or ids) that name a ticket and ask (verify, review, verdict, plan #N):
-// mail, and prompts in their agent logs (`ask-agent`).
+// mail, and prompts in their agent logs (`ask-agent`). Mail from `self`, the pane of the watch, is never one.
 // Status words that look like an ask: pane names (ux-review-2) and a verify run ("verify green", "run verify").
 const NOT_ASKS = /[\w-]+-review[\w-]*|\brun verify\b|\bverify (green|passed|running)\b/gi;
-const isRequest = (text) => NAMES_TICKET.test(text) && ASKS.test(text.replace(NOT_ASKS, ""));
+// A report is never a request (#484): a report of the watch, a landing report, a hand-over.
+const REPORT = /^crew-watch:|\bauto-merge[ =]on\b|^[^:]+: hand-over\b/i;
+const isRequest = (text) => !REPORT.test(text) && NAMES_TICKET.test(text) && ASKS.test(text.replace(NOT_ASKS, ""));
 
 // A mail answers the receiver when the receiver's last request to the sender (a reviewer) came before it and
 // the sender has not mailed back since: then it is an answer, not a new request.
@@ -50,14 +52,14 @@ export const isAnswered = (request, mail, logs) =>
     ? mail.some((r) => r.from === request.pane && r.to === request.fromPane && ms(r.sent_at) > request.at)
     : (logs[request.pane] ?? []).some((t) => t.kind === "turn_end" && ms(t.at) > request.at);
 
-export function reviewRequests(reviewers, agents, mail, logs) {
+export function reviewRequests(reviewers, agents, mail, logs, self) {
   const panes = new Map(
     agents
       .filter((a) => reviewers.some((r) => r === a.name || (r.length >= 8 && a.window_id.startsWith(r))))
       .map((a) => [a.window_id, a.name]),
   );
   const mailed = mail
-    .filter((m) => panes.has(m.to) && isRequest(m.text) && !(panes.has(m.from) && answersAsk(m, mail)))
+    .filter((m) => m.from !== self && panes.has(m.to) && isRequest(m.text) && !(panes.has(m.from) && answersAsk(m, mail)))
     .map((m) => ({
       key: `mail:${m.id}`,
       pane: m.to,
@@ -134,7 +136,7 @@ export function tick(memory, facts, now) {
   const reported = new Set(memory.reported);
   const live = new Set(agents.map((a) => a.window_id));
   const pending = Object.fromEntries(Object.entries(memory.pending).filter(([, r]) => live.has(r.pane)));
-  for (const r of reviewRequests(facts.reviewers, agents, facts.mail, facts.logs)) {
+  for (const r of reviewRequests(facts.reviewers, agents, facts.mail, facts.logs, self)) {
     if (r.answered || reported.has(r.key)) delete pending[r.key];
     else pending[r.key] = r;
   }

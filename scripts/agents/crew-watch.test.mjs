@@ -194,6 +194,12 @@ const worker = agent("wk", { name: "dev-codex", state: "working" });
 const mail = (id, from, to, text, minute) => ({ id, from, to, from_label: from === "wk" ? "dev-codex" : "ux-review", text, sent_at: minute * MIN * NS });
 const ASK = mail(1, "wk", "rv", "dev-codex: verify wip/395 at 05bc6c2 for #395", 0);
 const log = (kind, text, minute, seq) => ({ kind, text, at: minute * MIN * NS, seq });
+// Real mail of 2 Dec that the watch took for requests (#484).
+const WATCH_REPORT = 'crew-watch: ux-review-2 has not answered for 15 min a request from dev-codex-3: "dev-codex-3: #454 window part for your review when you are free. branch=wip/454 sha=ee8ff41f plan=pl"';
+const LANDED_496 = "dev-codex-2: #415 part 2 slice 1 is PR #496 at 9257760, auto-merge on. verify all 7 suites pass (tree e689f20). Message has your Approval edit.";
+const LANDED_497 = "dev-codex-3: pr=#497 issue=454 sha=f97e661f auto-merge=on verify=green checkers: Opus MERGE AFTER CHANGES (fixed e4b64f28), Fable MERGE AFTER CHANGES (fixed f97e661f), ux-review-2 not needed (owner via lead mail 196). Not merged yet: GitHub squashes when CI and mutants are green. At rest.";
+const HAND_OVER = "dev-codex-3: hand-over at the context limit. #454: wip/454 f97e661f, verify green (tree 55f1e1f). Opus checker MERGE AFTER CHANGES (fixed), Fable checker MERGE AFTER CHANGES (fixed). Planner GO when ux-review-2 says MERGE or the owner says the Fable verdict is enough. Land msg crew/reports/454-land-msg.txt (replace THIRD_VERDICT). Hand-over: https://github.com/abossard/bossylights/issues/454#issuecomment-7355812953. Card t223 released. Follow-ups #489, #492. Next after #454: #455.";
+const APPROVAL_ASK = "dev-ux #433: sha=d920440 verify=green checker=MERGE report=crew/reports/433-check.md message=crew/plans/433-merge.txt";
 
 // [case, mail, logs of the reviewer, keys of open requests]
 const requestCases = [
@@ -232,10 +238,22 @@ const requestCases = [
   ["asked prompt, turn end at the same time", [], [log("prompt", "review #395", 0, 7), log("turn_end", "x", 0, 8)], ["prompt:rv:7"]],
   ["asked prompt, older turn end", [], [log("turn_end", "x", -1, 6), log("prompt", "review #395", 0, 7)], ["prompt:rv:7"]],
   ["mail wake prompt", [], [log("prompt", "You have 1 unread tuios message.", 0, 7)], []],
+  ["a report of the watch is no request", [mail(1, "watch", "pl", WATCH_REPORT, 0)], [], []],
+  ["a report of an older watch is no request", [mail(1, "old", "pl", WATCH_REPORT, 0)], [], []],
+  ["mail from the pane of the watch is no request", [mail(1, "watch", "rv", "verify wip/395 at 05bc6c2 for #395", 0)], [], []],
+  ["a landing report (auto-merge on) is no request", [mail(1, "wk", "pl", LANDED_496, 0)], [], []],
+  ["a landing report (auto-merge=on) is no request", [mail(1, "wk", "pl", LANDED_497, 0)], [], []],
+  ["a hand-over mail is no request", [mail(1, "wk", "pl", HAND_OVER, 0)], [], []],
+  ["the approval ask of land-ticket is a request", [mail(1, "wk", "pl", APPROVAL_ASK, 0)], [], ["mail:1"]],
+  ["a prompt that is a report of the watch", [], [log("prompt", WATCH_REPORT, 0, 7)], []],
+  ["an ask that names a hand-over later is a request", [mail(1, "wk", "rv", "dev-codex: verify wip/395 before my hand-over", 0)], [], ["mail:1"]],
+  ["an ask that names a report of the watch later is a request", [mail(1, "wk", "rv", "dev-codex-3: verify wip/454 at f97e661f for #454 (see crew-watch: report 177)", 0)], [], ["mail:1"]],
+  ["a hand-over mail with a capital is no request", [mail(1, "wk", "pl", HAND_OVER.replace("hand-over at", "Hand-over at"), 0)], [], []],
+  ["a hand-over mail with a sender of more words is no request", [mail(1, "wk", "pl", HAND_OVER.replace("dev-codex-3:", "lead, from planner:"), 0)], [], []],
 ];
 for (const [name, mails, entries, open] of requestCases) {
   test(`review request: ${name}`, () => {
-    const found = reviewRequests(["ux-review", "planner"], [reviewer, plannerPane, worker], mails, { rv: entries });
+    const found = reviewRequests(["ux-review", "planner"], [reviewer, plannerPane, worker], mails, { rv: entries }, "watch");
     assert.deepEqual(found.filter((r) => !r.answered).map((r) => r.key), open);
   });
 }
@@ -294,11 +312,13 @@ const reportCases = [
     ["mail:1"],
   ],
   ["the watch's own pane is no reviewer", {}, [{ ...ASK, to: "watch" }], 40, [], []],
+  ["a report of the watch to the planner", {}, [mail(1, "watch", "pl", WATCH_REPORT, 0)], 16, [], [], {}, [plannerPane]],
+  ["an ask from the pane of the watch", {}, [mail(1, "watch", "rv", "verify wip/395 at 05bc6c2 for #395", 0)], 16, [], []],
   ["dropped when the reviewer pane is gone", { pending: { "mail:9": { key: "mail:9", pane: "gone", name: "x", text: "y", at: 0 } } }, [], 30, [], []],
 ];
-for (const [name, memory, mails, minute, effects, reported, logs = {}] of reportCases) {
+for (const [name, memory, mails, minute, effects, reported, logs = {}, more = []] of reportCases) {
   test(`silent reviewer: ${name}`, () => {
-    const out = run(memory, facts([reviewer, worker], { mail: mails, logs }), minute * MIN);
+    const out = run(memory, facts([reviewer, worker, ...more], { mail: mails, logs }), minute * MIN);
     assert.deepEqual(out.effects, effects);
     assert.deepEqual(out.memory.reported, reported);
   });
