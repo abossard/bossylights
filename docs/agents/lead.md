@@ -63,4 +63,4 @@ tuios ask-human 'Bossylights: 2 questions wait for you on the decisions page' -o
 
 ## Your own hand-over
 
-At 30% context: hand-over comment on #147, `tuios set-window -w "$TUIOS_PANE_ID" --name lead-old`, start the next lead (`--name lead --cwd <main checkout>`, prompt: "You are the lead. Your pane is already named lead: never rename it. Read docs/agents/lead.md and do it. You take over from a lead that handed over on issue 147."), mail the planner its pane id, `tuios set-agent-state done -m 'handed over'`, stop.
+The skill [hand-over](../../.agents/skills/hand-over/SKILL.md), part "The lead".

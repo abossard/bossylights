@@ -35,7 +35,7 @@ Models: [owner-rules.md](owner-rules.md). Real-time core = `engine-core`, `engin
 
 | Stop early when | Do |
 |---|---|
-| context reaches 30% | push, hand-over comment, release the card, mail the lead, stop |
+| context reaches 30% | the skill [hand-over](../../.agents/skills/hand-over/SKILL.md) |
 | a product or design question | mail the lead: options and a recommendation. Go on with what does not depend on it |
 | a rule seems wrong | mail the lead. Do not work around it |
 
@@ -74,9 +74,7 @@ A slice's mail has every field above; `e2e_dmx` is yes or "none: " and why.
 
 ## Hand-over (worker and lead)
 
-Comment with: State (branch, last pushed commit, `npm test` result), Done (boxes, commits), Next, Decisions (each with its source; an owner answer counts only from the decisions page or mail marked `verified_human`), Read so you need not, Pitfalls, Not checked.
-
-The next one reads the hand-over, brief, plan and `git diff origin/main...HEAD --stat`, not the docs. First act: `git log -1` and `npm test` match the hand-over, or mail the lead.
+The skill [hand-over](../../.agents/skills/hand-over/SKILL.md).
 
 ## Rules and the owner
 
