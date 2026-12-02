@@ -7,8 +7,8 @@ Rules `AGENTS.md` does not state. Only the owner or the planner changes one.
 | Rule | Why | Since |
 |---|---|---|
 | Claude writes all code. Never a `TODO(human)` or "Learn by Doing". A design choice in code: make it and name it, or ask with options | the owner writes no code | 30 Nov |
-| Every check comes from Opus: the `checker` planting breaks in a clean copy. No Codex or Copilot builds or second looks | Codex rounds kept coming back | 21 Nov |
-| Opus 5.5 on the long window (`claude-opus-5-5[1m]`): planner xhigh, lead high, worker high (xhigh for the real-time core). No Fable. Always pass `--model`: new sessions default to Fable | quota | 25 Nov, long window 1 Dec |
+| Builders are Claude and write all code. UX checks may come from Copilot (Gemini) panes; code checks from Opus or the `checker` | Codex and Copilot builds kept coming back; Gemini judges screens well | 21 Nov, 2 Dec |
+| Long window for every agent (`[1m]`). Builders and lead: Opus 5.5 high (xhigh for the real-time core). Fable only for the planner. Always pass `--model` | the long window holds a whole ticket; Fable for long-horizon planning only | 25 Nov, 1 Dec, 2 Dec |
 | At most 4 workers at once. Hand over at 30% context | token and quota burn | 20 Nov |
 
 ## Product
