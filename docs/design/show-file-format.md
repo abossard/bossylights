@@ -21,13 +21,13 @@ flowchart LR
 | `show` | the number `9` | not read (`LeftAlone`) | Show file v7 |
 | `outputs` | kind, rate, route spans | no outputs | Adapters |
 | `modes` | each pinned mode once, by key | no modes | Show file v7 |
-| `fixtures` | id, name, mode or strip, position | no fixtures | API v12 `Patch`, `PatchStrip` |
+| `fixtures` | id, name, mode or strip, position | no fixtures | the channel API (#253) `Patch`, `PatchStrip` |
 | `overrides` | per-channel rule changes, only what differs from the default | every channel at its default | Rules |
 | `virtual_dimmers` | slot 2 to 7, name, followers | none (cx-4) | Rules |
 | `groups` | id, name, ordered fixture ids, recipe | none | Looks, curves and recipes |
 | `looks` | id, name, definition in refs, recipe | none | Looks, curves and recipes |
-| `look_groups` | id, name, look ids | none | API v12, screens spec |
-| `pages` | console pages and their widgets | one empty page `Main` on open | API v12, screens spec (T29) |
+| `look_groups` | id, name, look ids | none | the channel API (#253), screens spec |
+| `pages` | console pages and their widgets | one empty page `Main` on open | the channel API (#253), screens spec (T29) |
 | `rules` | the two end policies | the defaults | Who wins |
 
 - Strict: an unknown key anywhere is a broken file. Every section but `show` may be left out.

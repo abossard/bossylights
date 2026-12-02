@@ -2,7 +2,7 @@ use super::cells;
 use engine_core::ChannelNumbers;
 use fixture_library::{Byte, Channel, Function, Layout, Mode, parse};
 use std::path::{Path, PathBuf};
-use wire::{Axis, Cell, Control, ControlValue};
+use wire::{Axis, Cell, Control, ControlValue, Does, RangeColour};
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -192,4 +192,188 @@ fn neighbours_that_differ_only_in_their_addresses_are_one_run_in_one_universe() 
             "{pixels} at {first}"
         );
     }
+}
+
+/// Expected answers: the files' own channel lists and heads. Beam Ball tilt: positions up
+/// to 191, endless rotation above (`rig/tests/mover_properties_to_bytes.rs`). Elation EVC
+/// MH: 16-bit pan, tilt and focus, the fine byte of focus inside its choice.
+#[test]
+fn positions_words_and_cells_keep_every_channel_once() {
+    let cases: [(&str, &str, &[&str]); 2] = [
+        (
+            "research/rig-viz/fixtures/Stairville/Stairville-Beam-Ball-100-Quad-LED.qxf",
+            "15-Channel",
+            &[
+                "own x1 /0: Position pan 1 0-255 beyond 0 tilt 2 0-191 beyond 3; Choice Strobe 5 (2) guarded; Choice Scenes/Programmes 14 (18) guarded; Choice Microphone Sensitivity 15 (1) guarded; Level Pan/Tilt Speed 3; Level Master Dimmer 4",
+                // the names differ: two rows, cell 1 never takes the names of cell 0
+                "cell 0 x1 /0: Colour [Red Side A 6, Green Side A 7, Blue Side A 8, White Side A 9]",
+                "cell 1 x1 /0: Colour [Red Side B 10, Green Side B 11, Blue Side B 12, White Side B 13]",
+            ],
+        ),
+        (
+            "crates/fixture-library/tests/definitions/Elation-EVC-MH.qxf",
+            "12-CH",
+            &[
+                "own x1 /0: Position pan 1+2 0-255 beyond 0 tilt 3+4 0-255 beyond 0; Choice LED Color Temperature 6 (2); Choice Focus Coarse 10+11 (2); Choice Function 12 (6) guarded; Level Pan / Tilt Speed 5; Level Warm White LED 7; Level Cool White LED 8; Level Zoom 9",
+            ],
+        ),
+    ];
+    for (file, name, expected) in cases {
+        assert_eq!(answer(&mode(file, name), 0, 1), expected, "{file} {name}");
+    }
+}
+
+/// Each choice of the control `label`: its label, its byte, and what it does as JSON.
+fn choices_of(mode: &Mode, label: &str) -> Vec<(String, u8, String)> {
+    let lowered = rig::channels::lower(mode, 0, 512).expect("it fits");
+    let cells = cells(mode, &lowered).expect("every channel has numbers");
+    let choices = cells
+        .iter()
+        .flat_map(|c| &c.controls)
+        .find_map(|control| match control {
+            Control::Choice {
+                label: l, choices, ..
+            } if *l == label => Some(choices),
+            Control::Colour { .. }
+            | Control::Position { .. }
+            | Control::Choice { .. }
+            | Control::Level { .. } => None,
+        })
+        .expect("the choice is there");
+    choices
+        .iter()
+        .map(|c| {
+            let does = serde_json::to_string(&c.does).expect("it is JSON");
+            (c.label.to_string(), c.byte, does)
+        })
+        .collect()
+}
+
+fn row(label: &str, byte: u8, does: &str) -> (String, u8, String) {
+    (label.to_string(), byte, does.to_string())
+}
+
+/// Expected answers: the Varytec's colour wheel in its file (`Res1`, `Res2`), and a byte
+/// in the middle of each range, rounded down (10 to 19 gives 14).
+#[test]
+fn a_choice_says_what_it_does_and_picks_the_middle_of_its_range() {
+    let white = r#"{"Colour":{"colour":{"red":255,"green":255,"blue":255}}}"#;
+    let split = r#"{"Colours":{"first":{"red":255,"green":255,"blue":255},"second":{"red":255,"green":0,"blue":0}}}"#;
+    let red = r#"{"Colour":{"colour":{"red":255,"green":0,"blue":0}}}"#;
+    let varytec = mode(
+        "research/rig-viz/fixtures/Varytec/Varytec-Hero-Spot-Wash-140-2in1-RGBW+W.qxf",
+        "16 Channel",
+    );
+    assert_eq!(
+        choices_of(&varytec, "Color wheel")[..3],
+        [
+            row("White", 2, white),
+            row("White, red", 9, split),
+            row("Red", 18, red)
+        ]
+    );
+    let xml = r#"<FixtureDefinition><Manufacturer>A</Manufacturer><Model>M</Model><Type>Other</Type>
+        <Channel Name="Shutter"><Group Byte="0">Shutter</Group>
+          <Capability Min="0" Max="9" Preset="ShutterClose">Closed</Capability>
+          <Capability Min="10" Max="19" Preset="ShutterOpen">Open</Capability>
+          <Capability Min="20" Max="255">Other</Capability></Channel>
+        <Mode Name="M"><Channel Number="0">Shutter</Channel></Mode></FixtureDefinition>"#;
+    let shutter = parse("t.qxf", xml.as_bytes())
+        .expect("it reads")
+        .modes
+        .remove(0);
+    assert_eq!(
+        choices_of(&shutter, "Shutter"),
+        [
+            row("Closed", 4, r#""Closed""#),
+            row("Open", 14, r#""Open""#),
+            row("Other", 137, "null"),
+        ]
+    );
+}
+
+fn qxf_files(folder: &Path, files: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            qxf_files(&path, files);
+        } else if path.extension().is_some_and(|e| e == "qxf") {
+            files.push(path);
+        }
+    }
+}
+
+fn values(control: &Control) -> Vec<ControlValue> {
+    match control {
+        Control::Colour { parts } => parts.iter().map(|p| p.value).collect(),
+        Control::Position { pan, tilt, .. } => vec![pan.value, tilt.value],
+        Control::Choice { value, .. } | Control::Level { value, .. } => vec![*value],
+    }
+}
+
+fn channels_of(value: ControlValue) -> Vec<ChannelNumbers> {
+    match value {
+        ControlValue::Byte { channel } => vec![channel],
+        ControlValue::Word { coarse, fine } => vec![coarse, fine],
+    }
+}
+
+/// A property over every fixture file in the repository: each channel of each mode is in
+/// exactly one control and has exactly one rule, in every cell of every run.
+#[test]
+fn every_channel_of_every_mode_is_in_one_control_and_one_rule() {
+    let mut files = Vec::new();
+    for folder in [
+        "fixtures/qlcplus",
+        "crates/fixture-library/tests/definitions",
+        "research/rig-viz/fixtures",
+    ] {
+        qxf_files(&root().join(folder), &mut files);
+    }
+    assert!(files.len() > 10, "{} files", files.len());
+    let mut modes = 0;
+    for file in &files {
+        let Ok(bytes) = std::fs::read(file) else {
+            continue;
+        };
+        let Ok(fixture) = parse(&file.display().to_string(), &bytes) else {
+            continue;
+        };
+        for mode in &fixture.modes {
+            let space = (u32::try_from(mode.channels.len()).unwrap() / 512 + 1) * 512;
+            let Ok(lowered) = rig::channels::lower(mode, 0, space) else {
+                continue;
+            };
+            let what = format!("{} {}", file.display(), mode.name);
+            let cells = cells(mode, &lowered).expect(&what);
+            let mut all = Vec::new();
+            for cell in &cells {
+                let mut ruled: Vec<_> = cell.channels.iter().map(|r| r.channel).collect();
+                let mut controlled: Vec<_> = cell
+                    .controls
+                    .iter()
+                    .flat_map(values)
+                    .flat_map(channels_of)
+                    .collect();
+                ruled.sort_by_key(|c| (c.universe, c.address));
+                controlled.sort_by_key(|c| (c.universe, c.address));
+                assert_eq!(controlled, ruled, "{what}, cell {:?}", cell.cell);
+                for k in 0..cell.count {
+                    all.extend(
+                        ruled
+                            .iter()
+                            .map(|c| (c.universe, c.address + k * cell.stride)),
+                    );
+                }
+            }
+            all.sort_unstable();
+            all.dedup();
+            assert_eq!(all.len(), mode.channels.len(), "{what}");
+            modes += 1;
+        }
+    }
+    assert!(modes > 20, "{modes} modes");
 }

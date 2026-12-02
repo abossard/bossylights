@@ -173,4 +173,5 @@ export const NO_CONTROL_YET: Partial<Record<EngineCommandName, string>> = {
   Search: "A read: the search field of the patch keeps its text in the UI",
   Fixture: "A read: Pick a model shows the modes it answers",
   Failures: "The connection reads the fixture files that failed, not a control",
+  Controls: "A read: no screen asks yet for the controls of a patched fixture (#397, #404)",
 };
