@@ -157,16 +157,16 @@ fn a_lights_value_becomes_words_on_its_fields() {
             ["50=0".into(), "50=128".into(), "50=255".into()],
             none.into(),
         ),
-        // head 1 has no dimmer of its own: its brightness is in its colour, as on a
-        // light without any (an interim rule until light values leave, #253)
+        // head 1 has no dimmer of its own: the bar's shared dimmer carries it, so its
+        // colour is whole and 50% gives 50%, not 25% (#395)
         (
             ("Stairville-CLB4-RGB-Compact-LED-Bar-4.qxf", "14 Channel"),
             1,
             red,
             [none; 3],
             [
-                "37=0 38=0 39=0".into(),
-                "37=128 38=0 39=0".into(),
+                "37=255 38=0 39=0".into(),
+                "37=255 38=0 39=0".into(),
                 "37=255 38=0 39=0".into(),
             ],
             "37=255 38=0 39=0".into(),

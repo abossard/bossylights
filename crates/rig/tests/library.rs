@@ -5,8 +5,11 @@
 //! fixture's type) and checks every pair and every follows byte against it.
 mod common;
 
+use engine_core::Universes;
 use fixture_library::{Byte, Channel, Does, Function, Kind, Mode, parse};
 use rig::channels::{Field, Follows, Lowered, Shape, lower};
+use rig::writer::{Part, Place, Scale, Take, Writer};
+use rig::{Unfit, compile};
 use std::collections::BTreeMap;
 use std::mem::{Discriminant, discriminant};
 use std::path::{Path, PathBuf};
@@ -1527,4 +1530,198 @@ fn a_fog_switch_declared_a_shutter_follows_the_definition() {
         check_mode("inline.qxf", &mode, &kind, &lowered),
         Vec::<String>::new()
     );
+}
+
+/// How many channels take an intensity on each light path of `mode` at address 1. A
+/// path is a cell and each emitter it shows: its own, else the emitters in no cell
+/// (Cameo HydraBeam 4000: one RGBW for four dimmed cells), else its dimmer (a strobe
+/// cell). The emitters in no cell are a path of their own too. On a path count the emitter's writer when it scales by
+/// intensity, each dimmer writer the cell names, and the dimmer in no cell. Read from the
+/// writers and the file's cells only, never from the lowering.
+fn dimmings(mode: &Mode) -> Result<Vec<usize>, Unfit> {
+    let rigged = compile(
+        mode,
+        common::at(1),
+        common::light(0),
+        Universes::ONE,
+        common::lights(),
+    )?;
+    let in_cell = |index: usize, cell: &Vec<u16>| cell.contains(&u16::try_from(index).unwrap());
+    let in_none = |index: usize| !mode.pixels.iter().any(|cell| in_cell(index, cell));
+    let takes: Vec<(usize, Take)> = rigged
+        .writers
+        .iter()
+        .filter_map(|writer| match *writer {
+            Writer::Takes {
+                take,
+                at: Place::Byte(at) | Place::Pair { coarse: at, .. },
+                ..
+            } => Some((usize::from(common::address(at)) - 1, take)),
+            Writer::Fixed { .. }
+            | Writer::Picks { .. }
+            | Writer::ColourSlot { .. }
+            | Writer::GoboSlot { .. } => None,
+        })
+        .collect();
+    let dimmers: Vec<usize> = takes
+        .iter()
+        .filter(|(_, take)| take.of == Part::Intensity)
+        .map(|&(index, _)| index)
+        .collect();
+    let shared = usize::from(dimmers.iter().any(|&index| in_none(index)));
+    let emitters: Vec<(usize, bool)> = takes
+        .iter()
+        .filter(|(_, take)| matches!(take.of, Part::Red | Part::Green | Part::Blue | Part::Shared))
+        .map(|&(index, take)| (index, take.scale == Scale::ByIntensity))
+        .collect();
+    let loose: Vec<bool> = emitters
+        .iter()
+        .filter(|&&(index, _)| in_none(index))
+        .map(|&(_, scales)| scales)
+        .collect();
+    let mut counts: Vec<usize> = loose
+        .iter()
+        .map(|&scales| shared + usize::from(scales))
+        .collect();
+    for cell in &mode.pixels {
+        let own: Vec<bool> = emitters
+            .iter()
+            .filter(|&&(index, _)| in_cell(index, cell))
+            .map(|&(_, scales)| scales)
+            .collect();
+        let named = dimmers
+            .iter()
+            .filter(|&&index| in_cell(index, cell))
+            .count();
+        let shows = match (own.is_empty(), loose.is_empty(), named) {
+            (false, _, _) => own,
+            (true, false, _) => loose.clone(),
+            (true, true, 0) => vec![],
+            // its dimmer is its light (a strobe cell)
+            (true, true, _) => vec![false],
+        };
+        counts.extend(
+            shows
+                .iter()
+                .map(|&scales| named + shared + usize::from(scales)),
+        );
+    }
+    Ok(counts)
+}
+
+/// The modes of the shelf with a shared dimmer beside cell dimmers where a light path
+/// has more than one dimming: #395 part 3 empties this list.
+const PART_3: &[&str] = &[
+    "ADB-ALC4.qxf / Extended 21 Channels (CT 7 Preset)",
+    "ADB-ALC4.qxf / Extended 21 Channels (CT Linear)",
+    "American-DJ-Event-Bar-LED.qxf / 14 Channel Mode",
+    "American-DJ-Event-Bar-LED.qxf / 25 Channel Mode",
+    "American-DJ-Event-Bar-Pro.qxf / 22 channel",
+    "American-DJ-Event-Bar-Pro.qxf / 25 channel",
+    "American-DJ-FREQ-16-Strobe.qxf / 18 Channels",
+    "American-DJ-FREQ-5-Strobe.qxf / 7 Channels",
+    "American-DJ-Sweeper-Beam-LED.qxf / 11 Channel Mode",
+    "American-DJ-Sweeper-Beam-LED.qxf / 15 Channel Mode",
+    "Blizzard-Lighting-Stimul-Eye.qxf / 19 Channel Mode",
+    "Blizzard-Lighting-StormChaser.qxf / 10 Channel",
+    "Briteq-BT-ORBIT.qxf / 27 Channel",
+    "Briteq-Tornado-7.qxf / Extended",
+    "Cameo-CLHB400RGBW.qxf / 19-Channel",
+    "Cameo-HydraBeam-4000.qxf / 19 Channel",
+    "Cameo-Hydrabeam-400-Series.qxf / 15-CH (CLHB400W)",
+    "Cameo-Hydrabeam-400-Series.qxf / 28-CH (CLHB400W)",
+    "Cameo-Hydrabeam-400-Series.qxf / 19-CH (CLHB400RGBW)",
+    "Cameo-Thunder-Wash-600-W.qxf / 7-CH",
+    "Chauvet-Legend-412Z.qxf / 31-channel",
+    "Chauvet-Legend-412Z.qxf / 34-channel",
+    "Chauvet-Rogue-R1-FX-B.qxf / Tour 2",
+    "Clay-Paky-Tambora-Linear-100.qxf / Advanced",
+    "Eurolite-LED-PIX-16-QCL-Bar.qxf / 21-1 Channel",
+    "Eurolite-LED-PIX-16-QCL-Bar.qxf / 21-2 Channel",
+    "Event-Lighting-StrobeX.qxf / 10 Channel",
+    "GLP-Impression-X4-Bar-10.qxf / Normal",
+    "GLP-Impression-X4-Bar-10.qxf / High-Resolution (Extended)",
+    "Mac-Mah-Moving-FX-Bar.qxf / 26 Channel",
+    "Mac-Mah-Moving-FX-Bar.qxf / 46 Channel",
+    "Martin-MAC-Aura_XIP.qxf / Extended",
+    "OXO-LED-Funstrip-DMX.qxf / 8-Channel",
+    "OXO-LED-Funstrip-DMX.qxf / 11-Channel",
+    "OXO-LED-Funstrip-DMX.qxf / 16-Channel",
+    "Pro-Lights-Sunblast-3000-FC.qxf / Advanced - Advanced 3 Function With L2 Fx",
+    "Pro-Lights-Sunblast-3000-FC.qxf / Advanced - Advanced 4 - Function with L2 FX - Artnet DMX",
+    "Pro-Lights-Sunblast-3000-FC.qxf / Advanced - Advanced 4 - Function with L2 FX - Artnet+DMX (Dmx)",
+    "Robe-Robin-Tetra-1.qxf / 1-Wash",
+    "Robe-Robin-Tetra-1.qxf / 2-Pattern",
+    "Robe-Spiider.qxf / (1) 3-zones [RGBW]",
+    "Robe-Spiider.qxf / (1) 3-zones [CMY]",
+    "Robe-Spiider.qxf / (2) Basic [RGBW]",
+    "Robe-Spiider.qxf / (2) Basic [CMY]",
+    "Robe-Spiider.qxf / (3) Advanced [RGBW]",
+    "Robe-Spiider.qxf / (3) Advanced [CMY]",
+    "Robe-Spiider.qxf / (4) Full RGBW [RGBW]",
+    "Robe-Spiider.qxf / (4) Full RGBW [CMY]",
+    "Showtec-LED-Blinder-2-COB.qxf / 3 Channel",
+    "Showtec-LED-Blinder-2-COB.qxf / 4 Channel",
+    "Stairville-LED-Matrix-Blinder-5x5.qxf / 26-Channel",
+    "Stairville-LED-Matrix-Blinder-5x5.qxf / 28-Channel",
+    "Varytec-Colors-NerveStrobe-HP.qxf / 16 Channel",
+];
+
+/// One dimming for each light path (#395): in every mode of the shelf with cells, each
+/// emitter has exactly one channel that takes an intensity. A shared dimmer beside cells
+/// without one is that channel (part 2). Left out until part 3: a shared dimmer beside
+/// cell dimmers ([`PART_3`]). Not judged, counted: the modes with two dimmers in no cell
+/// (the file does not say which cells each dims), and the modes the rig refuses.
+#[test]
+fn every_light_path_of_the_shelf_is_dimmed_once() {
+    let shelf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/qlcplus");
+    let mut paths = Vec::new();
+    for maker in fs::read_dir(&shelf).unwrap() {
+        let maker = maker.unwrap().path();
+        if maker.is_dir() {
+            qxf_files(&maker, &mut paths).unwrap();
+        }
+    }
+    paths.sort();
+    assert_eq!(paths.len(), PINNED);
+    let (mut shared_only, mut not_judged, mut refused) = (0, 0, 0);
+    let (mut beside_cells, mut wrong) = (Vec::new(), Vec::new());
+    for path in &paths {
+        let Ok(fixture) = parse(&path.display().to_string(), &fs::read(path).unwrap()) else {
+            continue;
+        };
+        for mode in fixture.modes.iter().filter(|m| !m.pixels.is_empty()) {
+            let name = format!("{} / {}", path.file_name().unwrap().display(), mode.name);
+            let dimmer = |c: &Channel| c.byte == Byte::Coarse && c.role() == Function::Dimmer;
+            let in_cells = |index: usize| {
+                let index = u16::try_from(index).unwrap();
+                mode.pixels.iter().filter(|p| p.contains(&index)).count()
+            };
+            let dimmers: Vec<usize> = (0..mode.channels.len())
+                .filter(|&i| dimmer(&mode.channels[i]))
+                .map(in_cells)
+                .collect();
+            let shared = dimmers.iter().any(|&cells| cells != 1);
+            let cell_dimmer = dimmers.contains(&1);
+            shared_only += usize::from(shared && !cell_dimmer);
+            if dimmers.iter().filter(|&&cells| cells == 0).count() > 1 {
+                not_judged += 1;
+                continue;
+            }
+            match dimmings(mode) {
+                Ok(counts) if counts.iter().all(|&n| n == 1) => {}
+                Ok(_) if shared && cell_dimmer => beside_cells.push(name.clone()),
+                Ok(counts) => wrong.push(format!("{name}: {counts:?}")),
+                Err(_) => refused += 1,
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} modes:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+    assert_eq!(beside_cells, PART_3);
+    assert_eq!((shared_only, not_judged, refused), (386, 58, 1));
 }
