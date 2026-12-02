@@ -10,7 +10,7 @@ A variable random strobe stores its direction as `RandomGoes` (#394); `Random` h
 
 A mode's own grid may have spare places, the last ones: its heads go in row by row (#395, as QLC+ `fixturegroup.cpp`). A saved mode gets the check a read one does (`Mode::check`): a head or an `ActsOn` past the end, a grid with fewer places than heads, or cells that all start one channel off make the file broken.
 
-Issue #199 (fourth revision), parent #198. Built by #253 (T7). Every field traces to [channel-model.md](channel-model.md), section "Show file v7". The file is written by hand or by the app (D14): our own format, not QLC+.
+Issue #199 (fourth revision), parent #198. Built by #253 (T7). Every field traces to [channel-model.md](channel-model.md), section "Show file". The file is written by hand or by the app (D14): our own format, not QLC+.
 
 ```mermaid
 flowchart LR
@@ -23,7 +23,7 @@ flowchart LR
 | Key | Holds | Left out means | From |
 |---|---|---|---|
 | `outputs` | kind, rate, route spans | no outputs | Adapters |
-| `modes` | each pinned mode once, by key | no modes | Show file v7 |
+| `modes` | each pinned mode once, by key | no modes | Show file |
 | `fixtures` | id, name, mode or strip, position | no fixtures | the channel API (#253) `Patch`, `PatchStrip` |
 | `overrides` | per-channel rule changes, only what differs from the default | every channel at its default | Rules |
 | `virtual_dimmers` | slot 2 to 7, name, followers | none (cx-4) | Rules |

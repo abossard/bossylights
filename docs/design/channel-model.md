@@ -42,7 +42,7 @@ flowchart LR
 | ch-4, chk-1, chk-3, cx-3, cx-4 | metadata and types, calculation helpers, rules from metadata, no implicit virtual dimmer | [rules](#rules-which-channels-follow-the-dimmer-and-blackout), [compounds](#compound-types-and-helpers) |
 | ch-5, cx-5 | look keeps channels, screens keep the recipe | [looks](#looks-curves-and-recipes) |
 | ch-6 | engine plays curves, screens build them | [curves](#curves-on-the-beat) |
-| ch-7 | fresh show files | [show file](#show-file-v7) |
+| ch-7 | fresh show files | [show file](#show-file) |
 | ch-8 | core first, main green and real | [tickets](#rebuild-order) |
 | ch-9, UX rule | screens know fixtures, controls come from metadata | [API](#the-channel-api) |
 | cx-1 | each channel is won on its own | [who wins](#who-wins-per-channel-one-table) |
@@ -414,13 +414,12 @@ One Rust wire schema in `engine-core::api`, generated TypeScript as today. The s
 - **Identify** is a command of its own (`Identify{fixture or probe{mode, at}}`) with refusals `Live`, `Blackout`, `NothingToBlink`. It is source kind Identify in the Mixer (above). Two targets on one channel in one look (a fixture ref and a raw ref that resolve to the same channel) are refused `Duplicate`.
 - One generation check: a fader gesture on a patch that changed since it began is refused.
 
-## Show file v7
+## Show file
 
-Fresh format (ch-7). Text JSON, strict, `deny_unknown_fields`. Another version of the file is `LeftAlone`: reason shown, autosave to it suppressed, bytes kept.
+Fresh format (ch-7). Text JSON, strict, `deny_unknown_fields`. No version (#454): a file in another shape is `Broken`, `LeftAlone`: reason shown, autosave to it suppressed, bytes kept.
 
 | Section | Holds |
 |---|---|
-| `show` | the number 7 |
 | `outputs` | kind, address or adapter, rate, route spans |
 | `modes` | each pinned mode descriptor once, so a show opens without the library |
 | `fixtures` | id, name, mode, first channel |
