@@ -92,14 +92,14 @@ The bar shows depth: interface size on the left, what it hides on the right.
 
 | Module | Whole interface | Hides | Depth |
 |---|---|---|---|
-| **Engine** | `send` `subscribe` `query` | a listed set of commands, transports (UI, MCP, OSC), versions, permissions | ▮▮▮ → ▮▮▮▮▮▮ |
+| **Engine** | `send` `subscribe` `query` | a listed set of commands, transports (UI, MCP, OSC), permissions | ▮▮▮ → ▮▮▮▮▮▮ |
 | **Mixer** | `apply` `frame` | the who-wins rules (one table, per channel), fades, launch on beat, flash, release, raw holds, modifiers (Master, Blackout, virtual dimmers) | ▮▮ → ▮▮▮▮▮▮▮▮ |
 | **Sources** | `evaluate`: channel bytes and words at a time | chases, movement maths, pixel matrices, audio scripts, palettes, laser shapes (built off the tick into plans) | ▮ → ▮▮▮▮▮▮▮▮ |
 | **Clock** | `now` `follow` | tap, audio beat, MIDI clock, DJ position, timecode, smoothing | ▮▮ → ▮▮▮▮▮▮ |
 | **Rig** | `fixtures` `groups` `lower` | addresses, modes, pairs, compounds, colour mixing, pan/tilt limits, fixture swap, the default rules of each channel | ▮▮▮ → ▮▮▮▮▮▮▮▮▮ |
 | **Fixture library** | `search` `model` | QLC+, OFL and GDTF file formats | ▮▮ → ▮▮▮▮▮ |
 | **Output** | `take` bytes, a route, a rate | USB timing, the rate of each device (44 for DMX, 60 for DDP by default), reconnects, switching lanes, Art-Net, sACN, DDP, laser DAC | ▮▮ → ▮▮▮▮▮▮▮▮ |
-| **Project** | `read` `edit` `undo` `redo` | file format, autosave, migration, history | ▮▮▮▮ → ▮▮▮▮▮▮ |
+| **Project** | `read` `edit` `undo` `redo` | file format, autosave, history | ▮▮▮▮ → ▮▮▮▮▮▮ |
 | **Surface** | `layout` `press` | widgets, pages | ▮▮ → ▮▮▮▮▮ |
 | **Controllers** (new, not rated yet) | `devices` `learn` `mappings` | MIDI, OSC, controller profiles, pad colours sent back | ▮▮▮ → ▮▮▮▮▮▮ |
 | **Show** | `record` `play` `edit` | tracks, clips, nested song shows, quantize, section blocks | ▮▮▮ → ▮▮▮▮▮▮ |

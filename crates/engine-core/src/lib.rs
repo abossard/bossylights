@@ -47,7 +47,7 @@ mod show;
 
 pub use api::{
     AuthoredStep, Definition, HeldLight, OutOfRange, Palette, Pattern, Percent, Period, Repeat,
-    Saved, SavedLook, Sequence, SequenceItem, Speed, Step, Swatches, Use, WaveTarget, Width,
+    SavedLook, Sequence, SequenceItem, Speed, Step, Swatches, Use, WaveTarget, Width,
 };
 pub use channel::{
     ADDRESSES, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels, Configured,
@@ -508,6 +508,71 @@ pub enum Command {
     TapTempo,
     /// The feed's tempo again, from the grid's phase now.
     ReleaseTempo,
+}
+
+/// What a command is, for the code that admits it. Hold, Release and Free are presses:
+/// answered at once, in the very next frame (theory idea 8: the performance).
+///
+/// | Kind | Means |
+/// |---|---|
+/// | `Edit` | changes what the show file keeps: prepared off the front |
+/// | `Output` | sets up an output, may wait for a device. Not in the show file |
+/// | `Hold` | a hand takes something: one revision of history |
+/// | `Release` | a hand lets go |
+/// | `Free` | the rest of the performance: keeps no history |
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Edit,
+    Output,
+    Hold,
+    Release,
+    Free,
+}
+
+impl Command {
+    /// The one list of which command is which kind (#396). A new command needs its row here.
+    #[must_use]
+    pub const fn kind(&self) -> Kind {
+        match self {
+            Self::Patch { .. }
+            | Self::PatchStrip { .. }
+            | Self::Move { .. }
+            | Self::Unpatch { .. }
+            | Self::Rename { .. }
+            | Self::SetGroup { .. }
+            | Self::RemoveGroup { .. }
+            | Self::PutStep { .. }
+            | Self::PutPattern { .. }
+            | Self::PutSequence { .. }
+            | Self::RemoveLook { .. }
+            | Self::SetMixRules { .. } => Kind::Edit,
+            Self::SetOutput { .. }
+            | Self::RemoveOutput { .. }
+            | Self::SetAcceptableDelay { .. } => Kind::Output,
+            Self::SetIntensity { .. }
+            | Self::SetColour { .. }
+            | Self::SetProperty { .. }
+            | Self::UpdateGrab { .. } => Kind::Hold,
+            Self::EndGrab { .. }
+            | Self::ReleaseIntensity { .. }
+            | Self::ReleaseColour { .. }
+            | Self::ReleaseProperty { .. }
+            | Self::ReleaseAll => Kind::Release,
+            Self::SetChannel { .. }
+            | Self::ReleaseChannel { .. }
+            | Self::ReleaseChannels
+            | Self::Blackout { .. }
+            | Self::SetBlackoutLatch { .. }
+            | Self::SetMaster { .. }
+            | Self::StartLook { .. }
+            | Self::StopLook { .. }
+            | Self::EndFlash { .. }
+            | Self::ReleaseHold { .. }
+            | Self::SetInternalTempo { .. }
+            | Self::TapTempo
+            | Self::ReleaseTempo => Kind::Free,
+        }
+    }
 }
 
 /// What changes the state on the tick thread. The front makes these from a checked
@@ -1002,3 +1067,7 @@ fn bound<const N: usize>(bucket: usize, worst: Duration) -> Duration {
 #[cfg(test)]
 #[path = "../tests/unit/engine.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/kind.rs"]
+mod kind_tests;

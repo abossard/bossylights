@@ -13,6 +13,9 @@ workspace = true
 serde = { version = "1.0.229", default-features = false, features = ["derive"] }
 ts-rs = { version = "12.0.1", optional = true } # only the generator test of `crates/wire` turns it on
 
+[dev-dependencies]
+serde_json = "1.0.154" # the kind table reads each command as the app sends it
+
 [features]
 # A kind for tests outside engine-core (TEST_KIND), which name none.
 test-support = []

@@ -48,8 +48,8 @@ const REFUSED_ROUTE: Refusal = Refusal::CannotOpen {
 
 pub use engine_core::{
     AuthoredStep, Bpm, Brightness, GrabId, Light, MixRules, OtherEnd, Palette, Pattern, PlayId,
-    PlayState, Property, Rank, Repeat, Rgb, Saved, SavedLook, Sequence, SequenceItem, Source,
-    Speed, Swatches, Use, Value, WaveTarget, When,
+    PlayState, Property, Rank, Repeat, Rgb, SavedLook, Sequence, SequenceItem, Source, Speed,
+    Swatches, Use, Value, WaveTarget, When,
 };
 use engine_core::{
     EngineCommand, Histogram, LATENCY_BUCKETS, LATENESS_BUCKETS, Watch, bucket, due, percentile,
@@ -120,45 +120,7 @@ const FREE_WITHIN: Duration = Duration::from_secs(1);
 /// Whether `command` edits what the show file keeps (the patch, groups or looks).
 /// A shared front prepares show edits and output routes without its publisher lock.
 pub const fn edits(command: &Command) -> bool {
-    match command {
-        Command::Patch { .. }
-        | Command::PatchStrip { .. }
-        | Command::Move { .. }
-        | Command::Unpatch { .. }
-        | Command::Rename { .. }
-        | Command::SetGroup { .. }
-        | Command::RemoveGroup { .. }
-        | Command::PutStep { .. }
-        | Command::PutPattern { .. }
-        | Command::PutSequence { .. }
-        | Command::RemoveLook { .. }
-        | Command::SetMixRules { .. } => true,
-        Command::SetChannel { .. }
-        | Command::ReleaseChannel { .. }
-        | Command::ReleaseChannels
-        | Command::ReleaseAll
-        | Command::Blackout { .. }
-        | Command::SetBlackoutLatch { .. }
-        | Command::SetMaster { .. }
-        | Command::SetOutput { .. }
-        | Command::RemoveOutput { .. }
-        | Command::SetAcceptableDelay { .. }
-        | Command::SetIntensity { .. }
-        | Command::SetColour { .. }
-        | Command::ReleaseIntensity { .. }
-        | Command::ReleaseColour { .. }
-        | Command::SetProperty { .. }
-        | Command::UpdateGrab { .. }
-        | Command::EndGrab { .. }
-        | Command::ReleaseProperty { .. }
-        | Command::StartLook { .. }
-        | Command::StopLook { .. }
-        | Command::EndFlash { .. }
-        | Command::ReleaseHold { .. }
-        | Command::SetInternalTempo { .. }
-        | Command::TapTempo
-        | Command::ReleaseTempo => false,
-    }
+    matches!(command.kind(), engine_core::Kind::Edit)
 }
 
 /// The running engine: reads its state. Dropping it stops the tick thread.

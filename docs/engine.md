@@ -31,7 +31,7 @@ An output's route lists channel spans in stream order. The tick gathers those sp
 |---|---|
 | DDP | Spans join end to end. Four 320-byte RGBW rows in four universes become one 1,280-byte packet. Longer streams split every 1,440 bytes, with PUSH on the last packet. |
 | DMX USB Pro | One span of up to 512 channels. The adapter sends a zero start code, the span's bytes, and zeros through slot 512. |
-| API v11 | `SetOutput.universes` becomes one span, rounded down to a whole pixel for DDP. The project and state show the first through last universe. |
+| `SetOutput` | `universes` becomes one span, rounded down to a whole pixel for DDP. The project and state show the first through last universe. |
 
 | Step | Where | What |
 |---|---|---|
@@ -148,7 +148,7 @@ Health pacing per subscriber (`HealthPacing` in `crates/engine-server/src/lib.rs
 | AwaitingSample | same | Since (that picture's engine time) | same |
 | Since | same | same | send health, Sending |
 
-One connection (`talk` in `crates/engine-server/src/lib.rs`). An edit is a command that is prepared off the front or opens a device (`SetOutput`, `RemoveOutput`, `SetAcceptableDelay`, patch, groups, looks). Replies go out in the order of their requests; pictures and health are no replies and never wait.
+One connection (`talk` in `crates/engine-server/src/lib.rs`). An edit is a command that is prepared off the front or opens a device (`SetOutput`, `RemoveOutput`, `SetAcceptableDelay`, patch, groups, looks): its `Command::kind` is `Edit` or `Output`, the one list of which command is which kind (`crates/engine-core/src/lib.rs`). Replies go out in the order of their requests; pictures and health are no replies and never wait.
 
 | Event \ connection | Idle (nothing waiting) | Editing (an edit of this connection is pending) |
 |---|---|---|

@@ -144,7 +144,7 @@ Every fraction in the hand-worked tables below is dyadic, so Q32 gives them exac
 | `spread` | Percent | 0 to 100 (0: all cells together, a colour fade) | 100 |
 | `direction` | Choice | Right, Left, Down, Up | Right |
 
-Today's wave is direction Left: its offset `spread x index / count` is added to the time. The v11 `Wave` maps to it, so `waves_on_the_wire` keeps its bytes.
+Today's wave is direction Left: its offset `spread x index / count` is added to the time. Today's `Wave` maps to it, so `waves_on_the_wire` keeps its bytes.
 
 ### Stripes
 
@@ -385,7 +385,7 @@ flowchart LR
 |---|---|---|---|---|---|
 | E1 | **Effect functions.** New `no_std` crate `effects`: four kinds, ramp, sine table, fmix32, lowering, setting metadata. Table tests from section 3. Lands this document | `cargo run -p effects --example preview -- plasma 80x4`: his four rows as coloured blocks in the terminal, moving on a counted beat. Plus ns per cell per kind | `crates/effects/`, workspace `Cargo.toml` (members line), `scripts/layers.mjs` (one entry) | nothing | yes, now |
 | E2 | **Matrix from the patch.** `rig::matrix(on, patch)`: cells, kinds, fixed lanes, refusals | a printout of his example show's panel as cells (x, y, channels) | `rig/src/matrix.rs`, `rig/tests/matrix.rs`, one line of `rig/src/lib.rs` | #251 (compounds, rules), E1 (cell kinds) | yes, beside #252 |
-| E3 | **Effects on the tick, Wave moved.** `Effect` node replaces `Node::Wave`; settings table; offers per lane; booking 6 per cell; v11 `Wave` maps to Wave Left | nothing new. `waves_on_the_wire` keeps its bytes; the frame-cost numbers for Plasma | `engine-core/src/{evaluate,wave,lib}.rs` (wave goes), `engine/src/{front,tick}.rs`, `looks/src/pattern.rs`, tests, docs | #252, E1, E2 | no: a chain link between #252 and #253 |
+| E3 | **Effects on the tick, Wave moved.** `Effect` node replaces `Node::Wave`; settings table; offers per lane; booking 6 per cell; today's `Wave` maps to Wave Left | nothing new. `waves_on_the_wire` keeps its bytes; the frame-cost numbers for Plasma | `engine-core/src/{evaluate,wave,lib}.rs` (wave goes), `engine/src/{front,tick}.rs`, `looks/src/pattern.rs`, tests, docs | #252, E1, E2 | no: a chain link between #252 and #253 |
 | E4 | **Four kinds on the wire.** `SetEffect`, `EffectKinds`; the section 3 tables as DDP bytes on a 4 by 2 panel; section 4 rows | the four kinds on his WLED rows through the engine with a scripted show (no button yet) | `engine-core/src/api.rs`, `engine-server/`, `ui/src/engine-api.ts`, new `engine-server/tests/effects_on_the_wire.rs` | #253 | no: chain link, one at a time with #254 on `api.rs` |
 | E5 | **Effect editor.** S13's Wave part and S21's kinds, one slice: shape, measure, colours, settings from metadata, runs on, Play on lights. Renames the catalog's "pattern" rows to "effect" | in the app: Plasma on the rows, a fader changes Stripe width live | `ui/src/screens/looks/` (effect editor), `e2e/effects.spec.ts` | E4, S10, S12, the owner's approval of one generic "Effect setting" row in the catalog (buttons for a choice, a fader otherwise) | screens slice |
 
