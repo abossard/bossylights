@@ -280,7 +280,7 @@ fn a_reopened_fixture_keeps_what_each_channel_declares() {
     )]);
     let saved_text = write(&patch).unwrap();
     let show: serde_json::Value = serde_json::from_str(&saved_text).unwrap();
-    assert_eq!(show["version"], 8);
+    assert_eq!(show["version"], 9);
     let mode = show["modes"].as_object().unwrap().values().next().unwrap();
     let channels = mode["mode"]["channels"].as_array().unwrap();
     assert_eq!(
@@ -302,12 +302,12 @@ fn a_reopened_fixture_keeps_what_each_channel_declares() {
 
 /// A channel that declares nothing: no `declared` in the file.
 const DIMMER: &str = r#"{
-        "version": 8,
+        "version": 9,
         "patch": [{"fixture":1,"name":"Dimmer","mode":"Generic / Dimmer / 1ch","at":{"universe":1,"address":1},"first":1}],
         "groups": [], "looks": [],
         "rules": {"brightness":"Latest","other_end":"Reveal"},
         "modes": {"Generic / Dimmer / 1ch": {"maker":"Generic","model":"Dimmer","mode":{
-            "name":"1ch","channels":[{"name":"Dimmer","function":"Dimmer","byte":"Coarse","default":null,"direction":null,"ranges":[]}],
+            "name":"1ch","channels":[{"name":"Dimmer","byte":"Coarse","default":null,"direction":null,"ranges":[]}],
             "pixels":[],"layout":null,"degrees":null
         }}}
     }"#;
@@ -316,10 +316,9 @@ const DIMMER: &str = r#"{
 fn a_channel_that_declares_nothing_opens_and_is_written_the_same() {
     let restored = read(DIMMER, &empty()).unwrap();
     let channel = &restored.mode(1).unwrap().channels[0];
-    assert_eq!(channel.function, fixture_library::Function::Dimmer);
     assert_eq!(
         channel.role(),
-        fixture_library::Function::Other(String::new())
+        fixture_library::Function::Other("Dimmer".into())
     );
     let original: serde_json::Value = serde_json::from_str(DIMMER).unwrap();
     let written: serde_json::Value = serde_json::from_str(&write(&restored).unwrap()).unwrap();
@@ -329,6 +328,8 @@ fn a_channel_that_declares_nothing_opens_and_is_written_the_same() {
 #[test]
 fn a_channel_field_the_file_does_not_know_is_refused() {
     for (field, value) in [
+        // the role comes from `declared` only (version 9)
+        ("function", serde_json::json!("Dimmer")),
         ("colour", serde_json::json!("Red")),
         (
             "declared",
@@ -451,7 +452,7 @@ fn a_file_that_fails_a_check_of_the_commands_is_not_read() {
             versioned.as_str(),
             "",
             Unopened::Broken {
-                line: 56,
+                line: 53,
                 column: 1,
             },
         ),
@@ -941,7 +942,8 @@ fn an_older_file_is_left_alone() {
         (5, Err(Unopened::Older { version: 5 })),
         (6, Err(Unopened::Older { version: 6 })),
         (7, Err(Unopened::Older { version: 7 })),
-        (8, Ok(1)),
+        (8, Err(Unopened::Older { version: 8 })),
+        (9, Ok(1)),
     ];
     for (version, answer) in cases {
         let text = file.replace(&now, &format!("\"version\": {version}"));
