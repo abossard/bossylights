@@ -261,12 +261,8 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
                     .unwrap_or_else(|| Travel::full(channel.direction)),
                 None => travel(channel),
             };
-            let (follows, dark) = rule(
-                channel,
-                &role,
-                carried.get(index).copied().unwrap_or(Carry::Lit),
-                travel,
-            );
+            let carry = carried.get(index).copied().unwrap_or(Carry::Lit);
+            let (follows, dark) = rule(channel, &role, carry, travel);
             let [dark_coarse, _] = dark.to_be_bytes();
             let config = Config {
                 at: at(index),
@@ -274,7 +270,11 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
                     .declared
                     .acts_on
                     .map(|target| at(usize::from(target))),
-                rest,
+                rest: if carry == Carry::RestsOpen {
+                    travel.high
+                } else {
+                    rest
+                },
                 dark: dark_coarse,
                 change,
                 ties: Ties::Latest,
@@ -323,12 +323,21 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
 
     let mut channels = Vec::with_capacity(count);
     for (index, channel) in mode.channels.iter().enumerate() {
-        let config = match joined.get(&index).and_then(|coarse| own.get(coarse)) {
-            Some(&(coarse, dark)) => {
+        let config = match joined
+            .get(&index)
+            .and_then(|&coarse| Some((coarse, own.get(&coarse)?)))
+        {
+            Some((of, &(coarse, dark))) => {
                 let [_, dark_fine] = dark.to_be_bytes();
+                // a shared dimmer that rests open rests at the end of its word
+                let open = carried.get(of) == Some(&Carry::RestsOpen);
                 Config {
                     at: at(index),
-                    rest: channel.default.unwrap_or(0),
+                    rest: if open {
+                        u8::MAX
+                    } else {
+                        channel.default.unwrap_or(0)
+                    },
                     dark: dark_fine,
                     acts_on: channel
                         .declared
@@ -648,13 +657,17 @@ pub(crate) enum Carry {
     /// The shared dimmer beside head dimmers: Master follows the head dimmers only, it
     /// keeps its value and follows Blackout (owner, 2026-11-21, #251).
     SharedBesideHeads,
+    /// The shared dimmer beside head dimmers when nothing in no head shines on its own
+    /// ([`rests_open`]): it rests open, takes no intensity and follows Blackout (#395).
+    RestsOpen,
 }
 
 /// Per channel, what carries it. A coarse dimmer in a head carries that head. A dimmer in
 /// no head is shared: it carries every channel when no head has a dimmer. Beside head
 /// dimmers (Cameo HydraBeam 4000: a master dimmer and one RGBW for four dimmed heads)
 /// Master moves the head dimmers only, so a channel in no head stays carried and an
-/// emitter in a head without a dimmer of its own follows itself.
+/// emitter in a head without a dimmer of its own follows itself. There the shared dimmer
+/// rests open when [`rests_open`] says so.
 pub(crate) fn carries(channels: &[Channel], pixels: &[Vec<u16>]) -> Vec<Carry> {
     let dimmer = |c: &Channel| c.byte == Byte::Coarse && c.role() == Function::Dimmer;
     let mut carried = vec![Carry::Lit; channels.len()];
@@ -689,17 +702,69 @@ pub(crate) fn carries(channels: &[Channel], pixels: &[Vec<u16>]) -> Vec<Carry> {
         carried.fill(Carry::Carried);
         return carried;
     }
+    let beside = if rests_open(channels, pixels, &shared) {
+        Carry::RestsOpen
+    } else {
+        Carry::SharedBesideHeads
+    };
     for (index, carry) in carried.iter_mut().enumerate() {
         let in_a_head = pixels
             .iter()
             .any(|head| head.iter().any(|&at| usize::from(at) == index));
         if *carry == Carry::Lit && shared.contains(&index) {
-            *carry = Carry::SharedBesideHeads;
+            *carry = beside;
         } else if *carry == Carry::Lit && !in_a_head {
             *carry = Carry::Carried;
         }
     }
     carried
+}
+
+/// Whether the shared dimmer beside head dimmers rests open (#395 part 3,
+/// `docs/design/channel-model.md`). The file does not say what a channel in no head lights,
+/// so the dimmer rests open only when it is the one dimmer in no head, it rises, and each
+/// other coarse channel in no head has a role in the table below. Any other mode keeps the
+/// shared dimmer's take: a beam the file does not name is never lit at rest.
+fn rests_open(channels: &[Channel], pixels: &[Vec<u16>], shared: &[usize]) -> bool {
+    let in_a_head = |index: usize| {
+        pixels
+            .iter()
+            .any(|head| head.iter().any(|&at| usize::from(at) == index))
+    };
+    let coarse_in = |head: bool| {
+        channels
+            .iter()
+            .enumerate()
+            .filter(move |&(index, c)| c.byte == Byte::Coarse && in_a_head(index) == head)
+    };
+    // an emitter in no head shines through the head dimmers only when no head has its own
+    let heads_emit = coarse_in(true).any(|(_, c)| is_colour(&c.role()));
+    let &[dimmer] = shared else {
+        return false;
+    };
+    channels
+        .get(dimmer)
+        .is_some_and(|c| travel(c).sense == Sense::Rising)
+        && coarse_in(false)
+            .filter(|&(index, _)| index != dimmer)
+            .all(|(_, c)| {
+                let role = c.role();
+                let emitter = matches!(
+                    role,
+                    Function::Red | Function::Green | Function::Blue | Function::White
+                );
+                matches!(
+                    role,
+                    Function::Shutter
+                        | Function::Speed
+                        | Function::Effect
+                        | Function::Control
+                        | Function::NoFunction
+                        | Function::Pan
+                        | Function::Tilt
+                        | Function::Zoom
+                ) || (emitter && !heads_emit)
+            })
 }
 
 /// What a channel follows and its dark word. A joined fine inherits its coarse rule.
@@ -710,10 +775,10 @@ fn rule(channel: &Channel, role: &Function, carry: Carry, travel: Travel) -> (Fo
     }
     let unless_carried = match carry {
         Carry::Lit => BOTH,
-        Carry::Carried | Carry::SharedBesideHeads => Follows::NONE,
+        Carry::Carried | Carry::SharedBesideHeads | Carry::RestsOpen => Follows::NONE,
     };
     let dimmer = match carry {
-        Carry::SharedBesideHeads => Follows::BLACKOUT,
+        Carry::SharedBesideHeads | Carry::RestsOpen => Follows::BLACKOUT,
         Carry::Lit | Carry::Carried => BOTH,
     };
     match role {

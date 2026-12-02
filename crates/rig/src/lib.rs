@@ -421,7 +421,7 @@ fn owners(mode: &Mode) -> Vec<usize> {
 /// What else a light's channels do, which changes how each is written.
 #[derive(Clone, Copy)]
 struct Has {
-    /// A dimmer channel: a guard on the scale until #395 part 3 (`take`).
+    /// A dimmer channel: a colour beside it stays whole (`take`).
     dimmer: bool,
     /// White: red, green and blue leave out the part they share.
     white: bool,
@@ -464,10 +464,11 @@ fn coarse(
 fn take(channel: &fixture_library::Channel, has: Has, carry: Carry) -> Option<Take> {
     let scale = match (carry, has.dimmer) {
         (Carry::Lit, false) => Scale::ByIntensity,
-        // A channel two cells name is on the fixture's light. Beside shared dimmers
-        // (GLP JDC1 SPix) that light takes the intensity on its dimmer, so the colour stays
-        // whole. #395 part 3 rests the shared dimmer open and takes this guard away.
+        // A colour on a light with a dimmer of its own stays whole: that dimmer takes the
+        // intensity (GLP JDC1 SPix: a channel two cells name is on the fixture's light).
         (Carry::Lit, true) | (Carry::Carried | Carry::SharedBesideHeads, _) => Scale::Whole,
+        // a shared dimmer that rests open takes nothing
+        (Carry::RestsOpen, _) => return None,
     };
     let primary = |of| Take {
         of,

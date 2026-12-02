@@ -765,6 +765,7 @@ fn each_hybrid_holds_its_wheel_where_the_mix_goes_through() {
     let mistral = "Ayrton-Mistral.qxf";
     let briteq = "Briteq-BT-Theatre-261FC.qxf";
     let hydra = "Cameo-HydraBeam-4000.qxf";
+    let gigbar = "Chauvet-GigBAR-Move.qxf";
     let ovation = "Chauvet-Ovation-CYC-1-FC.qxf";
     let ek = "EK-R3-Wash.qxf";
     let mac301 = "Martin-MAC-301-Wash.qxf";
@@ -822,6 +823,10 @@ fn each_hybrid_holds_its_wheel_where_the_mix_goes_through() {
             8,
             Ok((2, "Colour off")),
         ),
+        // the derbies and the laser beside the par mix (#395 part 3, W8)
+        (gigbar, "35-channel", 11, Ok((0, "Blackout"))),
+        (gigbar, "35-channel", 14, Ok((0, "Blackout"))),
+        (gigbar, "35-channel", 17, Ok((59, "Red"))),
         (ovation, "10 Channel", 9, Ok((2, "None"))),
         (ovation, "10 Channel", 10, Ok((2, "None"))),
         (ovation, "12 Channel", 8, Ok((2, "None"))),

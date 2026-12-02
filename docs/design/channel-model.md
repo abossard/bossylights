@@ -159,7 +159,7 @@ The table gives the default rules. A dimmer can carry the change for several emi
 
 | Function of the channel | Master | Blackout | Dark |
 |---|---|---|---|
-| Dimmer from a preset, a dimmer pack, or an ordinary brightness name and compatible ranges in the Intensity group | yes, except a shared dimmer alongside cell dimmers | yes | 0, or the closed value of a reverse dimmer |
+| Dimmer from a preset, a dimmer pack, or an ordinary brightness name and compatible ranges in the Intensity group | yes, except a shared dimmer alongside cell dimmers | yes | 0, or the closed value of a reverse dimmer. A shared dimmer alongside cell dimmers rests open when the table below allows it |
 | Emitters (R, G, B, White, Amber, UV, Lime, Indigo) that **no dimmer channel controls** | yes | yes | 0 |
 | Emitters controlled by a dimmer in their cell, or by a shared dimmer when no cell has its own. A shared dimmer also carries emitters outside the cells, as on the Cameo HydraBeam 4000 | no | no | the dimmer carries it |
 | C, M, Y on a fixture without a dimmer | yes | yes | 255 (subtractive) |
@@ -172,7 +172,15 @@ The table gives the default rules. A dimmer can carry the change for several emi
 - Brightness on a dimmerless fixture is baked into the emitter bytes (cx-4) unless such a virtual dimmer exists.
 - Every default is only a default: Patch stores the changes as overrides (`rest`, `follows`, `dark`, `fade`, `highest`) per channel.
 - The Who wins row "highest wins for brightness" is a bulk edit of `highest` on every channel whose function is Dimmer. The front turns `SetMixRules.brightness` into this bulk edit, so the flag on the channel is the only truth. A pair has one policy for both halves.
-- Where a step's brightness goes is an interim rule (rule B) until light values leave (#253): it is baked into the colour of every light that no dimmer carries. A colour with no brightness is not dimmed. One dimming for each light path (#395): a cell without a dimmer beside a shared dimmer, in a mode where no cell has a dimmer, has no brightness in its colour, so a bar at 50% gives 50%. A shared dimmer beside cell dimmers is #395 part 3.
+- Where a step's brightness goes is an interim rule (rule B) until light values leave (#253): it is baked into the colour of every light that no dimmer carries. A colour with no brightness is not dimmed. One dimming for each light path (#395): a cell without a dimmer beside a shared dimmer, in a mode where no cell has a dimmer, has no brightness in its colour, so a bar at 50% gives 50%. A colour on a light with a dimmer of its own stays whole (GLP JDC1 SPix).
+- A shared dimmer beside cell dimmers rests open, takes no intensity and follows Blackout only, when the file shows that nothing in no cell shines on its own (#395, `rests_open` in `rig`). Else it keeps its take: a beam the file does not name is never lit at rest. #483 takes the modes that keep it.
+
+| Channels in no cell, beside the shared dimmer | The shared dimmer |
+|---|---|
+| none, or only shutter, speed, effect, control, no function, pan, tilt, zoom | rests open (Cameo HydraBeam 4000) |
+| R, G, B or White, and no cell has an emitter of its own | rests open: the colour shines through the cell dimmers |
+| R, G, B or White, and a cell has an emitter of its own | keeps its take |
+| a second dimmer, a reverse dimmer, or any other function (wheels, gobos, strobes, other) | keeps its take (Chauvet GigBAR Move 35) |
 - A step that sets only brightness on a fixture without a dimmer compiles to **no offers** (there is no brightness channel to hold). A step with colour and brightness compiles to the colour scaled by the brightness. `Highest` has no effect on such fixtures: their colour is latest-wins, and `highest` needs a virtual dimmer, whose control channel can be `highest`. The `who_wins_on_the_wire` expectations on dimmerless pars are rewritten in T4.
 - A consequence of cx-4, stated for the owner: on a fixture without a dimmer a colour press at Manual also holds that fixture's brightness, because brightness is in the emitter bytes. "Red alert over the autopilot chase" holds the colour and the level together. A virtual dimmer for a group brings the split back.
 - More cases later (a haze kill, a group master) are more slots or a wider mask, never new code paths.

@@ -278,7 +278,7 @@ fn each_channel_gets_rules_from_its_declared_role() {
         &[],
     );
     // a shared dimmer beside head dimmers (#251, owner 2026-11-21): Master follows the
-    // head dimmers only, the shared dimmer keeps its value and follows Blackout
+    // head dimmers only, the shared dimmer rests open and follows Blackout (#395)
     let shared_and_heads = hand(
         vec![
             channel("IntensityMasterDimmer"),
@@ -288,6 +288,18 @@ fn each_channel_gets_rules_from_its_declared_role() {
             channel("IntensityRed"),
         ],
         &[&[1, 2], &[3, 4]],
+    );
+    // the same with a 16-bit shared dimmer: both bytes rest open (#395 W12)
+    let wide_shared_and_heads = hand(
+        vec![
+            channel("IntensityMasterDimmer"),
+            fine("IntensityMasterDimmer"),
+            channel("IntensityDimmer"),
+            channel("IntensityRed"),
+            channel("IntensityDimmer"),
+            channel("IntensityRed"),
+        ],
+        &[&[2, 3], &[4, 5]],
     );
     // and one head without a dimmer: Master reaches its emitter on the emitter itself
     let shared_and_one_head = hand(
@@ -369,7 +381,7 @@ fn each_channel_gets_rules_from_its_declared_role() {
         // a fine byte with no coarse byte is a channel of its own
         (&lone_fine, 0, "rest 7, dark 0, fade, none"),
         (&lone_cyan, 0, "rest 0, dark 255, fade, master and blackout"),
-        (&shared_and_heads, 0, "rest 0, dark 0, fade, blackout"),
+        (&shared_and_heads, 0, "rest 255, dark 0, fade, blackout"),
         (
             &shared_and_heads,
             1,
@@ -382,7 +394,17 @@ fn each_channel_gets_rules_from_its_declared_role() {
             "rest 0, dark 0, fade, master and blackout",
         ),
         (&shared_and_heads, 4, "rest 0, dark 0, fade, none"),
-        (&shared_and_one_head, 0, "rest 0, dark 0, fade, blackout"),
+        (
+            &wide_shared_and_heads,
+            0,
+            "rest 255, dark 0, fade, blackout",
+        ),
+        (
+            &wide_shared_and_heads,
+            1,
+            "rest 255, dark 0, fade, blackout",
+        ),
+        (&shared_and_one_head, 0, "rest 255, dark 0, fade, blackout"),
         (
             &shared_and_one_head,
             1,
@@ -408,6 +430,75 @@ fn each_channel_gets_rules_from_its_declared_role() {
     let mut expected = vec!["rest 0, dark 0, fade, none".to_string(); 13];
     expected.push("rest 0, dark 0, fade, master and blackout".into());
     assert_eq!(said, expected);
+}
+
+/// A shared dimmer beside head dimmers rests open only when nothing in no head can shine
+/// on its own (#395 part 3, `rests_open`, `docs/design/channel-model.md`). Else it keeps its
+/// take, as on main.
+#[test]
+fn a_shared_dimmer_beside_head_dimmers_rests_open_only_when_nothing_else_can_shine() {
+    const OPEN: &str = "rest 255, dark 0, fade, blackout";
+    const TAKES: &str = "rest 0, dark 0, fade, blackout";
+    let group = |name| declared(None, Some(name), Byte::Coarse);
+    let mut reversed = channel("IntensityMasterDimmer");
+    reversed.direction = Some(Direction::Down);
+    // a master, a channel in no head, then two heads, each a dimmer and red
+    let beside = |master, other| {
+        hand(
+            vec![
+                master,
+                other,
+                channel("IntensityDimmer"),
+                channel("IntensityRed"),
+                channel("IntensityDimmer"),
+                channel("IntensityRed"),
+            ],
+            &[&[2, 3], &[4, 5]],
+        )
+    };
+    let master = || channel("IntensityMasterDimmer");
+    // red in no head and heads that emit nothing: the head dimmers dim it (HydraBeam)
+    let lone_red = hand(
+        vec![
+            master(),
+            channel("IntensityRed"),
+            channel("IntensityDimmer"),
+            channel("IntensityDimmer"),
+        ],
+        &[&[2], &[3]],
+    );
+    // (row, mode, the master's config)
+    let cases = [
+        ("shutter", beside(master(), group("Shutter")), OPEN),
+        ("speed", beside(master(), channel("SpeedPanSlowFast")), OPEN),
+        ("effect", beside(master(), group("Effect")), OPEN),
+        ("control", beside(master(), group("Maintenance")), OPEN),
+        ("nothing", beside(master(), channel("NoFunction")), OPEN),
+        ("pan", beside(master(), channel("PositionPan")), OPEN),
+        ("tilt", beside(master(), channel("PositionTilt")), OPEN),
+        ("zoom", beside(master(), channel("BeamZoomSmallBig")), OPEN),
+        (
+            "a colour wheel",
+            beside(master(), channel("ColorWheel")),
+            TAKES,
+        ),
+        (
+            "red beside heads that emit",
+            beside(master(), channel("IntensityRed")),
+            TAKES,
+        ),
+        ("red beside heads that emit nothing", lone_red, OPEN),
+        ("a second master", beside(master(), master()), TAKES),
+        (
+            "a master that falls",
+            beside(reversed, group("Shutter")),
+            "rest 0, dark 255, fade, blackout, runs 255 to 0",
+        ),
+    ];
+    for (row, mode, expected) in cases {
+        let lowered = lower(&mode, 0, SPACE).unwrap();
+        assert_eq!(say(&lowered.channels[0]), expected, "{row}");
+    }
 }
 
 #[test]

@@ -9,9 +9,10 @@
 //! ([`Field`], from the lowering). On one channel the word's high byte goes out.
 //!
 //! Each field shows what the light's writer there shows (`crate::compile`), but for a
-//! colour alone (cx-4, `docs/design/channel-model.md`): on a light no dimmer carries the
+//! colour alone (cx-4, `docs/design/channel-model.md`): on a light no dimmer carries, the
 //! brightness is in its colour bytes, and a colour without one is not dimmed. A shared
 //! dimmer carries a cell without a dimmer of its own when no cell has a dimmer (#395).
+//! A colour on a light with a dimmer of its own stays whole.
 //! Where a step's brightness goes is an interim rule until light values leave (#253).
 //!
 //! | Value | On a colour channel of a light no dimmer carries | Of a carried light |
