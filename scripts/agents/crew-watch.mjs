@@ -11,7 +11,7 @@ const RULE_LINE = /^─{10,}$/;
 // eslint-disable-next-line no-control-regex
 const COLOUR = /\x1b\[[0-9;]*m/g;
 
-export const emptyMemory = () => ({ woken: {}, waiting: {}, focused: {}, drafts: {}, persons: {}, pending: {}, reported: [], contextReported: [] });
+export const emptyMemory = () => ({ started: false, woken: {}, waiting: {}, focused: {}, drafts: {}, persons: {}, pending: {}, reported: [], contextReported: [] });
 
 const plain = (line) => line.replace(COLOUR, "").trimEnd();
 const short = (id) => id.slice(0, 8);
@@ -107,7 +107,8 @@ export function tick(memory, facts, now) {
     // it stays the person's through turns and busy scans, until the box shows another text.
     let person = memory.persons[id];
     if (draft !== null && draft !== person) person = undefined;
-    if (draft && (a.focused || memory.focused[id])) person = draft;
+    // At the first scan after a start, the watch knows no focus: every draft it sees then is the person's.
+    if (draft && (a.focused || memory.focused[id] || !memory.started)) person = draft;
     if (person !== undefined) persons[id] = person;
     if (draft) {
       const held = memory.drafts[id];
@@ -157,7 +158,7 @@ export function tick(memory, facts, now) {
   }
 
   return {
-    memory: { woken, waiting, focused, drafts, persons, pending, reported: [...reported], contextReported: [...contextReported] },
+    memory: { started: true, woken, waiting, focused, drafts, persons, pending, reported: [...reported], contextReported: [...contextReported] },
     effects,
   };
 }

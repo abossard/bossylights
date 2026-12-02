@@ -49,7 +49,7 @@ const facts = (agents, over = {}) => ({
   logs: {},
   ...over,
 });
-const run = (memory, f, now = 0) => tick({ ...emptyMemory(), ...memory }, f, now);
+const run = (memory, f, now = 0) => tick({ ...emptyMemory(), started: true, ...memory }, f, now);
 const WAKE = { kind: "queue", pane: "w1", text: "You have 2 unread tuios messages. Read them: tuios read-agent-messages -s crew -w w1 --unread" };
 
 // [case, memory before, pane, effects, memory.woken and memory.waiting after]
@@ -75,7 +75,8 @@ const wakeCases = [
     { woken: { w1: 1 }, waiting: {} },
   ],
   ["not Claude Code: the box cannot be read", { waiting: { w1: true } }, { harness_id: "codex" }, [], { woken: { w1: 0 }, waiting: {} }],
-  ["no box on the screen", { waiting: { w1: true } }, {}, [], { woken: { w1: 0 }, waiting: {} }, "$ ls"],
+  ["Claude Code pane, no box on the screen", { waiting: { w1: true } }, {}, [], { woken: { w1: 0 }, waiting: {} }, "$ ls"],
+  ["Claude Code pane, a grey suggestion in the box", { waiting: { w1: true } }, {}, [], { woken: { w1: 0 }, waiting: {} }, box("❯ \x1b[2mTry it\x1b[m")],
   ["crew-watch's own pane", { waiting: { watch: true } }, { window_id: "watch" }, [], { woken: {}, waiting: {} }],
 ];
 for (const [name, memory, over, effects, after, screen = box("❯ ")] of wakeCases) {
@@ -102,6 +103,7 @@ const enterCases = [
   ["not Claude Code", { drafts: HELD }, { harness_id: "codex" }, DRAFTED, [], [{}, {}]],
   ["seen in focus: the person's", { drafts: HELD }, { focused: true }, DRAFTED, [], [{}, PERSONS]],
   ["seen a scan after the focus: the person's", { focused: { w1: true } }, {}, DRAFTED, [], [{}, PERSONS]],
+  ["first scan after a start: the person's", { started: false }, {}, DRAFTED, [], [{}, PERSONS]],
   ["the person's draft is never sent", { persons: PERSONS, drafts: HELD }, {}, DRAFTED, [], [{}, PERSONS]],
   ["the person's draft, pane busy: still the person's", { persons: PERSONS }, { state: "working" }, DRAFTED, [], [{}, PERSONS]],
   ["the person's draft, box emptied: forgotten", { persons: PERSONS }, {}, box("❯ "), [], [{}, {}]],
@@ -119,6 +121,7 @@ for (const [name, memory, over, screen, effects, after] of enterCases) {
 
 // Scans in a row, each [pane, screen]: the person's draft is never sent, whatever comes between.
 const scanCases = [
+  ["a draft there before the start", [[{}, DRAFTED], [{}, DRAFTED], [{}, DRAFTED]]],
   ["focus, then away", [[{ focused: true }, box("❯ ")], [{}, DRAFTED], [{}, DRAFTED], [{}, DRAFTED]]],
   ["typed in focus, a turn ends, same text", [[{ focused: true }, DRAFTED], [{}, DRAFTED], [{ completion_seq: 6 }, DRAFTED], [{ completion_seq: 6 }, DRAFTED]]],
   ["typed in focus, busy, at rest again", [[{ focused: true }, DRAFTED], [{ state: "working" }, ""], [{}, DRAFTED], [{}, DRAFTED]]],
