@@ -65,6 +65,7 @@ fn status_until(engine: &mut Engine, done: impl Fn(Status) -> bool) -> Status {
     }
 }
 
+// proves: f-usbdmx
 #[test]
 fn unplugged_it_reconnects_and_runs_again_by_itself() {
     let (find, fake) = Fake::new(true);
@@ -128,6 +129,7 @@ fn statuses_until(engine: &mut Engine, done: impl Fn(&engine::Output) -> bool) -
     }
 }
 
+// proves: f-usbdmx
 #[test]
 fn an_adapter_plugged_in_after_its_output_was_set_is_not_found_then_runs() {
     let (find, fake) = Fake::new(false);
@@ -268,6 +270,7 @@ fn send_all(sender: &mut Sender, commands: &[Command]) -> Vec<Result<(), Refusal
         .collect()
 }
 
+// proves: f-usbdmx
 #[test]
 fn a_dmx_usb_pro_output_is_set_again_replaced_and_moved_through_send() {
     let ok = Ok(());
@@ -337,6 +340,7 @@ fn a_dmx_usb_pro_output_is_set_again_replaced_and_moved_through_send() {
     }
 }
 
+// proves: f-usbdmx
 #[test]
 fn a_removed_dmx_usb_pro_output_frees_its_port_without_another_command() {
     let (open, _end, name) = exclusive_adapter();
@@ -355,6 +359,7 @@ fn a_removed_dmx_usb_pro_output_frees_its_port_without_another_command() {
 }
 
 /// theory.md, idea 1: a USB DMX adapter sends at 44, lower only. DDP takes 60.
+// proves: f-usbdmx
 #[test]
 fn usb_dmx_refuses_a_rate_above_44() {
     let (_engine, sender) = engine::Engine::start_with(
@@ -395,6 +400,7 @@ fn usb_dmx_refuses_a_rate_above_44() {
 /// and end the wire at 344.08 to 2,500.08 µs; break and mark 127 at rate 40 make the frame on
 /// the wire, 2 x 1,355.09 + 513 x 44 = 25,282.18 µs, the longest wait, and the wire 2,798.18
 /// to 4,954.18 µs. A message is 518 bytes x 11 bits at 500,000 baud: 11,396 µs.
+// proves: f-usbdmx
 #[test]
 fn an_output_set_again_counts_what_its_new_widget_answered() {
     use crate::wire_common::{Heard, find_answering};

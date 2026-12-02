@@ -62,6 +62,7 @@ fn frame_with(wakes: &mut Wakes, mut at: Duration, expected: Outcome) -> Duratio
     }
 }
 
+// proves: f-health
 #[test]
 fn health_reports_a_usb_return_even_if_the_reader_missed_the_rerouted_outage() {
     let (find, mut fake) = usb::Fake::new(true);

@@ -105,6 +105,7 @@ async fn until_frame(udp: &UdpSocket, expected: &[u8]) {
     }
 }
 
+// proves: f-ddp
 #[tokio::test(flavor = "multi_thread")]
 async fn the_last_pixel_an_rgb_output_sends_is_patched_and_lit_one_channel_over_is_refused() {
     let address = serve().await;

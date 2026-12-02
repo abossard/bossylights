@@ -45,6 +45,7 @@ fn first_slot(socket: &UdpSocket) -> u8 {
     packet[10]
 }
 
+// proves: f-health
 #[test]
 fn a_failure_returned_before_reroute_is_kept_on_the_same_adapter() {
     let (socket, kind) = stream::receiver(Color::Rgb);

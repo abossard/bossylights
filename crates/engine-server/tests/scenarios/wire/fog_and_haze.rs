@@ -54,6 +54,7 @@ async fn when_the_par_shows(udp: &UdpSocket, par: [u8; 4]) -> Vec<u8> {
     }
 }
 
+// proves: f-fixlib
 #[tokio::test(flavor = "multi_thread")]
 async fn a_brightness_never_moves_fog_or_haze() {
     let (engine, sender) = Engine::start(Universes::ONE).unwrap();
