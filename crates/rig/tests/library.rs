@@ -1536,9 +1536,8 @@ fn a_fog_switch_declared_a_shutter_follows_the_definition() {
 /// path is a cell and each emitter it shows: its own, else the emitters in no cell
 /// (Cameo HydraBeam 4000: one RGBW for four dimmed cells), else its dimmer (a strobe
 /// cell). The emitters in no cell are a path of their own too. On a path count the emitter's writer when it scales by
-/// intensity, each dimmer writer the cell names, and one for the dimmers in no cell: a
-/// file does not say which cells such a dimmer dims, so two of them count as one. Read
-/// from the writers and the file's cells only, never from the lowering.
+/// intensity, each dimmer writer the cell names, and the dimmer in no cell. Read from the
+/// writers and the file's cells only, never from the lowering.
 fn dimmings(mode: &Mode) -> Result<Vec<usize>, Unfit> {
     let rigged = compile(
         mode,
@@ -1610,11 +1609,69 @@ fn dimmings(mode: &Mode) -> Result<Vec<usize>, Unfit> {
     Ok(counts)
 }
 
+/// The modes of the shelf with a shared dimmer beside cell dimmers where a light path
+/// has more than one dimming: #395 part 3 empties this list.
+const PART_3: &[&str] = &[
+    "ADB-ALC4.qxf / Extended 21 Channels (CT 7 Preset)",
+    "ADB-ALC4.qxf / Extended 21 Channels (CT Linear)",
+    "American-DJ-Event-Bar-LED.qxf / 14 Channel Mode",
+    "American-DJ-Event-Bar-LED.qxf / 25 Channel Mode",
+    "American-DJ-Event-Bar-Pro.qxf / 22 channel",
+    "American-DJ-Event-Bar-Pro.qxf / 25 channel",
+    "American-DJ-FREQ-16-Strobe.qxf / 18 Channels",
+    "American-DJ-FREQ-5-Strobe.qxf / 7 Channels",
+    "American-DJ-Sweeper-Beam-LED.qxf / 11 Channel Mode",
+    "American-DJ-Sweeper-Beam-LED.qxf / 15 Channel Mode",
+    "Blizzard-Lighting-Stimul-Eye.qxf / 19 Channel Mode",
+    "Blizzard-Lighting-StormChaser.qxf / 10 Channel",
+    "Briteq-BT-ORBIT.qxf / 27 Channel",
+    "Briteq-Tornado-7.qxf / Extended",
+    "Cameo-CLHB400RGBW.qxf / 19-Channel",
+    "Cameo-HydraBeam-4000.qxf / 19 Channel",
+    "Cameo-Hydrabeam-400-Series.qxf / 15-CH (CLHB400W)",
+    "Cameo-Hydrabeam-400-Series.qxf / 28-CH (CLHB400W)",
+    "Cameo-Hydrabeam-400-Series.qxf / 19-CH (CLHB400RGBW)",
+    "Cameo-Thunder-Wash-600-W.qxf / 7-CH",
+    "Chauvet-Legend-412Z.qxf / 31-channel",
+    "Chauvet-Legend-412Z.qxf / 34-channel",
+    "Chauvet-Rogue-R1-FX-B.qxf / Tour 2",
+    "Clay-Paky-Tambora-Linear-100.qxf / Advanced",
+    "Eurolite-LED-PIX-16-QCL-Bar.qxf / 21-1 Channel",
+    "Eurolite-LED-PIX-16-QCL-Bar.qxf / 21-2 Channel",
+    "Event-Lighting-StrobeX.qxf / 10 Channel",
+    "GLP-Impression-X4-Bar-10.qxf / Normal",
+    "GLP-Impression-X4-Bar-10.qxf / High-Resolution (Extended)",
+    "Mac-Mah-Moving-FX-Bar.qxf / 26 Channel",
+    "Mac-Mah-Moving-FX-Bar.qxf / 46 Channel",
+    "Martin-MAC-Aura_XIP.qxf / Extended",
+    "OXO-LED-Funstrip-DMX.qxf / 8-Channel",
+    "OXO-LED-Funstrip-DMX.qxf / 11-Channel",
+    "OXO-LED-Funstrip-DMX.qxf / 16-Channel",
+    "Pro-Lights-Sunblast-3000-FC.qxf / Advanced - Advanced 3 Function With L2 Fx",
+    "Pro-Lights-Sunblast-3000-FC.qxf / Advanced - Advanced 4 - Function with L2 FX - Artnet DMX",
+    "Pro-Lights-Sunblast-3000-FC.qxf / Advanced - Advanced 4 - Function with L2 FX - Artnet+DMX (Dmx)",
+    "Robe-Robin-Tetra-1.qxf / 1-Wash",
+    "Robe-Robin-Tetra-1.qxf / 2-Pattern",
+    "Robe-Spiider.qxf / (1) 3-zones [RGBW]",
+    "Robe-Spiider.qxf / (1) 3-zones [CMY]",
+    "Robe-Spiider.qxf / (2) Basic [RGBW]",
+    "Robe-Spiider.qxf / (2) Basic [CMY]",
+    "Robe-Spiider.qxf / (3) Advanced [RGBW]",
+    "Robe-Spiider.qxf / (3) Advanced [CMY]",
+    "Robe-Spiider.qxf / (4) Full RGBW [RGBW]",
+    "Robe-Spiider.qxf / (4) Full RGBW [CMY]",
+    "Showtec-LED-Blinder-2-COB.qxf / 3 Channel",
+    "Showtec-LED-Blinder-2-COB.qxf / 4 Channel",
+    "Stairville-LED-Matrix-Blinder-5x5.qxf / 26-Channel",
+    "Stairville-LED-Matrix-Blinder-5x5.qxf / 28-Channel",
+    "Varytec-Colors-NerveStrobe-HP.qxf / 16 Channel",
+];
+
 /// One dimming for each light path (#395): in every mode of the shelf with cells, each
 /// emitter has exactly one channel that takes an intensity. A shared dimmer beside cells
 /// without one is that channel (part 2). Left out until part 3: a shared dimmer beside
-/// cell dimmers. Counted: the modes with two dimmers in no cell, and the modes the rig
-/// refuses.
+/// cell dimmers ([`PART_3`]). Not judged, counted: the modes with two dimmers in no cell
+/// (the file does not say which cells each dims), and the modes the rig refuses.
 #[test]
 fn every_light_path_of_the_shelf_is_dimmed_once() {
     let shelf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/qlcplus");
@@ -1627,7 +1684,7 @@ fn every_light_path_of_the_shelf_is_dimmed_once() {
     }
     paths.sort();
     assert_eq!(paths.len(), PINNED);
-    let (mut shared_only, mut two_in_none, mut refused) = (0, 0, 0);
+    let (mut shared_only, mut not_judged, mut refused) = (0, 0, 0);
     let (mut beside_cells, mut wrong) = (Vec::new(), Vec::new());
     for path in &paths {
         let Ok(fixture) = parse(&path.display().to_string(), &fs::read(path).unwrap()) else {
@@ -1646,14 +1703,17 @@ fn every_light_path_of_the_shelf_is_dimmed_once() {
                 .collect();
             let shared = dimmers.iter().any(|&cells| cells != 1);
             let cell_dimmer = dimmers.contains(&1);
+            shared_only += usize::from(shared && !cell_dimmer);
+            if dimmers.iter().filter(|&&cells| cells == 0).count() > 1 {
+                not_judged += 1;
+                continue;
+            }
             match dimmings(mode) {
                 Ok(counts) if counts.iter().all(|&n| n == 1) => {}
                 Ok(_) if shared && cell_dimmer => beside_cells.push(name.clone()),
                 Ok(counts) => wrong.push(format!("{name}: {counts:?}")),
                 Err(_) => refused += 1,
             }
-            shared_only += usize::from(shared && !cell_dimmer);
-            two_in_none += usize::from(dimmers.iter().filter(|&&cells| cells == 0).count() > 1);
         }
     }
     assert!(
@@ -1662,9 +1722,6 @@ fn every_light_path_of_the_shelf_is_dimmed_once() {
         wrong.len(),
         wrong.join("\n")
     );
-    assert_eq!(
-        (shared_only, beside_cells.len(), two_in_none, refused),
-        (386, 72, 58, 1),
-        "{beside_cells:#?}"
-    );
+    assert_eq!(beside_cells, PART_3);
+    assert_eq!((shared_only, not_judged, refused), (386, 58, 1));
 }

@@ -131,11 +131,20 @@ pub fn compile(
         })
         .collect::<Option<Vec<_>>>()
         .ok_or(Unfit::TooManyLights { needs })?;
-    let carried = channels::carries(&mode.channels, mode.heads());
     let mut of_light: Vec<Vec<(usize, &fixture_library::Channel)>> = vec![vec![]; needs];
-    for ((index, channel), owner) in mode.channels.iter().enumerate().zip(owners(mode)) {
-        if let Some(channels) = of_light.get_mut(owner) {
+    // what carries each channel of a light, beside it
+    let mut carries: Vec<Vec<Carry>> = vec![vec![]; needs];
+    let carried = channels::carries(&mode.channels, mode.heads());
+    for (((index, channel), owner), carry) in mode
+        .channels
+        .iter()
+        .enumerate()
+        .zip(owners(mode))
+        .zip(carried)
+    {
+        if let (Some(channels), Some(carries)) = (of_light.get_mut(owner), carries.get_mut(owner)) {
             channels.push((index, channel));
+            carries.push(carry);
         }
     }
     let field = |index: usize| {
@@ -148,18 +157,18 @@ pub fn compile(
     };
     let mut writers: Vec<(usize, Writer)> = Vec::new();
     let mut fields = Vec::with_capacity(needs);
-    for (channels, number) in of_light.iter().zip(&numbers) {
+    for ((channels, carries), number) in of_light.iter().zip(&carries).zip(&numbers) {
         let has = Has::of(channels.iter().map(|(_, c)| *c));
         let wheels = Wheels::of(channels);
         // the writers of each channel: none yet for a fine byte
         let bound: Vec<Vec<Writer>> = channels
             .iter()
+            .zip(carries)
             .map(
-                |&(index, channel)| match (channel.byte, places.get(index)) {
+                |(&(index, channel), &carry)| match (channel.byte, places.get(index)) {
                     (Byte::Coarse, Some(&place)) => wheels
                         .bind(index, channel, *number, place)
                         .unwrap_or_else(|| {
-                            let carry = carried.get(index).copied().unwrap_or(Carry::Lit);
                             Ok(coarse(channel, has, carry, *number, place)
                                 .into_iter()
                                 .collect())
