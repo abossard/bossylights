@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "cargo build -p engine-server && tauri dev",
     "up": "node scripts/up-run.mjs",
+    "hardware:adapter": "node scripts/hardware-run.mjs adapter",
+    "hardware:dmx-out": "node scripts/hardware-run.mjs dmx-out",
     "engine": "cargo run -p engine-server",
     "ui": "vite ui",
     "catalog": "vite ui/src/catalog --open",

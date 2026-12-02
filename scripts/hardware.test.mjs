@@ -1,0 +1,113 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { SET_OUTPUT, adapterReport, dmxOutStep, notEmpty, notRunning, outputPlan, waitStep, widget } from "./hardware.mjs";
+
+const usbPro = (adapter, first) => ({ Kind: { kind: { DmxUsbPro: { adapter } }, universes: { first, count: 1 } } });
+const ddp = { Kind: { kind: { Ddp: { address: "10.0.0.5:4048", color: "Rgb" } }, universes: { first: 1, count: 2 } } };
+
+// Rows of plans/505.md, part 2, first steps: [row, output 1 of the project, plan]
+const outputCases = [
+  ["no output 1", null, { universe: 1, set: SET_OUTPUT }],
+  ["adapter 1, universe 1", usbPro(1, 1), { universe: 1, set: null }],
+  ["adapter 1, universe 2", usbPro(1, 2), { universe: 2, set: null }],
+  ["adapter 2", usbPro(2, 1), { refusal: /^Output 1 is used by DMX USB Pro adapter 2\./ }],
+  ["DDP", ddp, { refusal: /^Output 1 is used by DDP to 10\.0\.0\.5:4048\./ }],
+  ["attached by hand", { Attached: { universes: { first: 1, count: 1 } } }, { refusal: /a device attached by hand/ }],
+];
+for (const [row, output, want] of outputCases) {
+  test(`output 1: ${row}`, () => {
+    const got = outputPlan({ outputs: [output, null] });
+    if (want.refusal) assert.match(got.refusal, want.refusal);
+    else assert.deepEqual(got, want);
+  });
+}
+
+test("output 1 set by a check: adapter 1, universe 1, the default rate", () =>
+  assert.deepEqual(SET_OUTPUT, {
+    SetOutput: { output: 1, kind: { DmxUsbPro: { adapter: 1 } }, universes: { first: 1, count: 1 }, rate: null },
+  }));
+
+// [status of output 1, step, text when the wait ends]
+const waitCases = [
+  [null, "wait", /finds no USB device 0403:6001 "DMX USB PRO"/],
+  ["NotFound", "wait", /finds no USB device 0403:6001 "DMX USB PRO"/],
+  ["Connecting", "wait", /the widget gives no answer/],
+  ["Running", "ok", null],
+  [{ Reconnecting: { failures: 3 } }, { refusal: "The adapter is lost (3 failed sends). Check the USB cable" }, null],
+];
+for (const [status, step, ends] of waitCases) {
+  test(`waiting for output 1 at ${JSON.stringify(status)}`, () => {
+    assert.deepEqual(waitStep(status), step);
+    if (ends) assert.match(notRunning(status), ends);
+  });
+}
+
+// The span of `AdapterFrame` is one period of the widget: 1 s / its rate (ENTTEC DMX USB Pro API v1.44, p.3,
+// rate 1 to 40, 0 = as fast as it can). [row, source, high_us, answered, text]
+const frame = (source, high_us) => ({
+  output: 1,
+  after_handoff: [
+    { stage: "HostToAdapter", span: "NotKnown" },
+    { stage: "AdapterFrame", span: { Computed: { low_us: 0, high_us, source } } },
+  ],
+});
+const widgetCases = [
+  ["the default rate, 40", frame("AdapterRead", 25_000), true, "answered: it sends 40 DMX frames a second"],
+  ["rate 30", frame("AdapterRead", 33_334), true, "answered: it sends 30 DMX frames a second"],
+  ["rate 1", frame("AdapterRead", 1_000_000), true, "answered: it sends 1 DMX frames a second"],
+  ["rate 0", frame("AdapterReadAsFastAsItCan", 22_679), true, "answered: it sends DMX frames as fast as it can"],
+  ["no answer", frame("AdapterDefault", 25_000), false, "did not give its settings"],
+  ["no row", undefined, false, "did not give its settings"],
+];
+for (const [row, health, answered, text] of widgetCases) {
+  test(`widget: ${row}`, () => assert.deepEqual(widget(health), { answered, text }));
+}
+
+test("the adapter report", () =>
+  assert.equal(
+    adapterReport(1, "answered: it sends 40 DMX frames a second"),
+    [
+      "Adapter found.",
+      '  USB id    0403:6001 "DMX USB PRO": the engine opens only this id',
+      "  Output 1  Running, universe 1",
+      "  Widget    answered: it sends 40 DMX frames a second",
+    ].join("\n"),
+  ));
+
+const patched = (fixture, universe, address, channels) => ({ fixture, name: `F${fixture}`, universe, address, channels });
+const held = (at, level) => Object.assign(new Array(512).fill(0), { [at - 1]: level });
+// [row, picture, universe, refusal]
+const emptyCases = [
+  ["nothing", { patch: [], universes: [new Array(512).fill(0)] }, 1, null],
+  ["no levels yet", { patch: [], universes: [] }, 1, null],
+  ["a fixture in universe 1", { patch: [patched(1, 1, 37, 4)], universes: [] }, 1, /^Fixture 1 "F1" is patched in universe 1\./],
+  ["a fixture in universe 2 only", { patch: [patched(1, 2, 1, 4)], universes: [] }, 1, null],
+  ["a fixture of universe 1 into universe 2", { patch: [patched(1, 1, 510, 6)], universes: [] }, 2, /^Fixture 1 "F1"/],
+  ["a fixture that ends at 512", { patch: [patched(1, 1, 509, 4)], universes: [] }, 2, null],
+  ["a raw level", { patch: [], universes: [held(100, 200)] }, 1, /^Channel 100 of universe 1 is held at 200\./],
+  ["a raw level at 0", { patch: [], universes: [held(100, 0)] }, 1, null],
+  ["a raw level in universe 1, output on 2", { patch: [], universes: [held(1, 255), new Array(512).fill(0)] }, 2, null],
+];
+for (const [row, picture, universe, refusal] of emptyCases) {
+  test(`universe empty: ${row}`, () => {
+    const got = notEmpty(picture, universe);
+    if (refusal) assert.match(got, refusal);
+    else assert.equal(got, null);
+  });
+}
+
+const counters = (accepted, dropped, failed) => ({ accepted, dropped, failed, off_beat: 0 });
+// [row, before, now, status, seconds passed, step]
+const dmxOutCases = [
+  ["counting", counters(10, 0, 0), counters(50, 0, 0), "Running", false, "wait"],
+  ["passed, no frame yet", counters(10, 0, 0), counters(10, 0, 0), "Running", true, "wait"],
+  ["passed", counters(10, 1, 0), counters(450, 3, 0), "Running", true, { code: 0, text: "440 frames accepted, 2 dropped, 0 failed" }],
+  ["passed with a failed send", counters(10, 0, 0), counters(400, 0, 2), "Running", true, { code: 1, text: "390 frames accepted, 0 dropped, 2 failed" }],
+  ["lost", counters(10, 0, 0), counters(30, 0, 1), { Reconnecting: { failures: 1 } }, false,
+    { code: 1, text: "Output 1 is Reconnecting (1 failed sends) now. 20 frames accepted, 0 dropped, 1 failed" }],
+  ["not found", counters(0, 0, 0), counters(0, 0, 0), "NotFound", true, { code: 1, text: "Output 1 is NotFound now. 0 frames accepted, 0 dropped, 0 failed" }],
+  ["removed", counters(5, 0, 0), counters(5, 0, 0), null, false, { code: 1, text: "Output 1 is removed now. 0 frames accepted, 0 dropped, 0 failed" }],
+];
+for (const [row, before, now, status, passed, step] of dmxOutCases) {
+  test(`dmx out: ${row}`, () => assert.deepEqual(dmxOutStep(before, now, status, passed), step));
+}
