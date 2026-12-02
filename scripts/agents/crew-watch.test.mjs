@@ -10,7 +10,7 @@ const box = (...inside) => ["⏺ Done.", OLD_PROMPT, RULE, ...inside, RULE, "  �
 const draftCases = [
   ["empty box", box("❯                                               "), ""],
   ["one line", box("❯ run the tests   "), "run the tests"],
-  ["two lines", box("❯ first line", "  second line"), "first line\n  second line"],
+  ["two lines: one space between", box("❯ first line", "  second line"), "first line second line"],
   ["grey suggestion", box("❯ \x1b[2mTry \"fix lint errors\"\x1b[m"), null],
   ["box cut off at the bottom", [RULE, "❯ half typed"].join("\n"), "half typed"],
   ["no box", "$ ls\nfoo bar", null],
@@ -120,6 +120,19 @@ const scanCases = [
   ["focus, then away", [[{ focused: true }, box("❯ ")], [{}, DRAFTED], [{}, DRAFTED], [{}, DRAFTED]]],
   ["typed in focus, a turn ends, same text", [[{ focused: true }, DRAFTED], [{}, DRAFTED], [{ completion_seq: 6 }, DRAFTED], [{ completion_seq: 6 }, DRAFTED]]],
   ["typed in focus, busy, at rest again", [[{ focused: true }, DRAFTED], [{ state: "working" }, ""], [{}, DRAFTED], [{}, DRAFTED]]],
+  [
+    "typed into a busy pane, focus gone before it rests",
+    [[{ focused: true, state: "working" }, ""], [{ state: "working" }, ""], [{ completion_seq: 6 }, DRAFTED], [{ completion_seq: 6 }, DRAFTED]],
+  ],
+  [
+    "the pane wraps the draft again",
+    [
+      [{ focused: true }, box("❯ please rebase wip/9 on main and then", "  force push it")],
+      [{}, box("❯ please rebase wip/9 on main and then", "  force push it")],
+      [{}, box("❯ please rebase wip/9 on main and", "  then force push it")],
+      [{}, box("❯ please rebase wip/9 on main and", "  then force push it")],
+    ],
+  ],
 ];
 for (const [name, scans] of scanCases) {
   test(`person's draft over scans: ${name}`, () => {
@@ -148,6 +161,14 @@ const requestCases = [
   ["a reviewer's own ask to a reviewer is a request", [mail(3, "rv", "pl", "verify #398 please", 0)], [], ["mail:3"]],
   ["a reviewer mail to another pane is no answer", [ASK, mail(2, "rv", "pl", "LAND", 20)], [], ["mail:1"]],
   ["a reply at the same time is no answer", [ASK, mail(2, "rv", "wk", "LAND", 0)], [], ["mail:1"]],
+  ["the asker mailed again before the verdict", [mail(1, "pl", "rv", "review #398", -2), mail(2, "pl", "rv", "#398 notes added", -1), mail(3, "rv", "pl", "verdict on #398: LAND", 0)], [], []],
+  ["after a status mail of the receiver, a reviewer's ask is a request", [mail(1, "pl", "rv", "#398 notes", -1), mail(2, "rv", "pl", "verify #398 please", 0)], [], ["mail:2"]],
+  ["a reviewer's second ask after its answer is a request", [mail(1, "pl", "rv", "review #398", -2), mail(2, "rv", "pl", "verdict #398 LAND", -1), mail(3, "rv", "pl", "verify #400 please", 0)], [], ["mail:3"]],
+  ["two asks, two answers", [mail(1, "pl", "rv", "review #1", -3), mail(2, "rv", "pl", "verdict #1 LAND", -2), mail(3, "pl", "rv", "review #2", -1), mail(4, "rv", "pl", "verdict #2 LAND", 0)], [], []],
+  ["an ask from another pane makes no answer", [mail(1, "wk", "rv", "review #1", -1), mail(2, "rv", "pl", "verify #1 please", 0)], [], ["mail:1", "mail:2"]],
+  ["an ask at the same time makes no answer", [mail(1, "pl", "rv", "review #1", 0), mail(2, "rv", "pl", "verify #1 please", 0)], [], ["mail:1", "mail:2"]],
+  ["VERIFY GREEN is no ask", [mail(1, "wk", "rv", "#1 merged, VERIFY GREEN", 0)], [], []],
+  ["verify passed is no ask", [mail(1, "wk", "rv", "#1: verify passed", 0)], [], []],
   ["wip/N names a ticket", [mail(1, "wk", "rv", "verify wip/395 at 4f070ec", 0)], [], ["mail:1"]],
   ["the ask in capitals", [mail(1, "wk", "rv", "VERIFY wip/395", 0)], [], ["mail:1"]],
   ["reviewed is no ask", [mail(1, "wk", "rv", "reviewed #395", 0)], [], []],

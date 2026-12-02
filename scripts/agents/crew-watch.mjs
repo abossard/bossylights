@@ -17,8 +17,8 @@ const plain = (line) => line.replace(COLOUR, "").trimEnd();
 const short = (id) => id.slice(0, 8);
 const ms = (ns) => ns / 1e6;
 
-// The text typed in Claude Code's prompt box, "" for an empty box, null when the screen shows no box
-// or the box shows a grey suggestion (it starts with a colour code).
+// The text typed in Claude Code's prompt box, white space and line breaks as one space (a wider pane wraps it
+// again), "" for an empty box, null when the screen shows no box or a grey suggestion (it starts with a colour code).
 export function draftOf(screen) {
   const lines = (screen ?? "").split("\n");
   const rules = lines.flatMap((line, i) => (RULE_LINE.test(plain(line)) ? [i] : []));
@@ -27,7 +27,7 @@ export function draftOf(screen) {
   const end = rules.find((i) => i > top) ?? lines.length;
   const first = lines[top + 1].replace(/^.*?❯ ?/, "");
   if (first.startsWith("\x1b[")) return null;
-  return [first, ...lines.slice(top + 2, end)].map(plain).join("\n").trim();
+  return [first, ...lines.slice(top + 2, end)].map(plain).join(" ").replace(/\s+/g, " ").trim();
 }
 
 // Requests to the reviewer panes (names or ids) that name a ticket and ask (verify, review, verdict, plan #N):
@@ -36,11 +36,11 @@ export function draftOf(screen) {
 const NOT_ASKS = /[\w-]+-review[\w-]*|\brun verify\b|\bverify (green|passed|running)\b/gi;
 const isRequest = (text) => NAMES_TICKET.test(text) && ASKS.test(text.replace(NOT_ASKS, ""));
 
-// A mail answers the receiver when the receiver asked the sender (a reviewer) and the sender has not mailed back
-// since: then it is an answer, not a new request.
+// A mail answers the receiver when the receiver's last request to the sender (a reviewer) came before it and
+// the sender has not mailed back since: then it is an answer, not a new request.
 const answersAsk = (m, mail) => {
-  const ask = mail.findLast((r) => r.from === m.to && r.to === m.from && r.sent_at < m.sent_at);
-  return !!ask && isRequest(ask.text) && !mail.some((r) => r.from === m.from && r.to === m.to && r.sent_at > ask.sent_at && r.sent_at < m.sent_at);
+  const ask = mail.findLast((r) => r.from === m.to && r.to === m.from && r.sent_at < m.sent_at && isRequest(r.text));
+  return !!ask && !mail.some((r) => r.from === m.from && r.to === m.to && r.sent_at > ask.sent_at && r.sent_at < m.sent_at);
 };
 
 // A mail request is answered by mail back from the reviewer, a prompt by the end of a turn in the reviewer's pane.
@@ -96,13 +96,14 @@ export function tick(memory, facts, now) {
 
   for (const a of agents) {
     const id = a.window_id;
-    if (a.focused) focused[id] = true;
     const atRest = AT_REST.has(a.state);
     const typable = atRest && !a.focused;
     if (a.unread > 0) woken[id] = memory.woken[id] ?? 0;
     const draft = atRest && a.harness_id === "claude-code" ? draftOf(screens[id]) : null;
-    // A draft seen while its pane had the focus, now or a scan before, is the person's. It is never sent and
-    // stays the person's, through turns and busy scans, until the box shows another text.
+    // A focus is kept until the box is read at rest once, so a draft typed into a busy pane is the person's too.
+    if (a.focused || (memory.focused[id] && draft === null)) focused[id] = true;
+    // A draft seen while its pane has the focus, or had it since the box was last read, is the person's. Never sent,
+    // it stays the person's through turns and busy scans, until the box shows another text.
     let person = memory.persons[id];
     if (draft !== null && draft !== person) person = undefined;
     if (draft && (a.focused || memory.focused[id])) person = draft;
