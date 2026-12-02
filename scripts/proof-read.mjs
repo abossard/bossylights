@@ -1,11 +1,12 @@
 // The one action that reads for the proof table (#499): the list of rows, the scenario tests of the engine
-// and the tests that Playwright lists for the app. `check-proof.mjs` and `print-proof.mjs` use it.
+// and the tests that Playwright lists for the app. `check-proof.mjs`, `check-proof-count.mjs` and `print-proof.mjs`
+// use it.
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { LIST, playwrightTests, rows, rustTests } from "./proof.mjs";
 
-const SCENARIOS = "crates/engine-server/tests/scenarios";
+export const SCENARIOS = "crates/engine-server/tests/scenarios";
 const CONFIGS = ["playwright.config.ts", "playwright.shell.config.ts"];
 
 // What Playwright would run for one config. It starts no engine and no browser.
@@ -17,15 +18,19 @@ function listed(config) {
   return playwrightTests(json, relative(process.cwd(), json.config.rootDir), config);
 }
 
-// { list, sources: [{ source, tests }] }
-export function read() {
-  const engine = readdirSync(SCENARIOS, { recursive: true, withFileTypes: true })
+// The scenario tests of the engine, from a scan of their source.
+export function scenarioTests() {
+  return readdirSync(SCENARIOS, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith(".rs"))
     .map((entry) => join(entry.parentPath, entry.name))
     .sort()
     .flatMap((file) => rustTests(file, readFileSync(file, "utf8")));
+}
+
+// { list, sources: [{ source, tests }] }
+export function read() {
   return {
     list: rows(readFileSync(LIST, "utf8")),
-    sources: [{ source: SCENARIOS, tests: engine }, ...CONFIGS.map((config) => ({ source: config, tests: listed(config) }))],
+    sources: [{ source: SCENARIOS, tests: scenarioTests() }, ...CONFIGS.map((config) => ({ source: config, tests: listed(config) }))],
   };
 }
