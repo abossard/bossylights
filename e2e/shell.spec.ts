@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { Command, OutputKind } from "../ui/src/engine-api.ts";
+import type { Command, Library, OutputKind } from "../ui/src/engine-api.ts";
 import { cargoBuild } from "../scripts/cargo-build.mjs";
 import { query, request, send } from "./api";
 import { NOWHERE, SHELL_ENGINE } from "./ports";
@@ -70,6 +70,27 @@ const health = () =>
     (response) => response.status,
     () => "nobody",
   );
+
+/** How long the engine may read the shelf before the test calls it a hang: far past any read on a busy machine (37 s seen at load 240, #468). */
+const HANG_MS = 600_000;
+
+/** The library once the engine is past `Reading`. No cap of its own: a slow read is no failure (#468). It fails at once when the engine is gone, and names a hang after `HANG_MS`. */
+async function libraryRead(): Promise<Library> {
+  waited += HANG_MS;
+  const hang = Date.now() + HANG_MS;
+  let last = "nothing";
+  for (;;) {
+    const library = await query(ADDRESS).then(
+      (picture) => picture.library,
+      () => undefined,
+    );
+    if (library === undefined && (await health()) === "nobody") throw new Error("the engine ended while reading the shelf");
+    if (library !== undefined && library !== "Reading") return library;
+    if (library !== undefined) last = JSON.stringify(library);
+    if (Date.now() > hang) throw new Error(`the engine never finished reading the shelf: a hang; Query said library ${last}`);
+    await new Promise((later) => setTimeout(later, 200));
+  }
+}
 
 test.beforeAll(() => {
   test.setTimeout(600_000); // the first run compiles the shell
@@ -226,7 +247,7 @@ test("kill the shell: the engine keeps sending, a new shell adopts it and the fr
 });
 
 test("the engine the shell starts reads the fixtures shipped with the app and has universe 5", async () => {
-  test.setTimeout(150_000);
+  test.setTimeout(HANG_MS + 120_000); // The read, two waits in the test, two in afterEach.
   const udp = createSocket("udp4");
   let bytes: number[] = [];
   udp.on("message", (packet) => (bytes = [...packet.subarray(10, 14)])); // DDP has a ten-byte header.
@@ -235,7 +256,7 @@ test("the engine the shell starts reads the fixtures shipped with the app and ha
   try {
     await expect.poll(shell.said, wait()).toContain(`started the engine on ${ADDRESS}`);
     // The shelf: fixtures/qlcplus, 1,782 files read, 2 modes refused (its README).
-    await expect.poll(async () => (await query(ADDRESS)).library, wait()).toEqual({ Read: { read: 1782, failed: 2 } });
+    expect(await libraryRead()).toEqual({ Read: { read: 1782, failed: 2 } });
     const at = { universe: 5, address: 1 };
     const patch: Command = { Patch: { name: "Wash", maker: "Generic", model: "Generic RGB", mode: "RGB", at } };
     expect(await send(ADDRESS, patch)).toHaveProperty("Patched");
