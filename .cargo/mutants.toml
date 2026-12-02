@@ -32,4 +32,18 @@ exclude_re = [
   # Killed outside cargo: the shell's `main` starts the window, which only the Playwright shell
   # tests (e2e/shell.spec.ts, run by npm test) start. cargo mutants runs the crate's unit tests only.
   'shell/src/main\.rs:\d+:\d+: replace main with \(\)',
+  # Killed outside cargo, the same way: the engine the shell starts (start_engine), with the
+  # shipped fixtures (shelf), and the wait for a held port (watch, and its line in meet) are
+  # what e2e/shell.spec.ts checks: "reads the fixtures shipped with the app", "... on the port:
+  # the shell says so and starts its engine once the port is free" (#398).
+  'shell/src/main\.rs:\d+:\d+: replace start_engine -> Option<Child> with None',
+  'shell/src/main\.rs:\d+:\d+: replace shelf -> Option<PathBuf> with None',
+  'shell/src/main\.rs:\d+:\d+: replace shelf -> Option<PathBuf> with Some\(Default::default\(\)\)',
+  'shell/src/main\.rs:\d+:\d+: replace watch with \(\)',
+  'shell/src/main\.rs:\d+:\d+: replace == with != in meet',
+  # Killed by hand only: a Dock click on a running app (RunEvent::Reopen) raises its window.
+  # No test may take the focus of the person at this Mac (#316); the verifier checks it by hand
+  # (plans/398.md, table D). on_reopen, the decision, has its unit table.
+  'shell/src/main\.rs:\d+:\d+: replace raise with \(\)',
+  'shell/src/main\.rs:\d+:\d+: replace == with != in main',
 ]

@@ -86,7 +86,7 @@ test("a button that changes its words keeps its width", async ({ page }) => {
   expect(await button.evaluate((el) => el.getBoundingClientRect().width)).toBe(before);
 });
 
-test("every control has its page: the element alone, a frame per situation and per state, no error", async ({ page }) => {
+test("every control has its page: the element alone, a frame or a line per situation, a frame per state, no error", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
@@ -96,7 +96,7 @@ test("every control has its page: the element alone, a frame per situation and p
   for (const control of CONTROLS) {
     await page.goto(`/#/${control.id}`);
     await expect(page.locator(`[data-page="${control.id}"] h1`)).toHaveText(control.name);
-    await expect(page.locator("[data-frame]")).toHaveCount(1 + SITUATIONS.length + control.states.length);
+    await expect(page.locator("[data-frame], [data-not-there]")).toHaveCount(1 + SITUATIONS.length + control.states.length);
     await expect(frame(page, "alone").locator(".c-stage > *")).toHaveCount(1);
   }
   expect(errors).toEqual([]);
@@ -142,10 +142,26 @@ for (const [id, key, reason] of offs) {
 }
 
 test("a control that is not there leaves an empty frame with the reason", async ({ page }) => {
-  await page.goto("/#/top.blackout");
-  await expect(frame(page, "window-closed").locator(".c-stage")).toHaveText("Not there");
-  await expect(frame(page, "window-closed")).toContainText("The window is closed");
+  await page.goto("/#/top.trouble");
+  await expect(frame(page, "live-off").locator(".c-stage")).toHaveText("Not there");
 });
+
+// #439 [page, the window closed is drawn as]
+const windowClosed = [
+  ["top.blackout", "line"],
+  ["patch.details.address", "line"],
+  ["menubar.item", "frame"],
+  ["menubar.open-window", "frame"],
+  ["menubar.stop-engine", "frame"],
+] as const;
+for (const [id, drawn] of windowClosed) {
+  test(`#439 ${id}: the window closed is a ${drawn}`, async ({ page }) => {
+    await page.goto(`/#/${id}`);
+    await expect(frame(page, "alone")).toBeVisible();
+    await expect(frame(page, "window-closed")).toHaveCount(drawn === "frame" ? 1 : 0);
+    await expect(page.locator('[data-not-there="window-closed"]')).toHaveText(drawn === "line" ? ["Not there when the window is closed."] : []);
+  });
+}
 
 test("the pad: a press latches it, a press on a running pad switches it off", async ({ page }) => {
   await page.goto("/#/console.pad");
@@ -891,7 +907,7 @@ test("UX-18 the menu bar item opens its menu", async ({ page }) => {
   await expect(menu.getByRole("menuitem")).toHaveText(["Open window", "Stop engine"]);
 });
 
-for (const [id, width] of [["top.now-strip", 400], ["top.workspaces", 400], ["top.workspaces", 1280], ["looks.seq.width", 1280], ["console.speed", 1280]] as const) {
+for (const [id, width] of [["top.now-strip", 400], ["top.workspaces", 400], ["top.workspaces", 1280], ["looks.seq.width", 1280], ["console.speed", 1280], ["patch.details.address", 400]] as const) {
   test(`UX-21, UX-22 ${id} at ${width} px: nothing runs past the page or its frame`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/#/${id}`);
@@ -1140,3 +1156,41 @@ test("#191 N a field left with its own value between spaces shows it without the
   await field.press("Enter");
   await expect(field).toHaveValue("16 x 16");
 });
+
+// ---- #429: a control that is off says why once
+
+const specimen = (page: Page, says: string) => page.locator("[data-specimen]").filter({ has: page.locator("figcaption").getByText(says, { exact: true }) });
+// [page, where on it, why it is off]
+const offSteps = [
+  ["kit/Field", "steps, off", "Engine not connected"],
+  ["kit/Field", "steps, one side off", "1 beat is the least"],
+  ["patch.details.address", "no-engine", "Engine not connected"],
+] as const;
+for (const [id, where, why] of offSteps) {
+  test(`#429 a stepper that is off keeps its row and says why once: ${id} ${where}`, async ({ page }) => {
+    await page.goto(`/#/${id}`);
+    const steps = (id.startsWith("kit/") ? specimen(page, where) : frame(page, where)).locator(".k-steps");
+    const tops = await steps.locator(".k-steps-row > *").evaluateAll((parts) => parts.map((p) => p.getBoundingClientRect().top));
+    expect(tops).toHaveLength(3);
+    expect(Math.max(...tops) - Math.min(...tops), "the three parts sit on one line").toBeLessThanOrEqual(4);
+    await expect(steps.locator(".k-reason:visible")).toHaveText([why]);
+    await expect(steps).toHaveAccessibleDescription(why);
+  });
+}
+
+// [kind, the option that is off, the line under the group]
+const offOptions = [
+  ["tabs", "In/Out", "In/Out: Engine not connected"],
+  ["segments", "double", "double: Only with a tempo"],
+] as const;
+for (const [kind, name, line] of offOptions) {
+  test(`#429 ${kind} with one option off say why once, under the group`, async ({ page }) => {
+    await page.goto("/#/kit/Picker");
+    const wrap = specimen(page, `${kind}, one option off`).locator(".k-pick-wrap");
+    await expect(wrap.locator(".k-reason:visible")).toHaveText([line]);
+    await expect(wrap.getByRole(kind === "tabs" ? "tab" : "radio", { name })).toHaveAccessibleDescription(line);
+    const bottom = Math.max(...(await wrap.locator(".k-pick-opt").evaluateAll((options) => options.map((o) => o.getBoundingClientRect().bottom))));
+    const top = await wrap.locator(".k-reason").evaluate((r) => r.getBoundingClientRect().top);
+    expect(top, "the line stands under the options").toBeGreaterThanOrEqual(bottom);
+  });
+}

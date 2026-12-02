@@ -76,6 +76,8 @@ export interface Pressable {
 
 /** `{ off }` when there is a reason, nothing when there is none: an optional prop is left out, never undefined. */
 export const offWith = (reason: string | undefined): { off?: string } => (reason === undefined ? {} : { off: reason });
+/** The reasons a control is off, as it says them under itself: the given ones that are not empty, each once, in order. */
+export const saidOnce = (reasons: readonly (string | undefined)[]): string[] => [...new Set(reasons.filter((r): r is string => r !== undefined && r !== ""))];
 
 /** "Chase L-R" must not break at its hyphen. */
 export const unbroken = (text: string) => text.replace(/-/g, "‑");

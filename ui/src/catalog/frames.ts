@@ -21,8 +21,13 @@ export interface Frame {
   /** What happens here, or the reason it is off or gone: the cell of the table. */
   says: string;
   is: "works" | "off" | "gone";
+  /** How the page draws it: a frame, or one line where a frame would stand empty (#439). */
+  drawn: "frame" | "line";
   look: Look;
 }
+
+/** What a page says, in one line, for a control of a screen while the window is closed. */
+export const WINDOW_CLOSED_LINE = "Not there when the window is closed.";
 
 const USUAL_STATE = "The usual state: LIVE off, engine connected, lights patched, nothing held, no song, autopilot off.";
 
@@ -35,15 +40,17 @@ export function framesOf(control: Control): Frame[] {
   const alone = first.is === "off" ? { ...usual(control), off: first.says, offOption: "" } : usual(control);
   const machine = control.machine ? (MACHINES[control.machine] as Machine<string, string>) : undefined;
   return [
-    { key: "alone", kind: "alone", title: "Alone", fact: USUAL_STATE, says: control.does, is: standing(alone), look: alone },
+    { key: "alone", kind: "alone", title: "Alone", fact: USUAL_STATE, says: control.does, is: standing(alone), drawn: "frame", look: alone },
     ...SITUATIONS.map((s): Frame => {
       const cell = control.cells[s.id];
-      return { key: s.id, kind: "situation", title: s.name, fact: s.fact, says: cell.says, is: cell.is, look: inSituation(control, s.id) };
+      // With the window closed only the menu bar is there: every other page would draw the same empty frame.
+      const drawn = s.id === "window-closed" && cell.is === "gone" ? "line" : "frame";
+      return { key: s.id, kind: "situation", title: s.name, fact: s.fact, says: cell.says, is: cell.is, drawn, look: inSituation(control, s.id) };
     }),
     ...control.states.map((state): Frame => {
       const look = inState(control, state);
       const says = look.gone || look.off || (machine?.states[look.at] ?? "");
-      return { key: `state:${state}`, kind: "state", title: state, fact: machine ? `${machine.title}: ${look.at}` : "", says, is: standing(look), look };
+      return { key: `state:${state}`, kind: "state", title: state, fact: machine ? `${machine.title}: ${look.at}` : "", says, is: standing(look), drawn: "frame", look };
     }),
   ];
 }

@@ -6,7 +6,7 @@ import { MACHINES, type Machine } from "../controls/machines.ts";
 import { GESTURES } from "../controls/situations.ts";
 import { kindOf, primitiveOf, type Control } from "../controls/spec.ts";
 import type { Sent } from "./act.ts";
-import { framesOf, type Frame } from "./frames.ts";
+import { framesOf, WINDOW_CLOSED_LINE, type Frame } from "./frames.ts";
 import { FrameView } from "./FrameView.tsx";
 import { propWords } from "./KitPage.tsx";
 import type { Rating, Review } from "./review.ts";
@@ -130,8 +130,15 @@ export function Page(props: { control: Control; review: Review; unsaved: string;
 
       <h2>In each situation</h2>
       <div class="c-frames">
-        <For each={of("situation")}>{(frame) => <FrameView control={c} frame={frame} onSent={logged} />}</For>
+        <For each={of("situation").filter((f) => f.drawn === "frame")}>{(frame) => <FrameView control={c} frame={frame} onSent={logged} />}</For>
       </div>
+      <For each={of("situation").filter((f) => f.drawn === "line")}>
+        {(frame) => (
+          <p class="c-fact" data-not-there={frame.key}>
+            {WINDOW_CLOSED_LINE}
+          </p>
+        )}
+      </For>
 
       <Show when={of("state").length}>
         <h2>Its states</h2>

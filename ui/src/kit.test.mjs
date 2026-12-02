@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { keyStep, lampOf, level, neighbour, scaled, placeIn, unbroken, wheelAt, wheelColour, wheelSpot } from "./kit/common.ts";
+import { keyStep, lampOf, level, neighbour, saidOnce, scaled, placeIn, unbroken, wheelAt, wheelColour, wheelSpot } from "./kit/common.ts";
 import { dragOutcome } from "./kit/dragging.ts";
 import { fieldStep, judge } from "./kit/editing.ts";
 
@@ -68,6 +68,16 @@ const keys = [
   ["a", false, undefined],
 ];
 for (const [key, shift, expected] of keys) test(`keyStep: ${key}${shift ? " with Shift" : ""}`, () => assert.equal(keyStep(key, shift), expected));
+
+// [what, the reasons given, what is said under the control]
+const reasons = [
+  ["none", [undefined, undefined], []],
+  ["one", [undefined, "1 beat is the least"], ["1 beat is the least"]],
+  ["the same twice", ["Engine not connected", "Engine not connected"], ["Engine not connected"]],
+  ["an empty one", ["", undefined], []],
+  ["two different", ["1 beat is the least", "32 beats is the most"], ["1 beat is the least", "32 beats is the most"]],
+];
+for (const [what, given, said] of reasons) test(`saidOnce: ${what}`, () => assert.deepEqual(saidOnce(given), said));
 
 const OPTIONS = ["half", "normal", "double"];
 // [selected, key, the option it moves to]

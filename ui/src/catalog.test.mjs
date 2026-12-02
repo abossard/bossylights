@@ -55,6 +55,22 @@ test("every control has a frame alone, one per situation and one per state", () 
   for (const c of CONTROLS) assert.equal(framesOf(c).length, 1 + SITUATIONS.length + c.states.length, c.id);
 });
 
+// #439 [control, frame, how the page draws it]
+const drawn = [
+  ["top.blackout", "window-closed", "line"],
+  ["menubar.item", "window-closed", "frame"],
+  ["menubar.stop-engine", "window-closed", "frame"],
+  ["top.blackout", "no-engine", "frame"],
+  ["top.blackout", "alone", "frame"],
+];
+for (const [id, key, expected] of drawn) test(`#439 ${id} draws ${key} as a ${expected}`, () => assert.equal(frame(id, key).drawn, expected));
+
+test("#439 only the menu bar draws a frame with the window closed, every other control one line", () => {
+  const framed = CONTROLS.filter((c) => frame(c.id, "window-closed").drawn === "frame").map((c) => c.id);
+  assert.deepEqual(framed, ["menubar.item", "menubar.open-window", "menubar.stop-engine"]);
+  assert.equal(CONTROLS.length - framed.length, 224);
+});
+
 test("no two states of a control look the same", () => {
   const same = CONTROLS.flatMap((c) => {
     const looks = c.states.map((state) => JSON.stringify({ ...inState(c, state), at: "" }));
