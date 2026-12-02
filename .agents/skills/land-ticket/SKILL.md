@@ -1,0 +1,34 @@
+---
+name: land-ticket
+description: Use when a verified Bossylights branch is ready to merge into main - "land it", the checker says MERGE, the planner approves. Holds the approval, the message file, npm run land, the issue comment, the mail to the lead, and what to do when land, CI or main is red.
+---
+
+# From a verified branch to a merged pull request
+
+| # | Step | How |
+|---|---|---|
+| 1 | Approval | the check of `verify-branch` says MERGE, and then the planner approves. The planner's approval is always last |
+| 2 | Message file | write it with `public-text`: what the owner gets. The planner reads it. Last line `(closes #<N>)` on the last slice only |
+| 3 | Land | **from the main checkout**: `npm run land -- wip/<N> <message-file>`. It refuses inside the worktree of the branch. It opens the pull request with auto-merge on and returns. Do not wait for CI |
+| 4 | Issue | one comment line per slice. After the last slice: tick the boxes, post the evidence (what ran, numbers, the checker's verdict, what was not checked), close |
+| 5 | Report | mail the lead (below), then `tuios set-agent-state done -m '<N>: PR #<n>, auto-merge on'`. Stop: do not wait for the merge |
+
+## Mail
+
+Short, the detail in a file it names. A chat answer reaches nobody. A slice's mail has every field of this line; `e2e_dmx` is yes or "none: " and why:
+
+```sh
+tuios send-agent-message -s bossy-crew -w lead --from "$TUIOS_PANE_ID" 'w-250: pr=#412 issue=250 slice=3/3 closed auto-merge=on mutants_missed=0 explained=2 checker=MERGE e2e_dmx=yes report=crew/reports/250-check.md'
+```
+
+## When it goes wrong
+
+| You see | Do |
+|---|---|
+| `land`: "squashed onto origin/main is another tree" | `main` moved. Merge `origin/main` into the branch, push, verify again, then land |
+| GitHub | required: CI and `Mutants of a diff`. A newer push stops the older runs |
+| A missed mutant fails the pull request | kill it with a test, or pin it with the reason (`#[mutants::skip]`, `.cargo/mutants.toml`). Push, verify, land again |
+| A macOS job "not acquired by Runner" | GitHub capacity: `gh run rerun <id> --failed` |
+| A red test that your diff cannot reach | open "Test not reliable: ..." (test, place, load) first, in the next free slot. One more run, with the issue named. Red again: it waits |
+| `main` is red after your merge | open "CI red on main: ...". Correct it in a new pull request within the hour, or revert by pull request. Nobody else merges until then. Never force-push `main` |
+| The machine is slow | nothing. Load is normal: no wait, no retry, no higher limit |

@@ -1,4 +1,4 @@
-// Calculations for `npm run land` (docs/agents/orchestration.md, worker step 7): no files, no processes.
+// Calculations for `npm run land` (skill `land-ticket`): no files, no processes.
 
 /** Arguments: <wip/branch> <message-file>. Throws the usage text otherwise. */
 export function parseArgs(argv) {

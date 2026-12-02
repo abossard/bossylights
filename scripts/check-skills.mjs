@@ -9,6 +9,7 @@ import {
   LINKED,
   SKILLS,
   alwaysOnFindings,
+  claudeOnlyFindings,
   brokenLinks,
   indexFindings,
   indexRows,
@@ -25,14 +26,13 @@ const linkOf = (path) => {
 const markdownIn = (path) =>
   lstatSync(path).isDirectory()
     ? readdirSync(path, { recursive: true, withFileTypes: true })
-        .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+        .filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && entry.name.endsWith(".md"))
         .map((entry) => join(entry.parentPath, entry.name))
     : [path];
 
-const skills = localSkills(
-  readdirSync(SKILLS, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name),
-  JSON.parse(readFileSync("skills-lock.json", "utf8")),
-);
+const namesIn = (dir) =>
+  readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory() || entry.isSymbolicLink()).map((entry) => entry.name);
+const skills = localSkills(namesIn(SKILLS), JSON.parse(readFileSync("skills-lock.json", "utf8")));
 const agentsMd = readFileSync(AGENTS_MD, "utf8");
 const files = [...LINKED, ...skills.map((name) => join(SKILLS, name))].filter(existsSync).flatMap(markdownIn);
 const findings = [
@@ -41,6 +41,7 @@ const findings = [
   ),
   ...indexFindings(indexRows(agentsMd), skills),
   ...alwaysOnFindings(agentsMd),
+  ...claudeOnlyFindings(namesIn(CLAUDE_SKILLS), namesIn(SKILLS)),
   ...brokenLinks(
     files.map((path) => ({ path, text: readFileSync(path, "utf8") })),
     existsSync,

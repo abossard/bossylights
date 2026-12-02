@@ -1,4 +1,4 @@
-// Calculations for `npm run verify` (docs/agents/orchestration.md, worker step 5): no files, no processes.
+// Calculations for `npm run verify` (skill `verify-branch`): no files, no processes.
 import { posix } from "node:path";
 
 /** The suites `npm test` chains, in order: ["test:checks", ...]. */
