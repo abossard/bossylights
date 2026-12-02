@@ -68,7 +68,7 @@ Report: `crew/reports/519-p0-r1-gpt.md`, from line 390. Rows B13 to B15: `519-p0
 | B04 | Corrected | While `take` runs, the output thread does not look for a frame (`lane.rs:917-923`). New term B(o), at most T(o) | table of terms |
 | B05 | The same as G-B4 | The queue of 512 places of the scenario cannot exist: K4 gives the queues 256 places together | K4 |
 | B06 | Corrected | Swaps have one order and each program is whole. Frame N comes from the newest program before its cutoff. An older program that made no frame is counted as "replaced before use". Phase 1 has the law: two swaps before one cutoff give the same state as two swaps in two wakes | K5, Phase 1 condition 3 |
-| B07 | To the owner | True: today no frame shows a tap that is shorter than one frame, and both commands count as carried (`tick.rs:282-289`). New rule K7 counts each such press. Whether the new core holds a press for one frame is question Q7, with A recommended: Phase 4 compares bytes with the engine of today | K7, Q7, "not promised" |
+| B07 | To the owner | True: today no frame shows a tap that is shorter than one frame, and both commands count as carried (`tick.rs:282-289`). I recommended to keep that. The owner decided the opposite on 2 Dec (Q7, answer B): a tap gives light. New rule K7: a release waits until each output was handed one frame with the press. Phase 4 lists it as an explained difference | K7, Q7, R1, Phase 4 condition 3 |
 | B08 | Refuted | The sample is the delay of the path to that output, not the change of a byte. R2 now defines "carries". A sample only for changed bytes depends on the values of the show: a press that sets a channel to the value that it has gives no sample. Then the report and the Mixer are coupled | R2, report table |
 | B09 | Corrected | True: a press takes the lock that the admission of an edit takes (`engine-server/src/lib.rs:943, 1154`). N2 names it, and says what is true today | N2 |
 | B10 | Corrected | True: the stamp is read before the command goes into the queue (`front.rs:2066-2078`). The page gives t2 two values and says in which segment the time between them shows | the paragraph after the input table, P4 |
@@ -114,7 +114,8 @@ No fix in this track. Each is one line to the lead.
 
 | # | Question | Recommended |
 |---|---|---|
-| Q7 | A tap that is shorter than one frame: as today (the state at the cutoff, the engine counts it), or the press stays for one frame | as today |
+| Q7 | A tap that is shorter than one frame | answered after the round: B, the press stays for one frame (owner, 2 Dec) |
+| Q8 | The DMX USB Pro replaces about 1 of 11 frames at 44 a second, and the engine cannot see which. Does K7 hold a press for one frame, or for the time that the adapter states (2 frames here) | the time that the adapter states |
 
 ## Not checked
 
