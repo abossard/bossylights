@@ -68,7 +68,7 @@ for (const [id, key, expected] of drawn) test(`#439 ${id} draws ${key} as a ${ex
 test("#439 only the menu bar draws a frame with the window closed, every other control one line", () => {
   const framed = CONTROLS.filter((c) => frame(c.id, "window-closed").drawn === "frame").map((c) => c.id);
   assert.deepEqual(framed, ["menubar.item", "menubar.open-window", "menubar.stop-engine"]);
-  assert.equal(CONTROLS.length - framed.length, 225);
+  assert.equal(CONTROLS.length - framed.length, 224);
 });
 
 test("no two states of a control look the same", () => {
@@ -119,8 +119,8 @@ test("every command a row names fires in a frame of its page, but the listed one
 const plays = [
   ["a short press latches the pad", "console.pad", "alone", [{ is: "down" }, { is: "up", long: false }], ["StartLook"], { variant: "manual", at: "on" }],
   ["a long hold was a flash", "console.pad", "alone", [{ is: "down" }, { is: "up", long: true }], ["StartLook", "EndFlash"], { variant: "idle", at: "off" }],
-  ["a press on a running pad: off, still held", "console.pad", "state:running by hand", [{ is: "down" }, { is: "up", long: false }], ["StopLook"], { variant: "kept", at: "kept" }],
-  ["Release gives a kept pad back", "console.pad", "state:pad off, still held", [{ is: "release" }], [], { variant: "idle", at: "off" }],
+  ["a press on a running pad: off, what is under it shows", "console.pad", "state:running by hand", [{ is: "down" }, { is: "up", long: false }], ["StopLook"], { variant: "idle", at: "off" }],
+  ["Release gives a running pad back", "console.pad", "state:running by hand", [{ is: "release" }], [], { variant: "idle", at: "off" }],
   ["Blackout: a short press latches before letting go", "top.blackout", "alone", [{ is: "down" }, { is: "up", long: false }], ["Blackout on: true", "SetBlackoutLatch on: true", "Blackout on: false"], { on: true, at: "idle" }],
   ["Blackout: a hold is dark while held", "top.blackout", "alone", [{ is: "down" }, { is: "up", long: true }], ["Blackout on: true", "Blackout on: false"], { on: false, at: "idle" }],
   ["Blackout: it is dark on the way down", "top.blackout", "alone", [{ is: "down" }], ["Blackout on: true"], { on: true, at: "pointer" }],

@@ -15,19 +15,18 @@
 //!
 //! | A source ends | [`MixRules`] | What is left |
 //! |---|---|---|
-//! | Manual, `StopLook` | [`ManualEnd::UntilRelease`] | kept: each channel's last offer at its rank and start, until released or started again |
-//! | Manual, `StopLook` | [`ManualEnd::UntilStop`] | nothing: what is underneath shows |
+//! | Manual, `StopLook` | any | nothing: what is underneath shows |
+//! | Manual, a once look reaches its end | any | nothing: what is underneath shows |
 //! | Show or Autopilot, `StopLook` | [`OtherEnd::Reveal`] | nothing |
 //! | Show or Autopilot, `StopLook` | [`OtherEnd::Stay`] | kept; a channel in a gap keeps none |
 //! | Manual, `EndFlash`; any, `ReleaseHold` | any | nothing |
-//! | a grab, `EndGrab` | [`ManualEnd::UntilRelease`] | kept: its offers at its start, until released |
-//! | a grab, `EndGrab` | [`ManualEnd::UntilStop`] | nothing |
+//! | a grab, `EndGrab` | any | kept: its offers at its start, until released |
 //! | a grab, `ReleaseProperty`, `ReleaseAll` | any | nothing; `ReleaseProperty` leaves the plays |
-//! | kept, rules change to remove it | `UntilStop` for Manual, `Reveal` for the others | nothing |
+//! | a kept Show or Autopilot play, rules change to `Reveal` | | nothing. A kept grab stays |
 
 use crate::channel::{ADDRESSES, CHANNELS, Channels, Field, Levels, Pair, SourceTag};
 use crate::playback::{PLAYS, PlayState, Plays, Rank};
-use crate::{ManualEnd, MixRules, OtherEnd};
+use crate::{MixRules, OtherEnd};
 
 /// What a stop leaves of a play.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,16 +39,14 @@ pub enum End {
 
 /// What `StopLook` leaves of a play at `rank` under `rules`.
 pub const fn stops(rank: Rank, rules: MixRules) -> End {
-    match (rank, rules.manual_end, rules.other_end) {
-        (Rank::Manual, ManualEnd::UntilRelease, _)
-        | (Rank::Show | Rank::Autopilot, _, OtherEnd::Stay) => End::Keep,
-        (Rank::Manual, ManualEnd::UntilStop, _)
-        | (Rank::Show | Rank::Autopilot, _, OtherEnd::Reveal) => End::Remove,
+    match (rank, rules.other_end) {
+        (Rank::Show | Rank::Autopilot, OtherEnd::Stay) => End::Keep,
+        (Rank::Manual, _) | (Rank::Show | Rank::Autopilot, OtherEnd::Reveal) => End::Remove,
     }
 }
 
 /// Whether a play at `rank` in `state` is kept and `rules` no longer keep it: switching
-/// to `UntilStop` or `Reveal` clears the stopped holds of those ranks.
+/// to `Reveal` clears the stopped holds of Show and Autopilot.
 pub const fn unkept(rank: Rank, state: PlayState, rules: MixRules) -> bool {
     matches!(state, PlayState::Kept) && matches!(stops(rank, rules), End::Remove)
 }
@@ -95,7 +92,7 @@ impl GrabEntry {
 /// How a direct grab holds its offers.
 ///
 /// ```text
-/// (free) --Start--> Live --Keep--> Kept --Rules with UntilStop--> (free)
+/// (free) --Start--> Live --Keep--> Kept
 ///                     |  --Offers--> Live, same start
 /// any --Free, ReleaseAll--> (free)
 /// ```
@@ -103,7 +100,7 @@ impl GrabEntry {
 pub enum Holding {
     /// Its finger is down: updates reach it.
     Live,
-    /// It ended under [`ManualEnd::UntilRelease`]: its offers stay until released.
+    /// It ended: its offers stay until released.
     Kept,
 }
 
@@ -123,7 +120,7 @@ pub enum GrabChange {
     /// Its offers are replaced (an update, or lights a newer grab took); its start and
     /// holding stay. Nothing on a free entry.
     Offers,
-    /// Its end under [`ManualEnd::UntilRelease`]: kept. Nothing on a free entry.
+    /// Its end: kept. Nothing on a free entry.
     Keep,
     /// The entry is free: its offers go.
     Free,
@@ -170,18 +167,6 @@ impl Grabs {
     /// Every grab let go.
     pub(crate) fn release_all(&mut self) {
         self.0.fill(None);
-    }
-
-    /// The kept grabs `rules` no longer keep let go: switching to `UntilStop`.
-    pub(crate) fn unkeep(&mut self, rules: MixRules) {
-        let gone = |grab: &Grab| {
-            grab.holding == Holding::Kept && unkept(Rank::Manual, PlayState::Kept, rules)
-        };
-        for slot in &mut self.0 {
-            if slot.as_ref().is_some_and(gone) {
-                *slot = None;
-            }
-        }
     }
 }
 
@@ -932,7 +917,6 @@ mod tests {
 #[cfg(test)]
 mod offers {
     use super::*;
-    use crate::Brightness;
     use crate::channel::{Configured, Flags, Follows};
     use crate::clock::{Clock, When};
     use crate::playback::{Launches, PlayId};
@@ -1314,39 +1298,7 @@ mod offers {
     }
 
     #[test]
-    fn new_rules_let_go_of_the_kept_grabs_they_no_longer_keep() {
-        let rules = |manual_end| MixRules {
-            brightness: Brightness::Latest,
-            manual_end,
-            other_end: OtherEnd::Reveal,
-        };
-        // (case, holding, rules, left)
-        let cases = [
-            (
-                "kept, until release",
-                Holding::Kept,
-                ManualEnd::UntilRelease,
-                true,
-            ),
-            (
-                "kept, until stop",
-                Holding::Kept,
-                ManualEnd::UntilStop,
-                false,
-            ),
-            (
-                "live, until stop",
-                Holding::Live,
-                ManualEnd::UntilStop,
-                true,
-            ),
-        ];
-        for (case, holding, manual_end, left) in cases {
-            let mut grabs = Grabs::NONE;
-            grabs.0[0] = Some(Grab { order: 1, holding });
-            grabs.unkeep(rules(manual_end));
-            assert_eq!(grabs.0[0].is_some(), left, "{case}");
-        }
+    fn release_all_lets_go_of_every_grab() {
         let mut grabs = Grabs::NONE;
         grabs.0 = [Some(Grab {
             order: 1,
@@ -1364,59 +1316,43 @@ mod ends {
 
     const LATEST: MixRules = MixRules {
         brightness: Brightness::Latest,
-        manual_end: ManualEnd::UntilRelease,
         other_end: OtherEnd::Reveal,
+    };
+
+    const STAY: MixRules = MixRules {
+        other_end: OtherEnd::Stay,
+        ..LATEST
     };
 
     #[test]
     fn a_stop_keeps_or_removes_by_rank_and_rules() {
         use Rank::{Autopilot, Manual, Show};
-        let rules = |manual_end, other_end| MixRules {
-            brightness: Brightness::Latest,
-            manual_end,
-            other_end,
-        };
-        // (rank, manual end, other end, what is left)
+        // (rank, rules, what is left): a pad switched off shows what is under it (#416)
         let cases = [
-            (Manual, ManualEnd::UntilRelease, OtherEnd::Reveal, End::Keep),
-            (Manual, ManualEnd::UntilRelease, OtherEnd::Stay, End::Keep),
-            (Manual, ManualEnd::UntilStop, OtherEnd::Reveal, End::Remove),
-            (Manual, ManualEnd::UntilStop, OtherEnd::Stay, End::Remove),
-            (Show, ManualEnd::UntilRelease, OtherEnd::Reveal, End::Remove),
-            (Show, ManualEnd::UntilStop, OtherEnd::Stay, End::Keep),
-            (
-                Autopilot,
-                ManualEnd::UntilRelease,
-                OtherEnd::Reveal,
-                End::Remove,
-            ),
-            (Autopilot, ManualEnd::UntilStop, OtherEnd::Stay, End::Keep),
+            (Manual, LATEST, End::Remove),
+            (Manual, STAY, End::Remove),
+            (Show, LATEST, End::Remove),
+            (Show, STAY, End::Keep),
+            (Autopilot, LATEST, End::Remove),
+            (Autopilot, STAY, End::Keep),
         ];
-        for (rank, manual_end, other_end, end) in cases {
-            assert_eq!(
-                stops(rank, rules(manual_end, other_end)),
-                end,
-                "{rank:?} {manual_end:?} {other_end:?}"
-            );
+        for (rank, rules, end) in cases {
+            assert_eq!(stops(rank, rules), end, "{rank:?} {rules:?}");
         }
     }
 
     #[test]
     fn new_rules_clear_only_the_kept_plays_they_no_longer_keep() {
         use Rank::{Autopilot, Manual, Show};
-        let stay_until_stop = MixRules {
-            manual_end: ManualEnd::UntilStop,
-            other_end: OtherEnd::Stay,
-            ..LATEST
-        };
         // (rank, state, rules, cleared)
         let cases = [
-            (Manual, PlayState::Kept, LATEST, false),
-            (Manual, PlayState::Kept, stay_until_stop, true),
-            (Manual, PlayState::Playing, stay_until_stop, false),
+            (Manual, PlayState::Kept, STAY, true),
+            (Manual, PlayState::Playing, STAY, false),
             (Show, PlayState::Kept, LATEST, true),
-            (Show, PlayState::Kept, stay_until_stop, false),
+            (Show, PlayState::Kept, STAY, false),
+            (Show, PlayState::Playing, LATEST, false),
             (Autopilot, PlayState::Kept, LATEST, true),
+            (Autopilot, PlayState::Kept, STAY, false),
             (Autopilot, PlayState::Playing, LATEST, false),
         ];
         for (rank, state, rules, cleared) in cases {

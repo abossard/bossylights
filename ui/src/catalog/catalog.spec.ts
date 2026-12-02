@@ -163,14 +163,14 @@ for (const [id, drawn] of windowClosed) {
   });
 }
 
-test("the pad: a press latches it, a press on a running pad switches it off and it stays held", async ({ page }) => {
+test("the pad: a press latches it, a press on a running pad switches it off", async ({ page }) => {
   await page.goto("/#/console.pad");
   const pad = frame(page, "alone").getByRole("button");
   await pad.click();
   await expect(pad).toHaveAttribute("data-state", "manual");
   await expect(sent(page, "alone")).toHaveText("StartLook");
   await pad.click();
-  await expect(pad).toHaveAttribute("data-state", "kept");
+  await expect(pad).toHaveAttribute("data-state", "idle");
   await expect(sent(page, "alone")).toHaveText("StopLook");
 });
 

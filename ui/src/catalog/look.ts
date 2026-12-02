@@ -68,7 +68,7 @@ const ON_WORDS = /^(Stop|Done|Testing|Listening|Fold back|Lights up|Cancel|Sent|
 /** States that are the usual look. */
 const USUAL = /^(plain|idle|there|both|free|works|off|left alone|plays|folded|nothing runs|at a value|has a step|something held|one selected|not picked|ready|not started|pad on)$/i;
 
-const PAD: Record<string, string> = { idle: "idle", "running by hand": "manual", running: "manual", flash: "flash", "pad off, still held": "kept", "run by the show": "show", "run by the autopilot": "autopilot" };
+const PAD: Record<string, string> = { idle: "idle", "running by hand": "manual", running: "manual", flash: "flash", "run by the show": "show", "run by the autopilot": "autopilot" };
 const LAMP: Record<string, string> = { running: "mute", "live on": "paper", trouble: "danger", "not connected": "empty" };
 
 /** The reason a row gives for being off, when a state is named after it: "nothing held", "locked". */

@@ -50,7 +50,7 @@ async fn start(socket: &mut Socket, look: u16, rank: &str) -> Value {
 
 fn rules(brightness: &str) -> Value {
     json!({"SetMixRules": {"rules": {
-        "brightness": brightness, "manual_end": "UntilRelease", "other_end": "Reveal",
+        "brightness": brightness, "other_end": "Reveal",
     }}})
 }
 
@@ -293,7 +293,7 @@ async fn a_stopped_show_stays_or_reveals_per_channel_and_a_kept_play_is_released
         accepted(
             s,
             json!({"SetMixRules": {"rules": {
-                "brightness": "Latest", "manual_end": "UntilRelease", "other_end": other_end,
+                "brightness": "Latest", "other_end": other_end,
             }}}),
         )
         .await;
