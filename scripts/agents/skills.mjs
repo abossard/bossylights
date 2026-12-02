@@ -41,12 +41,17 @@ export const skillFindings = ({ name, text, link }) => {
   return found;
 };
 
-// The index is the table of the "## Skills" section. The rest of that section counts as always on.
-const tableOf = (agentsMd) => (INDEX.exec(agentsMd)?.[0] ?? "").split("\n").filter((line) => line.startsWith("|"));
+// The index is the head of the table in the "## Skills" section and its rows with a skill link.
+// Each other line of that section counts as always on.
+const INDEX_HEAD = ["| Skill | Use |", "|---|---|"];
+const SKILL_ROW = /^\| \[([^\]]+)\]\(([^)\s]+)\)/;
+const sectionOf = (agentsMd) => INDEX.exec(agentsMd)?.[0] ?? "";
+const isIndexLine = (line) => INDEX_HEAD.includes(line) || SKILL_ROW.test(line);
 
 export const indexRows = (agentsMd) =>
-  tableOf(agentsMd)
-    .map((line) => [line, /^\| \[([^\]]+)\]\(([^)\s]+)\)/.exec(line)])
+  sectionOf(agentsMd)
+    .split("\n")
+    .map((line) => [line, SKILL_ROW.exec(line)])
     .filter(([, link]) => link)
     .map(([line, [, name, target]]) => ({ name, target, line }));
 
@@ -66,10 +71,9 @@ export const indexFindings = (rows, skills) => {
 };
 
 export const alwaysOnFindings = (agentsMd, limit = ALWAYS_ON_WORDS) => {
-  const table = new Set(tableOf(agentsMd));
-  const section = INDEX.exec(agentsMd)?.[0] ?? "";
-  const rest = section.split("\n").filter((line) => !table.has(line)).join("\n");
-  const count = words(agentsMd.replace(section, rest));
+  const section = sectionOf(agentsMd);
+  const rest = section.split("\n").filter((line) => !isIndexLine(line)).join("\n");
+  const count = words(agentsMd.replace(section, () => rest));
   return count > limit ? [`${AGENTS_MD}: ${count} words without the index table, the limit is ${limit}`] : [];
 };
 

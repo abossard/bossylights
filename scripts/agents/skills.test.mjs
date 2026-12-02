@@ -75,6 +75,12 @@ const alwaysOnCases = [
   ["the index table does not count", agentsMd([row("hand-over", words(200))]), 15, []],
   ["the limit plus 1 word", agentsMd([row("hand-over")], " w"), 15, ["AGENTS.md: 16 words without the index table, the limit is 15"]],
   ["text in the Skills section counts", agentsMd(["w", row("hand-over")]), 15, ["AGENTS.md: 16 words without the index table, the limit is 15"]],
+  ["a table line with no skill link counts", agentsMd(["| w |", row("hand-over")]), 15, [
+    "AGENTS.md: 18 words without the index table, the limit is 15",
+  ]],
+  ["a $ pattern in the section is plain text", agentsMd(["$'", row("hand-over")]), 15, [
+    "AGENTS.md: 16 words without the index table, the limit is 15",
+  ]],
   ["the limit of today: 719", agentsMd([row("hand-over")], ` ${words(704)}`), undefined, []],
   ["the limit of today plus 1 word", agentsMd([row("hand-over")], ` ${words(705)}`), undefined, [
     "AGENTS.md: 720 words without the index table, the limit is 719",
