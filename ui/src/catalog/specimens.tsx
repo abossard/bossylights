@@ -267,6 +267,8 @@ export const SHELVES: Record<Primitive, readonly Shelf[]> = {
         { says: "tabs, one marked", draw: () => <Pick kind="tabs" label="Workspace" options={[...WORDS.slice(0, 2), { name: "In/Out", marked: true }]} /> },
         { says: "segments, small", draw: () => <Pick kind="segments" label="Order" options={named(["HTP", "LTP"])} small /> },
         { says: "segments, off", draw: () => <Pick kind="segments" label="Speed" options={named(["half", "normal", "double"])} off="No song plays" /> },
+        { says: "tabs, one option off", draw: () => <Pick kind="tabs" label="Workspace" options={[...WORDS.slice(0, 2), { name: "In/Out", off: "Engine not connected" }]} /> },
+        { says: "segments, one option off", draw: () => <Pick kind="segments" label="Speed" options={[...named(["half", "normal"]), { name: "double", off: "Only with a tempo" }]} /> },
         { says: "cards, one option off", draw: () => <Pick kind="cards" label="Tempo feed" options={CARDS} /> },
         { says: "list, one option off", draw: () => <Pick kind="list" label="Device" options={[...named(["APC mini", "Launchpad"]), { name: "nanoKONTROL", off: "Not plugged in" }]} /> },
         { says: "list, off", draw: () => <Pick kind="list" label="Style" options={named(["House"])} off="Engine not connected" /> },
