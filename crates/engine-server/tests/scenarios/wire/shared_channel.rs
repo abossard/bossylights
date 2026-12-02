@@ -9,13 +9,13 @@
 
 use crate::wire_common as common;
 
-use common::taken;
+use common::{HANG_GUARD, taken};
 use engine::{Engine, Universes};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use std::{fs, process};
 use tokio::net::{TcpStream, UdpSocket};
 use tokio_tungstenite::tungstenite::Message;
@@ -64,9 +64,9 @@ async fn send(socket: &mut Socket, request: &Value) {
 /// The next message that is not a `Changed`.
 async fn answer(socket: &mut Socket) -> Value {
     loop {
-        let message = tokio::time::timeout(Duration::from_secs(5), socket.next())
+        let message = tokio::time::timeout(HANG_GUARD, socket.next())
             .await
-            .expect("a message within 5 s")
+            .expect("hang: no message came")
             .unwrap()
             .unwrap();
         let reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
@@ -89,7 +89,7 @@ async fn once_read(socket: &mut Socket, patch: &Value) -> Value {
         if reply != json!({"Refused": {"reason": "NoSuchFixture"}}) {
             return reply;
         }
-        assert!(started.elapsed() < Duration::from_secs(10), "no library");
+        assert!(started.elapsed() < HANG_GUARD, "hang: no library"); // guard
         tokio::task::yield_now().await;
     }
 }
@@ -113,17 +113,17 @@ async fn until(udp: &UdpSocket, bytes: [u8; 3]) {
     let started = Instant::now();
     let mut packet = vec![0; 1500];
     loop {
-        let size = tokio::time::timeout(Duration::from_secs(5), udp.recv(&mut packet))
+        let size = tokio::time::timeout(HANG_GUARD, udp.recv(&mut packet))
             .await
-            .expect("a packet within 5 s")
+            .expect("hang: no packet came")
             .unwrap();
         let seen = packet.get(10 + 36..10 + 39).filter(|_| size >= 10 + 39);
         if seen == Some(&bytes[..]) {
             return;
         }
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "from 37: {seen:?}, wanted {bytes:?}"
+            started.elapsed() < HANG_GUARD, // guard
+            "hang: from 37: {seen:?}, wanted {bytes:?}"
         );
     }
 }

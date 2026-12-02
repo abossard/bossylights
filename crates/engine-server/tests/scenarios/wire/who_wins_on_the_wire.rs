@@ -10,12 +10,12 @@
 
 use crate::wire_common as common;
 
-use common::{Heard, Socket, answer, command, connect, open, send};
+use common::{HANG_GUARD, Heard, Socket, answer, command, connect, open, send};
 use engine::{Engine, Universes};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 const BLUE: [u8; 3] = [0, 0, 255];
 const GREEN: [u8; 3] = [0, 255, 0];
@@ -35,8 +35,8 @@ async fn until_dmx(heard: &Heard, one: [u8; 3], two: [u8; 3]) {
             return;
         }
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "1 to 6: {dmx:?}, wanted {one:?} {two:?}"
+            started.elapsed() < HANG_GUARD, // guard
+            "hang: 1 to 6: {dmx:?}, wanted {one:?} {two:?}"
         );
         tokio::task::yield_now().await;
     }
@@ -51,8 +51,8 @@ async fn until_dimmer(heard: &Heard, byte: u8) {
             return;
         }
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "7: {dimmer:?}, wanted {byte}"
+            started.elapsed() < HANG_GUARD, // guard
+            "hang: 7: {dimmer:?}, wanted {byte}"
         );
         tokio::task::yield_now().await;
     }
@@ -66,7 +66,7 @@ async fn once_read(socket: &mut Socket, sent: &Value) -> Value {
         if reply != json!({"Refused": {"reason": "NoSuchFixture"}}) {
             return reply;
         }
-        assert!(started.elapsed() < Duration::from_secs(10), "no library");
+        assert!(started.elapsed() < HANG_GUARD, "hang: no library"); // guard
         tokio::task::yield_now().await;
     }
 }
@@ -84,8 +84,8 @@ async fn until_picture(socket: &mut Socket, pointer: &str, wanted: &Value) {
             return;
         }
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "{pointer}: {seen:?}, wanted {wanted}"
+            started.elapsed() < HANG_GUARD, // guard
+            "hang: {pointer}: {seen:?}, wanted {wanted}"
         );
     }
 }

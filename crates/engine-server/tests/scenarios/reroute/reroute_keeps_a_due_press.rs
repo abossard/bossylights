@@ -1,6 +1,7 @@
 //! A pending reroute must preserve a due press on the old DDP run.
 
 use crate::output_stream as stream;
+use crate::wire_common::HANG_GUARD;
 
 use engine::{
     Begun, ChannelNumbers, Color, Command, Device, Engine, Event, Outcome, OutputNumber, Rate,
@@ -9,8 +10,6 @@ use engine::{
 use std::net::UdpSocket;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
-
-const GUARD: Duration = Duration::from_secs(10);
 
 struct HoldFirstWrite {
     ddp: Box<dyn Device>,
@@ -21,7 +20,7 @@ impl Device for HoldFirstWrite {
     fn take(&mut self, bytes: &[u8]) -> Outcome {
         if let Some((entered, release)) = self.gate.take() {
             entered.send(()).unwrap();
-            let _ = release.recv_timeout(GUARD);
+            let _ = release.recv_timeout(Duration::from_secs(10)); // #415 slice 2
         }
         self.ddp.take(bytes)
     }
@@ -29,7 +28,7 @@ impl Device for HoldFirstWrite {
 
 fn first_slot(socket: &UdpSocket) -> u8 {
     let mut packet = [0; 1536];
-    assert_eq!(socket.recv(&mut packet).unwrap(), 520);
+    assert_eq!(socket.recv(&mut packet).expect("hang: no packet came"), 520);
     packet[10]
 }
 
@@ -69,7 +68,9 @@ fn a_single_due_press_queued_before_reroute_reaches_the_old_run() {
     sender.send(hold(2, 91)).unwrap();
     sender.send(set(1)).unwrap();
     let at = wakes.wake().unwrap();
-    writing.recv_timeout(GUARD).unwrap();
+    writing
+        .recv_timeout(HANG_GUARD)
+        .expect("hang: no write began");
 
     let Begun::Opening(opening) = sender.begin(set(2), &[]).unwrap() else {
         panic!("the new run needs a lane");

@@ -8,7 +8,7 @@
 
 use crate::wire_common as common;
 
-use common::{Heard, Socket, command, connect, open};
+use common::{HANG_GUARD, Heard, Socket, command, connect, open};
 use engine::{Engine, Event, Outcome, Universes, Wakes};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -69,7 +69,7 @@ async fn patched(heard: &Heard, stop: &Arc<AtomicBool>, fixture: [&str; 3]) -> (
             assert_eq!(reply, json!({"Patched": {"fixture": 1}}), "{model}");
             return (socket, wakes);
         }
-        assert!(started.elapsed() < Duration::from_secs(10), "no library");
+        assert!(started.elapsed() < HANG_GUARD, "hang: no library"); // guard
         tokio::task::yield_now().await;
     }
 }
@@ -122,8 +122,8 @@ impl Handed {
         let started = Instant::now();
         while self.came.len() != handed || heard.lock().unwrap().len() + self.dropped < handed {
             assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "frames handed over but not heard"
+                started.elapsed() < HANG_GUARD, // guard
+                "hang: frames handed over but not heard"
             );
             tokio::task::yield_now().await;
             // wake_at never goes back: this collects outcomes at the last wake's time.
@@ -187,8 +187,8 @@ async fn until_dmx(heard: &Heard, bytes: &[Bytes]) -> usize {
                 return frames.len() - 1;
             }
             assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "wanted {bytes:?}, last frame {:?}",
+                started.elapsed() < HANG_GUARD, // guard
+                "hang: wanted {bytes:?}, last frame {:?}",
                 frames.last().map(|f| &f[..14])
             );
         }

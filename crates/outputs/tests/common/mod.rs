@@ -23,8 +23,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 /// The longest a test waits for something that should come: a read of the test's end,
-/// a port the finder should open. A hang guard: no test waits it out, then asserts.
-pub const NEVER: Duration = Duration::from_secs(10);
+/// a port the finder should open. A hang guard: no test waits it out, then asserts. A
+/// passing test never comes near it, so no verdict depends on load (`docs/coding.md`).
+pub const HANG_GUARD: Duration = Duration::from_secs(60);
 
 /// The test's side of a fake adapter.
 pub struct Fake {
@@ -81,8 +82,8 @@ impl Fake {
     /// The test's end of the next port the finder opens, once it did.
     pub fn next_end(&mut self) -> TTYPort {
         self.ends
-            .recv_timeout(NEVER)
-            .expect("the finder opened no port") // guard
+            .recv_timeout(HANG_GUARD)
+            .expect("hang: the finder opened no port") // guard
     }
 
     /// The test's end of a port the finder opened, if it opened one not handed out yet.
@@ -96,7 +97,10 @@ impl Fake {
 pub fn until_answered(device: &DmxUsbPro) {
     let started = Instant::now();
     while device.reading().settings().is_none() {
-        assert!(started.elapsed() < NEVER, "the widget never answered"); // guard
+        assert!(
+            started.elapsed() < HANG_GUARD,
+            "hang: the widget never answered"
+        ); // guard
         thread::yield_now();
     }
 }
@@ -112,9 +116,9 @@ pub fn answer_ask(end: &mut TTYPort) {
     }
 }
 
-/// The test's end of a pseudo terminal: a read waits at most [`NEVER`].
+/// The test's end of a pseudo terminal: a read waits at most [`HANG_GUARD`].
 pub fn end(mut ours: TTYPort) -> io::Result<TTYPort> {
-    ours.set_timeout(NEVER)?;
+    ours.set_timeout(HANG_GUARD)?;
     Ok(ours)
 }
 
@@ -127,11 +131,11 @@ pub fn read_message(end: &mut TTYPort) -> [u8; MESSAGE] {
     let mut message = [0; MESSAGE];
     let (head, rest) = message.split_at_mut(ASKED.len());
     loop {
-        end.read_exact(head).expect("a whole message");
+        end.read_exact(head).expect("hang: no whole message came");
         if *head != ASKED {
             break;
         }
     }
-    end.read_exact(rest).expect("a whole message");
+    end.read_exact(rest).expect("hang: no whole message came");
     message
 }

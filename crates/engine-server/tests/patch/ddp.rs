@@ -1,11 +1,10 @@
 //! A fresh engine, a patched fixture and the DDP universe sent by its output.
 
-use super::common::{Socket, command, connect, serve, taken};
+use super::common::{HANG_GUARD, Socket, command, connect, serve, taken};
 use super::patch_once_read;
 use engine::{Engine, Universes};
 use serde_json::{Value, json};
 use std::path::Path;
-use std::time::Duration;
 use tokio::net::UdpSocket;
 
 const MARKER: usize = 500;
@@ -64,7 +63,7 @@ impl Desk {
     pub(super) async fn expect(&mut self, bytes: &[u8]) {
         self.marker += 1;
         self.send(raw(MARKER, self.marker)).await;
-        tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::time::timeout(HANG_GUARD, async {
             let mut packet = [0; 1500];
             loop {
                 let size = self.udp.recv(&mut packet).await.unwrap();
@@ -85,6 +84,6 @@ impl Desk {
             }
         })
         .await
-        .expect("a complete DDP frame with the new marker");
+        .expect("hang: a complete DDP frame with the new marker");
     }
 }

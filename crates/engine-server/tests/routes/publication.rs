@@ -16,21 +16,21 @@ async fn one_picture_has_one_run_for_an_output_during_a_paused_restart() {
             first_open = false;
         } else {
             entered.send(()).unwrap();
-            gate.recv_timeout(Duration::from_secs(20)).unwrap();
+            gate.recv_timeout(HANG_GUARD).expect("hang: the test did not open the gate");
         }
         outputs::open(kind)
     });
     let (engine, sender, wakes) = Engine::start_stepped(Universes::new(2).unwrap(), open).unwrap();
     engine.stall_reclamation(true);
     let address = common::serve(engine, sender, None).await;
-    let (mut writer, mut reader) = tokio::time::timeout(Duration::from_secs(10), async {
+    let (mut writer, mut reader) = tokio::time::timeout(HANG_GUARD, async {
         (
             common::connect(address).await,
             common::connect(address).await,
         )
     })
     .await
-    .expect("the server starts and accepts both connections");
+    .expect("hang: the server starts and accepts both connections");
     wakes.hold().unwrap();
     let set = |count| {
         json!({"SetOutput": {
@@ -41,7 +41,8 @@ async fn one_picture_has_one_run_for_an_output_during_a_paused_restart() {
     let before = picture_after(&mut reader, &wakes).await;
     common::send(&mut writer, &json!({"Send": {"command": set(2)}})).await;
     // Reclamation is paused, so the restart falls back to an open, gated by this test.
-    tokio::task::block_in_place(|| reopening.recv_timeout(Duration::from_secs(10))).unwrap();
+    tokio::task::block_in_place(|| reopening.recv_timeout(HANG_GUARD))
+        .expect("hang: no reopen came");
     let pending = picture_after(&mut reader, &wakes).await;
     release.send(()).unwrap();
     assert_eq!(common::answer(&mut writer).await, "Accepted");
@@ -67,7 +68,9 @@ impl engine::Device for HoldFirstFrame {
     fn take(&mut self, frame: &[u8]) -> Outcome {
         if let Some((entered, release)) = self.gate.take() {
             entered.send(()).unwrap();
-            release.recv_timeout(Duration::from_secs(10)).unwrap();
+            release
+                .recv_timeout(HANG_GUARD)
+                .expect("hang: the test did not release the first frame");
         }
         self.ddp.take(frame)
     }
@@ -76,8 +79,7 @@ impl engine::Device for HoldFirstFrame {
 #[test]
 fn an_accepted_reroute_sends_only_the_newest_queued_old_frame_first() {
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
-    let timeout = Duration::from_secs(10);
-    socket.set_read_timeout(Some(timeout)).unwrap();
+    socket.set_read_timeout(Some(HANG_GUARD)).unwrap();
     let SocketAddr::V4(address) = socket.local_addr().unwrap() else {
         unreachable!("bound to IPv4 loopback");
     };
@@ -116,7 +118,7 @@ fn an_accepted_reroute_sends_only_the_newest_queued_old_frame_first() {
     };
     let read = || {
         let mut packet = [0; 1500];
-        assert_eq!(socket.recv(&mut packet).unwrap(), 520);
+        assert_eq!(socket.recv(&mut packet).expect("hang: no packet came"), 520);
         packet[10]
     };
     sender.send(hold(1, 11)).unwrap();
@@ -124,7 +126,7 @@ fn an_accepted_reroute_sends_only_the_newest_queued_old_frame_first() {
     sender.send(set(1)).unwrap();
     let mut at = wakes.wake().unwrap();
     let first = at;
-    taking.recv_timeout(timeout).unwrap();
+    taking.recv_timeout(HANG_GUARD).expect("hang: the adapter took no frame");
     // Occupy both remaining lane boxes while the first send is in progress.
     let period = Rate::Sixty.period();
     for marker in [22, 33] {
@@ -183,7 +185,7 @@ fn an_accepted_reroute_sends_only_the_newest_queued_old_frame_first() {
 fn a_319_byte_route_cannot_be_attached_to_rgbw() {
     let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     socket
-        .set_read_timeout(Some(Duration::from_secs(3)))
+        .set_read_timeout(Some(HANG_GUARD))
         .unwrap();
     let kind = OutputKind::Ddp {
         address: SocketAddrV4::new(Ipv4Addr::LOCALHOST, socket.local_addr().unwrap().port()),
