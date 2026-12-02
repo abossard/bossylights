@@ -34,6 +34,9 @@ const DRAG: Use = {
   shows: { idle: "", armed: "", dragging: "dragged" },
 };
 
+/** Every fader (#435): the kit plays its machine. The frame hears only the value it sets, no gesture of the machine. */
+const FADER: Use = { machine: "fader", on: {} };
+
 const adding = (at: string, on: Use["on"], shows?: Record<string, string>): Use => ({ machine: "addLights", on, at, ...(shows ? { shows } : {}) });
 
 export const USES: Record<string, Use> = {
@@ -78,4 +81,18 @@ export const USES: Record<string, Use> = {
   "patch.add.nothing-flashed": adding("flash", { press: ["no"] }),
   "patch.add.back": adding("mode", { press: ["back"] }),
   "patch.add.start-over": adding("mode", { press: ["startOver"] }),
+  "console.fader": FADER,
+  "looks.step.dimmer": FADER,
+  "looks.step.spin": FADER,
+  "looks.step.dimmer.part": FADER,
+  "looks.step.prism.speed": FADER,
+  "looks.step.focus": FADER,
+  "looks.step.zoom": FADER,
+  "looks.step.strobe": FADER,
+  "looks.step.channel": FADER,
+  "looks.seq.spread": FADER,
+  "looks.seq.transition": FADER,
+  "looks.autopilot.wild": FADER,
+  "dmx.channel.fader": FADER,
+  "how.master": FADER,
 };

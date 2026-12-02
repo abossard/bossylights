@@ -189,12 +189,12 @@ export const liveChoice = (does: string): Gestures => ({
 
 /** A value from 0 to 100 on a track. */
 export const fader = (what: string): Gestures => ({
-  press: `A press on the track jumps ${what} to that place`,
-  hold: "Nothing more",
-  "double press": "Two jumps to the same place",
-  drag: `${what} follows the finger, also when it leaves the track`,
+  press: "Nothing: a tap does not move it",
+  hold: "Nothing",
+  "double press": "Nothing: a tap does not move it",
+  drag: `${what} moves by the distance, from where it was, also when the finger leaves the track. With the focus on it, the wheel or a two-finger scroll moves it one step per notch`,
   keyboard: "Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends",
-  touch: "As a drag. The track is 44 px wide",
+  touch: "As a drag. The page does not scroll under it. The track is 44 px wide",
 });
 
 /** A line of text. */
@@ -387,7 +387,8 @@ export function control(row: Row): Control {
     undo: row.undo ?? UNDO[row.kind],
     learn,
     first: row.first ?? keep("It says what it is and what a press does"),
-    ...(row.machine ? { machine: row.machine } : {}),
+    // One behaviour for every fader (#435): its machine comes with the primitive.
+    ...(row.machine ? { machine: row.machine } : row.kit.startsWith("Fader.") ? { machine: "fader" as const } : {}),
     states: row.states ?? [],
   };
 }

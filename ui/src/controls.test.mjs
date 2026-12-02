@@ -158,6 +158,18 @@ for (const [machine, from, ...cells] of padTableCases) {
   }
 }
 
+// #435 the fader: every cell of its table
+const faderEvents = ["down", "move", "up", "cancel", "wheelFocused", "wheelElsewhere", "key"];
+const faderRows = [
+  ["idle", "dragging", "idle", "idle", "idle", "idle", "idle", "idle"],
+  ["dragging", "dragging", "dragging", "idle", "idle", "dragging", "dragging", "dragging"],
+];
+for (const [from, ...cells] of faderRows) {
+  for (const [index, event] of faderEvents.entries()) {
+    test(`fader from ${from} on ${event}`, () => assert.equal(MACHINES.fader.table[from][event].to, cells[index]));
+  }
+}
+
 const padEvents = [["down", false], ["down", true], ["upShort", false], ["upLong", true], ["cancel", true]];
 const padRows = [
   ["idle", ["starting", "StartLook"], ["stopping"], ["idle"], ["idle"], ["idle"]],

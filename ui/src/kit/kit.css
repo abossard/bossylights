@@ -194,11 +194,14 @@
 /* ---- Fader */
 .k-fader { display: inline-flex; flex-direction: column; align-items: center; gap: var(--sp-1); min-width: 64px; }
 .k-fader-track { position: relative; width: var(--target); height: 168px; background: var(--s1); border: var(--rule) solid var(--edge); touch-action: none; cursor: ns-resize; }
-.k-fader-fill { position: absolute; left: 0; right: 0; bottom: 0; background: var(--s2); }
-.k-fader-thumb { position: absolute; left: -2px; right: -2px; height: 14px; margin-bottom: -7px; background: var(--paper); border: var(--rule) solid var(--ink); }
+/* --at: 0 to 1. The thumb travels the track less its own 14 px, so it stays inside at both ends (#435) */
+.k-fader-fill { position: absolute; left: 0; right: 0; bottom: 0; height: calc((100% - 14px) * var(--at) + 7px); background: var(--s2); }
+.k-fader-thumb { position: absolute; left: 0; right: 0; bottom: calc((100% - 14px) * var(--at)); box-sizing: border-box; height: 14px; background: var(--paper); border: var(--rule) solid var(--ink); }
 .k-fader-label { font-size: var(--text-sm); font-weight: 700; }
 .k-fader.is-off .k-fader-track { border-style: dashed; cursor: default; }
 .k-fader.is-off .k-fader-thumb { background: var(--mute); }
+/* a hand holds it: pink, as the crosshair of XY */
+.k-fader.is-held .k-fader-thumb { background: var(--layer-manual); }
 
 
 /* ---- XY pad */

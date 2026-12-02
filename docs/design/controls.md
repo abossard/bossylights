@@ -9,7 +9,7 @@ flowchart LR
   I --> R["228 controls<br/>one row each"]
   I --> N["37 not controls<br/>each with a reason"]
   R --> C["105 commands"]
-  R --> S["9 state machines"]
+  R --> S["10 state machines"]
   R --> F["Function first<br/>181 keep, 40 change, 7 remove"]
 ```
 
@@ -308,7 +308,7 @@ The union of what the controls send: the first list of engine commands. A propos
 | `SetOsc` | Listen for commands over OSC, or not, and on which port | on, port |  | `inout.osc.on` `inout.osc.port` |
 | `Stop` | The engine ends in an orderly way: it answers, closes every connection and sends no more frames. A request of the API (#107) |  | `Stop` | `menubar.stop-engine` |
 
-## State machines: 9
+## State machines: 10
 
 A machine is drawn where what a press does depends on what happened before. A choice among a few values, and a row that shows what kind of thing it lists, are not machines.
 Arrows are the pairs that change the state or send a command. The table under each diagram holds every pair.
@@ -748,6 +748,54 @@ stateDiagram-v2
 | idle | to armed | stays | stays | stays |
 | armed | stays | to dragging | to idle | to idle |
 | dragging | stays | stays | to idle | to idle |
+
+</details>
+
+### Fader
+
+Used by: `console.fader`, `looks.step.dimmer`, `looks.step.spin`, `looks.step.dimmer.part`, `looks.step.prism.speed`, `looks.step.focus`, `looks.step.zoom`, `looks.step.strobe`, `looks.step.channel`, `looks.seq.spread`, `looks.seq.transition`, `looks.autopilot.wild`, `dmx.channel.fader`, `how.master`
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  [*] --> idle
+  idle --> dragging: down
+  dragging --> idle: up, cancel
+```
+
+| State | On screen |
+| --- | --- |
+| idle | It shows the value the engine reports |
+| dragging | Finger down: the thumb follows the finger's distance |
+
+| Event | Caused by |
+| --- | --- |
+| down | finger or mouse goes down on the track |
+| move | it moves |
+| up | it comes up |
+| cancel | the pointer is lost, or the fader is switched off |
+| wheelFocused | a wheel or two-finger scroll over it, with the focus on it |
+| wheelElsewhere | a wheel or two-finger scroll over it, the focus elsewhere |
+| key | an arrow, Page up or down, Home or End |
+
+| From | Event | To | Note |
+| --- | --- | --- | --- |
+| idle | down | dragging | the value and the place are kept. Nothing changes |
+| idle | wheelFocused | idle | the distance adds up: each 100 px is one step, sent. The page does not scroll |
+| idle | wheelElsewhere | idle | nothing changes: the page scrolls |
+| idle | key | idle | the key's step, sent |
+| dragging | move | dragging | the value at down plus the distance, sent when it changes |
+| dragging | up | idle | it stays. A tap that did not move sent nothing |
+| dragging | cancel | idle | it stays at the last value sent: no jump on live lights |
+| dragging | wheelFocused | dragging | the finger has it: ignored |
+| dragging | key | dragging | the finger has it: ignored |
+
+<details><summary>Every pair of state and event</summary>
+
+| State | down | move | up | cancel | wheelFocused | wheelElsewhere | key |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| idle | to dragging | stays | stays | stays | stays | stays | stays |
+| dragging | stays | stays | to idle | to idle | stays | stays | stays |
 
 </details>
 
@@ -1326,7 +1374,7 @@ stateDiagram-v2
 | Edit surface | Starts editing. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Done editing | Ends editing. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Look pad | Starts its look by hand, on the way down. On a running pad: switches it off, and what it touched stays held until Release | At 350 ms or longer a new flash ends. A running pad stops with its usual hold rule. A cancelled press ends only a new flash | Two presses: on, then off and still held | Nothing. Sliding off does not take it back: lifting anywhere ends the press | Tab to it, Enter is a short press. There is no flash from the keyboard | As a press. Several pads at once work. 44 px or more |
-| Fader | A press on the track jumps the level to that place | Nothing more | Two jumps to the same place | the level follows the finger, also when it leaves the track | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The track is 44 px wide |
+| Fader | Nothing: a tap does not move it | Nothing | Nothing: a tap does not move it | the level moves by the distance, from where it was, also when the finger leaves the track. With the focus on it, the wheel or a two-finger scroll moves it one step per notch | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The page does not scroll under it. The track is 44 px wide |
 | Movers position | A press jumps the movers to that point | Nothing more | Two jumps to the same point | The movers follow the finger, also when it leaves the pad | Arrows move by 1, with Shift by 10 | As a drag. One finger |
 | Go | Steps forward. Fires on the way down | Nothing more: it fired on the way down | Two presses | Nothing. Sliding off does not take it back | Tab to it, then Enter or Space | As a press. 44 px or more |
 | Back | Steps back. Fires on the way down | Nothing more: it fired on the way down | Two presses | Nothing. Sliding off does not take it back | Tab to it, then Enter or Space | As a press. 44 px or more |
@@ -1848,19 +1896,19 @@ stateDiagram-v2
 | Add a colour | Adds that colour. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Step position | A press jumps the position to that point | Nothing more | Two jumps to the same point | The position follows the finger. One step in Undo per drag | Arrows move by 1, with Shift by 10 | As a drag. One finger |
 | Gobo | Picks that gobo. Fires on the way up | Nothing more | As one press: the choice is already made | Nothing. Sliding to another option picks nothing | Tab to the group, arrows move and pick | As a press. 44 px |
-| Step dimmer | A press on the track jumps the dimmer to that place | Nothing more | Two jumps to the same place | the dimmer follows the finger, also when it leaves the track | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The track is 44 px wide |
-| Step spin | A press on the track jumps the spin to that place | Nothing more | Two jumps to the same place | the spin follows the finger, also when it leaves the track | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The track is 44 px wide |
-| Dimmer of a part | A press on the track jumps that part's dimmer to that place | Nothing more | Two jumps to the same place | that part's dimmer follows the finger, also when it leaves the track | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The track is 44 px wide |
+| Step dimmer | Nothing: a tap does not move it | Nothing | Nothing: a tap does not move it | the dimmer moves by the distance, from where it was, also when the finger leaves the track. With the focus on it, the wheel or a two-finger scroll moves it one step per notch | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The page does not scroll under it. The track is 44 px wide |
+| Step spin | Nothing: a tap does not move it | Nothing | Nothing: a tap does not move it | the spin moves by the distance, from where it was, also when the finger leaves the track. With the focus on it, the wheel or a two-finger scroll moves it one step per notch | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The page does not scroll under it. The track is 44 px wide |
+| Dimmer of a part | Nothing: a tap does not move it | Nothing | Nothing: a tap does not move it | that part's dimmer moves by the distance, from where it was, also when the finger leaves the track. With the focus on it, the wheel or a two-finger scroll moves it one step per notch | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The page does not scroll under it. The track is 44 px wide |
 | Colour wheel slot | Picks that slot. Fires on the way up | Nothing more | As one press: the choice is already made | Nothing. Sliding to another option picks nothing | Tab to the group, arrows move and pick | As a press. 44 px |
 | Shake | The gobo shakes. Pressed again: it stands still. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Spin direction | Turns that way, or stops. Fires on the way up | Nothing more | As one press: the choice is already made | Nothing. Sliding to another option picks nothing | Tab to the group, arrows move and pick | As a press. 44 px |
 | Prism | Puts the prism that way. Fires on the way up | Nothing more | As one press: the choice is already made | Nothing. Sliding to another option picks nothing | Tab to the group, arrows move and pick | As a press. 44 px |
-| Prism speed | A press on the track jumps the prism speed to that place | Nothing more | Two jumps to the same place | the prism speed follows the finger, also when it leaves the track | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The track is 44 px wide |
-| Focus | A press on the track jumps the focus to that place | Nothing more | Two jumps to the same place | the focus follows the finger, also when it leaves the track | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The track is 44 px wide |
-| Zoom | A press on the track jumps the zoom to that place | Nothing more | Two jumps to the same place | the zoom follows the finger, also when it leaves the track | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The track is 44 px wide |
+| Prism speed | Nothing: a tap does not move it | Nothing | Nothing: a tap does not move it | the prism speed moves by the distance, from where it was, also when the finger leaves the track. With the focus on it, the wheel or a two-finger scroll moves it one step per notch | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The page does not scroll under it. The track is 44 px wide |
+| Focus | Nothing: a tap does not move it | Nothing | Nothing: a tap does not move it | the focus moves by the distance, from where it was, also when the finger leaves the track. With the focus on it, the wheel or a two-finger scroll moves it one step per notch | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The page does not scroll under it. The track is 44 px wide |
+| Zoom | Nothing: a tap does not move it | Nothing | Nothing: a tap does not move it | the zoom moves by the distance, from where it was, also when the finger leaves the track. With the focus on it, the wheel or a two-finger scroll moves it one step per notch | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The page does not scroll under it. The track is 44 px wide |
 | Shutter | The shutter is open, or flashes. Fires on the way up | Nothing more | As one press: the choice is already made | Nothing. Sliding to another option picks nothing | Tab to the group, arrows move and pick | As a press. 44 px |
-| Strobe speed | A press on the track jumps the strobe speed to that place | Nothing more | Two jumps to the same place | the strobe speed follows the finger, also when it leaves the track | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The track is 44 px wide |
-| Channel of its own | A press on the track jumps the channel to that place | Nothing more | Two jumps to the same place | the channel follows the finger, also when it leaves the track | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The track is 44 px wide |
+| Strobe speed | Nothing: a tap does not move it | Nothing | Nothing: a tap does not move it | the strobe speed moves by the distance, from where it was, also when the finger leaves the track. With the focus on it, the wheel or a two-finger scroll moves it one step per notch | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The page does not scroll under it. The track is 44 px wide |
+| Channel of its own | Nothing: a tap does not move it | Nothing | Nothing: a tap does not move it | the channel moves by the distance, from where it was, also when the finger leaves the track. With the focus on it, the wheel or a two-finger scroll moves it one step per notch | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The page does not scroll under it. The track is 44 px wide |
 | Macro | Opens the list. A press on an entry: the light runs that | Nothing more | Opens and closes the list | Nothing | Tab to it, arrows change the choice, Enter opens the list | Opens the system's picker. 44 px high |
 | Sequence item | Selects that item. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Open an item | Opens that look. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
@@ -1869,8 +1917,8 @@ stateDiagram-v2
 | Item width | Changes the width by a quarter beat. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Item speed | Sets that speed. Fires on the way up | Nothing more | As one press: the choice is already made | Nothing. Sliding to another option picks nothing | Tab to the group, arrows move and pick | As a press. 44 px |
 | Loop or once | Sets loop or once. Fires on the way up | Nothing more | As one press: the choice is already made | Nothing. Sliding to another option picks nothing | Tab to the group, arrows move and pick | As a press. 44 px |
-| Spread | A press on the track jumps the spread to that place | Nothing more | Two jumps to the same place | the spread follows the finger, also when it leaves the track | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The track is 44 px wide |
-| Transition | A press on the track jumps the transition to that place | Nothing more | Two jumps to the same place | the transition follows the finger, also when it leaves the track | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The track is 44 px wide |
+| Spread | Nothing: a tap does not move it | Nothing | Nothing: a tap does not move it | the spread moves by the distance, from where it was, also when the finger leaves the track. With the focus on it, the wheel or a two-finger scroll moves it one step per notch | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The page does not scroll under it. The track is 44 px wide |
+| Transition | Nothing: a tap does not move it | Nothing | Nothing: a tap does not move it | the transition moves by the distance, from where it was, also when the finger leaves the track. With the focus on it, the wheel or a two-finger scroll moves it one step per notch | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The page does not scroll under it. The track is 44 px wide |
 | Pattern shape | Picks that shape. Fires on the way up | Nothing more | As one press: the choice is already made | Nothing. Sliding to another option picks nothing | Tab to the group, arrows move and pick | As a press. 44 px |
 | Pattern measure | Halves or doubles the measure. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Colours from | Opens the list. A press on an entry: the pattern takes the colours of that step | Nothing more | Opens and closes the list | Nothing | Tab to it, arrows change the choice, Enter opens the list | Opens the system's picker. 44 px high |
@@ -1886,7 +1934,7 @@ stateDiagram-v2
 | Remove rule | Removes the rule. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Add a rule | Adds a rule. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Lights it may use | The autopilot leaves that group alone. Pressed again: it may use it again. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
-| How wild | A press on the track jumps the wildness to that place | Nothing more | Two jumps to the same place | the wildness follows the finger, also when it leaves the track | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The track is 44 px wide |
+| How wild | Nothing: a tap does not move it | Nothing | Nothing: a tap does not move it | the wildness moves by the distance, from where it was, also when the finger leaves the track. With the focus on it, the wheel or a two-finger scroll moves it one step per notch | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The page does not scroll under it. The track is 44 px wide |
 | Never dark | Opens the list. A press on an entry: that look plays when nothing else does | Nothing more | Opens and closes the list | Nothing | Tab to it, arrows change the choice, Enter opens the list | Opens the system's picker. 44 px high |
 | New look | Makes a new look of that kind. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Name of the look | Puts the cursor in the field | Selects a word, as the system does | Selects a word | Selects text | Type the name. Enter saves, Escape puts the old text back | Opens the on-screen keyboard. 44 px high |
@@ -2374,7 +2422,7 @@ stateDiagram-v2
 | Patched only | Hides unpatched channels. Pressed again: all 512 show. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Changing | Shows only changing channels. Pressed again: all show. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Channel cell | Selects the channel. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
-| Channel fader | A press on the track jumps the channel to that place | Nothing more | Two jumps to the same place | the channel follows the finger, also when it leaves the track | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The track is 44 px wide |
+| Channel fader | Nothing: a tap does not move it | Nothing | Nothing: a tap does not move it | the channel moves by the distance, from where it was, also when the finger leaves the track. With the focus on it, the wheel or a two-finger scroll moves it one step per notch | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The page does not scroll under it. The track is 44 px wide |
 | Zero | Sets the channel to 0. Fires on the way down | Nothing more: it fired on the way down | Two presses | Nothing. Sliding off does not take it back | Tab to it, then Enter or Space | As a press. 44 px or more |
 | Full | Sets the channel to 255. Fires on the way down | Nothing more: it fired on the way down | Two presses | Nothing. Sliding off does not take it back | Tab to it, then Enter or Space | As a press. 44 px or more |
 | Release the channel | Releases the channel. Fires on the way down | Nothing more: it fired on the way down | Two presses | Nothing. Sliding off does not take it back | Tab to it, then Enter or Space | As a press. 44 px or more |
@@ -2622,7 +2670,7 @@ stateDiagram-v2
 | Control | Press | Hold | Double press | Drag | Keyboard | Touch |
 | --- | --- | --- | --- | --- | --- | --- |
 | Pad to try | Starts the look in the explainer, on the way down, as a real pad does. On a running pad: it stops | At 350 ms or longer, lifting ends the look. Cancelling ends only a new flash | Two presses: on, then off | Nothing. Lifting anywhere ends the press | Tab to it, Enter is a short press | As a press. 44 px or more |
-| Master to try | A press on the track jumps the explainer's master to that place | Nothing more | Two jumps to the same place | the explainer's master follows the finger, also when it leaves the track | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The track is 44 px wide |
+| Master to try | Nothing: a tap does not move it | Nothing | Nothing: a tap does not move it | the explainer's master moves by the distance, from where it was, also when the finger leaves the track. With the focus on it, the wheel or a two-finger scroll moves it one step per notch | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The page does not scroll under it. The track is 44 px wide |
 | Record | Starts writing presses down. Pressed again: it stops. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Replay on Show | Replays what was written. Pressed again: the replay stops. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Release | Releases in the explainer. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |

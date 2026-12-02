@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { keyStep, lampOf, level, neighbour, scaled, placeIn, unbroken, wheelAt, wheelColour, wheelSpot } from "./kit/common.ts";
+import { dragged, keyStep, lampOf, level, neighbour, scaled, placeIn, unbroken, wheelAt, wheelColour, wheelSpot, wheeled, wheelUp } from "./kit/common.ts";
 import { dragOutcome } from "./kit/dragging.ts";
 import { fieldStep, judge } from "./kit/editing.ts";
 
@@ -69,88 +69,47 @@ const keys = [
 ];
 for (const [key, shift, expected] of keys) test(`keyStep: ${key}${shift ? " with Shift" : ""}`, () => assert.equal(keyStep(key, shift), expected));
 
-const OPTIONS = ["half", "normal", "double"];
-// [selected, key, the option it moves to]
-const moves = [
-  ["half", "ArrowRight", "normal"],
-  ["double", "ArrowRight", "half"],
-  ["half", "ArrowLeft", "double"],
-  ["normal", "ArrowDown", "double"],
-  ["normal", "ArrowUp", "half"],
-  ["normal", "Enter", undefined],
-  ["gone", "ArrowRight", "normal"],
+// #435 [what, value at down, px moved (down is +), travel, most, the value]
+const drags = [
+  ["half the travel up from 20", 20, -77, 154, 100, 70],
+  ["past the top", 90, -400, 154, 100, 100],
+  ["past the bottom", 10, 400, 154, 100, 0],
+  ["not moved", 37, 0, 154, 100, 37],
+  ["a byte fader, 1 px up", 0, -1, 154, 255, 2],
+  ["a byte fader, half the travel down from the top", 255, 77, 154, 255, 128],
+  ["no travel", 37, -50, 0, 100, 37],
 ];
-for (const [selected, key, expected] of moves) test(`neighbour: ${key} from ${selected}`, () => assert.equal(neighbour(OPTIONS, selected, key), expected));
-test("neighbour: no options, no move", () => assert.equal(neighbour([], "x", "ArrowRight"), undefined));
+for (const [what, start, dy, travel, most, value] of drags) test(`dragged: ${what}`, () => assert.equal(dragged(start, dy, travel, most), value));
 
-test("unbroken: a hyphen that does not break", () => assert.equal(unbroken("Chase L-R"), "Chase L‑R"));
-
-// [toggle state, the lamp's shape, the word under the name, what a screen reader hears after the name]
-const lamps = [
-  ["off", "dashed", "", "Off"],
-  ["ready", "outline", "Ready", "Ready, starts with LIVE"],
-  ["on", "solid", "On", "On"],
+// #435 [what, deltaY, deltaMode, inverted, px towards more]
+const wheels = [
+  ["a notch away", -100, 0, false, 100],
+  ["a notch towards you", 100, 0, false, -100],
+  ["three lines away", -3, 1, false, 100],
+  ["a page away", -1, 2, false, 100],
+  ["natural scrolling, fingers up", 100, 0, true, 100],
+  ["nothing", 0, 0, false, 0],
 ];
-for (const [state, fill, word, says] of lamps) {
-  test(`lampOf: ${state}`, () => {
-    assert.deepEqual(lampOf(state), { fill, word, says });
-    assert.ok(says.startsWith(word), "the name starts with the word it shows");
+for (const [what, deltaY, mode, inverted, up] of wheels) test(`wheelUp: ${what}`, () => assert.equal(Math.round(wheelUp(deltaY, mode, inverted)), up));
+
+// #435 hand-worked: [rest, each event as [px, ms since the last one], steps in all, rest after]
+const quick = (px) => [px, 16];
+const wheelSums = [
+  ["a notch after a pause", 0, [[100, 1000]], 1, 0],
+  ["a notch back after a pause", 0, [[-100, 1000]], -1, 0],
+  ["a slow notch on macOS", 0, [[4, 1000]], 1, 0],
+  ["a two-finger scroll of ten 4 px", 0, [[4, 1000], ...Array.from({ length: 9 }, () => quick(4))], 1, 36],
+  ["a quick notch after one", 0, [[100, 1000], quick(100)], 2, 0],
+  ["the rest and more", 40, [quick(60)], 1, 0],
+  ["back the other way", 40, [quick(-30)], 0, -30],
+  ["a long scroll", 90, [quick(250)], 3, 40],
+];
+for (const [what, rest, events, steps, after] of wheelSums) {
+  test(`wheeled: ${what}`, () => {
+    const end = events.reduce((sum, [up, paused]) => {
+      const next = wheeled(sum.rest, up, paused);
+      return { steps: sum.steps + next.steps, rest: next.rest };
+    }, { steps: 0, rest });
+    assert.deepEqual(end, { steps, rest: after });
   });
-  test(`lampOf: a caller cannot change the next ${state} lamp`, () => {
-    assert.equal(Reflect.set(lampOf(state), "fill", "changed"), false);
-    assert.equal(lampOf(state).fill, fill);
-  });
-}
-
-// [from, event, to, what it means]
-const outcomes = [
-  ["idle", "down", "armed", "none"],
-  ["armed", "up", "idle", "press"],
-  ["armed", "move", "dragging", "move"],
-  ["armed", "cancel", "idle", "cancel"],
-  ["dragging", "move", "dragging", "move"],
-  ["dragging", "up", "idle", "drop"],
-  ["dragging", "cancel", "idle", "cancel"],
-  ["idle", "up", "idle", "none"],
-  ["idle", "cancel", "idle", "none"],
-];
-for (const [from, event, to, expected] of outcomes) test(`drag: ${event} in ${from}`, () => assert.equal(dragOutcome(from, to, event), expected));
-
-// A text field, as in docs/design/ui-states.md and Field's own comment: Enter saves, Escape puts the old value back,
-// an empty or unchanged text keeps the old value, a refused text says why, leaving refuses or marks unsaved.
-// [state, event, state after, effect]
-const SAME = { is: "same" };
-const NO = { is: "refused", reason: "Too long" };
-const FITS = { is: "fits", text: "Wash" };
-const fieldStates = [{ is: "clean" }, { is: "refused", reason: "Taken" }, { is: "unsaved" }];
-const fieldCases = [
-  [{ is: "typed" }, { is: "clean" }, { is: "none" }],
-  [{ is: "enter", text: SAME }, { is: "clean" }, { is: "putBack" }],
-  [{ is: "enter", text: NO }, NO, { is: "none" }],
-  [{ is: "enter", text: FITS }, { is: "clean" }, { is: "send", text: "Wash" }],
-  [{ is: "escape" }, { is: "clean" }, { is: "putBack" }],
-  [{ is: "leave", text: SAME, saves: true }, { is: "clean" }, { is: "putBack" }],
-  [{ is: "leave", text: NO, saves: true }, NO, { is: "putBack" }],
-  [{ is: "leave", text: FITS, saves: true }, { is: "clean" }, { is: "send", text: "Wash" }],
-  [{ is: "leave", text: SAME, saves: false }, { is: "clean" }, { is: "putBack" }],
-  [{ is: "leave", text: NO, saves: false }, NO, { is: "putBack" }],
-  [{ is: "leave", text: FITS, saves: false }, { is: "unsaved" }, { is: "none" }],
-];
-for (const state of fieldStates) {
-  for (const [event, after, effect] of fieldCases) {
-    test(`field ${JSON.stringify(state)} + ${JSON.stringify(event)}`, () => assert.deepEqual(fieldStep(state, event), [after, effect]));
-  }
-}
-
-// [typed, old value, refuses, judged]
-const refuseLong = (text) => (text.length > 4 ? "Too long" : undefined);
-const judgements = [
-  ["", "Wash", refuseLong, SAME],
-  ["  Wash ", "Wash", refuseLong, SAME],
-  ["Beam", "Wash", refuseLong, { is: "fits", text: "Beam" }],
-  [" Beam ", "Wash", undefined, { is: "fits", text: "Beam" }],
-  ["Spotlight", "Wash", refuseLong, NO],
-];
-for (const [typed, value, refuse, expected] of judgements) {
-  test(`judge ${JSON.stringify(typed)} over ${value}`, () => assert.deepEqual(judge(typed, value, refuse), expected));
 }

@@ -1,5 +1,6 @@
-import { createSignal, createUniqueId, Show } from "solid-js";
-import { keyStep, level, placeIn, scaled, type Pressable } from "./common.ts";
+import { createEffect, createSignal, createUniqueId, Show } from "solid-js";
+import { fader, step } from "../controls/machines.ts";
+import { dragged, keyStep, scaled, wheeled, wheelUp, type Pressable } from "./common.ts";
 import { capture } from "./dragging.ts";
 import { Status } from "./Status.tsx";
 
@@ -9,42 +10,94 @@ export interface FaderProps extends Pressable {
   most: number;
   /** 0 to `most`: the value the engine reports. */
   value: number;
+  /** A hand holds it: the thumb is pink, as the crosshair of XY. */
+  held?: boolean;
   onChange: (value: number) => void;
 }
 
+/** The thumb's height in px: it travels the track's height less this, so it stays inside. */
+const THUMB = 14;
+
+type FaderState = keyof typeof fader.states;
+
 /**
- * A value from 0 to `most` on a 44 px track. The thumb follows the finger at once, also outside the track.
- * The number above is `value`: what came back, not what was asked for.
+ * A value from 0 to `most` on a 44 px track: the `fader` machine of the behaviour table (#435).
+ * A tap changes nothing. A drag moves the value by the distance, from where it was, also outside the track.
+ * With the focus on it, the wheel moves it one step per notch. The number above is `value`: what came back.
  */
 export function Fader(props: FaderProps) {
   const reason = createUniqueId();
-  // The place of the finger while it is down: a drag in progress is the screen's own state.
-  const [finger, setFinger] = createSignal<number>();
+  let state: FaderState = fader.start;
+  // The drag in progress, the screen's own state: which pointer, where it went down, the value then.
+  let pointer: number | undefined;
+  let y0 = 0;
+  let start = 0;
+  // The wheel's px not yet spent, and when it last turned.
+  let rest = 0;
+  let wheeledAt = Number.NEGATIVE_INFINITY;
+  const [dragging, setDragging] = createSignal<number>();
   const value = () => scaled(props.value, props.most);
-  // The fill in percent of the track.
-  const shown = () => finger() ?? level((value() * 100) / props.most);
+  // Where the thumb stands, 0 to 1: the drag's value while a finger has it, else what the engine reports.
+  const at = () => (props.most > 0 ? (dragging() ?? value()) / props.most : 0);
 
-  const follow = (e: PointerEvent) => {
-    if (!(e.currentTarget instanceof Element)) return;
-    const at = placeIn(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY).up;
-    setFinger(at);
-    props.onChange(scaled((at * props.most) / 100, props.most));
+  const end = (event: "up" | "cancel") => {
+    state = step(fader, state, event).to;
+    pointer = undefined;
+    setDragging(undefined);
   };
-  const down = (e: PointerEvent) => {
-    if (e.button > 0 || props.off !== undefined) return;
-    if (e.currentTarget instanceof Element) capture(e.currentTarget, e.pointerId);
-    follow(e);
+  // Switched off under the finger: the drag ends where it is.
+  createEffect(() => {
+    if (props.off !== undefined && state === "dragging") end("cancel");
+  });
+
+  const down = (e: PointerEvent & { currentTarget: HTMLElement }) => {
+    if (e.button > 0 || props.off !== undefined || state === "dragging") return;
+    capture(e.currentTarget, e.pointerId);
+    state = step(fader, state, "down").to;
+    pointer = e.pointerId;
+    y0 = e.clientY;
+    start = value();
+    setDragging(start);
+  };
+  const move = (e: PointerEvent & { currentTarget: HTMLElement }) => {
+    if (e.pointerId !== pointer) return;
+    state = step(fader, state, "move").to;
+    const next = dragged(start, e.clientY - y0, e.currentTarget.clientHeight - THUMB, props.most);
+    if (next === dragging()) return;
+    setDragging(next);
+    props.onChange(next);
+  };
+  const lift = (e: PointerEvent, event: "up" | "cancel") => {
+    if (e.pointerId === pointer) end(event);
+  };
+  const wheel = (e: WheelEvent & { currentTarget: HTMLElement }) => {
+    if (props.off !== undefined || e.deltaY === 0) return;
+    const focused = document.activeElement === e.currentTarget;
+    const from = state;
+    state = step(fader, state, focused ? "wheelFocused" : "wheelElsewhere").to;
+    // Without the focus the page scrolls and the value stays.
+    if (!focused) return;
+    e.preventDefault();
+    if (from === "dragging") return;
+    // WebKit says when the fingers move the other way to the page (natural scrolling): the thumb follows the fingers.
+    const inverted = (e as WheelEvent & { webkitDirectionInvertedFromDevice?: boolean }).webkitDirectionInvertedFromDevice === true;
+    const turned = wheeled(rest, wheelUp(e.deltaY, e.deltaMode, inverted), e.timeStamp - wheeledAt);
+    rest = turned.rest;
+    wheeledAt = e.timeStamp;
+    if (turned.steps !== 0) props.onChange(scaled(value() + turned.steps, props.most));
   };
   const key = (e: KeyboardEvent) => {
     if (props.off !== undefined) return;
     const by = keyStep(e.key, e.shiftKey);
     if (by === undefined) return;
+    state = step(fader, state, "key").to;
+    if (state === "dragging") return;
     e.preventDefault();
     props.onChange(by === "start" ? 0 : by === "end" ? props.most : scaled(value() + by, props.most));
   };
 
   return (
-    <div class="k-fader" classList={{ "is-off": props.off !== undefined }}>
+    <div class="k-fader" classList={{ "is-off": props.off !== undefined, "is-held": props.held === true }}>
       <span class="k-fader-value" aria-hidden="true">
         <Status kind="value" label={String(value())} {...(props.off === undefined ? {} : { colour: "mute" as const })} />
       </span>
@@ -59,14 +112,18 @@ export function Fader(props: FaderProps) {
         aria-valuemax={props.most}
         aria-valuenow={value()}
         aria-disabled={props.off !== undefined}
+        style={{ "--at": String(at()) }}
         onPointerDown={down}
-        onPointerMove={(e) => finger() !== undefined && follow(e)}
-        onPointerUp={() => setFinger(undefined)}
-        onPointerCancel={() => setFinger(undefined)}
+        onPointerMove={move}
+        onPointerUp={(e) => lift(e, "up")}
+        onPointerCancel={(e) => lift(e, "cancel")}
+        onLostPointerCapture={(e) => lift(e, "cancel")}
+        onWheel={wheel}
         onKeyDown={key}
+        onBlur={() => (rest = 0)}
       >
-        <i class="k-fader-fill" style={{ height: `${shown()}%` }} />
-        <i class="k-fader-thumb" style={{ bottom: `${shown()}%` }} />
+        <i class="k-fader-fill" />
+        <i class="k-fader-thumb" />
         <Show when={props.mapped}>
           <i class="k-mapped" aria-hidden="true" />
         </Show>

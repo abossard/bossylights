@@ -410,5 +410,52 @@ export const drag: Machine<DragState, DragEvent> = {
   },
 };
 
-export const MACHINES = { pad, playPad, blackout, tempo, indicator, learn, surface, addLights, drag } as const;
+// ---- a fader
+
+type FaderState = "idle" | "dragging";
+type FaderEvent = "down" | "move" | "up" | "cancel" | "wheelFocused" | "wheelElsewhere" | "key";
+
+/**
+ * Every fader (owner, Q3 in #426). A tap changes nothing: a drag moves the value by the distance, from where it was.
+ * The wheel moves it only while it has the focus, else the page scrolls. The row names the command a change sends.
+ */
+export const fader: Machine<FaderState, FaderEvent> = {
+  title: "Fader",
+  start: "idle",
+  states: {
+    idle: "It shows the value the engine reports",
+    dragging: "Finger down: the thumb follows the finger's distance",
+  },
+  events: {
+    down: "finger or mouse goes down on the track",
+    move: "it moves",
+    up: "it comes up",
+    cancel: "the pointer is lost, or the fader is switched off",
+    wheelFocused: "a wheel or two-finger scroll over it, with the focus on it",
+    wheelElsewhere: "a wheel or two-finger scroll over it, the focus elsewhere",
+    key: "an arrow, Page up or down, Home or End",
+  },
+  table: {
+    idle: {
+      down: go("dragging", [], "the value and the place are kept. Nothing changes"),
+      move: stay("idle"),
+      up: stay("idle"),
+      cancel: stay("idle"),
+      wheelFocused: go("idle", [], "the distance adds up: each 100 px is one step, sent. The page does not scroll"),
+      wheelElsewhere: go("idle", [], "nothing changes: the page scrolls"),
+      key: go("idle", [], "the key's step, sent"),
+    },
+    dragging: {
+      down: stay("dragging"),
+      move: go("dragging", [], "the value at down plus the distance, sent when it changes"),
+      up: go("idle", [], "it stays. A tap that did not move sent nothing"),
+      cancel: go("idle", [], "it stays at the last value sent: no jump on live lights"),
+      wheelFocused: go("dragging", [], "the finger has it: ignored"),
+      wheelElsewhere: stay("dragging"),
+      key: go("dragging", [], "the finger has it: ignored"),
+    },
+  },
+};
+
+export const MACHINES = { pad, playPad, blackout, tempo, indicator, learn, surface, addLights, drag, fader } as const;
 export type MachineName = keyof typeof MACHINES;
