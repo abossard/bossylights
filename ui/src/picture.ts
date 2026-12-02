@@ -76,7 +76,7 @@ const singleTag = (value: unknown): value is Record<string, unknown> =>
 const unsigned = (value: unknown, maximum: number): boolean =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= maximum;
 
-/** The file reader reports line, column, version and size as u32, and fixture and look numbers as u16. */
+/** The file reader reports line, column and size as u32, and fixture and look numbers as u16. */
 function isUnopened(why: unknown): boolean {
   if (why === "CannotRead") return true;
   if (!singleTag(why)) return false;

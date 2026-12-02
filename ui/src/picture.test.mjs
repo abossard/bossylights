@@ -138,7 +138,7 @@ for (const [show, trouble] of saves) {
 const badReasons = [
   null, "", "Missing", {}, [], { CannotRead: {} }, { Other: {} },
   { Broken: null }, { Broken: { line: 3 } }, { Broken: { line: "3", column: 6 } },
-  { Broken: { line: 3, column: -1 } }, { Newer: { version: 99 } }, { Older: { version: 3 } },
+  { Broken: { line: 3, column: -1 } }, { Broken: { line: 1.25, column: 6 } }, { Newer: { version: 99 } }, { Older: { version: 3 } },
   { Taken: { fixture: 65_536 } }, { LookTaken: { look: -1 } }, { TooBig: { most: Number.MAX_SAFE_INTEGER + 1 } },
   { Refused: {} }, { Refused: { reason: null } }, { Refused: { reason: "" } },
   { Refused: { reason: { LookInUse: 1 } } }, { Refused: { reason: { Foo: {}, Bar: {} } } },
