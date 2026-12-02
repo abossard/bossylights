@@ -122,8 +122,9 @@ export const DMX: Control[] = [
     sends: ["SetChannel"],
     gestures: fader("the channel"),
     in: { holding: works("Works. The channel joins what you hold: 'Release all' on the Console gives it back too") },
+    states: ["plain", "held by hand"],
     feedback: {
-      screen: "The thumb follows the finger at once. The value, the cell and the 'Held by hand' list follow when the engine reports it",
+      screen: "The thumb follows the finger at once. The value, the cell and the 'Held by hand' list follow when the engine reports it. Held by hand, the thumb is pink",
       controller: "A motor fader follows. A plain fader takes over when it crosses the value",
     },
   }),
