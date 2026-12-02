@@ -128,6 +128,10 @@ const countCompareCases = [
   ["one name in two files, one listed", ["one", "one"], ["pixels::one"], [`${SCAN}: the scan finds 2 tests, cargo lists 1. Not listed by cargo: one.`]],
   ["cargo lists no test", ["one"], [], [`${SCAN}: the scan finds 1 test, cargo lists 0. Not listed by cargo: one.`]],
 ];
+test("count: a test attribute with no function below it (in a macro) is named by its file", () => {
+  const inMacro = { ...t(undefined, []), file: "wire/pixels.rs" };
+  assert.deepEqual(countProblems(SCAN, [inMacro], ["pixels::made"]), [`${SCAN}: the scan finds 1 test, cargo lists 1. Not found by the scan: made. Not listed by cargo: a test with no function name in wire/pixels.rs.`]);
+});
 for (const [name, scanned, listed, found] of countCompareCases) {
   test(`count: ${name}`, () => assert.deepEqual(countProblems(SCAN, scanned.map((n) => t(n, ["f-ddp"])), listed), found));
 }

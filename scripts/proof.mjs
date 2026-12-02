@@ -79,7 +79,7 @@ const notIn = (names, others) =>
 // scanned: the tests of `rustTests`. listed: the names of `listedTests`. A test is known by its function name:
 // `scenarios.rs` names its module, the file does not.
 export function countProblems(source, scanned, listed) {
-  const found = scanned.map((test) => test.name);
+  const found = scanned.map((test) => test.name ?? `a test with no function name in ${test.file}`);
   const run = listed.map((name) => name.split("::").at(-1));
   const parts = [["Not found by the scan", notIn(run, found)], ["Not listed by cargo", notIn(found, run)]].filter(([, names]) => names.length > 0);
   if (parts.length === 0) return [];
