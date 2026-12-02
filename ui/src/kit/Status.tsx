@@ -36,7 +36,7 @@ export function Status(props: StatusProps) {
     <span class="k-status" data-kind={props.kind} data-colour={props.colour ?? "plain"} data-fill={props.fill ?? "solid"}>
       <Show when={props.name}>{(name) => <span class="k-status-name">{name()}</span>}</Show>
       <Show when={props.kind === "lamp"}>
-        <i class="k-lamp" aria-hidden="true" />
+        <i class="k-lamp" data-fill={props.fill ?? "solid"} aria-hidden="true" />
       </Show>
       <span class="k-status-label">{props.label}</span>
     </span>

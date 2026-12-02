@@ -122,7 +122,7 @@ export function Button(props: ButtonProps) {
       role={mark() === "knob" ? "switch" : undefined}
       aria-checked={mark() === "knob" ? state() === "on" : undefined}
       aria-expanded={mark() === "chevron" ? state() === "on" : undefined}
-      aria-pressed={toggle() && mark() !== "knob" && mark() !== "chevron" ? state() !== "off" : undefined}
+      aria-pressed={toggle() && mark() !== "knob" && mark() !== "chevron" ? state() === "on" : undefined}
       aria-label={heard()}
       disabled={props.off !== undefined}
       onPointerDown={down}
