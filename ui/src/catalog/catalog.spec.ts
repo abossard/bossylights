@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { test as base, expect, type Locator, type Page } from "@playwright/test";
 import { SITUATIONS, type SituationId } from "../controls/situations.ts";
 import { PRIMITIVES } from "../controls/spec.ts";
 import { CONTROLS } from "../controls/table.ts";
@@ -6,6 +6,29 @@ import { withReview } from "./reviews-file.mjs";
 
 // The headless run of the catalog: every page mounts, and a gesture shows the command it sends.
 // It checks what is sent, never how fast.
+
+// A page opens with its fonts in: no measure takes the fallback's (#377).
+const test = base.extend({
+  page: async ({ page }, use) => {
+    const goto = page.goto.bind(page);
+    page.goto = async (url, options) => {
+      const response = await goto(url, options);
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      return response;
+    };
+    await use(page);
+  },
+});
+
+/** Every request a page makes that leaves the catalog's own origin (#377). */
+const offOrigin = (page: Page, origin: string | undefined) => {
+  const urls: string[] = [];
+  page.on("request", (request) => {
+    const url = request.url();
+    if (!url.startsWith(`${origin}/`) && !url.startsWith("data:")) urls.push(url);
+  });
+  return urls;
+};
 
 const frame = (page: Page, key: string) => page.locator(`[data-frame="${key}"]`);
 const sent = (page: Page, key: string) => frame(page, key).locator("[data-sent]");
@@ -34,8 +57,9 @@ test("the index starts with the primitives, and where a control lives is a tag t
   await expect(page.locator("[data-kit-link]")).toHaveCount(KIT.length);
 });
 
-test("every primitive has its page: kinds, states and colours side by side, the controls drawn with it, no error", async ({ page }) => {
+test("every primitive has its page: kinds, states and colours side by side, the controls drawn with it, no error", async ({ page, baseURL }) => {
   const errors: string[] = [];
+  const elsewhere = offOrigin(page, baseURL);
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
@@ -49,7 +73,7 @@ test("every primitive has its page: kinds, states and colours side by side, the 
     const drawn = CONTROLS.filter((c) => c.kit === primitive || c.kit.startsWith(`${primitive}.`)).length;
     await expect(page.locator(`[data-kit-page="${primitive}"] tbody a`)).toHaveCount(drawn);
   }
-  expect(errors).toEqual([]);
+  expect(errors).toEqual([]);  expect(elsewhere).toEqual([]);
 });
 
 test("a control names its primitive and leads to it", async ({ page }) => {
@@ -86,8 +110,9 @@ test("a button that changes its words keeps its width", async ({ page }) => {
   expect(await button.evaluate((el) => el.getBoundingClientRect().width)).toBe(before);
 });
 
-test("every control has its page: the element alone, a frame or a line per situation, a frame per state, no error", async ({ page }) => {
+test("every control has its page: the element alone, a frame or a line per situation, a frame per state, no error", async ({ page, baseURL }) => {
   const errors: string[] = [];
+  const elsewhere = offOrigin(page, baseURL);
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
@@ -100,6 +125,7 @@ test("every control has its page: the element alone, a frame or a line per situa
     await expect(frame(page, "alone").locator(".c-stage > *")).toHaveCount(1);
   }
   expect(errors).toEqual([]);
+  expect(elsewhere).toEqual([]);
 });
 
 // [control, frame, the control in the frame by role and name, the command shown]
@@ -1316,5 +1342,28 @@ for (const [kind, name, line] of offOptions) {
     const bottom = Math.max(...(await wrap.locator(".k-pick-opt").evaluateAll((options) => options.map((o) => o.getBoundingClientRect().bottom))));
     const top = await wrap.locator(".k-reason").evaluate((r) => r.getBoundingClientRect().top);
     expect(top, "the line stands under the options").toBeGreaterThanOrEqual(bottom);
+  });
+}
+
+// ---- #377: no font comes from the internet
+
+// [family, the font a page asks for]
+const families = [
+  ["Archivo", "16px Archivo"],
+  ["Big Shoulders Display", '800 16px "Big Shoulders Display"'],
+] as const;
+for (const [family, font] of families) {
+  test(`#377 ${family} is loaded from the catalog's own files`, async ({ page, baseURL }) => {
+    const elsewhere = offOrigin(page, baseURL);
+    await page.goto("/#/top.tap");
+    const loaded = await page.evaluate(
+      async ([name, asked]) => {
+        await document.fonts.load(asked);
+        return [...document.fonts].filter((face) => face.family.replaceAll('"', "") === name && face.status === "loaded").length;
+      },
+      [family, font] as const,
+    );
+    expect(loaded).toBeGreaterThan(0);
+    expect(elsewhere).toEqual([]);
   });
 }
