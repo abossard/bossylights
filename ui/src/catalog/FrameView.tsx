@@ -67,6 +67,13 @@ export function FrameView(props: { control: Control; frame: Frame; onSent: (fram
     e.preventDefault();
     if (e.type === "click") play({ is: "press" });
   };
+  // Enter and Space pick too: a Fader or an XY makes no click (#430). A held key picks once.
+  const pickByKey = (e: KeyboardEvent) => {
+    if (!look().learn || (e.key !== "Enter" && e.key !== " ")) return;
+    e.stopPropagation();
+    e.preventDefault();
+    if (!e.repeat) play({ is: "press" });
+  };
   // A key that holds: dark while Space is down. It lets go once: Space comes up anywhere, the window loses focus or the document is hidden.
   // The click Space would make on the way up is swallowed.
   let holding = false;
@@ -112,6 +119,7 @@ export function FrameView(props: { control: Control; frame: Frame; onSent: (fram
   const beforeTheControl = (stage: HTMLDivElement) => {
     stage.addEventListener("pointerdown", pick, { capture: true });
     stage.addEventListener("click", click, { capture: true });
+    stage.addEventListener("keydown", pickByKey, { capture: true });
   };
 
   return (

@@ -73,7 +73,6 @@
 /* lamp */
 .k-status[data-kind="lamp"][data-colour="plain"] { --c: var(--mute); }
 .k-status[data-kind="lamp"] .k-status-label { font-size: var(--text-sm); font-weight: 700; }
-.k-status[data-kind="lamp"][data-fill="outline"] .k-lamp, .k-status[data-kind="lamp"][data-fill="dashed"] .k-lamp { background: none; }
 .k-status[data-kind="lamp"][data-fill="dashed"] .k-status-label { color: var(--mute); text-decoration: line-through; }
 .k-status[data-kind="lamp"][data-colour="danger"][data-fill="solid"] .k-status-label { color: var(--danger); }
 /* pill */
@@ -249,7 +248,7 @@
 /* tabs */
 .k-pick[data-kind="tabs"] { gap: var(--sp-1); max-width: 100%; overflow-x: auto; }
 .k-pick-wrap:has(> .k-pick-row > .k-pick[data-kind="tabs"]) { max-width: 100%; }
-.k-pick[data-kind="tabs"] .k-pick-opt { height: var(--target); padding: 0 12px; color: var(--mute); }
+.k-pick[data-kind="tabs"] .k-pick-opt { min-width: var(--target); height: var(--target); padding: 0 12px; justify-content: center; color: var(--mute); }
 .k-pick[data-kind="tabs"] .k-label { font: 800 20px / 1 var(--font-display); letter-spacing: 0.02em; }
 .k-pick[data-kind="tabs"] .k-pick-opt:hover:not(:disabled) { background: var(--s1); color: var(--paper); }
 .k-pick[data-kind="tabs"] .k-pick-opt[aria-selected="true"], .k-pick[data-kind="tabs"] .k-pick-opt[aria-selected="true"]:hover { background: var(--paper); color: var(--ink); }
@@ -368,14 +367,14 @@
 .k-item[data-kind="chip"] .k-btn:hover:not(:disabled) { background: var(--s2); }
 /* the reason of an off chip stands once, beside its name */
 .k-item[data-kind="chip"] .k-btn .k-reason { display: none; }
-/* strip: a full line of statuses. Its lanes share the width, and stack their name over what runs when it gets narrow */
+/* strip: a full line of statuses. Each lane starts from what its text needs and shares the rest. They stack their name over what runs when it gets narrow */
 .k-item[data-kind="strip"] { container-type: inline-size; width: 100%; min-height: 56px; padding: 0 var(--sp-3) 0 0; align-items: stretch; gap: var(--sp-4); background: none; border-bottom: var(--rule) solid var(--line); }
 .k-item[data-kind="strip"]:hover:not(:disabled) { background: var(--s1); }
 .k-item[data-kind="strip"] .k-item-text { display: none; }
 .k-item[data-kind="strip"]:disabled .k-item-text { display: flex; flex: none; justify-content: center; }
 .k-item[data-kind="strip"]:disabled .k-label { display: none; }
 .k-item[data-kind="strip"] > .k-status[data-kind="flag"] { align-self: flex-start; }
-.k-item[data-kind="strip"] > .k-status[data-kind="pill"] { flex: 1 1 0; gap: var(--sp-2); }
+.k-item[data-kind="strip"] > .k-status[data-kind="pill"] { flex: 1 1 auto; gap: var(--sp-2); }
 @container (max-width: 720px) {
   .k-item[data-kind="strip"] > .k-status[data-kind="pill"] { flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; }
   .k-item[data-kind="strip"] > .k-status[data-kind="pill"] .k-status-label { max-width: 100%; }
