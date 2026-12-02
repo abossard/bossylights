@@ -71,6 +71,7 @@ The owner has ADHD and is a visual learner. This applies to every output: docs, 
 - Animated and interactive is welcome where it explains better than a still picture: a small live demo beats a paragraph.
 - No walls of bullets. If a list has more than five items, it wants to be a table or a diagram.
 - No em dashes.
+- Public text (issues, pull requests, commit messages, review comments, README, cockpit) is in Simplified Technical English, ASD-STE100: `docs/agents/ste.md`. Product docs in `docs/` and crew mail are not.
 
 ## Workflow
 
