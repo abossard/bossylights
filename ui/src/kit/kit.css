@@ -129,6 +129,8 @@
 .k-btn.is-glyph .k-btn-text { align-items: center; }
 .k-btn.is-glyph .k-label { font-size: 22px; line-height: 1; }
 .k-btn.is-glyph:is(:disabled, [aria-disabled="true"]) { padding: 5px 10px; }
+/* a sign that holds its other lines has their side padding in every state: off, it is no wider (#433) */
+.k-btn.is-glyph:has(.k-ghost) { padding-inline: 10px; }
 /* sizes */
 .k-btn[data-size="small"] { min-height: 30px; padding: 0 10px; font-size: var(--text-sm); }
 .k-btn[data-size="small"].is-glyph { min-width: 30px; padding: 0; }

@@ -142,9 +142,19 @@ export function Live(props: { control: Control; look: Look; act: (act: Act) => v
           <Show when={l().on}><ShowFileDialog act={props.act} /></Show>
         </>
       );
+      const action = () => <Button {...button()} filled={l().on} {...some("glyph", r.props.glyph)} {...some("own", r.props.own)} />;
+      // Words in place of the button keep its box, unseen under them: nothing beside them moves (#433).
+      const words = (
+        <span class="c-keep">
+          <Status kind="value" label={l().label} />
+          <span class="c-keep-box" aria-hidden="true">
+            {action()}
+          </span>
+        </span>
+      );
       return (
-        <Show when={!l().words} fallback={<Status kind="value" label={l().label} />}>
-          <Button {...button()} filled={l().on} {...some("glyph", r.props.glyph)} {...some("own", r.props.own)} />
+        <Show when={!l().words} fallback={words}>
+          {action()}
         </Show>
       );
     case "Button.toggle":

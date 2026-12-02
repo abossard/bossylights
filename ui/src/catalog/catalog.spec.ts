@@ -110,12 +110,13 @@ test("a button that changes its words keeps its width", async ({ page }) => {
   expect(await button.evaluate((el) => el.getBoundingClientRect().width)).toBe(before);
 });
 
-// Every button of the top bar, as on the Top bar page. The trouble chip comes and goes: it has its own test.
+// Every button of the top bar, as on the Top bar page, and the two buttons that show a sign. The trouble chip comes and goes: it has its own test.
 const topButtons = CONTROLS.filter((c) => c.screen === "Top bar" && c.kit.startsWith("Button.") && c.id !== "top.trouble" && c.first.verdict !== "remove");
-for (const control of topButtons) {
+const signs = CONTROLS.filter((c) => c.id === "looks.step.colour.add" || c.id === "looks.step.colour.remove");
+for (const control of [...topButtons, ...signs]) {
   test(`#433 ${control.id} is as wide in every frame: going off or changing its words moves nothing beside it`, async ({ page }) => {
     await page.goto(`/#/${control.id}`);
-    const widths = await page.locator(".c-frame .c-stage > .k-btn").evaluateAll((all) =>
+    const widths = await page.locator(".c-frame .c-stage > :not(.c-gone)").evaluateAll((all) =>
       all.map((b) => `${b.closest("[data-frame]")?.getAttribute("data-frame")} ${Math.round(b.getBoundingClientRect().width)}`),
     );
     const alone = widths.find((w) => w.startsWith("alone "))?.split(" ")[1];
@@ -1904,4 +1905,42 @@ test("#433 the Learn bar says the step, the Learn button keeps its width", async
   expect(await learn.evaluate((b) => b.getBoundingClientRect().width)).toBe(width);
   await learn.click();
   await expect(learnBar).toHaveCount(0);
+});
+
+test("#433 in Learn mode a press on a control of the bar picks it: the Learn bar goes to step 2", async ({ page }) => {
+  await page.goto("/#/top-bar");
+  await seeTheBarIn(page, "Learn mode");
+  const learnBar = bar(page).locator(".c-bar-learn");
+  await expect(learnBar).toHaveText("Pick a control");
+  await bar(page).locator('[data-control="top.blackout"] button').click();
+  await expect(learnBar).toHaveText("Move a control on the hardware");
+  await expect(bar(page).locator('[data-control="top.learn"] button')).toContainText("Step 2 of 2");
+});
+
+test("#433 in Row 1 each control is as wide as alone on its own page: the page does not shrink or clip it", async ({ page }) => {
+  await page.goto("/#/top-bar");
+  await seeTheBarIn(page, "LIVE off");
+  const onBar = await placesIn(page);
+  const first = await bar(page).locator('[data-row="1"] [data-control]').evaluateAll((all) => all.map((el) => el.getAttribute("data-control") ?? ""));
+  expect(first.length).toBeGreaterThan(5);
+  for (const id of first) {
+    await page.goto(`/#/${id}`);
+    const alone = await frame(page, "alone").locator(".c-stage > *").first().evaluate((el) => Math.round(el.getBoundingClientRect().width));
+    expect(onBar[id]?.w, id).toBe(alone);
+  }
+});
+
+test("#433 in a window of 1,024 px the bar is a screen of 1,024 px: it starts at the left edge, the banner ends Row 2 on screen, the lamps are on screen", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto("/#/top-bar");
+  await seeTheBarIn(page, "Engine not connected");
+  const box = await bar(page).boundingBox();
+  expect({ x: box?.x, width: box?.width }).toEqual({ x: 0, width: 1024 });
+  const row = await bar(page).locator('[data-row="2"]').boundingBox();
+  const banner = await bar(page).locator('[data-control="top.trouble"]').boundingBox();
+  expect(Math.round((banner?.x ?? 0) + (banner?.width ?? 0)), "the banner ends Row 2").toBe(Math.round((row?.x ?? 0) + (row?.width ?? 0)));
+  for (const id of ["top.trouble", "top.indicator.dj", "top.indicator.recording", "top.indicator.autopilot", "top.indicator.lock"]) {
+    const it = await bar(page).locator(`[data-control="${id}"]`).boundingBox();
+    expect((it?.x ?? -1) >= 0 && (it?.x ?? 0) + (it?.width ?? Infinity) <= 1024, `${id} is on screen`).toBe(true);
+  }
 });

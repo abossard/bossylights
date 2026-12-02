@@ -2,13 +2,14 @@
 // Every control is live, in the situation picked above the bar. The bar is as wide as a screen of 1,024 px.
 // Row 1 is wider than that: it is not clipped, shrunk or wrapped, and its width is shown in px. #481 decides what fits.
 import { createEffect, createSignal, createUniqueId, For, onCleanup, onMount, Show } from "solid-js";
+import { MACHINES, step, type Machine } from "../controls/machines.ts";
 import { ENGINE_GONE, SITUATIONS, type SituationId } from "../controls/situations.ts";
 import type { Control } from "../controls/spec.ts";
 import { named, Picker } from "../kit/index.ts";
 import { act, type Act } from "./act.ts";
 import { TOP_BAR } from "./compose.ts";
 import { Live } from "./Live.tsx";
-import { inSituation, type Look } from "./look.ts";
+import { inSituation, inState, type Look } from "./look.ts";
 import { LEARN_BAR } from "./samples.ts";
 
 /** The situations the bar is seen in: with the window closed it is not there. */
@@ -24,7 +25,21 @@ export function TopBar(props: { controls: readonly Control[] }) {
     setSituation(s);
     setLooks(fresh(s));
   };
-  const play = (control: Control) => (gesture: Act) => setLooks({ ...looks(), [control.id]: act(control, looks()[control.id] ?? inSituation(control, situation()), gesture).look });
+  const learn = rows.flat().find((c) => c.id === "top.learn");
+  /** Learn after a pick: the step its machine names, so the Learn bar says the next step. */
+  const picked = (look: Look): Record<string, Look> => {
+    if (!learn) return {};
+    const to = step(MACHINES.learn as Machine<string, string>, look.at || MACHINES.learn.start, "pick").to;
+    return { [learn.id]: { ...inState(learn, to), song: look.song, offline: look.offline } };
+  };
+  // In Learn a press on another control picks it: it sends StartLearn, and Learn goes to its next step.
+  const play = (control: Control) => (gesture: Act) => {
+    const before = looks();
+    const done = act(control, before[control.id] ?? inSituation(control, situation()), gesture);
+    const learning = before["top.learn"];
+    const picks = control.id !== learn?.id && learning && done.sent.some((s) => s.name === "StartLearn");
+    setLooks({ ...before, [control.id]: done.look, ...(picks ? picked(learning) : {}) });
+  };
   const learnStep = () => LEARN_BAR[looks()["top.learn"]?.at ?? ""];
 
   // The banner says why every control is off while the engine is gone: they point to it and say it no more.
@@ -60,7 +75,9 @@ export function TopBar(props: { controls: readonly Control[] }) {
   return (
     <article class="c-page" data-top-bar-page>
       <header class="c-page-head">
-        <p class="c-crumb">Every screen</p>
+        <p class="c-crumb">
+          <a href="#/">Every screen</a>
+        </p>
         <h1>Top bar</h1>
         <p class="c-does">Row 1 is the status, Row 2 the workspaces. Pick a situation: each control is as wide in every one.</p>
       </header>
