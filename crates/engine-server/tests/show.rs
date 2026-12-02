@@ -1460,14 +1460,14 @@ type AtStart = (
 );
 
 /// Table B of `plans/398-slice-3.md`: the show the locator names at start, where an edit
-/// lands, and that nothing else is written.
+/// lands, and that nothing else is written, not even by Retry save (C1).
 #[cfg(unix)]
 #[tokio::test]
 async fn a_locator_names_the_show_at_start_and_nothing_else_is_written() {
     let broken = |line| json!({"LeftAlone": {"why": {"Broken": {"line": line, "column": 1}}}});
     let cannot_read = json!({"LeftAlone": {"why": "CannotRead"}});
     // Stderr names the locator unless the show is kept.
-    let cases: [AtStart; 9] = [
+    let cases: [AtStart; 10] = [
         (
             "B1 not there",
             |_| {},
@@ -1492,6 +1492,13 @@ async fn a_locator_names_the_show_at_start_and_nothing_else_is_written() {
         (
             "B3 a folder",
             |l| std::fs::create_dir(l).unwrap(),
+            cannot_read.clone(),
+            None,
+            &[LOCATOR],
+        ),
+        (
+            "B3 a dangling link",
+            |l| std::os::unix::fs::symlink(l.with_file_name("absent"), l).unwrap(),
             cannot_read.clone(),
             None,
             &[LOCATOR],
@@ -1565,6 +1572,17 @@ async fn a_locator_names_the_show_at_start_and_nothing_else_is_written() {
         if let Some(name) = lands {
             until_saved(&folder.path().join(name), "\"Edit\"").await;
         }
+        // C1: Retry save writes the show it opened, never the locator
+        let retried = if lands.is_some() {
+            json!("Accepted")
+        } else {
+            json!({"SaveFailed": {"why": "ChooseFile"}})
+        };
+        assert_eq!(
+            answer_to(&mut socket, &json!("RetrySave")).await,
+            retried,
+            "{row}"
+        );
         stop(&mut socket, &mut running).await;
         let said = stderr_of(&mut running);
         let named = said.contains(&format!("show locator {}", locator.display()));
