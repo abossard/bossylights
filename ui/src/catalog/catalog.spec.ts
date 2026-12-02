@@ -425,7 +425,8 @@ for (const [key, is] of recording) {
       await page.goto("/#/top.indicator.recording");
       const button = frame(page, key).getByRole("button");
       for (let i = 0; i < presses; i++) await button.click();
-      await expect(button).toHaveAttribute("aria-pressed", "true");
+      // #430: pressed means on. Ready is not pressed: it says "Ready" in its name
+      await expect(button).toHaveAttribute("aria-pressed", is === "ready" ? "false" : "true");
       if (is === "ready") {
         await expect(button.locator(".k-lamp")).not.toHaveAttribute("data-colour", "danger");
         await expect(button).toHaveAttribute("aria-label", /Ready/);
@@ -1318,3 +1319,75 @@ for (const [kind, name, line] of offOptions) {
     expect(top, "the line stands under the options").toBeGreaterThanOrEqual(bottom);
   });
 }
+
+// ---- #430: keyboard and screen reader, five small gaps
+
+// [page, specimen, the ring of its lamp]: off is a dashed ring, ready a solid one
+const lampRings = [
+  ["kit/Status", "plain, dashed", "dashed"],
+  ["kit/Status", "plain, outline", "solid"],
+  ["kit/Button", "lamp, quiet: off", "dashed"],
+  ["kit/Button", "lamp, quiet: ready", "solid"],
+] as const;
+for (const [id, says, ring] of lampRings) {
+  test(`#430 the lamp of ${id} "${says}" has a ${ring} ring`, async ({ page }) => {
+    await page.goto(`/#/${id}`);
+    await expect(specimen(page, says).locator(".k-lamp")).toHaveCSS("border-top-style", ring);
+  });
+}
+
+test("#430 an off lamp and a ready lamp differ inside their 12 px box", async ({ page }) => {
+  await page.goto("/#/kit/Status");
+  const off = await specimen(page, "plain, dashed").locator(".k-lamp").screenshot();
+  const ready = await specimen(page, "plain, outline").locator(".k-lamp").screenshot();
+  expect(off.equals(ready)).toBe(false);
+});
+
+for (const id of ["kit/Fader", "console.fader", "dmx.channel.fader"]) {
+  test(`#430 every fader on ${id} says it is vertical`, async ({ page }) => {
+    await page.goto(`/#/${id}`);
+    await expect(page.getByRole("slider").first()).toBeVisible();
+    const flat = await page.getByRole("slider").evaluateAll((sliders) => sliders.filter((s) => s.getAttribute("aria-orientation") !== "vertical").length);
+    expect(flat).toBe(0);
+  });
+}
+
+// [specimen, pressed]: only on is pressed
+const pressedToggles = [
+  ["toggle, off", "false"],
+  ["toggle, ready", "false"],
+  ["toggle, on", "true"],
+] as const;
+for (const [says, pressed] of pressedToggles) {
+  test(`#430 a ${says} has aria-pressed ${pressed}`, async ({ page }) => {
+    await page.goto("/#/kit/Button");
+    await expect(specimen(page, says).getByRole("button")).toHaveAttribute("aria-pressed", pressed);
+  });
+}
+
+// [page, the control by role, key]: in Learn a key on the focused control picks it once, and the control hears nothing
+const learnKeys = [
+  ["console.fader", "slider", "Enter"],
+  ["console.fader", "slider", " "],
+  ["console.xy", "application", "Enter"],
+  ["console.xy", "application", " "],
+  ["top.tap", "button", "Enter"],
+  ["top.tap", "button", " "],
+] as const;
+for (const [id, role, key] of learnKeys) {
+  test(`#430 in Learn ${key === " " ? "Space" : key} on ${id} picks it once`, async ({ page }) => {
+    await page.goto(`/#/${id}`);
+    await expect(frame(page, "learn").locator(".c-stage.is-learn")).toHaveCount(1);
+    await frame(page, "learn").getByRole(role).first().focus();
+    await page.keyboard.press(key);
+    await expect(sent(page, "learn")).toHaveText(`StartLearn ${id}`);
+    await expect(page.locator("[data-log] li")).toHaveCount(1);
+  });
+}
+
+test("#430 every universe tab is at least 44 px wide", async ({ page }) => {
+  await page.goto("/#/dmx.universe");
+  const widths = await frame(page, "alone").getByRole("tab").evaluateAll((tabs) => tabs.map((t) => t.getBoundingClientRect().width));
+  expect(widths.length).toBeGreaterThan(1);
+  expect(Math.min(...widths)).toBeGreaterThanOrEqual(44);
+});
