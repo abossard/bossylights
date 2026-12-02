@@ -68,7 +68,10 @@ export type Standing = "plain" | "picked" | "lifted" | "dashed" | "clash";
 
 /** What every primitive that can be pressed takes. */
 export interface Pressable {
-  /** Why it cannot be pressed now. Shown under its label: a control never goes off without its reason. */
+  /**
+   * Why it cannot be pressed now. Shown under its label: a control never goes off without its reason.
+   * Off, it keeps its Tab stop, says it is off and why (`offSays`), and a press, a key or a drag does nothing (#432).
+   */
   off?: string;
   /** A hardware control is mapped to it: a 9 px paper square in its corner. */
   mapped?: boolean;
@@ -76,6 +79,9 @@ export interface Pressable {
 
 /** `{ off }` when there is a reason, nothing when there is none: an optional prop is left out, never undefined. */
 export const offWith = (reason: string | undefined): { off?: string } => (reason === undefined ? {} : { off: reason });
+/** What an off control says besides its name: that it is off, and why (the element `reason` is its id). Nothing when it is not off. */
+export const offSays = (off: string | undefined, reason: string): { "aria-disabled"?: true; "aria-describedby"?: string } =>
+  off === undefined ? {} : { "aria-disabled": true, "aria-describedby": reason };
 /** The reasons a control is off, as it says them under itself: the given ones that are not empty, each once, in order. */
 export const saidOnce = (reasons: readonly (string | undefined)[]): string[] => [...new Set(reasons.filter((r): r is string => r !== undefined && r !== ""))];
 
@@ -171,10 +177,38 @@ export function keyStep(key: string, shift: boolean): number | "start" | "end" |
   }
 }
 
+/** Which way an arrow key goes in a group of choices: 1 on, -1 back, 0 for any other key. */
+const arrowBy = (key: string): number => (key === "ArrowRight" || key === "ArrowDown" ? 1 : key === "ArrowLeft" || key === "ArrowUp" ? -1 : 0);
+
 /** The option an arrow key moves to in a group of choices. It wraps around. */
 export function neighbour<T>(options: readonly T[], selected: T, key: string): T | undefined {
   const at = options.indexOf(selected);
-  const by = key === "ArrowRight" || key === "ArrowDown" ? 1 : key === "ArrowLeft" || key === "ArrowUp" ? -1 : 0;
+  const by = arrowBy(key);
   if (by === 0 || options.length === 0) return undefined;
   return options[(Math.max(at, 0) + by + options.length) % options.length];
+}
+
+/**
+ * The open option an arrow key moves to from `from`, in the order of `names`, over the ones that are off. It wraps around.
+ * `from` may be off itself: the focus stays on an option that goes off (#432).
+ */
+export function nextOpen(names: readonly string[], open: readonly string[], from: string, key: string): string | undefined {
+  const by = arrowBy(key);
+  if (by === 0 || open.length === 0) return undefined;
+  const at = names.indexOf(from);
+  const start = at >= 0 ? at : by > 0 ? -1 : names.length;
+  for (let i = 1; i <= names.length; i++) {
+    const name = names[(((start + by * i) % names.length) + names.length) % names.length];
+    if (name !== undefined && open.includes(name)) return name;
+  }
+  return undefined;
+}
+
+/**
+ * The one option of a group with the Tab stop: the picked one while it is open, else the first open one.
+ * With nothing open the group keeps one stop on the picked one and says why (#432, the owner's Q4).
+ */
+export function stopOf(names: readonly string[], open: readonly string[], picked: string): string | undefined {
+  if (open.includes(picked)) return picked;
+  return open[0] ?? (names.includes(picked) ? picked : names[0]);
 }
