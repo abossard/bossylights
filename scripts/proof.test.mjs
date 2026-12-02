@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { playwrightTests, problems, rows, rustTests, table } from "./proof.mjs";
+
+// [case, text, rows] (the shapes of docs/plan/requirements.md)
+const rowCases = [
+  ["a table row", "| r-first60 | A press on a pad changes the real lights at once | The app opens |", [{ id: "r-first60", text: "A press on a pad changes the real lights at once" }]],
+  ["a bold line with a letter", "- **f-engine (Q)** DMX engine", [{ id: "f-engine", text: "DMX engine" }]],
+  ["a bold line with two letters", "- **f-tempo (Q, F)** One tempo: tap, audio beat.", [{ id: "f-tempo", text: "One tempo: tap, audio beat." }]],
+  ["a bold line with no letter", "- **t-laser-id** Identify the laser and its inputs.", [{ id: "t-laser-id", text: "Identify the laser and its inputs." }]],
+  ["the head of the table", "| ID | Requirement | Passes when |", []],
+  ["a line with no id", "## Foundation", []],
+  ["an id inside a sentence", "Later (map #88), see f-qxw for the import.", []],
+  ["two rows", "- **f-looks (Q)** Looks\n- **f-fx (Q)** Effects across a group", [{ id: "f-looks", text: "Looks" }, { id: "f-fx", text: "Effects across a group" }]],
+];
+for (const [name, text, found] of rowCases) {
+  test(`rows: ${name}`, () => assert.deepEqual(rows(text), found));
+}
+test("rows: an id twice is refused", () => {
+  assert.throws(() => rows("- **f-looks (Q)** Looks\n- **f-looks (Q)** Looks again"), /f-looks is in the list twice/);
+});
+
+const RUST = "crates/engine-server/tests/scenarios/wire/pixels.rs";
+const rust = (...lines) => lines.join("\n");
+// [case, source, tests]
+const rustCases = [
+  ["a comment above #[test]", rust("// proves: f-ddp", "#[test]", "fn pixel_171_is_green() {"), [{ name: "pixel_171_is_green", rows: ["f-ddp"] }]],
+  ["a comment above #[tokio::test(...)]", rust("// proves: f-panic", '#[tokio::test(flavor = "multi_thread")]', "async fn blackout() {"), [{ name: "blackout", rows: ["f-panic"] }]],
+  ["another attribute between", rust("// proves: f-ddp", "#[test]", "#[allow(clippy::too_many_lines)]", "fn long() {"), [{ name: "long", rows: ["f-ddp"] }]],
+  ["another attribute first", rust("// proves: f-ddp", "#[allow(clippy::too_many_lines)]", "#[test]", "fn long() {"), [{ name: "long", rows: ["f-ddp"] }]],
+  ["two rows", rust("// proves: f-ddp, f-patch", "#[test]", "fn both() {"), [{ name: "both", rows: ["f-ddp", "f-patch"] }]],
+  ["no comment", rust("", "#[test]", "fn bare() {"), [{ name: "bare", rows: [] }]],
+  ["a comment two lines up is not counted", rust("// proves: f-ddp", "", "#[test]", "fn far() {"), [{ name: "far", rows: [] }]],
+  ["another comment above", rust("// A strip of 300 pixels.", "#[test]", "fn told() {"), [{ name: "told", rows: [] }]],
+  ["a doc comment between", rust("// proves: f-ddp", "/// A strip of 300 pixels.", "#[test]", "fn told() {"), [{ name: "told", rows: [] }]],
+  ["a function with no test attribute", rust("// proves: f-ddp", "fn helper() {"), []],
+  ["two tests", rust("// proves: f-ddp", "#[test]", "fn one() {", "}", "", "// proves: f-patch", "#[test]", "fn two() {"), [{ name: "one", rows: ["f-ddp"] }, { name: "two", rows: ["f-patch"] }]],
+];
+for (const [name, source, found] of rustCases) {
+  test(`rust tests: ${name}`, () => {
+    assert.deepEqual(rustTests(RUST, source), found.map((t) => ({ file: RUST, level: "engine", ...t })));
+  });
+}
+
+const spec = (title, tags, file = "live-press.spec.ts") => ({ title, tags, file });
+// [case, the JSON of `playwright test --list --reporter=json`, tests]
+const playwrightCases = [
+  ["one tag", { suites: [{ specs: [spec("Blackout", ["f-panic"])] }] }, [{ name: "Blackout", rows: ["f-panic"] }]],
+  ["two tags", { suites: [{ specs: [spec("Blackout", ["f-panic", "r-visible"])] }] }, [{ name: "Blackout", rows: ["f-panic", "r-visible"] }]],
+  ["no tag", { suites: [{ specs: [spec("Blackout", [])] }] }, [{ name: "Blackout", rows: [] }]],
+  ["a tag with its @", { suites: [{ specs: [spec("Blackout", ["@f-panic"])] }] }, [{ name: "Blackout", rows: ["f-panic"] }]],
+  ["a describe inside a file", { suites: [{ specs: [], suites: [{ specs: [spec("inner", ["f-ddp"])] }] }] }, [{ name: "inner", rows: ["f-ddp"] }]],
+  ["a loop at one call: a test for each title", { suites: [{ specs: [spec("shows connected", ["r-visible"]), spec("shows disconnected", ["r-visible"])] }] }, [{ name: "shows connected", rows: ["r-visible"] }, { name: "shows disconnected", rows: ["r-visible"] }]],
+  ["no suites", {}, []],
+];
+for (const [name, json, found] of playwrightCases) {
+  test(`playwright tests: ${name}`, () => {
+    assert.deepEqual(playwrightTests(json, "e2e", "playwright.config.ts"), found.map((t) => ({ file: "e2e/live-press.spec.ts", level: "app", ...t })));
+  });
+}
+test("playwright tests: a list with errors is refused", () => {
+  assert.throws(() => playwrightTests({ suites: [], errors: [{ message: "Error: No tests found" }] }, "e2e", "playwright.shell.config.ts"), /playwright\.shell\.config\.ts: Error: No tests found/);
+});
+
+const LIST = [{ id: "f-panic", text: "Blackout" }, { id: "f-ddp", text: "DDP pixel output" }];
+const t = (name, rowsOf, level = "engine") => ({ file: "a.rs", name, level, rows: rowsOf });
+const from = (tests, source = "scenarios") => ({ source, tests });
+// [case, sources, problems]
+const problemCases = [
+  ["each test names a row of the list", [from([t("one", ["f-panic"])])], []],
+  ["a test with no row", [from([t("one", [])])], ["a.rs: one names no row of docs/plan/requirements.md"]],
+  ["a row that is not in the list", [from([t("one", ["f-nothing"])])], ["a.rs: one names f-nothing, which is no row of docs/plan/requirements.md"]],
+  ["one row of two is not in the list", [from([t("one", ["f-panic", "f-x"])])], ["a.rs: one names f-x, which is no row of docs/plan/requirements.md"]],
+  ["one source with no test beside one with tests", [from([t("one", ["f-panic"])]), from([], "playwright.shell.config.ts")], ["playwright.shell.config.ts: no test found"]],
+  ["no source", [], []],
+];
+for (const [name, sources, found] of problemCases) {
+  test(`problems: ${name}`, () => assert.deepEqual(problems(LIST, sources), found));
+}
+
+// [case, tests, the lines of the table after its head]
+const tableCases = [
+  ["no test: both levels grey", [], ["| f-panic | Blackout | no test | no test | never |", "| f-ddp | DDP pixel output | no test | no test | never |"]],
+  [
+    "an engine test and two app tests",
+    [t("on_the_wire", ["f-panic"]), t("tap", ["f-panic"], "app"), t("hold", ["f-panic"], "app")],
+    ["| f-panic | Blackout | 1 test, bytes not proven: on_the_wire | 2 tests, bytes not proven: tap; hold | never |", "| f-ddp | DDP pixel output | no test | no test | never |"],
+  ],
+  ["a test with two rows is in both", [t("both", ["f-panic", "f-ddp"])], ["| f-panic | Blackout | 1 test, bytes not proven: both | no test | never |", "| f-ddp | DDP pixel output | 1 test, bytes not proven: both | no test | never |"]],
+  ["a bar in a name does not break the table", [t("a | b", ["f-ddp"])], ["| f-panic | Blackout | no test | no test | never |", "| f-ddp | DDP pixel output | 1 test, bytes not proven: a \\| b | no test | never |"]],
+];
+for (const [name, tests, lines] of tableCases) {
+  test(`table: ${name}`, () => assert.deepEqual(table(LIST, tests).split("\n").slice(4), lines));
+}
+test("table: the real light is never tried in each row", () => {
+  assert.ok(table(LIST, [t("one", ["f-panic"])]).split("\n").slice(4).every((line) => line.endsWith("| never |")));
+});
+test("table: the first line counts the rows", () => {
+  assert.equal(table(LIST, [t("one", ["f-panic"])]).split("\n")[0], "2 rows: 1 with a test, 1 with no test.");
+});
