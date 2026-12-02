@@ -9,10 +9,10 @@ const box = (...inside) => ["⏺ Done.", OLD_PROMPT, RULE, ...inside, RULE, "  �
 // [case, screen, draft] (the real screen of 2 Dec: an old prompt above the box)
 const draftCases = [
   ["empty box", box("❯                                               "), ""],
-  ["one line", box("❯ run the tests   "), "run the tests"],
-  ["two lines: one space between", box("❯ first line", "  second line"), "first line second line"],
+  ["one line", box("❯ run the tests   "), "runthetests"],
+  ["two lines", box("❯ first line", "  second line"), "firstlinesecondline"],
   ["grey suggestion", box("❯ \x1b[2mTry \"fix lint errors\"\x1b[m"), null],
-  ["box cut off at the bottom", [RULE, "❯ half typed"].join("\n"), "half typed"],
+  ["box cut off at the bottom", [RULE, "❯ half typed"].join("\n"), "halftyped"],
   ["no box", "$ ls\nfoo bar", null],
   ["no screen", undefined, null],
   ["old prompt only, no rule above it", OLD_PROMPT, null],
@@ -74,26 +74,28 @@ const wakeCases = [
     [{ ...WAKE, text: "You have 1 unread tuios message. Read them: tuios read-agent-messages -s crew -w w1 --unread" }],
     { woken: { w1: 1 }, waiting: {} },
   ],
+  ["not Claude Code: the box cannot be read", { waiting: { w1: true } }, { harness_id: "codex" }, [], { woken: { w1: 0 }, waiting: {} }],
+  ["no box on the screen", { waiting: { w1: true } }, {}, [], { woken: { w1: 0 }, waiting: {} }, "$ ls"],
   ["crew-watch's own pane", { waiting: { watch: true } }, { window_id: "watch" }, [], { woken: {}, waiting: {} }],
 ];
-for (const [name, memory, over, effects, after] of wakeCases) {
+for (const [name, memory, over, effects, after, screen = box("❯ ")] of wakeCases) {
   test(`wake: ${name}`, () => {
-    const out = run(memory, facts([agent("w1", { unread: 2, ...over })]));
+    const out = run(memory, facts([agent("w1", { unread: 2, ...over })], { screens: { w1: screen } }));
     assert.deepEqual(out.effects, effects);
     assert.deepEqual({ woken: out.memory.woken, waiting: out.memory.waiting }, after);
   });
 }
 
 const DRAFTED = box("❯ go on");
-const HELD = { w1: { text: "go on", seq: 5 } };
-const PERSONS = { w1: "go on" };
+const HELD = { w1: { text: "goon", seq: 5 } };
+const PERSONS = { w1: "goon" };
 const ENTER = { kind: "enter", pane: "w1" };
 // [case, memory before, pane, screen, effects, memory.drafts and memory.persons after]
 const enterCases = [
   ["draft seen once", {}, {}, DRAFTED, [], [HELD, {}]],
   ["same draft, second scan", { drafts: HELD }, {}, DRAFTED, [ENTER], [{}, {}]],
   ["draft changed", { drafts: { w1: { text: "go", seq: 5 } } }, {}, DRAFTED, [], [HELD, {}]],
-  ["a turn finished between", { drafts: { w1: { text: "go on", seq: 4 } } }, {}, DRAFTED, [], [HELD, {}]],
+  ["a turn finished between", { drafts: { w1: { text: "goon", seq: 4 } } }, {}, DRAFTED, [], [HELD, {}]],
   ["draft gone", { drafts: HELD }, {}, box("❯ "), [], [{}, {}]],
   ["needs_input", { drafts: HELD }, { state: "needs_input" }, DRAFTED, [], [{}, {}]],
   ["working", { drafts: HELD }, { state: "working" }, DRAFTED, [], [{}, {}]],
@@ -131,6 +133,15 @@ const scanCases = [
       [{}, box("❯ please rebase wip/9 on main and then", "  force push it")],
       [{}, box("❯ please rebase wip/9 on main and", "  then force push it")],
       [{}, box("❯ please rebase wip/9 on main and", "  then force push it")],
+    ],
+  ],
+  [
+    "a word broken at another place",
+    [
+      [{ focused: true }, box("❯ see pull/473/fi", "  les and push")],
+      [{}, box("❯ see pull/473/fi", "  les and push")],
+      [{}, box("❯ see pu", "  ll/473/files and push")],
+      [{}, box("❯ see pu", "  ll/473/files and push")],
     ],
   ],
 ];

@@ -17,8 +17,9 @@ const plain = (line) => line.replace(COLOUR, "").trimEnd();
 const short = (id) => id.slice(0, 8);
 const ms = (ns) => ns / 1e6;
 
-// The text typed in Claude Code's prompt box, white space and line breaks as one space (a wider pane wraps it
-// again), "" for an empty box, null when the screen shows no box or a grey suggestion (it starts with a colour code).
+// The text typed in Claude Code's prompt box with all white space taken out (only compared: a pane of another
+// width breaks it at other places), "" for an empty box, null when the screen shows no box or a grey suggestion
+// (it starts with a colour code).
 export function draftOf(screen) {
   const lines = (screen ?? "").split("\n");
   const rules = lines.flatMap((line, i) => (RULE_LINE.test(plain(line)) ? [i] : []));
@@ -27,7 +28,7 @@ export function draftOf(screen) {
   const end = rules.find((i) => i > top) ?? lines.length;
   const first = lines[top + 1].replace(/^.*?❯ ?/, "");
   if (first.startsWith("\x1b[")) return null;
-  return [first, ...lines.slice(top + 2, end)].map(plain).join(" ").replace(/\s+/g, " ").trim();
+  return [first, ...lines.slice(top + 2, end)].map(plain).join("").replace(/\s+/g, "");
 }
 
 // Requests to the reviewer panes (names or ids) that name a ticket and ask (verify, review, verdict, plan #N):
@@ -116,7 +117,8 @@ export function tick(memory, facts, now) {
       else drafts[id] = same ? held : { text: draft, seq: a.completion_seq };
       continue;
     }
-    if (!typable || a.unread <= (woken[id] ?? 0)) continue;
+    // Only a box read empty takes the wake line: in a box the watch cannot read, the person may have typed.
+    if (!typable || draft !== "" || a.unread <= (woken[id] ?? 0)) continue;
     // tuios wakes a pane itself once; crew-watch wakes it when the mail is still unread a scan later.
     if (memory.waiting[id] && !a.queued) {
       effects.push({ kind: "queue", pane: id, text: wakeLine(session, a) });
