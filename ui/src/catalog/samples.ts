@@ -196,7 +196,8 @@ export const STATE_LOOKS: Record<string, Record<string, Sample>> = {
   },
   "top.blackout": { off: { on: false }, held: { on: true, label: "Blackout on", sub: "While held" }, latched: { on: true, label: "Blackout on", variant: "latched" } },
   "top.redo": { "nothing to redo": { off: "Nothing to redo", sub: "" }, "has a step": {} },
-  "top.learn": { off: { on: false }, pick: { on: true, sub: "Pick a control" }, wait: { on: true, sub: "Move a control on the hardware" } },
+  // The Learn bar under the tabs says the step. The button counts it in words no wider than its own reason (#433).
+  "top.learn": { off: { on: false }, pick: { on: true, sub: "Step 1 of 2" }, wait: { on: true, sub: "Step 2 of 2" } },
   "top.tempo.source": { "from Tap": {}, "from the feed": { label: "from VirtualDJ", colour: "plain", words: true } },
   // It waits for LIVE only while it is ready: on and off say nothing of it.
   "console.autopilot.on": { on: { on: true, variant: "on", sub: "" }, off: { on: false, variant: "off", sub: "" } },
@@ -220,6 +221,9 @@ export const STATE_LOOKS: Record<string, Record<string, Sample>> = {
   "menubar.item": { "menu open": { on: true } },
   "menubar.stop-engine": Object.fromEntries(Object.entries(showTrouble).map(([state, trouble]) => [state, { sub: trouble.label, variant: trouble.variant }])),
 };
+
+/** What the Learn bar under the tabs says in each state of Learn: the step, at once (the row's feedback). */
+export const LEARN_BAR: Readonly<Record<string, string>> = { pick: "Pick a control", wait: "Move a control on the hardware" };
 
 /** The state a control is in when a situation is true, where that changes how it looks. */
 export const SITUATION_STATE: Record<string, Partial<Record<SituationId, string>>> = {

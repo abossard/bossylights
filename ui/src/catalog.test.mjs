@@ -339,13 +339,13 @@ test("the index by function keeps every control, primitives in the order of the 
 const recipes = [
   ["top.tap", "Button", "action", "plain", { fires: "down" }, []],
   ["top.blackout", "Button", "action", "danger", { fires: "down", held: "short press and hold", holds: "3 lines" }, []],
-  ["top.learn", "Button", "toggle", "plain", { held: "short press and hold", holds: "3 lines" }, []],
+  ["top.learn", "Button", "toggle", "plain", { held: "short press and hold", holds: "4 lines" }, []],
   ["console.speed", "Picker", "segments", "plain", { fires: "down" }, []],
-  ["songs.play-from", "Button", "toggle", "plain", { fires: "down", holds: "3 lines" }, []],
+  ["songs.play-from", "Button", "toggle", "plain", { fires: "down", holds: "4 lines" }, []],
   ["top.live", "Button", "toggle", "plain", { mark: "knob", size: "large", holds: "2 lines" }, []],
-  ["top.indicator.dj", "Button", "toggle", "plain", { mark: "lamp", quiet: "yes", lamp: "ok", holds: "4 lines" }, []],
-  ["top.indicator.autopilot", "Button", "toggle", "autopilot", { mark: "lamp", holds: "2 lines" }, []],
-  ["top.indicator.recording", "Button", "toggle", "danger", { mark: "lamp", quiet: "yes", holds: "3 lines" }, []],
+  ["top.indicator.dj", "Button", "toggle", "plain", { mark: "lamp", quiet: "yes", lamp: "ok", holds: "3 lines" }, []],
+  ["top.indicator.autopilot", "Button", "toggle", "autopilot", { mark: "lamp" }, []],
+  ["top.indicator.recording", "Button", "toggle", "danger", { mark: "lamp", quiet: "yes", holds: "2 lines" }, []],
   ["console.pad", "Pad", "", "plain", {}, ["Status.flag", "Status.pill"]],
   ["console.xy", "XY", "position", "plain", {}, []],
   ["looks.step.colour.wheel", "XY", "colour", "plain", {}, []],
@@ -361,11 +361,15 @@ for (const [id, primitive, kind, colour, props, inside] of recipes) {
   test(`recipe: ${id} is a ${primitive} ${kind}`, () => assert.deepEqual(recipe(byId(id)), { primitive, kind, colour, props, inside }));
 }
 
-// [control, the lines it holds the width for]
+// [control, the lines it holds the width for]. Its own reasons too, never the lost engine's: one banner says that (#433).
 const lines = [
   ["top.blackout", ["Blackout", "Blackout on", "While held"]],
   ["top.live", ["LIVE off", "LIVE on"]],
   ["top.tap", []],
+  ["top.indicator.lock", []],
+  ["top.indicator.dj", ["DJ link", "Searching", "Lost"]],
+  ["top.undo", ["Undo", "Move widget", "Nothing to undo"]],
+  ["top.learn", ["Learn", "Step 1 of 2", "Step 2 of 2", "Locked while LIVE is on"]],
 ];
 for (const [id, expected] of lines) test(`a control that changes its words keeps its width: ${id}`, () => assert.deepEqual(linesOf(byId(id)), expected));
 

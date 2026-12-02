@@ -1,5 +1,5 @@
 // One frame of the storyboard: the control, live, with what is true here and what it sends as it fires.
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, createUniqueId, For, onCleanup, onMount, Show } from "solid-js";
 import { COMMANDS } from "../controls/commands.ts";
 import type { Control } from "../controls/spec.ts";
 import { act, type Act, type Sent } from "./act.ts";
@@ -121,12 +121,14 @@ export function FrameView(props: { control: Control; frame: Frame; onSent: (fram
     stage.addEventListener("click", click, { capture: true });
     stage.addEventListener("keydown", pickByKey, { capture: true });
   };
+  /** The frame's title says its situation: a control off for that reason points to it (#433). */
+  const title = createUniqueId();
 
   return (
     // tabindex -1: a press anywhere in the frame takes the focus into it, so its keys reach it.
     <section ref={(el) => (section = el)} class="c-frame" data-frame={props.frame.key} data-is={props.frame.is} data-kind={props.frame.kind} tabindex="-1" onKeyDown={frameKey}>
       <header class="c-frame-head">
-        <h3>{props.frame.title}</h3>
+        <h3 id={title}>{props.frame.title}</h3>
         <span class="c-is" data-is={props.frame.is}>
           {MARK[props.frame.is]}
         </span>
@@ -136,7 +138,7 @@ export function FrameView(props: { control: Control; frame: Frame; onSent: (fram
       </Show>
       <div class="c-stage" classList={{ "is-learn": look().learn }} ref={beforeTheControl} onKeyDown={key(true)} onKeyUp={key(false)}>
         <Show when={!look().gone} fallback={<span class="c-gone">Not there</span>}>
-          <Live control={props.control} look={look()} act={play} />
+          <Live control={props.control} look={look()} act={play} said={{ reason: props.frame.title, by: title }} />
         </Show>
       </div>
       <p class="c-says">{props.frame.says}</p>

@@ -1,5 +1,6 @@
 // How every control is put together from the kit: the primitive of its row, its kind, its colour and
 // the props that never change. Data and calculations. `Live.tsx` draws from it, `docs/design/kit.md` is written from it.
+import { ENGINE_GONE } from "../controls/situations.ts";
 import { kindOf, kitNames, primitiveOf, type Control, type Kit, type Primitive } from "../controls/spec.ts";
 import type { Colour } from "../kit/common.ts";
 import { inState, usual } from "./look.ts";
@@ -46,12 +47,14 @@ const INSIDE: Partial<Record<Kit, readonly string[]>> = {
   "Item.strip": ["Status.flag", "Status.pill"],
 };
 
-/** Every line a control shows in any of its states, when it shows more than one: it keeps the width of the widest. */
+/**
+ * Every line a control shows in any of its states, when it shows more than one: it keeps the width of the widest.
+ * Its own reasons to be off too (#194), never the lost engine's: one banner says that, the control shows no line (#433).
+ */
 export function linesOf(control: Control): string[] {
   const looks = [usual(control), ...control.states.map((state) => inState(control, state))];
-  const lines = new Set(looks.flatMap((look) => [look.label, look.sub]).filter(Boolean));
-  // A lamp's reason takes the place of its state word, so a lamp holds the width of its reasons too (#194).
-  if (FIXED[control.id]?.mark === "lamp") for (const cell of Object.values(control.cells)) if (cell.is === "off") lines.add(cell.says);
+  const reasons = Object.values(control.cells).flatMap((cell) => (cell.is === "off" ? [cell.says] : []));
+  const lines = new Set([...looks.flatMap((look) => [look.label, look.sub, look.off]), ...reasons].filter((line) => line !== "" && line !== ENGINE_GONE));
   return lines.size > 1 ? [...lines] : [];
 }
 

@@ -134,6 +134,8 @@
 .k-btn[data-size="small"].is-glyph { min-width: 30px; padding: 0; }
 .k-btn[data-size="large"] { min-width: 132px; padding: 0 10px 0 14px; justify-content: space-between; gap: var(--sp-3); }
 .k-btn[data-size="large"] .k-label { font: 900 var(--display-lg) / 1 var(--font-display); letter-spacing: 0.02em; }
+/* its other words are as large as its label: "LIVE on" keeps the width of "LIVE off" (#433) */
+.k-btn[data-size="large"] .k-ghost { font: 900 var(--display-lg) / 1 var(--font-display); letter-spacing: 0.02em; }
 /* a toggle that shows on by its mark alone: red stays red (recording) */
 .k-btn[data-kind="toggle"][data-state="on"][data-colour="danger"]:not(.is-filled) .k-label { color: var(--danger); }
 /* mark: lamp. A lamp and a word, no box */

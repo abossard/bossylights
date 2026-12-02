@@ -67,15 +67,19 @@ function ShowFileDialog(props: { stop?: boolean; act: (act: Act) => void }) {
   );
 }
 
-export function Live(props: { control: Control; look: Look; act: (act: Act) => void }): JSX.Element {
+/** `said`: a reason the page says already, in the line with the id `by`. A control off for it points there and says it no more (#433). */
+export function Live(props: { control: Control; look: Look; act: (act: Act) => void; said?: { reason: string; by: string } }): JSX.Element {
   const c = props.control;
   const r = recipe(c);
   const holds = linesOf(c);
   const l = () => props.look;
   const press = () => props.act({ is: "press" });
   const pick = (option: string) => props.act({ is: "pick", option });
-  /** The whole control is off, with its reason. */
-  const off = () => offWith(l().off && !l().offOption ? l().off : undefined);
+  /** The whole control is off, with its reason, or with the line of the page that says it. */
+  const off = () => {
+    const why = l().off && !l().offOption ? l().off : undefined;
+    return offWith(why !== undefined && why === props.said?.reason ? { by: props.said.by } : why);
+  };
   const sideOff = (option: string | undefined) => (l().off && option !== undefined && l().offOption === option ? l().off : undefined);
   const drags = USES[c.id]?.machine === "drag";
   const lift = () => props.act({ is: "lift" });
