@@ -1227,9 +1227,14 @@ for (const says of ["at 0", "at 100"]) {
   });
 }
 
-test("#435 a fader held by hand has a pink thumb", async ({ page }) => {
-  await page.goto("/#/kit/Fader");
-  const colours = await faderOf(page, "held by hand").locator(".k-fader-thumb").evaluate((thumb) => {
+// [page, where the fader is held by hand]
+const heldFaders = [
+  ["kit/Fader", (page: Page) => faderOf(page, "held by hand")],
+  ["dmx.channel.fader", (page: Page) => frame(page, "state:held by hand").getByRole("slider")],
+] as const;
+for (const [id, held] of heldFaders) test(`#435 a fader held by hand has a pink thumb: ${id}`, async ({ page }) => {
+  await page.goto(`/#/${id}`);
+  const colours = await held(page).locator(".k-fader-thumb").evaluate((thumb) => {
     const probe = document.body.appendChild(document.createElement("i"));
     probe.style.color = "var(--layer-manual)";
     const pink = getComputedStyle(probe).color;
