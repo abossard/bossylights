@@ -2,6 +2,7 @@
 // The catalog has no engine: this stands in for one that always says yes, so a frame can be played.
 import type { CommandName } from "../controls/commands.ts";
 import { MACHINES, blackoutGesture, step, type BlackoutGesture, type Machine } from "../controls/machines.ts";
+import { ENGINE_GONE } from "../controls/situations.ts";
 import type { Control } from "../controls/spec.ts";
 import { inState, type Look } from "./look.ts";
 import { place, placed, type Move } from "./place.ts";
@@ -81,7 +82,7 @@ export function act(control: Control, before: Look, gesture: Act): Result {
   if (control.id === "menubar.stop-engine") return stopAct(look, gesture);
   const done = withMachine(control, look, gesture);
   // Without the engine, a drop that would send is refused: the drag ends, nothing is sent.
-  if (look.offline && gesture.is === "drop" && done.sent.length > 0) return { look: { ...done.look, refused: "Engine not connected" }, sent: [] };
+  if (look.offline && gesture.is === "drop" && done.sent.length > 0) return { look: { ...done.look, refused: ENGINE_GONE }, sent: [] };
   return done;
 }
 

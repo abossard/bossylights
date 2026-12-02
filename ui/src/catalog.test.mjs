@@ -553,3 +553,9 @@ test("#431 no file under ui/src speaks of HTP or LTP", () => {
   const said = files.filter((f) => /\b(HTP|LTP)\b/.test(readFileSync(new URL(`./${f}`, import.meta.url), "utf8")));
   assert.deepEqual(said, []);
 });
+
+test("#433 the words for a lost engine are written once, in situations.ts", () => {
+  const files = readdirSync(new URL("./", import.meta.url), { recursive: true }).filter((f) => /\.(ts|tsx)$/.test(f) && !/\.(spec|test)\./.test(f));
+  const said = files.filter((f) => readFileSync(new URL(`./${f}`, import.meta.url), "utf8").includes("Engine not connected"));
+  assert.deepEqual(said, ["controls/situations.ts"]);
+});

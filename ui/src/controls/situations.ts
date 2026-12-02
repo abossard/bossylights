@@ -2,6 +2,9 @@
 // Each one is the usual state plus one fact. The usual state: LIVE off, the engine connected,
 // lights patched, nothing held, no song, the autopilot off, every output running.
 
+/** Why a control is off while the window has lost the engine. Written once: one banner says it (#433). */
+export const ENGINE_GONE = "Engine not connected";
+
 export const SITUATIONS = [
   { id: "live-off", name: "LIVE off", fact: "Preparing. Lights follow the app, nothing is recorded." },
   { id: "live-on", name: "LIVE on", fact: "The night is running. The lock has its own column." },
@@ -9,7 +12,7 @@ export const SITUATIONS = [
   { id: "recording", name: "Recording on", fact: "LIVE is on and a song plays: what you play is written into its Recorded row." },
   { id: "autopilot", name: "Autopilot on", fact: "The autopilot plays its picks." },
   { id: "holding", name: "Something held", fact: "You hold at least one thing by hand, until Release." },
-  { id: "no-engine", name: "Engine not connected", fact: "The window has lost the engine. The lights keep their last frame." },
+  { id: "no-engine", name: ENGINE_GONE, fact: "The window has lost the engine. The lights keep their last frame." },
   { id: "empty", name: "Nothing patched", fact: "An empty show file: no lights, no looks, no songs." },
   { id: "edit-surface", name: "Edit surface", fact: "The Console layout is being arranged." },
   { id: "learn", name: "Learn mode", fact: "Learn waits for you to pick a control on screen." },
@@ -32,6 +35,8 @@ export type Cell =
 export const works = (says: string): Cell => ({ is: "works", says });
 export const off = (says: string): Cell => ({ is: "off", says });
 export const gone = (says: string): Cell => ({ is: "gone", says });
+/** Off, as the engine is gone. */
+export const NO_ENGINE = off(ENGINE_GONE);
 
 /** The six gestures the table answers for every control. */
 export const GESTURES = ["press", "hold", "double press", "drag", "keyboard", "touch"] as const;

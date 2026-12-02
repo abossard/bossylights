@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type Accessor } from "solid-js";
 import { blackoutGesture, padGesture, pressUp, type BlackoutGesture, type PadGesture, type PressEvent } from "./controls/machines";
+import { ENGINE_GONE } from "./controls/situations";
 import type { Engine } from "./engine";
 import type { Command, Play, PlayId, Reply, Rgb, SavedLook } from "./engine-api";
 import { Button, Pad, type PadState } from "./kit/index";
@@ -115,7 +116,7 @@ function BlackoutButton(props: ConnectedControl) {
     <div>
       <Button colour="danger" label={name()} says={name()} filled={active()}
         sub={active() && !props.engine.picture()?.state.blackout_hold.latched ? "While held" : undefined}
-        off={props.engine.ready() ? undefined : "Engine not connected"}
+        off={props.engine.ready() ? undefined : ENGINE_GONE}
         holds={["Blackout", "Blackout on", "While held"]} onPress={() => {}}
         held={{ onDown: () => press("down"), onUp: (ms) => press(pressUp(ms)), onLost: () => press("cancel") }} />
       <Show when={feedback.reason()}>{(reason) => <p class="refusal" role="alert">{reason()}</p>}</Show>
@@ -184,7 +185,7 @@ function LookPad(props: ConnectedControl & { look: SavedLook }) {
   return (
     <div>
       <Pad label={props.look.name} colours={colours()} state={padState(plays())}
-        off={props.engine.ready() ? undefined : "Engine not connected"}
+        off={props.engine.ready() ? undefined : ENGINE_GONE}
         onDown={() => press("down")} onUp={(ms) => press(pressUp(ms))} onLost={() => press("cancel")} />
       <Show when={feedback.reason()}>{(reason) => <p class="refusal" role="alert">{reason()}</p>}</Show>
     </div>

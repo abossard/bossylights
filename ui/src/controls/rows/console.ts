@@ -1,5 +1,5 @@
 // The Console: Running on top, then the pages of widgets.
-import { gone, off, works, type Cell } from "../situations.ts";
+import { gone, NO_ENGINE, off, works, type Cell } from "../situations.ts";
 import { button, change, choice, control, draggable, everywhere, fader, field, keep, liveButton, liveChoice, no, remove, select, toggle, LOCKED, NOT_A_BUTTON, NOT_A_LIST, ONLY_DRAGGED, type Control, type Row } from "../spec.ts";
 
 const ARRANGED = off("Being arranged: its edit frame covers it");
@@ -84,7 +84,7 @@ export const CONSOLE: Control[] = [
     in: {
       ...everywhere(off("Nothing held")),
       holding: works("Gives back everything. What was underneath shows in the next frame. Recorded while Recording is on"),
-      "no-engine": off("Engine not connected"),
+      "no-engine": NO_ENGINE,
     },
     feedback: { screen: "The Manual row empties and the count says 0, when the engine reports it", controller: "The mapped control is lit while something is held" },
     first: change("Off with no reason today: it says 'Nothing held' under its label. The owner's decision 22: it gives back everything, raw channels too"),
@@ -189,7 +189,7 @@ export const CONSOLE: Control[] = [
     in: {
       "live-on": works("Works while Lock is turned off. Widgets do not play while they are arranged"),
       lock: LOCKED,
-      "no-engine": off("Engine not connected"),
+      "no-engine": NO_ENGINE,
       empty: works("Works. On an empty page it is the paper button: the one thing to do"),
       "edit-surface": gone("'Done editing' is in its place"),
     },

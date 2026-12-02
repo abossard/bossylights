@@ -1,6 +1,6 @@
 // The words and values the frames of the catalog are filled with, where the name of the row is not what
 // stands on the control. Data. They are stand-ins: the catalog shows behaviour, the show file has the real ones.
-import type { SituationId } from "../controls/situations.ts";
+import { ENGINE_GONE, type SituationId } from "../controls/situations.ts";
 import type { Look } from "./look.ts";
 
 type Sample = Partial<Look>;
@@ -191,7 +191,7 @@ export const STATE_LOOKS: Record<string, Record<string, Sample>> = {
   "top.trouble": {
     "no lights": { label: "No lights connected" },
     "output lost": { label: "Output lost", sub: "DMX USB Pro" },
-    "no engine": { label: "Engine not connected" },
+    "no engine": { label: ENGINE_GONE },
     ...showTrouble,
   },
   "top.blackout": { off: { on: false }, held: { on: true, label: "Blackout on", sub: "While held" }, latched: { on: true, label: "Blackout on", variant: "latched" } },
