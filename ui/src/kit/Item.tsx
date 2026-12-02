@@ -1,6 +1,6 @@
-import { For, Show } from "solid-js";
+import { createUniqueId, For, Show } from "solid-js";
 import { Button } from "./Button.tsx";
-import { offWith, type Colour, type Pressable, type Standing } from "./common.ts";
+import { offSays, offWith, type Colour, type Pressable, type Standing } from "./common.ts";
 import { dragHandlers } from "./dragging.ts";
 import { Status, type StatusProps } from "./Status.tsx";
 
@@ -48,6 +48,8 @@ export interface ItemProps extends Pressable {
 
 /** A thing, shown where it lives. A press picks or opens it, a drag takes it somewhere else. */
 export function Item(props: ItemProps) {
+  const reason = createUniqueId();
+  const off = () => props.off !== undefined;
   const drag = dragHandlers(() => ({
     // A pointer press comes from the drag machine: after a drop there is no press.
     ...(props.onPress ? { onPress: props.onPress } : {}),
@@ -64,7 +66,13 @@ export function Item(props: ItemProps) {
       <Show when={props.lead}>{(lead) => <Status {...lead()} />}</Show>
       <span class="k-item-text">
         <span class="k-label">{props.title}</span>
-        <Show when={props.off ?? props.sub}>{(line) => <span class={props.off === undefined ? "k-sub" : "k-reason"}>{line()}</span>}</Show>
+        <Show when={props.off ?? props.sub}>
+          {(line) => (
+            <span class={off() ? "k-reason" : "k-sub"} id={reason} aria-hidden={off() ? "true" : undefined}>
+              {line()}
+            </span>
+          )}
+        </Show>
       </span>
       <For each={props.marks ?? []}>{(mark) => <Status {...mark} />}</For>
     </>
@@ -94,13 +102,13 @@ export function Item(props: ItemProps) {
         aria-expanded={props.expanded}
         aria-current={props.standing === "picked"}
         aria-label={props.says}
-        disabled={props.off !== undefined}
-        onPointerDown={(e) => props.onDrop && drag.onPointerDown(e)}
+        {...offSays(props.off, reason)}
+        onPointerDown={(e) => !off() && props.onDrop && drag.onPointerDown(e)}
         onPointerMove={drag.onPointerMove}
         onPointerUp={drag.onPointerUp}
         onPointerCancel={drag.onPointerCancel}
         onKeyDown={drag.onKeyDown}
-        onClick={(e) => (e.detail === 0 || !props.onDrop) && props.onPress?.()}
+        onClick={(e) => !off() && (e.detail === 0 || !props.onDrop) && props.onPress?.()}
       >
         {inside()}
       </button>

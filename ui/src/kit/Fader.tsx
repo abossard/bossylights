@@ -1,6 +1,6 @@
 import { createEffect, createSignal, createUniqueId, Show } from "solid-js";
 import { fader, step } from "../controls/machines.ts";
-import { dragged, keyStep, scaled, wheeled, wheelUp, type Pressable } from "./common.ts";
+import { dragged, keyStep, offSays, scaled, wheeled, wheelUp, type Pressable } from "./common.ts";
 import { capture } from "./dragging.ts";
 import { Status } from "./Status.tsx";
 
@@ -108,11 +108,10 @@ export function Fader(props: FaderProps) {
         tabindex={0}
         aria-label={props.label}
         aria-orientation="vertical"
-        aria-describedby={props.off === undefined ? undefined : reason}
+        {...offSays(props.off, reason)}
         aria-valuemin={0}
         aria-valuemax={props.most}
         aria-valuenow={value()}
-        aria-disabled={props.off !== undefined}
         style={{ "--at": String(at()) }}
         onPointerDown={down}
         onPointerMove={move}

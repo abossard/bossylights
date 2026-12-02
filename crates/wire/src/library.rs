@@ -43,6 +43,18 @@ pub struct ModeSize<'a> {
 pub struct ModeChannels<'a> {
     pub name: &'a str,
     pub channels: &'a [NamedChannel<'a>],
+    /// The grid the definition gives this mode, left out: the mode has no grid (#395).
+    pub left_out: Option<LeftOutLayout>,
+}
+
+/// A grid with fewer places than the mode has heads, or the fixture's grid with places
+/// to spare (the grid of a mode with more heads).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct LeftOutLayout {
+    pub width: u16,
+    pub height: u16,
+    pub heads: u16,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
