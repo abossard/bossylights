@@ -14,9 +14,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
 
+use std::ffi::OsString;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -28,6 +30,8 @@ const ADDRESS: &str = "127.0.0.1:7744";
 /// How long an engine this shell started may take to answer, or to end. Longer than the
 /// engine waits for the port of an engine that is stopping (3 s).
 const START: Duration = Duration::from_secs(5);
+/// How many universes the engine the desktop app starts has. The headless engine has 4.
+const UNIVERSES: u16 = 16;
 
 /// What answered on the engine's address.
 #[derive(Debug, PartialEq, Eq)]
@@ -60,8 +64,6 @@ fn main() {
         eprintln!("bossylights: a window for the engine on {address} is already open");
         return;
     };
-    let engine = meet(address);
-    let window = window_engine(address, &engine);
     let page = window_page();
     let script = window_script(address) + &test_script();
     let showing = showing(start());
@@ -74,7 +76,9 @@ fn main() {
     )]
     let mut app = builder
         .setup(move |app| {
-            eprintln!("bossylights: {window}");
+            // Before the window is built: it shows the engine found or started here.
+            let engine = meet(address, shelf(app).as_deref());
+            eprintln!("bossylights: {}", window_engine(address, &engine));
             #[cfg(debug_assertions)]
             if let tauri::WebviewUrl::External(test_page) = &page {
                 // The test page may close the window, as a person does: the tests see what follows.
@@ -249,8 +253,17 @@ window.__BOSSYLIGHTS_PICK_SHOW__ = () => window.__TAURI__.dialog.save({
     script
 }
 
+/// The fixture folder that ships with the app, `None` when the install has none.
+fn shelf(app: &tauri::App) -> Option<PathBuf> {
+    let shelf = tauri::Manager::path(app)
+        .resource_dir()
+        .ok()?
+        .join("fixtures");
+    shelf.is_dir().then_some(shelf)
+}
+
 /// Adopts the engine on `address`, or starts one, or says why it starts nothing.
-fn meet(address: SocketAddr) -> Engine {
+fn meet(address: SocketAddr, shelf: Option<&Path>) -> Engine {
     match found(ask_version(address).as_deref()) {
         Found::Same => {
             eprintln!(
@@ -266,9 +279,8 @@ fn meet(address: SocketAddr) -> Engine {
             );
             Engine::NotOurs
         }
-        Found::Nothing => {
-            start_engine(address).map_or(Engine::Gone, |child| answered(address, child))
-        }
+        Found::Nothing => start_engine(&engine_args(address, shelf))
+            .map_or(Engine::Gone, |child| answered(address, child)),
     }
 }
 
@@ -291,13 +303,28 @@ fn answered(address: SocketAddr, mut child: Child) -> Engine {
 
 /// Cargo builds the engine binary into the same folder as this one.
 /// If it does not start, the UI shows "disconnected".
-fn start_engine(address: SocketAddr) -> Option<Child> {
+fn start_engine(args: &[OsString]) -> Option<Child> {
     let name = format!("bossylights-engine{}", std::env::consts::EXE_SUFFIX);
     let path = std::env::current_exe().ok()?.with_file_name(name);
-    detach(Command::new(&path).args(["--listen", &address.to_string()]))
+    detach(Command::new(&path).args(args))
         .spawn()
         .inspect_err(|error| eprintln!("bossylights: cannot start {}: {error}", path.display()))
         .ok()
+}
+
+/// What the shell starts the engine with. Without a shelf the engine reads no fixtures. A
+/// calculation.
+fn engine_args(address: SocketAddr, shelf: Option<&Path>) -> Vec<OsString> {
+    let mut args: Vec<OsString> = vec![
+        "--listen".into(),
+        address.to_string().into(),
+        "--universes".into(),
+        UNIVERSES.to_string().into(),
+    ];
+    if let Some(shelf) = shelf {
+        args.extend(["--fixtures".into(), shelf.into()]);
+    }
+    args
 }
 
 /// The engine gets a process group of its own: a signal to the shell (Ctrl-C, a closing
@@ -340,6 +367,33 @@ mod tests {
 
     fn ok(body: &str) -> String {
         format!("HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\n\r\n{body}")
+    }
+
+    #[test]
+    fn what_the_shell_starts_the_engine_with() {
+        // (shelf, engine args). Rows A1, A2 of plans/398.md.
+        let shelf = "/Applications/Bossylights.app/Contents/Resources/fixtures";
+        let cases = [
+            (
+                Some(shelf),
+                vec![
+                    "--listen",
+                    "127.0.0.1:7744",
+                    "--universes",
+                    "16",
+                    "--fixtures",
+                    shelf,
+                ],
+            ),
+            (
+                None,
+                vec!["--listen", "127.0.0.1:7744", "--universes", "16"],
+            ),
+        ];
+        for (shelf, expected) in cases {
+            let args = engine_args("127.0.0.1:7744".parse().unwrap(), shelf.map(Path::new));
+            assert_eq!(args, expected, "{shelf:?}");
+        }
     }
 
     #[test]

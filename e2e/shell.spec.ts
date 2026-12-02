@@ -224,6 +224,32 @@ test("kill the shell: the engine keeps sending, a new shell adopts it and the fr
   }
 });
 
+test("the engine the shell starts reads the fixtures shipped with the app and has universe 5", async () => {
+  test.setTimeout(150_000);
+  const udp = createSocket("udp4");
+  let bytes: number[] = [];
+  udp.on("message", (packet) => (bytes = [...packet.subarray(10, 14)])); // DDP has a ten-byte header.
+  await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+  const shell = startShell();
+  try {
+    await expect.poll(shell.said, wait()).toContain(`started the engine on ${ADDRESS}`);
+    // The shelf: fixtures/qlcplus, 1,782 files read, 2 modes refused (its README).
+    await expect.poll(async () => (await query(ADDRESS)).library, wait()).toEqual({ Read: { read: 1782, failed: 2 } });
+    const at = { universe: 5, address: 1 };
+    const patch: Command = { Patch: { name: "Wash", maker: "Generic", model: "Generic RGB", mode: "RGB", at } };
+    expect(await send(ADDRESS, patch)).toHaveProperty("Patched");
+    const kind: OutputKind = { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } };
+    expect(await send(ADDRESS, { SetOutput: { output: 16, kind, universes: { first: 5, count: 1 }, rate: "30" } })).toBe(
+      "Accepted",
+    );
+    expect(await send(ADDRESS, { SetChannel: { channel: at, value: 200 } })).toBe("Accepted");
+    // Red, green, blue of the fixture, then address 4, which nobody patched.
+    await expect.poll(() => bytes, wait()).toEqual([200, 0, 0, 0]);
+  } finally {
+    udp.close();
+  }
+});
+
 /** A page for the window that closes the window, as a person does, once `close` is called. The page asks, the answer
  * waits for `close`, and a dropped ask is asked again: a hidden window's timers are slowed, so the page uses none. */
 async function closingPage() {
