@@ -39,7 +39,7 @@ use engine::{
     Begun, ChannelLevel, Command, Engine, Grouped, Hand, Looks, Patch, Patched, Project,
     ProjectOutput, ProjectView, Refusal, SavedLook, Sender, Snapshot, TickStatus,
 };
-use engine_core::{HeldLight, ShowFile, Text};
+use engine_core::{HeldLight, Kind, ShowFile, Text};
 use library::Shelf;
 use std::collections::VecDeque;
 use std::io;
@@ -816,15 +816,10 @@ fn fixture_controls(patch: &engine::Patch, fixture: u16) -> Option<String> {
     cells.unwrap_or_else(|reason| json(&Reply::Refused { reason }))
 }
 
-/// An edit is prepared off the front and may wait for a device: an engine edit
-/// ([`engine::edits`]) or an output change.
+/// An edit is prepared off the front and may wait for a device: an engine edit or an
+/// output change ([`Command::kind`]).
 fn is_edit(command: &Command) -> bool {
-    matches!(
-        command,
-        Command::SetOutput { .. }
-            | Command::RemoveOutput { .. }
-            | Command::SetAcceptableDelay { .. }
-    ) || engine::edits(command)
+    matches!(command.kind(), Kind::Edit | Kind::Output)
 }
 
 /// The only writer of the current revision's FIFO range.
@@ -906,45 +901,11 @@ enum Press {
 
 impl Press {
     const fn of(command: &Command) -> Self {
-        match command {
-            Command::SetIntensity { .. }
-            | Command::SetColour { .. }
-            | Command::SetProperty { .. }
-            | Command::UpdateGrab { .. } => Self::Holds,
-            Command::EndGrab { .. }
-            | Command::ReleaseIntensity { .. }
-            | Command::ReleaseColour { .. }
-            | Command::ReleaseProperty { .. }
-            | Command::ReleaseAll => Self::Releases,
+        match command.kind() {
+            Kind::Hold => Self::Holds,
+            Kind::Release => Self::Releases,
             // An edit or an output change pays in `edit`.
-            Command::Patch { .. }
-            | Command::PatchStrip { .. }
-            | Command::Move { .. }
-            | Command::Unpatch { .. }
-            | Command::Rename { .. }
-            | Command::SetGroup { .. }
-            | Command::RemoveGroup { .. }
-            | Command::PutStep { .. }
-            | Command::PutPattern { .. }
-            | Command::PutSequence { .. }
-            | Command::RemoveLook { .. }
-            | Command::SetMixRules { .. }
-            | Command::SetOutput { .. }
-            | Command::RemoveOutput { .. }
-            | Command::SetAcceptableDelay { .. }
-            | Command::SetChannel { .. }
-            | Command::ReleaseChannel { .. }
-            | Command::ReleaseChannels
-            | Command::Blackout { .. }
-            | Command::SetBlackoutLatch { .. }
-            | Command::SetMaster { .. }
-            | Command::StartLook { .. }
-            | Command::StopLook { .. }
-            | Command::EndFlash { .. }
-            | Command::ReleaseHold { .. }
-            | Command::SetInternalTempo { .. }
-            | Command::TapTempo
-            | Command::ReleaseTempo => Self::Free,
+            Kind::Edit | Kind::Output | Kind::Free => Self::Free,
         }
     }
 
