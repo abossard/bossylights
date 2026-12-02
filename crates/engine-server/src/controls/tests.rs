@@ -2,7 +2,7 @@ use super::cells;
 use engine_core::ChannelNumbers;
 use fixture_library::{Byte, Channel, Function, Layout, Mode, parse};
 use std::path::{Path, PathBuf};
-use wire::{Axis, Cell, Control, ControlValue};
+use wire::{Axis, Cell, Control, ControlValue, Degrees};
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -96,24 +96,36 @@ fn lines(cells: &[Cell]) -> Vec<String> {
         .collect()
 }
 
+fn roles(mode: &Mode) -> Vec<Function> {
+    mode.channels.iter().map(Channel::role).collect()
+}
+
 fn answer(mode: &Mode, first: u32, universes: u32) -> Vec<String> {
     let lowered = rig::channels::lower(mode, first, universes * 512).expect("it fits");
-    lines(&cells(mode, &lowered).expect("every channel has numbers"))
+    lines(&cells(mode, &roles(mode), &lowered).expect("every channel has numbers"))
 }
 
 /// Expected answers: the maker's DMX charts, as the `.qxf` files in
-/// `research/rig-viz/fixtures` write them.
+/// `research/rig-viz/fixtures` and `fixtures/qlcplus` write them.
 #[test]
 fn the_controls_of_the_owners_fixtures_follow_their_charts() {
     let eurolite = "research/rig-viz/fixtures/Eurolite/Eurolite-LED-IP-PIX-Strobe-Frost.qxf";
     let hazer = "research/rig-viz/fixtures/Stairville/Stairville-Hz-200-DMX.qxf";
-    let cases: [(&str, &str, &[&str]); 2] = [
+    let cases: [(&str, &str, &[&str]); 3] = [
+        (
+            "fixtures/qlcplus/ETC/ETC-s4-Lustr2.qxf",
+            "RGB Plus 7",
+            // ten colour channels, more than a compound holds: a Level each (#393)
+            &[
+                "own x1 /0: Choice Fan Control 6 (2) guarded; Choice Plus 7 Control 8 (2); Level Red Additive XF 1; Level Green Additive XF 2; Level Blue Additive XF 3; Level No function 4; Level Strobe 5 guarded; Level No function (Plus 7) 7; Level Red 9; Level Green 10; Level Blue 11; Level Lime 12; Level Amber 13; Level Cyan 14; Level Indigo 15",
+            ],
+        ),
         (
             eurolite,
             "7 Channel",
-            // #393 slice 1 turns this into one colour of five parts: Cold white 5 joins it
+            // both whites are colour parts (#393)
             &[
-                "own x1 /0: Colour [Red 1, Green 2, Blue 3, Warm white 4]; Choice Strobe 6 (2) guarded; Level Cold white 5; Level Frost 7 guarded",
+                "own x1 /0: Colour [Red 1, Green 2, Blue 3, Warm white 4, Cold white 5]; Choice Strobe 6 (2) guarded; Level Frost 7 guarded",
             ],
         ),
         (
@@ -133,7 +145,6 @@ fn strip(pixels: u16) -> Mode {
     let channel = |function: Function| {
         let mut channel = Channel {
             name: format!("{function:?}"),
-            function: function.clone(),
             declared: Default::default(),
             byte: Byte::Coarse,
             default: None,
@@ -214,7 +225,7 @@ fn positions_words_and_cells_keep_every_channel_once() {
             "crates/fixture-library/tests/definitions/Elation-EVC-MH.qxf",
             "12-CH",
             &[
-                "own x1 /0: Position pan 1+2 0-255 beyond 0 tilt 3+4 0-255 beyond 0; Choice LED Color Temperature 6 (2); Choice Focus Coarse 10+11 (2); Choice Function 12 (6) guarded; Level Pan / Tilt Speed 5; Level Warm White LED 7; Level Cool White LED 8; Level Zoom 9",
+                "own x1 /0: Position pan 1+2 0-255 beyond 0 tilt 3+4 0-255 beyond 0; Colour [Warm White LED 7, Cool White LED 8]; Choice LED Color Temperature 6 (2); Choice Focus Coarse 10+11 (2); Choice Function 12 (6) guarded; Level Pan / Tilt Speed 5; Level Zoom 9",
             ],
         ),
     ];
@@ -223,10 +234,185 @@ fn positions_words_and_cells_keep_every_channel_once() {
     }
 }
 
-/// Each choice of the control `label`: its label, its byte, and what it does as JSON.
-fn choices_of(mode: &Mode, label: &str) -> Vec<(String, u8, String)> {
+/// The first mode of a definition written here.
+fn inline(channels: &str, mode: &str) -> Mode {
+    let xml = format!(
+        "<FixtureDefinition><Manufacturer>A</Manufacturer><Model>M</Model><Type>Other</Type>{channels}<Mode Name=\"M\">{mode}</Mode></FixtureDefinition>"
+    );
+    parse("t.qxf", xml.as_bytes())
+        .expect("it reads")
+        .modes
+        .remove(0)
+}
+
+/// Where a head starts, and whether its dimmer acts on its pan.
+type Head = (u16, bool);
+
+/// Heads of five channels at `starts`: pan and tilt with their fines, and a dimmer that acts
+/// on the head's pan when `acts`. A gap between heads is a speed channel of the fixture's own.
+fn movers(heads: &[Head]) -> Mode {
+    let names = ["Pan", "Pan fine", "Tilt", "Tilt fine", "Dimmer"];
+    let end = heads.iter().map(|(start, _)| start + 5).max().unwrap_or(0);
+    let mut mode = String::new();
+    for number in 0..end {
+        let head = heads
+            .iter()
+            .find(|(start, _)| (*start..start + 5).contains(&number));
+        let (name, acts) = head.map_or(("Speed", String::new()), |(start, acts)| {
+            let acts = if *acts && number == start + 4 {
+                format!(" ActsOn=\"{start}\"")
+            } else {
+                String::new()
+            };
+            (names[usize::from(number - start)], acts)
+        });
+        mode += &format!("<Channel Number=\"{number}\"{acts}>{name}</Channel>");
+    }
+    for (start, _) in heads {
+        let channels: String = (*start..start + 5)
+            .map(|n| format!("<Channel>{n}</Channel>"))
+            .collect();
+        mode += &format!("<Head>{channels}</Head>");
+    }
+    inline(
+        r#"<Channel Name="Pan" Preset="PositionPan"/><Channel Name="Pan fine" Preset="PositionPanFine"/>
+        <Channel Name="Tilt" Preset="PositionTilt"/><Channel Name="Tilt fine" Preset="PositionTiltFine"/>
+        <Channel Name="Dimmer" Preset="IntensityDimmer"/><Channel Name="Speed" Preset="SpeedPanTiltSlowFast"/>"#,
+        &mode,
+    )
+}
+
+/// Expected answers, hand-worked: heads of a moving bar join when everything but their
+/// addresses is the same, 16-bit pan and tilt and what a channel acts on moved along.
+#[test]
+fn heads_join_only_when_their_controls_and_rules_move_along() {
+    let position = |pan: u16, tilt: u16| {
+        format!(
+            "Position pan {pan}+{} 0-255 beyond 0 tilt {tilt}+{} 0-255 beyond 0",
+            pan + 1,
+            tilt + 1
+        )
+    };
+    let cases: [(&[Head], Vec<String>); 3] = [
+        (
+            &[(0, true), (5, true)],
+            vec![format!("cell 0 x2 /5: {}; Level Dimmer 5", position(1, 3))],
+        ),
+        // the controls are the same, the rules are not: cell 1's dimmer acts on nothing
+        (
+            &[(0, true), (5, false)],
+            vec![
+                format!("cell 0 x1 /0: {}; Level Dimmer 5", position(1, 3)),
+                format!("cell 1 x1 /0: {}; Level Dimmer 10", position(6, 8)),
+            ],
+        ),
+        // cell 2 is 6 on from cell 1, not 5
+        (
+            &[(0, true), (5, true), (11, true)],
+            vec![
+                "own x1 /0: Level Speed 11".to_string(),
+                format!("cell 0 x2 /5: {}; Level Dimmer 5", position(1, 3)),
+                format!("cell 2 x1 /0: {}; Level Dimmer 16", position(12, 14)),
+            ],
+        ),
+    ];
+    for (heads, expected) in cases {
+        assert_eq!(answer(&movers(heads), 0, 1), expected, "{heads:?}");
+    }
+}
+
+/// Expected answers, hand-worked: a pan that spins below and above its positions keeps
+/// them in `beyond`, never its travel; the degrees come from the file.
+#[test]
+fn an_axis_keeps_its_travel_the_ranges_beyond_and_the_files_degrees() {
+    let mode = inline(
+        r#"<Channel Name="Pan"><Group Byte="0">Pan</Group>
+          <Capability Min="0" Max="9">Stop</Capability>
+          <Capability Min="10" Max="200">Manual position</Capability>
+          <Capability Min="201" Max="255">Clockwise spin</Capability></Channel>
+        <Channel Name="Tilt" Preset="PositionTilt"/>
+        <Physical><Focus Type="Head" PanMax="360" TiltMax="270"/></Physical>"#,
+        r#"<Channel Number="0">Pan</Channel><Channel Number="1">Tilt</Channel>"#,
+    );
+    assert_eq!(
+        answer(&mode, 0, 1),
+        ["own x1 /0: Position pan 1 10-200 beyond 2 tilt 2 0-255 beyond 0"]
+    );
+    let lowered = rig::channels::lower(&mode, 0, 512).expect("it fits");
+    let roles = roles(&mode);
+    let cells = cells(&mode, &roles, &lowered).expect("every channel has numbers");
+    let Some(Control::Position { pan, degrees, .. }) = cells[0].controls.first() else {
+        panic!("a position first");
+    };
+    let beyond: Vec<(&str, u8)> = pan.beyond.iter().map(|c| (c.label, c.byte)).collect();
+    assert_eq!(beyond, [("Stop", 4), ("Clockwise spin", 228)]);
+    assert_eq!(
+        *degrees,
+        Some(Degrees {
+            pan: 360,
+            tilt: 270
+        })
+    );
+}
+
+/// Expected answers: the rules of the file. A channel rests at its `Default`, a shutter at
+/// its open range and dark at its closed one; a dimmer follows the Master and Blackout, a
+/// shutter Blackout only; coarse and fine name each other.
+#[test]
+fn each_channel_has_the_rules_of_its_file() {
+    let mode = inline(
+        r#"<Channel Name="Shutter"><Group Byte="0">Shutter</Group>
+          <Capability Min="0" Max="9" Preset="ShutterOpen">Open</Capability>
+          <Capability Min="10" Max="19" Preset="ShutterClose">Closed</Capability></Channel>
+        <Channel Name="Pan" Preset="PositionPan" Default="128"/>
+        <Channel Name="Pan fine" Preset="PositionPanFine"/>
+        <Channel Name="Tilt" Preset="PositionTilt"/>
+        <Channel Name="Dimmer" Preset="IntensityDimmer" Default="200"/>"#,
+        r#"<Channel Number="0">Shutter</Channel><Channel Number="1">Pan</Channel>
+          <Channel Number="2">Pan fine</Channel><Channel Number="3">Tilt</Channel>
+          <Channel Number="4">Dimmer</Channel>"#,
+    );
+    let lowered = rig::channels::lower(&mode, 0, 512).expect("it fits");
+    let roles = roles(&mode);
+    let cells = cells(&mode, &roles, &lowered).expect("every channel has numbers");
+    let rules: Vec<serde_json::Value> = cells[0]
+        .channels
+        .iter()
+        .map(|r| serde_json::to_value(r).expect("it is JSON"))
+        .collect();
+    let rule = |address: u16, name: &str, function: &str, rest: u8, dark: u8, change: &str| {
+        serde_json::json!({
+            "channel": {"universe": 1, "address": address},
+            "name": name,
+            "function": function,
+            "rest": rest,
+            "dark": dark,
+            "change": change,
+            "ties": "Latest",
+            "follows": {"master": false, "blackout": false},
+            "travel": {"low": 0, "high": 255, "sense": "Rising"},
+            "pair": null,
+            "acts_on": null,
+        })
+    };
+    let mut shutter = rule(1, "Shutter", "Shutter", 0, 10, "Jump");
+    shutter["follows"]["blackout"] = true.into();
+    let mut pan = rule(2, "Pan", "Pan", 128, 0, "Fade");
+    pan["pair"] = serde_json::json!({"universe": 1, "address": 3});
+    let mut fine = rule(3, "Pan fine", "Pan", 0, 0, "Fade");
+    fine["pair"] = serde_json::json!({"universe": 1, "address": 2});
+    let mut dimmer = rule(5, "Dimmer", "Dimmer", 200, 0, "Fade");
+    dimmer["follows"] = serde_json::json!({"master": true, "blackout": true});
+    let tilt = rule(4, "Tilt", "Tilt", 0, 0, "Fade");
+    assert_eq!(rules, [shutter, pan, fine, tilt, dimmer]);
+}
+
+/// Each choice of the control `label`: its label, its byte, its band and what it does as
+/// JSON.
+fn choices_of(mode: &Mode, label: &str) -> Vec<(String, u8, String, String)> {
     let lowered = rig::channels::lower(mode, 0, 512).expect("it fits");
-    let cells = cells(mode, &lowered).expect("every channel has numbers");
+    let roles = roles(mode);
+    let cells = cells(mode, &roles, &lowered).expect("every channel has numbers");
     let choices = cells
         .iter()
         .flat_map(|c| &c.controls)
@@ -243,14 +429,15 @@ fn choices_of(mode: &Mode, label: &str) -> Vec<(String, u8, String)> {
     choices
         .iter()
         .map(|c| {
+            let band = serde_json::to_string(&c.band).expect("it is JSON");
             let does = serde_json::to_string(&c.does).expect("it is JSON");
-            (c.label.to_string(), c.byte, does)
+            (c.label.to_string(), c.byte, band, does)
         })
         .collect()
 }
 
-fn row(label: &str, byte: u8, does: &str) -> (String, u8, String) {
-    (label.to_string(), byte, does.to_string())
+fn row(label: &str, byte: u8, band: &str, does: &str) -> (String, u8, String, String) {
+    (label.to_string(), byte, band.to_string(), does.to_string())
 }
 
 /// Expected answers: the Varytec's colour wheel in its file (`Res1`, `Res2`), and a byte
@@ -267,9 +454,9 @@ fn a_choice_says_what_it_does_and_picks_the_middle_of_its_range() {
     assert_eq!(
         choices_of(&varytec, "Color wheel")[..3],
         [
-            row("White", 2, white),
-            row("White, red", 9, split),
-            row("Red", 18, red)
+            row("White", 2, "null", white),
+            row("White, red", 9, "null", split),
+            row("Red", 18, "null", red)
         ]
     );
     let xml = r#"<FixtureDefinition><Manufacturer>A</Manufacturer><Model>M</Model><Type>Other</Type>
@@ -285,11 +472,82 @@ fn a_choice_says_what_it_does_and_picks_the_middle_of_its_range() {
     assert_eq!(
         choices_of(&shutter, "Shutter"),
         [
-            row("Closed", 4, r#""Closed""#),
-            row("Open", 14, r#""Open""#),
-            row("Other", 137, "null"),
+            row("Closed", 4, "null", r#""Closed""#),
+            row("Open", 14, "null", r#""Open""#),
+            row("Other", 137, "null", "null"),
         ]
     );
+}
+
+/// Expected answers: the files' capabilities. A range that sweeps keeps its limits and which
+/// way it grows (a speed rising or falling); a step has no band.
+#[test]
+fn a_choice_that_sweeps_keeps_its_band() {
+    let hero = mode(
+        "research/rig-viz/fixtures/Varytec/Varytec-Hero-Spot-Wash-140-2in1-RGBW+W.qxf",
+        "16 Channel",
+    );
+    let shehds = mode(
+        "crates/fixture-library/tests/definitions/Shehds-LED-Spot-100W.qxf",
+        "14 Channel",
+    );
+    let up = r#"{"Goes":{"direction":"Up"}}"#;
+    let cases = [
+        (
+            &hero,
+            "Spot: Stroboscope",
+            1,
+            row(
+                "Spot: Stroboscope, increasing speed",
+                130,
+                r#"{"low":10,"high":250,"sense":"Rising"}"#,
+                &format!(r#"{{"Strobe":{{"pace":{up}}}}}"#),
+            ),
+        ),
+        (
+            &hero,
+            "Gobo wheel",
+            8,
+            row(
+                "Gobo 1 Shake",
+                82,
+                "null",
+                r#"{"Gobo":{"picture":"ClayPaky/gobo00067.svg","shakes":true}}"#,
+            ),
+        ),
+        (
+            &hero,
+            "Gobo rotation",
+            3,
+            row(
+                "Gobo 2: Counter-clockwise rotation, speed decreasing",
+                194,
+                r#"{"low":134,"high":255,"sense":"Falling"}"#,
+                r#"{"Rotation":{"turn":{"CounterClockwise":{"pace":{"Goes":{"direction":"Down"}}}}}}"#,
+            ),
+        ),
+        (&shehds, "Prism", 0, row("Open", 4, "null", r#""PrismOff""#)),
+        (
+            &shehds,
+            "Prism",
+            1,
+            row("Prism Insertion", 12, "null", r#"{"Prism":{"faces":6}}"#),
+        ),
+        (
+            &shehds,
+            "Prism",
+            2,
+            row(
+                "Prism Rotation",
+                135,
+                r#"{"low":15,"high":255,"sense":"Rising"}"#,
+                &format!(r#"{{"Rotation":{{"turn":{{"Clockwise":{{"pace":{up}}}}}}}}}"#),
+            ),
+        ),
+    ];
+    for (mode, label, index, expected) in cases {
+        assert_eq!(choices_of(mode, label)[index], expected, "{label} {index}");
+    }
 }
 
 fn qxf_files(folder: &Path, files: &mut Vec<PathBuf>) {
@@ -326,14 +584,14 @@ fn channels_of(value: ControlValue) -> Vec<ChannelNumbers> {
 #[test]
 fn every_channel_of_every_mode_is_in_one_control_and_one_rule() {
     let mut files = Vec::new();
+    qxf_files(&root().join("fixtures/qlcplus"), &mut files);
+    assert!(files.len() >= 1782, "{} shipped files", files.len());
     for folder in [
-        "fixtures/qlcplus",
         "crates/fixture-library/tests/definitions",
         "research/rig-viz/fixtures",
     ] {
         qxf_files(&root().join(folder), &mut files);
     }
-    assert!(files.len() > 10, "{} files", files.len());
     let mut modes = 0;
     for file in &files {
         let Ok(bytes) = std::fs::read(file) else {
@@ -348,7 +606,8 @@ fn every_channel_of_every_mode_is_in_one_control_and_one_rule() {
                 continue;
             };
             let what = format!("{} {}", file.display(), mode.name);
-            let cells = cells(mode, &lowered).expect(&what);
+            let roles = roles(mode);
+            let cells = cells(mode, &roles, &lowered).expect(&what);
             let mut all = Vec::new();
             for cell in &cells {
                 let mut ruled: Vec<_> = cell.channels.iter().map(|r| r.channel).collect();
@@ -375,5 +634,5 @@ fn every_channel_of_every_mode_is_in_one_control_and_one_rule() {
             modes += 1;
         }
     }
-    assert!(modes > 20, "{modes} modes");
+    assert!(modes > 1782, "{modes} modes");
 }

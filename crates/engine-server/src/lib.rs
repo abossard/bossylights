@@ -790,7 +790,12 @@ fn answer(
 /// The answer to `Controls`: from the patch of the newest picture, lowered again here.
 fn fixture_controls(patch: &engine::Patch, fixture: u16) -> Option<String> {
     let cells = patch.lowered(fixture).and_then(|(mode, lowered)| {
-        controls::cells(mode, &lowered)
+        let roles: Vec<_> = mode
+            .channels
+            .iter()
+            .map(fixture_library::Channel::role)
+            .collect();
+        controls::cells(mode, &roles, &lowered)
             .map(|cells| {
                 json(&Reply::Controls {
                     fixture,

@@ -14,7 +14,9 @@
 
 use crate::library::function;
 use engine_core::ChannelNumbers;
-use fixture_library::{Channel, Does as FileDoes, Mode, Pace as FilePace, Range, Turn as FileTurn};
+use fixture_library::{
+    Channel, Does as FileDoes, Function, Mode, Pace as FilePace, Range, Turn as FileTurn,
+};
 use rig::channels::{self, Config, Field, Follows, Lowered, Shape, Slot, Ties as RigTies};
 use std::collections::{BTreeMap, BTreeSet};
 use wire::{
@@ -27,16 +29,21 @@ use wire::{
 struct Info<'a> {
     at: ChannelNumbers,
     channel: &'a Channel,
+    role: &'a Function,
     config: Config,
     cell: Option<u16>,
     pair: Option<u32>,
 }
 
 /// The cells of `mode` lowered as `lowered`: the fixture's own first, then each cell in
-/// order, neighbours in runs. `None` only for a channel past the last universe, which a
-/// patched fixture never has.
-pub(crate) fn cells<'a>(mode: &'a Mode, lowered: &'a Lowered) -> Option<Vec<Cell<'a>>> {
-    let infos = infos(mode, lowered)?;
+/// order, neighbours in runs. `roles` holds each channel's [`Channel::role`], in mode order.
+/// `None` only for a channel past the last universe, which a patched fixture never has.
+pub(crate) fn cells<'a>(
+    mode: &'a Mode,
+    roles: &'a [Function],
+    lowered: &'a Lowered,
+) -> Option<Vec<Cell<'a>>> {
+    let infos = infos(mode, roles, lowered)?;
     let by_at: BTreeMap<u32, Info<'a>> = infos.iter().map(|i| (i.config.at, *i)).collect();
     let mut used = BTreeSet::new();
     let mut controls: BTreeMap<Option<u16>, Vec<Control>> = BTreeMap::new();
@@ -94,7 +101,7 @@ pub(crate) fn cells<'a>(mode: &'a Mode, lowered: &'a Lowered) -> Option<Vec<Cell
             .map(|f| {
                 let info = by_at.get(&coarse(*f))?;
                 Some(ColourPart {
-                    role: function_of(info.channel),
+                    role: function(info.role),
                     label: &info.channel.name,
                     value: value(*f, &by_at)?,
                 })
@@ -117,11 +124,10 @@ pub(crate) fn cells<'a>(mode: &'a Mode, lowered: &'a Lowered) -> Option<Vec<Cell
         if used.contains(at) || fader(slots) {
             continue;
         }
+        // a slot is always on a coarse byte: its pair is its fine
         let field = match info.pair {
-            Some(fine) if fines.contains(&fine) => {
-                Field::Word(channels::Pair { coarse: *at, fine })
-            }
-            Some(_) | None => Field::Byte(*at),
+            Some(fine) => Field::Word(channels::Pair { coarse: *at, fine }),
+            None => Field::Byte(*at),
         };
         let Some(value) = value(field, &by_at) else {
             continue;
@@ -152,7 +158,7 @@ pub(crate) fn cells<'a>(mode: &'a Mode, lowered: &'a Lowered) -> Option<Vec<Cell
         take(field, &mut used);
         controls.entry(info.cell).or_default().push(Control::Level {
             label: &info.channel.name,
-            does: function_of(info.channel),
+            does: function(info.role),
             value,
             guarded: info.channel.guarded(),
         });
@@ -186,7 +192,7 @@ pub(crate) fn cells<'a>(mode: &'a Mode, lowered: &'a Lowered) -> Option<Vec<Cell
     Some(cells)
 }
 
-fn infos<'a>(mode: &'a Mode, lowered: &Lowered) -> Option<Vec<Info<'a>>> {
+fn infos<'a>(mode: &'a Mode, roles: &'a [Function], lowered: &Lowered) -> Option<Vec<Info<'a>>> {
     let cells: BTreeMap<u32, Option<u16>> = lowered
         .compounds
         .iter()
@@ -209,11 +215,13 @@ fn infos<'a>(mode: &'a Mode, lowered: &Lowered) -> Option<Vec<Info<'a>>> {
         .collect();
     mode.channels
         .iter()
+        .zip(roles)
         .zip(&lowered.channels)
-        .map(|(channel, config)| {
+        .map(|((channel, role), config)| {
             Some(Info {
                 at: numbers(config.at)?,
                 channel,
+                role,
                 config: *config,
                 cell: cells.get(&config.at).copied().flatten(),
                 pair: partner.get(&config.at).copied(),
@@ -339,8 +347,9 @@ fn axis<'a>(
     let beyond = slots
         .get(&at)
         .map(|slots| {
+            // ranges never overlap the travel of a mixed axis, and lie in a plain one
             choices(slots, &info.channel.ranges, |range| {
-                range.max < travel.low || range.min > travel.high
+                !(travel.low..=travel.high).contains(&range.min)
             })
         })
         .unwrap_or_default();
@@ -376,7 +385,7 @@ fn rule<'a>(info: &Info<'a>, by_at: &BTreeMap<u32, Info<'a>>) -> ChannelRule<'a>
     ChannelRule {
         channel: info.at,
         name: &info.channel.name,
-        function: function_of(info.channel),
+        function: function(info.role),
         rest: config.rest,
         dark: config.dark,
         change: match config.change {
@@ -395,11 +404,6 @@ fn rule<'a>(info: &Info<'a>, by_at: &BTreeMap<u32, Info<'a>>) -> ChannelRule<'a>
         pair: info.pair.and_then(|at| by_at.get(&at)).map(|i| i.at),
         acts_on: config.acts_on.and_then(|at| by_at.get(&at)).map(|i| i.at),
     }
-}
-
-/// The channel's role: the reader sets `function` to it, as the `Fixture` answer shows it.
-fn function_of(channel: &Channel) -> wire::ChannelFunction<'_> {
-    function(&channel.function)
 }
 
 fn value(field: Field, by_at: &BTreeMap<u32, Info>) -> Option<ControlValue> {
