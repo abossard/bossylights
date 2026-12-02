@@ -217,10 +217,7 @@ fn showing(start: Start) -> Showing {
 }
 
 /// What a Dock click or `open -a` does while the app runs (macOS).
-#[cfg_attr(
-    all(not(target_os = "macos"), not(test)),
-    expect(dead_code, reason = "only macOS reopens an app")
-)]
+#[cfg(any(target_os = "macos", test))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reopen {
     /// The window shows, out of the Dock if minimised, and takes the keyboard.
@@ -230,10 +227,7 @@ enum Reopen {
 }
 
 /// What reopening the app does to the window of a start. A calculation.
-#[cfg_attr(
-    all(not(target_os = "macos"), not(test)),
-    expect(dead_code, reason = "only macOS reopens an app")
-)]
+#[cfg(any(target_os = "macos", test))]
 fn on_reopen(start: Start) -> Reopen {
     match start {
         Start::Person => Reopen::Raise,
