@@ -525,7 +525,7 @@ fn a_shared_dimmer_is_the_only_dimming_of_cells_without_one() {
         &'a [usize],
         &'a [u8],
     );
-    let cases: [Case; 5] = [
+    let cases: [Case; 6] = [
         (
             "W1: the fixture, white at 50%",
             beam_ball,
@@ -539,6 +539,13 @@ fn a_shared_dimmer_is_the_only_dimming_of_cells_without_one() {
             &[red; 4],
             &[1, 2, 3, 4, 15, 16, 17],
             &[128, 255, 0, 0, 255, 0, 0],
+        ),
+        (
+            "GLP JDC1, the fixture, red at 50%: Master Pix Intensity dims the pixels, until part 3",
+            ("GLP-JDC1.qxf", "SPix 68-channel"),
+            &[red; 37],
+            &[20, 21, 22, 23, 56],
+            &[128, 255, 0, 0, 0],
         ),
         (
             "W3: an intensity on one cell",
