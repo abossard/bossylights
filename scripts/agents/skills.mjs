@@ -5,8 +5,8 @@ export const SKILLS = ".agents/skills";
 export const CLAUDE_SKILLS = ".claude/skills";
 export const AGENTS_MD = "AGENTS.md";
 export const LINKED = ["AGENTS.md", "docs/agents", ".claude/agents"];
-// The count of AGENTS.md without its index on 2 Dec. It only gets smaller until slice 4 sets the last limit.
-export const ALWAYS_ON_WORDS = 719;
+// AGENTS.md without its index table: 526 words after part 2 (2 Dec), plus about 10 % (planner, mail 74).
+export const ALWAYS_ON_WORDS = 580;
 export const INDEX_LINE_WORDS = 25;
 const STARTS = ["Use when", "Use before", "Use after", "Use at"];
 const INDEX = /^## Skills\n[\s\S]*?(?=^## |(?![\s\S]))/m;
@@ -77,11 +77,18 @@ export const alwaysOnFindings = (agentsMd, limit = ALWAYS_ON_WORDS) => {
   return count > limit ? [`${AGENTS_MD}: ${count} words without the index table, the limit is ${limit}`] : [];
 };
 
-// Targets of relative Markdown links, without their #part. Web, mail and #-only links are not files.
-export const relativeLinks = (markdown) =>
-  [...markdown.replace(/```[\s\S]*?```/g, "").matchAll(/\]\(([^)\s]+)\)/g)]
-    .map((match) => match[1].split("#")[0])
+// Targets of relative links, without their #part: inline links (with <> or a title), reference links and
+// <a href>. Code blocks and inline code are not links. Web, mail and #-only links are not files.
+const LINKS = [/\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g, /^\s*\[[^\]]+\]:\s*<?([^\s>]+)>?/gm, /<a\s[^>]*href="([^"]+)"/g];
+export const relativeLinks = (markdown) => {
+  const text = markdown.replace(/^(```|~~~)[\s\S]*?^\1/gm, "").replace(/`[^`\n]*`/g, "");
+  return LINKS.flatMap((pattern) => [...text.matchAll(pattern)].map((match) => match[1].split("#")[0]))
     .filter((target) => target && !/^[a-z]+:/i.test(target));
+};
+
+// A skill in .claude/skills needs its folder in .agents/skills (a dangling link has none).
+export const claudeOnlyFindings = (claudeNames, agentsNames) =>
+  claudeNames.filter((name) => !agentsNames.includes(name)).map((name) => `${CLAUDE_SKILLS}/${name} has no folder in ${SKILLS}`);
 
 // files: [{ path, text }]. exists(path) says if a file is at that path. A link is read from the folder of its file.
 export const brokenLinks = (files, exists) =>
