@@ -166,3 +166,20 @@ const dmxOutCases = [
 for (const [row, before, now, status, phase, step] of dmxOutCases) {
   test(`dmx out: ${row}`, () => assert.deepEqual(dmxOutStep(before, now, status, phase), step));
 }
+
+// Output 1 not running, in each phase: the status and the counts, before any hang guard. [status, its name]
+const stoppedCases = [
+  [{ Reconnecting: { failures: 1 } }, "Reconnecting (1 failed sends)"],
+  ["NotFound", "NotFound"],
+  ["Connecting", "Connecting"],
+  [null, "removed"],
+];
+for (const [status, name] of stoppedCases) {
+  for (const phase of ["counting", "passed", "hung"]) {
+    test(`dmx out: output 1 ${name}, ${phase}`, () =>
+      assert.deepEqual(dmxOutStep(counters(10, 0, 0), counters(10, 0, 1), status, phase), {
+        code: 1,
+        text: `Output 1 is ${name} now. 0 frames accepted, 0 dropped, 1 failed`,
+      }));
+  }
+}
