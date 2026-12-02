@@ -180,7 +180,7 @@ for (const [name, scanned, listed, found] of countCompareCases) {
   test(`count: ${name}`, () => assert.deepEqual(countProblems(SCAN, scanned.map((n) => t(n, ["f-ddp"])), listed), found));
 }
 
-const RUN = { sha: "60f02244aaaabbbbccccddddeeeeffff00001111", result: "success", url: "https://github.com/o/r/actions/runs/7" };
+const RUN = { of: "`main`", sha: "60f02244aaaabbbbccccddddeeeeffff00001111", result: "success", url: "https://github.com/o/r/actions/runs/7" };
 const RULE = { rule: "One engine.", checks: ["scripts/check-layers.mjs"], seenRed: "a new edge", open: "" };
 // [case, tests, rules, the rows of the rules table, the data without the run]
 const dataCases = [
@@ -223,7 +223,17 @@ const pageCases = [
     run("cancelled"),
     ["# Bossylights: what works, with proof", "", "`main` at `60f02244`. **`npm test` did not pass in [this run](https://github.com/o/r/actions/runs/7): cancelled.** The table shows which tests name a row, not that they pass.", "", "## Proof table", ""],
   ],
-  ["no run: a local tree", { sha: "", result: "", url: "" }, ["# Bossylights: what works, with proof", "", "A local tree: no run of CI made this page.", "", "## Proof table", ""]],
+  [
+    "a skipped run",
+    run("skipped"),
+    ["# Bossylights: what works, with proof", "", "`main` at `60f02244`. **`npm test` did not pass in [this run](https://github.com/o/r/actions/runs/7): skipped.** The table shows which tests name a row, not that they pass.", "", "## Proof table", ""],
+  ],
+  [
+    "a run of a pull request: its commit is not on main",
+    { ...RUN, of: "The merge commit of pull request #12" },
+    ["# Bossylights: what works, with proof", "", "The merge commit of pull request #12 at `60f02244`. Each test in the proof table passed in [this run](https://github.com/o/r/actions/runs/7).", "", "## Proof table", ""],
+  ],
+  ["no run: a local tree", { of: "", sha: "", result: "", url: "" }, ["# Bossylights: what works, with proof", "", "A local tree: no run of CI made this page.", "", "## Proof table", ""]],
 ];
 for (const [name, ran, head] of pageCases) {
   test(`page: ${name}`, () => assert.deepEqual(page("PROOF", "RULES", ran).split("\n").slice(0, 6), head));
