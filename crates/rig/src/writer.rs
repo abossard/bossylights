@@ -74,8 +74,8 @@ pub enum Place {
 /// | Channel | Take |
 /// |---|---|
 /// | a dimmer | intensity, falling when the channel runs the other way, over the range it travels. None is the dark end of the run; where that is not the channel's dark (a Closed range beside it), Blackout still goes to dark |
-/// | red beside a dimmer | red |
-/// | red without a dimmer | red, times intensity |
+/// | red a dimmer carries (its own, or a shared one) | red |
+/// | red no dimmer carries | red, times intensity |
 /// | red beside white | red, less shared |
 /// | white | shared: the part red, green and blue all have |
 /// | cyan | red, falling: full less red |
@@ -178,7 +178,7 @@ pub enum Less {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scale {
     Whole,
-    /// Times the light's intensity: the mode has nothing else that dims it.
+    /// Times the light's intensity: no dimmer carries the light.
     ByIntensity,
 }
 

@@ -21,9 +21,9 @@
 //! | Channel | Writer |
 //! |---|---|
 //! | dimmer | intensity; none on a Smoke or Hazer channel that runs fog ([`runs_fog`](fixture_library::Channel::runs_fog)) |
-//! | red, green, blue | its part of the colour, less the shared part when the light has white, times intensity when it has no dimmer |
-//! | white | the part red, green and blue share, times intensity when no dimmer |
-//! | cyan, magenta, yellow | full less red, green, blue (times intensity when no dimmer) |
+//! | red, green, blue | its part of the colour, less the shared part when the light has white, times intensity when no dimmer carries it |
+//! | white | the part red, green and blue share, times intensity when no dimmer carries it |
+//! | cyan, magenta, yellow | full less red, green, blue (times intensity when no dimmer carries it) |
 //! | pan, tilt, zoom | its part of the position, the zoom; full less it when the channel runs down |
 //! | a colour or gobo wheel | the slot of the colour or gobo the light holds (`capabilities.rs`) |
 //! | a fine byte | joins the first coarse channel of the light that does the same and has no fine byte yet |
