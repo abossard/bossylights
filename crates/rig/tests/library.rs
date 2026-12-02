@@ -643,33 +643,8 @@ const CHARTS: &[Chart] = &[
         "16 Channel",
         &[(3, Apart(Some(0))), (4, Joins(1)), (5, Apart(Some(2)))],
     ),
-    // Robe Robin 800 LEDWash DMX chart v1.1: each colour's coarse and fine side by side.
-    // Definition error, follows the definition, in every mode: it declares the four
-    // coarses of a zone, then their four fines (38 Channel #2 from DMX 15, the other modes
-    // from DMX 7), and lists each zone head one channel early, so each white fine sits in
-    // the next zone's head (the last in none), away from its white coarse.
-    (
-        "Robe-Robin-800-LEDWash.qxf",
-        "38 Channel #2",
-        &[
-            (1, Joins(0)),
-            (3, Joins(2)),
-            (7, Joins(6)),
-            (11, Joins(10)),
-            (18, Joins(14)),
-            (19, Joins(15)),
-            (20, Joins(16)),
-            (21, Apart(Some(17))),
-            (26, Joins(22)),
-            (27, Joins(23)),
-            (28, Joins(24)),
-            (29, Apart(Some(25))),
-            (34, Joins(30)),
-            (35, Joins(31)),
-            (36, Joins(32)),
-            (37, Apart(Some(33))),
-        ],
-    ),
+    // Robe Robin 800 LEDWash "38 Channel #2" lists each zone head one channel early: it
+    // is refused (`Problem::CellsShifted`, #395), so it has no chart here.
     // Ayrton Mistral 1.1, p. 16: the gobo rotation fine (29) after the rotation (28),
     // which sits in group Speed with the same `ActsOn` (27). Auto Focus fine names its
     // coarse (`ActsOn="15"`); the Iris fine has no Iris coarse of its preset.

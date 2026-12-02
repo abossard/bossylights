@@ -735,3 +735,70 @@ fn a_step_binds_its_values_to_the_lights_of_its_target() {
         assert_eq!(out[0].0[..6], bytes, "{target:?}: bytes");
     }
 }
+
+/// A Wave over a fixture's grid takes its heads row by row: the grid may have spare places,
+/// the last ones, never too few (QLC+ engine/src/fixturegroup.cpp, assignFixture).
+// name, the grid of the X-240Bar's "26 Channel" (8 heads), its heads in order and columns
+#[test]
+fn a_matrix_wave_takes_the_heads_row_by_row_spare_places_last() {
+    use engine_core::WaveTarget;
+    use fixture_library::Layout;
+    type Bound = Result<(Vec<u16>, u16), Refusal>;
+    let heads: Vec<u16> = (1..=8).collect();
+    let cases: Vec<(&str, Option<Layout>, Bound)> = vec![
+        (
+            "a place for each head",
+            Some(Layout {
+                width: 8,
+                height: 1,
+            }),
+            Ok((heads.clone(), 8)),
+        ),
+        (
+            "spare places",
+            Some(Layout {
+                width: 3,
+                height: 3,
+            }),
+            Ok((heads.clone(), 3)),
+        ),
+        (
+            "too few places",
+            Some(Layout {
+                width: 7,
+                height: 1,
+            }),
+            Err(Refusal::NoMatrix),
+        ),
+        (
+            "no places",
+            Some(Layout {
+                width: 0,
+                height: 8,
+            }),
+            Err(Refusal::NoMatrix),
+        ),
+        ("no grid", None, Err(Refusal::NoMatrix)),
+    ];
+    for (name, layout, expected) in cases {
+        let mut library = library();
+        for fixture in &mut library {
+            for mode in &mut fixture.modes {
+                mode.layout = layout;
+            }
+        }
+        let empty = Patch::new(
+            Universes::new(1).unwrap(),
+            Lights::new(64).unwrap(),
+            common::whole(),
+        );
+        let (patched, _) = empty
+            .update(patch("Bar", "X-240Bar RGB", "26 Channel", 1, 1), &library)
+            .unwrap();
+        let patched = patched.unwrap();
+        let bound = patched
+            .bind_wave(WaveTarget::Matrix { fixture: 1 })
+            .map(|wave| (wave.ordered(&patched).unwrap(), wave.stride(8)));
+        assert_eq!(bound, expected, "{name}");
+    }
+}

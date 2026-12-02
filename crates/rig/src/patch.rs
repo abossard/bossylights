@@ -510,10 +510,11 @@ impl Patch {
             WaveTarget::Matrix { fixture } => {
                 let mode = self.mode(fixture).ok_or(Refusal::NotPatched)?;
                 let layout = mode.layout.ok_or(Refusal::NoMatrix)?;
-                let cells = layout
-                    .width
-                    .checked_mul(layout.height)
-                    .filter(|&n| n != 0 && usize::from(n) == mode.pixels.len())
+                // The heads go in row by row, spare places last (QLC+ fixturegroup.cpp).
+                let places = u32::from(layout.width) * u32::from(layout.height);
+                let cells = u16::try_from(mode.pixels.len())
+                    .ok()
+                    .filter(|&n| n != 0 && u32::from(n) <= places)
                     .ok_or(Refusal::NoMatrix)?;
                 let run = self
                     .runs(Target::Fixture { fixture })?

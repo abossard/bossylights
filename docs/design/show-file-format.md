@@ -1,12 +1,14 @@
 # The show file, version 10
 
-Today the engine reads and writes version 9 (#393): the version 8 layout (#416, `rules` holding no `manual_end`: a stopped Manual play leaves nothing, an ended grab stays until released), with no saved `function` on a channel. Version 7 added each channel's `declared` so a reopened show lowers like the saved one (#250). This page designs the next number, version 10 (#253). Older numbers are `LeftAlone`.
+Today the engine reads and writes version 10 (#395): the version 9 layout, with a saved grid that may have spare places. Version 9 (#393) is the version 8 layout (#416, `rules` holding no `manual_end`: a stopped Manual play leaves nothing, an ended grab stays until released), with no saved `function` on a channel. Version 7 added each channel's `declared` so a reopened show lowers like the saved one (#250). This page designs the next number (#253). Older numbers are `LeftAlone`.
 
 Version 7 also pins named beam sections on newly patched modes that declare them through matching dimmer and shutter names (#392). A saved layout keeps its memberships and light numbers. It must agree in full with the beams the mode's declared roles give today; else the file is not read. Older v7 engines report a file containing the new field as broken before opening its patch.
 
 Version 7 stores the direction of a variable random strobe as `RandomGoes` (#394); `Random` has no stated direction. Earlier v7 readers report `RandomGoes` as broken and leave that file untouched. A reopened channel's writer and brightness ownership come from its declarations.
 
 Version 9 drops each channel's `function` (#393). It was a copy of the role, set once when the definition was read; the role now comes from `declared` alone, so no saved copy can disagree with it. A version 9 file whose channel has `function` is broken.
+
+Version 10 lets a mode's own grid have spare places, the last ones: its heads go in row by row (#395, as QLC+ `fixturegroup.cpp`). A saved mode gets the check a read one does (`Mode::check`): a head or an `ActsOn` past the end, a grid with fewer places than heads, or cells that all start one channel off make the file broken.
 
 Issue #199 (fourth revision), parent #198. Built by #253 (T7). Every field traces to [channel-model.md](channel-model.md), section "Show file v7". The file is written by hand or by the app (D14): our own format, not QLC+.
 
