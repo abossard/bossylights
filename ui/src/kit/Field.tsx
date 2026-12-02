@@ -1,7 +1,7 @@
-import { createSignal, Show } from "solid-js";
+import { createSignal, createUniqueId, Show } from "solid-js";
 import { Button } from "./Button.tsx";
 import { CLEAN, fieldStep, judge, type FieldEvent, type FieldState } from "./editing.ts";
-import { offWith, type Pressable } from "./common.ts";
+import { offWith, saidOnce, type Pressable } from "./common.ts";
 import { Status } from "./Status.tsx";
 
 interface Shared extends Pressable {
@@ -45,15 +45,27 @@ export type FieldProps = TextProps | StepsProps;
 
 /** A value given in words or in steps, with its label above. 44 px high. */
 export function Field(props: FieldProps) {
+  const reason = createUniqueId();
   return (
     <Show when={props.kind === "steps" ? props : undefined} fallback={<Text {...(props as TextProps)} />}>
-      {(steps) => (
-        <div class="k-steps" role="group" aria-label={steps().label}>
-          <Button label={steps().less} {...offWith(steps().off ?? steps().lessOff)} onPress={() => steps().onStep(-1)} />
-          <Status kind="value" name={steps().label} label={steps().value} />
-          <Button label={steps().more} {...offWith(steps().off ?? steps().moreOff)} onPress={() => steps().onStep(1)} />
-        </div>
-      )}
+      {(steps) => {
+        const reasons = () => saidOnce([steps().off ?? steps().lessOff, steps().off ?? steps().moreOff]);
+        return (
+          // The reason stands once, under the row: never in a button, where it would grow it.
+          <div class="k-steps" role="group" aria-label={steps().label} aria-describedby={reasons().length ? reason : undefined}>
+            <div class="k-steps-row">
+              <Button label={steps().less} {...offWith(steps().off ?? steps().lessOff)} onPress={() => steps().onStep(-1)} />
+              <Status kind="value" name={steps().label} label={steps().value} />
+              <Button label={steps().more} {...offWith(steps().off ?? steps().moreOff)} onPress={() => steps().onStep(1)} />
+            </div>
+            <Show when={reasons().length}>
+              <span class="k-reason" id={reason}>
+                {reasons().join(". ")}
+              </span>
+            </Show>
+          </div>
+        );
+      }}
     </Show>
   );
 }

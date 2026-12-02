@@ -75,6 +75,10 @@ type Inner = PickerProps & { open: readonly string[] };
 /** Tabs, segments and cards: every option is on screen. */
 function Group(props: Inner) {
   const tabs = () => props.kind === "tabs";
+  const reason = createUniqueId();
+  // Tabs and segments have no room in an option: why one is off stands once under the group, with its name.
+  // A picker that is off says only its own reason.
+  const lineOf = (o: PickOption) => (props.off === undefined && (props.kind === "tabs" || props.kind === "segments") && o.off ? `${o.name}: ${o.off}` : undefined);
   const key = (e: KeyboardEvent & { currentTarget: HTMLElement }) => {
     const next = neighbour(props.open, props.picked, e.key);
     if (next === undefined) return;
@@ -86,49 +90,64 @@ function Group(props: Inner) {
   };
   return (
     <div class="k-pick-wrap">
-      <div class="k-pick" data-kind={props.kind} data-size={props.size ?? "regular"} classList={{ "is-off": props.off !== undefined }} role={tabs() ? "tablist" : "radiogroup"} aria-label={props.label} onKeyDown={key}>
-        <For each={props.options}>
-          {(option) => (
-            <button
-              type="button"
-              class="k-pick-opt"
-              role={tabs() ? "tab" : "radio"}
-              aria-selected={tabs() ? option.name === props.picked : undefined}
-              aria-checked={tabs() ? undefined : option.name === props.picked}
-              tabindex={option.name === props.picked ? 0 : -1}
-              ref={(el) => createEffect(() => tabs() && option.name === props.picked && inStrip(el))}
-              disabled={!props.open.includes(option.name)}
-              onPointerDown={(e) => props.fires === "down" && e.button === 0 && props.onPick(option.name)}
-              // A click with no pointer behind it (detail 0) is Enter or Space.
-              onClick={(e) => (props.fires !== "down" || e.detail === 0) && props.onPick(option.name)}
-            >
-              <Show when={option.picture}>
-                {(draw) => (
-                  <span class="k-pick-picture" aria-hidden="true">
-                    {draw()()}
-                  </span>
-                )}
-              </Show>
-              <span class="k-label">{option.name}</span>
-              <Show when={props.kind === "cards" ? (option.off ?? option.sub) : props.kind === "pictures" ? option.off : undefined}>{(line) => <span class={option.off === undefined ? "k-sub" : "k-reason"}>{line()}</span>}</Show>
-              <Show when={option.marked}>
-                <i class="k-pick-mark" role="img" aria-label="has trouble" />
-              </Show>
+      {/* the group and the action after it on one line, the reasons under them */}
+      <div class="k-pick-row">
+        <div class="k-pick" data-kind={props.kind} data-size={props.size ?? "regular"} classList={{ "is-off": props.off !== undefined }} role={tabs() ? "tablist" : "radiogroup"} aria-label={props.label} onKeyDown={key}>
+          <For each={props.options}>
+            {(option, at) => (
+              <button
+                type="button"
+                class="k-pick-opt"
+                role={tabs() ? "tab" : "radio"}
+                aria-selected={tabs() ? option.name === props.picked : undefined}
+                aria-checked={tabs() ? undefined : option.name === props.picked}
+                tabindex={option.name === props.picked ? 0 : -1}
+                ref={(el) => createEffect(() => tabs() && option.name === props.picked && inStrip(el))}
+                disabled={!props.open.includes(option.name)}
+                aria-describedby={lineOf(option) === undefined ? undefined : `${reason}-${at()}`}
+                onPointerDown={(e) => props.fires === "down" && e.button === 0 && props.onPick(option.name)}
+                // A click with no pointer behind it (detail 0) is Enter or Space.
+                onClick={(e) => (props.fires !== "down" || e.detail === 0) && props.onPick(option.name)}
+              >
+                <Show when={option.picture}>
+                  {(draw) => (
+                    <span class="k-pick-picture" aria-hidden="true">
+                      {draw()()}
+                    </span>
+                  )}
+                </Show>
+                <span class="k-label">{option.name}</span>
+                <Show when={props.kind === "cards" ? (option.off ?? option.sub) : props.kind === "pictures" ? option.off : undefined}>{(line) => <span class={option.off === undefined ? "k-sub" : "k-reason"}>{line()}</span>}</Show>
+                <Show when={option.marked}>
+                  <i class="k-pick-mark" role="img" aria-label="has trouble" />
+                </Show>
+              </button>
+            )}
+          </For>
+          <Show when={props.mapped}>
+            <i class="k-mapped" aria-hidden="true" />
+          </Show>
+        </div>
+        <Show when={tabs() ? props.after : undefined}>
+          {(after) => (
+            <button type="button" class="k-pick-after" disabled={props.off !== undefined} onClick={() => after().onPress()}>
+              {after().label}
             </button>
           )}
-        </For>
-        <Show when={props.mapped}>
-          <i class="k-mapped" aria-hidden="true" />
         </Show>
       </div>
-      <Show when={tabs() ? props.after : undefined}>
-        {(after) => (
-          <button type="button" class="k-pick-after" disabled={props.off !== undefined} onClick={() => after().onPress()}>
-            {after().label}
-          </button>
+      <For each={props.options}>
+        {(option, at) => (
+          <Show when={lineOf(option)}>
+            {(line) => (
+              <span class="k-reason" id={`${reason}-${at()}`}>
+                {line()}
+              </span>
+            )}
+          </Show>
         )}
-      </Show>
-      <Show when={props.off}>{(reason) => <span class="k-reason">{reason()}</span>}</Show>
+      </For>
+      <Show when={props.off}>{(why) => <span class="k-reason">{why()}</span>}</Show>
     </div>
   );
 }

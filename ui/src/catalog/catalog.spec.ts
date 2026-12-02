@@ -907,7 +907,7 @@ test("UX-18 the menu bar item opens its menu", async ({ page }) => {
   await expect(menu.getByRole("menuitem")).toHaveText(["Open window", "Stop engine"]);
 });
 
-for (const [id, width] of [["top.now-strip", 400], ["top.workspaces", 400], ["top.workspaces", 1280], ["looks.seq.width", 1280], ["console.speed", 1280]] as const) {
+for (const [id, width] of [["top.now-strip", 400], ["top.workspaces", 400], ["top.workspaces", 1280], ["looks.seq.width", 1280], ["console.speed", 1280], ["patch.details.address", 400]] as const) {
   test(`UX-21, UX-22 ${id} at ${width} px: nothing runs past the page or its frame`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/#/${id}`);
@@ -1156,3 +1156,41 @@ test("#191 N a field left with its own value between spaces shows it without the
   await field.press("Enter");
   await expect(field).toHaveValue("16 x 16");
 });
+
+// ---- #429: a control that is off says why once
+
+const specimen = (page: Page, says: string) => page.locator("[data-specimen]").filter({ has: page.locator("figcaption").getByText(says, { exact: true }) });
+// [page, where on it, why it is off]
+const offSteps = [
+  ["kit/Field", "steps, off", "Engine not connected"],
+  ["kit/Field", "steps, one side off", "1 beat is the least"],
+  ["patch.details.address", "no-engine", "Engine not connected"],
+] as const;
+for (const [id, where, why] of offSteps) {
+  test(`#429 a stepper that is off keeps its row and says why once: ${id} ${where}`, async ({ page }) => {
+    await page.goto(`/#/${id}`);
+    const steps = (id.startsWith("kit/") ? specimen(page, where) : frame(page, where)).locator(".k-steps");
+    const tops = await steps.locator(".k-steps-row > *").evaluateAll((parts) => parts.map((p) => p.getBoundingClientRect().top));
+    expect(tops).toHaveLength(3);
+    expect(Math.max(...tops) - Math.min(...tops), "the three parts sit on one line").toBeLessThanOrEqual(4);
+    await expect(steps.locator(".k-reason:visible")).toHaveText([why]);
+    await expect(steps).toHaveAccessibleDescription(why);
+  });
+}
+
+// [kind, the option that is off, the line under the group]
+const offOptions = [
+  ["tabs", "In/Out", "In/Out: Engine not connected"],
+  ["segments", "double", "double: Only with a tempo"],
+] as const;
+for (const [kind, name, line] of offOptions) {
+  test(`#429 ${kind} with one option off say why once, under the group`, async ({ page }) => {
+    await page.goto("/#/kit/Picker");
+    const wrap = specimen(page, `${kind}, one option off`).locator(".k-pick-wrap");
+    await expect(wrap.locator(".k-reason:visible")).toHaveText([line]);
+    await expect(wrap.getByRole(kind === "tabs" ? "tab" : "radio", { name })).toHaveAccessibleDescription(line);
+    const bottom = Math.max(...(await wrap.locator(".k-pick-opt").evaluateAll((options) => options.map((o) => o.getBoundingClientRect().bottom))));
+    const top = await wrap.locator(".k-reason").evaluate((r) => r.getBoundingClientRect().top);
+    expect(top, "the line stands under the options").toBeGreaterThanOrEqual(bottom);
+  });
+}
