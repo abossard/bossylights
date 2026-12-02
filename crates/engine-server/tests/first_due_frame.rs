@@ -140,7 +140,7 @@ impl Seen {
                 assert!(on_wire.len() <= handed.len(), "more frames than hand-overs");
             }
             assert!(
-                started.elapsed() < HANG_GUARD,
+                started.elapsed() < HANG_GUARD, // guard
                 "hang guard: on the wire {:?}, handed over {:?}",
                 wire.map(|w| w.len()),
                 self.handed.each_ref().map(Vec::len)
@@ -243,7 +243,7 @@ async fn first_frame(side: Side, ddp: &str, dmx: &str) {
     }) {
         seen.wake(&mut wakes).await;
         assert!(
-            started.elapsed() < HANG_GUARD,
+            started.elapsed() < HANG_GUARD, // guard
             "hang guard, {case}: first slots {first:?}, handed {:?}, came {:?}",
             seen.handed,
             seen.came
@@ -319,7 +319,7 @@ async fn a_full_adapter_queue_drops_the_frame_and_does_not_hold_the_output_besid
         }
         thread::sleep(Duration::from_millis(2)); // poll: the output's thread takes the frame
         assert!(
-            started.elapsed() < HANG_GUARD,
+            started.elapsed() < HANG_GUARD, // guard
             "hang guard: the adapter took every frame: {:?}",
             seen.came[1]
         );
@@ -350,7 +350,7 @@ async fn a_full_adapter_queue_drops_the_frame_and_does_not_hold_the_output_besid
         block_in_place(|| wakes.wake()).unwrap();
         seen.take(&mut wakes);
         assert!(
-            started.elapsed() < HANG_GUARD,
+            started.elapsed() < HANG_GUARD, // guard
             "hang guard: DDP came {:?}",
             seen.came[0]
         );
@@ -364,7 +364,10 @@ async fn a_full_adapter_queue_drops_the_frame_and_does_not_hold_the_output_besid
         if picture["Picture"]["state"]["outputs"][1]["counters"]["dropped"].as_u64() > Some(0) {
             break;
         }
-        assert!(started.elapsed() < HANG_GUARD, "hang guard: {picture}");
+        assert!(
+            started.elapsed() < HANG_GUARD, // guard
+            "hang guard: {picture}"
+        );
     }
     send(&mut socket, &json!("Stop")).await;
     stop.store(true, Ordering::Relaxed);
