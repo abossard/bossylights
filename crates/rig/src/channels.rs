@@ -323,12 +323,21 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
 
     let mut channels = Vec::with_capacity(count);
     for (index, channel) in mode.channels.iter().enumerate() {
-        let config = match joined.get(&index).and_then(|coarse| own.get(coarse)) {
-            Some(&(coarse, dark)) => {
+        let config = match joined
+            .get(&index)
+            .and_then(|&coarse| Some((coarse, own.get(&coarse)?)))
+        {
+            Some((of, &(coarse, dark))) => {
                 let [_, dark_fine] = dark.to_be_bytes();
+                // a shared dimmer that rests open rests at the end of its word
+                let open = carried.get(of) == Some(&Carry::RestsOpen);
                 Config {
                     at: at(index),
-                    rest: channel.default.unwrap_or(0),
+                    rest: if open {
+                        u8::MAX
+                    } else {
+                        channel.default.unwrap_or(0)
+                    },
                     dark: dark_fine,
                     acts_on: channel
                         .declared

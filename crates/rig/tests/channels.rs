@@ -289,6 +289,18 @@ fn each_channel_gets_rules_from_its_declared_role() {
         ],
         &[&[1, 2], &[3, 4]],
     );
+    // the same with a 16-bit shared dimmer: both bytes rest open (#395 W12)
+    let wide_shared_and_heads = hand(
+        vec![
+            channel("IntensityMasterDimmer"),
+            fine("IntensityMasterDimmer"),
+            channel("IntensityDimmer"),
+            channel("IntensityRed"),
+            channel("IntensityDimmer"),
+            channel("IntensityRed"),
+        ],
+        &[&[2, 3], &[4, 5]],
+    );
     // and one head without a dimmer: Master reaches its emitter on the emitter itself
     let shared_and_one_head = hand(
         vec![
@@ -382,6 +394,16 @@ fn each_channel_gets_rules_from_its_declared_role() {
             "rest 0, dark 0, fade, master and blackout",
         ),
         (&shared_and_heads, 4, "rest 0, dark 0, fade, none"),
+        (
+            &wide_shared_and_heads,
+            0,
+            "rest 255, dark 0, fade, blackout",
+        ),
+        (
+            &wide_shared_and_heads,
+            1,
+            "rest 255, dark 0, fade, blackout",
+        ),
         (&shared_and_one_head, 0, "rest 255, dark 0, fade, blackout"),
         (
             &shared_and_one_head,
