@@ -578,3 +578,52 @@ fn a_shared_dimmer_is_the_only_dimming_of_cells_without_one() {
         assert_eq!(sent, bytes, "{row}");
     }
 }
+
+/// One dimming for each light path (#395 part 3, `plans/395.md` W7): a shared dimmer
+/// beside cell dimmers rests open, takes no intensity and follows Blackout only.
+#[test]
+fn a_shared_dimmer_beside_cell_dimmers_rests_open() {
+    use engine_core::Follows;
+    const HALF: u16 = 0x8000;
+    let red = Light {
+        intensity: Some(HALF),
+        colour: Some(Rgb {
+            red: u16::MAX,
+            green: 0,
+            blue: 0,
+        }),
+        ..Light::DARK
+    };
+    // (row, mode, the value of each light, channels, their bytes, the shared dimmer
+    // with its rest, dark and what it follows)
+    type Case<'a> = (
+        &'a str,
+        (&'a str, &'a str),
+        &'a [Light],
+        &'a [u32],
+        &'a [u8],
+        (u32, u8, u8, Follows),
+    );
+    let cases: [Case; 1] = [(
+        "W7: the fixture, red at 50%",
+        ("Cameo-HydraBeam-4000.qxf", "19 Channel"),
+        &[red; 5],
+        &[1, 3, 4, 6, 9, 12, 15, 18],
+        &[255, 255, 0, 0, 128, 128, 128, 128],
+        (1, 255, 0, Follows::BLACKOUT),
+    )];
+    for (row, (file, name), values, channels, bytes, (shared, rest, dark, follows)) in cases {
+        let rigged = compile(&mode(file, name), at(1), light(0), Universes::ONE, lights()).unwrap();
+        assert_eq!(usize::from(rigged.lights), values.len(), "{row}");
+        let mut out = [Levels::ZERO];
+        common::shown(values, &rigged, &mut out);
+        let sent: Vec<u8> = channels.iter().map(|&at| out[0].0[at as usize - 1]).collect();
+        assert_eq!(sent, bytes, "{row}");
+        let configured = rigged.configured.iter().find(|c| c.at + 1 == shared);
+        assert_eq!(
+            configured.map(|c| (c.rest, c.dark, c.follows)),
+            Some((rest, dark, follows)),
+            "{row}"
+        );
+    }
+}
