@@ -1,6 +1,6 @@
 // Calculations for the proof table (#499): the rows of `docs/plan/requirements.md`, the row that each end-to-end
-// test names, and the table. Text and data in, data and text out. No file, no process: `check-proof.mjs` and
-// `print-proof.mjs` read and write.
+// test names, and the table. Text and data in, data and text out. No file, no process: `check-proof.mjs`,
+// `check-proof-count.mjs` and `print-proof.mjs` read and write.
 
 export const LIST = "docs/plan/requirements.md";
 const TABLE_ROW = /^\| (r-[a-z0-9-]+) \| ([^|]+) \|/;
@@ -63,6 +63,28 @@ export function problems(list, sources) {
             : test.rows.filter((row) => !known.has(row)).map((row) => `${test.file}: ${test.name} names ${row}, which is no row of ${LIST}`),
         ),
   );
+}
+
+// The names that `cargo test --test scenarios -- --list` prints, one for each test: "pixels::pixel_171_is_green".
+export function listedTests(text) {
+  return text.split("\n").flatMap((line) => /^(\S+): test$/.exec(line)?.[1] ?? []);
+}
+
+// The names of `names` that `others` does not hold. A name that is there more often counts for each time more.
+const notIn = (names, others) =>
+  names.filter((name, at) => names.slice(0, at + 1).filter((same) => same === name).length > others.filter((same) => same === name).length);
+
+// What stops the count check: a scenario test that cargo runs and the scan of the source did not find (a macro made it),
+// or one that the scan found and cargo does not run (no `mod` line names its file). One line, or none.
+// scanned: the tests of `rustTests`. listed: the names of `listedTests`. A test is known by its function name:
+// `scenarios.rs` names its module, the file does not.
+export function countProblems(source, scanned, listed) {
+  const found = scanned.map((test) => test.name);
+  const run = listed.map((name) => name.split("::").at(-1));
+  const parts = [["Not found by the scan", notIn(run, found)], ["Not listed by cargo", notIn(found, run)]].filter(([, names]) => names.length > 0);
+  if (parts.length === 0) return [];
+  const scan = `the scan finds ${found.length} test${found.length === 1 ? "" : "s"}, cargo lists ${run.length}.`;
+  return [[`${source}: ${scan}`, ...parts.map(([what, names]) => `${what}: ${names.join(", ")}.`)].join(" ")];
 }
 
 // One cell of a level. Until the plant run (#499 slice 3) no test has proven bytes, so no cell is green.
