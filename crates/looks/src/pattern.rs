@@ -56,7 +56,7 @@ pub(crate) fn compile(
 mod tests {
     use super::*;
     use crate::Looks;
-    use crate::tests::{item, leaf, offered, patch, sequence};
+    use crate::tests::{REST, item, leaf, offered, patch, sequence};
     use crate::{WORK_LIMIT, play_work};
     use alloc::vec::Vec;
     use core::num::NonZeroU16;
@@ -121,11 +121,11 @@ mod tests {
             blue: 0,
         };
         let palette = |swatches: &[u16]| {
-            let mut saved = SavedLook::from(leaf(1));
+            let mut saved = leaf(1);
             saved.definition = Definition::Step(AuthoredStep {
                 swatches: Swatches::new(&swatches.iter().copied().map(colour).collect::<Vec<_>>())
                     .unwrap(),
-                ..AuthoredStep::from(leaf(1).step)
+                ..AuthoredStep::from(REST)
             });
             saved
         };
@@ -238,10 +238,10 @@ mod tests {
     fn retained_plans_distinguish_a_palette_from_an_ordinary_step_item() {
         use engine_core::{AuthoredStep, Rgb, Swatches};
         let patch = patch();
-        let mut saved = SavedLook::from(leaf(1));
+        let mut saved = leaf(1);
         saved.definition = Definition::Step(AuthoredStep {
             swatches: Swatches::new(&[Rgb::BLACK]).unwrap(),
-            ..leaf(1).step.into()
+            ..REST.into()
         });
         let looks = Looks::new()
             .put(saved, &patch)
@@ -419,10 +419,10 @@ mod tests {
         use engine_core::{AuthoredStep, Rgb, Swatches};
         let patch = patch();
         let swatches = Swatches::new(&[Rgb::BLACK]).unwrap();
-        let mut saved = SavedLook::from(leaf(1));
+        let mut saved = leaf(1);
         saved.definition = Definition::Step(AuthoredStep {
             swatches,
-            ..leaf(1).step.into()
+            ..REST.into()
         });
         // Look 2 is one timed instruction. Reading look 1 adds an authored edge.
         // The inline control runs at the same cost with one fewer authored look.

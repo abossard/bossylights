@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dragged, keyStep, lampOf, level, neighbour, saidOnce, scaled, placeIn, unbroken, wheelAt, wheelColour, wheelSpot, wheeled, wheelUp } from "./kit/common.ts";
+import { dragged, keyStep, lampOf, level, neighbour, nextOpen, saidOnce, stopOf, scaled, placeIn, unbroken, wheelAt, wheelColour, wheelSpot, wheeled, wheelUp } from "./kit/common.ts";
 import { dragOutcome } from "./kit/dragging.ts";
 import { fieldStep, judge } from "./kit/editing.ts";
 
@@ -137,6 +137,32 @@ const moves = [
 ];
 for (const [selected, key, expected] of moves) test(`neighbour: ${key} from ${selected}`, () => assert.equal(neighbour(OPTIONS, selected, key), expected));
 test("neighbour: no options, no move", () => assert.equal(neighbour([], "x", "ArrowRight"), undefined));
+
+const NAMES = ["Console", "Songs", "Looks", "Patch"];
+// [what, open, picked, the one option with the Tab stop] (#432: an off group keeps one stop and says why)
+const stops = [
+  ["the picked one is open", ["Console", "Songs", "Looks"], "Songs", "Songs"],
+  ["the picked one is off: the first open one", ["Looks", "Patch"], "Songs", "Looks"],
+  ["nothing is open: the picked one", [], "Songs", "Songs"],
+  ["nothing is open and nothing of these is picked: the first", [], "Gone", "Console"],
+];
+for (const [what, open, picked, expected] of stops) test(`stopOf: ${what}`, () => assert.equal(stopOf(NAMES, open, picked), expected));
+test("stopOf: no options, no stop", () => assert.equal(stopOf([], [], "x"), undefined));
+
+// [what, open, from, key, the open option it moves to]
+const steps = [
+  ["from an open one", ["Console", "Songs", "Looks", "Patch"], "Songs", "ArrowRight", "Looks"],
+  ["over an off one", ["Console", "Looks", "Patch"], "Console", "ArrowRight", "Looks"],
+  ["from an off one, forward", ["Console", "Looks"], "Songs", "ArrowRight", "Looks"],
+  ["from an off one, back", ["Console", "Looks"], "Songs", "ArrowLeft", "Console"],
+  ["around the end", ["Console", "Songs"], "Patch", "ArrowDown", "Console"],
+  ["around the start", ["Looks"], "Console", "ArrowUp", "Looks"],
+  ["the only open one stays", ["Songs"], "Songs", "ArrowRight", "Songs"],
+  ["nothing open", [], "Songs", "ArrowRight", undefined],
+  ["no arrow", ["Console", "Songs"], "Console", "Enter", undefined],
+  ["from none of these", ["Songs", "Looks"], "Gone", "ArrowRight", "Songs"],
+];
+for (const [what, open, from, key, expected] of steps) test(`nextOpen: ${what}`, () => assert.equal(nextOpen(NAMES, open, from, key), expected));
 
 test("unbroken: a hyphen that does not break", () => assert.equal(unbroken("Chase L-R"), "Chase L‑R"));
 

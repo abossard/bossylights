@@ -11,7 +11,7 @@
 //! Each field shows what the light's writer there shows (`crate::compile`), but for a
 //! colour alone (cx-4, `docs/design/channel-model.md`): on a light without a dimmer of
 //! its own the brightness is in its colour bytes, and a colour without one is not dimmed.
-//! Where a v11 brightness goes is an interim rule until light values leave (#253).
+//! Where a step's brightness goes is an interim rule until light values leave (#253).
 //!
 //! | Value | On a colour channel of a light without a dimmer | Of a light with one |
 //! |---|---|---|

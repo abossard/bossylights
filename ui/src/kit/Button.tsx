@@ -1,5 +1,5 @@
-import { For, Show } from "solid-js";
-import { lampOf, type Colour, type Pressable, type Signal, type ToggleState } from "./common.ts";
+import { createUniqueId, For, Show } from "solid-js";
+import { lampOf, offSays, type Colour, type Pressable, type Signal, type ToggleState } from "./common.ts";
 import { heldPointer } from "./holding.ts";
 
 export type { ToggleState } from "./common.ts";
@@ -72,6 +72,7 @@ const LAMP_WORDS = [lampOf("ready").word, lampOf("on").word];
  * 44 px high, square. Off, it is dashed and says why under its label.
  */
 export function Button(props: ButtonProps) {
+  const reason = createUniqueId();
   const toggle = () => (props.kind === "toggle" ? props : undefined);
   const state = () => toggle()?.state;
   const mark = () => toggle()?.mark;
@@ -89,21 +90,23 @@ export function Button(props: ButtonProps) {
   };
   /** A lamp says its state in a word under the name. A reason or a word of its own takes its place. */
   const word = () => (mark() === "lamp" ? lampOf(state() ?? "off").word || undefined : undefined);
-  /** What a screen reader hears says what is shown: the reason or a word of its own in place of the state word. */
+  /** What a screen reader hears says what is shown: a word of its own in place of the state word. Why it is off is its description. */
   const heard = () => {
     if (props.says !== undefined) return props.says;
     const t = toggle();
-    if (t && (t.mark === "lamp" || t.state === "ready")) return `${t.label}: ${props.off ?? props.sub ?? lampOf(t.state).says}`;
+    if (t && (t.mark === "lamp" || t.state === "ready")) return `${t.label}: ${props.sub ?? lampOf(t.state).says}`;
     return props.glyph === undefined ? undefined : props.label;
   };
 
   const contact = heldPointer(() => props.off !== undefined, () => props.held?.onDown(), (ms) => props.held?.onUp(ms), () => props.held?.onLost());
   const down = (event: PointerEvent) => {
+    if (props.off !== undefined) return;
     if (props.held) contact.onPointerDown(event);
     else if (event.button === 0 && props.fires === "down") props.onPress();
   };
   // A click with no pointer behind it (detail 0) is Enter or Space: a short press.
   const click = (e: MouseEvent) => {
+    if (props.off !== undefined) return;
     if (props.held !== undefined) {
       if (e.detail !== 0) return;
       contact.activate();
@@ -128,7 +131,7 @@ export function Button(props: ButtonProps) {
       aria-expanded={mark() === "chevron" ? state() === "on" : undefined}
       aria-pressed={toggle() && mark() !== "knob" && mark() !== "chevron" ? state() === "on" : undefined}
       aria-label={heard()}
-      disabled={props.off !== undefined}
+      {...offSays(props.off, reason)}
       onPointerDown={down}
       onPointerUp={contact.onPointerUp}
       onPointerCancel={contact.onPointerCancel}
@@ -147,7 +150,13 @@ export function Button(props: ButtonProps) {
       </Show>
       <span class="k-btn-text">
         <span class="k-label">{props.glyph ?? props.label}</span>
-        <Show when={props.off ?? props.sub ?? word()}>{(line) => <span class="k-reason">{line()}</span>}</Show>
+        <Show when={props.off ?? props.sub ?? word()}>
+          {(line) => (
+            <span class="k-reason" id={reason} aria-hidden={props.off === undefined ? undefined : "true"}>
+              {line()}
+            </span>
+          )}
+        </Show>
         <For each={[...(props.holds ?? []), ...(mark() === "lamp" ? LAMP_WORDS : [])]}>{(line) => <span class="k-ghost" data-line={line} aria-hidden="true" />}</For>
       </span>
       <Show when={mark() === "knob"}>

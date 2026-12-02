@@ -352,23 +352,6 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
     until_dmx(&heard, RED, BLUE).await;
     accepted(s, json!({"StopLook": {"play": red}})).await;
     until_dmx(&heard, BLUE, BLUE).await;
-    // the Manual end setting is gone: a client that still sends it is refused
-    assert_eq!(
-        command(
-            s,
-            json!({"SetMixRules": {"rules": {
-                "brightness": "Latest", "manual_end": "UntilRelease", "other_end": "Reveal",
-            }}})
-        )
-        .await,
-        json!({"Refused": {"reason": "NotACommand"}})
-    );
-    until_picture(
-        s,
-        "/state/rules",
-        &json!({"brightness": "Latest", "other_end": "Reveal"}),
-    )
-    .await;
 
     // a direct grab over a playing Manual look, released: the look shows again
     let manual = start(s, 3, "Manual").await;

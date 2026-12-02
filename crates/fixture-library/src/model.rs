@@ -47,8 +47,8 @@ pub struct Mode {
     /// of that pixel. Empty for a fixture without pixels. A head that names a channel the
     /// mode does not have refuses the mode (`Problem::HeadPastEnd`).
     pub pixels: Vec<Vec<u16>>,
-    /// Named beam sections in a QXF without heads. Older show files omit them and
-    /// keep their original channel ownership.
+    /// Named beam sections in a QXF without heads. Empty when the mode has heads or
+    /// declares no sections.
     #[serde(
         default,
         skip_serializing_if = "Vec::is_empty",
@@ -124,12 +124,14 @@ impl Mode {
         }
     }
 
-    /// A saved beam membership must agree with the QXF declarations pinned in this mode.
+    /// A saved beam membership is the one the QXF declarations pinned in this mode give.
     #[must_use]
     pub fn valid_beams(&self) -> bool {
-        self.beams.is_empty()
-            || (self.pixels.is_empty()
-                && crate::beams::sections(&self.channels).as_ref() == Some(&self.beams))
+        if self.pixels.is_empty() {
+            crate::beams::sections(&self.channels).unwrap_or_default() == self.beams
+        } else {
+            self.beams.is_empty()
+        }
     }
 }
 

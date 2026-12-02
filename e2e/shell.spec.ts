@@ -3,7 +3,8 @@
 import { expect, test } from "@playwright/test";
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { createSocket } from "node:dgram";
-import { mkdir, mkdtemp, readFile, rm, rmdir, writeFile } from "node:fs/promises";
+import { mkdtempSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type ServerResponse } from "node:http";
@@ -35,10 +36,20 @@ interface Shell {
 /** Every program a test started. A test that times out never reaches its `finally`, and its worker ends without them: `afterEach` stops them, so none meets the next test (#317). */
 const started = new Set<ChildProcess>();
 
-/** Starts the shell as the tests do: its window hidden, the app never in front (#316). `{ BOSSYLIGHTS_HIDDEN_WINDOW: undefined }` starts it as a person does. */
+/** Every data folder a test made: `afterEach` removes them once no engine writes there. */
+const folders = new Set<string>();
+
+/** A fresh data folder of the app: the shell keeps its show there, never in the person's app data. */
+const dataFolder = () => {
+  const folder = mkdtempSync(join(tmpdir(), "bossylights-data-"));
+  folders.add(folder);
+  return folder;
+};
+
+/** Starts the shell as the tests do: its window hidden, the app never in front (#316), a fresh data folder unless `env` names one. `{ BOSSYLIGHTS_HIDDEN_WINDOW: undefined }` starts it as a person does. */
 function startShell(address = ADDRESS, env: Record<string, string | undefined> = {}): Shell {
   const child = spawn(programs.bossylights, [], {
-    env: { ...process.env, BOSSYLIGHTS_ENGINE: address, BOSSYLIGHTS_HIDDEN_WINDOW: "1", ...env },
+    env: { ...process.env, BOSSYLIGHTS_ENGINE: address, BOSSYLIGHTS_HIDDEN_WINDOW: "1", BOSSYLIGHTS_DATA_DIR: env.BOSSYLIGHTS_DATA_DIR ?? dataFolder(), ...env },
   });
   started.add(child);
   let text = "";
@@ -105,7 +116,7 @@ test.beforeEach(() => {
   waited = 0;
 });
 
-// However the test ended: no window and no engine on the test port are left.
+// However the test ended: no window, no engine on the test port and no data folder are left.
 // #334: a slow start ends at a named wait, never at the test's own limit. So the test's waits added up, and those of
 // `afterEach`, fit in the test's limit (`afterEach` runs in a slot of its own, at least as long).
 test.afterEach(async () => {
@@ -116,6 +127,8 @@ test.afterEach(async () => {
   if ((await health()) === 200) expect(await request(ADDRESS, "Stop")).toBe("Stopping");
   await expect.poll(health, wait()).toBe("nobody");
   await expect.poll(gone, wait()).toBe(true);
+  for (const folder of folders) await rm(folder, { recursive: true, force: true });
+  folders.clear();
   const limit = test.info().timeout;
   expect(inTest, "the test's waits added up fit in its own limit").toBeLessThanOrEqual(limit);
   expect(waited, "afterEach's waits added up fit in the test's limit").toBeLessThanOrEqual(limit);
@@ -250,27 +263,46 @@ test("kill the shell: the engine keeps sending, a new shell adopts it and the fr
   }
 });
 
-test("the engine the shell starts reads the fixtures shipped with the app and has universe 5", async () => {
-  test.setTimeout(HANG_MS + 120_000); // The read, two waits in the test, two in afterEach.
+test("the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show", async () => {
+  test.setTimeout(HANG_MS + 240_000); // The read, six waits in the test, two in afterEach.
   const udp = createSocket("udp4");
   let bytes: number[] = [];
   udp.on("message", (packet) => (bytes = [...packet.subarray(10, 14)])); // DDP has a ten-byte header.
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
-  const shell = startShell();
-  try {
-    await expect.poll(shell.said, wait()).toContain(`started the engine on ${ADDRESS}`);
-    // The shelf: fixtures/qlcplus, 1,782 files read, 5 modes refused (its README).
-    expect(await libraryRead()).toEqual({ Read: { read: 1782, failed: 5 } });
-    const at = { universe: 5, address: 1 };
-    const patch: Command = { Patch: { name: "Wash", maker: "Generic", model: "Generic RGB", mode: "RGB", at } };
-    expect(await send(ADDRESS, patch)).toHaveProperty("Patched");
-    const kind: OutputKind = { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } };
+  const data = dataFolder();
+  const at = { universe: 5, address: 1 };
+  const kind: OutputKind = { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } };
+  const lightUp = async () => {
     expect(await send(ADDRESS, { SetOutput: { output: 16, kind, universes: { first: 5, count: 1 }, rate: "30" } })).toBe(
       "Accepted",
     );
     expect(await send(ADDRESS, { SetChannel: { channel: at, value: 200 } })).toBe("Accepted");
     // Red, green, blue of the fixture, then address 4, which nobody patched.
     await expect.poll(() => bytes, wait()).toEqual([200, 0, 0, 0]);
+  };
+  const patched = async () => (await query(ADDRESS)).patch.map(({ name, universe, address }) => ({ name, universe, address }));
+  try {
+    const first = startShell(ADDRESS, { BOSSYLIGHTS_DATA_DIR: data });
+    await expect.poll(first.said, wait()).toContain(`started the engine on ${ADDRESS}`);
+    // The shelf: fixtures/qlcplus, 1,782 files read, 5 modes refused (its README).
+    expect(await libraryRead()).toEqual({ Read: { read: 1782, failed: 5 } });
+    // No show-location yet: the engine keeps Show.bossylights beside it (plans/398-slice-3.md, row B1).
+    expect((await query(ADDRESS)).show).toBe("Kept");
+    const patch: Command = { Patch: { name: "Wash", maker: "Generic", model: "Generic RGB", mode: "RGB", at } };
+    expect(await send(ADDRESS, patch)).toHaveProperty("Patched");
+    await lightUp();
+    // The engine finishes its saves when it stops; the shell is gone first, as when the app quits and the engine ends.
+    await kill(first.process);
+    expect(await request(ADDRESS, "Stop")).toBe("Stopping");
+    await expect.poll(gone, wait()).toBe(true);
+    expect((await stat(join(data, "Show.bossylights"))).isFile()).toBe(true);
+    // The app again, on the same data folder: the patch is back without a Patch.
+    const second = startShell(ADDRESS, { BOSSYLIGHTS_DATA_DIR: data });
+    await expect.poll(second.said, wait()).toContain(`started the engine on ${ADDRESS}`);
+    await expect.poll(patched, wait()).toEqual([{ name: "Wash", universe: 5, address: 1 }]);
+    expect((await query(ADDRESS)).show).toBe("Kept");
+    bytes = [];
+    await lightUp();
   } finally {
     udp.close();
   }

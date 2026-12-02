@@ -1,5 +1,5 @@
 import { createSignal, createUniqueId, Show } from "solid-js";
-import { keyStep, level, placeIn, wheelAt, wheelColour, wheelSpot, type Pressable } from "./common.ts";
+import { keyStep, level, offSays, placeIn, wheelAt, wheelColour, wheelSpot, type Pressable } from "./common.ts";
 import { capture } from "./dragging.ts";
 
 /**
@@ -73,9 +73,8 @@ export function XY(props: XYProps) {
         role="application"
         // Off, it keeps the focus: the keyboard hears why.
         tabindex={0}
-        aria-disabled={props.off !== undefined}
         aria-label={props.off === undefined ? `${reads()}. Arrows move` : reads()}
-        aria-describedby={props.off === undefined ? undefined : reason}
+        {...offSays(props.off, reason)}
         onPointerDown={press}
         onPointerMove={(e) => down() && follow(e)}
         onPointerUp={() => setDown(false)}

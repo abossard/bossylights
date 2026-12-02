@@ -1,5 +1,5 @@
-import { Show } from "solid-js";
-import type { Pressable } from "./common.ts";
+import { createUniqueId, Show } from "solid-js";
+import { offSays, type Pressable } from "./common.ts";
 import { dragHandlers } from "./dragging.ts";
 
 export interface HandleProps extends Pressable {
@@ -17,6 +17,7 @@ export interface HandleProps extends Pressable {
 
 /** A grip that is only dragged: the edge between two sections, the end of a bar, the corner of a widget. Off, its reason stands beside it. */
 export function Handle(props: HandleProps) {
+  const reason = createUniqueId();
   const off = () => props.off !== undefined;
   const drag = dragHandlers(() => ({
     onDrop: props.onDrop,
@@ -37,16 +38,22 @@ export function Handle(props: HandleProps) {
         class="k-handle"
         data-kind={props.kind}
         role="separator"
-        tabindex={off() ? undefined : 0}
-        aria-disabled={off()}
-        aria-label={off() ? `${props.label}. ${props.off}` : `${props.label}. Drag, or use the arrows`}
+        tabindex={0}
+        aria-label={off() ? props.label : `${props.label}. Drag, or use the arrows`}
+        {...offSays(props.off, reason)}
         onPointerDown={(e) => off() || drag.onPointerDown(e)}
         onPointerMove={drag.onPointerMove}
         onPointerUp={drag.onPointerUp}
         onPointerCancel={drag.onPointerCancel}
         onKeyDown={key}
       />
-      <Show when={props.off}>{(reason) => <span class="k-reason">{reason()}</span>}</Show>
+      <Show when={props.off}>
+        {(why) => (
+          <span class="k-reason" id={reason}>
+            {why()}
+          </span>
+        )}
+      </Show>
     </>
   );
 }
