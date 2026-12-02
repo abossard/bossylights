@@ -1,6 +1,11 @@
+---
+name: public-text
+description: Use before you write text that others read in the Bossylights repository or on GitHub - an issue, an issue comment, a hand-over, a pull request text, a review comment, a commit or merge message, README, or an artifact page. Holds the Simplified Technical English (ASD-STE100) rules and the crew's word list.
+---
+
 # Public text in Simplified Technical English
 
-Owner rule (2 Dec 2026): public text follows ASD-STE100: issues and their comments, pull requests, review comments, commit (land) messages, `README.md`, every artifact page (cockpit, tutorials, review pages). Product terms in `GLOSSARY.md` are technical names and stay. Not product docs in `docs/`, not crew mail, not chat with the owner.
+Run `stop-slop` first. Owner rule (2 Dec 2026): public text follows ASD-STE100: issues and their comments, pull requests, review comments, commit (land) messages, `README.md`, every artifact page (cockpit, tutorials, review pages). Product terms in `GLOSSARY.md` are technical names and stay. Not product docs in `docs/`, not crew mail, not chat with the owner.
 
 ## The rules
 
