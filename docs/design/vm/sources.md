@@ -221,3 +221,15 @@ No code of these goes into the product, whatever its licence (`AGENTS.md`: Apach
 | TLA+ and TLC | a model of the swap and the queues | MIT |
 | HdrHistogram | a histogram that does not allocate when it records | CC0; the Rust crate: Apache-2.0 or MIT, from the repository data |
 | Perfetto | the trace viewer. It opens its own protobuf format and Chrome JSON | Apache-2.0 |
+
+## Sources added in round 3
+
+| Source | What it says | Where |
+|---|---|---|
+| ENTTEC DMX USB Pro data sheet (70304), p.1 and p.2 | "Output refresh rate configurable from 1 to 40 FPS"; "Max. output refresh rate 40FPS". Read on 3 Dec | <https://cdn.enttec.com/pdf/assets/70304/70304_DMX_USB_PRO_DATASHEET.pdf> |
+| ENTTEC API, p.4 | the rate: "Valid range is 1 to 40, or 0 for fastest rate possible". Read | the API file of the list above |
+| Art-Net 4, the part about unicast | "Subscribed means any universes listed in either the Swin or Swout array." "If there are no subscribers to a universe, the controller shall not send ArtDmx." Read | the Art-Net file of the list above |
+| E1.31-2025, 9.4 | "E1.31 Sources shall be able to operate on both IPv4 and IPv6 networks, possibly simultaneously." The user sets which. Read | the E1.31 file of the list above |
+| E1.31-2025, 6.2.6 | the bit `Stream_Terminated` ends a stream or a universe synchronization. Read: the first lines. The count of 3 packets, 4.3, 8.5 and 11: from the breaker, not read again by me | the same |
+| RFC 6455, 5.4 | a WebSocket message can come in more than one frame. From the breaker, not read by me | <https://www.rfc-editor.org/rfc/rfc6455#section-5.4> |
+| XNU `bsd/netinet/ip_input.c:3389-3408` | the system can give the wall clock and the monotonic clock of a receipt. From the breaker, not read by me. If one socket cannot have both, the adapter reads the pair after its read, and the report names that window | Apple open source |
