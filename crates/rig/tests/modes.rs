@@ -579,8 +579,9 @@ fn a_shared_dimmer_is_the_only_dimming_of_cells_without_one() {
     }
 }
 
-/// One dimming for each light path (#395 part 3, `plans/395.md` W7): a shared dimmer
-/// beside cell dimmers rests open, takes no intensity and follows Blackout only.
+/// One dimming for each light path (#395 part 3, `plans/395.md` W7, W8): a shared dimmer
+/// beside cell dimmers rests open, takes no intensity and follows Blackout only, when
+/// nothing in no cell can shine on its own. Else it keeps its take.
 #[test]
 fn a_shared_dimmer_beside_cell_dimmers_rests_open() {
     use engine_core::Follows;
@@ -604,20 +605,35 @@ fn a_shared_dimmer_beside_cell_dimmers_rests_open() {
         &'a [u8],
         (u32, u8, u8, Follows),
     );
-    let cases: [Case; 1] = [(
-        "W7: the fixture, red at 50%",
-        ("Cameo-HydraBeam-4000.qxf", "19 Channel"),
-        &[red; 5],
-        &[1, 3, 4, 6, 9, 12, 15, 18],
-        &[255, 255, 0, 0, 128, 128, 128, 128],
-        (1, 255, 0, Follows::BLACKOUT),
-    )];
+    let cases: [Case; 2] = [
+        (
+            "W7: the fixture, red at 50%",
+            ("Cameo-HydraBeam-4000.qxf", "19 Channel"),
+            &[red; 5],
+            &[1, 3, 4, 6, 9, 12, 15, 18],
+            &[255, 255, 0, 0, 128, 128, 128, 128],
+            (1, 255, 0, Follows::BLACKOUT),
+        ),
+        // two dimmers in no cell, each its strobe's own: both keep their take. The par
+        // cells have no dimmer of their own, so their colour is scaled, as on main
+        (
+            "W8: the fixture, red at 50%",
+            ("Chauvet-GigBAR-Move.qxf", "35-channel"),
+            &[red; 7],
+            &[1, 2, 6, 21, 22, 26, 32],
+            &[128, 0, 128, 128, 128, 128, 128],
+            (21, 0, 0, Follows::BLACKOUT),
+        ),
+    ];
     for (row, (file, name), values, channels, bytes, (shared, rest, dark, follows)) in cases {
         let rigged = compile(&mode(file, name), at(1), light(0), Universes::ONE, lights()).unwrap();
         assert_eq!(usize::from(rigged.lights), values.len(), "{row}");
         let mut out = [Levels::ZERO];
         common::shown(values, &rigged, &mut out);
-        let sent: Vec<u8> = channels.iter().map(|&at| out[0].0[at as usize - 1]).collect();
+        let sent: Vec<u8> = channels
+            .iter()
+            .map(|&at| out[0].0[at as usize - 1])
+            .collect();
         assert_eq!(sent, bytes, "{row}");
         let configured = rigged.configured.iter().find(|c| c.at + 1 == shared);
         assert_eq!(

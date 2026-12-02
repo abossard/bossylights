@@ -278,7 +278,7 @@ fn each_channel_gets_rules_from_its_declared_role() {
         &[],
     );
     // a shared dimmer beside head dimmers (#251, owner 2026-11-21): Master follows the
-    // head dimmers only, the shared dimmer keeps its value and follows Blackout
+    // head dimmers only, the shared dimmer rests open and follows Blackout (#395)
     let shared_and_heads = hand(
         vec![
             channel("IntensityMasterDimmer"),
@@ -369,7 +369,7 @@ fn each_channel_gets_rules_from_its_declared_role() {
         // a fine byte with no coarse byte is a channel of its own
         (&lone_fine, 0, "rest 7, dark 0, fade, none"),
         (&lone_cyan, 0, "rest 0, dark 255, fade, master and blackout"),
-        (&shared_and_heads, 0, "rest 0, dark 0, fade, blackout"),
+        (&shared_and_heads, 0, "rest 255, dark 0, fade, blackout"),
         (
             &shared_and_heads,
             1,
@@ -382,7 +382,7 @@ fn each_channel_gets_rules_from_its_declared_role() {
             "rest 0, dark 0, fade, master and blackout",
         ),
         (&shared_and_heads, 4, "rest 0, dark 0, fade, none"),
-        (&shared_and_one_head, 0, "rest 0, dark 0, fade, blackout"),
+        (&shared_and_one_head, 0, "rest 255, dark 0, fade, blackout"),
         (
             &shared_and_one_head,
             1,

@@ -1532,13 +1532,14 @@ fn a_fog_switch_declared_a_shutter_follows_the_definition() {
     );
 }
 
-/// How many channels take an intensity on each light path of `mode` at address 1. A
-/// path is a cell and each emitter it shows: its own, else the emitters in no cell
-/// (Cameo HydraBeam 4000: one RGBW for four dimmed cells), else its dimmer (a strobe
-/// cell). The emitters in no cell are a path of their own too. On a path count the emitter's writer when it scales by
-/// intensity, each dimmer writer the cell names, and the dimmer in no cell. Read from the
-/// writers and the file's cells only, never from the lowering.
-fn dimmings(mode: &Mode) -> Result<Vec<usize>, Unfit> {
+/// Each light path of `mode` at address 1: how many channels take an intensity on it, and
+/// whether one of its channels rests dark; and whether a dimmer in no cell takes one. A path is a cell and each emitter it shows: its
+/// own, else the emitters in no cell (Cameo HydraBeam 4000: one RGBW for four dimmed
+/// cells), else its dimmer (a strobe cell). The emitters in no cell are a path of their own
+/// too when a cell has an emitter of its own. On a path count the emitter's writer when it
+/// scales by intensity, each dimmer writer the cell names, and the dimmer writer in no cell.
+/// Read from the writers, the rests and the file's cells only, never from the carry.
+fn light_paths(mode: &Mode) -> Result<(Vec<(usize, bool)>, bool), Unfit> {
     let rigged = compile(
         mode,
         common::at(1),
@@ -1548,6 +1549,12 @@ fn dimmings(mode: &Mode) -> Result<Vec<usize>, Unfit> {
     )?;
     let in_cell = |index: usize, cell: &Vec<u16>| cell.contains(&u16::try_from(index).unwrap());
     let in_none = |index: usize| !mode.pixels.iter().any(|cell| in_cell(index, cell));
+    let dark = |index: usize| {
+        rigged
+            .configured
+            .iter()
+            .any(|c| c.at as usize == index && c.rest == c.dark)
+    };
     let takes: Vec<(usize, Take)> = rigged
         .writers
         .iter()
@@ -1569,84 +1576,78 @@ fn dimmings(mode: &Mode) -> Result<Vec<usize>, Unfit> {
         .map(|&(index, _)| index)
         .collect();
     let shared = usize::from(dimmers.iter().any(|&index| in_none(index)));
+    // every dimmer in no cell, with a writer or not: one at rest dark darkens each path
+    let shared_dark = (0..mode.channels.len()).any(|index| {
+        let c = &mode.channels[index];
+        in_none(index) && c.byte == Byte::Coarse && c.role() == Function::Dimmer && dark(index)
+    });
     let emitters: Vec<(usize, bool)> = takes
         .iter()
         .filter(|(_, take)| matches!(take.of, Part::Red | Part::Green | Part::Blue | Part::Shared))
         .map(|&(index, take)| (index, take.scale == Scale::ByIntensity))
         .collect();
-    let loose: Vec<bool> = emitters
+    let loose: Vec<(usize, bool)> = emitters
         .iter()
-        .filter(|&&(index, _)| in_none(index))
-        .map(|&(_, scales)| scales)
+        .copied()
+        .filter(|&(index, _)| in_none(index))
         .collect();
-    let mut counts: Vec<usize> = loose
+    let cells_emit = emitters
         .iter()
-        .map(|&scales| shared + usize::from(scales))
-        .collect();
+        .any(|&(index, _)| mode.pixels.iter().any(|cell| in_cell(index, cell)));
+    let mut paths: Vec<(usize, bool)> = if cells_emit {
+        loose
+            .iter()
+            .map(|&(index, scales)| (shared + usize::from(scales), shared_dark || dark(index)))
+            .collect()
+    } else {
+        vec![]
+    };
     for cell in &mode.pixels {
-        let own: Vec<bool> = emitters
+        let own: Vec<(usize, bool)> = emitters
             .iter()
-            .filter(|&&(index, _)| in_cell(index, cell))
-            .map(|&(_, scales)| scales)
+            .copied()
+            .filter(|&(index, _)| in_cell(index, cell))
             .collect();
-        let named = dimmers
+        let named: Vec<usize> = dimmers
             .iter()
-            .filter(|&&index| in_cell(index, cell))
-            .count();
-        let shows = match (own.is_empty(), loose.is_empty(), named) {
+            .copied()
+            .filter(|&index| in_cell(index, cell))
+            .collect();
+        let named_dark = cell.iter().any(|&index| {
+            let c = &mode.channels[usize::from(index)];
+            c.byte == Byte::Coarse && c.role() == Function::Dimmer && dark(usize::from(index))
+        });
+        let shows = match (own.is_empty(), loose.is_empty(), named.len()) {
             (false, _, _) => own,
             (true, false, _) => loose.clone(),
             (true, true, 0) => vec![],
             // its dimmer is its light (a strobe cell)
-            (true, true, _) => vec![false],
+            (true, true, _) => vec![(named[0], false)],
         };
-        counts.extend(
-            shows
-                .iter()
-                .map(|&scales| named + shared + usize::from(scales)),
-        );
+        paths.extend(shows.iter().map(|&(index, scales)| {
+            (
+                named.len() + shared + usize::from(scales),
+                shared_dark || named_dark || dark(index),
+            )
+        }));
     }
-    Ok(counts)
+    Ok((paths, shared == 1))
 }
 
-/// The modes of the shelf with a shared dimmer beside cell dimmers where a light path
-/// has more than one dimming: #395 part 3 empties this list.
-const PART_3: &[&str] = &[
-    "ADB-ALC4.qxf / Extended 21 Channels (CT 7 Preset)",
-    "ADB-ALC4.qxf / Extended 21 Channels (CT Linear)",
-    "American-DJ-Event-Bar-LED.qxf / 14 Channel Mode",
-    "American-DJ-Event-Bar-LED.qxf / 25 Channel Mode",
-    "American-DJ-Event-Bar-Pro.qxf / 22 channel",
-    "American-DJ-Event-Bar-Pro.qxf / 25 channel",
-    "American-DJ-FREQ-16-Strobe.qxf / 18 Channels",
-    "American-DJ-FREQ-5-Strobe.qxf / 7 Channels",
-    "American-DJ-Sweeper-Beam-LED.qxf / 11 Channel Mode",
-    "American-DJ-Sweeper-Beam-LED.qxf / 15 Channel Mode",
+/// The modes of the shelf with a shared dimmer beside cell dimmers that keep its take, so
+/// a light path has two dimmings: a channel in no cell may shine on its own, and the file
+/// does not say (#395 part 3, `rests_open` in `rig`). #483 takes them.
+const KEEP_TODAY: &[&str] = &[
     "Blizzard-Lighting-Stimul-Eye.qxf / 19 Channel Mode",
-    "Blizzard-Lighting-StormChaser.qxf / 10 Channel",
     "Briteq-BT-ORBIT.qxf / 27 Channel",
     "Briteq-Tornado-7.qxf / Extended",
-    "Cameo-CLHB400RGBW.qxf / 19-Channel",
-    "Cameo-HydraBeam-4000.qxf / 19 Channel",
-    "Cameo-Hydrabeam-400-Series.qxf / 15-CH (CLHB400W)",
-    "Cameo-Hydrabeam-400-Series.qxf / 28-CH (CLHB400W)",
-    "Cameo-Hydrabeam-400-Series.qxf / 19-CH (CLHB400RGBW)",
-    "Cameo-Thunder-Wash-600-W.qxf / 7-CH",
     "Chauvet-Legend-412Z.qxf / 31-channel",
     "Chauvet-Legend-412Z.qxf / 34-channel",
     "Chauvet-Rogue-R1-FX-B.qxf / Tour 2",
     "Clay-Paky-Tambora-Linear-100.qxf / Advanced",
-    "Eurolite-LED-PIX-16-QCL-Bar.qxf / 21-1 Channel",
-    "Eurolite-LED-PIX-16-QCL-Bar.qxf / 21-2 Channel",
-    "Event-Lighting-StrobeX.qxf / 10 Channel",
     "GLP-Impression-X4-Bar-10.qxf / Normal",
     "GLP-Impression-X4-Bar-10.qxf / High-Resolution (Extended)",
-    "Mac-Mah-Moving-FX-Bar.qxf / 26 Channel",
-    "Mac-Mah-Moving-FX-Bar.qxf / 46 Channel",
     "Martin-MAC-Aura_XIP.qxf / Extended",
-    "OXO-LED-Funstrip-DMX.qxf / 8-Channel",
-    "OXO-LED-Funstrip-DMX.qxf / 11-Channel",
-    "OXO-LED-Funstrip-DMX.qxf / 16-Channel",
     "Pro-Lights-Sunblast-3000-FC.qxf / Advanced - Advanced 3 Function With L2 Fx",
     "Pro-Lights-Sunblast-3000-FC.qxf / Advanced - Advanced 4 - Function with L2 FX - Artnet DMX",
     "Pro-Lights-Sunblast-3000-FC.qxf / Advanced - Advanced 4 - Function with L2 FX - Artnet+DMX (Dmx)",
@@ -1660,18 +1661,37 @@ const PART_3: &[&str] = &[
     "Robe-Spiider.qxf / (3) Advanced [CMY]",
     "Robe-Spiider.qxf / (4) Full RGBW [RGBW]",
     "Robe-Spiider.qxf / (4) Full RGBW [CMY]",
-    "Showtec-LED-Blinder-2-COB.qxf / 3 Channel",
-    "Showtec-LED-Blinder-2-COB.qxf / 4 Channel",
-    "Stairville-LED-Matrix-Blinder-5x5.qxf / 26-Channel",
-    "Stairville-LED-Matrix-Blinder-5x5.qxf / 28-Channel",
     "Varytec-Colors-NerveStrobe-HP.qxf / 16 Channel",
+];
+
+/// The modes of the shelf with more than one dimming on a light path from their cells, not
+/// from a dimmer in no cell: a cell names two dimmers, or several cells name one dimmer
+/// beside cell dimmers. The file does not say which dims what (#483).
+const FROM_CELLS: &[&str] = &[
+    "American-DJ-Event-Bar-LED.qxf / 14 Channel Mode",
+    "Eurolite-LED-PIX-16-QCL-Bar.qxf / 21-1 Channel",
+    "Eurolite-LED-PIX-16-QCL-Bar.qxf / 21-2 Channel",
+    "Mac-Mah-Moving-FX-Bar.qxf / 26 Channel",
+    "Mac-Mah-Moving-FX-Bar.qxf / 46 Channel",
+];
+
+/// The modes of the shelf with a light path that is not dark at rest, as on main before
+/// #395 part 3: the file gives an emitter or a dimmer a default above dark.
+const LIT_AT_REST: &[&str] = &[
+    "Both-Lighting-BO-TUBE192.qxf / 40 Channel",
+    "Both-Lighting-BO-TUBE192.qxf / 80 Channel",
+    "Both-Lighting-BO-TUBE192.qxf / 160 Channel",
+    "Chauvet-GigBAR-Flex.qxf / 20 Channel",
+    "Eurolite-LED-Twin-Scan-Bar.qxf / 14 Channel",
 ];
 
 /// One dimming for each light path (#395): in every mode of the shelf with cells, each
 /// emitter has exactly one channel that takes an intensity. A shared dimmer beside cells
-/// without one is that channel (part 2). Left out until part 3: a shared dimmer beside
-/// cell dimmers ([`PART_3`]). Not judged, counted: the modes with two dimmers in no cell
-/// (the file does not say which cells each dims), and the modes the rig refuses.
+/// without one is that channel (part 2); beside cell dimmers it rests open (part 3), except
+/// in [`KEEP_TODAY`] and [`FROM_CELLS`]. At rest each path of every mode has a channel that rests dark (W14),
+/// except in [`LIT_AT_REST`].
+/// Not judged, counted: the modes with two dimmers in no cell (the file does not say which
+/// cells each dims), and the modes the rig refuses.
 #[test]
 fn every_light_path_of_the_shelf_is_dimmed_once() {
     let shelf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/qlcplus");
@@ -1685,7 +1705,7 @@ fn every_light_path_of_the_shelf_is_dimmed_once() {
     paths.sort();
     assert_eq!(paths.len(), PINNED);
     let (mut shared_only, mut not_judged, mut refused) = (0, 0, 0);
-    let (mut beside_cells, mut wrong) = (Vec::new(), Vec::new());
+    let (mut beside_cells, mut from_cells, mut lit) = (Vec::new(), Vec::new(), Vec::new());
     for path in &paths {
         let Ok(fixture) = parse(&path.display().to_string(), &fs::read(path).unwrap()) else {
             continue;
@@ -1704,24 +1724,30 @@ fn every_light_path_of_the_shelf_is_dimmed_once() {
             let shared = dimmers.iter().any(|&cells| cells != 1);
             let cell_dimmer = dimmers.contains(&1);
             shared_only += usize::from(shared && !cell_dimmer);
-            if dimmers.iter().filter(|&&cells| cells == 0).count() > 1 {
-                not_judged += 1;
+            let judged = dimmers.iter().filter(|&&cells| cells == 0).count() < 2;
+            let Ok((light, shared_takes)) = light_paths(mode) else {
+                if judged {
+                    refused += 1;
+                } else {
+                    not_judged += 1;
+                }
                 continue;
+            };
+            if light.iter().any(|&(_, dark)| !dark) {
+                lit.push(name.clone());
             }
-            match dimmings(mode) {
-                Ok(counts) if counts.iter().all(|&n| n == 1) => {}
-                Ok(_) if shared && cell_dimmer => beside_cells.push(name.clone()),
-                Ok(counts) => wrong.push(format!("{name}: {counts:?}")),
-                Err(_) => refused += 1,
+            if !judged {
+                not_judged += 1;
+            } else if light.iter().all(|&(n, _)| n == 1) {
+            } else if shared_takes && cell_dimmer {
+                beside_cells.push(name);
+            } else {
+                from_cells.push(name);
             }
         }
     }
-    assert!(
-        wrong.is_empty(),
-        "{} modes:\n{}",
-        wrong.len(),
-        wrong.join("\n")
-    );
-    assert_eq!(beside_cells, PART_3);
+    assert_eq!(from_cells, FROM_CELLS);
+    assert_eq!(lit, LIT_AT_REST);
+    assert_eq!(beside_cells, KEEP_TODAY);
     assert_eq!((shared_only, not_judged, refused), (386, 58, 1));
 }
