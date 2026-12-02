@@ -244,7 +244,7 @@
 .k-pick-mark { width: 9px; height: 9px; background: var(--danger); }
 /* tabs */
 .k-pick[data-kind="tabs"] { gap: var(--sp-1); max-width: 100%; overflow-x: auto; }
-.k-pick-wrap:has(> .k-pick[data-kind="tabs"]) { max-width: 100%; }
+.k-pick-wrap:has(> .k-pick-row > .k-pick[data-kind="tabs"]) { max-width: 100%; }
 .k-pick[data-kind="tabs"] .k-pick-opt { height: var(--target); padding: 0 12px; color: var(--mute); }
 .k-pick[data-kind="tabs"] .k-label { font: 800 20px / 1 var(--font-display); letter-spacing: 0.02em; }
 .k-pick[data-kind="tabs"] .k-pick-opt:hover:not(:disabled) { background: var(--s1); color: var(--paper); }
@@ -276,7 +276,8 @@
 .k-pick-picture svg { width: 48px; height: 48px; fill: currentColor; }
 .k-disc { display: block; width: 44px; height: 44px; border-radius: 50%; border: var(--rule) solid var(--line); }
 /* tabs that do not fit scroll sideways. One action may follow them: a button, never a tab */
-.k-pick-wrap:has(> .k-pick[data-kind="tabs"]) { flex-direction: row; align-items: center; max-width: 100%; }
+.k-pick-row { display: contents; }
+.k-pick-row:has(> .k-pick[data-kind="tabs"]) { display: flex; align-items: center; max-width: 100%; }
 .k-pick[data-kind="tabs"] { overflow-x: auto; scrollbar-width: none; min-width: 0; }
 /* a scroller clips what lies past it: room for the whole focus ring (3 px, 2 px off), the strip stays where it was */
 .k-pick[data-kind="tabs"] { padding: 5px; margin: -5px; }
@@ -308,8 +309,11 @@
 .k-field.is-refused .k-input, .k-field.is-refused .k-input:hover { border-color: var(--danger); }
 .k-field.is-refused .k-reason { color: var(--paper); }
 .k-input::placeholder { color: var(--mute); }
-.k-steps { display: inline-flex; flex-wrap: wrap; align-items: stretch; gap: var(--sp-2); max-width: 100%; }
-.k-steps .k-reason { white-space: normal; }
+.k-steps { display: inline-flex; flex-direction: column; gap: var(--sp-1); max-width: 100%; }
+.k-steps-row { display: inline-flex; flex-wrap: wrap; align-items: stretch; gap: var(--sp-2); max-width: 100%; }
+/* a stepper says why it is off once, under its row: never in a button (#429) */
+.k-steps-row .k-btn .k-reason { display: none; }
+.k-steps > .k-reason { white-space: normal; }
 .k-steps .k-status { min-width: 72px; justify-content: center; }
 
 /* ---- Item: a thing where it lives */
