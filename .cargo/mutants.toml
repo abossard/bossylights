@@ -41,6 +41,9 @@ exclude_re = [
   'shell/src/main\.rs:\d+:\d+: replace shelf -> Option<PathBuf> with Some\(Default::default\(\)\)',
   'shell/src/main\.rs:\d+:\d+: replace watch with \(\)',
   'shell/src/main\.rs:\d+:\d+: replace == with != in meet',
+  # A larger read bound of the locator gives the same answer for every file: a locator over
+  # the longest path is broken either way. Only the bound on memory changes (#398 part 3).
+  'engine-server/src/show\.rs:\d+:\d+: replace \+ with \* in locate',
   # Killed by hand only: a Dock click on a running app (RunEvent::Reopen) raises its window.
   # No test may take the focus of the person at this Mac (#316); the verifier checks it by hand
   # (plans/398.md, table D). on_reopen, the decision, has its unit table.

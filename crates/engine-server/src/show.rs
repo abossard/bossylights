@@ -477,6 +477,16 @@ mod tests {
     }
 
     #[test]
+    fn the_longest_locator_is_read_whole() {
+        let folder = tempfile::tempdir().unwrap();
+        let locator = folder.path().join("show-location");
+        let longest = format!("/{}.bossylights", "a".repeat(MOST_PATH_BYTES - 13));
+        assert_eq!(longest.len(), MOST_PATH_BYTES);
+        fs::write(&locator, format!("{longest}\n")).unwrap();
+        assert_eq!(locate(&locator), Ok(PathBuf::from(longest)));
+    }
+
+    #[test]
     fn a_locator_names_one_absolute_show_path() {
         let broken = |line| Err(Unopened::Broken { line, column: 1 });
         let friday = || Ok(PathBuf::from("/shows/Friday.bossylights"));
