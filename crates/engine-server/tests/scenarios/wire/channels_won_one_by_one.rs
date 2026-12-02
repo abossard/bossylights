@@ -5,12 +5,12 @@
 
 use crate::wire_common as common;
 
-use common::{Heard, Socket, command, connect, open};
+use common::{HANG_GUARD, Heard, Socket, command, connect, open};
 use engine::{Engine, Universes};
 use serde_json::{Value, json};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// Waits until the adapter's last frame has `wanted` at each 0-based slot.
 async fn until_dmx(heard: &Heard, wanted: &[(usize, u8)]) {
@@ -25,8 +25,8 @@ async fn until_dmx(heard: &Heard, wanted: &[(usize, u8)]) {
             return;
         }
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "{seen:?}, wanted {wanted:?}"
+            started.elapsed() < HANG_GUARD, // guard
+            "hang: {seen:?}, wanted {wanted:?}"
         );
         tokio::task::yield_now().await;
     }
@@ -89,7 +89,7 @@ async fn desk(folder: &str, fixtures: &[(&str, &str, &str, u16)]) -> (Socket, He
                 break;
             }
             assert_eq!(reply, json!({"Refused": {"reason": "NoSuchFixture"}}));
-            assert!(started.elapsed() < Duration::from_secs(10), "no library");
+            assert!(started.elapsed() < HANG_GUARD, "hang: no library"); // guard
             tokio::task::yield_now().await;
         }
     }

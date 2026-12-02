@@ -19,6 +19,10 @@ use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
+/// The limit of a wait for something that must come: a guard for a test that hangs. A
+/// passing test never comes near it, so no verdict depends on load (`docs/coding.md`, rule 8).
+pub const HANG_GUARD: Duration = Duration::from_secs(60);
+
 pub type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// Every complete message the fake adapter got, in order: its 512 channels.
@@ -138,8 +142,11 @@ pub fn open(heard: Option<Heard>, stop: Arc<AtomicBool>) -> Open {
             let device = DmxUsbPro::open(find)?;
             let started = Instant::now();
             while device.reading().settings().is_none() {
-                if started.elapsed() > Duration::from_secs(10) {
-                    return Err(std::io::ErrorKind::TimedOut.into()); // guard
+                let hung = started.elapsed() > HANG_GUARD; // guard
+                if hung {
+                    let hang = "hang: the fake widget never answered";
+                    eprintln!("{hang}"); // the engine refuses the open and drops this text
+                    return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, hang));
                 }
                 thread::sleep(Duration::from_millis(1)); // poll
             }
@@ -176,9 +183,9 @@ pub async fn send(socket: &mut Socket, request: &Value) {
 /// The reply to a request, skipping subscription updates.
 pub async fn answer(socket: &mut (impl Stream<Item = Result<Message, Error>> + Unpin)) -> Value {
     loop {
-        let message = tokio::time::timeout(Duration::from_secs(5), socket.next())
+        let message = tokio::time::timeout(HANG_GUARD, socket.next())
             .await
-            .expect("a message within 5 s")
+            .expect("hang: no reply came")
             .unwrap()
             .unwrap();
         let reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();

@@ -1,5 +1,5 @@
 import { createUniqueId, For, Show } from "solid-js";
-import { offSays, unbroken, type Pressable } from "./common.ts";
+import { lineUnder, offSays, unbroken, type Pressable } from "./common.ts";
 import { heldPointer } from "./holding.ts";
 import { Status } from "./Status.tsx";
 
@@ -72,7 +72,7 @@ export function Pad(props: PadProps) {
       <span class="k-pad-name" aria-hidden="true">
         {unbroken(props.label)}
       </span>
-      <Show when={props.off ?? (running() ? RUNS[props.state] : undefined)}>
+      <Show when={lineUnder(props.off, running() ? RUNS[props.state] : undefined)}>
         {(line) => (
           <span class="k-pad-runs" id={reason}>
             {line()}

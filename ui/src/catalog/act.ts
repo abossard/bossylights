@@ -2,6 +2,7 @@
 // The catalog has no engine: this stands in for one that always says yes, so a frame can be played.
 import type { CommandName } from "../controls/commands.ts";
 import { MACHINES, blackoutGesture, step, type BlackoutGesture, type Machine } from "../controls/machines.ts";
+import { ENGINE_GONE } from "../controls/situations.ts";
 import type { Control } from "../controls/spec.ts";
 import { inState, type Look } from "./look.ts";
 import { place, placed, type Move } from "./place.ts";
@@ -72,16 +73,16 @@ export function act(control: Control, before: Look, gesture: Act): Result {
   const look = { ...before, refused: "" };
   const nothing: Result = { look, sent: [] };
   if (look.gone || look.words || (look.off && !look.offOption)) return nothing;
-  // Learn waits: the press picks the control and does not fire it. Escape ends Learn.
+  // Learn waits: the press, or the pick of an option, picks the control and does not fire it. Escape ends Learn.
   if (look.learn) {
     if (gesture.is === "cancel") return { look: { ...look, learn: false }, sent: [] };
-    return gesture.is === "press" || gesture.is === "down" ? { look, sent: [{ name: "StartLearn", value: control.id }] } : nothing;
+    return gesture.is === "press" || gesture.is === "down" || gesture.is === "pick" ? { look, sent: [{ name: "StartLearn", value: control.id }] } : nothing;
   }
   if (control.id === "top.trouble" || control.id === "top.show.save-as") return saveAct(control.id, look, gesture);
   if (control.id === "menubar.stop-engine") return stopAct(look, gesture);
   const done = withMachine(control, look, gesture);
   // Without the engine, a drop that would send is refused: the drag ends, nothing is sent.
-  if (look.offline && gesture.is === "drop" && done.sent.length > 0) return { look: { ...done.look, refused: "Engine not connected" }, sent: [] };
+  if (look.offline && gesture.is === "drop" && done.sent.length > 0) return { look: { ...done.look, refused: ENGINE_GONE }, sent: [] };
   return done;
 }
 

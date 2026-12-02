@@ -1,6 +1,7 @@
 //! A health reader that samples before the reroute and after the same USB port returns.
 
 use crate::output_common as usb;
+use crate::wire_common::HANG_GUARD;
 
 use engine::{
     Adapter, Begun, ChannelNumbers, Command, Device, Engine, Event, Outcome, OutputKind,
@@ -30,8 +31,8 @@ fn health_until(
             return sample;
         }
         assert!(
-            started.elapsed() < usb::NEVER,
-            "last sample: {:?}",
+            started.elapsed() < HANG_GUARD,
+            "hang: last sample: {:?}",
             sample.status
         ); // guard
         wakes.wake_at(at).unwrap();
@@ -44,8 +45,8 @@ fn frame_with(wakes: &mut Wakes, mut at: Duration, expected: Outcome) -> Duratio
         at = wakes.wake_at(at + RATE.period()).unwrap();
         loop {
             assert!(
-                started.elapsed() < usb::NEVER,
-                "no frame with outcome {expected:?}"
+                started.elapsed() < HANG_GUARD,
+                "hang: no frame with outcome {expected:?}"
             ); // guard
             if let Some(outcome) = wakes.events().into_iter().find_map(|event| match event {
                 Event::Came { outcome, due, .. } if due == at => Some(outcome),

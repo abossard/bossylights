@@ -1,5 +1,5 @@
 import { createUniqueId, For, Show } from "solid-js";
-import { lampOf, offSays, type Colour, type Pressable, type Signal, type ToggleState } from "./common.ts";
+import { lampOf, lineUnder, offSays, type Colour, type Pressable, type Signal, type ToggleState } from "./common.ts";
 import { heldPointer } from "./holding.ts";
 
 export type { ToggleState } from "./common.ts";
@@ -150,7 +150,7 @@ export function Button(props: ButtonProps) {
       </Show>
       <span class="k-btn-text">
         <span class="k-label">{props.glyph ?? props.label}</span>
-        <Show when={props.off ?? props.sub ?? word()}>
+        <Show when={lineUnder(props.off, props.sub ?? word())}>
           {(line) => (
             <span class="k-reason" id={reason} aria-hidden={props.off === undefined ? undefined : "true"}>
               {line()}

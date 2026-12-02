@@ -2,7 +2,7 @@
 
 use crate::wire_common as common;
 
-use common::{Heard, Socket, command, connect, open, send, serve};
+use common::{HANG_GUARD, Heard, Socket, command, connect, open, send, serve};
 use engine::{Engine, Universes, Wakes};
 use serde_json::{Value, json};
 use std::fmt::Write;
@@ -109,8 +109,8 @@ impl Desk {
                 return *frame;
             }
             assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "no DMX at {ms} ms"
+                started.elapsed() < HANG_GUARD, // guard
+                "hang: no DMX at {ms} ms"
             );
             tokio::time::sleep(Duration::from_millis(1)).await; // poll
         }
@@ -214,8 +214,8 @@ async fn a_grid_with_a_spare_place_takes_its_heads_row_by_row() {
                 break;
             }
             assert!(
-                waited.elapsed() < Duration::from_secs(10),
-                "fixture not loaded"
+                waited.elapsed() < HANG_GUARD, // guard
+                "hang: fixture not loaded"
             );
             tokio::task::yield_now().await;
         }
@@ -261,8 +261,8 @@ async fn matrix_columns_follow_head_order_at_beat_tempo_and_wrap_boundaries() {
             break;
         }
         assert!(
-            waited.elapsed() < Duration::from_secs(10),
-            "fixture not loaded"
+            waited.elapsed() < HANG_GUARD, // guard
+            "hang: fixture not loaded"
         );
         tokio::task::yield_now().await;
     }

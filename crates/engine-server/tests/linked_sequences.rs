@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{Heard, Socket, answer, command, connect, open, send, serve};
+use common::{HANG_GUARD, Heard, Socket, answer, command, connect, open, send, serve};
 use engine::{Engine, Universes, Wakes};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -59,8 +59,8 @@ async fn shows<const N: usize>(wakes: &Wakes, heard: &Heard, at: Duration, expec
             return;
         }
         assert!(
-            waited.elapsed() < Duration::from_secs(10),
-            "no DMX at {at:?}"
+            waited.elapsed() < HANG_GUARD, // guard
+            "hang: no DMX at {at:?}"
         );
         tokio::time::sleep(Duration::from_millis(1)).await; // poll
     }
@@ -185,8 +185,8 @@ async fn picture_at(socket: &mut Socket, wakes: &Wakes, at: Duration) -> Value {
             return picture.clone();
         }
         assert!(
-            waited.elapsed() < Duration::from_secs(10),
-            "no picture of frame {frame}"
+            waited.elapsed() < HANG_GUARD, // guard
+            "hang: no picture of frame {frame}"
         );
         block_in_place(|| wakes.wake_at(at)).unwrap();
         tokio::time::sleep(engine::BEAT).await; // let the snapshot reader poll

@@ -1,5 +1,5 @@
 import { createUniqueId, Show } from "solid-js";
-import { offSays, type Pressable } from "./common.ts";
+import { lineUnder, offSays, type Pressable } from "./common.ts";
 import { dragHandlers } from "./dragging.ts";
 
 export interface HandleProps extends Pressable {
@@ -47,7 +47,7 @@ export function Handle(props: HandleProps) {
         onPointerCancel={drag.onPointerCancel}
         onKeyDown={key}
       />
-      <Show when={props.off}>
+      <Show when={lineUnder(props.off)}>
         {(why) => (
           <span class="k-reason" id={reason}>
             {why()}

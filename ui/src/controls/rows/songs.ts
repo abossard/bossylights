@@ -1,5 +1,5 @@
 // Songs: a song has one show. Rows are checked with a song selected and analysed, and one pass recorded.
-import { gone, off, works } from "../situations.ts";
+import { gone, NO_ENGINE, off, works } from "../situations.ts";
 import { button, change, control, draggable, field, keep, liveToggle, no, toggle, NOT_A_BUTTON, ONLY_DRAGGED, type Control } from "../spec.ts";
 
 const NO_SONGS = gone("No songs yet: they arrive from the DJ software");
@@ -198,7 +198,7 @@ export const SONGS: Control[] = [
     does: "Turns the section's title into a field. Pressed again as 'Cancel', it puts the title back",
     ui: "renaming or not",
     gestures: button("Opens the name to type"),
-    in: { empty: NO_SONGS, "no-engine": off("Engine not connected") },
+    in: { empty: NO_SONGS, "no-engine": NO_ENGINE },
     states: ["Rename", "Cancel"],
   }),
   control({

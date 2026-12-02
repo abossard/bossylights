@@ -21,7 +21,7 @@ fn a_press_already_due_on_the_old_run_reaches_the_wire_before_reroute_acceptance
         hold(&mut sender, 512, 91);
         sender.send(set(1)).unwrap();
         let first = wakes.wake().unwrap();
-        taking.recv_timeout(usb::NEVER).unwrap();
+        taking.recv_timeout(HANG_GUARD).expect("hang: the adapter took no frame");
 
         let Begun::Opening(opening) = sender.begin(set(2), &[]).unwrap() else {
             panic!("a shifted run needs a new lane");
@@ -108,15 +108,15 @@ fn a_reroute_keeps_the_old_lanes_last_completed_failure() {
                 break (out.connection(), health.status);
             }
             assert!(
-                started.elapsed() < usb::NEVER,
-                "last state: {:?}",
+                started.elapsed() < HANG_GUARD,
+                "hang: last state: {:?}",
                 snapshot.output(output(1))
             ); // guard
         }
     };
     hold(&mut sender, 0, 73);
     let due = wakes.wake().unwrap();
-    assert_eq!(failures.recv_timeout(usb::NEVER).unwrap(), 73);
+    assert_eq!(failures.recv_timeout(HANG_GUARD).expect("hang: no failure came"), 73);
     let reconnecting = Status::Reconnecting { failures: 1 };
     assert_eq!(read(due, 1, 1), (reconnecting, reconnecting));
 
@@ -124,9 +124,9 @@ fn a_reroute_keeps_the_old_lanes_last_completed_failure() {
     // tick to collect its result. The first new-route send then fails as well.
     wakes.wake().unwrap();
     sender.finish(ready).unwrap();
-    assert_eq!(failures.recv_timeout(usb::NEVER).unwrap(), 73);
+    assert_eq!(failures.recv_timeout(HANG_GUARD).expect("hang: no failure came"), 73);
     let due = wakes.wake().unwrap();
-    assert_eq!(failures.recv_timeout(usb::NEVER).unwrap(), 91);
+    assert_eq!(failures.recv_timeout(HANG_GUARD).expect("hang: no failure came"), 91);
     let status = read(due, 2, 1);
     hold(&mut sender, 512, 21);
     wakes.wake().unwrap();
@@ -160,9 +160,10 @@ fn stopping_at_an_unfinished_cutoff_returns_the_writer_without_another_wake() {
     thread::scope(|scope| {
         scope.spawn(move || finished.send(handoff.wait()).unwrap());
         sender.stop_outputs();
-        let result = answer.recv_timeout(usb::NEVER);
+        let result = answer.recv_timeout(HANG_GUARD);
         wakes.finish().unwrap();
-        assert_eq!(result, Ok(false), "T13 cancels the writer waiting at T5");
+        let result = result.expect("hang: the writer did not answer");
+        assert!(!result, "T13 cancels the writer waiting at T5");
     });
     socket.set_nonblocking(true).unwrap();
     assert_eq!(

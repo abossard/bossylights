@@ -1,6 +1,6 @@
 // Looks: the library, the editor of the open look, and the autopilot settings.
 // Rows are checked with a look open: the sequence "Build-up end A", a step, or the pattern "Plasma".
-import { gone, off, works, type Cell, type SituationId } from "../situations.ts";
+import { ENGINE_GONE, gone, NO_ENGINE, works, type Cell, type SituationId } from "../situations.ts";
 import { button, change, choice, control, draggable, fader, field, keep, no, remove, select, toggle, LOCKED, NOT_A_BUTTON, NOT_A_LIST, ONLY_DRAGGED, type Control, type Row } from "../spec.ts";
 
 const NO_LOOK = gone("No look is open. An empty show file has none: 'New step' in the library makes the first");
@@ -101,7 +101,7 @@ export const LOOKS: Control[] = [
     does: "Turns the group's name into a field. It says 'Rename', and is there only while the library is widened",
     ui: "which group is being renamed",
     gestures: button("Opens the name to type"),
-    in: { "no-engine": off("Engine not connected") },
+    in: { "no-engine": NO_ENGINE },
     first: change("In the mockup: a pencil with no word, on every group header at all times. The owner's decision 27: it says 'Rename' and shows only in the widened library, the view for arranging groups"),
     states: ["library widened", "gone: the library is folded back"],
   }),
@@ -140,7 +140,7 @@ export const LOOKS: Control[] = [
     sends: ["AddToGroup"],
     ui: "the open look",
     gestures: draggable("Opens the look", "Onto a group: the look joins it. The group under the finger turns paper", "Enter opens it. A group is added with 'Add to a group' in the editor"),
-    in: { empty: NO_LOOK, "no-engine": works("Opening works. Dragging onto a group is refused: 'Engine not connected'") },
+    in: { empty: NO_LOOK, "no-engine": works(`Opening works. Dragging onto a group is refused: '${ENGINE_GONE}'`) },
     undo: { yes: true, why: "Joining a group is one step in Undo. Opening is not a step" },
     learn: no("Opening a look to edit it is done on screen"),
     machine: "drag",

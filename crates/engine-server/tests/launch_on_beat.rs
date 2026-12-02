@@ -10,7 +10,7 @@
 
 mod common;
 
-use common::{Heard, Socket, answer, command, connect, open, send};
+use common::{HANG_GUARD, Heard, Socket, answer, command, connect, open, send};
 use engine::{Device, Engine, Event, Open, Outcome, Universes, Wakes};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -98,7 +98,7 @@ impl Desk {
         }});
         let started = Instant::now();
         while command(s, patch.clone()).await != json!({"Patched": {"fixture": 1}}) {
-            assert!(started.elapsed() < Duration::from_secs(10), "no library");
+            assert!(started.elapsed() < HANG_GUARD, "hang: no library"); // guard
         }
         for (look, colour) in [(1, RED), (2, GREEN), (3, BLUE)] {
             let [red, green, blue] = colour.map(|byte| u16::from(byte) * 257);
@@ -180,8 +180,8 @@ impl Desk {
         let started = Instant::now();
         while self.heard.lock().unwrap().len() + self.dropped < self.handed {
             assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "frames not on the wire"
+                started.elapsed() < HANG_GUARD, // guard
+                "hang: frames not on the wire"
             );
             tokio::time::sleep(Duration::from_millis(1)).await; // poll
             assert_eq!(block_in_place(|| self.wakes.wake_at(at)).unwrap(), at);
@@ -234,8 +234,8 @@ impl Desk {
                 return state;
             }
             assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "not painted: {state}"
+                started.elapsed() < HANG_GUARD, // guard
+                "hang: not painted: {state}"
             );
             self.at(ms).await;
         }

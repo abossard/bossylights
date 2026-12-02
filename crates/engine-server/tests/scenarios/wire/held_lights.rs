@@ -4,13 +4,13 @@
 
 use crate::wire_common as common;
 
-use common::taken;
+use common::{HANG_GUARD, taken};
 use engine::{Engine, Universes};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
@@ -25,9 +25,9 @@ async fn send(socket: &mut Socket, request: &Value) {
 }
 
 async fn next(socket: &mut Socket) -> Value {
-    let message = tokio::time::timeout(Duration::from_secs(5), socket.next())
+    let message = tokio::time::timeout(HANG_GUARD, socket.next())
         .await
-        .expect("a message within 5 s")
+        .expect("hang: no message came")
         .unwrap()
         .unwrap();
     serde_json::from_str(message.to_text().unwrap()).unwrap()
@@ -72,8 +72,8 @@ async fn until_queried(socket: &mut Socket, wanted: &Value) {
             return;
         }
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "the lights: {seen}, wanted {wanted}"
+            started.elapsed() < HANG_GUARD, // guard
+            "hang: the lights: {seen}, wanted {wanted}"
         );
     }
 }
@@ -90,8 +90,8 @@ async fn until_heard(socket: &mut Socket, heard: &mut Value, wanted: &Value) {
             *heard = light.clone();
         }
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "light 1: {heard}, wanted {wanted}"
+            started.elapsed() < HANG_GUARD, // guard
+            "hang: light 1: {heard}, wanted {wanted}"
         );
     }
 }
@@ -106,7 +106,7 @@ async fn a_client_reads_back_what_a_light_holds_after_each_set_and_release() {
     }});
     let started = Instant::now();
     while command(&mut asker, par.clone()).await != json!({"Patched": {"fixture": 1}}) {
-        assert!(started.elapsed() < Duration::from_secs(10), "no library");
+        assert!(started.elapsed() < HANG_GUARD, "hang: no library"); // guard
     }
     until_queried(&mut asker, &json!([])).await;
     send(&mut subscriber, &json!("Subscribe")).await;

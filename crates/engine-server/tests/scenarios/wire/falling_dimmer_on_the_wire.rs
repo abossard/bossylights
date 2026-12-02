@@ -9,11 +9,11 @@
 
 use crate::wire_common as common;
 
-use common::{command, connect, serve, taken};
+use common::{HANG_GUARD, command, connect, serve, taken};
 use engine::{Engine, Universes};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use std::{fs, process};
 use tokio::net::UdpSocket;
 
@@ -46,17 +46,17 @@ async fn when_37_shows(udp: &UdpSocket, byte: u8) {
     let started = Instant::now();
     let mut packet = vec![0; 1500];
     loop {
-        let size = tokio::time::timeout(Duration::from_secs(5), udp.recv(&mut packet))
+        let size = tokio::time::timeout(HANG_GUARD, udp.recv(&mut packet))
             .await
-            .expect("a packet within 5 s")
+            .expect("hang: no packet came")
             .unwrap();
         let seen = packet.get(10 + 36).filter(|_| size > 10 + 36).copied();
         if seen == Some(byte) {
             return;
         }
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "channel 37 is {seen:?}, never {byte}"
+            started.elapsed() < HANG_GUARD, // guard
+            "hang: channel 37 is {seen:?}, never {byte}"
         );
     }
 }
@@ -83,7 +83,7 @@ async fn a_falling_dimmer_is_0_at_full_and_255_at_none() {
         if reply != json!({"Refused": {"reason": "NoSuchFixture"}}) {
             break reply;
         }
-        assert!(started.elapsed() < Duration::from_secs(10), "no library");
+        assert!(started.elapsed() < HANG_GUARD, "hang: no library"); // guard
         tokio::task::yield_now().await;
     };
     assert_eq!(reply, json!({"Patched": {"fixture": 1}}));

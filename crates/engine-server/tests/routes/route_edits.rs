@@ -20,15 +20,15 @@ fn a_returning_usb_port_sends_only_the_run_accepted_while_it_was_lost() {
     hold(&mut sender, 0, 11);
     hold(&mut sender, 512, 91);
     sender.send(set(1)).unwrap();
-    let lost = opened.recv_timeout(usb::NEVER).unwrap();
+    let lost = opened.recv_timeout(HANG_GUARD).expect("hang: no open came");
     fake.plugged().store(false, Ordering::Release);
     drop(fake.next_end());
     // A failed write is normally replayed when the physical port returns.
     let started = Instant::now();
     while lost.get().is_none() {
         assert!(
-            started.elapsed() < usb::NEVER,
-            "the port never reported a failed write"
+            started.elapsed() < HANG_GUARD,
+            "hang: the port never reported a failed write"
         ); // guard
         wakes.wake().unwrap();
     }
