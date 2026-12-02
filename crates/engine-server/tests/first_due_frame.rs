@@ -309,15 +309,27 @@ async fn a_full_adapter_queue_drops_the_frame_and_does_not_hold_the_output_besid
     let mut seen = Seen::new(udp, Heard::default());
     let started = Instant::now();
     let dropped = loop {
-        block_in_place(|| wakes.wake()).unwrap();
+        let now = block_in_place(|| wakes.wake()).unwrap();
         seen.take(&mut wakes);
+        // Each frame handed to the adapter comes back before the next is due, however late
+        // its thread runs: wakes at the same time hand nothing new and bring outcomes back.
+        while seen.came[1].len() < seen.handed[1].len() {
+            thread::sleep(Duration::from_millis(2)); // poll: the output's thread takes the frame
+            block_in_place(|| wakes.wake_at(now)).unwrap();
+            seen.take(&mut wakes);
+            assert!(
+                started.elapsed() < HANG_GUARD, // guard
+                "hang guard: handed {:?}, came {:?}",
+                seen.handed[1],
+                seen.came[1]
+            );
+        }
         if let Some(at) = seen.came[1]
             .iter()
             .position(|came| came.outcome == Outcome::Dropped)
         {
             break at;
         }
-        thread::sleep(Duration::from_millis(2)); // poll: the output's thread takes the frame
         assert!(
             started.elapsed() < HANG_GUARD, // guard
             "hang guard: the adapter took every frame: {:?}",
