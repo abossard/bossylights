@@ -1,0 +1,10 @@
+report	model	seconds	tokens	tool_uses	defects
+A-r1	opus-5.5	204	69543	25	12
+A-r2	fable-5.2	406	77069	25	12
+A-r3	gemini-4-neon (ux-review-2)	316			12
+E-r1	opus-5.5	368	88460	41	12
+E-r2	fable-5.2	412	89892	35	12
+E-r3	gemini-4-neon (ux-review-2)	235			12
+D-r1	opus-5.5	213	54207	23	12
+D-r2	fable-5.2	373	93954	33	12
+D-r3	gemini-4-neon (ux-review-2)	188			12
