@@ -47,6 +47,11 @@ async fn accepted(socket: &mut Socket, request: Value) {
     );
 }
 
+/// A stopped Show or Autopilot play keeps its last moment.
+fn stay() -> Value {
+    json!({"SetMixRules":{"rules":{"brightness":"Latest","other_end":"Stay"}}})
+}
+
 async fn start(socket: &mut Socket, look: u16, spread: u8, speed: &str) -> Value {
     let reply = command(
         socket,
@@ -199,7 +204,7 @@ async fn matrix_columns_follow_head_order_at_beat_tempo_and_wrap_boundaries() {
     )
     .await;
     desk.wakes.set_time(desk.zero);
-    start(&mut desk.socket, 1, 100, "Normal").await;
+    let looping = start(&mut desk.socket, 1, 100, "Normal").await;
     for (ms, left, right) in [(0, RED, BLUE), (500, BLUE, RED), (1500, RED, BLUE)] {
         if ms == 1500 {
             accepted(&mut desk.socket, json!({"SetInternalTempo":{"bpm":60}})).await;
@@ -213,10 +218,13 @@ async fn matrix_columns_follow_head_order_at_beat_tempo_and_wrap_boundaries() {
         );
     }
     // On a once pass the right column reaches the end half a pass earlier
-    // and holds the final colour. The Manual play keeps both cells at its end.
+    // and holds the final colour. A Show play under Stay keeps both cells at its end
+    // (a Manual one leaves nothing, #416).
     desk.wakes.set_time(desk.zero + Duration::from_millis(2000));
-    let once =
-        json!({"StartLook":{"look":1,"use":{"spread":100,"speed":"Double","repeat":"Once"}}});
+    accepted(&mut desk.socket, json!({"ReleaseHold":{"play":looping}})).await;
+    accepted(&mut desk.socket, stay()).await;
+    let once = json!({"StartLook":{"look":1,"rank":"Show",
+        "use":{"spread":100,"speed":"Double","repeat":"Once"}}});
     assert!(command(&mut desk.socket, once).await["Started"]["play"].is_object());
     for (ms, left, right) in [
         (2000, RED, BLUE),
@@ -328,7 +336,9 @@ async fn a_once_sequence_keeps_the_left_limit_of_its_fade_into_a_wave() {
         accepted(&mut desk.socket, edit).await;
     }
     desk.wakes.set_time(desk.zero);
-    let once = json!({"StartLook":{"look":4,"use":{"repeat":"Once"}}});
+    // a Show play under Stay keeps its last moment (a Manual one leaves nothing, #416)
+    accepted(&mut desk.socket, stay()).await;
+    let once = json!({"StartLook":{"look":4,"rank":"Show","use":{"repeat":"Once"}}});
     assert!(command(&mut desk.socket, once).await["Started"]["play"].is_object());
 
     // At beat one, the 50% fade into the Wave reaches a rising half tie on red.
@@ -383,7 +393,15 @@ async fn group_reorder_and_palette_edits_reach_a_wave_and_a_playing_sequence() {
     };
     accepted(&mut desk.socket, sequence("Normal")).await;
     desk.wakes.set_time(desk.zero);
-    let direct = start(&mut desk.socket, 2, 100, "Normal").await;
+    // the Wave a stop keeps: a Show play under Stay (a stopped Manual one leaves nothing, #416)
+    accepted(&mut desk.socket, stay()).await;
+    let reply = command(
+        &mut desk.socket,
+        json!({"StartLook":{"look":2,"rank":"Show","use":{"spread":100,"speed":"Normal"}}}),
+    )
+    .await;
+    let direct = reply["Started"]["play"].clone();
+    assert!(direct.is_object(), "{reply}");
     start(&mut desk.socket, 4, 0, "Normal").await;
     let first = desk.frame(0).await;
     assert_eq!(first[..12], [RED, BLUE, RED, BLUE].concat());

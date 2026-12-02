@@ -113,7 +113,7 @@ Released comes from: `ReleaseHold`, `EndFlash` of a Manual play, `StopLook` when
 
 ## API
 
-Version 13. `GET /version` returns the API version. `GET /health` returns `ok` while the engine runs. Clients send commands on the WebSocket at `GET /api`. Generate the TypeScript types in `ui/src/engine-api.ts` with `UPDATE_TS=1 cargo test -p wire` (`crates/wire`).
+Version 14. `GET /version` returns the API version. `GET /health` returns `ok` while the engine runs. Clients send commands on the WebSocket at `GET /api`. Generate the TypeScript types in `ui/src/engine-api.ts` with `UPDATE_TS=1 cargo test -p wire` (`crates/wire`).
 
 | Who may open `/api` | Why |
 |---|---|
@@ -198,10 +198,10 @@ Looks and who wins (`docs/history/looks-slice-3.md`, the Mixer's table in `engin
 | `PutPattern` (look, name, pattern) | saves a Wave on an ordered group or a fixture matrix. Its period is 1 to 32 whole beats; any other is `NotACommand` (API 12). Each target light must support continuous colour | `NoMatrix`, `Unsupported`, `NoSuchLook`, `WrongLookKind`, `EmptyPalette`, `WorkLimit` |
 | `PutSequence` (look, name, sequence) | saves an ordered list of linked looks. Editing a step or sequence updates its running parents on the applying frame. Each keeps its start time and order | `NoSuchLook`, `WrongLookKind`, `LookCycle`, `InvalidTiming`, `WorkLimit` |
 | `StartLook` (look, rank, when, use) | returns `{"Started": {"play": {"slot": 0, "generation": 1}}}`. Rank defaults to `Manual`, with `Show` and `Autopilot` available. Start defaults to `Now`. `Beat` and `Bar` launch at the first matching boundary on or after the time the request was sent. If the engine sees it only after that boundary, it plays in that frame, counting from the frame time. A fresh start replaces that look at that rank | `NoSuchLook`, `InvalidTiming`, `PlayFull`, `WorkLimit`, `QueueFull` |
-| `StopLook` (play) | Cancels a waiting play. For a playing look, `UntilRelease` keeps its Manual sample and `Stay` keeps its Show or Autopilot sample. A rest, `UntilStop` or `Reveal` ends the play | |
+| `StopLook` (play) | Cancels a waiting play. A playing Manual look ends: what is under it shows in the next frame (#416). `Stay` keeps a Show or Autopilot sample; a rest or `Reveal` ends the play | |
 | `EndFlash` (play) | ends a Manual play at once. Another rank or an ended play: nothing | |
 | `ReleaseHold` (play) | ends a play, playing or kept. Ended: nothing. Needs only a place in the command queue, with every play slot taken | |
-| `SetMixRules` (rules: `brightness` `"Latest"` or `"Highest"`, `manual_end` `"UntilRelease"` or `"UntilStop"`, `other_end` `"Reveal"` or `"Stay"`) | saved with the show. `Highest`: the brightest within the winning rank, on each dimmer channel. A light without a dimmer has none: its colour stays latest-wins. A switch to `UntilStop` or `Reveal` ends the kept plays of those ranks | |
+| `SetMixRules` (rules: `brightness` `"Latest"` or `"Highest"`, `other_end` `"Reveal"` or `"Stay"`) | saved with the show. `Highest`: the brightest within the winning rank, on each dimmer channel. A light without a dimmer has none: its colour stays latest-wins. A switch to `Reveal` ends the kept Show and Autopilot plays. A kept grab stays. A `manual_end` key (API 13 and older) is `NotACommand` | |
 | `SetInternalTempo` (bpm, 30 to 300) | the internal feed's tempo: the tempo now, unless taps set it. 124 at start, not saved | outside 30 to 300: `NotACommand` |
 | `TapTempo` | a tap at the time the engine takes it (no client time). It marks a beat: at an exact beat the grid keeps its number, else it moves on to the next. A second tap 200 ms to 2 s later sets the tempo for every play (`Tapped`) until `ReleaseTempo`; under 200 ms is a bounce, ignored; one tap alone lapses after 2 s; a tap after a longer gap aligns the grid at the tempo now. The elapsed count never jumps | |
 | `ReleaseTempo` | the feed's latest tempo again, at the grid's phase now | |
@@ -332,11 +332,11 @@ flowchart LR
 
 `crates/engine/src/grabs.rs`. One grab entry per grab, one `Arc<Words>` box of words on its lights. A newer grab of a property takes its lights from older ones, so ending it never brings an older grab back.
 
-| State \ event | a grab (here, or newer on its lights) | `UpdateGrab` | `EndGrab` | a release, `Unpatch` | `ReleaseAll` | `SetMixRules` to `UntilStop` |
-|---|---|---|---|---|---|---|
-| (free) | Live | nothing | nothing | nothing | (free) | (free) |
-| Live | Live without them, or (free) | Live, new words | `UntilRelease`: Kept. `UntilStop`: (free) | Live without them, or (free) | (free) | Live |
-| Kept | Kept without them, or (free) | nothing | nothing | Kept without them, or (free) | (free) | (free) |
+| State \ event | a grab (here, or newer on its lights) | `UpdateGrab` | `EndGrab` | a release, `Unpatch` | `ReleaseAll` |
+|---|---|---|---|---|---|
+| (free) | Live | nothing | nothing | nothing | (free) |
+| Live | Live without them, or (free) | Live, new words | Kept (#416) | Live without them, or (free) | (free) |
+| Kept | Kept without them, or (free) | nothing | nothing | Kept without them, or (free) | (free) |
 
 | Rule | How |
 |---|---|

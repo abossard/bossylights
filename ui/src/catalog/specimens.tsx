@@ -102,7 +102,6 @@ const PAD_STATES: readonly [PadState, string][] = [
   ["idle", "idle: nobody runs its look"],
   ["manual", "manual: latched by hand"],
   ["flash", "flash: a finger is down"],
-  ["kept", "kept: pad off, still held until Release"],
   ["show", "show: the show runs it"],
   ["autopilot", "autopilot: the autopilot runs it"],
 ];
