@@ -25,5 +25,5 @@ export const NOWHERE = `192.0.2.1:${nowhere}`;
 export const UI_PORT = ui;
 export const UI = `http://127.0.0.1:${ui}`;
 
-// The engine lets this run's page open its API, and no other (`engine-server`: BOSSYLIGHTS_ORIGINS).
-process.env.BOSSYLIGHTS_ORIGINS = UI;
+// The engine lets this run's page open its API, and no other (`engine-server`: a debug build reads BOSSYLIGHTS_TEST_PAGE_PORT).
+process.env.BOSSYLIGHTS_TEST_PAGE_PORT = UI_PORT;

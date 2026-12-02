@@ -23,13 +23,16 @@ export const SLOT = "bossylights-engine.slot";
 /** Distinctive diagnostic emitted by the stepped test clock when it unwinds the real tick. */
 const TICK_UNWIND = "injected tick failure at a test wake";
 const TEST_CHILD = "BOSSYLIGHTS_PROCESS_TEST_CHILD";
+/** The end-to-end tests' page, let into the API by a debug engine only (#368). */
+const TEST_PAGE = "BOSSYLIGHTS_TEST_PAGE_PORT";
 
 /** Each test-only name must stay out of the release engine and match its source. */
-export function releaseEngineViolations(release, slotSource, wakeSource, childSource) {
+export function releaseEngineViolations(release, slotSource, wakeSource, childSource, serverSource) {
   return [
-    ...found(release, [SLOT, TICK_UNWIND, TEST_CHILD]).map((name) => `the release engine holds the test-only ${name}`),
+    ...found(release, [SLOT, TICK_UNWIND, TEST_CHILD, TEST_PAGE]).map((name) => `the release engine holds the test-only ${name}`),
     ...(slotSource.includes(`"${SLOT}"`) ? [] : [`crates/engine-slot names no ${SLOT}: update SLOT`]),
     ...(wakeSource.includes(`"${TICK_UNWIND}"`) ? [] : [`the stepped clock names no ${TICK_UNWIND}: update TICK_UNWIND`]),
     ...(childSource.includes(`"${TEST_CHILD}"`) ? [] : [`the process test names no ${TEST_CHILD}: update TEST_CHILD`]),
+    ...(serverSource.includes(`"${TEST_PAGE}"`) ? [] : [`engine-server names no ${TEST_PAGE}: update TEST_PAGE`]),
   ];
 }
