@@ -8,7 +8,7 @@ flowchart LR
   M["8 mockups<br/>281 elements in the code"] --> I["Inventory<br/>by script"]
   I --> R["228 controls<br/>one row each"]
   I --> N["37 not controls<br/>each with a reason"]
-  R --> C["104 commands"]
+  R --> C["105 commands"]
   R --> S["9 state machines"]
   R --> F["Function first<br/>181 keep, 40 change, 7 remove"]
 ```
@@ -196,7 +196,7 @@ A thing the product needs and no mockup shows. The owner's decision 29: it goes 
 | Screen | What cannot be done | Engine command that waits |
 | --- | --- | --- |
 
-## Commands: 104
+## Commands: 105
 
 The union of what the controls send: the first list of engine commands. A proposal for the engine, not a design of it.
 
@@ -215,7 +215,8 @@ The union of what the controls send: the first list of engine commands. A propos
 | `RenameShow` | Another name for the show and its file | name |  | `top.show.name` |
 | `NewShow` | An empty show file. The open one is saved first |  |  | `top.show.new` |
 | `OpenShow` | Open another show file. The open one is saved first | file |  | `top.show.open` |
-| `SaveShowAs` | Write a copy of the show file. The copy becomes the open one | file |  | `top.show.save-as` |
+| `SaveShowAs` | Save the show to a new file and keep saving there | path | yes | `top.trouble` `top.show.save-as` |
+| `RetrySave` | Write the current show to its file again |  | yes | `top.trouble` |
 | `TapTempo` | One tap. After two taps the beat follows the taps, until ReleaseTempo |  | yes | `top.tap` `inout.tempo.tap` |
 | `ReleaseTempo` | The taps let go: the beat follows the picked feed again |  | yes | `top.tempo.source` |
 | `SetTempoFeed` | Which source drives the beat | feed: tap, audio, midi clock, virtualdj, timecode |  | `inout.tempo.feed` |
@@ -761,7 +762,7 @@ stateDiagram-v2
 | Recording indicator | `top.indicator.recording` | While LIVE is on and a song plays, what you play is written into its Recorded row | `SetRecording` | setting |
 | Autopilot indicator | `top.indicator.autopilot` | While LIVE is on, the autopilot plays its picks. The same state as the Autopilot button in Running | `SetAutopilot` | setting |
 | Lock indicator | `top.indicator.lock` | While LIVE is on, nothing can change what a press does: the Console layout, its pads and pages, Learn and the mappings are locked | `SetLock` | setting |
-| Trouble chip | `top.trouble` | Says what is wrong with the way to the lights, and opens In/Out | nothing: the open workspace | view |
+| Trouble chip | `top.trouble` | Shows connection trouble or unsaved changes. Save as writes a new show file. Retry save tries the current file again after a failed write | `SaveShowAs` `RetrySave` | view |
 | Tap | `top.tap` | Sets the tempo by tapping along. After two taps the beat follows the taps, and stays with them until the words 'from Tap' are pressed | `TapTempo` | play |
 | Tempo source | `top.tempo.source` | Says who drives the beat: 'from Tap' or the name of the feed. While taps hold it, the words 'from Tap' are a button: a press gives the beat back to the picked feed. With the feed they are words, not a button. Checked with taps holding the beat | `ReleaseTempo` | play |
 | Blackout | `top.blackout` | Every light goes dark. The only way to go dark | `Blackout` `SetBlackoutLatch` | play |
@@ -775,7 +776,7 @@ stateDiagram-v2
 | Name of the show | `top.show.name` | The name of the show. It is the name of its file too | `RenameShow` | edit |
 | New show file | `top.show.new` | Starts an empty show file. The one that was open is saved as it is and can be opened again | `NewShow` | edit |
 | Open a show file | `top.show.open` | The system asks which file. The show that was open is saved as it is, then the picked one opens | `OpenShow` | edit |
-| Save as | `top.show.save-as` | The system asks where. A copy is written there and becomes the open show. There is no Save: every change is saved by itself | `SaveShowAs` | edit |
+| Save as | `top.show.save-as` | Choose a new file. Once the copy is written, further changes are saved there. Cancelling keeps the current file | `SaveShowAs` | edit |
 
 ### Top bar: in each situation
 
@@ -934,7 +935,7 @@ stateDiagram-v2
 | Recording indicator | Turns it off. Pressed again: it is ready again, or on if LIVE is on. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Autopilot indicator | Turns it off. Pressed again: it is ready again, or on if LIVE is on. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Lock indicator | Turns it off. Pressed again: it is ready again, or on if LIVE is on. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
-| Trouble chip | Opens In/Out. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
+| Trouble chip | Opens In/Out for connection trouble. For an unsaved show, choose a save action. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Tap | One tap. Fires on the way down | Nothing more: it fired on the way down | Two presses | Nothing. Sliding off does not take it back | Tab to it, then Enter or Space | As a press. 44 px or more |
 | Tempo source | Gives the beat back to the picked feed. Fires on the way down | Nothing more: it fired on the way down | Two presses | Nothing. Sliding off does not take it back | Tab to it, then Enter or Space | As a press. 44 px or more |
 | Blackout | Dark on the way down. A short press latches: dark until the next press. Lifting a press on a latched Blackout clears the latch. A cancelled press keeps the previous latch. Fires on the way down | At 350 ms or longer, lifting releases the hold. Another held input keeps the lights dark | Two presses: dark, then back | Nothing. Sliding off does not take it back: lifting anywhere ends the press | Space, outside a text field: dark while it is down. On the button, Enter latches | As press and hold: the same as a pad. 44 px or more |
@@ -2732,7 +2733,7 @@ stateDiagram-v2
 | --- | --- | --- | --- | --- | --- | --- |
 | Menu bar item | Opens the menu. Fires on the way down, as every menu of the system | Nothing more | Opens and closes the menu | Slide to an entry and lift: picks it | The system's way into the menu bar, then arrows | As a press. The system sets the size |
 | Open window | Opens the window. Fires on the way up, then the menu closes | Nothing more | As one press: the menu is closed after the first | Press the item, slide to the entry, lift: the same as a press | Arrows move through the open menu, Enter picks, Escape closes it | As a press. The system sets the size |
-| Stop engine | Stops the engine. Fires on the way up, then the menu closes | Nothing more | As one press: the menu is closed after the first | Press the item, slide to the entry, lift: the same as a press | Arrows move through the open menu, Enter picks, Escape closes it | As a press. The system sets the size |
+| Stop engine | Stops the engine. If the show has unsaved changes, asks first. Fires on the way up, then the menu closes | Nothing more | As one press: the menu is closed after the first | Press the item, slide to the entry, lift: the same as a press | Arrows move through the open menu, Enter picks, Escape closes it | As a press. The system sets the size |
 
 ### Menu bar: feedback, undo, Learn, Function first
 
@@ -2740,7 +2741,7 @@ stateDiagram-v2
 | --- | --- | --- | --- | --- | --- |
 | Menu bar item | The lamp follows the engine's state when it is reported. The frame counter counts only inside the open menu: a number that runs in the menu bar is noise | None | no. Nothing in the show file changes | no. It is outside the window, drawn by the system | **keep**. It says what it is and what a press does |
 | Open window | The window is in front, at once | None | no. Nothing in the show file changes | no. It is outside the window, drawn by the system | **keep**. It says what it is and what a press does |
-| Stop engine | The item leaves the menu bar when the engine has ended | None | no. Start the app again. The show file was saved by itself | no. It is outside the window, drawn by the system | **keep**. It says what it is and what a press does |
+| Stop engine | If the engine reports a missing, unreadable or unsaved show file, Cancel keeps the show running. Stop without saving ends it | None | no. Start the app again to reopen the last saved show | no. It is outside the window, drawn by the system | **keep**. It says what it is and what a press does |
 
 ## Not controls: 37 elements of the mockups
 

@@ -842,6 +842,45 @@ test("UX-17 an offline pad says why", async ({ page }) => {
   await expect(frame(page, "no-engine").locator(".k-pad")).toHaveAccessibleDescription("Engine not connected");
 });
 
+test("unsaved show changes require confirmation before Stop", async ({ page }) => {
+  await page.goto("/#/menubar.stop-engine");
+  const key = "state:show not saved";
+  const example = frame(page, key);
+  const stop = example.getByRole("menuitem", { name: /Stop engine/ });
+  await stop.click();
+  const warning = page.getByRole("alertdialog");
+  await expect(warning).toContainText("Stopping will lose unsaved changes.");
+  await expect(warning.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(warning).toHaveCount(0);
+  await expect(sent(page, key)).toHaveText("Nothing sent yet");
+  await stop.click();
+  await warning.getByRole("button", { name: "Stop without saving" }).click();
+  await expect(sent(page, key)).toHaveText("Stop");
+});
+
+test("the save trouble notice offers a new destination or retries the active one", async ({ page }) => {
+  await page.goto("/#/top.trouble");
+  const none = frame(page, "state:no show file");
+  await expect(none.getByRole("button", { name: "Retry save" })).toHaveCount(0);
+  await none.getByRole("button", { name: "Save as…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Save as" });
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(none).toContainText("No show file chosen");
+  await none.getByRole("button", { name: "Save as…" }).click();
+  await dialog.getByRole("textbox", { name: "New show file" }).fill("/Shows/New.bossylights");
+  const save = dialog.getByRole("button", { name: "Save", exact: true });
+  const [ink, paper] = await save.evaluate((button) => {
+    const style = getComputedStyle(button);
+    return [style.color, style.backgroundColor] as const;
+  });
+  expect(contrast(ink, paper)).toBeGreaterThanOrEqual(4.5);
+  await save.click();
+  await expect(sent(page, "state:no show file")).toContainText("SaveShowAs /Shows/New.bossylights");
+  await frame(page, "state:show not saved").getByRole("button", { name: "Retry save" }).click();
+  await expect(sent(page, "state:show not saved")).toHaveText("RetrySave");
+});
+
 test("UX-18 the menu bar item opens its menu", async ({ page }) => {
   await page.goto("/#/menubar.item");
   const f = frame(page, "window-closed");

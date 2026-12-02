@@ -71,6 +71,75 @@ fn set(universe: u16, address: u16, value: u16) -> Value {
 }
 
 #[tokio::test]
+async fn save_replies_and_subscriptions_stay_current_while_the_tick_is_held() {
+    async fn expect_show(desk: &mut Socket, observer: &mut Socket, wanted: &str) {
+        send(desk, &json!("Query")).await;
+        assert_eq!(answer(desk).await["Picture"]["show"], wanted);
+        // A frame from before the hold may still be in the socket's buffer.
+        loop {
+            let reply = next(observer).await;
+            if reply["Changed"]["show"] == wanted {
+                break;
+            }
+        }
+    }
+
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder
+        .path()
+        .join(format!("{}.bossylights", "Nuit-été".repeat(16)));
+    let (engine, sender, wakes) =
+        Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+    let address = common::serve(engine, sender, None).await;
+    let (mut desk, mut observer) = (open(address).await, open(address).await);
+    wakes.hold().unwrap();
+    let frame = wakes.woke();
+    send(&mut observer, &json!("Subscribe")).await;
+    assert_eq!(next(&mut observer).await["Picture"]["show"], "None");
+
+    // One batch from one client. Save as must write the preceding edit to disk
+    // before its reply, even when the tick has not displayed that edit yet.
+    let patch = json!({"Send": {"command": {"PatchStrip": {
+        "name": "Bar", "pixels": 1, "color": "Rgb", "at": {"universe": 1, "address": 1}
+    }}}});
+    let save_as = |path: &std::path::Path| json!({"SaveShowAs": {"path": path}});
+    for request in [patch, save_as(&file)] {
+        desk.feed(Message::text(request.to_string())).await.unwrap();
+    }
+    desk.flush().await.unwrap();
+    assert_eq!(answer(&mut desk).await, json!({"Patched": {"fixture": 1}}));
+    assert_eq!(answer(&mut desk).await, "Accepted");
+    expect_show(&mut desk, &mut observer, "Kept").await;
+    let saved: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(saved["patch"][0]["name"], "Bar");
+
+    let retry = json!("RetrySave");
+    let staging = engine_server::show::saving(&file);
+    std::fs::create_dir(&staging).unwrap();
+    send(&mut desk, &retry).await;
+    assert_eq!(
+        answer(&mut desk).await,
+        json!({"SaveFailed":{"why":"CannotWrite"}})
+    );
+    expect_show(&mut desk, &mut observer, "NotSaved").await;
+    std::fs::remove_dir(staging).unwrap();
+    send(&mut desk, &retry).await;
+    assert_eq!(answer(&mut desk).await, "Accepted");
+    expect_show(&mut desk, &mut observer, "Kept").await;
+
+    let same_file = save_as(&folder.path().join("Encore.bossylights"));
+    tokio::join!(send(&mut desk, &same_file), send(&mut observer, &same_file));
+    let (first, second) = tokio::join!(answer(&mut desk), answer(&mut observer));
+    let exists = json!({"SaveFailed":{"why":"AlreadyExists"}});
+    assert!(
+        first == "Accepted" && second == exists || first == exists && second == "Accepted",
+        "two clients choosing the same new file: {first}, {second}"
+    );
+    assert_eq!(wakes.woke(), frame);
+    wakes.run();
+}
+
+#[tokio::test]
 async fn subscribed_requests_skip_queued_health() {
     let (address, mut desk, _) = start().await;
     let (udp, attach) = receiver().await;
