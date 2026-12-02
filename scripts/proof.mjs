@@ -119,3 +119,29 @@ export function table(list, tests) {
     ...lines,
   ].join("\n");
 }
+
+// The two tables as one text: `npm run proof` prints it, and the page holds it.
+export const tables = (proofTable, rulesTable) => `${proofTable}\n\n## Rules of \`AGENTS.md\`\n\n${rulesTable}`;
+
+// What `proof.json` holds: the run, each row of the list with its tests, and the rows of the rules table in the
+// order of `AGENTS.md`. run: { sha, result, url }: the commit, the result of the job `test` and the link of the run.
+export function data(list, tests, rules, ruleRows, run) {
+  const of = (row, level) => tests.filter((test) => test.level === level && test.rows.includes(row.id)).map((test) => test.name);
+  return {
+    ...run,
+    rows: list.map((row) => ({ id: row.id, text: row.text, engine: of(row, "engine"), app: of(row, "app"), catalog: of(row, "catalog").length, light: "never" })),
+    rules: rules.flatMap((rule) => ruleRows.filter((row) => row.rule === rule)),
+  };
+}
+
+// The first line of the page: a red run must not read as proof.
+function ran({ sha, result, url }) {
+  if (!result) return "A local tree: no run of CI made this page.";
+  const commit = `\`main\` at \`${sha.slice(0, 8)}\`.`;
+  return result === "success"
+    ? `${commit} Each test in the proof table passed in [this run](${url}).`
+    : `${commit} **\`npm test\` did not pass in [this run](${url}): ${result}.** The table shows which tests name a row, not that they pass.`;
+}
+
+// The page for the owner, as Markdown: what the run says, then the two tables.
+export const page = (proofTable, rulesTable, run) => ["# Bossylights: what works, with proof", "", ran(run), "", "## Proof table", "", tables(proofTable, rulesTable), ""].join("\n");

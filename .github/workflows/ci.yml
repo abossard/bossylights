@@ -42,14 +42,61 @@ jobs:
       - name: npm test (with a display, for the shell's window)
         if: runner.os == 'Linux'
         run: xvfb-run -a npm test
-      - name: The proof table, in the summary of the job
-        if: runner.os == 'Linux'
+
+  # The page for the owner (#499): the two tables on the branch `proof`, and in the summary of this job.
+  # Each run makes the page and its commit. Only a push to main pushes it, and only when the page on the branch
+  # is of an older commit. The job runs after a red `test` too: the page says so.
+  proof-page:
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: proof-page-${{ github.event.pull_request.number || 'main' }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # the push asks git if the commit of the old page is an ancestor
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: A worktree of the branch proof, outside the checkout
         run: |
-          table=$(node scripts/print-proof.mjs)
-          {
-            echo "## Proof table"
-            echo
-            echo "Each test in this table passed in this run."
-            echo
-            echo "$table"
-          } >> "$GITHUB_STEP_SUMMARY"
+          page="$RUNNER_TEMP/proof-page"
+          if git fetch origin '+refs/heads/proof:refs/remotes/origin/proof'; then
+            git worktree add -B proof "$page" refs/remotes/origin/proof
+          else
+            echo "No branch proof yet: this run makes its first commit."
+            git worktree add --detach "$page"
+            git -C "$page" switch --orphan proof
+          fi
+      - name: The page, its commit, and the push on main
+        env:
+          PROOF_SHA: ${{ github.sha }}
+          PROOF_RESULT: ${{ needs.test.result }}
+          PROOF_RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          page="$RUNNER_TEMP/proof-page"
+          before=$(jq -r '.sha // empty' "$page/proof.json" 2>/dev/null || true)
+          node scripts/proof-page.mjs "$page"
+          cat "$page/README.md" >> "$GITHUB_STEP_SUMMARY"
+          git -C "$page" add -A
+          if git -C "$page" diff --cached --quiet; then
+            echo "The page did not change: no commit."
+            exit 0
+          fi
+          git -C "$page" -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Proof page of ${PROOF_SHA::8}"
+          git -C "$page" show --stat --format='%an: %s' HEAD
+          if [ "$GITHUB_EVENT_NAME" != push ]; then
+            echo "No push: this is not a push to main."
+            exit 0
+          fi
+          if [ -n "$before" ] && git cat-file -e "$before^{commit}" 2>/dev/null && ! git merge-base --is-ancestor "$before" "$PROOF_SHA"; then
+            echo "No push: the page on the branch is of $before, which is not an ancestor of this commit. A newer run wrote it."
+            exit 0
+          fi
+          git -C "$page" push origin proof
