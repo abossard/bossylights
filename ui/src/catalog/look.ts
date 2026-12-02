@@ -1,7 +1,7 @@
 // How a control looks in one frame of the catalog: data. A calculation from the row of the behaviour table,
 // a state by its name or a situation by its cell. The frame draws a `Look` with the kit and nothing else.
 import { MACHINES } from "../controls/machines.ts";
-import type { SituationId } from "../controls/situations.ts";
+import { ENGINE_GONE, type SituationId } from "../controls/situations.ts";
 import { primitiveOf, type Control } from "../controls/spec.ts";
 import type { Colour } from "../kit/common.ts";
 import { SAMPLES, SITUATION_STATE, STATE_LOOKS } from "./samples.ts";
@@ -101,7 +101,7 @@ export function inState(control: Control, state: string): Look {
   const off = /^off(?::? (.+))?$/.exec(state);
   const toggles = control.states.some((s) => same(s, "on"));
   if (off && !(off[1] === undefined && toggles)) {
-    const reason = off[1] ? capital(off[1]) : (Object.values(control.cells).find((c) => c.is === "off" && c.says !== "Engine not connected")?.says ?? "Off");
+    const reason = off[1] ? capital(off[1]) : (Object.values(control.cells).find((c) => c.is === "off" && c.says !== ENGINE_GONE)?.says ?? "Off");
     return control.kit === "Picker.cards" ? { ...look, off: reason, offOption: look.options.at(-1) ?? "" } : { ...look, off: reason };
   }
   const named = reasonNamed(control, state);

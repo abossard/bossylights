@@ -67,15 +67,19 @@ function ShowFileDialog(props: { stop?: boolean; act: (act: Act) => void }) {
   );
 }
 
-export function Live(props: { control: Control; look: Look; act: (act: Act) => void }): JSX.Element {
+/** `said`: a reason the page says already, in the line with the id `by`. A control off for it points there and says it no more (#433). */
+export function Live(props: { control: Control; look: Look; act: (act: Act) => void; said?: { reason: string; by: string } }): JSX.Element {
   const c = props.control;
   const r = recipe(c);
   const holds = linesOf(c);
   const l = () => props.look;
   const press = () => props.act({ is: "press" });
   const pick = (option: string) => props.act({ is: "pick", option });
-  /** The whole control is off, with its reason. */
-  const off = () => offWith(l().off && !l().offOption ? l().off : undefined);
+  /** The whole control is off, with its reason, or with the line of the page that says it. */
+  const off = () => {
+    const why = l().off && !l().offOption ? l().off : undefined;
+    return offWith(why !== undefined && why === props.said?.reason ? { by: props.said.by } : why);
+  };
   const sideOff = (option: string | undefined) => (l().off && option !== undefined && l().offOption === option ? l().off : undefined);
   const drags = USES[c.id]?.machine === "drag";
   const lift = () => props.act({ is: "lift" });
@@ -104,7 +108,7 @@ export function Live(props: { control: Control; look: Look; act: (act: Act) => v
   });
   const options = createMemo((): PickOption[] => (PICTURES[c.id] ?? named)(l().options), [], { equals: sameOptions });
   const tabs = createMemo(() => options().map((o, i) => (l().variant === "marked" && i === 1 ? { ...o, marked: true } : o)), [], { equals: sameOptions });
-  const cards = createMemo(() => options().map((o) => ({ ...o, ...offWith(sideOff(o.name)) })), [], { equals: sameOptions });
+  const cards = createMemo(() => options().map((o) => ({ ...o, ...some("off", sideOff(o.name)) })), [], { equals: sameOptions });
   const pictures = createMemo(() => (PICTURES[c.id] ?? gobos)(l().options), [], { equals: sameOptions });
   /** A bar that is placed: a drag and the arrows move it, its readout says where. */
   const placing = () =>
@@ -138,9 +142,19 @@ export function Live(props: { control: Control; look: Look; act: (act: Act) => v
           <Show when={l().on}><ShowFileDialog act={props.act} /></Show>
         </>
       );
+      const action = () => <Button {...button()} filled={l().on} {...some("glyph", r.props.glyph)} {...some("own", r.props.own)} />;
+      // Words in place of the button keep its box, unseen under them: nothing beside them moves (#433).
+      const words = (
+        <span class="c-keep">
+          <Status kind="value" label={l().label} />
+          <span class="c-keep-box" aria-hidden="true">
+            {action()}
+          </span>
+        </span>
+      );
       return (
-        <Show when={!l().words} fallback={<Status kind="value" label={l().label} />}>
-          <Button {...button()} filled={l().on} {...some("glyph", r.props.glyph)} {...some("own", r.props.own)} />
+        <Show when={!l().words} fallback={words}>
+          {action()}
         </Show>
       );
     case "Button.toggle":

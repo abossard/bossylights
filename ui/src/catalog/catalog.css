@@ -141,3 +141,25 @@ b[data-verdict="change"], b[data-verdict="remove"] { text-decoration: underline;
 .c-menu { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2); background: var(--s1); border: var(--rule) solid var(--line); font-size: var(--text-sm); }
 .c-show-dialog { margin: auto; padding: var(--sp-4); max-width: min(400px, 90vw); background: var(--bg); color: var(--paper); border: var(--rule) solid var(--line); }
 .c-show-dialog::backdrop { background: rgb(0 0 0 / 0.55); }
+
+/* ---- the Top bar page (#433): a screen 1,024 px wide with its 12 px gutter (DESIGN.md, 1180 px and below).
+   Row 1 is not clipped, shrunk or wrapped: what does not fit shows past the edge. */
+.c-bar { width: 1024px; padding: var(--sp-2) 12px; display: flex; flex-direction: column; gap: var(--sp-2); border: var(--rule) solid var(--line); }
+.c-bar-row { display: flex; align-items: center; gap: var(--sp-2); }
+.c-bar-row > * { flex: none; }
+.c-bar-end { margin-left: auto; }
+.c-bar-item { display: flex; }
+.c-bar-learn { font-weight: 700; }
+/* A window too narrow for the index and the bar: the index folds, the bar starts at the left edge of the window.
+   So a window of 1,024 px shows the bar as a screen of 1,024 px shows it. The crumb goes back. */
+@media (max-width: 1380px) {
+  .c-app:has([data-top-bar-page]) { grid-template-columns: minmax(0, 1fr); }
+  .c-app:has([data-top-bar-page]) .c-index { display: none; }
+  .c-page[data-top-bar-page] { padding-inline: 0; }
+  .c-page[data-top-bar-page] > :not(.c-bar) { margin-inline: var(--sp-5); }
+}
+
+/* words in place of a button keep the button's box, unseen under them: nothing beside them moves (#433) */
+.c-keep { display: inline-grid; align-items: center; }
+.c-keep > * { grid-area: 1 / 1; }
+.c-keep-box { visibility: hidden; }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { act } from "./catalog/act.ts";
-import { byFunction, linesOf, recipe } from "./catalog/compose.ts";
+import { byFunction, linesOf, recipe, TOP_BAR } from "./catalog/compose.ts";
 import { framesOf, screensOf, search } from "./catalog/frames.ts";
 import { inSituation, inState, usual } from "./catalog/look.ts";
 import { place } from "./catalog/place.ts";
@@ -138,6 +138,7 @@ const plays = [
   ["Learn pressed again in Learn mode ends Learn", "top.learn", "learn", [{ is: "down" }, { is: "up", long: false }], [], { on: false, at: "off" }],
   ["Learn held picks itself", "top.learn", "alone", [{ is: "down" }, { is: "up", long: true }], ["StartLearn"], { on: true, at: "wait" }],
   ["in Learn mode a press picks the control and does not fire it", "top.tap", "learn", [{ is: "press" }], ["StartLearn top.tap"], { learn: true }],
+  ["#433 in Learn mode the pick of a tab picks the control and does not open the tab", "top.workspaces", "learn", [{ is: "pick", option: "Songs" }], ["StartLearn top.workspaces"], { learn: true, picked: "Console" }],
   ["a lost touch on a pad is no press: the flash ends", "console.pad", "alone", [{ is: "down" }, { is: "lost" }], ["StartLook", "EndFlash"], { variant: "idle", at: "off" }],
   ["a lost touch on a running pad changes nothing", "console.pad", "state:running by hand", [{ is: "down" }, { is: "lost" }], [], { variant: "manual", at: "on" }],
   ["a lost touch on a pad in Learn mode only picks it", "console.pad", "learn", [{ is: "down" }, { is: "lost" }], ["StartLearn console.pad"], { learn: true }],
@@ -339,13 +340,13 @@ test("the index by function keeps every control, primitives in the order of the 
 const recipes = [
   ["top.tap", "Button", "action", "plain", { fires: "down" }, []],
   ["top.blackout", "Button", "action", "danger", { fires: "down", held: "short press and hold", holds: "3 lines" }, []],
-  ["top.learn", "Button", "toggle", "plain", { held: "short press and hold", holds: "3 lines" }, []],
+  ["top.learn", "Button", "toggle", "plain", { held: "short press and hold", holds: "4 lines" }, []],
   ["console.speed", "Picker", "segments", "plain", { fires: "down" }, []],
-  ["songs.play-from", "Button", "toggle", "plain", { fires: "down", holds: "3 lines" }, []],
+  ["songs.play-from", "Button", "toggle", "plain", { fires: "down", holds: "4 lines" }, []],
   ["top.live", "Button", "toggle", "plain", { mark: "knob", size: "large", holds: "2 lines" }, []],
-  ["top.indicator.dj", "Button", "toggle", "plain", { mark: "lamp", quiet: "yes", lamp: "ok", holds: "4 lines" }, []],
-  ["top.indicator.autopilot", "Button", "toggle", "autopilot", { mark: "lamp", holds: "2 lines" }, []],
-  ["top.indicator.recording", "Button", "toggle", "danger", { mark: "lamp", quiet: "yes", holds: "3 lines" }, []],
+  ["top.indicator.dj", "Button", "toggle", "plain", { mark: "lamp", quiet: "yes", lamp: "ok", holds: "3 lines" }, []],
+  ["top.indicator.autopilot", "Button", "toggle", "autopilot", { mark: "lamp" }, []],
+  ["top.indicator.recording", "Button", "toggle", "danger", { mark: "lamp", quiet: "yes", holds: "2 lines" }, []],
   ["console.pad", "Pad", "", "plain", {}, ["Status.flag", "Status.pill"]],
   ["console.xy", "XY", "position", "plain", {}, []],
   ["looks.step.colour.wheel", "XY", "colour", "plain", {}, []],
@@ -361,11 +362,15 @@ for (const [id, primitive, kind, colour, props, inside] of recipes) {
   test(`recipe: ${id} is a ${primitive} ${kind}`, () => assert.deepEqual(recipe(byId(id)), { primitive, kind, colour, props, inside }));
 }
 
-// [control, the lines it holds the width for]
+// [control, the lines it holds the width for]. Its own reasons too, never the lost engine's: one banner says that (#433).
 const lines = [
   ["top.blackout", ["Blackout", "Blackout on", "While held"]],
   ["top.live", ["LIVE off", "LIVE on"]],
   ["top.tap", []],
+  ["top.indicator.lock", []],
+  ["top.indicator.dj", ["DJ link", "Searching", "Lost"]],
+  ["top.undo", ["Undo", "Move widget", "Nothing to undo"]],
+  ["top.learn", ["Learn", "Step 1 of 2", "Step 2 of 2", "Locked while LIVE is on"]],
 ];
 for (const [id, expected] of lines) test(`a control that changes its words keeps its width: ${id}`, () => assert.deepEqual(linesOf(byId(id)), expected));
 
@@ -552,4 +557,15 @@ test("#431 no file under ui/src speaks of HTP or LTP", () => {
   const files = readdirSync(new URL("./", import.meta.url), { recursive: true }).filter((f) => /\.(ts|tsx|mjs|css|json)$/.test(f) && !f.endsWith("catalog.test.mjs"));
   const said = files.filter((f) => /\b(HTP|LTP)\b/.test(readFileSync(new URL(`./${f}`, import.meta.url), "utf8")));
   assert.deepEqual(said, []);
+});
+
+test("#433 every row of the top bar is on the Top bar page, but the Now strip under it, the show file menu and a removed row", () => {
+  const elsewhere = CONTROLS.filter((c) => c.screen === "Top bar" && !TOP_BAR.flat().includes(c.id)).map((c) => c.id);
+  assert.deepEqual(elsewhere, ["top.learn.cancel", "top.now-strip", "top.show.name", "top.show.new", "top.show.open", "top.show.save-as"]);
+});
+
+test("#433 the words for a lost engine are written once, in situations.ts", () => {
+  const files = readdirSync(new URL("./", import.meta.url), { recursive: true }).filter((f) => /\.(ts|tsx)$/.test(f) && !/\.(spec|test)\./.test(f));
+  const said = files.filter((f) => readFileSync(new URL(`./${f}`, import.meta.url), "utf8").includes("Engine not connected"));
+  assert.deepEqual(said, ["controls/situations.ts"]);
 });

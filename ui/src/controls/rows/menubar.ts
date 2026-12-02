@@ -1,6 +1,6 @@
 // The menu bar item: what is there while the engine runs, with or without the window.
 // No mockup shows it. Decided on #107: engine state, frame counter, Open window, Stop engine.
-import { off, works } from "../situations.ts";
+import { ENGINE_GONE, NO_ENGINE, off, works } from "../situations.ts";
 import { control, no, type Control, type Row } from "../spec.ts";
 
 const OUTSIDE = no("It is outside the window, drawn by the system");
@@ -38,7 +38,7 @@ export const MENUBAR: Control[] = [
       "live-off": works("Works. The lamp is mute: the engine runs, LIVE is off"),
       "live-on": works("Works. The lamp is paper and the menu says 'LIVE on'"),
       lock: works("Works. Nothing locks the menu bar item"),
-      "no-engine": works("Works. The lamp is empty and the menu says 'Engine not connected'"),
+      "no-engine": works(`Works. The lamp is empty and the menu says '${ENGINE_GONE}'`),
       empty: works("Works. The lamp is red and the menu says 'No lights connected'"),
       learn: works("Not picked: it is outside the window. Learn keeps waiting"),
       "output-lost": works("Works. The lamp is red and the menu names the lost output"),
@@ -60,7 +60,7 @@ export const MENUBAR: Control[] = [
     in: {
       "live-off": works("Brings the window to the front"),
       "live-on": works("Brings the window to the front. The show runs on"),
-      "no-engine": works("Brings the window to the front. Its trouble chip says 'Engine not connected'"),
+      "no-engine": works(`Brings the window to the front. Its trouble chip says '${ENGINE_GONE}'`),
       learn: works("Not picked: it is outside the window. Learn keeps waiting"),
       "window-closed": works("Opens the window. It shows the engine as it is now, mid-show too"),
     },
@@ -80,7 +80,7 @@ export const MENUBAR: Control[] = [
       recording: LIVE_IS_ON,
       autopilot: works("Works. The autopilot ends with the engine"),
       holding: works("Works. What you hold ends with the engine"),
-      "no-engine": off("Engine not connected"),
+      "no-engine": NO_ENGINE,
       learn: works("Not picked: it is outside the window. Learn keeps waiting"),
       "output-lost": works("Works the same"),
       "window-closed": works("Stops the engine. The item goes: nothing of the app runs any more"),
