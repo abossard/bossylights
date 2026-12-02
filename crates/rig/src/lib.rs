@@ -55,7 +55,7 @@ mod patch;
 mod table;
 pub mod writer;
 
-pub use capabilities::{shows_one_gobo, supports};
+pub use capabilities::supports;
 pub use fields::LightFields;
 pub use patch::{Limit, Patch, PatchEffect, Placed, Unplaced, WaveBinding, Whole};
 pub use table::{FieldPlan, Targets, Words};

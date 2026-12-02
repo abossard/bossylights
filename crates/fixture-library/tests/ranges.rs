@@ -419,7 +419,6 @@ fn a_label_says_dark_or_names_black_by_its_words() {
 
 #[test]
 fn a_saved_random_strobe_keeps_only_the_direction_its_preset_declared() {
-    // Old saved modes carry the unit variant. New named-rate presets carry a direction.
     for (saved, pace) in [
         (r#"{"Strobe":"Random"}"#, Random),
         (r#"{"Strobe":{"RandomGoes":"Up"}}"#, RandomGoes(Up)),
