@@ -116,7 +116,7 @@ Today each of the 37 commands is listed in `Project::update` (`crates/engine-cor
 | `Output` | sets up an output, may wait for a device | SetOutput, RemoveOutput, SetAcceptableDelay |
 | `Hold` | a hand takes something | SetIntensity, SetColour, SetProperty, UpdateGrab |
 | `Release` | a hand lets go | EndGrab, ReleaseIntensity, ReleaseColour, ReleaseProperty, ReleaseAll |
-| `Press` | everything else: in the very next frame | the other 13 |
+| `Free` | everything else: in the very next frame, keeps no history | the other 13 |
 
 | Option | How | Verdict |
 |---|---|---|
