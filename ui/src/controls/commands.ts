@@ -47,7 +47,7 @@ export const COMMANDS = {
 
   // ---- playing by hand
   StartLook: command("A look runs by hand, in the next frame", "look", "StartLook"),
-  StopLook: command("A look that runs by hand is switched off. What it touched stays held until Release", "look", "StopLook"),
+  StopLook: command("A look that runs by hand is switched off. What is under it shows in the next frame", "look", "StopLook"),
   EndFlash: command("A look that was flashed ends and gives back what it touched", "look", "EndFlash"),
   SkipLook: command("One look of the show or the autopilot stops for the rest of the section", "look"),
   ReleaseHold: command("Give back one thing held by hand", "hold", "ReleaseHold"),

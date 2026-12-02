@@ -45,7 +45,7 @@ const go = <S extends string, C extends CommandName = never>(to: S, sends: reado
 
 // ---- a look pad
 
-type PadState = "off" | "flash" | "on" | "onDown" | "kept";
+type PadState = "off" | "flash" | "on" | "onDown";
 export type PressEvent = "down" | "upShort" | "upLong" | "cancel";
 type PadEvent = PressEvent | "release";
 type PadCommand = "StartLook" | "EndFlash" | "StopLook";
@@ -68,7 +68,6 @@ export const pad: Machine<PadState, PadEvent, Step<PadState, PadCommand>> = {
     flash: "Finger down on a pad that was off: the look runs, pink, with the paper frame",
     on: "Runs by hand, latched: pink, NOW flag",
     onDown: "Finger down on a pad that runs: nothing changes yet",
-    kept: "Pad off, but what it touched is still yours: pink outline and a 'held' tag",
   },
   events: {
     down: "finger, mouse or mapped pad goes down",
@@ -89,12 +88,11 @@ export const pad: Machine<PadState, PadEvent, Step<PadState, PadCommand>> = {
     on: { down: stay("onDown"), upShort: stay("on"), upLong: stay("on"), cancel: stay("on"), release: go("off") },
     onDown: {
       down: stay("onDown"),
-      upShort: go("kept", ["StopLook"], "pad off. With 'manual control ends when the pad stops' it goes to off"),
-      upLong: go("kept", ["StopLook"], "the engine decides whether to keep what the pad touched"),
+      upShort: go("off", ["StopLook"], "pad off: what is under it shows in the next frame"),
+      upLong: go("off", ["StopLook"], "pad off: what is under it shows in the next frame"),
       cancel: stay("on"),
       release: go("off"),
     },
-    kept: { down: go("flash", ["StartLook"]), upShort: stay("kept"), upLong: stay("kept"), cancel: stay("kept"), release: go("off") },
   },
 };
 

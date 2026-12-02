@@ -9,11 +9,10 @@ import { Status } from "./Status.tsx";
  * | idle      | nobody runs its look                                         |
  * | manual    | it runs by hand, latched                                     |
  * | flash     | a finger is down on it                                       |
- * | kept      | the pad is off, what it touched is still held until Release  |
  * | show      | the show runs its look                                       |
  * | autopilot | the autopilot runs its look                                  |
  */
-export type PadState = "idle" | "manual" | "flash" | "kept" | "show" | "autopilot";
+export type PadState = "idle" | "manual" | "flash" | "show" | "autopilot";
 
 export interface PadProps extends Pressable {
   label: string;
@@ -29,7 +28,7 @@ export interface PadProps extends Pressable {
 }
 
 /** Who runs it, in words: on tall pads and for screen readers. */
-const RUNS: Record<PadState, string> = { idle: "", manual: "Manual", flash: "Flash", kept: "", show: "Show", autopilot: "Autopilot" };
+const RUNS: Record<PadState, string> = { idle: "", manual: "Manual", flash: "Flash", show: "Show", autopilot: "Autopilot" };
 
 /**
  * A look pad, the primary control. It fires on the way down so it feels instant. What a short press
@@ -49,7 +48,7 @@ export function Pad(props: PadProps) {
       class="k-pad"
       data-state={props.state}
       aria-pressed={running()}
-      aria-label={running() ? `${props.label}, running: ${RUNS[props.state]}` : props.state === "kept" ? `${props.label}, off, still held until Release` : props.label}
+      aria-label={running() ? `${props.label}, running: ${RUNS[props.state]}` : props.label}
       disabled={props.off !== undefined}
       aria-describedby={props.off === undefined ? undefined : reason}
       onPointerDown={contact.onPointerDown}
@@ -69,11 +68,6 @@ export function Pad(props: PadProps) {
       <Show when={running()}>
         <span class="k-pad-flag" aria-hidden="true">
           <Status kind="flag" label="NOW" colour="paper" />
-        </span>
-      </Show>
-      <Show when={props.state === "kept"}>
-        <span class="k-pad-flag" aria-hidden="true">
-          <Status kind="pill" label="held" colour="manual" />
         </span>
       </Show>
       <span class="k-pad-name" aria-hidden="true">

@@ -248,8 +248,8 @@ enum Gesture {
     ReleaseProperty(Target),
     EndGrab,
     ReleaseAll,
-    /// The grab ends and is kept, then rules that no longer keep it.
-    Unkeep,
+    /// The grab ends and is kept, then its property is released.
+    ReleaseKept,
 }
 
 #[test]
@@ -268,43 +268,19 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
     };
     let (red, green, dark) = ([255, 0, 0], [0, 255, 0], [0, 0, 0]);
     let frame = |pixels: [[u8; 3]; 3]| -> [u8; 9] { pixels.concat().try_into().unwrap() };
-    // (Manual end, grabbed, gesture, DMX after, plays after, lights the book holds a
-    // colour on after)
-    let cases: [(_, _, _, _, _, &[u16]); 10] = [
+    // (grabbed, gesture, DMX after, plays after, lights the book holds a colour on after).
+    // A stopped Manual play leaves nothing, an ended grab stays until released (#416).
+    let cases: [(_, _, _, _, &[u16]); 9] = [
         (
-            ManualEnd::UntilRelease,
             one,
             Gesture::ReleaseHold,
             frame([green, dark, dark]),
             0,
             &[1],
         ),
+        (one, Gesture::StopLook, frame([green, dark, dark]), 0, &[1]),
+        (one, Gesture::EndFlash, frame([green, dark, dark]), 0, &[1]),
         (
-            ManualEnd::UntilRelease,
-            one,
-            Gesture::StopLook,
-            frame([green, red, dark]),
-            PLAYS,
-            &[1],
-        ),
-        (
-            ManualEnd::UntilStop,
-            one,
-            Gesture::StopLook,
-            frame([green, dark, dark]),
-            0,
-            &[1],
-        ),
-        (
-            ManualEnd::UntilRelease,
-            one,
-            Gesture::EndFlash,
-            frame([green, dark, dark]),
-            0,
-            &[1],
-        ),
-        (
-            ManualEnd::UntilRelease,
             one,
             Gesture::ReleaseProperty(one),
             frame([dark, red, dark]),
@@ -312,7 +288,6 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
             &[],
         ),
         (
-            ManualEnd::UntilRelease,
             ends,
             Gesture::ReleaseProperty(ends),
             frame([dark, red, dark]),
@@ -320,40 +295,30 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
             &[],
         ),
         (
-            ManualEnd::UntilStop,
             one,
             Gesture::EndGrab,
-            frame([dark, red, dark]),
+            frame([green, red, dark]),
             PLAYS,
-            &[],
+            &[1],
         ),
         (
-            ManualEnd::UntilStop,
             ends,
             Gesture::EndGrab,
-            frame([dark, red, dark]),
+            frame([green, red, green]),
             PLAYS,
-            &[],
+            &[1, 3],
         ),
+        (ends, Gesture::ReleaseAll, frame([dark, dark, dark]), 0, &[]),
         (
-            ManualEnd::UntilRelease,
-            ends,
-            Gesture::ReleaseAll,
-            frame([dark, dark, dark]),
-            0,
-            &[],
-        ),
-        (
-            ManualEnd::UntilRelease,
             one,
-            Gesture::Unkeep,
+            Gesture::ReleaseKept,
             frame([dark, red, dark]),
             PLAYS,
             &[],
         ),
     ];
-    for (manual_end, grabbed, gesture, expected, plays_after, coloured) in cases {
-        let case = format!("{manual_end:?} {grabbed:?} {gesture:?}");
+    for (grabbed, gesture, expected, plays_after, coloured) in cases {
+        let case = format!("{grabbed:?} {gesture:?}");
         let (mut engine, mut sender) = Engine::start(Universes::new(1).unwrap()).unwrap();
         let heard = Arc::new(Heard {
             frames: AtomicU64::new(0),
@@ -388,11 +353,6 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
             ),
         };
         sender.send(group).unwrap();
-        let rules = MixRules {
-            manual_end,
-            ..MixRules::default()
-        };
-        sender.send(Command::SetMixRules { rules }).unwrap();
         let full = Command::SetIntensity {
             target: Target::Fixture { fixture: 1 },
             intensity: u16::MAX,
@@ -478,13 +438,11 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
             }],
             Gesture::EndGrab => vec![Command::EndGrab { grab }],
             Gesture::ReleaseAll => vec![Command::ReleaseAll],
-            Gesture::Unkeep => vec![
+            Gesture::ReleaseKept => vec![
                 Command::EndGrab { grab },
-                Command::SetMixRules {
-                    rules: MixRules {
-                        manual_end: ManualEnd::UntilStop,
-                        ..rules
-                    },
+                Command::ReleaseProperty {
+                    target: grabbed,
+                    property: Property::Colour,
                 },
             ],
         };
@@ -633,6 +591,12 @@ fn linked_plans_at_the_fifo_cutoff() {
             bpm: Bpm::new(60).unwrap(),
         })
         .unwrap();
+    // A stopped Show play stays, a stopped Manual one leaves nothing (#416).
+    let rules = MixRules {
+        other_end: OtherEnd::Stay,
+        ..MixRules::default()
+    };
+    sender.send(Command::SetMixRules { rules }).unwrap();
     sender.send(put(1, Some(12))).unwrap();
     sender.send(put(2, None)).unwrap();
     sender.send(put(3, Some(65))).unwrap();
@@ -645,11 +609,11 @@ fn linked_plans_at_the_fifo_cutoff() {
     };
     let time = wakes.wake().unwrap() + Duration::from_secs(1);
     wakes.set_time(time);
-    let first = begun(&mut sender, start(10, Rank::Show, Repeat::Once));
+    let first = begun(&mut sender, start(10, Rank::Manual, Repeat::Once));
     sender.send(put(1, Some(45))).unwrap();
     let mut ids = vec![first];
     for root in 11..10 + PLAYS as u16 {
-        ids.push(begun(&mut sender, start(root, Rank::Manual, Repeat::Once)));
+        ids.push(begun(&mut sender, start(root, Rank::Show, Repeat::Once)));
     }
     // Ask before each wake so latest() receives that exact frame.
     let picture = |engine: &mut Engine, at| {
@@ -698,7 +662,7 @@ fn linked_plans_at_the_fifo_cutoff() {
 
     let from = end + Duration::from_secs(2);
     sender.send(sequence(11, &[1, 3, 2])).unwrap();
-    let once = begun(&mut sender, start(11, Rank::Manual, Repeat::Once));
+    let once = begun(&mut sender, start(11, Rank::Show, Repeat::Once));
     assert_eq!(picture(&mut engine, from).1, 45);
     let shortened = from + Duration::from_millis(1500);
     assert_eq!(picture(&mut engine, shortened).1, 78);
@@ -1391,17 +1355,16 @@ fn a_saved_wave_can_start_alone_at_the_work_limit() {
     };
     assert_eq!(applying_frame(&mut engine), (vec![next], 0));
 
-    // A stop that keeps the Manual Wave must still sample it at the stop.
+    // A stop that keeps the Wave (Show under Stay) must still sample it at the stop.
     // Releasing it in that prefix only frees the following frame sample.
     sender.send(Command::ReleaseHold { play: next }).unwrap();
-    let manual = Command::StartLook {
-        look: 1,
-        rank: Rank::Manual,
-        when: When::Now,
-        usage: Default::default(),
+    let rules = MixRules {
+        other_end: OtherEnd::Stay,
+        ..MixRules::default()
     };
-    let Ok(Begun::Started { play }) = sender.begin(manual, &[]) else {
-        panic!("the Manual Wave starts");
+    sender.send(Command::SetMixRules { rules }).unwrap();
+    let Ok(Begun::Started { play }) = sender.begin(start(1), &[]) else {
+        panic!("the kept Wave starts");
     };
     let intensity = Command::SetIntensity {
         target: Target::Light { light: 1 },
@@ -1481,11 +1444,17 @@ fn a_kept_once_parent_retains_its_nested_look_ids_until_release() {
     };
     sender.send(link(3, 1)).unwrap();
     sender.send(link(4, 3)).unwrap();
+    // A once Show play ends kept under Stay; a Manual one would leave nothing (#416).
+    let rules = MixRules {
+        other_end: OtherEnd::Stay,
+        ..MixRules::default()
+    };
+    sender.send(Command::SetMixRules { rules }).unwrap();
     let start = wakes.wake().unwrap();
     let Ok(Begun::Started { play }) = sender.begin(
         Command::StartLook {
             look: 4,
-            rank: Rank::Manual,
+            rank: Rank::Show,
             when: When::Now,
             usage: Use {
                 repeat: Repeat::Once,

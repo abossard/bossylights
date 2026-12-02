@@ -59,7 +59,7 @@ export const USES: Record<string, Use> = {
   "console.pad": {
     machine: "pad",
     on: PAD_ON,
-    shows: { off: "idle", flash: "flash", on: "running by hand", onDown: "running by hand", kept: "pad off, still held" },
+    shows: { off: "idle", flash: "flash", on: "running by hand", onDown: "running by hand" },
   },
   "looks.try": { machine: "playPad", on: PAD_ON, shows: { off: "idle", flash: "flash", on: "running", onDown: "running" } },
   "how.pad": { machine: "playPad", on: PAD_ON, shows: { off: "idle", flash: "flash", on: "running", onDown: "running" } },

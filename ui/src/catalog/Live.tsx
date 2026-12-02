@@ -152,7 +152,7 @@ export function Live(props: { control: Control; look: Look; act: (act: Act) => v
         <Pad
           label={l().label}
           colours={["#ff9d2e", "#ffd27a"]}
-          state={oneOf(l().variant, ["idle", "manual", "flash", "kept", "show", "autopilot"], "idle")}
+          state={oneOf(l().variant, ["idle", "manual", "flash", "show", "autopilot"], "idle")}
           {...off()}
           onDown={() => props.act({ is: "down" })}
           onUp={(heldMs) => props.act({ is: "up", long: pressUp(heldMs) === "upLong" })}

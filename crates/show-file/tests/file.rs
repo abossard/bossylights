@@ -2,9 +2,8 @@
 //! check of the commands is not read; one change of a fixture is one line.
 
 use engine_core::{
-    Brightness, ChannelNumbers, Color, Light, Lights, ManualEnd, Member, Members, MixRules,
-    OtherEnd, PatchCommand, Pixels, Position, Refusal, Rgb, Saved, Target, Text, Universes,
-    Unopened, Wheel,
+    Brightness, ChannelNumbers, Color, Light, Lights, Member, Members, MixRules, OtherEnd,
+    PatchCommand, Pixels, Position, Refusal, Rgb, Saved, Target, Text, Universes, Unopened, Wheel,
 };
 use fixture_library::{Fixture, parse};
 use looks::Looks;
@@ -281,7 +280,7 @@ fn a_reopened_fixture_keeps_what_each_channel_declares() {
     )]);
     let saved_text = write(&patch).unwrap();
     let show: serde_json::Value = serde_json::from_str(&saved_text).unwrap();
-    assert_eq!(show["version"], 7);
+    assert_eq!(show["version"], 8);
     let mode = show["modes"].as_object().unwrap().values().next().unwrap();
     let channels = mode["mode"]["channels"].as_array().unwrap();
     assert_eq!(
@@ -303,10 +302,10 @@ fn a_reopened_fixture_keeps_what_each_channel_declares() {
 
 /// A channel that declares nothing: no `declared` in the file.
 const DIMMER: &str = r#"{
-        "version": 7,
+        "version": 8,
         "patch": [{"fixture":1,"name":"Dimmer","mode":"Generic / Dimmer / 1ch","at":{"universe":1,"address":1},"first":1}],
         "groups": [], "looks": [],
-        "rules": {"brightness":"Latest","manual_end":"UntilRelease","other_end":"Reveal"},
+        "rules": {"brightness":"Latest","other_end":"Reveal"},
         "modes": {"Generic / Dimmer / 1ch": {"maker":"Generic","model":"Dimmer","mode":{
             "name":"1ch","channels":[{"name":"Dimmer","function":"Dimmer","byte":"Coarse","default":null,"direction":null,"ranges":[]}],
             "pixels":[],"layout":null,"degrees":null
@@ -896,7 +895,6 @@ fn the_longest_look_fits_its_room() {
 fn the_mixer_settings_are_saved_and_read_back() {
     let changed = MixRules {
         brightness: Brightness::Highest,
-        manual_end: ManualEnd::UntilStop,
         other_end: OtherEnd::Stay,
     };
     for rules in [MixRules::default(), changed] {
@@ -942,7 +940,8 @@ fn an_older_file_is_left_alone() {
         (4, Err(Unopened::Older { version: 4 })),
         (5, Err(Unopened::Older { version: 5 })),
         (6, Err(Unopened::Older { version: 6 })),
-        (7, Ok(1)),
+        (7, Err(Unopened::Older { version: 7 })),
+        (8, Ok(1)),
     ];
     for (version, answer) in cases {
         let text = file.replace(&now, &format!("\"version\": {version}"));
