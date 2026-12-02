@@ -1,4 +1,4 @@
-//! Each channel is won on its own (#250), over the v11 wire, read on a fake DMX USB Pro:
+//! Each channel is won on its own (#250), over the wire, read on a fake DMX USB Pro:
 //! a 16-bit dimmer won as one word in both start orders, a sequence item that leaves a
 //! light out reveals the Autopilot under it, a brightness on a PAR without a dimmer lives
 //! in its colour bytes (rule B), and a stopped Show stays or reveals per channel.

@@ -331,7 +331,7 @@ impl Channels {
     }
 
     /// `on`: the highest offer wins on each of `dimmers` among equals, else the latest
-    /// (v11 `SetMixRules.brightness`). Called when the rules or the patch change.
+    /// (`SetMixRules.brightness`). Called when the rules or the patch change.
     pub fn highest(&mut self, dimmers: &[u32], on: bool) {
         for at in dimmers.iter().filter_map(|at| usize::try_from(*at).ok()) {
             if let Some(flags) = self.flags.get_mut(at) {

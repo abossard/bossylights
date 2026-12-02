@@ -42,7 +42,7 @@ Origin: **Q** = QLC+ v5 parity, **F** = built in the fork, **N** = new.
   - Fades with fade in, hold, fade out. Blend modes normal, mask, additive, subtractive.
   - Channel modifiers (QLC+ ships 17 curve templates).
   - Engine tick at 50 Hz like QLC+, output at up to 44 Hz.
-- **f-project (N)** Project file with autosave and resume. Readable, versioned, friendly to git.
+- **f-project (N)** Project file with autosave and resume. Readable, friendly to git.
 - **f-undo (Q)** Undo for everything. QLC+ v5 has it in parts (Tardis), with gaps in the Virtual Console editor.
 - **f-qxw (N)** Import QLC+ workspaces: patch, functions, Virtual Console. Later (map #88); the first show is hand-written in the Bossylights format.
 

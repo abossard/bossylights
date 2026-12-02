@@ -187,8 +187,8 @@ mod tests {
         Adapter, AuthoredStep, BestEffort, BlackoutHold, Bpm, Brightness, ChannelNumbers, Color,
         Counters, Gobo, Layout, Light, Member, MixRules, OpenFailure, OtherEnd, Output, OutputKind,
         OutputNumber, Palette, Pattern, Pixels, Play, PlayState, Position, Priority, ProjectOutput,
-        Property, Rank, Rate, Reading, Repeat, Rgb, Run, RunNumbers, Saved, Sequence, SequenceItem,
-        Speed, Status, Step, Swatches, Target, Unopened, Use, Value, WaveTarget, Wheel, When,
+        Property, Rank, Rate, Reading, Repeat, Rgb, Run, RunNumbers, Sequence, SequenceItem, Speed,
+        Status, Step, Swatches, Target, Unopened, Use, Value, WaveTarget, Wheel, When,
     };
     use engine_core::{Percent, Period, Width};
     use fixture_library::{Problem, Refused};
@@ -296,7 +296,6 @@ mod tests {
                 Pattern::decl(&config),
                 WaveTarget::decl(&config),
                 Palette::decl(&config),
-                Saved::decl(&config),
                 SavedLook::decl(&config),
                 Sequence::decl(&config),
                 SequenceItem::decl(&config),

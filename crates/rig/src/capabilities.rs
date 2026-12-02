@@ -205,33 +205,6 @@ pub fn supports(writers: &[Writer], runs: &[LightRun], values: &Light) -> Result
     }
 }
 
-/// The check of a look of a show file before version 4, which held one gobo, a wheel and a
-/// slot, as that engine checked it: refused on the first light of `runs` with a gobo wheel
-/// and no slot `slot` on wheel `wheel`. No wheel past [`Wheel::COUNT`] is shown now: on a
-/// light with a gobo wheel it is refused, named as [`Wheel::LAST`].
-pub fn shows_one_gobo(
-    writers: &[Writer],
-    runs: &[LightRun],
-    wheel: u8,
-    slot: u8,
-) -> Result<(), Refusal> {
-    // by light: whether a slot of a gobo wheel shows it
-    let mut shown: BTreeMap<u16, bool> = BTreeMap::new();
-    for (light, writer) in slots(writers, runs) {
-        if let Writer::GoboSlot { gobo, .. } = *writer {
-            let held = u8::from(gobo.wheel) == wheel && gobo.slot == slot;
-            *shown.entry(light.index()).or_default() |= held;
-        }
-    }
-    match shown.into_iter().find(|&(_, shown)| !shown) {
-        Some((light, _)) => Err(unsupported(
-            light.saturating_add(1),
-            Property::Gobo(Wheel::new(wheel).unwrap_or(Wheel::LAST)),
-        )),
-        None => Ok(()),
-    }
-}
-
 /// Whether `light` is one of `runs`.
 fn within(runs: &[LightRun], light: LightNumber) -> bool {
     runs.iter().any(|run| {

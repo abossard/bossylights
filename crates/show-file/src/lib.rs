@@ -518,7 +518,8 @@ fn broken(error: serde_json::Error) -> Unopened {
 mod sequence_tests {
     use super::*;
     use engine_core::{
-        Color, Light, Lights, Pixels, Position, Rgb, Saved, Step, Target, Universes, Wheel,
+        Color, Definition, Light, Lights, Pixels, Position, Rgb, SavedLook, Step, Target,
+        Universes, Wheel,
     };
     use engine_core::{Percent, Period, Width};
     use rig::Whole;
@@ -740,18 +741,21 @@ mod sequence_tests {
             .unwrap()
             .0
             .unwrap();
-        let step = Saved {
+        let step = SavedLook {
             look: 9,
             name: Text::new("rest").unwrap(),
-            step: Step {
-                target: Target::Fixture { fixture: 1 },
-                values: Light::DARK,
-            },
+            definition: Definition::Step(
+                Step {
+                    target: Target::Fixture { fixture: 1 },
+                    values: Light::DARK,
+                }
+                .into(),
+            ),
         };
         let step_file = write(&patch, &Looks::new().put(step, &patch).unwrap()).unwrap();
         let sequence = r#"{"look":1,"name":"parent","sequence":{"items":[{"look":9}]}}"#;
         let whole = step_file.replace("\"looks\": [", &format!("\"looks\": [\n    {sequence},"));
-        // v6 carries no QXF declarations, so compare with the patch as reopened.
+        // Compare with the patch as reopened, not the patch as built.
         let (reopened, read_back) = read(&whole, &empty).unwrap();
         assert_eq!(read_back.all().len(), 2);
         let canonical = write(&patch, &read_back).unwrap();

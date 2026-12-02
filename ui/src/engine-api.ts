@@ -188,8 +188,6 @@ export type WaveTarget = { "Group": { group: string, } } | { "Matrix": { fixture
 
 export type Palette = { "Inline": Swatches } | { "Step": { look: number, } };
 
-export type Saved = { look: number, name: string, step: Step, };
-
 export type SavedLook = { look: number, name: string, step: AuthoredStep } | { look: number, name: string, sequence: Sequence } | { look: number, name: string, pattern: Pattern };
 
 export type Sequence = { items: Array<SequenceItem>, };
