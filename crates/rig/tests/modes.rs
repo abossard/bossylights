@@ -541,7 +541,7 @@ fn a_shared_dimmer_is_the_only_dimming_of_cells_without_one() {
             &[128, 255, 0, 0, 255, 0, 0],
         ),
         (
-            "GLP JDC1, the fixture, red at 50%: Master Pix Intensity dims the pixels, until part 3",
+            "W11 GLP JDC1, the fixture, red at 50%: a colour on a light with a dimmer stays whole",
             ("GLP-JDC1.qxf", "SPix 68-channel"),
             &[red; 37],
             &[20, 21, 22, 23, 56],
