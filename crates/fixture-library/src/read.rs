@@ -472,7 +472,11 @@ fn degrees_of<'a>(mode: Node<'a, 'a>, root: Node<'a, 'a>) -> Result<Option<Degre
 /// A grid has a place for each of `heads`: exactly, or with spare places when they are allowed.
 fn fits(layout: Layout, heads: usize, spare_allowed: bool) -> bool {
     let places = usize::from(layout.width) * usize::from(layout.height);
-    places == heads || (spare_allowed && places > heads)
+    if spare_allowed {
+        places >= heads
+    } else {
+        places == heads
+    }
 }
 
 fn layout_in<'a>(node: Node<'a, 'a>) -> Option<(Layout, Node<'a, 'a>)> {

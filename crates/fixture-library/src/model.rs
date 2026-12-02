@@ -110,7 +110,7 @@ impl Mode {
         }
         if let Some(Layout { width, height }) = self.layout {
             let heads = self.pixels.len();
-            if heads > 0 && usize::from(width) * usize::from(height) < heads {
+            if usize::from(width) * usize::from(height) < heads {
                 return Err(Problem::LayoutTooSmall {
                     width,
                     height,

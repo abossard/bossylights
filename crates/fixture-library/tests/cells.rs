@@ -41,6 +41,7 @@ const TILT: &str = "PositionTilt";
 const DIM: &str = "IntensityDimmer";
 const STROBE: &str = "ShutterStrobeSlowFast";
 const ZOOM: &str = "BeamZoomSmallBig";
+const G_FINE: &str = "IntensityGreenFine";
 
 /// A name, the presets, the heads, the problem of mode `M` (`None`: it loads).
 type Case = (
@@ -94,6 +95,13 @@ fn cells_one_channel_off_refuse_their_mode() {
             "the move would land in a cell of another size",
             vec![R, G, B, R, G, B, R, G, B, W],
             vec![&[0], &[1, 2, 3], &[4, 5, 6], &[7, 8, 9]],
+            None,
+        ),
+        (
+            // One down gives (R, G) twice and (R, G fine): a fine byte is not its coarse.
+            "the move would pair a fine byte with coarse ones",
+            vec![R, G, R, G, R, G_FINE, ZOOM],
+            vec![&[1, 2], &[3, 4], &[5, 6]],
             None,
         ),
         (
@@ -255,4 +263,34 @@ fn the_shelf_has_three_modes_one_channel_off() {
             row("Robe-Robin-800-LEDWash.qxf", "38 Channel #2", 1),
         ]
     );
+}
+
+// the problem, what it says
+#[test]
+fn a_cell_problem_says_how_far_off_and_which_way() {
+    let cases = [
+        (
+            Problem::CellsShifted { by: -1 },
+            "every cell starts 1 channel late",
+        ),
+        (
+            Problem::CellsShifted { by: 1 },
+            "every cell starts 1 channel early",
+        ),
+        (
+            Problem::CellsShifted { by: 2 },
+            "every cell starts 2 channels early",
+        ),
+        (
+            Problem::LayoutTooSmall {
+                width: 2,
+                height: 1,
+                heads: 3,
+            },
+            "the layout is 2 by 1, the mode has 3 heads",
+        ),
+    ];
+    for (problem, said) in cases {
+        assert_eq!(problem.to_string(), said);
+    }
 }

@@ -71,8 +71,13 @@ fn all_alike(cells: &[Vec<Role>]) -> bool {
     })
 }
 
-/// The same roles, in any order.
+/// The same roles, in any order: each role of `a` takes one equal role of `b`, none is left.
 fn alike(a: &[Role], b: &[Role]) -> bool {
-    let count = |cell: &[Role], role: &Role| cell.iter().filter(|r| *r == role).count();
-    a.len() == b.len() && a.iter().all(|role| count(a, role) == count(b, role))
+    let mut left = b.to_vec();
+    a.iter().all(|role| {
+        left.iter()
+            .position(|other| other == role)
+            .map(|at| left.swap_remove(at))
+            .is_some()
+    }) && left.is_empty()
 }
