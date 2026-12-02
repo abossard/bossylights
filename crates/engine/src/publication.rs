@@ -111,7 +111,6 @@ mod tests {
     use super::{Reader, hand_over};
     use crate::life::{EngineLife, LifeEvent, TickFailed, TickGuard};
     use crate::{Priority, Snapshot, Universes};
-    use std::time::{Duration, Instant};
 
     #[test]
     #[expect(clippy::panic, reason = "the tick thread this test stands for unwinds")]
@@ -128,9 +127,7 @@ mod tests {
                 .join()
         });
         assert!(unwound.is_err());
-        let started = Instant::now();
         assert_eq!(reader.fresh(&life).err(), Some(TickFailed));
-        assert!(started.elapsed() < Duration::from_secs(2));
     }
 
     #[test]

@@ -439,4 +439,33 @@ mod tests {
         drop(slot);
         assert_eq!(read(15), 0);
     }
+
+    /// A discovery whose thread waits a minute for its next list, as `run` does between
+    /// lists: drop wakes it and returns long before the minute is out.
+    #[test]
+    fn a_discovery_waiting_for_its_next_list_stops_at_once() {
+        let shared = Arc::new(Shared {
+            stop: AtomicBool::new(false),
+            table: Default::default(),
+        });
+        let thread = {
+            let shared = Arc::clone(&shared);
+            thread::spawn(move || {
+                while !shared.stop.load(Ordering::Acquire) {
+                    thread::park_timeout(Duration::from_secs(60));
+                }
+            })
+        };
+        let discovery = Discovery {
+            shared,
+            cid: CID,
+            thread: Some(thread),
+        };
+        let dropping = thread::spawn(move || drop(discovery));
+        let started = Instant::now();
+        while !dropping.is_finished() {
+            assert!(started.elapsed() < Duration::from_secs(10), "drop waits"); // guard
+            thread::yield_now(); // poll
+        }
+    }
 }

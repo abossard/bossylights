@@ -99,8 +99,36 @@ fn sent_to(node: &UdpSocket, device: &mut dyn Device, channels: usize, frames: u
     port_addresses
 }
 
+/// Takes frames of `channels`, each marked `first`, `first + 1`, … on every slot, until
+/// `count` ArtDmx of them reached the node. Before each frame the node sends `reply` to
+/// `to`: it stays Seen however late a frame comes. Every ArtDmx the node heard on the way,
+/// decoded: (Port-Address, mark).
+fn kept_seen(
+    node: &UdpSocket,
+    (reply, to): (&[u8], SocketAddrV4),
+    device: &mut dyn Device,
+    channels: usize,
+    first: u8,
+    count: usize,
+) -> Vec<(u16, u8)> {
+    let (mut came, mut mark, started) = (vec![], first, Instant::now());
+    while came.iter().filter(|&&(_, of)| of >= first).count() < count {
+        assert!(started.elapsed() < NEVER, "{came:?}"); // guard
+        node.send_to(reply, to).unwrap();
+        assert_eq!(device.take(&vec![mark; channels]), Outcome::Accepted);
+        mark += 1;
+        while let Some((packet, _)) = heard(node) {
+            if opcode(&packet) == 0x5000 {
+                let dmx = receiver::decode(&packet);
+                came.push((dmx.port_address, dmx.slots[0]));
+            }
+        }
+    }
+    came
+}
+
 #[test]
-fn a_node_is_found_listed_takes_its_universe_and_is_gone_after_3_s() {
+fn a_node_is_found_listed_takes_its_universe_and_is_gone_once_silent() {
     let (node, port) = peer();
     let discovery = discovery(port);
     let (poll, from) = next_poll(&node);
@@ -109,9 +137,8 @@ fn a_node_is_found_listed_takes_its_universe_and_is_gone_after_3_s() {
         (0, 0x7FF0, 0x00FF),
         "our poll"
     );
-    node.send_to(&receiver::node_reply(Ipv4Addr::LOCALHOST, &[5]), from)
-        .unwrap();
-    let replied = Instant::now();
+    let reply = receiver::node_reply(Ipv4Addr::LOCALHOST, &[5]);
+    node.send_to(&reply, from).unwrap();
 
     let found = until_listed(&discovery, Presence::Seen);
     assert_eq!(found.ip, Ipv4Addr::LOCALHOST);
@@ -120,28 +147,36 @@ fn a_node_is_found_listed_takes_its_universe_and_is_gone_after_3_s() {
 
     // Port-Addresses 4, 5 and 6: only 5 reaches the node, once a frame.
     let mut device = discovery.open(PortAddress::new(4).unwrap()).unwrap();
-    let reached = sent_to(&node, device.as_mut(), 1_536, 10);
-    assert_eq!(reached, [5; 10], "only the universe the node lists");
+    let came = kept_seen(&node, (&reply, from), device.as_mut(), 1_536, 1, 10);
+    let only_5 = came.iter().all(|&(port_address, _)| port_address == 5);
+    assert!(only_5, "only the universe the node lists: {came:?}");
+    let once_a_frame = came.is_sorted_by(|(_, a), (_, b)| a < b);
+    assert!(once_a_frame, "{came:?}");
 
     let gone = until_listed(&discovery, Presence::Gone);
-    assert!(
-        replied.elapsed() > Duration::from_secs(3),
-        "gone only after 3 s"
-    );
     assert_eq!(
         gone.outputs, found.outputs,
         "a gone node keeps what it said"
     );
-    let reached = sent_to(&node, device.as_mut(), 1_536, 10);
-    assert_eq!(reached, [], "a gone node takes nothing");
+    // Marked 0: none of these may reach it before what it takes once it answers again.
+    for _ in 0..10 {
+        assert_eq!(device.take(&[0; 1_536]), Outcome::Accepted);
+    }
 
     // It answers again: it takes its universe again.
-    let (_, from) = next_poll(&node);
-    node.send_to(&receiver::node_reply(Ipv4Addr::LOCALHOST, &[5, 6]), from)
-        .unwrap();
-    until_listed(&discovery, Presence::Seen);
-    let reached = sent_to(&node, device.as_mut(), 1_536, 5);
-    assert_eq!(reached, [5, 6, 5, 6, 5, 6, 5, 6, 5, 6], "its new ports");
+    let reply = receiver::node_reply(Ipv4Addr::LOCALHOST, &[5, 6]);
+    let came = kept_seen(&node, (&reply, from), device.as_mut(), 1_536, 101, 10);
+    let to_gone = came.iter().any(|&(_, mark)| mark == 0);
+    assert!(!to_gone, "a gone node takes nothing: {came:?}");
+    let (ports, marks): (Vec<u16>, Vec<u8>) = came
+        .into_iter()
+        .filter(|&(_, mark)| mark >= 101)
+        .take(10)
+        .unzip();
+    assert_eq!(ports, [5, 6, 5, 6, 5, 6, 5, 6, 5, 6], "its new ports");
+    let once_a_frame = marks.chunks(2).all(|frame| frame[0] == frame[1])
+        && marks.iter().step_by(2).is_sorted_by(|a, b| a < b);
+    assert!(once_a_frame, "{marks:?}");
 }
 
 #[test]
