@@ -519,7 +519,7 @@ fn answer(break_steps: u8, mark_steps: u8, rate: u8) -> [u8; 10] {
 /// Reads the next label 3 request on the test's end.
 fn read_ask(end: &mut TTYPort) {
     let mut asked = [0; ASKED.len()];
-    end.read_exact(&mut asked).expect("a request");
+    end.read_exact(&mut asked).expect("hang: no request came");
     assert_eq!(asked, ASKED, "label 3, no user memory");
 }
 
