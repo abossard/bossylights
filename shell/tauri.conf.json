@@ -19,5 +19,9 @@
       "csp": "default-src 'self'; connect-src 'self' ws://127.0.0.1:* http://127.0.0.1:*; style-src 'self' 'unsafe-inline'"
     }
   },
-  "bundle": { "active": false, "icon": ["icons/icon.png"] }
+  "bundle": {
+    "active": false,
+    "icon": ["icons/icon.png"],
+    "resources": { "../fixtures/qlcplus/": "fixtures/" }
+  }
 }
