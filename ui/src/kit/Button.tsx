@@ -48,6 +48,8 @@ export interface ActionProps extends Shared {
   kind?: "action";
   /** Filled: the one main action of a view, or what a press takes away (Release, Stop). */
   filled?: boolean;
+  /** A solid lamp in this colour before the label, as long as the button is there: the trouble it opens. */
+  lamp?: Signal;
 }
 
 export interface ToggleProps extends Shared {
@@ -78,9 +80,11 @@ export function Button(props: ButtonProps) {
     if (t) return t.state === "on" && t.quiet !== true;
     return props.kind !== "toggle" && props.filled === true;
   };
+  const signal = () => (props.kind === "toggle" ? undefined : props.lamp);
   const lampColour = (): Signal => {
     const t = toggle();
-    if (!t || t.state !== "on") return "mute";
+    if (!t) return signal() ?? "mute";
+    if (t.state !== "on") return "mute";
     return t.lamp ?? (t.colour === undefined || t.colour === "plain" ? "paper" : t.colour);
   };
   /** A lamp says its state in a word under the name. A reason or a word of its own takes its place. */
@@ -122,7 +126,7 @@ export function Button(props: ButtonProps) {
       role={mark() === "knob" ? "switch" : undefined}
       aria-checked={mark() === "knob" ? state() === "on" : undefined}
       aria-expanded={mark() === "chevron" ? state() === "on" : undefined}
-      aria-pressed={toggle() && mark() !== "knob" && mark() !== "chevron" ? state() !== "off" : undefined}
+      aria-pressed={toggle() && mark() !== "knob" && mark() !== "chevron" ? state() === "on" : undefined}
       aria-label={heard()}
       disabled={props.off !== undefined}
       onPointerDown={down}
@@ -135,8 +139,8 @@ export function Button(props: ButtonProps) {
       <Show when={props.mapped}>
         <i class="k-mapped" aria-hidden="true" />
       </Show>
-      <Show when={mark() === "lamp"}>
-        <i class="k-lamp" data-colour={lampColour()} data-fill={lampOf(state() ?? "off").fill} aria-hidden="true" />
+      <Show when={mark() === "lamp" || signal() !== undefined}>
+        <i class="k-lamp" data-colour={lampColour()} data-fill={signal() === undefined ? lampOf(state() ?? "off").fill : "solid"} aria-hidden="true" />
       </Show>
       <Show when={mark() === "chevron"}>
         <i class="k-chevron" aria-hidden="true" />

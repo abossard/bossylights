@@ -3,7 +3,7 @@
 import { createMemo, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { pressUp } from "../controls/machines.ts";
 import type { Control } from "../controls/spec.ts";
-import { Block, Button, Fader, Field, Handle, Item, named, offWith, Pad, Picker, Status, XY, type PickOption, type StatusProps } from "../kit/index.ts";
+import { Block, Button, Fader, Field, Handle, Item, named, offWith, Pad, Picker, Status, XY, type PickOption, type Signal, type StatusProps } from "../kit/index.ts";
 import type { Act } from "./act.ts";
 import { linesOf, recipe } from "./compose.ts";
 import type { Look } from "./look.ts";
@@ -21,6 +21,9 @@ const some = <K extends string, V>(key: K, value: V | undefined | ""): { [P in K
 /** Two lists of options say the same: a picker keeps the old objects, so the option with the focus stays. */
 const sameOptions = (a: readonly PickOption[], b: readonly PickOption[]) =>
   a.length === b.length && a.every((o, i) => o.name === b[i]?.name && o.off === b[i]?.off && o.marked === b[i]?.marked && o.sub === b[i]?.sub);
+
+/** The DJ link lamp while it is on, by what the engine reports of the link: green when linked (#431). */
+const LINK_LAMPS: Record<string, Signal> = { searching: "warn", lost: "danger" };
 
 /** The lamp of the menu bar item, by the name of its look. */
 const LAMPS: Record<string, StatusProps> = {
@@ -95,6 +98,7 @@ export function Live(props: { control: Control; look: Look; act: (act: Act) => v
     ...(r.props.held ? { held: { onDown: () => props.act({ is: "down" }), onUp: (heldMs: number) => props.act({ is: "up", long: c.machine === "learn" ? heldMs > 350 : pressUp(heldMs) === "upLong" }), onLost: () => props.act({ is: "lost" }) } } : {}),
     ...off(),
     ...some("sub", l().sub),
+    ...some("lamp", oneOrNone(r.props.lamp, ["ok", "warn", "danger"])),
     ...some("fires", oneOrNone(r.props.fires, ["down"])),
     ...some("size", oneOrNone(r.props.size, ["small", "large"])),
   });
@@ -120,7 +124,12 @@ export function Live(props: { control: Control; look: Look; act: (act: Act) => v
         <>
           <Show when={l().options.length} fallback={<Button {...button()} />}>
             <div>
-              <p role="status">{l().label}{l().variant !== "NotSaved" && ". Changes are unsaved."}</p>
+              <p role="status">
+                <Show when={r.props.lamp === "danger"} fallback={l().label}>
+                  <Status kind="lamp" colour="danger" label={l().label} />
+                </Show>
+                {l().variant !== "NotSaved" && ". Changes are unsaved."}
+              </p>
               <div class="c-show-actions">
                 <For each={l().options}>{(option) => <Button label={option} onPress={() => pick(option)} />}</For>
               </div>
@@ -143,7 +152,7 @@ export function Live(props: { control: Control; look: Look; act: (act: Act) => v
           quiet={r.props.quiet === "yes"}
           over={l().variant === "over"}
           {...some("mark", oneOrNone(r.props.mark, ["lamp", "chevron", "knob"]))}
-          {...some("lamp", oneOrNone(r.props.lamp, ["ok", "warn", "danger"]))}
+          {...some("lamp", LINK_LAMPS[l().variant])}
           {...(r.props.mark === "chevron" ? { sub: l().on && l().value === 0 ? "Empty. Drag a look here" : String(l().value) } : {})}
         />
       );

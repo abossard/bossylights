@@ -425,7 +425,8 @@ for (const [key, is] of recording) {
       await page.goto("/#/top.indicator.recording");
       const button = frame(page, key).getByRole("button");
       for (let i = 0; i < presses; i++) await button.click();
-      await expect(button).toHaveAttribute("aria-pressed", "true");
+      // #430: pressed means on. Ready is not pressed: it says "Ready" in its name
+      await expect(button).toHaveAttribute("aria-pressed", is === "ready" ? "false" : "true");
       if (is === "ready") {
         await expect(button.locator(".k-lamp")).not.toHaveAttribute("data-colour", "danger");
         await expect(button).toHaveAttribute("aria-label", /Ready/);
@@ -531,12 +532,42 @@ for (const width of [320, 1280]) {
   });
 }
 
-test("UX-09 the Now strip follows the situation: its lanes and the two decks", async ({ page }) => {
+const stripPills = (page: Page, key: string) => frame(page, key).locator('.k-item[data-kind="strip"] > .k-status[data-kind="pill"]');
+
+// #428 [frame, what Manual, Show, Autopilot, deck 1 and deck 2 say]: the usual runs nothing, each situation adds its one fact
+const nowSays = [
+  ["alone", ["nothing", "nothing", "nothing", "Stopped", "Stopped"]],
+  ["no-song", ["nothing", "nothing", "nothing", "Stopped", "Stopped"]],
+  ["empty", ["nothing", "nothing", "nothing", "Stopped", "Stopped"]],
+  ["holding", ["Warm wash", "nothing", "nothing", "Stopped", "Stopped"]],
+  ["song", ["nothing", "Drop", "nothing", "Playing: Night drive, Kaito", "Cued: Sunrise, Mira"]],
+  ["autopilot", ["nothing", "nothing", "Slow sweep", "Stopped", "Stopped"]],
+  ["state:no song plays", ["nothing", "nothing", "nothing", "Stopped", "Cued: Sunrise, Mira"]],
+] as const;
+for (const [key, says] of nowSays) {
+  test(`#428 the Now strip in ${key} says ${says.join(", ")}`, async ({ page }) => {
+    await page.goto("/#/top.now-strip");
+    await expect(stripPills(page, key).locator(".k-status-label")).toHaveText([...says]);
+  });
+}
+
+for (const width of [1024, 1280]) {
+  test(`#428 at ${width} px no label of the Now strip is cut`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/#/top.now-strip");
+    await expect(stripPills(page, "song")).toHaveCount(5);
+    const cut = await page.locator('.k-item[data-kind="strip"] .k-status-label').evaluateAll((labels) =>
+      labels.filter((l) => l.scrollWidth > l.clientWidth).map((l) => `${l.closest("[data-frame]")?.getAttribute("data-frame")}: ${l.textContent}`),
+    );
+    expect(cut).toEqual([]);
+  });
+}
+
+test("#428 at 1024 px an empty lane of the Now strip is narrower than a deck with a song", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 900 });
   await page.goto("/#/top.now-strip");
-  const says = async (key: string) => (await frame(page, key).locator(".c-stage").innerText()).replace(/\s+/g, " ");
-  const texts = { usual: await says("alone"), song: await says("song"), autopilot: await says("autopilot"), empty: await says("empty") };
-  expect(new Set(Object.values(texts)).size).toBe(Object.keys(texts).length);
-  expect(texts.autopilot).not.toMatch(/Autopilot\s?nothing/);
+  const widths = await stripPills(page, "song").evaluateAll((pills) => pills.map((p) => p.getBoundingClientRect().width));
+  expect(widths[2]).toBeLessThan(widths[4] ?? 0);
 });
 
 // [frame, a song plays]: only a frame with a song has a deck that plays and a Show lane that runs
@@ -1318,3 +1349,136 @@ for (const [kind, name, line] of offOptions) {
     expect(top, "the line stands under the options").toBeGreaterThanOrEqual(bottom);
   });
 }
+
+// ---- #430: keyboard and screen reader, five small gaps
+
+// [page, specimen, the ring of its lamp]: off is a dashed ring, ready a solid one
+const lampRings = [
+  ["kit/Status", "plain, dashed", "dashed"],
+  ["kit/Status", "plain, outline", "solid"],
+  ["kit/Button", "lamp, quiet: off", "dashed"],
+  ["kit/Button", "lamp, quiet: ready", "solid"],
+] as const;
+for (const [id, says, ring] of lampRings) {
+  test(`#430 the lamp of ${id} "${says}" has a ${ring} ring`, async ({ page }) => {
+    await page.goto(`/#/${id}`);
+    await expect(specimen(page, says).locator(".k-lamp")).toHaveCSS("border-top-style", ring);
+  });
+}
+
+test("#430 an off lamp and a ready lamp differ inside their 12 px box", async ({ page }) => {
+  await page.goto("/#/kit/Status");
+  const off = await specimen(page, "plain, dashed").locator(".k-lamp").screenshot();
+  const ready = await specimen(page, "plain, outline").locator(".k-lamp").screenshot();
+  expect(off.equals(ready)).toBe(false);
+});
+
+for (const id of ["kit/Fader", "console.fader", "dmx.channel.fader"]) {
+  test(`#430 every fader on ${id} says it is vertical`, async ({ page }) => {
+    await page.goto(`/#/${id}`);
+    await expect(page.getByRole("slider").first()).toBeVisible();
+    const flat = await page.getByRole("slider").evaluateAll((sliders) => sliders.filter((s) => s.getAttribute("aria-orientation") !== "vertical").length);
+    expect(flat).toBe(0);
+  });
+}
+
+// [specimen, pressed]: only on is pressed
+const pressedToggles = [
+  ["toggle, off", "false"],
+  ["toggle, ready", "false"],
+  ["toggle, on", "true"],
+] as const;
+for (const [says, pressed] of pressedToggles) {
+  test(`#430 a ${says} has aria-pressed ${pressed}`, async ({ page }) => {
+    await page.goto("/#/kit/Button");
+    await expect(specimen(page, says).getByRole("button")).toHaveAttribute("aria-pressed", pressed);
+  });
+}
+
+// [page, the control by role, key]: in Learn a key on the focused control picks it once, and the control hears nothing
+const learnKeys = [
+  ["console.fader", "slider", "Enter"],
+  ["console.fader", "slider", " "],
+  ["console.xy", "application", "Enter"],
+  ["console.xy", "application", " "],
+  ["top.tap", "button", "Enter"],
+  ["top.tap", "button", " "],
+] as const;
+for (const [id, role, key] of learnKeys) {
+  test(`#430 in Learn ${key === " " ? "Space" : key} on ${id} picks it once`, async ({ page }) => {
+    await page.goto(`/#/${id}`);
+    await expect(frame(page, "learn").locator(".c-stage.is-learn")).toHaveCount(1);
+    await frame(page, "learn").getByRole(role).first().focus();
+    await page.keyboard.press(key);
+    await expect(sent(page, "learn")).toHaveText(`StartLearn ${id}`);
+    await expect(page.locator("[data-log] li")).toHaveCount(1);
+  });
+}
+
+test("#430 every universe tab is at least 44 px wide", async ({ page }) => {
+  await page.goto("/#/dmx.universe");
+  const widths = await frame(page, "alone").getByRole("tab").evaluateAll((tabs) => tabs.map((t) => t.getBoundingClientRect().width));
+  expect(widths.length).toBeGreaterThan(1);
+  expect(Math.min(...widths)).toBeGreaterThanOrEqual(44);
+});
+
+// ---- #431: catalog pages
+
+test("#431 at 1280 px the rating says 4 of 5 on one line", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/#/top.tap");
+  await page.getByRole("button", { name: "4 of 5" }).click();
+  const says = page.locator(".c-rating-says");
+  await expect(says).toHaveText("4 of 5");
+  expect((await says.boundingBox())?.height).toBeLessThanOrEqual(24);
+});
+
+test("#431 a refusal reads in the danger colour", async ({ page }) => {
+  await page.goto("/#/looks.library.look");
+  await dragDown(page, "no-engine", 60);
+  const refused = sent(page, "no-engine").locator(".c-refused");
+  await expect(refused).toHaveText("Refused: Engine not connected");
+  const danger = await page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement("i"));
+    probe.style.color = "var(--danger)";
+    const colour = getComputedStyle(probe).color;
+    probe.remove();
+    return colour;
+  });
+  await expect(refused).toHaveCSS("color", danger);
+});
+
+test("#431 the trouble chip has a red lamp in every state", async ({ page }) => {
+  await page.goto("/#/top.trouble");
+  for (const state of CONTROLS.find((c) => c.id === "top.trouble")?.states ?? []) await expect(frame(page, `state:${state}`).locator('.c-stage :is(.k-lamp[data-colour="danger"], .k-status[data-colour="danger"] .k-lamp)'), state).toHaveCount(1);
+});
+
+// [state, lamp colour, lamp fill, the word under the name]: the DJ link is green, orange or red
+const djLamps = [
+  ["on", "ok", "solid", "On"],
+  ["searching", "warn", "solid", "Searching"],
+  ["lost", "danger", "solid", "Lost"],
+  ["ready", "mute", "outline", "Ready"],
+  ["off", "mute", "dashed", ""],
+] as const;
+for (const [state, colour, fill, word] of djLamps) {
+  test(`#431 the DJ link lamp when ${state}: ${colour}, ${fill}`, async ({ page }) => {
+    await page.goto("/#/top.indicator.dj");
+    const button = frame(page, `state:${state}`).getByRole("button");
+    await expect(button.locator(".k-lamp")).toHaveAttribute("data-colour", colour);
+    await expect(button.locator(".k-lamp")).toHaveAttribute("data-fill", fill);
+    await expect(button.locator(".k-reason")).toHaveText(word === "" ? [] : [word]);
+  });
+}
+
+test("#431 the Picker page speaks of Latest and Highest", async ({ page }) => {
+  await page.goto("/#/kit/Picker");
+  await expect(specimen(page, "segments, small").getByRole("radio")).toHaveText(["Latest", "Highest"]);
+});
+
+test("#431 an action button can carry a solid lamp in its colour", async ({ page }) => {
+  await page.goto("/#/kit/Button");
+  const lamp = specimen(page, "action, with a lamp").locator(".k-lamp");
+  await expect(lamp).toHaveAttribute("data-colour", "danger");
+  await expect(lamp).toHaveAttribute("data-fill", "solid");
+});
