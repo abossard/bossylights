@@ -16,6 +16,7 @@ const draftCases = [
   ["no box", "$ ls\nfoo bar", null],
   ["no screen", undefined, null],
   ["old prompt only, no rule above it", OLD_PROMPT, null],
+  ["an old box above the box: the last box", [RULE, "❯ old", RULE, "⏺ Done.", box("❯ new")].join("\n"), "new"],
 ];
 for (const [name, screen, draft] of draftCases) {
   test(`draft: ${name}`, () => assert.equal(draftOf(screen), draft));
@@ -66,6 +67,13 @@ const wakeCases = [
   ["none", { waiting: { w1: true } }, { state: "none" }, [], { woken: { w1: 0 }, waiting: {} }],
   ["focused: the person may type", { waiting: { w1: true } }, { focused: true }, [], { woken: { w1: 0 }, waiting: {} }],
   ["a line is queued already", { waiting: { w1: true } }, { queued: 1 }, [], { woken: { w1: 0 }, waiting: { w1: true } }],
+  [
+    "one message",
+    { waiting: { w1: true } },
+    { unread: 1 },
+    [{ ...WAKE, text: "You have 1 unread tuios message. Read them: tuios read-agent-messages -s crew -w w1 --unread" }],
+    { woken: { w1: 1 }, waiting: {} },
+  ],
   ["crew-watch's own pane", { waiting: { watch: true } }, { window_id: "watch" }, [], { woken: {}, waiting: {} }],
 ];
 for (const [name, memory, over, effects, after] of wakeCases) {
@@ -77,34 +85,55 @@ for (const [name, memory, over, effects, after] of wakeCases) {
 }
 
 const DRAFTED = box("❯ go on");
-const HELD = { w1: { text: "go on", seq: 5, person: false } };
-const PERSONS = { w1: { text: "go on", seq: 5, person: true } };
-// [case, memory before, pane, screen, effects, memory.drafts after]
+const HELD = { w1: { text: "go on", seq: 5 } };
+const PERSONS = { w1: "go on" };
+const ENTER = { kind: "enter", pane: "w1" };
+// [case, memory before, pane, screen, effects, memory.drafts and memory.persons after]
 const enterCases = [
-  ["draft seen once", {}, {}, DRAFTED, [], HELD],
-  ["same draft, second scan", { drafts: HELD }, {}, DRAFTED, [{ kind: "enter", pane: "w1" }], {}],
-  ["draft changed", { drafts: { w1: { text: "go", seq: 5, person: false } } }, {}, DRAFTED, [], HELD],
-  ["a turn finished between", { drafts: { w1: { text: "go on", seq: 4, person: false } } }, {}, DRAFTED, [], HELD],
-  ["draft gone", { drafts: HELD }, {}, box("❯ "), [], {}],
-  ["needs_input", { drafts: HELD }, { state: "needs_input" }, DRAFTED, [], {}],
-  ["working", { drafts: HELD }, { state: "working" }, DRAFTED, [], {}],
-  ["not Claude Code", { drafts: HELD }, { harness_id: "codex" }, DRAFTED, [], {}],
-  ["focused: kept, not sent", { drafts: HELD }, { focused: true }, DRAFTED, [], HELD],
-  ["first seen in focus: the person's", {}, { focused: true }, DRAFTED, [], PERSONS],
-  ["first seen a scan after the focus: the person's", { focused: { w1: true } }, {}, DRAFTED, [], PERSONS],
-  ["the person's draft is never sent", { drafts: PERSONS }, {}, DRAFTED, [], PERSONS],
-  ["the person's draft changed by an agent", { drafts: { w1: { text: "go", seq: 5, person: true } } }, {}, DRAFTED, [], HELD],
-  ["a draft holds back the mail wake", { drafts: HELD }, { unread: 3 }, DRAFTED, [{ kind: "enter", pane: "w1" }], {}],
+  ["draft seen once", {}, {}, DRAFTED, [], [HELD, {}]],
+  ["same draft, second scan", { drafts: HELD }, {}, DRAFTED, [ENTER], [{}, {}]],
+  ["draft changed", { drafts: { w1: { text: "go", seq: 5 } } }, {}, DRAFTED, [], [HELD, {}]],
+  ["a turn finished between", { drafts: { w1: { text: "go on", seq: 4 } } }, {}, DRAFTED, [], [HELD, {}]],
+  ["draft gone", { drafts: HELD }, {}, box("❯ "), [], [{}, {}]],
+  ["needs_input", { drafts: HELD }, { state: "needs_input" }, DRAFTED, [], [{}, {}]],
+  ["working", { drafts: HELD }, { state: "working" }, DRAFTED, [], [{}, {}]],
+  ["not Claude Code", { drafts: HELD }, { harness_id: "codex" }, DRAFTED, [], [{}, {}]],
+  ["seen in focus: the person's", { drafts: HELD }, { focused: true }, DRAFTED, [], [{}, PERSONS]],
+  ["seen a scan after the focus: the person's", { focused: { w1: true } }, {}, DRAFTED, [], [{}, PERSONS]],
+  ["the person's draft is never sent", { persons: PERSONS, drafts: HELD }, {}, DRAFTED, [], [{}, PERSONS]],
+  ["the person's draft, pane busy: still the person's", { persons: PERSONS }, { state: "working" }, DRAFTED, [], [{}, PERSONS]],
+  ["the person's draft, box emptied: forgotten", { persons: PERSONS }, {}, box("❯ "), [], [{}, {}]],
+  ["the person's draft changed by an agent", { persons: { w1: "go" } }, {}, DRAFTED, [], [HELD, {}]],
+  ["a draft holds back the mail wake", { drafts: HELD }, { unread: 3 }, DRAFTED, [ENTER], [{}, {}]],
+  ["the person's draft holds back the mail wake", { persons: PERSONS }, { unread: 3 }, DRAFTED, [], [{}, PERSONS]],
 ];
 for (const [name, memory, over, screen, effects, after] of enterCases) {
   test(`enter: ${name}`, () => {
     const out = run({ waiting: { w1: true }, ...memory }, facts([agent("w1", over)], { screens: { w1: screen } }));
     assert.deepEqual(out.effects, effects);
-    assert.deepEqual(out.memory.drafts, after);
+    assert.deepEqual([out.memory.drafts, out.memory.persons], after);
+  });
+}
+
+// Scans in a row, each [pane, screen]: the person's draft is never sent, whatever comes between.
+const scanCases = [
+  ["focus, then away", [[{ focused: true }, box("❯ ")], [{}, DRAFTED], [{}, DRAFTED], [{}, DRAFTED]]],
+  ["typed in focus, a turn ends, same text", [[{ focused: true }, DRAFTED], [{}, DRAFTED], [{ completion_seq: 6 }, DRAFTED], [{ completion_seq: 6 }, DRAFTED]]],
+  ["typed in focus, busy, at rest again", [[{ focused: true }, DRAFTED], [{ state: "working" }, ""], [{}, DRAFTED], [{}, DRAFTED]]],
+];
+for (const [name, scans] of scanCases) {
+  test(`person's draft over scans: ${name}`, () => {
+    let memory = emptyMemory();
+    for (const [over, screen] of scans) {
+      const out = tick(memory, facts([agent("w1", over)], { screens: { w1: screen } }), 0);
+      assert.deepEqual(out.effects, []);
+      memory = out.memory;
+    }
   });
 }
 
 const reviewer = agent("rv", { name: "ux-review", state: "working" });
+const plannerPane = agent("pl", { name: "planner", state: "working" });
 const worker = agent("wk", { name: "dev-codex", state: "working" });
 const mail = (id, from, to, text, minute) => ({ id, from, to, from_label: from === "wk" ? "dev-codex" : "ux-review", text, sent_at: minute * MIN * NS });
 const ASK = mail(1, "wk", "rv", "dev-codex: verify wip/395 at 05bc6c2 for #395", 0);
@@ -114,8 +143,17 @@ const log = (kind, text, minute, seq) => ({ kind, text, at: minute * MIN * NS, s
 const requestCases = [
   ["mail request", [ASK], [], ["mail:1"]],
   ["mail answered", [ASK, mail(2, "rv", "wk", "LAND", 20)], [], []],
-  ["a mail back after the reviewer's mail is an answer", [mail(2, "rv", "wk", "LAND", -1), ASK], [], []],
-  ["the request after an answer is a new request", [mail(2, "rv", "wk", "LAND", -2), mail(3, "wk", "rv", "thanks", -1), ASK], [], ["mail:1"]],
+  ["a re-verify after the verdict is a new request", [mail(2, "rv", "wk", "LAND", -1), ASK], [], ["mail:1"]],
+  ["a reviewer's answer to a reviewer's ask is no request", [mail(2, "pl", "rv", "review #398", -1), mail(3, "rv", "pl", "verdict on #398: LAND", 0)], [], []],
+  ["a reviewer's own ask to a reviewer is a request", [mail(3, "rv", "pl", "verify #398 please", 0)], [], ["mail:3"]],
+  ["a reviewer mail to another pane is no answer", [ASK, mail(2, "rv", "pl", "LAND", 20)], [], ["mail:1"]],
+  ["a reply at the same time is no answer", [ASK, mail(2, "rv", "wk", "LAND", 0)], [], ["mail:1"]],
+  ["wip/N names a ticket", [mail(1, "wk", "rv", "verify wip/395 at 4f070ec", 0)], [], ["mail:1"]],
+  ["the ask in capitals", [mail(1, "wk", "rv", "VERIFY wip/395", 0)], [], ["mail:1"]],
+  ["reviewed is no ask", [mail(1, "wk", "rv", "reviewed #395", 0)], [], []],
+  ["verify green is no ask", [mail(1, "wk", "rv", "#428: pull request #452, auto-merge on (verify green)", 0)], [], []],
+  ["run verify is no ask", [mail(1, "wk", "rv", "#396: npm run verify 22795a1", 0)], [], []],
+  ["a pane name is no ask", [mail(1, "wk", "rv", "#395 has ux-review-2 LAND", 0)], [], []],
   ["mail with no ticket", [mail(1, "wk", "rv", "please verify my branch", 0)], [], []],
   ["a ticket, no ask: status mail", [mail(1, "wk", "rv", "#395 merged, plan done", 0)], [], []],
   ["verdict", [mail(1, "wk", "rv", "cite head 909a8c2 in your verdict on #394", 0)], [], ["mail:1"]],
@@ -126,12 +164,14 @@ const requestCases = [
   ["asked prompt", [], [log("prompt", "dev-codex plan #395: plans/395.md", 0, 7)], ["prompt:rv:7"]],
   ["asked prompt with no ask", [], [log("prompt", "#395 merged", 0, 7)], []],
   ["asked prompt, turn ended", [], [log("prompt", "review #395", 0, 7), log("turn_end", "LAND", 3, 9)], []],
+  ["asked prompt, a tool after it", [], [log("prompt", "review #395", 0, 7), log("tool", "Bash", 3, 8)], ["prompt:rv:7"]],
+  ["asked prompt, turn end at the same time", [], [log("prompt", "review #395", 0, 7), log("turn_end", "x", 0, 8)], ["prompt:rv:7"]],
   ["asked prompt, older turn end", [], [log("turn_end", "x", -1, 6), log("prompt", "review #395", 0, 7)], ["prompt:rv:7"]],
   ["mail wake prompt", [], [log("prompt", "You have 1 unread tuios message.", 0, 7)], []],
 ];
 for (const [name, mails, entries, open] of requestCases) {
   test(`review request: ${name}`, () => {
-    const found = reviewRequests(["ux-review"], [reviewer, worker], mails, { rv: entries });
+    const found = reviewRequests(["ux-review", "planner"], [reviewer, plannerPane, worker], mails, { rv: entries });
     assert.deepEqual(found.filter((r) => !r.answered).map((r) => r.key), open);
   });
 }
@@ -169,12 +209,32 @@ const reportCases = [
     ],
     ["mail:1"],
   ],
+  ["answered while pending", { pending: { "mail:1": { key: "mail:1", pane: "rv", name: "ux-review", text: "verify #395", at: 0, from: "dev-codex", fromPane: "wk" } } }, [mail(2, "rv", "wk", "LAND", 10)], 40, [], []],
+  [
+    "a prompt gone from the log, its turn ended",
+    { pending: { "prompt:rv:7": { key: "prompt:rv:7", pane: "rv", name: "ux-review", text: "review #395", at: 0, from: null, fromPane: null } } },
+    [],
+    16,
+    [],
+    [],
+    { rv: [log("turn_end", "LAND", 10, 80)] },
+  ],
+  [
+    "a long request is cut to 100 characters",
+    {},
+    [mail(1, "wk", "rv", `verify #1 ${"x".repeat(150)}`, 0)],
+    15,
+    [`verify #1 ${"x".repeat(90)}`].flatMap((t) =>
+      ["lead", "planner"].map((to) => ({ kind: "mail", to, text: `crew-watch: ux-review has not answered for 15 min a request from dev-codex: "${t}"` })),
+    ),
+    ["mail:1"],
+  ],
   ["the watch's own pane is no reviewer", {}, [{ ...ASK, to: "watch" }], 40, [], []],
   ["dropped when the reviewer pane is gone", { pending: { "mail:9": { key: "mail:9", pane: "gone", name: "x", text: "y", at: 0 } } }, [], 30, [], []],
 ];
-for (const [name, memory, mails, minute, effects, reported] of reportCases) {
+for (const [name, memory, mails, minute, effects, reported, logs = {}] of reportCases) {
   test(`silent reviewer: ${name}`, () => {
-    const out = run(memory, facts([reviewer, worker], { mail: mails }), minute * MIN);
+    const out = run(memory, facts([reviewer, worker], { mail: mails, logs }), minute * MIN);
     assert.deepEqual(out.effects, effects);
     assert.deepEqual(out.memory.reported, reported);
   });

@@ -11,7 +11,7 @@ const RULE_LINE = /^─{10,}$/;
 // eslint-disable-next-line no-control-regex
 const COLOUR = /\x1b\[[0-9;]*m/g;
 
-export const emptyMemory = () => ({ woken: {}, waiting: {}, focused: {}, drafts: {}, pending: {}, reported: [], contextReported: [] });
+export const emptyMemory = () => ({ woken: {}, waiting: {}, focused: {}, drafts: {}, persons: {}, pending: {}, reported: [], contextReported: [] });
 
 const plain = (line) => line.replace(COLOUR, "").trimEnd();
 const short = (id) => id.slice(0, 8);
@@ -30,15 +30,25 @@ export function draftOf(screen) {
   return [first, ...lines.slice(top + 2, end)].map(plain).join("\n").trim();
 }
 
-// A mail is an answer when the last mail between the two panes before it went the other way.
-const isAnswer = (m, mail) =>
-  mail
-    .filter((r) => r.sent_at < m.sent_at && [r.from, r.to].includes(m.from) && [r.from, r.to].includes(m.to))
-    .reduce((last, r) => (last && last.sent_at > r.sent_at ? last : r), null)?.from === m.to;
-
 // Requests to the reviewer panes (names or ids) that name a ticket and ask (verify, review, verdict, plan #N):
-// mail, and prompts in their agent logs (`ask-agent`). A mail is answered by mail back, a prompt by a turn's end.
-const isRequest = (text) => NAMES_TICKET.test(text) && ASKS.test(text);
+// mail, and prompts in their agent logs (`ask-agent`).
+// Status words that look like an ask: pane names (ux-review-2) and a verify run ("verify green", "run verify").
+const NOT_ASKS = /[\w-]+-review[\w-]*|\brun verify\b|\bverify (green|passed|running)\b/gi;
+const isRequest = (text) => NAMES_TICKET.test(text) && ASKS.test(text.replace(NOT_ASKS, ""));
+
+// A mail answers the receiver when the receiver asked the sender (a reviewer) and the sender has not mailed back
+// since: then it is an answer, not a new request.
+const answersAsk = (m, mail) => {
+  const ask = mail.findLast((r) => r.from === m.to && r.to === m.from && r.sent_at < m.sent_at);
+  return !!ask && isRequest(ask.text) && !mail.some((r) => r.from === m.from && r.to === m.to && r.sent_at > ask.sent_at && r.sent_at < m.sent_at);
+};
+
+// A mail request is answered by mail back from the reviewer, a prompt by the end of a turn in the reviewer's pane.
+// Both are looked for in what is there now, so a request whose own entry has left the ring is answered too.
+export const isAnswered = (request, mail, logs) =>
+  request.key.startsWith("mail:")
+    ? mail.some((r) => r.from === request.pane && r.to === request.fromPane && ms(r.sent_at) > request.at)
+    : (logs[request.pane] ?? []).some((t) => t.kind === "turn_end" && ms(t.at) > request.at);
 
 export function reviewRequests(reviewers, agents, mail, logs) {
   const panes = new Map(
@@ -47,7 +57,7 @@ export function reviewRequests(reviewers, agents, mail, logs) {
       .map((a) => [a.window_id, a.name]),
   );
   const mailed = mail
-    .filter((m) => panes.has(m.to) && isRequest(m.text) && !isAnswer(m, mail))
+    .filter((m) => panes.has(m.to) && isRequest(m.text) && !(panes.has(m.from) && answersAsk(m, mail)))
     .map((m) => ({
       key: `mail:${m.id}`,
       pane: m.to,
@@ -55,22 +65,14 @@ export function reviewRequests(reviewers, agents, mail, logs) {
       text: m.text,
       at: ms(m.sent_at),
       from: m.from_label,
-      answered: mail.some((r) => r.from === m.to && r.to === m.from && r.sent_at > m.sent_at),
+      fromPane: m.from,
     }));
   const asked = [...panes].flatMap(([pane, name]) =>
     (logs[pane] ?? [])
       .filter((e) => e.kind === "prompt" && isRequest(e.text))
-      .map((e) => ({
-        key: `prompt:${pane}:${e.seq}`,
-        pane,
-        name,
-        text: e.text,
-        at: ms(e.at),
-        from: null,
-        answered: logs[pane].some((t) => t.kind === "turn_end" && t.at > e.at),
-      })),
+      .map((e) => ({ key: `prompt:${pane}:${e.seq}`, pane, name, text: e.text, at: ms(e.at), from: null, fromPane: null })),
   );
-  return [...mailed, ...asked];
+  return [...mailed, ...asked].map((r) => ({ ...r, answered: isAnswered(r, mail, logs) }));
 }
 
 const contextPercent = (agent) =>
@@ -90,6 +92,7 @@ export function tick(memory, facts, now) {
   const waiting = {};
   const focused = {};
   const drafts = {};
+  const persons = {};
 
   for (const a of agents) {
     const id = a.window_id;
@@ -98,12 +101,18 @@ export function tick(memory, facts, now) {
     const typable = atRest && !a.focused;
     if (a.unread > 0) woken[id] = memory.woken[id] ?? 0;
     const draft = atRest && a.harness_id === "claude-code" ? draftOf(screens[id]) : null;
+    // A draft seen while its pane had the focus, now or a scan before, is the person's. It is never sent and
+    // stays the person's, through turns and busy scans, until the box shows another text.
+    let person = memory.persons[id];
+    if (draft !== null && draft !== person) person = undefined;
+    if (draft && (a.focused || memory.focused[id])) person = draft;
+    if (person !== undefined) persons[id] = person;
     if (draft) {
       const held = memory.drafts[id];
       const same = held && held.text === draft && held.seq === a.completion_seq;
-      // A draft first seen while its pane had the focus, now or a scan before, is the person's: never sent.
-      if (same && typable && !held.person) effects.push({ kind: "enter", pane: id });
-      else drafts[id] = same ? held : { text: draft, seq: a.completion_seq, person: !!(a.focused || memory.focused[id]) };
+      if (draft === person) continue;
+      if (same && typable) effects.push({ kind: "enter", pane: id });
+      else drafts[id] = same ? held : { text: draft, seq: a.completion_seq };
       continue;
     }
     if (!typable || a.unread <= (woken[id] ?? 0)) continue;
@@ -122,6 +131,10 @@ export function tick(memory, facts, now) {
     else pending[r.key] = r;
   }
   for (const r of Object.values(pending)) {
+    if (isAnswered(r, facts.mail, facts.logs)) {
+      delete pending[r.key];
+      continue;
+    }
     if (now - r.at < REVIEW_WAIT_MS) continue;
     const from = r.from ? ` from ${r.from}` : "";
     const text = `crew-watch: ${r.name} has not answered for ${Math.floor((now - r.at) / 60_000)} min a request${from}: "${r.text.slice(0, 100)}"`;
@@ -141,7 +154,7 @@ export function tick(memory, facts, now) {
   }
 
   return {
-    memory: { woken, waiting, focused, drafts, pending, reported: [...reported], contextReported: [...contextReported] },
+    memory: { woken, waiting, focused, drafts, persons, pending, reported: [...reported], contextReported: [...contextReported] },
     effects,
   };
 }
