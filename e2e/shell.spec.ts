@@ -196,8 +196,8 @@ test("save trouble and recovery follow the running show in both windows", async 
 test("kill the shell: the engine keeps sending, a new shell adopts it and the frame count goes on", async () => {
   test.setTimeout(150_000);
   const udp = createSocket("udp4");
-  let packets = 0;
-  udp.on("message", () => packets++);
+  let level = -1;
+  udp.on("message", (packet) => (level = packet[10])); // DDP has a ten-byte header.
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const first = startShell();
   try {
@@ -210,8 +210,9 @@ test("kill the shell: the engine keeps sending, a new shell adopts it and the fr
     const before = (await query(ADDRESS)).state.frame;
 
     await kill(first.process);
-    packets = 0;
-    await expect.poll(() => packets, wait()).toBeGreaterThan(30); // still sending, with no shell
+    // Still sending, with no shell: a value set now reaches the wire.
+    expect(await send(ADDRESS, { SetChannel: { channel: { universe: 1, address: 1 }, value: 88 } })).toBe("Accepted");
+    await expect.poll(() => level, wait()).toBe(88);
     expect(await health()).toBe(200);
 
     const second = startShell();
@@ -292,10 +293,10 @@ const engines = [
 ] as const;
 for (const [whose, before] of engines) {
   test(`close the window: the engine ${whose} keeps sending its DDP bytes`, async () => {
-    test.setTimeout(180_000);
+    test.setTimeout(210_000);
     const udp = createSocket("udp4");
-    const packets: Buffer[] = [];
-    udp.on("message", (packet) => packets.push(packet));
+    let level = -1;
+    udp.on("message", (packet) => (level = packet[10])); // DDP (3waylabs): a 10 byte header, then channel 1 of universe 1.
     await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
     if (before) started.add(spawn(programs["bossylights-engine"], ["--listen", ADDRESS], { stdio: "ignore", detached: true }));
     if (before) await expect.poll(health, wait()).toBe(200);
@@ -314,10 +315,11 @@ for (const [whose, before] of engines) {
       await expect
         .poll(() => shell.process.exitCode, wait("the app ends after its last window closed"))
         .toBe(0);
-      packets.length = 0;
-      // DDP (3waylabs): a 10 byte header, then channel 1 of universe 1.
-      await expect.poll(() => packets.length, wait()).toBeGreaterThan(30);
-      expect(packets.at(-1)?.[10]).toBe(77);
+      // The close left the level alone, and a value set now still reaches the wire.
+      level = -1;
+      await expect.poll(() => level, wait()).toBe(77);
+      expect(await send(ADDRESS, { SetChannel: { channel: { universe: 1, address: 1 }, value: 78 } })).toBe("Accepted");
+      await expect.poll(() => level, wait()).toBe(78);
       expect(await health()).toBe(200);
     } finally {
       await kill(shell.process);
