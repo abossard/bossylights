@@ -56,11 +56,16 @@ const playwrightCases = [
 ];
 for (const [name, json, found] of playwrightCases) {
   test(`playwright tests: ${name}`, () => {
-    assert.deepEqual(playwrightTests(json, "e2e", "playwright.config.ts"), found.map((t) => ({ file: "e2e/live-press.spec.ts", level: "app", ...t })));
+    assert.deepEqual(playwrightTests(json, "e2e", "playwright.config.ts", "app"), found.map((t) => ({ file: "e2e/live-press.spec.ts", level: "app", ...t })));
+  });
+}
+for (const level of ["app", "catalog"]) {
+  test(`playwright tests: the level ${level}`, () => {
+    assert.deepEqual(playwrightTests({ suites: [{ specs: [spec("Blackout", ["f-panic"])] }] }, "e2e", "a.config.ts", level).map((found) => found.level), [level]);
   });
 }
 test("playwright tests: a list with errors is refused", () => {
-  assert.throws(() => playwrightTests({ suites: [], errors: [{ message: "Error: No tests found" }] }, "e2e", "playwright.shell.config.ts"), /playwright\.shell\.config\.ts: Error: No tests found/);
+  assert.throws(() => playwrightTests({ suites: [], errors: [{ message: "Error: No tests found" }] }, "e2e", "playwright.shell.config.ts", "app"), /playwright\.shell\.config\.ts: Error: No tests found/);
 });
 
 const LIST = [{ id: "f-panic", text: "Blackout" }, { id: "f-ddp", text: "DDP pixel output" }];
@@ -73,6 +78,8 @@ const problemCases = [
   ["a row that is not in the list", [from([t("one", ["f-nothing"])])], ["a.rs: one names f-nothing, which is no row of docs/plan/requirements.md"]],
   ["one row of two is not in the list", [from([t("one", ["f-panic", "f-x"])])], ["a.rs: one names f-x, which is no row of docs/plan/requirements.md"]],
   ["one source with no test beside one with tests", [from([t("one", ["f-panic"])]), from([], "playwright.shell.config.ts")], ["playwright.shell.config.ts: no test found"]],
+  ["the catalog config with no test", [from([t("one", ["f-panic"])]), from([], "ui/src/catalog/playwright.config.ts")], ["ui/src/catalog/playwright.config.ts: no test found"]],
+  ["a catalog test with no row", [from([t("one", [], "catalog")], "ui/src/catalog/playwright.config.ts")], ["a.rs: one names no row of docs/plan/requirements.md"]],
   ["no source", [], []],
 ];
 for (const [name, sources, found] of problemCases) {
@@ -81,25 +88,41 @@ for (const [name, sources, found] of problemCases) {
 
 // [case, tests, the lines of the table after its head]
 const tableCases = [
-  ["no test: both levels grey", [], ["| f-panic | Blackout | no test | no test | never |", "| f-ddp | DDP pixel output | no test | no test | never |"]],
+  ["no test: each level grey", [], ["| f-panic | Blackout | no test | no test | no test | never |", "| f-ddp | DDP pixel output | no test | no test | no test | never |"]],
   [
     "an engine test and two app tests",
     [t("on_the_wire", ["f-panic"]), t("tap", ["f-panic"], "app"), t("hold", ["f-panic"], "app")],
-    ["| f-panic | Blackout | 1 test, bytes not proven: on_the_wire | 2 tests, bytes not proven: tap; hold | never |", "| f-ddp | DDP pixel output | no test | no test | never |"],
+    ["| f-panic | Blackout | 1 test, bytes not proven: on_the_wire | 2 tests, bytes not proven: tap; hold | no test | never |", "| f-ddp | DDP pixel output | no test | no test | no test | never |"],
   ],
-  ["a test with two rows is in both", [t("both", ["f-panic", "f-ddp"])], ["| f-panic | Blackout | 1 test, bytes not proven: both | no test | never |", "| f-ddp | DDP pixel output | 1 test, bytes not proven: both | no test | never |"]],
-  ["a bar in a name does not break the table", [t("a | b", ["f-ddp"])], ["| f-panic | Blackout | no test | no test | never |", "| f-ddp | DDP pixel output | 1 test, bytes not proven: a \\| b | no test | never |"]],
+  ["a test with two rows is in both", [t("both", ["f-panic", "f-ddp"])], ["| f-panic | Blackout | 1 test, bytes not proven: both | no test | no test | never |", "| f-ddp | DDP pixel output | 1 test, bytes not proven: both | no test | no test | never |"]],
+  ["a bar in a name does not break the table", [t("a | b", ["f-ddp"])], ["| f-panic | Blackout | no test | no test | no test | never |", "| f-ddp | DDP pixel output | 1 test, bytes not proven: a \\| b | no test | no test | never |"]],
+  ["one catalog test: a count, no name", [t("the pad alone", ["f-ddp"], "catalog")], ["| f-panic | Blackout | no test | no test | no test | never |", "| f-ddp | DDP pixel output | no test | no test | 1 test, not proven | never |"]],
+  [
+    "three catalog tests: a count, no name",
+    [t("off: pad", ["f-ddp"], "catalog"), t("off: fader", ["f-ddp"], "catalog"), t("off: Blackout", ["f-ddp"], "catalog")],
+    ["| f-panic | Blackout | no test | no test | no test | never |", "| f-ddp | DDP pixel output | no test | no test | 3 tests, not proven | never |"],
+  ],
+  [
+    "an engine test and a catalog test: each in its column",
+    [t("on_the_wire", ["f-panic"]), t("the control alone", ["f-panic"], "catalog")],
+    ["| f-panic | Blackout | 1 test, bytes not proven: on_the_wire | no test | 1 test, not proven | never |", "| f-ddp | DDP pixel output | no test | no test | no test | never |"],
+  ],
 ];
 for (const [name, tests, lines] of tableCases) {
   test(`table: ${name}`, () => assert.deepEqual(table(LIST, tests).split("\n").slice(4), lines));
 }
+test("table: the head has a column for each level and for the real light", () => {
+  assert.equal(table(LIST, []).split("\n")[2], "| Row | What the owner gets | Engine: a command to bytes | App: a press in the window | Controls: a control alone, no engine | Real light: the owner tried it |");
+});
 test("table: the real light is never tried in each row", () => {
   assert.ok(table(LIST, [t("one", ["f-panic"])]).split("\n").slice(4).every((line) => line.endsWith("| never |")));
 });
 // [case, tests, the first line]
 const countCases = [
-  ["one row with an engine test", [t("one", ["f-panic"])], "2 rows: 1 with a test, 1 with no test."],
-  ["a row with only an app test counts", [t("one", ["f-panic"]), t("tap", ["f-ddp"], "app")], "2 rows: 2 with a test, 0 with no test."],
+  ["one row with an engine test", [t("one", ["f-panic"])], "2 rows: 1 with an end-to-end test, 0 with only a test of the control, 1 with no test."],
+  ["a row with only an app test is end to end", [t("one", ["f-panic"]), t("tap", ["f-ddp"], "app")], "2 rows: 2 with an end-to-end test, 0 with only a test of the control, 0 with no test."],
+  ["a row with only a catalog test is not end to end", [t("one", ["f-panic"]), t("alone", ["f-ddp"], "catalog")], "2 rows: 1 with an end-to-end test, 1 with only a test of the control, 0 with no test."],
+  ["a row with an app test and a catalog test counts one time", [t("tap", ["f-ddp"], "app"), t("alone", ["f-ddp"], "catalog")], "2 rows: 1 with an end-to-end test, 0 with only a test of the control, 1 with no test."],
 ];
 for (const [name, tests, line] of countCases) {
   test(`table: the first line counts the rows: ${name}`, () => assert.equal(table(LIST, tests).split("\n")[0], line));
