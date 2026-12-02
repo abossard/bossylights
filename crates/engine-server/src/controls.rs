@@ -347,7 +347,7 @@ fn axis<'a>(
     let beyond = slots
         .get(&at)
         .map(|slots| {
-            // ranges never overlap the travel of a mixed axis, and lie in a plain one
+            // no two ranges of a channel overlap: one that starts outside the travel stays outside
             choices(slots, &info.channel.ranges, |range| {
                 !(travel.low..=travel.high).contains(&range.min)
             })
