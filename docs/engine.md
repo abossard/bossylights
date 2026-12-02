@@ -148,7 +148,7 @@ Health pacing per subscriber (`HealthPacing` in `crates/engine-server/src/lib.rs
 | AwaitingSample | same | Since (that picture's engine time) | same |
 | Since | same | same | send health, Sending |
 
-One connection (`talk` in `crates/engine-server/src/lib.rs`). An edit is a command that is prepared off the front or opens a device (`SetOutput`, `RemoveOutput`, `SetAcceptableDelay`, patch, groups, looks). Replies go out in the order of their requests; pictures and health are no replies and never wait.
+One connection (`talk` in `crates/engine-server/src/lib.rs`). An edit is a command that is prepared off the front or opens a device (`SetOutput`, `RemoveOutput`, `SetAcceptableDelay`, patch, groups, looks): its `Command::kind` is `Edit` or `Output`, the one list of which command is which kind (`crates/engine-core/src/lib.rs`). Replies go out in the order of their requests; pictures and health are no replies and never wait.
 
 | Event \ connection | Idle (nothing waiting) | Editing (an edit of this connection is pending) |
 |---|---|---|

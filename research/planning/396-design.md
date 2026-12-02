@@ -2,7 +2,7 @@
 
 Planner, 2026-12-01. The floor for `plans/396.md`, not a script. Lane B. Read with `lanes.md`.
 
-**Status:** waiting for #369 and #368. Slice 2 also waits for #399.
+**Status:** slice 1 landed (c9a6820), slice 2 landed (dc5241b), slice 3 in work (`Command::kind`).
 
 ## The one picture
 
