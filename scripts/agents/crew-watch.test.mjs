@@ -114,6 +114,14 @@ const draftReportCases = [
   ["a draft holds back the mail wake", { drafts: HELD }, { unread: 3 }, DRAFTED, [UNSENT], [REPORTED, {}]],
   ["the person's draft holds back the mail wake", { persons: PERSONS }, { unread: 3 }, DRAFTED, [], [{}, PERSONS]],
   [
+    "the mail names the pane",
+    { drafts: HELD },
+    { name: "dev-codex" },
+    DRAFTED,
+    [{ ...UNSENT, text: 'crew-watch: a draft waits unsent in dev-codex (w1): "go on"' }],
+    [REPORTED, {}],
+  ],
+  [
     "a long draft: 80 characters in the mail",
     { drafts: { w1: { text: "x".repeat(100), seq: 5, reported: false } } },
     {},
