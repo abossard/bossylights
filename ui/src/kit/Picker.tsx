@@ -196,6 +196,7 @@ function List(props: Inner) {
     if (name !== props.picked) props.onPick(name);
   };
   const key = (e: KeyboardEvent) => {
+    if (off()) return;
     const now = at();
     if (now === undefined) {
       if (e.key !== "Enter" && e.key !== " " && e.key !== "ArrowDown" && e.key !== "ArrowUp") return;

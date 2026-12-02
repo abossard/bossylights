@@ -1660,6 +1660,15 @@ test("#432 tabs whose picked one is off: Tab lands on the first open one, the ar
   await expect(page.locator(":focus"), "the off one is passed over").toHaveAccessibleName("Songs");
 });
 
+test("#432 an arrow goes on from the focused option, not from the picked one", async ({ page }) => {
+  await page.goto("/#/kit/Picker");
+  const stage = specimen(page, "tabs, one option off").locator(".c-stage");
+  await stage.getByRole("tab", { name: "In/Out" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator(":focus")).toHaveAccessibleName("Console");
+  await expect(stage.getByRole("tab", { name: "Console" })).toHaveAttribute("aria-selected", "true");
+});
+
 test("#432 tabs that are off keep one stop on the picked one, say why and pick nothing", async ({ page }) => {
   await page.goto("/#/kit/Picker");
   const stage = specimen(page, "tabs, off").locator(".c-stage");
