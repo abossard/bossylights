@@ -1,6 +1,6 @@
 import { createEffect, createSignal, createUniqueId, Show } from "solid-js";
 import { fader, step } from "../controls/machines.ts";
-import { dragged, keyStep, offSays, scaled, wheeled, wheelUp, type Pressable } from "./common.ts";
+import { dragged, keyStep, lineUnder, offSays, scaled, wheeled, wheelUp, type Pressable } from "./common.ts";
 import { capture } from "./dragging.ts";
 import { Status } from "./Status.tsx";
 
@@ -129,7 +129,7 @@ export function Fader(props: FaderProps) {
         </Show>
       </div>
       <span class="k-fader-label">{props.label}</span>
-      <Show when={props.off}>
+      <Show when={lineUnder(props.off)}>
         {(why) => (
           <span class="k-reason" id={reason}>
             {why()}

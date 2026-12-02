@@ -104,7 +104,7 @@ export function Live(props: { control: Control; look: Look; act: (act: Act) => v
   });
   const options = createMemo((): PickOption[] => (PICTURES[c.id] ?? named)(l().options), [], { equals: sameOptions });
   const tabs = createMemo(() => options().map((o, i) => (l().variant === "marked" && i === 1 ? { ...o, marked: true } : o)), [], { equals: sameOptions });
-  const cards = createMemo(() => options().map((o) => ({ ...o, ...offWith(sideOff(o.name)) })), [], { equals: sameOptions });
+  const cards = createMemo(() => options().map((o) => ({ ...o, ...some("off", sideOff(o.name)) })), [], { equals: sameOptions });
   const pictures = createMemo(() => (PICTURES[c.id] ?? gobos)(l().options), [], { equals: sameOptions });
   /** A bar that is placed: a drag and the arrows move it, its readout says where. */
   const placing = () =>

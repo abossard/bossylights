@@ -1,5 +1,5 @@
 import { createEffect, createSignal, createUniqueId, For, Show, type JSX } from "solid-js";
-import { neighbour, nextOpen, offSays, stopOf, type Pressable } from "./common.ts";
+import { lineUnder, neighbour, nextOpen, offSays, stopOf, type Pressable } from "./common.ts";
 
 export interface PickOption {
   name: string;
@@ -84,7 +84,7 @@ function Group(props: Inner) {
   const isOpen = (o: PickOption) => props.open.includes(o.name);
   /** Why an option is off, by the id of its line: the picker's own reason, else the option's. */
   const describedBy = (o: PickOption, at: number) => {
-    if (props.off !== undefined) return `${reason}-off`;
+    if (props.off !== undefined) return typeof props.off === "string" ? `${reason}-off` : props.off.by;
     if (o.off === undefined) return undefined;
     return lineOf(o) === undefined ? `${reason}-in-${at}` : `${reason}-${at}`;
   };
@@ -168,7 +168,7 @@ function Group(props: Inner) {
           </Show>
         )}
       </For>
-      <Show when={props.off}>
+      <Show when={lineUnder(props.off)}>
         {(why) => (
           <span class="k-reason" id={`${reason}-off`}>
             {why()}
@@ -264,7 +264,7 @@ function List(props: Inner) {
           </div>
         </Show>
       </div>
-      <Show when={props.off}>
+      <Show when={lineUnder(props.off)}>
         {(reason) => (
           <span class="k-reason" id={`${id}-off`}>
             {reason()}

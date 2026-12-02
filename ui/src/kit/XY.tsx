@@ -1,5 +1,5 @@
 import { createSignal, createUniqueId, Show } from "solid-js";
-import { keyStep, level, offSays, placeIn, wheelAt, wheelColour, wheelSpot, type Pressable } from "./common.ts";
+import { keyStep, level, lineUnder, offSays, placeIn, wheelAt, wheelColour, wheelSpot, type Pressable } from "./common.ts";
 import { capture } from "./dragging.ts";
 
 /**
@@ -103,7 +103,7 @@ export function XY(props: XYProps) {
         </Show>
         {reads()}
       </span>
-      <Show when={props.off}>
+      <Show when={lineUnder(props.off)}>
         {(why) => (
           <span class="k-reason" id={reason}>
             {why()}

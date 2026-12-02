@@ -1571,7 +1571,7 @@ async function tabInto(page: Page, stage: Locator) {
 }
 const words = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
 
-// [kit page, specimen, why it is off]
+// [kit page, specimen, why it is off]. A specimen "said above" is off for the line above it (#433).
 const offSpecimens = [
   ["Button", "off, with the reason", "Locked while LIVE is on"],
   ["Button", "a play, off with the reason", "Engine not connected"],
@@ -1593,6 +1593,19 @@ const offSpecimens = [
   ["Block", "frame, off", "Locked while LIVE is on"],
   ["Handle", "edge, off", "Engine not connected"],
   ["Handle", "corner, off", "Locked while LIVE is on"],
+  ["Button", "off, said above", "Engine not connected"],
+  ["Button", "a lamp, off, said above", "Engine not connected"],
+  ["Pad", "off, said above", "Engine not connected"],
+  ["Fader", "off, said above", "Engine not connected"],
+  ["XY", "off, said above", "Engine not connected"],
+  ["Picker", "tabs, off, said above", "Engine not connected"],
+  ["Picker", "list, off, said above", "Engine not connected"],
+  ["Field", "search, off, said above", "Engine not connected"],
+  ["Field", "steps, off, said above", "Engine not connected"],
+  ["Item", "off, said above", "Engine not connected"],
+  ["Block", "bar, off, said above", "Engine not connected"],
+  ["Block", "frame, off, said above", "Engine not connected"],
+  ["Handle", "edge, off, said above", "Engine not connected"],
 ] as const;
 // Every way to act on a control. An off one does nothing on any of them.
 // The pointer goes first: a key can scroll the page under it.
@@ -1606,6 +1619,9 @@ for (const [part, says, why] of offSpecimens) {
     await expect(control).toHaveAttribute("aria-disabled", "true");
     await expect(control).toHaveAccessibleDescription(why);
     await expect(control).not.toHaveAccessibleName(words(why));
+    // Said once: under the control, or only in the line above it, with no line under the control (#433).
+    expect((await stage.innerText()).split(why).length - 1, "said once").toBe(1);
+    if (says.endsWith("said above")) await expect(stage.locator(".k-reason, .k-pad-runs")).toHaveCount(0);
     // What it shows, and how many gestures reached it (`data-heard`), stays as it is.
     const before = await stage.innerHTML();
     const box = await control.boundingBox();

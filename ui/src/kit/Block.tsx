@@ -1,5 +1,5 @@
 import { createUniqueId, Show } from "solid-js";
-import { offSays, unbroken, type Colour, type Pressable, type Standing } from "./common.ts";
+import { lineUnder, offSays, unbroken, type Colour, type Pressable, type Standing } from "./common.ts";
 import { dragHandlers } from "./dragging.ts";
 
 const ARROWS: Record<string, readonly [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
@@ -80,7 +80,7 @@ export function Block(props: BlockProps) {
           onPointerDown={(e) => off() || drag.onPointerDown(e)}
         >
           <span class="k-block-name">{props.label}</span>
-          <Show when={props.off ?? props.sub}>
+          <Show when={lineUnder(props.off, props.sub)}>
             {(line) => (
               <span class={off() ? "k-reason" : "k-sub"} id={reason}>
                 {line()}
@@ -100,7 +100,7 @@ export function Block(props: BlockProps) {
         onClick={(e) => !off() && (e.detail === 0 || !props.onDrop) && props.onPress?.()}
       >
         <span class="k-label">{unbroken(props.label)}</span>
-        <Show when={props.off ?? props.sub}>
+        <Show when={lineUnder(props.off, props.sub)}>
           {(line) => (
             <span class={off() ? "k-reason" : "k-sub"} id={reason} aria-hidden={off() ? "true" : undefined}>
               {line()}
