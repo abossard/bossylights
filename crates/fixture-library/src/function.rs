@@ -23,11 +23,8 @@ impl Channel {
             };
         }
         let Some(group) = declared.group.as_deref() else {
-            // A channel without a group keeps the name it was read with.
-            if let Function::Other(name) = &self.function {
-                return Function::Other(name.clone());
-            }
-            return Function::Other(String::new());
+            // A channel without a group keeps its name.
+            return Function::Other(self.name.clone());
         };
         match group {
             "Intensity" => crate::group::intensity(self),

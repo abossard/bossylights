@@ -1,16 +1,18 @@
-# The show file, version 9
+# The show file, version 10
 
-Today the engine reads and writes version 8 (#416): the version 7 layout, with `rules` holding no `manual_end` (a stopped Manual play leaves nothing, an ended grab stays until released). Version 7 added each channel's `declared` so a reopened show lowers like the saved one (#250). This page designs the next number, version 9 (#253). Older numbers are `LeftAlone`.
+Today the engine reads and writes version 9 (#393): the version 8 layout (#416, `rules` holding no `manual_end`: a stopped Manual play leaves nothing, an ended grab stays until released), with no saved `function` on a channel. Version 7 added each channel's `declared` so a reopened show lowers like the saved one (#250). This page designs the next number, version 10 (#253). Older numbers are `LeftAlone`.
 
 Version 7 also pins named beam sections on newly patched modes that declare them through matching dimmer and shutter names (#392). A saved layout keeps its memberships and light numbers. It must agree in full with the beams the mode's declared roles give today; else the file is not read. Older v7 engines report a file containing the new field as broken before opening its patch.
 
-Version 7 stores the direction of a variable random strobe as `RandomGoes` (#394); `Random` has no stated direction. Earlier v7 readers report `RandomGoes` as broken and leave that file untouched. A reopened channel's writer and brightness ownership come from its declarations, never from its saved `function`.
+Version 7 stores the direction of a variable random strobe as `RandomGoes` (#394); `Random` has no stated direction. Earlier v7 readers report `RandomGoes` as broken and leave that file untouched. A reopened channel's writer and brightness ownership come from its declarations.
+
+Version 9 drops each channel's `function` (#393). It was a copy of the role, set once when the definition was read; the role now comes from `declared` alone, so no saved copy can disagree with it. A version 9 file whose channel has `function` is broken.
 
 Issue #199 (fourth revision), parent #198. Built by #253 (T7). Every field traces to [channel-model.md](channel-model.md), section "Show file v7". The file is written by hand or by the app (D14): our own format, not QLC+.
 
 ```mermaid
 flowchart LR
-  F[("show file v9<br/>text JSON")] --> R["read<br/>strict, 64 MiB cap"] --> C["check<br/>same checks as a new edit"] --> D["derive<br/>channel config, pairs,<br/>compounds, followers, plans"] --> S["swap in once"]
+  F[("show file v10<br/>text JSON")] --> R["read<br/>strict, 64 MiB cap"] --> C["check<br/>same checks as a new edit"] --> D["derive<br/>channel config, pairs,<br/>compounds, followers, plans"] --> S["swap in once"]
   D -. "never stored" .-> F
 ```
 
@@ -18,7 +20,7 @@ flowchart LR
 
 | Key | Holds | Left out means | From |
 |---|---|---|---|
-| `show` | the number `9` | not read (`LeftAlone`) | Show file v7 |
+| `show` | the number `10` | not read (`LeftAlone`) | Show file v7 |
 | `outputs` | kind, rate, route spans | no outputs | Adapters |
 | `modes` | each pinned mode once, by key | no modes | Show file v7 |
 | `fixtures` | id, name, mode or strip, position | no fixtures | the channel API (#253) `Patch`, `PatchStrip` |
@@ -35,7 +37,7 @@ flowchart LR
 
 ## The example show
 
-The test of #199 opens this block with the version 9 reader and checks the bytes it names.
+The test of #199 opens this block with the version 10 reader and checks the bytes it names.
 
 ```json
 {
@@ -50,10 +52,10 @@ The test of #199 opens this block with the version 9 reader and checks the bytes
     "Stairville / Hz-200 DMX / Default": {
       "maker": "Stairville", "model": "Hz-200 DMX",
       "mode": { "name": "Default", "pixels": [], "layout": null, "degrees": null, "channels": [
-        { "name": "Haze", "function": "Dimmer", "byte": "Coarse", "default": null, "direction": null,
+        { "name": "Haze", "byte": "Coarse", "default": null, "direction": null,
           "declared": { "preset": null, "group": "Intensity", "colour": null, "smoke": true },
           "ranges": [ { "min": 0, "max": 255, "label": "Amount of haze 0-100 %", "does": null } ] },
-        { "name": "Fan Speed", "function": "Speed", "byte": "Coarse", "default": null, "direction": null,
+        { "name": "Fan Speed", "byte": "Coarse", "default": null, "direction": null,
           "declared": { "preset": null, "group": "Speed", "colour": null, "smoke": true },
           "ranges": [ { "min": 0, "max": 255, "label": "Fan speed 0-100 %", "does": null } ] }
       ] }
@@ -61,16 +63,16 @@ The test of #199 opens this block with the version 9 reader and checks the bytes
     "Cameo / Thunderwash 600 UV / 4 Channel": {
       "maker": "Cameo", "model": "Thunderwash 600 UV",
       "mode": { "name": "4 Channel", "pixels": [], "layout": null, "degrees": null, "channels": [
-        { "name": "Dimmer", "function": "Dimmer", "byte": "Coarse", "default": null, "direction": null,
+        { "name": "Dimmer", "byte": "Coarse", "default": null, "direction": null,
           "declared": { "preset": "IntensityMasterDimmer", "group": null, "colour": null, "smoke": false },
           "ranges": [] },
-        { "name": "Strobe", "function": "Strobe", "byte": "Coarse", "default": null, "direction": "Up",
+        { "name": "Strobe", "byte": "Coarse", "default": null, "direction": "Up",
           "declared": { "preset": "ShutterStrobeSlowFast", "group": null, "colour": null, "smoke": false },
           "ranges": [] },
-        { "name": "Duration", "function": "Speed", "byte": "Coarse", "default": null, "direction": null,
+        { "name": "Duration", "byte": "Coarse", "default": null, "direction": null,
           "declared": { "preset": null, "group": "Speed", "colour": null, "smoke": false },
           "ranges": [ { "min": 0, "max": 255, "label": "Flash duration (1ms to 510ms)", "does": null } ] },
-        { "name": "Sound", "function": "Effect", "byte": "Coarse", "default": null, "direction": null,
+        { "name": "Sound", "byte": "Coarse", "default": null, "direction": null,
           "declared": { "preset": null, "group": "Effect", "colour": null, "smoke": false },
           "ranges": [ { "min": 0, "max": 5, "label": "Sound control OFF (Mic Sensitivity)", "does": null },
                       { "min": 6, "max": 255, "label": "Sound control ON Low -> High (Mic Sensitivity)", "does": null } ] }
@@ -164,7 +166,7 @@ The test of #199 opens this block with the version 9 reader and checks the bytes
 |---|---|
 | key | `"maker / model / mode"`, with ` (2)` when two pinned copies differ |
 | `maker`, `model` | as the library has them |
-| `mode` | the fixture-library `Mode`: `name`, `channels`, `pixels`, `layout`, `degrees`. Each channel with `name`, `function`, `byte`, `default`, `direction`, `ranges` **and `declared`** |
+| `mode` | the fixture-library `Mode`: `name`, `channels`, `pixels`, `layout`, `degrees`. Each channel with `name`, `byte`, `default`, `direction`, `ranges` **and `declared`** |
 
 - Pinned: a show opens without the library and lowers the same way every time.
 - `declared` is stored since version 7 (#250): the lowering reads only it for a channel's role and fine partner (#249). Without it every channel would be `Other` and no pair would form.

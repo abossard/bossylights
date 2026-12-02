@@ -163,6 +163,7 @@ fn settings(args: &[String]) -> Result<Settings, String> {
                 settings.listen = value
                     .parse()
                     .map_err(|_| format!("not an address: {value}"))?;
+                engine_server::local_only(settings.listen)?;
             }
             "--universes" => {
                 settings.universes = value
@@ -182,3 +183,46 @@ fn settings(args: &[String]) -> Result<Settings, String> {
 #[cfg(test)]
 #[path = "../tests/process/tick_failure.rs"]
 mod tick_failure;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn where_the_engine_listens() {
+        // (--listen, where it listens or why not). The port lock and bind come after.
+        let cases = [
+            (None, Ok("127.0.0.1:7744")),
+            (Some("127.0.0.1:7798"), Ok("127.0.0.1:7798")),
+            (Some("127.0.0.1:0"), Ok("127.0.0.1:0")),
+            (
+                Some("[::1]:7744"),
+                Err("the engine listens on 127.0.0.1 only, not on ::1"),
+            ),
+            (
+                Some("0.0.0.0:7744"),
+                Err("the engine listens on 127.0.0.1 only, not on 0.0.0.0"),
+            ),
+            (
+                Some("127.0.0.2:7744"),
+                Err("the engine listens on 127.0.0.1 only, not on 127.0.0.2"),
+            ),
+            (
+                Some("localhost:7744"),
+                Err("not an address: localhost:7744"),
+            ),
+            (Some("127.0.0.1"), Err("not an address: 127.0.0.1")),
+        ];
+        for (listen, expected) in cases {
+            let args: Vec<String> = listen
+                .map(|listen| vec!["--listen".to_owned(), listen.to_owned()])
+                .unwrap_or_default();
+            let listens = settings(&args).map(|settings| settings.listen.to_string());
+            assert_eq!(
+                listens,
+                expected.map(str::to_owned).map_err(str::to_owned),
+                "{listen:?}"
+            );
+        }
+    }
+}

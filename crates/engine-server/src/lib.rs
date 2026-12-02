@@ -14,9 +14,9 @@
 //! | `GET /version` | the API version, as text: a client checks it before it talks |
 //! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures` in, JSON replies out |
 //!
+//! The engine listens on `127.0.0.1` only: no other machine reaches it.
 //! The plain routes allow any origin, so a web page can read them: they change nothing.
-//! The WebSocket commands the lights, so only the pages in `ORIGINS` and in the
-//! comma-separated `BOSSYLIGHTS_ORIGINS` (one more page per test run) may open it, and
+//! The WebSocket commands the lights, so only the pages in `ORIGINS` may open it, and
 //! clients that are no web page (they send no `Origin`). Any other page gets 403.
 
 #![forbid(unsafe_code)]
@@ -32,7 +32,7 @@ use axum::extract::State;
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, ORIGIN};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use engine::{
@@ -43,6 +43,8 @@ use engine_core::{HeldLight, ShowFile, Text};
 use library::Shelf;
 use std::collections::VecDeque;
 use std::io;
+use std::net::{Ipv4Addr, SocketAddr};
+use std::num::NonZeroU16;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
@@ -52,7 +54,20 @@ use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
 use tokio::time::MissedTickBehavior;
 use wire::{API_VERSION, Library, OutputRow, Reply, Request, SaveFailure};
 
-/// Serves the API on `listener` until Stop or a failed tick. Failure closes connections
+/// Whether the engine may listen on `address`: `127.0.0.1` only, any port. A calculation.
+pub fn local_only(address: SocketAddr) -> Result<(), String> {
+    if address.ip() == Ipv4Addr::LOCALHOST {
+        Ok(())
+    } else {
+        Err(format!(
+            "the engine listens on 127.0.0.1 only, not on {}",
+            address.ip()
+        ))
+    }
+}
+
+/// Serves the API on `listener` until Stop or a failed tick. A listener on any address but
+/// `127.0.0.1` is refused before anything starts ([`local_only`]). Failure closes connections
 /// and returns [`engine::TickFailed`]. A clean Stop saves the last change and returns the engine: the caller reports and
 /// drops it. The fixture library is read from `fixtures` while the engine runs. The patch
 /// and the groups are opened from the show file `show` and saved to it after every change.
@@ -63,6 +78,8 @@ pub async fn serve(
     fixtures: Option<PathBuf>,
     show: Option<PathBuf>,
 ) -> io::Result<Engine> {
+    local_only(listener.local_addr()?)
+        .map_err(|problem| io::Error::new(io::ErrorKind::InvalidInput, problem))?;
     let (life, mut stopped) = watch::channel(ServerLife::Running);
     let (save_last, keeper_stop) = watch::channel(false);
     let shelf = library::start(fixtures);
@@ -121,9 +138,7 @@ pub async fn serve(
         connections: watch::channel(()).0,
         pictures,
         shelf,
-        origins: std::env::var("BOSSYLIGHTS_ORIGINS")
-            .map(|list| list.split(',').map(str::to_owned).collect())
-            .unwrap_or_default(),
+        test_page: test_page(),
     });
     let keeper = tokio::spawn(keeper);
     let (finish_reader, finished) = oneshot::channel();
@@ -183,8 +198,8 @@ enum ServerLife {
 }
 
 struct Api {
-    /// Pages allowed besides `ORIGINS`, from the environment at start.
-    origins: Vec<String>,
+    /// The port of the end-to-end tests' page, allowed besides `ORIGINS` (debug builds).
+    test_page: Option<NonZeroU16>,
     /// The engine front; connections take turns. Nobody holds it while a device opens.
     /// The tick thread never sees this lock.
     sender: Mutex<Publisher>,
@@ -398,12 +413,55 @@ async fn read(
 
 /// The web pages that may open the API, and why. A browser always sends the page's
 /// origin; the shell, tests and scripts send none.
-/// The end-to-end tests add their page by `BOSSYLIGHTS_ORIGINS` (`e2e/ports.ts`).
+/// A debug build also lets the end-to-end tests' page in ([`test_page`]).
 const ORIGINS: [&str; 3] = [
     "tauri://localhost",      // the app window on macOS and Linux
     "http://tauri.localhost", // the app window on Windows
     "http://127.0.0.1:5174",  // the UI in a browser, `npm run ui`
 ];
+
+/// The end-to-end tests' page: `http://127.0.0.1:<port>`, the port in
+/// `BOSSYLIGHTS_TEST_PAGE_PORT` (`e2e/ports.ts`). A debug build only: a release build never
+/// reads it, and lets only `ORIGINS` in.
+fn test_page() -> Option<NonZeroU16> {
+    #[cfg(debug_assertions)]
+    return std::env::var("BOSSYLIGHTS_TEST_PAGE_PORT")
+        .ok()
+        .and_then(|port| page_port(&port));
+    #[cfg(not(debug_assertions))]
+    None
+}
+
+/// A port given as text: decimal digits only, 1 to 65535. A calculation.
+#[cfg_attr(
+    all(not(debug_assertions), not(test)),
+    expect(dead_code, reason = "only a debug build reads the test page's port")
+)]
+fn page_port(text: &str) -> Option<NonZeroU16> {
+    if text.bytes().all(|byte| byte.is_ascii_digit()) {
+        text.parse().ok()
+    } else {
+        None
+    }
+}
+
+/// Whether a request with these `Origin` headers may open the API: none (no web page), or
+/// exactly one of `ORIGINS` or the test page. A calculation.
+fn admitted<'a>(
+    origins: impl IntoIterator<Item = &'a HeaderValue>,
+    test_page: Option<NonZeroU16>,
+) -> bool {
+    let mut origins = origins.into_iter();
+    match (origins.next(), origins.next()) {
+        (None, _) => true,
+        (Some(origin), None) => {
+            ORIGINS.iter().any(|allowed| origin == allowed)
+                || test_page
+                    .is_some_and(|port| origin == format!("http://127.0.0.1:{port}").as_str())
+        }
+        (Some(_), Some(_)) => false,
+    }
+}
 
 async fn health_status(State(api): State<Arc<Api>>) -> Response {
     let (code, message) = if api.running() {
@@ -426,21 +484,14 @@ async fn connect(
         Ok(socket) => socket,
         Err(error) => return error.into_response(),
     };
-    match headers.get(ORIGIN) {
-        Some(origin)
-            if !ORIGINS.iter().any(|allowed| origin == allowed)
-                && !api.origins.iter().any(|allowed| origin == allowed.as_str()) =>
-        {
-            StatusCode::FORBIDDEN.into_response()
-        }
-        _ => {
-            let connection = api.connections.subscribe();
-            socket.on_upgrade(move |socket| async move {
-                talk(socket, api).await;
-                drop(connection);
-            })
-        }
+    if !admitted(headers.get_all(ORIGIN), api.test_page) {
+        return StatusCode::FORBIDDEN.into_response();
     }
+    let connection = api.connections.subscribe();
+    socket.on_upgrade(move |socket| async move {
+        talk(socket, api).await;
+        drop(connection);
+    })
 }
 
 /// How many requests of one connection may wait for their replies. Past it the
@@ -1381,6 +1432,75 @@ fn json(reply: &Reply) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_engine_listens_on_127_0_0_1_only() {
+        // (listen address, allowed)
+        let cases = [
+            ("127.0.0.1:7744", true),
+            ("127.0.0.1:0", true),
+            ("127.0.0.1:65535", true),
+            ("127.0.0.2:7744", false),
+            ("0.0.0.0:7744", false),
+            ("192.0.2.1:7744", false),
+            ("[::1]:7744", false),
+            ("[::]:7744", false),
+            ("[::ffff:127.0.0.1]:7744", false),
+        ];
+        for (address, allowed) in cases {
+            let address: SocketAddr = address.parse().unwrap();
+            assert_eq!(local_only(address).is_ok(), allowed, "{address}");
+        }
+    }
+
+    #[test]
+    fn which_pages_may_open_the_api() {
+        let test_page = NonZeroU16::new(5299);
+        // (Origin headers, the test page's port, admitted)
+        let cases: [(&[&str], _, _); 15] = [
+            (&[], None, true), // the shell, tests, scripts
+            (&["tauri://localhost"], None, true),
+            (&["http://tauri.localhost"], None, true),
+            (&["http://127.0.0.1:5174"], None, true),
+            (&["http://127.0.0.1:5299"], test_page, true),
+            (&["http://127.0.0.1:5299"], None, false),
+            (&["http://127.0.0.1:5300"], test_page, false),
+            (&["http://localhost:5299"], test_page, false),
+            (&["http://127.0.0.1:52990"], test_page, false),
+            (&["https://evil.example"], test_page, false),
+            (&["null"], None, false), // a sandboxed page or a file
+            (&["tauri://localhost.evil.example"], None, false),
+            (&["tauri://localhost", "https://evil.example"], None, false),
+            (&["tauri://localhost", "tauri://localhost"], None, false),
+            (&["tauri://localhost, https://evil.example"], None, false),
+        ];
+        for (origins, port, expected) in cases {
+            let headers: Vec<_> = origins
+                .iter()
+                .map(|o| HeaderValue::from_static(o))
+                .collect();
+            assert_eq!(admitted(&headers, port), expected, "{origins:?} {port:?}");
+        }
+    }
+
+    #[test]
+    fn the_test_pages_port_is_a_number_of_1_to_65535() {
+        // (text, port)
+        let cases = [
+            ("5299", NonZeroU16::new(5299)),
+            ("65535", NonZeroU16::new(65535)),
+            ("0", None),
+            ("65536", None),
+            ("", None),
+            ("+5299", None),
+            (" 5299", None),
+            ("5299,5300", None),
+            ("http://127.0.0.1:5299", None),
+        ];
+        for (text, port) in cases {
+            assert_eq!(page_port(text), port, "{text:?}");
+        }
+    }
     use engine::{ChannelNumbers, Light, Rgb, Target, Text, Universes};
     use engine_core::Step;
     use serde_json::Value;
@@ -1801,7 +1921,7 @@ mod tests {
         let (patch, changes) = watch::channel(saved.clone());
         let (saves, _keeper) = show::keep(None, saved, changes, state, watch::channel(false).1);
         let api = Api {
-            origins: Vec::new(),
+            test_page: None,
             sender: Mutex::new(Publisher {
                 through: Arc::clone(&first.through),
                 grabs: sender.grabs_revision(),

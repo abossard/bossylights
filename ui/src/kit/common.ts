@@ -76,6 +76,8 @@ export interface Pressable {
 
 /** `{ off }` when there is a reason, nothing when there is none: an optional prop is left out, never undefined. */
 export const offWith = (reason: string | undefined): { off?: string } => (reason === undefined ? {} : { off: reason });
+/** The reasons a control is off, as it says them under itself: the given ones that are not empty, each once, in order. */
+export const saidOnce = (reasons: readonly (string | undefined)[]): string[] => [...new Set(reasons.filter((r): r is string => r !== undefined && r !== ""))];
 
 /** "Chase L-R" must not break at its hyphen. */
 export const unbroken = (text: string) => text.replace(/-/g, "‑");
@@ -113,6 +115,38 @@ export function wheelSpot(around: number, out: number): { left: number; top: num
 
 /** The colour of a place on the colour wheel: the hue around, white in the middle, full at the rim. */
 export const wheelColour = (around: number, out: number): string => `hsl(${Math.round(around * 3.6)} 100% ${Math.round(100 - out / 2)}%)`;
+
+/**
+ * Where a drag puts a fader: the value it had when the finger went down, moved by the distance (#435).
+ * `dy`: px moved, down is +. `travel`: how far the thumb can go, so it stays under the finger.
+ */
+export const dragged = (start: number, dy: number, travel: number, most: number): number => (travel > 0 ? scaled(start - (dy * most) / travel, most) : start);
+
+/** The px a fader is scrolled for one step: a mouse notch. */
+export const WHEEL_STEP = 100;
+
+/**
+ * How far a wheel event moves towards "more", in px. A line is a third of a notch, a page a notch.
+ * `inverted`: natural scrolling (WebKit tells it). Then the thumb still follows the fingers.
+ */
+export function wheelUp(deltaY: number, deltaMode: number, inverted: boolean): number {
+  const px = deltaMode === 1 ? (deltaY * WHEEL_STEP) / 3 : deltaMode === 2 ? deltaY * WHEEL_STEP : deltaY;
+  return inverted ? px : 0 - px;
+}
+
+/** A wheel that rested this long starts again: its first event is one step, however small (a slow notch on macOS is a few px). */
+export const WHEEL_PAUSE_MS = 200;
+
+/**
+ * Wheel px add up: one step per notch. A change of direction drops what was left over.
+ * `pausedMs`: the time since the last wheel event. After a pause the first event is one step on its own.
+ */
+export function wheeled(rest: number, up: number, pausedMs: number): { steps: number; rest: number } {
+  if (pausedMs >= WHEEL_PAUSE_MS) return { steps: Math.sign(up) || 0, rest: 0 };
+  const sum = (Math.sign(rest) === -Math.sign(up) ? 0 : rest) + up;
+  const steps = Math.trunc(sum / WHEEL_STEP) || 0;
+  return { steps, rest: sum - steps * WHEEL_STEP };
+}
 
 /** What an arrow key does to a value: 1 a press, 10 with Shift or a page key, the ends with Home and End. */
 export function keyStep(key: string, shift: boolean): number | "start" | "end" | undefined {

@@ -161,7 +161,7 @@ export function Live(props: { control: Control; look: Look; act: (act: Act) => v
       );
     case "Fader.percent":
     case "Fader.byte":
-      return <Fader label={l().label} most={c.kit === "Fader.byte" ? 255 : 100} value={l().value} {...off()} onChange={(value) => props.act({ is: "set", value, value2: l().value2 })} />;
+      return <Fader label={l().label} most={c.kit === "Fader.byte" ? 255 : 100} value={l().value} held={l().variant === "held"} {...off()} onChange={(value) => props.act({ is: "set", value, value2: l().value2 })} />;
     case "XY.position":
     case "XY.colour":
       return <XY kind={c.kit === "XY.colour" ? "colour" : "position"} label={l().label} across={l().value} up={l().value2} held={l().on} {...off()} onChange={(value, value2) => props.act({ is: "set", value, value2 })} />;

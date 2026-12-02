@@ -120,10 +120,10 @@ Version 15. `GET /version` returns the API version. `GET /health` returns `ok` w
 | a client that is no web page (sends no `Origin`) | the shell, tests, scripts |
 | the app window (`tauri://localhost`, `http://tauri.localhost`) | the desk itself |
 | the UI in a browser (`http://127.0.0.1:5174`) | development |
-| the page of an end-to-end run, named in `BOSSYLIGHTS_ORIGINS` (`e2e/ports.ts`) | the tests, one page per run |
-| any other web page | refused with 403: a page must not stop or steer the lights. `/health` and `/version` stay open, they change nothing |
+| the page of an end-to-end run, `http://127.0.0.1:<port>`, the port in `BOSSYLIGHTS_TEST_PAGE_PORT` (`e2e/ports.ts`) | the tests, one page per run. A debug build only: a release engine never reads it |
+| any other web page, or more than one `Origin` | refused with 403 before the WebSocket opens: a page must not stop or steer the lights. `/health` and `/version` stay open, they change nothing |
 
-The list is `ORIGINS` in `crates/engine-server/src/lib.rs`. No pairing or token yet: that comes with a remote on a tablet or phone.
+The engine listens on `127.0.0.1` only (owner decision on #368): `--listen` with any other address, `::1` and `0.0.0.0` too, ends the process with the usage line and exit 2, before it takes the port. Other programs on the same computer may connect, with no key. The list is `ORIGINS` in `crates/engine-server/src/lib.rs`.
 
 | Request or delivery | Engine answers |
 |---|---|
@@ -350,7 +350,9 @@ flowchart LR
 | | |
 |---|---|
 | Start | `npm run engine -- --fixtures <folder>`: every `.qxf` under the folder, read on a thread of its own while the engine runs |
-| Where definitions come from | [QLC+](https://github.com/mcallegari/qlcplus), `resources/fixtures/`, Apache-2.0. Not shipped with the app yet: point `--fixtures` at a QLC+ checkout |
+| Where definitions come from | [QLC+](https://github.com/mcallegari/qlcplus), `resources/fixtures/`, Apache-2.0. The app ships them: `fixtures/qlcplus/` (1,782 files at the pin in its README), a resource of the desktop app |
+| Desktop app | the shell starts the engine with `--universes 16` and `--fixtures <resources>/fixtures`. No such folder (a broken install): no `--fixtures`, `library` is `NoFolder`. The headless engine keeps 4 universes |
+| Port held | something else answers on the engine's port (another API version, or not Bossylights): the shell says so, asks again every second and starts its engine once the port is free, or adopts one of its own version that someone else started. On an address of another machine it starts nothing |
 | State | `library` in `Picture` and `Changed`: `NoFolder`, `Reading`, `Read { read, failed }`, `CannotOpen`. `read` counts files on the shelf; `failed` counts rows of `Failures`: a file, or one refused mode |
 | Requests | `Search { text }`: best matches, each mode with its channel count. `Fixture { maker, model }`: each mode's channels by name and function. `Failures`: each file that could not be read, and each refused mode (`mode "…": why`), its line and why. A mode with a problem inside it is refused and the file's other modes are read (owner decision Q18); a file with no mode left is not read. A broken file never stops the engine |
 
