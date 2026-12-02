@@ -36,8 +36,8 @@ pub use health::{
     OutputHealthState, OutputMeasurement, OutputRow, PressWindow, RecoveredReason,
 };
 pub use library::{
-    Asked, ChannelFunction, Failure, FixtureKind, Library, Match, ModeChannels, ModeSize,
-    NamedChannel, Why,
+    Asked, ChannelFunction, Failure, FixtureKind, LeftOutLayout, Library, Match, ModeChannels,
+    ModeSize, NamedChannel, Why,
 };
 
 use engine_core::{
@@ -48,7 +48,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 14;
+pub const API_VERSION: u16 = 16;
 
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
 /// the request: a misspelled field would otherwise be ignored without a word.
@@ -324,6 +324,7 @@ mod tests {
                 Match::decl(&config),
                 ModeSize::decl(&config),
                 ModeChannels::decl(&config),
+                LeftOutLayout::decl(&config),
                 NamedChannel::decl(&config),
                 Failure::decl(&config),
                 Why::decl(&config),

@@ -357,7 +357,7 @@ fn mode<'a>(
     // A layout must have a place for every head. The mode's own may have spare places,
     // the last ones (Acme Ginamp "126 Channel": 46 heads in 10 x 5). The fixture's must fit
     // exactly: one with spare places is the grid of a mode with more heads (Beam Ball
-    // "15-Ch": 2 heads, the fixture's 5 x 2). 244 modes of the QLC+ library give one
+    // "15-Ch": 2 heads, the fixture's 5 x 2). 240 modes of the QLC+ library give one
     // that does not fit.
     let own = layout_in(node);
     let spare_allowed = own.is_some();

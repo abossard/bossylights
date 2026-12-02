@@ -270,7 +270,13 @@ export type Match = { maker: string, model: string, kind: FixtureKind, modes: Ar
 
 export type ModeSize = { name: string, channels: number, };
 
-export type ModeChannels = { name: string, channels: Array<NamedChannel>, };
+export type ModeChannels = { name: string, channels: Array<NamedChannel>, 
+/**
+ * The grid the definition gives this mode, left out: the mode has no grid (#395).
+ */
+left_out: LeftOutLayout | null, };
+
+export type LeftOutLayout = { width: number, height: number, heads: number, };
 
 export type NamedChannel = { name: string, function: ChannelFunction, };
 
@@ -280,7 +286,7 @@ export type Why = { "CannotRead": { with: number | null, } } | "NotAFile" | { "D
 
 export type Asked = "Maker" | "Model";
 
-export type Problem = "NotText" | { "NotXml": string } | "Declarations" | { "TooLarge": { bytes: number, most: number, } } | { "WrongRoot": string } | { "Missing": string } | { "BadNumber": { what: string, text: string, } } | { "UnknownChannel": string } | { "DuplicateNumber": number } | { "SkippedNumber": number } | { "BackwardsRange": { min: number, max: number, } } | { "HeadPastEnd": { head: number, channel: number, channels: number, } } | { "ActsOnPastEnd": { channel: number, channels: number, } } | "NoMode" | { "NoModeKept": Array<Refused> };
+export type Problem = "NotText" | { "NotXml": string } | "Declarations" | { "TooLarge": { bytes: number, most: number, } } | { "WrongRoot": string } | { "Missing": string } | { "BadNumber": { what: string, text: string, } } | { "UnknownChannel": string } | { "DuplicateNumber": number } | { "SkippedNumber": number } | { "BackwardsRange": { min: number, max: number, } } | { "HeadPastEnd": { head: number, channel: number, channels: number, } } | { "ActsOnPastEnd": { channel: number, channels: number, } } | { "CellsShifted": { by: number, } } | { "LayoutTooSmall": { width: number, height: number, heads: number, } } | "NoMode" | { "NoModeKept": Array<Refused> };
 
 export type Refused = { mode: string, 
 /**
@@ -346,4 +352,4 @@ export type ShowFile = "None" | "Kept" | "NotSaved" | { "LeftAlone": { why: Unop
 
 export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Newer": { version: number, } } | { "Older": { version: number, } } | { "Taken": { fixture: number, } } | { "LookTaken": { look: number, } } | { "Refused": { reason: Refusal, } } | { "TooBig": { most: number, } };
 
-export const API_VERSION = 14;
+export const API_VERSION = 16;
