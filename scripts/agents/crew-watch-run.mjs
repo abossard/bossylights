@@ -34,8 +34,7 @@ function readFacts() {
   return { session, self, lead, planner, reviewers, agents, screens, mail, logs };
 }
 
-// A pane is typed into only if it is still at rest and not in focus now. Never --allow-blocked: tuios refuses a
-// key into a pane on needs_input (agent_blocked), and that is a normal outcome.
+// A pane is typed into only if it is still at rest and not in focus now.
 const stillTypable = (pane) =>
   agentsNow().some((a) => a.window_id === pane && (a.state === "idle" || a.state === "done") && !a.focused);
 const from = self ? ["--from", self] : [];
@@ -43,8 +42,7 @@ const from = self ? ["--from", self] : [];
 function perform(effect) {
   if (effect.kind === "mail") return tuios("send-agent-message", "-s", session, "-w", effect.to, ...from, effect.text);
   if (!stillTypable(effect.pane)) return "skipped: no longer at rest";
-  if (effect.kind === "queue") return tuios("queue", "-s", session, "-w", effect.pane, effect.text);
-  return tuios("send-keys", "-s", session, "-w", effect.pane, "Enter");
+  return tuios("queue", "-s", session, "-w", effect.pane, effect.text);
 }
 
 const stamp = () => new Date().toTimeString().slice(0, 8);

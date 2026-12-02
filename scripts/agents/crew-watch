@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# crew-watch [--dry] [SESSION]: every 2 minutes wakes panes at rest with unread mail, sends prompts typed but not sent,
-# and mails the lead and the planner about silent reviewers, the lead about full contexts (#473).
+# crew-watch [--dry] [SESSION]: every 2 minutes wakes panes at rest with unread mail, and mails the lead about
+# prompts typed but not sent and full contexts, the lead and the planner about silent reviewers (#473).
 # Run it in a pane of its own. SESSION defaults to bossy-crew. The lead and the planner are the panes
 # $CREW_LEAD and $CREW_PLANNER, by default the panes named lead and planner. Reviewers: $CREW_REVIEWERS,
 # names or ids, by default planner,ux-review,ux-review-2. --dry prints what it would do and does nothing.

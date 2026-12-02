@@ -9,10 +9,10 @@ const box = (...inside) => ["⏺ Done.", OLD_PROMPT, RULE, ...inside, RULE, "  �
 // [case, screen, draft] (the real screen of 2 Dec: an old prompt above the box)
 const draftCases = [
   ["empty box", box("❯                                               "), ""],
-  ["one line", box("❯ run the tests   "), "runthetests"],
-  ["two lines", box("❯ first line", "  second line"), "firstlinesecondline"],
+  ["one line", box("❯ run the tests   "), "run the tests"],
+  ["two lines: one space between", box("❯ first line", "  second line"), "first line second line"],
   ["grey suggestion", box("❯ \x1b[2mTry \"fix lint errors\"\x1b[m"), null],
-  ["box cut off at the bottom", [RULE, "❯ half typed"].join("\n"), "halftyped"],
+  ["box cut off at the bottom", [RULE, "❯ half typed"].join("\n"), "half typed"],
   ["no box", "$ ls\nfoo bar", null],
   ["no screen", undefined, null],
   ["old prompt only, no rule above it", OLD_PROMPT, null],
@@ -88,15 +88,18 @@ for (const [name, memory, over, effects, after, screen = box("❯ ")] of wakeCas
 }
 
 const DRAFTED = box("❯ go on");
-const HELD = { w1: { text: "goon", seq: 5 } };
+const HELD = { w1: { text: "goon", seq: 5, reported: false } };
+const REPORTED = { w1: { text: "goon", seq: 5, reported: true } };
 const PERSONS = { w1: "goon" };
-const ENTER = { kind: "enter", pane: "w1" };
+const UNSENT = { kind: "mail", to: "lead", text: 'crew-watch: a draft waits unsent in w1 (w1): "go on"' };
 // [case, memory before, pane, screen, effects, memory.drafts and memory.persons after]
-const enterCases = [
+const draftReportCases = [
   ["draft seen once", {}, {}, DRAFTED, [], [HELD, {}]],
-  ["same draft, second scan", { drafts: HELD }, {}, DRAFTED, [ENTER], [{}, {}]],
-  ["draft changed", { drafts: { w1: { text: "go", seq: 5 } } }, {}, DRAFTED, [], [HELD, {}]],
-  ["a turn finished between", { drafts: { w1: { text: "goon", seq: 4 } } }, {}, DRAFTED, [], [HELD, {}]],
+  ["same draft, second scan: mail the lead", { drafts: HELD }, {}, DRAFTED, [UNSENT], [REPORTED, {}]],
+  ["reported already: no second mail", { drafts: REPORTED }, {}, DRAFTED, [], [REPORTED, {}]],
+  ["reported, a turn finished, same text: no second mail", { drafts: { w1: { text: "goon", seq: 4, reported: true } } }, {}, DRAFTED, [], [REPORTED, {}]],
+  ["draft changed", { drafts: { w1: { text: "go", seq: 5, reported: true } } }, {}, DRAFTED, [], [HELD, {}]],
+  ["a turn finished between", { drafts: { w1: { text: "goon", seq: 4, reported: false } } }, {}, DRAFTED, [], [HELD, {}]],
   ["draft gone", { drafts: HELD }, {}, box("❯ "), [], [{}, {}]],
   ["needs_input", { drafts: HELD }, { state: "needs_input" }, DRAFTED, [], [{}, {}]],
   ["working", { drafts: HELD }, { state: "working" }, DRAFTED, [], [{}, {}]],
@@ -104,22 +107,40 @@ const enterCases = [
   ["seen in focus: the person's", { drafts: HELD }, { focused: true }, DRAFTED, [], [{}, PERSONS]],
   ["seen a scan after the focus: the person's", { focused: { w1: true } }, {}, DRAFTED, [], [{}, PERSONS]],
   ["first scan after a start: the person's", { started: false }, {}, DRAFTED, [], [{}, PERSONS]],
-  ["the person's draft is never sent", { persons: PERSONS, drafts: HELD }, {}, DRAFTED, [], [{}, PERSONS]],
+  ["the person's draft is never reported", { persons: PERSONS, drafts: HELD }, {}, DRAFTED, [], [{}, PERSONS]],
   ["the person's draft, pane busy: still the person's", { persons: PERSONS }, { state: "working" }, DRAFTED, [], [{}, PERSONS]],
   ["the person's draft, box emptied: forgotten", { persons: PERSONS }, {}, box("❯ "), [], [{}, {}]],
   ["the person's draft changed by an agent", { persons: { w1: "go" } }, {}, DRAFTED, [], [HELD, {}]],
-  ["a draft holds back the mail wake", { drafts: HELD }, { unread: 3 }, DRAFTED, [ENTER], [{}, {}]],
+  ["a draft holds back the mail wake", { drafts: HELD }, { unread: 3 }, DRAFTED, [UNSENT], [REPORTED, {}]],
   ["the person's draft holds back the mail wake", { persons: PERSONS }, { unread: 3 }, DRAFTED, [], [{}, PERSONS]],
+  [
+    "a long draft: 80 characters in the mail",
+    { drafts: { w1: { text: "x".repeat(100), seq: 5, reported: false } } },
+    {},
+    box(`❯ ${"x".repeat(100)}`),
+    [{ ...UNSENT, text: `crew-watch: a draft waits unsent in w1 (w1): "${"x".repeat(80)}"` }],
+    [{ w1: { text: "x".repeat(100), seq: 5, reported: true } }, {}],
+  ],
 ];
-for (const [name, memory, over, screen, effects, after] of enterCases) {
-  test(`enter: ${name}`, () => {
+for (const [name, memory, over, screen, effects, after] of draftReportCases) {
+  test(`unsent draft: ${name}`, () => {
     const out = run({ waiting: { w1: true }, ...memory }, facts([agent("w1", over)], { screens: { w1: screen } }));
     assert.deepEqual(out.effects, effects);
     assert.deepEqual([out.memory.drafts, out.memory.persons], after);
   });
 }
 
-// Scans in a row, each [pane, screen]: the person's draft is never sent, whatever comes between.
+test("unsent draft over scans from the start: one mail at the third scan", () => {
+  let memory = emptyMemory();
+  const mails = [box("❯ "), DRAFTED, DRAFTED, DRAFTED].map((screen) => {
+    const out = tick(memory, facts([agent("w1")], { screens: { w1: screen } }), 0);
+    memory = out.memory;
+    return out.effects.length;
+  });
+  assert.deepEqual(mails, [0, 0, 1, 0]);
+});
+
+// Scans in a row, each [pane, screen]: the person's draft is never reported, whatever comes between.
 const scanCases = [
   ["a draft there before the start", [[{}, DRAFTED], [{}, DRAFTED], [{}, DRAFTED]]],
   ["focus, then away", [[{ focused: true }, box("❯ ")], [{}, DRAFTED], [{}, DRAFTED], [{}, DRAFTED]]],

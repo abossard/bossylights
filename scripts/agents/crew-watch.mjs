@@ -17,9 +17,8 @@ const plain = (line) => line.replace(COLOUR, "").trimEnd();
 const short = (id) => id.slice(0, 8);
 const ms = (ns) => ns / 1e6;
 
-// The text typed in Claude Code's prompt box with all white space taken out (only compared: a pane of another
-// width breaks it at other places), "" for an empty box, null when the screen shows no box or a grey suggestion
-// (it starts with a colour code).
+// The text typed in Claude Code's prompt box, white space and line breaks as one space, "" for an empty box,
+// null when the screen shows no box or a grey suggestion (it starts with a colour code).
 export function draftOf(screen) {
   const lines = (screen ?? "").split("\n");
   const rules = lines.flatMap((line, i) => (RULE_LINE.test(plain(line)) ? [i] : []));
@@ -28,7 +27,7 @@ export function draftOf(screen) {
   const end = rules.find((i) => i > top) ?? lines.length;
   const first = lines[top + 1].replace(/^.*?❯ ?/, "");
   if (first.startsWith("\x1b[")) return null;
-  return [first, ...lines.slice(top + 2, end)].map(plain).join("").replace(/\s+/g, "");
+  return [first, ...lines.slice(top + 2, end)].map(plain).join(" ").replace(/\s+/g, " ").trim();
 }
 
 // Requests to the reviewer panes (names or ids) that name a ticket and ask (verify, review, verdict, plan #N):
@@ -84,7 +83,7 @@ const wakeLine = (session, agent) =>
   `Read them: tuios read-agent-messages -s ${session} -w ${short(agent.window_id)} --unread`;
 
 // One pass. facts: { session, self, lead, planner, reviewers, agents, screens, mail, logs }.
-// Effects: { kind: "queue", pane, text } | { kind: "enter", pane } | { kind: "mail", to, text }.
+// Effects: { kind: "queue", pane, text } | { kind: "mail", to, text }. The watch never sends a draft.
 export function tick(memory, facts, now) {
   const { session, self, lead, planner, screens } = facts;
   const agents = facts.agents.filter((a) => a.window_id !== self);
@@ -101,21 +100,26 @@ export function tick(memory, facts, now) {
     const typable = atRest && !a.focused;
     if (a.unread > 0) woken[id] = memory.woken[id] ?? 0;
     const draft = atRest && a.harness_id === "claude-code" ? draftOf(screens[id]) : null;
+    // Drafts are compared with no white space: a pane of another width breaks the text at other places.
+    const key = draft === null ? null : draft.replace(/ /g, "");
     // A focus is kept until the box is read at rest once, so a draft typed into a busy pane is the person's too.
-    if (a.focused || (memory.focused[id] && draft === null)) focused[id] = true;
-    // A draft seen while its pane has the focus, or had it since the box was last read, is the person's. Never sent,
-    // it stays the person's through turns and busy scans, until the box shows another text.
+    if (a.focused || (memory.focused[id] && key === null)) focused[id] = true;
+    // A draft seen while its pane has the focus, or had it since the box was last read, is the person's: no report.
+    // It stays the person's through turns and busy scans, until the box shows another text.
     let person = memory.persons[id];
-    if (draft !== null && draft !== person) person = undefined;
+    if (key !== null && key !== person) person = undefined;
     // At the first scan after a start, the watch knows no focus: every draft it sees then is the person's.
-    if (draft && (a.focused || memory.focused[id] || !memory.started)) person = draft;
+    if (key && (a.focused || memory.focused[id] || !memory.started)) person = key;
     if (person !== undefined) persons[id] = person;
-    if (draft) {
+    if (key) {
       const held = memory.drafts[id];
-      const same = held && held.text === draft && held.seq === a.completion_seq;
-      if (draft === person) continue;
-      if (same && typable) effects.push({ kind: "enter", pane: id });
-      else drafts[id] = same ? held : { text: draft, seq: a.completion_seq };
+      const same = held && held.text === key && held.seq === a.completion_seq;
+      if (key === person) continue;
+      if (same && typable && !held.reported) {
+        const text = `crew-watch: a draft waits unsent in ${a.name} (${short(id)}): "${draft.slice(0, 80)}"`;
+        effects.push({ kind: "mail", to: lead, text });
+        drafts[id] = { ...held, reported: true };
+      } else drafts[id] = same ? held : { text: key, seq: a.completion_seq, reported: !!(held?.text === key && held.reported) };
       continue;
     }
     // Only a box read empty takes the wake line: in a box the watch cannot read, the person may have typed.
