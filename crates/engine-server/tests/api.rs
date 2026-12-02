@@ -853,6 +853,28 @@ async fn stop_answers_stopping_closes_every_connection_and_ends_the_server() {
 }
 
 #[tokio::test]
+async fn serve_refuses_a_listener_on_any_address_but_127_0_0_1_before_it_starts() {
+    let folder = tempfile::tempdir().unwrap();
+    let show = folder.path().join("Show.bossylights");
+    let (engine, sender) = Engine::start(Universes::new(2).unwrap()).unwrap();
+    let listener = tokio::net::TcpListener::bind("0.0.0.0:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let served = tokio::time::timeout(
+        Duration::from_secs(2),
+        engine_server::serve(listener, engine, sender, None, Some(show.clone())),
+    )
+    .await
+    .expect("refused at once, not served");
+    let error = served.err().expect("refused");
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput, "{error}");
+    assert!(!show.exists(), "no show file written");
+    assert!(
+        TcpStream::connect(("127.0.0.1", port)).await.is_err(),
+        "nobody listens"
+    );
+}
+
+#[tokio::test]
 async fn only_the_app_and_the_dev_ui_may_open_the_api() {
     use tokio_tungstenite::tungstenite::Error;
     use tokio_tungstenite::tungstenite::client::IntoClientRequest;
