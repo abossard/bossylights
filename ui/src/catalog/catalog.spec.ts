@@ -110,9 +110,9 @@ test("a button that changes its words keeps its width", async ({ page }) => {
   expect(await button.evaluate((el) => el.getBoundingClientRect().width)).toBe(before);
 });
 
-// Every button of the top bar, as on the Top bar page, and the two buttons that show a sign. The trouble chip comes and goes: it has its own test.
+// Every button of the top bar, as on the Top bar page, and the sign button that holds its lines. The trouble chip comes and goes: it has its own test.
 const topButtons = CONTROLS.filter((c) => c.screen === "Top bar" && c.kit.startsWith("Button.") && c.id !== "top.trouble" && c.first.verdict !== "remove");
-const signs = CONTROLS.filter((c) => c.id === "looks.step.colour.add" || c.id === "looks.step.colour.remove");
+const signs = CONTROLS.filter((c) => c.id === "looks.step.colour.add");
 for (const control of [...topButtons, ...signs]) {
   test(`#433 ${control.id} is as wide in every frame: going off or changing its words moves nothing beside it`, async ({ page }) => {
     await page.goto(`/#/${control.id}`);
@@ -1907,14 +1907,40 @@ test("#433 the Learn bar says the step, the Learn button keeps its width", async
   await expect(learnBar).toHaveCount(0);
 });
 
-test("#433 in Learn mode a press on a control of the bar picks it: the Learn bar goes to step 2", async ({ page }) => {
-  await page.goto("/#/top-bar");
-  await seeTheBarIn(page, "Learn mode");
-  const learnBar = bar(page).locator(".c-bar-learn");
-  await expect(learnBar).toHaveText("Pick a control");
-  await bar(page).locator('[data-control="top.blackout"] button').click();
-  await expect(learnBar).toHaveText("Move a control on the hardware");
-  await expect(bar(page).locator('[data-control="top.learn"] button')).toContainText("Step 2 of 2");
+const press = {
+  Blackout: '[data-control="top.blackout"] button',
+  Tap: '[data-control="top.tap"] button',
+  "a tab": '[data-control="top.workspaces"] [role="tab"] >> nth=1',
+  Learn: '[data-control="top.learn"] button',
+} as const;
+// [the presses in Learn mode, what the Learn bar says after them: nothing when Learn has ended] (the learn machine: pick, wait, off)
+const learnPicks: [readonly (keyof typeof press)[], string][] = [
+  [["Blackout"], "Move a control on the hardware"],
+  [["a tab"], "Move a control on the hardware"],
+  [["Blackout", "Tap"], "Move a control on the hardware"],
+  [["Learn", "Blackout"], ""],
+];
+for (const [presses, says] of learnPicks) {
+  test(`#433 in Learn mode, after a press on ${presses.join(", then ")}, the Learn bar ${says ? `says "${says}"` : "is not there"}`, async ({ page }) => {
+    await page.goto("/#/top-bar");
+    await seeTheBarIn(page, "Learn mode");
+    const learnBar = bar(page).locator(".c-bar-learn");
+    await expect(learnBar).toHaveText("Pick a control");
+    for (const name of presses) await bar(page).locator(press[name]).click();
+    if (!says) return expect(learnBar).toHaveCount(0);
+    await expect(learnBar).toHaveText(says);
+    await expect(bar(page).locator(press.Learn)).toContainText("Step 2 of 2");
+  });
+}
+
+test("#433 top.tempo.source from the feed: the box of the button under the words is not seen, holds the words, and is no button", async ({ page }) => {
+  await page.goto("/#/top.tempo.source");
+  const stage = frame(page, "state:from the feed").locator(".c-stage");
+  await expect(stage).toContainText("from VirtualDJ");
+  await expect(stage.locator("button")).toBeHidden();
+  await expect(stage.getByRole("button")).toHaveCount(0);
+  const [words, box] = [await stage.locator(".k-status").boundingBox(), await stage.locator("button").boundingBox()];
+  expect((words?.y ?? -1) >= (box?.y ?? 0) && (words?.y ?? 0) + (words?.height ?? Infinity) <= (box?.y ?? 0) + (box?.height ?? 0), "the words are on the box").toBe(true);
 });
 
 test("#433 in Row 1 each control is as wide as alone on its own page: the page does not shrink or clip it", async ({ page }) => {
@@ -1930,17 +1956,35 @@ test("#433 in Row 1 each control is as wide as alone on its own page: the page d
   }
 });
 
-test("#433 in a window of 1,024 px the bar is a screen of 1,024 px: it starts at the left edge, the banner ends Row 2 on screen, the lamps are on screen", async ({ page }) => {
+// [window width in px, the index is there]: below 1,381 px the index folds, so the bar starts at the left edge of the window.
+const windows = [
+  [1024, false],
+  [1380, false],
+  [1400, true],
+] as const;
+for (const [width, index] of windows) {
+  test(`#433 in a window of ${width} px the bar is whole on screen, the index is ${index ? "there" : "folded"}, the banner ends Row 2, the lamps are on screen`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 768 });
+    await page.goto("/#/top-bar");
+    await seeTheBarIn(page, "Engine not connected");
+    await expect(page.locator(".c-index")).toBeVisible({ visible: index });
+    const box = await bar(page).boundingBox();
+    expect({ x: box?.x, width: box?.width }).toEqual({ x: index ? 324 : 0, width: 1024 });
+    expect((box?.y ?? 0) + (box?.height ?? Infinity), "the bar is above the bottom of the window").toBeLessThanOrEqual(768);
+    const row = await bar(page).locator('[data-row="2"]').boundingBox();
+    const banner = await bar(page).locator('[data-control="top.trouble"]').boundingBox();
+    expect(Math.round((banner?.x ?? 0) + (banner?.width ?? 0)), "the banner ends Row 2").toBe(Math.round((row?.x ?? 0) + (row?.width ?? 0)));
+    for (const id of ["top.trouble", "top.indicator.dj", "top.indicator.recording", "top.indicator.autopilot", "top.indicator.lock"]) {
+      const it = await bar(page).locator(`[data-control="${id}"]`).boundingBox();
+      expect((it?.x ?? -1) >= 0 && (it?.x ?? 0) + (it?.width ?? Infinity) <= width, `${id} is on screen`).toBe(true);
+    }
+  });
+}
+
+test("#433 with the index folded, the crumb of the Top bar page goes back to the index", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.goto("/#/top-bar");
-  await seeTheBarIn(page, "Engine not connected");
-  const box = await bar(page).boundingBox();
-  expect({ x: box?.x, width: box?.width }).toEqual({ x: 0, width: 1024 });
-  const row = await bar(page).locator('[data-row="2"]').boundingBox();
-  const banner = await bar(page).locator('[data-control="top.trouble"]').boundingBox();
-  expect(Math.round((banner?.x ?? 0) + (banner?.width ?? 0)), "the banner ends Row 2").toBe(Math.round((row?.x ?? 0) + (row?.width ?? 0)));
-  for (const id of ["top.trouble", "top.indicator.dj", "top.indicator.recording", "top.indicator.autopilot", "top.indicator.lock"]) {
-    const it = await bar(page).locator(`[data-control="${id}"]`).boundingBox();
-    expect((it?.x ?? -1) >= 0 && (it?.x ?? 0) + (it?.width ?? Infinity) <= 1024, `${id} is on screen`).toBe(true);
-  }
+  await page.locator("[data-top-bar-page] .c-crumb").getByRole("link", { name: "Every screen" }).click();
+  await expect(page).toHaveURL(/#\/$/);
+  await expect(page.locator(".c-index")).toBeVisible();
 });

@@ -73,10 +73,10 @@ export function act(control: Control, before: Look, gesture: Act): Result {
   const look = { ...before, refused: "" };
   const nothing: Result = { look, sent: [] };
   if (look.gone || look.words || (look.off && !look.offOption)) return nothing;
-  // Learn waits: the press picks the control and does not fire it. Escape ends Learn.
+  // Learn waits: the press, or the pick of an option, picks the control and does not fire it. Escape ends Learn.
   if (look.learn) {
     if (gesture.is === "cancel") return { look: { ...look, learn: false }, sent: [] };
-    return gesture.is === "press" || gesture.is === "down" ? { look, sent: [{ name: "StartLearn", value: control.id }] } : nothing;
+    return gesture.is === "press" || gesture.is === "down" || gesture.is === "pick" ? { look, sent: [{ name: "StartLearn", value: control.id }] } : nothing;
   }
   if (control.id === "top.trouble" || control.id === "top.show.save-as") return saveAct(control.id, look, gesture);
   if (control.id === "menubar.stop-engine") return stopAct(look, gesture);

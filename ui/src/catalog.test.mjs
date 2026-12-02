@@ -138,6 +138,7 @@ const plays = [
   ["Learn pressed again in Learn mode ends Learn", "top.learn", "learn", [{ is: "down" }, { is: "up", long: false }], [], { on: false, at: "off" }],
   ["Learn held picks itself", "top.learn", "alone", [{ is: "down" }, { is: "up", long: true }], ["StartLearn"], { on: true, at: "wait" }],
   ["in Learn mode a press picks the control and does not fire it", "top.tap", "learn", [{ is: "press" }], ["StartLearn top.tap"], { learn: true }],
+  ["#433 in Learn mode the pick of a tab picks the control and does not open the tab", "top.workspaces", "learn", [{ is: "pick", option: "Songs" }], ["StartLearn top.workspaces"], { learn: true, picked: "Console" }],
   ["a lost touch on a pad is no press: the flash ends", "console.pad", "alone", [{ is: "down" }, { is: "lost" }], ["StartLook", "EndFlash"], { variant: "idle", at: "off" }],
   ["a lost touch on a running pad changes nothing", "console.pad", "state:running by hand", [{ is: "down" }, { is: "lost" }], [], { variant: "manual", at: "on" }],
   ["a lost touch on a pad in Learn mode only picks it", "console.pad", "learn", [{ is: "down" }, { is: "lost" }], ["StartLearn console.pad"], { learn: true }],
