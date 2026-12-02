@@ -69,19 +69,25 @@ export type Standing = "plain" | "picked" | "lifted" | "dashed" | "clash";
 /** What every primitive that can be pressed takes. */
 export interface Pressable {
   /**
-   * Why it cannot be pressed now. Shown under its label: a control never goes off without its reason.
+   * Why it cannot be pressed now. Its own words are shown under its label: a control never goes off without its reason.
+   * `{ by }`: a line outside it says why, such as the one banner of a lost engine (#433). Then it shows nothing under its label.
    * Off, it keeps its Tab stop, says it is off and why (`offSays`), and a press, a key or a drag does nothing (#432).
    */
-  off?: string;
+  off?: Off;
   /** A hardware control is mapped to it: a 9 px paper square in its corner. */
   mapped?: boolean;
 }
 
+/** Why a control is off: its own words, or `by`, the id of a line outside it that says why. */
+export type Off = string | { by: string };
+
 /** `{ off }` when there is a reason, nothing when there is none: an optional prop is left out, never undefined. */
-export const offWith = (reason: string | undefined): { off?: string } => (reason === undefined ? {} : { off: reason });
-/** What an off control says besides its name: that it is off, and why (the element `reason` is its id). Nothing when it is not off. */
-export const offSays = (off: string | undefined, reason: string): { "aria-disabled"?: true; "aria-describedby"?: string } =>
-  off === undefined ? {} : { "aria-disabled": true, "aria-describedby": reason };
+export const offWith = (reason: Off | undefined): { off?: Off } => (reason === undefined ? {} : { off: reason });
+/** What an off control says besides its name: that it is off, and why (`reason`: the id of its own line). Nothing when it is not off. */
+export const offSays = (off: Off | undefined, reason: string): { "aria-disabled"?: true; "aria-describedby"?: string } =>
+  off === undefined ? {} : { "aria-disabled": true, "aria-describedby": typeof off === "string" ? reason : off.by };
+/** The line under a control: its own reason when it is off, `on` when it is not. Nothing when a line outside says why. */
+export const lineUnder = (off: Off | undefined, on?: string): string | undefined => (off === undefined ? on : typeof off === "string" ? off : undefined);
 /** The reasons a control is off, as it says them under itself: the given ones that are not empty, each once, in order. */
 export const saidOnce = (reasons: readonly (string | undefined)[]): string[] => [...new Set(reasons.filter((r): r is string => r !== undefined && r !== ""))];
 

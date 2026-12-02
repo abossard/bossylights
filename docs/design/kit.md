@@ -54,80 +54,80 @@ Fixed props are the ones that never change for the control. Its words, its state
 
 | Control | Name | Where | Colour | Fixed props | Carries |
 | --- | --- | --- | --- | --- | --- |
-| Trouble chip | `top.trouble` | Top bar | danger | lamp: danger, holds: 7 lines |  |
+| Trouble chip | `top.trouble` | Top bar | danger | lamp: danger, holds: 6 lines |  |
 | Tap | `top.tap` | Top bar | plain | fires: down |  |
 | Tempo source | `top.tempo.source` | Top bar | manual | fires: down, holds: 2 lines |  |
 | Blackout | `top.blackout` | Top bar | danger | fires: down, held: short press and hold, holds: 3 lines |  |
-| Undo | `top.undo` | Top bar | plain | holds: 2 lines |  |
+| Undo | `top.undo` | Top bar | plain | holds: 3 lines |  |
 | Cancel Learn | `top.learn.cancel` | Top bar | plain |  |  |
-| Redo | `top.redo` | Top bar | plain | holds: 2 lines |  |
-| New show file | `top.show.new` | Top bar | plain |  |  |
-| Open a show file | `top.show.open` | Top bar | plain |  |  |
+| Redo | `top.redo` | Top bar | plain | holds: 3 lines |  |
+| New show file | `top.show.new` | Top bar | plain | holds: 3 lines |  |
+| Open a show file | `top.show.open` | Top bar | plain | holds: 3 lines |  |
 | Save as | `top.show.save-as` | Top bar | plain |  |  |
 | Release one | `console.running.release` | Console | manual | fires: down, holds: 2 lines |  |
 | Stop one | `console.running.stop` | Console | show | fires: down, holds: 2 lines |  |
-| Release all | `console.running.release-all` | Console | manual | fires: down |  |
+| Release all | `console.running.release-all` | Console | manual | fires: down, holds: 2 lines |  |
 | Add page | `console.pages.add` | Console | plain |  |  |
-| Surprise me | `console.surprise` | Console | plain | fires: down |  |
-| Edit surface | `console.edit-surface` | Console | plain |  |  |
+| Surprise me | `console.surprise` | Console | plain | fires: down, holds: 2 lines |  |
+| Edit surface | `console.edit-surface` | Console | plain | holds: 2 lines |  |
 | Done editing | `console.done-editing` | Console | plain |  |  |
-| Go | `console.cue.go` | Console | plain | fires: down, holds: 3 lines |  |
-| Back | `console.cue.back` | Console | plain | fires: down, holds: 2 lines |  |
+| Go | `console.cue.go` | Console | plain | fires: down, holds: 4 lines |  |
+| Back | `console.cue.back` | Console | plain | fires: down, holds: 4 lines |  |
 | Remove widget | `console.widget.remove` | Console | plain |  |  |
-| Delete page | `console.page.delete` | Console | plain |  |  |
+| Delete page | `console.page.delete` | Console | plain | holds: 2 lines |  |
 | Take a cue out | `console.cue.take-out` | Console | plain | holds: 2 lines |  |
 | Sections look right | `songs.sections-look-right` | Songs | plain |  |  |
 | Undo last pass | `songs.recorded.undo-last-pass` | Songs | plain |  |  |
-| Clear recorded | `songs.recorded.clear` | Songs | plain |  |  |
+| Clear recorded | `songs.recorded.clear` | Songs | plain | holds: 2 lines |  |
 | Rename section | `songs.section.rename` | Songs | plain | holds: 3 lines |  |
 | Split section | `songs.section.split` | Songs | plain |  |  |
-| Merge with next | `songs.section.merge` | Songs | plain |  |  |
-| Fill empty sections | `songs.fill-empty` | Songs | plain |  |  |
+| Merge with next | `songs.section.merge` | Songs | plain | holds: 2 lines |  |
+| Fill empty sections | `songs.fill-empty` | Songs | plain | holds: 2 lines |  |
 | New group | `looks.library.new-group` | Looks | plain |  |  |
 | Rename group | `looks.library.group.rename` | Looks | plain |  |  |
 | Delete group | `looks.library.group.delete` | Looks | plain |  |  |
 | Breadcrumb | `looks.crumb` | Looks | plain |  |  |
 | Back to the outer sequence | `looks.back` | Looks | plain |  |  |
-| Put on Console | `looks.put-on-console` | Looks | plain |  |  |
+| Put on Console | `looks.put-on-console` | Looks | plain | holds: 2 lines |  |
 | Set a property | `looks.step.set` | Looks | plain |  |  |
 | Clear a property | `looks.step.clear` | Looks | plain |  |  |
 | Remove a colour | `looks.step.colour.remove` | Looks | plain | glyph: ×, own: #ff3b30 |  |
-| Add a colour | `looks.step.colour.add` | Looks | plain | glyph: +, own: #ffb300 |  |
+| Add a colour | `looks.step.colour.add` | Looks | plain | glyph: +, own: #ffb300, holds: 2 lines |  |
 | Open an item | `looks.seq.open` | Looks | plain |  |  |
 | New style | `looks.autopilot.new-style` | Looks | plain |  |  |
 | Use this style | `looks.autopilot.use-style` | Looks | plain |  |  |
-| Delete style | `looks.autopilot.delete-style` | Looks | plain |  |  |
+| Delete style | `looks.autopilot.delete-style` | Looks | plain | holds: 2 lines |  |
 | Remove rule | `looks.autopilot.rule.remove` | Looks | plain |  |  |
 | Add a rule | `looks.autopilot.add-rule` | Looks | plain |  |  |
 | New look | `looks.library.new-look` | Looks | plain | holds: 4 lines |  |
 | Copy the look | `looks.copy` | Looks | plain |  |  |
-| Delete look | `looks.delete` | Looks | plain |  |  |
-| Take an item out | `looks.seq.take-out` | Looks | plain | holds: 2 lines |  |
-| Add this colour | `looks.step.colour.add-other` | Looks | plain |  |  |
+| Delete look | `looks.delete` | Looks | plain | holds: 2 lines |  |
+| Take an item out | `looks.seq.take-out` | Looks | plain | holds: 3 lines |  |
+| Add this colour | `looks.step.colour.add-other` | Looks | plain | holds: 2 lines |  |
 | Add lights | `patch.add-lights` | Patch | plain | holds: 2 lines |  |
 | Move to a free address | `patch.details.move-to-free` | Patch | plain |  |  |
 | Leave for now | `patch.add.leave` | Patch | plain |  |  |
-| Next | `patch.add.next` | Patch | plain | holds: 3 lines |  |
+| Next | `patch.add.next` | Patch | plain | holds: 4 lines |  |
 | Yes, that is this one | `patch.add.confirm` | Patch | plain |  |  |
 | Nothing flashed | `patch.add.nothing-flashed` | Patch | plain |  |  |
 | Back | `patch.add.back` | Patch | plain |  |  |
 | Start over | `patch.add.start-over` | Patch | plain |  |  |
-| Add the panel | `patch.panel.add` | Patch | plain |  |  |
+| Add the panel | `patch.panel.add` | Patch | plain | holds: 3 lines |  |
 | Remove light | `patch.details.remove` | Patch | plain |  |  |
 | Reset | `patch.details.reset` | Patch | plain | fires: down |  |
 | Lamp on | `patch.details.lamp-on` | Patch | plain | fires: down |  |
 | Lamp off | `patch.details.lamp-off` | Patch | plain | fires: down |  |
 | Change panel | `patch.panel.change` | Patch | plain |  |  |
 | Remove panel | `patch.panel.remove` | Patch | plain |  |  |
-| Zero | `dmx.channel.zero` | DMX | plain | fires: down |  |
-| Full | `dmx.channel.full` | DMX | plain | fires: down |  |
-| Release the channel | `dmx.channel.release` | DMX | plain | fires: down |  |
+| Zero | `dmx.channel.zero` | DMX | plain | fires: down, holds: 2 lines |  |
+| Full | `dmx.channel.full` | DMX | plain | fires: down, holds: 2 lines |  |
+| Release the channel | `dmx.channel.release` | DMX | plain | fires: down, holds: 2 lines |  |
 | Release in the list | `dmx.held.release` | DMX | plain | fires: down |  |
-| Release channels | `dmx.held.release-all` | DMX | plain | fires: down |  |
+| Release channels | `dmx.held.release-all` | DMX | plain | fires: down, holds: 2 lines |  |
 | Tap, on In/Out | `inout.tempo.tap` | In/Out | plain |  |  |
 | Test a mapping | `inout.mapping.test` | In/Out | plain | holds: 3 lines |  |
-| Remove a mapping | `inout.mapping.remove` | In/Out | plain |  |  |
-| Remove output | `inout.out.remove` | In/Out | plain |  |  |
+| Remove a mapping | `inout.mapping.remove` | In/Out | plain | holds: 2 lines |  |
+| Remove output | `inout.out.remove` | In/Out | plain | holds: 2 lines |  |
 | Add output | `inout.out.add` | In/Out | plain |  |  |
 | Release | `how.release` | How it works | plain |  |  |
 | Walk: Next, Again | `how.walk.step` | How it works | plain | holds: 3 lines |  |
@@ -139,16 +139,16 @@ Fixed props are the ones that never change for the control. Its words, its state
 | Control | Name | Where | Colour | Fixed props | Carries |
 | --- | --- | --- | --- | --- | --- |
 | LIVE switch | `top.live` | Top bar | plain | mark: knob, size: large, holds: 2 lines |  |
-| DJ link indicator | `top.indicator.dj` | Top bar | plain | mark: lamp, quiet, lamp: ok, holds: 4 lines |  |
-| Recording indicator | `top.indicator.recording` | Top bar | danger | mark: lamp, quiet, holds: 3 lines |  |
-| Autopilot indicator | `top.indicator.autopilot` | Top bar | autopilot | mark: lamp, holds: 2 lines |  |
-| Lock indicator | `top.indicator.lock` | Top bar | plain | mark: lamp, quiet, holds: 2 lines |  |
-| Learn | `top.learn` | Top bar | plain | held: short press and hold, holds: 3 lines |  |
+| DJ link indicator | `top.indicator.dj` | Top bar | plain | mark: lamp, quiet, lamp: ok, holds: 3 lines |  |
+| Recording indicator | `top.indicator.recording` | Top bar | danger | mark: lamp, quiet, holds: 2 lines |  |
+| Autopilot indicator | `top.indicator.autopilot` | Top bar | autopilot | mark: lamp |  |
+| Lock indicator | `top.indicator.lock` | Top bar | plain | mark: lamp, quiet |  |
+| Learn | `top.learn` | Top bar | plain | held: short press and hold, holds: 4 lines |  |
 | Show file | `top.show` | Top bar | plain | holds: 2 lines |  |
 | Fold Running | `console.running.fold` | Console | plain | mark: chevron, quiet |  |
 | Autopilot on or off | `console.autopilot.on` | Console | autopilot | holds: 2 lines |  |
 | Library filter | `songs.filter` | Songs | plain |  |  |
-| Play from a section | `songs.play-from` | Songs | plain | fires: down, holds: 3 lines |  |
+| Play from a section | `songs.play-from` | Songs | plain | fires: down, holds: 4 lines |  |
 | Mute recorded | `songs.recorded.mute` | Songs | show | holds: 2 lines |  |
 | Mute show | `songs.show.mute` | Songs | show |  |  |
 | Widen the library | `looks.library.widen` | Looks | plain | holds: 3 lines |  |
@@ -158,13 +158,13 @@ Fixed props are the ones that never change for the control. Its words, its state
 | Lights it may use | `looks.autopilot.lights` | Looks | plain |  |  |
 | Other colour | `looks.step.colour.other` | Looks | plain | holds: 2 lines |  |
 | Pixel panel in the list | `patch.universes.panel` | Patch | plain | mark: chevron, quiet |  |
-| Add a pixel panel | `patch.add-panel` | Patch | plain |  |  |
-| Flash it | `patch.details.flash` | Patch | plain | fires: down |  |
+| Add a pixel panel | `patch.add-panel` | Patch | plain | holds: 2 lines |  |
+| Flash it | `patch.details.flash` | Patch | plain | fires: down, holds: 2 lines |  |
 | Patched only | `dmx.filter.patched` | DMX | plain |  |  |
 | Changing | `dmx.filter.changing` | DMX | plain |  |  |
 | Test an output | `inout.out.test` | In/Out | plain |  |  |
-| Edit a mapping | `inout.mapping.edit` | In/Out | plain | holds: 3 lines |  |
-| Mapping feedback | `inout.mapping.feedback` | In/Out | plain | holds: 3 lines |  |
+| Edit a mapping | `inout.mapping.edit` | In/Out | plain | holds: 4 lines |  |
+| Mapping feedback | `inout.mapping.feedback` | In/Out | plain | holds: 4 lines |  |
 | Set up an output | `inout.out.setup` | In/Out | plain | holds: 3 lines |  |
 | OSC on or off | `inout.osc.on` | In/Out | plain | holds: 2 lines |  |
 | Record | `how.record` | How it works | plain | holds: 2 lines |  |

@@ -2,12 +2,13 @@
 
 #[path = "process/child.rs"]
 mod child;
+mod common;
 
 use child::{Running, exited, stderr};
+use common::HANG_GUARD;
 use futures_util::{SinkExt, StreamExt};
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
-use std::time::Duration;
 use tokio_tungstenite::tungstenite::Message;
 
 fn engine(listen: &str) -> Running {
@@ -59,9 +60,9 @@ async fn stop(listen: &str) -> serde_json::Value {
         .await
         .unwrap();
     socket.send(Message::text("\"Stop\"")).await.unwrap();
-    let reply = tokio::time::timeout(Duration::from_secs(2), socket.next())
+    let reply = tokio::time::timeout(HANG_GUARD, socket.next())
         .await
-        .expect("an answer within 2 s")
+        .expect("hang: no answer to Stop")
         .unwrap()
         .unwrap();
     serde_json::from_str(reply.to_text().unwrap()).unwrap()

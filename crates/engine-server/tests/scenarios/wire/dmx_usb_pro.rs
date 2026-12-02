@@ -4,6 +4,7 @@
 //! not found until then, and runs by itself once it is there.
 
 use crate::output_common as common;
+use crate::wire_common::HANG_GUARD;
 
 use common::{ASKED, Fake};
 use engine::{
@@ -57,8 +58,8 @@ fn status_until(engine: &mut Engine, done: impl Fn(Status) -> bool) -> Status {
             return status;
         }
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "stuck at {status:?}"
+            started.elapsed() < HANG_GUARD, // guard
+            "hang: stuck at {status:?}"
         );
         thread::sleep(Duration::from_millis(10)); // poll
     }
@@ -122,7 +123,7 @@ fn statuses_until(engine: &mut Engine, done: impl Fn(&engine::Output) -> bool) -
                 return seen;
             }
         }
-        assert!(started.elapsed() < Duration::from_secs(10), "{seen:?}");
+        assert!(started.elapsed() < HANG_GUARD, "hang: {seen:?}"); // guard
         thread::sleep(Duration::from_millis(1)); // poll
     }
 }
@@ -310,8 +311,8 @@ fn a_dmx_usb_pro_output_is_set_again_replaced_and_moved_through_send() {
         };
         assert_eq!(sender.send(set), Ok(()), "{commands:?}");
         assert!(
-            hearing.recv_timeout(Duration::from_secs(5)).is_ok(),
-            "never heard {level}"
+            hearing.recv_timeout(HANG_GUARD).is_ok(),
+            "hang: never heard {level}"
         );
         // The level is heard above; the status may come a wake later: what came of a frame is
         // counted when its box comes back from the output's thread (#174).
@@ -323,9 +324,13 @@ fn a_dmx_usb_pro_output_is_set_again_replaced_and_moved_through_send() {
                     .and_then(|output| picture.output(output))
                     .is_some_and(engine::Output::is_running)
             });
-            if running.is_some() || started.elapsed() > Duration::from_secs(5) {
+            if running.is_some() {
                 break running;
             }
+            assert!(
+                started.elapsed() < HANG_GUARD,
+                "hang: no output runs: {commands:?}"
+            ); // guard
             thread::sleep(Duration::from_millis(1)); // poll
         };
         assert_eq!(running, Some(usize::from(drives) - 1), "{commands:?}");
@@ -342,8 +347,8 @@ fn a_removed_dmx_usb_pro_output_frees_its_port_without_another_command() {
     // A hang guard, not a duration: the port must come free at all.
     while serialport::new(&name, 0).open_native().is_err() {
         assert!(
-            started.elapsed() < Duration::from_secs(1),
-            "the port stays held"
+            started.elapsed() < HANG_GUARD, // guard
+            "hang: the port stays held"
         );
         thread::sleep(Duration::from_millis(10)); // poll
     }
@@ -435,10 +440,7 @@ fn an_output_set_again_counts_what_its_new_widget_answered() {
             if parts.parts() == expected {
                 return;
             }
-            assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "{case}: {parts:?}"
-            ); // guard
+            assert!(started.elapsed() < HANG_GUARD, "hang: {case}: {parts:?}"); // guard
             thread::sleep(Duration::from_millis(5)); // poll
         }
     };

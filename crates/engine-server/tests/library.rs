@@ -2,12 +2,14 @@
 //! shows in the state how many it read and how many failed, and answers `Search`,
 //! `Fixture` and `Failures`. A broken file is counted and named; the engine runs on.
 
+mod common;
+
+use common::HANG_GUARD;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::time::Duration;
 use std::{fs, process};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
@@ -105,9 +107,9 @@ fn listening_on(line: &str) -> String {
 }
 
 async fn next(socket: &mut Socket) -> Value {
-    let message = tokio::time::timeout(Duration::from_secs(10), socket.next())
+    let message = tokio::time::timeout(HANG_GUARD, socket.next())
         .await
-        .expect("a message within 10 s")
+        .expect("hang: no message came")
         .unwrap()
         .unwrap();
     serde_json::from_str(message.to_text().unwrap()).unwrap()
@@ -143,9 +145,9 @@ async fn ask(socket: &mut Socket, request: &Value) -> Value {
             }
         }
     };
-    tokio::time::timeout(Duration::from_secs(10), answer)
+    tokio::time::timeout(HANG_GUARD, answer)
         .await
-        .unwrap_or_else(|_| panic!("no answer to {request} in 10 s"))
+        .unwrap_or_else(|_| panic!("hang: no answer to {request}"))
 }
 
 /// The replies to patching each of `modes` (by name, at addresses 1, 2, ...) from files
@@ -389,9 +391,9 @@ async fn a_named_pipe_is_a_failure_and_the_rest_is_read() {
         .unwrap();
     assert!(made.success());
     let (_running, mut socket) = engine(&["--fixtures", folder.to_str().unwrap()]).await;
-    let library = tokio::time::timeout(Duration::from_secs(10), read(&mut socket))
+    let library = tokio::time::timeout(HANG_GUARD, read(&mut socket))
         .await
-        .expect("the library is read within 10 s");
+        .expect("hang: the library was not read");
     assert_eq!(library, json!({"Read": {"read": 1, "failed": 1}}));
     let failures = ask(&mut socket, &json!("Failures")).await;
     assert_eq!(

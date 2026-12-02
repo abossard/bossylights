@@ -129,11 +129,15 @@
 .k-btn.is-glyph .k-btn-text { align-items: center; }
 .k-btn.is-glyph .k-label { font-size: 22px; line-height: 1; }
 .k-btn.is-glyph:is(:disabled, [aria-disabled="true"]) { padding: 5px 10px; }
+/* a sign that holds its other lines has their side padding in every state: off, it is no wider (#433) */
+.k-btn.is-glyph:has(.k-ghost) { padding-inline: 10px; }
 /* sizes */
 .k-btn[data-size="small"] { min-height: 30px; padding: 0 10px; font-size: var(--text-sm); }
 .k-btn[data-size="small"].is-glyph { min-width: 30px; padding: 0; }
 .k-btn[data-size="large"] { min-width: 132px; padding: 0 10px 0 14px; justify-content: space-between; gap: var(--sp-3); }
 .k-btn[data-size="large"] .k-label { font: 900 var(--display-lg) / 1 var(--font-display); letter-spacing: 0.02em; }
+/* its other words are as large as its label: "LIVE on" keeps the width of "LIVE off" (#433) */
+.k-btn[data-size="large"] .k-ghost { font: 900 var(--display-lg) / 1 var(--font-display); letter-spacing: 0.02em; }
 /* a toggle that shows on by its mark alone: red stays red (recording) */
 .k-btn[data-kind="toggle"][data-state="on"][data-colour="danger"]:not(.is-filled) .k-label { color: var(--danger); }
 /* mark: lamp. A lamp and a word, no box */

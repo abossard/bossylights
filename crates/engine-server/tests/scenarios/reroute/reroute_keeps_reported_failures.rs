@@ -1,6 +1,7 @@
 //! A same-adapter reroute preserves failures already reported by the old lane.
 
 use crate::output_stream as stream;
+use crate::wire_common::HANG_GUARD;
 
 use engine::{
     Begun, ChannelNumbers, Color, Command, Device, Engine, Event, Outcome, OutputNumber, Rate,
@@ -9,8 +10,6 @@ use engine::{
 use std::net::UdpSocket;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
-
-const GUARD: Duration = Duration::from_secs(10);
 
 struct LosingAdapter {
     ddp: Box<dyn Device>,
@@ -24,7 +23,7 @@ impl Device for LosingAdapter {
         match bytes[0] {
             31 => {
                 self.attempted.send(31).unwrap();
-                let _ = self.fail_first_write.recv_timeout(GUARD);
+                let _ = self.fail_first_write.recv_timeout(Duration::from_secs(10)); // #415 slice 2
                 Outcome::Failed
             }
             32 => {
@@ -32,7 +31,7 @@ impl Device for LosingAdapter {
                 Outcome::Failed
             }
             91 => {
-                let _ = self.restored.recv_timeout(GUARD);
+                let _ = self.restored.recv_timeout(Duration::from_secs(10)); // #415 slice 2
                 self.ddp.take(bytes)
             }
             _ => self.ddp.take(bytes),
@@ -42,7 +41,7 @@ impl Device for LosingAdapter {
 
 fn first_slot(socket: &UdpSocket) -> u8 {
     let mut packet = [0; 1536];
-    assert_eq!(socket.recv(&mut packet).unwrap(), 520);
+    assert_eq!(socket.recv(&mut packet).expect("hang: no packet came"), 520);
     packet[10]
 }
 
@@ -99,7 +98,10 @@ fn a_failure_returned_before_reroute_is_kept_on_the_same_adapter() {
         {
             break;
         }
-        assert!(started.elapsed() < GUARD, "adapter never reached Running"); // guard
+        assert!(
+            started.elapsed() < HANG_GUARD,
+            "hang: adapter never reached Running"
+        ); // guard
         wakes.wake_at(at).unwrap();
     }
 
@@ -111,11 +113,21 @@ fn a_failure_returned_before_reroute_is_kept_on_the_same_adapter() {
 
     sender.send(hold(1, 31)).unwrap();
     let lost_at = wakes.wake().unwrap();
-    assert_eq!(attempts.recv_timeout(GUARD).unwrap(), 31);
+    assert_eq!(
+        attempts
+            .recv_timeout(HANG_GUARD)
+            .expect("hang: no attempt came"),
+        31
+    );
     sender.send(hold(1, 32)).unwrap();
     wakes.wake().unwrap();
     release.send(()).unwrap();
-    assert_eq!(attempts.recv_timeout(GUARD).unwrap(), 32);
+    assert_eq!(
+        attempts
+            .recv_timeout(HANG_GUARD)
+            .expect("hang: no attempt came"),
+        32
+    );
     // The adapter can only start 32 after it has returned 31's failure to the tick.
     // The tick is held and so has yet to consume that result.
     sender.finish(opened).unwrap();

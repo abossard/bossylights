@@ -52,7 +52,7 @@ async fn health_event(
 ) -> Value {
     use futures_util::StreamExt;
 
-    tokio::time::timeout(usb::NEVER, async {
+    tokio::time::timeout(HANG_GUARD, async {
         loop {
             let message = watch.next().await.unwrap().unwrap();
             let reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
@@ -69,7 +69,7 @@ async fn health_event(
         }
     })
     .await
-    .expect("health event for output 1")
+    .expect("hang: health event for output 1")
 }
 
 async fn check_recovery(ever_sent: bool) {
@@ -112,7 +112,9 @@ async fn check_recovery(ever_sent: bool) {
             }
             _ => {
                 entered.send(()).unwrap();
-                available.recv_timeout(usb::NEVER).unwrap();
+                available
+                    .recv_timeout(HANG_GUARD)
+                    .expect("hang: the test did not make the adapter available");
                 outputs::open(kind)
             }
         }
@@ -135,7 +137,7 @@ async fn check_recovery(ever_sent: bool) {
     } else {
         ("dropped", "NotFound")
     };
-    let before = tokio::time::timeout(usb::NEVER, async {
+    let before = tokio::time::timeout(HANG_GUARD, async {
         loop {
             common::send(&mut other, &json!("Query")).await;
             let picture = common::answer(&mut other).await;
@@ -146,7 +148,7 @@ async fn check_recovery(ever_sent: bool) {
         }
     })
     .await
-    .expect("old device handed two frames");
+    .expect("hang: old device handed two frames");
     assert_eq!(before["status"], expected);
 
     // Hold the tick before it can return the old device, forcing a fresh open.
@@ -156,7 +158,8 @@ async fn check_recovery(ever_sent: bool) {
         json!({"Refused": {"reason": {"CannotOpen": {"why": {"Device": {"with": null}}}}}})
     );
     wakes.run();
-    tokio::task::block_in_place(|| retrying.recv_timeout(usb::NEVER)).expect("retry the old run");
+    tokio::task::block_in_place(|| retrying.recv_timeout(HANG_GUARD))
+        .expect("hang: no retry of the old run came");
     let mut events = Vec::new();
     let lost = json!("OutputLost");
     let report = health_event(&mut watch, &lost, &mut events).await;
@@ -178,7 +181,7 @@ async fn check_recovery(ever_sent: bool) {
             if payload[1021] == 73 {
                 break;
             }
-            assert!(started.elapsed() < usb::NEVER, "old run never resumed"); // guard
+            assert!(started.elapsed() < HANG_GUARD, "hang: old run never resumed"); // guard
         }
     });
     let recovered = json!({"Recovered": {"reason": "OutputAvailable"}});
@@ -321,8 +324,7 @@ impl engine::Device for ObserveLane {
 #[test]
 fn shifting_one_universe_restarts_the_lane_and_keeps_the_device() {
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
-    let timeout = Duration::from_secs(10);
-    socket.set_read_timeout(Some(timeout)).unwrap();
+    socket.set_read_timeout(Some(HANG_GUARD)).unwrap();
     let SocketAddr::V4(address) = socket.local_addr().unwrap() else {
         unreachable!("bound to IPv4 loopback");
     };
@@ -359,10 +361,10 @@ fn shifting_one_universe_restarts_the_lane_and_keeps_the_device() {
     }
     let read = |marker| {
         let mut packet = [0; 1500];
-        let (size, peer) = socket.recv_from(&mut packet).unwrap();
+        let (size, peer) = socket.recv_from(&mut packet).expect("hang: no packet came");
         assert_eq!(size, 520, "510 RGB bytes and the 10-byte DDP header");
         assert_eq!(packet[10], marker);
-        (peer, lane.recv_timeout(timeout).unwrap())
+        (peer, lane.recv_timeout(HANG_GUARD).expect("hang: no lane came"))
     };
 
     sender.send(set(1)).unwrap();
@@ -384,7 +386,7 @@ fn shifting_one_universe_restarts_the_lane_and_keeps_the_device() {
 
 async fn picture_after(desk: &mut common::Socket, wakes: &Wakes) -> Value {
     let previous = wakes.woke();
-    tokio::time::timeout(Duration::from_secs(10), async {
+    tokio::time::timeout(HANG_GUARD, async {
         loop {
             wakes.wake().unwrap();
             common::send(desk, &json!("Query")).await;
@@ -395,5 +397,5 @@ async fn picture_after(desk: &mut common::Socket, wakes: &Wakes) -> Value {
         }
     })
     .await
-    .expect("the reader publishes a new frame")
+    .expect("hang: the reader publishes a new frame")
 }

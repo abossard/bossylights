@@ -1,6 +1,6 @@
 // The top bar: on every screen, always in the same place.
 import type { CommandName } from "../commands.ts";
-import { gone, off, works } from "../situations.ts";
+import { ENGINE_GONE, gone, NO_ENGINE, off, works } from "../situations.ts";
 import { button, change, choice, control, everywhere, field, keep, liveButton, no, remove, toggle, yes, LOCKED, NOT_A_BUTTON, type Control, type Row } from "../spec.ts";
 
 const LIVE_IS_ON = off("LIVE is on");
@@ -13,7 +13,7 @@ const show = (row: Omit<Row, "screen" | "part" | "kind">, swaps: boolean): Contr
     screen: "Top bar",
     part: "Show file",
     kind: "edit",
-    in: { ...(swaps ? { "live-on": LIVE_IS_ON, lock: LIVE_IS_ON, recording: LIVE_IS_ON } : {}), "no-engine": off("Engine not connected"), ...row.in },
+    in: { ...(swaps ? { "live-on": LIVE_IS_ON, lock: LIVE_IS_ON, recording: LIVE_IS_ON } : {}), "no-engine": NO_ENGINE, ...row.in },
   });
 
 const indicator = (
@@ -113,13 +113,13 @@ export const TOP: Control[] = [
     gestures: button("Opens In/Out for connection trouble. For an unsaved show, choose a save action"),
     in: {
       ...everywhere(gone("Nothing is wrong")),
-      "no-engine": works("Says 'Engine not connected'. A press opens In/Out"),
+      "no-engine": works(`Says '${ENGINE_GONE}'. A press opens In/Out`),
       empty: works("Says 'No lights connected'. A press opens In/Out"),
       "output-lost": works("Says 'Output lost' and the device. A press opens In/Out"),
     },
     feedback: { screen: "It appears with the trouble and goes with it. Red outline, red lamp" },
     learn: no("It is a notice, there only while something is wrong"),
-    first: change("Today it shows only when no light is connected. It also has to say 'Output lost' and 'Engine not connected': mid-show these have no mark outside In/Out"),
+    first: change(`Today it shows only when no light is connected. It also has to say 'Output lost' and '${ENGINE_GONE}': mid-show these have no mark outside In/Out`),
     states: ["no lights", "output lost", "no engine", "no show file", "show file left alone", "show not saved"],
   }),
   control({
@@ -266,7 +266,7 @@ export const TOP: Control[] = [
       "live-on": works("Works mid-show when Lock is off. While it waits, the next press on a control picks it and does not fire it"),
       lock: LOCKED,
       recording: works("Works when Lock is off. Learning is not recorded"),
-      "no-engine": off("Engine not connected"),
+      "no-engine": NO_ENGINE,
       empty: works("Works. Top bar controls can be mapped before any light is patched"),
       learn: works("A press ends Learn, nothing is mapped. Held, Learn picks itself"),
     },

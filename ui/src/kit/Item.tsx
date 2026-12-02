@@ -1,6 +1,6 @@
 import { createUniqueId, For, Show } from "solid-js";
 import { Button } from "./Button.tsx";
-import { offSays, offWith, type Colour, type Pressable, type Standing } from "./common.ts";
+import { lineUnder, offSays, offWith, type Colour, type Pressable, type Standing } from "./common.ts";
 import { dragHandlers } from "./dragging.ts";
 import { Status, type StatusProps } from "./Status.tsx";
 
@@ -66,7 +66,7 @@ export function Item(props: ItemProps) {
       <Show when={props.lead}>{(lead) => <Status {...lead()} />}</Show>
       <span class="k-item-text">
         <span class="k-label">{props.title}</span>
-        <Show when={props.off ?? props.sub}>
+        <Show when={lineUnder(props.off, props.sub)}>
           {(line) => (
             <span class={off() ? "k-reason" : "k-sub"} id={reason} aria-hidden={off() ? "true" : undefined}>
               {line()}
