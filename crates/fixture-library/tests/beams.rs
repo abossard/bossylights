@@ -212,18 +212,61 @@ fn an_optical_fine_names_its_section_or_acts_on_a_coarse_in_it() {
     );
 }
 
+/// How a saved mode changes before it is read again.
+type Edit = fn(&mut Value);
+
 #[test]
-fn a_show_written_before_beam_memberships_keeps_the_original_mode() {
-    let mode = sections(&TWO_BEAMS, "");
-    let mut old = saved(&mode);
-    old["beams"] = json!([]);
-    assert!(serde_json::from_value::<Mode>(old.clone()).is_err());
-    old.as_object_mut().unwrap().remove("beams");
-    let restored: Mode = serde_json::from_value(old).unwrap();
-    assert!(restored.pixels.is_empty());
-    assert!(saved(&restored).get("beams").is_none());
-    assert!(restored.heads().is_empty());
-    assert!(restored.valid_beams());
+fn a_saved_mode_opens_only_with_the_beams_its_channels_declare() {
+    let [north, north_gate, ..] = TWO_BEAMS;
+    let with_head = "<Head><Channel>1</Channel><Channel>2</Channel></Head>";
+    let keep: Edit = |_| {};
+    let cases: [(&str, Mode, Edit, bool); 7] = [
+        (
+            "pixels, no beams",
+            sections(&TWO_BEAMS, with_head),
+            keep,
+            true,
+        ),
+        (
+            "no sections, no beams",
+            sections(&[north, north_gate], ""),
+            keep,
+            true,
+        ),
+        ("beams as declared", sections(&TWO_BEAMS, ""), keep, true),
+        (
+            "sections, beams key missing",
+            sections(&TWO_BEAMS, ""),
+            |mode| {
+                mode.as_object_mut().unwrap().remove("beams");
+            },
+            false,
+        ),
+        (
+            "empty beams",
+            sections(&TWO_BEAMS, ""),
+            |mode| mode["beams"] = json!([]),
+            false,
+        ),
+        (
+            "pixels and beams",
+            sections(&TWO_BEAMS, with_head),
+            |mode| mode["beams"] = json!([[0, 1], [2, 3]]),
+            false,
+        ),
+        (
+            "beams unlike the sections",
+            sections(&TWO_BEAMS, ""),
+            |mode| mode["beams"] = json!([[0, 3], [2, 1]]),
+            false,
+        ),
+    ];
+    for (label, mode, edit, opens) in cases {
+        let mut file = saved(&mode);
+        edit(&mut file);
+        let read = serde_json::from_value::<Mode>(file).is_ok_and(|mode| mode.valid_beams());
+        assert_eq!(read, opens, "{label}");
+    }
 }
 
 #[test]

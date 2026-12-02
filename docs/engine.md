@@ -31,7 +31,7 @@ An output's route lists channel spans in stream order. The tick gathers those sp
 |---|---|
 | DDP | Spans join end to end. Four 320-byte RGBW rows in four universes become one 1,280-byte packet. Longer streams split every 1,440 bytes, with PUSH on the last packet. |
 | DMX USB Pro | One span of up to 512 channels. The adapter sends a zero start code, the span's bytes, and zeros through slot 512. |
-| API v11 | `SetOutput.universes` becomes one span, rounded down to a whole pixel for DDP. The project and state show the first through last universe. |
+| `SetOutput` | `universes` becomes one span, rounded down to a whole pixel for DDP. The project and state show the first through last universe. |
 
 | Step | Where | What |
 |---|---|---|

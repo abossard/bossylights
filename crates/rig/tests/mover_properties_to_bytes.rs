@@ -319,7 +319,7 @@ fn the_beam_balls_position_ends_before_its_endless_rotation() {
             (0xc000, 144, 0, 143),
             (u16::MAX, 191, 255, 191),
         ] {
-            // The legacy byte writer takes the high byte of the word. A native byte
+            // `high` is the high byte of the word. A native byte
             // rounds the normalised position directly onto 0..191.
             assert_eq!(to_native(tilt, travel, Width::Byte), native_byte);
             assert_eq!(
@@ -791,7 +791,7 @@ fn each_hybrid_holds_its_wheel_where_the_mix_goes_through() {
         // "Off/Color change/fade 1/Slow to fast": more than off
         (hex5, "11 Channel", 10, refused()),
         (hex5, "12 Channel", 10, refused()),
-        // v11 has no recognised colour-wheel bypass for "Open / White".
+        // The rig has no recognised colour-wheel bypass for "Open / White".
         (domino, "Standard", 12, refused()),
         (domino, "Standard", 19, refused()),
         (domino, "Basic", 10, refused()),

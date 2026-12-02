@@ -47,7 +47,7 @@ mod show;
 
 pub use api::{
     AuthoredStep, Definition, HeldLight, OutOfRange, Palette, Pattern, Percent, Period, Repeat,
-    Saved, SavedLook, Sequence, SequenceItem, Speed, Step, Swatches, Use, WaveTarget, Width,
+    SavedLook, Sequence, SequenceItem, Speed, Step, Swatches, Use, WaveTarget, Width,
 };
 pub use channel::{
     ADDRESSES, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels, Configured,

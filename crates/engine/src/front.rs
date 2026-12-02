@@ -42,7 +42,7 @@ pub struct Sender {
     lane_pause: Option<(OutputNumber, lane::StartPause)>,
     commands: CommandQueue,
     project: Project,
-    /// Explicit routes brought by attach_route. The v11 project carries only their bounds.
+    /// Explicit routes brought by attach_route. The project carries only their bounds.
     routed: Arc<AttachedRoutes>,
     /// The fixtures, their lights and writers. Shared with readers as it is: a change
     /// makes a new one.
@@ -212,7 +212,7 @@ pub struct Base {
     looks: Arc<Looks>,
 }
 
-/// Only explicit attachments need a span list here. A v11 run supplies its own span.
+/// Only explicit attachments need a span list here. A run from `SetOutput` supplies its own span.
 #[derive(Clone, Default)]
 struct AttachedRoutes([Option<Arc<[Span]>>; MAX_OUTPUTS]);
 

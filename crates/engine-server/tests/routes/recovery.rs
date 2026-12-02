@@ -319,7 +319,7 @@ impl engine::Device for ObserveLane {
 }
 
 #[test]
-fn shifting_one_v11_universe_restarts_the_lane_and_keeps_the_device() {
+fn shifting_one_universe_restarts_the_lane_and_keeps_the_device() {
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
     let timeout = Duration::from_secs(10);
     socket.set_read_timeout(Some(timeout)).unwrap();
