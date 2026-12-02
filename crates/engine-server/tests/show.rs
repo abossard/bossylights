@@ -320,32 +320,12 @@ async fn warm_and_cold_white_both_light_before_and_after_reopening() {
 async fn a_file_the_engine_cannot_open_is_left_alone_and_the_picture_says_why() {
     let mode = r#"{"name":"RGB","channels":[],"pixels":[],"layout":null,"degrees":null}"#;
     let rules = r#""rules":{"brightness":"Latest","other_end":"Reveal"}"#;
-    let empty = format!(
-        r#"{{"version":{},"patch":[],"groups":[],"looks":[],{rules},"modes":{{}}}}"#,
-        show_file::VERSION
-    );
+    let empty = format!(r#"{{"patch":[],"groups":[],"looks":[],{rules},"modes":{{}}}}"#);
     let past = format!(
-        r#"{{"version":{},"patch":[{{"fixture":1,"name":"PAR","mode":"m","at":{{"universe":9,"address":1}},"first":1}}],"groups":[],"looks":[],{rules},"modes":{{"m":{{"maker":"Generic","model":"Generic RGB","mode":{mode}}}}}}}"#,
-        show_file::VERSION
+        r#"{{"patch":[{{"fixture":1,"name":"PAR","mode":"m","at":{{"universe":9,"address":1}},"first":1}}],"groups":[],"looks":[],{rules},"modes":{{"m":{{"maker":"Generic","model":"Generic RGB","mode":{mode}}}}}}}"#
     );
     // (case, the file, why)
     let cases = [
-        (
-            "newer",
-            format!(
-                r#"{{"version": {}, "patch": [], "outputs": []}}"#,
-                show_file::VERSION + 1
-            ),
-            json!({"Newer": {"version": show_file::VERSION + 1}}),
-        ),
-        (
-            "older",
-            empty.replace(
-                &format!(r#""version":{}"#, show_file::VERSION),
-                r#""version":5"#,
-            ),
-            json!({"Older": {"version": 5}}),
-        ),
         (
             "broken",
             "not a show file".to_string(),
@@ -519,9 +499,9 @@ async fn save_recovery_keeps_the_original_and_flushes_the_selected_copy() {
 /// Make the rejected location writable afterwards: a later edit must never land there.
 #[tokio::test]
 async fn a_failed_save_as_preserves_each_state_and_the_next_edits_destination() {
-    let newer = show_file::VERSION + 1;
-    let unopened = json!({"version": newer}).to_string();
-    let left = json!({"LeftAlone": {"why": {"Newer": {"version": newer}}}});
+    // `looks` is missing when the reader meets `}`, at column 2.
+    let unopened = "{}";
+    let left = json!({"LeftAlone": {"why": {"Broken": {"line": 1, "column": 2}}}});
     for expected in [
         json!("Kept"),
         json!("NotSaved"),
@@ -533,7 +513,7 @@ async fn a_failed_save_as_preserves_each_state_and_the_next_edits_destination() 
         let missing = folder.path().join("missing");
         let rejected = missing.join("rejected.bossylights");
         if expected == left {
-            std::fs::write(&original, &unopened).unwrap();
+            std::fs::write(&original, unopened).unwrap();
         }
         let start = (expected != "None").then_some(original.as_path());
         let (mut running, listen) = engine_with_show(start, false);
@@ -1130,20 +1110,17 @@ fn a_show_opens_whole_or_not_at_all() {
         Text, Unopened,
     };
 
-    let dimmer = format!(
-        r#"{{
-          "version": {},
-          "patch": [{{"fixture":1,"name":"Dimmer","mode":"m","at":{{"universe":1,"address":1}},"first":1}}],
+    let dimmer = r#"{
+          "patch": [{"fixture":1,"name":"Dimmer","mode":"m","at":{"universe":1,"address":1},"first":1}],
           "groups": [],
-          "looks": [{{"look":1,"name":"Full","step":{{"target":{{"Fixture":{{"fixture":1}}}},"values":{{"intensity":65535}}}}}}],
-          "rules": {{"brightness":"Highest","other_end":"Stay"}},
-          "modes": {{"m":{{"maker":"Example","model":"Dimmer","mode":{{
-            "name":"1ch","channels":[{{"name":"Dimmer","byte":"Coarse","default":null,"direction":null,"ranges":[]}}],
+          "looks": [{"look":1,"name":"Full","step":{"target":{"Fixture":{"fixture":1}},"values":{"intensity":65535}}}],
+          "rules": {"brightness":"Highest","other_end":"Stay"},
+          "modes": {"m":{"maker":"Example","model":"Dimmer","mode":{
+            "name":"1ch","channels":[{"name":"Dimmer","byte":"Coarse","default":null,"direction":null,"ranges":[]}],
             "pixels":[],"layout":null,"degrees":null
-          }}}}}}
-        }}"#,
-        show_file::VERSION
-    );
+          }}}
+        }"#
+    .to_string();
     let set = MixRules {
         brightness: Brightness::Highest,
         other_end: OtherEnd::Stay,
@@ -1276,7 +1253,6 @@ async fn a_startup_link_keeps_saving_the_show_it_opened() {
     let opened = folder.join("first.bossylights");
     let other = folder.join("second.bossylights");
     let empty = json!({
-        "version": show_file::VERSION,
         "patch": [], "groups": [], "looks": [], "modes": {},
         "rules": {"brightness":"Latest", "other_end":"Reveal"},
     });

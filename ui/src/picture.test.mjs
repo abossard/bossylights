@@ -114,8 +114,6 @@ for (const [text, readable] of texts) {
 const unopened = [
   ["CannotRead", "The engine could not read the show file."],
   [{ Broken: { line: 4, column: 17 } }, "The show file has an error at line 4, column 17."],
-  [{ Newer: { version: 99 } }, "This show uses a newer file format (version 99)."],
-  [{ Older: { version: 3 } }, "This show uses an older file format (version 3)."],
   [{ Taken: { fixture: 12 } }, "Fixture 12 repeats a fixture or light number."],
   [{ LookTaken: { look: 7 } }, "More than one look uses number 7."],
   [{ Refused: { reason: "NoSuchMode" } }, "The engine could not apply the settings in this show."],
@@ -140,11 +138,11 @@ for (const [show, trouble] of saves) {
 const badReasons = [
   null, "", "Missing", {}, [], { CannotRead: {} }, { Other: {} },
   { Broken: null }, { Broken: { line: 3 } }, { Broken: { line: "3", column: 6 } },
-  { Broken: { line: 3, column: -1 } }, { Newer: { version: 1.25 } }, { Older: { version: 2 ** 32 } },
+  { Broken: { line: 3, column: -1 } }, { Newer: { version: 99 } }, { Older: { version: 3 } },
   { Taken: { fixture: 65_536 } }, { LookTaken: { look: -1 } }, { TooBig: { most: Number.MAX_SAFE_INTEGER + 1 } },
   { Refused: {} }, { Refused: { reason: null } }, { Refused: { reason: "" } },
   { Refused: { reason: { LookInUse: 1 } } }, { Refused: { reason: { Foo: {}, Bar: {} } } },
-  { Newer: { version: 99 }, Older: { version: 1 } },
+  { Taken: { fixture: 1 }, LookTaken: { look: 2 } },
 ];
 for (const show of [
   undefined, null, "Saved", {}, { LeftAlone: null }, { LeftAlone: {} },

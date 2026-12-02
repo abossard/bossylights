@@ -1,20 +1,20 @@
-# The show file, version 10
+# The show file
 
-Today the engine reads and writes version 10 (#395): the version 9 layout, with a saved grid that may have spare places. Version 9 (#393) is the version 8 layout (#416, `rules` holding no `manual_end`: a stopped Manual play leaves nothing, an ended grab stays until released), with no saved `function` on a channel. Version 7 added each channel's `declared` so a reopened show lowers like the saved one (#250). This page designs the next number (#253). Older numbers are `LeftAlone`.
+The show file has no version (owner rule 2026-12-02, #454). The engine reads and writes one shape, today's. No reader for another shape, no migration: a file in another shape is `Broken`.
 
-Version 7 also pins named beam sections on newly patched modes that declare them through matching dimmer and shutter names (#392). A saved layout keeps its memberships and light numbers. It must agree in full with the beams the mode's declared roles give today; else the file is not read. Older v7 engines report a file containing the new field as broken before opening its patch.
+Each channel stores its `declared` metadata, so a reopened show lowers like the saved one (#250). No saved `function`: the role comes from `declared` alone (#393).
 
-Version 7 stores the direction of a variable random strobe as `RandomGoes` (#394); `Random` has no stated direction. Earlier v7 readers report `RandomGoes` as broken and leave that file untouched. A reopened channel's writer and brightness ownership come from its declarations.
+A mode pins named beam sections when it declares them through matching dimmer and shutter names (#392). A saved layout keeps its memberships and light numbers. It must agree in full with the beams the mode's declared roles give today; else the file is not read.
 
-Version 9 drops each channel's `function` (#393). It was a copy of the role, set once when the definition was read; the role now comes from `declared` alone, so no saved copy can disagree with it. A version 9 file whose channel has `function` is broken.
+A variable random strobe stores its direction as `RandomGoes` (#394); `Random` has no stated direction. A reopened channel's writer and brightness ownership come from its declarations.
 
-Version 10 lets a mode's own grid have spare places, the last ones: its heads go in row by row (#395, as QLC+ `fixturegroup.cpp`). A saved mode gets the check a read one does (`Mode::check`): a head or an `ActsOn` past the end, a grid with fewer places than heads, or cells that all start one channel off make the file broken.
+A mode's own grid may have spare places, the last ones: its heads go in row by row (#395, as QLC+ `fixturegroup.cpp`). A saved mode gets the check a read one does (`Mode::check`): a head or an `ActsOn` past the end, a grid with fewer places than heads, or cells that all start one channel off make the file broken.
 
 Issue #199 (fourth revision), parent #198. Built by #253 (T7). Every field traces to [channel-model.md](channel-model.md), section "Show file v7". The file is written by hand or by the app (D14): our own format, not QLC+.
 
 ```mermaid
 flowchart LR
-  F[("show file v10<br/>text JSON")] --> R["read<br/>strict, 64 MiB cap"] --> C["check<br/>same checks as a new edit"] --> D["derive<br/>channel config, pairs,<br/>compounds, followers, plans"] --> S["swap in once"]
+  F[("show file<br/>text JSON")] --> R["read<br/>strict, 64 MiB cap"] --> C["check<br/>same checks as a new edit"] --> D["derive<br/>channel config, pairs,<br/>compounds, followers, plans"] --> S["swap in once"]
   D -. "never stored" .-> F
 ```
 
@@ -22,7 +22,6 @@ flowchart LR
 
 | Key | Holds | Left out means | From |
 |---|---|---|---|
-| `show` | the number `10` | not read (`LeftAlone`) | Show file v7 |
 | `outputs` | kind, rate, route spans | no outputs | Adapters |
 | `modes` | each pinned mode once, by key | no modes | Show file v7 |
 | `fixtures` | id, name, mode or strip, position | no fixtures | the channel API (#253) `Patch`, `PatchStrip` |
@@ -34,16 +33,15 @@ flowchart LR
 | `pages` | console pages and their widgets | one empty page `Main` on open | the channel API (#253), screens spec (T29) |
 | `rules` | the two end policies | the defaults | Who wins |
 
-- Strict: an unknown key anywhere is a broken file. Every section but `show` may be left out.
+- Strict: an unknown key anywhere is a broken file, a `version` key too.
 - The app always writes every section, in this order, one line per fixture, override, group and look.
 
 ## The example show
 
-The test of #199 opens this block with the version 10 reader and checks the bytes it names.
+This block is the design of #199, not the bytes the engine writes today. Today's file has 5 keys in this order: `patch`, `groups`, `looks`, `rules`, `modes` (`crates/show-file/src/lib.rs`, `frame`).
 
 ```json
 {
-  "show": 9,
   "outputs": [
     { "id": 1, "kind": { "DmxUsbPro": { "adapter": 1 } }, "rate": 44,
       "route": [ { "universe": 1, "address": 1, "count": 512 } ] },
@@ -171,7 +169,7 @@ The test of #199 opens this block with the version 10 reader and checks the byte
 | `mode` | the fixture-library `Mode`: `name`, `channels`, `pixels`, `layout`, `degrees`. Each channel with `name`, `byte`, `default`, `direction`, `ranges` **and `declared`** |
 
 - Pinned: a show opens without the library and lowers the same way every time.
-- `declared` is stored since version 7 (#250): the lowering reads only it for a channel's role and fine partner (#249). Without it every channel would be `Other` and no pair would form.
+- `declared` is stored (#250): the lowering reads only it for a channel's role and fine partner (#249). Without it every channel would be `Other` and no pair would form.
 - A mode no fixture uses is not written.
 
 ### `fixtures`
@@ -286,13 +284,11 @@ The test of #199 opens this block with the version 10 reader and checks the byte
 | Master and virtual dimmer levels | live state | full |
 | Places of detached windows | layout, not show (D15) | the layout file |
 
-## Older, newer and broken files
+## Files that are not read
 
 | File | Result |
 |---|---|
-| has `version` (1 to 8) | `LeftAlone`: "an older show file". Bytes kept, autosave to it suppressed |
-| `show` above 9 | `LeftAlone`: "a newer show file" |
 | over 64 MiB, or would encode over it | `LeftAlone`: "too big" |
-| unknown key, bad value, a check refused | not opened. The reason and where; the running show keeps running |
+| unknown key (a `version` key too), bad value, a check refused | not opened. The reason and where; the running show keeps running |
 
 - A check refused on open is the same refusal a new edit would get (`PairMember`, `ChannelsTaken`, `NoSlot`, `Duplicate`, an overlap). Nothing half opens.

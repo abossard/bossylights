@@ -85,8 +85,6 @@ function isUnopened(why: unknown): boolean {
   if (!isObject(fields) || Object.keys(fields).length !== (tag === "Broken" ? 2 : 1)) return false;
   switch (tag) {
     case "Broken": return unsigned(fields.line, 0xffff_ffff) && unsigned(fields.column, 0xffff_ffff);
-    case "Newer":
-    case "Older": return unsigned(fields.version, 0xffff_ffff);
     case "Taken": return unsigned(fields.fixture, 0xffff);
     case "LookTaken": return unsigned(fields.look, 0xffff);
     case "TooBig": return unsigned(fields.most, 0xffff_ffff);
@@ -132,8 +130,6 @@ export function receive(picture: Picture | undefined, reply: Reply): Picture | u
 function unopenedReason(why: Unopened): string {
   if (why === "CannotRead") return "The engine could not read the show file.";
   if ("Broken" in why) return `The show file has an error at line ${why.Broken.line}, column ${why.Broken.column}.`;
-  if ("Newer" in why) return `This show uses a newer file format (version ${why.Newer.version}).`;
-  if ("Older" in why) return `This show uses an older file format (version ${why.Older.version}).`;
   if ("Taken" in why) return `Fixture ${why.Taken.fixture} repeats a fixture or light number.`;
   if ("LookTaken" in why) return `More than one look uses number ${why.LookTaken.look}.`;
   if ("Refused" in why) return "The engine could not apply the settings in this show.";
