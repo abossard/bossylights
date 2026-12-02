@@ -56,7 +56,7 @@ Each fact has its file and line in [contract.md](contract.md). Measured values:
 | Mark after break | at least 12 µs sent, less than 1 s; at least 8 µs received | E1.11-2024, table 6 and 7, row 2 | primary |
 | Mark between two slots, mark before break | 0 to less than 1 s | E1.11-2024, table 6, rows 9 and 10 | primary |
 | Break to break | 1,204 µs to 1 s sent; 1,196 µs to 1.25 s received | E1.11-2024, table 6 and 7, row 11 | primary |
-| A packet of 513 slots | at least 22.7 ms: at most 44 a second | E1.11-2024, table 6 | primary |
+| A packet of 513 slots | typical: 22.7 ms, 44 a second. It is not a limit: at 255 kbit/s, with a break of 92 µs, a mark of 12 µs and no gaps, it takes 22,233 µs | E1.11-2024, table 6, column "Typical"; the second number is our arithmetic | primary |
 | Refresh rate of a transmitter | "in the range of 1 Hz to approximately 830 Hz" | E1.11-2024, table 7, note 1 | primary |
 | `SerialLink` | 11,396 µs = 518 bytes of 11 bits at 500,000 baud: what the engine of today reports. An assumption, see the first table | `crates/outputs/src/dmx_usb_pro.rs:43-51` | code |
 | `LINK_TIME` | 14,245 µs = `SerialLink` plus a quarter. The port thread sleeps that long after each write | `dmx_usb_pro.rs:48, 742-750` | code |
@@ -75,7 +75,7 @@ ANSI E1.11-2024 (CP/2023-1011r2a, 50 pages) and ANSI E1.31-2025 (CP/2014-1009r8,
 | Port | UDP 4048 | the same | primary |
 | Push | "Sending the Push flag tells a device to display its data buffer immediately." | the same | primary |
 | WLED: a push shows the frame | | WLED source `wled00/e131.cpp`, `handleDDPPacket`, at `0e1f77a8` | primary, behaviour only |
-| WLED: a new frame only when 16 ms or more passed | `millis() - strip.getLastShow() > 15`, in whole milliseconds | WLED source `wled00/udp.cpp:477` on `main`, read 2 Dec 2026 | primary, behaviour only |
+| WLED: a new frame only when its millisecond clock moved by more than 15 | `millis() - strip.getLastShow() > 15`, in whole milliseconds: 16 ms or more always passes, 15 to 16 ms by the phase of the clock | WLED source `wled00/udp.cpp:477` on `main`, read 2 Dec 2026 | primary, behaviour only |
 | WLED: back to its own effects | after 2,500 ms with no packet | WLED source `wled00/wled.h:430` | primary |
 | WS2812B bit | 1.25 µs ± 600 ns; reset over 50 µs, over 280 µs for the V5 part. So 480 RGB pixels take 7,488 to 21,312 µs by the tolerance, 14,400 µs nominal, plus the reset | WorldSemi data sheet p.3, on the mirrors of Adafruit and Digi-Key; the sums are our arithmetic | primary, mirror |
 
@@ -151,6 +151,7 @@ The ETC sACN library (<https://github.com/ETCLabs/sACN>, commit `92cfafcc`, `src
 | Fact | Value | Source |
 |---|---|---|
 | One packet is one datagram | | OSC 1.0, "OSC Packets", <https://opensoundcontrol.stanford.edu/spec-1_0.html> |
+| Receive stamp of a datagram on macOS | `SO_TIMESTAMP_MONOTONIC`: "Monotonically increasing timestamp on rcvd dgram", read as `SCM_TIMESTAMP_MONOTONIC` (uint64_t) | macOS SDK, `sys/socket.h:139, 683` |
 | Time tag | NTP format, 64 bits, "a precision of about 200 picoseconds" | OSC 1.0, "Temporal Semantics" |
 | A message with no bundle | "should invoke the correponding OSC Methods immediately" | the same |
 | A tag in the past | "should invoke the methods immediately (unless the user has configured the OSC Server to discard messages that arrive too late)" | the same |
