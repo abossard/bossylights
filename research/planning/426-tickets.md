@@ -36,7 +36,7 @@ flowchart LR
 | 2 | #429 A control that is off says why once. **Landed on 2 Dec as `89f8d2d`** | F05 | S | no | nothing |
 | 3 | #430 Keyboard and screen reader: five small gaps in the kit. **Landed on 2 Dec as `d343b48`** | F08 | S | no | ticket 2 |
 | 4 | #431 Catalog pages: refusals and menus get a style, the trouble lamp, the DJ lamp, the rating label. **Landed on 2 Dec as `f80b77b`** | F09 | S | no | #416 landed |
-| 5 | #377 no font comes from the internet | F09 | S | yes, the fonts | nothing |
+| 5 | #377 no font comes from the internet. **Landed on 2 Dec as `0d445d7`** | F09 | S | yes, the fonts | nothing |
 | 6 | #432 An off control can be reached by keyboard and says why | Q4, F08 | M | **yes**: Blackout, pads | #416 landed, tickets 2 and 3 |
 | 7 | #433 The top bar fits 1,024 px, and "Engine not connected" is said once | Q1, F03 | M | no | ticket 6 |
 | 8 | #434 Kit kinds renamed: `Item.channel` and `Picker.choices` | Q2 | S | no | a quiet moment on the rows |

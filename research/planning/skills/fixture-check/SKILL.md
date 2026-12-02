@@ -8,7 +8,7 @@ description: Measure what a change to crates/fixture-library or crates/rig does 
 | Set | Folder |
 |---|---|
 | The owner's five | `research/rig-viz/fixtures/` |
-| QLC+ corpus, 1,782 files | `../qlcplus/resources/fixtures` |
+| QLC+ corpus, 1,782 files | `/Users/abossard/Desktop/projects/qlcplus/resources/fixtures` |
 | Pinned test files | `crates/fixture-library/tests/definitions/`, `crates/rig/tests/definitions/` |
 
 ## Before and after, as one diff
@@ -16,7 +16,7 @@ description: Measure what a change to crates/fixture-library or crates/rig does 
 ```sh
 S=$(mktemp -d)
 git worktree add --detach "$S/base" origin/main
-for set in garage:research/rig-viz/fixtures corpus:../qlcplus/resources/fixtures; do
+for set in garage:research/rig-viz/fixtures corpus:/Users/abossard/Desktop/projects/qlcplus/resources/fixtures; do
   name=${set%%:*}; dir=${set#*:}
   (cd "$S/base" && cargo run -q -p fixture-library --example read_folder -- "$dir") > "$S/$name.before.txt" 2>&1
   cargo run -q -p fixture-library --example read_folder -- "$dir" > "$S/$name.after.txt" 2>&1
