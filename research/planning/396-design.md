@@ -2,7 +2,7 @@
 
 Planner, 2026-12-01. The floor for `plans/396.md`, not a script. Lane B. Read with `lanes.md`.
 
-**Status:** waiting for #369 and #368. Slice 2 also waits for #399.
+**Status:** slice 1 landed (c9a6820), slice 2 landed (dc5241b), slice 3 in work (`Command::kind`).
 
 ## The one picture
 
@@ -116,7 +116,7 @@ Today each of the 37 commands is listed in `Project::update` (`crates/engine-cor
 | `Output` | sets up an output, may wait for a device | SetOutput, RemoveOutput, SetAcceptableDelay |
 | `Hold` | a hand takes something | SetIntensity, SetColour, SetProperty, UpdateGrab |
 | `Release` | a hand lets go | EndGrab, ReleaseIntensity, ReleaseColour, ReleaseProperty, ReleaseAll |
-| `Press` | everything else: in the very next frame | the other 13 |
+| `Free` | everything else: in the very next frame, keeps no history | the other 13 |
 
 | Option | How | Verdict |
 |---|---|---|
