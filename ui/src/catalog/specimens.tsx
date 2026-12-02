@@ -44,9 +44,9 @@ function Toggle(props: Rest<Extract<ButtonProps, { kind: "toggle" }>> & { start:
   return <Button {...props} kind="toggle" state={state()} onPress={() => setState(state() === "on" ? "off" : "on")} />;
 }
 
-function Pick(props: { kind: PickerKind; label: string; options: readonly PickOption[]; small?: boolean; off?: string }) {
+function Pick(props: { kind: PickerKind; label: string; options: readonly PickOption[]; small?: boolean; off?: string; fires?: "down"; after?: { label: string; onPress: () => void } }) {
   const [picked, setPicked] = createSignal(props.options[0]?.name ?? "");
-  return <Picker kind={props.kind} label={props.label} options={props.options} picked={picked()} size={props.small ? "small" : "regular"} {...(props.off === undefined ? {} : { off: props.off })} onPick={setPicked} />;
+  return <Picker kind={props.kind} label={props.label} options={props.options} picked={picked()} size={props.small ? "small" : "regular"} {...(props.off === undefined ? {} : { off: props.off })} {...(props.fires === undefined ? {} : { fires: props.fires })} {...(props.after === undefined ? {} : { after: props.after })} onPick={setPicked} />;
 }
 
 function Level(props: { start: number; off?: string; held?: boolean; most?: number }) {
@@ -282,8 +282,9 @@ export const SHELVES: Record<Primitive, readonly Shelf[]> = {
         { says: "segments, off", draw: () => <Pick kind="segments" label="Speed" options={named(["half", "normal", "double"])} off="No song plays" /> },
         { says: "tabs, one option off", draw: () => <Pick kind="tabs" label="Workspace" options={[...WORDS.slice(0, 2), { name: "In/Out", off: "Engine not connected" }]} /> },
         { says: "tabs, the picked one off", draw: () => <Pick kind="tabs" label="Workspace" options={[{ name: "Console", off: "Engine not connected" }, ...WORDS.slice(1)]} /> },
-        { says: "tabs, off", draw: () => <Pick kind="tabs" label="Workspace" options={WORDS} off="Engine not connected" /> },
+        { says: "tabs, off", draw: () => <Heard draw={(h) => <Pick kind="tabs" label="Workspace" options={WORDS} off="Engine not connected" after={{ label: "Add page", onPress: h }} />} /> },
         { says: "segments, one option off", draw: () => <Pick kind="segments" label="Speed" options={[...named(["half", "normal"]), { name: "double", off: "Only with a tempo" }]} /> },
+        { says: "segments that play, one option off", draw: () => <Pick kind="segments" label="Speed" fires="down" options={[...named(["half", "normal"]), { name: "double", off: "Only with a tempo" }]} /> },
         { says: "cards, one option off", draw: () => <Pick kind="cards" label="Tempo feed" options={CARDS} /> },
         { says: "list, one option off", draw: () => <Pick kind="list" label="Device" options={[...named(["APC mini", "Launchpad"]), { name: "nanoKONTROL", off: "Not plugged in" }]} /> },
         { says: "list, off", draw: () => <Pick kind="list" label="Style" options={named(["House"])} off="Engine not connected" /> },

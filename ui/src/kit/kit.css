@@ -109,26 +109,26 @@
   transition: background-color var(--t-fast), border-color var(--t-fast), color var(--t-fast);
 }
 .k-btn-text { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
-.k-btn:hover:not([aria-disabled="true"]) { border-color: var(--paper); }
-.k-btn:not([data-colour="plain"]):hover:not([aria-disabled="true"]) { border-color: var(--c); background: var(--s1); }
-.k-btn:active:not([aria-disabled="true"]) { background: var(--s2); }
+.k-btn:hover:not(:disabled, [aria-disabled="true"]) { border-color: var(--paper); }
+.k-btn:not([data-colour="plain"]):hover:not(:disabled, [aria-disabled="true"]) { border-color: var(--c); background: var(--s1); }
+.k-btn:active:not(:disabled, [aria-disabled="true"]) { background: var(--s2); }
 /* filled: a toggle that is on, the one main action, a drop that would land */
-.k-btn.is-filled, .k-btn.is-filled:hover:not([aria-disabled="true"]) { background: var(--c); border-color: var(--c); color: var(--ink); }
-.k-btn[data-colour="plain"].is-filled, .k-btn[data-colour="plain"].is-filled:hover:not([aria-disabled="true"]),
-.k-btn.is-over, .k-btn.is-over:hover:not([aria-disabled="true"]) { background: var(--paper); border-color: var(--paper); color: var(--ink); }
+.k-btn.is-filled, .k-btn.is-filled:hover:not(:disabled, [aria-disabled="true"]) { background: var(--c); border-color: var(--c); color: var(--ink); }
+.k-btn[data-colour="plain"].is-filled, .k-btn[data-colour="plain"].is-filled:hover:not(:disabled, [aria-disabled="true"]),
+.k-btn.is-over, .k-btn.is-over:hover:not(:disabled, [aria-disabled="true"]) { background: var(--paper); border-color: var(--paper); color: var(--ink); }
 .k-btn.is-filled .k-reason, .k-btn.is-over .k-reason { color: var(--ink); }
 .k-btn.is-filled .k-lamp, .k-btn.is-over .k-lamp { background: var(--ink); border-color: var(--ink); }
 /* off: dashed, and it says why */
-.k-btn[aria-disabled="true"] { cursor: default; background: none; color: var(--mute); border-color: var(--line); border-style: dashed; padding-block: 5px; }
+.k-btn:is(:disabled, [aria-disabled="true"]) { cursor: default; background: none; color: var(--mute); border-color: var(--line); border-style: dashed; padding-block: 5px; }
 /* a colour of its own: a swatch */
 .k-btn[style*="--own"] { background: var(--own); color: var(--ink); border-color: var(--ink); outline: var(--rule) solid var(--line); }
-.k-btn[style*="--own"]:hover:not([aria-disabled="true"]) { background: var(--own); border-color: var(--ink); outline-color: var(--paper); }
-.k-btn[style*="--own"][aria-disabled="true"] { opacity: 0.5; outline-style: dashed; }
+.k-btn[style*="--own"]:hover:not(:disabled, [aria-disabled="true"]) { background: var(--own); border-color: var(--ink); outline-color: var(--paper); }
+.k-btn[style*="--own"]:is(:disabled, [aria-disabled="true"]) { opacity: 0.5; outline-style: dashed; }
 /* one sign in place of the words */
 .k-btn.is-glyph { min-width: var(--target); padding: 0; justify-content: center; }
 .k-btn.is-glyph .k-btn-text { align-items: center; }
 .k-btn.is-glyph .k-label { font-size: 22px; line-height: 1; }
-.k-btn.is-glyph[aria-disabled="true"] { padding: 5px 10px; }
+.k-btn.is-glyph:is(:disabled, [aria-disabled="true"]) { padding: 5px 10px; }
 /* sizes */
 .k-btn[data-size="small"] { min-height: 30px; padding: 0 10px; font-size: var(--text-sm); }
 .k-btn[data-size="small"].is-glyph { min-width: 30px; padding: 0; }
@@ -139,13 +139,13 @@
 /* mark: lamp. A lamp and a word, no box */
 .k-btn[data-mark="lamp"] { padding: 0 10px; border-color: transparent; }
 .k-btn[data-mark="lamp"] .k-label { font-size: var(--text-sm); }
-.k-btn[data-mark="lamp"]:hover:not([aria-disabled="true"]):not(.is-filled) { background: var(--s1); border-color: transparent; }
+.k-btn[data-mark="lamp"]:hover:not(:disabled, [aria-disabled="true"]):not(.is-filled) { background: var(--s1); border-color: transparent; }
 .k-btn[data-mark="lamp"][data-state="off"] .k-label { color: var(--mute); text-decoration: line-through; }
-.k-btn[data-mark="lamp"][aria-disabled="true"] { border-color: var(--line); }
+.k-btn[data-mark="lamp"]:is(:disabled, [aria-disabled="true"]) { border-color: var(--line); }
 /* mark: chevron. The header of a part that folds */
 .k-btn[data-mark="chevron"] { min-width: 240px; }
 .k-btn[data-mark="chevron"]:not(.is-over) { background: var(--s1); border-color: var(--s1); }
-.k-btn[data-mark="chevron"]:hover:not([aria-disabled="true"]):not(.is-over) { background: var(--s2); border-color: var(--s2); }
+.k-btn[data-mark="chevron"]:hover:not(:disabled, [aria-disabled="true"]):not(.is-over) { background: var(--s2); border-color: var(--s2); }
 .k-btn[data-mark="chevron"] .k-btn-text { flex-direction: row; align-items: baseline; gap: var(--sp-2); }
 .k-btn[data-mark="chevron"][data-state="on"] .k-chevron { transform: rotate(90deg); }
 /* mark: knob. It changes side */
@@ -306,9 +306,9 @@
 /* ---- Field: text, search, steps */
 .k-field { display: inline-flex; flex-direction: column; gap: var(--sp-1); }
 .k-input { height: var(--target); min-width: 180px; padding: 0 12px; background: var(--s1); color: var(--paper); border: var(--rule) solid var(--edge); font: inherit; font-weight: 600; appearance: none; }
-.k-input:hover:not([aria-disabled="true"]) { border-color: var(--paper); }
-.k-input[aria-disabled="true"] { border-style: dashed; color: var(--mute); background: none; }
-.k-input[aria-disabled="true"]::-webkit-search-cancel-button { display: none; }
+.k-input:hover:not(:disabled, [aria-disabled="true"]) { border-color: var(--paper); }
+.k-input:is(:disabled, [aria-disabled="true"]) { border-style: dashed; color: var(--mute); background: none; }
+.k-input:is(:disabled, [aria-disabled="true"])::-webkit-search-cancel-button { display: none; }
 /* refused: a red edge, the reason under it, the old value kept */
 .k-field.is-refused .k-input, .k-field.is-refused .k-input:hover { border-color: var(--danger); }
 .k-field.is-refused .k-reason { color: var(--paper); }
@@ -365,7 +365,7 @@
 /* chip: the cross is a Button */
 .k-item[data-kind="chip"] { display: inline-flex; min-height: var(--target); padding-left: 10px; gap: var(--sp-2); border: var(--rule) solid var(--line); cursor: default; }
 .k-item[data-kind="chip"] .k-btn { min-height: var(--target); border: 0; border-left: var(--rule) solid var(--line); }
-.k-item[data-kind="chip"] .k-btn:hover:not([aria-disabled="true"]) { background: var(--s2); }
+.k-item[data-kind="chip"] .k-btn:hover:not(:disabled, [aria-disabled="true"]) { background: var(--s2); }
 /* the reason of an off chip stands once, beside its name */
 .k-item[data-kind="chip"] .k-btn .k-reason { display: none; }
 /* strip: a full line of statuses. Each lane starts from what its text needs and shares the rest. They stack their name over what runs when it gets narrow */

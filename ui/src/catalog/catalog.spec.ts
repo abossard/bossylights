@@ -1595,7 +1595,8 @@ const offSpecimens = [
   ["Handle", "corner, off", "Locked while LIVE is on"],
 ] as const;
 // Every way to act on a control. An off one does nothing on any of them.
-const ways = ["click", "Enter", "Space", "ArrowUp", "ArrowRight", "Home", "Delete", "x", "drag"] as const;
+// The pointer goes first: a key can scroll the page under it.
+const ways = ["drag", "wheel", "click", "Enter", "Space", "ArrowUp", "ArrowRight", "Home", "Delete", "x"] as const;
 for (const [part, says, why] of offSpecimens) {
   test(`#432 ${part} "${says}" keeps its Tab stop, says it is off and why, and does nothing`, async ({ page }) => {
     await page.goto(`/#/kit/${part}`);
@@ -1607,15 +1608,19 @@ for (const [part, says, why] of offSpecimens) {
     await expect(control).not.toHaveAccessibleName(words(why));
     // What it shows, and how many gestures reached it (`data-heard`), stays as it is.
     const before = await stage.innerHTML();
+    const box = await control.boundingBox();
+    if (!box) throw new Error("the control is not on screen");
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
     for (const way of ways) {
       if (way === "click") await control.click({ force: true });
       else if (way === "drag") {
-        const box = await control.boundingBox();
-        if (!box) throw new Error("the control is not on screen");
-        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.move(x, y);
         await page.mouse.down();
-        await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2 - 40, { steps: 6 });
+        await page.mouse.move(x + 40, y - 40, { steps: 6 });
         await page.mouse.up();
+      } else if (way === "wheel") {
+        await page.mouse.move(x, y);
+        await page.mouse.wheel(0, -120);
       } else await control.press(way === "Space" ? " " : way);
       expect(await stage.innerHTML(), way).toBe(before);
     }
@@ -1678,6 +1683,61 @@ test("#432 tabs that are off keep one stop on the picked one, say why and pick n
   for (const key of ["ArrowRight", "ArrowLeft", "Enter", " "]) await page.keyboard.press(key);
   await stage.getByRole("tab", { name: "Songs" }).click({ force: true });
   await expect(stage.getByRole("tab", { name: "Console" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("#432 the action after off tabs keeps its Tab stop, says why and does nothing", async ({ page }) => {
+  await page.goto("/#/kit/Picker");
+  const stage = specimen(page, "tabs, off").locator(".c-stage");
+  const add = stage.getByRole("button", { name: "Add page" });
+  await expect(add).toHaveAttribute("aria-disabled", "true");
+  await expect(add).toHaveAccessibleDescription("Engine not connected");
+  const before = await stage.innerHTML();
+  await add.click({ force: true });
+  for (const key of ["Enter", " "]) await add.press(key);
+  expect(await stage.innerHTML()).toBe(before);
+});
+
+test("#432 an off option of a choice that plays picks nothing on the way down", async ({ page }) => {
+  await page.goto("/#/kit/Picker");
+  const stage = specimen(page, "segments that play, one option off").locator(".c-stage");
+  const double = stage.getByRole("radio", { name: "double" });
+  await double.scrollIntoViewIfNeeded();
+  const box = await double.boundingBox();
+  if (!box) throw new Error("the option is not on screen");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect(stage.getByRole("radio", { name: "half" })).toHaveAttribute("aria-checked", "true");
+  await page.mouse.up();
+  await expect(stage.getByRole("radio", { name: "half" })).toHaveAttribute("aria-checked", "true");
+});
+
+for (const says of ["cards, one option off", "one option off"]) {
+  test(`#432 Picker "${says}": the off option is described by its own line, its name does not hold it`, async ({ page }) => {
+    await page.goto("/#/kit/Picker");
+    const option = specimen(page, says).locator('.k-pick-opt[aria-disabled="true"]');
+    const why = (await option.locator(".k-reason").textContent()) ?? "";
+    expect(why).not.toBe("");
+    await expect(option).toHaveAccessibleDescription(why);
+    await expect(option).not.toHaveAccessibleName(words(why));
+  });
+}
+
+// The Show file form is not in the kit: its raw disabled elements wear kit classes.
+test("#432 a raw disabled element with a kit class looks as off as an aria-disabled one", async ({ page }) => {
+  await page.goto("/#/kit/Button");
+  const looks = await page.evaluate((tags) => {
+    const look = (html: string) => {
+      const box = document.createElement("div");
+      box.innerHTML = html;
+      document.body.append(box);
+      const s = getComputedStyle(box.firstElementChild as Element);
+      const seen = [s.borderStyle, s.borderColor, s.color, s.backgroundColor].join(" ");
+      box.remove();
+      return seen;
+    };
+    return tags.map((tag) => [look(`<${tag} disabled>`), look(`<${tag} aria-disabled="true">`)]);
+  }, ['button class="k-btn is-filled" data-kind="action" data-colour="plain"', 'input class="k-input"']);
+  for (const [raw, off] of looks) expect(raw).toBe(off);
 });
 
 test("#432 an off search field shows no clear cross, and keeps its value", async ({ page }) => {
