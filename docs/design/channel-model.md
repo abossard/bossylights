@@ -244,7 +244,8 @@ One function, `mix`, in `engine-core`, one panel in the app. Each channel is won
 
 | End or release | Result |
 |---|---|
-| Manual ends | `UntilRelease` keeps its last offer until Release. `UntilStop` removes it when the pad or fader stops. A haze fader is a channel `Hold`, kept until `ReleaseChannel` |
+| A pad is switched off (Manual) | removed: what is under it shows in the next frame (#416) |
+| A hand lets go (a grab ends) | kept: its last offer until Release. A haze fader is a channel `Hold`, kept until `ReleaseChannel` |
 | Show or Autopilot ends | `Reveal` removes it. `Stay` freezes each channel's last offer at its rank, and a channel in a gap has none. A kept play can be released (`ReleasePlay`) |
 | A new grab on the same target | replaces the earlier one, whoever made it. Ending it never brings an older grab back |
 | A stale end | does nothing |
@@ -257,8 +258,8 @@ stateDiagram-v2
   Queued --> Waiting: launch on a beat
   Queued --> Playing: launch now
   Waiting --> Playing: the beat comes
-  Playing --> Kept: ends and policy is Stay or UntilRelease
-  Playing --> Ended: ends and policy is Reveal, or stopped
+  Playing --> Kept: Show or Autopilot ends<br/>and policy is Stay
+  Playing --> Ended: a Manual stop,<br/>or policy is Reveal
   Kept --> Ended: released, or its channels moved
   Ended --> [*]
 ```

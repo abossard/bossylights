@@ -2,14 +2,14 @@
 
 use serde::{Deserialize, Serialize};
 
-/// The Mixer's three settings, saved with the show. An edit takes effect in the frame
-/// that applies it.
+/// The Mixer's two settings, saved with the show. An edit takes effect in the frame
+/// that applies it. A stopped Manual play leaves nothing, an ended grab stays until
+/// released: fixed rules, no setting (#416).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct MixRules {
     pub brightness: Brightness,
-    pub manual_end: ManualEnd,
     pub other_end: OtherEnd,
 }
 
@@ -20,17 +20,6 @@ pub enum Brightness {
     #[default]
     Latest,
     Highest,
-}
-
-/// What a stopped Manual play leaves.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum ManualEnd {
-    /// Its values, until released.
-    #[default]
-    UntilRelease,
-    /// Nothing: the stop ends it.
-    UntilStop,
 }
 
 /// What a stopped Show or Autopilot play leaves.

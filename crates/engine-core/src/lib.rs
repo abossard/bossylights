@@ -62,7 +62,7 @@ pub(crate) use model_kinds::{EXAMPLE, OTHER};
 pub use model_kinds::{EXAMPLE as TEST_STREAM_KIND, OTHER as TEST_KIND};
 pub use model_light::{Gobo, Light, Position, Property, Rgb, Value, Wheel};
 pub use model_lights::{LightNumber, LightRun, Lights, MAX_LIGHTS};
-pub use model_mix::{Brightness, GrabId, ManualEnd, MixRules, OtherEnd};
+pub use model_mix::{Brightness, GrabId, MixRules, OtherEnd};
 pub use model_output::{MAX_OUTPUTS, Outcome, OutputNumber, Rate, Status, Watch};
 pub use model_text::Text;
 pub use output::{
@@ -140,7 +140,6 @@ impl State {
             plays: Plays::NONE,
             rules: MixRules {
                 brightness: Brightness::Latest,
-                manual_end: ManualEnd::UntilRelease,
                 other_end: OtherEnd::Reveal,
             },
             order: Launches::from(1).1,
@@ -499,8 +498,8 @@ pub enum Command {
     /// End a play, playing or kept: what it held shows what is underneath in the next
     /// frame. An ended play is a harmless no-op.
     ReleaseHold { play: PlayId },
-    /// Save the Mixer's three settings at once. Switching to `UntilStop` or `Reveal`
-    /// ends the kept plays of those ranks.
+    /// Save the Mixer's two settings at once. Switching to `Reveal` ends the kept Show
+    /// and Autopilot plays. A kept grab stays: only a release ends it.
     SetMixRules { rules: MixRules },
     /// The internal feed's tempo, 30 to 300 beats a minute: the tempo, unless taps set it.
     SetInternalTempo { bpm: Bpm },
@@ -759,7 +758,6 @@ impl State {
             EngineCommand::Rules { rules } => {
                 let mut plays = state.plays;
                 plays.release_where(|play| unkept(play.rank, play.state, rules));
-                grabs.unkeep(rules);
                 State {
                     plays,
                     rules,

@@ -248,17 +248,12 @@ async fn a_rule_change_reclaims_a_once_use_kept_earlier_in_the_same_wake() {
     let (mut socket, wakes, heard, stop, zero) = pixel_desk(1).await;
     accepted(&mut socket, step(1, RED)).await;
     accepted(&mut socket, step(3, GREEN)).await;
-    let rules = |manual, other| {
-        json!({"SetMixRules": {"rules":{
-            "brightness":"Latest", "manual_end":manual, "other_end":other
-        }}})
-    };
-    for (index, rank, manual, other) in [
-        (0, "Manual", "UntilStop", "Stay"),
-        (1, "Show", "UntilRelease", "Reveal"),
-    ] {
+    let rules =
+        |other| json!({"SetMixRules": {"rules":{"brightness":"Latest", "other_end":other}}});
+    // A Manual once-use ends with nothing kept, whatever the rules (#416).
+    for (index, rank) in [(0, "Autopilot"), (1, "Show")] {
         let from = zero + Duration::from_secs(2 * index);
-        accepted(&mut socket, rules("UntilRelease", "Stay")).await;
+        accepted(&mut socket, rules("Stay")).await;
         accepted(&mut socket, sequence(2, json!([{"look":1}]))).await;
         let start_once = json!({"StartLook": {"look":2, "rank":rank, "use":{"repeat":"Once"}}});
         let old = command(&mut socket, start_once).await["Started"]["play"].clone();
@@ -269,7 +264,7 @@ async fn a_rule_change_reclaims_a_once_use_kept_earlier_in_the_same_wake() {
         // and the old rules keep it. The edit in this wake releases that sample.
         let end = from + Duration::from_secs(1);
         wakes.set_time(end);
-        accepted(&mut socket, rules(manual, other)).await;
+        accepted(&mut socket, rules("Reveal")).await;
         shows(&wakes, &heard, end, [0, 0, 0]).await;
         accepted(&mut socket, json!({"RemoveLook": {"look":2}})).await;
 

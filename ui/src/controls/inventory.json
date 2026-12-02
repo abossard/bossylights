@@ -1344,24 +1344,6 @@
   "line": 326
  },
  {
-  "key": "dmx/Screen/manual-control-ends",
-  "file": "screens/dmx/index.tsx",
-  "tag": "Segmented",
-  "label": "Manual control ends",
-  "role": "",
-  "gestures": [
-   "type or pick"
-  ],
-  "sends": [
-   "setRule"
-  ],
-  "passes": [],
-  "ui": [],
-  "component": "Screen",
-  "region": "who-wins",
-  "line": 340
- },
- {
   "key": "dmx/Screen/when-a-show-or-autopilot",
   "file": "screens/dmx/index.tsx",
   "tag": "Segmented",
@@ -1377,7 +1359,7 @@
   "ui": [],
   "component": "Screen",
   "region": "who-wins",
-  "line": 354
+  "line": 340
  },
  {
   "key": "how/Screen/pad",

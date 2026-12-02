@@ -308,8 +308,7 @@ async fn warm_and_cold_white_both_light_before_and_after_reopening() {
 #[tokio::test]
 async fn a_file_the_engine_cannot_open_is_left_alone_and_the_picture_says_why() {
     let mode = r#"{"name":"RGB","channels":[],"pixels":[],"layout":null,"degrees":null}"#;
-    let rules =
-        r#""rules":{"brightness":"Latest","manual_end":"UntilRelease","other_end":"Reveal"}"#;
+    let rules = r#""rules":{"brightness":"Latest","other_end":"Reveal"}"#;
     let empty = format!(
         r#"{{"version":{},"patch":[],"groups":[],"looks":[],{rules},"modes":{{}}}}"#,
         show_file::VERSION
@@ -335,6 +334,13 @@ async fn a_file_the_engine_cannot_open_is_left_alone_and_the_picture_says_why() 
                 r#""version":5"#,
             ),
             json!({"Older": {"version": 5}}),
+        ),
+        (
+            // a version 7 file still names the Manual end setting (#416): never read
+            "version_7_with_manual_end",
+            r#"{"version":7,"patch":[],"groups":[],"looks":[],"rules":{"brightness":"Latest","manual_end":"UntilRelease","other_end":"Reveal"},"modes":{}}"#
+                .to_string(),
+            json!({"Older": {"version": 7}}),
         ),
         (
             "broken",
@@ -1115,8 +1121,8 @@ enum Holds {
 fn a_show_opens_whole_or_not_at_all() {
     use engine::{Command, Engine, Looks, QUEUE, Refusal, Universes};
     use engine_core::{
-        Brightness, ChannelNumbers, Color, ManualEnd, MixRules, OtherEnd, PatchCommand, Pixels,
-        ShowFile, Text, Unopened,
+        Brightness, ChannelNumbers, Color, MixRules, OtherEnd, PatchCommand, Pixels, ShowFile,
+        Text, Unopened,
     };
 
     let dimmer = format!(
@@ -1125,7 +1131,7 @@ fn a_show_opens_whole_or_not_at_all() {
           "patch": [{{"fixture":1,"name":"Dimmer","mode":"m","at":{{"universe":1,"address":1}},"first":1}}],
           "groups": [],
           "looks": [{{"look":1,"name":"Full","step":{{"target":{{"Fixture":{{"fixture":1}}}},"values":{{"intensity":65535}}}}}}],
-          "rules": {{"brightness":"Highest","manual_end":"UntilStop","other_end":"Stay"}},
+          "rules": {{"brightness":"Highest","other_end":"Stay"}},
           "modes": {{"m":{{"maker":"Example","model":"Dimmer","mode":{{
             "name":"1ch","channels":[{{"name":"Dimmer","byte":"Coarse","default":null,"direction":null,"ranges":[]}}],
             "pixels":[],"layout":null,"degrees":null
@@ -1135,7 +1141,6 @@ fn a_show_opens_whole_or_not_at_all() {
     );
     let set = MixRules {
         brightness: Brightness::Highest,
-        manual_end: ManualEnd::UntilStop,
         other_end: OtherEnd::Stay,
     };
     let unset = MixRules::default();
@@ -1268,7 +1273,7 @@ async fn a_startup_link_keeps_saving_the_show_it_opened() {
     let empty = json!({
         "version": show_file::VERSION,
         "patch": [], "groups": [], "looks": [], "modes": {},
-        "rules": {"brightness":"Latest", "manual_end":"UntilRelease", "other_end":"Reveal"},
+        "rules": {"brightness":"Latest", "other_end":"Reveal"},
     });
     std::fs::write(&opened, empty.to_string()).unwrap();
     std::os::unix::fs::symlink(&opened, &link).unwrap();

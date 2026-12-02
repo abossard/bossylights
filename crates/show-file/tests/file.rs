@@ -2,9 +2,8 @@
 //! check of the commands is not read; one change of a fixture is one line.
 
 use engine_core::{
-    Brightness, ChannelNumbers, Color, Light, Lights, ManualEnd, Member, Members, MixRules,
-    OtherEnd, PatchCommand, Pixels, Position, Refusal, Rgb, Saved, Target, Text, Universes,
-    Unopened, Wheel,
+    Brightness, ChannelNumbers, Color, Light, Lights, Member, Members, MixRules, OtherEnd,
+    PatchCommand, Pixels, Position, Refusal, Rgb, Saved, Target, Text, Universes, Unopened, Wheel,
 };
 use fixture_library::{Fixture, parse};
 use looks::Looks;
@@ -306,7 +305,7 @@ const DIMMER: &str = r#"{
         "version": 9,
         "patch": [{"fixture":1,"name":"Dimmer","mode":"Generic / Dimmer / 1ch","at":{"universe":1,"address":1},"first":1}],
         "groups": [], "looks": [],
-        "rules": {"brightness":"Latest","manual_end":"UntilRelease","other_end":"Reveal"},
+        "rules": {"brightness":"Latest","other_end":"Reveal"},
         "modes": {"Generic / Dimmer / 1ch": {"maker":"Generic","model":"Dimmer","mode":{
             "name":"1ch","channels":[{"name":"Dimmer","byte":"Coarse","default":null,"direction":null,"ranges":[]}],
             "pixels":[],"layout":null,"degrees":null
@@ -897,7 +896,6 @@ fn the_longest_look_fits_its_room() {
 fn the_mixer_settings_are_saved_and_read_back() {
     let changed = MixRules {
         brightness: Brightness::Highest,
-        manual_end: ManualEnd::UntilStop,
         other_end: OtherEnd::Stay,
     };
     for rules in [MixRules::default(), changed] {

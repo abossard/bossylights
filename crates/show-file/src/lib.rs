@@ -22,7 +22,7 @@
 //!   "looks": [
 //!     {"look":1,"name":"red","step":{"target":{"Fixture":{"fixture":1}},"values":{"colour":{"red":65535,"green":0,"blue":0}}}}
 //!   ],
-//!   "rules": {"brightness":"Latest","manual_end":"UntilRelease","other_end":"Reveal"},
+//!   "rules": {"brightness":"Latest","other_end":"Reveal"},
 //!   "modes": {
 //!     "Generic / Generic RGB / RGB": {
 //!       "maker": "Generic",

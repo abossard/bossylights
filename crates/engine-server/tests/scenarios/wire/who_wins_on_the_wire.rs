@@ -4,8 +4,9 @@
 //! Autopilot plays blue on both at full; Show green and Manual red
 //! on PAR 1 only. PAR 1 shows the highest rank, PAR 2 stays blue. Each release reveals the
 //! rank under it. Then each control on its own: explicit zero, blackout, `ReleaseChannels`,
-//! `ReleaseAll`, the brightness setting, `Stay` and `Reveal`, both Manual end settings,
-//! stopped holds after a settings edit, and a direct grab over a playing Manual look.
+//! `ReleaseAll`, the brightness setting, `Stay` and `Reveal`, stopped holds after a
+//! settings edit, and a direct grab over a playing Manual look. A pad switched off shows
+//! what is under it; a hand stays until released, whatever the settings (#416).
 
 use crate::wire_common as common;
 
@@ -116,10 +117,8 @@ async fn start(socket: &mut Socket, look: u16, rank: &str) -> Value {
     play
 }
 
-fn rules(brightness: &str, manual_end: &str, other_end: &str) -> Value {
-    json!({"SetMixRules": {"rules": {
-        "brightness": brightness, "manual_end": manual_end, "other_end": other_end,
-    }}})
+fn rules(brightness: &str, other_end: &str) -> Value {
+    json!({"SetMixRules": {"rules": {"brightness": brightness, "other_end": other_end}}})
 }
 
 fn par(fixture: u16) -> Value {
@@ -219,6 +218,13 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
     let (mut socket, heard, stop_adapter) = two_pars().await;
     let s = &mut socket;
 
+    // a pad switched off with nothing under it: PAR 1 at its rest in the next frames
+    let pad = start(s, 3, "Manual").await;
+    until_dmx(&heard, RED, DARK).await;
+    accepted(s, json!({"StopLook": {"play": pad}})).await;
+    until_dmx(&heard, DARK, DARK).await;
+    until_picture(s, "/state/plays", &json!([])).await;
+
     // rank: blue Autopilot, green Show, red Manual, then green and blue on release
     let autopilot = start(s, 1, "Autopilot").await;
     until_dmx(&heard, BLUE, BLUE).await;
@@ -293,10 +299,10 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
     let full = start(s, 5, "Show").await;
     let dark = start(s, 6, "Show").await;
     until_dimmer(&heard, 0).await;
-    accepted(s, rules("Highest", "UntilRelease", "Reveal")).await;
+    accepted(s, rules("Highest", "Reveal")).await;
     until_dimmer(&heard, 255).await;
     until_picture(s, "/state/rules/brightness", &json!("Highest")).await;
-    accepted(s, rules("Latest", "UntilRelease", "Reveal")).await;
+    accepted(s, rules("Latest", "Reveal")).await;
     until_dimmer(&heard, 0).await;
     // Reveal: a stopped Show leaves nothing
     accepted(s, json!({"StopLook": {"play": dark}})).await;
@@ -304,36 +310,65 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
     until_dmx(&heard, BLUE, BLUE).await;
     accepted(s, json!({"ReleaseHold": {"play": full}})).await;
     // Stay: a stopped Show stays, kept, until a settings edit to Reveal clears it
-    accepted(s, rules("Latest", "UntilRelease", "Stay")).await;
+    accepted(s, rules("Latest", "Stay")).await;
     let show = start(s, 2, "Show").await;
     until_dmx(&heard, GREEN, BLUE).await;
     accepted(s, json!({"StopLook": {"play": show}})).await;
     until_picture(s, "/state/plays/1/state", &json!("Kept")).await;
     until_dmx(&heard, GREEN, BLUE).await;
-    accepted(s, rules("Latest", "UntilRelease", "Reveal")).await;
+    accepted(s, rules("Latest", "Reveal")).await;
     until_dmx(&heard, BLUE, BLUE).await;
     let alone = json!([{"play": autopilot, "look": 1, "rank": "Autopilot", "state": "Playing"}]);
     until_picture(s, "/state/plays", &alone).await;
 
-    // Manual UntilRelease: a stopped Manual stays until released
-    let manual = start(s, 3, "Manual").await;
+    // a pad switched off shows what is under it: red Manual over the Autopilot's blue
+    for other_end in ["Reveal", "Stay"] {
+        accepted(s, rules("Latest", other_end)).await;
+        let pad = start(s, 3, "Manual").await;
+        until_dmx(&heard, RED, BLUE).await;
+        accepted(s, json!({"StopLook": {"play": pad}})).await;
+        until_dmx(&heard, BLUE, BLUE).await;
+        until_picture(s, "/state/plays", &alone).await;
+    }
+    accepted(s, rules("Latest", "Reveal")).await;
+    // a pad's once look that reaches its own end leaves nothing too: red over the
+    // Autopilot's blue for its beats, then blue, and the pad is off in the picture
+    let red_once = json!({"PutSequence": {"look": 7, "name": "red once", "sequence": {
+        "items": [{"look": 3, "width": 64}],
+    }}});
+    accepted(s, red_once).await;
+    let once = json!({"StartLook": {"look": 7, "rank": "Manual", "use": {"repeat": "Once"}}});
+    let started = command(s, once).await;
+    assert!(started["Started"]["play"].is_object(), "{started}");
     until_dmx(&heard, RED, BLUE).await;
-    accepted(s, json!({"StopLook": {"play": manual}})).await;
-    until_picture(s, "/state/plays/1/state", &json!("Kept")).await;
+    until_dmx(&heard, BLUE, BLUE).await;
+    until_picture(s, "/state/plays", &alone).await;
+    // two pads: red on, green on top, green off: red again; red off: blue
+    let red = start(s, 3, "Manual").await;
     until_dmx(&heard, RED, BLUE).await;
-    accepted(s, json!({"ReleaseHold": {"play": manual}})).await;
-    until_dmx(&heard, BLUE, BLUE).await;
-    // a kept Manual, then a settings edit to UntilStop: it goes
-    let manual = start(s, 3, "Manual").await;
-    accepted(s, json!({"StopLook": {"play": manual}})).await;
-    until_picture(s, "/state/plays/1/state", &json!("Kept")).await;
-    accepted(s, rules("Latest", "UntilStop", "Reveal")).await;
-    until_dmx(&heard, BLUE, BLUE).await;
-    // Manual UntilStop: the stop ends it
-    let manual = start(s, 3, "Manual").await;
+    let green = start(s, 2, "Manual").await;
+    until_dmx(&heard, GREEN, BLUE).await;
+    accepted(s, json!({"StopLook": {"play": green}})).await;
     until_dmx(&heard, RED, BLUE).await;
-    accepted(s, json!({"StopLook": {"play": manual}})).await;
+    accepted(s, json!({"StopLook": {"play": red}})).await;
     until_dmx(&heard, BLUE, BLUE).await;
+    // the Manual end setting is gone: a client that still sends it is refused
+    assert_eq!(
+        command(
+            s,
+            json!({"SetMixRules": {"rules": {
+                "brightness": "Latest", "manual_end": "UntilRelease", "other_end": "Reveal",
+            }}})
+        )
+        .await,
+        json!({"Refused": {"reason": "NotACommand"}})
+    );
+    until_picture(
+        s,
+        "/state/rules",
+        &json!({"brightness": "Latest", "other_end": "Reveal"}),
+    )
+    .await;
 
     // a direct grab over a playing Manual look, released: the look shows again
     let manual = start(s, 3, "Manual").await;
@@ -398,7 +433,7 @@ async fn a_grab_holds_until_its_end_or_release_on_dmx() {
     .await;
     accepted(s, json!({"EndGrab": {"grab": first}})).await;
     then_shows(s, &heard, RED).await;
-    // UntilRelease: the end keeps it, and an update after the end changes nothing
+    // the end keeps it, and an update after the end changes nothing
     accepted(s, json!({"EndGrab": {"grab": second}})).await;
     accepted(
         s,
@@ -406,25 +441,54 @@ async fn a_grab_holds_until_its_end_or_release_on_dmx() {
     )
     .await;
     then_shows(s, &heard, RED).await;
-    // a settings edit to UntilStop clears the kept grab
-    accepted(s, rules("Latest", "UntilStop", "Reveal")).await;
+    // no settings edit lets a kept hand go (#416): only a release does
+    for other_end in ["Stay", "Reveal"] {
+        accepted(s, rules("Latest", other_end)).await;
+        until_picture(s, "/state/rules/other_end", &json!(other_end)).await;
+        then_shows(s, &heard, RED).await;
+    }
+    accepted(s, json!({"ReleaseColour": {"target": par(1)}})).await;
     until_dmx(&heard, BLUE, BLUE).await;
 
-    // UntilStop: the end lets a grab go at once, over a still-playing Manual look
+    // a hand stays, a pad goes: PAR 2's dimmer at 200 by hand, let go; a Manual pad full
+    // on it, switched off: the hand's 200 again, not the Autopilot's full
+    until_dimmer(&heard, 255).await;
+    let hand = grab(s, set(&par(2), json!({"Intensity": 200 * 257}))).await;
+    until_dimmer(&heard, 200).await;
+    accepted(s, json!({"EndGrab": {"grab": hand}})).await;
+    then_shows(s, &heard, BLUE).await;
+    until_dimmer(&heard, 200).await;
+    let pad = start(s, 5, "Manual").await;
+    until_dimmer(&heard, 255).await;
+    accepted(s, json!({"StopLook": {"play": pad}})).await;
+    until_dimmer(&heard, 200).await;
+    then_shows(s, &heard, BLUE).await;
+    until_dimmer(&heard, 200).await;
+    // the hand released: the look's value again
+    accepted(
+        s,
+        json!({"ReleaseProperty": {"target": par(2), "property": "Intensity"}}),
+    )
+    .await;
+    until_dimmer(&heard, 255).await;
+
+    // an ended grab over a still-playing Manual look stays until released
     let manual = start(s, 3, "Manual").await;
     until_dmx(&heard, RED, BLUE).await;
     let third = grab(s, set(&par(1), colour(GREEN))).await;
     until_dmx(&heard, GREEN, BLUE).await;
     accepted(s, json!({"EndGrab": {"grab": third}})).await;
+    then_shows(s, &heard, GREEN).await;
+    accepted(s, json!({"ReleaseColour": {"target": par(1)}})).await;
     until_dmx(&heard, RED, BLUE).await;
 
     // the old colour set is a grab too: one-shot, it stays through settings edits
     let old = json!({"SetColour": {"target": par(2), "red": 65535, "green": 0, "blue": 0}});
     grab(s, old).await;
     until_dmx(&heard, RED, RED).await;
-    accepted(s, rules("Latest", "UntilRelease", "Reveal")).await;
-    accepted(s, rules("Latest", "UntilStop", "Reveal")).await;
-    until_picture(s, "/state/rules/manual_end", &json!("UntilStop")).await;
+    accepted(s, rules("Latest", "Stay")).await;
+    accepted(s, rules("Latest", "Reveal")).await;
+    until_picture(s, "/state/rules/other_end", &json!("Reveal")).await;
     until_dmx(&heard, RED, RED).await;
     // ReleaseProperty: the direct holds of that property go, the Manual look stays
     let release = |property| json!({"ReleaseProperty": {"target": both, "property": property}});
