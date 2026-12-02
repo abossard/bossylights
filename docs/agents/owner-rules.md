@@ -39,6 +39,7 @@
 | Rule | Why | Since |
 |---|---|---|
 | Plain words to the owner in chat: no ticket numbers, milestone codes or engine terms without a one-line meaning. A new term goes into `GLOSSARY.md`. Issues, PRs and docs may keep ids | the owner follows the result, not the machinery | 20 Nov |
+| Public text in Simplified Technical English (ASD-STE100): issues, pull requests, commits, review comments, README, cockpit. Not product docs, not crew mail. Rule card: `docs/agents/ste.md` | non-native readers and translation tools read it one way | 2 Dec |
 | No AI attribution: no `Co-Authored-By`, no "Generated with" | | standing |
 | Never push `main` by hand, force-push, delete someone's work, or create issues in another repository | | standing |
 | JSON: `jq`, never grep or sed | | standing |
