@@ -2,10 +2,10 @@
 
 use crate::capability::{self, Said};
 use crate::error::Error;
-use crate::function::{colour_of, direction_of, function_of};
+use crate::function::{colour_of, direction_of};
 use crate::model::{
-    Byte, Channel, Declared, Degrees, Dimming, Fixture, Kind, Layout, LeftOut, Mode, Problem,
-    Range, Refused, Warning,
+    Byte, Channel, Declared, Degrees, Dimming, Fixture, Function, Kind, Layout, LeftOut, Mode,
+    Problem, Range, Refused, Warning,
 };
 use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
@@ -199,7 +199,11 @@ fn channel<'a>(node: Node<'a, 'a>) -> Result<Channel, Failure<'a>> {
         None => None,
     };
     let preset = node.attribute("Preset");
-    let (function, byte) = function_of(preset, group, &name);
+    let byte = match preset {
+        Some(p) if p.ends_with("Fine") => Byte::Fine,
+        Some(_) => Byte::Coarse,
+        None => group.map_or(Byte::Coarse, |(_, byte)| byte),
+    };
     let colour = node
         .children()
         .find(|n| n.has_tag_name("Colour"))
@@ -216,8 +220,10 @@ fn channel<'a>(node: Node<'a, 'a>) -> Result<Channel, Failure<'a>> {
         .map(range)
         .collect::<Result<_, _>>()?;
     Ok(Channel {
+        // A channel definition can appear in several modes with different heads.
+        // Resolve its function below once its mode supplies the dimming context.
+        function: Function::Other(name.clone()),
         name,
-        function,
         declared: Declared {
             preset: preset.map(String::from),
             group: group.map(|(name, _)| String::from(name)),
@@ -346,6 +352,9 @@ fn mode<'a>(
         pixels.push(numbers.into_iter().map(|(_, number)| number).collect());
     }
     set_dimming(kind, &mut channels, &pixels);
+    for channel in &mut channels {
+        channel.function = channel.role();
+    }
     let beams = if pixels.is_empty() {
         crate::beams::sections(&channels).unwrap_or_default()
     } else {

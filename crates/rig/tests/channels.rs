@@ -404,8 +404,8 @@ fn each_channel_gets_rules_from_its_declared_role() {
     // the shared dimmer of a bar carries the emitters of its heads: master scales once
     let lowered = lower(&clb4, 0, SPACE).unwrap();
     let said: Vec<String> = lowered.channels.iter().map(say).collect();
-    let mut expected = vec!["rest 0, dark 0, fade, none".to_string(); 12];
-    expected.push("rest 0, dark 0, jump, none".into());
+    // Twelve emitters, then the unsegmented ShutterStrobeSlowFast rate.
+    let mut expected = vec!["rest 0, dark 0, fade, none".to_string(); 13];
     expected.push("rest 0, dark 0, fade, master and blackout".into());
     assert_eq!(said, expected);
 }
@@ -1244,24 +1244,42 @@ fn compounds_come_from_metadata() {
 }
 
 #[test]
-fn v11_colour_bar_writers_match_the_mode_without_colour_tags() {
+fn the_colour_bars_numbered_emitters_take_their_colour_from_tags_or_presets() {
     let mode = mode(CAMEO, "19-Channel");
     let mut untagged = mode.clone();
     for channel in &mut untagged.channels {
         channel.declared.colour = None;
     }
-    let writers = |mode: &Mode| {
-        rig::compile(
+    let value = Light {
+        intensity: Some(u16::MAX),
+        colour: Some(Rgb {
+            red: 0x1200,
+            green: 0x3400,
+            blue: 0x5600,
+        }),
+        ..Light::DARK
+    };
+    let bytes = |mode: &Mode| {
+        let rig = rig::compile(
             mode,
             common::at(1),
             common::light(0),
             Universes::ONE,
             common::lights(),
         )
-        .unwrap()
-        .writers
+        .unwrap();
+        let mut frame = [Levels::ZERO];
+        common::shown(&[value; 5], &rig, &mut frame);
+        frame[0].0[3..19].to_vec()
     };
-    assert_eq!(writers(&mode), writers(&untagged));
+    let rgba = [0x12, 0x34, 0x56, 0];
+    assert_eq!(bytes(&mode), rgba.repeat(4));
+    // Only B3 and the fourth head's RGB still have an emitter preset. Without
+    // their tags, names like R2 in group Intensity do not identify a colour.
+    assert_eq!(
+        bytes(&untagged),
+        [[0; 4], [0; 4], [0, 0, 0x56, 0], rgba].concat()
+    );
 }
 
 #[test]
@@ -1572,7 +1590,7 @@ fn fog_fan_aux_and_dimming_curves_jump_independently() {
 }
 
 #[test]
-fn undeclared_intensity_and_smoke_dimmers_jump_independently() {
+fn dimmer_curves_and_fog_outputs_are_independent_of_brightness() {
     let cases = [
         (
             "American DJ Mega Hex Par",
@@ -1584,6 +1602,7 @@ fn undeclared_intensity_and_smoke_dimmers_jump_independently() {
                 false,
             ),
             "Intensity",
+            Change::Jump,
         ),
         (
             "Martin JEM ZR44",
@@ -1595,6 +1614,7 @@ fn undeclared_intensity_and_smoke_dimmers_jump_independently() {
                 false,
             ),
             "Intensity",
+            Change::Jump,
         ),
         (
             "Stairville M-Fog",
@@ -1607,15 +1627,17 @@ fn undeclared_intensity_and_smoke_dimmers_jump_independently() {
                 false,
             ),
             "Intensity",
+            Change::Jump,
         ),
         (
             "Generic Smoke",
             mode(SMOKE, "Amount"),
             "IntensityMasterDimmer",
+            Change::Fade,
         ),
     ];
     let mut wrong = Vec::new();
-    for (fixture, mode, label) in cases {
+    for (fixture, mode, label, change) in cases {
         let lowered = lower(&mode, 0, SPACE).unwrap();
         for (channel, config) in mode.channels.iter().zip(lowered.channels) {
             let actual = (
@@ -1625,9 +1647,9 @@ fn undeclared_intensity_and_smoke_dimmers_jump_independently() {
                 config.follows,
             );
             let expected = (
-                Function::Dimmer,
                 Function::Other(label.into()),
-                Change::Jump,
+                Function::Other(label.into()),
+                change,
                 Follows::NONE,
             );
             if actual != expected {
