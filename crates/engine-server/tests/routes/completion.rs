@@ -162,7 +162,8 @@ fn stopping_at_an_unfinished_cutoff_returns_the_writer_without_another_wake() {
         sender.stop_outputs();
         let result = answer.recv_timeout(HANG_GUARD);
         wakes.finish().unwrap();
-        assert_eq!(result, Ok(false), "T13 cancels the writer waiting at T5");
+        let result = result.expect("hang: the writer did not answer");
+        assert!(!result, "T13 cancels the writer waiting at T5");
     });
     socket.set_nonblocking(true).unwrap();
     assert_eq!(

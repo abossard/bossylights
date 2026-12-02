@@ -35,7 +35,8 @@ async fn a_refused_reroute_keeps_the_old_run_sending_during_open() {
     wakes.events();
 
     common::send(&mut writer, &json!({"Send": {"command": set(2)}})).await;
-    tokio::task::block_in_place(|| reopening.recv_timeout(HANG_GUARD)).expect("hang: no reopen came");
+    tokio::task::block_in_place(|| reopening.recv_timeout(HANG_GUARD))
+        .expect("hang: no reopen came");
     assert_eq!(common::command(&mut other, press(91)).await, "Accepted");
     let period = Rate::Sixty.period();
     let at = wakes.wake_at(at + period).unwrap();
@@ -231,7 +232,7 @@ fn an_accepted_usb_reroute_stays_reconnecting_until_the_lost_port_returns() {
 
 fn first_rgb_slot(socket: &UdpSocket) -> u8 {
     let mut bytes = [0; 1536];
-    assert_eq!(socket.recv(&mut bytes).unwrap(), 520);
+    assert_eq!(socket.recv(&mut bytes).expect("hang: no packet came"), 520);
     assert_eq!(&bytes[2..10], &[0x0B, 1, 0, 0, 0, 0, 1, 254]);
     bytes[10]
 }
@@ -316,7 +317,7 @@ fn a_resize_that_will_be_refused_keeps_sending_the_old_run_while_it_opens() {
 
 fn first_channel(socket: &UdpSocket) -> u8 {
     let mut packet = [0; 1500];
-    assert_eq!(socket.recv(&mut packet).unwrap(), 520);
+    assert_eq!(socket.recv(&mut packet).expect("hang: no packet came"), 520);
     assert_eq!(packet[8..10], 510_u16.to_be_bytes());
     packet[10]
 }

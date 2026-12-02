@@ -105,7 +105,11 @@ fn old_send_at_acceptance(
         ready();
         let early = accepted.recv_timeout(Duration::from_secs(1));
         release.send(()).unwrap();
-        let sent = early.unwrap_or_else(|_| accepted.recv_timeout(HANG_GUARD).expect("hang: no write was accepted"));
+        let sent = early.unwrap_or_else(|_| {
+            accepted
+                .recv_timeout(HANG_GUARD)
+                .expect("hang: no write was accepted")
+        });
         let expected: Vec<_> = old_markers
             .iter()
             .map(|&marker| (marker, Outcome::Accepted))

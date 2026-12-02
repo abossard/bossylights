@@ -112,7 +112,9 @@ async fn check_recovery(ever_sent: bool) {
             }
             _ => {
                 entered.send(()).unwrap();
-                available.recv_timeout(HANG_GUARD).expect("hang: the test did not make the adapter available");
+                available
+                    .recv_timeout(HANG_GUARD)
+                    .expect("hang: the test did not make the adapter available");
                 outputs::open(kind)
             }
         }
@@ -156,7 +158,8 @@ async fn check_recovery(ever_sent: bool) {
         json!({"Refused": {"reason": {"CannotOpen": {"why": {"Device": {"with": null}}}}}})
     );
     wakes.run();
-    tokio::task::block_in_place(|| retrying.recv_timeout(HANG_GUARD)).expect("hang: retry the old run");
+    tokio::task::block_in_place(|| retrying.recv_timeout(HANG_GUARD))
+        .expect("hang: no retry of the old run came");
     let mut events = Vec::new();
     let lost = json!("OutputLost");
     let report = health_event(&mut watch, &lost, &mut events).await;
@@ -358,7 +361,7 @@ fn shifting_one_universe_restarts_the_lane_and_keeps_the_device() {
     }
     let read = |marker| {
         let mut packet = [0; 1500];
-        let (size, peer) = socket.recv_from(&mut packet).unwrap();
+        let (size, peer) = socket.recv_from(&mut packet).expect("hang: no packet came");
         assert_eq!(size, 520, "510 RGB bytes and the 10-byte DDP header");
         assert_eq!(packet[10], marker);
         (peer, lane.recv_timeout(HANG_GUARD).expect("hang: no lane came"))

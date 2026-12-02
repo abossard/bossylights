@@ -28,7 +28,7 @@ impl Device for HoldFirstWrite {
 
 fn first_slot(socket: &UdpSocket) -> u8 {
     let mut packet = [0; 1536];
-    assert_eq!(socket.recv(&mut packet).unwrap(), 520);
+    assert_eq!(socket.recv(&mut packet).expect("hang: no packet came"), 520);
     packet[10]
 }
 

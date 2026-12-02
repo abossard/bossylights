@@ -52,7 +52,7 @@ fn packet(
     length: u16,
 ) -> (SocketAddr, u8, Vec<u8>) {
     let mut bytes = [0; 2048];
-    let (len, peer) = socket.recv_from(&mut bytes).unwrap();
+    let (len, peer) = socket.recv_from(&mut bytes).expect("hang: no packet came");
     assert_eq!(len, 10 + usize::from(length));
     assert_eq!(bytes[0], flags);
     assert!((1..=15).contains(&bytes[1]));

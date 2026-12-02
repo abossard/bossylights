@@ -88,7 +88,7 @@ async fn a_second_clients_picture_keeps_the_old_run_until_the_reroute_is_accepte
     assert_eq!(common::command(&mut writer, set(1)).await, "Accepted");
     let first_slot = || {
         let mut packet = [0; 1500];
-        assert_eq!(wire.recv(&mut packet).unwrap(), 520);
+        assert_eq!(wire.recv(&mut packet).expect("hang: no packet came"), 520);
         assert_eq!(u16::from_be_bytes([packet[8], packet[9]]), 510);
         packet[10]
     };

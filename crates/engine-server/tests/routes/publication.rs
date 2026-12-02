@@ -41,7 +41,8 @@ async fn one_picture_has_one_run_for_an_output_during_a_paused_restart() {
     let before = picture_after(&mut reader, &wakes).await;
     common::send(&mut writer, &json!({"Send": {"command": set(2)}})).await;
     // Reclamation is paused, so the restart falls back to an open, gated by this test.
-    tokio::task::block_in_place(|| reopening.recv_timeout(HANG_GUARD)).expect("hang: no reopen came");
+    tokio::task::block_in_place(|| reopening.recv_timeout(HANG_GUARD))
+        .expect("hang: no reopen came");
     let pending = picture_after(&mut reader, &wakes).await;
     release.send(()).unwrap();
     assert_eq!(common::answer(&mut writer).await, "Accepted");
@@ -67,7 +68,9 @@ impl engine::Device for HoldFirstFrame {
     fn take(&mut self, frame: &[u8]) -> Outcome {
         if let Some((entered, release)) = self.gate.take() {
             entered.send(()).unwrap();
-            release.recv_timeout(HANG_GUARD).expect("hang: the test did not release the first frame");
+            release
+                .recv_timeout(HANG_GUARD)
+                .expect("hang: the test did not release the first frame");
         }
         self.ddp.take(frame)
     }
@@ -115,7 +118,7 @@ fn an_accepted_reroute_sends_only_the_newest_queued_old_frame_first() {
     };
     let read = || {
         let mut packet = [0; 1500];
-        assert_eq!(socket.recv(&mut packet).unwrap(), 520);
+        assert_eq!(socket.recv(&mut packet).expect("hang: no packet came"), 520);
         packet[10]
     };
     sender.send(hold(1, 11)).unwrap();

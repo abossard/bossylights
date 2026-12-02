@@ -53,7 +53,10 @@ fn stopping_cancels_a_queued_frame_even_with_a_remove_at_the_next_cutoff() {
         .unwrap();
 
     let first = wakes.wake().unwrap();
-    assert_eq!(frames.recv_timeout(HANG_GUARD), Ok(0));
+    let first_frame = frames
+        .recv_timeout(HANG_GUARD)
+        .expect("hang: no first frame");
+    assert_eq!(first_frame, 0);
     sender
         .send(Command::SetChannel {
             channel: ChannelNumbers {

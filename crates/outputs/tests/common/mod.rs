@@ -131,11 +131,11 @@ pub fn read_message(end: &mut TTYPort) -> [u8; MESSAGE] {
     let mut message = [0; MESSAGE];
     let (head, rest) = message.split_at_mut(ASKED.len());
     loop {
-        end.read_exact(head).expect("a whole message");
+        end.read_exact(head).expect("hang: no whole message came");
         if *head != ASKED {
             break;
         }
     }
-    end.read_exact(rest).expect("a whole message");
+    end.read_exact(rest).expect("hang: no whole message came");
     message
 }

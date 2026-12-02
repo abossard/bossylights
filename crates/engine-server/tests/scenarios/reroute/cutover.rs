@@ -51,7 +51,10 @@ fn press(universe: u16, value: u8) -> Value {
 
 fn read(wire: &UdpSocket, slots: u16) -> u8 {
     let mut packet = [0; 1500];
-    assert_eq!(wire.recv(&mut packet).unwrap(), 10 + usize::from(slots));
+    assert_eq!(
+        wire.recv(&mut packet).expect("hang: no packet came"),
+        10 + usize::from(slots)
+    );
     assert_eq!(packet[2..8], [0x0B, 1, 0, 0, 0, 0]);
     assert_eq!(packet[8..10], slots.to_be_bytes());
     packet[10]
