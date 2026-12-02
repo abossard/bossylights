@@ -1619,8 +1619,8 @@ for (const [part, says, why] of offSpecimens) {
         await page.mouse.move(x + 40, y - 40, { steps: 6 });
         await page.mouse.up();
       } else if (way === "wheel") {
-        await page.mouse.move(x, y);
-        await page.mouse.wheel(0, -120);
+        // To the control itself: a real wheel turn scrolls the page under the next click.
+        await control.dispatchEvent("wheel", { deltaY: -120, bubbles: true, cancelable: true });
       } else await control.press(way === "Space" ? " " : way);
       expect(await stage.innerHTML(), way).toBe(before);
     }
