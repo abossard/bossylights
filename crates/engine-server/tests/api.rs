@@ -870,7 +870,7 @@ async fn only_the_app_and_the_dev_ui_may_open_the_api() {
             Some("http://127.0.0.1:5174"),
             StatusCode::SWITCHING_PROTOCOLS,
         ),
-        // the end-to-end page, only by BOSSYLIGHTS_ORIGINS
+        // the end-to-end page, only by BOSSYLIGHTS_TEST_PAGE_PORT (tests/process.rs)
         (Some("http://127.0.0.1:5299"), StatusCode::FORBIDDEN),
         (Some("https://evil.example"), StatusCode::FORBIDDEN),
         (Some("http://127.0.0.1:5175"), StatusCode::FORBIDDEN), // the catalog needs none
@@ -895,6 +895,18 @@ async fn only_the_app_and_the_dev_ui_may_open_the_api() {
         };
         assert_eq!(status, expected, "{origin:?}");
     }
+    // Two Origin headers, one of them the app's: refused.
+    let mut request = format!("ws://{address}/api").into_client_request().unwrap();
+    for origin in ["tauri://localhost", "https://evil.example"] {
+        let origin = HeaderValue::from_static(origin);
+        request.headers_mut().append("origin", origin);
+    }
+    let status = match tokio_tungstenite::connect_async(request).await {
+        Ok((_, response)) => response.status(),
+        Err(Error::Http(response)) => response.status(),
+        Err(error) => panic!("two origins: {error}"),
+    };
+    assert_eq!(status, StatusCode::FORBIDDEN, "two origins");
 }
 
 // Threads of its own: if an open blocked the server, the test still runs and fails.

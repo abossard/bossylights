@@ -120,10 +120,10 @@ Version 14. `GET /version` returns the API version. `GET /health` returns `ok` w
 | a client that is no web page (sends no `Origin`) | the shell, tests, scripts |
 | the app window (`tauri://localhost`, `http://tauri.localhost`) | the desk itself |
 | the UI in a browser (`http://127.0.0.1:5174`) | development |
-| the page of an end-to-end run, named in `BOSSYLIGHTS_ORIGINS` (`e2e/ports.ts`) | the tests, one page per run |
-| any other web page | refused with 403: a page must not stop or steer the lights. `/health` and `/version` stay open, they change nothing |
+| the page of an end-to-end run, `http://127.0.0.1:<port>`, the port in `BOSSYLIGHTS_TEST_PAGE_PORT` (`e2e/ports.ts`) | the tests, one page per run. A debug build only: a release engine never reads it |
+| any other web page, or more than one `Origin` | refused with 403 before the WebSocket opens: a page must not stop or steer the lights. `/health` and `/version` stay open, they change nothing |
 
-The list is `ORIGINS` in `crates/engine-server/src/lib.rs`. No pairing or token yet: that comes with a remote on a tablet or phone.
+The engine listens on `127.0.0.1` only (owner decision on #368): `--listen` with any other address, `::1` and `0.0.0.0` too, ends the process with the usage line and exit 2, before it takes the port. Other programs on the same computer may connect, with no key. The list is `ORIGINS` in `crates/engine-server/src/lib.rs`.
 
 | Request or delivery | Engine answers |
 |---|---|
