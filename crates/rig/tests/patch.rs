@@ -735,3 +735,17 @@ fn a_step_binds_its_values_to_the_lights_of_its_target() {
         assert_eq!(out[0].0[..6], bytes, "{target:?}: bytes");
     }
 }
+
+/// `Controls` (#396) lowers a patched fixture again where it stands: a PAR at 3.1 takes
+/// channels 1024 to 1026 counted from 0, past the first two universes.
+#[test]
+fn a_patched_fixture_is_lowered_again_where_it_stands() {
+    let universes = Universes::new(3).unwrap();
+    let empty = Patch::new(universes, Lights::new(16).unwrap(), common::whole());
+    let (patched, _) = empty.update(par("PAR", 3, 1), &library()).unwrap();
+    let patched = patched.unwrap();
+    let (mode, lowered) = patched.lowered(1).unwrap();
+    let at: Vec<u32> = lowered.channels.iter().map(|c| c.at).collect();
+    assert_eq!((mode.name.as_str(), at), ("RGB", vec![1024, 1025, 1026]));
+    assert_eq!(patched.lowered(2).err(), Some(Refusal::NotPatched));
+}

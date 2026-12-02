@@ -7,6 +7,7 @@ const ALLOWED = new Set([
   "BlueOak-1.0.0", "CDLA-Permissive-2.0",
   "CC-BY-4.0", // data only (browser tables in the build tools)
   "MPL-2.0", // file-level copyleft: fine to depend on unchanged
+  "OFL-1.1", // fonts, shipped unchanged with their licence beside them (ui/src/kit/fonts)
 ]);
 const ALLOWED_EXCEPTIONS = new Set(["LLVM-exception"]);
 
@@ -44,4 +45,21 @@ export function allowed(expression) {
   if (tokens.length === 0) return false;
   const ok = or();
   return ok && at === tokens.length;
+}
+
+/** The licence texts a font file may carry, by the sentence that names them. */
+const FONT_LICENCES = [["OFL-1.1", "SIL Open Font License, Version 1.1"]];
+
+/**
+ * The fonts of a folder that may not ship: `files` is each name with its text, null for a font.
+ * A font `X.ttf` (or `.otf`, `.woff2`) needs `X.licence.txt` beside it, naming a licence that is allowed.
+ */
+export function fontFaults(files) {
+  return Object.keys(files)
+    .filter((name) => /\.(ttf|otf|woff2?)$/.test(name))
+    .filter((font) => {
+      const text = files[font.replace(/\.[^.]+$/, ".licence.txt")] ?? "";
+      const licence = FONT_LICENCES.find(([, names]) => text.includes(names))?.[0] ?? "";
+      return !allowed(licence);
+    });
 }

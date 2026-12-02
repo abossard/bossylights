@@ -1073,7 +1073,7 @@ async fn a_return_after_the_grid_does_not_warn_at_the_unavailable_endpoint() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_fresh_engine_has_no_health_and_a_slow_socket_counts_what_it_missed_and_stays_open() {
-    assert_eq!(wire::API_VERSION, 14);
+    assert_eq!(wire::API_VERSION, 15);
     // Output 16 is a test's device with no widget: nothing answered, the API's defaults.
     let (mut rig, picture) = Rig::start().await;
     let empty = json!({"window_ms": 4000, "outputs": []});

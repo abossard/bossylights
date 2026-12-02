@@ -8,11 +8,14 @@
 //!
 //! With `--show <file>` the patch and the groups are opened from the file at start and
 //! saved to it after every change. A file of a newer version, or a broken one, is left
-//! alone: the engine starts with an empty patch and the picture says why.
+//! alone: the engine starts with an empty patch and the picture says why. With
+//! `--show-locator <file>` the show file is the one that file names, and every Save as
+//! names its new file there.
 
 #![forbid(unsafe_code)]
 
 use engine::{Counters, Engine, Lateness, MAX_OUTPUTS, OutputNumber, TickFailed, Universes};
+use engine_server::show::Source;
 use std::fs::{File, TryLockError};
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -23,7 +26,7 @@ use std::time::{Duration, Instant};
 #[path = "report_line.rs"]
 mod report_line;
 
-const USAGE: &str = "usage: bossylights-engine [--listen 127.0.0.1:7744] [--universes 4] [--fixtures <folder>] [--show <file>]";
+const USAGE: &str = "usage: bossylights-engine [--listen 127.0.0.1:7744] [--universes 4] [--fixtures <folder>] [--show <file> | --show-locator <file>]";
 
 /// How long a new engine waits for the lock of an engine that is stopping.
 const FREED: Duration = Duration::from_secs(3);
@@ -36,8 +39,8 @@ struct Settings {
     universes: Universes,
     /// The folder of fixture definitions (QLC+ `.qxf`), read while the engine runs.
     fixtures: Option<PathBuf>,
-    /// The show file: the patch and the groups.
-    show: Option<PathBuf>,
+    /// Where the show file is: the patch and the groups.
+    show: Option<Source>,
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -173,7 +176,11 @@ fn settings(args: &[String]) -> Result<Settings, String> {
                     .ok_or(format!("universes are 1 to {}", engine::MAX_UNIVERSES))?;
             }
             "--fixtures" => settings.fixtures = Some(PathBuf::from(value)),
-            "--show" => settings.show = Some(PathBuf::from(value)),
+            "--show" | "--show-locator" if settings.show.is_some() => {
+                return Err("one show: --show or --show-locator, once".to_owned());
+            }
+            "--show" => settings.show = Some(Source::File(PathBuf::from(value))),
+            "--show-locator" => settings.show = Some(Source::Locator(PathBuf::from(value))),
             _ => return Err(format!("unknown flag: {flag}")),
         }
     }
@@ -223,6 +230,31 @@ mod tests {
                 expected.map(str::to_owned).map_err(str::to_owned),
                 "{listen:?}"
             );
+        }
+    }
+
+    #[test]
+    fn where_the_show_is() {
+        // (show flags, where the show is or why not). B5 of plans/398-slice-3.md.
+        let file = |path: &str| Ok(Some(Source::File(PathBuf::from(path))));
+        let locator = |path: &str| Ok(Some(Source::Locator(PathBuf::from(path))));
+        let twice = || Err("one show: --show or --show-locator, once".to_owned());
+        let cases = [
+            (vec![], Ok(None)),
+            (vec!["--show", "/a.bossylights"], file("/a.bossylights")),
+            (vec!["--show-locator", "/where"], locator("/where")),
+            (vec!["--show", "/a", "--show-locator", "/where"], twice()),
+            (vec!["--show-locator", "/where", "--show", "/a"], twice()),
+            (vec!["--show", "/a", "--show", "/b"], twice()),
+            (
+                vec!["--show-locator", "/a", "--show-locator", "/b"],
+                twice(),
+            ),
+        ];
+        for (flags, expected) in cases {
+            let args: Vec<String> = flags.iter().map(|&flag| flag.to_owned()).collect();
+            let show = settings(&args).map(|settings| settings.show);
+            assert_eq!(show, expected, "{flags:?}");
         }
     }
 }

@@ -23,6 +23,8 @@ const FIXED: Record<string, Readonly<Record<string, string>>> = {
   // The owner's review: the DJ link lamp is green when linked, Autopilot fills marigold when on.
   "top.indicator.dj": { mark: "lamp", quiet: "yes", lamp: "ok" },
   "top.indicator.recording": { mark: "lamp", quiet: "yes" },
+  // Its row: "Red outline, red lamp".
+  "top.trouble": { lamp: "danger" },
   "top.indicator.autopilot": { mark: "lamp" },
   "top.indicator.lock": { mark: "lamp", quiet: "yes" },
   "console.running.fold": { mark: "chevron", quiet: "yes" },

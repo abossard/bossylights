@@ -5,6 +5,8 @@
 #[path = "patch/channel_ranges.rs"]
 mod channel_ranges;
 mod common;
+#[path = "patch/controls.rs"]
+mod controls;
 #[path = "patch/ddp.rs"]
 mod ddp;
 #[path = "patch/hero_beams.rs"]

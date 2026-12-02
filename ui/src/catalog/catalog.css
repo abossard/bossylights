@@ -58,11 +58,11 @@ b[data-verdict="change"], b[data-verdict="remove"] { text-decoration: underline;
 .c-review { display: flex; flex-direction: column; gap: var(--sp-2); }
 .c-review h2 { margin-top: 0; }
 .c-review h2 + * { margin-top: 0; }
-.c-rating { display: flex; align-items: center; gap: var(--sp-1); }
+.c-rating { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .c-rate { min-width: var(--target); height: var(--target); padding: 0 12px; background: var(--bg); border: var(--rule) solid var(--line); font-weight: 700; cursor: pointer; }
 .c-rate:hover { border-color: var(--paper); }
 .c-rate[aria-pressed="true"] { background: var(--paper); border-color: var(--paper); color: var(--ink); }
-.c-rating-says { margin-left: var(--sp-2); font-size: var(--text-sm); font-weight: 700; color: var(--mute); }
+.c-rating-says { margin-left: var(--sp-2); white-space: nowrap; font-size: var(--text-sm); font-weight: 700; color: var(--mute); }
 .c-comment { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--text-sm); font-weight: 700; color: var(--mute); }
 .c-comment textarea, .c-export textarea { width: 100%; padding: 8px 10px; background: var(--s1); border: var(--rule) solid var(--edge); color: var(--paper); font-weight: 500; resize: vertical; }
 .c-log { list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); min-height: 28px; }
@@ -89,6 +89,8 @@ b[data-verdict="change"], b[data-verdict="remove"] { text-decoration: underline;
 .c-says { flex: 1; font-size: var(--text-sm); }
 .c-sent { min-height: 26px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .c-sent-none { font-size: var(--text-sm); color: var(--mute); }
+/* a refusal is danger: nothing was sent */
+.c-refused { font-size: var(--text-sm); font-weight: 700; color: var(--danger); }
 .c-command { display: inline-flex; align-items: baseline; gap: 6px; padding: 3px 6px; background: var(--paper); color: var(--ink); font: 700 var(--text-sm) / 1.2 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .c-command-value { font-weight: 500; }
 
@@ -134,5 +136,8 @@ b[data-verdict="change"], b[data-verdict="remove"] { text-decoration: underline;
 }
 
 .c-show-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
+/* the menu bar item over its open menu */
+.c-menubar { display: inline-flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
+.c-menu { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2); background: var(--s1); border: var(--rule) solid var(--line); font-size: var(--text-sm); }
 .c-show-dialog { margin: auto; padding: var(--sp-4); max-width: min(400px, 90vw); background: var(--bg); color: var(--paper); border: var(--rule) solid var(--line); }
 .c-show-dialog::backdrop { background: rgb(0 0 0 / 0.55); }

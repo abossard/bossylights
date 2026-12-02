@@ -21,6 +21,7 @@
 
 #![forbid(unsafe_code)]
 
+mod controls;
 mod health;
 mod library;
 mod report_line;
@@ -69,23 +70,29 @@ pub fn local_only(address: SocketAddr) -> Result<(), String> {
 /// `127.0.0.1` is refused before anything starts ([`local_only`]). Failure closes connections
 /// and returns [`engine::TickFailed`]. A clean Stop saves the last change and returns the engine: the caller reports and
 /// drops it. The fixture library is read from `fixtures` while the engine runs. The patch
-/// and the groups are opened from the show file `show` and saved to it after every change.
+/// and the groups are opened from the show file `show` names and saved to it after every
+/// change.
 pub async fn serve(
     listener: TcpListener,
     mut engine: Engine,
     mut sender: Sender,
     fixtures: Option<PathBuf>,
-    show: Option<PathBuf>,
+    show: Option<show::Source>,
 ) -> io::Result<Engine> {
     local_only(listener.local_addr()?)
         .map_err(|problem| io::Error::new(io::ErrorKind::InvalidInput, problem))?;
     let (life, mut stopped) = watch::channel(ServerLife::Running);
     let (save_last, keeper_stop) = watch::channel(false);
     let shelf = library::start(fixtures);
-    let show = show.map(show::startup_path);
-    let opened = show
-        .as_deref()
-        .map_or(ShowFile::None, |path| show::open(path, &mut sender));
+    let (show, locator) = show.map_or((None, None), |source| {
+        let (named, locator) = source.start();
+        (Some(named.map(show::startup_path)), locator)
+    });
+    let opened = match &show {
+        None => ShowFile::None,
+        Some(Ok(path)) => show::open(path, &mut sender),
+        Some(Err(why)) => ShowFile::LeftAlone { why: *why },
+    };
     if !opened.saves() {
         sender.keep_show_in(show_file::LIMIT);
     }
@@ -94,7 +101,8 @@ pub async fn serve(
     let saved = show::Kept::of(&sender);
     let (patch, _) = watch::channel(saved.clone());
     let (saves, keeper) = show::keep(
-        show.filter(|_| opened.saves()),
+        show.and_then(Result::ok).filter(|_| opened.saves()),
+        locator,
         saved,
         patch.subscribe(),
         kept,
@@ -519,6 +527,7 @@ enum Later {
     Search { text: Text },
     Fixture { maker: Text, model: Text },
     Failures,
+    Controls { fixture: u16 },
 }
 
 /// One connection: answers each request in order; once subscribed, sends what changed
@@ -707,6 +716,7 @@ async fn take(api: &Arc<Api>, text: &str, jobs: &mpsc::UnboundedSender<Job>, han
         Request::Search { text } => Slot::Later(Later::Search { text }),
         Request::Fixture { maker, model } => Slot::Later(Later::Fixture { maker, model }),
         Request::Failures => Slot::Later(Later::Failures),
+        Request::Controls { fixture } => Slot::Later(Later::Controls { fixture }),
     }
 }
 
@@ -777,7 +787,33 @@ fn answer(
             api.shelf.borrow().fixture(maker.as_str(), model.as_str())
         }
         Later::Failures => api.shelf.borrow().failures(),
+        Later::Controls { fixture } => {
+            let now = Arc::clone(&pictures.borrow());
+            fixture_controls(&now.patch, fixture)
+        }
     }
+}
+
+/// The answer to `Controls`: from the patch of the newest picture, lowered again here.
+fn fixture_controls(patch: &engine::Patch, fixture: u16) -> Option<String> {
+    let cells = patch.lowered(fixture).and_then(|(mode, lowered)| {
+        let roles: Vec<_> = mode
+            .channels
+            .iter()
+            .map(fixture_library::Channel::role)
+            .collect();
+        controls::cells(mode, &roles, &lowered)
+            .map(|cells| {
+                json(&Reply::Controls {
+                    fixture,
+                    cells: &cells,
+                })
+            })
+            .ok_or(Refusal::PastTheEnd {
+                channels: u16::try_from(mode.channels.len()).unwrap_or(u16::MAX),
+            })
+    });
+    cells.unwrap_or_else(|reason| json(&Reply::Refused { reason }))
 }
 
 /// An edit is prepared off the front and may wait for a device: an engine edit
@@ -1895,7 +1931,8 @@ mod tests {
         let (moments, taken) = mpsc::unbounded_channel();
         let (history, spare) = history();
         let (patch, changes) = watch::channel(saved.clone());
-        let (saves, _keeper) = show::keep(None, saved, changes, state, watch::channel(false).1);
+        let (saves, _keeper) =
+            show::keep(None, None, saved, changes, state, watch::channel(false).1);
         let api = Api {
             test_page: None,
             sender: Mutex::new(Publisher {
