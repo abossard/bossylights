@@ -194,6 +194,5 @@ export const DMX: Control[] = [
     first: remove("Two controls for one thing: the universe tabs open a universe. A status table whose rows are also buttons says two things"),
   }),
   rule("brightness", "Brightness among equals", "dmx/Screen/brightness-among-equals", "Among looks of the same rank, the brightness comes from the one started last, or from the highest", ["Latest", "Highest"], "Works. It decides among looks of one rank, so what you hold still beats show and autopilot"),
-  rule("manual-ends", "Manual control ends", "dmx/Screen/manual-control-ends", "What you touch stays yours until Release, or only while its pad is on", ["On Release", "When the pad stops"], "Works. Set to 'When the pad stops', everything held with its pad off is given back at once"),
   rule("look-ends", "When a look ends", "dmx/Screen/when-a-show-or-autopilot", "When a show or autopilot look ends, what was underneath shows again, or the lights stay as it left them", ["Fall back", "Stay"], "Works. It is about show and autopilot looks. What you hold is not touched"),
 ];

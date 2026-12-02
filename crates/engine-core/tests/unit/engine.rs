@@ -409,10 +409,7 @@ fn a_play_on_the_tick_follows_its_table() {
         rank,
         when,
     };
-    let removing = MixRules {
-        manual_end: ManualEnd::UntilStop,
-        ..MixRules::default()
-    };
+    let revealing = MixRules::default();
     let staying = MixRules {
         other_end: OtherEnd::Stay,
         ..MixRules::default()
@@ -454,12 +451,12 @@ fn a_play_on_the_tick_follows_its_table() {
         ),
         ("ReleaseAll", 1200, Some(EngineCommand::ReleaseAll)),
         (
-            "Rules, Manual ends on a stop",
+            "Rules, Reveal",
             1200,
-            Some(EngineCommand::Rules { rules: removing }),
+            Some(EngineCommand::Rules { rules: revealing }),
         ),
         (
-            "Rules, Manual kept",
+            "Rules, Stay: no rule keeps a stopped Manual play (#416)",
             1200,
             Some(EngineCommand::Rules { rules: staying }),
         ),
@@ -536,7 +533,7 @@ fn a_play_on_the_tick_follows_its_table() {
                 None,
                 None,
                 None,
-                held,
+                None,
             ],
             false,
         ),
@@ -898,8 +895,8 @@ fn a_grab_command_changes_its_entry_and_a_start_takes_the_next_order() {
             holding: Holding::Live,
         })
     };
-    let until_stop = MixRules {
-        manual_end: ManualEnd::UntilStop,
+    let reveal = MixRules {
+        other_end: OtherEnd::Reveal,
         ..CALM.rules
     };
     // (row, commands, the grab after, the next start order)
@@ -939,20 +936,23 @@ fn a_grab_command_changes_its_entry_and_a_start_takes_the_next_order() {
             1,
         ),
         (
-            "rules let a kept one go",
+            "rules never let a kept one go (#416)",
             vec![
                 grab(GrabChange::Start),
                 grab(GrabChange::Keep),
-                EngineCommand::Rules { rules: until_stop },
+                EngineCommand::Rules { rules: reveal },
             ],
-            None,
+            Some(Grab {
+                order: CALM.order,
+                holding: Holding::Kept,
+            }),
             1,
         ),
         (
             "rules keep a live one",
             vec![
                 grab(GrabChange::Start),
-                EngineCommand::Rules { rules: until_stop },
+                EngineCommand::Rules { rules: reveal },
             ],
             live(CALM.order),
             1,

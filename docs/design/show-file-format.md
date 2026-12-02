@@ -1,6 +1,6 @@
-# The show file, version 8
+# The show file, version 9
 
-Today the engine reads and writes version 7 (#250): the version 6 layout, with each channel's `declared` so a reopened show lowers like the saved one. This page designs the next number, version 8 (#253). Older numbers are `LeftAlone`.
+Today the engine reads and writes version 8 (#416): the version 7 layout, with `rules` holding no `manual_end` (a stopped Manual play leaves nothing, an ended grab stays until released). Version 7 added each channel's `declared` so a reopened show lowers like the saved one (#250). This page designs the next number, version 9 (#253). Older numbers are `LeftAlone`.
 
 Version 7 also pins named beam sections on newly patched modes that declare them through matching dimmer and shutter names (#392). A saved layout keeps its memberships and light numbers. It must agree in full with the beams the mode's declared roles give today; else the file is not read. Older v7 engines report a file containing the new field as broken before opening its patch.
 
@@ -10,7 +10,7 @@ Issue #199 (fourth revision), parent #198. Built by #253 (T7). Every field trace
 
 ```mermaid
 flowchart LR
-  F[("show file v8<br/>text JSON")] --> R["read<br/>strict, 64 MiB cap"] --> C["check<br/>same checks as a new edit"] --> D["derive<br/>channel config, pairs,<br/>compounds, followers, plans"] --> S["swap in once"]
+  F[("show file v9<br/>text JSON")] --> R["read<br/>strict, 64 MiB cap"] --> C["check<br/>same checks as a new edit"] --> D["derive<br/>channel config, pairs,<br/>compounds, followers, plans"] --> S["swap in once"]
   D -. "never stored" .-> F
 ```
 
@@ -18,7 +18,7 @@ flowchart LR
 
 | Key | Holds | Left out means | From |
 |---|---|---|---|
-| `show` | the number `8` | not read (`LeftAlone`) | Show file v7 |
+| `show` | the number `9` | not read (`LeftAlone`) | Show file v7 |
 | `outputs` | kind, rate, route spans | no outputs | Adapters |
 | `modes` | each pinned mode once, by key | no modes | Show file v7 |
 | `fixtures` | id, name, mode or strip, position | no fixtures | API v12 `Patch`, `PatchStrip` |
@@ -35,11 +35,11 @@ flowchart LR
 
 ## The example show
 
-The test of #199 opens this block with the version 8 reader and checks the bytes it names.
+The test of #199 opens this block with the version 9 reader and checks the bytes it names.
 
 ```json
 {
-  "show": 8,
+  "show": 9,
   "outputs": [
     { "id": 1, "kind": { "DmxUsbPro": { "adapter": 1 } }, "rate": 44,
       "route": [ { "universe": 1, "address": 1, "count": 512 } ] },
@@ -118,7 +118,7 @@ The test of #199 opens this block with the version 8 reader and checks the bytes
       { "id": 3, "kind": "Fader", "column": 3, "row": 1, "width": 1, "height": 3, "words": "Haze", "level": { "fixture": 1, "channel": 1 } }
     ] }
   ],
-  "rules": { "manual_end": "UntilRelease", "other_end": "Reveal" }
+  "rules": { "other_end": "Reveal" }
 }
 ```
 
@@ -268,7 +268,6 @@ The test of #199 opens this block with the version 8 reader and checks the bytes
 
 | Field | Value |
 |---|---|
-| `manual_end` | `UntilRelease` (default) or `UntilStop` |
 | `other_end` | `Reveal` (default) or `Stay` |
 
 ## Never stored
@@ -287,8 +286,8 @@ The test of #199 opens this block with the version 8 reader and checks the bytes
 
 | File | Result |
 |---|---|
-| has `version` (1 to 7) | `LeftAlone`: "an older show file". Bytes kept, autosave to it suppressed |
-| `show` above 8 | `LeftAlone`: "a newer show file" |
+| has `version` (1 to 8) | `LeftAlone`: "an older show file". Bytes kept, autosave to it suppressed |
+| `show` above 9 | `LeftAlone`: "a newer show file" |
 | over 64 MiB, or would encode over it | `LeftAlone`: "too big" |
 | unknown key, bad value, a check refused | not opened. The reason and where; the running show keeps running |
 

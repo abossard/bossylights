@@ -48,7 +48,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 13;
+pub const API_VERSION: u16 = 14;
 
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
 /// the request: a misspelled field would otherwise be ignored without a word.
@@ -185,11 +185,10 @@ mod tests {
     use engine_core::health::{AfterHandoff, HandoffPart, HandoffSpan};
     use engine_core::{
         Adapter, AuthoredStep, BestEffort, BlackoutHold, Bpm, Brightness, ChannelNumbers, Color,
-        Counters, Gobo, Layout, Light, ManualEnd, Member, MixRules, OpenFailure, OtherEnd, Output,
-        OutputKind, OutputNumber, Palette, Pattern, Pixels, Play, PlayState, Position, Priority,
-        ProjectOutput, Property, Rank, Rate, Reading, Repeat, Rgb, Run, RunNumbers, Saved,
-        Sequence, SequenceItem, Speed, Status, Step, Swatches, Target, Unopened, Use, Value,
-        WaveTarget, Wheel, When,
+        Counters, Gobo, Layout, Light, Member, MixRules, OpenFailure, OtherEnd, Output, OutputKind,
+        OutputNumber, Palette, Pattern, Pixels, Play, PlayState, Position, Priority, ProjectOutput,
+        Property, Rank, Rate, Reading, Repeat, Rgb, Run, RunNumbers, Saved, Sequence, SequenceItem,
+        Speed, Status, Step, Swatches, Target, Unopened, Use, Value, WaveTarget, Wheel, When,
     };
     use engine_core::{Percent, Period, Width};
     use fixture_library::{Problem, Refused};
@@ -316,7 +315,6 @@ mod tests {
                 Reading::decl(&config),
                 MixRules::decl(&config),
                 Brightness::decl(&config),
-                ManualEnd::decl(&config),
                 OtherEnd::decl(&config),
                 Output::decl(&config),
                 Run::decl(&config),

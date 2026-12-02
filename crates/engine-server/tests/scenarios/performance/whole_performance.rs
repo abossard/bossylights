@@ -35,7 +35,7 @@ fn fixture() -> Value {
 }
 
 fn rules() -> Value {
-    json!({"brightness":"Latest", "manual_end":"UntilStop", "other_end":"Reveal"})
+    json!({"brightness":"Latest", "other_end":"Reveal"})
 }
 
 struct Desk {
@@ -289,7 +289,11 @@ impl Desk {
         self.check(beat_one, [RED, AMBER]).await;
         self.before(release_at, [RED, AMBER]).await;
         self.wakes.set_time(release_at);
+        // An ended hand stays until released (#416): the release gives the pixel back.
         self.accepted(json!({"EndGrab":{"grab":grab}})).await;
+        let release =
+            json!({"ReleaseProperty":{"target":{"Light":{"light":1}},"property":"Colour"}});
+        self.accepted(release).await;
         self.before(beat_two, [AMBER; 2]).await;
         assert_eq!(self.next_frame([BLUE; 2]).await, beat_two);
         // DDP was still amber on its preceding frame. Eight milliseconds later than

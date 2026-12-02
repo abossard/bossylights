@@ -539,8 +539,9 @@ impl Ticker {
         }
     }
 
-    /// Cross waiting launches and once ends before the next FIFO event. The last
-    /// sample of a once-use is its left limit, regardless of how late this wake is.
+    /// Cross waiting launches and once ends before the next FIFO event. A Manual once-use
+    /// ends with nothing kept (#416). The last sample a kept once-use (Show or Autopilot
+    /// under `Stay`) holds is its left limit, regardless of how late this wake is.
     fn settle(&mut self, at: Duration) {
         self.apply(EngineCommand::Settle { at });
         for slot in 0..PLAYS {

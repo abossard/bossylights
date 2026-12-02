@@ -3,9 +3,9 @@
 //! holds it until its drop has ended.
 
 use engine::{Device, Engine, Outcome, OutputNumber, Rate, RunNumbers, Sender, Universes};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
-use std::thread::{self, JoinHandle};
+use std::fs::TryLockError;
+use std::sync::mpsc;
+use std::thread;
 use std::time::Duration;
 
 /// Starts an engine.
@@ -26,26 +26,31 @@ fn measured() -> (Engine, Sender) {
     (engine, sender)
 }
 
-/// Starts an engine on a thread of its own: the flag is set once it runs. The thread
-/// ends with the engine dropped.
-fn beside(start: Start) -> (JoinHandle<()>, Arc<AtomicBool>) {
-    let started = Arc::new(AtomicBool::new(false));
-    let thread = thread::spawn({
-        let started = Arc::clone(&started);
-        move || {
-            let _engine = start();
-            started.store(true, Ordering::Release);
-        }
-    });
-    (thread, started)
+/// The machine's engine slot's file (`engine-slot`).
+const SLOT: &str = "/tmp/bossylights-engine.slot";
+
+/// Whether this process holds the machine's engine slot: its file is locked and names
+/// this process.
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "only the test looks at the slot's file"
+)]
+fn held_here() -> bool {
+    let probe = std::fs::File::open(SLOT).unwrap();
+    matches!(probe.try_lock(), Err(TryLockError::WouldBlock))
+        && std::fs::read_to_string(SLOT).unwrap() == std::process::id().to_string()
 }
 
-/// A device whose drop waits until the test lets it go.
+/// A device whose drop says it began, then waits until the test lets it go.
 #[expect(
     clippy::disallowed_types,
     reason = "only the test device waits to be freed"
 )]
-struct SlowToFree(mpsc::Receiver<()>);
+struct SlowToFree {
+    freeing: mpsc::Sender<()>,
+    release: mpsc::Receiver<()>,
+}
 
 impl Device for SlowToFree {
     fn take(&mut self, _frame: &[u8]) -> Outcome {
@@ -55,13 +60,14 @@ impl Device for SlowToFree {
 
 impl Drop for SlowToFree {
     fn drop(&mut self) {
-        let _ = self.0.recv_timeout(Duration::from_secs(10));
+        let _ = self.freeing.send(());
+        let _ = self.release.recv_timeout(Duration::from_secs(10));
     }
 }
 
 #[test]
 fn a_second_engine_starts_only_once_the_first_is_gone() {
-    // (case, first engine, second engine): each start holds the slot once and waits once
+    // (case, first engine, second engine): each holds the one slot while it runs
     let cases: [(&str, Start, Start); 3] = [
         ("wall, then stepped", wall, stepped),
         ("stepped, then measured", stepped, measured),
@@ -69,39 +75,43 @@ fn a_second_engine_starts_only_once_the_first_is_gone() {
     ];
     for (case, first, second) in cases {
         let first = first();
-        let (second, started) = beside(second);
-        thread::sleep(Duration::from_secs(1));
-        assert!(
-            !started.load(Ordering::Acquire),
-            "{case}: the second started beside the first"
-        );
+        assert!(held_here(), "{case}: the first runs without the slot");
         drop(first);
-        second.join().unwrap();
-        assert!(started.load(Ordering::Acquire), "{case}: never started");
+        let _second = second();
+        assert!(held_here(), "{case}: the second runs without the slot");
     }
 }
 
 #[test]
 fn the_slot_is_free_only_once_the_first_engines_drop_has_ended() {
     let (engine, mut sender) = wall();
+    let (freeing, began) = mpsc::channel();
     let (release, hold) = mpsc::channel();
     let run = RunNumbers { first: 1, count: 1 }
         .check(Universes::ONE)
         .unwrap();
     let output = OutputNumber::try_from(1).unwrap();
     sender
-        .attach(output, Box::new(SlowToFree(hold)), run, Rate::Sixty)
+        .attach(
+            output,
+            Box::new(SlowToFree {
+                freeing,
+                release: hold,
+            }),
+            run,
+            Rate::Sixty,
+        )
         .unwrap();
     // the engine's drop frees the device: it waits for `release`
     let dropping = thread::spawn(move || drop((sender, engine)));
-    let (second, started) = beside(wall);
-    thread::sleep(Duration::from_secs(1));
+    began
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the device was never freed");
     assert!(
-        !started.load(Ordering::Acquire),
-        "the second started while the first was still being dropped"
+        held_here(),
+        "the slot was free while the first was still being dropped"
     );
     drop(release);
     dropping.join().unwrap();
-    second.join().unwrap();
-    assert!(started.load(Ordering::Acquire), "never started");
+    let _second = wall();
 }

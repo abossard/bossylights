@@ -242,11 +242,9 @@ beat: number,
  */
 elapsed: number, };
 
-export type MixRules = { brightness: Brightness, manual_end: ManualEnd, other_end: OtherEnd, };
+export type MixRules = { brightness: Brightness, other_end: OtherEnd, };
 
 export type Brightness = "Latest" | "Highest";
-
-export type ManualEnd = "UntilRelease" | "UntilStop";
 
 export type OtherEnd = "Reveal" | "Stay";
 
@@ -348,4 +346,4 @@ export type ShowFile = "None" | "Kept" | "NotSaved" | { "LeftAlone": { why: Unop
 
 export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Newer": { version: number, } } | { "Older": { version: number, } } | { "Taken": { fixture: number, } } | { "LookTaken": { look: number, } } | { "Refused": { reason: Refusal, } } | { "TooBig": { most: number, } };
 
-export const API_VERSION = 13;
+export const API_VERSION = 14;
