@@ -113,3 +113,89 @@ for (const [what, rest, events, steps, after] of wheelSums) {
     assert.deepEqual(end, { steps, rest: after });
   });
 }
+
+const OPTIONS = ["half", "normal", "double"];
+// [selected, key, the option it moves to]
+const moves = [
+  ["half", "ArrowRight", "normal"],
+  ["double", "ArrowRight", "half"],
+  ["half", "ArrowLeft", "double"],
+  ["normal", "ArrowDown", "double"],
+  ["normal", "ArrowUp", "half"],
+  ["normal", "Enter", undefined],
+  ["gone", "ArrowRight", "normal"],
+];
+for (const [selected, key, expected] of moves) test(`neighbour: ${key} from ${selected}`, () => assert.equal(neighbour(OPTIONS, selected, key), expected));
+test("neighbour: no options, no move", () => assert.equal(neighbour([], "x", "ArrowRight"), undefined));
+
+test("unbroken: a hyphen that does not break", () => assert.equal(unbroken("Chase L-R"), "Chase L‑R"));
+
+// [toggle state, the lamp's shape, the word under the name, what a screen reader hears after the name]
+const lamps = [
+  ["off", "dashed", "", "Off"],
+  ["ready", "outline", "Ready", "Ready, starts with LIVE"],
+  ["on", "solid", "On", "On"],
+];
+for (const [state, fill, word, says] of lamps) {
+  test(`lampOf: ${state}`, () => {
+    assert.deepEqual(lampOf(state), { fill, word, says });
+    assert.ok(says.startsWith(word), "the name starts with the word it shows");
+  });
+  test(`lampOf: a caller cannot change the next ${state} lamp`, () => {
+    assert.equal(Reflect.set(lampOf(state), "fill", "changed"), false);
+    assert.equal(lampOf(state).fill, fill);
+  });
+}
+
+// [from, event, to, what it means]
+const outcomes = [
+  ["idle", "down", "armed", "none"],
+  ["armed", "up", "idle", "press"],
+  ["armed", "move", "dragging", "move"],
+  ["armed", "cancel", "idle", "cancel"],
+  ["dragging", "move", "dragging", "move"],
+  ["dragging", "up", "idle", "drop"],
+  ["dragging", "cancel", "idle", "cancel"],
+  ["idle", "up", "idle", "none"],
+  ["idle", "cancel", "idle", "none"],
+];
+for (const [from, event, to, expected] of outcomes) test(`drag: ${event} in ${from}`, () => assert.equal(dragOutcome(from, to, event), expected));
+
+// A text field, as in docs/design/ui-states.md and Field's own comment: Enter saves, Escape puts the old value back,
+// an empty or unchanged text keeps the old value, a refused text says why, leaving refuses or marks unsaved.
+// [state, event, state after, effect]
+const SAME = { is: "same" };
+const NO = { is: "refused", reason: "Too long" };
+const FITS = { is: "fits", text: "Wash" };
+const fieldStates = [{ is: "clean" }, { is: "refused", reason: "Taken" }, { is: "unsaved" }];
+const fieldCases = [
+  [{ is: "typed" }, { is: "clean" }, { is: "none" }],
+  [{ is: "enter", text: SAME }, { is: "clean" }, { is: "putBack" }],
+  [{ is: "enter", text: NO }, NO, { is: "none" }],
+  [{ is: "enter", text: FITS }, { is: "clean" }, { is: "send", text: "Wash" }],
+  [{ is: "escape" }, { is: "clean" }, { is: "putBack" }],
+  [{ is: "leave", text: SAME, saves: true }, { is: "clean" }, { is: "putBack" }],
+  [{ is: "leave", text: NO, saves: true }, NO, { is: "putBack" }],
+  [{ is: "leave", text: FITS, saves: true }, { is: "clean" }, { is: "send", text: "Wash" }],
+  [{ is: "leave", text: SAME, saves: false }, { is: "clean" }, { is: "putBack" }],
+  [{ is: "leave", text: NO, saves: false }, NO, { is: "putBack" }],
+  [{ is: "leave", text: FITS, saves: false }, { is: "unsaved" }, { is: "none" }],
+];
+for (const state of fieldStates) {
+  for (const [event, after, effect] of fieldCases) {
+    test(`field ${JSON.stringify(state)} + ${JSON.stringify(event)}`, () => assert.deepEqual(fieldStep(state, event), [after, effect]));
+  }
+}
+
+// [typed, old value, refuses, judged]
+const refuseLong = (text) => (text.length > 4 ? "Too long" : undefined);
+const judgements = [
+  ["", "Wash", refuseLong, SAME],
+  ["  Wash ", "Wash", refuseLong, SAME],
+  ["Beam", "Wash", refuseLong, { is: "fits", text: "Beam" }],
+  [" Beam ", "Wash", undefined, { is: "fits", text: "Beam" }],
+  ["Spotlight", "Wash", refuseLong, NO],
+];
+for (const [typed, value, refuse, expected] of judgements) {
+  test(`judge ${JSON.stringify(typed)} over ${value}`, () => assert.deepEqual(judge(typed, value, refuse), expected));
+}
