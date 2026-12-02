@@ -11,6 +11,7 @@ import { screensOf, search } from "./frames.ts";
 import { Home } from "./Home.tsx";
 import { KitPage } from "./KitPage.tsx";
 import { Page } from "./Page.tsx";
+import { TopBar } from "./TopBar.tsx";
 import { arrived, changed, comment, kitKey, merge, partOf, rate, reviewOf, written, type ReviewField, type Reviews } from "./review.ts";
 import { loadReviews, pullReviews, sendReview, storeChange, storeReview } from "./storage.ts";
 import "./catalog.css";
@@ -82,6 +83,8 @@ function Catalog() {
   const found = createMemo(() => search(CONTROLS, query()).filter((c) => screen() === EVERY_SCREEN || c.screen === screen()));
   const open = createMemo(() => control(hash()));
   const kit = createMemo(() => primitive(hash()));
+  /** "#/top-bar": the whole top bar on one page (#433). */
+  const topBar = createMemo(() => path(hash()) === "top-bar");
   const rated = (id: string) => reviewOf(reviews(), id).rating;
 
   // A new page starts at its top.
@@ -115,6 +118,12 @@ function Catalog() {
                 </a>
               )}
             </For>
+          </section>
+          <section>
+            <h2>Screens</h2>
+            <a href="#/top-bar" aria-current={topBar() ? "page" : undefined} data-screen-link="top-bar">
+              <span class="c-link-name">Top bar</span>
+            </a>
           </section>
           <For each={byFunction(found(), KIT)}>
             {(group) => (
@@ -155,7 +164,10 @@ function Catalog() {
         <Show when={open()} keyed>
           {(c) => <Page control={c} review={reviewOf(reviews(), c.id)} unsaved={unsaved()} onRate={(rating) => keep(c.id, rate(reviews(), c.id, rating), "rating")} onComment={(text) => keep(c.id, comment(reviews(), c.id, text), "comment")} />}
         </Show>
-        <Show when={!kit() && !open()}>
+        <Show when={topBar()}>
+          <TopBar controls={CONTROLS} />
+        </Show>
+        <Show when={!kit() && !open() && !topBar()}>
           <Home controls={CONTROLS} primitives={KIT} reviews={reviews()} />
         </Show>
       </main>

@@ -12,7 +12,7 @@ mod ddp;
 #[path = "patch/hero_beams.rs"]
 mod hero_beams;
 
-use common::{Heard, Socket, answer, command, connect, open, send, taken};
+use common::{HANG_GUARD, Heard, Socket, answer, command, connect, open, send, taken};
 use engine::{Engine, Open, Universes};
 use futures_util::StreamExt;
 use serde_json::{Value, json};
@@ -53,8 +53,8 @@ async fn until_both<const N: usize>(
             return;
         }
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "from 37: DDP {ddp:?}, DMX {dmx:?}, wanted {bytes:?}"
+            started.elapsed() < HANG_GUARD, // guard
+            "hang: from 37: DDP {ddp:?}, DMX {dmx:?}, wanted {bytes:?}"
         );
     }
 }
@@ -82,7 +82,7 @@ async fn patch_once_read(socket: &mut Socket, par: &Value) -> Value {
         if reply != json!({"Refused": {"reason": "NoSuchFixture"}}) {
             return reply;
         }
-        assert!(started.elapsed() < Duration::from_secs(10), "no library");
+        assert!(started.elapsed() < HANG_GUARD, "hang: no library"); // guard
         tokio::task::yield_now().await;
     }
 }
@@ -98,8 +98,8 @@ async fn until_picture(socket: &mut Socket, key: &str, wanted: &Value) {
             return;
         }
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "the {key}: {seen}, wanted {wanted}"
+            started.elapsed() < HANG_GUARD, // guard
+            "hang: the {key}: {seen}, wanted {wanted}"
         );
     }
 }
@@ -270,9 +270,9 @@ async fn a_group_of_three_pars_made_red_sends_nine_bytes_on_ddp_and_dmx() {
     let made = json!([{"name": "front", "members": [f(3), f(1), f(2)]}]);
     let started = Instant::now();
     loop {
-        let message = tokio::time::timeout(Duration::from_secs(5), subscriber.next())
+        let message = tokio::time::timeout(HANG_GUARD, subscriber.next())
             .await
-            .expect("a message within 5 s")
+            .expect("hang: no message came")
             .unwrap()
             .unwrap();
         let reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
@@ -280,8 +280,8 @@ async fn a_group_of_three_pars_made_red_sends_nine_bytes_on_ddp_and_dmx() {
             break;
         }
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "no Changed with the groups"
+            started.elapsed() < HANG_GUARD, // guard
+            "hang: no Changed with the groups"
         );
     }
     until_picture(&mut socket, "groups", &made).await;
@@ -357,9 +357,9 @@ async fn every_client_sees_the_same_patch_and_project_in_the_same_frame() {
             .count()
             < 5
         {
-            let message = tokio::time::timeout(Duration::from_secs(5), subscriber.next())
+            let message = tokio::time::timeout(HANG_GUARD, subscriber.next())
                 .await
-                .expect("a message within 5 s")
+                .expect("hang: no message came")
                 .unwrap()
                 .unwrap();
             let reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();

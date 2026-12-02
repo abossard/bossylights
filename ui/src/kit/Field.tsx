@@ -1,7 +1,7 @@
 import { createSignal, createUniqueId, Show } from "solid-js";
 import { Button } from "./Button.tsx";
 import { CLEAN, fieldStep, judge, type FieldEvent, type FieldState } from "./editing.ts";
-import { offSays, offWith, saidOnce, type Pressable } from "./common.ts";
+import { lineUnder, offSays, offWith, saidOnce, type Pressable } from "./common.ts";
 import { Status } from "./Status.tsx";
 
 interface Shared extends Pressable {
@@ -49,10 +49,12 @@ export function Field(props: FieldProps) {
   return (
     <Show when={props.kind === "steps" ? props : undefined} fallback={<Text {...(props as TextProps)} />}>
       {(steps) => {
-        const reasons = () => saidOnce([steps().off ?? steps().lessOff, steps().off ?? steps().moreOff]);
+        const reasons = () => saidOnce([lineUnder(steps().off, steps().lessOff), lineUnder(steps().off, steps().moreOff)]);
+        /** A line outside says why the whole row is off (#433). */
+        const outside = () => { const off = steps().off; return typeof off === "object" ? off.by : undefined; };
         return (
           // The reason stands once, under the row: never in a button, where it would grow it.
-          <div class="k-steps" role="group" aria-label={steps().label} aria-describedby={reasons().length ? reason : undefined}>
+          <div class="k-steps" role="group" aria-label={steps().label} aria-describedby={outside() ?? (reasons().length ? reason : undefined)}>
             <div class="k-steps-row">
               <Button label={steps().less} {...offWith(steps().off ?? steps().lessOff)} onPress={() => steps().onStep(-1)} />
               <Status kind="value" name={steps().label} label={steps().value} />
@@ -129,7 +131,7 @@ function Text(props: TextProps) {
         onKeyDown={key}
         onBlur={leave}
       />
-      <Show when={props.off ?? refused()} fallback={<Show when={state().is === "unsaved"}><span class="k-sub k-unsaved">{NOT_SAVED}</span></Show>}>
+      <Show when={lineUnder(props.off, refused())} fallback={<Show when={state().is === "unsaved"}><span class="k-sub k-unsaved">{NOT_SAVED}</span></Show>}>
         {(line) => (
           <span class="k-reason" id={reason} aria-hidden={off() ? "true" : undefined}>
             {line()}

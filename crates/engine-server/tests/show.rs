@@ -9,7 +9,7 @@
 
 mod common;
 
-use common::taken;
+use common::{HANG_GUARD, taken};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
@@ -97,16 +97,16 @@ fn listening_on(line: &str) -> String {
         .unwrap_or_else(|| panic!("not listening: {line}"))
 }
 
-/// Sends `Stop` and waits at most 10 s for the process to end well.
+/// Sends `Stop` and waits for the process to end well.
 async fn stop(socket: &mut Socket, Running(engine): &mut Running) {
     assert_eq!(answer_to(socket, &json!("Stop")).await, json!("Stopping"));
-    let until = Instant::now() + Duration::from_secs(10);
+    let until = Instant::now() + HANG_GUARD;
     loop {
         if let Some(status) = engine.try_wait().unwrap() {
             assert!(status.success(), "{status}");
             return;
         }
-        assert!(Instant::now() < until, "the engine did not end within 10 s");
+        assert!(Instant::now() < until, "hang: the engine did not end");
         thread::sleep(Duration::from_millis(50)); // poll
     }
 }
@@ -125,9 +125,9 @@ async fn answer_to(socket: &mut Socket, request: &Value) -> Value {
         .await
         .unwrap();
     loop {
-        let message = tokio::time::timeout(Duration::from_secs(5), socket.next())
+        let message = tokio::time::timeout(HANG_GUARD, socket.next())
             .await
-            .expect("a message within 5 s")
+            .expect("hang: no message came")
             .unwrap()
             .unwrap();
         let reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
@@ -151,8 +151,8 @@ async fn until_picture(socket: &mut Socket, key: &str, wanted: &Value) -> Value 
             return picture;
         }
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "{key} {}, wanted {wanted}",
+            started.elapsed() < HANG_GUARD, // guard
+            "hang: {key} {}, wanted {wanted}",
             picture[key]
         );
     }
@@ -183,7 +183,7 @@ async fn patch_once_read(socket: &mut Socket, par: Value) -> Value {
         if reply != json!({"Refused": {"reason": "NoSuchFixture"}}) {
             return reply;
         }
-        assert!(started.elapsed() < Duration::from_secs(10), "no library");
+        assert!(started.elapsed() < HANG_GUARD, "hang: no library"); // guard
     }
 }
 
@@ -203,8 +203,8 @@ async fn until_ddp(udp: &UdpSocket, bytes: &[u8]) {
             return;
         }
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "from 37: {seen:?}, wanted {bytes:?}"
+            started.elapsed() < HANG_GUARD, // guard
+            "hang: from 37: {seen:?}, wanted {bytes:?}"
         );
     }
 }
@@ -395,7 +395,7 @@ async fn a_save_that_cannot_be_written_leaves_the_file_as_it_was_until_the_next_
     until_show(&mut socket, &json!("Kept")).await;
     let started = Instant::now();
     while !std::fs::read_to_string(&file).is_ok_and(|text| text.contains("\"A\"")) {
-        assert!(started.elapsed() < Duration::from_secs(10), "A not saved");
+        assert!(started.elapsed() < HANG_GUARD, "hang: A not saved"); // guard
         tokio::task::yield_now().await;
     }
     let saved = std::fs::read_to_string(&file).unwrap();
@@ -597,13 +597,13 @@ fn show_folder(name: &str) -> PathBuf {
     folder
 }
 
-/// Waits at most 10 s for `file` to hold `name`.
+/// Waits until `file` holds `name`.
 async fn until_saved(file: &Path, name: &str) {
     let started = Instant::now();
     while !std::fs::read_to_string(file).is_ok_and(|text| text.contains(name)) {
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "{name} not saved"
+            started.elapsed() < HANG_GUARD, // guard
+            "hang: {name} not saved"
         );
         tokio::task::yield_now().await;
     }

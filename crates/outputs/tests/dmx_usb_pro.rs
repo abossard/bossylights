@@ -9,7 +9,7 @@
 
 mod common;
 
-use common::{ASKED, Fake, NEVER, read_message};
+use common::{ASKED, Fake, HANG_GUARD, read_message};
 use outputs::dmx_usb_pro::{DmxUsbPro, Find, MESSAGE, Settings, never_wait};
 use outputs::{Device, Outcome};
 use serialport::{SerialPort, TTYPort};
@@ -175,8 +175,8 @@ fn a_port_that_takes_no_bytes_is_lost_then_found_again() {
         }
     });
     let seen = seen
-        .recv_timeout(NEVER)
-        .expect("the stalled port was never lost and found again, or take waited on it");
+        .recv_timeout(HANG_GUARD)
+        .expect("hang: the stalled port was never lost and found again, or take waited on it");
     assert_eq!(seen.first(), Some(&Outcome::Accepted), "{seen:?}");
     let (before, after) = seen.split_at(seen.iter().position(|o| *o == Outcome::Failed).unwrap());
     assert_eq!(before.last(), Some(&Outcome::Dropped), "stalled: {seen:?}");
@@ -218,7 +218,7 @@ fn take_until_stuck(device: &mut DmxUsbPro, fake: &mut Fake, end: &mut TTYPort) 
     // (the port was lost on the way, `pace` was counted on the current port)
     let (mut lost, mut paced_here) = (false, true);
     loop {
-        assert!(started.elapsed() < NEVER, "never stuck"); // guard
+        assert!(started.elapsed() < HANG_GUARD, "hang: never stuck"); // guard
         while let Some(mut newer) = fake.new_end() {
             common::answer_ask(&mut newer); // the widget of the port found again
             *end = newer;
@@ -253,7 +253,7 @@ fn a_loss_throws_away_no_accepted_frame_they_go_out_first_on_the_new_port_in_ord
     // sends only those first: the case was not reached, so it is set up again.
     let started = Instant::now();
     loop {
-        assert!(started.elapsed() < NEVER, "never two unsent"); // guard
+        assert!(started.elapsed() < HANG_GUARD, "hang: never two unsent"); // guard
         let (find, mut fake) = Fake::new(true);
         let mut device = DmxUsbPro::open(find).unwrap();
         let mut end = fake.next_end();
@@ -262,7 +262,7 @@ fn a_loss_throws_away_no_accepted_frame_they_go_out_first_on_the_new_port_in_ord
         drop(end); // unplugged
         let mut failed = false;
         loop {
-            assert!(started.elapsed() < NEVER, "never back"); // guard
+            assert!(started.elapsed() < HANG_GUARD, "hang: never back"); // guard
             match device.take(&[0; 512]) {
                 Outcome::Accepted if failed => break,
                 Outcome::Failed => failed = true,
@@ -297,7 +297,10 @@ fn a_stop_in_the_middle_of_a_message_finishes_it_and_sends_what_the_driver_holds
     let checks_drain = cfg!(target_os = "macos");
     let started = Instant::now();
     let (accepted, levels) = loop {
-        assert!(started.elapsed() < NEVER, "every stop came after a loss"); // guard
+        assert!(
+            started.elapsed() < HANG_GUARD,
+            "hang: every stop came after a loss"
+        ); // guard
         let (find, mut fake) = Fake::silent(true);
         let mut device = DmxUsbPro::open(find).unwrap();
         let lost_with = device.lost_with();
@@ -388,7 +391,7 @@ fn a_find_error_shows_why_an_adapter_that_is_there_cannot_open() {
         assert_eq!(device.take(&[0; 512]), Outcome::Failed, "{at_open:?}");
         let started = Instant::now();
         while looks.load(Ordering::Relaxed) < 2 {
-            assert!(started.elapsed() < NEVER, "never looked again"); // guard
+            assert!(started.elapsed() < HANG_GUARD, "hang: never looked again"); // guard
             thread::sleep(Duration::from_millis(5)); // poll
         }
         let kept = device.lost_with().get().map(|cause| cause.kind());
@@ -406,7 +409,7 @@ fn a_route_finished_while_lost_never_replays_the_old_route_on_the_found_port() {
     drop(end); // unplugged with a message unsent and one queued
     let started = Instant::now();
     while device.take(&[0; 512]) != Outcome::Failed {
-        assert!(started.elapsed() < NEVER, "never lost"); // guard
+        assert!(started.elapsed() < HANG_GUARD, "hang: never lost"); // guard
         thread::sleep(Duration::from_millis(5)); // poll
     }
     device.finish_route();
@@ -427,7 +430,10 @@ fn a_route_finish_on_a_port_that_takes_no_byte_ends_and_the_port_is_lost_by_a_ti
     // and takes frames again: the case was not reached, so it is set up again.
     let started = Instant::now();
     loop {
-        assert!(started.elapsed() < NEVER, "never a port that takes no byte"); // guard
+        assert!(
+            started.elapsed() < HANG_GUARD,
+            "hang: never a port that takes no byte"
+        ); // guard
         let (find, mut fake) = Fake::new(true);
         let mut device = DmxUsbPro::open(find).unwrap();
         let lost_with = device.lost_with();
@@ -440,10 +446,13 @@ fn a_route_finish_on_a_port_that_takes_no_byte_ends_and_the_port_is_lost_by_a_ti
             let _ = done.send(device);
         });
         let mut device = finished
-            .recv_timeout(NEVER)
-            .expect("the finish never ended"); // guard
+            .recv_timeout(HANG_GUARD)
+            .expect("hang: the finish never ended"); // guard
         let outcome = loop {
-            assert!(started.elapsed() < NEVER, "never lost nor taking"); // guard
+            assert!(
+                started.elapsed() < HANG_GUARD,
+                "hang: never lost nor taking"
+            ); // guard
             let outcome = device.take(&[0; 512]);
             if outcome != Outcome::Dropped {
                 break outcome;
@@ -481,12 +490,14 @@ fn a_finish_the_opener_gave_up_on_still_ends_before_the_new_route_is_written() {
         fake_find()
     });
     let mut device = DmxUsbPro::open(find).unwrap();
-    in_find.recv_timeout(NEVER).expect("never looked again");
+    in_find
+        .recv_timeout(HANG_GUARD)
+        .expect("hang: never looked again");
     device.finish_route(); // gives up: the look hangs
     release.send(()).unwrap();
     let (mut seen, started) = (vec![], Instant::now());
     while seen.last() != Some(&Outcome::Accepted) {
-        assert!(started.elapsed() < NEVER, "{seen:?}"); // guard
+        assert!(started.elapsed() < HANG_GUARD, "hang: {seen:?}"); // guard
         let outcome = device.take(&[5; 512]);
         if seen.last() != Some(&outcome) {
             seen.push(outcome);
@@ -508,7 +519,7 @@ fn answer(break_steps: u8, mark_steps: u8, rate: u8) -> [u8; 10] {
 /// Reads the next label 3 request on the test's end.
 fn read_ask(end: &mut TTYPort) {
     let mut asked = [0; ASKED.len()];
-    end.read_exact(&mut asked).expect("a request");
+    end.read_exact(&mut asked).expect("hang: no request came");
     assert_eq!(asked, ASKED, "label 3, no user memory");
 }
 
@@ -520,7 +531,7 @@ fn settings_read(device: &DmxUsbPro) -> Settings {
         if let Some(settings) = reading.settings() {
             return settings;
         }
-        assert!(started.elapsed() < NEVER, "never read"); // guard
+        assert!(started.elapsed() < HANG_GUARD, "hang: never read"); // guard
         thread::sleep(Duration::from_millis(1)); // poll
     }
 }
@@ -607,7 +618,10 @@ fn a_widget_that_never_answers_in_range_is_refused_as_not_a_dmx_usb_pro() {
         }
         let started = Instant::now();
         while device.take(&[7; 512]) != Outcome::Failed {
-            assert!(started.elapsed() < NEVER, "{case}: never refused"); // guard
+            assert!(
+                started.elapsed() < HANG_GUARD,
+                "hang: {case}: never refused"
+            ); // guard
             thread::sleep(Duration::from_millis(1)); // poll
         }
         let why = device.lost_with().get().expect("a cause");
@@ -623,14 +637,14 @@ fn a_widget_that_never_answers_in_range_is_refused_as_not_a_dmx_usb_pro() {
         assert!(closed, "{case}: the port is still open: {read:?}");
         assert!(rest.is_empty(), "{case}: {rest:?}");
         assert_eq!(
-            looks.recv_timeout(NEVER),
+            looks.recv_timeout(HANG_GUARD),
             Ok(()),
-            "{case}: the look at open"
+            "hang: {case}: the look at open"
         );
         assert_eq!(
-            looks.recv_timeout(NEVER), // guard
+            looks.recv_timeout(HANG_GUARD), // guard
             Err(mpsc::RecvTimeoutError::Disconnected),
-            "{case}: the finder was kept"
+            "hang: {case}: the finder was kept"
         );
         drop(device);
     }
@@ -680,7 +694,7 @@ fn a_port_found_again_is_asked_again_and_keeps_nothing_until_it_answers() {
     let frame = [42; 512];
     let started = Instant::now();
     while device.take(&frame) != Outcome::Failed {
-        assert!(started.elapsed() < NEVER, "never lost"); // guard
+        assert!(started.elapsed() < HANG_GUARD, "hang: never lost"); // guard
         thread::sleep(Duration::from_millis(5)); // poll
     }
     let mut end = fake.next_end();
@@ -761,7 +775,10 @@ fn a_0x7e_in_an_answer_after_label_5_is_data_not_a_start() {
             if end.read_exact(&mut extra).is_ok() && extra == ASKED {
                 let _ = end.write_all(&wire);
             }
-            assert!(started.elapsed() < NEVER, "{case}: ask never settled"); // guard
+            assert!(
+                started.elapsed() < HANG_GUARD,
+                "hang: {case}: ask never settled"
+            ); // guard
             thread::sleep(Duration::from_millis(5)); // poll
         }
 

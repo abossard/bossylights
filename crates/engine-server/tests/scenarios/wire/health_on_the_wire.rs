@@ -12,7 +12,7 @@
 
 use crate::wire_common as common;
 
-use common::{Heard, Socket, command, connect, send, serve};
+use common::{HANG_GUARD, Heard, Socket, command, connect, send, serve};
 use engine::{
     Adapter, Device, Engine, Event, Open, Outcome, OutputKind, OutputNumber, Rate, RunNumbers,
     Universes, Wakes,
@@ -33,8 +33,6 @@ const WINDOW: Duration = Duration::from_secs(4);
 const LATE: Duration = Duration::from_millis(2);
 const ON_TIME: Duration = Duration::ZERO;
 const LEVEL: u8 = 91;
-/// How long the test waits for the engine or the reader.
-const GIVE_UP: Duration = Duration::from_secs(10);
 
 /// What every fake adapter did, by output slot, and whether they all fail now.
 #[derive(Default)]
@@ -193,7 +191,9 @@ impl Watcher {
     }
 
     async fn next(&mut self) -> Value {
-        self.within(GIVE_UP).await.expect("a message within 10 s")
+        self.within(HANG_GUARD)
+            .await
+            .expect("hang: no message came")
     }
 
     /// The next message, if one comes within `limit`.
@@ -217,14 +217,14 @@ impl Watcher {
         Some(reply)
     }
 
-    /// Reads until `done`, at most [`GIVE_UP`].
+    /// Reads until `done`, at most [`HANG_GUARD`].
     async fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
         let started = Instant::now();
         while !done(self) {
-            let left = GIVE_UP.saturating_sub(started.elapsed());
+            let left = HANG_GUARD.saturating_sub(started.elapsed()); // guard
             if self.within(left).await.is_none() {
                 panic!(
-                    "{what}: frame {}, last Health {:?}",
+                    "hang: {what}: frame {}, last Health {:?}",
                     self.frame,
                     self.healths.last()
                 );
@@ -346,7 +346,7 @@ impl Rig {
         self.handed = vec![vec![]; outputs];
         let started = Instant::now();
         while self.handed.iter().any(Vec::is_empty) {
-            assert!(started.elapsed() < GIVE_UP, "no first frame"); // guard
+            assert!(started.elapsed() < HANG_GUARD, "hang: no first frame"); // guard
             let at = block_in_place(|| self.wakes.wake()).unwrap();
             self.after(at).await;
             if self.windows_from == Duration::MAX && !self.watcher.state["outputs"][0].is_null() {
@@ -431,8 +431,8 @@ impl Rig {
                 return;
             }
             assert!(
-                started.elapsed() < GIVE_UP, // guard
-                "handed {:?}, on the wire {} of {accepted}",
+                started.elapsed() < HANG_GUARD, // guard
+                "hang: handed {:?}, on the wire {} of {accepted}",
                 self.handed.iter().map(Vec::len).collect::<Vec<_>>(),
                 self.heard.lock().unwrap().len()
             );
@@ -596,7 +596,10 @@ async fn a_row_names_what_follows_its_handoff_for_its_kind_and_patched_slots() {
     rig.handed.push(vec![]);
     let started = Instant::now();
     let rows = loop {
-        assert!(started.elapsed() < GIVE_UP, "no row for the DDP output"); // guard
+        assert!(
+            started.elapsed() < HANG_GUARD,
+            "hang: no row for the DDP output"
+        ); // guard
         rig.step(ON_TIME).await;
         let rows = rows(rig.watcher.query().await);
         if !rows[1].is_null() {
@@ -642,7 +645,10 @@ async fn a_widget_that_answers_has_its_own_break_mark_and_rate_in_its_row() {
         if *after_handoff == read {
             break;
         }
-        assert!(started.elapsed() < GIVE_UP, "never read: {after_handoff}"); // guard
+        assert!(
+            started.elapsed() < HANG_GUARD,
+            "hang: never read: {after_handoff}"
+        ); // guard
         rig.step(ON_TIME).await;
     }
 
@@ -656,7 +662,10 @@ async fn a_widget_that_answers_has_its_own_break_mark_and_rate_in_its_row() {
     rig.handed.push(vec![]);
     let started = Instant::now();
     let rows = loop {
-        assert!(started.elapsed() < GIVE_UP, "no row for the DDP output"); // guard
+        assert!(
+            started.elapsed() < HANG_GUARD,
+            "hang: no row for the DDP output"
+        ); // guard
         rig.step(ON_TIME).await;
         let rows = rig.watcher.query().await["Picture"]["health"]["outputs"].clone();
         if !rows[1].is_null() {
@@ -689,7 +698,10 @@ async fn a_row_of_a_device_brought_by_a_test_names_its_one_part_not_known() {
     block_in_place(|| wakes.hold()).unwrap();
     let started = Instant::now();
     let rows = loop {
-        assert!(started.elapsed() < GIVE_UP, "no row for the device"); // guard
+        assert!(
+            started.elapsed() < HANG_GUARD,
+            "hang: no row for the device"
+        ); // guard
         block_in_place(|| wakes.wake()).unwrap();
         send(&mut desk, &json!("Query")).await;
         let rows = common::answer(&mut desk).await["Picture"]["health"]["outputs"].clone();
@@ -961,7 +973,10 @@ async fn a_loss_at_the_last_grid_time_resets_the_timing_state() {
 
     let started = Instant::now();
     while !reconnecting(status(&rig.watcher.state, 0)) {
-        assert!(started.elapsed() < GIVE_UP, "no failed frame result"); // guard
+        assert!(
+            started.elapsed() < HANG_GUARD,
+            "hang: no failed frame result"
+        ); // guard
         rig.wake_at(end).await;
     }
     let loss = json!({"output": 1, "generation": 1, "at_ms": ms(end), "event": "OutputLost"});
@@ -999,7 +1014,10 @@ async fn an_unavailable_repeat_cannot_confirm_lateness_on_the_wire() {
     assert_eq!(rig.window(first)["outputs"][0]["status"], "Running");
     let started = Instant::now();
     while !reconnecting(status(&rig.watcher.state, 0)) {
-        assert!(started.elapsed() < GIVE_UP, "no failed frame result"); // guard
+        assert!(
+            started.elapsed() < HANG_GUARD,
+            "hang: no failed frame result"
+        ); // guard
         rig.wake_at(first).await;
     }
     let picture = rig.watcher.query().await;

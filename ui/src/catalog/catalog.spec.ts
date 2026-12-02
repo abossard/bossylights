@@ -110,6 +110,20 @@ test("a button that changes its words keeps its width", async ({ page }) => {
   expect(await button.evaluate((el) => el.getBoundingClientRect().width)).toBe(before);
 });
 
+// Every button of the top bar, as on the Top bar page, and the sign button that holds its lines. The trouble chip comes and goes: it has its own test.
+const topButtons = CONTROLS.filter((c) => c.screen === "Top bar" && c.kit.startsWith("Button.") && c.id !== "top.trouble" && c.first.verdict !== "remove");
+const signs = CONTROLS.filter((c) => c.id === "looks.step.colour.add");
+for (const control of [...topButtons, ...signs]) {
+  test(`#433 ${control.id} is as wide in every frame: going off or changing its words moves nothing beside it`, async ({ page }) => {
+    await page.goto(`/#/${control.id}`);
+    const widths = await page.locator(".c-frame .c-stage > :not(.c-gone)").evaluateAll((all) =>
+      all.map((b) => `${b.closest("[data-frame]")?.getAttribute("data-frame")} ${Math.round(b.getBoundingClientRect().width)}`),
+    );
+    const alone = widths.find((w) => w.startsWith("alone "))?.split(" ")[1];
+    expect(widths.filter((w) => !w.endsWith(` ${alone}`)), `alone is ${alone} px`).toEqual([]);
+  });
+}
+
 test("every control has its page: the element alone, a frame or a line per situation, a frame per state, no error", async ({ page, baseURL }) => {
   const errors: string[] = [];
   const elsewhere = offOrigin(page, baseURL);
@@ -123,6 +137,11 @@ test("every control has its page: the element alone, a frame or a line per situa
     await expect(page.locator(`[data-page="${control.id}"] h1`)).toHaveText(control.name);
     await expect(page.locator("[data-frame], [data-not-there]")).toHaveCount(1 + SITUATIONS.length + control.states.length);
     await expect(frame(page, "alone").locator(".c-stage > *")).toHaveCount(1);
+    // Each description finds a line that says something (#433).
+    const unsaid = await page.locator("[aria-describedby]").evaluateAll((all) =>
+      all.flatMap((el) => (el.getAttribute("aria-describedby") ?? "").split(" ").filter((id) => !document.getElementById(id)?.textContent?.trim())),
+    );
+    expect(unsaid, control.id).toEqual([]);
   }
   expect(errors).toEqual([]);
   expect(elsewhere).toEqual([]);
@@ -149,19 +168,21 @@ for (const [id, key, role, name, command] of presses) {
   });
 }
 
-// [control, frame, the reason shown on the control]
+// [control, frame, why it is off, shown on the control or only in the frame's title (#433)]
 const offs = [
-  ["console.running.release-all", "alone", "Nothing held"],
-  ["menubar.stop-engine", "live-on", "LIVE is on"],
-  ["top.learn", "lock", "Locked while LIVE is on"],
-  ["console.pad", "no-engine", "Engine not connected"],
+  ["console.running.release-all", "alone", "Nothing held", "on it"],
+  ["menubar.stop-engine", "live-on", "LIVE is on", "on it"],
+  ["top.learn", "lock", "Locked while LIVE is on", "on it"],
+  ["console.pad", "no-engine", "Engine not connected", "in the title"],
 ] as const;
-for (const [id, key, reason] of offs) {
+for (const [id, key, reason, shown] of offs) {
   test(`a control that is off says why and sends nothing: ${id} in ${key}`, async ({ page }) => {
     await page.goto(`/#/${id}`);
     const control = frame(page, key).locator(".c-stage button").first();
     await expect(control).toBeDisabled();
-    await expect(control).toContainText(reason);
+    await expect(control).toHaveAccessibleDescription(reason);
+    if (shown === "on it") await expect(control).toContainText(reason);
+    else await expect(control).not.toContainText(reason);
     await control.click({ force: true });
     await expect(sent(page, key)).toHaveText("Nothing sent yet");
   });
@@ -300,7 +321,7 @@ for (const [how, letGo] of away) {
   });
 }
 
-test("UX-02 every control that is off without the engine looks off, keeps its Tab stops and says why on each (#432)", async ({ page }) => {
+test("UX-02 every control that is off without the engine looks off, keeps its Tab stops and says why on each (#432), by the frame's title only (#433)", async ({ page }) => {
   const wrong: string[] = [];
   for (const control of CONTROLS) {
     const cell = control.cells["no-engine"];
@@ -309,7 +330,7 @@ test("UX-02 every control that is off without the engine looks off, keeps its Ta
     const stage = frame(page, "no-engine").locator(".c-stage");
     await expect(stage).toBeVisible();
     const text = await stage.innerText();
-    if (!text.includes(cell.says)) wrong.push(`${control.id}: "${text.replace(/\s+/g, " ")}" does not say "${cell.says}"`);
+    if (text.includes(cell.says)) wrong.push(`${control.id}: "${text.replace(/\s+/g, " ")}" says "${cell.says}" again`);
     if ((await stage.locator("[disabled]").count()) > 0) wrong.push(`${control.id}: a native disabled drops a Tab stop`);
     await stage.evaluate((s) => {
       const before = document.createElement("span");
@@ -493,7 +514,8 @@ const LOCK = {
 } as const;
 type LockState = keyof typeof LOCK;
 /** What is painted, not only what is in the DOM. `reason`: why it is off. It stands in place of the word, on screen and in the name. */
-const lockShows = async (button: Locator, state: LockState, reason = "") => {
+/** `where`: the reason is said on the Lock, or only in the frame's title, and the Lock shows no line at all (#433). */
+const lockShows = async (button: Locator, state: LockState, reason = "", where: "on it" | "in the title" = "on it") => {
   const { solid, ring, token, word, says } = LOCK[state];
   const lamp = button.locator(".k-lamp");
   await expect(lamp).toBeVisible();
@@ -509,7 +531,7 @@ const lockShows = async (button: Locator, state: LockState, reason = "") => {
   expect(painted.style, `the ring is ${ring}`).toBe(ring);
   expect(painted.ring, `the ring is ${token}`).toBe(painted.expected);
   expect(painted.fill, `the lamp is ${solid ? "solid" : "empty"}`).toBe(solid ? painted.expected : "rgba(0, 0, 0, 0)");
-  const line = reason || word;
+  const line = where === "in the title" ? "" : reason || word;
   if (line === "") await expect(button.locator(".k-reason")).toHaveCount(0);
   else {
     await expect(button.locator(".k-reason")).toBeVisible();
@@ -537,21 +559,21 @@ for (const [key, state] of lockFrames) {
     await lockShows(frame(page, key).getByRole("button"), state);
   });
 }
-/** The Lock in each situation, written here, not read from the button: on while LIVE is on, ready otherwise; without the engine off with its reason. */
-const LOCK_IN: Record<SituationId, readonly [LockState, string] | "gone"> = {
-  "live-off": ["ready", ""],
-  "live-on": ["on", ""],
-  lock: ["on", ""],
-  recording: ["on", ""],
-  autopilot: ["ready", ""],
-  holding: ["ready", ""],
-  "no-engine": ["ready", "Engine not connected"],
-  empty: ["ready", ""],
-  "edit-surface": ["ready", ""],
-  learn: ["ready", ""],
-  song: ["ready", ""],
-  "no-song": ["ready", ""],
-  "output-lost": ["ready", ""],
+/** The Lock in each situation, written here, not read from the button: on while LIVE is on, ready otherwise; without the engine off, and the frame's title says why (#433). */
+const LOCK_IN: Record<SituationId, readonly [LockState, string, "on it" | "in the title"] | "gone"> = {
+  "live-off": ["ready", "", "on it"],
+  "live-on": ["on", "", "on it"],
+  lock: ["on", "", "on it"],
+  recording: ["on", "", "on it"],
+  autopilot: ["ready", "", "on it"],
+  holding: ["ready", "", "on it"],
+  "no-engine": ["ready", "Engine not connected", "in the title"],
+  empty: ["ready", "", "on it"],
+  "edit-surface": ["ready", "", "on it"],
+  learn: ["ready", "", "on it"],
+  song: ["ready", "", "on it"],
+  "no-song": ["ready", "", "on it"],
+  "output-lost": ["ready", "", "on it"],
   "window-closed": "gone",
 };
 test("#194 the Lock lamp shows its state by shape, word and name in every situation frame", async ({ page }) => {
@@ -1363,20 +1385,20 @@ test.describe("#435 touch", () => {
 
 // ---- #429: a control that is off says why once
 
-// [page, where on it, why it is off]
+// [page, where on it, why it is off, the line under the group: none when the frame's title says why (#433)]
 const offSteps = [
-  ["kit/Field", "steps, off", "Engine not connected"],
-  ["kit/Field", "steps, one side off", "1 beat is the least"],
-  ["patch.details.address", "no-engine", "Engine not connected"],
+  ["kit/Field", "steps, off", "Engine not connected", "Engine not connected"],
+  ["kit/Field", "steps, one side off", "1 beat is the least", "1 beat is the least"],
+  ["patch.details.address", "no-engine", "Engine not connected", ""],
 ] as const;
-for (const [id, where, why] of offSteps) {
+for (const [id, where, why, line] of offSteps) {
   test(`#429 a stepper that is off keeps its row and says why once: ${id} ${where}`, async ({ page }) => {
     await page.goto(`/#/${id}`);
     const steps = (id.startsWith("kit/") ? specimen(page, where) : frame(page, where)).locator(".k-steps");
     const tops = await steps.locator(".k-steps-row > *").evaluateAll((parts) => parts.map((p) => p.getBoundingClientRect().top));
     expect(tops).toHaveLength(3);
     expect(Math.max(...tops) - Math.min(...tops), "the three parts sit on one line").toBeLessThanOrEqual(4);
-    await expect(steps.locator(".k-reason:visible")).toHaveText([why]);
+    await expect(steps.locator(".k-reason:visible")).toHaveText(line ? [line] : []);
     await expect(steps).toHaveAccessibleDescription(why);
   });
 }
@@ -1571,7 +1593,7 @@ async function tabInto(page: Page, stage: Locator) {
 }
 const words = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
 
-// [kit page, specimen, why it is off]
+// [kit page, specimen, why it is off]. A specimen "said above" is off for the line above it (#433).
 const offSpecimens = [
   ["Button", "off, with the reason", "Locked while LIVE is on"],
   ["Button", "a play, off with the reason", "Engine not connected"],
@@ -1593,6 +1615,19 @@ const offSpecimens = [
   ["Block", "frame, off", "Locked while LIVE is on"],
   ["Handle", "edge, off", "Engine not connected"],
   ["Handle", "corner, off", "Locked while LIVE is on"],
+  ["Button", "off, said above", "Engine not connected"],
+  ["Button", "a lamp, off, said above", "Engine not connected"],
+  ["Pad", "off, said above", "Engine not connected"],
+  ["Fader", "off, said above", "Engine not connected"],
+  ["XY", "off, said above", "Engine not connected"],
+  ["Picker", "tabs, off, said above", "Engine not connected"],
+  ["Picker", "list, off, said above", "Engine not connected"],
+  ["Field", "search, off, said above", "Engine not connected"],
+  ["Field", "steps, off, said above", "Engine not connected"],
+  ["Item", "off, said above", "Engine not connected"],
+  ["Block", "bar, off, said above", "Engine not connected"],
+  ["Block", "frame, off, said above", "Engine not connected"],
+  ["Handle", "edge, off, said above", "Engine not connected"],
 ] as const;
 // Every way to act on a control. An off one does nothing on any of them.
 // The pointer goes first: a key can scroll the page under it.
@@ -1606,6 +1641,9 @@ for (const [part, says, why] of offSpecimens) {
     await expect(control).toHaveAttribute("aria-disabled", "true");
     await expect(control).toHaveAccessibleDescription(why);
     await expect(control).not.toHaveAccessibleName(words(why));
+    // Said once: under the control, or only in the line above it, with no line under the control (#433).
+    expect((await stage.innerText()).split(why).length - 1, "said once").toBe(1);
+    if (says.endsWith("said above")) await expect(stage.locator(".k-reason, .k-pad-runs")).toHaveCount(0);
     // What it shows, and how many gestures reached it (`data-heard`), stays as it is.
     const before = await stage.innerHTML();
     const box = await control.boundingBox();
@@ -1772,4 +1810,181 @@ test("#432 Enter in an off text field submits no form around it", async ({ page 
   await input.focus();
   await page.keyboard.press("Enter");
   expect(await page.evaluate(() => document.body.dataset.submitted)).toBeUndefined();
+});
+
+// ---- #433: the top bar says a lost engine once, and no control in it changes its width
+
+const barSituations = SITUATIONS.filter((s) => s.id !== "window-closed");
+const bar = (page: Page) => page.locator("[data-bar]");
+async function seeTheBarIn(page: Page, name: string) {
+  await page.locator('[data-top-bar-page] .k-list-button').click();
+  await page.getByRole("option", { name, exact: true }).click();
+  await expect(page.locator('[data-top-bar-page] .k-list-button')).toContainText(name);
+}
+/** Where each control of the bar is, by its row id: left edge and width in px. */
+const placesIn = (page: Page): Promise<Record<string, { x: number; w: number }>> =>
+  bar(page).locator("[data-control]").evaluateAll((all) =>
+    Object.fromEntries(all.map((el) => [el.getAttribute("data-control") ?? "", { x: Math.round(el.getBoundingClientRect().left), w: Math.round(el.getBoundingClientRect().width) }])),
+  );
+
+test("#433 the Top bar page: each control is as wide in every situation, Row 2 fits, Row 1 shows its width, every description finds its line", async ({ page }) => {
+  await page.goto("/#/top-bar");
+  await seeTheBarIn(page, "LIVE off");
+  const usual = await placesIn(page);
+  for (const { name } of barSituations) {
+    await seeTheBarIn(page, name);
+    const here = await placesIn(page);
+    for (const [id, { w }] of Object.entries(here)) expect(w, `${id} in ${name}`).toBe(usual[id]?.w ?? w);
+    const rows = await bar(page).locator(".c-bar-row").evaluateAll((all) =>
+      all.map((row) => {
+        const kids = [...row.querySelectorAll(":scope > *")].map((k) => k.getBoundingClientRect());
+        const box = row.getBoundingClientRect();
+        const gap = parseFloat(getComputedStyle(row).columnGap);
+        return { right: box.right, last: Math.max(...kids.map((k) => k.right)), sum: kids.reduce((n, k) => n + k.width, 0) + gap * (kids.length - 1) };
+      }),
+    );
+    expect(rows[1]?.last ?? Infinity, `Row 2 fits in ${name}`).toBeLessThanOrEqual(rows[1]?.right ?? 0);
+    const shown = Number(/Row 1 is ([\d,]+) px/.exec(await page.locator("[data-row-width]").innerText())?.[1]?.replace(/,/g, ""));
+    expect(Math.abs(shown - (rows[0]?.sum ?? 0)), `Row 1 says ${shown} px in ${name}`).toBeLessThanOrEqual(1);
+    const unsaid = await bar(page).locator("[aria-describedby]").evaluateAll((all) =>
+      all.flatMap((el) => (el.getAttribute("aria-describedby") ?? "").split(" ").filter((id) => !document.getElementById(id)?.textContent?.trim())),
+    );
+    expect(unsaid, name).toEqual([]);
+  }
+});
+
+test("#433 without the engine the bar says it once, in the banner. Every off control points there, Blackout and the lamps stay where they are", async ({ page }) => {
+  await page.goto("/#/top-bar");
+  await seeTheBarIn(page, "LIVE off");
+  const usual = await placesIn(page);
+  await seeTheBarIn(page, "Engine not connected");
+  expect((await bar(page).innerText()).split("Engine not connected").length - 1).toBe(1);
+  await expect(bar(page).locator(".c-bar-end")).toContainText("Engine not connected");
+  const offs = bar(page).locator('[aria-disabled="true"]');
+  expect(await offs.count()).toBeGreaterThan(5);
+  for (const off of await offs.all()) await expect(off).toHaveAccessibleDescription("Engine not connected");
+  const here = await placesIn(page);
+  for (const id of ["top.blackout", "top.indicator.dj", "top.indicator.recording", "top.indicator.autopilot", "top.indicator.lock"]) expect(here[id], id).toEqual(usual[id]);
+});
+
+// [situation, what the trouble chip at the end of Row 2 says: nothing when it is not there]
+const troubles = [
+  ["LIVE off", ""],
+  ["Engine not connected", "Engine not connected"],
+  ["Nothing patched", "No lights connected"],
+  ["An output lost", "Output lost"],
+] as const;
+for (const [name, says] of troubles) {
+  test(`#433 the trouble chip in "${name}" ${says ? `says "${says}"` : "is not there"}`, async ({ page }) => {
+    await page.goto("/#/top-bar");
+    await seeTheBarIn(page, name);
+    const chip = bar(page).locator('.c-bar-end [data-control="top.trouble"]');
+    if (says) await expect(chip).toContainText(says);
+    else await expect(chip).toHaveCount(0);
+  });
+}
+
+test("#433 the Learn bar says the step, the Learn button keeps its width", async ({ page }) => {
+  await page.goto("/#/top-bar");
+  await seeTheBarIn(page, "LIVE off");
+  const learnBar = bar(page).locator(".c-bar-learn");
+  const learn = bar(page).locator('[data-control="top.learn"] button');
+  const width = await learn.evaluate((b) => b.getBoundingClientRect().width);
+  await expect(learnBar).toHaveCount(0);
+  await seeTheBarIn(page, "Learn mode");
+  await expect(learnBar).toHaveText("Pick a control");
+  await seeTheBarIn(page, "LIVE off");
+  // Held, Learn picks itself and waits for the hardware.
+  const box = await learn.boundingBox();
+  if (!box) throw new Error("Learn is not on screen");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(500);
+  await page.mouse.up();
+  await expect(learnBar).toHaveText("Move a control on the hardware");
+  expect(await learn.evaluate((b) => b.getBoundingClientRect().width)).toBe(width);
+  await learn.click();
+  await expect(learnBar).toHaveCount(0);
+});
+
+const press = {
+  Blackout: '[data-control="top.blackout"] button',
+  Tap: '[data-control="top.tap"] button',
+  "a tab": '[data-control="top.workspaces"] [role="tab"] >> nth=1',
+  Learn: '[data-control="top.learn"] button',
+} as const;
+// [the presses in Learn mode, what the Learn bar says after them: nothing when Learn has ended] (the learn machine: pick, wait, off)
+const learnPicks: [readonly (keyof typeof press)[], string][] = [
+  [["Blackout"], "Move a control on the hardware"],
+  [["a tab"], "Move a control on the hardware"],
+  [["Blackout", "Tap"], "Move a control on the hardware"],
+  [["Learn", "Blackout"], ""],
+];
+for (const [presses, says] of learnPicks) {
+  test(`#433 in Learn mode, after a press on ${presses.join(", then ")}, the Learn bar ${says ? `says "${says}"` : "is not there"}`, async ({ page }) => {
+    await page.goto("/#/top-bar");
+    await seeTheBarIn(page, "Learn mode");
+    const learnBar = bar(page).locator(".c-bar-learn");
+    await expect(learnBar).toHaveText("Pick a control");
+    for (const name of presses) await bar(page).locator(press[name]).click();
+    if (!says) return expect(learnBar).toHaveCount(0);
+    await expect(learnBar).toHaveText(says);
+    await expect(bar(page).locator(press.Learn)).toContainText("Step 2 of 2");
+  });
+}
+
+test("#433 top.tempo.source from the feed: the box of the button under the words is not seen, holds the words, and is no button", async ({ page }) => {
+  await page.goto("/#/top.tempo.source");
+  const stage = frame(page, "state:from the feed").locator(".c-stage");
+  await expect(stage).toContainText("from VirtualDJ");
+  await expect(stage.locator("button")).toBeHidden();
+  await expect(stage.getByRole("button")).toHaveCount(0);
+  const [words, box] = [await stage.locator(".k-status").boundingBox(), await stage.locator("button").boundingBox()];
+  expect((words?.y ?? -1) >= (box?.y ?? 0) && (words?.y ?? 0) + (words?.height ?? Infinity) <= (box?.y ?? 0) + (box?.height ?? 0), "the words are on the box").toBe(true);
+});
+
+test("#433 in Row 1 each control is as wide as alone on its own page: the page does not shrink or clip it", async ({ page }) => {
+  await page.goto("/#/top-bar");
+  await seeTheBarIn(page, "LIVE off");
+  const onBar = await placesIn(page);
+  const first = await bar(page).locator('[data-row="1"] [data-control]').evaluateAll((all) => all.map((el) => el.getAttribute("data-control") ?? ""));
+  expect(first.length).toBeGreaterThan(5);
+  for (const id of first) {
+    await page.goto(`/#/${id}`);
+    const alone = await frame(page, "alone").locator(".c-stage > *").first().evaluate((el) => Math.round(el.getBoundingClientRect().width));
+    expect(onBar[id]?.w, id).toBe(alone);
+  }
+});
+
+// [window width in px, the index is there]: below 1,381 px the index folds, so the bar starts at the left edge of the window.
+const windows = [
+  [1024, false],
+  [1380, false],
+  [1400, true],
+] as const;
+for (const [width, index] of windows) {
+  test(`#433 in a window of ${width} px the bar is whole on screen, the index is ${index ? "there" : "folded"}, the banner ends Row 2, the lamps are on screen`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 768 });
+    await page.goto("/#/top-bar");
+    await seeTheBarIn(page, "Engine not connected");
+    await expect(page.locator(".c-index")).toBeVisible({ visible: index });
+    const box = await bar(page).boundingBox();
+    expect({ x: box?.x, width: box?.width }).toEqual({ x: index ? 324 : 0, width: 1024 });
+    expect((box?.y ?? 0) + (box?.height ?? Infinity), "the bar is above the bottom of the window").toBeLessThanOrEqual(768);
+    const row = await bar(page).locator('[data-row="2"]').boundingBox();
+    const banner = await bar(page).locator('[data-control="top.trouble"]').boundingBox();
+    expect(Math.round((banner?.x ?? 0) + (banner?.width ?? 0)), "the banner ends Row 2").toBe(Math.round((row?.x ?? 0) + (row?.width ?? 0)));
+    for (const id of ["top.trouble", "top.indicator.dj", "top.indicator.recording", "top.indicator.autopilot", "top.indicator.lock"]) {
+      const it = await bar(page).locator(`[data-control="${id}"]`).boundingBox();
+      expect((it?.x ?? -1) >= 0 && (it?.x ?? 0) + (it?.width ?? Infinity) <= width, `${id} is on screen`).toBe(true);
+    }
+  });
+}
+
+test("#433 with the index folded, the crumb of the Top bar page goes back to the index", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto("/#/top-bar");
+  await page.locator("[data-top-bar-page] .c-crumb").getByRole("link", { name: "Every screen" }).click();
+  await expect(page).toHaveURL(/#\/$/);
+  await expect(page.locator(".c-index")).toBeVisible();
 });

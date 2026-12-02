@@ -27,4 +27,4 @@ export { Disc, named, Picker, type PickerKind, type PickOption } from "./Picker.
 export { Preview, type PreviewProps } from "./Preview.tsx";
 export { Status, type StatusFill, type StatusKind, type StatusProps } from "./Status.tsx";
 export { XY, type XYKind } from "./XY.tsx";
-export { COLOURS, offWith, type Colour, type Pressable, type Signal, type Standing } from "./common.ts";
+export { COLOURS, offWith, type Colour, type Off, type Pressable, type Signal, type Standing } from "./common.ts";

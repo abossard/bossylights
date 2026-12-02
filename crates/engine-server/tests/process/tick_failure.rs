@@ -5,6 +5,8 @@ mod child;
 #[path = "../common/mod.rs"]
 mod wire;
 
+use wire::HANG_GUARD;
+
 use child::{Running, exited, stderr};
 use engine::{Engine, Universes};
 use futures_util::{SinkExt, StreamExt};
@@ -180,7 +182,7 @@ async fn an_unwound_tick_closes_clients_and_exits_without_replacing_the_last_fra
     let stuck = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let live = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let mut packet = [0; 1500];
-    tokio::time::timeout(Duration::from_secs(10), async {
+    tokio::time::timeout(HANG_GUARD, async {
         let response = health(address).await.unwrap();
         assert_eq!(response.split_whitespace().nth(1), Some("200"));
         assert!(response.ends_with("\r\n\r\nok"));
@@ -234,7 +236,7 @@ async fn an_unwound_tick_closes_clients_and_exits_without_replacing_the_last_fra
         tokio::join!(closed(writer), closed(observer));
     })
     .await
-    .expect("the engine must close its sockets after the tick unwinds");
+    .expect("hang: the engine must close its sockets after the tick unwinds");
     let status = exited(&mut child);
     let diagnostic = stderr(&mut child);
     assert_eq!(status.code(), Some(1), "{diagnostic}");

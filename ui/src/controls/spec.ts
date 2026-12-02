@@ -2,7 +2,7 @@
 // A row is data. `control()` fills in what a kind always answers, a row states only where it differs.
 import type { CommandName } from "./commands.ts";
 import type { MachineName } from "./machines.ts";
-import { works, off, gone, type Cell, type Gesture, type SituationId } from "./situations.ts";
+import { works, off, gone, NO_ENGINE, type Cell, type Gesture, type SituationId } from "./situations.ts";
 
 /** The engine's limits, as `crates/engine-core/src/channel.rs` has them (`MAX_UNIVERSES`, `ADDRESSES`). A test reads them there. */
 export const UNIVERSES = 64;
@@ -257,7 +257,7 @@ export const USUAL: Record<Kind, Record<SituationId, Cell>> = {
     recording: works("Works, and it is written into the Recorded row of the song that plays"),
     autopilot: works("Works. A hand beats the autopilot on the lights it touches"),
     holding: works("Works. It adds to what you hold"),
-    "no-engine": off("Engine not connected"),
+    "no-engine": NO_ENGINE,
     empty: works("Works. No light is patched, so nothing lights up"),
     "edit-surface": works("Works the same"),
     learn: LEARNED,
@@ -273,7 +273,7 @@ export const USUAL: Record<Kind, Record<SituationId, Cell>> = {
     recording: works("Works. Edits are not recorded, only what you play"),
     autopilot: works("Works. If the autopilot plays it, the change shows at once"),
     holding: works("Works. What you hold stays on top"),
-    "no-engine": off("Engine not connected"),
+    "no-engine": NO_ENGINE,
     empty: works("Works the same"),
     "edit-surface": works("Works the same"),
     learn: LEARNED,
@@ -289,7 +289,7 @@ export const USUAL: Record<Kind, Record<SituationId, Cell>> = {
     recording: works("Works. Settings are not recorded"),
     autopilot: works("Works the same"),
     holding: works("Works the same"),
-    "no-engine": off("Engine not connected"),
+    "no-engine": NO_ENGINE,
     empty: works("Works the same"),
     "edit-surface": works("Works the same"),
     learn: LEARNED,

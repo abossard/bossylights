@@ -11,4 +11,4 @@ You check one result and report. You never edit the shared checkout, commit, pus
 - Rules: `AGENTS.md`, `docs/coding.md`. Read only what the brief needs.
 - Plant breaks one at a time, run the narrowest test command, revert. List any break no test catches.
 - Keep tool output small: test output to a file, show only failures and the tail.
-- Write the full report where the brief says. Return only the verdict (LAND, LAND AFTER FIXES, REJECT, or the brief's own) and the top findings as a table. No em dashes.
+- Write the full report where the brief says. Return only the verdict (a commit: MERGE, MERGE AFTER CHANGES, DO NOT MERGE; a plan or spec: "plan ok" or the numbered gaps) and the top findings as a table. No em dashes.

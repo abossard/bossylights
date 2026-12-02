@@ -5,12 +5,12 @@
 
 use crate::wire_common as common;
 
-use common::taken;
+use common::{HANG_GUARD, taken};
 use engine::{Engine, Universes};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::net::SocketAddr;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use tokio::net::{TcpStream, UdpSocket};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
@@ -30,9 +30,9 @@ async fn send(socket: &mut Socket, request: &Value) {
 /// The next message that is not a `Changed`.
 async fn answer(socket: &mut Socket) -> Value {
     loop {
-        let message = tokio::time::timeout(Duration::from_secs(5), socket.next())
+        let message = tokio::time::timeout(HANG_GUARD, socket.next())
             .await
-            .expect("a message within 5 s")
+            .expect("hang: no message came")
             .unwrap()
             .unwrap();
         let reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
@@ -62,9 +62,9 @@ async fn frame(udp: &UdpSocket) -> Vec<u8> {
     let mut stream = vec![None; STREAM];
     let mut packet = vec![0; 1500];
     loop {
-        let size = tokio::time::timeout(Duration::from_secs(5), udp.recv(&mut packet))
+        let size = tokio::time::timeout(HANG_GUARD, udp.recv(&mut packet))
             .await
-            .expect("a packet within 5 s")
+            .expect("hang: no packet came")
             .unwrap();
         let offset = u32::from_be_bytes(packet[4..8].try_into().unwrap()) as usize;
         let length = usize::from(u16::from_be_bytes(packet[8..10].try_into().unwrap()));
@@ -97,8 +97,8 @@ async fn until_frame(udp: &UdpSocket, expected: &[u8]) {
             .filter(|&(_, b)| b != 0)
             .collect();
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "the bytes not 0: {lit:?}"
+            started.elapsed() < HANG_GUARD, // guard
+            "hang: the bytes not 0: {lit:?}"
         );
     }
 }
@@ -113,8 +113,8 @@ async fn until_patch(socket: &mut Socket, patch: &Value) {
             return;
         }
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "the patch: {seen}, wanted {patch}"
+            started.elapsed() < HANG_GUARD, // guard
+            "hang: the patch: {seen}, wanted {patch}"
         );
     }
 }

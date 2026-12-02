@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{Socket, answer, connect as open, send};
+use common::{HANG_GUARD, Socket, answer, connect as open, send};
 use engine::{Engine, Universes};
 use futures_util::{FutureExt, SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -45,9 +45,9 @@ async fn receiver() -> (UdpSocket, Value) {
 /// The next DDP packet: header and data.
 async fn packet(udp: &UdpSocket) -> Vec<u8> {
     let mut packet = vec![0; 1500];
-    let size = tokio::time::timeout(Duration::from_secs(2), udp.recv(&mut packet))
+    let size = tokio::time::timeout(HANG_GUARD, udp.recv(&mut packet))
         .await
-        .expect("a packet within 2 s")
+        .expect("hang: no packet came")
         .unwrap();
     packet.truncate(size);
     packet
@@ -55,9 +55,9 @@ async fn packet(udp: &UdpSocket) -> Vec<u8> {
 
 /// The next message from the engine, as JSON.
 async fn next(socket: &mut Socket) -> Value {
-    let message = tokio::time::timeout(Duration::from_secs(2), socket.next())
+    let message = tokio::time::timeout(HANG_GUARD, socket.next())
         .await
-        .expect("a message within 2 s")
+        .expect("hang: no message came")
         .unwrap()
         .unwrap();
     serde_json::from_str(message.to_text().unwrap()).unwrap()
@@ -156,7 +156,7 @@ async fn subscribed_requests_skip_queued_health() {
     for (socket, request) in clients.into_iter().zip([set(1, 1, 91), json!("Query")]) {
         let mut socket = std::pin::pin!(socket.peekable());
         // Leave the first Health at the head of this client's queue.
-        tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::time::timeout(HANG_GUARD, async {
             loop {
                 let message = socket.as_mut().peek().await.unwrap().as_ref().unwrap();
                 let reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
@@ -167,7 +167,7 @@ async fn subscribed_requests_skip_queued_health() {
             }
         })
         .await
-        .expect("the first Health after attach");
+        .expect("hang: the first Health after attach");
         socket
             .send(Message::text(request.to_string()))
             .await
@@ -180,11 +180,9 @@ async fn subscribed_requests_skip_queued_health() {
         });
     }
     assert_eq!(received, [json!("Accepted"), json!("Picture")]);
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while packet(&udp).await[10] != 91 {}
-    })
-    .await
-    .expect("channel 1 reaches the DDP output");
+    tokio::time::timeout(HANG_GUARD, async { while packet(&udp).await[10] != 91 {} })
+        .await
+        .expect("hang: channel 1 reaches the DDP output");
 }
 
 /// docs/engine.md: health at most once per 500 ms of engine time. The first Health may
@@ -210,7 +208,7 @@ fn a_second_health_comes_no_closer_than_500_ms_of_engine_time_to_the_first() {
 async fn check_health_spacing(request: &str, reader: &tokio::runtime::Runtime) {
     async fn published(desk: &mut Socket, wakes: &engine::Wakes, at: Duration) {
         let previous = wakes.woke();
-        tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::time::timeout(HANG_GUARD, async {
             loop {
                 assert_eq!(wakes.wake_at(at).unwrap(), at);
                 send(desk, &json!("Query")).await;
@@ -221,7 +219,7 @@ async fn check_health_spacing(request: &str, reader: &tokio::runtime::Runtime) {
             }
         })
         .await
-        .expect("the reader publishes a new frame");
+        .expect("hang: the reader publishes a new frame");
     }
 
     let (first_udp, first_attach) = receiver().await;
@@ -234,7 +232,9 @@ async fn check_health_spacing(request: &str, reader: &tokio::runtime::Runtime) {
         if matches!(kind, engine::OutputKind::Ddp { address, .. } if SocketAddr::V4(address) == slow_address)
         {
             opening.send(()).unwrap();
-            released.recv_timeout(Duration::from_secs(5)).unwrap();
+            released
+                .recv_timeout(HANG_GUARD)
+                .expect("hang: the test did not release the open");
         }
         outputs::open(kind)
     });
@@ -275,10 +275,10 @@ async fn check_health_spacing(request: &str, reader: &tokio::runtime::Runtime) {
     }
     // The open waits on the subscriber's worker: its socket keeps sending pictures and health.
     send(&mut subscriber, &second_attach).await;
-    tokio::task::spawn_blocking(move || opened.recv_timeout(Duration::from_secs(5)))
+    tokio::task::spawn_blocking(move || opened.recv_timeout(HANG_GUARD))
         .await
         .unwrap()
-        .unwrap();
+        .expect("hang: no open began");
     let first = before + Duration::from_secs(1);
     publish(&mut desk, first);
     assert_eq!(packet(&first_udp).await[10], 91);
@@ -402,8 +402,8 @@ async fn set_channel_reaches_the_state_stream_and_the_ddp_socket_in_the_next_fra
             break frame;
         }
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "channel 3 never arrived"
+            started.elapsed() < HANG_GUARD, // guard
+            "hang: channel 3 never arrived"
         );
     };
     let others = carried[10..].iter().enumerate().filter(|(n, _)| *n != 2);
@@ -432,8 +432,8 @@ async fn set_channel_reaches_the_state_stream_and_the_ddp_socket_in_the_next_fra
             break;
         }
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "the output never ran"
+            started.elapsed() < HANG_GUARD, // guard
+            "hang: the output never ran"
         );
     }
 }
@@ -664,8 +664,8 @@ async fn a_request_that_cannot_be_right_is_refused_and_changes_nothing() {
             break;
         }
         assert!(
-            started.elapsed() < std::time::Duration::from_secs(10),
-            "the picture never showed Master 128"
+            started.elapsed() < HANG_GUARD, // guard
+            "hang: the picture never showed Master 128"
         );
     }
     // Forget the packets sent before the refused requests: the next one is computed after them.
@@ -714,8 +714,8 @@ async fn an_outputs_acceptable_delay_is_in_the_project_until_cleared_or_removed(
                 break;
             }
             assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "{request}: the picture never showed {number}"
+                started.elapsed() < HANG_GUARD, // guard
+                "hang: {request}: the picture never showed {number}"
             );
         }
     }
@@ -836,18 +836,18 @@ async fn stop_answers_stopping_closes_every_connection_and_ends_the_server() {
     assert_eq!(answer(&mut socket).await, json!("Stopping"));
     for connection in [&mut socket, &mut subscribed] {
         loop {
-            let message = tokio::time::timeout(Duration::from_secs(2), connection.next())
+            let message = tokio::time::timeout(HANG_GUARD, connection.next())
                 .await
-                .expect("closed within 2 s");
+                .expect("hang: the connection did not close");
             match message {
                 Some(Ok(Message::Close(_)) | Err(_)) | None => break,
                 Some(Ok(_)) => {}
             }
         }
     }
-    let ended = tokio::time::timeout(Duration::from_secs(2), served)
+    let ended = tokio::time::timeout(HANG_GUARD, served)
         .await
-        .expect("the server ends within 2 s");
+        .expect("hang: the server did not end");
     assert!(matches!(ended, Ok(Ok(_))), "the server ended with an error");
     assert!(TcpStream::connect(address).await.is_err(), "nobody listens");
 }
@@ -860,7 +860,7 @@ async fn serve_refuses_a_listener_on_any_address_but_127_0_0_1_before_it_starts(
     let listener = tokio::net::TcpListener::bind("0.0.0.0:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let served = tokio::time::timeout(
-        Duration::from_secs(2),
+        HANG_GUARD,
         engine_server::serve(
             listener,
             engine,
@@ -870,7 +870,7 @@ async fn serve_refuses_a_listener_on_any_address_but_127_0_0_1_before_it_starts(
         ),
     )
     .await
-    .expect("refused at once, not served");
+    .expect("hang: refused at once, not served");
     let error = served.err().expect("refused");
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput, "{error}");
     assert!(!show.exists(), "no show file written");
@@ -996,8 +996,8 @@ async fn a_device_that_opens_slowly_stalls_no_other_client_and_the_project_shows
         }
         assert_eq!(outputs[0], json!(null), "only the kind comes after none");
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "no frame shows the kind"
+            started.elapsed() < HANG_GUARD, // guard
+            "hang: no frame shows the kind"
         );
     }
 }
@@ -1031,9 +1031,9 @@ async fn a_press_behind_a_pending_open_on_its_connection_reaches_the_output_at_o
     second["Send"]["command"]["SetOutput"]["output"] = json!(2);
     second["Send"]["command"]["SetOutput"]["universes"]["first"] = json!(2);
     send(&mut desk, &second).await;
-    tokio::time::timeout(Duration::from_secs(5), opened)
+    tokio::time::timeout(HANG_GUARD, opened)
         .await
-        .unwrap()
+        .expect("hang: no open began")
         .unwrap();
     send(&mut desk, &set(1, 1, 123)).await;
     send(&mut desk, &set(1, 513, 9)).await;
@@ -1145,10 +1145,10 @@ async fn a_pending_open_holds_no_picture_of_its_connection_and_replies_keep_thei
     assert!(answer(&mut desk).await.get("Picture").is_some());
     let (_udp, attach) = receiver().await;
     send(&mut desk, &attach).await;
-    tokio::task::spawn_blocking(move || opened.recv_timeout(Duration::from_secs(5)))
+    tokio::task::spawn_blocking(move || opened.recv_timeout(HANG_GUARD))
         .await
         .unwrap()
-        .unwrap();
+        .expect("hang: no open began");
     send(&mut desk, &json!("Query")).await;
     send(&mut other, &set(1, 7, 77)).await;
     assert_eq!(answer(&mut other).await, "Accepted");
@@ -1216,10 +1216,10 @@ async fn held_open() -> (
 async fn attach_held(desk: &mut Socket, opened: std::sync::mpsc::Receiver<()>) -> UdpSocket {
     let (udp, attach) = receiver().await;
     send(desk, &attach).await;
-    tokio::task::spawn_blocking(move || opened.recv_timeout(Duration::from_secs(5)))
+    tokio::task::spawn_blocking(move || opened.recv_timeout(HANG_GUARD))
         .await
         .unwrap()
-        .unwrap();
+        .expect("hang: no open began");
     udp
 }
 

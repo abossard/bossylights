@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { alwaysOnFindings, brokenLinks, indexFindings, indexRows, localSkills, relativeLinks, skillFindings } from "./skills.mjs";
+import { alwaysOnFindings, brokenLinks, claudeOnlyFindings, indexFindings, indexRows, localSkills, relativeLinks, skillFindings } from "./skills.mjs";
 
 const skillMd = (name, description) => `---\nname: ${name}\ndescription: ${description}\n---\n\n# Title\n`;
 const good = { name: "hand-over", text: skillMd("hand-over", "Use when you stop."), link: "../../.agents/skills/hand-over" };
@@ -81,9 +81,9 @@ const alwaysOnCases = [
   ["a $ pattern in the section is plain text", agentsMd(["$'", row("hand-over")]), 15, [
     "AGENTS.md: 16 words without the index table, the limit is 15",
   ]],
-  ["the limit of today: 719", agentsMd([row("hand-over")], ` ${words(704)}`), undefined, []],
-  ["the limit of today plus 1 word", agentsMd([row("hand-over")], ` ${words(705)}`), undefined, [
-    "AGENTS.md: 720 words without the index table, the limit is 719",
+  ["the limit: 580", agentsMd([row("hand-over")], ` ${words(565)}`), undefined, []],
+  ["the limit plus 1 word: 581", agentsMd([row("hand-over")], ` ${words(566)}`), undefined, [
+    "AGENTS.md: 581 words without the index table, the limit is 580",
   ]],
 ];
 for (const [name, text, limit, findings] of alwaysOnCases) {
@@ -99,6 +99,12 @@ const linkCases = [
   ["a mail link", "[m](mailto:a@b.c)", []],
   ["a #-only link", "[t](#rules)", []],
   ["a link in a code block", "```\n[x](nowhere.md)\n```", []],
+  ["a link in a ~~~ block", "~~~\n[x](nowhere.md)\n~~~", []],
+  ["a link in inline code", "`[x](nowhere.md)` and [y](y.md)", ["y.md"]],
+  ["a link with a title", '[a](x.md "title")', ["x.md"]],
+  ["a link in <>", "[a](<x.md>)", ["x.md"]],
+  ["a reference link", "[a]: ../x.md\n[b]: https://x.y", ["../x.md"]],
+  ["an <a href>", '<a href="x.md">x</a>', ["x.md"]],
 ];
 for (const [name, markdown, targets] of linkCases) {
   test(`links: ${name}`, () => assert.deepEqual(relativeLinks(markdown), targets));
@@ -119,6 +125,17 @@ const brokenCases = [
 ];
 for (const [name, files, exists, findings] of brokenCases) {
   test(`broken links: ${name}`, () => assert.deepEqual(brokenLinks(files, exists), findings));
+}
+
+// [case, names in .claude/skills, names in .agents/skills, findings]
+const claudeOnlyCases = [
+  ["each has its folder", ["hand-over", "stop-slop"], ["hand-over", "stop-slop"], []],
+  ["a skill only in .claude/skills, or a dangling link", ["hand-over", "lost"], ["hand-over"], [
+    ".claude/skills/lost has no folder in .agents/skills",
+  ]],
+];
+for (const [name, claude, agents, findings] of claudeOnlyCases) {
+  test(`claude only: ${name}`, () => assert.deepEqual(claudeOnlyFindings(claude, agents), findings));
 }
 
 test("local skills: the pinned ones are not local", () =>

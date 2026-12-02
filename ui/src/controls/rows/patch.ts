@@ -1,6 +1,6 @@
 // Patch: universes, the universe grid, the fixtures, and the two flows that add things.
 // Rows are checked with the sample patch: 15 lights on universe 1, one address clash, a pixel panel on 2 to 4.
-import { gone, off, works, type Cell, type SituationId } from "../situations.ts";
+import { gone, NO_ENGINE, works, type Cell, type SituationId } from "../situations.ts";
 import { button, change, choice, control, draggable, field, keep, liveButton, liveToggle, no, remove, select, toggle, NOT_A_BUTTON, NOT_A_LIST, ONLY_DRAGGED, PIXELS, UNIVERSES, type Control, type Row } from "../spec.ts";
 
 const NO_LIGHTS = gone("No lights yet. 'Add lights' is the one thing to do");
@@ -98,7 +98,7 @@ export const PATCH: Control[] = [
     ui: "the Add lights flow, open or not",
     gestures: button("Opens the flow"),
     in: {
-      "no-engine": off("Engine not connected"),
+      "no-engine": NO_ENGINE,
       empty: works("Works. It is the paper button: the one thing to do in an empty show file"),
     },
     states: ["Add lights", "Continue adding"],
@@ -112,7 +112,7 @@ export const PATCH: Control[] = [
     does: "Shows the pixel panel form in the Details column, or puts the details back",
     ui: "what the Details column shows",
     gestures: toggle("Shows the form", "the details are back"),
-    in: { "no-engine": off("Engine not connected") },
+    in: { "no-engine": NO_ENGINE },
     states: ["off", "form shown"],
   }),
   view({
@@ -284,7 +284,7 @@ export const PATCH: Control[] = [
     gestures: button("Goes to the next step"),
     in: {
       "live-on": works("Works mid-show. In step 4 the new light flashes in the room"),
-      "no-engine": off("Engine not connected"),
+      "no-engine": NO_ENGINE,
     },
     states: ["Next: address", "Next: flash it", "off: Pick a free address"],
   }),
