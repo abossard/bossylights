@@ -106,13 +106,12 @@ fn tally(fixtures: &[Fixture]) {
 
     println!("| Channels that are | Count | Share |\n|---|---|---|");
     let mut by_function: BTreeMap<String, usize> = BTreeMap::new();
-    let mut others: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut others: BTreeMap<String, usize> = BTreeMap::new();
     for channel in &channels {
-        *by_function
-            .entry(function_name(&channel.function))
-            .or_default() += 1;
-        if let Function::Other(name) = &channel.function {
-            *others.entry(name.as_str()).or_default() += 1;
+        let role = channel.role();
+        *by_function.entry(function_name(&role)).or_default() += 1;
+        if let Function::Other(name) = role {
+            *others.entry(name).or_default() += 1;
         }
     }
     let mut sorted: Vec<_> = by_function.into_iter().collect();

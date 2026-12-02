@@ -1157,9 +1157,133 @@ test("#191 N a field left with its own value between spaces shows it without the
   await expect(field).toHaveValue("16 x 16");
 });
 
-// ---- #429: a control that is off says why once
+// ---- #435: a fader moves by drag, wheel and touch. A tap does not jump
 
 const specimen = (page: Page, says: string) => page.locator("[data-specimen]").filter({ has: page.locator("figcaption").getByText(says, { exact: true }) });
+const faderOf = (page: Page, says: string) => specimen(page, says).getByRole("slider");
+/** Every scroll offset on the page: the window's and each scrolled box's. */
+const scrolled = (page: Page) => page.evaluate(() => [window.scrollY, ...[...document.querySelectorAll("*")].map((e) => e.scrollTop)].join(","));
+
+test("#435 a tap on the track changes nothing", async ({ page }) => {
+  await page.goto("/#/kit/Fader");
+  const fader = faderOf(page, "at 62");
+  const box = await fader.boundingBox();
+  if (!box) throw new Error("no track");
+  await page.mouse.click(box.x + box.width / 2, box.y + 4);
+  await expect(fader).toHaveAttribute("aria-valuenow", "62");
+  await expect(fader).toBeFocused();
+});
+
+test("#435 a drag over half the travel from 20 ends at 70", async ({ page }) => {
+  await page.goto("/#/kit/Fader");
+  const fader = faderOf(page, "at 0");
+  await fader.focus();
+  await page.keyboard.press("Shift+ArrowUp");
+  await page.keyboard.press("Shift+ArrowUp");
+  await expect(fader).toHaveAttribute("aria-valuenow", "20");
+  const box = await fader.boundingBox();
+  const travel = await fader.evaluate((el) => el.clientHeight - 14);
+  if (!box) throw new Error("no track");
+  const x = box.x + box.width / 2;
+  const y = box.y + 10;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 80, y - travel / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect(fader).toHaveAttribute("aria-valuenow", "70");
+});
+
+// [the specimen, keys first, wheel deltaY, the value after]
+const wheels = [
+  ["at 62", [], -100, "63"],
+  ["at 62", [], 100, "61"],
+  ["a byte, 0 to 255", ["Home"], -100, "1"],
+  ["a byte, 0 to 255", ["End"], 100, "254"],
+] as const;
+for (const [says, keys, deltaY, after] of wheels) {
+  test(`#435 with the focus, one notch of ${deltaY} on "${says}" after ${keys.join(", ") || "nothing"} is one step, the page stays`, async ({ page }) => {
+    await page.goto("/#/kit/Fader");
+    const fader = faderOf(page, says);
+    await fader.focus();
+    for (const key of keys) await page.keyboard.press(key);
+    const box = await fader.boundingBox();
+    if (!box) throw new Error("no track");
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    const before = await scrolled(page);
+    await page.mouse.wheel(0, deltaY);
+    await expect(fader).toHaveAttribute("aria-valuenow", after);
+    expect(await scrolled(page)).toBe(before);
+  });
+}
+
+test("#435 without the focus the wheel scrolls the page and the value stays", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await page.goto("/#/kit/Fader");
+  const fader = faderOf(page, "at 62");
+  const box = await fader.boundingBox();
+  if (!box) throw new Error("no track");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const before = await scrolled(page);
+  await page.mouse.wheel(0, 100);
+  await expect.poll(() => scrolled(page)).not.toBe(before);
+  await expect(fader).toHaveAttribute("aria-valuenow", "62");
+});
+
+for (const says of ["at 0", "at 100"]) {
+  test(`#435 the thumb stays inside the track ${says}`, async ({ page }) => {
+    await page.goto("/#/kit/Fader");
+    const fader = faderOf(page, says);
+    const track = await fader.boundingBox();
+    const thumb = await fader.locator(".k-fader-thumb").boundingBox();
+    if (!track || !thumb) throw new Error("no track");
+    expect(thumb.y).toBeGreaterThanOrEqual(track.y);
+    expect(thumb.y + thumb.height).toBeLessThanOrEqual(track.y + track.height);
+    expect(thumb.x).toBeGreaterThanOrEqual(track.x);
+    expect(thumb.x + thumb.width).toBeLessThanOrEqual(track.x + track.width);
+  });
+}
+
+// [page, where the fader is held by hand]
+const heldFaders = [
+  ["kit/Fader", (page: Page) => faderOf(page, "held by hand")],
+  ["dmx.channel.fader", (page: Page) => frame(page, "state:held by hand").getByRole("slider")],
+] as const;
+for (const [id, held] of heldFaders) test(`#435 a fader held by hand has a pink thumb: ${id}`, async ({ page }) => {
+  await page.goto(`/#/${id}`);
+  const colours = await held(page).locator(".k-fader-thumb").evaluate((thumb) => {
+    const probe = document.body.appendChild(document.createElement("i"));
+    probe.style.color = "var(--layer-manual)";
+    const pink = getComputedStyle(probe).color;
+    probe.remove();
+    return { thumb: getComputedStyle(thumb).backgroundColor, pink };
+  });
+  expect(colours.thumb).toBe(colours.pink);
+});
+
+test.describe("#435 touch", () => {
+  test.use({ hasTouch: true });
+  test("a touch drag moves the fader by the distance and the page does not scroll", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 500 });
+    await page.goto("/#/kit/Fader");
+    // From 62, a finger near the top that moves down a quarter of the travel: 37. A jump to the finger would read about 65.
+    const fader = faderOf(page, "at 62");
+    const box = await fader.boundingBox();
+    const travel = await fader.evaluate((el) => el.clientHeight - 14);
+    if (!box) throw new Error("no track");
+    const x = Math.round(box.x + box.width / 2);
+    const y = Math.round(box.y + 20);
+    const before = await scrolled(page);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    for (let i = 1; i <= 6; i += 1) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y + (travel / 4) * (i / 6) }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(fader).toHaveAttribute("aria-valuenow", "37");
+    expect(await scrolled(page)).toBe(before);
+  });
+});
+
+// ---- #429: a control that is off says why once
+
 // [page, where on it, why it is off]
 const offSteps = [
   ["kit/Field", "steps, off", "Engine not connected"],

@@ -64,8 +64,8 @@
 //! | `Byte` | every channel, including both halves of a pair |
 //! | `Word` | pair, immediately after its coarse channel's `Byte` |
 //! | `Xy` | head with a pan and a tilt: the first of each |
-//! | `Rgb`, `Rgbw`, `Rgba`, `Cmy` | head whose colour channels are exactly these (the first of each) |
-//! | `Components` | head with 2 to 8 other colour roles, and separately with 2 or more of hue, saturation, lightness and value. First coarse byte of each role, in channel order |
+//! | `Rgb`, `Rgbw`, `Rgba`, `Cmy` | head whose coarse colour channels are exactly these, one each |
+//! | `Components` | head with 2 to 8 other coarse colour channels, and separately with 2 to 8 of hue, saturation, lightness and value. Every coarse byte, in channel order: two of one role (warm and cold white) are two entries |
 //! | `Slot` | named ranges on a jump channel or a channel with a variable band. Selection uses [`slot_byte`]. A sweep retains its inclusive limits and direction |
 
 pub(super) mod axis;
@@ -312,7 +312,7 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
                 Function::Hue | Function::Saturation | Function::Lightness | Function::Value
             )
         });
-        if hsv.len() >= 2 {
+        if (2..=8).contains(&hsv.len()) {
             by_head.push(Compound {
                 head,
                 shape: Shape::Components(hsv),
@@ -373,25 +373,12 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
     })
 }
 
-/// The shared shutter and wheel helpers take their role in the v11 function field.
-/// Adapt just their inputs so each head gets the rest bytes of its declared roles.
+/// The rest byte of each channel of a head.
 fn rests(group: &[(usize, &Channel)]) -> Vec<u8> {
-    let channels: Vec<_> = group
+    let wheels = Wheels::of(group);
+    group
         .iter()
-        .map(|&(_, c)| Channel {
-            function: c.role(),
-            ..c.clone()
-        })
-        .collect();
-    let numbered: Vec<_> = group
-        .iter()
-        .zip(&channels)
-        .map(|(&(i, _), c)| (i, c))
-        .collect();
-    let wheels = Wheels::of(&numbered);
-    channels
-        .iter()
-        .map(|c| {
+        .map(|&(_, c)| {
             let rest = match c.byte {
                 Byte::Coarse => c.open().or_else(|| wheels.rest(c)),
                 Byte::Fine => None,
@@ -848,21 +835,19 @@ impl Travel {
     }
 }
 
-/// The first coarse channel of each selected role in a head, in channel order.
+/// Every coarse channel of a selected role in a head, in channel order: two of one role
+/// (warm and cold white) stay apart by their field.
 fn components(
     group: &[(usize, &Channel)],
     field: impl Fn(usize) -> Field,
     includes: impl Fn(&Function) -> bool,
 ) -> Vec<(Function, Field)> {
-    let mut found = Vec::new();
-    for &(index, channel) in group {
-        let role = channel.role();
-        if channel.byte == Byte::Coarse && includes(&role) && !found.iter().any(|(f, _)| *f == role)
-        {
-            found.push((role, field(index)));
-        }
-    }
-    found
+    group
+        .iter()
+        .filter(|(_, channel)| channel.byte == Byte::Coarse)
+        .map(|&(index, channel)| (channel.role(), field(index)))
+        .filter(|(role, _)| includes(role))
+        .collect()
 }
 
 /// The colour compound for these emitters or filters.
