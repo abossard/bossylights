@@ -85,6 +85,9 @@ const suiteCases = [
   ["crates/engine/clippy.toml", SCRIPTS, "test:rust"],
   ["Cargo.toml", SCRIPTS, "test:rust"],
   ["e2e/shell.spec.ts", SCRIPTS, "test:e2e"],
+  ["e2e/sub/deep.spec.ts", SCRIPTS, "test:e2e"],
+  ["e2e/helpers.ts", SCRIPTS, undefined],
+  ["scripts/timing-test.mjs", SCRIPTS, undefined],
   ["ui/src/catalog/catalog.spec.ts", SCRIPTS, "test:catalog"],
   ["scripts/layers.mjs", SCRIPTS, undefined],
   ["scripts/sub/deep.test.mjs", SCRIPTS, undefined],
@@ -95,6 +98,7 @@ const suiteCases = [
   ["e2e/shell.spec.ts", without("test:e2e", "playwright test && playwright test -c playwright.shell.config.ts"), undefined],
   ["ui/src/catalog/catalog.spec.ts", without("test:catalog", " -c ui/src/catalog"), undefined],
   ["scripts/check-layers.mjs", without("test", "npm run test:checks && "), undefined],
+  ["crates/engine/tests/no_alloc.rs", without("test", "npm run test:rust && "), undefined],
 ];
 for (const [path, scripts, suite] of suiteCases) {
   test(`suite: ${path} is in ${suite ?? "no suite"}${scripts === SCRIPTS ? "" : ", with a changed script"}`, () => assert.equal(suiteOf(path, scripts), suite));
@@ -121,10 +125,15 @@ const problemCases = [
 for (const [name, rows, found] of problemCases) {
   test(`rule problems: ${name}`, () => assert.deepEqual(ruleProblems(BULLETS, rows, FILES, SCRIPTS), found));
 }
-test("rule problems: a long rule is named by its first words", () => {
-  const long = "The output thread never blocks, locks or allocates, and runs real-time. A press is in the very next frame.";
-  assert.deepEqual(ruleProblems([long], [], FILES, SCRIPTS), ['AGENTS.md: the rule "The output thread never blocks, locks or ..." has no row in docs/agents/rules.md']);
-});
+// [case, the rule, its name in a problem line]
+const shortCases = [
+  ["a rule of 7 words is named whole", "A press is in the next frame.", "A press is in the next frame."],
+  ["a rule of 8 words is cut after 7", "A press is in the very next frame.", "A press is in the very next ..."],
+  ["a long rule", "The output thread never blocks, locks or allocates, and runs real-time.", "The output thread never blocks, locks or ..."],
+];
+for (const [name, rule, short] of shortCases) {
+  test(`rule problems: ${name}`, () => assert.deepEqual(ruleProblems([rule], [], FILES, SCRIPTS), [`AGENTS.md: the rule "${short}" has no row in docs/agents/rules.md`]));
+}
 
 // [case, rows, the lines of the table below its head]
 const tableCases = [
@@ -146,7 +155,7 @@ for (const [name, rows, line] of countCases) {
 test("rules table: the lines above the table say what the script checks", () => {
   assert.deepEqual(rulesTable(BULLETS, [row("One engine."), row("No GPL code.")]).split("\n").slice(1, 6), [
     "",
-    "A person writes each row. A script checks that the rule is in `AGENTS.md` letter for letter, that each check is a file in git, and that `npm test` runs its suite. It cannot check that a check enforces its rule: the break in the column \"Seen red with\" is the evidence.",
+    "A person writes each row. A script checks that the rule is in `AGENTS.md` letter for letter, that each check is a file in git, and that `npm test` runs its suite. It cannot check that the file runs in that suite, or that the check enforces its rule: the break in the column \"Seen red with\" is the evidence for both.",
     "",
     "| Rule of `AGENTS.md` | Check | Seen red with | Not covered |",
     "|---|---|---|---|",
