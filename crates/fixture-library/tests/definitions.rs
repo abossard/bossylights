@@ -19,10 +19,7 @@ type Ranges = Vec<(u8, u8, &'static str)>;
 type OpenAt = Vec<(&'static str, u8)>;
 
 fn plan(mode: &fixture_library::Mode) -> Plan {
-    mode.channels
-        .iter()
-        .map(|c| (c.function.clone(), c.byte))
-        .collect()
+    mode.channels.iter().map(|c| (c.role(), c.byte)).collect()
 }
 
 // file, maker, model, kind, mode names

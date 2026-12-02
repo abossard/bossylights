@@ -9,7 +9,9 @@
 //! cannot be read is a failure on the shelf; the engine runs on.
 
 use engine_core::{Refusal, Text};
-use fixture_library::{Fixture, Function, Kind, MOST_BYTES, Problem, Refused, parse, search};
+use fixture_library::{
+    Channel, Fixture, Function, Kind, MOST_BYTES, Problem, Refused, parse, search,
+};
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -311,12 +313,17 @@ impl Shelf {
                 reason: Refusal::NoSuchFixture,
             });
         };
+        let roles: Vec<Vec<Function>> = (fixture.modes.iter())
+            .map(|mode| mode.channels.iter().map(Channel::role).collect())
+            .collect();
         let channels: Vec<Vec<NamedChannel>> = (fixture.modes.iter())
-            .map(|mode| {
+            .zip(&roles)
+            .map(|(mode, roles)| {
                 (mode.channels.iter())
-                    .map(|channel| NamedChannel {
+                    .zip(roles)
+                    .map(|(channel, role)| NamedChannel {
                         name: &channel.name,
-                        function: function(&channel.function),
+                        function: function(role),
                     })
                     .collect()
             })
@@ -532,6 +539,41 @@ mod tests {
                 panic!("read")
             };
             assert_eq!(got, failures);
+        }
+    }
+
+    #[test]
+    fn a_fixture_answers_each_channel_by_name_and_role() {
+        let rgb = include_bytes!("../../fixture-library/tests/definitions/Generic-Generic-RGB.qxf");
+        let folder = PathBuf::from("/fixtures");
+        let shelf = shelve(
+            [(folder.join("rgb.qxf"), Ok(rgb.to_vec()))],
+            Vec::new(),
+            &folder,
+        );
+        // (maker, model, where in the answer, expected)
+        let cases = [
+            (
+                "Generic",
+                "Generic RGB",
+                "/Fixture/modes/0/channels",
+                serde_json::json!([
+                    {"name": "Red", "function": "Red"},
+                    {"name": "Green", "function": "Green"},
+                    {"name": "Blue", "function": "Blue"},
+                ]),
+            ),
+            (
+                "Generic",
+                "nothing like it",
+                "",
+                serde_json::json!({"Refused": {"reason": "NoSuchFixture"}}),
+            ),
+        ];
+        for (maker, model, at, expected) in cases {
+            let answer: serde_json::Value =
+                serde_json::from_str(&shelf.fixture(maker, model).unwrap()).unwrap();
+            assert_eq!(answer.pointer(at), Some(&expected), "{model}");
         }
     }
 
