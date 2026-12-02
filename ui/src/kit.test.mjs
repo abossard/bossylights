@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { keyStep, lampOf, level, neighbour, scaled, placeIn, unbroken, wheelAt, wheelColour, wheelSpot } from "./kit/common.ts";
+import { dragged, keyStep, lampOf, level, neighbour, saidOnce, scaled, placeIn, unbroken, wheelAt, wheelColour, wheelSpot, wheeled, wheelUp } from "./kit/common.ts";
 import { dragOutcome } from "./kit/dragging.ts";
 import { fieldStep, judge } from "./kit/editing.ts";
 
@@ -68,6 +68,61 @@ const keys = [
   ["a", false, undefined],
 ];
 for (const [key, shift, expected] of keys) test(`keyStep: ${key}${shift ? " with Shift" : ""}`, () => assert.equal(keyStep(key, shift), expected));
+
+// #435 [what, value at down, px moved (down is +), travel, most, the value]
+const drags = [
+  ["half the travel up from 20", 20, -77, 154, 100, 70],
+  ["past the top", 90, -400, 154, 100, 100],
+  ["past the bottom", 10, 400, 154, 100, 0],
+  ["not moved", 37, 0, 154, 100, 37],
+  ["a byte fader, 1 px up", 0, -1, 154, 255, 2],
+  ["a byte fader, half the travel down from the top", 255, 77, 154, 255, 128],
+  ["no travel", 37, -50, 0, 100, 37],
+];
+for (const [what, start, dy, travel, most, value] of drags) test(`dragged: ${what}`, () => assert.equal(dragged(start, dy, travel, most), value));
+
+// #435 [what, deltaY, deltaMode, inverted, px towards more]
+const wheels = [
+  ["a notch away", -100, 0, false, 100],
+  ["a notch towards you", 100, 0, false, -100],
+  ["three lines away", -3, 1, false, 100],
+  ["a page away", -1, 2, false, 100],
+  ["natural scrolling, fingers up", 100, 0, true, 100],
+  ["nothing", 0, 0, false, 0],
+];
+for (const [what, deltaY, mode, inverted, up] of wheels) test(`wheelUp: ${what}`, () => assert.equal(Math.round(wheelUp(deltaY, mode, inverted)), up));
+
+// #435 hand-worked: [rest, each event as [px, ms since the last one], steps in all, rest after]
+const quick = (px) => [px, 16];
+const wheelSums = [
+  ["a notch after a pause", 0, [[100, 1000]], 1, 0],
+  ["a notch back after a pause", 0, [[-100, 1000]], -1, 0],
+  ["a slow notch on macOS", 0, [[4, 1000]], 1, 0],
+  ["a two-finger scroll of ten 4 px", 0, [[4, 1000], ...Array.from({ length: 9 }, () => quick(4))], 1, 36],
+  ["a quick notch after one", 0, [[100, 1000], quick(100)], 2, 0],
+  ["the rest and more", 40, [quick(60)], 1, 0],
+  ["back the other way", 40, [quick(-30)], 0, -30],
+  ["a long scroll", 90, [quick(250)], 3, 40],
+];
+for (const [what, rest, events, steps, after] of wheelSums) {
+  test(`wheeled: ${what}`, () => {
+    const end = events.reduce((sum, [up, paused]) => {
+      const next = wheeled(sum.rest, up, paused);
+      return { steps: sum.steps + next.steps, rest: next.rest };
+    }, { steps: 0, rest });
+    assert.deepEqual(end, { steps, rest: after });
+  });
+}
+
+// [what, the reasons given, what is said under the control]
+const reasons = [
+  ["none", [undefined, undefined], []],
+  ["one", [undefined, "1 beat is the least"], ["1 beat is the least"]],
+  ["the same twice", ["Engine not connected", "Engine not connected"], ["Engine not connected"]],
+  ["an empty one", ["", undefined], []],
+  ["two different", ["1 beat is the least", "32 beats is the most"], ["1 beat is the least", "32 beats is the most"]],
+];
+for (const [what, given, said] of reasons) test(`saidOnce: ${what}`, () => assert.deepEqual(saidOnce(given), said));
 
 const OPTIONS = ["half", "normal", "double"];
 // [selected, key, the option it moves to]

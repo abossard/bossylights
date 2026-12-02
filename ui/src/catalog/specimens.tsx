@@ -39,9 +39,9 @@ function Pick(props: { kind: PickerKind; label: string; options: readonly PickOp
   return <Picker kind={props.kind} label={props.label} options={props.options} picked={picked()} size={props.small ? "small" : "regular"} {...(props.off === undefined ? {} : { off: props.off })} onPick={setPicked} />;
 }
 
-function Level(props: { start: number; off?: string }) {
+function Level(props: { start: number; off?: string; held?: boolean; most?: number }) {
   const [value, setValue] = createSignal(props.start);
-  return <Fader label="Master" most={100} value={value()} {...(props.off === undefined ? {} : { off: props.off })} onChange={setValue} />;
+  return <Fader label={props.most === 255 ? "Channel" : "Master"} most={props.most ?? 100} value={value()} {...(props.off === undefined ? {} : { off: props.off })} {...(props.held ? { held: true } : {})} onChange={setValue} />;
 }
 
 function Aim(props: { held?: boolean; off?: string; colour?: boolean }) {
@@ -218,11 +218,13 @@ export const SHELVES: Record<Primitive, readonly Shelf[]> = {
   Fader: [
     {
       title: "One value",
-      note: "The thumb follows the finger at once. The number is what came back.",
+      note: "A tap changes nothing. A drag moves it by the distance, from where it was. With the focus on it, the wheel moves it one step. The number is what came back.",
       specimens: [
         { says: "at 0", draw: () => <Level start={0} /> },
         { says: "at 62", draw: () => <Level start={62} /> },
         { says: "at 100", draw: () => <Level start={100} /> },
+        { says: "a byte, 0 to 255", draw: () => <Level start={128} most={255} /> },
+        { says: "held by hand", draw: () => <Level start={62} held /> },
         { says: "off, with the reason", draw: () => <Level start={62} off="Engine not connected" /> },
       ],
     },
@@ -266,6 +268,8 @@ export const SHELVES: Record<Primitive, readonly Shelf[]> = {
         { says: "tabs, one marked", draw: () => <Pick kind="tabs" label="Workspace" options={[...WORDS.slice(0, 2), { name: "In/Out", marked: true }]} /> },
         { says: "segments, small", draw: () => <Pick kind="segments" label="Order" options={named(["HTP", "LTP"])} small /> },
         { says: "segments, off", draw: () => <Pick kind="segments" label="Speed" options={named(["half", "normal", "double"])} off="No song plays" /> },
+        { says: "tabs, one option off", draw: () => <Pick kind="tabs" label="Workspace" options={[...WORDS.slice(0, 2), { name: "In/Out", off: "Engine not connected" }]} /> },
+        { says: "segments, one option off", draw: () => <Pick kind="segments" label="Speed" options={[...named(["half", "normal"]), { name: "double", off: "Only with a tempo" }]} /> },
         { says: "cards, one option off", draw: () => <Pick kind="cards" label="Tempo feed" options={CARDS} /> },
         { says: "list, one option off", draw: () => <Pick kind="list" label="Device" options={[...named(["APC mini", "Launchpad"]), { name: "nanoKONTROL", off: "Not plugged in" }]} /> },
         { says: "list, off", draw: () => <Pick kind="list" label="Style" options={named(["House"])} off="Engine not connected" /> },

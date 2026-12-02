@@ -24,6 +24,7 @@ const violations = [
     readFileSync("crates/engine-slot/src/lib.rs", "utf8"),
     readFileSync("crates/engine/src/wake.rs", "utf8"),
     readFileSync("crates/engine-server/tests/process/tick_failure.rs", "utf8"),
+    readFileSync("crates/engine-server/src/lib.rs", "utf8"),
   ),
 ];
 for (const v of violations) console.error(`release shell: ${v}`);
