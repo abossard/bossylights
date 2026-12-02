@@ -2,7 +2,7 @@ use super::cells;
 use engine_core::ChannelNumbers;
 use fixture_library::{Byte, Channel, Function, Layout, Mode, parse};
 use std::path::{Path, PathBuf};
-use wire::{Axis, Cell, Control, ControlValue, Does, RangeColour};
+use wire::{Axis, Cell, Control, ControlValue};
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
