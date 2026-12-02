@@ -294,13 +294,15 @@ M5 compares two engines on one machine at one time. It sets no limit in millisec
 | 4 | The runs: each scenario test of today, and one recorded session on the real rig of the owner |
 | 5 | Then the owner decides |
 
-## Questions for the lead
+## Questions and answers
 
-| # | Question | Options | Recommended |
-|---|---|---|---|
-| Q1 | #519 asks for a worst-case budget. The owner forbids a fixed limit in milliseconds | A: a budget is a calculation of floor and design share, used only as evidence in this track; the machine share is reported and compared with the old engine (M5). B: fixed limits for each path. C: no budgets, reports only | **A** |
-| Q2 | The reference interpreter of Phase 1 is code. The brief says docs only until Phase 3 | A: a Rust package in `docs/design/vm/reference/`, outside the workspace, run by hand, never built into the product. B: text only. C: a dark crate in Phase 1 | **A**: the breakers can run a failing scenario |
-| Q3 | E1.11 and E1.31: the free download at ESTA asks for name, email, company and phone | A: the owner or the lead gets E1.11-2024 and E1.31-2025 and gives the local path, outside the repo. B: secondary sources stay, marked | **A** |
-| Q4 | Evidence on the DMX wire needs an instrument. The spike had none | A: a logic analyser with an RS-485 receiver, for bytes and times. B: a second DMX USB Pro as a receiver (label 5). It gives bytes only: the FTDI latency timer makes its stamps 16 ms coarse. C: bytes only, no times | **A**, and B until it is there |
-| Q5 | An OSC bundle with a time tag in the future | A: apply it at the next cutoff after arrival and write the tag to the trace. B: hold it until its time | **A**: OSC 1.1 allows it, B needs clocks in step, and "Pressed is pressed" |
-| Q6 | Captures that need the devices of the owner: APC mini with time stamps, VirtualDJ on loopback, our outputs on the wire | A: before Phase 2 ends, for rows 2 and 3 of the raw material. B: in Phase 3 | **A**: K4 and N6 depend on them |
+Answers: the lead, 2 Dec (crew mail 341). Q3, Q4 and Q6 wait for the owner.
+
+| # | Question | Options | Recommended | Answer |
+|---|---|---|---|---|
+| Q1 | #519 asks for a worst-case budget. The owner forbids a fixed limit in milliseconds | A: a budget is a calculation of floor and design share, used only as evidence in this track; the machine share is reported and compared with the old engine (M5). B: fixed limits for each path. C: no budgets, reports only | **A** | **A** (owner rule of 25 Nov) |
+| Q2 | The reference interpreter of Phase 1 is code. The brief says docs only until Phase 3 | A: a Rust package in `docs/design/vm/reference/`, outside the workspace, run by hand, never built into the product. B: text only. C: a dark crate in Phase 1 | **A**: the breakers can run a failing scenario | **A**: outside the workspace, never in the product |
+| Q3 | E1.11 and E1.31: the free download at ESTA asks for name, email, company and phone | A: the owner or the lead gets E1.11-2024 and E1.31-2025 and gives the local path, outside the repo. B: secondary sources stay, marked | **A** | open: the owner. Until then B |
+| Q4 | Evidence on the DMX wire needs an instrument. The spike had none | A: a logic analyser with an RS-485 receiver, for bytes and times. B: a second DMX USB Pro as a receiver (label 5). It gives bytes only: the FTDI latency timer makes its stamps 16 ms coarse. C: bytes only, no times | **A**, and B until it is there | open: the owner. Until then B |
+| Q5 | An OSC bundle with a time tag in the future | A: apply it at the next cutoff after arrival and write the tag to the trace. B: hold it until its time | **A**: OSC 1.1 allows it, B needs clocks in step, and "Pressed is pressed" | **A** |
+| Q6 | Captures that need the devices of the owner: APC mini with time stamps, VirtualDJ on loopback, our outputs on the wire | A: before Phase 2 ends, for rows 2 and 3 of the raw material. B: in Phase 3 | **A**: K4 and N6 depend on them | open: the owner. The plan is A |
