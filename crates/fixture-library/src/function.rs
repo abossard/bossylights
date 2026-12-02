@@ -53,6 +53,47 @@ impl Channel {
         self.declared.dimming == Dimming::Fog
     }
 
+    /// Never moves unless a look or a hand sets it (AGENTS.md): fog or haze, an intensity
+    /// the file does not show to dim light (a smoke machine's fog volume beside its LEDs:
+    /// `Other("Intensity")`, see `group::intensity`), strobe and shutter, effects (macros, auto programs, sound, and frost where QLC+ files it as an
+    /// effect), maintenance (reset, lamp). From the role and the fog rule, never a name.
+    #[must_use]
+    pub fn guarded(&self) -> bool {
+        self.runs_fog()
+            || match self.role() {
+                Function::Strobe | Function::Shutter | Function::Effect | Function::Control => true,
+                Function::Other(group) => group == "Intensity",
+                Function::Dimmer
+                | Function::Red
+                | Function::Green
+                | Function::Blue
+                | Function::White
+                | Function::Amber
+                | Function::Uv
+                | Function::Indigo
+                | Function::Lime
+                | Function::Cyan
+                | Function::Magenta
+                | Function::Yellow
+                | Function::Hue
+                | Function::Saturation
+                | Function::Lightness
+                | Function::Value
+                | Function::ColorTemperature
+                | Function::Pan
+                | Function::Tilt
+                | Function::Zoom
+                | Function::Focus
+                | Function::Iris
+                | Function::Frost
+                | Function::Gobo
+                | Function::ColorWheel
+                | Function::Prism
+                | Function::Speed
+                | Function::NoFunction => false,
+            }
+    }
+
     /// A dimmer preset that runs fog, not light: on Smoke and Hazer, see `role`.
     #[must_use]
     pub fn is_fog_dimmer(&self) -> bool {

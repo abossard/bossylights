@@ -21,6 +21,7 @@
 
 #![forbid(unsafe_code)]
 
+mod controls;
 mod health;
 mod library;
 mod report_line;
@@ -468,6 +469,7 @@ enum Later {
     Search { text: Text },
     Fixture { maker: Text, model: Text },
     Failures,
+    Controls { fixture: u16 },
 }
 
 /// One connection: answers each request in order; once subscribed, sends what changed
@@ -656,6 +658,7 @@ async fn take(api: &Arc<Api>, text: &str, jobs: &mpsc::UnboundedSender<Job>, han
         Request::Search { text } => Slot::Later(Later::Search { text }),
         Request::Fixture { maker, model } => Slot::Later(Later::Fixture { maker, model }),
         Request::Failures => Slot::Later(Later::Failures),
+        Request::Controls { fixture } => Slot::Later(Later::Controls { fixture }),
     }
 }
 
@@ -726,7 +729,28 @@ fn answer(
             api.shelf.borrow().fixture(maker.as_str(), model.as_str())
         }
         Later::Failures => api.shelf.borrow().failures(),
+        Later::Controls { fixture } => {
+            let now = Arc::clone(&pictures.borrow());
+            fixture_controls(&now.patch, fixture)
+        }
     }
+}
+
+/// The answer to `Controls`: from the patch of the newest picture, lowered again here.
+fn fixture_controls(patch: &engine::Patch, fixture: u16) -> Option<String> {
+    let cells = patch.lowered(fixture).and_then(|(mode, lowered)| {
+        controls::cells(mode, &lowered)
+            .map(|cells| {
+                json(&Reply::Controls {
+                    fixture,
+                    cells: &cells,
+                })
+            })
+            .ok_or(Refusal::PastTheEnd {
+                channels: u16::try_from(mode.channels.len()).unwrap_or(u16::MAX),
+            })
+    });
+    cells.unwrap_or_else(|reason| json(&Reply::Refused { reason }))
 }
 
 /// An edit is prepared off the front and may wait for a device: an engine edit

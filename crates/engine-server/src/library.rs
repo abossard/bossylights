@@ -380,7 +380,7 @@ fn kind(kind: &Kind) -> FixtureKind<'_> {
     }
 }
 
-fn function(function: &Function) -> ChannelFunction<'_> {
+pub(crate) fn function(function: &Function) -> ChannelFunction<'_> {
     match function {
         Function::Dimmer => ChannelFunction::Dimmer,
         Function::Red => ChannelFunction::Red,

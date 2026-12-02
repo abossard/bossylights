@@ -700,6 +700,96 @@ fn a_fog_fixture_only_dims_its_emitters_with_a_plain_level() {
 }
 
 #[test]
+fn haze_strobe_effects_and_maintenance_are_guarded_and_nothing_else() {
+    let cases = [
+        (
+            "Other",
+            r#"<Channel Name="Strobe" Preset="ShutterStrobeSlowFast"/>"#,
+            true,
+        ),
+        (
+            "Other",
+            r#"<Channel Name="Strobe"><Group Byte="0">Shutter</Group></Channel>"#,
+            true,
+        ),
+        (
+            "Other",
+            r#"<Channel Name="Frost"><Group Byte="0">Effect</Group></Channel>"#,
+            true,
+        ),
+        (
+            "Other",
+            r#"<Channel Name="Auto"><Group Byte="0">Effect</Group></Channel>"#,
+            true,
+        ),
+        (
+            "Other",
+            r#"<Channel Name="Reset"><Group Byte="0">Maintenance</Group></Channel>"#,
+            true,
+        ),
+        (
+            "Hazer",
+            r#"<Channel Name="Haze"><Group Byte="0">Intensity</Group></Channel>"#,
+            true,
+        ),
+        (
+            "Hazer",
+            r#"<Channel Name="Fan"><Group Byte="0">Speed</Group></Channel>"#,
+            true,
+        ),
+        (
+            "Other",
+            r#"<Channel Name="Red" Preset="IntensityRed"/>"#,
+            false,
+        ),
+        (
+            "Other",
+            r#"<Channel Name="Dimmer" Preset="IntensityDimmer"/>"#,
+            false,
+        ),
+        (
+            "Other",
+            r#"<Channel Name="Pan"><Group Byte="0">Pan</Group></Channel>"#,
+            false,
+        ),
+        (
+            "Other",
+            r#"<Channel Name="Speed"><Group Byte="0">Speed</Group></Channel>"#,
+            false,
+        ),
+        (
+            "Other",
+            r#"<Channel Name="Gobo"><Group Byte="0">Gobo</Group></Channel>"#,
+            false,
+        ),
+        (
+            "Other",
+            r#"<Channel Name="Effect speed"><Group Byte="0">Nothing</Group></Channel>"#,
+            false,
+        ),
+    ];
+    for (kind, channel, guarded) in cases {
+        let channel = channel_of_kind(channel, kind);
+        assert_eq!(channel.guarded(), guarded, "{kind}: {}", channel.name);
+    }
+    // QTX Flare 1000: a plain Intensity beside the LEDs of a Smoke runs no fog by the
+    // reader's rule, and the file does not show it dims light: guarded all the same
+    let xml = r#"<FixtureDefinition><Manufacturer>A</Manufacturer><Model>M</Model><Type>Smoke</Type>
+        <Channel Name="Fog Volume"><Group Byte="0">Intensity</Group></Channel>
+        <Channel Name="Red" Preset="IntensityRed"/>
+        <Mode Name="Headless"><Channel Number="0">Fog Volume</Channel><Channel Number="1">Red</Channel></Mode>
+        </FixtureDefinition>"#;
+    let mode = &parse("fog.qxf", xml.as_bytes()).unwrap().modes[0];
+    let [volume, red] = &mode.channels[..] else {
+        panic!("two channels")
+    };
+    assert_eq!(
+        (volume.runs_fog(), volume.guarded(), red.guarded()),
+        (false, true, false)
+    );
+}
+
+#[test]
 fn a_declared_colour_sets_both_the_role_and_the_writer_function() {
     for (name, colour) in [
         ("Red", Some(Red)),

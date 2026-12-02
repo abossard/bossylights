@@ -28,7 +28,7 @@ export const CRATES = {
   "engine-slot": { kind: "action", deps: [] }, // tests: the machine's one engine slot, an OS file lock (#319)
   engine: { kind: "tick", deps: ["engine-core", "rt-thread", "outputs", "rig", "looks", "fixture-library", "rtrb", "engine-slot"] }, // the front owns the patch: it checks a patch against the library and compiles the field table
   "audio-in": { kind: "calc", deps: [] }, // samples and the caller's clock in, levels and beats out. Capture is its own action crate
-  "engine-server": { kind: "action", deps: ["engine", "engine-core", "fixture-library", "looks", "show-file", "wire"] }, // reads the fixture folder, answers the library, opens and saves the show file
+  "engine-server": { kind: "action", deps: ["engine", "engine-core", "fixture-library", "looks", "rig", "show-file", "wire"] }, // reads the fixture folder, answers the library and the controls of a patched fixture, opens and saves the show file
   shell: { kind: "action", deps: ["wire"] }, // knows the API version it speaks, nothing more
 };
 

@@ -1,0 +1,515 @@
+//! The answer to `Controls` (#396): a patched fixture's lowered mode in, every channel in
+//! exactly one control out, the controls in cells, and the rules of each channel. A
+//! calculation: no engine, no state.
+//!
+//! | The rig has (`Shape`) | The control | Order when a channel fits two |
+//! |---|---|---|
+//! | `Xy` | `Position`; a channel that is also a `Slot` puts its other ranges in `beyond` | 1 |
+//! | `Rgb`, `Rgbw`, `Rgba`, `Cmy`, `Components` | `Colour`, a part per role and channel | 2 |
+//! | `Slot` | `Choice`; one range that sweeps every byte is a `Level` | 3 |
+//! | a `Word` or `Byte` no row above took | `Level` | 4 |
+//!
+//! Neighbouring cells equal in everything but their addresses, shifted by one stride in
+//! one universe, are one run: a strip of 170 pixels is one row.
+
+use crate::library::function;
+use engine_core::ChannelNumbers;
+use fixture_library::{Channel, Does as FileDoes, Mode, Pace as FilePace, Range, Turn as FileTurn};
+use rig::channels::{self, Config, Field, Follows, Lowered, Shape, Slot, Ties as RigTies};
+use std::collections::{BTreeMap, BTreeSet};
+use wire::{
+    Axis, Band, Cell, Change, ChannelFollows, ChannelRule, ChoiceItem, ColourPart, Control,
+    ControlValue, Degrees, Direction, Does, Pace, RangeColour, Sense, Ties, Turn,
+};
+
+/// One channel of the mode: where it is, what the file says, how the rig lowered it.
+#[derive(Clone, Copy)]
+struct Info<'a> {
+    at: ChannelNumbers,
+    channel: &'a Channel,
+    config: Config,
+    cell: Option<u16>,
+    pair: Option<u32>,
+}
+
+/// The cells of `mode` lowered as `lowered`: the fixture's own first, then each cell in
+/// order, neighbours in runs. `None` only for a channel past the last universe, which a
+/// patched fixture never has.
+pub(crate) fn cells<'a>(mode: &'a Mode, lowered: &'a Lowered) -> Option<Vec<Cell<'a>>> {
+    let infos = infos(mode, lowered)?;
+    let by_at: BTreeMap<u32, Info<'a>> = infos.iter().map(|i| (i.config.at, *i)).collect();
+    let mut used = BTreeSet::new();
+    let mut controls: BTreeMap<Option<u16>, Vec<Control>> = BTreeMap::new();
+    let slots: BTreeMap<u32, &[Slot]> = lowered
+        .compounds
+        .iter()
+        .filter_map(|c| match &c.shape {
+            Shape::Slot { at, slots } => Some((*at, slots.as_slice())),
+            Shape::Byte(_)
+            | Shape::Word(_)
+            | Shape::Xy { .. }
+            | Shape::Rgb(_)
+            | Shape::Rgbw(_)
+            | Shape::Rgba(_)
+            | Shape::Cmy(_)
+            | Shape::Components(_) => None,
+        })
+        .collect();
+
+    for compound in &lowered.compounds {
+        if let Shape::Xy { pan, tilt, degrees } = &compound.shape {
+            let axis = |field: &Field| axis(field, &by_at, &slots);
+            if let (Some(pan_axis), Some(tilt_axis)) = (axis(pan), axis(tilt)) {
+                take(*pan, &mut used);
+                take(*tilt, &mut used);
+                controls
+                    .entry(compound.head)
+                    .or_default()
+                    .push(Control::Position {
+                        pan: pan_axis,
+                        tilt: tilt_axis,
+                        degrees: degrees.map(|d| Degrees {
+                            pan: d.pan,
+                            tilt: d.tilt,
+                        }),
+                    });
+            }
+        }
+    }
+    for compound in &lowered.compounds {
+        let fields: Vec<Field> = match &compound.shape {
+            Shape::Rgb(f) | Shape::Cmy(f) => f.to_vec(),
+            Shape::Rgbw(f) | Shape::Rgba(f) => f.to_vec(),
+            Shape::Components(parts) => parts.iter().map(|(_, f)| *f).collect(),
+            Shape::Byte(_) | Shape::Word(_) | Shape::Xy { .. } | Shape::Slot { .. } => continue,
+        };
+        if fields
+            .iter()
+            .any(|f| ats(*f).iter().any(|at| used.contains(at)))
+        {
+            continue;
+        }
+        let parts: Option<Vec<ColourPart>> = fields
+            .iter()
+            .map(|f| {
+                let info = by_at.get(&coarse(*f))?;
+                Some(ColourPart {
+                    role: function_of(info.channel),
+                    label: &info.channel.name,
+                    value: value(*f, &by_at)?,
+                })
+            })
+            .collect();
+        if let Some(parts) = parts {
+            fields.iter().for_each(|f| take(*f, &mut used));
+            controls
+                .entry(compound.head)
+                .or_default()
+                .push(Control::Colour { parts });
+        }
+    }
+    let fines: BTreeSet<u32> = lowered.pairs.iter().map(|p| p.fine).collect();
+    for compound in &lowered.compounds {
+        let Shape::Slot { at, slots } = &compound.shape else {
+            continue;
+        };
+        let Some(info) = by_at.get(at) else { continue };
+        if used.contains(at) || fader(slots) {
+            continue;
+        }
+        let field = match info.pair {
+            Some(fine) if fines.contains(&fine) => {
+                Field::Word(channels::Pair { coarse: *at, fine })
+            }
+            Some(_) | None => Field::Byte(*at),
+        };
+        let Some(value) = value(field, &by_at) else {
+            continue;
+        };
+        take(field, &mut used);
+        controls
+            .entry(compound.head)
+            .or_default()
+            .push(Control::Choice {
+                label: &info.channel.name,
+                value,
+                guarded: info.channel.guarded(),
+                choices: choices(slots, &info.channel.ranges, |_| true),
+            });
+    }
+    for info in &infos {
+        let at = info.config.at;
+        if used.contains(&at) || fines.contains(&at) {
+            continue;
+        }
+        let field = match info.pair {
+            Some(fine) => Field::Word(channels::Pair { coarse: at, fine }),
+            None => Field::Byte(at),
+        };
+        let Some(value) = value(field, &by_at) else {
+            continue;
+        };
+        take(field, &mut used);
+        controls.entry(info.cell).or_default().push(Control::Level {
+            label: &info.channel.name,
+            does: function_of(info.channel),
+            value,
+            guarded: info.channel.guarded(),
+        });
+    }
+
+    let mut rules: BTreeMap<Option<u16>, Vec<ChannelRule>> = BTreeMap::new();
+    for info in &infos {
+        rules.entry(info.cell).or_default().push(rule(info, &by_at));
+    }
+    let mut cells: Vec<Cell> = Vec::new();
+    let keys: BTreeSet<Option<u16>> = controls.keys().chain(rules.keys()).copied().collect();
+    for key in keys {
+        let cell = Cell {
+            cell: key,
+            count: 1,
+            stride: 0,
+            controls: controls.remove(&key).unwrap_or_default(),
+            channels: rules.remove(&key).unwrap_or_default(),
+        };
+        match cells
+            .last_mut()
+            .and_then(|run| Some((joins(run, &cell)?, run)))
+        {
+            Some((stride, run)) => {
+                run.stride = stride;
+                run.count = run.count.saturating_add(1);
+            }
+            None => cells.push(cell),
+        }
+    }
+    Some(cells)
+}
+
+fn infos<'a>(mode: &'a Mode, lowered: &Lowered) -> Option<Vec<Info<'a>>> {
+    let cells: BTreeMap<u32, Option<u16>> = lowered
+        .compounds
+        .iter()
+        .filter_map(|c| match c.shape {
+            Shape::Byte(at) => Some((at, c.head)),
+            Shape::Word(_)
+            | Shape::Xy { .. }
+            | Shape::Rgb(_)
+            | Shape::Rgbw(_)
+            | Shape::Rgba(_)
+            | Shape::Cmy(_)
+            | Shape::Components(_)
+            | Shape::Slot { .. } => None,
+        })
+        .collect();
+    let partner: BTreeMap<u32, u32> = lowered
+        .pairs
+        .iter()
+        .flat_map(|p| [(p.coarse, p.fine), (p.fine, p.coarse)])
+        .collect();
+    mode.channels
+        .iter()
+        .zip(&lowered.channels)
+        .map(|(channel, config)| {
+            Some(Info {
+                at: numbers(config.at)?,
+                channel,
+                config: *config,
+                cell: cells.get(&config.at).copied().flatten(),
+                pair: partner.get(&config.at).copied(),
+            })
+        })
+        .collect()
+}
+
+/// The stride at which a run takes `cell`: `cell` is the next one and equals the run's
+/// first moved by one more stride, in everything but its addresses, in the same universe.
+fn joins(run: &Cell, cell: &Cell) -> Option<u16> {
+    let (first, next) = (run.cell?, cell.cell?);
+    if u32::from(first) + u32::from(run.count) != u32::from(next) {
+        return None;
+    }
+    let (start, here) = (lowest(run)?, lowest(cell)?);
+    if start.universe != here.universe {
+        return None;
+    }
+    let by = here.address.checked_sub(start.address)?;
+    let stride = if run.count == 1 { by } else { run.stride };
+    if stride == 0 || stride.checked_mul(run.count)? != by {
+        return None;
+    }
+    let controls: Vec<Control> = run.controls.iter().map(|c| moved_control(c, by)).collect();
+    let channels: Vec<ChannelRule> = run.channels.iter().map(|r| moved_rule(r, by)).collect();
+    (controls == cell.controls && channels == cell.channels).then_some(stride)
+}
+
+/// One named range that sweeps every byte: a fader, no choice.
+fn fader(slots: &[Slot]) -> bool {
+    matches!(slots, [slot] if slot.sweep.is_some_and(|t| t.low == 0 && t.high == u8::MAX))
+}
+
+fn lowest(cell: &Cell) -> Option<ChannelNumbers> {
+    cell.channels
+        .iter()
+        .map(|r| r.channel)
+        .min_by_key(|c| (c.universe, c.address))
+}
+
+fn moved(at: ChannelNumbers, by: u16) -> ChannelNumbers {
+    ChannelNumbers {
+        universe: at.universe,
+        address: at.address.saturating_add(by),
+    }
+}
+
+fn moved_value(value: ControlValue, by: u16) -> ControlValue {
+    match value {
+        ControlValue::Byte { channel } => ControlValue::Byte {
+            channel: moved(channel, by),
+        },
+        ControlValue::Word { coarse, fine } => ControlValue::Word {
+            coarse: moved(coarse, by),
+            fine: moved(fine, by),
+        },
+    }
+}
+
+fn moved_control<'a>(control: &Control<'a>, by: u16) -> Control<'a> {
+    let axis = |a: &Axis<'a>| Axis {
+        value: moved_value(a.value, by),
+        ..a.clone()
+    };
+    match control {
+        Control::Colour { parts } => Control::Colour {
+            parts: parts
+                .iter()
+                .map(|p| ColourPart {
+                    value: moved_value(p.value, by),
+                    ..*p
+                })
+                .collect(),
+        },
+        Control::Position { pan, tilt, degrees } => Control::Position {
+            pan: axis(pan),
+            tilt: axis(tilt),
+            degrees: *degrees,
+        },
+        Control::Choice {
+            label,
+            value,
+            guarded,
+            choices,
+        } => Control::Choice {
+            label,
+            value: moved_value(*value, by),
+            guarded: *guarded,
+            choices: choices.clone(),
+        },
+        Control::Level {
+            label,
+            does,
+            value,
+            guarded,
+        } => Control::Level {
+            label,
+            does: *does,
+            value: moved_value(*value, by),
+            guarded: *guarded,
+        },
+    }
+}
+
+fn moved_rule<'a>(rule: &ChannelRule<'a>, by: u16) -> ChannelRule<'a> {
+    ChannelRule {
+        channel: moved(rule.channel, by),
+        pair: rule.pair.map(|at| moved(at, by)),
+        acts_on: rule.acts_on.map(|at| moved(at, by)),
+        ..*rule
+    }
+}
+
+fn axis<'a>(
+    field: &Field,
+    by_at: &BTreeMap<u32, Info<'a>>,
+    slots: &BTreeMap<u32, &'a [Slot]>,
+) -> Option<Axis<'a>> {
+    let at = coarse(*field);
+    let info = by_at.get(&at)?;
+    let travel = info.config.travel;
+    let beyond = slots
+        .get(&at)
+        .map(|slots| {
+            choices(slots, &info.channel.ranges, |range| {
+                range.max < travel.low || range.min > travel.high
+            })
+        })
+        .unwrap_or_default();
+    Some(Axis {
+        value: value(*field, by_at)?,
+        travel: band(travel),
+        beyond,
+    })
+}
+
+/// The named ranges of a channel, as many as the rig named, that `keep` keeps. The rig
+/// names each range of the channel in order.
+fn choices<'a>(
+    slots: &'a [Slot],
+    ranges: &'a [Range],
+    keep: impl Fn(&Range) -> bool,
+) -> Vec<ChoiceItem<'a>> {
+    slots
+        .iter()
+        .zip(ranges)
+        .filter(|(_, range)| keep(range))
+        .map(|(slot, range)| ChoiceItem {
+            label: &slot.label,
+            byte: slot.byte,
+            band: slot.sweep.map(band),
+            does: range.does.as_ref().map(does),
+        })
+        .collect()
+}
+
+fn rule<'a>(info: &Info<'a>, by_at: &BTreeMap<u32, Info<'a>>) -> ChannelRule<'a> {
+    let config = info.config;
+    ChannelRule {
+        channel: info.at,
+        name: &info.channel.name,
+        function: function_of(info.channel),
+        rest: config.rest,
+        dark: config.dark,
+        change: match config.change {
+            channels::Change::Fade => Change::Fade,
+            channels::Change::Jump => Change::Jump,
+        },
+        ties: match config.ties {
+            RigTies::Latest => Ties::Latest,
+            RigTies::Highest => Ties::Highest,
+        },
+        follows: ChannelFollows {
+            master: config.follows.has(Follows::MASTER),
+            blackout: config.follows.has(Follows::BLACKOUT),
+        },
+        travel: band(config.travel),
+        pair: info.pair.and_then(|at| by_at.get(&at)).map(|i| i.at),
+        acts_on: config.acts_on.and_then(|at| by_at.get(&at)).map(|i| i.at),
+    }
+}
+
+/// The channel's role: the reader sets `function` to it, as the `Fixture` answer shows it.
+fn function_of(channel: &Channel) -> wire::ChannelFunction<'_> {
+    function(&channel.function)
+}
+
+fn value(field: Field, by_at: &BTreeMap<u32, Info>) -> Option<ControlValue> {
+    Some(match field {
+        Field::Byte(at) => ControlValue::Byte {
+            channel: by_at.get(&at)?.at,
+        },
+        Field::Word(pair) => ControlValue::Word {
+            coarse: by_at.get(&pair.coarse)?.at,
+            fine: by_at.get(&pair.fine)?.at,
+        },
+    })
+}
+
+fn coarse(field: Field) -> u32 {
+    match field {
+        Field::Byte(at) => at,
+        Field::Word(pair) => pair.coarse,
+    }
+}
+
+fn ats(field: Field) -> Vec<u32> {
+    match field {
+        Field::Byte(at) => vec![at],
+        Field::Word(pair) => vec![pair.coarse, pair.fine],
+    }
+}
+
+fn take(field: Field, used: &mut BTreeSet<u32>) {
+    used.extend(ats(field));
+}
+
+fn numbers(at: u32) -> Option<ChannelNumbers> {
+    rig::unflat(usize::try_from(at).ok()?)
+}
+
+fn band(travel: channels::Travel) -> Band {
+    Band {
+        low: travel.low,
+        high: travel.high,
+        sense: match travel.sense {
+            channels::Sense::Rising => Sense::Rising,
+            channels::Sense::Falling => Sense::Falling,
+        },
+    }
+}
+
+fn does(does: &FileDoes) -> Does<'_> {
+    let colour = |c: &fixture_library::Rgb| RangeColour {
+        red: c.red,
+        green: c.green,
+        blue: c.blue,
+    };
+    match does {
+        FileDoes::Open => Does::Open,
+        FileDoes::Closed => Does::Closed,
+        FileDoes::Strobe(p) => Does::Strobe { pace: pace(*p) },
+        FileDoes::Color(c) => Does::Colour { colour: colour(c) },
+        FileDoes::Colors(a, b) => Does::Colours {
+            first: colour(a),
+            second: colour(b),
+        },
+        FileDoes::Rotation(t) => Does::Rotation { turn: turn(*t) },
+        FileDoes::Prism { faces } => Does::Prism { faces: *faces },
+        FileDoes::PrismOff => Does::PrismOff,
+        FileDoes::Gobo { picture, shakes } => Does::Gobo {
+            picture: picture.as_deref(),
+            shakes: *shakes,
+        },
+        FileDoes::LampOn => Does::LampOn,
+        FileDoes::LampOff => Does::LampOff,
+        FileDoes::Reset => Does::Reset,
+        FileDoes::Runs(d) => Does::Runs {
+            direction: direction(*d),
+        },
+    }
+}
+
+fn direction(direction: fixture_library::Direction) -> Direction {
+    match direction {
+        fixture_library::Direction::Up => Direction::Up,
+        fixture_library::Direction::Down => Direction::Down,
+    }
+}
+
+fn pace(pace: FilePace) -> Pace {
+    match pace {
+        FilePace::Unsaid => Pace::Unsaid,
+        FilePace::Goes(d) => Pace::Goes {
+            direction: direction(d),
+        },
+        FilePace::Random => Pace::Random,
+        FilePace::Hertz(h) => Pace::Hertz {
+            from: h.from,
+            to: h.to,
+        },
+        FilePace::RandomGoes(d) => Pace::RandomGoes {
+            direction: direction(d),
+        },
+    }
+}
+
+fn turn(turn: FileTurn) -> Turn {
+    match turn {
+        FileTurn::Stop => Turn::Stop,
+        FileTurn::Indexed => Turn::Indexed,
+        FileTurn::Clockwise(p) => Turn::Clockwise { pace: pace(p) },
+        FileTurn::CounterClockwise(p) => Turn::CounterClockwise { pace: pace(p) },
+    }
+}
+
+#[cfg(test)]
+mod tests;
