@@ -133,9 +133,8 @@ pub struct AudioInput<'a> { pub id: InputId, pub name: &'a str }
 | `Command` | `SetTempoFeed { feeds: TempoFeed[] }`, `SetAudioInput { input: InputId \| null }` (null closes the input; the key is required) | C, F |
 | `EngineCommand` | `SetFeeds { feeds: FeedList }`, `FeedLock { feed, tempo: Option<Tempo> }`, `AudioInput { generation, input }`, `AudioOpened { generation }`, `AudioFailed { generation, reason }` | C, D, F |
 | `Refusal` | `FeedUnavailable { feed }`, `FeedRepeated { feed }`, `TapNotLast`, `NoSuchAudioInput { input }`. An empty list is `NotACommand` | C, F |
-| Show file | `tempo: { feeds: TempoFeed[] }`; a new show has `["Tap"]`. The next show file version after #239's v7 | C |
+| Show file | `tempo: { feeds: TempoFeed[] }`; a new show has `["Tap"]` | C |
 | App settings | `audio.input`: the OS name and UID of the last picked input, or null. Kept by the server in its own settings file in the OS app data folder, never in the show | F |
-| `API_VERSION` | the next version after the channel rework's API cutover (#239). Not a fixed number here | C |
 
 ```ts
 type TempoFeed = "Tap" | "Audio" | "MidiClock" | "VirtualDJ" | "Timecode"
@@ -527,4 +526,4 @@ From the decisions page, 2026-11-20 (comment on #242).
 | The nearest-beat rule against the tap's next-beat rule | the 4a and `beat` tables, and the 30 ms early click in section 7 |
 | macOS permission for a headless engine | grant, deny and unplug under the desktop and the standalone launch |
 | New crates under `cpal` | the licence check on the real lock (ticket E) |
-| Shared files during the channel rework | recheck file names, the snapshot size and the API version when each ticket is cut |
+| Shared files during the channel rework | recheck file names and the snapshot size when each ticket is cut |

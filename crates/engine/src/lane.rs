@@ -90,12 +90,12 @@ impl Route {
         })
     }
 
-    /// API v11 supplies one run. Its last partial pixel is omitted.
+    /// The API supplies one run. Its last partial pixel is omitted.
     pub fn of_run(run: Run, limits: Limits) -> Result<Self, RouteFault> {
         Self::new(limits, &[run.span(limits.whole)])
     }
 
-    /// The first through last universes the route touches, as API v11 reports them.
+    /// The first through last universes the route touches, as the API reports them.
     pub fn bounds(&self) -> Run {
         self.bounds
     }

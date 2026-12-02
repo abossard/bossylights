@@ -1,5 +1,5 @@
 #[test]
-fn one_v11_rgb_universe_hands_the_device_a_510_byte_box() {
+fn one_rgb_universe_hands_the_device_a_510_byte_box() {
     struct Measured {
         ddp: Box<dyn engine::Device>,
         length: Arc<AtomicUsize>,

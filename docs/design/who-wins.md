@@ -108,7 +108,7 @@ Decided with the owner on 2026-11-19 (decision 48). Nothing decides between two 
 | Who wins | per channel: rank, then latest or highest, a pair as one word (`mix::Offers` in `engine-core/src/mix.rs`) | |
 | Highest | a flag per channel, set on the dimmer channels of the field table by the Who wins row | a flag per channel in Patch (#251) |
 | Sources | 1,024: 32 plays by slot, then 992 grabs. Each offers words per field of a light, through the field table | fixture refs (#253) |
-| A v11 brightness | baked into the colour of a light without its own dimmer; alone it offers nothing; a colour alone shows as it is (rule B, [channel-model.md](channel-model.md)) | #253 |
+| A step's brightness | baked into the colour of a light without its own dimmer; alone it offers nothing; a colour alone shows as it is (rule B, [channel-model.md](channel-model.md)) | #253 |
 | Rest | the file's rest per channel, from the lowering (#250): an open shutter, a wheel's bypass, the default; 0 where nothing is patched | overrides in Patch (#251) |
 | One pass per channel: raw hold, Blackout (#247) | built | |
 | Blackout | only the channels the file has follow it, to their dark: dimmers, emitters no dimmer carries, a shutter with a Closed range (it closes), CMY on a fixture without a dimmer (255). Fog, motion, wheels and a channel nobody patched stay. The pass visits the follower index only, a pair as one word | |

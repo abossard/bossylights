@@ -15,17 +15,6 @@ pub struct Step {
     pub target: Target,
     pub values: Light,
 }
-/// A saved step row, also read from earlier show files.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct Saved {
-    pub look: u16,
-    #[cfg_attr(feature = "ts", ts(type = "string"))]
-    pub name: Text,
-    pub step: Step,
-}
-
 /// A number outside the range its type holds: the request is no command
 /// (`NotACommand`, docs/coding.md rule 5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -413,16 +402,6 @@ pub struct SavedLook {
     pub definition: Definition,
 }
 
-impl From<Saved> for SavedLook {
-    fn from(saved: Saved) -> Self {
-        Self {
-            look: saved.look,
-            name: saved.name,
-            definition: Definition::Step(saved.step.into()),
-        }
-    }
-}
-
 impl Serialize for SavedLook {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
@@ -444,22 +423,22 @@ fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(d: D) -> Result<Optio
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields, bound(deserialize = "S: Deserialize<'de>"))]
-struct Row<S> {
+#[serde(deny_unknown_fields)]
+struct Row {
     look: u16,
     name: Text,
     #[serde(default, deserialize_with = "present")]
-    step: Option<S>,
+    step: Option<AuthoredStep>,
     #[serde(default, deserialize_with = "present")]
     sequence: Option<Sequence>,
     #[serde(default, deserialize_with = "present")]
     pattern: Option<Pattern>,
 }
 
-impl<S: Into<AuthoredStep>> Row<S> {
+impl Row {
     fn checked<E: serde::de::Error>(self) -> Result<SavedLook, E> {
         let definition = match (self.step, self.sequence, self.pattern) {
-            (Some(step), None, None) => Definition::Step(step.into()),
+            (Some(step), None, None) => Definition::Step(step),
             (None, Some(sequence), None) => Definition::Sequence(sequence),
             (None, None, Some(pattern)) => Definition::Pattern(pattern),
             _ => return Err(E::custom("a look has exactly one definition")),
@@ -480,7 +459,7 @@ impl SavedLook {
 
 impl<'de> Deserialize<'de> for SavedLook {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        Row::<AuthoredStep>::deserialize(d)?.checked()
+        Row::deserialize(d)?.checked()
     }
 }
 
@@ -499,4 +478,53 @@ pub struct HeldLight {
     pub light: u16,
     pub intensity: Option<u16>,
     pub colour: Option<crate::Rgb>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AuthoredStep, Definition, Palette, Pattern, Period, Row, Sequence, Step};
+    use crate::{Light, Target, Text, WaveTarget};
+
+    type Case = (
+        Option<AuthoredStep>,
+        Option<Sequence>,
+        Option<Pattern>,
+        Option<Definition>,
+    );
+
+    #[test]
+    fn a_saved_row_holds_exactly_one_definition() {
+        let step = AuthoredStep::from(Step {
+            target: Target::Fixture { fixture: 1 },
+            values: Light::DARK,
+        });
+        let sequence = Sequence::new(&[]).unwrap();
+        let pattern = Pattern::Wave {
+            target: WaveTarget::Matrix { fixture: 1 },
+            period: Period::new(1).unwrap(),
+            palette: Palette::Step { look: 1 },
+        };
+        let (s, q, p) = (Some(step), Some(sequence), Some(pattern));
+        let cases: [Case; 8] = [
+            (s, None, None, Some(Definition::Step(step))),
+            (None, q, None, Some(Definition::Sequence(sequence))),
+            (None, None, p, Some(Definition::Pattern(pattern))),
+            (None, None, None, None),
+            (s, q, None, None),
+            (s, None, p, None),
+            (None, q, p, None),
+            (s, q, p, None),
+        ];
+        for (step, sequence, pattern, expected) in cases {
+            let row = Row {
+                look: 1,
+                name: Text::new("row").unwrap(),
+                step,
+                sequence,
+                pattern,
+            };
+            let checked = row.checked::<serde::de::value::Error>();
+            assert_eq!(checked.ok().map(|saved| saved.definition), expected);
+        }
+    }
 }

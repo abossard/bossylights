@@ -1,5 +1,5 @@
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn one_v11_picture_has_one_run_for_an_output_during_a_paused_restart() {
+async fn one_picture_has_one_run_for_an_output_during_a_paused_restart() {
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
     let SocketAddr::V4(address) = socket.local_addr().unwrap() else {
         unreachable!("bound to IPv4 loopback");
