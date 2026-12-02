@@ -7,8 +7,8 @@
 //! On `Stop` it saves the show file, prints what it measured to stderr and ends.
 //!
 //! With `--show <file>` the patch and the groups are opened from the file at start and
-//! saved to it after every change. A file of a newer version, or a broken one, is left
-//! alone: the engine starts with an empty patch and the picture says why. With
+//! saved to it after every change. A broken file, or one a check refuses, is left alone:
+//! the engine starts with an empty patch and the picture says why. With
 //! `--show-locator <file>` the show file is the one that file names, and every Save as
 //! names its new file there.
 

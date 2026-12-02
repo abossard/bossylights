@@ -34,10 +34,6 @@ pub enum Unopened {
     CannotRead,
     /// Not a show file: not JSON, or not in its shape. Where it went wrong, from 1.
     Broken { line: u32, column: u32 },
-    /// Written by a newer engine, in this `version` of the file.
-    Newer { version: u32 },
-    /// Written by an older engine, in this `version` of the file: not read.
-    Older { version: u32 },
     /// The fixture has the number or one of the lights of another fixture.
     Taken { fixture: u16 },
     /// Another saved look has this number.
@@ -74,7 +70,7 @@ mod tests {
     #[test]
     fn a_save_moves_a_kept_file_between_kept_and_not_saved_and_nothing_else() {
         let left = ShowFile::LeftAlone {
-            why: Unopened::Newer { version: 2 },
+            why: Unopened::CannotRead,
         };
         // (state, saves, saved whole, saved not whole)
         let cases = [
