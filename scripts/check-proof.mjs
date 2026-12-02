@@ -5,4 +5,5 @@ import { read } from "./proof-read.mjs";
 const { list, sources } = read();
 const found = problems(list, sources);
 for (const problem of found) console.error(`proof: ${problem}`);
-process.exit(found.length === 0 ? 0 : 1);
+// Not `process.exit`: it can end the process before each line is in a pipe.
+process.exitCode = found.length === 0 ? 0 : 1;

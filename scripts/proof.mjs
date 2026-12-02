@@ -38,13 +38,14 @@ export function rustTests(file, source) {
 
 // The tests of one Playwright config, from the JSON of `playwright test --list --reporter=json`.
 // A test names its rows as tags: `test("...", { tag: "@f-panic" }, ...)`. dir: the config's testDir.
+// level: "app" for a config that starts the engine, "catalog" for the catalog, which has none.
 // A list with an error is refused: it can hide tests.
-export function playwrightTests(json, dir, config) {
+export function playwrightTests(json, dir, config, level) {
   if (json.errors?.length) throw new Error(`${config}: ${json.errors[0].message}`);
   const specs = (suite) => [...(suite.specs ?? []), ...(suite.suites ?? []).flatMap(specs)];
   return (json.suites ?? []).flatMap(specs).map((spec) => ({
     file: `${dir}/${spec.file}`,
-    level: "app",
+    level,
     name: spec.title,
     rows: spec.tags.map((tag) => tag.replace(/^@/, "")),
   }));
@@ -87,20 +88,24 @@ export function countProblems(source, scanned, listed) {
   return [[`${source}: ${scan}`, ...parts.map(([what, names]) => `${what}: ${names.join(", ")}.`)].join(" ")];
 }
 
-// One cell of a level. Until the plant run (#499 slice 3) no test has proven bytes, so no cell is green.
-const cell = (tests) =>
-  tests.length === 0 ? "no test" : `${tests.length} test${tests.length === 1 ? "" : "s"}, bytes not proven: ${tests.map((test) => test.name.replaceAll("|", "\\|")).join("; ")}`;
+// One cell of a level. Until the plant run (#499 slice 3) no test is proven, so no cell is green.
+const count = (tests) => `${tests.length} test${tests.length === 1 ? "" : "s"}`;
+const named = (tests) => (tests.length === 0 ? "no test" : `${count(tests)}, bytes not proven: ${tests.map((test) => test.name.replaceAll("|", "\\|")).join("; ")}`);
+// A catalog test sends no bytes, and the catalog has hundreds of tests: the cell holds the count only.
+const counted = (tests) => (tests.length === 0 ? "no test" : `${count(tests)}, not proven`);
 
-// The table as Markdown: one line for each row of the list, a level for each kind of test, "never" for the real light.
+// The table as Markdown: one line for each row of the list, a column for each level, "never" for the real light.
+// The first line counts a row as end to end only when an engine test or an app test names it.
 export function table(list, tests) {
-  const of = (row, level) => tests.filter((test) => test.level === level && test.rows.includes(row.id));
-  const lines = list.map((row) => `| ${row.id} | ${row.text} | ${cell(of(row, "engine"))} | ${cell(of(row, "app"))} | never |`);
-  const tested = list.filter((row) => tests.some((test) => test.rows.includes(row.id))).length;
+  const of = (row, ...levels) => tests.filter((test) => levels.includes(test.level) && test.rows.includes(row.id));
+  const lines = list.map((row) => `| ${row.id} | ${row.text} | ${named(of(row, "engine"))} | ${named(of(row, "app"))} | ${counted(of(row, "catalog"))} | never |`);
+  const endToEnd = list.filter((row) => of(row, "engine", "app").length > 0);
+  const controlOnly = list.filter((row) => !endToEnd.includes(row) && of(row, "catalog").length > 0);
   return [
-    `${list.length} rows: ${tested} with a test, ${list.length - tested} with no test.`,
+    `${list.length} rows: ${endToEnd.length} with an end-to-end test, ${controlOnly.length} with only a test of the control, ${list.length - endToEnd.length - controlOnly.length} with no test.`,
     "",
-    "| Row | What the owner gets | Engine: a command to bytes | App: a press in the window | Real light: the owner tried it |",
-    "|---|---|---|---|---|",
+    "| Row | What the owner gets | Engine: a command to bytes | App: a press in the window | Controls: a control alone, no engine | Real light: the owner tried it |",
+    "|---|---|---|---|---|---|",
     ...lines,
   ].join("\n");
 }
