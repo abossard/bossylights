@@ -2,7 +2,9 @@
 
 Today the engine reads and writes version 8 (#416): the version 7 layout, with `rules` holding no `manual_end` (a stopped Manual play leaves nothing, an ended grab stays until released). Version 7 added each channel's `declared` so a reopened show lowers like the saved one (#250). This page designs the next number, version 9 (#253). Older numbers are `LeftAlone`.
 
-Version 7 also pins named beam sections on newly patched modes that declare them through matching dimmer and shutter names (#392). Older saved modes omit `beams` and keep their original light numbers. Older v7 engines report a file containing the new field as broken before opening its patch.
+Version 7 also pins named beam sections on newly patched modes that declare them through matching dimmer and shutter names (#392). A saved layout keeps its memberships and light numbers. It must agree in full with the beams the mode's declared roles give today; else the file is not read. Older v7 engines report a file containing the new field as broken before opening its patch.
+
+Version 7 stores the direction of a variable random strobe as `RandomGoes` (#394); `Random` has no stated direction. Earlier v7 readers report `RandomGoes` as broken and leave that file untouched. A reopened channel's writer and brightness ownership come from its declarations, never from its saved `function`.
 
 Issue #199 (fourth revision), parent #198. Built by #253 (T7). Every field traces to [channel-model.md](channel-model.md), section "Show file v7". The file is written by hand or by the app (D14): our own format, not QLC+.
 

@@ -9,8 +9,8 @@
 //!
 //! The channels of a mode are `first`, `first + 1`, … in one flat space: no universe and
 //! no stride. Defaults come from the declared colour, else the preset, else the group.
-//! Group-only Intensity channels on a dimmer fixture are dimmers. On other fixtures,
-//! group-only Intensity and Beam channels without a declared colour start independent.
+//! A group-only Intensity channel may name an ordinary brightness control. Its ranges
+//! and fixture context distinguish dimmers from pumps, selectors and combined modes.
 //!
 //! | Function | Follows | Dark | Change |
 //! |---|---|---|---|
@@ -18,10 +18,14 @@
 //! | red, green, blue, white, amber, UV, lime, indigo | master and blackout, none when a dimmer carries it | 0 | fade |
 //! | cyan, magenta, yellow | master and blackout, none when a dimmer carries it | 255 | fade |
 //! | shutter | blackout, none without a range marked closed | the first byte of that range | jump |
-//! | hue to colour temperature, pan, tilt, zoom, focus, iris, frost | none | 0 | fade |
-//! | strobe, wheels, gobo, prism, speed, effect, control, nothing, other (including fog pumps) | none | 0 | jump |
+//! | hue to colour temperature, plain pan or tilt, zoom, focus, iris, frost | none | 0 | fade |
+//! | mixed pan or tilt | none | 0 | jump between modes; XY uses the positional band |
+//! | strobe, wheels, gobo, prism, speed, effect, control, nothing, other | none | 0 | jump by default |
 //!
-//! - [Roles](Channel::role) use only declarations. A v6 channel with none starts independent.
+//! A single full-byte variable band fades. With no ranges, a directional movement
+//! speed, strobe rate or prism rotation preset fades, as does a fog pump with a dimmer preset.
+//!
+//! - [Roles](Channel::role) resolve fixture declarations and evidenced channel names. An old channel with no declarations starts independent.
 //! - A declared colour is an emitter. On Smoke and Hazer fixtures an uncoloured dimmer
 //!   preset controls light when it is plain and shares a head with an emitter, or is
 //!   plain in a headless mode with an emitter. Otherwise it controls fog.
@@ -29,8 +33,8 @@
 //!   no head carries the other emitters, including emitters listed in no head.
 //! - A falling dimmer's dark word is the first Closed byte with a low byte of 0, or the
 //!   high end of its travel with a low byte of 255 when it has no Closed range.
-//! - `travel`: the first range marked as running gives its limits and direction, for both
-//!   jumps and fades. Otherwise it spans every byte in the channel's direction.
+//! - `travel`: a mixed pan or tilt is positional only over one proved interval. For
+//!   other controls the first running range gives the bounds, else the whole byte.
 //! - `rest`: the value that lets light out for a shutter or strobe, the bypass for a colour
 //!   wheel over a colour mix, else the default, else 0. Ties: latest wins.
 //! - Fines claim coarses in three passes: `ActsOn`, matching preset, then adjacency.
@@ -62,7 +66,10 @@
 //! | `Xy` | head with a pan and a tilt: the first of each |
 //! | `Rgb`, `Rgbw`, `Rgba`, `Cmy` | head whose colour channels are exactly these (the first of each) |
 //! | `Components` | head with 2 to 8 other colour roles, and separately with 2 or more of hue, saturation, lightness and value. First coarse byte of each role, in channel order |
-//! | `Slot` | coarse channel that jumps and has ranges, including when paired. Each range is at [`slot_byte`] |
+//! | `Slot` | named ranges on a jump channel or a channel with a variable band. Selection uses [`slot_byte`]. A sweep retains its inclusive limits and direction |
+
+pub(super) mod axis;
+mod ranges;
 
 use crate::capabilities::Wheels;
 use crate::heads;
@@ -91,6 +98,8 @@ pub struct Lowered {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Config {
     pub at: u32,
+    /// Absolute address of the channel this control acts on, as its QXF mode declares.
+    pub acts_on: Option<u32>,
     /// What shows when nothing plays.
     pub rest: u8,
     /// Where it goes when what it follows is at 0, and the zero of its brightness.
@@ -183,6 +192,8 @@ pub enum Shape {
 pub struct Slot {
     pub label: String,
     pub byte: u8,
+    /// Inclusive native limits and direction when the selected band adjusts a rate or amount.
+    pub sweep: Option<Travel>,
 }
 
 /// The mode's `channels` run past the last channel of the engine.
@@ -226,13 +237,30 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
     let mut by_head = Vec::new();
     for (head, group) in &groups {
         let head = head.and_then(|head| u16::try_from(head).ok());
+        let mut choices = Vec::new();
         for (&(index, channel), rest) in group.iter().zip(rests(group)) {
             if joined.contains_key(&index) {
                 continue;
             }
             let role = channel.role();
-            let change = change(&role);
-            let travel = travel(channel);
+            let axis =
+                matches!(role, Function::Pan | Function::Tilt).then(|| axis::classify(channel));
+            let (change, slots) = ranges::controls(channel, &role, axis, change(&role));
+            if !slots.is_empty() {
+                choices.push(Compound {
+                    head,
+                    shape: Shape::Slot {
+                        at: at(index),
+                        slots,
+                    },
+                });
+            }
+            let travel = match axis {
+                Some(axis) => axis
+                    .travel()
+                    .unwrap_or_else(|| Travel::full(channel.direction)),
+                None => travel(channel),
+            };
             let (follows, dark) = rule(
                 channel,
                 &role,
@@ -242,6 +270,10 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
             let [dark_coarse, _] = dark.to_be_bytes();
             let config = Config {
                 at: at(index),
+                acts_on: channel
+                    .declared
+                    .acts_on
+                    .map(|target| at(usize::from(target))),
                 rest,
                 dark: dark_coarse,
                 change,
@@ -254,7 +286,11 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
         let first_of = |function: &Function| {
             group
                 .iter()
-                .find(|(_, c)| c.byte == Byte::Coarse && c.role() == *function)
+                .find(|(_, c)| {
+                    c.byte == Byte::Coarse
+                        && c.role() == *function
+                        && axis::classify(c).travel().is_some()
+                })
                 .map(|&(index, _)| field(index))
         };
         if let (Some(pan), Some(tilt)) = (first_of(&Function::Pan), first_of(&Function::Tilt)) {
@@ -282,27 +318,7 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
                 shape: Shape::Components(hsv),
             });
         }
-        for &(index, channel) in group {
-            let jumps = own
-                .get(&index)
-                .is_some_and(|(config, _)| config.change == Change::Jump);
-            if channel.byte == Byte::Coarse && jumps && !channel.ranges.is_empty() {
-                by_head.push(Compound {
-                    head,
-                    shape: Shape::Slot {
-                        at: at(index),
-                        slots: channel
-                            .ranges
-                            .iter()
-                            .map(|range| Slot {
-                                label: range.label.clone(),
-                                byte: slot_byte(range),
-                            })
-                            .collect(),
-                    },
-                });
-            }
-        }
+        by_head.extend(choices);
     }
 
     let mut channels = Vec::with_capacity(count);
@@ -314,6 +330,10 @@ pub fn lower(mode: &Mode, first: u32, space: u32) -> Result<Lowered, PastTheEnd>
                     at: at(index),
                     rest: channel.default.unwrap_or(0),
                     dark: dark_fine,
+                    acts_on: channel
+                        .declared
+                        .acts_on
+                        .map(|target| at(usize::from(target))),
                     ..coarse
                 }
             }
@@ -796,11 +816,7 @@ fn change(function: &Function) -> Change {
 }
 
 /// The first range that says which way it runs, else every byte the way the channel runs.
-fn travel(channel: &Channel) -> Travel {
-    let sense = |direction: Option<Direction>| match direction {
-        Some(Direction::Down) => Sense::Falling,
-        Some(Direction::Up) | None => Sense::Rising,
-    };
+pub(super) fn travel(channel: &Channel) -> Travel {
     channel
         .ranges
         .iter()
@@ -812,11 +828,24 @@ fn travel(channel: &Channel) -> Travel {
             }),
             _ => None,
         })
-        .unwrap_or(Travel {
+        .unwrap_or_else(|| Travel::full(channel.direction))
+}
+
+fn sense(direction: Option<Direction>) -> Sense {
+    match direction {
+        Some(Direction::Down) => Sense::Falling,
+        Some(Direction::Up) | None => Sense::Rising,
+    }
+}
+
+impl Travel {
+    fn full(direction: Option<Direction>) -> Self {
+        Self {
             low: 0,
             high: u8::MAX,
-            sense: sense(channel.direction),
-        })
+            sense: sense(direction),
+        }
+    }
 }
 
 /// The first coarse channel of each selected role in a head, in channel order.

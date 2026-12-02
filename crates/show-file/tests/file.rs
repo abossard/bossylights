@@ -949,3 +949,38 @@ fn an_older_file_is_left_alone() {
         assert_eq!(read, answer, "version {version}");
     }
 }
+
+#[test]
+fn a_directional_random_strobe_survives_reopening() {
+    use fixture_library::{Direction, Does, Pace};
+
+    // Focus Spot 4Z, 16 Channel: shutter at DMX 6, random slow-to-fast at 192..223.
+    let fixture = parse(
+        "American-DJ-Focus-Spot-4Z.qxf",
+        include_bytes!("../../rig/tests/definitions/American-DJ-Focus-Spot-4Z.qxf"),
+    )
+    .unwrap();
+    let patch = patched(vec![(
+        PatchCommand::Patch {
+            name: text("Spot"),
+            maker: text(&fixture.maker),
+            model: text(&fixture.model),
+            mode: text("16 Channel"),
+            at: at(1, 1),
+        },
+        vec![fixture],
+    )]);
+    let restored = read(&write(&patch).unwrap(), &empty()).unwrap();
+    let reopened = read(&write(&restored).unwrap(), &empty()).unwrap();
+    for patch in [restored, reopened] {
+        let band = patch.mode(1).unwrap().channels[5]
+            .ranges
+            .iter()
+            .find(|r| (r.min, r.max) == (192, 223))
+            .unwrap();
+        assert_eq!(
+            band.does,
+            Some(Does::Strobe(Pace::RandomGoes(Direction::Up)))
+        );
+    }
+}

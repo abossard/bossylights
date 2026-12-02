@@ -2,7 +2,13 @@
 //! red: 255 0 0 arrive at 37 to 39 on the DDP socket and on a fake DMX USB Pro (a pseudo
 //! terminal). Unpatch it: 0 0 0. A group of three PARs made red: nine bytes.
 
+#[path = "patch/channel_ranges.rs"]
+mod channel_ranges;
 mod common;
+#[path = "patch/ddp.rs"]
+mod ddp;
+#[path = "patch/hero_beams.rs"]
+mod hero_beams;
 
 use common::{Heard, Socket, answer, command, connect, open, send, taken};
 use engine::{Engine, Open, Universes};
@@ -397,6 +403,3 @@ async fn every_client_sees_the_same_patch_and_project_in_the_same_frame() {
     }
     assert!(same >= 10, "too few frames both saw: {same}");
 }
-
-#[path = "patch/hero_beams.rs"]
-mod hero_beams;
