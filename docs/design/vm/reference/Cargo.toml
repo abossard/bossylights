@@ -1,0 +1,18 @@
+# The reference interpreter of #519, Phase 1: the executable form of semantics.md.
+# Not a part of the product. No product crate depends on it. Run it by hand:
+#   CARGO_TARGET_DIR=/tmp/519-reference-target cargo test
+[package]
+name = "vm-reference"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+# Its own workspace: the checks of the product do not build it.
+[workspace]
+
+[dependencies]
+
+[dev-dependencies]
+# The oracle (#519, raw material): the calculations of the engine of today. Read only.
+engine-core = { path = "../../../../crates/engine-core" }

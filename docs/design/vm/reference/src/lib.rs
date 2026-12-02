@@ -1,0 +1,5 @@
+//! The reference interpreter of #519: slow, plain, exact. It is the executable form of
+//! `docs/design/vm/semantics.md`. It is written from the design pages, not from the code
+//! of the engine. Speed does not matter here: each rule is one function.
+
+pub mod mix;
