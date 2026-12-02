@@ -8,7 +8,7 @@ flowchart LR
   M["8 mockups<br/>281 elements in the code"] --> I["Inventory<br/>by script"]
   I --> R["228 controls<br/>one row each"]
   I --> N["37 not controls<br/>each with a reason"]
-  R --> C["104 commands"]
+  R --> C["105 commands"]
   R --> S["9 state machines"]
   R --> F["Function first<br/>181 keep, 40 change, 7 remove"]
 ```
@@ -196,7 +196,7 @@ A thing the product needs and no mockup shows. The owner's decision 29: it goes 
 | Screen | What cannot be done | Engine command that waits |
 | --- | --- | --- |
 
-## Commands: 104
+## Commands: 105
 
 The union of what the controls send: the first list of engine commands. A proposal for the engine, not a design of it.
 
@@ -208,26 +208,27 @@ The union of what the controls send: the first list of engine commands. A propos
 | `SetAutopilot` | The autopilot plays, or not | on |  | `top.indicator.autopilot` `console.autopilot.on` |
 | `SetAutopilotStyle` | Which style the autopilot uses | style |  | `console.autopilot.style` `looks.autopilot.use-style` |
 | `SetLock` | Lock what a press does while LIVE is on, or not: the Console layout, pads, pages, Learn and the mappings | on |  | `top.indicator.lock` |
-| `Blackout` | Hold or release Blackout for this connection. Channels that follow it go to their dark values | on | yes | `top.blackout` |
-| `SetBlackoutLatch` | Latch or clear Blackout in the engine. A latch survives closing the window | on | yes | `top.blackout` |
+| `Blackout` | Hold or release Blackout for this connection. Channels that follow it go to their dark values | on | `Blackout` | `top.blackout` |
+| `SetBlackoutLatch` | Latch or clear Blackout in the engine. A latch survives closing the window | on | `SetBlackoutLatch` | `top.blackout` |
 | `Undo` | Take back the last change to the show file |  |  | `top.undo` |
 | `Redo` | Put back the last change Undo took away |  |  | `top.redo` |
 | `RenameShow` | Another name for the show and its file | name |  | `top.show.name` |
 | `NewShow` | An empty show file. The open one is saved first |  |  | `top.show.new` |
 | `OpenShow` | Open another show file. The open one is saved first | file |  | `top.show.open` |
-| `SaveShowAs` | Write a copy of the show file. The copy becomes the open one | file |  | `top.show.save-as` |
-| `TapTempo` | One tap. After two taps the beat follows the taps, until ReleaseTempo |  | yes | `top.tap` `inout.tempo.tap` |
-| `ReleaseTempo` | The taps let go: the beat follows the picked feed again |  | yes | `top.tempo.source` |
+| `SaveShowAs` | Save the show to a new file and keep saving there | path | `SaveShowAs` | `top.trouble` `top.show.save-as` |
+| `RetrySave` | Write the current show to its file again |  | `RetrySave` | `top.trouble` |
+| `TapTempo` | One tap. After two taps the beat follows the taps, until ReleaseTempo |  | `TapTempo` | `top.tap` `inout.tempo.tap` |
+| `ReleaseTempo` | The taps let go: the beat follows the picked feed again |  | `ReleaseTempo` | `top.tempo.source` |
 | `SetTempoFeed` | Which source drives the beat | feed: tap, audio, midi clock, virtualdj, timecode |  | `inout.tempo.feed` |
 | `SetFollows` | Which deck or timecode gives the song and its position | source: deck 1, deck 2, timecode |  | `inout.follows` |
 | `SetSpeed` | Sequences and patterns run at half, normal or double speed | factor |  | `console.speed` |
-| `StartLook` | A look runs by hand, in the next frame | look | yes | `console.pad` `looks.try` |
-| `StopLook` | A look that runs by hand is switched off. What it touched stays held until Release | look | yes | `console.pad` |
-| `EndFlash` | A look that was flashed ends and gives back what it touched | look | yes | `console.pad` `looks.try` |
+| `StartLook` | A look runs by hand, in the next frame | look | `StartLook` | `console.pad` `looks.try` |
+| `StopLook` | A look that runs by hand is switched off. What it touched stays held until Release | look | `StopLook` | `console.pad` |
+| `EndFlash` | A look that was flashed ends and gives back what it touched | look | `EndFlash` | `console.pad` `looks.try` |
 | `SkipLook` | One look of the show or the autopilot stops for the rest of the section | look |  | `console.running.stop` |
-| `ReleaseHold` | Give back one thing held by hand | hold | yes | `console.running.release` |
-| `ReleaseAll` | Give back everything held by hand |  | yes | `console.running.release-all` |
-| `SetMaster` | The level of everything | level | yes | `console.fader` |
+| `ReleaseHold` | Give back one thing held by hand | hold | `ReleaseHold` | `console.running.release` |
+| `ReleaseAll` | Give back everything held by hand |  | `ReleaseAll` | `console.running.release-all` |
+| `SetMaster` | The level of everything | level | `SetMaster` | `console.fader` |
 | `SetGroupLevel` | The level of one fader: a group of lights or a rate | fader, level |  | `console.fader` |
 | `SetPosition` | Aim the movers. The position is held until Release | pan, tilt |  | `console.xy` |
 | `GoCue` | The cue list steps forward: its look starts, the one before stops | list |  | `console.cue.go` |
@@ -258,15 +259,15 @@ The union of what the controls send: the first list of engine commands. A propos
 | `UndoLastPass` | Remove the newest finished pass from the Recorded row | song |  | `songs.recorded.undo-last-pass` |
 | `ClearRecorded` | Empty the Recorded row | song |  | `songs.recorded.clear` |
 | `SetStepFixtures` | Which groups of lights a step sets | step, groups |  | `looks.step.fixtures` |
-| `SetStepProperty` | Set one property of a step, or leave it alone | step, property, value or not set |  | `looks.step.set` `looks.step.clear` `looks.step.colour.remove` `looks.step.colour.add` `looks.step.position` `looks.step.gobo` `looks.step.dimmer` `looks.step.spin` `looks.step.dimmer.part` `looks.step.colour.slot` `looks.step.gobo.shake` `looks.step.spin.direction` `looks.step.prism` `looks.step.prism.speed` `looks.step.focus` `looks.step.zoom` `looks.step.shutter` `looks.step.strobe` `looks.step.channel` `looks.step.macro` `looks.step.colour.add-other` |
-| `SetSequenceEntry` | Change one item of a sequence: start, width, speed, loop, spread, transition | sequence, entry, change |  | `looks.seq.bar` `looks.seq.bar.edge` `looks.seq.width` `looks.seq.speed` `looks.seq.repeat` `looks.seq.spread` `looks.seq.transition` |
-| `SetPattern` | Change a pattern: shape, measure, colours from, runs on | pattern, change |  | `looks.pattern.shape` `looks.pattern.measure` `looks.pattern.colours` `looks.pattern.runs-on` |
+| `SetStepProperty` | Set one property of a step, or leave it alone | step, property, value or not set | `PutStep` | `looks.step.set` `looks.step.clear` `looks.step.colour.remove` `looks.step.colour.add` `looks.step.position` `looks.step.gobo` `looks.step.dimmer` `looks.step.spin` `looks.step.dimmer.part` `looks.step.colour.slot` `looks.step.gobo.shake` `looks.step.spin.direction` `looks.step.prism` `looks.step.prism.speed` `looks.step.focus` `looks.step.zoom` `looks.step.shutter` `looks.step.strobe` `looks.step.channel` `looks.step.macro` `looks.step.colour.add-other` |
+| `SetSequenceEntry` | Change one item of a sequence: start, width, speed, loop, spread, transition | sequence, entry, change | `PutSequence` | `looks.seq.bar` `looks.seq.bar.edge` `looks.seq.width` `looks.seq.speed` `looks.seq.repeat` `looks.seq.spread` `looks.seq.transition` |
+| `SetPattern` | Change a pattern: shape, measure, colours from, runs on | pattern, change | `PutPattern` | `looks.pattern.shape` `looks.pattern.measure` `looks.pattern.colours` `looks.pattern.runs-on` |
 | `AddLook` | A new step, sequence or pattern | kind |  | `looks.library.new-look` |
 | `RenameLook` | Another name for a look, everywhere it is used | look, name |  | `looks.name` |
 | `CopyLook` | A copy of a look, in the same groups | look |  | `looks.copy` |
-| `DeleteLook` | Remove a look from the library, its pads and its sections. Refused while a sequence uses it | look |  | `looks.delete` |
-| `AddSequenceEntry` | One more item at the end of a sequence | sequence, look |  | `looks.seq.add` |
-| `RemoveSequenceEntry` | Take one item out of a sequence | sequence, entry |  | `looks.seq.take-out` |
+| `DeleteLook` | Remove a look from the library, its pads and its sections. Refused while a sequence uses it | look | `RemoveLook` | `looks.delete` |
+| `AddSequenceEntry` | One more item at the end of a sequence | sequence, look | `PutSequence` | `looks.seq.add` |
+| `RemoveSequenceEntry` | Take one item out of a sequence | sequence, entry | `PutSequence` | `looks.seq.take-out` |
 | `AddGroup` | A new, empty group |  |  | `looks.library.new-group` |
 | `RenameGroup` | Another name for a group, in the autopilot rules too | group, name |  | `looks.library.group.name` |
 | `DeleteGroup` | Remove a group. Its looks stay | group |  | `looks.library.group.delete` |
@@ -281,31 +282,31 @@ The union of what the controls send: the first list of engine commands. A propos
 | `SetAutopilotLights` | A group of lights the autopilot may use, or not | group, on |  | `looks.autopilot.lights` |
 | `SetWildness` | How often the autopilot changes its pick | level |  | `looks.autopilot.wild` |
 | `SetNeverDark` | What plays when nothing else does | look or none |  | `looks.autopilot.never-dark` |
-| `AddFixture` | A light joins the patch | model, mode, universe, address |  | `patch.add.confirm` |
-| `SetAddress` | Another address for a light | fixture, universe, address |  | `patch.grid.light` `patch.details.address` `patch.details.move-to-free` |
-| `ReorderFixture` | Move a light inside its group: the order is left to right | fixture, by |  | `patch.fixtures.order` `patch.fixtures.move` |
+| `AddFixture` | A light joins the patch | model, mode, universe, address | `Patch` | `patch.add.confirm` |
+| `SetAddress` | Another address for a light | fixture, universe, address | `Move` | `patch.grid.light` `patch.details.address` `patch.details.move-to-free` |
+| `ReorderFixture` | Move a light inside its group: the order is left to right | fixture, by | `SetGroup` | `patch.fixtures.order` `patch.fixtures.move` |
 | `Identify` | One light flashes so it can be found in the room, or stops | fixture or none |  | `patch.details.flash` `patch.add.next` `patch.add.confirm` `patch.add.nothing-flashed` |
-| `RenameFixture` | Another name for a light | fixture, name |  | `patch.details.name` |
+| `RenameFixture` | Another name for a light | fixture, name | `Rename` | `patch.details.name` |
 | `SetFixtureMode` | Another mode of the same model. Refused where its channels do not fit | fixture, mode |  | `patch.details.mode` |
-| `SetFixtureGroup` | A light joins another group, as its last | fixture, group |  | `patch.details.group` |
-| `RemoveFixture` | A light leaves the patch | fixture |  | `patch.details.remove` |
+| `SetFixtureGroup` | A light joins another group, as its last | fixture, group | `SetGroup` | `patch.details.group` |
+| `RemoveFixture` | A light leaves the patch | fixture | `Unpatch` | `patch.details.remove` |
 | `RunFixtureAction` | A light does one thing its file names, outside any look: reset, lamp on, lamp off | fixture, action |  | `patch.details.reset` `patch.details.lamp-on` `patch.details.lamp-off` |
 | `RemovePanel` | A pixel panel leaves the patch | panel |  | `patch.panel.remove` |
 | `AddPanel` | A pixel panel, spread over as many universes as it needs | name, columns, rows, wiring, pixel, order, start universe |  | `patch.panel.add` |
-| `SetChannel` | Hold one channel by hand at a value | channel, value | yes | `dmx.channel.fader` `dmx.channel.zero` `dmx.channel.full` |
-| `ReleaseChannel` | Give one channel back | channel | yes | `dmx.channel.release` `dmx.held.release` |
-| `ReleaseChannels` | Give back every channel held by hand, and nothing else |  | yes | `dmx.held.release-all` |
-| `SetWhoWins` | One setting of the who-wins rules | rule, value |  | `dmx.who-wins.brightness` `dmx.who-wins.manual-ends` `dmx.who-wins.look-ends` |
+| `SetChannel` | Hold one channel by hand at a value | channel, value | `SetChannel` | `dmx.channel.fader` `dmx.channel.zero` `dmx.channel.full` |
+| `ReleaseChannel` | Give one channel back | channel | `ReleaseChannel` | `dmx.channel.release` `dmx.held.release` |
+| `ReleaseChannels` | Give back every channel held by hand, and nothing else |  | `ReleaseChannels` | `dmx.held.release-all` |
+| `SetWhoWins` | One setting of the who-wins rules | rule, value | `SetMixRules` | `dmx.who-wins.brightness` `dmx.who-wins.manual-ends` `dmx.who-wins.look-ends` |
 | `StartLearn` | Wait for a hardware control to map to this control | control |  | `top.learn` |
 | `CancelLearn` | Stop waiting |  |  | `top.learn` `top.learn.cancel` |
 | `UpdateMapping` | Change a mapping: device, note or controller number, feedback | mapping, change |  | `inout.mapping.device` `inout.mapping.message` `inout.mapping.feedback` |
 | `TestMapping` | Show that a mapping is alive: the hardware control lights. Nothing fires | mapping |  | `inout.mapping.test` |
 | `RemoveMapping` | Remove a mapping | mapping |  | `inout.mapping.remove` |
-| `SetOutput` | Set up an output: its kind, universes and rate | output, kind, universes, rate | yes | `inout.out.kind` `inout.out.universes` `inout.out.rate` `inout.out.rate-usb` `inout.out.add` |
-| `RemoveOutput` | Remove an output | output | yes | `inout.out.remove` |
+| `SetOutput` | Set up an output: its kind, universes and rate | output, kind, universes, rate | `SetOutput` | `inout.out.kind` `inout.out.universes` `inout.out.rate` `inout.out.rate-usb` `inout.out.add` |
+| `RemoveOutput` | Remove an output | output | `RemoveOutput` | `inout.out.remove` |
 | `SetAudioInput` | Which input the beat is heard on | input |  | `inout.audio.input` |
 | `SetOsc` | Listen for commands over OSC, or not, and on which port | on, port |  | `inout.osc.on` `inout.osc.port` |
-| `Stop` | The engine ends in an orderly way: it answers, closes every connection and sends no more frames. A request of the API (#107) |  | yes | `menubar.stop-engine` |
+| `Stop` | The engine ends in an orderly way: it answers, closes every connection and sends no more frames. A request of the API (#107) |  | `Stop` | `menubar.stop-engine` |
 
 ## State machines: 9
 
@@ -761,7 +762,7 @@ stateDiagram-v2
 | Recording indicator | `top.indicator.recording` | While LIVE is on and a song plays, what you play is written into its Recorded row | `SetRecording` | setting |
 | Autopilot indicator | `top.indicator.autopilot` | While LIVE is on, the autopilot plays its picks. The same state as the Autopilot button in Running | `SetAutopilot` | setting |
 | Lock indicator | `top.indicator.lock` | While LIVE is on, nothing can change what a press does: the Console layout, its pads and pages, Learn and the mappings are locked | `SetLock` | setting |
-| Trouble chip | `top.trouble` | Says what is wrong with the way to the lights, and opens In/Out | nothing: the open workspace | view |
+| Trouble chip | `top.trouble` | Shows connection trouble or unsaved changes. Save as writes a new show file. Retry save tries the current file again after a failed write | `SaveShowAs` `RetrySave` | view |
 | Tap | `top.tap` | Sets the tempo by tapping along. After two taps the beat follows the taps, and stays with them until the words 'from Tap' are pressed | `TapTempo` | play |
 | Tempo source | `top.tempo.source` | Says who drives the beat: 'from Tap' or the name of the feed. While taps hold it, the words 'from Tap' are a button: a press gives the beat back to the picked feed. With the feed they are words, not a button. Checked with taps holding the beat | `ReleaseTempo` | play |
 | Blackout | `top.blackout` | Every light goes dark. The only way to go dark | `Blackout` `SetBlackoutLatch` | play |
@@ -775,7 +776,7 @@ stateDiagram-v2
 | Name of the show | `top.show.name` | The name of the show. It is the name of its file too | `RenameShow` | edit |
 | New show file | `top.show.new` | Starts an empty show file. The one that was open is saved as it is and can be opened again | `NewShow` | edit |
 | Open a show file | `top.show.open` | The system asks which file. The show that was open is saved as it is, then the picked one opens | `OpenShow` | edit |
-| Save as | `top.show.save-as` | The system asks where. A copy is written there and becomes the open show. There is no Save: every change is saved by itself | `SaveShowAs` | edit |
+| Save as | `top.show.save-as` | Choose a new file. Once the copy is written, further changes are saved there. Cancelling keeps the current file | `SaveShowAs` | edit |
 
 ### Top bar: in each situation
 
@@ -934,7 +935,7 @@ stateDiagram-v2
 | Recording indicator | Turns it off. Pressed again: it is ready again, or on if LIVE is on. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Autopilot indicator | Turns it off. Pressed again: it is ready again, or on if LIVE is on. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Lock indicator | Turns it off. Pressed again: it is ready again, or on if LIVE is on. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
-| Trouble chip | Opens In/Out. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
+| Trouble chip | Opens In/Out for connection trouble. For an unsaved show, choose a save action. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Tap | One tap. Fires on the way down | Nothing more: it fired on the way down | Two presses | Nothing. Sliding off does not take it back | Tab to it, then Enter or Space | As a press. 44 px or more |
 | Tempo source | Gives the beat back to the picked feed. Fires on the way down | Nothing more: it fired on the way down | Two presses | Nothing. Sliding off does not take it back | Tab to it, then Enter or Space | As a press. 44 px or more |
 | Blackout | Dark on the way down. A short press latches: dark until the next press. Lifting a press on a latched Blackout clears the latch. A cancelled press keeps the previous latch. Fires on the way down | At 350 ms or longer, lifting releases the hold. Another held input keeps the lights dark | Two presses: dark, then back | Nothing. Sliding off does not take it back: lifting anywhere ends the press | Space, outside a text field: dark while it is down. On the button, Enter latches | As press and hold: the same as a pad. 44 px or more |
@@ -2732,7 +2733,7 @@ stateDiagram-v2
 | --- | --- | --- | --- | --- | --- | --- |
 | Menu bar item | Opens the menu. Fires on the way down, as every menu of the system | Nothing more | Opens and closes the menu | Slide to an entry and lift: picks it | The system's way into the menu bar, then arrows | As a press. The system sets the size |
 | Open window | Opens the window. Fires on the way up, then the menu closes | Nothing more | As one press: the menu is closed after the first | Press the item, slide to the entry, lift: the same as a press | Arrows move through the open menu, Enter picks, Escape closes it | As a press. The system sets the size |
-| Stop engine | Stops the engine. Fires on the way up, then the menu closes | Nothing more | As one press: the menu is closed after the first | Press the item, slide to the entry, lift: the same as a press | Arrows move through the open menu, Enter picks, Escape closes it | As a press. The system sets the size |
+| Stop engine | Stops the engine. If the show has unsaved changes, asks first. Fires on the way up, then the menu closes | Nothing more | As one press: the menu is closed after the first | Press the item, slide to the entry, lift: the same as a press | Arrows move through the open menu, Enter picks, Escape closes it | As a press. The system sets the size |
 
 ### Menu bar: feedback, undo, Learn, Function first
 
@@ -2740,7 +2741,7 @@ stateDiagram-v2
 | --- | --- | --- | --- | --- | --- |
 | Menu bar item | The lamp follows the engine's state when it is reported. The frame counter counts only inside the open menu: a number that runs in the menu bar is noise | None | no. Nothing in the show file changes | no. It is outside the window, drawn by the system | **keep**. It says what it is and what a press does |
 | Open window | The window is in front, at once | None | no. Nothing in the show file changes | no. It is outside the window, drawn by the system | **keep**. It says what it is and what a press does |
-| Stop engine | The item leaves the menu bar when the engine has ended | None | no. Start the app again. The show file was saved by itself | no. It is outside the window, drawn by the system | **keep**. It says what it is and what a press does |
+| Stop engine | If the engine reports a missing, unreadable or unsaved show file, Cancel keeps the show running. Stop without saving ends it | None | no. Start the app again to reopen the last saved show | no. It is outside the window, drawn by the system | **keep**. It says what it is and what a press does |
 
 ## Not controls: 37 elements of the mockups
 

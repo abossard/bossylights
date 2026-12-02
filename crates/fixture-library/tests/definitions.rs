@@ -144,7 +144,7 @@ fn a_mode_lists_its_channels_in_order_with_what_each_does() {
                 (White, Coarse),
                 (White, Coarse),
                 (Zoom, Coarse),
-                (Focus, Coarse),
+                (Function::Other("Beam".into()), Coarse), // Autofocus 0, manual focus 1..255.
                 (Focus, Fine),
                 (Function::Control, Coarse),
             ],

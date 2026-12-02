@@ -2,7 +2,7 @@
 //! or strobe channel that lets light out.
 
 use Direction::{Down, Up};
-use Pace::{Goes, Random, Unsaid};
+use Pace::{Goes, Random, RandomGoes, Unsaid};
 use fixture_library::{Channel, Direction, Does, Hertz, Pace, Rgb, Turn, parse};
 
 fn definition(channel: &str) -> Vec<u8> {
@@ -56,8 +56,11 @@ fn a_range_does_what_its_preset_says() {
         (r#"Preset="StrobeSlowToFast""#, strobe(Goes(Up))),
         (r#"Preset="StrobeFastToSlow""#, strobe(Goes(Down))),
         (r#"Preset="StrobeRandom""#, strobe(Random)),
-        (r#"Preset="StrobeRandomSlowToFast""#, strobe(Random)),
-        (r#"Preset="StrobeRandomFastToSlow""#, strobe(Random)),
+        (r#"Preset="StrobeRandomSlowToFast""#, strobe(RandomGoes(Up))),
+        (
+            r#"Preset="StrobeRandomFastToSlow""#,
+            strobe(RandomGoes(Down)),
+        ),
         (
             r#"Preset="StrobeFrequency" Res1="10""#,
             strobe(hz(10_000, 10_000)),
@@ -411,5 +414,19 @@ fn a_label_says_dark_or_names_black_by_its_words() {
             (dark, black),
             "{label}"
         );
+    }
+}
+
+#[test]
+fn a_saved_random_strobe_keeps_only_the_direction_its_preset_declared() {
+    // Old saved modes carry the unit variant. New named-rate presets carry a direction.
+    for (saved, pace) in [
+        (r#"{"Strobe":"Random"}"#, Random),
+        (r#"{"Strobe":{"RandomGoes":"Up"}}"#, RandomGoes(Up)),
+        (r#"{"Strobe":{"RandomGoes":"Down"}}"#, RandomGoes(Down)),
+    ] {
+        let effect = Does::Strobe(pace);
+        assert_eq!(serde_json::from_str::<Does>(saved).unwrap(), effect);
+        assert_eq!(serde_json::to_string(&effect).unwrap(), saved);
     }
 }

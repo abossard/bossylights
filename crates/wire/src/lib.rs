@@ -8,6 +8,7 @@
 //! | `{"Send": {"command": ...}}` | `"Accepted"`, `{"Patched": {"fixture": ...}}` for `Patch`, `{"Started": {"play": ...}}` for `StartLook`, `{"Grabbed": {"grab": ...}}` for a set, or `{"Refused": {"reason": ...}}`. `"Stopping"` once the engine stops: nothing changed. `"Failed"` when the server failed while working on it: the picture says what is live |
 //! | `"Query"` | `{"Picture": ...}`: the state, the project, the patch, every level, every held light and output health |
 //! | `"Subscribe"` | `{"Picture": ...}`, then `{"Changed": ...}` for new frames and `{"Health": ...}` for output timing and events |
+//! | `"RetrySave"` or `{"SaveShowAs":{"path":"..."}}` | `"Accepted"` after the write, `{"SaveFailed":{"why":...}}`, or `"Stopping"` |
 //! | `"Stop"` | `"Stopping"`, then every connection closes and the engine process ends |
 //! | `{"Search": {"text": ...}}` | `{"Found": ...}`: the best matches of the fixture library |
 //! | `{"Fixture": {"maker": ..., "model": ...}}` | `{"Fixture": ...}`: its modes and channels, or `NoSuchFixture` |
@@ -22,6 +23,10 @@
     clippy::panic,
     clippy::indexing_slicing
 )]
+
+extern crate alloc;
+
+use alloc::string::String;
 
 mod health;
 mod library;
@@ -43,11 +48,11 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 12;
+pub const API_VERSION: u16 = 13;
 
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
 /// the request: a misspelled field would otherwise be ignored without a word.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[expect(
@@ -63,6 +68,10 @@ pub enum Request {
     Subscribe,
     /// Stop the engine in an orderly way: answer, close every connection, end.
     Stop,
+    /// Write the current show to its active file, even without a further edit.
+    RetrySave,
+    /// Write the current show to a fresh file on the engine and autosave there.
+    SaveShowAs { path: String },
     /// The fixtures of the library whose maker and model match `text`, best first.
     Search {
         #[cfg_attr(test, ts(type = "string"))]
@@ -77,6 +86,16 @@ pub enum Request {
     },
     /// The definition files that could not be read, and why.
     Failures,
+}
+
+/// Why the show could not be written where requested.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub enum SaveFailure {
+    ChooseFile,
+    InvalidPath,
+    AlreadyExists,
+    CannotWrite,
 }
 
 /// What the engine sends back.
@@ -153,6 +172,8 @@ pub enum Reply<'a> {
     },
     /// The answer to `Failures`, in the order of the files' names.
     Failures { failures: &'a [Failure<'a>] },
+    /// A requested show save did not complete.
+    SaveFailed { why: SaveFailure },
 }
 
 /// The most fixtures one `Found` carries.
@@ -238,6 +259,7 @@ mod tests {
                 Color::decl(&config),
                 Rate::decl(&config),
                 Reply::decl(&config),
+                SaveFailure::decl(&config),
                 Health::decl(&config),
                 OutputRow::decl(&config),
                 AfterHandoff::decl(&config),

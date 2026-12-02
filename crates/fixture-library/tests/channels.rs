@@ -43,6 +43,177 @@ fn other(name: &str) -> Function {
     Other(name.to_string())
 }
 
+#[test]
+fn the_parsed_function_and_role_agree_on_group_only_dimmers() {
+    // Numbers, names and ranges from the QXF charts. A second function excludes a
+    // channel even if its name is just "Dimmer".
+    let cases = [
+        ("Laser", "Dimmer LED", "", true),
+        ("Other", " dImMeR (Spot 1) ", "", true),
+        ("Strobe", "Brightness", "", true),
+        ("Strobe", "Intensity", "Flash intensity", true),
+        ("Moving Head", "A Master Dimmer", "", true),
+        ("Strobe", "Bg Dimmer", "Strobe Dimmer", true),
+        (
+            "Color Changer",
+            "Dimmer",
+            "Intensity 0% - 100% (RGB/Macro modes)",
+            true,
+        ),
+        ("Color Changer", "Master Dimmer/Program Speed", "", false),
+        ("Color Changer", "Dimmer fade time", "", false),
+        ("Moving Head", "Lamp ON OFF, Reset &amp; dimmer", "", false),
+        ("Color Changer", "Dimmer", "Strobe (slow to fast)", false),
+        ("Color Changer", "Dimmer", "Lamp On", false),
+        ("Scanner", "Dimmer", "Dimmer 100 -> 0", false),
+        ("Color Changer", "32-Bit Dimmer", "Mode 1 = 32-bit", false),
+        (
+            "Color Changer",
+            "Master",
+            "Master dimmer(0-255)/Speed(0-255)",
+            false,
+        ),
+        ("Moving Head", "Colour temperature", "", false),
+        ("Other", "Foggy dimmer", "", false),
+        ("Color Changer", "Intensity", "0-100%", true),
+        ("Smoke", "Intensity", "0-100%", false),
+        ("Smoke", "Intensity", "Fog at variable density", false),
+        ("Hazer", "Haze", "", false),
+    ];
+    for (kind, name, label, dims) in cases {
+        let range = if label.is_empty() {
+            String::new()
+        } else {
+            format!(r#"<Capability Min="0" Max="255">{label}</Capability>"#)
+        };
+        let definition =
+            format!(r#"<Channel Name="{name}"><Group Byte="0">Intensity</Group>{range}</Channel>"#);
+        let c = channel_of_kind(&definition, kind);
+        assert_eq!(
+            c.function == Dimmer,
+            dims,
+            "{kind}: {name} ({label}), function"
+        );
+        assert_eq!(c.role(), c.function, "{kind}: {name} ({label}), role");
+    }
+}
+
+#[test]
+fn numbered_dimmer_selections_and_mixed_shutters_are_independent() {
+    let dim = r#"<Capability Min="0" Max="127">Dimmer 1</Capability>"#;
+    for selection in [
+        r#"<Capability Min="128" Max="255">Dimmer #2</Capability>"#,
+        r#"<Capability Min="128" Max="255" Preset="StrobeFrequency">5 Hz</Capability>"#,
+    ] {
+        let c = only_channel(&format!(
+            r#"<Channel Name="Dimmer"><Group>Intensity</Group>{dim}{selection}</Channel>"#
+        ));
+        assert_ne!(c.role(), Dimmer, "{selection}");
+        assert_eq!(c.function, c.role(), "{selection}");
+    }
+}
+
+#[test]
+fn dimmer_range_labels_distinguish_a_level_from_a_second_function() {
+    let channel = |bands: &str| {
+        only_channel(&format!(
+            r#"<Channel Name="Dimmer"><Group>Intensity</Group>{bands}</Channel>"#
+        ))
+    };
+    for (label, brightness) in [
+        ("Intensity (RGB/Macro mode) 0%-100%", true),
+        ("0%-100% (Auto programs channel must be active)", true),
+        ("Intensity (RGB/Macro modes)", false),
+        ("0%-100% (Lamp On)", false),
+        ("0%-100% (RGB/Macro modes) / Speed", false),
+        ("Speed 0%-100% (RGB/Macro modes)", false),
+        ("Clockwise rotation", false),
+    ] {
+        let c = channel(&format!(
+            r#"<Capability Min="0" Max="255">{label}</Capability>"#
+        ));
+        assert_eq!(c.role() == Dimmer, brightness, "{label}");
+    }
+    let rises = r#"<Capability Min="0" Max="127">Level 0 to 50%</Capability><Capability Min="128" Max="255">Level 50 to 100%</Capability>"#;
+    assert_eq!(channel(rises).role(), Dimmer);
+}
+
+#[test]
+fn group_only_beam_fallback_preserves_a_single_optic() {
+    for (name, ranges, expected) in [
+        ("Zoom", "", Zoom),
+        ("Frost Filter", "", Frost),
+        ("Focus fine (LSB)", "", Focus),
+        ("Iris (MSB)", "", Iris),
+        ("Zoom (manual control + effects)", "", other("Beam")),
+        ("Zoom Rotoation", "", other("Beam")),
+        ("Focus/Zoom", "", other("Beam")),
+        (
+            "Zoom",
+            r#"<Capability Min="0" Max="244" Preset="BigToSmall">Zoom, wide to narrow</Capability><Capability Min="245" Max="251">No changes</Capability><Capability Min="252" Max="255">Open</Capability>"#,
+            Zoom,
+        ),
+        (
+            "Zoom",
+            r#"<Capability Min="0" Max="244" Preset="BigToSmall">Zoom</Capability><Capability Min="245" Max="255">Strobe</Capability>"#,
+            other("Beam"),
+        ),
+        (
+            "Zoom",
+            r#"<Capability Min="0" Max="127">Frost insertion</Capability><Capability Min="128" Max="255">Zoom (narrow to wide)</Capability>"#,
+            other("Beam"),
+        ),
+    ] {
+        let c = only_channel(&format!(
+            r#"<Channel Name="{name}"><Group>Beam</Group>{ranges}</Channel>"#
+        ));
+        assert_eq!(
+            (&c.function, c.role()),
+            (&expected, expected.clone()),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_group_only_zoom_needs_one_whole_or_bounded_proved_run() {
+    let band = |low, high, preset, label| {
+        format!(r#"<Capability Min="{low}" Max="{high}" {preset}>{label}</Capability>"#)
+    };
+    let run = |low, high| band(low, high, r#"Preset="BigToSmall""#, "Wide to narrow");
+    let neutral = |low, high| band(low, high, "", "No changes");
+    let pair = |a: String, b: String| a + &b;
+    for (bands, zoom) in [
+        (band(0, 255, "", "Zoom"), true),
+        (band(0, 254, "", "Zoom"), false),
+        (band(1, 255, "", "Zoom"), false),
+        (run(1, 254), true),
+        (band(0, 255, r#"Preset="ResetAll""#, "Zoom"), false),
+        (band(0, 255, "", "Speed"), false),
+        (pair(run(10, 200), neutral(0, 9)), true),
+        (pair(run(10, 200), neutral(201, 255)), true),
+        (pair(run(10, 200), neutral(0, 10)), false),
+        (pair(run(10, 200), neutral(200, 255)), false),
+        (pair(run(10, 200), run(201, 255)), false),
+        (
+            pair(run(10, 200), band(0, 9, r#"Preset="LampOn""#, "Open")),
+            false,
+        ),
+        (
+            pair(
+                band(10, 200, r#"Preset="BigToSmall""#, "Speed"),
+                neutral(0, 9),
+            ),
+            false,
+        ),
+    ] {
+        let c = only_channel(&format!(
+            r#"<Channel Name="Zoom"><Group>Beam</Group>{bands}</Channel>"#
+        ));
+        assert_eq!(c.role() == Zoom, zoom, "{bands}");
+    }
+}
+
 // the QLC+ channel presets (engine/src/qlcchannel.h), every one: what the channel does, its byte
 #[test]
 fn every_qlc_channel_preset_has_a_function_and_keeps_its_byte() {
@@ -146,7 +317,7 @@ fn a_channel_does_what_its_group_or_name_says() {
     let cases: Vec<(&str, Function, Byte)> = vec![
         (
             r#"<Channel Name="C"><Group Byte="0">Intensity</Group></Channel>"#,
-            Dimmer,
+            other("Intensity"),
             Coarse,
         ),
         (
@@ -184,25 +355,25 @@ fn a_channel_does_what_its_group_or_name_says() {
             Dimmer,
             Fine,
         ),
-        // v11 uses Dimmer for an unrecognised Intensity name.
+        // An unrecognised Intensity channel is independent.
         (
             r#"<Channel Name="Amount of Fog"><Group Byte="0">Intensity</Group></Channel>"#,
-            Dimmer,
+            other("Intensity"),
             Coarse,
         ),
         (
             r#"<Channel Name="Haze"><Group Byte="0">Intensity</Group></Channel>"#,
-            Dimmer,
+            other("Intensity"),
             Coarse,
         ),
         (
             r#"<Channel Name="Smoke-output"><Group Byte="0">Intensity</Group></Channel>"#,
-            Dimmer,
+            other("Intensity"),
             Coarse,
         ),
         (
             r#"<Channel Name="Foggy dimmer"><Group Byte="0">Intensity</Group></Channel>"#,
-            Dimmer,
+            other("Intensity"),
             Coarse,
         ),
         (
@@ -287,12 +458,12 @@ fn a_channel_does_what_its_group_or_name_says() {
         ),
         (
             r#"<Channel Name="Beam angle"><Group Byte="1">Beam</Group></Channel>"#,
-            other("Beam angle"),
+            other("Beam"),
             Fine,
         ),
         (
             r#"<Channel Name="Odd"><Group Byte="0">Sparkle</Group></Channel>"#,
-            other("Odd"),
+            other("Sparkle"),
             Coarse,
         ),
         (r#"<Channel Name="C"/>"#, other("C"), Coarse),
@@ -319,8 +490,8 @@ fn roles_without_a_preset_come_from_the_group() {
         ("Auxiliary", "Intensity", other("Intensity")),
         ("Dimming curve", "Intensity", other("Intensity")),
         ("Foggy dimmer", "Intensity", other("Intensity")),
-        ("Dimmer", "Intensity", other("Intensity")),
-        ("Focus", "Beam", other("Beam")),
+        ("Dimmer", "Intensity", Dimmer),
+        ("Focus", "Beam", Focus),
         ("Odd", "Sparkle", other("Sparkle")),
         ("C", "Pan", Pan),
         ("C", "Tilt", Tilt),
@@ -529,7 +700,7 @@ fn a_fog_fixture_only_dims_its_emitters_with_a_plain_level() {
 }
 
 #[test]
-fn a_declared_colour_sets_the_role_and_keeps_the_v11_function() {
+fn a_declared_colour_sets_both_the_role_and_the_writer_function() {
     for (name, colour) in [
         ("Red", Some(Red)),
         ("Green", Some(Green)),
@@ -545,10 +716,7 @@ fn a_declared_colour_sets_the_role_and_keeps_the_v11_function() {
         ("red", None),
         ("Unknown", None),
     ] {
-        for (group, function, fallback) in [
-            ("Intensity", Dimmer, other("Intensity")),
-            ("Effect", Effect, Effect),
-        ] {
+        for (group, fallback) in [("Intensity", other("Intensity")), ("Effect", Effect)] {
             let channel = only_channel(&format!(
                 r#"<Channel Name="Fan"><Group>{group}</Group><Colour>{name}</Colour></Channel>"#
             ));
@@ -556,7 +724,7 @@ fn a_declared_colour_sets_the_role_and_keeps_the_v11_function() {
             assert_eq!(channel.declared.emitter_colour(), colour);
             assert_eq!(
                 (channel.role(), &channel.declared.colour, channel.function),
-                (expected_role, &colour, function),
+                (expected_role.clone(), &colour, expected_role),
                 "{name} in {group}"
             );
         }

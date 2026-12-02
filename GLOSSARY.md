@@ -14,6 +14,8 @@ flowchart LR
 | Fixture | the file that describes a kind of light: its maker, model, modes and channels. Only the file, never the lamp itself |
 | Channel | one value, 0 to 255, that a light listens to (dimmer, red, pan). Two channels can move together as one finer value (coarse and fine) |
 | Pair | a coarse and a fine channel that move as one finer value. Joined only when the fixture file makes it certain; otherwise you join them in Patch |
+| Cell | one part of a light that makes its own light: one ball of the Beam Ball, one segment of a bar. The fixture file says which channels belong to it (QLC+ calls it a head). Never say "head" in the app or in docs for the owner |
+| Segment | a group of cells addressed together, such as the left half of a bar |
 | Rig | the part that turns a light and its fixture file into channels and their rules (which follow Master, which follow Blackout). It runs on every patch edit, also during a show, beside the part that drives the lights, never inside it |
 | Master | one level that scales the brightness of every light that follows it. 50% Master makes a dimmer at 70% send 35% |
 | Blackout | everything that gives light goes dark at once, until it is turned off |

@@ -1,6 +1,6 @@
 // One control, live: the primitive of its row, drawn from its recipe and a `Look`, its gestures reported as acts.
 // The only place that turns a row into a primitive with props.
-import { createMemo, Show, type JSX } from "solid-js";
+import { createMemo, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { pressUp } from "../controls/machines.ts";
 import type { Control } from "../controls/spec.ts";
 import { Block, Button, Fader, Field, Handle, Item, named, offWith, Pad, Picker, Status, XY, type PickOption, type StatusProps } from "../kit/index.ts";
@@ -29,6 +29,40 @@ const LAMPS: Record<string, StatusProps> = {
   danger: { kind: "lamp", label: "Trouble", colour: "danger" },
   empty: { kind: "lamp", label: "Not connected", colour: "mute", fill: "outline" },
 };
+
+/** The system file chooser and Stop confirmation, played inside one catalog frame. */
+function ShowFileDialog(props: { stop?: boolean; act: (act: Act) => void }) {
+  let dialog!: HTMLDialogElement;
+  let file: HTMLInputElement | undefined;
+  onMount(() => dialog.showModal());
+  onCleanup(() => dialog.close());
+  const cancel = () => props.act({ is: "cancel" });
+  const submit = (e: SubmitEvent) => {
+    e.preventDefault();
+    if (file) props.act({ is: "text", text: file.value });
+  };
+  return (
+    <dialog ref={(element) => { dialog = element; }} class="c-show-dialog" role={props.stop ? "alertdialog" : "dialog"}
+      aria-label={props.stop ? "Stop engine?" : "Save as"}
+      onCancel={(e) => { e.preventDefault(); cancel(); }}>
+      <form onSubmit={submit}>
+        <Show when={props.stop} fallback={
+          <label class="k-field">New show file
+            <input class="k-input" ref={(element) => { file = element; }} name="file" value="/Shows/Friday.bossylights" required />
+          </label>
+        }>
+          <p>Stopping will lose unsaved changes.</p>
+        </Show>
+        <div class="c-show-actions">
+          <Button label="Cancel" onPress={cancel} />
+          <Show when={props.stop} fallback={<button class="k-btn is-filled" data-kind="action" data-colour="plain" type="submit">Save</button>}>
+            <Button label="Stop without saving" colour="danger" onPress={() => props.act({ is: "pick", option: "Stop without saving" })} />
+          </Show>
+        </div>
+      </form>
+    </dialog>
+  );
+}
 
 export function Live(props: { control: Control; look: Look; act: (act: Act) => void }): JSX.Element {
   const c = props.control;
@@ -82,6 +116,19 @@ export function Live(props: { control: Control; look: Look; act: (act: Act) => v
 
   switch (c.kit) {
     case "Button.action":
+      if (c.id === "top.show.save-as" || c.id === "top.trouble") return (
+        <>
+          <Show when={l().options.length} fallback={<Button {...button()} />}>
+            <div>
+              <p role="status">{l().label}{l().variant !== "NotSaved" && ". Changes are unsaved."}</p>
+              <div class="c-show-actions">
+                <For each={l().options}>{(option) => <Button label={option} onPress={() => pick(option)} />}</For>
+              </div>
+            </div>
+          </Show>
+          <Show when={l().on}><ShowFileDialog act={props.act} /></Show>
+        </>
+      );
       return (
         <Show when={!l().words} fallback={<Status kind="value" label={l().label} />}>
           <Button {...button()} filled={l().on} {...some("glyph", r.props.glyph)} {...some("own", r.props.own)} />
@@ -183,9 +230,10 @@ export function Live(props: { control: Control; look: Look; act: (act: Act) => v
       // An entry of the menu is drawn in its menu.
       if (!opens)
         return (
-          <div role="menu" aria-label="Bossylights">
-            {entry(true)}
-          </div>
+          <>
+            <div role="menu" aria-label="Bossylights">{entry(true)}</div>
+            <Show when={c.id === "menubar.stop-engine" && l().on}><ShowFileDialog stop act={props.act} /></Show>
+          </>
         );
       const id = `menu-${c.id}`;
       return (

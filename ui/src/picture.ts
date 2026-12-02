@@ -1,9 +1,10 @@
 // What the engine reported last, kept in step with its replies. A calculation.
-import type { ChannelLevel, Levels, Library, Output, Project, ProjectOutput, Reply, SavedLook, State, Status } from "./engine-api";
+import type { ChannelLevel, Levels, Library, Output, Project, ProjectOutput, Reply, SavedLook, ShowFile, State, Status, Unopened } from "./engine-api";
 
 export interface Picture {
   state: State;
   project: Project;
+  show: ShowFile;
   library: Library;
   universes: Levels[];
   looks: SavedLook[];
@@ -29,6 +30,7 @@ export function decode(text: string): Reply | undefined {
   if (keys[0] === "Picture" && !(isParts(body) && isLooks(body.looks) && Array.isArray(body.universes) && body.universes.every(Array.isArray))) return undefined;
   if (keys[0] === "Changed" && !(isParts(body) && (body.looks === null || isLooks(body.looks)) && Array.isArray(body.channels) && body.channels.every(isChannel))) return undefined;
   if (keys[0] === "Started" && !(isObject(body) && isPlayId(body.play))) return undefined;
+  if (keys[0] === "SaveFailed" && !(isObject(body) && typeof body.why === "string" && Object.hasOwn(SAVE_FAILURE, body.why))) return undefined;
   return value as Reply;
 }
 
@@ -68,6 +70,39 @@ const isPlay = (play: unknown): boolean =>
   (play.rank === "Manual" || play.rank === "Show" || play.rank === "Autopilot") &&
   (play.state === "Playing" || play.state === "Kept" || (isObject(play.state) && isObject(play.state.Waiting)));
 
+const singleTag = (value: unknown): value is Record<string, unknown> =>
+  isObject(value) && Object.keys(value).length === 1;
+
+const unsigned = (value: unknown, maximum: number): boolean =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= maximum;
+
+/** The file reader reports line, column, version and size as u32, and fixture and look numbers as u16. */
+function isUnopened(why: unknown): boolean {
+  if (why === "CannotRead") return true;
+  if (!singleTag(why)) return false;
+  const tag = Object.keys(why)[0];
+  const fields = why[tag];
+  if (!isObject(fields) || Object.keys(fields).length !== (tag === "Broken" ? 2 : 1)) return false;
+  switch (tag) {
+    case "Broken": return unsigned(fields.line, 0xffff_ffff) && unsigned(fields.column, 0xffff_ffff);
+    case "Newer":
+    case "Older": return unsigned(fields.version, 0xffff_ffff);
+    case "Taken": return unsigned(fields.fixture, 0xffff);
+    case "LookTaken": return unsigned(fields.look, 0xffff);
+    case "TooBig": return unsigned(fields.most, 0xffff_ffff);
+    case "Refused": {
+      // The notice summarizes the refusal. Only its externally tagged shape is needed here.
+      const reason = fields.reason;
+      return typeof reason === "string" ? reason.length > 0 : singleTag(reason) && isObject(Object.values(reason)[0]);
+    }
+    default: return false;
+  }
+}
+
+const isShowFile = (show: unknown): boolean =>
+  show === "Kept" || show === "None" || show === "NotSaved" ||
+  (singleTag(show) && singleTag(show.LeftAlone) && isUnopened(show.LeftAlone.why));
+
 /** Check the fields the status and performance controls read from every picture. */
 const isParts = (value: unknown): value is Record<string, unknown> =>
   isObject(value) &&
@@ -79,7 +114,7 @@ const isParts = (value: unknown): value is Record<string, unknown> =>
   Array.isArray(value.state.plays) && value.state.plays.every(isPlay) &&
   isObject(value.project) &&
   Array.isArray(value.project.outputs) &&
-  value.library !== undefined;
+  isShowFile(value.show) && value.library !== undefined;
 
 /** A channel at its level: universe, address and value as numbers. */
 const isChannel = (value: unknown): boolean =>
@@ -90,8 +125,51 @@ export function receive(picture: Picture | undefined, reply: Reply): Picture | u
   if (typeof reply === "string") return picture;
   if ("Picture" in reply) return reply.Picture;
   if (!("Changed" in reply) || picture === undefined) return picture;
-  const { state, project, library, channels, looks } = reply.Changed;
-  return { state, project, library, looks: looks ?? picture.looks, universes: merge(picture.universes, channels) };
+  const { state, project, show, library, channels, looks } = reply.Changed;
+  return { state, project, show, library, looks: looks ?? picture.looks, universes: merge(picture.universes, channels) };
+}
+
+function unopenedReason(why: Unopened): string {
+  if (why === "CannotRead") return "The engine could not read the show file.";
+  if ("Broken" in why) return `The show file has an error at line ${why.Broken.line}, column ${why.Broken.column}.`;
+  if ("Newer" in why) return `This show uses a newer file format (version ${why.Newer.version}).`;
+  if ("Older" in why) return `This show uses an older file format (version ${why.Older.version}).`;
+  if ("Taken" in why) return `Fixture ${why.Taken.fixture} repeats a fixture or light number.`;
+  if ("LookTaken" in why) return `More than one look uses number ${why.LookTaken.look}.`;
+  if ("Refused" in why) return "The engine could not apply the settings in this show.";
+  return `The show file exceeds the size limit of ${why.TooBig.most.toLocaleString("en-US")} bytes.`;
+}
+
+/** A healthy file needs no trouble notice. Kept includes an automatic write still in progress. */
+export function showTrouble(show: ShowFile): string | undefined {
+  if (typeof show === "object") return `${unopenedReason(show.LeftAlone.why)} Changes are unsaved.`;
+  switch (show) {
+    case "Kept": return undefined;
+    case "None": return "No show file chosen. Changes are unsaved.";
+    case "NotSaved": return "Changes are unsaved.";
+  }
+}
+
+const SAVE_FAILURE = {
+  ChooseFile: "Choose a new show file with Save as.",
+  InvalidPath: "Enter a full path ending in .bossylights.",
+  AlreadyExists: "A file already exists there. Choose a new name.",
+  CannotWrite: "Could not write the show. Choose a writable folder or check the disk space.",
+} satisfies Record<Extract<Reply, { SaveFailed: unknown }>["SaveFailed"]["why"], string>;
+
+/** Some system file choosers return the bare name even when a file type was selected. */
+export function nativeShowPath(path: string): string {
+  const name = path.split(/[\\/]/).at(-1);
+  return name && !name.includes(".") ? `${path}.bossylights` : path;
+}
+
+/** What the engine reported about this attempt. The subscription supplies the current file state. */
+export function saveError(reply: Reply | undefined): string | undefined {
+  if (reply === "Accepted") return undefined;
+  if (!reply) return "The engine disconnected before confirming the save.";
+  if (reply === "Stopping") return "The engine is stopping.";
+  if (typeof reply === "object" && "SaveFailed" in reply) return SAVE_FAILURE[reply.SaveFailed.why];
+  return "Save failed. Try again.";
 }
 
 /** The universes with these channels at their new levels. Counts from 1, as the engine does. */
