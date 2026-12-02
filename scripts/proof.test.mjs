@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { playwrightTests, problems, rows, rustTests, table } from "./proof.mjs";
+import { countProblems, listedTests, playwrightTests, problems, rows, rustTests, table } from "./proof.mjs";
 
 // [case, text, rows] (the shapes of docs/plan/requirements.md)
 const rowCases = [
@@ -103,4 +103,33 @@ const countCases = [
 ];
 for (const [name, tests, line] of countCases) {
   test(`table: the first line counts the rows: ${name}`, () => assert.equal(table(LIST, tests).split("\n")[0], line));
+}
+
+// [case, the text of `cargo test --test scenarios -- --list`, names]
+const listedCases = [
+  ["a test line", "pixels::pixel_171_is_green: test", ["pixels::pixel_171_is_green"]],
+  ["the count line and the empty line", "pixels::one: test\n\n1 test, 0 benchmarks", ["pixels::one"]],
+  ["a benchmark line", "pixels::fast: benchmark", []],
+  ["no text", "", []],
+];
+for (const [name, text, found] of listedCases) {
+  test(`listed tests: ${name}`, () => assert.deepEqual(listedTests(text), found));
+}
+
+const SCAN = "crates/engine-server/tests/scenarios";
+// [case, the names that the scan finds, the names that cargo lists, problems]
+const countCompareCases = [
+  ["equal", ["one", "two"], ["pixels::one", "streams::two"], []],
+  ["equal in another order", ["two", "one"], ["pixels::one", "streams::two"], []],
+  ["one more in the list", ["one"], ["pixels::one", "streams::made_by_a_macro"], [`${SCAN}: the scan finds 1 test, cargo lists 2. Not found by the scan: made_by_a_macro.`]],
+  ["one more in the scan", ["one", "in_a_file_with_no_mod_line"], ["pixels::one"], [`${SCAN}: the scan finds 2 tests, cargo lists 1. Not listed by cargo: in_a_file_with_no_mod_line.`]],
+  ["equal counts, other names", ["one", "old"], ["pixels::one", "pixels::new"], [`${SCAN}: the scan finds 2 tests, cargo lists 2. Not found by the scan: new. Not listed by cargo: old.`]],
+  ["one name in two files, both listed", ["one", "one"], ["pixels::one", "streams::one"], []],
+  ["one name in two files, one listed", ["one", "one"], ["pixels::one"], [`${SCAN}: the scan finds 2 tests, cargo lists 1. Not listed by cargo: one.`]],
+  ["cargo lists no test", ["one"], [], [`${SCAN}: the scan finds 1 test, cargo lists 0. Not listed by cargo: one.`]],
+  ["two names in one part", ["one"], ["pixels::one", "pixels::made", "streams::other"], [`${SCAN}: the scan finds 1 test, cargo lists 3. Not found by the scan: made, other.`]],
+  ["a test attribute with no function below it (in a macro) is named by its file", [undefined], ["pixels::made"], [`${SCAN}: the scan finds 1 test, cargo lists 1. Not found by the scan: made. Not listed by cargo: a test with no function name in a.rs.`]],
+];
+for (const [name, scanned, listed, found] of countCompareCases) {
+  test(`count: ${name}`, () => assert.deepEqual(countProblems(SCAN, scanned.map((n) => t(n, ["f-ddp"])), listed), found));
 }
