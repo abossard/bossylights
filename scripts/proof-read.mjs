@@ -1,13 +1,12 @@
 // The one action that reads for the proof table (#499): the list of rows, the scenario tests of the engine
-// and the tests that Playwright lists for the app. `check-proof.mjs`, `check-proof-count.mjs` and `print-proof.mjs`
-// use it.
+// and the tests that Playwright lists for the app and for the catalog. `check-proof.mjs`, `check-proof-count.mjs`
+// and `print-proof.mjs` use it.
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { LIST, playwrightTests, rows, rustTests } from "./proof.mjs";
+import { CONFIGS, LIST, levelOf, playwrightTests, rows, rustTests, unreadConfigs } from "./proof.mjs";
 
 export const SCENARIOS = "crates/engine-server/tests/scenarios";
-const CONFIGS = ["playwright.config.ts", "playwright.shell.config.ts"];
 
 // What Playwright would run for one config. It starts no engine and no browser.
 function listed(config) {
@@ -15,7 +14,7 @@ function listed(config) {
   if (run.error) throw run.error;
   if (!run.stdout.trim()) throw new Error(`${config}: playwright test --list printed nothing: ${run.stderr.trim()}`);
   const json = JSON.parse(run.stdout);
-  return playwrightTests(json, relative(process.cwd(), json.config.rootDir), config);
+  return playwrightTests(json, relative(process.cwd(), json.config.rootDir), config, levelOf(config));
 }
 
 // The scenario tests of the engine, from a scan of their source.
@@ -27,9 +26,17 @@ export function scenarioTests() {
     .flatMap((file) => rustTests(file, readFileSync(file, "utf8")));
 }
 
-// { list, sources: [{ source, tests }] }
+// The Playwright configs that git holds.
+function configFiles() {
+  const run = spawnSync("git", ["ls-files", "*playwright*.config.ts"], { encoding: "utf8" });
+  if (run.error) throw run.error;
+  return run.stdout.split("\n").filter(Boolean);
+}
+
+// { list, sources: [{ source, tests }], unread: the lines of `unreadConfigs` }
 export function read() {
   return {
+    unread: unreadConfigs(configFiles()),
     list: rows(readFileSync(LIST, "utf8")),
     sources: [{ source: SCENARIOS, tests: scenarioTests() }, ...CONFIGS.map((config) => ({ source: config, tests: listed(config) }))],
   };

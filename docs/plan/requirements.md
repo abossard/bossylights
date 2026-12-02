@@ -34,6 +34,10 @@ Origin: **Q** = QLC+ v5 parity, **F** = built in the fork, **N** = new.
 | r-laser-safe | Laser safety defaults | Disarmed at start, blanks on underrun and disconnect, zones, brightness cap, e-stop |
 | r-outlive | The lights stay on when the window closes or the app is killed | Close the window or kill the app: the output goes on and a new value still reaches the lights. The next start finds the same engine |
 | r-offline | The app works with no internet | No request leaves the machine. The fonts come from the app's own files |
+| r-catalog | You see and rate each control in the catalog before a screen uses it | Each control has a page: alone, and in each situation. A rating and a comment stay and come out in the export |
+| r-why | A control that is off, or an entry that the desk refuses, says why | The reason is on screen once. A press on an off control sends nothing and changes nothing |
+| r-access | You can use every control with the keyboard alone or with a finger | Tab reaches each control and you see the focus. A target is 44 px. A screen reader says the name and the state |
+| r-steady | Nothing jumps and nothing is cut | A control keeps its width when its words or its state change. At each window size no label is cut and nothing runs past its place |
 
 ## Foundation
 

@@ -434,7 +434,7 @@ test("a refused press is shown, and a health push cannot take the next flash's S
   }
 });
 
-test("#432 an off Blackout and an off pad keep the focus, say why and send nothing", { tag: "@r-visible" }, async ({ page, rig }) => {
+test("#432 an off Blackout and an off pad keep the focus, say why and send nothing", { tag: "@r-why" }, async ({ page, rig }) => {
   const commands: Command[] = [];
   let cut = false;
   let disconnect = async () => {};

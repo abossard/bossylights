@@ -33,7 +33,7 @@ const offOrigin = (page: Page, origin: string | undefined) => {
 const frame = (page: Page, key: string) => page.locator(`[data-frame="${key}"]`);
 const sent = (page: Page, key: string) => frame(page, key).locator("[data-sent]");
 
-test("the index lists every control and the search narrows it", async ({ page }) => {
+test("the index lists every control and the search narrows it", { tag: "@r-catalog" }, async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("[data-link]")).toHaveCount(CONTROLS.length);
   await page.getByLabel("Search").fill("blackout");
@@ -45,7 +45,7 @@ test("the index lists every control and the search narrows it", async ({ page })
 
 const KIT = Object.keys(PRIMITIVES);
 
-test("the index starts with the primitives, and where a control lives is a tag that narrows it", async ({ page }) => {
+test("the index starts with the primitives, and where a control lives is a tag that narrows it", { tag: "@r-catalog" }, async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("[data-kit-link]")).toHaveCount(KIT.length);
   await expect(page.locator(".c-list section").first()).toContainText("Primitives");
@@ -57,7 +57,7 @@ test("the index starts with the primitives, and where a control lives is a tag t
   await expect(page.locator("[data-kit-link]")).toHaveCount(KIT.length);
 });
 
-test("every primitive has its page: kinds, states and colours side by side, the controls drawn with it, no error", async ({ page, baseURL }) => {
+test("every primitive has its page: kinds, states and colours side by side, the controls drawn with it, no error", { tag: ["@r-catalog", "@r-offline"] }, async ({ page, baseURL }) => {
   const errors: string[] = [];
   const elsewhere = offOrigin(page, baseURL);
   page.on("pageerror", (error) => errors.push(error.message));
@@ -76,13 +76,13 @@ test("every primitive has its page: kinds, states and colours side by side, the 
   expect(errors).toEqual([]);  expect(elsewhere).toEqual([]);
 });
 
-test("a control names its primitive and leads to it", async ({ page }) => {
+test("a control names its primitive and leads to it", { tag: "@r-catalog" }, async ({ page }) => {
   await page.goto("/#/top.indicator.autopilot");
   await page.locator("[data-kit-of]").click();
   await expect(page.locator('[data-kit-page="Button"] h1')).toHaveText("Button");
 });
 
-test("a list is the kit's own: it opens, arrows move, Enter picks, Escape changes nothing", async ({ page }) => {
+test("a list is the kit's own: it opens, arrows move, Enter picks, Escape changes nothing", { tag: "@r-access" }, async ({ page }) => {
   await page.goto("/#/console.autopilot.style");
   const list = frame(page, "alone").locator(".k-list-button");
   await expect(list).toContainText("House");
@@ -101,7 +101,7 @@ test("a list is the kit's own: it opens, arrows move, Enter picks, Escape change
   await expect(sent(page, "alone")).toContainText("Chill");
 });
 
-test("a button that changes its words keeps its width", async ({ page }) => {
+test("a button that changes its words keeps its width", { tag: "@r-steady" }, async ({ page }) => {
   await page.goto("/#/top.blackout");
   const button = frame(page, "alone").getByRole("button");
   const before = await button.evaluate((el) => el.getBoundingClientRect().width);
@@ -114,7 +114,7 @@ test("a button that changes its words keeps its width", async ({ page }) => {
 const topButtons = CONTROLS.filter((c) => c.screen === "Top bar" && c.kit.startsWith("Button.") && c.id !== "top.trouble" && c.first.verdict !== "remove");
 const signs = CONTROLS.filter((c) => c.id === "looks.step.colour.add");
 for (const control of [...topButtons, ...signs]) {
-  test(`#433 ${control.id} is as wide in every frame: going off or changing its words moves nothing beside it`, async ({ page }) => {
+  test(`#433 ${control.id} is as wide in every frame: going off or changing its words moves nothing beside it`, { tag: "@r-steady" }, async ({ page }) => {
     await page.goto(`/#/${control.id}`);
     const widths = await page.locator(".c-frame .c-stage > :not(.c-gone)").evaluateAll((all) =>
       all.map((b) => `${b.closest("[data-frame]")?.getAttribute("data-frame")} ${Math.round(b.getBoundingClientRect().width)}`),
@@ -124,7 +124,7 @@ for (const control of [...topButtons, ...signs]) {
   });
 }
 
-test("every control has its page: the element alone, a frame or a line per situation, a frame per state, no error", async ({ page, baseURL }) => {
+test("every control has its page: the element alone, a frame or a line per situation, a frame per state, no error", { tag: ["@r-catalog", "@r-offline"] }, async ({ page, baseURL }) => {
   const errors: string[] = [];
   const elsewhere = offOrigin(page, baseURL);
   page.on("pageerror", (error) => errors.push(error.message));
@@ -159,7 +159,7 @@ const presses = [
   ["menubar.stop-engine", "window-closed", "menuitem", /Stop engine/, "Stop"],
 ] as const;
 for (const [id, key, role, name, command] of presses) {
-  test(`a press shows what is sent: ${id} in ${key}`, async ({ page }) => {
+  test(`a press shows what is sent: ${id} in ${key}`, { tag: "@r-catalog" }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     await expect(sent(page, key)).toHaveText("Nothing sent yet");
     await frame(page, key).getByRole(role, { name }).click();
@@ -176,7 +176,7 @@ const offs = [
   ["console.pad", "no-engine", "Engine not connected", "in the title"],
 ] as const;
 for (const [id, key, reason, shown] of offs) {
-  test(`a control that is off says why and sends nothing: ${id} in ${key}`, async ({ page }) => {
+  test(`a control that is off says why and sends nothing: ${id} in ${key}`, { tag: "@r-why" }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     const control = frame(page, key).locator(".c-stage button").first();
     await expect(control).toBeDisabled();
@@ -188,7 +188,7 @@ for (const [id, key, reason, shown] of offs) {
   });
 }
 
-test("a control that is not there leaves an empty frame with the reason", async ({ page }) => {
+test("a control that is not there leaves an empty frame with the reason", { tag: "@r-catalog" }, async ({ page }) => {
   await page.goto("/#/top.trouble");
   await expect(frame(page, "live-off").locator(".c-stage")).toHaveText("Not there");
 });
@@ -202,7 +202,7 @@ const windowClosed = [
   ["menubar.stop-engine", "frame"],
 ] as const;
 for (const [id, drawn] of windowClosed) {
-  test(`#439 ${id}: the window closed is a ${drawn}`, async ({ page }) => {
+  test(`#439 ${id}: the window closed is a ${drawn}`, { tag: "@r-catalog" }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     await expect(frame(page, "alone")).toBeVisible();
     await expect(frame(page, "window-closed")).toHaveCount(drawn === "frame" ? 1 : 0);
@@ -210,7 +210,7 @@ for (const [id, drawn] of windowClosed) {
   });
 }
 
-test("the pad: a press latches it, a press on a running pad switches it off", async ({ page }) => {
+test("the pad: a press latches it, a press on a running pad switches it off", { tag: "@r-first60" }, async ({ page }) => {
   await page.goto("/#/console.pad");
   const pad = frame(page, "alone").getByRole("button");
   await pad.click();
@@ -221,7 +221,7 @@ test("the pad: a press latches it, a press on a running pad switches it off", as
   await expect(sent(page, "alone")).toHaveText("StopLook");
 });
 
-test("Blackout: Space holds it, a short press latches it, the next one brings the lights back", async ({ page }) => {
+test("Blackout: Space holds it, a short press latches it, the next one brings the lights back", { tag: "@f-panic" }, async ({ page }) => {
   await page.goto("/#/top.blackout");
   const button = frame(page, "alone").getByRole("button");
   await button.focus();
@@ -246,7 +246,7 @@ const faders = [
   ["dmx.channel.fader", "255", /^SetChannel .*255/],
 ] as const;
 for (const [id, most, command] of faders) {
-  test(`a fader follows the keyboard and sends its level: ${id} up to ${most}`, async ({ page }) => {
+  test(`a fader follows the keyboard and sends its level: ${id} up to ${most}`, { tag: "@r-access" }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     const fader = frame(page, "alone").getByRole("slider");
     await expect(fader).toHaveAttribute("aria-valuemax", most);
@@ -257,7 +257,7 @@ for (const [id, most, command] of faders) {
   });
 }
 
-test("a light dragged in the universe grid sends its new address once, when dropped", async ({ page }) => {
+test("a light dragged in the universe grid sends its new address once, when dropped", { tag: "@f-patch" }, async ({ page }) => {
   await page.goto("/#/patch.grid.light");
   const light = frame(page, "alone").getByRole("button");
   const box = await light.boundingBox();
@@ -272,7 +272,7 @@ test("a light dragged in the universe grid sends its new address once, when drop
   await expect(light).toHaveAttribute("data-standing", "plain");
 });
 
-test("a rating and a comment stay, show in the index and come out in the export", async ({ page }) => {
+test("a rating and a comment stay, show in the index and come out in the export", { tag: "@r-catalog" }, async ({ page }) => {
   await page.goto("/#/top.tap");
   await page.getByRole("button", { name: "4 of 5" }).click();
   await page.getByLabel("What works, what does not?").fill("Feels right");
@@ -308,7 +308,7 @@ const away = [
   }],
 ] as const;
 for (const [how, letGo] of away) {
-  test(`UX-01 Blackout held by Space lets go once when ${how}`, async ({ page }) => {
+  test(`UX-01 Blackout held by Space lets go once when ${how}`, { tag: "@f-panic" }, async ({ page }) => {
     await page.goto("/#/top.blackout");
     const button = frame(page, "alone").getByRole("button");
     await button.focus();
@@ -321,7 +321,7 @@ for (const [how, letGo] of away) {
   });
 }
 
-test("UX-02 every control that is off without the engine looks off, keeps its Tab stops and says why on each (#432), by the frame's title only (#433)", async ({ page }) => {
+test("UX-02 every control that is off without the engine looks off, keeps its Tab stops and says why on each (#432), by the frame's title only (#433)", { tag: "@r-why" }, async ({ page }) => {
   const wrong: string[] = [];
   for (const control of CONTROLS) {
     const cell = control.cells["no-engine"];
@@ -366,7 +366,7 @@ const placings = [
   ["looks.seq.bar", ["Shift+ArrowLeft", "Shift+ArrowLeft", "Shift+ArrowLeft", "Shift+ArrowLeft"], "At beat 1, ¼ beat", "SetSequenceEntry At beat 1, ¼ beat"],
 ] as const;
 for (const [id, keys, readout, command] of placings) {
-  test(`UX-05 ${id} moves by the keyboard: ${keys.join(", ")}`, async ({ page }) => {
+  test(`UX-05 ${id} moves by the keyboard: ${keys.join(", ")}`, { tag: "@r-access" }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     const bar = frame(page, "alone").getByRole("button");
     await bar.focus();
@@ -383,7 +383,7 @@ const drags = [
   ["looks.seq.bar", 80, "At beat 2, 1 beat"],
 ] as const;
 for (const [id, dx, readout] of drags) {
-  test(`UX-05 ${id} dragged ${dx} px shows and sends where it landed`, async ({ page }) => {
+  test(`UX-05 ${id} dragged ${dx} px shows and sends where it landed`, { tag: "@f-patch" }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     const bar = frame(page, "alone").getByRole("button");
     const box = await bar.boundingBox();
@@ -399,7 +399,7 @@ for (const [id, dx, readout] of drags) {
 
 // [px out, px back]: a thing that is not placed, dropped where it started, sends nothing
 for (const [out, back] of [[60, -60], [200, -200], [0, 0]] as const) {
-  test(`UX-05 songs.section.edge dragged ${out} px and back ${back} px sends nothing`, async ({ page }) => {
+  test(`UX-05 songs.section.edge dragged ${out} px and back ${back} px sends nothing`, { tag: "@f-songdir" }, async ({ page }) => {
     await page.goto("/#/songs.section.edge");
     const edge = frame(page, "alone").getByRole("separator");
     const box = await edge.boundingBox();
@@ -414,7 +414,7 @@ for (const [out, back] of [[60, -60], [200, -200], [0, 0]] as const) {
   });
 }
 
-test("UX-05 songs.section.edge dragged 80 px sends where it landed", async ({ page }) => {
+test("UX-05 songs.section.edge dragged 80 px sends where it landed", { tag: "@f-songdir" }, async ({ page }) => {
   await page.goto("/#/songs.section.edge");
   const edge = frame(page, "alone").getByRole("separator");
   const box = await edge.boundingBox();
@@ -431,7 +431,7 @@ const toggles = [
   ["inout.osc.on", "Off", "Listening", "SetOsc on: true"],
 ] as const;
 for (const [id, before, on, command] of toggles) {
-  test(`UX-07 ${id} starts off and its first press turns it on`, async ({ page }) => {
+  test(`UX-07 ${id} starts off and its first press turns it on`, { tag: "@f-osc" }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     const button = frame(page, "alone").getByRole("button");
     await expect(button).toHaveText(before);
@@ -443,7 +443,7 @@ for (const [id, before, on, command] of toggles) {
   });
 }
 
-test("UX-07 OSC goes back off on the second press", async ({ page }) => {
+test("UX-07 OSC goes back off on the second press", { tag: "@f-osc" }, async ({ page }) => {
   await page.goto("/#/inout.osc.on");
   const button = frame(page, "alone").getByRole("button");
   await button.click();
@@ -453,7 +453,7 @@ test("UX-07 OSC goes back off on the second press", async ({ page }) => {
 });
 
 for (const id of ["top.workspaces", "console.speed", "inout.tempo.feed", "looks.pattern.shape", "looks.step.gobo"]) {
-  test(`UX-08 arrows keep moving in ${id}: the picked option has the focus`, async ({ page }) => {
+  test(`UX-08 arrows keep moving in ${id}: the picked option has the focus`, { tag: "@r-access" }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     await frame(page, "alone").locator('.k-pick-opt[tabindex="0"]').focus();
     const focused = () => page.evaluate(() => (document.activeElement?.classList.contains("k-pick-opt") ? document.activeElement.textContent : document.activeElement?.tagName));
@@ -465,7 +465,7 @@ for (const id of ["top.workspaces", "console.speed", "inout.tempo.feed", "looks.
     expect(new Set([start, once, twice]).size).toBe(3);
     await expect(frame(page, "alone").locator('.k-pick-opt[tabindex="0"]')).toBeFocused();
   });
-  test(`UX-08 a pick in ${id} keeps the option elements: nothing is drawn anew`, async ({ page }) => {
+  test(`UX-08 a pick in ${id} keeps the option elements: nothing is drawn anew`, { tag: "@r-access" }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     const options = frame(page, "alone").locator(".k-pick-opt");
     await options.evaluateAll((nodes) => nodes.forEach((n) => n.setAttribute("data-kept", "")));
@@ -488,7 +488,7 @@ const recording = [
 ] as const;
 for (const [key, is] of recording) {
   for (const presses of [0, 2]) {
-    test(`UX-09 the Recording lamp is red only while it writes: ${key}, ${presses} presses`, async ({ page }) => {
+    test(`UX-09 the Recording lamp is red only while it writes: ${key}, ${presses} presses`, { tag: "@f-record" }, async ({ page }) => {
       await page.goto("/#/top.indicator.recording");
       const button = frame(page, key).getByRole("button");
       for (let i = 0; i < presses; i++) await button.click();
@@ -554,7 +554,7 @@ const lockFrames = [
   ["state:off", "off"],
 ] as const;
 for (const [key, state] of lockFrames) {
-  test(`#194 the Lock lamp says ${state} by shape and word: ${key}`, async ({ page }) => {
+  test(`#194 the Lock lamp says ${state} by shape and word: ${key}`, { tag: "@f-kiosk" }, async ({ page }) => {
     await page.goto("/#/top.indicator.lock");
     await lockShows(frame(page, key).getByRole("button"), state);
   });
@@ -576,7 +576,7 @@ const LOCK_IN: Record<SituationId, readonly [LockState, string, "on it" | "in th
   "output-lost": ["ready", "", "on it"],
   "window-closed": "gone",
 };
-test("#194 the Lock lamp shows its state by shape, word and name in every situation frame", async ({ page }) => {
+test("#194 the Lock lamp shows its state by shape, word and name in every situation frame", { tag: "@f-kiosk" }, async ({ page }) => {
   await page.goto("/#/top.indicator.lock");
   for (const { id } of SITUATIONS) {
     const button = frame(page, id).locator(".c-stage button");
@@ -589,7 +589,7 @@ test("#194 the Lock lamp shows its state by shape, word and name in every situat
   }
 });
 for (const width of [320, 1280]) {
-  test(`#194 at ${width} px the Lock keeps its width in every frame, a reason too: nothing beside it moves`, async ({ page }) => {
+  test(`#194 at ${width} px the Lock keeps its width in every frame, a reason too: nothing beside it moves`, { tag: "@r-steady" }, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/#/top.indicator.lock");
     await expect(frame(page, "no-engine").getByRole("button")).toBeDisabled();
@@ -615,14 +615,14 @@ const nowSays = [
   ["state:no song plays", ["nothing", "nothing", "nothing", "Stopped", "Cued: Sunrise, Mira"]],
 ] as const;
 for (const [key, says] of nowSays) {
-  test(`#428 the Now strip in ${key} says ${says.join(", ")}`, async ({ page }) => {
+  test(`#428 the Now strip in ${key} says ${says.join(", ")}`, { tag: "@r-visible" }, async ({ page }) => {
     await page.goto("/#/top.now-strip");
     await expect(stripPills(page, key).locator(".k-status-label")).toHaveText([...says]);
   });
 }
 
 for (const width of [1024, 1280]) {
-  test(`#428 at ${width} px no label of the Now strip is cut`, async ({ page }) => {
+  test(`#428 at ${width} px no label of the Now strip is cut`, { tag: "@r-visible" }, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/#/top.now-strip");
     await expect(stripPills(page, "song")).toHaveCount(5);
@@ -633,7 +633,7 @@ for (const width of [1024, 1280]) {
   });
 }
 
-test("#428 at 1024 px an empty lane of the Now strip is narrower than a deck with a song", async ({ page }) => {
+test("#428 at 1024 px an empty lane of the Now strip is narrower than a deck with a song", { tag: "@r-visible" }, async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 900 });
   await page.goto("/#/top.now-strip");
   const widths = await stripPills(page, "song").evaluateAll((pills) => pills.map((p) => p.getBoundingClientRect().width));
@@ -647,7 +647,7 @@ const nowFrames = [
   ["recording", true],
 ] as const;
 for (const [key, plays] of nowFrames) {
-  test(`UX-09 the Now strip in ${key}: ${plays ? "a deck plays" : "no deck plays"}`, async ({ page }) => {
+  test(`UX-09 the Now strip in ${key}: ${plays ? "a deck plays" : "no deck plays"}`, { tag: "@r-visible" }, async ({ page }) => {
     await page.goto("/#/top.now-strip");
     const text = (await frame(page, key).locator(".c-stage").innerText()).replace(/\s+/g, " ");
     if (plays) expect(text).toMatch(/1 ?Playing/);
@@ -665,7 +665,7 @@ const refusals = [
   ["patch.panel.add", "state:off: It needs universes past 64", "It needs universes past 64"],
 ] as const;
 for (const [id, key, reason] of refusals) {
-  test(`UX-11 ${id} is off and says why: ${reason}`, async ({ page }) => {
+  test(`UX-11 ${id} is off and says why: ${reason}`, { tag: "@r-why" }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     const control = frame(page, key).locator(".c-stage button").first();
     await expect(control).toBeDisabled();
@@ -717,7 +717,7 @@ const drafts = [
   ["patch.panel.start", "2", "2", false],
 ] as const;
 for (const [id, text, stays, draft] of drafts) {
-  test(`UX-31 ${id}: "${text}" and Tab ${draft ? "stays a draft and says so" : "keeps the value"}`, async ({ page }) => {
+  test(`UX-31 ${id}: "${text}" and Tab ${draft ? "stays a draft and says so" : "keeps the value"}`, { tag: "@f-patch" }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     const field = frame(page, "alone").getByRole("textbox");
     await field.fill(text);
@@ -733,7 +733,7 @@ for (const [id, text, stays, draft] of drafts) {
 }
 
 for (const [id, text, leave, command, keeps, reason] of typed) {
-  test(`UX-31 ${id}: "${text}" and ${leave}`, async ({ page }) => {
+  test(`UX-31 ${id}: "${text}" and ${leave}`, { tag: "@r-why" }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     const field = frame(page, "alone").getByRole("textbox");
     await field.fill(text);
@@ -761,13 +761,13 @@ async function dragDown(page: Page, key: string, dy: number) {
   await page.mouse.up();
 }
 
-test("UX-03 without the engine a look dragged onto a group is refused and says why", async ({ page }) => {
+test("UX-03 without the engine a look dragged onto a group is refused and says why", { tag: "@r-why" }, async ({ page }) => {
   await page.goto("/#/looks.library.look");
   await dragDown(page, "no-engine", 60);
   await expect(sent(page, "no-engine")).toHaveText("Refused: Engine not connected");
 });
 
-test("UX-03 a press opens the look and marks it, without the engine too", async ({ page }) => {
+test("UX-03 a press opens the look and marks it, without the engine too", { tag: "@f-looks" }, async ({ page }) => {
   await page.goto("/#/looks.library.look");
   for (const key of ["alone", "no-engine"]) {
     await frame(page, key).locator(".k-item").click();
@@ -776,7 +776,7 @@ test("UX-03 a press opens the look and marks it, without the engine too", async 
   }
 });
 
-test("UX-06 Escape ends Learn from anywhere", async ({ page }) => {
+test("UX-06 Escape ends Learn from anywhere", { tag: "@f-midi" }, async ({ page }) => {
   await page.goto("/#/top.learn");
   const learn = frame(page, "state:wait").getByRole("button");
   await expect(learn).toHaveAttribute("aria-pressed", "true");
@@ -786,7 +786,7 @@ test("UX-06 Escape ends Learn from anywhere", async ({ page }) => {
   await expect(sent(page, "state:wait")).toHaveText("CancelLearn");
 });
 
-test("UX-06 Escape ends Learn in a control that waits to be picked", async ({ page }) => {
+test("UX-06 Escape ends Learn in a control that waits to be picked", { tag: "@f-midi" }, async ({ page }) => {
   await page.goto("/#/top.tap");
   await expect(frame(page, "learn").locator(".c-stage.is-learn")).toHaveCount(1);
   await page.locator("h1").click();
@@ -802,7 +802,7 @@ const pictured = [
   ["looks.step.colour.slot", ["Open", "Red", "Amber", "Green", "Blue", "Red and blue"], 6],
 ] as const;
 for (const [id, names, pictures] of pictured) {
-  test(`UX-10, UX-27 ${id} shows its real choices, each with a picture`, async ({ page }) => {
+  test(`UX-10, UX-27 ${id} shows its real choices, each with a picture`, { tag: "@r-nomemory" }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     const options = frame(page, "alone").locator(".k-pick-opt");
     await expect(options.locator(".k-label")).toHaveText([...names]);
@@ -810,7 +810,7 @@ for (const [id, names, pictures] of pictured) {
   });
 }
 
-test("UX-12 a second tab rating another control keeps the first tab's rating", async ({ context }) => {
+test("UX-12 a second tab rating another control keeps the first tab's rating", { tag: "@r-catalog" }, async ({ context }) => {
   const a = await context.newPage();
   const b = await context.newPage();
   await a.goto("/#/top.tap");
@@ -824,20 +824,20 @@ test("UX-12 a second tab rating another control keeps the first tab's rating", a
   await expect(b.locator(".c-rating-says")).toHaveText("3 of 5");
 });
 
-test("UX-26 with the feed the tempo source is words, not a button", async ({ page }) => {
+test("UX-26 with the feed the tempo source is words, not a button", { tag: "@f-tempo" }, async ({ page }) => {
   await page.goto("/#/top.tempo.source");
   await expect(frame(page, "state:from the feed").getByRole("button", { name: /from/ })).toHaveCount(0);
   await expect(frame(page, "state:from the feed").locator(".k-status")).toContainText("from VirtualDJ");
 });
 
-test("UX-26 the tempo source pressed gives the beat back and turns to words", async ({ page }) => {
+test("UX-26 the tempo source pressed gives the beat back and turns to words", { tag: "@f-tempo" }, async ({ page }) => {
   await page.goto("/#/top.tempo.source");
   await frame(page, "alone").getByRole("button", { name: /from Tap/ }).click();
   await expect(frame(page, "alone").getByRole("button", { name: /from/ })).toHaveCount(0);
   await expect(frame(page, "alone").locator(".k-status")).toContainText("from VirtualDJ");
 });
 
-test("UX-12 a review in another tab shows in this one without a reload", async ({ context }) => {
+test("UX-12 a review in another tab shows in this one without a reload", { tag: "@r-catalog" }, async ({ context }) => {
   const a = await context.newPage();
   const b = await context.newPage();
   await a.goto("/#/top.tap");
@@ -846,7 +846,7 @@ test("UX-12 a review in another tab shows in this one without a reload", async (
   await expect(a.locator('[data-link="console.fader"] .c-rated')).toHaveText("2");
 });
 
-test("UX-12 a review only in the file stays when another tab rates, and a comment keeps its rating", async ({ context }) => {
+test("UX-12 a review only in the file stays when another tab rates, and a comment keeps its rating", { tag: "@r-catalog" }, async ({ context }) => {
   let file = JSON.stringify({ "top.tap": { rating: 4, comment: "from the file" } });
   await context.route("**/reviews.json", (route) => {
     if (route.request().method() !== "PUT") return route.fulfill({ status: 200, contentType: "application/json", body: file });
@@ -869,7 +869,7 @@ test("UX-12 a review only in the file stays when another tab rates, and a commen
   await expect(a.locator("textarea[data-export]")).toHaveValue(/from the file ok/);
 });
 
-test("UX-12 a review that is not written to the file says so", async ({ page }) => {
+test("UX-12 a review that is not written to the file says so", { tag: "@r-catalog" }, async ({ page }) => {
   await page.route("**/reviews.json", (route) => (route.request().method() === "PUT" ? route.fulfill({ status: 500 }) : route.continue()));
   await page.goto("/#/top.tap");
   await page.getByRole("button", { name: "4 of 5" }).click();
@@ -894,7 +894,7 @@ const edges = [
   ["top.tap", ".c-comment textarea"],
 ] as const;
 for (const [id, selector] of edges) {
-  test(`UX-13 the edge of ${selector} reaches 3:1 against the stage`, async ({ page }) => {
+  test(`UX-13 the edge of ${selector} reaches 3:1 against the stage`, { tag: "@r-access" }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     const edge = await page.locator(selector).first().evaluate((el) => getComputedStyle(el).borderTopColor);
     const stage = await page.locator(".c-stage").first().evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -910,7 +910,7 @@ const marked = [
   ["looks.step.colour.add", "alone", ".c-stage button"],
 ] as const;
 for (const [id, key, selector] of marked) {
-  test(`UX-14 the focus ring wins over the marks of ${id} in ${key}`, async ({ page }) => {
+  test(`UX-14 the focus ring wins over the marks of ${id} in ${key}`, { tag: "@r-access" }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     const control = frame(page, key).locator(selector).first();
     const look = () => control.evaluate((el) => {
@@ -926,7 +926,7 @@ for (const [id, key, selector] of marked) {
   });
 }
 
-test("UX-14 a picked bar looks different with the focus", async ({ page }) => {
+test("UX-14 a picked bar looks different with the focus", { tag: "@r-access" }, async ({ page }) => {
   await page.goto("/#/looks.seq.bar");
   const bar = frame(page, "alone").locator(".k-block");
   await bar.click();
@@ -945,7 +945,7 @@ const offline = [
   ["console.fader", '[role="slider"]'],
 ] as const;
 for (const [id, selector] of offline) {
-  test(`UX-17 ${id} without the engine is said off, says why and keeps the focus`, async ({ page }) => {
+  test(`UX-17 ${id} without the engine is said off, says why and keeps the focus`, { tag: "@r-why" }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     const control = frame(page, "no-engine").locator(selector);
     await expect(control).toHaveAttribute("aria-disabled", "true");
@@ -954,12 +954,12 @@ for (const [id, selector] of offline) {
   });
 }
 
-test("UX-17 an offline pad says why", async ({ page }) => {
+test("UX-17 an offline pad says why", { tag: "@r-why" }, async ({ page }) => {
   await page.goto("/#/console.pad");
   await expect(frame(page, "no-engine").locator(".k-pad")).toHaveAccessibleDescription("Engine not connected");
 });
 
-test("unsaved show changes require confirmation before Stop", async ({ page }) => {
+test("unsaved show changes require confirmation before Stop", { tag: "@f-project" }, async ({ page }) => {
   await page.goto("/#/menubar.stop-engine");
   const key = "state:show not saved";
   const example = frame(page, key);
@@ -976,7 +976,7 @@ test("unsaved show changes require confirmation before Stop", async ({ page }) =
   await expect(sent(page, key)).toHaveText("Stop");
 });
 
-test("the save trouble notice offers a new destination or retries the active one", async ({ page }) => {
+test("the save trouble notice offers a new destination or retries the active one", { tag: "@f-project" }, async ({ page }) => {
   await page.goto("/#/top.trouble");
   const none = frame(page, "state:no show file");
   await expect(none.getByRole("button", { name: "Retry save" })).toHaveCount(0);
@@ -998,7 +998,7 @@ test("the save trouble notice offers a new destination or retries the active one
   await expect(sent(page, "state:show not saved")).toHaveText("RetrySave");
 });
 
-test("UX-18 the menu bar item opens its menu", async ({ page }) => {
+test("UX-18 the menu bar item opens its menu", { tag: "@f-shell" }, async ({ page }) => {
   await page.goto("/#/menubar.item");
   const f = frame(page, "window-closed");
   await f.getByRole("button").first().click();
@@ -1009,7 +1009,7 @@ test("UX-18 the menu bar item opens its menu", async ({ page }) => {
 });
 
 for (const [id, width] of [["top.now-strip", 400], ["top.workspaces", 400], ["top.workspaces", 1280], ["looks.seq.width", 1280], ["console.speed", 1280], ["patch.details.address", 400]] as const) {
-  test(`UX-21, UX-22 ${id} at ${width} px: nothing runs past the page or its frame`, async ({ page }) => {
+  test(`UX-21, UX-22 ${id} at ${width} px: nothing runs past the page or its frame`, { tag: "@r-steady" }, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/#/${id}`);
     await expect(page.locator(".c-frame").first()).toBeVisible();
@@ -1021,7 +1021,7 @@ for (const [id, width] of [["top.now-strip", 400], ["top.workspaces", 400], ["to
 }
 
 for (const width of [400, 1280]) {
-  test(`UX-24 at ${width} px a page of tabs opens at its top, and a pick scrolls only the tab strip`, async ({ page }) => {
+  test(`UX-24 at ${width} px a page of tabs opens at its top, and a pick scrolls only the tab strip`, { tag: "@r-steady" }, async ({ page }) => {
     await page.setViewportSize({ width, height: 700 });
     await page.goto("/#/top.workspaces");
     await expect(page.locator(".c-frame").first()).toBeVisible();
@@ -1035,17 +1035,17 @@ for (const width of [400, 1280]) {
   });
 }
 
-test("UX-28 the tab of a lost output carries the trouble mark in its name", async ({ page }) => {
+test("UX-28 the tab of a lost output carries the trouble mark in its name", { tag: "@f-health" }, async ({ page }) => {
   await page.goto("/#/dmx.universe");
   await expect(frame(page, "output-lost").getByRole("tab", { name: "2 has trouble" })).toHaveCount(1);
 });
 
-test("UX-32 a lifted bar keeps its colour at full strength", async ({ page }) => {
+test("UX-32 a lifted bar keeps its colour at full strength", { tag: "@f-chaser" }, async ({ page }) => {
   await page.goto("/#/looks.seq.bar");
   await expect(frame(page, "state:dragged").locator(".k-block")).toHaveCSS("opacity", "1");
 });
 
-test("UX-33 the explainer pad stops on a second press", async ({ page }) => {
+test("UX-33 the explainer pad stops on a second press", { tag: "@r-first60" }, async ({ page }) => {
   await page.goto("/#/how.pad");
   const pad = frame(page, "alone").locator(".k-pad");
   await pad.click();
@@ -1061,7 +1061,7 @@ const targets = [
   ["songs.section.remove-look", ".k-item .k-btn"],
 ] as const;
 for (const [id, selector] of targets) {
-  test(`UX-15 ${id}: every target is 44 px both ways`, async ({ page }) => {
+  test(`UX-15 ${id}: every target is 44 px both ways`, { tag: "@r-access" }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     const sizes = await frame(page, "alone").locator(selector).evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map((r) => Math.min(Math.round(r.width), Math.round(r.height))));
     expect(Math.min(...sizes)).toBeGreaterThanOrEqual(44);
@@ -1074,7 +1074,7 @@ const keys = [
   ["top.redo", "state:has a step", "ControlOrMeta+Shift+z", "Redo"],
 ] as const;
 for (const [id, key, keys_, command] of keys) {
-  test(`UX-20 ${keys_} in a frame of ${id} sends ${command}`, async ({ page }) => {
+  test(`UX-20 ${keys_} in a frame of ${id} sends ${command}`, { tag: "@f-undo" }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     await frame(page, key).locator(".c-stage").click({ position: { x: 4, y: 4 } });
     await page.keyboard.press(keys_);
@@ -1088,7 +1088,7 @@ const notTheirs = [
   ["top.undo", "alone", "ControlOrMeta+Shift+z"],
 ] as const;
 for (const [id, key, keys_] of notTheirs) {
-  test(`UX-20 ${keys_} in a frame of ${id} sends nothing`, async ({ page }) => {
+  test(`UX-20 ${keys_} in a frame of ${id} sends nothing`, { tag: "@f-undo" }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     await frame(page, key).locator(".c-stage").click({ position: { x: 4, y: 4 } });
     await page.keyboard.press(keys_);
@@ -1096,35 +1096,35 @@ for (const [id, key, keys_] of notTheirs) {
   });
 }
 
-test("UX-20 Redo with nothing to redo sends nothing", async ({ page }) => {
+test("UX-20 Redo with nothing to redo sends nothing", { tag: "@f-undo" }, async ({ page }) => {
   await page.goto("/#/top.redo");
   await frame(page, "alone").locator(".c-stage").click({ position: { x: 4, y: 4 } });
   await page.keyboard.press("ControlOrMeta+Shift+z");
   await expect(sent(page, "alone")).toHaveText("Nothing sent yet");
 });
 
-test("UX-20 a number key in a frame of the workspaces picks that workspace", async ({ page }) => {
+test("UX-20 a number key in a frame of the workspaces picks that workspace", { tag: "@r-access" }, async ({ page }) => {
   await page.goto("/#/top.workspaces");
   await frame(page, "alone").locator(".c-stage").click({ position: { x: 4, y: 4 } });
   await page.keyboard.press("2");
   await expect(frame(page, "alone").getByRole("tab", { name: "Songs" })).toHaveAttribute("aria-selected", "true");
 });
 
-test("UX-23 at 400 px a specimen of the kit is not squeezed", async ({ page }) => {
+test("UX-23 at 400 px a specimen of the kit is not squeezed", { tag: "@r-steady" }, async ({ page }) => {
   await page.setViewportSize({ width: 400, height: 900 });
   await page.goto("/#/kit/Block");
   const squeezed = await page.locator(".c-specimen .c-stage").evaluateAll((stages) => stages.filter((s) => s.scrollWidth > s.clientWidth + 1).length);
   expect(squeezed).toBe(0);
 });
 
-test("UX-30 the review export has a name", async ({ page }) => {
+test("UX-30 the review export has a name", { tag: "@r-catalog" }, async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("textbox", { name: "Review Markdown" })).toHaveCount(1);
 });
 
 // ---- #191: the catalog's leftovers, each row red before its fix
 
-test("#191 G1 a review taken back in one tab does not come back from a comment in another", async ({ context }) => {
+test("#191 G1 a review taken back in one tab does not come back from a comment in another", { tag: "@r-catalog" }, async ({ context }) => {
   let file = JSON.stringify({ "top.tap": { rating: 4, comment: "" } });
   await context.route("**/reviews.json", (route) => {
     if (route.request().method() === "PUT") file = withReview(file, route.request().postData() ?? "") ?? file;
@@ -1147,7 +1147,7 @@ test("#191 G1 a review taken back in one tab does not come back from a comment i
   await expect(a.locator("textarea[data-export]")).not.toHaveValue(/4 of 5/);
 });
 
-test("#191 G1 an answer of the file that comes late does not undo what another tab wrote since", async ({ context }) => {
+test("#191 G1 an answer of the file that comes late does not undo what another tab wrote since", { tag: "@r-catalog" }, async ({ context }) => {
   let file = JSON.stringify({ "top.tap": { rating: 4, comment: "" } });
   let late: (() => Promise<void>) | undefined;
   const a = await context.newPage();
@@ -1178,7 +1178,7 @@ test("#191 G1 an answer of the file that comes late does not undo what another t
 const TABS = CONTROLS.filter((c) => c.kit === "Picker.tabs").map((c) => c.id);
 
 for (const id of TABS) {
-  test(`#191 G2 at 1280 px every tab strip of ${id} shows all its tabs, in every frame`, async ({ page }) => {
+  test(`#191 G2 at 1280 px every tab strip of ${id} shows all its tabs, in every frame`, { tag: "@r-steady" }, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`/#/${id}`);
     await expect(page.locator(".c-frame").first()).toBeVisible();
@@ -1186,7 +1186,7 @@ for (const id of TABS) {
     expect(cut).toEqual([]);
   });
 
-  test(`#191 F-ring the focus ring of every tab of ${id} is drawn whole`, async ({ page }) => {
+  test(`#191 F-ring the focus ring of every tab of ${id} is drawn whole`, { tag: "@r-access" }, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`/#/${id}`);
     const tabs = frame(page, "alone").getByRole("tab");
@@ -1215,7 +1215,7 @@ for (const id of TABS) {
 }
 
 for (const width of [400, 1280]) {
-  test(`#191 F-row at ${width} px no control runs past its stage, on any page`, async ({ page }) => {
+  test(`#191 F-row at ${width} px no control runs past its stage, on any page`, { tag: "@r-steady" }, async ({ page }) => {
     test.setTimeout(180_000);
     await page.setViewportSize({ width, height: 900 });
     const over: string[] = [];
@@ -1229,7 +1229,7 @@ for (const width of [400, 1280]) {
   });
 }
 
-test("#191 N Escape in the review notes keeps Learn", async ({ page }) => {
+test("#191 N Escape in the review notes keeps Learn", { tag: "@r-catalog" }, async ({ page }) => {
   await page.goto("/#/top.learn");
   const learn = frame(page, "state:wait").getByRole("button");
   await expect(learn).toHaveAttribute("aria-pressed", "true");
@@ -1238,7 +1238,7 @@ test("#191 N Escape in the review notes keeps Learn", async ({ page }) => {
   await expect(learn).toHaveAttribute("aria-pressed", "true");
 });
 
-test("#191 N Escape in one frame ends Learn in that frame only", async ({ page }) => {
+test("#191 N Escape in one frame ends Learn in that frame only", { tag: "@f-midi" }, async ({ page }) => {
   await page.goto("/#/top.learn");
   const wait = frame(page, "state:wait").getByRole("button");
   const pick = frame(page, "state:pick").getByRole("button");
@@ -1250,7 +1250,7 @@ test("#191 N Escape in one frame ends Learn in that frame only", async ({ page }
   await expect(pick).toHaveAttribute("aria-pressed", "true");
 });
 
-test("#191 N a field left with its own value between spaces shows it without them", async ({ page }) => {
+test("#191 N a field left with its own value between spaces shows it without them", { tag: "@f-patch" }, async ({ page }) => {
   await page.goto("/#/patch.panel.size");
   const field = frame(page, "alone").getByRole("textbox");
   await field.fill(" 16 x 16 ");
@@ -1265,7 +1265,7 @@ const faderOf = (page: Page, says: string) => specimen(page, says).getByRole("sl
 /** Every scroll offset on the page: the window's and each scrolled box's. */
 const scrolled = (page: Page) => page.evaluate(() => [window.scrollY, ...[...document.querySelectorAll("*")].map((e) => e.scrollTop)].join(","));
 
-test("#435 a tap on the track changes nothing", async ({ page }) => {
+test("#435 a tap on the track changes nothing", { tag: "@f-vc-widgets" }, async ({ page }) => {
   await page.goto("/#/kit/Fader");
   const fader = faderOf(page, "at 62");
   const box = await fader.boundingBox();
@@ -1275,7 +1275,7 @@ test("#435 a tap on the track changes nothing", async ({ page }) => {
   await expect(fader).toBeFocused();
 });
 
-test("#435 a drag over half the travel from 20 ends at 70", async ({ page }) => {
+test("#435 a drag over half the travel from 20 ends at 70", { tag: "@f-vc-widgets" }, async ({ page }) => {
   await page.goto("/#/kit/Fader");
   const fader = faderOf(page, "at 0");
   await fader.focus();
@@ -1302,7 +1302,7 @@ const wheels = [
   ["a byte, 0 to 255", ["End"], 100, "254"],
 ] as const;
 for (const [says, keys, deltaY, after] of wheels) {
-  test(`#435 with the focus, one notch of ${deltaY} on "${says}" after ${keys.join(", ") || "nothing"} is one step, the page stays`, async ({ page }) => {
+  test(`#435 with the focus, one notch of ${deltaY} on "${says}" after ${keys.join(", ") || "nothing"} is one step, the page stays`, { tag: "@f-vc-widgets" }, async ({ page }) => {
     await page.goto("/#/kit/Fader");
     const fader = faderOf(page, says);
     await fader.focus();
@@ -1317,7 +1317,7 @@ for (const [says, keys, deltaY, after] of wheels) {
   });
 }
 
-test("#435 without the focus the wheel scrolls the page and the value stays", async ({ page }) => {
+test("#435 without the focus the wheel scrolls the page and the value stays", { tag: "@f-vc-widgets" }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 500 });
   await page.goto("/#/kit/Fader");
   const fader = faderOf(page, "at 62");
@@ -1331,7 +1331,7 @@ test("#435 without the focus the wheel scrolls the page and the value stays", as
 });
 
 for (const says of ["at 0", "at 100"]) {
-  test(`#435 the thumb stays inside the track ${says}`, async ({ page }) => {
+  test(`#435 the thumb stays inside the track ${says}`, { tag: "@f-vc-widgets" }, async ({ page }) => {
     await page.goto("/#/kit/Fader");
     const fader = faderOf(page, says);
     const track = await fader.boundingBox();
@@ -1349,7 +1349,7 @@ const heldFaders = [
   ["kit/Fader", (page: Page) => faderOf(page, "held by hand")],
   ["dmx.channel.fader", (page: Page) => frame(page, "state:held by hand").getByRole("slider")],
 ] as const;
-for (const [id, held] of heldFaders) test(`#435 a fader held by hand has a pink thumb: ${id}`, async ({ page }) => {
+for (const [id, held] of heldFaders) test(`#435 a fader held by hand has a pink thumb: ${id}`, { tag: "@f-monitor" }, async ({ page }) => {
   await page.goto(`/#/${id}`);
   const colours = await held(page).locator(".k-fader-thumb").evaluate((thumb) => {
     const probe = document.body.appendChild(document.createElement("i"));
@@ -1363,7 +1363,7 @@ for (const [id, held] of heldFaders) test(`#435 a fader held by hand has a pink 
 
 test.describe("#435 touch", () => {
   test.use({ hasTouch: true });
-  test("a touch drag moves the fader by the distance and the page does not scroll", async ({ page }) => {
+  test("a touch drag moves the fader by the distance and the page does not scroll", { tag: "@f-vc-widgets" }, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 500 });
     await page.goto("/#/kit/Fader");
     // From 62, a finger near the top that moves down a quarter of the travel: 37. A jump to the finger would read about 65.
@@ -1392,7 +1392,7 @@ const offSteps = [
   ["patch.details.address", "no-engine", "Engine not connected", ""],
 ] as const;
 for (const [id, where, why, line] of offSteps) {
-  test(`#429 a stepper that is off keeps its row and says why once: ${id} ${where}`, async ({ page }) => {
+  test(`#429 a stepper that is off keeps its row and says why once: ${id} ${where}`, { tag: "@r-why" }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     const steps = (id.startsWith("kit/") ? specimen(page, where) : frame(page, where)).locator(".k-steps");
     const tops = await steps.locator(".k-steps-row > *").evaluateAll((parts) => parts.map((p) => p.getBoundingClientRect().top));
@@ -1409,7 +1409,7 @@ const offOptions = [
   ["segments", "double", "double: Only with a tempo"],
 ] as const;
 for (const [kind, name, line] of offOptions) {
-  test(`#429 ${kind} with one option off say why once, under the group`, async ({ page }) => {
+  test(`#429 ${kind} with one option off say why once, under the group`, { tag: "@r-why" }, async ({ page }) => {
     await page.goto("/#/kit/Picker");
     const wrap = specimen(page, `${kind}, one option off`).locator(".k-pick-wrap");
     await expect(wrap.locator(".k-reason:visible")).toHaveText([line]);
@@ -1430,13 +1430,13 @@ const lampRings = [
   ["kit/Button", "lamp, quiet: ready", "solid"],
 ] as const;
 for (const [id, says, ring] of lampRings) {
-  test(`#430 the lamp of ${id} "${says}" has a ${ring} ring`, async ({ page }) => {
+  test(`#430 the lamp of ${id} "${says}" has a ${ring} ring`, { tag: "@r-visible" }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     await expect(specimen(page, says).locator(".k-lamp")).toHaveCSS("border-top-style", ring);
   });
 }
 
-test("#430 an off lamp and a ready lamp differ inside their 12 px box", async ({ page }) => {
+test("#430 an off lamp and a ready lamp differ inside their 12 px box", { tag: "@r-visible" }, async ({ page }) => {
   await page.goto("/#/kit/Status");
   const off = await specimen(page, "plain, dashed").locator(".k-lamp").screenshot();
   const ready = await specimen(page, "plain, outline").locator(".k-lamp").screenshot();
@@ -1444,7 +1444,7 @@ test("#430 an off lamp and a ready lamp differ inside their 12 px box", async ({
 });
 
 for (const id of ["kit/Fader", "console.fader", "dmx.channel.fader"]) {
-  test(`#430 every fader on ${id} says it is vertical`, async ({ page }) => {
+  test(`#430 every fader on ${id} says it is vertical`, { tag: "@r-access" }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     await expect(page.getByRole("slider").first()).toBeVisible();
     const flat = await page.getByRole("slider").evaluateAll((sliders) => sliders.filter((s) => s.getAttribute("aria-orientation") !== "vertical").length);
@@ -1459,7 +1459,7 @@ const pressedToggles = [
   ["toggle, on", "true"],
 ] as const;
 for (const [says, pressed] of pressedToggles) {
-  test(`#430 a ${says} has aria-pressed ${pressed}`, async ({ page }) => {
+  test(`#430 a ${says} has aria-pressed ${pressed}`, { tag: "@r-access" }, async ({ page }) => {
     await page.goto("/#/kit/Button");
     await expect(specimen(page, says).getByRole("button")).toHaveAttribute("aria-pressed", pressed);
   });
@@ -1475,7 +1475,7 @@ const learnKeys = [
   ["top.tap", "button", " "],
 ] as const;
 for (const [id, role, key] of learnKeys) {
-  test(`#430 in Learn ${key === " " ? "Space" : key} on ${id} picks it once`, async ({ page }) => {
+  test(`#430 in Learn ${key === " " ? "Space" : key} on ${id} picks it once`, { tag: "@f-midi" }, async ({ page }) => {
     await page.goto(`/#/${id}`);
     await expect(frame(page, "learn").locator(".c-stage.is-learn")).toHaveCount(1);
     await frame(page, "learn").getByRole(role).first().focus();
@@ -1485,7 +1485,7 @@ for (const [id, role, key] of learnKeys) {
   });
 }
 
-test("#430 every universe tab is at least 44 px wide", async ({ page }) => {
+test("#430 every universe tab is at least 44 px wide", { tag: "@r-access" }, async ({ page }) => {
   await page.goto("/#/dmx.universe");
   const widths = await frame(page, "alone").getByRole("tab").evaluateAll((tabs) => tabs.map((t) => t.getBoundingClientRect().width));
   expect(widths.length).toBeGreaterThan(1);
@@ -1494,7 +1494,7 @@ test("#430 every universe tab is at least 44 px wide", async ({ page }) => {
 
 // ---- #431: catalog pages
 
-test("#431 at 1280 px the rating says 4 of 5 on one line", async ({ page }) => {
+test("#431 at 1280 px the rating says 4 of 5 on one line", { tag: "@r-catalog" }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/#/top.tap");
   await page.getByRole("button", { name: "4 of 5" }).click();
@@ -1503,7 +1503,7 @@ test("#431 at 1280 px the rating says 4 of 5 on one line", async ({ page }) => {
   expect((await says.boundingBox())?.height).toBeLessThanOrEqual(24);
 });
 
-test("#431 a refusal reads in the danger colour", async ({ page }) => {
+test("#431 a refusal reads in the danger colour", { tag: "@r-catalog" }, async ({ page }) => {
   await page.goto("/#/looks.library.look");
   await dragDown(page, "no-engine", 60);
   const refused = sent(page, "no-engine").locator(".c-refused");
@@ -1518,7 +1518,7 @@ test("#431 a refusal reads in the danger colour", async ({ page }) => {
   await expect(refused).toHaveCSS("color", danger);
 });
 
-test("#431 the trouble chip has a red lamp in every state", async ({ page }) => {
+test("#431 the trouble chip has a red lamp in every state", { tag: "@r-visible" }, async ({ page }) => {
   await page.goto("/#/top.trouble");
   for (const state of CONTROLS.find((c) => c.id === "top.trouble")?.states ?? []) await expect(frame(page, `state:${state}`).locator('.c-stage :is(.k-lamp[data-colour="danger"], .k-status[data-colour="danger"] .k-lamp)'), state).toHaveCount(1);
 });
@@ -1532,7 +1532,7 @@ const djLamps = [
   ["off", "mute", "dashed", ""],
 ] as const;
 for (const [state, colour, fill, word] of djLamps) {
-  test(`#431 the DJ link lamp when ${state}: ${colour}, ${fill}`, async ({ page }) => {
+  test(`#431 the DJ link lamp when ${state}: ${colour}, ${fill}`, { tag: "@f-vdj" }, async ({ page }) => {
     await page.goto("/#/top.indicator.dj");
     const button = frame(page, `state:${state}`).getByRole("button");
     await expect(button.locator(".k-lamp")).toHaveAttribute("data-colour", colour);
@@ -1541,12 +1541,12 @@ for (const [state, colour, fill, word] of djLamps) {
   });
 }
 
-test("#431 the Picker page speaks of Latest and Highest", async ({ page }) => {
+test("#431 the Picker page speaks of Latest and Highest", { tag: "@r-words" }, async ({ page }) => {
   await page.goto("/#/kit/Picker");
   await expect(specimen(page, "segments, small").getByRole("radio")).toHaveText(["Latest", "Highest"]);
 });
 
-test("#431 an action button can carry a solid lamp in its colour", async ({ page }) => {
+test("#431 an action button can carry a solid lamp in its colour", { tag: "@r-catalog" }, async ({ page }) => {
   await page.goto("/#/kit/Button");
   const lamp = specimen(page, "action, with a lamp").locator(".k-lamp");
   await expect(lamp).toHaveAttribute("data-colour", "danger");
@@ -1561,7 +1561,7 @@ const families = [
   ["Big Shoulders Display", '800 16px "Big Shoulders Display"'],
 ] as const;
 for (const [family, font] of families) {
-  test(`#377 ${family} is loaded from the catalog's own files`, async ({ page, baseURL }) => {
+  test(`#377 ${family} is loaded from the catalog's own files`, { tag: "@r-offline" }, async ({ page, baseURL }) => {
     const elsewhere = offOrigin(page, baseURL);
     await page.goto("/#/top.tap");
     const loaded = await page.evaluate(
@@ -1633,7 +1633,7 @@ const offSpecimens = [
 // The pointer goes first: a key can scroll the page under it.
 const ways = ["drag", "wheel", "click", "Enter", "Space", "ArrowUp", "ArrowRight", "Home", "Delete", "x"] as const;
 for (const [part, says, why] of offSpecimens) {
-  test(`#432 ${part} "${says}" keeps its Tab stop, says it is off and why, and does nothing`, async ({ page }) => {
+  test(`#432 ${part} "${says}" keeps its Tab stop, says it is off and why, and does nothing`, { tag: "@r-why" }, async ({ page }) => {
     await page.goto(`/#/kit/${part}`);
     const stage = specimen(page, says).locator(".c-stage");
     await expect(stage.locator("[disabled]")).toHaveCount(0);
@@ -1665,7 +1665,7 @@ for (const [part, says, why] of offSpecimens) {
   });
 }
 
-test("#432 the list picker is a combobox that names its open list", async ({ page }) => {
+test("#432 the list picker is a combobox that names its open list", { tag: "@r-access" }, async ({ page }) => {
   await page.goto("/#/console.autopilot.style");
   const box = frame(page, "alone").getByRole("combobox", { name: /Autopilot style/ });
   await expect(box).toHaveAttribute("aria-expanded", "false");
@@ -1689,7 +1689,7 @@ test("#432 the list picker is a combobox that names its open list", async ({ pag
   await expect(sent(page, "alone")).toHaveText("Nothing sent yet");
 });
 
-test("#432 tabs whose picked one is off: Tab lands on the first open one, the arrows go on from there", async ({ page }) => {
+test("#432 tabs whose picked one is off: Tab lands on the first open one, the arrows go on from there", { tag: "@r-access" }, async ({ page }) => {
   await page.goto("/#/kit/Picker");
   const stage = specimen(page, "tabs, the picked one off").locator(".c-stage");
   await expect(stage.locator('[role="tab"][tabindex="0"]')).toHaveCount(1);
@@ -1703,7 +1703,7 @@ test("#432 tabs whose picked one is off: Tab lands on the first open one, the ar
   await expect(page.locator(":focus"), "the off one is passed over").toHaveAccessibleName("Songs");
 });
 
-test("#432 an arrow goes on from the focused option, not from the picked one", async ({ page }) => {
+test("#432 an arrow goes on from the focused option, not from the picked one", { tag: "@r-access" }, async ({ page }) => {
   await page.goto("/#/kit/Picker");
   const stage = specimen(page, "tabs, one option off").locator(".c-stage");
   await stage.getByRole("tab", { name: "In/Out" }).focus();
@@ -1712,7 +1712,7 @@ test("#432 an arrow goes on from the focused option, not from the picked one", a
   await expect(stage.getByRole("tab", { name: "Console" })).toHaveAttribute("aria-selected", "true");
 });
 
-test("#432 tabs that are off keep one stop on the picked one, say why and pick nothing", async ({ page }) => {
+test("#432 tabs that are off keep one stop on the picked one, say why and pick nothing", { tag: "@r-why" }, async ({ page }) => {
   await page.goto("/#/kit/Picker");
   const stage = specimen(page, "tabs, off").locator(".c-stage");
   await expect(stage.locator('[role="tab"][tabindex="0"]')).toHaveCount(1);
@@ -1723,7 +1723,7 @@ test("#432 tabs that are off keep one stop on the picked one, say why and pick n
   await expect(stage.getByRole("tab", { name: "Console" })).toHaveAttribute("aria-selected", "true");
 });
 
-test("#432 the action after off tabs keeps its Tab stop, says why and does nothing", async ({ page }) => {
+test("#432 the action after off tabs keeps its Tab stop, says why and does nothing", { tag: "@r-why" }, async ({ page }) => {
   await page.goto("/#/kit/Picker");
   const stage = specimen(page, "tabs, off").locator(".c-stage");
   const add = stage.getByRole("button", { name: "Add page" });
@@ -1735,7 +1735,7 @@ test("#432 the action after off tabs keeps its Tab stop, says why and does nothi
   expect(await stage.innerHTML()).toBe(before);
 });
 
-test("#432 an off option of a choice that plays picks nothing on the way down", async ({ page }) => {
+test("#432 an off option of a choice that plays picks nothing on the way down", { tag: "@r-why" }, async ({ page }) => {
   await page.goto("/#/kit/Picker");
   const stage = specimen(page, "segments that play, one option off").locator(".c-stage");
   const double = stage.getByRole("radio", { name: "double" });
@@ -1750,7 +1750,7 @@ test("#432 an off option of a choice that plays picks nothing on the way down", 
 });
 
 for (const says of ["cards, one option off", "one option off"]) {
-  test(`#432 Picker "${says}": the off option is described by its own line, its name does not hold it`, async ({ page }) => {
+  test(`#432 Picker "${says}": the off option is described by its own line, its name does not hold it`, { tag: "@r-why" }, async ({ page }) => {
     await page.goto("/#/kit/Picker");
     const option = specimen(page, says).locator('.k-pick-opt[aria-disabled="true"]');
     const why = (await option.locator(".k-reason").textContent()) ?? "";
@@ -1761,7 +1761,7 @@ for (const says of ["cards, one option off", "one option off"]) {
 }
 
 // The Show file form is not in the kit: its raw disabled elements wear kit classes.
-test("#432 a raw disabled element with a kit class looks as off as an aria-disabled one", async ({ page }) => {
+test("#432 a raw disabled element with a kit class looks as off as an aria-disabled one", { tag: "@r-why" }, async ({ page }) => {
   await page.goto("/#/kit/Button");
   const looks = await page.evaluate((tags) => {
     const look = (html: string) => {
@@ -1778,7 +1778,7 @@ test("#432 a raw disabled element with a kit class looks as off as an aria-disab
   for (const [raw, off] of looks) expect(raw).toBe(off);
 });
 
-test("#432 an off search field shows no clear cross, and keeps its value", async ({ page }) => {
+test("#432 an off search field shows no clear cross, and keeps its value", { tag: "@r-why" }, async ({ page }) => {
   await page.goto("/#/kit/Field");
   const input = specimen(page, "search, off").locator("input");
   const box = await input.boundingBox();
@@ -1795,7 +1795,7 @@ test("#432 an off search field shows no clear cross, and keeps its value", async
   await expect(input).toHaveValue("Wash");
 });
 
-test("#432 Enter in an off text field submits no form around it", async ({ page }) => {
+test("#432 Enter in an off text field submits no form around it", { tag: "@r-why" }, async ({ page }) => {
   await page.goto("/#/kit/Field");
   const input = specimen(page, "text, off").locator("input");
   await input.evaluate((i) => {
@@ -1827,7 +1827,7 @@ const placesIn = (page: Page): Promise<Record<string, { x: number; w: number }>>
     Object.fromEntries(all.map((el) => [el.getAttribute("data-control") ?? "", { x: Math.round(el.getBoundingClientRect().left), w: Math.round(el.getBoundingClientRect().width) }])),
   );
 
-test("#433 the Top bar page: each control is as wide in every situation, Row 2 fits, Row 1 shows its width, every description finds its line", async ({ page }) => {
+test("#433 the Top bar page: each control is as wide in every situation, Row 2 fits, Row 1 shows its width, every description finds its line", { tag: "@r-steady" }, async ({ page }) => {
   await page.goto("/#/top-bar");
   await seeTheBarIn(page, "LIVE off");
   const usual = await placesIn(page);
@@ -1853,7 +1853,7 @@ test("#433 the Top bar page: each control is as wide in every situation, Row 2 f
   }
 });
 
-test("#433 without the engine the bar says it once, in the banner. Every off control points there, Blackout and the lamps stay where they are", async ({ page }) => {
+test("#433 without the engine the bar says it once, in the banner. Every off control points there, Blackout and the lamps stay where they are", { tag: ["@r-why", "@r-steady"] }, async ({ page }) => {
   await page.goto("/#/top-bar");
   await seeTheBarIn(page, "LIVE off");
   const usual = await placesIn(page);
@@ -1875,7 +1875,7 @@ const troubles = [
   ["An output lost", "Output lost"],
 ] as const;
 for (const [name, says] of troubles) {
-  test(`#433 the trouble chip in "${name}" ${says ? `says "${says}"` : "is not there"}`, async ({ page }) => {
+  test(`#433 the trouble chip in "${name}" ${says ? `says "${says}"` : "is not there"}`, { tag: "@r-visible" }, async ({ page }) => {
     await page.goto("/#/top-bar");
     await seeTheBarIn(page, name);
     const chip = bar(page).locator('.c-bar-end [data-control="top.trouble"]');
@@ -1884,7 +1884,7 @@ for (const [name, says] of troubles) {
   });
 }
 
-test("#433 the Learn bar says the step, the Learn button keeps its width", async ({ page }) => {
+test("#433 the Learn bar says the step, the Learn button keeps its width", { tag: ["@f-midi", "@r-steady"] }, async ({ page }) => {
   await page.goto("/#/top-bar");
   await seeTheBarIn(page, "LIVE off");
   const learnBar = bar(page).locator(".c-bar-learn");
@@ -1921,7 +1921,7 @@ const learnPicks: [readonly (keyof typeof press)[], string][] = [
   [["Learn", "Blackout"], ""],
 ];
 for (const [presses, says] of learnPicks) {
-  test(`#433 in Learn mode, after a press on ${presses.join(", then ")}, the Learn bar ${says ? `says "${says}"` : "is not there"}`, async ({ page }) => {
+  test(`#433 in Learn mode, after a press on ${presses.join(", then ")}, the Learn bar ${says ? `says "${says}"` : "is not there"}`, { tag: "@f-midi" }, async ({ page }) => {
     await page.goto("/#/top-bar");
     await seeTheBarIn(page, "Learn mode");
     const learnBar = bar(page).locator(".c-bar-learn");
@@ -1933,7 +1933,7 @@ for (const [presses, says] of learnPicks) {
   });
 }
 
-test("#433 top.tempo.source from the feed: the box of the button under the words is not seen, holds the words, and is no button", async ({ page }) => {
+test("#433 top.tempo.source from the feed: the box of the button under the words is not seen, holds the words, and is no button", { tag: "@f-tempo" }, async ({ page }) => {
   await page.goto("/#/top.tempo.source");
   const stage = frame(page, "state:from the feed").locator(".c-stage");
   await expect(stage).toContainText("from VirtualDJ");
@@ -1943,7 +1943,7 @@ test("#433 top.tempo.source from the feed: the box of the button under the words
   expect((words?.y ?? -1) >= (box?.y ?? 0) && (words?.y ?? 0) + (words?.height ?? Infinity) <= (box?.y ?? 0) + (box?.height ?? 0), "the words are on the box").toBe(true);
 });
 
-test("#433 in Row 1 each control is as wide as alone on its own page: the page does not shrink or clip it", async ({ page }) => {
+test("#433 in Row 1 each control is as wide as alone on its own page: the page does not shrink or clip it", { tag: "@r-steady" }, async ({ page }) => {
   await page.goto("/#/top-bar");
   await seeTheBarIn(page, "LIVE off");
   const onBar = await placesIn(page);
@@ -1963,7 +1963,7 @@ const windows = [
   [1400, true],
 ] as const;
 for (const [width, index] of windows) {
-  test(`#433 in a window of ${width} px the bar is whole on screen, the index is ${index ? "there" : "folded"}, the banner ends Row 2, the lamps are on screen`, async ({ page }) => {
+  test(`#433 in a window of ${width} px the bar is whole on screen, the index is ${index ? "there" : "folded"}, the banner ends Row 2, the lamps are on screen`, { tag: "@r-visible" }, async ({ page }) => {
     await page.setViewportSize({ width, height: 768 });
     await page.goto("/#/top-bar");
     await seeTheBarIn(page, "Engine not connected");
@@ -1981,7 +1981,7 @@ for (const [width, index] of windows) {
   });
 }
 
-test("#433 with the index folded, the crumb of the Top bar page goes back to the index", async ({ page }) => {
+test("#433 with the index folded, the crumb of the Top bar page goes back to the index", { tag: "@r-catalog" }, async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.goto("/#/top-bar");
   await page.locator("[data-top-bar-page] .c-crumb").getByRole("link", { name: "Every screen" }).click();
