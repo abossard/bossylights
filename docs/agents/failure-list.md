@@ -26,7 +26,7 @@ The worker gives this file to its `checker`; the planner owns it. For each row t
 
 ## What blocks
 
-A finding with evidence (a command and its failing output, or a planted break no test caught) gives `LAND AFTER FIXES` or `REJECT`. A finding without evidence goes to a "Follow-up" list and never blocks; the worker files it as one issue.
+A finding with evidence (a command and its failing output, or a planted break no test caught) gives `MERGE AFTER CHANGES` or `DO NOT MERGE`. A finding without evidence goes to a "Follow-up" list and never blocks; the worker files it as one issue.
 
 ## So that rounds end
 

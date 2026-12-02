@@ -2,7 +2,7 @@
 
 A crew in tuios session `bossy-crew`. The lead runs the queue (issue #147, [lead.md](lead.md)), each worker builds and lands one ticket, the planner gates each road step and calls the landing order. A brief may set up its pane differently (lane builders, a verifier pane): the brief wins for that pane.
 
-`crew/` = `.claude/decisions/crew/` in the main checkout: not in git, shared by all panes. Briefs, `plans/`, `reports/`, `STATUS-*.md`; old files in `archive/`.
+`crew/` = `.claude/decisions/crew/` in the main checkout: not in git, shared by all panes. Briefs, `reports/`, `STATUS-*.md` (a plan is `plans/<N>.md` in the repo: `ticket-plan`); old files in `archive/`.
 
 | Role | Pane | Never |
 |---|---|---|

@@ -36,7 +36,7 @@ The plan is `plans/<N>.md` in your worktree, committed. Tables, in this order. P
 
 ## Send
 
-One route: commit, push, and mail the sha to the planner, the verifier beside it: `tuios send-agent-message -s bossy-crew -w planner --from "$TUIOS_PANE_ID" '<you> plan #<N> at <sha>: plans/<N>.md'`. Real-time core: wait for the planner. Else one Opus explain-back of the plan.
+One route: commit, push, and mail the sha to the planner: `tuios send-agent-message -s bossy-crew -w planner --from "$TUIOS_PANE_ID" '<you> plan #<N> at <sha>: plans/<N>.md'`. Your brief names a verifier: the same line to it. Real-time core: wait for the planner. Else one Opus explain-back of the plan.
 
 ## When you check a plan
 

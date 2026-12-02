@@ -12,7 +12,7 @@ description: Use when you begin a Bossylights ticket - you got an issue number, 
 3. **Read.** The issue (`gh issue view <N> --comments`), its parent spec, your brief, `docs/coding.md`, the docs that the brief names. Nothing else. Check each `file:line` that the issue cites against the code: write what no longer holds into your plan.
 4. **Lane.** Read the row of `#<N>` in `research/planning/lanes.md`: its files, what must merge first. A ticket in "Lands after" is still open: mail the lead, take the next ticket.
 5. **Design.** `research/planning/<N>-design.md` exists: it is the floor of your plan.
-6. **Worktree.** From the main checkout: `git fetch origin && git worktree add -b wip/<N> ../wip-<N> origin/main`, then `npm ci` in `../wip-<N>`. Push the branch, never `main`. Never write in the main checkout.
+6. **Worktree.** From the main checkout: `git fetch origin && git worktree add -b wip/<N> ../wip-<N> origin/main`, then `npm ci` in `../wip-<N>`. Never write in the main checkout.
 7. **Old work.** `gh pr list --state open --search "<N>"`: an older attempt can hold useful code. Read it, never push to its branch.
 
 `scripts/agents/board-watch` keeps cards, issues and `board:<stage>` labels in step. No card, no work.
