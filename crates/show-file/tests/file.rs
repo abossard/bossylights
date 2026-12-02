@@ -3,7 +3,8 @@
 
 use engine_core::{
     Brightness, ChannelNumbers, Color, Light, Lights, Member, Members, MixRules, OtherEnd,
-    PatchCommand, Pixels, Position, Refusal, Rgb, Saved, Target, Text, Universes, Unopened, Wheel,
+    PatchCommand, Pixels, Position, Refusal, Rgb, SavedLook, Target, Text, Universes, Unopened,
+    Wheel,
 };
 use fixture_library::{Fixture, parse};
 use looks::Looks;
@@ -275,9 +276,9 @@ fn a_saved_mode_is_checked_as_a_read_one() {
 }
 
 #[test]
-fn named_beams_keep_their_targets_when_moved_or_reopened_beside_an_older_fixture() {
-    // The 12-channel mode patched as one light in older shows. The PAR immediately
-    // after it and any group naming that PAR must keep the number saved in the file.
+fn named_beams_keep_their_targets_when_moved_or_reopened() {
+    // The 12-channel mode has three beams. The PAR after it and a group naming that PAR
+    // keep the number saved in the file.
     let (mut show, key) = hero_and_par();
     let targets = |patch: &Patch| {
         patch
@@ -286,40 +287,36 @@ fn named_beams_keep_their_targets_when_moved_or_reopened_beside_an_older_fixture
             .map(|f| (f.first, f.lights))
             .collect::<Vec<_>>()
     };
-    for (has_beams, par_number, par_index) in [(true, 4, 3), (false, 2, 1)] {
-        if !has_beams {
-            // The old mode had the same channels and no saved beam sections.
-            assert!(
-                show["modes"][&key]["mode"]
-                    .as_object_mut()
-                    .unwrap()
-                    .remove("beams")
-                    .is_some()
-            );
-            show["patch"][1]["first"] = serde_json::json!(par_number);
-        }
-        show["groups"] =
-            serde_json::json!([{"name": "other", "members": [{"Light": {"light": par_number}}]}]);
-        let saved = read(&show.to_string(), &empty()).unwrap();
-        let expected = [(1, par_number - 1), (par_number, 1)];
-        assert_eq!(targets(&saved), expected);
-        assert_eq!(saved.ordered_group(text("other")).unwrap(), [par_index]);
-        let moved = saved
-            .update(
-                PatchCommand::Move {
-                    fixture: 1,
-                    at: at(2, 30),
-                },
-                &[],
-            )
-            .unwrap()
-            .0
-            .unwrap();
-        let again = read(&write(&moved).unwrap(), &empty()).unwrap();
-        assert_eq!(targets(&again), expected);
-        assert_eq!(again.fixtures()[0].universe, 2);
-        assert_eq!(again.ordered_group(text("other")).unwrap(), [par_index]);
-    }
+    show["groups"] = serde_json::json!([{"name": "other", "members": [{"Light": {"light": 4}}]}]);
+    let saved = read(&show.to_string(), &empty()).unwrap();
+    let expected = [(1, 3), (4, 1)];
+    assert_eq!(targets(&saved), expected);
+    assert_eq!(saved.ordered_group(text("other")).unwrap(), [3]);
+    let moved = saved
+        .update(
+            PatchCommand::Move {
+                fixture: 1,
+                at: at(2, 30),
+            },
+            &[],
+        )
+        .unwrap()
+        .0
+        .unwrap();
+    let again = read(&write(&moved).unwrap(), &empty()).unwrap();
+    assert_eq!(targets(&again), expected);
+    assert_eq!(again.fixtures()[0].universe, 2);
+    assert_eq!(again.ordered_group(text("other")).unwrap(), [3]);
+    // A mode with beam sections and no saved beams is broken: no fallback to one light.
+    let beams = show["modes"][&key]["mode"]
+        .as_object_mut()
+        .unwrap()
+        .remove("beams");
+    assert!(beams.is_some());
+    assert!(matches!(
+        read(&show.to_string(), &empty()),
+        Err(Unopened::Broken { .. })
+    ));
 }
 
 #[test]
@@ -816,11 +813,11 @@ fn read(text: &str, empty: &Patch) -> Result<Patch, Unopened> {
     show_file::read(text, empty).map(|(patch, _)| patch)
 }
 
-fn saved(look: u16, target: Target, values: Light) -> Saved {
-    Saved {
+fn saved(look: u16, target: Target, values: Light) -> SavedLook {
+    SavedLook {
         look,
         name: text("red"),
-        step: engine_core::Step { target, values },
+        definition: engine_core::Definition::Step(engine_core::Step { target, values }.into()),
     }
 }
 
@@ -924,28 +921,31 @@ fn a_file_one_byte_over_the_most_is_not_read() {
 #[test]
 fn the_longest_look_fits_its_room() {
     let escaped = "\u{1}".repeat(Text::MOST);
-    let longest = Saved {
+    let longest = SavedLook {
         look: u16::MAX,
         name: text(&escaped),
-        step: engine_core::Step {
-            target: Target::Group {
-                group: text(&escaped),
-            },
-            values: Light {
-                intensity: Some(u16::MAX),
-                colour: Some(Rgb {
-                    red: u16::MAX,
-                    green: u16::MAX,
-                    blue: u16::MAX,
-                }),
-                position: Some(Position {
-                    pan: u16::MAX,
-                    tilt: u16::MAX,
-                }),
-                zoom: Some(u16::MAX),
-                gobos: [Some(u8::MAX); Wheel::COUNT],
-            },
-        },
+        definition: engine_core::Definition::Step(
+            engine_core::Step {
+                target: Target::Group {
+                    group: text(&escaped),
+                },
+                values: Light {
+                    intensity: Some(u16::MAX),
+                    colour: Some(Rgb {
+                        red: u16::MAX,
+                        green: u16::MAX,
+                        blue: u16::MAX,
+                    }),
+                    position: Some(Position {
+                        pan: u16::MAX,
+                        tilt: u16::MAX,
+                    }),
+                    zoom: Some(u16::MAX),
+                    gobos: [Some(u8::MAX); Wheel::COUNT],
+                },
+            }
+            .into(),
+        ),
     };
     let line = serde_json::to_string(&longest).unwrap();
     assert!(line.len() <= show_file::LOOK_MOST, "{}", line.len());

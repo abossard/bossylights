@@ -240,12 +240,12 @@ impl Looks {
 mod tests {
     use super::*;
     use core::num::NonZeroU16;
+    use engine_core::Step;
     use engine_core::{
         ChannelNumbers, Color, Definition, Light, Lights, PatchCommand, Pixels, SavedLook,
         Sequence, SequenceItem, Target, Text, Universes, Use,
     };
     use engine_core::{Percent, Width};
-    use engine_core::{Saved, Step};
     use rig::Whole;
 
     pub(super) fn patch() -> Patch {
@@ -307,15 +307,22 @@ mod tests {
             .collect()
     }
 
-    pub(super) fn leaf(look: u16) -> Saved {
-        Saved {
+    /// The step of a leaf look: fixture 1 dark.
+    pub(super) const REST: Step = Step {
+        target: Target::Fixture { fixture: 1 },
+        values: Light::DARK,
+    };
+
+    pub(super) fn step_look(look: u16, step: Step) -> SavedLook {
+        SavedLook {
             look,
             name: Text::new("rest").unwrap(),
-            step: Step {
-                target: Target::Fixture { fixture: 1 },
-                values: Light::DARK,
-            },
+            definition: Definition::Step(step.into()),
         }
+    }
+
+    pub(super) fn leaf(look: u16) -> SavedLook {
+        step_look(look, REST)
     }
 
     pub(super) fn item(look: u16) -> SequenceItem {
@@ -353,7 +360,7 @@ mod tests {
                 sequence(1, &[item(2)]),
                 Refusal::WrongLookKind,
             ),
-            ("sequence to step", leaf(2).into(), Refusal::WrongLookKind),
+            ("sequence to step", leaf(2), Refusal::WrongLookKind),
             ("absent child", sequence(2, &[item(9)]), Refusal::NoSuchLook),
             (
                 "reverse expansion past limit",
@@ -399,13 +406,13 @@ mod tests {
                 (2, 22, Target::Group { group }),
                 (3, 11, Target::Fixture { fixture: 1 }),
             ] {
-                let mut saved = leaf(id);
-                saved.step.target = target;
-                saved.step.values.colour = Some(Rgb {
+                let mut step = REST;
+                step.target = target;
+                step.values.colour = Some(Rgb {
                     red: value,
                     ..Rgb::BLACK
                 });
-                looks = looks.put(saved, &patch).unwrap();
+                looks = looks.put(step_look(id, step), &patch).unwrap();
             }
             let delayed = SequenceItem {
                 usage: spread,
@@ -454,8 +461,8 @@ mod tests {
         let patch = patch();
         // the strip's three lights take the same words: one run, a word per colour field
         let step_bytes = size_of::<(engine_core::LightRun, u32)>() + 3 * size_of::<Option<u16>>();
-        let step = |room| Plan::step(1, leaf(1).step, &patch, room);
-        let saved: BTreeMap<u16, Arc<SavedLook>> = [leaf(1).into(), sequence(2, &[item(1)])]
+        let step = |room| Plan::step(1, REST, &patch, room);
+        let saved: BTreeMap<u16, Arc<SavedLook>> = [leaf(1), sequence(2, &[item(1)])]
             .into_iter()
             .map(|saved: SavedLook| (saved.look, Arc::new(saved)))
             .collect();

@@ -347,13 +347,6 @@ async fn a_file_the_engine_cannot_open_is_left_alone_and_the_picture_says_why() 
             json!({"Older": {"version": 5}}),
         ),
         (
-            // a version 7 file still names the Manual end setting (#416): never read
-            "version_7_with_manual_end",
-            r#"{"version":7,"patch":[],"groups":[],"looks":[],"rules":{"brightness":"Latest","manual_end":"UntilRelease","other_end":"Reveal"},"modes":{}}"#
-                .to_string(),
-            json!({"Older": {"version": 7}}),
-        ),
-        (
             "broken",
             "not a show file".to_string(),
             json!({"Broken": {"line": 1, "column": 2}}),
@@ -772,12 +765,12 @@ fn patch_and_sequence_edits_share_the_bytes_above_the_step_reserve() {
     };
     let saved: SavedLook = serde_json::from_value(sequence("loop")).unwrap();
     let excess = serde_json::to_string(&saved).unwrap().len() - 2048;
-    let legacy_limit = show_file::MOST_BYTES - LOOKS * (2048 + 6) - 128;
+    let above_reserve = show_file::MOST_BYTES - LOOKS * (2048 + 6) - 128;
     let padded = short.replacen(
         r#""name": "Red"#,
         &format!(
             r#""name": "Red{}"#,
-            "x".repeat(legacy_limit - excess - short.len())
+            "x".repeat(above_reserve - excess - short.len())
         ),
         1,
     );
