@@ -2,6 +2,10 @@
 //! 1:37. The dimmer is the fixture's own light (light 1), each head a light after it. The
 //! fixture full and head 1 red send 255 255 0 at 37 to 39 on the DDP socket. A PAR on
 //! the fixture's channels is refused, `Overlaps`.
+//!
+//! One dimming for each light path (#395): Eurolite LED IP PIX Strobe Frost, "19 Channel",
+//! has a master dimmer and cells without one. The fixture red at 50% sends the master
+//! dimmer 128 and red 255, not 128: 50% light, not 25%.
 
 use crate::wire_common as common;
 
@@ -35,7 +39,7 @@ const SHARED: &str = r#"<?xml version="1.0"?>
  </Mode>
 </FixtureDefinition>"#;
 
-/// A folder of the shared mode and the Generic RGB PAR.
+/// A folder of the shared mode, the Generic RGB PAR and the Frost bar.
 fn folder() -> PathBuf {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("shared-{}", process::id()));
     let _ = fs::remove_dir_all(&folder);
@@ -44,6 +48,9 @@ fn folder() -> PathBuf {
     let rgb = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../fixture-library/tests/definitions/Generic-Generic-RGB.qxf");
     fs::copy(rgb, folder.join("Generic-Generic-RGB.qxf")).unwrap();
+    let frost = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../fixture-library/tests/definitions/Eurolite-LED-IP-PIX-Strobe-Frost.qxf");
+    fs::copy(frost, folder.join("Eurolite-LED-IP-PIX-Strobe-Frost.qxf")).unwrap();
     folder
 }
 
@@ -155,4 +162,34 @@ async fn a_dimmer_two_heads_name_is_the_fixtures_own_light_and_nothing_overlaps_
         assert!(taken(&command(&mut socket, set).await));
     }
     until(&udp, [255, 255, 0]).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_master_dimmer_is_the_only_dimming_of_cells_without_one() {
+    let address = serve().await;
+    let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{address}/api"))
+        .await
+        .unwrap();
+    let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let ddp = json!({"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}});
+    let set = json!({"SetOutput": {
+        "output": 1, "kind": ddp, "universes": {"first": 1, "count": 1}, "rate": null,
+    }});
+    assert_eq!(command(&mut socket, set).await, json!("Accepted"));
+    let frost = json!({"Patch": {
+        "name": "Frost", "maker": "Eurolite", "model": "LED IP PIX Strobe Frost",
+        "mode": "19 Channel", "at": {"universe": 1, "address": 37},
+    }});
+    assert_eq!(
+        once_read(&mut socket, &frost).await,
+        json!({"Patched": {"fixture": 1}})
+    );
+
+    let fixture = json!({"Fixture": {"fixture": 1}});
+    let half = json!({"SetIntensity": {"target": fixture, "intensity": 32768}});
+    let red = json!({"SetColour": {"target": fixture, "red": 65535, "green": 0, "blue": 0}});
+    for set in [half, red] {
+        assert!(taken(&command(&mut socket, set).await));
+    }
+    until(&udp, [128, 255, 0]).await;
 }

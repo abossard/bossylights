@@ -638,9 +638,9 @@ fn pair_bytes(mode: &Mode) -> BTreeMap<usize, usize> {
     fine_of
 }
 
-/// What carries a channel's light, for its rule.
+/// What carries a channel's light, for its rule and for its writer's scale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Carry {
+pub(crate) enum Carry {
     /// Nothing: an emitter follows Master and Blackout itself.
     Lit,
     /// A dimmer in its head, or the shared dimmer when no head has one.
@@ -655,7 +655,7 @@ enum Carry {
 /// dimmers (Cameo HydraBeam 4000: a master dimmer and one RGBW for four dimmed heads)
 /// Master moves the head dimmers only, so a channel in no head stays carried and an
 /// emitter in a head without a dimmer of its own follows itself.
-fn carries(channels: &[Channel], pixels: &[Vec<u16>]) -> Vec<Carry> {
+pub(crate) fn carries(channels: &[Channel], pixels: &[Vec<u16>]) -> Vec<Carry> {
     let dimmer = |c: &Channel| c.byte == Byte::Coarse && c.role() == Function::Dimmer;
     let mut carried = vec![Carry::Lit; channels.len()];
     for head in pixels {

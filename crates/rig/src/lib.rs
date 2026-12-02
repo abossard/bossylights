@@ -21,9 +21,9 @@
 //! | Channel | Writer |
 //! |---|---|
 //! | dimmer | intensity; none on a Smoke or Hazer channel that runs fog ([`runs_fog`](fixture_library::Channel::runs_fog)) |
-//! | red, green, blue | its part of the colour, less the shared part when the light has white, times intensity when it has no dimmer |
-//! | white | the part red, green and blue share, times intensity when no dimmer |
-//! | cyan, magenta, yellow | full less red, green, blue (times intensity when no dimmer) |
+//! | red, green, blue | its part of the colour, less the shared part when the light has white, times intensity when no dimmer carries it |
+//! | white | the part red, green and blue share, times intensity when no dimmer carries it |
+//! | cyan, magenta, yellow | full less red, green, blue (times intensity when no dimmer carries it) |
 //! | pan, tilt, zoom | its part of the position, the zoom; full less it when the channel runs down |
 //! | a colour or gobo wheel | the slot of the colour or gobo the light holds (`capabilities.rs`) |
 //! | a fine byte | joins the first coarse channel of the light that does the same and has no fine byte yet |
@@ -65,7 +65,7 @@ use capabilities::Wheels;
 use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
-use channels::Field;
+use channels::{Carry, Field};
 use engine_core::{
     ADDRESSES, Channel, ChannelNumbers, Color, Configured, Flags, LightNumber, Lights, Pixels,
     Refusal, Universes,
@@ -132,9 +132,19 @@ pub fn compile(
         .collect::<Option<Vec<_>>>()
         .ok_or(Unfit::TooManyLights { needs })?;
     let mut of_light: Vec<Vec<(usize, &fixture_library::Channel)>> = vec![vec![]; needs];
-    for ((index, channel), owner) in mode.channels.iter().enumerate().zip(owners(mode)) {
-        if let Some(channels) = of_light.get_mut(owner) {
+    // what carries each channel of a light, beside it
+    let mut carries: Vec<Vec<Carry>> = vec![vec![]; needs];
+    let carried = channels::carries(&mode.channels, mode.heads());
+    for (((index, channel), owner), carry) in mode
+        .channels
+        .iter()
+        .enumerate()
+        .zip(owners(mode))
+        .zip(carried)
+    {
+        if let (Some(channels), Some(carries)) = (of_light.get_mut(owner), carries.get_mut(owner)) {
             channels.push((index, channel));
+            carries.push(carry);
         }
     }
     let field = |index: usize| {
@@ -147,18 +157,21 @@ pub fn compile(
     };
     let mut writers: Vec<(usize, Writer)> = Vec::new();
     let mut fields = Vec::with_capacity(needs);
-    for (channels, number) in of_light.iter().zip(&numbers) {
+    for ((channels, carries), number) in of_light.iter().zip(&carries).zip(&numbers) {
         let has = Has::of(channels.iter().map(|(_, c)| *c));
         let wheels = Wheels::of(channels);
         // the writers of each channel: none yet for a fine byte
         let bound: Vec<Vec<Writer>> = channels
             .iter()
+            .zip(carries)
             .map(
-                |&(index, channel)| match (channel.byte, places.get(index)) {
+                |(&(index, channel), &carry)| match (channel.byte, places.get(index)) {
                     (Byte::Coarse, Some(&place)) => wheels
                         .bind(index, channel, *number, place)
                         .unwrap_or_else(|| {
-                            Ok(coarse(channel, has, *number, place).into_iter().collect())
+                            Ok(coarse(channel, has, carry, *number, place)
+                                .into_iter()
+                                .collect())
                         }),
                     (Byte::Coarse | Byte::Fine, _) => Ok(vec![]),
                 },
@@ -408,7 +421,7 @@ fn owners(mode: &Mode) -> Vec<usize> {
 /// What else a light's channels do, which changes how each is written.
 #[derive(Clone, Copy)]
 struct Has {
-    /// A dimmer: the colour is not scaled by intensity.
+    /// A dimmer channel: a guard on the scale until #395 part 3 (`take`).
     dimmer: bool,
     /// White: red, green and blue leave out the part they share.
     white: bool,
@@ -433,10 +446,11 @@ impl Has {
 fn coarse(
     channel: &fixture_library::Channel,
     has: Has,
+    carry: Carry,
     light: LightNumber,
     place: Channel,
 ) -> Option<Writer> {
-    take(channel, has).map(|take| Writer::Takes {
+    take(channel, has, carry).map(|take| Writer::Takes {
         light,
         take,
         at: Place::Byte(place),
@@ -445,11 +459,15 @@ fn coarse(
 }
 
 /// What a channel takes from its light, using the same travel as its lowered config.
-fn take(channel: &fixture_library::Channel, has: Has) -> Option<Take> {
-    let scale = if has.dimmer {
-        Scale::Whole
-    } else {
-        Scale::ByIntensity
+/// Its colour is scaled by intensity only when nothing carries its light: one dimming
+/// for each light path (#395).
+fn take(channel: &fixture_library::Channel, has: Has, carry: Carry) -> Option<Take> {
+    let scale = match (carry, has.dimmer) {
+        (Carry::Lit, false) => Scale::ByIntensity,
+        // A channel two cells name is on the fixture's light. Beside shared dimmers
+        // (GLP JDC1 SPix) that light takes the intensity on its dimmer, so the colour stays
+        // whole. #395 part 3 rests the shared dimmer open and takes this guard away.
+        (Carry::Lit, true) | (Carry::Carried | Carry::SharedBesideHeads, _) => Scale::Whole,
     };
     let primary = |of| Take {
         of,
