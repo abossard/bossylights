@@ -352,7 +352,7 @@ impl DmxUsbPro {
             ..Shared::default()
         });
         let port_thread = PortThread {
-            find,
+            find: Some(find),
             port,
             link,
             messages,
@@ -521,7 +521,8 @@ const fn waited(open: bool, heard: Wake) -> Wait {
 
 /// The one thread that calls the serial driver for this adapter.
 struct PortThread {
-    find: Find,
+    /// Looks for the adapter. Dropped when the widget is refused: never looked for again.
+    find: Option<Find>,
     port: Option<TTYPort>,
     link: Link,
     messages: rtrb::Consumer<[u8; MESSAGE]>,
@@ -543,9 +544,10 @@ impl PortThread {
         self.close(Link::Lost { with });
     }
 
-    /// Closes the port: two tries heard nothing, so this is no DMX USB Pro. Never looked
-    /// for again: opening a foreign port is no harmless look.
+    /// Closes the port: two tries heard nothing, so this is no DMX USB Pro. Drops the
+    /// finder, so it is never looked for again: opening a foreign port is no harmless look.
     fn refuse(&mut self) {
+        self.find = None;
         self.close(next(self.link, Seen::Silent, Instant::now()));
     }
 
@@ -646,10 +648,13 @@ impl PortThread {
             while Instant::now() < look_at && !asked() {
                 thread::park_timeout(look_at.saturating_duration_since(Instant::now()));
             }
-            if asked() || self.link == Link::NotAPro {
+            if asked() {
                 return;
             }
-            let found = (self.find)();
+            let Some(find) = &mut self.find else {
+                return;
+            };
+            let found = find();
             self.link = next(self.link, seen_of(&found), Instant::now());
             if let Some(why) = cause(self.link) {
                 self.shared.lost_with.store(why.packed(), Ordering::Relaxed);
@@ -1538,7 +1543,7 @@ mod tests {
         let (answer, _) = mpsc::sync_channel(1);
         let shared = Arc::new(Shared::default());
         let port_thread = PortThread {
-            find: Box::new(|| Err(io::Error::from(ErrorKind::NotFound))),
+            find: Some(Box::new(|| Err(io::Error::from(ErrorKind::NotFound)))),
             port: Some(port),
             link: Link::Writing,
             messages,
