@@ -313,6 +313,65 @@ enum Light {
     Independent,
 }
 
+/// Positive charts in the pinned group-only Intensity corpus. Strip the section
+/// numbers so one chart row covers, for example, all sixteen pixel dimmers. These
+/// are observed labels, independent of the parser's grammar for new definitions.
+fn charted_dimmer(c: &Channel) -> bool {
+    let mut name = c.name.to_ascii_lowercase();
+    name.retain(|ch| !ch.is_ascii_digit());
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let brightness = matches!(
+        name.as_str(),
+        "a master dimmer"
+            | "b master dimmer"
+            | "background intensity"
+            | "bg dimmer"
+            | "block dimmer"
+            | "brightness"
+            | "dimmer"
+            | "dimmer (spot )"
+            | "dimmer fine"
+            | "dimmer led"
+            | "dimmer light external"
+            | "intensity"
+            | "layer dimmer"
+            | "led (center) intensity"
+            | "led - intensity"
+            | "led intensity"
+            | "master"
+            | "master dimmer"
+            | "pixel global intensity"
+            | "quad-led dimmer"
+            | "ring dimmer"
+            | "r dim"
+            | "g dim"
+            | "b dim"
+            | "w dim"
+            | "r/r/r/r dimmer"
+            | "g/g/g/g dimmer"
+            | "b/b/b/b dimmer"
+            | "w/w/w/w dimmer"
+    );
+    // These charts use the same name for mixed controls, numbered steps or
+    // unmarked falling travel. Compare their actual band labels.
+    brightness
+        && !c.ranges.iter().any(|r| {
+            matches!(
+                r.label.to_ascii_lowercase().as_str(),
+                "strobe"
+                    | "strobe (slow to fast)"
+                    | "strobe (slow>fast)"
+                    | "strobe from slow to fast"
+                    | "lamp on"
+                    | "dimmer #15"
+                    | "dimmer 15"
+                    | "dimmer 100 -> 0"
+                    | "spot intensity 100 to 0"
+                    | "master dimmer(0-255)/speed(0-255)"
+            )
+        })
+}
+
 /// What a channel does to the light, from its declarations and the fixture's type.
 /// On a smoke machine or hazer a dimmer preset is the fog output, unless it certainly
 /// dims emitters: it is a plain byte (a level with steps, "fog off" then "fog output", is
@@ -325,7 +384,9 @@ fn light(c: &Channel, kind: &Kind, dims_emitters: bool) -> Light {
     let fog = matches!(kind, Kind::Smoke | Kind::Hazer) && !(dims_emitters && shape(c).is_empty());
     match stem(c) {
         Some("IntensityDimmer" | "IntensityMasterDimmer") if !fog => Light::Dimmer,
-        None if c.declared.group.as_deref() == Some("Intensity") && *kind == Kind::Dimmer => {
+        None if c.declared.group.as_deref() == Some("Intensity")
+            && (*kind == Kind::Dimmer || (!fog && charted_dimmer(c))) =>
+        {
             Light::Dimmer
         }
         None if group(c) == Some("Shutter")
@@ -824,6 +885,14 @@ fn check_mode(file: &str, mode: &Mode, kind: &Kind, result: &Lowered) -> Vec<Str
         Light::Independent => 0,
     };
     for (i, (c, config)) in channels.iter().zip(&result.channels).enumerate() {
+        // This corpus is patched at zero, so every QXF link is its absolute address.
+        let target = c.declared.acts_on.map(u32::from);
+        if config.acts_on != target {
+            report(
+                i,
+                format!("ActsOn {:?}, expected {target:?}", config.acts_on),
+            );
+        }
         // The coarse supplies a word's policy. An orphan emitter is a light byte of its own.
         let controlling =
             if c.byte == Byte::Coarse || (owner[i].is_none() && roles[i] == Light::Emitter) {
@@ -858,9 +927,11 @@ fn every_mode_obeys_the_channel_rules() -> io::Result<()> {
     for folder in common::folders() {
         qxf_files(&folder, &mut paths)?;
     }
-    if let Some(root) = env::var_os("QLCPLUS_FIXTURES") {
+    let pinned_root = env::var_os("QLCPLUS_FIXTURES").map(PathBuf::from);
+    let mut pinned_files = 0;
+    if let Some(root) = &pinned_root {
         let mut pinned = Vec::new();
-        for maker in fs::read_dir(&root)? {
+        for maker in fs::read_dir(root)? {
             let maker = maker?;
             if maker.file_type()?.is_dir() {
                 qxf_files(&maker.path(), &mut pinned)?;
@@ -871,11 +942,13 @@ fn every_mode_obeys_the_channel_rules() -> io::Result<()> {
             "{} QXF files under {root:?}/*/, the pinned library has {PINNED}",
             pinned.len()
         );
+        pinned_files = pinned.len();
         paths.extend(pinned);
     }
 
     paths.sort();
     let mut errors = Vec::new();
+    let (mut candidates, mut candidate_modes, mut dimmers, mut dimmer_modes) = (0, 0, 0, 0);
     for path in paths {
         let file = path.display().to_string();
         let fixture = match parse(&file, &fs::read(&path)?) {
@@ -886,6 +959,33 @@ fn every_mode_obeys_the_channel_rules() -> io::Result<()> {
             }
         };
         for mode in &fixture.modes {
+            if pinned_root
+                .as_ref()
+                .is_some_and(|root| path.starts_with(root))
+                && fixture.kind != Kind::Dimmer
+            {
+                let (mut found, mut proven) = (0, 0);
+                for c in &mode.channels {
+                    let name = c.name.to_ascii_lowercase();
+                    if c.byte == Byte::Coarse
+                        && stem(c).is_none()
+                        && c.declared.colour.is_none()
+                        && group(c) == Some("Intensity")
+                        && ["dimmer", "master", "intensity", "brightness"]
+                            .iter()
+                            .any(|w| name.contains(w))
+                    {
+                        found += 1;
+                        if c.role() == Function::Dimmer {
+                            proven += 1;
+                        }
+                    }
+                }
+                candidates += found;
+                dimmers += proven;
+                candidate_modes += usize::from(found > 0);
+                dimmer_modes += usize::from(proven > 0);
+            }
             let space = u32::try_from(mode.channels.len()).unwrap();
             let problems = match std::panic::catch_unwind(|| lower(mode, 0, space)) {
                 Ok(Ok(result)) => check_mode(&file, mode, &fixture.kind, &result),
@@ -905,6 +1005,12 @@ fn every_mode_obeys_the_channel_rules() -> io::Result<()> {
         errors.len(),
         errors.join("\n")
     );
+    if pinned_files == PINNED {
+        assert_eq!(
+            (candidates, candidate_modes, dimmers, dimmer_modes),
+            (352, 249, 182, 114)
+        );
+    }
     Ok(())
 }
 
@@ -924,6 +1030,32 @@ fn every_chart_lists_each_fine_once() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn autofocus_and_manual_focus_keep_their_bytes_pair_and_choices() {
+    use rig::channels::Shape;
+    let mode = common::mode("Elation-EVC-MH.qxf", "12-CH");
+    let focus = &mode.channels[9];
+    assert_eq!(focus.role(), Function::Other("Beam".into()));
+    let bands: Vec<_> = focus
+        .ranges
+        .iter()
+        .map(|r| (r.min, r.max, r.label.as_str()))
+        .collect();
+    assert_eq!(bands, [(0, 0, "Auto Focus"), (1, 255, "Near - Far")]);
+
+    let lowered = lower(&mode, 0, 12).unwrap();
+    for byte in [9, 10] {
+        assert!(
+            lowered
+                .compounds
+                .iter()
+                .any(|c| c.shape == Shape::Byte(byte))
+        );
+    }
+    assert!(lowered.pairs.iter().any(|p| p.coarse == 9 && p.fine == 10));
+    assert!(lowered.compounds.iter().any(|c| matches!(&c.shape, Shape::Slot { at: 9, slots } if slots.iter().map(|s| s.label.as_str()).eq(["Auto Focus", "Near - Far"]))));
 }
 
 #[test]
