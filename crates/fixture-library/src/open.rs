@@ -19,7 +19,7 @@ impl Channel {
     /// laser off, and does not say open. A bare "off" is a strobe that is off: light.
     #[must_use]
     pub fn open(&self) -> Option<u8> {
-        if !matches!(self.function, Function::Shutter | Function::Strobe) {
+        if !matches!(self.role(), Function::Shutter | Function::Strobe) {
             return None;
         }
         let marked = self.ranges.iter().find(|r| r.does == Some(Does::Open));

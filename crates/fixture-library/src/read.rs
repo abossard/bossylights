@@ -4,8 +4,8 @@ use crate::capability::{self, Said};
 use crate::error::Error;
 use crate::function::{colour_of, direction_of};
 use crate::model::{
-    Byte, Channel, Declared, Degrees, Dimming, Fixture, Function, Kind, Layout, LeftOut, Mode,
-    Problem, Range, Refused, Warning,
+    Byte, Channel, Declared, Degrees, Dimming, Fixture, Kind, Layout, LeftOut, Mode, Problem,
+    Range, Refused, Warning,
 };
 use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
@@ -220,9 +220,6 @@ fn channel<'a>(node: Node<'a, 'a>) -> Result<Channel, Failure<'a>> {
         .map(range)
         .collect::<Result<_, _>>()?;
     Ok(Channel {
-        // A channel definition can appear in several modes with different heads.
-        // Resolve its function below once its mode supplies the dimming context.
-        function: Function::Other(name.clone()),
         name,
         declared: Declared {
             preset: preset.map(String::from),
@@ -352,9 +349,6 @@ fn mode<'a>(
         pixels.push(numbers.into_iter().map(|(_, number)| number).collect());
     }
     set_dimming(kind, &mut channels, &pixels);
-    for channel in &mut channels {
-        channel.function = channel.role();
-    }
     let beams = if pixels.is_empty() {
         crate::beams::sections(&channels).unwrap_or_default()
     } else {
