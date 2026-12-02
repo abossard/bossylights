@@ -140,6 +140,7 @@ export const SHELVES: Record<Primitive, readonly Shelf[]> = {
       specimens: [
         { says: "action", draw: () => <Button label="Tap" onPress={nothing} /> },
         { says: "action, filled: the one main action", draw: () => <Button label="Add lights" filled onPress={nothing} /> },
+        { says: "action, with a lamp", draw: () => <Button label="No lights connected" colour="danger" lamp="danger" onPress={nothing} /> },
         { says: "toggle, off", draw: () => <Toggle label="Needs review" start="off" /> },
         { says: "toggle, ready", draw: () => <Toggle label="Autopilot" sub="Waits for LIVE" colour="autopilot" start="ready" /> },
         { says: "toggle, on", draw: () => <Toggle label="Needs review" start="on" /> },
@@ -266,7 +267,7 @@ export const SHELVES: Record<Primitive, readonly Shelf[]> = {
       note: "An option that is off says why. A picker that is off says why under it. A red square: something behind it has trouble.",
       specimens: [
         { says: "tabs, one marked", draw: () => <Pick kind="tabs" label="Workspace" options={[...WORDS.slice(0, 2), { name: "In/Out", marked: true }]} /> },
-        { says: "segments, small", draw: () => <Pick kind="segments" label="Order" options={named(["HTP", "LTP"])} small /> },
+        { says: "segments, small", draw: () => <Pick kind="segments" label="Order" options={named(["Latest", "Highest"])} small /> },
         { says: "segments, off", draw: () => <Pick kind="segments" label="Speed" options={named(["half", "normal", "double"])} off="No song plays" /> },
         { says: "tabs, one option off", draw: () => <Pick kind="tabs" label="Workspace" options={[...WORDS.slice(0, 2), { name: "In/Out", off: "Engine not connected" }]} /> },
         { says: "segments, one option off", draw: () => <Pick kind="segments" label="Speed" options={[...named(["half", "normal"]), { name: "double", off: "Only with a tempo" }]} /> },

@@ -54,7 +54,7 @@ Fixed props are the ones that never change for the control. Its words, its state
 
 | Control | Name | Where | Colour | Fixed props | Carries |
 | --- | --- | --- | --- | --- | --- |
-| Trouble chip | `top.trouble` | Top bar | danger | holds: 7 lines |  |
+| Trouble chip | `top.trouble` | Top bar | danger | lamp: danger, holds: 7 lines |  |
 | Tap | `top.tap` | Top bar | plain | fires: down |  |
 | Tempo source | `top.tempo.source` | Top bar | manual | fires: down, holds: 2 lines |  |
 | Blackout | `top.blackout` | Top bar | danger | fires: down, held: short press and hold, holds: 3 lines |  |
@@ -139,7 +139,7 @@ Fixed props are the ones that never change for the control. Its words, its state
 | Control | Name | Where | Colour | Fixed props | Carries |
 | --- | --- | --- | --- | --- | --- |
 | LIVE switch | `top.live` | Top bar | plain | mark: knob, size: large, holds: 2 lines |  |
-| DJ link indicator | `top.indicator.dj` | Top bar | plain | mark: lamp, quiet, lamp: ok, holds: 2 lines |  |
+| DJ link indicator | `top.indicator.dj` | Top bar | plain | mark: lamp, quiet, lamp: ok, holds: 4 lines |  |
 | Recording indicator | `top.indicator.recording` | Top bar | danger | mark: lamp, quiet, holds: 3 lines |  |
 | Autopilot indicator | `top.indicator.autopilot` | Top bar | autopilot | mark: lamp, holds: 2 lines |  |
 | Lock indicator | `top.indicator.lock` | Top bar | plain | mark: lamp, quiet, holds: 2 lines |  |
