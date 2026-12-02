@@ -74,21 +74,25 @@ const health = () =>
 /** How long the engine may read the shelf before the test calls it a hang: far past any read on a busy machine (37 s seen at load 240, #468). */
 const HANG_MS = 600_000;
 
-/** The library once the engine is past `Reading`. No cap of its own: a slow read is no failure (#468). It fails at once when the engine is gone, and names a hang after `HANG_MS`. */
+/** The library once the engine is past `Reading`. No cap of its own: a slow read is no failure (#468). It fails at once when
+ * the engine process is gone, and names a hang after `HANG_MS`, also when a query never comes back. */
 async function libraryRead(): Promise<Library> {
   waited += HANG_MS;
-  const hang = Date.now() + HANG_MS;
   let last = "nothing";
-  for (;;) {
-    const library = await query(ADDRESS).then(
-      (picture) => picture.library,
-      () => undefined,
-    );
-    if (library === undefined && (await health()) === "nobody") throw new Error("the engine ended while reading the shelf");
-    if (library !== undefined && library !== "Reading") return library;
-    if (library !== undefined) last = JSON.stringify(library);
-    if (Date.now() > hang) throw new Error(`the engine never finished reading the shelf: a hang; Query said library ${last}`); // guard
-    await new Promise((later) => setTimeout(later, 200));
+  let hung = (_: Error) => {};
+  const hang = new Promise<never>((_, failed) => (hung = failed));
+  const guard = setTimeout(() => hung(new Error(`the engine never finished reading the shelf: a hang; Query said library ${last}`)), HANG_MS);
+  try {
+    for (;;) {
+      const library = await Promise.race([query(ADDRESS).then((picture) => picture.library, () => undefined), hang]);
+      // No answer from a process that is still there: it is still starting.
+      if (library === undefined && gone()) throw new Error("the engine ended while reading the shelf");
+      if (library !== undefined && library !== "Reading") return library;
+      if (library !== undefined) last = JSON.stringify(library);
+      await Promise.race([new Promise((later) => setTimeout(later, 200)), hang]);
+    }
+  } finally {
+    clearTimeout(guard);
   }
 }
 
