@@ -24,6 +24,17 @@ You see: the DMX light on the adapter blinks. At the end:
     440 frames accepted, 0 dropped, 0 failed in 10 s
 About 44 frames a second. "Accepted": the engine gave the frame to the adapter.
 The widget sends no answer for a frame.`,
+  light: `npm run hardware:light -- --maker "Generic" --model "Generic RGB" --mode "RGB" --address 1 [--seconds 5]
+
+Lights one light at full for the given seconds, then makes it dark again.
+Only its intensity and colour channels move: never haze, strobe, sound, macro, reset, pan or tilt.
+Connect: the adapter and one light, set to the mode and the address you name (universe of output 1).
+You see: the light is on, then dark.
+  The light is on.
+  The light is dark again. Did it go on, then dark?
+At Patch, each other channel goes to its rest from the fixture file: a mover goes to its rest position.
+A fixture with no intensity and no colour channel (a hazer) is refused. Blackout must be off, Master full.
+The engine needs the fixture library: npm run engine -- --fixtures fixtures/qlcplus`,
 };
 
 /** How the owner starts the engine with the fixture library of the repository. */
@@ -152,3 +163,178 @@ function statusName(status) {
   if (typeof status === "string") return status;
   return `Reconnecting (${status.Reconnecting.failures} failed sends)`;
 }
+
+/** The name of the fixture `hardware:light` patches, so that a later run finds one it left. */
+export const NAME = "hardware check";
+
+/** The colours the rig writes for a hold of colour (`crates/rig/src/lib.rs:524-545`). */
+const COLOURS = new Set(["Red", "Green", "Blue", "White", "Cyan", "Magenta", "Yellow"]);
+
+/** Why the light cannot answer now, from the picture's state: Blackout, or Master not full. Else null. */
+export function dimmed(state) {
+  if (state.blackout) return "Blackout is on: the light cannot answer. Let Blackout go first";
+  if (state.master !== 255) return `Master is at ${state.master}: the light cannot answer at full. Set Master full first`;
+  return null;
+}
+
+/** The fixture an earlier run left patched (it ended when the engine went away), or null. */
+export const leftOver = (patch) => patch.find((patched) => patched.name === NAME)?.fixture ?? null;
+
+/** Why the `reply` to the `Unpatch` of a fixture an earlier run left stops the check, or null. */
+export function leftOverReply(fixture, reply) {
+  if (reply === "Accepted") return null;
+  if (reply === "Closed") return "The engine is gone";
+  return `The engine refused to remove fixture ${fixture}: ${JSON.stringify(reply.Refused?.reason ?? reply)}`;
+}
+
+/** What the owner reads when the library has no `maker` `model`: the 5 best matches of `Search`, as options. */
+export function notFound(maker, model, matches) {
+  const lines = matches.slice(0, 5).map((match) => `  --maker "${match.maker}" --model "${match.model}"`);
+  return [`No fixture "${maker}" "${model}" in the library.`, ...(lines.length > 0 ? ["Best matches:", ...lines] : [])].join("\n");
+}
+
+/** The library while a check waits for it: "ok" once read, "wait" while read, or a refusal. */
+export function libraryStep(library) {
+  if (library === "Reading") return "wait";
+  if (library?.Read) return "ok";
+  return { refusal: "The engine has no fixture library" };
+}
+
+/**
+ * What `hardware:light` holds on `mode` of the `Fixture` reply, from the engine's function of each channel: the
+ * intensity always (a light with no dimmer scales its colour by it), the colour when the mode has one the rig writes.
+ * A mode with neither is refused before anything is patched: fog is never a `Dimmer` in the engine's roles.
+ */
+export function lightPlan(fixture, mode) {
+  const found = fixture.modes.find((m) => m.name === mode);
+  if (!found) {
+    const modes = fixture.modes.map((m) => `"${m.name}"`).join(", ");
+    return { refusal: `${fixture.maker} ${fixture.model} has no mode "${mode}". Its modes: ${modes}` };
+  }
+  const functions = found.channels.map((channel) => channel.function);
+  const colour = functions.some((role) => COLOURS.has(role));
+  if (!colour && !functions.includes("Dimmer")) {
+    return { refusal: "Nothing to light: the mode has no intensity and no colour channel" };
+  }
+  return { colour };
+}
+
+/** The holds of `hardware:light` on `fixture`: intensity full, then white at full where the mode has colour. */
+export function holds(fixture, plan) {
+  const target = { Fixture: { fixture } };
+  const intensity = { SetIntensity: { target, intensity: 65535 } };
+  if (!plan.colour) return [intensity];
+  return [intensity, { SetColour: { target, red: 65535, green: 65535, blue: 65535 } }];
+}
+
+/**
+ * Whether a frame with the holds on `fixture` went to the adapter. `seen` is null, or the accepted count of output 1
+ * in the first picture whose held lights show a part of the fixture: that picture's frame has the holds. Answers
+ * the new `seen`, and `given` once the count rose by 2 past it: the count of a picture can be one frame behind its
+ * held lights, so one more frame never counts a frame from before the holds.
+ */
+export function frameStep(seen, picture, fixture) {
+  const accepted = picture.state.outputs[0]?.counters.accepted ?? 0;
+  if (seen !== null) return { seen, given: accepted > seen + 1 };
+  const patched = picture.patch.find((p) => p.fixture === fixture);
+  const held = (light) =>
+    light.light >= patched.first &&
+    light.light < patched.first + patched.lights &&
+    (light.intensity !== null || light.colour !== null);
+  return { seen: patched && picture.lights.some(held) ? accepted : null, given: false };
+}
+
+/** What stops a light that is on, in the picture: output 1 not running, Blackout, Master. Else null. */
+export function broken(picture) {
+  const status = picture.state.outputs[0]?.status ?? null;
+  if (status !== "Running") return `Output 1 is ${statusName(status)} now`;
+  if (picture.state.blackout) return "Blackout went on: the light cannot answer";
+  if (picture.state.master !== 255) return `Master went to ${picture.state.master}: the light cannot answer at full`;
+  return null;
+}
+
+/**
+ * The event of the engine's `answer` to a command sent `to` patch, hold or unpatch. The engine can also answer
+ * "Stopping" or "Failed" (`crates/wire/src/lib.rs`, Reply): the command was not done, as a refusal.
+ */
+export function answerEvent(to, answer) {
+  if (answer === "Closed") return { type: "closed" };
+  if (answer?.Refused) return { type: "refused", to, reason: answer.Refused.reason };
+  if (to === "patch" && answer?.Patched) return { type: "patched", fixture: answer.Patched.fixture };
+  if (to === "hold" && (answer === "Accepted" || answer?.Grabbed)) return { type: "taken", to };
+  if (to === "unpatch" && answer === "Accepted") return { type: "taken", to };
+  return { type: "refused", to, reason: answer };
+}
+
+/**
+ * The machine of `hardware:light` from the Patch on (plans/505.md, part 2). A state is `{ name, fixture, code, plan }`;
+ * `name` is patching, stopping (Ctrl-C while patching), lighting, on, unpatching or end. An event is `{ type }` with:
+ * patched `{ fixture }`, refused `{ to, reason }` (to: patch, hold or unpatch), taken `{ to }`, given (a frame with
+ * the holds went to the adapter), elapsed (the seconds), guard, interrupt (Ctrl-C), broken `{ why }`, closed.
+ * Answers the next state and its effects: `send` a command `as` patch, hold or unpatch, `watch` a frame or the light,
+ * start the `timer` of the seconds, `say` a line. At end, `code` is the exit code.
+ */
+export function lightStep(state, event) {
+  const to = (name, code, effects) => ({ state: { ...state, name, code }, effects });
+  const unpatch = (code, say) => to("unpatching", code, [
+    ...(say ? [{ say }] : []),
+    { send: { Unpatch: { fixture: state.fixture } }, as: "unpatch" },
+  ]);
+  const end = (code, say) => to("end", code, [{ say }]);
+  const same = { state, effects: [] };
+  if (state.name === "end") return same;
+  if (event.type === "closed") {
+    const left = state.fixture === null ? "" : ` Fixture ${state.fixture} can stay patched and lit`;
+    return end(1, `The engine is gone.${left}`);
+  }
+  const refused = event.type === "refused" ? event : null;
+  switch (state.name) {
+    case "patching":
+    case "stopping":
+      if (event.type === "patched") {
+        const next = { ...state, fixture: event.fixture };
+        if (state.name === "stopping") {
+          return {
+            state: { ...next, name: "unpatching", code: 1 },
+            effects: [{ send: { Unpatch: { fixture: event.fixture } }, as: "unpatch" }],
+          };
+        }
+        return {
+          state: { ...next, name: "lighting" },
+          effects: [...holds(event.fixture, state.plan).map((send) => ({ send, as: "hold" })), { watch: "frame" }],
+        };
+      }
+      if (refused?.to === "patch") return end(1, `The engine refused the patch: ${reason(refused.reason)}`);
+      if (event.type === "interrupt" && state.name === "stopping") {
+        return end(1, `${STOPPED} The fixture "${NAME}" can stay patched: the next check removes it.`);
+      }
+      if (event.type === "interrupt") return to("stopping", state.code, []);
+      return same;
+    case "lighting":
+      if (event.type === "given") return to("on", 0, [{ say: "The light is on." }, { timer: "seconds" }, { watch: "light" }]);
+      if (event.type === "guard") return unpatch(1, "The adapter accepts no frame");
+      if (event.type === "interrupt") return unpatch(1);
+      if (event.type === "broken") return unpatch(1, event.why);
+      if (refused?.to === "hold") return unpatch(1, `The engine refused the hold: ${reason(refused.reason)}`);
+      return same;
+    case "on":
+      if (event.type === "elapsed" || event.type === "interrupt") return unpatch(state.code);
+      if (event.type === "broken") return unpatch(1, event.why);
+      if (refused?.to === "hold") return unpatch(1, `The engine refused the hold: ${reason(refused.reason)}`);
+      return same;
+    case "unpatching":
+      if (event.type === "taken" && event.to === "unpatch") {
+        return end(state.code, state.code === 0 ? "The light is dark again. Did it go on, then dark?" : "The light is dark again.");
+      }
+      if (refused?.to === "unpatch") return end(1, `Fixture ${state.fixture} stays patched: ${reason(refused.reason)}`);
+      if (event.type === "interrupt") {
+        return end(1, `${STOPPED} Fixture ${state.fixture} can stay patched and lit: the next check removes it.`);
+      }
+      return same;
+    default:
+      return same;
+  }
+}
+
+const STOPPED = "Stopped by a second Ctrl-C.";
+const reason = (refusal) => (typeof refusal === "string" ? refusal : JSON.stringify(refusal));

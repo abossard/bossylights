@@ -3,9 +3,21 @@
 import { parseArgs } from "node:util";
 import {
   HELP,
+  NAME,
+  START,
   adapterReport,
+  answerEvent,
+  broken,
+  dimmed,
   dmxOutStep,
+  frameStep,
+  leftOver,
+  leftOverReply,
+  libraryStep,
+  lightPlan,
+  lightStep,
   noEngine,
+  notFound,
   notEmpty,
   notRunning,
   outputPlan,
@@ -21,7 +33,11 @@ const { values: options, positionals } = parseArgs({
     engine: { type: "string", default: "127.0.0.1:7744" },
     // A hang guard for what must come: the adapter, its answer, a frame.
     wait: { type: "string", default: "20" },
-    seconds: { type: "string", default: "10" },
+    seconds: { type: "string" },
+    maker: { type: "string" },
+    model: { type: "string" },
+    mode: { type: "string" },
+    address: { type: "string" },
     help: { type: "boolean", default: false },
   },
 });
@@ -98,6 +114,9 @@ function connect(address) {
 function update(picture, changed) {
   Object.assign(picture, { state: changed.state, project: changed.project, library: changed.library });
   if (changed.patch) picture.patch = changed.patch;
+  for (const held of changed.lights) {
+    picture.lights = [...picture.lights.filter((light) => light.light !== held.light), held];
+  }
   for (const { universe, address, value } of changed.channels) {
     picture.universes[universe - 1] ??= [];
     picture.universes[universe - 1][address - 1] = value;
@@ -145,6 +164,7 @@ async function dmxOut(engine) {
   const before = engine.picture.state.outputs[0].counters;
   const counters = () => engine.picture.state.outputs[0]?.counters ?? before;
   console.log(`Output 1 sends universe ${universe}, each channel 0. The DMX light on the adapter blinks.`);
+  const seconds = Number(options.seconds ?? 10);
   // The hang guard runs once the seconds passed, so that any number of seconds can pass first.
   let phase = "counting";
   let guard;
@@ -155,16 +175,98 @@ async function dmxOut(engine) {
   const timer = setTimeout(() => {
     next("passed")();
     guard = setTimeout(next("hung"), Number(options.wait) * 1000);
-  }, Number(options.seconds) * 1000);
+  }, seconds * 1000);
   const seen = await engine.until((picture) => dmxOutStep(before, counters(), status(picture), phase), false);
   clearTimeout(timer);
   clearTimeout(guard);
   if (seen === "closed") stop("The engine is gone");
   if (seen.code !== 0) stop(seen.text);
-  console.log(`${seen.text} in ${options.seconds} s`);
+  console.log(`${seen.text} in ${seconds} s`);
 }
 
-const COMMANDS = { adapter, "dmx-out": dmxOut };
+async function light(engine) {
+  const missing = ["maker", "model", "mode", "address"].filter((option) => options[option] === undefined);
+  if (missing.length > 0) stop(`Give ${missing.map((option) => `--${option}`).join(", ")}.\n\n${HELP.light}`);
+  const { maker, model, mode } = options;
+  const blocked = dimmed(engine.picture.state);
+  if (blocked) stop(blocked);
+  const output = outputPlan(engine.picture.project);
+  if (output.refusal) stop(output.refusal);
+  const left = leftOver(engine.picture.patch);
+  if (left !== null) {
+    console.log(`Fixture ${left} was left by an earlier check: it is removed first.`);
+    const why = leftOverReply(left, await engine.send({ Unpatch: { fixture: left } }));
+    if (why) stop(why);
+  }
+  const library = await engine.until((picture) => libraryStep(picture.library));
+  if (library === "closed") stop("The engine is gone");
+  if (library === "guard") stop("The engine is still reading its fixture library");
+  if (library.refusal) stop(`${library.refusal}. Start it: ${START}`);
+  const reply = await engine.ask({ Fixture: { maker, model } });
+  if (reply === "Closed") stop("The engine is gone");
+  if (!reply.Fixture) {
+    const found = await engine.ask({ Search: { text: `${maker} ${model}` } });
+    if (found === "Closed") stop("The engine is gone");
+    stop(notFound(maker, model, found.Found?.fixtures ?? []));
+  }
+  const plan = lightPlan(reply.Fixture, mode);
+  if (plan.refusal) stop(plan.refusal);
+  const universe = await running(engine);
+
+  const events = [];
+  let wake = () => {};
+  const post = (event) => {
+    events.push(event);
+    wake();
+  };
+  const seconds = Number(options.seconds ?? 5);
+  const perform = (effects, fixture) => {
+    for (const effect of effects) {
+      if (effect.send) void engine.send(effect.send).then((answer) => post(answerEvent(effect.as, answer)));
+      if (effect.say) console.log(effect.say);
+      if (effect.timer) setTimeout(() => post({ type: "elapsed" }), seconds * 1000).unref();
+      if (effect.watch === "frame") {
+        let seen = null;
+        void engine
+          .until((picture) => {
+            const why = broken(picture);
+            if (why) return { broken: why };
+            const step = frameStep(seen, picture, fixture);
+            seen = step.seen;
+            return step.given ? "given" : "wait";
+          })
+          .then((found) => post(typeof found === "string" ? { type: found } : { type: "broken", why: found.broken }));
+      }
+      if (effect.watch === "light") {
+        void engine
+          .until((picture) => {
+            const why = broken(picture);
+            return why ? { broken: why } : "wait";
+          }, false)
+          .then((found) => post(typeof found === "string" ? { type: found } : { type: "broken", why: found.broken }));
+      }
+    }
+  };
+  let state = { name: "patching", fixture: null, code: 0, plan };
+  process.on("SIGINT", () => post({ type: "interrupt" }));
+  void engine.until(() => "wait", false).then(() => post({ type: "closed" }));
+  perform([
+    {
+      send: { Patch: { name: NAME, maker, model, mode, at: { universe, address: Number(options.address) } } },
+      as: "patch",
+    },
+  ]);
+  while (state.name !== "end") {
+    if (events.length === 0) await new Promise((woken) => (wake = woken));
+    const step = lightStep(state, events.shift());
+    state = step.state;
+    perform(step.effects, state.fixture);
+  }
+  process.exitCode = state.code;
+}
+
+
+const COMMANDS = { adapter, "dmx-out": dmxOut, light };
 
 const [name] = positionals;
 const run = COMMANDS[name];
