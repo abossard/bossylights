@@ -259,8 +259,8 @@ test("the engine the shell starts reads the fixtures shipped with the app and ha
   const shell = startShell();
   try {
     await expect.poll(shell.said, wait()).toContain(`started the engine on ${ADDRESS}`);
-    // The shelf: fixtures/qlcplus, 1,782 files read, 2 modes refused (its README).
-    expect(await libraryRead()).toEqual({ Read: { read: 1782, failed: 2 } });
+    // The shelf: fixtures/qlcplus, 1,782 files read, 5 modes refused (its README).
+    expect(await libraryRead()).toEqual({ Read: { read: 1782, failed: 5 } });
     const at = { universe: 5, address: 1 };
     const patch: Command = { Patch: { name: "Wash", maker: "Generic", model: "Generic RGB", mode: "RGB", at } };
     expect(await send(ADDRESS, patch)).toHaveProperty("Patched");

@@ -734,32 +734,40 @@ fn search_allows_typos_by_word_length_and_ranks_prefixes_above_them() {
 }
 
 #[test]
-fn a_mode_whose_head_runs_past_it_is_refused_and_the_others_read() {
+fn a_mode_whose_head_runs_past_it_or_whose_cells_are_shifted_is_refused_and_the_others_read() {
     use fixture_library::{Problem, Refused};
     let fixture = read("Eurolite-LED-IP-PIX-Strobe-Frost.qxf");
     let modes: Vec<_> = fixture.modes.iter().map(|m| m.name.as_str()).collect();
-    // In the file: "32 Channel" numbers its channels 0 to 31, its last head names 30, 31, 32.
+    // In the file: "33 Channel" starts every RGB cell on Green, Red 1 is in no cell, the
+    // last cell ends on Frost. "32 Channel" numbers its channels 0 to 31, its last head
+    // names 30, 31, 32.
     assert_eq!(
         (modes, fixture.refused),
         (
             vec![
                 "35 Channel",
-                "33 Channel",
                 "26 Channel",
                 "25 Channel",
                 "19 Channel",
                 "11 Channel",
                 "7 Channel"
             ],
-            vec![Refused {
-                mode: "32 Channel".into(),
-                line: 475,
-                problem: Problem::HeadPastEnd {
-                    head: 11,
-                    channel: 32,
-                    channels: 32,
+            vec![
+                Refused {
+                    mode: "33 Channel".into(),
+                    line: 297,
+                    problem: Problem::CellsShifted { by: -1 },
                 },
-            }]
+                Refused {
+                    mode: "32 Channel".into(),
+                    line: 475,
+                    problem: Problem::HeadPastEnd {
+                        head: 11,
+                        channel: 32,
+                        channels: 32,
+                    },
+                },
+            ]
         )
     );
 }

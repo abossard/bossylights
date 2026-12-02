@@ -271,7 +271,7 @@ async fn the_state_shows_how_far_the_library_is_read() {
         ),
         (
             vec!["--fixtures", folder.to_str().unwrap()],
-            json!({"Read": {"read": 11, "failed": 2}}),
+            json!({"Read": {"read": 11, "failed": 3}}),
         ),
     ];
     for (args, expected) in cases {
@@ -306,6 +306,7 @@ async fn the_library_answers_search_fixture_and_failures() {
             {"name": "Blue", "function": "Blue"},
             {"name": "White", "function": "White"},
         ],
+        "left_out": null,
     });
     let failures = json!([
         {
@@ -315,12 +316,17 @@ async fn the_library_answers_search_fixture_and_failures() {
         },
         {
             "file": "Eurolite-LED-IP-PIX-Strobe-Frost.qxf",
+            "line": 297,
+            "why": {"ModeRefused": {"mode": "33 Channel", "problem": {"CellsShifted": {"by": -1}}}},
+        },
+        {
+            "file": "Eurolite-LED-IP-PIX-Strobe-Frost.qxf",
             "line": 475,
             "why": {"ModeRefused": {"mode": "32 Channel", "problem": {"HeadPastEnd": {"head": 11, "channel": 32, "channels": 32}}}},
         },
     ]);
     // (request, where in the answer, expected)
-    let cases: [(Value, &str, Value); 6] = [
+    let cases: [(Value, &str, Value); 8] = [
         (
             json!({"Search": {"text": "rgbw"}}),
             "/Found/fixtures/0",
@@ -336,6 +342,17 @@ async fn the_library_answers_search_fixture_and_failures() {
             "/Fixture/modes/0",
             first_mode,
         ),
+        // X-240Bar "14 Channel": 4 heads, the fixture's grid is 8 x 1 (another mode's).
+        (
+            json!({"Fixture": {"maker": "XStatic", "model": "X-240Bar RGB"}}),
+            "/Fixture/modes/4/left_out",
+            json!({"width": 8, "height": 1, "heads": 4}),
+        ),
+        (
+            json!({"Fixture": {"maker": "XStatic", "model": "X-240Bar RGB"}}),
+            "/Fixture/modes/5/left_out",
+            Value::Null,
+        ),
         (
             json!({"Fixture": {"maker": "Generic", "model": "BL63 10\" LED Bar"}}),
             "",
@@ -345,7 +362,7 @@ async fn the_library_answers_search_fixture_and_failures() {
         (
             json!("Query"),
             "/Picture/library",
-            json!({"Read": {"read": 11, "failed": 2}}),
+            json!({"Read": {"read": 11, "failed": 3}}),
         ),
     ];
     for (request, pointer, expected) in cases {
