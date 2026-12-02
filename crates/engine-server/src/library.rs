@@ -543,6 +543,41 @@ mod tests {
     }
 
     #[test]
+    fn a_fixture_answers_each_channel_by_name_and_role() {
+        let rgb = include_bytes!("../../fixture-library/tests/definitions/Generic-Generic-RGB.qxf");
+        let folder = PathBuf::from("/fixtures");
+        let shelf = shelve(
+            [(folder.join("rgb.qxf"), Ok(rgb.to_vec()))],
+            Vec::new(),
+            &folder,
+        );
+        // (maker, model, where in the answer, expected)
+        let cases = [
+            (
+                "Generic",
+                "Generic RGB",
+                "/Fixture/modes/0/channels",
+                serde_json::json!([
+                    {"name": "Red", "function": "Red"},
+                    {"name": "Green", "function": "Green"},
+                    {"name": "Blue", "function": "Blue"},
+                ]),
+            ),
+            (
+                "Generic",
+                "nothing like it",
+                "",
+                serde_json::json!({"Refused": {"reason": "NoSuchFixture"}}),
+            ),
+        ];
+        for (maker, model, at, expected) in cases {
+            let answer: serde_json::Value =
+                serde_json::from_str(&shelf.fixture(maker, model).unwrap()).unwrap();
+            assert_eq!(answer.pointer(at), Some(&expected), "{model}");
+        }
+    }
+
+    #[test]
     fn a_file_is_read_up_to_the_most_a_definition_may_have() {
         let folder = std::env::temp_dir().join(format!("bossylights-bytes-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();

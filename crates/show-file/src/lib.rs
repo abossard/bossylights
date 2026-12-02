@@ -12,7 +12,7 @@
 //!
 //! ```text
 //! {
-//!   "version": 7,
+//!   "version": 9,
 //!   "patch": [
 //!     {"fixture":1,"name":"PAR 1","mode":"Generic / Generic RGB / RGB","at":{"universe":1,"address":37},"first":1}
 //!   ],
