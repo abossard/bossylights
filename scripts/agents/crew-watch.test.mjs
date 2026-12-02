@@ -247,6 +247,7 @@ const requestCases = [
   ["the approval ask of land-ticket is a request", [mail(1, "wk", "pl", APPROVAL_ASK, 0)], [], ["mail:1"]],
   ["a prompt that is a report of the watch", [], [log("prompt", WATCH_REPORT, 0, 7)], []],
   ["an ask that names a hand-over later is a request", [mail(1, "wk", "rv", "dev-codex: verify wip/395 before my hand-over", 0)], [], ["mail:1"]],
+  ["an ask that names a report of the watch later is a request", [mail(1, "wk", "rv", "dev-codex-3: verify wip/454 at f97e661f for #454 (see crew-watch: report 177)", 0)], [], ["mail:1"]],
   ["a hand-over mail with a capital is no request", [mail(1, "wk", "pl", HAND_OVER.replace("hand-over at", "Hand-over at"), 0)], [], []],
   ["a hand-over mail with a sender of more words is no request", [mail(1, "wk", "pl", HAND_OVER.replace("dev-codex-3:", "lead, from planner:"), 0)], [], []],
 ];
@@ -312,6 +313,7 @@ const reportCases = [
   ],
   ["the watch's own pane is no reviewer", {}, [{ ...ASK, to: "watch" }], 40, [], []],
   ["a report of the watch to the planner", {}, [mail(1, "watch", "pl", WATCH_REPORT, 0)], 16, [], [], {}, [plannerPane]],
+  ["an ask from the pane of the watch", {}, [mail(1, "watch", "rv", "verify wip/395 at 05bc6c2 for #395", 0)], 16, [], []],
   ["dropped when the reviewer pane is gone", { pending: { "mail:9": { key: "mail:9", pane: "gone", name: "x", text: "y", at: 0 } } }, [], 30, [], []],
 ];
 for (const [name, memory, mails, minute, effects, reported, logs = {}, more = []] of reportCases) {
