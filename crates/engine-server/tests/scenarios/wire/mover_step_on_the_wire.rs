@@ -196,6 +196,7 @@ async fn until_dmx(heard: &Heard, bytes: &[Bytes]) -> usize {
     }
 }
 
+// proves: f-looks
 #[tokio::test(flavor = "multi_thread")]
 async fn mover_properties_reach_their_channels_at_address_1() {
     let aimed = json!({"position": {"pan": 0x1234, "tilt": 0x5678}, "zoom": 0x8000});
@@ -232,6 +233,7 @@ async fn mover_properties_reach_their_channels_at_address_1() {
     }
 }
 
+// proves: f-looks
 #[tokio::test(flavor = "multi_thread")]
 async fn a_gobo_cuts_to_its_slot_and_a_colour_not_on_the_wheel_is_refused() {
     let heard: Heard = Arc::new(Mutex::new(Vec::new()));
@@ -339,6 +341,7 @@ async fn a_gobo_cuts_to_its_slot_and_a_colour_not_on_the_wheel_is_refused() {
 /// Each gobo wheel is its own claim (#179): on the Shehds, wheel 1 slot 3 (24 at 7) from
 /// one look and wheel 2 slot 7 (64 at 8) from another, both Manual, show both in either
 /// start order.
+// proves: f-engine
 #[tokio::test(flavor = "multi_thread")]
 async fn each_gobo_wheel_wins_on_its_own() {
     let heard: Heard = Arc::new(Mutex::new(Vec::new()));

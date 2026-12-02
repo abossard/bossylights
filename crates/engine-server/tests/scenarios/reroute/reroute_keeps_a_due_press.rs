@@ -32,6 +32,7 @@ fn first_slot(socket: &UdpSocket) -> u8 {
     packet[10]
 }
 
+// proves: f-reroute
 #[test]
 fn a_single_due_press_queued_before_reroute_reaches_the_old_run() {
     let (socket, kind) = stream::receiver(Color::Rgb);

@@ -1,5 +1,5 @@
 // The one action that reads for the proof table (#499): the list of rows, the scenario tests of the engine
-// and the tests that Playwright lists for the app. `check-proof.mjs` and `write-proof.mjs` use it.
+// and the tests that Playwright lists for the app. `check-proof.mjs` and `print-proof.mjs` use it.
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";

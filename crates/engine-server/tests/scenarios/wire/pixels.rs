@@ -119,6 +119,7 @@ async fn until_patch(socket: &mut Socket, patch: &Value) {
     }
 }
 
+// proves: f-ddp
 #[tokio::test(flavor = "multi_thread")]
 async fn a_strip_of_300_rgbw_pixels_on_universes_1_to_3_pixel_171_green_sends_0_255_0_0() {
     let address = serve().await;

@@ -32,6 +32,8 @@ Origin: **Q** = QLC+ v5 parity, **F** = built in the fork, **N** = new.
 | r-crossplat | macOS first, others possible | Engine builds and passes tests on Linux and Windows |
 | r-ci | Signed Mac build on every commit | Download opens without a security warning |
 | r-laser-safe | Laser safety defaults | Disarmed at start, blanks on underrun and disconnect, zones, brightness cap, e-stop |
+| r-outlive | The lights stay on when the window closes or the app is killed | Close the window or kill the app: the output goes on and a new value still reaches the lights. The next start finds the same engine |
+| r-offline | The app works with no internet | No request leaves the machine. The fonts come from the app's own files |
 
 ## Foundation
 
@@ -45,6 +47,7 @@ Origin: **Q** = QLC+ v5 parity, **F** = built in the fork, **N** = new.
 - **f-project (N)** Project file with autosave and resume. Readable, friendly to git.
 - **f-undo (Q)** Undo for everything. QLC+ v5 has it in parts (Tardis), with gaps in the Virtual Console editor.
 - **f-qxw (N)** Import QLC+ workspaces: patch, functions, Virtual Console. Later (map #88); the first show is hand-written in the Bossylights format.
+- **f-shell (N)** The app: one window and one engine. It starts its engine or finds the one that runs, and says which. A second start opens no second window.
 
 ## Fixtures and patch
 
@@ -64,6 +67,8 @@ Origin: **Q** = QLC+ v5 parity, **F** = built in the fork, **N** = new.
 - **f-usbdmx (Q)** USB DMX: Enttec Open, Pro and Pro Mk2, DMXKing UltraPro, Eurolite Pro, DMX4ALL, Vince, NanoDMX, generic FTDI. No driver install.
 - **f-artnet (Q)** Art-Net and sACN, in and out.
 - **f-ddp (F)** DDP pixel output with offsets.
+- **f-health (N)** Output health: the desk says when an output is lost, late or back, with the numbers (lateness, press to light, drops).
+- **f-reroute (N)** Change or remove an output while the show runs: no frame and no press is lost. A stop during the change is clean.
 - QLC+ plugins not planned for the start: Enttec Wing, Peperoni, uDMX, Velleman, SPI, GPIO, UART, OLA, Loopback.
 
 ## Looks and effects

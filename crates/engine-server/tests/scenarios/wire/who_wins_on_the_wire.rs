@@ -213,6 +213,7 @@ async fn two_pars() -> (Socket, Heard, Arc<AtomicBool>) {
     (socket, heard, stop_adapter)
 }
 
+// proves: f-playbacks
 #[tokio::test(flavor = "multi_thread")]
 async fn rank_stop_and_release_decide_each_light_on_dmx() {
     let (mut socket, heard, stop_adapter) = two_pars().await;
@@ -372,6 +373,7 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
     stop_adapter.store(true, Ordering::Relaxed);
 }
 
+// proves: f-programmer
 #[tokio::test(flavor = "multi_thread")]
 async fn a_grab_holds_until_its_end_or_release_on_dmx() {
     let (mut socket, heard, stop_adapter) = two_pars().await;

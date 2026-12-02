@@ -170,7 +170,7 @@ test.afterEach(async () => {
   folders.clear();
 });
 
-test("save trouble and recovery follow the running show in both windows", async ({ page, context }) => {
+test("save trouble and recovery follow the running show in both windows", { tag: "@f-project" }, async ({ page, context }) => {
   const folder = await mkdtemp(join(tmpdir(), "bossylights-save-"));
   const broken = join(folder, "Broken.bossylights");
   // `looks` is missing when the reader meets `}`, at column 2.
@@ -268,7 +268,7 @@ test("save trouble and recovery follow the running show in both windows", async 
   }
 });
 
-test("kill the shell: the engine keeps sending, a new shell adopts it and the frame count goes on", async () => {
+test("kill the shell: the engine keeps sending, a new shell adopts it and the frame count goes on", { tag: "@r-outlive" }, async () => {
   const udp = createSocket("udp4");
   let level = -1;
   udp.on("message", (packet) => (level = packet[10])); // DDP has a ten-byte header.
@@ -299,7 +299,7 @@ test("kill the shell: the engine keeps sending, a new shell adopts it and the fr
   }
 });
 
-test("the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show", async () => {
+test("the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show", { tag: "@f-project" }, async () => {
   const udp = createSocket("udp4");
   let bytes: number[] = [];
   udp.on("message", (packet) => (bytes = [...packet.subarray(10, 14)])); // DDP has a ten-byte header.
@@ -386,7 +386,7 @@ const engines = [
   ["adopted", true],
 ] as const;
 for (const [whose, before] of engines) {
-  test(`close the window: the engine ${whose} keeps sending its DDP bytes`, async () => {
+  test(`close the window: the engine ${whose} keeps sending its DDP bytes`, { tag: "@r-outlive" }, async () => {
     const udp = createSocket("udp4");
     let level = -1;
     udp.on("message", (packet) => (level = packet[10])); // DDP (3waylabs): a 10 byte header, then channel 1 of universe 1.
@@ -478,7 +478,7 @@ function windowProcesses(): string {
 }
 
 // The page's text as laid out in the window's web view is read, not its pixels.
-test("the window shows the engine on the test port", async ({ baseURL }) => {
+test("the window shows the engine on the test port", { tag: "@f-shell" }, async ({ baseURL }) => {
   const window = await windowText();
   const shell = startShell(ADDRESS, { BOSSYLIGHTS_UI: baseURL!, BOSSYLIGHTS_WINDOW_SCRIPT: window.script });
   try {
@@ -496,7 +496,7 @@ test("the window shows the engine on the test port", async ({ baseURL }) => {
   }
 });
 
-test("a second shell for the same engine opens no window and stops nothing", async () => {
+test("a second shell for the same engine opens no window and stops nothing", { tag: "@f-shell" }, async () => {
   const first = startShell();
   await said(first, "the window talks to");
   await until("the engine the first shell started listens", health, (status) => status === 200);
@@ -514,7 +514,7 @@ const holders = [
   ["something that is not Bossylights", (answer: ServerResponse) => answer.writeHead(404).end(), "speaks api unknown (HTTP/1.1 404 Not Found)"],
 ] as const;
 for (const [holder, answers, says] of holders) {
-  test(`${holder} on the port: the shell says so and starts its engine once the port is free`, async () => {
+  test(`${holder} on the port: the shell says so and starts its engine once the port is free`, { tag: "@f-shell" }, async () => {
     const udp = createSocket("udp4");
     let first = -1;
     udp.on("message", (packet) => (first = packet[10])); // DDP has a ten-byte header.
@@ -547,7 +547,7 @@ for (const [holder, answers, says] of holders) {
   });
 }
 
-test("an engine of its own that ends at start: the shell does not say the window talks to it", async () => {
+test("an engine of its own that ends at start: the shell does not say the window talks to it", { tag: "@f-shell" }, async () => {
   // An address of no machine here (TEST-NET-1): nothing answers on it, and the engine cannot listen on it.
   const nowhere = NOWHERE;
   const shell = startShell(nowhere);
@@ -581,7 +581,7 @@ const starts = [
   ["a person starts", undefined, { visibility: "visible", focus: "true" }, { policy: "0", frontmost: true, onScreen: 1 }],
 ] as const;
 for (const [who, hook, page, mac] of starts) {
-  test(`a window ${who}: ${page.visibility}, focus ${page.focus}`, async ({ baseURL }) => {
+  test(`a window ${who}: ${page.visibility}, focus ${page.focus}`, { tag: "@f-shell" }, async ({ baseURL }) => {
     // A person's start takes the focus: on the owner's Mac that is what #316 removes, so it runs in CI only.
     test.skip(hook === undefined && !process.env.CI, "it would take the focus from the person at this computer");
     const window = await windowText();

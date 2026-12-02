@@ -96,6 +96,7 @@ async fn until_heard(socket: &mut Socket, heard: &mut Value, wanted: &Value) {
     }
 }
 
+// proves: r-headless
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_reads_back_what_a_light_holds_after_each_set_and_release() {
     let address = serve().await;

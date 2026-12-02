@@ -150,7 +150,7 @@ async function interruptible(page: Page, delayStarted = false) {
   };
 }
 
-test("a tapped Blackout stays dark after the window closes until a long release, including after a cancelled press", async ({ page, context, rig }) => {
+test("a tapped Blackout stays dark after the window closes until a long release, including after a cancelled press", { tag: "@f-panic" }, async ({ page, context, rig }) => {
   const commands = sentCommands(page);
   await openDesk(page);
   const other = await context.newPage();
@@ -199,7 +199,7 @@ async function enter(page: Page, repeat: boolean) {
   await page.keyboard.up("Enter");
 }
 
-test("one Enter press or a held Enter toggles focused Blackout exactly once", async ({ page, rig }) => {
+test("one Enter press or a held Enter toggles focused Blackout exactly once", { tag: "@f-panic" }, async ({ page, rig }) => {
   const commands = sentCommands(page);
   await openDesk(page);
   await blackout(page).focus();
@@ -229,7 +229,7 @@ async function loseWindow(page: Page, loss: WindowLoss) {
 }
 
 for (const loss of ["blur", "hidden"] as const) {
-  test(`Blackout releases each held input once when the window reports ${loss}`, async ({ page, rig }) => {
+  test(`Blackout releases each held input once when the window reports ${loss}`, { tag: "@f-panic" }, async ({ page, rig }) => {
     const commands = sentCommands(page);
     await openDesk(page);
     for (const [source, latched] of [["Space", false], ["pointer", false], ["both", false], ["both", true]] as const) {
@@ -251,7 +251,7 @@ for (const loss of ["blur", "hidden"] as const) {
   });
 }
 
-test("Space, the pointer and another desk each keep Blackout dark until their own release", async ({ page, context, rig }) => {
+test("Space, the pointer and another desk each keep Blackout dark until their own release", { tag: "@f-panic" }, async ({ page, context, rig }) => {
   const reconnect = await interruptible(page);
   await openDesk(page);
   const button = blackout(page);
@@ -295,7 +295,7 @@ test("Space, the pointer and another desk each keep Blackout dark until their ow
   await rig.frame(200);
 });
 
-test("a saved pad follows the engine through held Enter, cancelled flashes and reconnect", async ({ page, context, rig }) => {
+test("a saved pad follows the engine through held Enter, cancelled flashes and reconnect", { tag: "@r-first60" }, async ({ page, context, rig }) => {
   const commands = sentCommands(page);
   await openDesk(page);
   await putBlueLook(rig.fixture);
@@ -381,7 +381,7 @@ test("a saved pad follows the engine through held Enter, cancelled flashes and r
   }
 });
 
-test("a refused press is shown, and a health push cannot take the next flash's Started reply", async ({ page, rig }) => {
+test("a refused press is shown, and a health push cannot take the next flash's Started reply", { tag: "@r-first60" }, async ({ page, rig }) => {
   const health: Reply = { Health: { health: (await query(ENGINE)).health, events: [], missed: 0 } };
   const refused: Reply = { Refused: { reason: "QueueFull" } };
   type Id = Extract<Reply, { Started: unknown }>["Started"]["play"];
@@ -434,7 +434,7 @@ test("a refused press is shown, and a health push cannot take the next flash's S
   }
 });
 
-test("#432 an off Blackout and an off pad keep the focus, say why and send nothing", async ({ page, rig }) => {
+test("#432 an off Blackout and an off pad keep the focus, say why and send nothing", { tag: "@r-visible" }, async ({ page, rig }) => {
   const commands: Command[] = [];
   let cut = false;
   let disconnect = async () => {};

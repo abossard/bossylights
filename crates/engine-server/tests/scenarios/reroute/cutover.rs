@@ -73,11 +73,13 @@ enum DuringDrain {
     Stop,
 }
 
+// proves: f-reroute
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_next_open_waits_for_the_previous_cutover_to_be_visible() {
     walk(DuringDrain::EditAgain).await;
 }
 
+// proves: f-reroute
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn stop_discards_the_held_frame_and_answers_the_waiting_writer() {
     walk(DuringDrain::Stop).await;
@@ -232,6 +234,7 @@ async fn walk(action: DuringDrain) {
 
 /// A failed open (T4) registers recovery on the old lane. Its retry can finish
 /// after T8: the reused lane then needs its own recovery and sends on its new run.
+// proves: f-reroute
 #[test]
 fn an_old_retry_in_flight_at_cutover_recovers_the_reused_adapter() {
     use engine::{Begun, ChannelNumbers, Command, Rate, Refusal, RunNumbers};
@@ -343,6 +346,7 @@ fn an_old_retry_in_flight_at_cutover_recovers_the_reused_adapter() {
     }
 }
 
+// proves: f-reroute
 #[test]
 fn a_removal_after_acceptance_cannot_bring_back_the_accepted_lane() {
     use engine::{Begun, ChannelNumbers, Command, Event, Refusal, RunNumbers};
@@ -402,6 +406,7 @@ fn a_removal_after_acceptance_cannot_bring_back_the_accepted_lane() {
 }
 
 /// T1 depends on replacing the lane even when both adapters use identical spans.
+// proves: f-reroute
 #[test]
 fn a_fresh_adapter_on_the_same_route_waits_for_the_old_frames_and_drain() {
     use engine::{ChannelNumbers, Command, Rate, Route, Span};
@@ -520,6 +525,7 @@ fn a_fresh_adapter_on_the_same_route_waits_for_the_old_frames_and_drain() {
 /// T7 to T9. The held lane counts how late each frame it held was handed: one a newer
 /// frame replaced until the tick replaced it, the newest until T8 sent it. The new run
 /// shows those counts from T9 on.
+// proves: f-health
 #[test]
 fn the_new_run_shows_how_late_its_held_frames_were() {
     use engine::{Begun, Command, Event, OutputNumber, Rate, RunNumbers, Status};
@@ -592,6 +598,7 @@ fn the_new_run_shows_how_late_its_held_frames_were() {
 /// T9 counts the presses of the switching output's old frames on the old run, before
 /// the new run shows. Every other output's frames are counted after the wake's
 /// hand-overs, so output 2's count comes first although output 1 is served first.
+// proves: f-health
 #[test]
 fn t9_counts_its_own_outputs_old_frames_before_any_other() {
     use engine::{Begun, Command, Event, OutputNumber, Rate, RunNumbers};
@@ -640,6 +647,7 @@ fn t9_counts_its_own_outputs_old_frames_before_any_other() {
 
 /// T12. An open begun after T8 waits off the tick until T9 shows the previous switch,
 /// then starts from it (T1). With no T9 within its bound it is refused and opens nothing.
+// proves: f-reroute
 #[test]
 fn an_open_begun_before_t9_waits_for_it_or_is_refused() {
     use engine::{Begun, Command, OutputNumber, Rate, Refusal, RunNumbers};
@@ -703,6 +711,7 @@ fn an_open_begun_before_t9_waits_for_it_or_is_refused() {
 /// A patch while a switch to an explicit route awaits T9 must fit the old runs too. An
 /// explicit route's bounds never guarantee a stream, so neither does the run it replaces;
 /// output 2's pending run does not stream until its own T9.
+// proves: f-reroute
 #[test]
 fn a_pending_explicit_route_streams_no_patched_fixture_until_t9() {
     use engine::{
@@ -759,6 +768,7 @@ fn a_pending_explicit_route_streams_no_patched_fixture_until_t9() {
 /// F1 of #257. The old run's counters end at the last snapshot before T9: the frame
 /// and press T9's wake collects are counted on the old run and leave with it. No reader
 /// sees them, and the new run starts without them.
+// proves: f-health
 #[test]
 fn the_old_runs_counters_end_at_the_last_snapshot_before_t9() {
     use engine::{Begun, ChannelNumbers, Command, Event, OutputNumber, Rate, RunNumbers, Status};

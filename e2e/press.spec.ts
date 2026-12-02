@@ -4,7 +4,7 @@ const catalogFrame = (page: Page, key: string) => page.locator(`[data-frame="${k
 const catalogSent = (page: Page, key: string) => catalogFrame(page, key).locator("[data-sent]");
 
 // A palm, a scroll or the system takes the touch (`pointercancel`): no press, so nothing latches.
-test("a cancelled touch on Blackout or a pad is no press: nothing latches", async ({ page }) => {
+test("a cancelled touch on Blackout or a pad is no press: nothing latches", { tag: "@f-panic" }, async ({ page }) => {
   await page.goto("/src/catalog/index.html#/top.blackout");
   const blackout = catalogFrame(page, "alone").getByRole("button");
   await expect(blackout).toHaveText("Blackout");

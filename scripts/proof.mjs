@@ -1,6 +1,6 @@
 // Calculations for the proof table (#499): the rows of `docs/plan/requirements.md`, the row that each end-to-end
 // test names, and the table. Text and data in, data and text out. No file, no process: `check-proof.mjs` and
-// `write-proof.mjs` read and write.
+// `print-proof.mjs` read and write.
 
 export const LIST = "docs/plan/requirements.md";
 const TABLE_ROW = /^\| (r-[a-z0-9-]+) \| ([^|]+) \|/;

@@ -261,6 +261,7 @@ fn until_heard(heard: &Heard, at: &[u16], want: &[u8], step: &str) {
     }
 }
 
+// proves: f-panic
 #[tokio::test(flavor = "multi_thread")]
 async fn blackout_moves_only_the_channels_its_rules_name() {
     let mut desk = Desk::new(&[
@@ -293,6 +294,7 @@ async fn blackout_moves_only_the_channels_its_rules_name() {
     desk.heard(at, lit, "blackout off").await;
 }
 
+// proves: f-engine
 #[tokio::test(flavor = "multi_thread")]
 async fn master_scales_only_what_follows_it() {
     let mut desk = Desk::new(&[
@@ -361,6 +363,7 @@ async fn until_read(socket: &mut Socket, want: Value, step: &str) {
     }
 }
 
+// proves: f-panic
 #[tokio::test(flavor = "multi_thread")]
 async fn two_hands_hold_blackout_until_both_let_go() {
     let mut a = Desk::new(&[("Generic", "Generic RGB", "RGB", 41)]).await;
