@@ -36,13 +36,20 @@ interface Shell {
 /** Every program a test started. A test that times out never reaches its `finally`, and its worker ends without them: `afterEach` stops them, so none meets the next test (#317). */
 const started = new Set<ChildProcess>();
 
-/** A fresh data folder of the app: the shell keeps its show there, never in the person's app data. */
-const dataFolder = () => mkdtempSync(join(tmpdir(), "bossylights-data-"));
+/** Every data folder a test made: `afterEach` removes them once no engine writes there. */
+const folders = new Set<string>();
 
-/** Starts the shell as the tests do: its window hidden, the app never in front (#316), a fresh data folder. `{ BOSSYLIGHTS_HIDDEN_WINDOW: undefined }` starts it as a person does. */
+/** A fresh data folder of the app: the shell keeps its show there, never in the person's app data. */
+const dataFolder = () => {
+  const folder = mkdtempSync(join(tmpdir(), "bossylights-data-"));
+  folders.add(folder);
+  return folder;
+};
+
+/** Starts the shell as the tests do: its window hidden, the app never in front (#316), a fresh data folder unless `env` names one. `{ BOSSYLIGHTS_HIDDEN_WINDOW: undefined }` starts it as a person does. */
 function startShell(address = ADDRESS, env: Record<string, string | undefined> = {}): Shell {
   const child = spawn(programs.bossylights, [], {
-    env: { ...process.env, BOSSYLIGHTS_ENGINE: address, BOSSYLIGHTS_HIDDEN_WINDOW: "1", BOSSYLIGHTS_DATA_DIR: dataFolder(), ...env },
+    env: { ...process.env, BOSSYLIGHTS_ENGINE: address, BOSSYLIGHTS_HIDDEN_WINDOW: "1", BOSSYLIGHTS_DATA_DIR: env.BOSSYLIGHTS_DATA_DIR ?? dataFolder(), ...env },
   });
   started.add(child);
   let text = "";
@@ -84,7 +91,7 @@ test.beforeEach(() => {
   waited = 0;
 });
 
-// However the test ended: no window and no engine on the test port are left.
+// However the test ended: no window, no engine on the test port and no data folder are left.
 // #334: a slow start ends at a named wait, never at the test's own limit. So the test's waits added up, and those of
 // `afterEach`, fit in the test's limit (`afterEach` runs in a slot of its own, at least as long).
 test.afterEach(async () => {
@@ -95,6 +102,8 @@ test.afterEach(async () => {
   if ((await health()) === 200) expect(await request(ADDRESS, "Stop")).toBe("Stopping");
   await expect.poll(health, wait()).toBe("nobody");
   await expect.poll(gone, wait()).toBe(true);
+  for (const folder of folders) await rm(folder, { recursive: true, force: true });
+  folders.clear();
   const limit = test.info().timeout;
   expect(inTest, "the test's waits added up fit in its own limit").toBeLessThanOrEqual(limit);
   expect(waited, "afterEach's waits added up fit in the test's limit").toBeLessThanOrEqual(limit);
