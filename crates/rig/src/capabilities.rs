@@ -56,13 +56,13 @@ impl Wheels {
         }
         Self {
             mixers: coarse()
-                .filter(|(_, c)| mixes(&c.function))
+                .filter(|(_, c)| mixes(&c.role()))
                 .map(|&(index, _)| index)
                 .collect(),
-            adds: coarse().any(|(_, c)| adds(&c.function)),
+            adds: coarse().any(|(_, c)| adds(&c.role())),
             colours,
             gobos: coarse()
-                .filter(|(_, c)| c.function == Function::Gobo && !gobo_slots(c).is_empty())
+                .filter(|(_, c)| c.role() == Function::Gobo && !gobo_slots(c).is_empty())
                 .map(|&(index, _)| index)
                 .collect(),
         }
@@ -290,7 +290,7 @@ fn mixes(function: &Function) -> bool {
 
 fn is_colour_wheel(channel: &fixture_library::Channel) -> bool {
     channel.byte == Byte::Coarse
-        && channel.function == Function::ColorWheel
+        && channel.role() == Function::ColorWheel
         && channel.ranges.iter().any(|r| static_colour(r).is_some())
 }
 
