@@ -742,7 +742,7 @@ fn each_hybrid_holds_its_wheel_where_the_mix_goes_through() {
     ];
     let is_wheel = |c: &&fixture_library::Channel| {
         c.byte == Byte::Coarse
-            && c.function == Function::ColorWheel
+            && c.role() == Function::ColorWheel
             && c.ranges
                 .iter()
                 .any(|r| matches!(r.does, Some(Does::Color(_))))
@@ -910,7 +910,7 @@ fn each_hybrid_holds_its_wheel_where_the_mix_goes_through() {
     for (file, fixture) in all() {
         for mode in &fixture.modes {
             let channels = &mode.channels;
-            if !channels.iter().any(|c| mixing.contains(&c.function))
+            if !channels.iter().any(|c| mixing.contains(&c.role()))
                 || !channels.iter().any(|c| is_wheel(&c))
             {
                 continue;

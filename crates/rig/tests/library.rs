@@ -6,7 +6,8 @@
 mod common;
 
 use fixture_library::{Byte, Channel, Does, Function, Kind, Mode, parse};
-use rig::channels::{Follows, Lowered, lower};
+use rig::channels::{Field, Follows, Lowered, Shape, lower};
+use std::collections::BTreeMap;
 use std::mem::{Discriminant, discriminant};
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
@@ -918,7 +919,75 @@ fn check_mode(file: &str, mode: &Mode, kind: &Kind, result: &Lowered) -> Vec<Str
             );
         }
     }
+    errors.extend(colour_compounds(mode, &heads, result));
     errors
+}
+
+/// Each head's coarse colour channels, 2 to 8 of them, make one colour compound that names
+/// each once; past 8, or fewer than 2, none.
+fn colour_compounds(mode: &Mode, heads: &[Vec<usize>], result: &Lowered) -> Vec<String> {
+    let mut expected: BTreeMap<Option<u16>, Vec<u32>> = BTreeMap::new();
+    for (i, c) in mode.channels.iter().enumerate() {
+        if c.byte == Byte::Coarse && colour(c).is_some() {
+            let head = match heads[i].as_slice() {
+                &[head] => u16::try_from(head).ok(),
+                _ => None,
+            };
+            expected
+                .entry(head)
+                .or_default()
+                .push(result.channels[i].at);
+        }
+    }
+    let coarse = |field: &Field| match field {
+        Field::Byte(at) => *at,
+        Field::Word(pair) => pair.coarse,
+    };
+    let mut lowered: BTreeMap<Option<u16>, Vec<Vec<u32>>> = BTreeMap::new();
+    for compound in &result.compounds {
+        let fields: Vec<u32> = match &compound.shape {
+            Shape::Rgb(f) | Shape::Cmy(f) => f.iter().map(coarse).collect(),
+            Shape::Rgbw(f) | Shape::Rgba(f) => f.iter().map(coarse).collect(),
+            Shape::Components(parts) if parts.iter().all(|(role, _)| colour_role(role)) => {
+                parts.iter().map(|(_, field)| coarse(field)).collect()
+            }
+            Shape::Byte(_)
+            | Shape::Word(_)
+            | Shape::Xy { .. }
+            | Shape::Slot { .. }
+            | Shape::Components(_) => continue,
+        };
+        lowered.entry(compound.head).or_default().push(fields);
+    }
+    let mut errors = Vec::new();
+    for head in expected
+        .keys()
+        .chain(lowered.keys())
+        .collect::<std::collections::BTreeSet<_>>()
+    {
+        let mut want = expected.get(head).cloned().unwrap_or_default();
+        want.sort_unstable();
+        let want: Vec<Vec<u32>> = if (2..=8).contains(&want.len()) {
+            vec![want]
+        } else {
+            vec![]
+        };
+        let mut got = lowered.get(head).cloned().unwrap_or_default();
+        got.iter_mut().for_each(|fields| fields.sort_unstable());
+        if got != want {
+            errors.push(format!(
+                "head {head:?}: colour compounds {got:?}, expected {want:?}"
+            ));
+        }
+    }
+    errors
+}
+
+fn colour_role(role: &Function) -> bool {
+    !matches!(
+        role,
+        Function::Hue | Function::Saturation | Function::Lightness | Function::Value
+    )
 }
 
 #[test]
@@ -1034,7 +1103,6 @@ fn every_chart_lists_each_fine_once() {
 
 #[test]
 fn autofocus_and_manual_focus_keep_their_bytes_pair_and_choices() {
-    use rig::channels::Shape;
     let mode = common::mode("Elation-EVC-MH.qxf", "12-CH");
     let focus = &mode.channels[9];
     assert_eq!(focus.role(), Function::Other("Beam".into()));
