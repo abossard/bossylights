@@ -158,36 +158,37 @@ fn a_mode_at_an_address_becomes_writers() {
         ),
         (
             // 8 pixels: the bar is light 0 with the master dimmer, each pixel a light of
-            // its own. The third and the eighth list their channels out of order
+            // its own. The master dimmer is the only dimming: each pixel's colour is
+            // whole (#395). The third and the eighth list their channels out of order
             "XStatic-X-240Bar-RGB.qxf",
             "26 Channel",
             9,
             &[
                 "37 light 0: intensity",
-                "38 light 1: red × intensity",
-                "39 light 1: green × intensity",
-                "40 light 1: blue × intensity",
-                "41 light 2: red × intensity",
-                "42 light 2: green × intensity",
-                "43 light 2: blue × intensity",
-                "44 light 3: red × intensity",
-                "45 light 3: green × intensity",
-                "46 light 3: blue × intensity",
-                "47 light 4: red × intensity",
-                "48 light 4: green × intensity",
-                "49 light 4: blue × intensity",
-                "50 light 5: red × intensity",
-                "51 light 5: green × intensity",
-                "52 light 5: blue × intensity",
-                "53 light 6: red × intensity",
-                "54 light 6: green × intensity",
-                "55 light 6: blue × intensity",
-                "56 light 7: red × intensity",
-                "57 light 7: green × intensity",
-                "58 light 7: blue × intensity",
-                "59 light 8: red × intensity",
-                "60 light 8: green × intensity",
-                "61 light 8: blue × intensity",
+                "38 light 1: red",
+                "39 light 1: green",
+                "40 light 1: blue",
+                "41 light 2: red",
+                "42 light 2: green",
+                "43 light 2: blue",
+                "44 light 3: red",
+                "45 light 3: green",
+                "46 light 3: blue",
+                "47 light 4: red",
+                "48 light 4: green",
+                "49 light 4: blue",
+                "50 light 5: red",
+                "51 light 5: green",
+                "52 light 5: blue",
+                "53 light 6: red",
+                "54 light 6: green",
+                "55 light 6: blue",
+                "56 light 7: red",
+                "57 light 7: green",
+                "58 light 7: blue",
+                "59 light 8: red",
+                "60 light 8: green",
+                "61 light 8: blue",
                 "62 = 0",
             ],
         ),
@@ -338,8 +339,8 @@ fn a_channel_two_heads_name_is_the_fixtures_own() {
             dimmer,
             [
                 "37 light 0: intensity",
-                "38 light 1: red × intensity",
-                "39 light 2: red × intensity",
+                "38 light 1: red",
+                "39 light 2: red",
             ],
             [255, 255, 0],
         ),
@@ -489,4 +490,84 @@ fn both_bytes_of_a_pair_are_flagged() {
     let pair = Flags::FADE.with(Flags::PAIR);
     let flags: Vec<Flags> = rigged.configured[..3].iter().map(|c| c.flags).collect();
     assert_eq!(flags, [Flags::NONE, pair, pair]);
+}
+
+/// One dimming for each light path (#395 part 2, `plans/395.md` W1 to W5): a shared
+/// dimmer beside cells without a dimmer of their own is the only channel that takes an
+/// intensity. A cell's colour goes out whole, so 50% gives 50%, not 25%.
+#[test]
+fn a_shared_dimmer_is_the_only_dimming_of_cells_without_one() {
+    const HALF: u16 = 0x8000;
+    const FULL: u16 = u16::MAX;
+    let lit = |intensity: Option<u16>, red: u16, green: u16, blue: u16| Light {
+        intensity,
+        colour: Some(Rgb { red, green, blue }),
+        ..Light::DARK
+    };
+    let white = lit(Some(HALF), FULL, FULL, FULL);
+    let red = lit(Some(HALF), FULL, 0, 0);
+    let only_intensity = Light {
+        intensity: Some(HALF),
+        ..Light::DARK
+    };
+    let mut one_cell = [Light::DARK; 11];
+    one_cell[1] = only_intensity;
+    let mut one_red_cell = [Light::DARK; 11];
+    one_red_cell[1] = red;
+    let mut every_cell_red = [lit(None, FULL, 0, 0); 11];
+    every_cell_red[0] = Light::DARK;
+    let beam_ball = ("Stairville-Beam-Ball-100-Quad-LED.qxf", "49-Channel");
+    // (row, mode, the value of each light, channels, their bytes)
+    type Case<'a> = (
+        &'a str,
+        (&'a str, &'a str),
+        &'a [Light],
+        &'a [usize],
+        &'a [u8],
+    );
+    let cases: [Case; 5] = [
+        (
+            "W1: the fixture, white at 50%",
+            beam_ball,
+            &[white; 11],
+            &[6, 8, 9, 10, 11, 44, 47],
+            &[128, 0, 0, 0, 255, 0, 255],
+        ),
+        (
+            "W2: the fixture, red at 50%",
+            ("Eurolite-LED-IP-PIX-Strobe-Frost.qxf", "19 Channel"),
+            &[red; 4],
+            &[1, 2, 3, 4, 15, 16, 17],
+            &[128, 255, 0, 0, 255, 0, 0],
+        ),
+        (
+            "W3: an intensity on one cell",
+            beam_ball,
+            &one_cell,
+            &[6, 8, 9, 10, 11],
+            &[0, 0, 0, 0, 0],
+        ),
+        (
+            "W4: red at 50% on one cell",
+            beam_ball,
+            &one_red_cell,
+            &[6, 8, 9, 10, 11, 12],
+            &[0, 255, 0, 0, 0, 0],
+        ),
+        (
+            "W5: red on every cell, as a Wave sends it",
+            beam_ball,
+            &every_cell_red,
+            &[6, 8, 12, 44],
+            &[0, 255, 255, 255],
+        ),
+    ];
+    for (row, (file, name), values, channels, bytes) in cases {
+        let rigged = compile(&mode(file, name), at(1), light(0), Universes::ONE, lights()).unwrap();
+        assert_eq!(usize::from(rigged.lights), values.len(), "{row}");
+        let mut out = [Levels::ZERO];
+        common::shown(values, &rigged, &mut out);
+        let sent: Vec<u8> = channels.iter().map(|&at| out[0].0[at - 1]).collect();
+        assert_eq!(sent, bytes, "{row}");
+    }
 }

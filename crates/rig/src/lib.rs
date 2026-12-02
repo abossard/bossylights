@@ -65,7 +65,7 @@ use capabilities::Wheels;
 use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
-use channels::Field;
+use channels::{Carry, Field};
 use engine_core::{
     ADDRESSES, Channel, ChannelNumbers, Color, Configured, Flags, LightNumber, Lights, Pixels,
     Refusal, Universes,
@@ -131,6 +131,7 @@ pub fn compile(
         })
         .collect::<Option<Vec<_>>>()
         .ok_or(Unfit::TooManyLights { needs })?;
+    let carried = channels::carries(&mode.channels, mode.heads());
     let mut of_light: Vec<Vec<(usize, &fixture_library::Channel)>> = vec![vec![]; needs];
     for ((index, channel), owner) in mode.channels.iter().enumerate().zip(owners(mode)) {
         if let Some(channels) = of_light.get_mut(owner) {
@@ -158,7 +159,10 @@ pub fn compile(
                     (Byte::Coarse, Some(&place)) => wheels
                         .bind(index, channel, *number, place)
                         .unwrap_or_else(|| {
-                            Ok(coarse(channel, has, *number, place).into_iter().collect())
+                            let carry = carried.get(index).copied().unwrap_or(Carry::Lit);
+                            Ok(coarse(channel, has, carry, *number, place)
+                                .into_iter()
+                                .collect())
                         }),
                     (Byte::Coarse | Byte::Fine, _) => Ok(vec![]),
                 },
@@ -408,21 +412,15 @@ fn owners(mode: &Mode) -> Vec<usize> {
 /// What else a light's channels do, which changes how each is written.
 #[derive(Clone, Copy)]
 struct Has {
-    /// A dimmer: the colour is not scaled by intensity.
-    dimmer: bool,
     /// White: red, green and blue leave out the part they share.
     white: bool,
 }
 
 impl Has {
     fn of<'a>(channels: impl Iterator<Item = &'a fixture_library::Channel>) -> Self {
-        let mut has = Self {
-            dimmer: false,
-            white: false,
-        };
+        let mut has = Self { white: false };
         for channel in channels.filter(|c| c.byte == Byte::Coarse) {
             let function = channel.role();
-            has.dimmer |= function == Function::Dimmer;
             has.white |= function == Function::White;
         }
         has
@@ -433,10 +431,11 @@ impl Has {
 fn coarse(
     channel: &fixture_library::Channel,
     has: Has,
+    carry: Carry,
     light: LightNumber,
     place: Channel,
 ) -> Option<Writer> {
-    take(channel, has).map(|take| Writer::Takes {
+    take(channel, has, carry).map(|take| Writer::Takes {
         light,
         take,
         at: Place::Byte(place),
@@ -445,11 +444,12 @@ fn coarse(
 }
 
 /// What a channel takes from its light, using the same travel as its lowered config.
-fn take(channel: &fixture_library::Channel, has: Has) -> Option<Take> {
-    let scale = if has.dimmer {
-        Scale::Whole
-    } else {
-        Scale::ByIntensity
+/// Its colour is scaled by intensity only when nothing carries its light: one dimming
+/// for each light path (#395).
+fn take(channel: &fixture_library::Channel, has: Has, carry: Carry) -> Option<Take> {
+    let scale = match carry {
+        Carry::Lit => Scale::ByIntensity,
+        Carry::Carried | Carry::SharedBesideHeads => Scale::Whole,
     };
     let primary = |of| Take {
         of,

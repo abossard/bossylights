@@ -5,8 +5,11 @@
 //! fixture's type) and checks every pair and every follows byte against it.
 mod common;
 
+use engine_core::Universes;
 use fixture_library::{Byte, Channel, Does, Function, Kind, Mode, parse};
 use rig::channels::{Field, Follows, Lowered, Shape, lower};
+use rig::writer::{Part, Place, Scale, Take, Writer};
+use rig::{Unfit, compile};
 use std::collections::BTreeMap;
 use std::mem::{Discriminant, discriminant};
 use std::path::{Path, PathBuf};
@@ -1526,5 +1529,142 @@ fn a_fog_switch_declared_a_shutter_follows_the_definition() {
     assert_eq!(
         check_mode("inline.qxf", &mode, &kind, &lowered),
         Vec::<String>::new()
+    );
+}
+
+/// How many channels take an intensity on each light path of `mode` at address 1. A
+/// path is a cell and each emitter it shows: its own, else the emitters in no cell
+/// (Cameo HydraBeam 4000: one RGBW for four dimmed cells), else its dimmer (a strobe
+/// cell). The emitters in no cell are a path of their own too. On a path count the emitter's writer when it scales by
+/// intensity, each dimmer writer the cell names, and one for the dimmers in no cell: a
+/// file does not say which cells such a dimmer dims, so two of them count as one. Read
+/// from the writers and the file's cells only, never from the lowering.
+fn dimmings(mode: &Mode) -> Result<Vec<usize>, Unfit> {
+    let rigged = compile(
+        mode,
+        common::at(1),
+        common::light(0),
+        Universes::ONE,
+        common::lights(),
+    )?;
+    let in_cell = |index: usize, cell: &Vec<u16>| cell.contains(&u16::try_from(index).unwrap());
+    let in_none = |index: usize| !mode.pixels.iter().any(|cell| in_cell(index, cell));
+    let takes: Vec<(usize, Take)> = rigged
+        .writers
+        .iter()
+        .filter_map(|writer| match *writer {
+            Writer::Takes {
+                take,
+                at: Place::Byte(at) | Place::Pair { coarse: at, .. },
+                ..
+            } => Some((usize::from(common::address(at)) - 1, take)),
+            Writer::Fixed { .. }
+            | Writer::Picks { .. }
+            | Writer::ColourSlot { .. }
+            | Writer::GoboSlot { .. } => None,
+        })
+        .collect();
+    let dimmers: Vec<usize> = takes
+        .iter()
+        .filter(|(_, take)| take.of == Part::Intensity)
+        .map(|&(index, _)| index)
+        .collect();
+    let shared = usize::from(dimmers.iter().any(|&index| in_none(index)));
+    let emitters: Vec<(usize, bool)> = takes
+        .iter()
+        .filter(|(_, take)| matches!(take.of, Part::Red | Part::Green | Part::Blue | Part::Shared))
+        .map(|&(index, take)| (index, take.scale == Scale::ByIntensity))
+        .collect();
+    let loose: Vec<bool> = emitters
+        .iter()
+        .filter(|&&(index, _)| in_none(index))
+        .map(|&(_, scales)| scales)
+        .collect();
+    let mut counts: Vec<usize> = loose
+        .iter()
+        .map(|&scales| shared + usize::from(scales))
+        .collect();
+    for cell in &mode.pixels {
+        let own: Vec<bool> = emitters
+            .iter()
+            .filter(|&&(index, _)| in_cell(index, cell))
+            .map(|&(_, scales)| scales)
+            .collect();
+        let named = dimmers
+            .iter()
+            .filter(|&&index| in_cell(index, cell))
+            .count();
+        let shows = match (own.is_empty(), loose.is_empty(), named) {
+            (false, _, _) => own,
+            (true, false, _) => loose.clone(),
+            (true, true, 0) => vec![],
+            // its dimmer is its light (a strobe cell)
+            (true, true, _) => vec![false],
+        };
+        counts.extend(
+            shows
+                .iter()
+                .map(|&scales| named + shared + usize::from(scales)),
+        );
+    }
+    Ok(counts)
+}
+
+/// One dimming for each light path (#395): in every mode of the shelf with cells, each
+/// emitter has exactly one channel that takes an intensity. A shared dimmer beside cells
+/// without one is that channel (part 2). Left out until part 3: a shared dimmer beside
+/// cell dimmers. Counted: the modes with two dimmers in no cell, and the modes the rig
+/// refuses.
+#[test]
+fn every_light_path_of_the_shelf_is_dimmed_once() {
+    let shelf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/qlcplus");
+    let mut paths = Vec::new();
+    for maker in fs::read_dir(&shelf).unwrap() {
+        let maker = maker.unwrap().path();
+        if maker.is_dir() {
+            qxf_files(&maker, &mut paths).unwrap();
+        }
+    }
+    paths.sort();
+    assert_eq!(paths.len(), PINNED);
+    let (mut shared_only, mut two_in_none, mut refused) = (0, 0, 0);
+    let (mut beside_cells, mut wrong) = (Vec::new(), Vec::new());
+    for path in &paths {
+        let Ok(fixture) = parse(&path.display().to_string(), &fs::read(path).unwrap()) else {
+            continue;
+        };
+        for mode in fixture.modes.iter().filter(|m| !m.pixels.is_empty()) {
+            let name = format!("{} / {}", path.file_name().unwrap().display(), mode.name);
+            let dimmer = |c: &Channel| c.byte == Byte::Coarse && c.role() == Function::Dimmer;
+            let in_cells = |index: usize| {
+                let index = u16::try_from(index).unwrap();
+                mode.pixels.iter().filter(|p| p.contains(&index)).count()
+            };
+            let dimmers: Vec<usize> = (0..mode.channels.len())
+                .filter(|&i| dimmer(&mode.channels[i]))
+                .map(in_cells)
+                .collect();
+            let shared = dimmers.iter().any(|&cells| cells != 1);
+            let cell_dimmer = dimmers.contains(&1);
+            match dimmings(mode) {
+                Ok(counts) if counts.iter().all(|&n| n == 1) => {}
+                Ok(_) if shared && cell_dimmer => beside_cells.push(name.clone()),
+                Ok(counts) => wrong.push(format!("{name}: {counts:?}")),
+                Err(_) => refused += 1,
+            }
+            shared_only += usize::from(shared && !cell_dimmer);
+            two_in_none += usize::from(dimmers.iter().filter(|&&cells| cells == 0).count() > 1);
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} modes:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+    assert_eq!(
+        (shared_only, beside_cells.len(), two_in_none, refused),
+        (386, 72, 58, 1),
+        "{beside_cells:#?}"
     );
 }
