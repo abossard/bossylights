@@ -1,40 +1,42 @@
 # The delay contract of the engine core (#519, Phase 0)
 
-Status: Phase 0, round 0. Facts of the engine: read on `main` at `84244452`, each with its file and line. Nothing was built or run for this page. Every number has its source in [sources.md](sources.md).
+Status: Phase 0, after round 1. Facts of the engine: read on `main` at `84244452`, each with its file and line. Nothing was built or run for this page. Every number has its source in [sources.md](sources.md). The answers to the breaks of round 1 are in [rounds/phase-0-round-1.md](rounds/phase-0-round-1.md).
 
-This page says how long a change takes from an input to an output in the worst case. It says which part of that time is the engine's, and what the engine reports. Phases 1 to 4 are measured against it.
+This page says how long a change takes from an input to an output. It says which part of that time has a bound, which part the engine measures, and which part nobody knows. Phases 1 to 4 are measured against it.
 
 ## The path in one picture
 
 ```mermaid
 flowchart LR
-  T0(["t0 Source<br/>a finger, a beat,<br/>a client"]) --> T1(["t1 Arrival<br/>the system has<br/>the message"])
+  T0(["t0 Source<br/>a finger, a beat,<br/>a client"]) --> T1(["t1 Arrival<br/>the first stamp<br/>on this computer"])
   T1 --> T2(["t2 Published<br/>the command is<br/>in the queue"])
   T2 --> T3(["t3 Cutoff<br/>frame N reads<br/>its commands"])
-  T3 --> T4(["t4 Handoff<br/>the device takes<br/>the frame"])
+  T3 --> T4(["t4 Handoff<br/>take returns: the device<br/>has the whole frame"])
   T4 --> T5(["t5 Wire<br/>the last byte<br/>is on the wire"])
   T5 --> T6(["t6 Light<br/>shows the value"])
 ```
 
 | Segment | From, to | Who decides its length | What the engine does |
 |---|---|---|---|
-| **Before arrival** | t0 to t1 | the device, its link, the program of the sender | cannot see it. Computes it from a spec, or says "not known" |
+| **Before arrival** | t0 to t1 | the device, its link, the program of the sender, the buffer of the system | cannot see it. Computes it from a spec, or says "not known" |
 | **In** | t1 to t2 | the input adapter, the machine | measures it |
-| **Engine** | t2 to t4 | the tick, the program, the rate of the output, the machine | measures it. Its design share has a bound |
-| **After the handoff** | t4 to t5 | the adapter, the device, the wire | computes it from a spec, or says "not known" |
+| **Engine** | t2 to t4 | the tick, the program, the rate of the output, the adapter, the machine | measures it. Its design share has a bound |
+| **After the handoff** | t4 to t5 | the device, the wire, the network | computes it from a spec, or says "not known" |
 | Light | t5 to t6 | the fixture | not counted (`docs/engine.md:138`) |
+
+`take` is the one call of an output thread into its adapter (`engine/src/lane.rs:866`). t4 is the time when `take` returns. For a UDP output all packets of the frame are sent inside `take` (`outputs/src/udp.rs:389-400`), so t4 is after the last `send`.
 
 ## Three kinds of time
 
 | Kind | Is | Has a bound | Example |
 |---|---|---|---|
-| **Floor** | a standard or a device fixes it | yes, from the spec | 513 slots of 44 µs on the DMX wire |
+| **Floor** | a standard or a device fixes it | yes, from the spec | 513 slots on the DMX wire |
 | **Design share** | the design of the engine decides it | yes: a calculation from the rates, the routes and the program | the wait for the next frame of an output |
-| **Machine share** | macOS runs a thread later than the thread asked | no | a thread that wakes late |
+| **Machine share** | macOS runs a thread later than the thread asked, or stops it in the middle of its work | no | a thread that wakes late; a wake that the system interrupts |
 
 macOS gives no bound for a thread. The spike measured a worst interval of 90.95 ms at default priority, 22.77 ms with the time-constraint policy, and 1.4 s under background policy (`docs/spikes/dmx-timing.md:40-47, 60`).
 
-So a **budget** on this page is floor plus design share. The machine share has no budget: the engine measures it and reports it.
+So a **budget** on this page is floor plus design share: the bounded parts. **The worst case of a whole path is not known**, because the machine share has no bound and some parts have no spec. The engine measures the machine share and reports it.
 
 This agrees with the owner's rule "No fixed millisecond delay limit, not in a test, the scorecard or the product" (`docs/agents/owner-rules.md`). Each number here is a calculation that anyone can repeat from the configuration and a spec. No test asserts a time (`docs/coding.md`, rule 8). The acceptable delay of an output stays the user's (`SetAcceptableDelay`).
 
@@ -47,54 +49,73 @@ This agrees with the owner's rule "No fixed millisecond delay limit, not in a te
 | The tick wakes when the first output is due. An output runs at 30, 44 or 60 frames a second | `engine-core/src/lib.rs:946-958`, `model/output.rs:45-66` |
 | The tick sleeps, then spins the last 1 ms (`SPIN`) | `engine-core/src/lib.rs:995-1002` |
 | The cutoff: the tick counts the published commands, at most 256 (`QUEUE`), then reads the frame time | `engine/src/tick.rs:413-424`, `engine/src/lib.rs:105-106` |
+| The command queue has 256 places: the same number | `engine/src/lib.rs:271` |
 | The tick applies those commands, makes one frame for that time, and hands it to each output that is due within `SPIN` | `tick.rs:426-494`, `engine-core/src/lib.rs:972-978` |
-| The grid of an output does not move: the next frame is due one period after the last due time | `engine-core/src/lib.rs:937-944` |
-| Each output has a thread. From 3 ms before the due time it looks for a frame each 200 µs (`LOOK`), and takes the newest | `engine/src/lane.rs:66-71, 180-182` |
-| The tick tells the scheduler: 2 ms of computation within 5 ms | `rt-thread/src/lib.rs:121-178` |
+| After the last hand the tick counts the presses of each accepted frame and fills the snapshot. Then it waits | `tick.rs:495-533` |
+| The next frame of an output is due one period after the last due time. More than 11 periods behind, the output starts again from a clock value that it reads itself | `engine-core/src/lib.rs:937-944`, `tick.rs:799` |
+| Each output has a thread. From 3 ms before the due time it looks for a frame each 200 µs (`LOOK`), and takes the newest. While `take` runs, it does not look | `engine/src/lane.rs:66-71, 173-185, 917-923` |
+| The output thread reads the clock before `take`. That value is the handoff time of today | `lane.rs:920-922` |
+| The tick tells the scheduler: 2 ms of computation within 5 ms, for "sleep, then spin the last millisecond, then compute the frame" | `rt-thread/src/lib.rs:121-135` |
 | The frame number is the wake number, `State.frame` | `engine-core/src/lib.rs:88-89, 711-712`; #510, decision 4 |
-| A full command queue refuses the command (`QueueFull`). It never waits | `engine/src/front.rs:131-136` |
+| A full command queue refuses the command (`QueueFull`). It never waits. A group of n commands gets n places or none | `engine/src/front.rs:125-137` |
+| A command gets its time stamp before it goes into the queue | `engine/src/front.rs:2066-2078` |
 
 ### The frame rule
 
-| # | Rule | Source |
+| # | Rule | Source, state today |
 |---|---|---|
-| R1 | When a command is published before the cutoff of wake N, frame N applies it. When it is published after that cutoff, frame N+1 applies it | `engine/src/wake.rs:18-19` |
-| R2 | Output o carries the command in frame N when o is due at wake N. If not, o carries it in its first served frame after N | `tick.rs:483-494`; #510, decision 4 |
-| R3 | An output can be served up to `SPIN` early, together with another output. Its grid does not move | `engine-core/src/lib.rs:972-978, 937-944` |
-| R4 | The bound below is for a frame that the device accepts. Each dropped or failed frame adds one period, and the engine counts it | `engine/src/lane.rs:775-777`, `output.rs:217-227` |
+| R1 | When a command is in the queue before the cutoff of wake N, frame N applies it. When it goes in after that cutoff, frame N+1 applies it. No command waits past a cutoff | `engine/src/wake.rs:18-19`. Built |
+| R2 | Output o carries the command in frame N when o is due at wake N. If not, o carries it in its first served frame after N. "Carries" means: the frame was made from the state after the command. It does not mean that a byte of o changed | `tick.rs:483-494`; #510, decision 4. Built |
+| R3 | An output can be served up to `SPIN` early, together with another output. Its grid does not move | `engine-core/src/lib.rs:972-978, 937-944`. Built |
+| R4 | The bound below is for a frame that the device takes whole. DMX USB Pro: the message is in the queue of the port thread. UDP: the socket of the host took each packet. A dropped or failed frame adds one period, and the engine counts it. The outcome of a frame says what happened to that frame only. Whether the device is there is a different report | `lane.rs:775-777`, `engine-core/src/output.rs:356-368`. **Not true today for UDP:** after one refusal the next 29 sent frames count as failed (`outputs/src/udp.rs:46, 145-147, 164-168`) |
+| R5 | After a stall of more than 11 periods the grid starts again from the frame time of the wake. That time is the same for each output, so outputs of one rate stay on one grid | **Not built:** each output reads the clock itself (`tick.rs:799`), so two outputs of one rate can get two grids |
 
 ### The bound of the design share
 
-`E(o) ≤ P(o) + S + Q + C + G`
+`E(o) ≤ P(o) + S + Q + C + G + B(o) + T(o)`
 
 | Term | Is | Today | Source |
 |---|---|---|---|
-| P(o) | the period of output o | 33,333, 22,727 or 16,667 µs | `model/output.rs:45-66` |
+| P(o) | the period of output o, rounded up | 33,334, 22,728 or 16,667 µs | `model/output.rs:63-65` |
 | S | an early serve (R3). 0 when all outputs are on one grid | 1,000 µs | `SPIN` |
-| Q | the wait behind the wake of another output: at most C − S, and 0 when all outputs are on one grid | 1,000 µs | derived below |
-| C | from the cutoff to the last hand of the wake: apply at most 256 commands, make the frame, gather each due route | **no proven bound today**. The scheduler is told 2,000 µs | `rt-thread/src/lib.rs:121-178` |
+| Q | the wait behind the wake of another output: at most C − S, and not less than 0. 0 when all outputs are on one grid | 0 µs when C is 1,000 µs | derived below |
+| C | the work of one wake, from the cutoff to the return to the wait: apply at most 256 commands, make the frame, gather each due route, count the presses, fill the snapshot, write the trace | **no proven bound today**. The scheduler is told 2,000 µs for the spin and the work, so the work has 1,000 µs | `rt-thread/src/lib.rs:121-135`, `SPIN` |
 | G | the thread of the output sees the frame | 200 µs | `LOOK` |
+| B(o) | the `take` of the frame before still runs: at most T(o). 0 when two frames are more than T(o) apart | not measured | `lane.rs:917-923` |
+| T(o) | `take`. DMX USB Pro: one message of 518 bytes goes into the queue of the port thread. UDP: the adapter writes and sends n(o) packets | **no proven bound today**, not measured | `outputs/src/dmx_usb_pro.rs:432-448`, `udp.rs:389-400` |
 
-How Q is derived. A wake does not stop for another output. If output o becomes due while the tick computes for output x, the tick serves o in its next wake, at once. That wake started more than S before o was due, or o would be in it (R3). So o waits less than C − S.
+C and T(o) are work. The design bounds work as a count (K2), and a count is not a time. The time of that count on the reference machine is a measured number of Phase 3 (K3). When the system stops the thread in the middle of the work, that time is machine share.
 
-Outputs of one rate are on one grid: a new output is first due with an output that runs at its rate (`engine-core/src/lib.rs:960-970`).
+n(o), the packets of one frame:
 
-| Rate of o | One grid: P + C + G | More than one grid: P + S + Q + C + G | Press target of Health today: P + 5,000 (`engine-core/src/health.rs:147-149`) |
-|---|---|---|---|
-| 30 a second | 35,533 µs | 37,533 µs | 38,333 µs |
-| 44 a second | 24,927 µs | 26,927 µs | 27,727 µs |
-| 60 a second | 18,867 µs | 20,867 µs | 21,667 µs |
+| Output | n(o) | At the largest route of today, 65,536 bytes (`ROUTE_MOST`) |
+|---|---|---|
+| DDP | the bytes of the route divided by 1,440, rounded up | 46 |
+| sACN, Art-Net | one for each universe | 128 |
+
+How Q is derived. A wake does not stop for another output. If output o becomes due while the tick works for output x, the tick serves o in its next wake, at once. That wake started more than S before o was due, or o would be in it (R3). The tick is back at its wait C after the cutoff. So o waits less than C − S, and it does not wait when C is at most S.
+
+Outputs of one rate start on one grid: a new output is first due with an output that runs at its rate (`engine-core/src/lib.rs:960-970`). They stay on it when R5 holds.
+
+| Rate of o | One grid: P + C + G | More than one grid: P + S + Q + C + G |
+|---|---|---|
+| 30 a second | 34,534 µs | 35,534 µs |
+| 44 a second | 23,928 µs | 24,928 µs |
+| 60 a second | 17,867 µs | 18,867 µs |
+
+Add B(o) + T(o) to each cell. They have no number today.
 
 ### What the new core keeps, and what it adds
 
 | # | Rule for the new core | State today |
 |---|---|---|
-| K1 | R1 to R4 hold. A stepped clock proves them for each pair of input and output | R1 to R3 built. The API is the one input today |
-| K2 | Each program has a computed cost bound. The engine refuses a program whose bound is more than the compute budget, when the program is loaded. A program never makes a wake late | no cost bound. Sizes limit the work (`WORK_LIMIT`, `PLAN_BYTES`, `MAX_DEPTH`) |
-| K3 | The compute budget is C = 2,000 µs at the size limit (1,024 universes, 16 outputs) on the reference machine: MacBook Pro M1 Max, macOS 27.2 | not measured at that size. Phase 3 measures it |
-| K4 | A wake takes at most 256 commands. More wait in order or are refused, and each refusal is counted. No input can make a wake late | built (`QUEUE`) |
-| K5 | A program swap is a command. It obeys R1: frame N−1 is whole from the old program, frame N is whole from the new one. The cost of the swap is in the cost bound | plans swap by pointer at the cutoff (`tick.rs:455`) |
-| K6 | The tick and each output thread do not lock, allocate, block, log or call outward, with the trace on | built, checked by `engine/tests/no_alloc.rs` |
+| K1 | R1 to R5 hold. A stepped clock proves them for each pair of input and output | R1 to R3 built. R4 and R5: see above. The API is the one input today |
+| K2 | Each program has a cost bound: a count of the operations of its blocks, computed from the program and the sizes, with no clock. The engine refuses a program whose count is more than the unit budget, when the program is loaded. `take` has the same kind of bound: n(o) packets. A program never makes a wake late | no cost bound. Sizes limit the work (`WORK_LIMIT`, `PLAN_BYTES`, `MAX_DEPTH`) |
+| K3 | The unit budget is one number of the design (Phase 2), for the size limit of the owner: 1,024 universes and 16 outputs. Phase 3 measures the time of one unit of each block on the reference machine (MacBook Pro M1 Max, macOS 27.2): the CPU time of the thread in a benchmark, not the wall clock, and never on the tick. What the tick tells the scheduler covers the spin plus the time of the unit budget. No test fails on a time | the scheduler is told 2,000 µs: 1,000 for the spin, 1,000 for the work. Not measured at that size. The engine of today has 64 universes (`engine-core/src/channel.rs:12`) |
+| K4 | A wake takes at most 256 commands from the queues, and at most the places of the store of held bundles (N8). The cost bound counts both. The command queues together have 256 places. A command that finds its queue full is refused at t2, and the refusal is counted for its input. A group that must stay whole is published whole or refused whole. No input can make a wake late | built for one queue (`QUEUE`, `front.rs:125-137`) |
+| K5 | A program swap is a command. Swaps are prepared in one order, off the tick, and each new program is whole. Frame N−1 is whole from one program. Frame N is whole from the newest program that was published before the cutoff of N. An older program that made no frame is "replaced before use": counted and reported to its sender. A swap keeps the state of each block that has the same identity in both programs. A refused swap changes nothing. The cost of the swap is in the cost bound | plans swap by pointer at the cutoff (`tick.rs:455`) |
+| K6 | The tick and each output thread do not lock, allocate, block, log or call outward, with the trace on | allocation: checked by `engine/tests/no_alloc.rs`. Locks, blocking calls and logs: by review and clippy bans only |
+| K7 | A press and its release before one cutoff make no frame with the pressed value (Q7). The engine counts each such press | not counted. Both commands count as carried (`tick.rs:282-289`) |
 
 The contract does not ask for less than one period. A frame at its due time is the theory (`docs/design/theory.md`, idea 1).
 
@@ -102,61 +123,82 @@ The contract does not ask for less than one period. A frame at its due time is t
 
 | Input | Today | t1 is | Who stamps t1 | Before arrival, t0 to t1 |
 |---|---|---|---|---|
-| MIDI: APC mini mk2, USB | designed only: no MIDI code | the driver has the event | CoreMIDI: the driver stamps each packet with the host time | scan of the controller: not known. USB bulk transfer: no bound in the USB spec, time base 1 ms |
+| MIDI: APC mini mk2, USB | designed only: no MIDI code | the stamp of the event packet (`MIDIEventPacket.timeStamp`). When it is 0, the time when the adapter reads the packet | CoreMIDI, or the adapter when the stamp is 0. The trace says which | scan of the controller: not known. USB bulk transfer: no bound in the USB spec, time base 1 ms. For the second and later events of one packet: their real time is not known, they get the stamp of the packet |
 | OSC: UDP | designed only: `SetOsc` is a UI row | the datagram is in the socket | the receive stamp of the system, as `engine-server/examples/delay_agreement.rs` reads it for DDP | sender and network: not known |
-| OS2L: TCP, from VirtualDJ | designed only: `TempoFeed::VirtualDJ` is not read | the last byte of the JSON object is in the socket | the adapter, after its read. A TCP stream gives no stamp for a message | when VirtualDJ sends the beat, and its `os2lBeatOffset`: not known. A sender with the Nagle algorithm on can hold a small message for 100 to 200 ms on macOS |
-| API: WebSocket on loopback | built | the server has the whole text frame | the adapter, after its read | client and loopback: not known |
+| OS2L: TCP, from VirtualDJ | designed only: `TempoFeed::VirtualDJ` is not read | the read of the adapter returns the last byte of the JSON object | the adapter, after its read. A TCP stream gives no stamp for a message | when VirtualDJ sends the beat, and its `os2lBeatOffset`: not known. A sender with the Nagle algorithm on can hold a small message for 100 to 200 ms on macOS. The wait in the buffer of the system until the adapter reads: not known |
+| API: WebSocket on loopback | built | the read of the server returns the whole text frame | the adapter, after its read | client and loopback: not known. The wait in the buffer of the system until the server reads: not known |
+
+t2 has two values. The adapter reads the clock, then puts the command into the queue. R1 uses the time when the command is in the queue. The report starts at the clock value, which is earlier. So when the system stops the adapter between the two, the report shows that time in the engine segment: it is machine share.
 
 ### Rules for the In segment (t1 to t2)
 
 | # | Rule | State today |
 |---|---|---|
 | N1 | Each adapter states the largest message that it accepts, and refuses a larger one. Its decode has a cost bound | API: text frames, no stated limit |
-| N2 | A press never waits for an edit, a file or a device (`owner-rules.md`: "Pressed is pressed") | built for the API (`engine-server/src/lib.rs:704-707`) |
+| N2 | A press never waits for an edit, a file or a device: none of them holds a lock or a queue on the path of a press (`owner-rules.md`: "Pressed is pressed") | **Not true today in two cases.** A connection is not read while 32 of its replies wait, and an edit at the front can hold them for 10 s (`engine-server/src/lib.rs:506, 565-568, 600, 839`). A press takes the lock that the admission of an edit takes (`lib.rs:943, 1154`). True: a press does not wait for the preparation of an edit (`lib.rs:691-693`) |
 | N3 | t1 goes with the command to the tick. The trace shows t1, t2 and the frame number | not built: the one stamp is t2 (`engine/src/front.rs:2066-2078`) |
-| N4 | The engine measures t1 to t2 for each input | not built. Today no report has the socket read, the JSON parse or the wait for the front lock |
-| N5 | All messages of one OSC bundle are applied in one frame, in packet order. A bundle that does not fit in one wake is refused whole | OSC 1.0, Temporal Semantics |
-| N6 | The OS2L adapter joins a JSON object that arrives in two reads. The spec gives no frame format | os2l.org; its reference code does not join them |
+| N4 | The engine measures t1 to t2 for each input | not built. Today no report has the socket read, the JSON parse or the wait for the lock (#525) |
+| N5 | The messages of one OSC bundle are applied in one frame, in packet order. A bundle that does not fit in one wake is refused whole (K4). A bundle inside a bundle is a bundle of its own, with its own time: OSC 1.0 does not ask that it is applied with the outer one | OSC 1.0, Temporal Semantics. Designed only |
+| N8 | A bundle with a time tag in the future is held and applied in the first frame whose frame time is at or after the time of the tag (Q5, answer B). A tag in the past, or the tag "immediately", is applied in the next frame. The adapter changes the tag to engine time once, at arrival, with the wall clock of the computer: a later step of the wall clock moves nothing. The store has a fixed number of places. A bundle that finds it full is refused whole and counted. The adapter states the longest time ahead that it accepts | OSC 1.0: the server "must store the OSC Bundle until the specified time". Designed only |
+| N6 | The OS2L adapter reads a stream: one JSON object can arrive in any number of reads, and one read can hold more than one object. An object that is larger than the limit of N1 is refused, and the connection closes | os2l.org gives no frame format; its reference code reads one object from one read |
+| N7 | A press of OS2L (`btn`, `cmd`) goes to the command queue. A `beat` goes to the beat queue of the Clock: 8 places, its own producer. A full beat queue never takes a place from a press. Both queues have one cutoff (R1). The engine counts each beat that it loses | designed in `docs/design/tempo-feeds.md` 5c and 5d (#217). Not built for OS2L |
 
-An OS2L `btn` or `cmd` is a press. An OS2L `beat` goes to the Clock (#217): its delay shows as a beat that is off its phase, not as a late press. Both follow R1.
+A beat is not a press. It moves the grid of the Clock, and it moves nothing when the grid is already past its whole beat (`tempo-feeds.md` 5b, step 4). So a beat that arrives late does not start a waiting look, and E(o) is not its bound. Its delay shows as a beat that is off its phase.
+
+A held bundle (N8) has the bound E(o) from the time of its tag, not from t2. Nobody knows how far the clock of the sender is from the clock of this computer: the report names that difference as `NotKnown`.
 
 ## The output segments (t4 to t5)
 
 | Output | Today | After the handoff | Bound of the computed parts |
 |---|---|---|---|
-| DMX USB Pro | built | the table below | 11,396 to 59,075 µs at the defaults of the widget |
-| DDP | built | `send` returns inside `take`, on the thread of the output: one packet for each 1,440 bytes of the route. Then the network and the controller | none: not known |
-| sACN | built, not reachable in the app (#211) | one packet for each universe, sent inside `take`. Then the network and the node | none: not known |
-| Art-Net | built, not reachable in the app (#211) | one packet for each universe, sent inside `take`. Then the network and the node | none: not known |
+| DMX USB Pro | built | the table below | a formula of the settings that the widget answers. 62,385 µs at (9, 1, 40) |
+| DDP | built | the network and the controller | none: not known |
+| sACN | built, not reachable in the app (#211) | the network and the node | none: not known |
+| Art-Net | built, not reachable in the app (#211) | the network and the node | none: not known |
+
+For a UDP output the engine knows only what the socket of the host did. A packet that the network loses is not counted. A report of a UDP output never says that the device has the frame.
 
 ### DMX USB Pro, after the handoff
 
-The engine reports these parts today (`outputs/src/dmx_usb_pro.rs:189-234`, `docs/engine.md:138`).
+The widget keeps three settings: break b and mark m in steps of 10.67 µs, and rate r in frames a second. The engine reads them and never writes them (`outputs/src/dmx_usb_pro.rs:98-146`).
 
 | Part | Low, µs | High, µs | Source |
 |---|---|---|---|
-| Wait in the queue of one message | 0 | 0 when two frames are 14,245 µs apart or more (`LINK_TIME`). True for each rate that the kind accepts | `dmx_usb_pro.rs:48`, 347 |
-| `HostToAdapter`: USB | not known | not known | |
-| `SerialLink`: 518 bytes of 11 bits at 500,000 baud | 11,396 | 11,396 | `dmx_usb_pro.rs:43-51` |
-| `AdapterFrame`: the widget sends on its own timer, 40 a second | 0 | 25,000 | ENTTEC API p.3; support FAQ |
-| `DmxWire`: break, mark, then the slots to the highest patched slot | the end of the lowest patched slot | 22,679 | ENTTEC API p.3; slot of 44 µs: E1.11, **secondary source** |
-| `SlotGap`: between slots and frames | not known | not known | |
+| Wait in the queue of one message | 0 | 14,245 (`LINK_TIME`): the port thread sleeps that long after each write. 0 when the frame before was handed more than 14,245 µs earlier | `dmx_usb_pro.rs:48, 742-750` |
+| `HostToAdapter`: the wake of the port thread, USB | not known | not known | |
+| `SerialLink`: one message on the link to the widget | not known | not known | the engine of today reports 11,396 µs: 518 bytes of 11 bits at 500,000 baud. That is an assumption: see below |
+| `AdapterFrame`: the widget sends on its own timer | 0 | 1,000,000 / r. At r = 0: W(b, m) | ENTTEC API p.3 and p.4 |
+| `DmxWire`: break, mark, then the slots | (b + m) × 10.67 + 2 × 43.12: the end of slot 1 | W(b, m) = (b + m) × 10.67 + 513 × 11 / 0.245: the end of slot 512 | ENTTEC API p.3; bit rate 245 to 255 kbit/s, bit time 3.92 µs at the fast end: E1.11-2024, table 6. 11 bits at 245 kbit/s are 44.90 µs |
+| `SlotGap`: between slots and frames | not known | not known | E1.11 permits a mark of up to 1 s between two slots (table 6, row 9) |
 
-The widget, not the engine, decides 47,679 µs of the high bound.
+| Settings (b, m, r) | Queue | `AdapterFrame` | `DmxWire` | Sum of the computed parts, high |
+|---|---|---|---|---|
+| (9, 1, 40): the defaults | 14,245 | 25,000 | 23,140 | **62,385 µs** |
+| (127, 127, 1): the slowest that the widget accepts | 14,245 | 1,000,000 | 25,743 | **1,039,988 µs** |
 
-### Floors after a UDP output
+Limits of this table:
+
+| Limit | Why |
+|---|---|
+| `SerialLink` has no number | ENTTEC: the baud rate "is a dummy value and does not control the USB communication speed" (API p.1). The spike saw the opposite with the driver of macOS: at 57,600 baud the link took about 5 kB/s (`docs/spikes/dmx-timing.md:91`). Nobody measured it at 500,000 baud |
+| `DmxWire` is true only if the widget keeps the bit time of E1.11 | ENTTEC states no tolerance. Its default mark of 10.67 µs is less than the 12 µs that E1.11 asks of a transmitter (table 6, row 2) |
+| The low end of `DmxWire` is slot 1, the high end is slot 512 | a command can set each slot of the universe (`SetChannel`), also a slot that no fixture has |
+| A port that takes no byte | after 500 ms the link counts as lost and frames fail (`STALLED_FOR`). That time is not in a bound |
+| The widget sends at most 40 frames a second | at 44 a second about 4 messages a second are replaced before they go out (`docs/design/outputs-dmx-usb-pro.md:71`) |
+
+### Times behind a UDP output
 
 The engine does not know which device receives. These numbers are for the evidence of Phase 3, not for a report.
 
-| Device | Floor | Source |
+| Device | Time | Source |
 |---|---|---|
-| WLED | shows a frame on the push flag, and only when more than 15 ms passed since its last show | WLED source, `udp.cpp` and `e131.cpp` |
-| WS2812B strip behind WLED | 30 µs for each RGB pixel: 14,400 µs for 480 pixels | WS2812B data sheet p.3, our arithmetic |
-| A DMX gateway behind sACN or Art-Net | sends DMX on its own timer: at most 44 frames a second | Art-Net 4, p.33 and p.64 |
+| WLED | shows a frame on the push flag, and only when 16 ms or more passed since its last show. At 60 a second two frames are 16.667 ms apart, and 15.667 ms after an early serve: that frame waits for a later pass of the WLED loop | WLED source `wled00/udp.cpp:477`: `millis() - strip.getLastShow() > 15` |
+| WS2812B strip behind WLED | nominal: pixels × bits × 1.25 µs, then a reset of 50 µs or more (280 µs or more for the V5 part). 480 RGB pixels: 14,400 µs plus the reset. RGBW has 32 bits: 19,200 µs. The data sheet permits ± 600 ns for a bit, so the nominal time is not a floor | WS2812B data sheet p.3, our arithmetic |
+| A DMX gateway behind sACN or Art-Net | accepts at most 44 packets a second for a universe. When it sends DMX is its own matter: 1 to about 830 packets a second, 44 a second with 513 slots | Art-Net 4, p.33 and p.64; E1.31-2025, 6.6.1; E1.11-2024, table 6 and note 1 |
 
 ## The 16 paths
 
-The paths meet only at the command queue: there is one kind of command. So each path is a sum:
+A press of each input goes to the command queue: there is one kind of command. A beat does not (N7). So each press path is a sum:
 
 `D(i, o) = Before(i) + In(i) + E(o) + After(o)`
 
@@ -164,38 +206,45 @@ Bounded parts in µs, at the default rates, with more than one grid:
 
 | | DMX USB Pro, 44 | DDP, 60 | sACN, 44 | Art-Net, 44 |
 |---|---|---|---|---|
-| E(o), design share | 26,927 | 20,867 | 26,927 | 26,927 |
-| After(o), computed, high | 59,075 | 0 | 0 | 0 |
-| **Budget of the path** | **86,002** | **20,867** | **26,927** | **26,927** |
-| After(o), not known | USB, slot gap | network, controller, strip | network, node, its DMX | network, node, its DMX |
+| E(o), design share with a number | 24,928 | 18,867 | 24,928 | 24,928 |
+| E(o), work with no number today | B + T | B + T | B + T | B + T |
+| After(o), computed, high | 62,385 at (9, 1, 40) | 0 | 0 | 0 |
+| **Budget of the path: the bounded parts** | **87,313 + B + T** | **18,867 + B + T** | **24,928 + B + T** | **24,928 + B + T** |
+| After(o), not known | port thread, USB, serial link, slot gap | network, controller, strip | network, node, its DMX | network, node, its DMX |
+| **Worst case of the path** | **not known** | **not known** | **not known** | **not known** |
 
 | | MIDI | OSC | OS2L | API |
 |---|---|---|---|---|
 | Before(i), computed | 0 | 0 | 0 | 0 |
-| Before(i), not known | scan, USB | sender, network | beat time of VirtualDJ, Nagle at the sender | client, loopback |
+| Before(i), not known | scan, USB, later events of a packet | sender, network, clock difference to the sender (N8) | beat time of VirtualDJ, Nagle at the sender, buffer of the system | client, loopback, buffer of the system |
 | In(i) | measured | measured | measured | measured |
 
 A cell of the 4 by 4 table is the budget of its column, plus the parts that its row and its column name. One budget for each output is the whole table, because no input has a computed part.
+
+Paths that this contract leaves out: the LEDs of the APC mini, the `feedback` of OS2L, IDN, audio in. The body of #519 names 4 inputs and 4 outputs.
 
 ### What makes a "not known" part known
 
 | Part | What gives it a number | Who |
 |---|---|---|
-| Scan of the APC mini, USB transfer | a capture of a fast fader move with the time stamps of the host: the shortest time between two messages | owner: the device, in Phase 3 |
+| The rate of the APC mini | a capture of a fast fader move with the time stamps of the host: the shortest time between two messages. It gives the rate. It does not give the delay of the scan or of USB: both delay each message by the same time | owner: the device, in Phase 3 |
+| Scan of the APC mini, USB transfer, beat time of VirtualDJ | nothing that we have. It needs the finger or the sound and the message on one clock | stays not known |
 | USB speed of the APC mini | `system_profiler SPUSBDataType` with the device connected | owner: the device |
-| Beat time and framing of VirtualDJ, Nagle | a capture of the TCP stream on loopback, with times, from a real session | owner: VirtualDJ, in Phase 3 |
+| Framing of VirtualDJ, Nagle | a capture of the TCP stream on loopback, with times, from a real session | owner: VirtualDJ, in Phase 3 |
+| `SerialLink` | the time that the host needs to drain 1,000 messages to the real widget at 500,000 baud. It gives the mean for one message | owner: the device, in Phase 3 |
 | `HostToAdapter`, `SlotGap`, the real `AdapterFrame` and `DmxWire` | nothing: there is no instrument for the DMX wire (Q4). The first two stay not known, the last two stay computed | |
-| Network, controller, node | a Wireshark capture beside the receive stamps of the host | owner: the devices, in Phase 3 |
-| C at the size limit | a histogram of cutoff to last hand, in Phase 3 | the proof slice |
+| Network, controller, node | a Wireshark capture beside the receive stamps of the host, for the last packet of each frame | owner: the devices, in Phase 3 |
+| The time of the unit budget, T(o) | Phase 3: the CPU time of each block and of one `send`, and a histogram of C and of `take` | the proof slice |
 
 ### What the contract does not promise
 
 | Not promised | Why |
 |---|---|
-| A change shorter than one period of the slowest stage reaches the light | a press and its release in one wake make no frame. The widget replaces a message that it did not send yet |
+| A change shorter than one period of the slowest stage reaches the light | a press and its release before one cutoff make no frame (K7, Q7). The widget replaces a message that it did not send yet |
 | An edit or an output change within a budget | it is prepared off the tick. An output change can wait 10 s for a switch (`engine-server/src/lib.rs:839`) |
-| A budget while the machine sleeps or runs the engine under background policy | the grid starts again after 10 lost periods (`MAX_BEHIND`). The engine reports the gap |
+| A budget while the machine sleeps or runs the engine under background policy | the grid starts again after 11 lost periods (`MAX_BEHIND`). The engine reports the gap |
 | The first frame after a device opens | the widget answers its settings first: at most 100 ms (`docs/design/outputs.md`, "Ask") |
+| That a UDP device has the frame | the engine sees its own socket only |
 | The reaction of the light | the delay ends when the light has its value |
 
 ## What the engine reports
@@ -204,32 +253,35 @@ A cell of the 4 by 4 table is the budget of its column, plus the parts that its 
 |---|---|---|---|
 | Before arrival | the parts in order, each `Computed {low, high, source}` or `NotKnown` | computed | not built |
 | In: t1 to t2 | a histogram for each input: p50, p95, worst, count | measured | not built |
-| Engine: t2 to t4 | a histogram for each output: "press to light" | measured | built (`tick.rs:180-202`) |
+| Engine: t2 to t4 | a histogram for each output: "press to light". One sample for each press and each output: from the stamp of the press to the handoff of the first frame of that output that carries it (R2) | measured | built (`tick.rs:180-202`), but it ends before `take` and it has no sample for a frame that a UDP output sent while it proves the device |
+| `take`: T(o) | a histogram for each output, beside n(o) | measured and computed | not built |
 | Due time to t4 | a histogram for each output: lateness | measured | built (`tick.rs:131-135`) |
-| C: cutoff to last hand | a histogram for each wake, beside the cost bound of the program | measured and computed | not built |
+| C: cutoff to the return to the wait | a histogram for each wake, beside the cost bound of the program | measured and computed | not built |
 | After the handoff | the parts in order, each `Computed` or `NotKnown` | computed | built (`engine-core/src/health.rs:78-139`) |
-| Counts | accepted, dropped, failed, off beat, press missing, commands refused, trace entries lost | counted | built, but not refusals for each input and not the trace |
+| Counts | accepted, dropped, failed, off beat, press missing, commands refused for each input, bundles refused by the store, beats lost, programs replaced before use, presses released before their cutoff, trace entries lost | counted | built for the first five. Not for the rest |
 
 | # | Rule of a report | Source |
 |---|---|---|
 | P1 | A part that is not measured is `Computed` from a spec or `NotKnown`. It is never 0 | `health.rs:78-81` |
 | P2 | Each report names, in order, each part that it leaves out | `owner-rules.md`, 25 Nov |
-| P3 | A report is true when outside stamps hold it between two edges: at most the outside time, and at least the outside time minus what it leaves out | the two checks of `engine-server/examples/delay_agreement.rs:14-18` |
-| P4 | Each trace entry has the frame number. A command entry has t1, t2 and the frame that applies it. An output entry has the frame that serves it, its due time, t4 and the outcome | #510, decisions 2 and 4 |
+| P3 | Outside stamps hold a report between two edges: the report is at most the outside time, and at least the outside time minus what it leaves out. This check finds a report that is too large. It finds a report that is too small only when the error is larger than the parts that are left out. So each check states that width. For a frame of more than one packet the outside stamp is that of the last packet | the two checks of `engine-server/examples/delay_agreement.rs:14-18` |
+| P4 | Each trace entry has the frame number. A command entry has t1, both values of t2 and the frame that applies it. An output entry has the frame that serves it, its due time, the start of `take`, t4 and the outcome | #510, decisions 2 and 4 |
 | P5 | Only the tick writes the trace. A full ring loses the entry and counts it | #510, decisions 1 and 3 |
-| P6 | No report is a limit. Health judges by nothing that the user did not set | `owner-rules.md`, 25 Nov |
+| P6 | No report is a limit. Health judges by nothing that the user did not set | `owner-rules.md`, 25 Nov. **Not built:** Health judges by 1 ms of lateness and by the period plus 5 ms (`health.rs:141-149, 214-230`) |
+| P7 | On a stepped clock each measured segment is exact: the test knows each edge, and the report equals the difference | new. It closes the gap of P3 |
 
 ## When a budget is met (Phase 3)
 
 | # | Check | How | Evidence |
 |---|---|---|---|
-| M1 | The design share | a stepped clock: a table test of R1 to R4 for each pair of input and output. It checks the frame number that carries the command | a calculation, no machine in it |
-| M2 | The cost bound | for each program of the test set, each measured C is at most the time of its cost bound, and no wake is over the compute budget | histogram |
-| M3 | The wire | DMX: the debug output of the engine shows what the adapter accepted for each frame, with the frame number and the time stamps, and a person sees the real lights do it. Network outputs: a Wireshark capture has the bytes of the frame | real device |
-| M4 | The report is true | P3 for each measured segment of each path | real device |
-| M5 | Keep or beat | old engine, new engine, old engine, in one session, with the same rig and the same commands. At p50, p95, p99 and worst, the new value is at most the larger old value plus one bucket (100 µs) | histogram |
+| M1 | The design share | a stepped clock: a table test of R1 to R5 for each pair of input and output. It checks the frame number that carries the command, the due time and the handoff time of each frame, and that outputs of one rate stay on one grid, also after a stall | a calculation, no machine in it |
+| M2 | The cost bound | 1: a proof that the count of each program that the engine accepts is at most the unit budget, for all inputs of that program. 2: the test set has a program at the unit budget and a show at the size limit: 1,024 universes, 16 outputs, 256 commands in one wake. 3: for each block, the CPU time of the worst input is at most its count times the unit time. A histogram of C is reported and compared (M5). It decides nothing alone | proof, then benchmark |
+| M3 | The wire | DMX: the debug output of the engine shows what the adapter accepted for each frame, with the frame number and the time stamps, and a person sees the real lights do it. Network outputs: a Wireshark capture has each packet of the frame, the last one too | real device |
+| M4 | The report is true | P7 for each measured segment. P3 for each path on the real device, with its width | stepped clock, real device |
+| M5 | Keep or beat | old engine, new engine, in turns, 5 runs each, in one session, with the same rig and the same commands. Histograms: press to light, lateness, In. For each of p50, p95 and p99: the median of the new runs is at most the median of the old runs plus one bucket (100 µs). Worst values are reported and decide nothing. Each run has the same number of presses, and the new engine has no more dropped frames, failed frames, refused commands or missing presses than the old one | histogram and counts |
+| M6 | The real-time rules | no allocation: the counting allocator, with the trace on and a full trace ring. No lock, no blocking call, no log: the build bans them in the crates of the tick and of the output threads (clippy, `scripts/layers.mjs`), and a model check of each queue (`loom`) shows no wait | test and build |
 
-M5 compares two engines on one machine at one time. It sets no limit in milliseconds.
+M5 compares two engines on one machine at one time. It sets no limit in milliseconds. The old engine has 64 universes, so M5 runs at that size. The size limit has M2.
 
 No instrument checks the computed parts of the DMX wire (owner, Q4). They stay calculations from the spec, and each report says so (P1).
 
@@ -237,14 +289,15 @@ No instrument checks the computed parts of the DMX wire (owner, Q4). They stay c
 
 | # | What | We have | Missing | Needed for |
 |---|---|---|---|---|
-| 1 | Specs | each in [sources.md](sources.md), with edition and link | the text of E1.11 and E1.31: ESTA asks for a sign-in with personal data. MIDI 1.0 Detailed Specification: a login at midi.org | Phase 0: the slot time has a secondary source only |
+| 1 | Specs | each in [sources.md](sources.md), with edition and link. E1.11-2024 and E1.31-2025 are read: both are public files at ESTA | MIDI 1.0 Detailed Specification: a login at midi.org. The manual of the DMX USB Pro, for its defaults | Phase 0 |
 | 2 | APC mini mk2 | a real capture of 847 messages (`research/386-apc-midi/ref/apc/controls-live.log`), the LED check of the owner, the protocol of Akai by link | time stamps: the capture has none. The rate of a fast fader move | Phase 3. K4 holds for each rate without it |
 | 3 | OS2L | nothing | JSON and a TCP capture from a real VirtualDJ session | Phase 3. N6 holds without it |
 | 4 | Art-Net, sACN, DDP on the wire | nothing captured. The test receivers come from our own pages, checked against two crates | a Wireshark capture of our network outputs, and of QLC+ for the same show | M3, Phase 3 |
 | 5 | The real rig | `research/386-apc-midi/ref/rig.md`, 1,782 fixture files in `fixtures/qlcplus/` | the QLC+ workspaces of the owner: not in the repo | Phase 3, Phase 4 |
 | 6 | Oracle: the old engine | the mixed frame in the snapshot, for tests only (`engine/src/snapshot.rs:22-24`). Expected bytes in tests are written by hand | a record of the inputs of each wake: wake number, frame time, commands, due outputs | Phase 4 |
 | 7 | Oracle: QLC+ | nothing | QLC+ output for the same show. It decides who wins in another way (`docs/design/who-wins.md`), so only a show with one source for each channel can be equal byte for byte | Phase 4 |
-| 8 | Earlier work, ideas only | list in [sources.md](sources.md) | | Phase 1 |
+| 8 | Oracle above 64 universes | nothing: the old engine stops at 64 | the reference interpreter of Phase 1 | Phase 3 |
+| 9 | Earlier work, ideas only | list in [sources.md](sources.md) | | Phase 1 |
 
 ## Stop conditions
 
@@ -262,16 +315,16 @@ No instrument checks the computed parts of the DMX wire (owner, Q4). They stay c
 |---|---|
 | 1 | `semantics.md` gives one rule for each of: a value and its types, a program, frame N as a function of the program, the state after frame N−1, the commands of frame N and the frame time, what the language cannot express, a swap |
 | 2 | The reference interpreter runs each example of the page and gives the frame that the page states |
-| 3 | The laws are properties that the interpreter checks: the same inputs give the same frame; a frame does not depend on the rate of an output; a swap obeys K5; each program ends within its cost bound; memory after the load is constant |
-| 4 | The Mixer table of today is a program: each row of `who-wins.md` is an example with its bytes |
+| 3 | The laws are properties that the interpreter checks: the same inputs give the same frame; a frame does not depend on the rate of an output; a swap obeys K5; a swap keeps each play, hold, Blackout, Master and the Clock; a refused swap leaves the state as it was; two swaps before one cutoff give the same state as two swaps in two wakes; each program ends within its cost bound; memory after the load is constant |
+| 4 | The engine of today is a program. Each row of `who-wins.md` is an example with its bytes. So is one example of each of: a curve, a pair of coarse and fine channels, a modifier, a look that starts on a beat |
 | 5 | One round of both breakers gives no break. A break is a program and inputs for which the page allows two frames, or the interpreter and the page differ, or a law fails |
 
 ### Phase 2: design
 
 | # | Condition |
 |---|---|
-| 1 | Each rule of this page has one design parameter: K1 to K6, N1 to N6, P1 to P6. The matrix is uncoupled or decoupled, and each mark off the diagonal has a reason |
-| 2 | Each block has a cost bound as a formula of its sizes. The memory at the size limit is a number that is computed before start |
+| 1 | Each rule of this page has one design parameter: R1 to R5, K1 to K7, N1 to N8, P1 to P7. The matrix is uncoupled or decoupled, and each mark off the diagonal has a reason |
+| 2 | Each block has a cost bound as a formula of its sizes. The memory at the size limit is a number that is computed before start, beside the number of the engine of today for the same show |
 | 3 | The trace record is defined for each edge of the path |
 | 4 | Each term of a budget names the design parameter that keeps it |
 | 5 | One round of both breakers gives no break: a failing scenario or a number |
@@ -280,21 +333,22 @@ No instrument checks the computed parts of the DMX wire (owner, Q4). They stay c
 
 | # | Condition |
 |---|---|
-| 1 | M1 to M5 hold for each of the 12 paths of the slice: 4 inputs, 3 outputs |
-| 2 | Differential tests: zero differences between the reference interpreter and the VM, over generated programs and over the real captures of the raw material |
-| 3 | A model check of the swap and of each queue finds no lost command, no frame from two programs, and no wait on the tick |
-| 4 | No allocation on the tick or on an output thread, with the trace on and with a full trace ring |
-| 5 | Nothing of it is reachable in the app |
+| 1 | M1 to M6 hold for each of the 12 paths of the slice: 4 inputs, 3 outputs (the body of #519) |
+| 2 | Differential tests: zero differences between the reference interpreter and the VM, over generated programs, over the real captures of the raw material, and over shows of 65 and of 1,024 universes |
+| 3 | A model check of the swap and of each queue finds: no lost command, no command twice, commands in the order of their queue, no frame from two programs, no wait on the tick, and no program that is freed while a thread can read it |
+| 4 | Nothing of it is reachable in the app |
 
 ### Phase 4: shadow
 
 | # | Condition |
 |---|---|
 | 1 | The new engine gets the inputs of each wake of the old one: wake number, frame time, commands, due outputs |
-| 2 | Each served frame of each output is compared byte for byte |
+| 2 | Each served frame of each output is compared byte for byte. The frames match one to one, by wake number and output: a frame that only one engine made is a difference |
 | 3 | Zero differences that are not explained. A difference is explained when it is a defect of the old engine with its issue, or a change that the owner approved before the run |
-| 4 | The runs: each scenario test of today, and one recorded session on the real rig of the owner |
-| 5 | Then the owner decides |
+| 4 | The runs: each scenario test of today, and one recorded session on the real rig of the owner. The session uses each look, each fixture type and each input of the rig: the page of the run lists them |
+| 5 | QLC+: for a show with one source for each channel, each frame at rest is equal to the output of QLC+ for the same show |
+| 6 | The shadow gives the new engine the wake times of the old one. So it does not check the scheduler, the input adapters or the packets. For those: M1 to M6 for the fourth output too, and one session of the new engine alone on the real rig, with the owner at the lights |
+| 7 | Then the owner decides |
 
 ## Questions and answers
 
@@ -302,9 +356,10 @@ Answers: the lead and the owner, 2 Dec (crew mail 341 and 342; #519, Decisions).
 
 | # | Question | Options | Recommended | Answer |
 |---|---|---|---|---|
-| Q1 | #519 asks for a worst-case budget. The owner forbids a fixed limit in milliseconds | A: a budget is a calculation of floor and design share, used only as evidence in this track; the machine share is reported and compared with the old engine (M5). B: fixed limits for each path. C: no budgets, reports only | **A** | **A** (owner rule of 25 Nov) |
+| Q1 | #519 asks for a worst-case budget. The owner forbids a fixed limit in milliseconds | A: a budget is a calculation of floor and design share, used only as evidence in this track; the machine share is reported and compared with the old engine (M5). B: fixed limits for each path. C: no budgets, reports only | **A** | **A** (owner rule of 25 Nov). So the worst case of a whole path stays "not known" |
 | Q2 | The reference interpreter of Phase 1 is code. The brief says docs only until Phase 3 | A: a Rust package in `docs/design/vm/reference/`, outside the workspace, run by hand, never built into the product. B: text only. C: a dark crate in Phase 1 | **A**: the breakers can run a failing scenario | **A**: outside the workspace, never in the product |
-| Q3 | E1.11 and E1.31: the free download at ESTA asks for name, email, company and phone | A: the owner or the lead gets E1.11-2024 and E1.31-2025 and gives the local path, outside the repo. B: secondary sources stay, marked | **A** | **B** until the owner gives a local path of both standards (owner, 2 Dec) |
+| Q3 | E1.11 and E1.31: the download form at ESTA asks for name, email, company and phone | A: the owner or the lead gets both and gives the local path. B: secondary sources stay, marked | **A** | closed in round 1: both are public files at `tsp.esta.org`, with no form. Read on 2 Dec, not in the repo |
 | Q4 | Evidence on the DMX wire needs an instrument. The spike had none | A: a logic analyser with an RS-485 receiver, for bytes and times. B: a second DMX USB Pro as a receiver (label 5). It gives bytes only: the FTDI latency timer makes its stamps 16 ms coarse. C: bytes only, no times | **A**, and B until it is there | none of them: no instrument. "We check it just with debug output and of course the actual light control" (owner, 2 Dec). Wireshark for network outputs only |
-| Q5 | An OSC bundle with a time tag in the future | A: apply it at the next cutoff after arrival and write the tag to the trace. B: hold it until its time | **A**: OSC 1.1 allows it, B needs clocks in step, and "Pressed is pressed" | **A** |
+| Q5 | An OSC bundle with a time tag in the future. OSC 1.0: the server "must store the OSC Bundle until the specified time". OSC 1.1 gives the tag no meaning | A: apply it in the next frame after arrival and write the tag to the trace. Breaks OSC 1.0. B: hold it in a store of fixed size and apply it in the first frame at or after its time; a full store refuses it. C: refuse it and count it | **B**: with A, a sender that schedules 250 ms ahead gets the light 250 ms before the sound | **B** (owner, 2 Dec, after round 1, GPT B14). The first answer, A, is withdrawn. Rule N8 |
 | Q6 | Captures that need the devices of the owner: APC mini with time stamps, VirtualDJ on loopback, our outputs on the wire | A: before Phase 2 ends, for rows 2 and 3 of the raw material. B: in Phase 3 | **A**: K4 and N6 depend on them | **B**: in Phase 3 (owner, 2 Dec) |
+| Q7 | A press and its release arrive before one cutoff: a tap shorter than one frame. Today no frame shows it (`AGENTS.md`: "A press is in the very next frame") | A: as today. The state at the cutoff decides; the engine counts the press (K7). B: a press stays for one frame of each output before its release applies | **A**: it is the engine of today, so Phase 4 can compare bytes. With B the widget can still drop that one frame | **open** (round 1, GPT B07) |

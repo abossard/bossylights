@@ -1,6 +1,6 @@
 # Sources of the delay contract (#519, Phase 0)
 
-Each number of [contract.md](contract.md), with its source. Read on 2 Dec 2026. "Primary" is the text of the standard or of the maker. "Secondary" is a source that repeats it. Arithmetic of ours is marked.
+Each number of [contract.md](contract.md), with its source. Read on 2 Dec 2026. Round 1 read E1.11-2024, E1.31-2025, the ENTTEC API, OSC 1.0, the OSC 1.1 paper, Art-Net 4, the Apple pages and the WLED source again, each in its own text. "Primary" is the text of the standard or of the maker. "Secondary" is a source that repeats it. Arithmetic of ours is marked.
 
 ```mermaid
 flowchart LR
@@ -14,12 +14,14 @@ flowchart LR
 
 | Number | Used in | Source now | What replaces it |
 |---|---|---|---|
-| DMX slot of 44 µs, 250 kbit/s, 513 slots | `DmxWire` | secondary: Wikipedia "DMX512", Open Lighting wiki "DMX" | E1.11 from ESTA: the owner gives a local path (Q3) |
-| sACN: 638 bytes, 2.5 s data loss, sequence window of 20, 3 packets at the end | not in a budget | secondary: the ETC sACN library, commit `92cfafcc` | E1.31 from ESTA: the owner gives a local path (Q3) |
+| `SerialLink` of the DMX USB Pro: 11,396 µs | not in a budget: `NotKnown` | an assumption of the code: 11 bits for each byte at the baud that the host sets. ENTTEC calls that baud "a dummy value" (API p.1). The spike saw the baud limit the link at 57,600 (`docs/spikes/dmx-timing.md:91`) | the time to drain 1,000 messages to the real widget at 500,000 baud |
+| Defaults of the DMX USB Pro: break 9, mark 1, rate 40 | the row "(9, 1, 40)" | `docs/design/outputs-dmx-usb-pro.md:50-52` names the manual of the widget, p.6. The API text does not state them. Nobody read the manual for this page | the manual, or the answer of the real widget to label 3 |
+| Bit time of the DMX USB Pro | `DmxWire` | none: ENTTEC states no tolerance. The page uses the range of E1.11 | nothing: no instrument (Q4) |
 | USB speed of the APC mini mk2 | Before(MIDI) | not known | `system_profiler SPUSBDataType` on the device |
 | Whether VirtualDJ sets `TCP_NODELAY`, and when it sends a beat | Before(OS2L) | not known | a capture of a real session |
-| 30 µs for each WS2812B pixel | floor behind WLED | our arithmetic: 24 bits of 1.25 µs | |
-| C = 2,000 µs at the size limit | K3 | the value that the tick tells the scheduler. Not measured at that size | a histogram in Phase 3 |
+| 30 µs for each WS2812B RGB pixel | nominal time behind WLED | our arithmetic: 24 bits of 1.25 µs. The data sheet was read on a mirror by a search agent, not again in round 1 | |
+| C = 1,000 µs | the tables of E(o) | the tick tells the scheduler 2,000 µs for "sleep, then spin the last millisecond, then compute the frame" (`rt-thread/src/lib.rs:121-135`); the spin is 1,000 µs (`SPIN`). Not a proven bound, not measured | the unit budget of Phase 2 and its time in Phase 3 (K3) |
+| T(o), B(o) | E(o) | none | Phase 3 |
 
 ## The engine of today
 
@@ -47,17 +49,22 @@ Each fact has its file and line in [contract.md](contract.md). Measured values:
 | A newer message replaces the older one; the timer runs free | | ENTTEC support FAQ, as `docs/design/outputs-dmx-usb-pro.md:53-54` cites it | primary |
 | The chip | FT245BM | API p.1 | primary |
 | FTDI latency timer | 16 ms by default, 1 to 255 ms, for data from the device to the host only | FTDI AN232B-04, section 3.1 and 3.2, read on a mirror | primary, mirror |
-| Bit time, slot | 4 µs, 44 µs (11 bits) | Wikipedia "DMX512"; Open Lighting wiki "DMX" | **secondary** |
-| Break, minimum | 92 µs sent, 88 µs received | Wikipedia "DMX512", timing table | **secondary** |
-| Mark after break, minimum | 12 µs sent, 8 µs received | the same | **secondary** |
-| Slots in a packet | at most 513, with the start code | the same | **secondary** |
-| Break to break | 1,204 µs to 1 s | the same; Open Lighting wiki | **secondary** |
-| `SerialLink` | 11,396 µs = 518 bytes of 11 bits at 500,000 baud | `crates/outputs/src/dmx_usb_pro.rs:43-51`; the baud from `dmx-timing.md:91` | code, measured |
-| `LINK_TIME` | 14,245 µs = `SerialLink` plus a quarter | `dmx_usb_pro.rs:48` | code |
-| `DmxWire`, high | 22,679 µs = 9 × 10.67 + 1 × 10.67 + 513 × 44, rounded up | our arithmetic; the same as `outputs/src/lib.rs:300-308` | arithmetic |
-| `AdapterFrame`, high | 25,000 µs = 1 s / 40 | our arithmetic | arithmetic |
+| The baud of the virtual COM port | "a dummy value and does not control the USB communication speed" | API p.1 | primary |
+| Bit rate | 245 to 255 kbit/s, typical 250 | E1.11-2024, table 6 (transmitter) and table 7 (receiver) | primary |
+| Bit time | 3.92 to 4.08 µs, typical 4. A slot has 11 bits: 43.12 µs at the fast end. At the slow end we count 11 bits at 245 kbit/s: 44.90 µs, because the table rounds the bit time | E1.11-2024, table 6; the slot is our arithmetic | primary |
+| Break | at least 92 µs sent, typical 176; at least 88 µs received | E1.11-2024, table 6 and 7, row 1 | primary |
+| Mark after break | at least 12 µs sent, less than 1 s; at least 8 µs received | E1.11-2024, table 6 and 7, row 2 | primary |
+| Mark between two slots, mark before break | 0 to less than 1 s | E1.11-2024, table 6, rows 9 and 10 | primary |
+| Break to break | 1,204 µs to 1 s sent; 1,196 µs to 1.25 s received | E1.11-2024, table 6 and 7, row 11 | primary |
+| A packet of 513 slots | at least 22.7 ms: at most 44 a second | E1.11-2024, table 6 | primary |
+| Refresh rate of a transmitter | "in the range of 1 Hz to approximately 830 Hz" | E1.11-2024, table 7, note 1 | primary |
+| `SerialLink` | 11,396 µs = 518 bytes of 11 bits at 500,000 baud: what the engine of today reports. An assumption, see the first table | `crates/outputs/src/dmx_usb_pro.rs:43-51` | code |
+| `LINK_TIME` | 14,245 µs = `SerialLink` plus a quarter. The port thread sleeps that long after each write | `dmx_usb_pro.rs:48, 742-750` | code |
+| `DmxWire`, high | W(b, m) = (b + m) × 10.67 + 513 × 11 / 0.245. 23,140 µs at (9, 1); 25,743 µs at (127, 127). Rounded up | our arithmetic. The engine of today counts 44 µs for a slot: 22,679 µs (`outputs/src/dmx_usb_pro.rs:54`) | arithmetic |
+| `DmxWire`, low | (b + m) × 10.67 + 2 × 43.12: 192 µs at (9, 1). Rounded down | our arithmetic | arithmetic |
+| `AdapterFrame`, high | 1,000,000 / r µs: 25,000 at r = 40, 1,000,000 at r = 1 | our arithmetic | arithmetic |
 
-Editions at ESTA on 2 Dec 2026: ANSI E1.11-2024 and ANSI E1.31-2025. The download asks for a sign-in with personal data, so nobody read the text for this page.
+ANSI E1.11-2024 (CP/2023-1011r2a, 50 pages) and ANSI E1.31-2025 (CP/2014-1009r8, 40 pages) are public files at `https://tsp.esta.org/tsp/documents/docs/`, with the names `ANSI E1.11 - 2024.pdf` and `ANSI E1.31-2025.pdf`. No form, no sign-in. Their settings permit a copy of the text. Read on 2 Dec 2026; the files are not in the repo.
 
 ### DDP and WLED
 
@@ -68,9 +75,9 @@ Editions at ESTA on 2 Dec 2026: ANSI E1.11-2024 and ANSI E1.31-2025. The downloa
 | Port | UDP 4048 | the same | primary |
 | Push | "Sending the Push flag tells a device to display its data buffer immediately." | the same | primary |
 | WLED: a push shows the frame | | WLED source `wled00/e131.cpp`, `handleDDPPacket`, at `0e1f77a8` | primary, behaviour only |
-| WLED: a new frame only when more than 15 ms passed | | WLED source `wled00/udp.cpp`, `handleNotifications` | primary, behaviour only |
+| WLED: a new frame only when 16 ms or more passed | `millis() - strip.getLastShow() > 15`, in whole milliseconds | WLED source `wled00/udp.cpp:477` on `main`, read 2 Dec 2026 | primary, behaviour only |
 | WLED: back to its own effects | after 2,500 ms with no packet | WLED source `wled00/wled.h:430` | primary |
-| WS2812B bit | 1.25 µs ± 600 ns; reset over 50 µs, over 280 µs for the V5 part | WorldSemi data sheet p.3, on the mirrors of Adafruit and Digi-Key | primary, mirror |
+| WS2812B bit | 1.25 µs ± 600 ns; reset over 50 µs, over 280 µs for the V5 part. So 480 RGB pixels take 7,488 to 21,312 µs by the tolerance, 14,400 µs nominal, plus the reset | WorldSemi data sheet p.3, on the mirrors of Adafruit and Digi-Key; the sums are our arithmetic | primary, mirror |
 
 ### Art-Net 4
 
@@ -81,7 +88,7 @@ Source: Art-Net 4 Protocol Release V1.4, revision 1.4dp, 23 Oct 2025, <https://a
 | Port | UDP `0x1936` | p.9 |
 | Data length of ArtDmx | even, 2 to 512 | p.64 |
 | Sequence | `0x01` to `0xff`, `0x00` disables | p.62 |
-| Rate | "For a gateway outputting DMX512, this will always be the maximum rate of 44Hz." | p.33, p.64 |
+| Rate that a gateway accepts | "The ArtPollReply-RefreshRate defines the maximum refresh rate that a gateway can accept ArtDmx packets. For a gateway outputting DMX512, this will always be the maximum rate of 44Hz." It is the rate of ArtDmx into the gateway. It says nothing about when the gateway sends DMX | p.33, p.64 |
 | A node with no new data | "each DMX O/P port re-transmits the same frame continuously" | p.62 |
 | Unchanged data | again after about 4 s; 800 to 1,000 ms recommended | p.62 |
 | ArtDmx is unicast | "There are no conditions in which broadcast is allowed." | p.63 |
@@ -90,17 +97,20 @@ Source: Art-Net 4 Protocol Release V1.4, revision 1.4dp, 23 Oct 2025, <https://a
 
 ### sACN
 
-Nobody read the text of E1.31. Source for each row: the ETC sACN library, <https://github.com/ETCLabs/sACN>, commit `92cfafcc`. Kind: **secondary**.
+Source: ANSI E1.31-2025, read on 2 Dec 2026. Kind: primary.
 
 | Number | Value | Where |
 |---|---|---|
-| Port | 5568 | `src/sacn/private/common.h` |
-| Data packet | 638 bytes | `common.h`, `kSacnDataPacketMtu` |
-| Data loss | 2,500 ms | `common.h` |
-| Unchanged data | 4 packets, then one each 800 ms | `source_state.c:44`, `include/sacn/source.h` |
-| Sequence | a packet 1 to 20 behind is dropped | `receiver_state.c`, `check_sequence` |
-| End of a stream | 3 packets with the terminated flag | `source_state.c:404` |
-| Priority | 0 to 200, default 100 | `source.h:144` |
+| Port | 5568 | appendix A, `ACN_SDT_MULTICAST_PORT` |
+| Data packet with a full universe | 638 bytes | 6.1 |
+| Data loss | 2.5 s | 6.7.1; appendix A, `E131_NETWORK_DATA_LOSS_TIMEOUT` |
+| Rate | "shall not transmit packets for a given universe number at a rate which exceeds the maximum refresh rate specified in E1.11 [DMX] unless configured by the user to do so" | 6.6.1 |
+| Unchanged data | 3 packets, then one each 800 to 1,000 ms. A source "shall transmit Null START Code data only when that data changes", with these two exceptions | 6.6.2 |
+| Sequence | "If, using signed 8-bit binary arithmetic, B - A is less than or equal to 0, but greater than -20, then the packet containing sequence number B shall be deemed out of sequence and discarded." So a packet 0 to 19 behind is dropped: a duplicate too. A packet 20 behind is accepted | 6.7.2 |
+| End of a stream | "Three packets containing this bit set to 1 shall be sent" | 6.2.6 |
+| Priority | 0 to 200, default 100 | 6.2 |
+
+The ETC sACN library (<https://github.com/ETCLabs/sACN>, commit `92cfafcc`, `src/sacn/receiver_state.c`, `check_sequence`) does the same for the sequence. It sends 4 packets of unchanged data, not 3.
 
 ## Inputs
 
@@ -116,7 +126,7 @@ Nobody read the text of E1.31. Source for each row: the ETC sACN library, <https
 | USB frame | 1 ms at full speed, 125 µs at high speed | USB 2.0, section 5.3.3 | primary |
 | USB bulk transfer | "Guaranteed delivery of data but no guarantee of bandwidth or latency" | USB 2.0, section 5.8 | primary |
 | Bulk packet at full speed | at most 64 bytes: 16 event packets | USB 2.0, section 5.8.3; 16 is our arithmetic | primary |
-| CoreMIDI stamp | "If receiving MIDI data, this property represents the time at which the events occurred." | <https://developer.apple.com/documentation/coremidi/midipacket/timestamp> | primary |
+| CoreMIDI stamp | "If receiving MIDI data, this property represents the time at which the events occurred." "A value of 0 means “now.” The time stamp applies to the first byte or word in the packet." The same text for `MIDIPacket.timeStamp` (the old API) and `MIDIEventPacket.timeStamp` (UMP) | <https://developer.apple.com/documentation/coremidi/midieventpacket/timestamp> | primary |
 | Unit of the stamp, who writes it | `mach_absolute_time()`; "the driver or virtual source is responsible for putting proper timestamps in the packets" | <https://developer.apple.com/documentation/coremidi/miditimestamp>, `midireceived(_:_:)` | primary |
 | A number for the delay of the MIDI server | none: Apple documents none | | |
 | UMP | 32, 64, 96 or 128 bits | M2-104-UM v1.1.1, section 2.1.4 | primary |
@@ -146,10 +156,15 @@ Nobody read the text of E1.31. Source for each row: the ETC sACN library, <https
 | A tag in the past | "should invoke the methods immediately (unless the user has configured the OSC Server to discard messages that arrive too late)" | the same |
 | A tag in the future | "must store the OSC Bundle until the specified time and then invoke" | the same |
 | Messages of one bundle | "invoked in immediate succession as if no other processing took place", in packet order | the same |
+| A bundle in a bundle | "the OSC Time Tag of the enclosed bundle must be greater than or equal to the OSC Time Tag of the enclosing bundle. The atomicity requirement for OSC Messages in the same OSC Bundle does not apply to OSC Bundles within an OSC Bundle." | the same |
+| The tag "immediately" | 63 zero bits, then a one | the same |
 | Order between packets, a reply | nothing in the spec | the same |
 | OSC 1.1: time tags | "we have decided to embrace all of them by simply not specifying time tag semantics at all in OSC 1.1" | Freed and Schmeder, NIME 2009, section 3.6, <https://opensoundcontrol.stanford.edu/files/2009-NIME-OSC-1.1.pdf> |
 | OSC 1.1: why | "the sender of OSC messages cannot know how far ahead in time to schedule OSC messages" | the same |
+| OSC 1.1: three uses of the tag | run in the future (OSC 1.0), the time of the sender, and "time tags are simply ignored and all message processing is “immediately on receipt”" | the same |
+| OSC 1.1: its standing | "neither the resources nor formal structure are currently in place to carry OSC forward as a standard" | the same, section 2.4 |
 | OSC 1.1: streams | SLIP (RFC 1055) with a double END | the same, section 4 |
+| A sender that schedules ahead | SuperCollider sends a bundle with "the clock's current logical time plus the time argument"; the example uses 0.25 s | <https://doc.sccode.org/Guides/ServerTiming.html> |
 
 ### OS2L and TCP
 
