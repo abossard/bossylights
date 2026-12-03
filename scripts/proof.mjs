@@ -129,10 +129,13 @@ export function firstLines(text, count) {
 // that passed when CI did not bring its results files (brought: the download of the artifact passed).
 // A local tree names the files of its output folder. before: the `pictures` of the page before, when it had them.
 export function pictures(run, tests, before, brought) {
-  if (run.result === "success" && brought) return { of: run.of, sha: run.sha, url: run.url, artifact: ARTIFACT, tests };
-  if (run.result) return before ?? null;
-  return tests.some((test) => test.status !== null) ? { of: "", sha: "", url: "", artifact: "", tests } : null;
+  if (namesThisRun(run, tests, brought)) return run.result ? { of: run.of, sha: run.sha, url: run.url, artifact: ARTIFACT, tests } : { of: "", sha: "", url: "", artifact: "", tests };
+  return run.result ? (before ?? null) : null;
 }
+
+// True when the page names the pictures and the texts of this run: a run of CI that passed and brought its results
+// files, or a local tree with a result. Then the page script puts the texts of this run in place of the older ones.
+export const namesThisRun = (run, tests, brought) => (run.result ? run.result === "success" && brought : tests.some((test) => test.status !== null));
 
 // The `pictures` of a page that an older run wrote, or undefined: no page, a page with no pictures, a text that is no JSON.
 export function picturesBefore(text) {

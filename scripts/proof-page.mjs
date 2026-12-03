@@ -9,7 +9,7 @@
 // is not in `test-results`. The page is written before that.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { appTests, copies, data, onPage, page, pictureProblems, pictures, picturesBefore, picturesTable, table } from "./proof.mjs";
+import { appTests, copies, data, namesThisRun, onPage, page, pictureProblems, pictures, picturesBefore, picturesTable, table } from "./proof.mjs";
 import { read, readResults } from "./proof-read.mjs";
 import { rulesTable } from "./rules.mjs";
 import { readRules } from "./rules-read.mjs";
@@ -31,8 +31,7 @@ if (!folder) {
   const saved = pictures(run, placed, picturesBefore(existsSync(json) ? readFileSync(json, "utf8") : null), brought);
   const texts = join(folder, "evidence");
   const lost = [];
-  // `pictures` gives back the tests of this run, or the pictures of an older page.
-  if (saved?.tests === placed) {
+  if (namesThisRun(run, placed, brought)) {
     rmSync(texts, { recursive: true, force: true });
     mkdirSync(texts, { recursive: true });
     for (const { from, to } of copies(ran, placed)) {

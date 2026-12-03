@@ -133,7 +133,8 @@ function startShell(address = ADDRESS, env: Record<string, string | undefined> =
 async function kill(child: ChildProcess) {
   if (child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise((done) => child.once("exit", done));
-  if (shown.has(child) && Date.now() < deadline.at) {
+  const inTheTime = Date.now() < deadline.at; // guard
+  if (shown.has(child) && inTheTime) {
     const capture = new AbortController();
     await inTime("the picture of the window", windowPicture(test.info(), child.pid!, capture.signal))
       .catch((fault) => pictureFaults.push(fault))

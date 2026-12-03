@@ -8,6 +8,7 @@ import {
   firstLines,
   levelOf,
   listedTests,
+  namesThisRun,
   onPage,
   page,
   pictureProblems,
@@ -429,6 +430,20 @@ const notBroughtCases = [
 ];
 for (const [name, before, found] of notBroughtCases) {
   test(`pictures: ${name}`, () => assert.deepEqual(pictures(RUN, [seen("tap", null)], before, false), found));
+}
+
+// [case, the run, the app tests, CI brought the results files, the page names this run]
+const thisRunCases = [
+  ["a run that passed and brought its results", RUN, SEEN, true, true],
+  ["a run that passed, the download of the results failed", RUN, SEEN, false, false],
+  ["a red run", run("failure"), SEEN, true, false],
+  ["a cancelled run", run("cancelled"), SEEN, true, false],
+  ["a skipped run", run("skipped"), [], true, false],
+  ["a local tree with a result", LOCAL, [seen("tap", null), seen("hold", "failed")], false, true],
+  ["a local tree with no result", LOCAL, [seen("tap", null)], false, false],
+];
+for (const [name, ranAs, tests, brought, names] of thisRunCases) {
+  test(`names this run: ${name}`, () => assert.equal(namesThisRun(ranAs, tests, brought), names));
 }
 
 // [case, the text of the proof.json before, the pictures]
