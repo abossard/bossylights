@@ -65,3 +65,17 @@ fn r8_01_commands_precede_silence_at_the_same_stamp_before_the_frame() {
     ))
     .unwrap();
 }
+
+#[test]
+fn r8_01_silence_from_a_previous_run_cannot_excuse_a_new_run() {
+    scenario::run(&format!(
+        "{RAW}
+      (wake 150ms (queue reports (attached 150ms 0 50ms 2)))
+      (wake 400ms (queue 3 (item 400ms set-channel (rec (channel 1) (byte 200)))
+        (item 400ms release-channel 1)))
+      (wake 405ms (queue reports (outcome 401ms 0 2 3 400ms 401ms accepted 401ms)))
+      (wake 420ms (queue reports (silent 415ms 0 1))) (frame (1 200 raw)) (count excused 0 0)
+      (wake 451ms) (frame (1 0 rest))"
+    ))
+    .unwrap();
+}

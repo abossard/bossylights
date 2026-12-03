@@ -103,6 +103,7 @@ enum Command {
 /// The obligations of one press (K7): one for each output that was attached at the press.
 #[derive(Clone, Copy, Debug)]
 struct Duty {
+    pressed: u64,
     /// The number of the wake that took the press. Its frame carries the press, and each
     /// later frame while the source sounds.
     from: u64,
@@ -111,9 +112,9 @@ struct Duty {
 /// The stay time and the run of each output that has a device.
 type Attached = [Option<(u64, u64)>; OUTPUTS];
 impl Duty {
-    fn new(attached: &Attached, from: u64) -> Duty {
+    fn new(attached: &Attached, from: u64, pressed: u64) -> Duty {
         let obs = attached.map(|link| if link.is_some() { Ob::Owed } else { Ob::None });
-        Duty { from, obs }
+        Duty { from, obs, pressed }
     }
     /// The press still needs the output `o` at the time `t`: `Owed`, or `Carried` and
     /// not `Met`.
@@ -131,7 +132,11 @@ impl Duty {
     /// an obligation that was open: a tap that the output did not get.
     fn event(&mut self, attached: &Attached, e: Event, t: u64) -> bool {
         match e {
-            Event::Silent(o, run) if attached[o].map(|link| link.1) != Some(run) => false,
+            Event::Silent(o, run)
+                if t < self.pressed || attached[o].map(|link| link.1) != Some(run) =>
+            {
+                false
+            }
             // An outcome of another run of the output is of another device.
             Event::Outcome(o, served, _) if attached[o].map(|link| link.1) != Some(served.run) => {
                 false
@@ -228,9 +233,9 @@ fn shown(source: &Source, t: u64) -> bool {
 }
 
 impl Model {
-    fn press(&self, byte: u8) -> Source {
+    fn press(&self, byte: u8, stamp: u64) -> Source {
         Source {
-            duty: Duty::new(&self.attached, self.wake),
+            duty: Duty::new(&self.attached, self.wake, stamp),
             gone: false,
             byte,
         }
@@ -282,6 +287,12 @@ impl Model {
                         continue;
                     }
                     let proves = match e {
+                        Event::Silent(_, run)
+                            if now < p.source.duty.pressed
+                                || attached[o].map(|v| v.1) != Some(run) =>
+                        {
+                            false
+                        }
                         Event::Outcome(_, f, _) if attached[o].map(|v| v.1) != Some(f.run) => false,
                         Event::Outcome(_, f, Outcome::Accepted(w))
                             if f.number >= p.source.duty.from =>
@@ -321,10 +332,10 @@ impl Model {
                     // A look with no word owes nothing: a hold of its pad gives no light
                     // (round 6, B01).
                     source: if lit {
-                        self.press(255)
+                        self.press(255, now)
                     } else {
                         Source {
-                            duty: Duty::new(&[None; OUTPUTS], self.wake),
+                            duty: Duty::new(&[None; OUTPUTS], self.wake, now),
                             gone: false,
                             byte: 255,
                         }
@@ -352,12 +363,12 @@ impl Model {
                     let_go(hold, t, &mut self.lingers);
                 }
             }
-            Command::Grab(entry, Change::Start) => self.grabs[entry] = Some(self.press(255)),
+            Command::Grab(entry, Change::Start) => self.grabs[entry] = Some(self.press(255, now)),
             Command::Grab(_, Change::Offers | Change::Keep) => {}
             Command::Grab(entry, Change::Free) => {
                 let_go(&mut self.grabs[entry], t, &mut self.lingers)
             }
-            Command::Set(channel, byte) => self.holds[channel] = Some(self.press(byte)),
+            Command::Set(channel, byte) => self.holds[channel] = Some(self.press(byte, now)),
             Command::ReleaseChannel(channel) => {
                 let_go(&mut self.holds[channel], t, &mut self.lingers)
             }
@@ -366,7 +377,9 @@ impl Model {
                     let_go(hold, t, &mut self.lingers);
                 }
             }
-            Command::Blackout(connection, true) => self.holders[connection] = Some(self.press(0)),
+            Command::Blackout(connection, true) => {
+                self.holders[connection] = Some(self.press(0, now))
+            }
             Command::Blackout(connection, false) => {
                 let_go(&mut self.holders[connection], t, &mut self.lingers);
             }
@@ -878,4 +891,15 @@ fn each_press_stays_and_no_release_waits() {
     // time of an obligation and the frame time, and a play lingers after its end.
     assert!(sum[1] * 20 > sum[0] && sum[2] * 20 > sum[0] && sum[3] * 50 > sum[0]);
     assert!(cases < 300 || (sum[4] >= 20 && sum[5] >= 20));
+}
+
+#[test]
+fn silence_predating_a_carried_tap_or_from_its_previous_run_is_not_an_excuse() {
+    let attached = [Some((50, 2)); OUTPUTS];
+    let mut duty = Duty::new(&attached, 9, 400);
+    duty.obs[0] = Ob::Carried(451);
+    for (time, run, excused) in [(367, 2, false), (420, 1, false), (420, 2, true)] {
+        assert_eq!(duty.event(&attached, Event::Silent(0, run), time), excused);
+        assert_eq!(duty.open(0, 420), !excused);
+    }
 }
