@@ -24,9 +24,24 @@ function feed(event) {
   try {
     handle(event);
   } catch (error) {
-    appendFileSync(file, `${stamp(new Date(), east)} frame=- end the trace failed: ${error}\n`);
-    process.exit(1);
+    failed(error);
   }
+}
+
+function failed(error) {
+  appendFileSync(file, `${stamp(new Date(), east)} frame=- end the trace failed: ${error}\n`);
+  process.exit(1);
+}
+
+/** A message of the engine. Text that is not JSON (a socket of another program) ends the trace as a failure. */
+function received(text) {
+  let message;
+  try {
+    message = JSON.parse(text);
+  } catch (error) {
+    failed(error);
+  }
+  feed(message);
 }
 
 function handle(event) {
@@ -45,7 +60,7 @@ function handle(event) {
 function open() {
   socket = new WebSocket(`ws://${engine}/api`);
   socket.onopen = () => feed("open");
-  socket.onmessage = (message) => feed(JSON.parse(String(message.data)));
+  socket.onmessage = (message) => received(String(message.data));
   socket.onclose = () => feed("close");
   socket.onerror = () => feed("close");
 }
