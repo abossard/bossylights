@@ -58,4 +58,4 @@ A harness without skills reads the file at its step.
 | You change a rule above | `docs/agents/rules.md` |
 | A skill asks for the issue tracker, labels or domain docs | `docs/agents/issue-tracker.md` |
 
-Skills in `skills-lock.json` are pinned from bossycode (`npm run skills:update`). Never edit them here.
+Skills in `skills-lock.json` are pinned from bossycode and from pstack (`npm run skills:update`, licences in `.agents/`). Never edit them here.
