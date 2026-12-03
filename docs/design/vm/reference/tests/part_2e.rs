@@ -226,3 +226,120 @@ fn b08_a_release_in_a_bundle_runs_after_a_swap_removed_its_field() {
         panic!("{why}");
     }
 }
+
+/// B16: the scenario of the report. The written tags 43 and 44, in units of 2^-32 s, are
+/// both the time 11 ns for the machine. The trace has each tag as it was written, and the
+/// time `t1` at which the adapter got each packet. The machine reads neither: the frame
+/// and the order are the same with them and without them.
+#[test]
+fn b16_the_trace_has_t1_and_the_tag_as_it_was_written() {
+    let wake = |with: bool| {
+        let from = |t1: u32, entry: &str| match with {
+            true => format!("(from {t1} {entry})"),
+            false => entry.to_string(),
+        };
+        format!(
+            "(wake 20 (queue 3 {} {} {} (item 9 level 20)))
+             (trace (3 1 held) (3 2 held) (3 3 level) (3 4 level) (3 1 level) (3 2 level) (frame))
+             (order (8 level) (9 level) (11 level) (11 level) (20 frame))
+             (frame (0 18 0))",
+            from(3, "(bundle 5 (osc 43) (level 17))"),
+            from(4, "(bundle 6 (osc 44) (level 18))"),
+            from(7, "(item 8 level 19)"),
+        )
+    };
+    scenario(&format!(
+        "{} (origin (3 1 3 43) (3 2 4 44) (3 3 7 none) (3 4 none none) (3 1 3 43) (3 2 4 44))",
+        wake(true)
+    ));
+    scenario(&format!(
+        "{} (origin (3 1 none 43) (3 2 none 44) (3 3 none none) (3 4 none none) (3 1 none 43) (3 2 none 44))",
+        wake(false)
+    ));
+    // Each bundle of a packet has the `t1` of the packet and its own tag. A packet that
+    // the adapter refused whole has both too. A tag that is a number of ns in the
+    // scenario was not written as an OSC tag: `none`.
+    scenario(
+        "(wake 20 (queue 3
+           (from 3 (bundle 5 (osc 43) (level 1) (bundle (osc 90) (level 2))))
+           (from 4 (bundle 6 (osc 100) (bundle (osc 50) (level 3))))
+           (from 5 (bundle 7 30 (level 4)))))
+         (trace (3 1 held) (3 2 held) (3 3 refused-bundle packet) (3 4 held) (3 1 level) (frame))
+         (origin (3 1 3 43) (3 2 3 90) (3 3 4 100) (3 4 5 none) (3 1 3 43))
+         (wake 40)
+         (origin (3 2 3 90) (3 4 5 none))",
+    );
+}
+
+/// B18: the scenario of the report. An empty wake, and a wake of 256 items that no port
+/// takes. The frame instant has the same count. The second wake writes 256 records of a
+/// refusal, and the count of the wake has them. Both are within the bound of a wake.
+///
+/// The numbers, worked by hand. The check of a message: `level` 1 + 1, `off` 1, `never` 1:
+/// 4. The instants: 4 + 3 + 2, two times because `never` can refuse: 18. One place:
+/// 2 + 4 + 4 + 18 = 28. One place of the store: 2 + 18 = 20. The bound of a wake with a
+/// store of 4 places: 28 x 330 + 20 x 4 + 3 x 256 + 1 + 65 = 10,154.
+/// The empty wake: the frame instant 53 and its record: 54.
+/// 256 refusals: each has the count 2 (1, and the 1 integer that the check read) and its
+/// record: 768 + 54 = 822.
+/// The wake of 30: two refusals, 3 each. `level 9`: the check 2, the instant 4 with its
+/// record, and 2 for the old value that the instant kept: 9. 6 + 9 + 54 = 69.
+/// The wake of 40: the check of the 3 messages, 2 + 2 + 1 = 5. The bundle is refused by
+/// `never`: its record has 6 + 6 + 2 = 14, the instants that ran with the old values that
+/// they kept. 5 + 1 + 14 + 54 = 74. The level stays 9.
+#[test]
+fn b18_the_count_of_a_wake_has_each_refusal_and_each_record() {
+    scenario(&format!(
+        "(bound level 4) (bound off 3) (bound never 2) (bound frame 65)
+         (wake-bound 10154)
+         (wake 10) (counted frame 53) (spent 54)
+         (wake 20 (queue 3 {}))
+         (counted frame 53) (count refused-item 256) (spent 822)
+         (wake 30 (queue 3 (item 25 nothing 7) (item 26 level 300) (item 27 level 9)))
+         (refusals (3 257 2) (3 258 2)) (spent 69)
+         (wake 40 (queue 3 (bundle 35 now (level 1) (level 2) (never (rec)))))
+         (refusals (3 260 14)) (spent 74) (frame (0 9 0))",
+        "(item 15 nothing 7)".repeat(256)
+    ));
+}
+
+/// B21: the scenario of the report. Three swaps before one cutoff: a to b, b to c, c to a.
+/// The program queue has 2 places: the third publish call is refused at the call, with no
+/// receipt, and its sender knows it at once. So the newest program that was published
+/// before the cutoff is c, and the frame is whole from c (K5). The wake takes the queue,
+/// and the same call is accepted after it.
+#[test]
+fn b21_the_program_queue_has_2_places() {
+    let names = ["a", "b", "c"].map(|name| desk(name, "(set level 0)"));
+    let text = format!(
+        "{} (start a)
+         (wake 1 (queue 3 (item 1 level 9)))
+         (publish 2 7 a b (desk level keep))
+         (publish 3 8 b c (desk level keep))
+         (publish-refused 4 9 c a (desk level keep))
+         (count refused-publish 1)
+         (wake 5)
+         (receipts (1 7 replaced) (2 8 runs))
+         (trace (2 1 swap) (2 2 swap) (frame)) (frame (0 9 0))
+         (publish 6 9 c a (desk level keep))
+         (wake 10)
+         (receipts (3 9 runs)) (count refused-publish 1)",
+        names.concat()
+    );
+    let lines = match run(&text) {
+        Ok(lines) => lines,
+        Err(why) => panic!("{why}"),
+    };
+    let said = |word: &str| lines.iter().filter(|line| line.contains(word)).count();
+    // The receipt of each call is the receipt of the reports of its swap.
+    let receipts = ["1", "2", "3"].map(|n| said(&format!("published: receipt {n}")));
+    assert_eq!((receipts, said("refused: no place")), ([1, 1, 1], 1));
+    assert!(
+        lines.contains(&"frame 2 at 5 of c: 9".to_string()),
+        "{lines:?}"
+    );
+    assert!(
+        lines.contains(&"frame 3 at 10 of a: 9".to_string()),
+        "{lines:?}"
+    );
+}

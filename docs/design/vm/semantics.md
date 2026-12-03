@@ -1,6 +1,6 @@
 # The semantics of the engine core (#519, Phase 1)
 
-Status: Phase 1, part 1 of 2, after breaker round 2 ([rounds/phase-1-round-1.md](rounds/phase-1-round-1.md): 34 breaks; [rounds/phase-1-round-2.md](rounds/phase-1-round-2.md): 26 breaks, each corrected here). Round 3 ([rounds/phase-1-round-3.md](rounds/phase-1-round-3.md)): 24 breaks. A field number is the identity of a field ([rounds/phase-1-round-3.md](rounds/phase-1-round-3.md), "B10 of round 2"). Part 1 gives the language, the machine and the swap. Part 2 gives the engine of today as a program. Parts 2A and 2B are here (part T): the plays, the grabs, the holds, Blackout, Master, Identify, the Clock and the tree of a look, with 0 differences against the engine of today on 300 generated cases of whole wakes and on 6,000 generated trees. Part 2C is part K: a tap gives light, with law L3 on generated inputs. Parts 2D and 2E are in the list at the end. Round 4 ([rounds/phase-1-round-4.md](rounds/phase-1-round-4.md)): 26 breaks of part 2A, 25 corrected, 1 refuted, 0 open. Round 5 ([rounds/phase-1-round-5.md](rounds/phase-1-round-5.md)): 15 breaks of part 2B, each corrected.
+Status: Phase 1, part 1 of 2, after breaker round 2 ([rounds/phase-1-round-1.md](rounds/phase-1-round-1.md): 34 breaks; [rounds/phase-1-round-2.md](rounds/phase-1-round-2.md): 26 breaks, each corrected here). Round 3 ([rounds/phase-1-round-3.md](rounds/phase-1-round-3.md)): 24 breaks. A field number is the identity of a field ([rounds/phase-1-round-3.md](rounds/phase-1-round-3.md), "B10 of round 2"). Part 1 gives the language, the machine and the swap. Part 2 gives the engine of today as a program. Parts 2A and 2B are here (part T): the plays, the grabs, the holds, Blackout, Master, Identify, the Clock and the tree of a look, with 0 differences against the engine of today on 300 generated cases of whole wakes and on 6,000 generated trees. Part 2C is part K: a tap gives light, with law L3 on generated inputs. Part 2D is in part T. Part 2E is at the end: the decisions of round 3 in the machine. Round 4 ([rounds/phase-1-round-4.md](rounds/phase-1-round-4.md)): 26 breaks of part 2A, 25 corrected, 1 refuted, 0 open. Round 5 ([rounds/phase-1-round-5.md](rounds/phase-1-round-5.md)): 15 breaks of part 2B, each corrected.
 
 The executable form of this page is [reference/](reference/). Each block below that starts with `scenario` is run from this page by `reference/tests/page.rs`. To run them, or a scenario of your own:
 
@@ -205,11 +205,13 @@ The machine is: the program, the value of each cell, `now` (the time of the last
 | Bundle | `(stamp, tag, items)`. The tag is a time, or "immediately". An item of a bundle is `(port, value)`, and for a hold the release that the engine owes, as for an item (round 3, B08) | as a command |
 | Swap | `(stamp, the swap)` | the clock value when it was published |
 
+**What the adapter tells.** Each entry can have two more values from its adapter: `t1`, the time when the adapter got the message, and for a bundle its time tag as it was written, in units of 2⁻³² s. Each bundle of one packet has the `t1` of the packet and its own tag. The machine copies both to each record of the entry and reads neither: two tags that are the same nanosecond for the machine are two tags in the trace (`contract.md`, N3 and P4; round 3, B16).
+
 **A packet.** An OSC bundle is one entry with its messages as items, in packet order. A bundle inside it is an entry of its own, after it in the queue, with the same stamp and its own tag (N5). A packet in which a bundle has a tag before the tag of the bundle around it is refused whole (OSC 1.0): the adapter compares the two tags as they are written, before a rounding (round 2, B05). An OSC tag is a number of units of 2⁻³² s. The adapter changes it to the least nanosecond that is not before it. So no bundle is applied before its tag (Q5).
 
 | Queue | Number | Place at equal times |
 |---|---|---|
-| The program queue: swaps only, in the order in which they were prepared (K5) | 2 | first |
+| The program queue: swaps only, in the order in which they were prepared (K5). It has 2 places. A sender puts a swap into it with a **publish call**, off the tick: the call gives the receipt, which is the serial of the swap in this queue. When both places are taken the call is refused at once: no receipt, no serial, no record, and the count `refused-publish`. A wake takes each swap of the queue, so the 2 places are free after its cutoff (round 3, B21) | 2 | first |
 | The command queue of input `i` | 3 + `i` | then, by their number |
 | The report queue of the outputs: `attached`, `removed`, `silent` and each outcome of a frame (part K) | 2³² − 1; a scenario writes `(queue reports ...)` | then |
 | The beat queue | 0 | then |
@@ -280,7 +282,7 @@ The offer never goes to another field: a number names one field for the life of 
 | A bundle | `queue`. `size`: more than 256 items. `full`. `port`, `field`, `value`, `guard`: the reason of its first item, in packet order, that the program refuses. `release`, then `owed`: as for an item, for a message that states a hold. `store`: the store does not have its places. Last, a word of the program: the word of the `refuse` statement that ran, now or at the time of a held bundle |
 | A swap | `queue`: it is not in the program queue. `from`: the text of the program of the machine is not `from`. `held`: the new program refuses an item of a held bundle. `release`: it refuses an owed release, or the port of an owed release can refuse in it; the release of a hold that waits in a held bundle is an owed release for this check. `room`: a part that is not the zero of its type has no place in the new type (part S, "Less room") |
 
-**The trace** of a wake has one record for each instant, each refused entry, each held bundle and each late entry, in the order of the turns. Each record has the queue, the serial, the stamp as it came, the tag, `sent`, `at`, the word (a port, `swap`, `frame`, `held`, `late`, `refused-item`, `refused-bundle`, `refused-swap`), the reason of a refusal, and the count. The record of an instant of a port, and of a refused item, has the value of the item as it came (round 4, B21). The record of a swap that is refused with `room` has the part that has no place. A packet that the adapter refused is an entry too: it takes a serial and a place of the refusal queue, and its record has the reason `packet` (round 3, B17). The count of a refusal is 1 + the integers that the check read (B18). So two runs that refuse the bundles of two inputs have two traces (round 2, B21).
+**The trace** of a wake has one record for each instant, each refused entry, each held bundle and each late entry, in the order of the turns. Each record has the queue, the serial, the stamp as it came, the tag, `t1` and the tag as it was written when the adapter told them, `sent`, `at`, the word (a port, `swap`, `frame`, `held`, `late`, `refused-item`, `refused-bundle`, `refused-swap`), the reason of a refusal, and the count. The record of an instant of a port, and of a refused item, has the value of the item as it came (round 4, B21). The record of a swap that is refused with `room` has the part that has no place. A packet that the adapter refused is an entry too: it takes a serial and a place of the refusal queue, and its record has the reason `packet` (round 3, B17). The count of a refusal is 1 + the integers that the check read (B18). So two runs that refuse the bundles of two inputs have two traces (round 2, B21).
 
 **The counts** of the machine itself: `refused-item`, `refused-bundle`, `refused-swap`, `held`, `replaced`, `late`, `unmapped`, `dropped-packet` and `dropped-report`. A `count` statement can name none of them: such a program is refused at load. The counts of the programs are apart from them (part B, "A count of the program").
 
@@ -366,7 +368,7 @@ Not a matter of room: a tag that the new type does not have, and a number outsid
 |---|---|
 | Bound of a port | 1, plus the size of the type of the port, plus the bound of its guard, plus the sum, over the blocks, of the bound of `each` and of the `on` part of that port. So an item with no `on` part has a bound too |
 | Bound of the frame instant | 1, plus the bound of `each` of each block, plus the bound of the result |
-| Bound of a wake | for each instant, the bound of its port. The largest wake has each place of each queue: 256 commands, 64 reports, 8 beats, 2 readings. A message with a pattern is one instant for each port that it matches, so the largest wake counts each place of a command as the sum of the bounds of the ports (round 4, B03); for each swap, its bound; the frame instant; plus the count of the Mixer, a formula of the offers and the channels (Phase 2). For a program with a `refuse` statement, each instant of a port counts two times: to put the cells back is 1 + the size of the value for each `set` that ran, and 1 for each `count` statement that ran, and that is not more than the count of the instant (round 4, B13) |
+| Bound of a wake | The count of a wake is 1 and its count for each record of the trace, plus the check of each entry that was taken, plus the old values that an instant kept. Its bound has four terms and the swaps (round 3, B18). **(1) One place of a queue:** 2, for the record of the entry and the record of a late entry; plus two times the check of a message, for the message and for the release that it can state; plus the instants. The check of a message is, for each port, 1, the size of its type and the bound of its guard: a message with a pattern is checked against each port that it matches (round 4, B03). It is 1 when the program has no port. A refused entry costs 1 + the integers that the check read, which is not more than that. The instants are the sum of the bounds of the ports, two times for a program with a `refuse` statement: to put the cells back is 1 + the size of the value for each `set` that ran, and 1 for each `count` statement that ran, and that is not more than the count of the instant (round 4, B13). The largest wake has each place of each queue: 256 commands, 64 reports, 8 beats, 2 readings: 330 places. **(2) One place of the store** whose bundle is due: 2 and the instants. **(3) 3 for each of the 256 packets** that an adapter refused: its record, the count 1 of its refusal, and the record of a late entry. **(4) The frame instant** and its record. For each swap of the wake: its bound and 2. The count of the Mixer is a formula of the offers and the channels (Phase 2), and it is not in this number. The reference stops with `LAW` when the count of a wake is more than this bound |
 | Refusal | the engine refuses a program whose bounds, at the largest wake of K4, are more than the unit budget (K2). The unit budget is a number of Phase 2 |
 | Memory | `cells`: the sum of the sizes of the cell types. The frame instant has a copy, so the machine keeps two times that. `work`: at most B × (1 + Z), where B is the largest bound of an instant and Z is the largest size of a value: of a cell, of a port, or B. Each form that makes, reads or names a value counts 1 or more (`let` counts 1: round 2, B19), and a value that a form made is not larger than B. A swap has its own `work` by the same formula, with the bound of the swap (S5). Both numbers are known at load. The runner prints them for each program, and `(memory cells work)` states them. Phase 2 gives a smaller number for `work`. `undo`: a program with a `refuse` statement keeps the old value of each place that the entry in turn wrote, until the entry ends. That is at most the sum of the bounds of the instants of the largest entry, and never more than `cells` when the machine keeps only the first old value of a place. Phase 2 gives the form: a list of old values, or a third copy of the cells. `counts`: one number of 64 bits for each count place of the text: 1 for a name, and for a name with an index each number that the type of the index can have. It is known at load. The reference sums the counts of each program in one table. In the engine the table is of the program, and the swap gives the sums of the old table to the reader of the counts, off the tick |
 
@@ -382,7 +384,7 @@ Not a matter of room: a tag that the new type does not have, and a number outsid
 | L6 | A refused swap leaves the state as it was | scenario 5: at preparation and at the tick (S2). `tests/round5.rs`, `less_room_refuses_a_swap_that_removes_a_part_of_a_record`: the `each` statements of the check for room change no cell |
 | L7 | Replaced before use: the state is the result of each map in turn, and of each instant between them in the middle program. With no instant between them the middle program takes no step (S3). The middle program makes no frame | scenario 5: two swaps and an item between them in one wake (S4). Round 2, B12 |
 | L8 | Two swaps in two wakes give the state of the interpreter that runs them in turn | by S1 to S3: there is no other rule. `tests/old_engine_wake.rs`, `l8_swaps_in_adjacent_wakes_run_in_turn`: 100 generated runs with 595 swaps to more room and 2,788 swaps of the rules. 2,157 wakes have a swap directly after a wake with a swap. Each frame is the frame of the engine of today, which takes each change in turn |
-| L9 | Each program ends within its cost bound | the machine of the reference stops with `LAW` when the count of an instant or of a swap is more than its bound. `tests/sound.rs` |
+| L9 | Each program ends within its cost bound | the machine of the reference stops with `LAW` when the count of an instant, of a swap or of a wake is more than its bound. `tests/sound.rs`; `tests/part_2e.rs`, `b18` |
 | L10 | Memory after the load is constant | the machine of the reference stops with `LAW` when a cell has a value outside its type, after each instant, and when the named values of an instant or of a swap hold more integers than `work`. Part C gives the number |
 | L11 | The order of offers does not matter | step 2 of part M is one total order. `tests/who_wins.rs` runs each row in both orders. Round 1: B24, B25. `tests/who_wins_engine.rs` runs each row of `who-wins.md` on the engine program (part 2D) |
 | L12 | A field number names one field for the life of a machine. An item reaches the field of its number, or it is refused | S6 and part F, "A field number from outside". `tests/round3.rs`: 300 generated chains of patch swaps, some with a wrong patch. After each swap an item comes for each number that a patch had: its byte is on the channel of its own fixture, or the item is refused with the reason `field` |
@@ -394,7 +396,7 @@ Each expected byte and count below is worked by hand from the rules of this page
 
 ### 1. A fader and Master
 
-`(frame (channel byte who) ...)` states bytes of the last frame; `who` is `rest`, `raw`, `identify` or the place of a source. `(order (time what) ...)` states the instants of the last wake with `at`; `(sent ...)` states them with `sent`; `(trace (queue serial what) ...)` states each record of the trace. Example 6 has the words for the engine of today and for the items of an output. A record of a refusal can have its reason after the word, and a record of `room` has the part after the reason: `(2 1 refused-swap room k pair extra)`. The value of an item is written whole: a number, `true`, `false`, `(rec (name value) ...)`, `(arr value ...)`, `(tag name)` or `(tag name value)`.
+`(frame (channel byte who) ...)` states bytes of the last frame; `who` is `rest`, `raw`, `identify` or the place of a source. `(order (time what) ...)` states the instants of the last wake with `at`; `(sent ...)` states them with `sent`; `(trace (queue serial what) ...)` states each record of the trace. Example 6 has the words for the engine of today and for the items of an output. A record of a refusal can have its reason after the word, and a record of `room` has the part after the reason: `(2 1 refused-swap room k pair extra)`. The value of an item is written whole: a number, `true`, `false`, `(rec (name value) ...)`, `(arr value ...)`, `(tag name)` or `(tag name value)`. Part 2E added these words. In a bundle, `(port value (owes port value))` is a hold. `(from t1 entry)` gives `t1` to an entry, and a tag `(osc units)` is a tag as it was written. `(origin (queue serial t1 tag) ...)` states both for each record but the frame, with `none` for a value that the adapter did not tell. `(spent n)` states the count of the last wake, `(wake-bound n)` the bound of a wake with no swap, and `(refusals (queue serial count) ...)` the count of each record of a refusal. `(publish stamp token from to map ...)` is a publish call that gives a receipt, and `(publish-refused ...)` is one that finds no place.
 
 | Wake | Item | Byte of channel 0 | Worked |
 |---|---|---|---|
@@ -731,7 +733,7 @@ The counts at the end: 8 lingers, which are 6 of raw holds and 2 of Blackout hol
 
 ## T. The engine of today as a program (part 2A)
 
-Part 2 comes in parts that a breaker can check one by one. This is part 2A: the plays, the grabs, the raw holds, Blackout, Master, Identify and the Clock. Part 2B, the tree of a look, has its own heading below. Part 2C is part K. Parts 2D and 2E are in the list at the end.
+Part 2 comes in parts that a breaker can check one by one. This is part 2A: the plays, the grabs, the raw holds, Blackout, Master, Identify and the Clock. Part 2B, the tree of a look, has its own heading below. Part 2C is part K. Part 2D is below, and part 2E is at the end.
 
 ```mermaid
 flowchart LR
@@ -1064,12 +1066,30 @@ stateDiagram-v2
 
 No break of the round is open. The lead confirmed each decision of the round on 3 Dec. The page of the round: [rounds/phase-1-round-6.md](rounds/phase-1-round-6.md).
 
-## Not in parts 2A to 2D
+## Part 2E: the decisions of round 3 in the machine
 
+The lead chose option A for each one (3 Dec). Each row is built in the reference, with scenarios in `tests/part_2e.rs`.
 
-| Part | Gives | For |
-|---|---|---|
-| 2E | The decisions of round 3 in the machine: B08 (a hold in a bundle states `owes`), B16 (t1 and the written tag in the trace), B18 (the bound of a refusal), B21 (2 waiting swaps). `contract.md`: K4, K5, N5 | the lead, 3 Dec: each is option A |
+| Break of round 3 | Rule | Where | Test |
+|---|---|---|---|
+| B08 | A message of a bundle can state its release. A message that is equal to an owed release is that release. A refused bundle changes no owed release | part F, "A hold and a release in a bundle" | 9 tests `b08_...` |
+| B16 | Each entry has `t1` and the tag as it was written. The machine copies both to each record and reads neither | part F, "What the adapter tells" | `b16_...`: the tags 43 and 44 are both 11 ns, and the trace has 43 and 44 |
+| B18 | The count of a wake has each refusal and each record, and the bound of a wake has a term for each place, also when its entry is refused | part C, "Bound of a wake" | `b18_...`: an empty wake counts 54, and a wake of 256 items that no port takes counts 822. The bound is 10,154. Each number is worked by hand in the test |
+| B21 | The program queue has 2 places. A publish call that finds both taken is refused at the call, with no receipt | part F, the table of the queues | `b21_...`: 3 swaps before one cutoff; the third call is refused; the frame is whole from the second program |
+
+13 of 13 wrong versions of the machine fail in `tests/part_2e.rs`.
+
+| Changed from the sentence of round 3 | Why |
+|---|---|
+| A release in a scheduled bundle is taken when the bundle runs, and not when the bundle is accepted | A `refuse` statement can refuse a held bundle at its tag. Then the hold must keep its release: the engine still owes it |
+| New rule for each adapter: the release of a hold in a scheduled bundle is sent not before the tag of that bundle | The hold runs at the tag. A release that comes before it is no owed release, and the hold would stay with no release |
+
+| Not checked | |
+|---|---|
+| B08 | A release with a pattern in a bundle. A hold in a bundle inside a bundle. Two equal holds in one bundle: each has its own release |
+| B16 | No adapter is built: no test has a `t1` from a real clock. A swap has no `t1` in the scenarios |
+| B18 | The largest wake was not run: no test has 330 places with the largest message for each. The count of the Mixer is not in the bound (Phase 2). |
+| B21 | One sender. No test has two senders that call at the same time: the call is off the tick, and its order is the order in which the swaps were prepared (K5) |
 
 ## Open points
 

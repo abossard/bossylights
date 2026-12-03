@@ -184,7 +184,36 @@ fn output(entry: &Sexp, parts: &[Sexp]) -> Res<Value> {
 /// One packet as its bundles (`semantics.md`, part F, "A packet"). The messages of a bundle
 /// are one entry. Each bundle in it is an entry of its own, after it, with its own tag.
 /// `None`: a bundle in it has a tag before the tag of the bundle around it.
-fn lower(stamp: i128, tag: Option<(i128, i128)>, elements: &[Sexp]) -> Res<Option<Vec<Entry>>> {
+/// The tag of a bundle as it was written, in units of 2^-32 s: only `(osc units)` has it.
+fn written(tag: &Sexp) -> Option<u128> {
+    match tag.form() {
+        Ok(("osc", [units])) => int(units).ok().and_then(|units| u128::try_from(units).ok()),
+        _ => None,
+    }
+}
+/// The entry with what the adapter tells with it. Nothing told: the entry as it is.
+fn told(entry: Entry, t1: Option<i128>, written: Option<u128>) -> Entry {
+    match entry {
+        Entry::Told {
+            t1: first,
+            written: second,
+            entry,
+        } => told(*entry, t1.or(first), written.or(second)),
+        entry if t1.is_none() && written.is_none() => entry,
+        entry => Entry::Told {
+            t1,
+            written,
+            entry: Box::new(entry),
+        },
+    }
+}
+
+fn lower(
+    stamp: i128,
+    tag: Option<(i128, i128)>,
+    raw: Option<u128>,
+    elements: &[Sexp],
+) -> Res<Option<Vec<Entry>>> {
     let (mut items, mut inner, mut owes) = (Vec::new(), Vec::new(), BTreeMap::new());
     for element in elements {
         match element.list()? {
@@ -193,7 +222,7 @@ fn lower(stamp: i128, tag: Option<(i128, i128)>, elements: &[Sexp]) -> Res<Optio
                 if tag.is_some_and(|tag| child.is_none_or(|c| c.0 < tag.0)) {
                     return Ok(None);
                 }
-                match lower(stamp, child, rest)? {
+                match lower(stamp, child, written(&element.list()?[1]), rest)? {
                     Some(entries) => inner.extend(entries),
                     None => return Ok(None),
                 }
@@ -215,12 +244,13 @@ fn lower(stamp: i128, tag: Option<(i128, i128)>, elements: &[Sexp]) -> Res<Optio
         }
     }
     let tag = tag.map(|(_, ns)| ns);
-    let mut out = vec![Entry::Bundle {
+    let bundle = Entry::Bundle {
         stamp,
         tag,
         items,
         owes,
-    }];
+    };
+    let mut out = vec![told(bundle, None, raw)];
     out.extend(inner);
     Ok(Some(out))
 }
@@ -295,6 +325,27 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                     prepare(&m.program, named(&texts, to)?, map, 0, m.places).map(|_| ()),
                 )?);
             }
+            // The publish call of a sender, before the cutoff of the next wake. `publish`:
+            // the call gives a receipt. `publish-refused`: the program queue has no place.
+            ("publish" | "publish-refused", [stamp, token, from, to, map @ ..]) => {
+                let m = machine.as_mut().ok_or("no machine")?;
+                let swap = prepare(
+                    &named(&texts, from)?,
+                    named(&texts, to)?,
+                    map,
+                    int(token)? as u64,
+                    m.places,
+                )?;
+                prepared.insert(swap.token, (swap.bound, swap.work));
+                match (head, m.publish(int(stamp)?, swap)) {
+                    ("publish", Some(receipt)) => {
+                        lines.push(format!("published: receipt {receipt}"))
+                    }
+                    ("publish-refused", None) => lines.push("refused: no place".to_string()),
+                    ("publish", None) => return Err(format!("NOT PUBLISHED: {form}")),
+                    _ => return Err(format!("NOT REFUSED: {form}")),
+                }
+            }
             ("wake", [time, queues @ ..]) => {
                 let m = machine.as_mut().ok_or("no machine")?;
                 let mut taken = Vec::new();
@@ -304,6 +355,12 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                     };
                     let mut out = Vec::new();
                     for entry in entries {
+                        // `(from t1 entry)`: the adapter got the message at `t1`.
+                        let (t1, entry) = match entry.form()? {
+                            ("from", [t1, inner]) => (Some(int(t1)?), inner),
+                            _ => (None, entry),
+                        };
+                        let first = out.len();
                         match entry.form()? {
                             ("item", [stamp, port, e, owes @ ..]) => out.push(Entry::Item {
                                 stamp: int(stamp)?,
@@ -323,13 +380,16 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                                 },
                             }),
                             ("bundle", [stamp, tag, elements @ ..]) => {
-                                match lower(int(stamp)?, tag_of(tag)?, elements)? {
+                                match lower(int(stamp)?, tag_of(tag)?, written(tag), elements)? {
                                     Some(entries) => out.extend(entries),
                                     // The adapter refuses the packet whole.
-                                    None => out.push(Entry::Refused {
-                                        stamp: int(stamp)?,
-                                        tag: tag_of(tag)?.map(|t| t.1),
-                                    }),
+                                    None => {
+                                        let refused = Entry::Refused {
+                                            stamp: int(stamp)?,
+                                            tag: tag_of(tag)?.map(|t| t.1),
+                                        };
+                                        out.push(told(refused, None, written(tag)));
+                                    }
                                 }
                             }
                             ("swap", [stamp, token, from, to, map @ ..]) => {
@@ -356,6 +416,11 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                                 });
                             }
                             _ => return Err(format!("{entry} is not an entry of a queue")),
+                        }
+                        // Each entry of the packet has the `t1` of the packet.
+                        if t1.is_some() {
+                            let packet: Vec<Entry> = out.drain(first..).collect();
+                            out.extend(packet.into_iter().map(|entry| told(entry, t1, None)));
                         }
                     }
                     // `(queue reports ...)`: the report queue of the outputs.
@@ -473,6 +538,57 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                         .all(|(want, (long, short))| want == long || want == short);
                 if !equal {
                     return Err(format!("FALSE: {form}: the trace is {}", got.join(" ")));
+                }
+            }
+            // What the adapter told with the entry of each record, but for the frame:
+            // `(queue serial t1 tag)`, the tag as it was written. `none`: not told.
+            ("origin", records) => {
+                let m = machine.as_ref().ok_or("no machine")?;
+                let show = |n: Option<String>| n.unwrap_or("none".into());
+                let got: Vec<String> = m
+                    .trace
+                    .iter()
+                    .filter(|ran| ran.what != "frame")
+                    .map(|ran| {
+                        let from = ran.from;
+                        format!(
+                            "({} {} {} {})",
+                            from.queue,
+                            from.serial,
+                            show(from.t1.map(|t| t.to_string())),
+                            show(from.written.map(|t| t.to_string()))
+                        )
+                    })
+                    .collect();
+                let want: Vec<String> = records.iter().map(Sexp::to_string).collect();
+                if got != want {
+                    return Err(format!("FALSE: {form}: the origins are {}", got.join(" ")));
+                }
+            }
+            // The count of the last wake and the bound of a wake of this machine, with no
+            // swap (part C).
+            ("spent", [n]) => {
+                let m = machine.as_ref().ok_or("no machine")?;
+                if m.spent as i128 != int(n)? {
+                    return Err(format!("FALSE: {form}: the wake counted {}", m.spent));
+                }
+            }
+            ("wake-bound", [n]) => {
+                let m = machine.as_ref().ok_or("no machine")?;
+                if m.wake_bound() as i128 != int(n)? {
+                    return Err(format!("FALSE: {form}: the bound is {}", m.wake_bound()));
+                }
+            }
+            // The count of each record of a refusal of the last wake: `(queue serial count)`.
+            ("refusals", records) => {
+                let m = machine.as_ref().ok_or("no machine")?;
+                let refused = m.trace.iter().filter(|ran| !ran.why.is_empty());
+                let got: Vec<String> = refused
+                    .map(|ran| format!("({} {} {})", ran.from.queue, ran.from.serial, ran.count))
+                    .collect();
+                let want: Vec<String> = records.iter().map(Sexp::to_string).collect();
+                if got != want {
+                    return Err(format!("FALSE: {form}: the refusals are {}", got.join(" ")));
                 }
             }
             ("owed", [n]) => {

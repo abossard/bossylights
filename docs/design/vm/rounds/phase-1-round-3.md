@@ -1,6 +1,6 @@
 # Phase 1, round 3: the answers (#519)
 
-Round 3 is the last round of Phase 1. This page starts with the rule that round 2 left open. The answers to the report of round 3 come after it: 20 of 24 corrected, 1 partly, 3 open.
+Round 3 is the last round of Phase 1. This page starts with the rule that round 2 left open. The answers to the report of round 3 come after it: 20 of 24 corrected at the time of the round. The other 4 (B08, B16, B18, B21) are corrected in part 2E, on 3 Dec: each is option A, by the decision of the lead.
 
 To run each scenario of this page:
 
@@ -159,7 +159,7 @@ Breaker: GPT 6.2 Astra on `62b8f339`. Report: `crew/reports/519-p1-r3-astra.md`.
 | B05 | major | Corrected | Late is by the turn: the time, then the place of the queue | Part F, step 5. `(count late 1)`, `(3 1 late)` |
 | B06 | major | Corrected | The same rule: a bundle that comes to the store after a later turn is late | `(3 1 late) (3 1 refused-bundle store)` |
 | B07 | blocker | Corrected, by `6ed7e278` | An owed release is named by the value that its hold stated. It runs with a gap for a field that is gone | "B10 of round 2" above: wake 40, `(owed 0)` |
-| B08 | major | **Open** | A bundle member with `owes`, and a release in a bundle | see "Open" |
+| B08 | major | Corrected in part 2E | A bundle member with `owes`, and a release in a bundle | `tests/part_2e.rs`, `b08_...` |
 | B09 | major | Corrected | Each part of a record or of an array whose old value fits its new type stays | Part S. Master 73 stays, the level goes to 100 |
 | B10 | blocker | Corrected, by `6ed7e278` | No field map. A cell with an integer in the place of a field: the program that does not have that number is refused at load | `refused: ... outside the type` |
 | B11 | major | Corrected | `[...]` does not match `/` | `(3 1 refused-item port)` |
@@ -167,17 +167,19 @@ Breaker: GPT 6.2 Astra on `62b8f339`. Report: `crew/reports/519-p1-r3-astra.md`.
 | B13 | major | Corrected | A place of the store is for a message, not for a matched port | 1 place, `/desk/*`: held, then 17 |
 | B14 | major | Corrected | In a bundle, a message that no port matches calls nothing. The trace has `unmapped` | `(3 1 unmapped) (3 1 /desk/set)`, 17 |
 | B15 | major | Corrected | The store is counted as it is at the turn | `(3 1 refused-bundle store) (4 1 level)` |
-| B16 | major | **Open** | The tag as it was written and t1 in each trace record | see "Open" |
+| B16 | major | Corrected in part 2E | The tag as it was written and t1 in each trace record | `tests/part_2e.rs`, `b16_...` |
 | B17 | major | Corrected | A packet that the adapter refused is an entry: a serial, no place, a record with the reason `packet` | `(3 1 refused-bundle packet) (3 2 level)` |
-| B18 | major | **Partly** | The record of a refusal counts 1 + the integers that the check read. The reference has it | no scenario states the count, and part C does not have the term: see "Open" |
+| B18 | major | Corrected in part 2E | The record of a refusal counts 1 + the integers that the check read. Part C has the term, the reference checks the count of each wake against its bound, and a scenario states the count | `tests/part_2e.rs`, `b18_...` |
 | B19 | minor | Corrected, by `6ed7e278` | A swap has no `fields` form | a block with the name `fields` keeps its cell |
 | B20 | minor | Corrected | `(space 0)` and a second `(space ...)` are refused | 2 lines |
-| B21 | major | **Open** | How many swaps can wait in the program queue | see "Open" |
+| B21 | major | Corrected in part 2E | The program queue has 2 places, and a publish call that finds both taken is refused at the call | `tests/part_2e.rs`, `b21_...` |
 | B22 | minor | Corrected | A swap that is not in the program queue has no receipt: its report has the receipt 0 | `(0 7 refused) (1 7 runs)` |
 | B23 | major | Corrected | A shared byte has one policy at stage (c): that of the field with the lowest number | `(0 255 1)` |
 | B24 | major | Corrected | At most 65,533 sources: the tag of a channel has two bytes | refused at load. Round 1 page, B25: 65,533 sources |
 
-## Open
+## Open at the time of the round
+
+Each row is built now, with option A: [semantics.md](../semantics.md), "Part 2E". One sentence of B08 changed there: a release in a scheduled bundle is taken when the bundle runs, not when the bundle is accepted.
 
 | # | Options | Recommended |
 |---|---|---|

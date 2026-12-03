@@ -94,6 +94,10 @@ pub struct Program {
     pub refusers: Vec<String>,
     /// The largest size of a port type.
     pub largest_port: u128,
+    /// The bound of one place of a queue in a wake, and of one place of the store whose
+    /// bundle is due (`semantics.md`, part C; round 3, B18).
+    pub place_bound: u128,
+    pub due_bound: u128,
     /// The sum of the sizes of the cell types, and the bound of the work memory of an instant.
     pub memory: (u128, u128),
     /// The count places of the `count` statements: the name, whether the place has an
@@ -406,6 +410,8 @@ pub fn load(text: &Sexp) -> Res<Program> {
         frame_bound: 0,
         refusers: Vec::new(),
         largest_port: 0,
+        place_bound: 0,
+        due_bound: 0,
         memory: (0, 0),
         counts: BTreeMap::new(),
     };
@@ -663,6 +669,24 @@ pub fn load(text: &Sexp) -> Res<Program> {
     for bound in p.bound.values_mut() {
         *bound = add(&[*bound, p.each_bound])?;
     }
+    // One place of a queue (part C). The check of a message: for each port, 1, the size
+    // of its type and the bound of its guard; 1 when no port takes it. A hold has the
+    // check of its release too. Then the instants: each port, two times in a program that
+    // can refuse. And 2: the record of the entry, and the record of a late entry.
+    let mut admit = 0u128;
+    for (port, t) in &p.ports {
+        let guard = p.guards.get(port).map_or(0, |guard| guard.2);
+        admit = add(&[admit, 1, size(t)?, guard])?;
+    }
+    let mut instants = 0u128;
+    for bound in p.bound.values() {
+        instants = add(&[instants, *bound])?;
+    }
+    if !p.refusers.is_empty() {
+        instants = add(&[instants, instants])?;
+    }
+    p.place_bound = add(&[2, admit.max(1), admit.max(1), instants])?;
+    p.due_bound = add(&[2, instants])?;
     let mut scope = Scope {
         vars: instant_vars(),
         cells: Some(cells.clone()),

@@ -100,6 +100,15 @@ pub enum Entry {
         stamp: i128,
         tag: Option<i128>,
     },
+    /// An entry with what its adapter knows of it: `t1`, the time when the adapter got the
+    /// message, and the time tag of its bundle as it was written, in units of 2^-32 s.
+    /// The machine copies both to each record of the entry and reads neither (N3, P4;
+    /// round 3, B16).
+    Told {
+        t1: Option<i128>,
+        written: Option<u128>,
+        entry: Box<Entry>,
+    },
 }
 
 /// Where an entry came from: the trace has it for each record of the entry.
@@ -111,6 +120,9 @@ pub struct From {
     /// The stamp as it came, before the arrival of the entry before it raised it.
     pub stamp: i128,
     pub tag: Option<i128>,
+    /// What the adapter told with the entry. The machine reads neither.
+    pub t1: Option<i128>,
+    pub written: Option<u128>,
 }
 
 /// A scheduled bundle that the machine accepted: each item is the name of a port and a
@@ -197,6 +209,16 @@ pub struct Machine {
     /// The counts of the programs: what the `count` statements added, for each name and
     /// index. No swap changes them, and no program reads them.
     pub tally: BTreeMap<(String, Option<u64>), u64>,
+    /// The program queue (K5): the swaps that were published and that no wake took yet,
+    /// each with its stamp. It has 2 places (round 3, B21).
+    waiting: Vec<(i128, Swap)>,
+    /// The count of the last wake: 1 and its count for each record of the trace, and the
+    /// work that has no record of its own (part C; round 3, B18).
+    pub spent: u128,
+    /// The check of each entry that was taken, and the old values that an instant kept.
+    checked: u128,
+    /// The bounds of the swaps of this wake: a swap brings its own bound.
+    swaps: u128,
     /// The last wake: each instant, in order.
     pub log: Vec<Ran>,
     /// The last wake: each instant, each refusal, each held bundle and each late entry.
@@ -728,6 +750,10 @@ impl Machine {
             token: None,
             counts: BTreeMap::new(),
             tally: BTreeMap::new(),
+            waiting: Vec::new(),
+            spent: 0,
+            checked: 0,
+            swaps: 0,
             log: Vec::new(),
             trace: Vec::new(),
             reports: Vec::new(),
@@ -791,6 +817,40 @@ impl Machine {
             }
             self.owed.extend(message.holds);
         }
+    }
+
+    /// The publish call of a sender, off the tick: the swap goes into the program queue,
+    /// and the call gives its receipt, which is its serial in that queue. The queue has 2
+    /// places. When both are taken the call is refused: no receipt, no serial, and the
+    /// machine does not change, but for the count `refused-publish` (K5; round 3, B21).
+    pub fn publish(&mut self, stamp: i128, swap: Swap) -> Option<u64> {
+        if self.waiting.len() == MOST_SWAPS {
+            self.add("refused-publish");
+            return None;
+        }
+        self.waiting.push((stamp, swap));
+        let taken = self.serial.get(&PROGRAMS).copied().unwrap_or(0);
+        Some(taken + self.waiting.len() as u64)
+    }
+
+    /// The bound of the count of a wake, but for its swaps (part C): each place of each
+    /// queue, each place of the store, each of the 256 refused packets with its 3 records
+    /// at most, and the frame instant with its record.
+    pub fn wake_bound(&self) -> u128 {
+        let places = (MOST_COMMANDS + MOST_REPORTS + MOST_BEATS + MOST_READINGS) as u128;
+        self.program.place_bound * places
+            + self.program.due_bound * self.places as u128
+            + 3 * MOST_REFUSED as u128
+            + 1
+            + self.program.frame_bound
+    }
+
+    /// The count of the check of these calls: for each port, 1, the size of the value and
+    /// the count of the guard.
+    fn check(&self, calls: &[(String, Value)]) -> u128 {
+        let one =
+            |(port, value): &(String, Value)| 1 + value_size(value) + self.guard(port, value).1;
+        calls.iter().map(one).sum()
     }
 
     /// Why the program in force does not take this value at this port. `field`: the value
@@ -890,6 +950,7 @@ impl Machine {
         };
         self.log.push(record.clone());
         self.trace.push(record);
+        self.checked += ran.undo;
         Ok((count + ran.undo, None, ran.counted))
     }
 
@@ -910,6 +971,7 @@ impl Machine {
         });
         // The counts of an entry are kept when the entry is whole: a refusal drops them.
         let (mut total, mut counted) = (0, Vec::new());
+        let checked = self.checked;
         for (port, value) in items {
             let (count, refused, added) = self.item(times, from, port, value)?;
             total += count;
@@ -920,6 +982,8 @@ impl Machine {
                 (self.now, self.fresh) = (marks.0, marks.1);
                 self.log.truncate(marks.2);
                 self.trace.truncate(marks.3);
+                // The record of the refusal has the work of each instant that ran.
+                self.checked = checked;
                 self.weight = total;
                 // The reference keeps each reason for the life of the process.
                 return Ok(Some(Box::leak(word.into_boxed_str())));
@@ -930,6 +994,7 @@ impl Machine {
     }
 
     fn swap(&mut self, times: Times, from: From, swap: Swap) -> Res<()> {
+        self.swaps += swap.bound + 2;
         // What the machine accepted stays whole in the new program: each item of a held
         // bundle and each owed release, with a gap for each field that is gone.
         let fields = numbers(&swap.to.patch);
@@ -1085,6 +1150,42 @@ impl Machine {
     /// Wake N: the entries that the cutoff took, by queue, then the frame for `time`.
     /// `INPUT`: the entries are more than one wake takes. The machine did not change.
     pub fn wake(&mut self, time: i128, mut taken: Vec<(u32, Vec<Entry>)>) -> Res<Vec<(u8, Tag)>> {
+        // The wake takes each swap of the program queue: the 2 places are free again.
+        let waiting: Vec<Entry> = std::mem::take(&mut self.waiting)
+            .into_iter()
+            .map(|(stamp, swap)| Entry::Swap {
+                stamp,
+                swap: Box::new(swap),
+            })
+            .collect();
+        if !waiting.is_empty() {
+            taken.insert(0, (PROGRAMS, waiting));
+        }
+        // The order in which the queues are listed has no effect.
+        taken.sort_by_key(|(queue, _)| place(*queue));
+        // What an adapter told with an entry goes to the records of that entry.
+        let mut told: BTreeMap<(usize, usize), (Option<i128>, Option<u128>)> = BTreeMap::new();
+        for (listed, (_, entries)) in taken.iter_mut().enumerate() {
+            for (i, entry) in entries.iter_mut().enumerate() {
+                let whole = std::mem::replace(
+                    entry,
+                    Entry::Refused {
+                        stamp: 0,
+                        tag: None,
+                    },
+                );
+                *entry = match whole {
+                    Entry::Told { t1, written, entry } => {
+                        told.insert((listed, i), (t1, written));
+                        *entry
+                    }
+                    other => other,
+                };
+                if matches!(entry, Entry::Told { .. }) {
+                    return Err("INPUT: an entry is told two times".into());
+                }
+            }
+        }
         let places = |entry: &Entry| match entry {
             Entry::Bundle { items, .. } => items.len().clamp(1, MOST_COMMANDS),
             Entry::Refused { .. } => 0,
@@ -1105,6 +1206,7 @@ impl Machine {
             return Err("INPUT: the entries are more than one wake takes (K4)".into());
         }
         self.n += 1;
+        (self.checked, self.swaps) = (0, 0);
         self.log.clear();
         self.trace.clear();
         self.reports.clear();
@@ -1163,7 +1265,9 @@ impl Machine {
                         (*stamp, *tag)
                     }
                     Entry::Item { stamp, .. } | Entry::Swap { stamp, .. } => (*stamp, None),
+                    Entry::Told { .. } => return Err("INPUT: an entry is told two times".into()),
                 };
+                let (t1, written) = told.get(&(listed, i)).copied().unwrap_or_default();
                 // The arrival: not less than the arrival before it in its queue, in each wake.
                 let floor = self.floor.entry(queue).or_insert(stamp);
                 *floor = (*floor).max(stamp);
@@ -1172,6 +1276,8 @@ impl Machine {
                     serial: *serial,
                     stamp,
                     tag,
+                    t1,
+                    written,
                 };
                 events.insert(
                     (*floor, place(queue), *serial),
@@ -1229,6 +1335,9 @@ impl Machine {
             match event {
                 Event::Arrives(_, Entry::Refused { .. }) => {
                     self.note("refused-bundle", "packet", times, from)
+                }
+                Event::Arrives(_, Entry::Told { .. }) => {
+                    return Err("INPUT: an entry is told two times".into());
                 }
                 Event::Due => {
                     let at = self
@@ -1315,6 +1424,12 @@ impl Machine {
                             continue;
                         }
                     };
+                    // The check of the item and of its release. A release that came was
+                    // checked when its hold was taken.
+                    if came.is_none() {
+                        self.checked += self.check(&items);
+                    }
+                    self.checked += self.check(&calls);
                     // A `refuse` statement ran: the item is refused, and it took no place.
                     if let Some(why) = self.items(times, from, &items)? {
                         self.note("refused-item", why, times, from);
@@ -1427,6 +1542,17 @@ impl Machine {
                     for _ in 0..unmapped {
                         self.note("unmapped", "", times, from);
                     }
+                    // The check of each message that is no owed release, and of the
+                    // release of each hold.
+                    for (item, at) in items.iter().zip(&came) {
+                        if at.is_none() {
+                            let calls = self.resolved(std::slice::from_ref(item), true);
+                            self.checked += self.check(&calls.unwrap_or_default());
+                        }
+                    }
+                    let releases = said.iter().filter_map(|m| m.holds.as_ref());
+                    let releases: u128 = releases.map(|owed| self.check(&owed.calls)).sum();
+                    self.checked += releases;
                     let Some(tag) = tag.filter(|tag| *tag > effective) else {
                         match self.items(times, from, &calls)? {
                             Some(why) => self.note("refused-bundle", why, times, from),
@@ -1497,6 +1623,16 @@ impl Machine {
             if let Some((receipt, token)) = self.token {
                 self.reports.push((receipt, token, "runs"));
             }
+        }
+        // The count of the wake is within its bound (L9; part C; round 3, B18).
+        let records: u128 = self.trace.iter().map(|ran| 1 + ran.count).sum();
+        self.spent = records + self.checked;
+        if self.spent > self.wake_bound() + self.swaps {
+            return Err(format!(
+                "LAW: the count {} of a wake is more than its bound {}",
+                self.spent,
+                self.wake_bound() + self.swaps
+            ));
         }
         // The next wake reads the time of this frame as `shown`. No cell holds it.
         self.shown = wake;
