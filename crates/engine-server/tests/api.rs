@@ -1302,32 +1302,3 @@ async fn a_subscribe_behind_a_pending_edit_sends_no_change_before_its_picture() 
     assert_eq!(answer(&mut other).await, "Stopping");
     served.await.unwrap().unwrap();
 }
-
-/// Throwaway (#566 plan): the file descriptors of this process with 64 and 65 connections.
-#[tokio::test(flavor = "multi_thread")]
-async fn fd_probe_566() {
-    let descriptors = || std::fs::read_dir("/dev/fd").unwrap().count();
-    let before = descriptors();
-    let (address, mut first, served) = start().await;
-    let started = descriptors();
-    let mut sockets = Vec::new();
-    for _ in 1..64 {
-        sockets.push(open(address).await);
-    }
-    sockets.push(first);
-    for socket in &mut sockets {
-        send(socket, &json!("Query")).await;
-        assert!(answer(socket).await.get("Picture").is_some());
-    }
-    let at_64 = descriptors();
-    let mut extra = open(address).await;
-    send(&mut extra, &json!("Query")).await;
-    assert!(answer(&mut extra).await.get("Picture").is_some());
-    let at_65 = descriptors();
-    println!("fd_probe_566: before {before}, engine {started}, 64 connections {at_64}, 65 connections {at_65}, soft limit {}", String::from_utf8_lossy(&std::process::Command::new("sh").args(["-c", "ulimit -n"]).output().unwrap().stdout).trim());
-    first = extra;
-    send(&mut first, &json!("Stop")).await;
-    assert_eq!(answer(&mut first).await, "Stopping");
-    drop(sockets);
-    served.await.unwrap().unwrap();
-}
