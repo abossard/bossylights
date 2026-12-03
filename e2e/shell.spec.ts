@@ -12,7 +12,8 @@ import type { AddressInfo } from "node:net";
 import type { Command, Library, OutputKind } from "../ui/src/engine-api.ts";
 import { cargoBuild } from "../scripts/cargo-build.mjs";
 import * as api from "./api";
-import { NOWHERE, SHELL_ENGINE } from "./ports";
+import { NOWHERE, SHELL_ENGINE, UI } from "./ports";
+import { windowPicture } from "./window-picture";
 
 const ADDRESS = SHELL_ENGINE;
 /** Where cargo put the shell and the engine: filled before the tests. */
@@ -22,8 +23,9 @@ let programs: Record<string, string> = {};
 const HANG_MS = 600_000;
 /** How long `afterEach` may take to stop what the test left. */
 const TEARDOWN_MS = 120_000;
-// #334: a hang ends at the named deadline, before the test's limit. The limit has room for `afterEach` too.
-test.describe.configure({ timeout: HANG_MS + TEARDOWN_MS + 60_000 });
+// #334: a hang ends at the named deadline, before the test's limit. The limit has room for `afterEach` too: once to end the programs
+// (on the runner's display with their pictures), once to stop the engine.
+test.describe.configure({ timeout: HANG_MS + 2 * TEARDOWN_MS + 60_000 });
 /** A locator expect ends on its event; a text that never comes ends at the test's limit, which names the locator. */
 const expect = base.configure({ timeout: HANG_MS });
 
@@ -95,6 +97,13 @@ interface Shell {
 /** Every program a test started. A test that times out never reaches its `finally`, and its worker ends without them: `afterEach` stops them, so none meets the next test (#317). */
 const started = new Set<ChildProcess>();
 
+/** The Linux runner: its display is Xvfb, which no person looks at. There a shell shows its window with the page of the run, and `kill` takes a picture of it for the proof page (#499). */
+const RUNNER_DISPLAY = process.platform === "linux" && Boolean(process.env.CI);
+/** Every shell with a window on the runner's display. */
+const shown = new Set<ChildProcess>();
+/** What went wrong with a picture: `afterEach` throws the first after its teardown, so a fault of the capture tools fails the test and leaves no program behind. */
+const pictureFaults: unknown[] = [];
+
 /** Every data folder a test made: `afterEach` removes them once no engine writes there. */
 const folders = new Set<string>();
 
@@ -105,12 +114,14 @@ const dataFolder = () => {
   return folder;
 };
 
-/** Starts the shell as the tests do: its window hidden, the app never in front (#316), a fresh data folder unless `env` names one. `{ BOSSYLIGHTS_HIDDEN_WINDOW: undefined }` starts it as a person does. */
+/** Starts the shell as the tests do: its window hidden, the app never in front (#316), a fresh data folder unless `env` names one. `{ BOSSYLIGHTS_HIDDEN_WINDOW: undefined }` starts it as a person does.
+ * On the runner's display the window is visible unless `env` hides it, and shows the page of the run unless `env` names one. */
 function startShell(address = ADDRESS, env: Record<string, string | undefined> = {}): Shell {
-  const child = spawn(programs.bossylights, [], {
-    env: { ...process.env, BOSSYLIGHTS_ENGINE: address, BOSSYLIGHTS_HIDDEN_WINDOW: "1", BOSSYLIGHTS_DATA_DIR: env.BOSSYLIGHTS_DATA_DIR ?? dataFolder(), ...env },
-  });
+  const window = RUNNER_DISPLAY ? { BOSSYLIGHTS_UI: UI } : { BOSSYLIGHTS_HIDDEN_WINDOW: "1" };
+  const all = { ...process.env, BOSSYLIGHTS_ENGINE: address, ...window, BOSSYLIGHTS_DATA_DIR: env.BOSSYLIGHTS_DATA_DIR ?? dataFolder(), ...env };
+  const child = spawn(programs.bossylights, [], { env: all });
   started.add(child);
+  if (RUNNER_DISPLAY && all.BOSSYLIGHTS_HIDDEN_WINDOW === undefined) shown.add(child);
   let text = "";
   child.stdout?.on("data", (chunk: Buffer) => (text += chunk.toString()));
   child.stderr?.on("data", (chunk: Buffer) => (text += chunk.toString()));
@@ -118,9 +129,20 @@ function startShell(address = ADDRESS, env: Record<string, string | undefined> =
   return { process: child, said: () => text };
 }
 
+/** Ends a program that still runs. A shell with a window on the runner's display gets its picture first, unless the deadline has passed.
+ * The picture waits for the window and its page. The exit is listened for before the picture: a program that ends by itself ends both waits. */
 async function kill(child: ChildProcess) {
   if (child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise((done) => child.once("exit", done));
+  const inTheTime = Date.now() < deadline.at; // guard
+  if (shown.has(child) && inTheTime) {
+    const capture = new AbortController();
+    const picture = windowPicture(test.info(), child.pid!, capture.signal);
+    await inTime("the picture of the window", Promise.race([picture, exited])).catch((fault) => pictureFaults.push(fault));
+    // At the deadline, or when the program ended, the tools stop: no picture comes after the test.
+    capture.abort();
+    await picture.catch(() => {});
+  }
   child.kill("SIGKILL");
   await exited;
 }
@@ -156,6 +178,7 @@ test.beforeAll(() => {
 
 test.beforeEach(() => {
   deadline = { at: Date.now() + HANG_MS, hang: "a hang" };
+  pictureFaults.length = 0; // an `afterEach` that failed before it took them leaves none for this test
 });
 
 // However the test ended, also at its deadline: no window, no engine on the test port and no data folder are left.
@@ -163,11 +186,16 @@ test.afterEach(async () => {
   deadline = { at: Date.now() + TEARDOWN_MS, hang: "a hang in teardown" };
   for (const child of started) await kill(child);
   started.clear();
+  shown.clear();
+  const faults = pictureFaults.splice(0);
+  // A picture that waited to the deadline leaves the engine its own time to stop.
+  deadline = { at: Date.now() + TEARDOWN_MS, hang: "a hang in teardown" };
   if ((await health()) === 200) expect(await request(ADDRESS, "Stop")).toBe("Stopping");
   await until("the engine stops listening", health, (status) => status === "nobody");
   await until("the engine process ends", gone, (ended) => ended);
   for (const folder of folders) await rm(folder, { recursive: true, force: true });
   folders.clear();
+  if (faults.length > 0) throw faults[0];
 });
 
 test("save trouble and recovery follow the running show in both windows", { tag: "@f-project" }, async ({ page, context }) => {
@@ -386,7 +414,7 @@ const engines = [
   ["adopted", true],
 ] as const;
 for (const [whose, before] of engines) {
-  test(`close the window: the engine ${whose} keeps sending its DDP bytes`, { tag: "@r-outlive" }, async () => {
+  test(`close the window: the engine ${whose} keeps sending its DDP bytes`, { tag: "@r-outlive", annotation: { type: "no-picture", description: "the test closes the window" } }, async () => {
     const udp = createSocket("udp4");
     let level = -1;
     udp.on("message", (packet) => (level = packet[10])); // DDP (3waylabs): a 10 byte header, then channel 1 of universe 1.
@@ -581,7 +609,9 @@ const starts = [
   ["a person starts", undefined, { visibility: "visible", focus: "true" }, { policy: "0", frontmost: true, onScreen: 1 }],
 ] as const;
 for (const [who, hook, page, mac] of starts) {
-  test(`a window ${who}: ${page.visibility}, focus ${page.focus}`, { tag: "@f-shell" }, async ({ baseURL }) => {
+  // The hidden window can have no picture on the proof page (#499): the test says why.
+  const noPicture = hook === undefined ? [] : [{ type: "no-picture", description: "the window of this test is hidden" }];
+  test(`a window ${who}: ${page.visibility}, focus ${page.focus}`, { tag: "@f-shell", annotation: noPicture }, async ({ baseURL }) => {
     // A person's start takes the focus: on the owner's Mac that is what #316 removes, so it runs in CI only.
     test.skip(hook === undefined && !process.env.CI, "it would take the focus from the person at this computer");
     const window = await windowText();

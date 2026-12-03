@@ -69,36 +69,73 @@ export const RESULTS = { "playwright.config.ts": "test-results/results.json", "p
 export const OUTPUT = "test-results";
 export const ARTIFACT = "proof-screenshots";
 
-// The tests of one results file: [{ file, name, status, pictures }]. dir: the config's testDir, as in `playwrightTests`.
-// folder: the output folder on the machine of the run. status: the word of the last result of the test.
-// pictures: the screenshots of that result, as paths below the folder. A test that did not start has no result: it is not here.
+// The annotation of a test that cannot have a picture. Its description says why, and the page shows it.
+const NO_PICTURE = "no-picture";
+
+// The tests of one results file: [{ file, name, status, pictures, evidence, why }]. dir: the config's testDir, as in
+// `playwrightTests`. folder: the output folder on the machine of the run. status: the word of the last result of the test.
+// pictures, evidence: the screenshots and the texts of that result, as paths below the folder. why: the reason that the
+// test gives for no picture, or "". A test that did not start has no result: it is not here.
 export function results(json, dir, folder) {
   return (json.suites ?? []).flatMap(specs).flatMap((spec) => {
     const last = spec.tests.flatMap((test) => test.results).at(-1);
     if (!last) return [];
-    const shots = last.attachments.filter((file) => file.name === "screenshot" && file.path?.startsWith(`${folder}/`));
-    return [{ file: `${dir}/${spec.file}`, name: spec.title, status: last.status, pictures: shots.map((file) => file.path.slice(folder.length + 1)) }];
+    const named = (name) => last.attachments.filter((file) => file.name === name && file.path?.startsWith(`${folder}/`)).map((file) => file.path.slice(folder.length + 1));
+    const why = spec.tests.flatMap((test) => test.annotations).find((note) => note.type === NO_PICTURE)?.description ?? "";
+    return [{ file: `${dir}/${spec.file}`, name: spec.title, status: last.status, pictures: named("screenshot"), evidence: named("evidence"), why }];
   });
 }
 
 const sameTest = (one) => (other) => one.file === other.file && one.name === other.name;
 
-// Each app test of the list with its result: [{ file, name, status, pictures }]. status is null when the run has no
+// Each app test of the list with its result: the lines of `results`. status is null when the run has no
 // result for the test. found: the lines of `results` of each app config.
 export const appTests = (tests, found) =>
   tests
     .filter((test) => test.level === "app")
-    .map((test) => ({ file: test.file, name: test.name, status: null, pictures: [], ...found.find(sameTest(test)) }));
+    .map((test) => ({ file: test.file, name: test.name, status: null, pictures: [], evidence: [], why: "", ...found.find(sameTest(test)) }));
+
+// The tests, each text with its place on the page: `evidence/<file and name of the test>.txt`, with only `a` to `z`,
+// `0` to `9`, `.` and `-`. A place that is taken gets the next free number.
+export function onPage(tests) {
+  const taken = new Set();
+  const free = (base) => {
+    let place = `${base}.txt`;
+    for (let next = 2; taken.has(place); next += 1) place = `${base}-${next}.txt`;
+    taken.add(place);
+    return place;
+  };
+  const base = (test) => `evidence/${`${test.file}-${test.name}`.toLowerCase().replace(/[^a-z0-9.]+/g, "-").replace(/^-|-$/g, "")}`;
+  return tests.map((test) => ({ ...test, evidence: test.evidence.map(() => free(base(test))) }));
+}
+
+// What the page script copies: [{ from, to }]. from: the text in the output folder. to: its place below the page folder.
+// tests: the lines of `appTests`. placed: the result of `onPage` for them.
+export const copies = (tests, placed) => tests.flatMap((test, at) => test.evidence.map((from, n) => ({ from: `${OUTPUT}/${from}`, to: placed[at].evidence[n] })));
+
+// The head of a text as a code block of Markdown: its first `count` lines, and how many more the file holds.
+// The fence is longer than each run of backticks in the lines, so no line can end the block.
+export function firstLines(text, count) {
+  const lines = text.split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  const head = lines.slice(0, count);
+  const fence = "`".repeat(Math.max(3, ...head.flatMap((line) => line.match(/`+/g) ?? []).map((run) => run.length + 1)));
+  const more = lines.length - head.length;
+  return [`${fence}text`, ...head, fence, ...(more > 0 ? ["", `${more} more ${more === 1 ? "line is" : "lines are"} in the file.`] : [])].join("\n");
+}
 
 // The pictures that the page names: { of, sha, url, artifact, tests }, or null. A run that passed names its own.
 // A run that did not pass keeps the pictures of the page before it: those of the last run that passed. So does a run
 // that passed when CI did not bring its results files (brought: the download of the artifact passed).
 // A local tree names the files of its output folder. before: the `pictures` of the page before, when it had them.
 export function pictures(run, tests, before, brought) {
-  if (run.result === "success" && brought) return { of: run.of, sha: run.sha, url: run.url, artifact: ARTIFACT, tests };
-  if (run.result) return before ?? null;
-  return tests.some((test) => test.status !== null) ? { of: "", sha: "", url: "", artifact: "", tests } : null;
+  if (namesThisRun(run, tests, brought)) return run.result ? { of: run.of, sha: run.sha, url: run.url, artifact: ARTIFACT, tests } : { of: "", sha: "", url: "", artifact: "", tests };
+  return run.result ? (before ?? null) : null;
 }
+
+// True when the page names the pictures and the texts of this run: a run of CI that passed and brought its results
+// files, or a local tree with a result. Then the page script puts the texts of this run in place of the older ones.
+export const namesThisRun = (run, tests, brought) => (run.result ? run.result === "success" && brought : tests.some((test) => test.status !== null));
 
 // The `pictures` of a page that an older run wrote, or undefined: no page, a page with no pictures, a text that is no JSON.
 export function picturesBefore(text) {
@@ -179,43 +216,67 @@ export function table(list, tests) {
 // The two tables as one text: `npm run proof` prints it, and the page holds it.
 export const tables = (proofTable, rulesTable) => `${proofTable}\n\n## Rules of \`AGENTS.md\`\n\n${rulesTable}`;
 
-function pictureCell({ status, pictures: files }) {
-  if (files.length > 0) return files.map((file) => `\`${file}\``).join("<br/>");
-  if (status === null) return "none: no result in this run";
-  return status === "skipped" ? "none: skipped" : "none: the run gave no picture";
+// How many lines of a text the page shows.
+const TEXT_LINES = 15;
+// A test of a page that an older run wrote can have no texts.
+const textsOf = (test) => test.evidence ?? [];
+
+function pictureCell(test) {
+  const shown = [...test.pictures.map((file) => `\`${file}\``), ...textsOf(test).map((file) => `text: [${file}](${file})`)];
+  if (shown.length > 0) return shown.join("<br/>");
+  if (test.status === null) return "none: no result in this run";
+  if (test.status === "skipped") return "none: skipped";
+  return `none: ${escaped(test.why || "the run gave no picture")}`;
 }
 
-// The section of the page about the pictures, as Markdown: where the files are, how many tests have one, and a line
-// for each app test. saved: the result of `pictures`. tests: the tests of the list, for the rows that a test names today.
-export function picturesTable(saved, tests) {
+// The section of the page about the pictures, as Markdown: where the files are, how many tests have one, a line
+// for each app test, and the first lines of each text. saved: the result of `pictures`. tests: the tests of the list,
+// for the rows that a test names today. texts: { place: text } for each text of the page that the page folder holds.
+export function picturesTable(saved, tests, texts) {
   if (!saved) return "This page has no pictures: no run that passed brought them here.";
   const where = saved.url
     ? `Pictures of ${saved.of} at \`${saved.sha.slice(0, 8)}\`. The files are in the artifact \`${saved.artifact}\` of [the run that made them](${saved.url}).`
     : `Pictures of a local tree. The files are in \`${OUTPUT}/\`.`;
   const withOne = saved.tests.filter((test) => test.pictures.length > 0).length;
+  const withText = saved.tests.filter((test) => textsOf(test).length > 0).length;
   const rowsOf = (test) => tests.find(sameTest(test))?.rows.join(", ") ?? "";
+  const blocks = saved.tests.flatMap((test) =>
+    textsOf(test)
+      .filter((file) => Object.hasOwn(texts, file))
+      .flatMap((file) => ["", `### Text of ${test.file}: ${test.name}`, "", `The first lines of [${file}](${file}):`, "", firstLines(texts[file], TEXT_LINES)]),
+  );
   return [
     where,
     "",
-    `${withOne} of ${saved.tests.length} app tests have a picture of the page at the end of the test. A picture shows the page in Chromium. No picture shows the app window: Playwright cannot see it.`,
+    `${withOne} of ${saved.tests.length} app tests have a picture, ${withText} ${withText === 1 ? "has" : "have"} a text. A picture shows the page in Chromium at the end of the test, or the app window on the Linux runner before the test stops the app.`,
     "",
     "| App test | Rows | Picture |",
     "|---|---|---|",
     ...saved.tests.map((test) => `| ${test.file}: ${escaped(test.name)} | ${rowsOf(test)} | ${pictureCell(test)} |`),
+    ...blocks,
   ].join("\n");
 }
 
-// What `proof.json` holds: the run, each row of the list with its tests and the pictures of its app tests, the rows of
+// What `proof.json` holds: the run, each row of the list with its tests and the pictures and texts of its app tests, the rows of
 // the rules table in the order of `AGENTS.md`, and the pictures. run: { of, sha, result, url }: what the commit is
 // ("`main`", or the merge commit of a pull request), the commit, the result of the job `test` and the link of the run.
 // saved: the result of `pictures`.
 export function data(list, tests, rules, ruleRows, run, saved) {
   const naming = (row, level) => tests.filter((test) => test.level === level && test.rows.includes(row.id));
   const names = (row, level) => naming(row, level).map((test) => test.name);
-  const shots = (row) => naming(row, "app").flatMap((test) => saved?.tests.find(sameTest(test))?.pictures ?? []);
+  const files = (row, kind) => naming(row, "app").flatMap((test) => saved?.tests.find(sameTest(test))?.[kind] ?? []);
   return {
     ...run,
-    rows: list.map((row) => ({ id: row.id, text: row.text, engine: names(row, "engine"), app: names(row, "app"), pictures: shots(row), catalog: names(row, "catalog").length, light: "never" })),
+    rows: list.map((row) => ({
+      id: row.id,
+      text: row.text,
+      engine: names(row, "engine"),
+      app: names(row, "app"),
+      pictures: files(row, "pictures"),
+      evidence: files(row, "evidence"),
+      catalog: names(row, "catalog").length,
+      light: "never",
+    })),
     rules: rules.flatMap((rule) => ruleRows.filter((row) => row.rule === rule)),
     pictures: saved,
   };
