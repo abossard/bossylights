@@ -46,7 +46,9 @@ const TRACE = "evidence/e2e-trace.spec.ts-the-trace.txt";
 const shot = (path, name) => `<button type="button" class="shot" aria-pressed="false"><img data-pic="${path}" alt="Picture of the test: ${name}"></button>`;
 const TESTS = [seen("a pad", "passed", [PAD]), seen("the window", "passed", [WINDOW]), seen("the trace", "passed", [], { evidence: [TRACE] })];
 const what = (text, id) => `<td class="what"><b>${text}</b><br><span class="mute">${id}</span></td>`;
-const names = (...list) => `<details><summary>Names</summary><ul>${list.map((name) => `<li>${name}</li>`).join("")}</ul></details>`;
+const NOT_RUN = "not run under the plants yet";
+// The names of a level, each with what the plant run saw of it. A name with no state did not run under the plants.
+const names = (...list) => `<details><summary>Names</summary><ul>${list.map((name) => `<li>${Array.isArray(name) ? name.join(": ") : `${name}: ${NOT_RUN}`}</li>`).join("")}</ul></details>`;
 
 // [case, row, texts, the line of the row]
 const rowCases = [
@@ -54,7 +56,7 @@ const rowCases = [
     "an engine test and two app tests",
     row("f-ddp", "DDP output", { engine: ["pixel 171 is green"], app: ["a pad", "the window"] }),
     {},
-    `<tr class="k-e2e">${what("DDP output", "f-ddp")}<td class="level">${AMBER}1 test, bytes not proven${names("pixel 171 is green")}</td><td class="level">${AMBER}2 tests, bytes not proven${names("a pad", "the window")}</td>${NO_TEST}<td>never</td><td class="shots"><span class="mute">none</span></td></tr>`,
+    `<tr class="k-e2e">${what("DDP output", "f-ddp")}<td class="level">${AMBER}1 test, none proven yet${names("pixel 171 is green")}</td><td class="level">${AMBER}2 tests, none proven yet${names("a pad", "the window")}</td>${NO_TEST}<td>never</td><td class="shots"><span class="mute">none</span></td></tr>`,
   ],
   [
     "only tests of the control",
@@ -68,45 +70,96 @@ const rowCases = [
     "two pictures, each with the name of its test",
     row("f-panic", "Blackout", { app: ["a pad", "the window"], pictures: [PAD, WINDOW] }),
     {},
-    `<tr class="k-e2e">${what("Blackout", "f-panic")}${NO_TEST}<td class="level">${AMBER}2 tests, bytes not proven${names("a pad", "the window")}</td>${NO_TEST}<td>never</td><td class="shots">${shot(PAD, "a pad")}${shot(WINDOW, "the window")}</td></tr>`,
+    `<tr class="k-e2e">${what("Blackout", "f-panic")}${NO_TEST}<td class="level">${AMBER}2 tests, none proven yet${names("a pad", "the window")}</td>${NO_TEST}<td>never</td><td class="shots">${shot(PAD, "a pad")}${shot(WINDOW, "the window")}</td></tr>`,
   ],
   [
     "a text: its first 15 lines, the count of the others and the file on the branch",
     row("f-trace", "The trace", { app: ["the trace"], evidence: [TRACE] }),
     { [TRACE]: `${Array.from({ length: 17 }, (_, at) => `line ${at + 1}`).join("\n")}\n` },
-    `<tr class="k-e2e">${what("The trace", "f-trace")}${NO_TEST}<td class="level">${AMBER}1 test, bytes not proven${names("the trace")}</td>${NO_TEST}<td>never</td><td class="shots"><details><summary>Text of the test: the trace</summary><pre>${Array.from({ length: 15 }, (_, at) => `line ${at + 1}`).join("\n")}</pre><p>2 more lines are in the file.</p><p><a href="https://github.com/o/r/blob/9f3c0de1/${TRACE}" target="_blank" rel="noopener">The file on the branch proof</a></p></details></td></tr>`,
+    `<tr class="k-e2e">${what("The trace", "f-trace")}${NO_TEST}<td class="level">${AMBER}1 test, none proven yet${names("the trace")}</td>${NO_TEST}<td>never</td><td class="shots"><details><summary>Text of the test: the trace</summary><pre>${Array.from({ length: 15 }, (_, at) => `line ${at + 1}`).join("\n")}</pre><p>2 more lines are in the file.</p><p><a href="https://github.com/o/r/blob/9f3c0de1/${TRACE}" target="_blank" rel="noopener">The file on the branch proof</a></p></details></td></tr>`,
   ],
   [
     "a text with one line more than the page shows",
     row("f-trace", "The trace", { app: ["the trace"], evidence: [TRACE] }),
     { [TRACE]: `${Array.from({ length: 16 }, () => "x").join("\n")}\n` },
-    `<tr class="k-e2e">${what("The trace", "f-trace")}${NO_TEST}<td class="level">${AMBER}1 test, bytes not proven${names("the trace")}</td>${NO_TEST}<td>never</td><td class="shots"><details><summary>Text of the test: the trace</summary><pre>${Array.from({ length: 15 }, () => "x").join("\n")}</pre><p>1 more line is in the file.</p><p><a href="https://github.com/o/r/blob/9f3c0de1/${TRACE}" target="_blank" rel="noopener">The file on the branch proof</a></p></details></td></tr>`,
+    `<tr class="k-e2e">${what("The trace", "f-trace")}${NO_TEST}<td class="level">${AMBER}1 test, none proven yet${names("the trace")}</td>${NO_TEST}<td>never</td><td class="shots"><details><summary>Text of the test: the trace</summary><pre>${Array.from({ length: 15 }, () => "x").join("\n")}</pre><p>1 more line is in the file.</p><p><a href="https://github.com/o/r/blob/9f3c0de1/${TRACE}" target="_blank" rel="noopener">The file on the branch proof</a></p></details></td></tr>`,
   ],
   [
     "a short text with a sign of HTML",
     row("f-trace", "The trace", { app: ["the trace"], evidence: [TRACE] }),
     { [TRACE]: "a <b> & more\n" },
-    `<tr class="k-e2e">${what("The trace", "f-trace")}${NO_TEST}<td class="level">${AMBER}1 test, bytes not proven${names("the trace")}</td>${NO_TEST}<td>never</td><td class="shots"><details><summary>Text of the test: the trace</summary><pre>a &lt;b&gt; &amp; more</pre><p><a href="https://github.com/o/r/blob/9f3c0de1/${TRACE}" target="_blank" rel="noopener">The file on the branch proof</a></p></details></td></tr>`,
+    `<tr class="k-e2e">${what("The trace", "f-trace")}${NO_TEST}<td class="level">${AMBER}1 test, none proven yet${names("the trace")}</td>${NO_TEST}<td>never</td><td class="shots"><details><summary>Text of the test: the trace</summary><pre>a &lt;b&gt; &amp; more</pre><p><a href="https://github.com/o/r/blob/9f3c0de1/${TRACE}" target="_blank" rel="noopener">The file on the branch proof</a></p></details></td></tr>`,
   ],
   [
     "a text that the branch does not hold is not shown",
     row("f-trace", "The trace", { app: ["the trace"], evidence: [TRACE] }),
     {},
-    `<tr class="k-e2e">${what("The trace", "f-trace")}${NO_TEST}<td class="level">${AMBER}1 test, bytes not proven${names("the trace")}</td>${NO_TEST}<td>never</td><td class="shots"><span class="mute">none</span></td></tr>`,
+    `<tr class="k-e2e">${what("The trace", "f-trace")}${NO_TEST}<td class="level">${AMBER}1 test, none proven yet${names("the trace")}</td>${NO_TEST}<td>never</td><td class="shots"><span class="mute">none</span></td></tr>`,
   ],
   [
     "signs of HTML in the text, the id, a test name and a picture path; code between backticks",
     row('r-<i>"', "A <b>press</b> & `Enter`", { engine: ['<script>"x"</script>'], app: ["it's"], pictures: ['a"b<c>.png'] }),
     {},
-    `<tr class="k-e2e"><td class="what"><b>A &lt;b&gt;press&lt;/b&gt; &amp; <code>Enter</code></b><br><span class="mute">r-&lt;i&gt;&quot;</span></td><td class="level">${AMBER}1 test, bytes not proven${names("&lt;script&gt;&quot;x&quot;&lt;/script&gt;")}</td><td class="level">${AMBER}1 test, bytes not proven${names("it&#39;s")}</td>${NO_TEST}<td>never</td><td class="shots"><button type="button" class="shot" aria-pressed="false"><img data-pic="a&quot;b&lt;c&gt;.png" alt="Picture of the test: "></button></td></tr>`,
+    `<tr class="k-e2e"><td class="what"><b>A &lt;b&gt;press&lt;/b&gt; &amp; <code>Enter</code></b><br><span class="mute">r-&lt;i&gt;&quot;</span></td><td class="level">${AMBER}1 test, none proven yet${names("&lt;script&gt;&quot;x&quot;&lt;/script&gt;")}</td><td class="level">${AMBER}1 test, none proven yet${names("it&#39;s")}</td>${NO_TEST}<td>never</td><td class="shots"><button type="button" class="shot" aria-pressed="false"><img data-pic="a&quot;b&lt;c&gt;.png" alt="Picture of the test: "></button></td></tr>`,
   ],
   [
     "a row of an older page: no list of texts",
     { id: "f-panic", text: "Blackout", engine: [], app: ["a pad"], pictures: [PAD], catalog: 0, light: "never" },
     {},
-    `<tr class="k-e2e">${what("Blackout", "f-panic")}${NO_TEST}<td class="level">${AMBER}1 test, bytes not proven${names("a pad")}</td>${NO_TEST}<td>never</td><td class="shots">${shot(PAD, "a pad")}</td></tr>`,
+    `<tr class="k-e2e">${what("Blackout", "f-panic")}${NO_TEST}<td class="level">${AMBER}1 test, none proven yet${names("a pad")}</td>${NO_TEST}<td>never</td><td class="shots">${shot(PAD, "a pad")}</td></tr>`,
   ],
 ];
+const GREEN = '<span class="lamp p-done"></span>';
+const PLANTS = { sha: "abcdef0123456789abcdef0123456789abcdef01", url: "https://github.com/o/r/actions/runs/9" };
+const MEANS =
+  "A proven test passed first, and then failed when an adapter sent wrong bytes on purpose. So the test reads the bytes on the wire. It does not show that each claim of its row is checked in bytes.";
+const cell = (text) => `<td class="level">${text}</td>`;
+// [case, the tests of the engine, proven, not red, the cell of the engine]
+const levelCases = [
+  ["a proven test: the green lamp, and the commit of the plant run", ["one", "two", "three"], ["one"], ["two"], `${GREEN}1 of 3 tests proven, seen red at <code>abcdef01</code>${names(["one", "seen red"], ["two", "no plant turned it red"], "three")}`],
+  ["each test proven", ["one"], ["one"], [], `${GREEN}1 of 1 test proven, seen red at <code>abcdef01</code>${names(["one", "seen red"])}`],
+  ["no proven test, one did not run: the amber lamp", ["one", "two"], [], ["one"], `${AMBER}2 tests, none proven yet${names(["one", "no plant turned it red"], "two")}`],
+  ["no plant turned a test red: the hollow lamp", ["one", "two"], [], ["one", "two"], `${HOLLOW}2 tests, no plant turned one red${names(["one", "no plant turned it red"], ["two", "no plant turned it red"])}`],
+];
+for (const [name, engine, proven, notRed, found] of levelCases) {
+  test(`tab, a level after a plant run: ${name}`, () => {
+    const one = row("f-ddp", "DDP output", { engine, proven: { engine: proven, app: [] }, notRed: { engine: notRed, app: [] } });
+    const html = tab(proof({ rows: [one], plants: PLANTS }), {}, COMMIT);
+    assert.equal(/<td class="level">.*?<\/td>/s.exec(html)[0], cell(found));
+  });
+}
+test("tab, a level after a plant run: the app has its own states", () => {
+  const one = row("f-ddp", "DDP output", { engine: ["one"], app: ["one"], proven: { engine: ["one"], app: [] }, notRed: { engine: [], app: ["one"] } });
+  const html = tab(proof({ rows: [one], plants: PLANTS }), {}, COMMIT);
+  assert.deepEqual(html.match(/<td class="level">.*?<\/td>/gs).slice(0, 2), [
+    cell(`${GREEN}1 of 1 test proven, seen red at <code>abcdef01</code>${names(["one", "seen red"])}`),
+    cell(`${HOLLOW}1 test, no plant turned one red${names(["one", "no plant turned it red"])}`),
+  ]);
+});
+
+// [case, the plants of the page, the line below the numbers]
+const plantRunCases = [
+  ["a plant run", { plants: PLANTS }, `<p>The proof is from <a href="https://github.com/o/r/actions/runs/9" target="_blank" rel="noopener">the plant run</a> at <code>abcdef01</code>. ${MEANS}</p>`],
+  ["a plant run on a desk: no link", { plants: { ...PLANTS, url: "" } }, `<p>The proof is from the plant run at <code>abcdef01</code>. ${MEANS}</p>`],
+  ["no plant run", { plants: null }, "<p>No plant run yet: no test is proven.</p>"],
+  ["a page of before the plant run: no key", {}, "<p>No plant run yet: no test is proven.</p>"],
+];
+for (const [name, more, line] of plantRunCases) {
+  test(`tab, the plant run: ${name}`, () => assert.equal(body(proof(more))[2], line));
+}
+test("tab: the number of rows with a proven test counts a row with two proven tests one time", () => {
+  const two = row("f-ddp", "DDP output", { engine: ["one", "two"], app: ["a pad"], proven: { engine: ["one", "two"], app: ["a pad"] } });
+  const html = tab(proof({ rows: [two, row("f-panic", "Blackout", { engine: ["three"] })], plants: PLANTS }), {}, COMMIT);
+  assert.ok(html.includes('<div class="num"><dt>With a proven test</dt><dd>1</dd></div>'));
+});
+
+test("tab: the legend names the three lamps", () => {
+  assert.equal(
+    body(proof())[4],
+    `<p class="mute">${GREEN}A plant run proved a test. ${AMBER}A test names the row, and no plant run proved one yet. ${HOLLOW}No test, or no plant turned a test red. A click on a picture makes it large.</p>`,
+  );
+});
+
 for (const [name, one, texts, line] of rowCases) {
   test(`tab, a row: ${name}`, () => {
     const html = tab(proof({ rows: [one], pictures: { ...SAVED, tests: TESTS } }), texts, COMMIT);
@@ -125,17 +178,18 @@ test("tab: the numbers and the filter count the rows as the first line of the pa
   ];
   const tests = [
     { level: "engine", file: "pixels.rs", name: "pixel 171 is green", rows: ["f-ddp", "f-engine"] },
-    { level: "app", file: SPEC, name: "a pad", rows: ["f-panic", "f-ddp"] },
+    { level: "app", file: SPEC, name: "a pad", rows: ["f-panic", "f-ddp"], hash: "h" },
     { level: "catalog", file: "pad.spec.ts", name: "a word", rows: ["r-words", "f-ddp"] },
   ];
-  assert.equal(table(list, tests).split("\n")[0], "6 rows: 3 with an end-to-end test, 1 with only a test of the control, 2 with no test.");
-  const lines = body(data(list, tests, [], [], RUN, { ...SAVED, tests: [seen("a pad", "passed", [PAD]), seen("the window", "passed")] }));
+  const plantRun = { sha: "abcdef0123456789", url: "", plants: ["ddp"], tests: [{ file: SPEC, name: "a pad", hash: "h", plants: ["ddp"] }] };
+  assert.equal(table(list, tests, plantRun).split("\n")[0], "6 rows: 3 with an end-to-end test, 1 with only a test of the control, 2 with no test. 2 rows have a proven test.");
+  const lines = body(data(list, tests, [], [], RUN, { ...SAVED, tests: [seen("a pad", "passed", [PAD]), seen("the window", "passed")] }, plantRun));
   const number = (label, value) => `<div class="num"><dt>${label}</dt><dd>${value}</dd></div>`;
   assert.equal(
     lines[1],
-    `<dl class="nums">${number("Rows", 6)}${number("With an end-to-end test", 3)}${number("With only a test of the control", 1)}${number("With no test", 2)}${number("App tests with a picture", "1 of 2")}</dl>`,
+    `<dl class="nums">${number("Rows", 6)}${number("With an end-to-end test", 3)}${number("With only a test of the control", 1)}${number("With no test", 2)}${number("With a proven test", 2)}${number("App tests with a picture", "1 of 2")}</dl>`,
   );
-  assert.deepEqual(lines.slice(4, 8), [
+  assert.deepEqual(lines.slice(5, 9), [
     '<input type="radio" name="pf" id="pf-all" checked><label for="pf-all">All<b>6</b></label>',
     '<input type="radio" name="pf" id="pf-e2e"><label for="pf-e2e">With an end-to-end test<b>3</b></label>',
     '<input type="radio" name="pf" id="pf-control"><label for="pf-control">Only a test of the control<b>1</b></label>',
@@ -166,7 +220,7 @@ test("tab: a text gets no link when the run or the commit of the branch is not k
 });
 
 test("tab: a page with no pictures has no number for them", () => {
-  assert.equal(body(proof())[1], '<dl class="nums"><div class="num"><dt>Rows</dt><dd>0</dd></div><div class="num"><dt>With an end-to-end test</dt><dd>0</dd></div><div class="num"><dt>With only a test of the control</dt><dd>0</dd></div><div class="num"><dt>With no test</dt><dd>0</dd></div></dl>');
+  assert.equal(body(proof())[1], '<dl class="nums"><div class="num"><dt>Rows</dt><dd>0</dd></div><div class="num"><dt>With an end-to-end test</dt><dd>0</dd></div><div class="num"><dt>With only a test of the control</dt><dd>0</dd></div><div class="num"><dt>With no test</dt><dd>0</dd></div><div class="num"><dt>With a proven test</dt><dd>0</dd></div></dl>');
 });
 
 // [case, rule, the line of the rule]
@@ -214,7 +268,7 @@ test("tab: the parts in their order", () => {
   const lines = body(proof({ rows: [row("f-cli", "Checks as commands")], rules: [{ rule: "Words.", checks: [], seenRed: "", open: "all of it" }] }));
   assert.deepEqual(
     lines.map((line) => /^<(?:h2>[^<]+|[a-z0-9]+)/.exec(line)?.[0] ?? line),
-    ["<p", "<dl", "<h2>Proof table", "<p", "<input", "<input", "<input", "<input", "<div", "<tr", "</tbody></table></div>", "<h2>Rules of AGENTS.md", "<p", "<div", "<tr", "</tbody></table></div>", "<h2>Pictures of the app tests", "<p", "</div>"],
+    ["<p", "<dl", "<p", "<h2>Proof table", "<p", "<input", "<input", "<input", "<input", "<div", "<tr", "</tbody></table></div>", "<h2>Rules of AGENTS.md", "<p", "<div", "<tr", "</tbody></table></div>", "<h2>Pictures of the app tests", "<p", "</div>"],
   );
   assert.equal(tab(proof(), {}, COMMIT).split("\n")[0], '<div class="proof">');
 });
@@ -251,6 +305,10 @@ const signCases = [
   ["the name of a test with no picture", withSaved({}, { name: SIGNS })],
   ["the reason of a test with no picture", withSaved({}, { why: SIGNS })],
   ["the status of a test with no picture", withSaved({}, { status: "skipped", why: SIGNS }), {}, false],
+  ["the name of a proven test", withRow({ engine: [SIGNS], proven: { engine: [SIGNS], app: [] } })],
+  ["the commit of the plant run, in the line", { plants: { sha: SIGNS, url: "" } }],
+  ["the commit of the plant run, in a cell", { ...withRow({ proven: { engine: ["an engine test"], app: [] } }), plants: { sha: SIGNS, url: "" } }],
+  ["the link of the plant run", { plants: { sha: "abcdef01", url: `https://github.com/o/r/actions/runs/9${SIGNS}` } }],
   ["a rule", withRule({ rule: SIGNS })],
   ["a check", withRule({ checks: [SIGNS] })],
   ["a planted break", withRule({ seenRed: SIGNS })],

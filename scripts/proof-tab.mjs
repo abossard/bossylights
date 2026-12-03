@@ -2,7 +2,7 @@
 // the branch `proof`. Calculations only: `proof-cockpit.mjs` reads the branch and the pictures and writes the file.
 // The cockpit page puts the HTML into its tab and gives each `img[data-pic]` its picture. Each value is escaped here.
 // The page holds the style of the classes: `research/planning/499-part2e/edits.json` is the change that added it.
-import { TEXT_LINES, headOf, kindOf, noPicture, pictureCount } from "./proof.mjs";
+import { PROVEN_MEANS, TEXT_LINES, headOf, kindOf, noPicture, pictureCount } from "./proof.mjs";
 
 const ENTITIES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const esc = (text) => String(text).replace(/[&<>"']/g, (sign) => ENTITIES[sign]);
@@ -32,11 +32,30 @@ function ran({ of, sha, result, url }) {
 // label: fixed words of this file. value: a count.
 const number = (label, value) => `<div class="num"><dt>${label}</dt><dd>${value}</dd></div>`;
 
-// One cell of the levels Engine and App. Until the plant run (#499 part 3) no test is proven, so no lamp is green.
-const level = (names) =>
-  names.length === 0
-    ? `<td class="level">${lamp("p-missing")}no test</td>`
-    : `<td class="level">${lamp("p-partial")}${tests(names.length)}, bytes not proven<details><summary>Names</summary><ul>${names.map((name) => `<li>${esc(name)}</li>`).join("")}</ul></details></td>`;
+// The names of the tests of a row in a state of the plant run, for each level. A page of before the plant run has none.
+const inState = (row, key) => ({ engine: row[key]?.engine ?? [], app: row[key]?.app ?? [] });
+// True for a row with a test that the plant run proved.
+const hasProven = (row) => inState(row, "proven").engine.length + inState(row, "proven").app.length > 0;
+
+// One cell of the levels Engine and App: the lamp of the level, and each test with what the plant run saw of it.
+// names: the tests of the level. proven: those that a plant turned red. notRed: those that no plant turned red.
+// The lamp is green for a level with a proven test, and hollow when no plant turned a test of the level red.
+function level(names, proven, notRed, plants) {
+  if (names.length === 0) return `<td class="level">${lamp("p-missing")}no test</td>`;
+  const done = names.filter((name) => proven.includes(name)).length;
+  const head =
+    done > 0
+      ? `${lamp("p-done")}${done} of ${tests(names.length)} proven, seen red at <code>${esc((plants?.sha ?? "").slice(0, 8))}</code>`
+      : names.every((name) => notRed.includes(name))
+        ? `${lamp("p-missing")}${tests(names.length)}, no plant turned one red`
+        : `${lamp("p-partial")}${tests(names.length)}, none proven yet`;
+  const state = (name) => (proven.includes(name) ? "seen red" : notRed.includes(name) ? "no plant turned it red" : "not run under the plants yet");
+  return `<td class="level">${head}<details><summary>Names</summary><ul>${names.map((name) => `<li>${esc(name)}: ${state(name)}</li>`).join("")}</ul></details></td>`;
+}
+
+// The line about the plant run. plants: the `plants` of `proof.json`: the commit and the link of the run, or nothing.
+const plantRun = (plants) =>
+  plants ? `<p>The proof is from ${link(plants.url, "the plant run")} at <code>${esc(plants.sha.slice(0, 8))}</code>. ${PROVEN_MEANS}</p>` : "<p>No plant run yet: no test is proven.</p>";
 // A catalog test sends no bytes, and the catalog has hundreds of tests: the cell holds the count only.
 const control = (count) => `<td class="level">${count === 0 ? `${lamp("p-missing")}no test` : `${lamp("p-partial")}${esc(tests(count))}, not proven`}</td>`;
 
@@ -62,8 +81,8 @@ function shots(row, saved, texts, where) {
   return row.app.length > 0 ? '<span class="mute">none</span>' : "";
 }
 
-const proofRow = (row, saved, texts, where) =>
-  `<tr class="${CLASS[kind(row)]}"><td class="what"><b>${inline(row.text)}</b><br><span class="mute">${esc(row.id)}</span></td>${level(row.engine)}${level(row.app)}${control(row.catalog)}<td>${esc(row.light)}</td><td class="shots">${shots(row, saved, texts, where)}</td></tr>`;
+const proofRow = (row, saved, texts, where, plants) =>
+  `<tr class="${CLASS[kind(row)]}"><td class="what"><b>${inline(row.text)}</b><br><span class="mute">${esc(row.id)}</span></td>${["engine", "app"].map((one) => level(row[one], inState(row, "proven")[one], inState(row, "notRed")[one], plants)).join("")}${control(row.catalog)}<td>${esc(row.light)}</td><td class="shots">${shots(row, saved, texts, where)}</td></tr>`;
 
 // One line of the rules table. No lamp is green: a person wrote the planted break into `docs/agents/rules.md`,
 // and no run of CI plants it again.
@@ -103,16 +122,18 @@ export function tab(data, texts, commit) {
       number("With an end-to-end test", how("end to end")),
       number("With only a test of the control", how("control")),
       number("With no test", how("none")),
+      number("With a proven test", data.rows.filter(hasProven).length),
       ...(saved ? [number("App tests with a picture", `${saved.tests.filter((test) => test.pictures.length > 0).length} of ${saved.tests.length}`)] : []),
     ].join("")}</dl>`,
+    plantRun(data.plants),
     "<h2>Proof table</h2>",
-    `<p class="mute">${lamp("p-partial")}A test names the row. No plant run proved its bytes yet. ${lamp("p-missing")}No test. A click on a picture makes it large.</p>`,
+    `<p class="mute">${lamp("p-done")}A plant run proved a test. ${lamp("p-partial")}A test names the row, and no plant run proved one yet. ${lamp("p-missing")}No test, or no plant turned a test red. A click on a picture makes it large.</p>`,
     choice("all", "All", data.rows.length, true),
     choice("e2e", "With an end-to-end test", how("end to end"), false),
     choice("control", "Only a test of the control", how("control"), false),
     choice("none", "No test", how("none"), false),
     '<div class="scroll"><table><thead><tr><th>What you get</th><th>Engine: a command to bytes</th><th>App: a press in the window</th><th>Controls: a control alone, no engine</th><th>Real light: you tried it</th><th>Pictures</th></tr></thead><tbody>',
-    ...data.rows.map((row) => proofRow(row, saved, texts, where)),
+    ...data.rows.map((row) => proofRow(row, saved, texts, where, data.plants)),
     "</tbody></table></div>",
     "<h2>Rules of AGENTS.md</h2>",
     `<p class="mute">${lamp("p-partial")}A check enforces the rule. An agent planted the break by hand and saw the check red. No run plants it again. ${lamp("p-missing")}No check.</p>`,
