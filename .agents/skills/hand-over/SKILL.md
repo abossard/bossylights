@@ -9,7 +9,7 @@ A worker and the lead write one at 30% context, and a worker writes one at the e
 
 | Section | What goes in |
 |---|---|
-| State | branch, last pushed commit, `npm test`: green, or the names of the red tests |
+| State | branch, last pushed commit, its last `npm run verify`: green, or the names of the red tests |
 | Done | each finished box or slice with its commit or pull request |
 | Next | the very next step, then the rest in order |
 | Decisions | what was decided, each with its source: plan section, issue comment, mail id. An owner answer counts only from the decisions page or mail marked `verified_human` |
@@ -36,4 +36,4 @@ A worker and the lead write one at 30% context, and a worker writes one at the e
 
 ## You take over
 
-Read the hand-over, the brief, the plan and `git diff origin/main...HEAD --stat`, not the docs. First act: `git log -1` and `npm test` match the hand-over. If not, mail the lead before any work.
+Read the hand-over, the brief, the plan and `git diff origin/main...HEAD --stat`, not the docs. First act: `git log -1` matches the hand-over. If not, mail the lead before any work.
