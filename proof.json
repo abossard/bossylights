@@ -1,8 +1,8 @@
 {
   "of": "`main`",
-  "sha": "3b703dd506f122e338994e68993b1bbf352ab3a5",
+  "sha": "46efc9e0fc9fd44315cd82c44d466ecf0b6f3720",
   "result": "success",
-  "url": "https://github.com/abossard/bossylights/actions/runs/47003890008",
+  "url": "https://github.com/abossard/bossylights/actions/runs/47007650201",
   "rows": [
     {
       "id": "r-first60",
@@ -11,6 +11,11 @@
       "app": [
         "a saved pad follows the engine through held Enter, cancelled flashes and reconnect",
         "a refused press is shown, and a health push cannot take the next flash's Started reply"
+      ],
+      "pictures": [
+        "live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-1.png",
+        "live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-2.png",
+        "live-press-a-refused-press-1ab1b--next-flash-s-Started-reply/test-finished-1.png"
       ],
       "catalog": 3,
       "light": "never"
@@ -24,6 +29,11 @@
         "shows disconnected for an address with no engine",
         "shows other version for an engine that speaks another API version"
       ],
+      "pictures": [
+        "status-shows-connected-for-the-test-engine/test-finished-1.png",
+        "status-shows-disconnected-for-an-address-with-no-engine/test-finished-1.png",
+        "status-shows-other-version-e409d--speaks-another-API-version/test-finished-1.png"
+      ],
       "catalog": 39,
       "light": "never"
     },
@@ -32,6 +42,7 @@
       "text": "Simple by default, expert on request",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -40,6 +51,7 @@
       "text": "Plain words",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 1,
       "light": "never"
     },
@@ -48,6 +60,7 @@
       "text": "Never remember a number",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 4,
       "light": "never"
     },
@@ -56,6 +69,7 @@
       "text": "Output never glitches",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -66,6 +80,7 @@
         "a_client_reads_back_what_a_light_holds_after_each_set_and_release"
       ],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -74,6 +89,7 @@
       "text": "Every feature has an end-to-end test",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -82,6 +98,7 @@
       "text": "Fully open source",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -90,6 +107,7 @@
       "text": "macOS first, others possible",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -98,6 +116,7 @@
       "text": "Signed Mac build on every commit",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -106,6 +125,7 @@
       "text": "Laser safety defaults",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -118,6 +138,7 @@
         "close the window: the engine started by the shell keeps sending its DDP bytes",
         "close the window: the engine adopted keeps sending its DDP bytes"
       ],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -129,6 +150,10 @@
         "the app loads Archivo from its own files, nothing from off the machine",
         "the app loads Big Shoulders Display from its own files, nothing from off the machine"
       ],
+      "pictures": [
+        "status-the-app-loads-Archi-ef3f8-othing-from-off-the-machine/test-finished-1.png",
+        "status-the-app-loads-Big-S-3c1f5-othing-from-off-the-machine/test-finished-1.png"
+      ],
       "catalog": 4,
       "light": "never"
     },
@@ -137,6 +162,7 @@
       "text": "You see and rate each control in the catalog before a screen uses it",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 23,
       "light": "never"
     },
@@ -147,6 +173,9 @@
       "app": [
         "#432 an off Blackout and an off pad keep the focus, say why and send nothing"
       ],
+      "pictures": [
+        "live-press--432-an-off-Bla-b82f3-us-say-why-and-send-nothing/test-finished-1.png"
+      ],
       "catalog": 85,
       "light": "never"
     },
@@ -155,6 +184,7 @@
       "text": "You can use every control with the keyboard alone or with a finger",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 38,
       "light": "never"
     },
@@ -163,6 +193,7 @@
       "text": "Nothing jumps and nothing is cut",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 39,
       "light": "never"
     },
@@ -175,6 +206,7 @@
         "each_gobo_wheel_wins_on_its_own"
       ],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -188,6 +220,10 @@
         "save trouble and recovery follow the running show in both windows",
         "the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show"
       ],
+      "pictures": [
+        "shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-2.png",
+        "shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-1.png"
+      ],
       "catalog": 2,
       "light": "never"
     },
@@ -196,6 +232,7 @@
       "text": "Undo for everything. QLC+ v5 has it in parts (Tardis), with gaps in the Virtual Console editor.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 5,
       "light": "never"
     },
@@ -204,6 +241,7 @@
       "text": "Import QLC+ workspaces: patch, functions, Virtual Console. Later (map #88); the first show is hand-written in the Bossylights format.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -220,6 +258,7 @@
         "a window the tests start: hidden, focus false",
         "a window a person starts: visible, focus true"
       ],
+      "pictures": [],
       "catalog": 8,
       "light": "never"
     },
@@ -233,6 +272,7 @@
         "a_master_dimmer_beside_head_dimmers_rests_open"
       ],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -244,6 +284,7 @@
         "a_patch_and_the_outputs_never_leave_a_fixture_over_universes_no_output_streams"
       ],
       "app": [],
+      "pictures": [],
       "catalog": 11,
       "light": "never"
     },
@@ -252,6 +293,7 @@
       "text": "Guided patch: free address proposal, DIP switch or display value, flash to confirm. QLC+ has a Stage Wizard as a starting point.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -260,6 +302,7 @@
       "text": "Groups and the rig map. Fixtures and heads on a grid, used by effects and selection.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -268,6 +311,7 @@
       "text": "Move a show to another rig.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -276,6 +320,7 @@
       "text": "Fixture editor.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -284,6 +329,7 @@
       "text": "RDM discovery. QLC+ has the plumbing in Art-Net and DMX USB but no v5 screen.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -314,6 +360,7 @@
         "ctrl_c_while_the_light_is_on_makes_it_dark"
       ],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -322,6 +369,7 @@
       "text": "Art-Net and sACN, in and out.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -335,6 +383,10 @@
       "app": [
         "channel 1 set through the API goes out as DDP and the page says where the output sends",
         "channel 2 set through the API goes out as DDP and the page says where the output sends"
+      ],
+      "pictures": [
+        "status-channel-1-set-throu-b4594-says-where-the-output-sends/test-finished-1.png",
+        "status-channel-2-set-throu-58606-says-where-the-output-sends/test-finished-1.png"
       ],
       "catalog": 0,
       "light": "never"
@@ -363,6 +415,7 @@
         "a_fresh_engine_has_no_health_and_a_slow_socket_counts_what_it_missed_and_stays_open"
       ],
       "app": [],
+      "pictures": [],
       "catalog": 1,
       "light": "never"
     },
@@ -388,6 +441,7 @@
         "a_stop_before_open_opens_no_device"
       ],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -398,6 +452,7 @@
         "a_grab_holds_until_its_end_or_release_on_dmx"
       ],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -408,6 +463,7 @@
         "group_reorder_and_palette_edits_reach_a_wave_and_a_playing_sequence"
       ],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -419,6 +475,7 @@
         "a_gobo_cuts_to_its_slot_and_a_colour_not_on_the_wheel_is_refused"
       ],
       "app": [],
+      "pictures": [],
       "catalog": 1,
       "light": "never"
     },
@@ -432,6 +489,7 @@
         "one_beat_wave_rounds_both_channels_up_at_an_exact_midpoint"
       ],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -440,6 +498,7 @@
       "text": "Pixel matrix effects. QLC+ ships 61 scripts.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -448,6 +507,7 @@
       "text": "Audio-reactive color scripts: the 72 HUE Matrix scripts ported from LedFx.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -456,6 +516,7 @@
       "text": "Looks generated per fixture type. Grows out of the fixture page engine.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -464,6 +525,7 @@
       "text": "Tracking cue lists with per-fixture timing.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -472,6 +534,7 @@
       "text": "One tempo: tap, audio beat, MIDI clock, OS2L, Art-Net, sACN, OSC beat hooks, DJ software.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 4,
       "light": "never"
     },
@@ -482,6 +545,7 @@
         "a_once_sequence_keeps_the_left_limit_of_its_fade_into_a_wave"
       ],
       "app": [],
+      "pictures": [],
       "catalog": 3,
       "light": "never"
     },
@@ -490,6 +554,7 @@
       "text": "Cue lists: go, back, crossfade.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -498,6 +563,7 @@
       "text": "Collections.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -511,6 +577,7 @@
         "rank_stop_and_release_decide_each_light_on_dmx"
       ],
       "app": [],
+      "pictures": [],
       "catalog": 1,
       "light": "never"
     },
@@ -519,6 +586,7 @@
       "text": "Launch on the beat or bar.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -527,6 +595,7 @@
       "text": "Live speed and fade control with presets and multipliers.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 1,
       "light": "never"
     },
@@ -535,6 +604,7 @@
       "text": "Build your own surface: pages, frames, solo frames, collapse, enable.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -543,6 +613,7 @@
       "text": "Widgets",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 10,
       "light": "never"
     },
@@ -551,6 +622,7 @@
       "text": "Comfortable editing: outline, grid layout, arrange, snap, multi-select, smooth trackpad.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -559,6 +631,7 @@
       "text": "Surface generated from the rig. The page planner.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -567,6 +640,7 @@
       "text": "Show mode that locks the surface.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -575,6 +649,7 @@
       "text": "Flow Console.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -583,6 +658,7 @@
       "text": "MIDI in with learn, auto-connect.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 16,
       "light": "never"
     },
@@ -591,6 +667,7 @@
       "text": "Pads mirror the screen: color, flash, pulse, beat LED.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -599,6 +676,7 @@
       "text": "Controller pages: a controller switches between pages, each with its own mapping and its own pad colours (owner, 2026-11-19).",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -607,6 +685,7 @@
       "text": "Controller profiles. QLC+ ships 41, including Launchpad, Launchpad MK2, Mini MK3, Pro, APC20, APC40, APC mini and mk2.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -615,6 +694,7 @@
       "text": "OSC in and out with feedback, published over OSCQuery.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 2,
       "light": "never"
     },
@@ -623,6 +703,7 @@
       "text": "Tablet and phone remote.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -631,6 +712,7 @@
       "text": "Keyboard, HID, gamepads.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 1,
       "light": "never"
     },
@@ -639,6 +721,7 @@
       "text": "Audio in: BPM, beat phase, band levels. Audio profiles from the fork. Levels over OSC from Synesthesia or Magic.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -647,6 +730,7 @@
       "text": "Song analysis: beat grid, the five section labels, drops, energy, confidence. Must not exhaust memory (the EDMFormer run crashed the Mac).",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -655,6 +739,7 @@
       "text": "VirtualDJ link: OS2L with Bonjour, VDJ Bridge telemetry, OSC. Looks follow the play position literally.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 5,
       "light": "never"
     },
@@ -663,6 +748,7 @@
       "text": "Show timeline with waveform, tracks, audio.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 4,
       "light": "never"
     },
@@ -671,6 +757,7 @@
       "text": "Record what you busk into command tracks.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 14,
       "light": "never"
     },
@@ -679,6 +766,7 @@
       "text": "Follow MIDI timecode, LTC, Art-Net timecode, DJ deck position.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -687,6 +775,7 @@
       "text": "Song Director: one block per analysed section.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 1,
       "light": "never"
     },
@@ -695,6 +784,7 @@
       "text": "DJ set shows: a recorded set with one nested show per song.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -703,6 +793,7 @@
       "text": "DJ Perform: one show per song, decks mixed by weight.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -711,6 +802,7 @@
       "text": "Autopilot that yields when you grab a control.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -719,6 +811,7 @@
       "text": "Beat-synced fallback when nothing is programmed.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -727,6 +820,7 @@
       "text": "Ableton Link.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -735,6 +829,7 @@
       "text": "Audio and video playback.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -743,6 +838,7 @@
       "text": "2D rig view with live output.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -751,6 +847,7 @@
       "text": "Preview-only mode.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -759,6 +856,7 @@
       "text": "DMX monitor and channel tester (Simple Desk).",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 2,
       "light": "never"
     },
@@ -769,6 +867,7 @@
       "app": [
         "the trace writes a pad press, Blackout and an output that goes away, in this order"
       ],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -777,6 +876,7 @@
       "text": "3D preview with beams.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -785,6 +885,7 @@
       "text": "Opens on an example setup of the owner's rig: real fixtures, a real show file in the Bossylights format, real looks, nothing playing. Nothing is a demo or a mock.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -793,6 +894,7 @@
       "text": "Connect your lights, then LIVE. Lights follow the app at once. The LIVE switch starts the night: DJ link, recording, autopilot, lock. There is no preview mode.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 9,
       "light": "never"
     },
@@ -811,6 +913,15 @@
         "Space, the pointer and another desk each keep Blackout dark until their own release",
         "a cancelled touch on Blackout or a pad is no press: nothing latches"
       ],
+      "pictures": [
+        "live-press-a-tapped-Blacko-34f46-ing-after-a-cancelled-press/test-finished-1.png",
+        "live-press-one-Enter-press-ab460-cused-Blackout-exactly-once/test-finished-1.png",
+        "live-press-Blackout-releas-0d4aa-hen-the-window-reports-blur/test-finished-1.png",
+        "live-press-Blackout-releas-a39b7-n-the-window-reports-hidden/test-finished-1.png",
+        "live-press-Space-the-point-67504-ark-until-their-own-release/test-finished-1.png",
+        "live-press-Space-the-point-67504-ark-until-their-own-release/test-finished-2.png",
+        "press-a-cancelled-touch-on-d794b-is-no-press-nothing-latches/test-finished-1.png"
+      ],
       "catalog": 4,
       "light": "never"
     },
@@ -819,6 +930,7 @@
       "text": "Identify the laser and its inputs.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -827,6 +939,7 @@
       "text": "Laser as a DMX fixture.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -835,6 +948,7 @@
       "text": "DAC output: Helios, Ether Dream, IDN, LaserCube.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -843,6 +957,7 @@
       "text": "Shapes and ILD frames as looks, one zone with keystone per projector.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -851,6 +966,7 @@
       "text": "MCP server. The fork registers 105 tools and 3 prompts: query and patch, functions, shows, I/O, channels, stage, live control, Virtual Console, workspace, palettes, input profiles, timing diagnostics.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -859,6 +975,7 @@
       "text": "Checks and repairs as tested commands.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     },
@@ -867,6 +984,7 @@
       "text": "Scripting and plugins.",
       "engine": [],
       "app": [],
+      "pictures": [],
       "catalog": 0,
       "light": "never"
     }
@@ -991,5 +1109,224 @@
       "seenRed": "",
       "open": "all of it"
     }
-  ]
+  ],
+  "pictures": {
+    "of": "`main`",
+    "sha": "46efc9e0fc9fd44315cd82c44d466ecf0b6f3720",
+    "url": "https://github.com/abossard/bossylights/actions/runs/47007650201",
+    "artifact": "proof-screenshots",
+    "tests": [
+      {
+        "file": "e2e/live-press.spec.ts",
+        "name": "a tapped Blackout stays dark after the window closes until a long release, including after a cancelled press",
+        "status": "passed",
+        "pictures": [
+          "live-press-a-tapped-Blacko-34f46-ing-after-a-cancelled-press/test-finished-1.png"
+        ]
+      },
+      {
+        "file": "e2e/live-press.spec.ts",
+        "name": "one Enter press or a held Enter toggles focused Blackout exactly once",
+        "status": "passed",
+        "pictures": [
+          "live-press-one-Enter-press-ab460-cused-Blackout-exactly-once/test-finished-1.png"
+        ]
+      },
+      {
+        "file": "e2e/live-press.spec.ts",
+        "name": "Blackout releases each held input once when the window reports blur",
+        "status": "passed",
+        "pictures": [
+          "live-press-Blackout-releas-0d4aa-hen-the-window-reports-blur/test-finished-1.png"
+        ]
+      },
+      {
+        "file": "e2e/live-press.spec.ts",
+        "name": "Blackout releases each held input once when the window reports hidden",
+        "status": "passed",
+        "pictures": [
+          "live-press-Blackout-releas-a39b7-n-the-window-reports-hidden/test-finished-1.png"
+        ]
+      },
+      {
+        "file": "e2e/live-press.spec.ts",
+        "name": "Space, the pointer and another desk each keep Blackout dark until their own release",
+        "status": "passed",
+        "pictures": [
+          "live-press-Space-the-point-67504-ark-until-their-own-release/test-finished-1.png",
+          "live-press-Space-the-point-67504-ark-until-their-own-release/test-finished-2.png"
+        ]
+      },
+      {
+        "file": "e2e/live-press.spec.ts",
+        "name": "a saved pad follows the engine through held Enter, cancelled flashes and reconnect",
+        "status": "passed",
+        "pictures": [
+          "live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-1.png",
+          "live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-2.png"
+        ]
+      },
+      {
+        "file": "e2e/live-press.spec.ts",
+        "name": "a refused press is shown, and a health push cannot take the next flash's Started reply",
+        "status": "passed",
+        "pictures": [
+          "live-press-a-refused-press-1ab1b--next-flash-s-Started-reply/test-finished-1.png"
+        ]
+      },
+      {
+        "file": "e2e/live-press.spec.ts",
+        "name": "#432 an off Blackout and an off pad keep the focus, say why and send nothing",
+        "status": "passed",
+        "pictures": [
+          "live-press--432-an-off-Bla-b82f3-us-say-why-and-send-nothing/test-finished-1.png"
+        ]
+      },
+      {
+        "file": "e2e/press.spec.ts",
+        "name": "a cancelled touch on Blackout or a pad is no press: nothing latches",
+        "status": "passed",
+        "pictures": [
+          "press-a-cancelled-touch-on-d794b-is-no-press-nothing-latches/test-finished-1.png"
+        ]
+      },
+      {
+        "file": "e2e/status.spec.ts",
+        "name": "channel 1 set through the API goes out as DDP and the page says where the output sends",
+        "status": "passed",
+        "pictures": [
+          "status-channel-1-set-throu-b4594-says-where-the-output-sends/test-finished-1.png"
+        ]
+      },
+      {
+        "file": "e2e/status.spec.ts",
+        "name": "channel 2 set through the API goes out as DDP and the page says where the output sends",
+        "status": "passed",
+        "pictures": [
+          "status-channel-2-set-throu-58606-says-where-the-output-sends/test-finished-1.png"
+        ]
+      },
+      {
+        "file": "e2e/status.spec.ts",
+        "name": "shows connected for the test engine",
+        "status": "passed",
+        "pictures": [
+          "status-shows-connected-for-the-test-engine/test-finished-1.png"
+        ]
+      },
+      {
+        "file": "e2e/status.spec.ts",
+        "name": "shows disconnected for an address with no engine",
+        "status": "passed",
+        "pictures": [
+          "status-shows-disconnected-for-an-address-with-no-engine/test-finished-1.png"
+        ]
+      },
+      {
+        "file": "e2e/status.spec.ts",
+        "name": "shows other version for an engine that speaks another API version",
+        "status": "passed",
+        "pictures": [
+          "status-shows-other-version-e409d--speaks-another-API-version/test-finished-1.png"
+        ]
+      },
+      {
+        "file": "e2e/status.spec.ts",
+        "name": "the app loads Archivo from its own files, nothing from off the machine",
+        "status": "passed",
+        "pictures": [
+          "status-the-app-loads-Archi-ef3f8-othing-from-off-the-machine/test-finished-1.png"
+        ]
+      },
+      {
+        "file": "e2e/status.spec.ts",
+        "name": "the app loads Big Shoulders Display from its own files, nothing from off the machine",
+        "status": "passed",
+        "pictures": [
+          "status-the-app-loads-Big-S-3c1f5-othing-from-off-the-machine/test-finished-1.png"
+        ]
+      },
+      {
+        "file": "e2e/trace.spec.ts",
+        "name": "the trace writes a pad press, Blackout and an output that goes away, in this order",
+        "status": "passed",
+        "pictures": []
+      },
+      {
+        "file": "e2e/shell.spec.ts",
+        "name": "save trouble and recovery follow the running show in both windows",
+        "status": "passed",
+        "pictures": [
+          "shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-2.png",
+          "shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-1.png"
+        ]
+      },
+      {
+        "file": "e2e/shell.spec.ts",
+        "name": "kill the shell: the engine keeps sending, a new shell adopts it and the frame count goes on",
+        "status": "passed",
+        "pictures": []
+      },
+      {
+        "file": "e2e/shell.spec.ts",
+        "name": "the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show",
+        "status": "passed",
+        "pictures": []
+      },
+      {
+        "file": "e2e/shell.spec.ts",
+        "name": "close the window: the engine started by the shell keeps sending its DDP bytes",
+        "status": "passed",
+        "pictures": []
+      },
+      {
+        "file": "e2e/shell.spec.ts",
+        "name": "close the window: the engine adopted keeps sending its DDP bytes",
+        "status": "passed",
+        "pictures": []
+      },
+      {
+        "file": "e2e/shell.spec.ts",
+        "name": "the window shows the engine on the test port",
+        "status": "passed",
+        "pictures": []
+      },
+      {
+        "file": "e2e/shell.spec.ts",
+        "name": "a second shell for the same engine opens no window and stops nothing",
+        "status": "passed",
+        "pictures": []
+      },
+      {
+        "file": "e2e/shell.spec.ts",
+        "name": "another engine version on the port: the shell says so and starts its engine once the port is free",
+        "status": "passed",
+        "pictures": []
+      },
+      {
+        "file": "e2e/shell.spec.ts",
+        "name": "something that is not Bossylights on the port: the shell says so and starts its engine once the port is free",
+        "status": "passed",
+        "pictures": []
+      },
+      {
+        "file": "e2e/shell.spec.ts",
+        "name": "an engine of its own that ends at start: the shell does not say the window talks to it",
+        "status": "passed",
+        "pictures": []
+      },
+      {
+        "file": "e2e/shell.spec.ts",
+        "name": "a window the tests start: hidden, focus false",
+        "status": "passed",
+        "pictures": []
+      },
+      {
+        "file": "e2e/shell.spec.ts",
+        "name": "a window a person starts: visible, focus true",
+        "status": "passed",
+        "pictures": []
+      }
+    ]
+  }
 }

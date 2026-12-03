@@ -1,6 +1,6 @@
 # Bossylights: what works, with proof
 
-`main` at `3b703dd5`. Each test in the proof table passed in [this run](https://github.com/abossard/bossylights/actions/runs/47003890008).
+`main` at `46efc9e0`. Each test in the proof table passed in [this run](https://github.com/abossard/bossylights/actions/runs/47007650201).
 
 ## Proof table
 
@@ -122,3 +122,41 @@ A person writes each row. A script checks that the rule is in `AGENTS.md` letter
 | No invalid project state: refuse the command, and a later command that would break it. Never allow and flag. | `crates/engine-server/tests/admit.rs`, `crates/show-file/tests/file.rs` | a look that keeps a group which does not compile; a show file read that leaves out a refused group | the play guard of a patch change. "Never allow and flag" |
 | Machine load is normal: never hold, delay or stop work because of it. | `scripts/check-timing.mjs` | a test that asserts a time under 500 ms | a time limit in a constant that a later statement compares with `elapsed()`. Product code that holds work under load |
 | A map item (issue labelled `map`) becomes buildable as a spec, then `ready-for-agent` tickets naming it as parent. | no check | | all of it |
+
+## Pictures of the app tests
+
+Pictures of `main` at `46efc9e0`. The files are in the artifact `proof-screenshots` of [the run that made them](https://github.com/abossard/bossylights/actions/runs/47007650201).
+
+17 of 29 app tests have a picture of the page at the end of the test. A picture shows the page in Chromium. No picture shows the app window: Playwright cannot see it.
+
+| App test | Rows | Picture |
+|---|---|---|
+| e2e/live-press.spec.ts: a tapped Blackout stays dark after the window closes until a long release, including after a cancelled press | f-panic | `live-press-a-tapped-Blacko-34f46-ing-after-a-cancelled-press/test-finished-1.png` |
+| e2e/live-press.spec.ts: one Enter press or a held Enter toggles focused Blackout exactly once | f-panic | `live-press-one-Enter-press-ab460-cused-Blackout-exactly-once/test-finished-1.png` |
+| e2e/live-press.spec.ts: Blackout releases each held input once when the window reports blur | f-panic | `live-press-Blackout-releas-0d4aa-hen-the-window-reports-blur/test-finished-1.png` |
+| e2e/live-press.spec.ts: Blackout releases each held input once when the window reports hidden | f-panic | `live-press-Blackout-releas-a39b7-n-the-window-reports-hidden/test-finished-1.png` |
+| e2e/live-press.spec.ts: Space, the pointer and another desk each keep Blackout dark until their own release | f-panic | `live-press-Space-the-point-67504-ark-until-their-own-release/test-finished-1.png`<br/>`live-press-Space-the-point-67504-ark-until-their-own-release/test-finished-2.png` |
+| e2e/live-press.spec.ts: a saved pad follows the engine through held Enter, cancelled flashes and reconnect | r-first60 | `live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-1.png`<br/>`live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-2.png` |
+| e2e/live-press.spec.ts: a refused press is shown, and a health push cannot take the next flash's Started reply | r-first60 | `live-press-a-refused-press-1ab1b--next-flash-s-Started-reply/test-finished-1.png` |
+| e2e/live-press.spec.ts: #432 an off Blackout and an off pad keep the focus, say why and send nothing | r-why | `live-press--432-an-off-Bla-b82f3-us-say-why-and-send-nothing/test-finished-1.png` |
+| e2e/press.spec.ts: a cancelled touch on Blackout or a pad is no press: nothing latches | f-panic | `press-a-cancelled-touch-on-d794b-is-no-press-nothing-latches/test-finished-1.png` |
+| e2e/status.spec.ts: channel 1 set through the API goes out as DDP and the page says where the output sends | f-ddp | `status-channel-1-set-throu-b4594-says-where-the-output-sends/test-finished-1.png` |
+| e2e/status.spec.ts: channel 2 set through the API goes out as DDP and the page says where the output sends | f-ddp | `status-channel-2-set-throu-58606-says-where-the-output-sends/test-finished-1.png` |
+| e2e/status.spec.ts: shows connected for the test engine | r-visible | `status-shows-connected-for-the-test-engine/test-finished-1.png` |
+| e2e/status.spec.ts: shows disconnected for an address with no engine | r-visible | `status-shows-disconnected-for-an-address-with-no-engine/test-finished-1.png` |
+| e2e/status.spec.ts: shows other version for an engine that speaks another API version | r-visible | `status-shows-other-version-e409d--speaks-another-API-version/test-finished-1.png` |
+| e2e/status.spec.ts: the app loads Archivo from its own files, nothing from off the machine | r-offline | `status-the-app-loads-Archi-ef3f8-othing-from-off-the-machine/test-finished-1.png` |
+| e2e/status.spec.ts: the app loads Big Shoulders Display from its own files, nothing from off the machine | r-offline | `status-the-app-loads-Big-S-3c1f5-othing-from-off-the-machine/test-finished-1.png` |
+| e2e/trace.spec.ts: the trace writes a pad press, Blackout and an output that goes away, in this order | f-trace | none: the run gave no picture |
+| e2e/shell.spec.ts: save trouble and recovery follow the running show in both windows | f-project | `shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-2.png`<br/>`shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-1.png` |
+| e2e/shell.spec.ts: kill the shell: the engine keeps sending, a new shell adopts it and the frame count goes on | r-outlive | none: the run gave no picture |
+| e2e/shell.spec.ts: the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show | f-project | none: the run gave no picture |
+| e2e/shell.spec.ts: close the window: the engine started by the shell keeps sending its DDP bytes | r-outlive | none: the run gave no picture |
+| e2e/shell.spec.ts: close the window: the engine adopted keeps sending its DDP bytes | r-outlive | none: the run gave no picture |
+| e2e/shell.spec.ts: the window shows the engine on the test port | f-shell | none: the run gave no picture |
+| e2e/shell.spec.ts: a second shell for the same engine opens no window and stops nothing | f-shell | none: the run gave no picture |
+| e2e/shell.spec.ts: another engine version on the port: the shell says so and starts its engine once the port is free | f-shell | none: the run gave no picture |
+| e2e/shell.spec.ts: something that is not Bossylights on the port: the shell says so and starts its engine once the port is free | f-shell | none: the run gave no picture |
+| e2e/shell.spec.ts: an engine of its own that ends at start: the shell does not say the window talks to it | f-shell | none: the run gave no picture |
+| e2e/shell.spec.ts: a window the tests start: hidden, focus false | f-shell | none: the run gave no picture |
+| e2e/shell.spec.ts: a window a person starts: visible, focus true | f-shell | none: the run gave no picture |
