@@ -704,3 +704,47 @@ fn b03_a_start_of_another_pad_keeps_a_tap_that_lingers_in_its_slot() {
     assert_eq!(frame[0], (128, Tag::Source(0)));
     assert_eq!(late(&m), empty);
 }
+
+/// B03, the list is full: 2 places. Four pads start in slot 0 before one cutoff, and each
+/// but the last is released. Pads 7 and 8 go to the list. Pad 9 finds it full: it goes,
+/// and its open obligation is counted for output 0. Then a swap to targets of one place:
+/// the play of pad 7 in the list has a target of size 2, so the swap is refused (R7).
+#[test]
+fn b03_a_full_list_counts_the_tap_and_a_swap_reads_the_list() {
+    let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
+    let attached = rec(&[("output", int(0u64)), ("stay", int(50 * MS as u64))]);
+    run(
+        &mut m,
+        10,
+        vec![("output".into(), tagged("attached", attached))],
+    );
+    let wide = Look {
+        fields: vec![Some(0), None],
+        ..step(65_535)
+    };
+    let id = |generation: u64| rec(&[("slot", int(0u64)), ("generation", int(generation))]);
+    let mut items = Vec::new();
+    for (generation, number) in [(0u64, 7u64), (1, 8), (2, 9)] {
+        let look = if number == 7 { &wide } else { &step(65_535) };
+        items.push(pad(start(0, generation, value(look, TREE)), number));
+        items.push(("release".to_string(), id(generation)));
+    }
+    items.push(pad(start(0, 3, value(&step(32_896), TREE)), 10));
+    let frame = run(&mut m, 100 * MS, items);
+    // The newest source wins the channel: pad 10 in slot 0.
+    assert_eq!(frame[0], (128, Tag::Source(0)));
+    let cell =
+        |m: &Machine, name: &str| m.cells[&("sources".to_string(), name.to_string())].clone();
+    let Value::Arr(late) = cell(&m, "late") else {
+        panic!("the list is an array");
+    };
+    let none = tagged("none", rec(&[]));
+    assert!(late.iter().all(|place| *place != none));
+    assert_eq!(cell(&m, "excused"), Value::Arr(vec![int(1u64)]));
+    assert_eq!(cell(&m, "lingers"), int(3u64));
+    let tree = Tree { size: 1, ..TREE };
+    let small = engine("b", Sizes { tree, ..SIZES }, &two(FADES));
+    swap(&mut m, 110 * MS, small, &[DROPS]);
+    assert_eq!((refused(&m, "refused-swap"), reason(&m)), (1, "room"));
+    assert_eq!(part(&m), "sources late 0 some look targets 0 size");
+}
