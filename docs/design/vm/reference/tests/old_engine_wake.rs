@@ -949,6 +949,7 @@ pub type Wake = (u64, Vec<(u32, u64, Cmd)>);
 /// before the stamp before it, as a producer has it (part F, step 1).
 pub fn wakes(g: &mut Gen, count: usize) -> Vec<Wake> {
     let mut generations = [0u32; PLAYS];
+    let mut owners = [None; PLAYS];
     let (mut now, mut out, mut last) = (0u64, Vec::new(), [0u64; 3]);
     for _ in 0..count {
         let before = now;
@@ -990,7 +991,36 @@ pub fn wakes(g: &mut Gen, count: usize) -> Vec<Wake> {
             })
             .collect();
         commands.sort_by_key(|(queue, stamp, _)| (*stamp, *queue));
-        out.push((now, commands));
+        // This comparison bypasses the desk. Give an unrelated start a free slot,
+        // as the desk must (R8-04). Neither engine has an attached output here.
+        // Releasing an already ended generation changes nothing.
+        let mut legal = Vec::new();
+        for (queue, stamp, command) in commands {
+            if let Cmd::Start {
+                slot,
+                generation,
+                number,
+                rank,
+                ..
+            } = &command
+            {
+                if let Some((old, source)) = owners[*slot]
+                    && source != (*number, *rank)
+                {
+                    legal.push((
+                        queue,
+                        stamp,
+                        Cmd::Release {
+                            slot: *slot,
+                            generation: old,
+                        },
+                    ));
+                }
+                owners[*slot] = Some((*generation, (*number, *rank)));
+            }
+            legal.push((queue, stamp, command));
+        }
+        out.push((now, legal));
     }
     out
 }
