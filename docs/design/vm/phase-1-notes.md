@@ -119,11 +119,17 @@ Read `engine-core/src/evaluate.rs:12-480` and `wave.rs:15-46` for this.
 | Found in step 3 | |
 |---|---|
 | The rule of today "a left limit at a wrap is the end of the pass" (`evaluate.rs`, `phase`, the last `if`) changes a value only when the pass does not end at the end of its last item | a left limit at the start of an item is before each delay, also a delay of 0, so the item before it shows. On a pass that the compiler makes, the two forms are equal |
-| The field of a value between two words: the incoming word in a sequence, the first swatch in a wave | today a place is a field. A rule of the program alone. `tests/tree.rs` has it as a table |
 | A caller of today that gives a `spare` shorter than 8 rows gets a cut and no fade | the program has no `spare`: it always fades. Not a row of the differences: `tick.rs` gives 8 rows |
 | `[profile.dev] opt-level = 2` in the reference | the interpreter is 10 times faster, and the overflow checks stay on |
 
-**Not built:** the tree as `Look` in `tests/old_engine_wake.rs`, and part 2B in `semantics.md`.
+**Built (3 Dec, session 8), step 4 of the list: the tree is the look of a play.** `3-plays.vm`: a look is the tree, the use of its root and its targets. `look-words` gives one row of offers for each target. `src/today.rs`: `fields` is `tree-targets` × `tree-size`, and `plain_look` makes the look of part 2A as a tree. `tests/old_engine_wake.rs`: two of three looks are generated trees (`tests/trees/mod.rs`, shared with `tests/tree.rs`), with two targets of 3 and 2 fields that read the same words. 300 cases of 40 wakes: **0 differences.** 10 of 11 wrong versions fail there; the last one cannot occur in that test, and `tests/tree.rs` has it.
+
+| Decided in step 4 | Why |
+|---|---|
+| The words of a tree are plain values (`opt-word`). The target names the field of each of its places (`fields`, written as offers). This replaces "the words of a look carry their field" of the table above | the compiler of today keeps equal rows of words one time, and many lights read them (`looks/src/sequence.rs:272`). A word with a field number is a word of one light: the desk would copy each row for each light. The first run of the wake compare showed it: 4 of 300 cases differed, because a wave of one target read the rows of the other. S6 holds as before: the field number is in the item, and a field that is gone makes the place a gap |
+| The reference reads a part of a named value or of a cell with no copy of the whole, a call shares the value of a name, and a name keeps its size (`kernel.rs`, `route`, `part`, `Named`) | the tree compare is 6 times faster. The sum of the counts of 24,000 samples (26,705,425) and the peak (3,426) are the same before and after |
+
+**Not built:** part 2B in `semantics.md`.
 
 | Decision | Why |
 |---|---|

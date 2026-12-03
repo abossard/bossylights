@@ -68,6 +68,27 @@ pub fn plain_look(tree: Tree, measure: u64, speed: u8, once: bool, mut words: Ve
     };
     let size = words.len();
     assert!(tree.nodes >= 2 && size <= tree.size && size <= tree.words);
+    // An offer gives the field of its place to the target, and its value to the tree.
+    let gap = tag("gap", rec(&[]));
+    let mut fields = Vec::new();
+    for word in &mut words {
+        let (field, value) = match word {
+            Value::Variant(name, parts) if name == "word" => match &**parts {
+                Value::Rec(parts) => (
+                    tag(
+                        "word",
+                        rec(&[("field", parts[0].1.clone()), ("value", int(0))]),
+                    ),
+                    tag("some", parts[1].1.clone()),
+                ),
+                _ => panic!("{parts:?} is no word"),
+            },
+            _ => (gap.clone(), tag("none", rec(&[]))),
+        };
+        fields.push(field);
+        *word = value;
+    }
+    fields.resize(tree.size, gap.clone());
     let step = tag("step", rec(&[]));
     let mut nodes = vec![step.clone(); tree.nodes];
     if measure > 0 {
@@ -84,12 +105,12 @@ pub fn plain_look(tree: Tree, measure: u64, speed: u8, once: bool, mut words: Ve
         ("use", plain(1, false)),
         ("transition", int(0)),
     ]);
-    words.resize(tree.words, tag("gap", rec(&[])));
+    words.resize(tree.words, tag("none", rec(&[])));
     let first = tag(
         "some",
         rec(&[("index", int(0)), ("count", int(1)), ("words", int(0))]),
     );
-    let target = |size: usize, bound: usize| {
+    let target = |size: usize, bound: usize, fields: Vec<Value>| {
         let bindings = (0..tree.nodes)
             .map(|node| {
                 if node < bound {
@@ -103,10 +124,11 @@ pub fn plain_look(tree: Tree, measure: u64, speed: u8, once: bool, mut words: Ve
             ("bindings", Value::Arr(bindings)),
             ("size", int(size as u64)),
             ("fades", Value::Arr(vec![Value::Bool(false); tree.size])),
+            ("fields", Value::Arr(fields)),
         ])
     };
-    let mut targets = vec![target(size, 2)];
-    targets.resize(tree.targets, target(0, 0));
+    let mut targets = vec![target(size, 2, fields)];
+    targets.resize(tree.targets, target(0, 0, vec![gap; tree.size]));
     rec(&[
         (
             "tree",

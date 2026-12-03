@@ -10,6 +10,9 @@ use vm_reference::kernel::{Defs, Env, Value, eval, fits};
 use vm_reference::today::{Sizes, Tree, text};
 use vm_reference::{program, sexp};
 
+mod trees;
+use trees::{Gen, int, rec, tagged, usage, use_value};
+
 const NODES: usize = 6;
 const ITEMS: usize = 10;
 const WORDS: usize = 40;
@@ -40,41 +43,6 @@ fn defs() -> Defs {
     program::load(&sexp::parse(&text).unwrap()[0]).unwrap().defs
 }
 
-struct Gen(u64);
-impl Gen {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
-    }
-    fn below(&mut self, n: u64) -> u64 {
-        self.next() % n
-    }
-    fn of<T: Copy>(&mut self, choices: &[T]) -> T {
-        choices[self.below(choices.len() as u64) as usize]
-    }
-}
-
-fn int(n: impl Into<i128>) -> Value {
-    Value::Int(n.into())
-}
-fn rec(fields: &[(&str, Value)]) -> Value {
-    Value::Rec(
-        fields
-            .iter()
-            .map(|(n, v)| (n.to_string(), v.clone()))
-            .collect(),
-    )
-}
-fn tagged(tag: &str, value: Value) -> Value {
-    Value::Variant(tag.into(), Box::new(value))
-}
-fn none(tag: &str) -> Value {
-    tagged(tag, rec(&[]))
-}
-
 /// One generated tree with one target, as the engine of today has it.
 #[derive(Debug)]
 struct Case {
@@ -89,104 +57,12 @@ struct Case {
     usage: old::Use,
 }
 
-fn usage(g: &mut Gen) -> old::Use {
-    old::Use {
-        speed: g.of(&[
-            old::Speed::Half,
-            old::Speed::Normal,
-            old::Speed::Normal,
-            old::Speed::Double,
-        ]),
-        repeat: g.of(&[old::Repeat::Once, old::Repeat::Loop, old::Repeat::Loop]),
-        spread: old::Percent::new(g.of(&[0, 0, 0, 1, 33, 50, 100])).unwrap(),
-    }
-}
-
-/// The width of an item in Q32 beats: a musical one, an odd one, none, 1, or the longest.
-fn width(g: &mut Gen) -> u64 {
-    match g.below(20) {
-        0 => 0,
-        1 => 1,
-        2 => 1 << 44,
-        3..=7 => g.below(1 << 33),
-        _ => g.of(&[1 << 28, 1 << 30, 1 << 31, 1 << 32, 3 << 30, 1 << 34]),
-    }
-}
-
 fn case(g: &mut Gen) -> Case {
-    let plain = old::Item {
-        child: 0,
-        end: 0,
-        settings: old::Use::default(),
-        transition: 0,
-    };
-    let (mut nodes, mut items) = (Vec::new(), Vec::new());
-    for _ in 0..NODES {
-        nodes.push(match g.below(10) {
-            0..=3 => old::Node::Step,
-            4..=5 => old::Node::Wave {
-                period: g.of(&[0, 1, 1, 1, 2, 4, 255]),
-                swatches: g.of(&[0, 1, 2, 2, 3, 4, 255]),
-            },
-            _ => {
-                let first = items.len();
-                let count = (g.of(&[0, 1, 2, 2, 3, 3, 3, 4]) as usize).min(ITEMS - first);
-                let mut end = 0;
-                for _ in 0..count {
-                    let child = g.below(NODES as u64) as usize;
-                    // Each second item of a child that is made already has a whole
-                    // number of passes of that child: its end is on an end of the child.
-                    let pass = match nodes.get(child) {
-                        Some(old::Node::Sequence { measure, .. })
-                            if (1..=1 << 40).contains(measure) =>
-                        {
-                            Some(*measure)
-                        }
-                        Some(old::Node::Wave { period, .. }) if *period > 0 => {
-                            Some(u64::from(*period) << 32)
-                        }
-                        _ => None,
-                    };
-                    end += match pass {
-                        Some(pass) if g.below(2) == 0 => pass * g.of(&[1, 1, 2, 3]),
-                        _ => width(g),
-                    };
-                    items.push(old::Item {
-                        child,
-                        end,
-                        settings: usage(g),
-                        transition: g.of(&[0, 0, 1, 25, 50, 100, 100]),
-                    });
-                }
-                let measure = match g.below(12) {
-                    0 => 0,
-                    1 => end + width(g), // a pass with nothing at its end
-                    2 => end / 2,        // a pass that ends before its last item
-                    _ => end,
-                };
-                // Each fortieth sequence names items that the tree does not have.
-                let (first, count) = if g.below(40) == 0 {
-                    (ITEMS - 1, 3)
-                } else {
-                    (first, count)
-                };
-                old::Node::Sequence {
-                    first,
-                    count,
-                    measure,
-                }
-            }
-        });
-    }
-    items.resize(ITEMS, plain);
+    let (nodes, items) = trees::nodes(g, NODES, ITEMS);
     let bindings = (0..NODES)
         .map(|_| {
             (g.below(16) != 0).then(|| {
-                let count: u16 = g.of(&[0, 1, 2, 3, 3, 5, 12, 100, 32_767]);
-                let index = match (count, g.below(5)) {
-                    (0, _) | (_, 0) => 0,
-                    _ => g.below(u64::from(count)) as u16,
-                };
+                let (index, count) = trees::place(g);
                 let words = match g.below(6) {
                     0 => (WORDS - g.below(8) as usize) as u32, // near and at the end
                     _ => g.below(WORDS as u64 - 8) as u32,
@@ -195,26 +71,12 @@ fn case(g: &mut Gen) -> Case {
             })
         })
         .collect();
-    // The root: a sequence when one of three draws finds one.
-    let mut root = g.below(NODES as u64) as usize;
-    for _ in 0..2 {
-        if !matches!(nodes[root], old::Node::Sequence { .. }) {
-            root = g.below(NODES as u64) as usize;
-        }
-    }
+    let root = trees::root(g, &nodes);
     Case {
         nodes,
         items,
         root,
-        words: (0..WORDS)
-            .map(|_| {
-                (g.below(8) != 0).then(|| match g.below(4) {
-                    0 => 0,
-                    1 => 65_535,
-                    _ => g.next() as u16,
-                })
-            })
-            .collect(),
+        words: (0..WORDS).map(|_| trees::word(g)).collect(),
         bindings,
         size: g.of(&[0, 1, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3]),
         fades: (0..SIZE).map(|_| g.below(4) != 0).collect(),
@@ -248,140 +110,34 @@ fn edges(case: &Case) -> (Vec<u64>, u64) {
     }
 }
 
-fn use_value(u: old::Use) -> Value {
-    rec(&[
-        (
-            "speed",
-            int(match u.speed {
-                old::Speed::Half => 0,
-                old::Speed::Normal => 1,
-                old::Speed::Double => 2,
-            }),
-        ),
-        ("once", Value::Bool(u.repeat == old::Repeat::Once)),
-        ("spread", int(u.spread.get())),
-    ])
-}
-
-fn offer(at: usize, word: Option<u16>) -> Value {
-    match word {
-        Some(w) => tagged(
-            "word",
-            rec(&[("field", int((at % FIELDS) as u64)), ("value", int(w))]),
-        ),
-        None => none("gap"),
-    }
-}
-
-/// The tree and the target as values of the engine program.
+/// The tree and the target as values of the engine program. Place k of a row is field k.
 fn values(case: &Case) -> (Value, Value) {
-    let nodes = case
-        .nodes
-        .iter()
-        .map(|node| match *node {
-            old::Node::Step => none("step"),
-            old::Node::Wave { period, swatches } => tagged(
-                "wave",
-                rec(&[("period", int(period)), ("swatches", int(swatches))]),
-            ),
-            old::Node::Sequence {
-                first,
-                count,
-                measure,
-            } => tagged(
-                "seq",
-                rec(&[
-                    ("first", int(first as u64)),
-                    ("count", int(count as u64)),
-                    ("measure", int(measure)),
-                ]),
-            ),
-        })
-        .collect();
-    let items = case
-        .items
-        .iter()
-        .map(|item| {
-            rec(&[
-                ("child", int(item.child as u64)),
-                ("end", int(item.end)),
-                ("use", use_value(item.settings)),
-                ("transition", int(item.transition)),
-            ])
-        })
-        .collect();
-    let words = case
-        .words
-        .iter()
-        .enumerate()
-        .map(|(at, w)| offer(at, *w))
-        .collect();
-    let tree = rec(&[
-        ("nodes", Value::Arr(nodes)),
-        ("items", Value::Arr(items)),
-        ("root", int(case.root as u64)),
-        ("words", Value::Arr(words)),
-    ]);
-    let bindings = case
-        .bindings
-        .iter()
-        .map(|b| match b {
-            None => none("none"),
-            Some((index, count, words)) => tagged(
-                "some",
-                rec(&[
-                    ("index", int(*index)),
-                    ("count", int(*count)),
-                    ("words", int(*words)),
-                ]),
-            ),
-        })
-        .collect();
-    let target = rec(&[
-        ("bindings", Value::Arr(bindings)),
-        ("size", int(case.size as u64)),
-        (
-            "fades",
-            Value::Arr(case.fades.iter().map(|f| Value::Bool(*f)).collect()),
-        ),
-    ]);
-    (tree, target)
+    let fields: Vec<Option<u64>> = (0..SIZE as u64).map(Some).collect();
+    (
+        trees::tree_value(&case.nodes, &case.items, case.root, &case.words),
+        trees::target_value(&case.bindings, case.size, &case.fades, &fields),
+    )
 }
 
 /// The engine of today on the case: its row, and whether a play of it ended.
 fn today(case: &Case, at: old::Elapsed) -> (Vec<Option<u16>>, bool) {
-    let bindings: Vec<old::Binding> = case
-        .bindings
-        .iter()
-        .enumerate()
-        .filter_map(|(node, b)| {
-            b.map(|(index, count, words)| old::Binding {
-                node: node as u32,
-                index,
-                count,
-                words,
-            })
-        })
-        .collect();
     let program = old::Program {
         nodes: &case.nodes,
         items: &case.items,
         root: case.root,
         words: &case.words,
     };
-    let mut out = vec![None; case.size];
-    let mut spare = vec![None; case.size * old::MAX_DEPTH];
-    program.sample(
-        old::Sampled {
-            bindings: &bindings,
-            fades: &case.fades,
-        },
-        at,
-        case.usage,
-        &mut out,
-        &mut spare,
-    );
-    (out, program.finished(at, case.usage))
+    (
+        trees::today_row(
+            &program,
+            &case.bindings,
+            &case.fades,
+            case.size,
+            case.usage,
+            at,
+        ),
+        program.finished(at, case.usage),
+    )
 }
 
 /// A beat time of today as a value: its parts are not public, so its debug text is read.
@@ -497,15 +253,12 @@ fn row(v: &Value, size: usize) -> Vec<Option<u16>> {
     let words: Vec<Option<u16>> = offers
         .iter()
         .map(|o| match o {
-            Value::Variant(tag, _) if tag == "gap" => None,
+            Value::Variant(tag, _) if tag == "none" => None,
             Value::Variant(_, word) => {
-                let Value::Rec(parts) = &**word else { panic!() };
-                let Value::Int(value) = parts[1].1 else {
-                    panic!()
-                };
+                let Value::Int(value) = **word else { panic!() };
                 Some(value as u16)
             }
-            _ => panic!("{o:?} is no offer"),
+            _ => panic!("{o:?} is no word"),
         })
         .collect();
     assert!(
@@ -522,7 +275,10 @@ struct Seen {
     gaps: u64,
     blank: u64,
     finished: u64,
+    /// The most operations of one case, the sum of all, and the most work memory.
     most: u128,
+    counts: u128,
+    peak: u128,
 }
 
 /// The program and the engine of today on one tree at one time: the difference, or nothing.
@@ -551,6 +307,8 @@ fn compare(d: &Defs, case: &Case, at: old::Elapsed, e: &Value, seen: &mut Seen) 
         env.count
     );
     seen.most = seen.most.max(env.count);
+    seen.counts += env.count;
+    seen.peak = seen.peak.max(env.peak);
     let got = row(&out, case.size);
     let got_end = eval(d, &mut env, &finished).unwrap() == Value::Bool(true);
     seen.words += got.iter().flatten().count() as u64;
@@ -720,13 +478,11 @@ fn limits_copy(case: &Case) -> Case {
     }
 }
 
-/// A word of a tree carries the number of its field (`semantics.md`, S6), and the engine
-/// of today has no such number: a place is a field there. So this is a rule of the
-/// program alone. A value between two words takes the field of the incoming word in a
-/// sequence, and of the first of the two swatches in a wave. A compiled look has one field
-/// for each place of a target, so the two words have the same field there.
+/// A place of a row of a target is a field, as today. The target names the field of each
+/// place (`semantics.md`, S6), and the words of the tree name no field: two targets can
+/// read the same words, each for its own fields. A place with no field gives no offer.
 #[test]
-fn a_blended_word_carries_the_field_of_the_word_that_claims_it() {
+fn a_place_of_a_target_is_a_field() {
     let d = defs();
     let item = |child, end, transition| old::Item {
         child,
@@ -734,68 +490,60 @@ fn a_blended_word_carries_the_field_of_the_word_that_claims_it() {
         settings: old::Use::default(),
         transition,
     };
-    let mut items = vec![item(2, BEAT, 0), item(3, 2 * BEAT, 100)];
+    let mut items = vec![item(1, BEAT, 0), item(2, 2 * BEAT, 100)];
     items.resize(ITEMS, item(0, 0, 0));
     let mut words = vec![None; WORDS];
-    // The word at place k of the tree has the field k: `offer`.
-    (words[1], words[2], words[3], words[4]) = (Some(0), Some(1_000), Some(100), Some(200));
-    let case = |root| Case {
-        nodes: vec![
-            old::Node::Sequence {
-                first: 0,
-                count: 2,
-                measure: 2 * BEAT,
-            },
-            old::Node::Wave {
-                period: 1,
-                swatches: 2,
-            },
-            old::Node::Step,
-            old::Node::Step,
-            old::Node::Step,
-            old::Node::Step,
-        ],
-        items: items.clone(),
-        root,
-        words: words.clone(),
-        bindings: vec![
-            Some((0, 1, 0)),
-            Some((0, 1, 3)),
-            Some((0, 1, 1)),
-            Some((0, 1, 2)),
-            None,
-            None,
-        ],
-        size: 1,
-        fades: vec![true, true, true],
-        usage: old::Use::default(),
+    (words[0], words[1], words[2]) = (Some(0), Some(10), Some(20));
+    (words[3], words[4], words[5]) = (Some(1_000), None, Some(520));
+    let mut nodes = vec![old::Node::Step; NODES];
+    nodes[0] = old::Node::Sequence {
+        first: 0,
+        count: 2,
+        measure: 2 * BEAT,
     };
-    // (root, the time in quarter beats, the field, the value)
+    let mut bindings = vec![None; NODES];
+    (bindings[0], bindings[1], bindings[2]) = (Some((0, 1, 0)), Some((0, 1, 0)), Some((0, 1, 3)));
+    let tree = trees::tree_value(&nodes, &items, 0, &words);
+    let word = |field: u64, value: u64| {
+        tagged("word", rec(&[("field", int(field)), ("value", int(value))]))
+    };
+    let gap = || tagged("gap", rec(&[]));
+    // (the fields of the places, the time in quarter beats, the offers)
     let table = [
-        (0, 2, 1, 0),   // the first step
-        (0, 4, 2, 0),   // the second step comes in: its field, the value of the first
-        (0, 6, 2, 500), // half of the fade
-        (1, 0, 3, 100), // the first swatch
-        (1, 1, 3, 150), // between the first and the second: the field of the first
-        (1, 2, 4, 200), // the second swatch
-        (1, 3, 4, 150), // between the second and the first: the field of the second
+        (
+            [Some(0), Some(1), Some(2)],
+            2,
+            [word(0, 0), word(1, 10), word(2, 20)],
+        ),
+        // The same words for another target: the fields 4, 3 and nothing.
+        (
+            [Some(4), Some(3), None],
+            2,
+            [word(4, 0), word(3, 10), gap()],
+        ),
+        // Half of the fade to the second step, which has no word at place 1.
+        (
+            [Some(4), Some(3), Some(2)],
+            6,
+            [word(4, 500), gap(), word(2, 270)],
+        ),
     ];
-    for (root, quarters, field, value) in table {
-        let case = case(root);
-        let (tree, target) = values(&case);
+    for (fields, quarters, want) in table {
         let mut env = Env::default();
-        env.name("l", tree);
-        env.name("t", target);
-        env.name("u", use_value(case.usage));
+        env.name("l", tree.clone());
+        env.name(
+            "t",
+            trees::target_value(&bindings, 3, &[true; SIZE], &fields),
+        );
+        env.name("u", use_value(old::Use::default()));
         env.name("e", whole(quarters * (BEAT / 4)).1);
-        let call = sexp::parse("(at (call tree-row l t u e) 0)")
+        let call = sexp::parse("(call row-offers t (call tree-row l t u e))")
             .unwrap()
             .remove(0);
-        let want = tagged("word", rec(&[("field", int(field)), ("value", int(value))]));
         assert_eq!(
             eval(&d, &mut env, &call).unwrap(),
-            want,
-            "root {root}, {quarters} quarters"
+            Value::Arr(want.to_vec()),
+            "{fields:?} at {quarters} quarters"
         );
     }
 }

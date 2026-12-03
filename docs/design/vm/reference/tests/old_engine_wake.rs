@@ -12,30 +12,8 @@ use vm_reference::mix::Tag;
 use vm_reference::today::{Sizes, Tree};
 use vm_reference::{program, sexp};
 
-pub struct Gen(pub u64);
-impl Gen {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
-    }
-    fn below(&mut self, n: u64) -> u64 {
-        self.next() % n
-    }
-    fn coin(&mut self) -> bool {
-        self.below(2) == 0
-    }
-    fn byte(&mut self) -> u8 {
-        match self.below(6) {
-            0 => 0,
-            1 => 255,
-            2 => 1,
-            _ => self.below(256) as u8,
-        }
-    }
-}
+mod trees;
+pub use trees::Gen;
 
 pub const SPACE: u32 = 10;
 pub const PLAYS: usize = 4;
@@ -59,12 +37,42 @@ fn ranked(slots: Vec<Option<(&'static str, u64, u64)>>) -> Vec<String> {
 pub const FIELDS: [(u32, Option<u32>); 5] =
     [(0, None), (1, None), (2, Some(3)), (4, None), (6, Some(7))];
 
+/// The sizes of the tree of a look in this test. The 5 fields are two targets: the fields
+/// 0 to 2, and the fields 3 and 4.
+const TREE: Tree = Tree {
+    nodes: 5,
+    items: 8,
+    words: 32,
+    targets: 2,
+    size: 3,
+};
+/// For each target: its number of fields, and where its words start in a look of one step.
+const TARGETS: [(usize, usize); 2] = [(3, 0), (2, 3)];
+
+/// A look as the engine of today has it: the tree, and for each target and each node
+/// nothing, or (index, count, words).
 #[derive(Clone, Debug)]
 pub struct Look {
-    pub measure: u64,
-    pub speed: u8,
-    pub once: bool,
+    pub nodes: Vec<old::Node>,
+    pub items: Vec<old::Item>,
+    pub root: usize,
     pub words: Vec<Option<u16>>,
+    pub bindings: [Vec<Option<(u16, u16, u32)>>; 2],
+    pub usage: old::Use,
+}
+
+impl Look {
+    fn program(&self) -> old::Program<'_> {
+        old::Program {
+            nodes: &self.nodes,
+            items: &self.items,
+            root: self.root,
+            words: &self.words,
+        }
+    }
+    fn once(&self) -> bool {
+        self.usage.repeat == old::Repeat::Once
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -140,76 +148,21 @@ pub fn configs(g: &mut Gen) -> Vec<Config> {
         .collect()
 }
 
-fn usage(look: &Look) -> old::Use {
-    old::Use {
-        speed: [old::Speed::Half, old::Speed::Normal, old::Speed::Double][usize::from(look.speed)],
-        repeat: if look.once {
-            old::Repeat::Once
-        } else {
-            old::Repeat::Loop
-        },
-        spread: old::Percent::LEAST,
-    }
-}
-
-/// The look as a program of the sampler of today: a step, or a sequence of one step.
-fn with_program<R>(look: &Look, run: impl FnOnce(&old::Program<'_>, &[old::Binding]) -> R) -> R {
-    let binding = |node| old::Binding {
-        node,
-        index: 0,
-        count: 1,
-        words: 0,
-    };
-    let plain = old::Use {
-        speed: old::Speed::Normal,
-        repeat: old::Repeat::Loop,
-        spread: old::Percent::LEAST,
-    };
-    if look.measure == 0 {
-        let program = old::Program {
-            nodes: &[old::Node::Step],
-            items: &[],
-            root: 0,
-            words: &look.words,
-        };
-        run(&program, &[binding(0)])
-    } else {
-        let nodes = [
-            old::Node::Sequence {
-                first: 0,
-                count: 1,
-                measure: look.measure,
-            },
-            old::Node::Step,
-        ];
-        let items = [old::Item {
-            child: 1,
-            end: look.measure,
-            settings: plain,
-            transition: 0,
-        }];
-        let program = old::Program {
-            nodes: &nodes,
-            items: &items,
-            root: 0,
-            words: &look.words,
-        };
-        run(&program, &[binding(0), binding(1)])
-    }
-}
-
+/// The words of a look for the 5 fields: the row of the first target, then of the second.
 fn sample(look: &Look, fades: &[bool], at: old::Elapsed) -> Vec<Option<u16>> {
-    let mut out = vec![None; FIELDS.len()];
-    let mut spare = vec![None; FIELDS.len() * old::MAX_DEPTH];
-    with_program(look, |program, bindings| {
-        program.sample(
-            old::Sampled { bindings, fades },
+    let mut out = Vec::new();
+    let mut first = 0;
+    for ((size, _), bindings) in TARGETS.iter().zip(&look.bindings) {
+        out.extend(trees::today_row(
+            &look.program(),
+            bindings,
+            &fades[first..first + size],
+            *size,
+            look.usage,
             at,
-            usage(look),
-            &mut out,
-            &mut spare,
-        );
-    });
+        ));
+        first += size;
+    }
     out
 }
 
@@ -344,10 +297,10 @@ impl Old {
             if let Some(play) = self.state.play_at(slot)
                 && play.state == old::PlayState::Playing
                 && let Some(look) = &self.plans[slot]
-                && look.once
-                && with_program(look, |p, _| {
-                    p.finished(self.state.elapsed_since(play.start), usage(look))
-                })
+                && look.once()
+                && look
+                    .program()
+                    .finished(self.state.elapsed_since(play.start), look.usage)
             {
                 let stay = self.state.rules.other_end == old::OtherEnd::Stay;
                 if play.rank != old::Rank::Manual && stay {
@@ -622,25 +575,42 @@ fn words(words: &[Option<u16>]) -> Value {
                 Some(w) => tagged("word", rec(&[("field", int(k as u64)), ("value", int(*w))])),
                 None => tagged("gap", rec(&[])),
             })
+            .chain(std::iter::repeat_n(
+                tagged("gap", rec(&[])),
+                TREE.targets * TREE.size - words.len(),
+            ))
             .collect(),
     )
 }
 
-fn look_value(look: &Look) -> Value {
-    let Value::Arr(words) = words(&look.words) else {
-        panic!()
-    };
-    vm_reference::today::plain_look(
-        Tree::one(FIELDS.len()),
-        look.measure,
-        look.speed,
-        look.once,
-        words,
-    )
+fn look_value(look: &Look, fades: &[bool]) -> Value {
+    let mut first = 0;
+    let targets = TARGETS
+        .iter()
+        .zip(&look.bindings)
+        .map(|((size, _), bindings)| {
+            // The fades of the fields of this target, then `false` up to the size of a row.
+            let mut row = fades[first..first + size].to_vec();
+            row.resize(TREE.size, false);
+            first += size;
+            let fields: Vec<Option<u64>> = (0..TREE.size)
+                .map(|place| (place < *size).then_some((first - size + place) as u64))
+                .collect();
+            trees::target_value(bindings, *size, &row, &fields)
+        })
+        .collect();
+    rec(&[
+        (
+            "tree",
+            trees::tree_value(&look.nodes, &look.items, look.root, &look.words),
+        ),
+        ("use", trees::use_value(look.usage)),
+        ("targets", Value::Arr(targets)),
+    ])
 }
 
 /// The item of the engine program for a command of today.
-pub fn item(command: &Cmd) -> (&'static str, Value) {
+pub fn item(command: &Cmd, fades: &[bool]) -> (&'static str, Value) {
     let id = |slot: usize, generation: u32| {
         rec(&[("slot", int(slot as u64)), ("generation", int(generation))])
     };
@@ -660,7 +630,7 @@ pub fn item(command: &Cmd) -> (&'static str, Value) {
                 ("number", int(number)),
                 ("rank", int(rank)),
                 ("when", int(when)),
-                ("look", look_value(&look)),
+                ("look", look_value(&look, fades)),
             ]),
         ),
         Cmd::Plan {
@@ -672,7 +642,7 @@ pub fn item(command: &Cmd) -> (&'static str, Value) {
             rec(&[
                 ("slot", int(slot as u64)),
                 ("generation", int(generation)),
-                ("look", look_value(&look)),
+                ("look", look_value(&look, fades)),
             ]),
         ),
         Cmd::Keep { slot, generation } => ("keep", id(slot, generation)),
@@ -749,7 +719,7 @@ pub fn program_of(configs: &[Config], stay: bool, rules: u64) -> program::Progra
         connections: 2,
         ids: 1,
         outputs: 2,
-        tree: Tree::one(FIELDS.len()),
+        tree: TREE,
     };
     let engine = std::env::var("ENGINE").unwrap_or("../engine".into());
     let text = vm_reference::today::text_ruled("today", sizes, SPACE, &patch, &engine, stay, rules);
@@ -785,34 +755,99 @@ pub fn new_slots(machine: &Machine) -> Vec<String> {
     )
 }
 
-fn look(g: &mut Gen) -> Look {
-    let measure = match g.below(8) {
-        0 | 1 => 0,
-        2 => 1 << 31,
-        3 => 1 << 32,
-        4 => 3 << 31,
-        5 => 1,
-        _ => g.below(4 << 32),
-    };
-    Look {
-        measure,
-        speed: g.below(3) as u8,
-        once: g.below(3) != 0,
-        words: if g.below(6) == 0 {
-            vec![None; FIELDS.len()] // a look that gives no word: a Keep ends it (tick.rs, `stop`)
+/// A word of a look: any value, or a whole byte.
+fn word(g: &mut Gen) -> Option<u16> {
+    (g.below(4) != 0).then(|| {
+        if g.coin() {
+            g.next() as u16
         } else {
-            (0..FIELDS.len())
-                .map(|_| {
-                    (g.below(4) != 0).then(|| {
-                        if g.coin() {
-                            g.next() as u16
-                        } else {
-                            u16::from(g.byte()) << 8
-                        }
-                    })
+            u16::from(g.byte()) << 8
+        }
+    })
+}
+
+/// Each third look is the look of part 2A: a step, or a sequence of one step. The others
+/// are generated trees (`tests/trees/mod.rs`): sequences, waves and steps with spreads,
+/// speeds and transitions, and children at random.
+fn look(g: &mut Gen) -> Look {
+    let plain = old::Use::default();
+    let speeds = [old::Speed::Half, old::Speed::Normal, old::Speed::Double];
+    let mut words = vec![None; TREE.words];
+    // A look that gives no word: a Keep ends it (tick.rs, `stop`).
+    let silent = g.below(6) == 0;
+    if g.below(3) == 0 {
+        let measure = match g.below(8) {
+            0 | 1 => 0,
+            2 => 1 << 31,
+            3 => 1 << 32,
+            4 => 3 << 31,
+            5 => 1,
+            _ => g.below(4 << 32),
+        };
+        let mut nodes = vec![old::Node::Step; TREE.nodes];
+        if measure > 0 {
+            nodes[0] = old::Node::Sequence {
+                first: 0,
+                count: 1,
+                measure,
+            };
+        }
+        let item = old::Item {
+            child: 1,
+            end: measure,
+            settings: plain,
+            transition: 0,
+        };
+        let usage = old::Use {
+            speed: speeds[g.below(3) as usize],
+            repeat: if g.below(3) != 0 {
+                old::Repeat::Once
+            } else {
+                old::Repeat::Loop
+            },
+            spread: old::Percent::LEAST,
+        };
+        for place in words.iter_mut().take(FIELDS.len()) {
+            *place = if silent { None } else { word(g) };
+        }
+        let bound = |first: usize| {
+            let mut bindings = vec![None; TREE.nodes];
+            (bindings[0], bindings[1]) = (Some((0, 1, first as u32)), Some((0, 1, first as u32)));
+            bindings
+        };
+        return Look {
+            nodes,
+            items: vec![item; TREE.items],
+            root: 0,
+            words,
+            bindings: [bound(TARGETS[0].1), bound(TARGETS[1].1)],
+            usage,
+        };
+    }
+    let (nodes, items) = trees::nodes(g, TREE.nodes, TREE.items);
+    let root = trees::root(g, &nodes);
+    for place in &mut words {
+        *place = if silent { None } else { word(g) };
+    }
+    // Each target has its own place in each node. Its words start at any place of the
+    // tree: two targets can read the same words, as the compiler of today lets them.
+    let bindings = TARGETS.map(|_| {
+        (0..TREE.nodes)
+            .map(|_| {
+                (g.below(16) != 0).then(|| {
+                    let (index, count) = trees::place(g);
+                    (index, count, g.below(TREE.words as u64 + 1) as u32)
                 })
-                .collect()
-        },
+            })
+            .collect()
+    });
+    Look {
+        nodes,
+        items,
+        root,
+        words,
+        bindings,
+        usage: trees::usage(g),
     }
 }
 
@@ -944,6 +979,7 @@ pub fn differs(seed: u64, count: usize) -> Option<String> {
     let mut g = Gen(seed);
     let configs = configs(&mut g);
     let (mut old, mut program) = (Old::new(&configs), program_of(&configs, false, 0));
+    let fades: Vec<bool> = configs.iter().map(|c| c.fades).collect();
     let mut new = Machine::start(program.clone(), 8);
     let mut rules = 0u64;
     for (number, (now, commands)) in wakes(&mut g, count).iter().enumerate() {
@@ -952,7 +988,7 @@ pub fn differs(seed: u64, count: usize) -> Option<String> {
                 .iter()
                 .filter(|(q, _, _)| *q == queue)
                 .map(|(_, stamp, command)| {
-                    let (port, value) = item(command);
+                    let (port, value) = item(command, &fades);
                     Entry::Item {
                         stamp: i128::from(*stamp),
                         port: port.into(),

@@ -58,15 +58,18 @@
     (and ok (match (at (get d obs) i) (none u true) (excused u true) (owed u false) (carried t (<= t frame))))))
 
 ; A look as a play has it: the tree, how its root is used, and its targets (2-curves.vm).
-; A word of a look or of a grab is an offer: it carries the number of its field (S6). So a
-; swap of the patch sends no word to another field: a field that is gone makes a gap.
+; A target names the field of each of its places, and a word of a grab is an offer: each
+; carries the number of its field (S6). So a swap of the patch sends no word to another
+; field: a field that is gone makes a gap.
 ; `fields` is tree-targets x tree-size: the words of a look are one row for each target,
 ; the rows one after the other. A grab has the same number of words.
 (type words (arr fields offer))
 (type look (rec (tree tree) (use use) (targets (arr tree-targets target))))
 (fn look-finished ((l look) (e moment)) bool (call tree-finished (get l tree) (get l use) e))
 (fn look-words ((l look) (e moment)) words
-  (let rows (build t tree-targets (call tree-row (get l tree) (at (get l targets) t) (get l use) e))
+  (let rows (build t tree-targets
+              (call row-offers (at (get l targets) t)
+                    (call tree-row (get l tree) (at (get l targets) t) (get l use) e)))
     (build i fields (at (at rows (div i tree-size)) (mod i tree-size)))))
 (fn words-any ((w words)) bool
   (for i fields (any bool false) (or any (match (at w i) (gap u false) (word v true)))))

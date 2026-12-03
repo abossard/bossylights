@@ -201,8 +201,9 @@
 
 ; The tree of a look (evaluate.rs `Program`, `Sampled`, `Sampler`; wave.rs `Ramp`). The text
 ; before this part gives its sizes: tree-nodes, tree-items, tree-words, tree-targets and
-; tree-size, the most fields of one target. A word of a tree is an offer: it carries the
-; number of its field. A place past the end of `words` is a gap, as today.
+; tree-size, the most fields of one target. A word of a tree is a value or nothing, and
+; many targets can read the same words, as today. The target names the field of each of
+; its places. A place past the end of `words` is nothing, as today.
 (const node-last (- tree-nodes 1))
 (const item-last (- tree-items 1))
 (const word-last (- tree-words 1))
@@ -223,33 +224,36 @@
 (type binding (rec (index (int 0 ordered-most)) (count (int 0 ordered-most))
                    (words (int 0 tree-words))))
 (type opt-binding (variant (none) (some binding)))
+(type opt-word (variant (none) (some word)))
 (type tree (rec (nodes (arr tree-nodes node)) (items (arr tree-items item))
-                (root (int 0 node-last)) (words (arr tree-words offer))))
-; One target: a binding or nothing for each node, the number of its fields, and which of
-; them fade (the others cut at entry: wheels, gobos).
+                (root (int 0 node-last)) (words (arr tree-words opt-word))))
+; One target: a binding or nothing for each node, the number of its fields, which of them
+; fade (the others cut at entry: wheels, gobos), and the field of each place. A field is
+; written as an offer: only an offer names a field (S6). Its value is not read, and a gap
+; is a place with no field.
 (type target (rec (bindings (arr tree-nodes opt-binding)) (size (int 0 tree-size))
-                  (fades (arr tree-size bool))))
-(type row (arr tree-size offer))
+                  (fades (arr tree-size bool)) (fields (arr tree-size offer))))
+(type row (arr tree-size opt-word))
 (type child (rec (node (int 0 node-last)) (time local) (use use)))
 (type opt-child (variant (none) (some child)))
 
-(fn no-row () row (build i tree-size (tag offer gap)))
+(fn no-row () row (build i tree-size (tag opt-word none)))
 ; The words of a step: one for each field of the target, from the start of its binding.
 (fn step-row ((l tree) (t target) (b binding)) row
   (build i tree-size
     (if (< i (get t size))
-      (in j (+ (get b words) i) 0 word-last (at (get l words) j) (tag offer gap))
-      (tag offer gap))))
+      (in j (+ (get b words) i) 0 word-last (at (get l words) j) (tag opt-word none))
+      (tag opt-word none))))
 ; The word of field `i` in swatch `s` of a wave. A swatch that is not whole inside `words`
-; is all gaps (wave.rs `set`).
-(fn swatch ((l tree) (t target) (b binding) (s (int 0 254)) (i (int 0 size-last))) offer
+; has no word (wave.rs `set`).
+(fn swatch ((l tree) (t target) (b binding) (s (int 0 254)) (i (int 0 size-last))) opt-word
   (let first (+ (get b words) (* s (get t size)))
     (if (<= (+ first (get t size)) tree-words)
-      (in j (+ first i) 0 word-last (at (get l words) j) (tag offer gap))
-      (tag offer gap))))
+      (in j (+ first i) 0 word-last (at (get l words) j) (tag opt-word none))
+      (tag opt-word none))))
 ; A wave at the phase `p` of a pass of `span` counts (wave.rs `Ramp::sample`): the whole
 ; spans select two swatches, and the rest is the weight between them. A field that does
-; not fade shows the first of the two. The value takes the field of the first one.
+; not fade shows the first of the two.
 (fn wave-row ((l tree) (t target) (b binding) (p local) (span (int 1 wave-most)) (n (int 1 255))) row
   (let fraction (* (get p part) n)
   (let count (+ (* (clamp 0 wave-most (get p count)) n)
@@ -262,27 +266,27 @@
         (let a (call swatch l t b index i)
         (let z (call swatch l t b next i)
           (match a
-            (gap u z)
-            (word x (match z
-              (gap u a)
-              (word y (if (at (get t fades) i)
-                        (tag offer word (with x value
-                          (call interpolate (get x value) (get y value) (mod count span) part
-                                (get p divisor) (get p left) span)))
+            (none u z)
+            (some x (match z
+              (none u a)
+              (some y (if (at (get t fades) i)
+                        (tag opt-word some
+                          (call interpolate x y (mod count span) part
+                                (get p divisor) (get p left) span))
                         a)))))))
-        (tag offer gap)))))))))
+        (tag opt-word none)))))))))
 ; Only the incoming row can claim a field. A field that fades and has a word on both
 ; sides goes from the one value to the other; the others cut at entry (evaluate.rs `blend`).
 (fn blend ((from row) (to row) (t target) (f fade)) row
   (build i tree-size
     (match (at to i)
-      (gap u (at to i))
-      (word b (if (at (get t fades) i)
+      (none u (at to i))
+      (some b (if (at (get t fades) i)
                 (match (at from i)
-                  (gap u (at to i))
-                  (word a (tag offer word (with b value
-                    (call interpolate (get a value) (get b value) (get f count) (get f part)
-                          (get f divisor) (get f left) (get f span))))))
+                  (none u (at to i))
+                  (some a (tag opt-word some
+                    (call interpolate a b (get f count) (get f part)
+                          (get f divisor) (get f left) (get f span)))))
                 (at to i))))))
 
 ; The phase in one use of a node of `measure` Q32 beats, and whether it has an item before
@@ -428,6 +432,14 @@
 ; The row of one target of a tree at the time `e` since its start (evaluate.rs `sample`).
 (fn tree-row ((l tree) (t target) (u use) (e local)) row
   (call visit-8 l t (rec (node (get l root)) (time e) (use u))))
+; The row as offers: each word goes to the field of its place. No field, no offer.
+(fn row-offers ((t target) (r row)) (arr tree-size offer)
+  (build i tree-size
+    (match (at r i)
+      (none u (tag offer gap))
+      (some v (match (at (get t fields) i)
+        (gap u (tag offer gap))
+        (word x (tag offer word (with x value v))))))))
 ; A tree that plays once ends when its time at its speed, with no spread, is not before
 ; the measure of its root (evaluate.rs `finished`). A step never ends.
 (fn tree-finished ((l tree) (u use) (e local)) bool
