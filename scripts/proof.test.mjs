@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   appTests,
+  copies,
   countProblems,
   data,
+  firstLines,
   levelOf,
   listedTests,
+  onPage,
   page,
   pictureProblems,
   pictures,
@@ -203,7 +206,9 @@ const RUN = { of: "`main`", sha: "60f02244aaaabbbbccccddddeeeeffff00001111", res
 const RULE = { rule: "One engine.", checks: ["scripts/check-layers.mjs"], seenRed: "a new edge", open: "" };
 const SPEC = "e2e/live-press.spec.ts";
 const app = (name, rowsOf) => ({ file: SPEC, name, level: "app", rows: rowsOf });
-const seen = (name, status, files = []) => ({ file: SPEC, name, status, pictures: files });
+const seen = (name, status, files = [], more = {}) => ({ file: SPEC, name, status, pictures: files, evidence: [], why: "", ...more });
+// A test of a page that part 2c wrote: it has no text and no reason.
+const older = (name, status, files = []) => ({ file: SPEC, name, status, pictures: files });
 // The pictures of a run that passed: one page, two pages, a test of the app window.
 const SEEN = [seen("tap", "passed", ["tap/test-finished-1.png"]), seen("hold", "passed", ["hold/test-finished-1.png", "hold/test-finished-2.png"]), seen("window", "passed")];
 const SAVED = { of: RUN.of, sha: RUN.sha, url: RUN.url, artifact: "proof-screenshots", tests: SEEN };
@@ -215,7 +220,7 @@ const dataCases = [
     [],
     [],
     null,
-    { rows: [{ id: "f-panic", text: "Blackout", engine: ["on_the_wire"], app: ["tap", "hold"], pictures: [], catalog: 3, light: "never" }, { id: "f-ddp", text: "DDP pixel output", engine: [], app: [], pictures: [], catalog: 0, light: "never" }], rules: [], pictures: null },
+    { rows: [{ id: "f-panic", text: "Blackout", engine: ["on_the_wire"], app: ["tap", "hold"], pictures: [], evidence: [], catalog: 3, light: "never" }, { id: "f-ddp", text: "DDP pixel output", engine: [], app: [], pictures: [], evidence: [], catalog: 0, light: "never" }], rules: [], pictures: null },
   ],
   [
     "the rules, in the order of AGENTS.md",
@@ -224,7 +229,7 @@ const dataCases = [
     [RULE, { rule: "No GPL code.", checks: [], seenRed: "", open: "copied code" }],
     null,
     {
-      rows: [{ id: "f-panic", text: "Blackout", engine: [], app: [], pictures: [], catalog: 0, light: "never" }, { id: "f-ddp", text: "DDP pixel output", engine: [], app: [], pictures: [], catalog: 0, light: "never" }],
+      rows: [{ id: "f-panic", text: "Blackout", engine: [], app: [], pictures: [], evidence: [], catalog: 0, light: "never" }, { id: "f-ddp", text: "DDP pixel output", engine: [], app: [], pictures: [], evidence: [], catalog: 0, light: "never" }],
       rules: [{ rule: "No GPL code.", checks: [], seenRed: "", open: "copied code" }, RULE],
       pictures: null,
     },
@@ -237,11 +242,41 @@ const dataCases = [
     SAVED,
     {
       rows: [
-        { id: "f-panic", text: "Blackout", engine: [], app: ["tap", "hold"], pictures: ["tap/test-finished-1.png", "hold/test-finished-1.png", "hold/test-finished-2.png"], catalog: 0, light: "never" },
-        { id: "f-ddp", text: "DDP pixel output", engine: [], app: ["hold", "window", "tap"], pictures: ["hold/test-finished-1.png", "hold/test-finished-2.png"], catalog: 0, light: "never" },
+        { id: "f-panic", text: "Blackout", engine: [], app: ["tap", "hold"], pictures: ["tap/test-finished-1.png", "hold/test-finished-1.png", "hold/test-finished-2.png"], evidence: [], catalog: 0, light: "never" },
+        { id: "f-ddp", text: "DDP pixel output", engine: [], app: ["hold", "window", "tap"], pictures: ["hold/test-finished-1.png", "hold/test-finished-2.png"], evidence: [], catalog: 0, light: "never" },
       ],
       rules: [],
       pictures: SAVED,
+    },
+  ],
+  [
+    "texts: each row has the texts of the app tests that name it",
+    [app("tap", ["f-panic"]), app("hold", ["f-panic", "f-ddp"])],
+    [],
+    [],
+    { ...SAVED, tests: [seen("tap", "passed", [], { evidence: ["evidence/tap.txt", "evidence/tap-2.txt"] }), seen("hold", "passed", ["hold/test-finished-1.png"], { evidence: ["evidence/hold.txt"] })] },
+    {
+      rows: [
+        { id: "f-panic", text: "Blackout", engine: [], app: ["tap", "hold"], pictures: ["hold/test-finished-1.png"], evidence: ["evidence/tap.txt", "evidence/tap-2.txt", "evidence/hold.txt"], catalog: 0, light: "never" },
+        { id: "f-ddp", text: "DDP pixel output", engine: [], app: ["hold"], pictures: ["hold/test-finished-1.png"], evidence: ["evidence/hold.txt"], catalog: 0, light: "never" },
+      ],
+      rules: [],
+      pictures: { ...SAVED, tests: [seen("tap", "passed", [], { evidence: ["evidence/tap.txt", "evidence/tap-2.txt"] }), seen("hold", "passed", ["hold/test-finished-1.png"], { evidence: ["evidence/hold.txt"] })] },
+    },
+  ],
+  [
+    "the tests of an older page have no texts: no row has one",
+    [app("tap", ["f-panic"])],
+    [],
+    [],
+    { ...SAVED, tests: [older("tap", "passed", ["tap/test-finished-1.png"])] },
+    {
+      rows: [
+        { id: "f-panic", text: "Blackout", engine: [], app: ["tap"], pictures: ["tap/test-finished-1.png"], evidence: [], catalog: 0, light: "never" },
+        { id: "f-ddp", text: "DDP pixel output", engine: [], app: [], pictures: [], evidence: [], catalog: 0, light: "never" },
+      ],
+      rules: [],
+      pictures: { ...SAVED, tests: [older("tap", "passed", ["tap/test-finished-1.png"])] },
     },
   ],
 ];
@@ -288,7 +323,9 @@ test("page: the two tables are below the head, as npm run proof prints them, the
 const OUT = "/home/runner/work/bossylights/bossylights/test-results";
 const shot = (path) => ({ name: "screenshot", contentType: "image/png", path });
 const ended = (status, ...attachments) => ({ status, attachments });
-const ran = (title, ...ends) => ({ title, file: "live-press.spec.ts", tests: [{ results: ends }] });
+const text = (path) => ({ name: "evidence", contentType: "text/plain", path });
+const ran = (title, ...ends) => ({ title, file: "live-press.spec.ts", tests: [{ annotations: [], results: ends }] });
+const noted = (title, annotations, ...ends) => ({ title, file: "live-press.spec.ts", tests: [{ annotations, results: ends }] });
 // [case, the JSON of the results file, tests]
 const resultCases = [
   ["a test that passed, with one picture", { suites: [{ specs: [ran("tap", ended("passed", shot(`${OUT}/live-press-tap/test-finished-1.png`)))] }] }, [seen("tap", "passed", ["live-press-tap/test-finished-1.png"])]],
@@ -319,6 +356,32 @@ const resultCases = [
   ["a test that did not start has no result", { suites: [{ specs: [ran("tap")] }] }, []],
   ["the shell config: a folder below the output folder", { suites: [{ specs: [ran("save", ended("passed", shot(`${OUT}/shell/shell-save/test-finished-1.png`)))] }] }, [seen("save", "passed", ["shell/shell-save/test-finished-1.png"])]],
   ["a run that ended before its tests", { errors: [{ message: "Timed out waiting 60000ms from config.webServer." }], suites: [] }, []],
+  [
+    "a test that says why it has no picture",
+    { suites: [{ specs: [noted("close", [{ type: "no-picture", description: "the test closes the window" }], ended("passed"))] }] },
+    [seen("close", "passed", [], { why: "the test closes the window" })],
+  ],
+  ["another annotation is no reason", { suites: [{ specs: [noted("tap", [{ type: "skip", description: "not on this desk" }], ended("skipped"))] }] }, [seen("tap", "skipped")]],
+  [
+    "a text below the folder",
+    { suites: [{ specs: [ran("trace", ended("passed", text(`${OUT}/trace-trace/attachments/evidence-0a1b.log`)))] }] },
+    [seen("trace", "passed", [], { evidence: ["trace-trace/attachments/evidence-0a1b.log"] })],
+  ],
+  [
+    "a text outside the folder and a text with no path are no texts",
+    { suites: [{ specs: [ran("trace", ended("passed", text("/tmp/trace-1/traces/trace.log"), { name: "evidence", contentType: "text/plain", body: "aGk=" }))] }] },
+    [seen("trace", "passed")],
+  ],
+  [
+    "a picture and a text",
+    { suites: [{ specs: [ran("tap", ended("passed", shot(`${OUT}/live-press-tap/test-finished-1.png`), text(`${OUT}/live-press-tap/attachments/evidence-0a1b.log`)))] }] },
+    [seen("tap", "passed", ["live-press-tap/test-finished-1.png"], { evidence: ["live-press-tap/attachments/evidence-0a1b.log"] })],
+  ],
+  [
+    "a picture of the app window, saved by an attach",
+    { suites: [{ specs: [ran("window", ended("passed", shot(`${OUT}/shell/shell-window/attachments/screenshot-9f8e.png`)))] }] },
+    [seen("window", "passed", ["shell/shell-window/attachments/screenshot-9f8e.png"])],
+  ],
 ];
 for (const [name, json, found] of resultCases) {
   test(`results: ${name}`, () => assert.deepEqual(results(json, "e2e", OUT), found));
@@ -382,9 +445,10 @@ for (const [name, text, found] of beforeCases) {
 }
 
 const LISTED = [app("tap", ["f-panic"]), app("hold", ["f-panic", "f-ddp"]), app("window", ["f-ddp"])];
+const SHOWS = "A picture shows the page in Chromium at the end of the test, or the app window on the Linux runner before the test stops the app.";
 const HEAD = [
   "",
-  "2 of 3 app tests have a picture of the page at the end of the test. A picture shows the page in Chromium. No picture shows the app window: Playwright cannot see it.",
+  `2 of 3 app tests have a picture, 0 have a text. ${SHOWS}`,
   "",
   "| App test | Rows | Picture |",
   "|---|---|---|",
@@ -404,7 +468,7 @@ const pictureTableCases = [
     [
       "Pictures of `main` at `60f02244`. The files are in the artifact `proof-screenshots` of [the run that made them](https://github.com/o/r/actions/runs/7).",
       "",
-      "2 of 2 app tests have a picture of the page at the end of the test. A picture shows the page in Chromium. No picture shows the app window: Playwright cannot see it.",
+      `2 of 2 app tests have a picture, 0 have a text. ${SHOWS}`,
       "",
       "| App test | Rows | Picture |",
       "|---|---|---|",
@@ -426,7 +490,7 @@ const pictureTableCases = [
     [
       "Pictures of `main` at `60f02244`. The files are in the artifact `proof-screenshots` of [the run that made them](https://github.com/o/r/actions/runs/7).",
       "",
-      "2 of 5 app tests have a picture of the page at the end of the test. A picture shows the page in Chromium. No picture shows the app window: Playwright cannot see it.",
+      `2 of 5 app tests have a picture, 0 have a text. ${SHOWS}`,
       "",
       "| App test | Rows | Picture |",
       "|---|---|---|",
@@ -437,9 +501,157 @@ const pictureTableCases = [
       `| ${SPEC}: window | f-ddp | none: the run gave no picture |`,
     ],
   ],
+  [
+    "the tests of an older page have no text and no reason",
+    { ...SAVED, tests: [older("tap", "passed", ["tap/test-finished-1.png"]), older("window", "passed")] },
+    LISTED,
+    [
+      "Pictures of `main` at `60f02244`. The files are in the artifact `proof-screenshots` of [the run that made them](https://github.com/o/r/actions/runs/7).",
+      "",
+      `1 of 2 app tests have a picture, 0 have a text. ${SHOWS}`,
+      "",
+      "| App test | Rows | Picture |",
+      "|---|---|---|",
+      LINES[0],
+      LINES[2],
+    ],
+  ],
 ];
 for (const [name, saved, tests, lines] of pictureTableCases) {
-  test(`pictures table: ${name}`, () => assert.deepEqual(picturesTable(saved, tests).split("\n"), lines));
+  test(`pictures table: ${name}`, () => assert.deepEqual(picturesTable(saved, tests, {}).split("\n"), lines));
+}
+
+const TRACE = "evidence/e2e-live-press.spec.ts-trace.txt";
+const TOP = ["Pictures of `main` at `60f02244`. The files are in the artifact `proof-screenshots` of [the run that made them](https://github.com/o/r/actions/runs/7).", ""];
+const TABLE = ["", "| App test | Rows | Picture |", "|---|---|---|"];
+// [case, the tests of the pictures, the texts that the folder holds, the lines below the first line]
+const textCases = [
+  [
+    "a reason, and a reason with a bar",
+    [seen("tap", "passed", ["tap/test-finished-1.png"]), seen("close", "passed", [], { why: "the test closes the window" }), seen("hidden", "passed", [], { why: "hidden | not shown" })],
+    {},
+    [`1 of 3 app tests have a picture, 0 have a text. ${SHOWS}`, ...TABLE, LINES[0], `| ${SPEC}: close |  | none: the test closes the window |`, `| ${SPEC}: hidden |  | none: hidden \\| not shown |`],
+  ],
+  [
+    "a reason does not hide that a test was skipped or has no result",
+    [seen("close", "skipped", [], { why: "the test closes the window" }), seen("hidden", null, [], { why: "the window is hidden" })],
+    {},
+    [`0 of 2 app tests have a picture, 0 have a text. ${SHOWS}`, ...TABLE, `| ${SPEC}: close |  | none: skipped |`, `| ${SPEC}: hidden |  | none: no result in this run |`],
+  ],
+  [
+    "a text that the folder holds: the link in the cell, and its first lines below the table",
+    [seen("trace", "passed", [], { evidence: [TRACE] })],
+    { [TRACE]: "one\ntwo\n" },
+    [`0 of 1 app tests have a picture, 1 has a text. ${SHOWS}`, ...TABLE, `| ${SPEC}: trace |  | text: [${TRACE}](${TRACE}) |`, "", `### Text of ${SPEC}: trace`, "", `The first lines of [${TRACE}](${TRACE}):`, "", "```text", "one", "two", "```"],
+  ],
+  [
+    "a text that the folder does not hold: the link only",
+    [seen("trace", "passed", [], { evidence: [TRACE] })],
+    {},
+    [`0 of 1 app tests have a picture, 1 has a text. ${SHOWS}`, ...TABLE, `| ${SPEC}: trace |  | text: [${TRACE}](${TRACE}) |`],
+  ],
+  [
+    "pictures and two texts: each in the cell, and a block for each text",
+    [seen("tap", "passed", ["tap/test-finished-1.png"], { evidence: ["evidence/a.txt", "evidence/a-2.txt"] }), seen("trace", "passed", [], { evidence: [TRACE] })],
+    { "evidence/a.txt": "first", "evidence/a-2.txt": "second", [TRACE]: "third" },
+    [
+      `1 of 2 app tests have a picture, 2 have a text. ${SHOWS}`,
+      ...TABLE,
+      `| ${SPEC}: tap |  | \`tap/test-finished-1.png\`<br/>text: [evidence/a.txt](evidence/a.txt)<br/>text: [evidence/a-2.txt](evidence/a-2.txt) |`,
+      `| ${SPEC}: trace |  | text: [${TRACE}](${TRACE}) |`,
+      "",
+      `### Text of ${SPEC}: tap`,
+      "",
+      "The first lines of [evidence/a.txt](evidence/a.txt):",
+      "",
+      "```text",
+      "first",
+      "```",
+      "",
+      `### Text of ${SPEC}: tap`,
+      "",
+      "The first lines of [evidence/a-2.txt](evidence/a-2.txt):",
+      "",
+      "```text",
+      "second",
+      "```",
+      "",
+      `### Text of ${SPEC}: trace`,
+      "",
+      `The first lines of [${TRACE}](${TRACE}):`,
+      "",
+      "```text",
+      "third",
+      "```",
+    ],
+  ],
+];
+for (const [name, tests, texts, lines] of textCases) {
+  test(`pictures table: ${name}`, () => assert.deepEqual(picturesTable({ ...SAVED, tests }, [], texts).split("\n"), [...TOP, ...lines]));
+}
+test("pictures table: a long text shows its first 15 lines", () => {
+  const long = Array.from({ length: 40 }, (_, at) => `line ${at + 1}`).join("\n");
+  const lines = picturesTable({ ...SAVED, tests: [seen("trace", "passed", [], { evidence: [TRACE] })] }, [], { [TRACE]: long }).split("\n");
+  assert.deepEqual(lines.slice(-5), ["line 14", "line 15", "```", "", "25 more lines are in the file."]);
+});
+
+const lined = (count) => Array.from({ length: count }, (_, at) => `line ${at + 1}`);
+// [case, the text, the count, the lines]
+const firstLineCases = [
+  ["fewer lines than the count", "one\ntwo", 3, ["```text", "one", "two", "```"]],
+  ["exactly the count", "one\ntwo\nthree", 3, ["```text", "one", "two", "three", "```"]],
+  ["one line more", lined(4).join("\n"), 3, ["```text", "line 1", "line 2", "line 3", "```", "", "1 more line is in the file."]],
+  ["many lines more", lined(30).join("\n"), 3, ["```text", "line 1", "line 2", "line 3", "```", "", "27 more lines are in the file."]],
+  ["a line end at the end is no line", "one\ntwo\nthree\n", 3, ["```text", "one", "two", "three", "```"]],
+  ["an empty line inside the text is a line", "one\n\nthree\nfour", 3, ["```text", "one", "", "three", "```", "", "1 more line is in the file."]],
+  ["a code fence in the text: the fence of the block is longer", "see\n```js\ncode\n```", 4, ["````text", "see", "```js", "code", "```", "````"]],
+  ["a longer run of backticks in a line", "a ````` b", 3, ["``````text", "a ````` b", "``````"]],
+  ["a fence below the first lines does not count", "one\n`````", 1, ["```text", "one", "```", "", "1 more line is in the file."]],
+  ["an empty text", "", 3, ["```text", "```"]],
+];
+for (const [name, source, count, lines] of firstLineCases) {
+  test(`first lines: ${name}`, () => assert.deepEqual(firstLines(source, count).split("\n"), lines));
+}
+
+const TRACE_SPEC = "e2e/trace.spec.ts";
+const traced = (name, evidence, file = TRACE_SPEC) => ({ ...seen(name, "passed", [], { evidence }), file });
+// [case, the app tests, the place of each text]
+const onPageCases = [
+  ["a test with no text", [seen("tap", "passed", ["tap/test-finished-1.png"])], [[]]],
+  ["one text: the file and the name of the test", [traced("The trace writes a pad press, Blackout: in this order", ["trace-a/attachments/evidence-0a.log"])], [["evidence/e2e-trace.spec.ts-the-trace-writes-a-pad-press-blackout-in-this-order.txt"]]],
+  ["two texts of one test", [traced("trace", ["a/evidence-0a.log", "a/evidence-0b.log"])], [["evidence/e2e-trace.spec.ts-trace.txt", "evidence/e2e-trace.spec.ts-trace-2.txt"]]],
+  ["one name in two files", [traced("trace", ["a/evidence-0a.log"]), traced("trace", ["b/evidence-0b.log"], "e2e/shell.spec.ts")], [["evidence/e2e-trace.spec.ts-trace.txt"], ["evidence/e2e-shell.spec.ts-trace.txt"]]],
+  [
+    "names that give one place",
+    [traced("a: b", ["a/evidence-0a.log"]), traced("a b", ["b/evidence-0b.log"]), traced("A (b)", ["c/evidence-0c.log"])],
+    [["evidence/e2e-trace.spec.ts-a-b.txt"], ["evidence/e2e-trace.spec.ts-a-b-2.txt"], ["evidence/e2e-trace.spec.ts-a-b-3.txt"]],
+  ],
+  [
+    "a second text and a test with that name: each place is free",
+    [traced("a", ["a/evidence-0a.log", "a/evidence-0b.log"]), traced("a 2", ["b/evidence-0c.log"])],
+    [["evidence/e2e-trace.spec.ts-a.txt", "evidence/e2e-trace.spec.ts-a-2.txt"], ["evidence/e2e-trace.spec.ts-a-2-2.txt"]],
+  ],
+];
+for (const [name, tests, places] of onPageCases) {
+  test(`on page: ${name}`, () => assert.deepEqual(onPage(tests), tests.map((line, at) => ({ ...line, evidence: places[at] }))));
+}
+
+// [case, the app tests, the copies]
+const copyCases = [
+  ["no test has a text", [seen("tap", "passed", ["tap/test-finished-1.png"])], []],
+  ["one text", [traced("trace", ["trace-a/attachments/evidence-0a.log"])], [{ from: "test-results/trace-a/attachments/evidence-0a.log", to: "evidence/e2e-trace.spec.ts-trace.txt" }]],
+  [
+    "two tests, one with two texts: in the order of the tests",
+    [traced("a", ["a/evidence-0a.log", "a/evidence-0b.log"]), seen("tap", "passed"), traced("b", ["b/evidence-0c.log"])],
+    [
+      { from: "test-results/a/evidence-0a.log", to: "evidence/e2e-trace.spec.ts-a.txt" },
+      { from: "test-results/a/evidence-0b.log", to: "evidence/e2e-trace.spec.ts-a-2.txt" },
+      { from: "test-results/b/evidence-0c.log", to: "evidence/e2e-trace.spec.ts-b.txt" },
+    ],
+  ],
+];
+for (const [name, tests, found] of copyCases) {
+  test(`copies: ${name}`, () => assert.deepEqual(copies(tests, onPage(tests)), found));
 }
 
 const MISSING = [seen("tap", "passed"), seen("hold", null)];
