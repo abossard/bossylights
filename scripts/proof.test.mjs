@@ -204,6 +204,10 @@ const seenBeforeCases = [
   ["no file", null, null],
   ["no JSON", "{", NOT_READABLE],
   ["no list of tests", '{ "sha": "abc", "url": "" }', NOT_READABLE],
+  ["no link", '{ "sha": "abc", "tests": [] }', NOT_READABLE],
+  ["a test with no list of plants", '{ "sha": "abc", "url": "", "tests": [{ "file": "a.rs", "name": "one", "hash": "h1" }] }', NOT_READABLE],
+  ["a test with no hash", '{ "sha": "abc", "url": "", "tests": [{ "file": "a.rs", "name": "one", "plants": [] }] }', NOT_READABLE],
+  ["a test that is null", '{ "sha": "abc", "url": "", "tests": [null] }', NOT_READABLE],
   ["no commit", '{ "url": "", "tests": [] }', NOT_READABLE],
   ["the word null", "null", NOT_READABLE],
 ];
@@ -260,6 +264,7 @@ const provenCountCases = [
   ["one row with a proven test", [h("one", "h1"), h("two", "h2", ["f-ddp"])], "1 row has a proven test."],
   ["a proven test that names two rows", [h("one", "h1", ["f-panic", "f-ddp"])], "2 rows have a proven test."],
   ["a proven app test", [h("one", "h1", ["f-ddp"], "app")], "1 row has a proven test."],
+  ["two proven tests in one row", [h("one", "h1"), { ...h("four", "h4"), file: "b.rs" }], "1 row has a proven test."],
   ["no proven test", [h("two", "h2"), h("three", "h3")], "0 rows have a proven test."],
 ];
 for (const [name, tests, end] of provenCountCases) {
@@ -427,11 +432,12 @@ test("page: the two tables are below the head, as npm run proof prints them, the
 });
 
 const MEANS =
-  "A proven test passed on the clean tree and failed when an adapter sent wrong bytes: the test reads output bytes. That does not show that each claim of its row is compared in bytes.";
+  "A proven test passed first, and then failed when an adapter sent wrong bytes on purpose. So the test reads the bytes on the wire. It does not show that each claim of its row is checked in bytes.";
 // [case, what the plant run saw, tests, line]
 const plantsLineCases = [
-  ["a plant run", PLANT_RUN, [h("one", "h1"), h("two", "h2"), h("three", "h3")], `Byte plants: [the plant run](https://github.com/o/r/actions/runs/9) at \`abcdef01\` turned 1 test of this page red. ${MEANS}`],
-  ["a plant run on a desk: no link", { ...PLANT_RUN, url: "" }, [h("one", "h1"), { ...h("four", "h4"), file: "b.rs" }], `Byte plants: the plant run at \`abcdef01\` turned 2 tests of this page red. ${MEANS}`],
+  ["a plant run", PLANT_RUN, [h("one", "h1"), h("two", "h2"), h("three", "h3")], `1 test of this page is proven, by [the plant run](https://github.com/o/r/actions/runs/9) at \`abcdef01\`. ${MEANS}`],
+  ["a plant run on a desk: no link", { ...PLANT_RUN, url: "" }, [h("one", "h1"), { ...h("four", "h4"), file: "b.rs" }], `2 tests of this page are proven, by the plant run at \`abcdef01\`. ${MEANS}`],
+  ["a link that is no https address gets no link", { ...PLANT_RUN, url: "javascript:alert(1)" }, [h("one", "h1")], `1 test of this page is proven, by the plant run at \`abcdef01\`. ${MEANS}`],
   ["no plant run", null, [h("one", "h1")], "No plant run yet: no test is proven."],
   ["a file that is not readable", NOT_READABLE, [h("one", "h1")], "`seen-red.json` of the branch is not readable: no test is proven."],
 ];

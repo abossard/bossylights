@@ -112,7 +112,7 @@ const rowCases = [
 const GREEN = '<span class="lamp p-done"></span>';
 const PLANTS = { sha: "abcdef0123456789abcdef0123456789abcdef01", url: "https://github.com/o/r/actions/runs/9" };
 const MEANS =
-  "A proven test passed on the clean tree and failed when an adapter sent wrong bytes: the test reads output bytes. That does not show that each claim of its row is compared in bytes.";
+  "A proven test passed first, and then failed when an adapter sent wrong bytes on purpose. So the test reads the bytes on the wire. It does not show that each claim of its row is checked in bytes.";
 const cell = (text) => `<td class="level">${text}</td>`;
 // [case, the tests of the engine, proven, not red, the cell of the engine]
 const levelCases = [
@@ -139,14 +139,20 @@ test("tab, a level after a plant run: the app has its own states", () => {
 
 // [case, the plants of the page, the line below the numbers]
 const plantRunCases = [
-  ["a plant run", { plants: PLANTS }, `<p>Byte plants: <a href="https://github.com/o/r/actions/runs/9" target="_blank" rel="noopener">the plant run</a> at <code>abcdef01</code>. ${MEANS}</p>`],
-  ["a plant run on a desk: no link", { plants: { ...PLANTS, url: "" } }, `<p>Byte plants: the plant run at <code>abcdef01</code>. ${MEANS}</p>`],
+  ["a plant run", { plants: PLANTS }, `<p>The proof is from <a href="https://github.com/o/r/actions/runs/9" target="_blank" rel="noopener">the plant run</a> at <code>abcdef01</code>. ${MEANS}</p>`],
+  ["a plant run on a desk: no link", { plants: { ...PLANTS, url: "" } }, `<p>The proof is from the plant run at <code>abcdef01</code>. ${MEANS}</p>`],
   ["no plant run", { plants: null }, "<p>No plant run yet: no test is proven.</p>"],
   ["a page of before the plant run: no key", {}, "<p>No plant run yet: no test is proven.</p>"],
 ];
 for (const [name, more, line] of plantRunCases) {
   test(`tab, the plant run: ${name}`, () => assert.equal(body(proof(more))[2], line));
 }
+test("tab: the number of rows with a proven test counts a row with two proven tests one time", () => {
+  const two = row("f-ddp", "DDP output", { engine: ["one", "two"], app: ["a pad"], proven: { engine: ["one", "two"], app: ["a pad"] } });
+  const html = tab(proof({ rows: [two, row("f-panic", "Blackout", { engine: ["three"] })], plants: PLANTS }), {}, COMMIT);
+  assert.ok(html.includes('<div class="num"><dt>With a proven test</dt><dd>1</dd></div>'));
+});
+
 test("tab: the legend names the three lamps", () => {
   assert.equal(
     body(proof())[4],

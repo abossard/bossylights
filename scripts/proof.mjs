@@ -195,13 +195,14 @@ export function countProblems(source, scanned, listed) {
   return [[`${source}: ${scan}`, ...parts.map(([what, names]) => `${what}: ${names.join(", ")}.`)].join(" ")];
 }
 
-// What the last plant run saw (`plants.mjs`): { sha, url, plants, tests }, null when the page has no such file, or
-// { problem } for a file that is not readable. text: the content of `seen-red.json` on the page, or null.
+// What the last plant run saw: { sha, url, plants, tests }. `plants-run.mjs` writes it. null: the page has no such
+// file. { problem }: the file is not readable. text: the content of `seen-red.json` on the page, or null.
 export function seenBefore(text) {
   if (text === null) return null;
+  const whole = (test) => [test?.file, test?.name, test?.hash].every((value) => typeof value === "string") && Array.isArray(test.plants);
   try {
     const seen = JSON.parse(text);
-    if (typeof seen?.sha === "string" && typeof seen.url === "string" && Array.isArray(seen.tests)) return seen;
+    if (typeof seen?.sha === "string" && typeof seen.url === "string" && Array.isArray(seen.tests) && seen.tests.every(whole)) return seen;
   } catch {
     // The same answer as for a file of another shape.
   }
@@ -347,15 +348,15 @@ function ran({ of, sha, result, url }) {
 
 // What "proven" shows, and what it does not show.
 export const PROVEN_MEANS =
-  "A proven test passed on the clean tree and failed when an adapter sent wrong bytes: the test reads output bytes. That does not show that each claim of its row is compared in bytes.";
+  "A proven test passed first, and then failed when an adapter sent wrong bytes on purpose. So the test reads the bytes on the wire. It does not show that each claim of its row is checked in bytes.";
 
 // The line of the page about the plant run. seen: the result of `seenBefore`. tests: the tests of the list.
 export function plantsLine(seen, tests) {
   if (!seen) return "No plant run yet: no test is proven.";
   if (seen.problem) return seen.problem;
-  const red = provenIn(tests, seen).length;
-  const where = seen.url ? `[the plant run](${seen.url})` : "the plant run";
-  return `Byte plants: ${where} at \`${seen.sha.slice(0, 8)}\` turned ${red} ${red === 1 ? "test" : "tests"} of this page red. ${PROVEN_MEANS}`;
+  const proven = provenIn(tests, seen).length;
+  const where = seen.url.startsWith("https://") ? `[the plant run](${seen.url})` : "the plant run";
+  return `${proven} ${proven === 1 ? "test of this page is" : "tests of this page are"} proven, by ${where} at \`${seen.sha.slice(0, 8)}\`. ${PROVEN_MEANS}`;
 }
 
 // The page for the owner, as Markdown: what the run says, the line of `plantsLine`, the two tables, then the text
