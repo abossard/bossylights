@@ -10,6 +10,7 @@ use crate::kernel::{
 use crate::mix::{self, Rank, Source, Tag};
 use crate::program::{MOST, Program, numbers};
 use crate::sexp::{Res, Sexp};
+use crate::today::{Claim, DeskPlace, PressGrowth, choose_slot, only_grows, slots};
 use std::collections::{BTreeMap, VecDeque};
 
 /// A cell by the name of its block and its own name.
@@ -230,6 +231,22 @@ struct Held {
     /// The queue, and each message as it came with the release that it states.
     queue: u32,
     said: Vec<Message>,
+    claims: Vec<Claim>,
+}
+
+#[derive(Clone)]
+struct PublishedPresses {
+    queue: u32,
+    stamp: i128,
+    places: usize,
+    entry: Entry,
+    claims: Vec<Claim>,
+}
+
+#[derive(Clone)]
+struct PublishedGrowth {
+    stamp: i128,
+    request: PressGrowth,
 }
 
 /// One message of a bundle as it came: its name and its value. `holds`: the release that
@@ -309,6 +326,8 @@ pub struct Machine {
     /// The program queue (K5): the swaps that were published and that no wake took yet,
     /// each with its stamp. It has 2 places (round 3, B21).
     waiting: Vec<(i128, Swap)>,
+    presses: Vec<PublishedPresses>,
+    growth: Option<PublishedGrowth>,
     // Reports from the adapters that no cutoff took yet (outside the real-time core).
     pending_reports: VecDeque<Entry>,
     /// The count of the last wake: 1 and its count for each record of the trace, and the
@@ -329,6 +348,35 @@ pub struct Machine {
 /// A command queue: the queue of one input. Its entries take the 256 places of commands.
 fn commands(queue: u32) -> bool {
     queue > PROGRAMS && queue != REPORTS
+}
+
+fn entry_places(entry: &Entry) -> usize {
+    match entry {
+        Entry::Bundle { items, .. } => items.len().clamp(1, MOST_COMMANDS),
+        Entry::Refused { .. } => 0,
+        Entry::Told { entry, .. } => entry_places(entry),
+        Entry::Item { .. } | Entry::Swap { .. } => 1,
+    }
+}
+
+fn play_places(program: &Program) -> usize {
+    program
+        .defs
+        .consts
+        .get("plays")
+        .and_then(|n| usize::try_from(*n).ok())
+        .unwrap_or(0)
+}
+
+fn start_claims<'a>(
+    cells: &Cells<Value>,
+    calls: &'a [(String, Value)],
+) -> impl Iterator<Item = Claim> + 'a {
+    let engine = slots(cells).is_some();
+    calls
+        .iter()
+        .filter(move |(port, _)| engine && port == "start")
+        .filter_map(|(_, value)| Claim::of(value))
 }
 
 /// The place of a queue in the order of a wake at equal times: the program queue, the
@@ -856,6 +904,8 @@ impl Machine {
             counts: BTreeMap::new(),
             tally: BTreeMap::new(),
             waiting: Vec::new(),
+            presses: Vec::new(),
+            growth: None,
             pending_reports: VecDeque::new(),
             spent: 0,
             checked: 0,
@@ -965,13 +1015,192 @@ impl Machine {
     /// places. When both are taken the call is refused: no receipt, no serial, and the
     /// machine does not change, but for the count `refused-publish` (K5; round 3, B21).
     pub fn publish(&mut self, stamp: i128, swap: Swap) -> Option<u64> {
-        if self.waiting.len() == MOST_SWAPS {
+        if self.waiting.len() == MOST_SWAPS || self.growth.is_some() {
             self.add("refused-publish");
             return None;
         }
         self.waiting.push((stamp, swap));
         let taken = self.serial.get(&PROGRAMS).copied().unwrap_or(0);
         Some(taken + self.waiting.len() as u64)
+    }
+
+    /// Give every start in this command or bundle a place before publishing it.
+    /// A bundle keeps its tag. The callback prepares enough room for all its starts
+    /// and any earlier publications at this cutoff. Failure publishes neither part.
+    pub fn publish_presses(
+        &mut self,
+        queue: u32,
+        mut entry: Entry,
+        limit: usize,
+        grow: impl FnOnce(usize) -> Res<PressGrowth>,
+    ) -> Res<Vec<usize>> {
+        let mut used = self.presses.iter().map(|press| press.places).sum::<usize>();
+        used += self.owed.len() + self.store.iter().map(Held::holds).sum::<usize>();
+        let command = match &mut entry {
+            Entry::Told { entry, .. } => entry.as_mut(),
+            other => other,
+        };
+        let places = match command {
+            Entry::Item { owes, .. } => 1 + usize::from(owes.is_some()),
+            Entry::Bundle { items, owes, .. } => items.len().max(1) + owes.len(),
+            _ => return Err("press".into()),
+        };
+        if !commands(queue) || used + places > MOST_COMMANDS {
+            return Err("full".into());
+        }
+        let slots = slots(&self.cells).ok_or("slots")?;
+        let mut taken: Vec<Claim> = self
+            .store
+            .iter()
+            .flat_map(|held| &held.claims)
+            .chain(self.presses.iter().flat_map(|press| &press.claims))
+            .copied()
+            .collect();
+        let mut assigned = Vec::new();
+        let mut assign = |value: &mut Value| -> Res<()> {
+            let original = Claim::of(value).ok_or("start")?;
+            let slot = match choose_slot(slots, original.source, limit, &taken) {
+                DeskPlace::Use(slot) | DeskPlace::Grow(slot) => slot,
+                DeskPlace::Refused(why) => return Err(why.into()),
+            };
+            Claim::retarget(value, slot);
+            taken.push(Claim { slot, ..original });
+            assigned.push((original, slot));
+            Ok(())
+        };
+        let is_start = |port: &str| matches(port.as_bytes(), b"start");
+        let stamp = match command {
+            Entry::Item {
+                stamp,
+                port,
+                value,
+                owes,
+            } if is_start(port) => {
+                assign(value)?;
+                let (id, slot) = assigned[0];
+                if let Some((port, value)) = owes
+                    && id.is_for(port, value)
+                {
+                    Claim::retarget(value, slot);
+                }
+                *stamp
+            }
+            Entry::Bundle {
+                stamp, items, owes, ..
+            } => {
+                for (_, value) in items.iter_mut().filter(|(port, _)| is_start(port)) {
+                    assign(value)?;
+                }
+                for (port, value) in items.iter_mut().chain(owes.values_mut()) {
+                    if let Some((_, slot)) = assigned.iter().find(|(id, _)| id.is_for(port, value))
+                    {
+                        Claim::retarget(value, *slot);
+                    }
+                }
+                *stamp
+            }
+            _ => return Err("press".into()),
+        };
+        let need = assigned
+            .iter()
+            .map(|(_, slot)| slot + 1)
+            .max()
+            .ok_or("press")?;
+        let growth = self.prepare_press_growth(stamp, need, limit, grow)?;
+        if let Some(growth) = growth.as_ref().or(self.growth.as_ref()) {
+            let accepts = |program: &Program, value: &Value| {
+                program.ports.get("start").is_some_and(|ty| {
+                    let value = padded(value, ty);
+                    fits(&value, ty) && guard_in(program, "start", &value).0
+                })
+            };
+            let fits = |value: &Value| {
+                accepts(&growth.request.unchanged.to, value)
+                    && growth
+                        .request
+                        .after_shrink
+                        .as_ref()
+                        .is_none_or(|(_, _, swap)| accepts(&swap.to, value))
+            };
+            let fits = match command {
+                Entry::Item { value, .. } => fits(value),
+                Entry::Bundle { items, .. } => items
+                    .iter()
+                    .all(|(port, value)| !is_start(port) || fits(value)),
+                _ => false,
+            };
+            if !fits {
+                return Err("start".into());
+            }
+        }
+        let slots = assigned.iter().map(|(_, slot)| *slot).collect();
+        let claims = taken.split_off(taken.len() - assigned.len());
+        if let Some(growth) = growth {
+            self.growth = Some(growth);
+        }
+        self.presses.push(PublishedPresses {
+            queue,
+            stamp,
+            places,
+            entry,
+            claims,
+        });
+        Ok(slots)
+    }
+
+    fn prepare_press_growth(
+        &self,
+        stamp: i128,
+        need: usize,
+        limit: usize,
+        grow: impl FnOnce(usize) -> Res<PressGrowth>,
+    ) -> Res<Option<PublishedGrowth>> {
+        let installed = play_places(&self.program);
+        if need <= installed {
+            return Ok(None);
+        }
+        let order = self
+            .growth
+            .as_ref()
+            .map_or(stamp, |growth| growth.stamp.min(stamp));
+        let mut request = match &self.growth {
+            Some(growth) if play_places(&growth.request.unchanged.to) >= need => {
+                if order == growth.stamp {
+                    return Ok(None);
+                }
+                growth.request.clone()
+            }
+            _ => grow(need)?,
+        };
+        let room = play_places(&request.unchanged.to);
+        let ready = match (&self.waiting[..], &request.after_shrink) {
+            ([], None) => true,
+            ([(stamp, shrink)], Some((receipt, token, alternative))) => {
+                *stamp <= order
+                    && *receipt == self.serial.get(&PROGRAMS).copied().unwrap_or(0) + 1
+                    && *token == shrink.token
+                    && only_grows(&shrink.to, alternative)
+                    && play_places(&alternative.to) == room
+            }
+            _ => false,
+        };
+        if !ready
+            || !only_grows(&self.program, &request.unchanged)
+            || !(need..=limit).contains(&room)
+        {
+            return Err("growth".into());
+        }
+        if let Some(growth) = &self.growth {
+            let token = growth.request.unchanged.token;
+            request.unchanged.token = token;
+            if let Some((_, _, alternative)) = &mut request.after_shrink {
+                alternative.token = token;
+            }
+        }
+        Ok(Some(PublishedGrowth {
+            stamp: order,
+            request,
+        }))
     }
 
     /// The bound of the count of a wake, but for its swaps (part C): each place of each
@@ -1145,7 +1374,13 @@ impl Machine {
         Ok(None)
     }
 
-    fn swap(&mut self, times: Times, from: From, swap: Swap) -> Res<()> {
+    fn swap(
+        &mut self,
+        times: Times,
+        from: From,
+        swap: Swap,
+        presses: &BTreeMap<(u32, u64), Vec<Claim>>,
+    ) -> Res<()> {
         self.swaps += swap.bound + 2;
         // What the machine accepted stays whole in the new program: each item of a held
         // bundle and each owed release, with a gap for each field that is gone.
@@ -1185,6 +1420,14 @@ impl Machine {
             _ if swap.from != self.program.id => "from",
             (None, _) => "held",
             (_, None) => "release",
+            _ if presses.values().flatten().any(|claim| {
+                let old = play_places(&self.program);
+                let new = play_places(&swap.to);
+                (new..old).contains(&claim.slot)
+            }) =>
+            {
+                "claimed"
+            }
             _ => "",
         };
         let (Some(store), Some(owed), "") = (store, owed, why) else {
@@ -1325,6 +1568,57 @@ impl Machine {
                 }
             }
         }
+        let presses = self
+            .presses
+            .iter()
+            .map(|press| entry_places(&press.entry))
+            .sum::<usize>();
+        let other_commands: usize = taken
+            .iter()
+            .filter(|(queue, _)| commands(*queue))
+            .flat_map(|(_, entries)| entries)
+            .map(entry_places)
+            .sum();
+        let other_swaps: usize = taken
+            .iter()
+            .filter(|(queue, _)| *queue == PROGRAMS)
+            .flat_map(|(_, entries)| entries)
+            .map(entry_places)
+            .sum();
+        if presses + other_commands > MOST_COMMANDS
+            || self.waiting.len() + usize::from(self.growth.is_some()) + other_swaps > MOST_SWAPS
+        {
+            return Err("INPUT: the entries are more than one wake takes (K4)".into());
+        }
+        if self.presses.iter().any(|press| press.stamp > time)
+            || (self.growth.is_some() && other_swaps > 0)
+        {
+            return Err("INPUT: the press publications do not belong to this cutoff".into());
+        }
+        let mut press_claims = BTreeMap::new();
+        let mut serials = BTreeMap::new();
+        // The published commands precede other arrivals in the same input queue.
+        let published: Vec<_> = std::mem::take(&mut self.presses)
+            .into_iter()
+            .map(|press| {
+                let serial = serials
+                    .entry(press.queue)
+                    .or_insert_with(|| self.serial.get(&press.queue).copied().unwrap_or(0));
+                *serial += 1;
+                press_claims.insert((press.queue, *serial), press.claims);
+                (press.queue, vec![press.entry])
+            })
+            .collect();
+        taken.splice(..0, published);
+        let growth = self.growth.take().and_then(|growth| {
+            let receipt =
+                self.serial.get(&PROGRAMS).copied().unwrap_or(0) + self.waiting.len() as u64 + 1;
+            self.waiting.push((growth.stamp, growth.request.unchanged));
+            growth
+                .request
+                .after_shrink
+                .map(|alternative| (receipt, alternative))
+        });
         // The wake takes each swap of the program queue: the 2 places are free again.
         let waiting: Vec<Entry> = std::mem::take(&mut self.waiting)
             .into_iter()
@@ -1385,16 +1679,11 @@ impl Machine {
                 }
             }
         }
-        let places = |entry: &Entry| match entry {
-            Entry::Bundle { items, .. } => items.len().clamp(1, MOST_COMMANDS),
-            Entry::Refused { .. } => 0,
-            _ => 1,
-        };
         let sum = |pick: &dyn Fn(u32) -> bool| -> usize {
             taken
                 .iter()
                 .filter(|(queue, _)| pick(*queue))
-                .flat_map(|(_, entries)| entries.iter().map(places))
+                .flat_map(|(_, entries)| entries.iter().map(entry_places))
                 .sum()
         };
         if sum(&commands) > MOST_COMMANDS
@@ -1474,7 +1763,11 @@ impl Machine {
                 (held.from, Event::Due),
             );
         }
+        let mut growth = growth;
         while let Some(((effective, place, serial), (from, event))) = events.pop_first() {
+            if matches!(event, Event::Arrives(..)) {
+                press_claims.remove(&(from.queue, from.serial));
+            }
             // `sent` is the stamp as it came, or the tag of a held bundle. The turn of an
             // entry can be later: the arrival of the entry before it in its queue raises the
             // turn, not the stamp (round 4, B08).
@@ -1555,7 +1848,27 @@ impl Machine {
                     self.note("refused-swap", "queue", times, from);
                     self.reports.push((0, swap.token, "refused"));
                 }
-                Event::Arrives(_, Entry::Swap { swap, .. }) => self.swap(times, from, *swap)?,
+                Event::Arrives(_, Entry::Swap { mut swap, .. }) => {
+                    if growth
+                        .as_ref()
+                        .is_some_and(|(receipt, _)| *receipt == from.serial)
+                    {
+                        let (_, (receipt, token, smaller)) = growth.take().ok_or("growth")?;
+                        let bound = swap.bound.max(smaller.bound);
+                        if self.token == Some((receipt, token)) && self.program.id == smaller.from {
+                            swap = Box::new(smaller);
+                        } else if self.program.id != swap.from
+                            || !self.reports.contains(&(receipt, token, "refused"))
+                        {
+                            self.swaps += bound + 2;
+                            self.note("refused-swap", "from", times, from);
+                            self.reports.push((from.serial, swap.token, "refused"));
+                            continue;
+                        }
+                        self.swaps += bound - swap.bound;
+                    }
+                    self.swap(times, from, *swap, &press_claims)?;
+                }
                 Event::Arrives(queue, Entry::Item { .. }) if queue == PROGRAMS => {
                     self.note("refused-item", "queue", times, from)
                 }
@@ -1643,6 +1956,16 @@ impl Machine {
                             continue;
                         }
                     };
+                    if start_claims(&self.cells, &items).any(|claim| {
+                        self.store
+                            .iter()
+                            .flat_map(|held| &held.claims)
+                            .chain(press_claims.values().flatten())
+                            .any(|other| claim.slot == other.slot)
+                    }) {
+                        self.note("refused-item", "slot", times, from);
+                        continue;
+                    }
                     // The check of the item and of its release. A release that came was
                     // checked when its hold was taken.
                     if came.is_none() {
@@ -1762,6 +2085,17 @@ impl Machine {
                         self.note("refused-bundle", why, times, from);
                         continue;
                     }
+                    let claims: Vec<_> = start_claims(&self.cells, &calls).collect();
+                    if claims.iter().any(|claim| {
+                        self.store
+                            .iter()
+                            .flat_map(|held| &held.claims)
+                            .chain(press_claims.values().flatten())
+                            .any(|other| claim.slot == other.slot)
+                    }) {
+                        self.note("refused-bundle", "slot", times, from);
+                        continue;
+                    }
                     for _ in 0..unmapped {
                         self.note("unmapped", "", times, from);
                     }
@@ -1797,6 +2131,15 @@ impl Machine {
                         self.note("refused-bundle", "store", times, from);
                         continue;
                     }
+                    if let Some(slots) = slots(&self.cells)
+                        && claims.iter().enumerate().any(|(i, claim)| {
+                            !claim.fits(slots)
+                                || claims[..i].iter().any(|other| claim.slot == other.slot)
+                        })
+                    {
+                        self.note("refused-bundle", "slot", times, from);
+                        continue;
+                    }
                     self.note("held", "", times, from);
                     if tag <= time {
                         events.insert((tag, place, serial), (from, Event::Due));
@@ -1810,6 +2153,7 @@ impl Machine {
                         places,
                         queue,
                         said,
+                        claims,
                     });
                 }
             }

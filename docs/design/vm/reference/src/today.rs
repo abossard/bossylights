@@ -2,7 +2,10 @@
 //! the patch, `engine/2-curves.vm`, `engine/3-plays.vm`, the ports, `engine/4-engine.vm`
 //! and the result. The desk makes this text from the show. `semantics.md`, part T.
 
-use crate::kernel::Value;
+use crate::kernel::{Value, add};
+use crate::machine::{Machine, Swap};
+use crate::program::Program;
+use crate::sexp::Res;
 
 /// How many of each thing the program has room for. Today: 32 plays, 992 grabs.
 #[derive(Clone, Copy, Debug)]
@@ -251,14 +254,88 @@ pub enum DeskPlace {
     Refused(&'static str),
 }
 
-/// Read the VM's slots, not a second list of plays. Prefer a released play of
-/// the same pad; keep every other occupied slot until the VM releases it.
+/// Read the VM's slots for a Show press. To claim a place and publish a press,
+/// use `Machine::publish_presses`.
 pub fn place_press(slots: &Value, pad: u16, limit: usize) -> DeskPlace {
+    choose_slot(slots, (pad, 1), limit, &[])
+}
+
+pub(crate) fn slots(cells: &crate::kernel::Cells<Value>) -> Option<&Value> {
+    cells.get(&("sources".into(), "slots".into()))
+}
+
+fn number(value: &Value, name: &str) -> Option<i128> {
+    let Value::Rec(parts) = value else {
+        return None;
+    };
+    match &parts.iter().find(|(key, _)| key == name)?.1 {
+        Value::Int(n) => Some(*n),
+        _ => None,
+    }
+}
+
+fn source(value: &Value) -> Option<(u16, u8)> {
+    let number_of_look = u16::try_from(number(value, "number")?).ok()?;
+    let rank = u8::try_from(number(value, "rank")?)
+        .ok()
+        .filter(|rank| *rank <= 2)?;
+    Some((number_of_look, rank))
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Claim {
+    pub slot: usize,
+    pub source: (u16, u8),
+    pub generation: u32,
+}
+
+impl Claim {
+    pub fn of(value: &Value) -> Option<Self> {
+        Some(Self {
+            slot: usize::try_from(number(value, "slot")?).ok()?,
+            source: source(value)?,
+            generation: u32::try_from(number(value, "generation")?).ok()?,
+        })
+    }
+
+    pub fn retarget(value: &mut Value, slot: usize) {
+        if let Value::Rec(parts) = value
+            && let Some((_, value)) = parts.iter_mut().find(|(key, _)| key == "slot")
+        {
+            *value = Value::Int(slot as i128);
+        }
+    }
+
+    pub fn is_for(self, port: &str, value: &Value) -> bool {
+        matches!(port, "release" | "keep" | "plan")
+            && number(value, "slot") == Some(self.slot as i128)
+            && number(value, "generation") == Some(self.generation.into())
+    }
+
+    pub fn fits(self, slots: &Value) -> bool {
+        let Value::Arr(all) = slots else { return false };
+        match all.get(self.slot) {
+            Some(Value::Variant(tag, value)) => tag == "none" || source(value) == Some(self.source),
+            _ => false,
+        }
+    }
+}
+
+/// A published claim excludes its slot even when the VM has no play there.
+pub(crate) fn choose_slot(
+    slots: &Value,
+    pad: (u16, u8),
+    limit: usize,
+    claimed: &[Claim],
+) -> DeskPlace {
     let Value::Arr(all) = slots else {
         return DeskPlace::Refused("slots");
     };
     let mut free = None;
-    for (i, s) in all.iter().enumerate() {
+    for (i, s) in all.iter().enumerate().take(limit) {
+        if claimed.iter().any(|claim| claim.slot == i) {
+            continue;
+        }
         let Value::Variant(tag, value) = s else {
             return DeskPlace::Refused("slots");
         };
@@ -266,20 +343,71 @@ pub fn place_press(slots: &Value, pad: u16, limit: usize) -> DeskPlace {
             free.get_or_insert(i);
             continue;
         }
-        let Value::Rec(parts) = value.as_ref() else {
-            return DeskPlace::Refused("slots");
-        };
-        let field = |key| parts.iter().find(|(k, _)| k == key).map(|(_, v)| v);
-        if field("gone") == Some(&Value::Bool(true))
-            && field("number") == Some(&Value::Int(i128::from(pad)))
-        {
+        if source(value) == Some(pad) {
             return DeskPlace::Use(i);
         }
     }
-    match free {
-        Some(i) => DeskPlace::Use(i),
-        None if all.len() < limit => DeskPlace::Grow(all.len()),
-        None => DeskPlace::Refused("show-play-limit"),
+    if let Some(i) = free {
+        return DeskPlace::Use(i);
+    }
+    (all.len()..limit)
+        .find(|i| !claimed.iter().any(|claim| claim.slot == *i))
+        .map_or(DeskPlace::Refused("show-play-limit"), DeskPlace::Grow)
+}
+
+/// A press can have one map, or a map for each decision of one pending shrink.
+/// Both maps stay prepared until the program queue takes this request.
+#[derive(Clone)]
+pub struct PressGrowth {
+    pub(crate) unchanged: Swap,
+    pub(crate) after_shrink: Option<(u64, u64, Swap)>,
+    work: u128,
+}
+
+impl PressGrowth {
+    /// The sum of the work memory reserved for the prepared alternatives.
+    pub fn work(&self) -> u128 {
+        self.work
+    }
+}
+
+pub(crate) fn only_grows(base: &Program, swap: &Swap) -> bool {
+    let next = &swap.to;
+    let old = &base.patch;
+    let new = &next.patch;
+    swap.from == base.id
+        && old.space == new.space
+        && old.channels == new.channels
+        && old.fields == new.fields
+        && old.numbers == new.numbers
+        && old.next == new.next
+        && ["stay", "rules"]
+            .iter()
+            .all(|name| base.defs.consts.get(*name) == next.defs.consts.get(*name))
+        && [
+            "plays",
+            "grabs",
+            "grab-fields",
+            "connections",
+            "ids",
+            "outputs",
+            "tree-nodes",
+            "tree-items",
+            "tree-words",
+            "tree-targets",
+            "tree-size",
+        ]
+        .iter()
+        .all(|name| base.defs.consts.get(*name) <= next.defs.consts.get(*name))
+}
+
+impl From<Swap> for PressGrowth {
+    fn from(swap: Swap) -> Self {
+        Self {
+            work: swap.work,
+            unchanged: swap,
+            after_shrink: None,
+        }
     }
 }
 
@@ -289,16 +417,16 @@ pub fn place_press(slots: &Value, pad: u16, limit: usize) -> DeskPlace {
 pub struct LessRoom<'a> {
     receipt: u64,
     token: u64,
-    before: &'a crate::program::Program,
-    smaller: crate::program::Program,
+    before: &'a Program,
+    smaller: Program,
 }
 
 impl<'a> LessRoom<'a> {
     pub fn publish(
-        machine: &mut crate::machine::Machine,
+        machine: &mut Machine,
         stamp: i128,
-        confirmed: &'a crate::program::Program,
-        swap: crate::machine::Swap,
+        confirmed: &'a Program,
+        swap: Swap,
     ) -> Option<Self> {
         if swap.from != confirmed.id {
             return None;
@@ -314,8 +442,15 @@ impl<'a> LessRoom<'a> {
         })
     }
 
-    /// There is no base for this edit while the request for less room is pending.
-    pub fn edit_base(&self, reports: &[(u64, u64, &str)]) -> Option<&crate::program::Program> {
+    /// An edit needs a confirmed program. If growth already made the frame,
+    /// the desk uses that program and receipt instead of either pre-growth base.
+    pub fn edit_base(&self, reports: &[(u64, u64, &str)]) -> Option<&Program> {
+        if reports
+            .iter()
+            .any(|(receipt, _, result)| *receipt > self.receipt && *result == "runs")
+        {
+            return None;
+        }
         let report = reports
             .iter()
             .find(|(r, t, _)| (*r, *t) == (self.receipt, self.token))?;
@@ -324,5 +459,20 @@ impl<'a> LessRoom<'a> {
             "refused" => Some(self.before),
             _ => None,
         }
+    }
+
+    /// Prepare the press against each possible base of this exact shrink.
+    pub fn growth(&self, unchanged: Swap, smaller: Swap) -> Res<PressGrowth> {
+        if !only_grows(self.before, &unchanged)
+            || !only_grows(&self.smaller, &smaller)
+            || unchanged.token != smaller.token
+        {
+            return Err("from".into());
+        }
+        Ok(PressGrowth {
+            work: add(&[unchanged.work, smaller.work])?,
+            unchanged,
+            after_shrink: Some((self.receipt, self.token, smaller)),
+        })
     }
 }
