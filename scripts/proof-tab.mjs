@@ -55,7 +55,7 @@ function level(names, proven, notRed, plants) {
 
 // The line about the plant run. plants: the `plants` of `proof.json`: the commit and the link of the run, or nothing.
 const plantRun = (plants) =>
-  plants ? `<p>Byte plants: ${link(plants.url, "the plant run")} at <code>${esc(plants.sha.slice(0, 8))}</code>. ${PROVEN_MEANS}</p>` : "<p>No plant run yet: no test is proven.</p>";
+  plants ? `<p>The proof is from ${link(plants.url, "the plant run")} at <code>${esc(plants.sha.slice(0, 8))}</code>. ${PROVEN_MEANS}</p>` : "<p>No plant run yet: no test is proven.</p>";
 // A catalog test sends no bytes, and the catalog has hundreds of tests: the cell holds the count only.
 const control = (count) => `<td class="level">${count === 0 ? `${lamp("p-missing")}no test` : `${lamp("p-partial")}${esc(tests(count))}, not proven`}</td>`;
 
