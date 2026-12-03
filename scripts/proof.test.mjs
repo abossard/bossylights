@@ -17,11 +17,14 @@ import {
   pictures,
   picturesBefore,
   picturesTable,
+  plantsLine,
   playwrightTests,
   problems,
   results,
   rows,
   rustTests,
+  seenBefore,
+  stateOf,
   table,
   tables,
   unreadConfigs,
@@ -135,6 +138,7 @@ for (const [name, files, found] of unreadCases) {
   test(`configs: ${name}`, () => assert.deepEqual(unreadConfigs(files), found));
 }
 
+const NR = "not run under the plants yet";
 const LIST = [{ id: "f-panic", text: "Blackout" }, { id: "f-ddp", text: "DDP pixel output" }];
 const t = (name, rowsOf, level = "engine") => ({ file: "a.rs", name, level, rows: rowsOf });
 const from = (tests, source = "scenarios") => ({ source, tests });
@@ -159,10 +163,10 @@ const tableCases = [
   [
     "an engine test and two app tests",
     [t("on_the_wire", ["f-panic"]), t("tap", ["f-panic"], "app"), t("hold", ["f-panic"], "app")],
-    ["| f-panic | Blackout | 1 test, bytes not proven: on_the_wire | 2 tests, bytes not proven: tap; hold | no test | never |", "| f-ddp | DDP pixel output | no test | no test | no test | never |"],
+    ["| f-panic | Blackout | 1 test, 0 proven: on_the_wire (not run under the plants yet) | 2 tests, 0 proven: tap (not run under the plants yet); hold (not run under the plants yet) | no test | never |", "| f-ddp | DDP pixel output | no test | no test | no test | never |"],
   ],
-  ["a test with two rows is in both", [t("both", ["f-panic", "f-ddp"])], ["| f-panic | Blackout | 1 test, bytes not proven: both | no test | no test | never |", "| f-ddp | DDP pixel output | 1 test, bytes not proven: both | no test | no test | never |"]],
-  ["a bar in a name does not break the table", [t("a | b", ["f-ddp"])], ["| f-panic | Blackout | no test | no test | no test | never |", "| f-ddp | DDP pixel output | 1 test, bytes not proven: a \\| b | no test | no test | never |"]],
+  ["a test with two rows is in both", [t("both", ["f-panic", "f-ddp"])], ["| f-panic | Blackout | 1 test, 0 proven: both (not run under the plants yet) | no test | no test | never |", "| f-ddp | DDP pixel output | 1 test, 0 proven: both (not run under the plants yet) | no test | no test | never |"]],
+  ["a bar in a name does not break the table", [t("a | b", ["f-ddp"])], ["| f-panic | Blackout | no test | no test | no test | never |", "| f-ddp | DDP pixel output | 1 test, 0 proven: a \\| b (not run under the plants yet) | no test | no test | never |"]],
   ["one catalog test: a count, no name", [t("the pad alone", ["f-ddp"], "catalog")], ["| f-panic | Blackout | no test | no test | no test | never |", "| f-ddp | DDP pixel output | no test | no test | 1 test, not proven | never |"]],
   [
     "three catalog tests: a count, no name",
@@ -172,20 +176,78 @@ const tableCases = [
   [
     "an engine test and a catalog test: each in its column",
     [t("on_the_wire", ["f-panic"]), t("the control alone", ["f-panic"], "catalog")],
-    ["| f-panic | Blackout | 1 test, bytes not proven: on_the_wire | no test | 1 test, not proven | never |", "| f-ddp | DDP pixel output | no test | no test | no test | never |"],
+    ["| f-panic | Blackout | 1 test, 0 proven: on_the_wire (not run under the plants yet) | no test | 1 test, not proven | never |", "| f-ddp | DDP pixel output | no test | no test | no test | never |"],
   ],
 ];
 for (const [name, tests, lines] of tableCases) {
-  test(`table: ${name}`, () => assert.deepEqual(table(LIST, tests).split("\n").slice(4), lines));
+  test(`table: ${name}`, () => assert.deepEqual(table(LIST, tests, null).split("\n").slice(4), lines));
+}
+
+// What a plant run saw: `one` went red under a plant, `two` passed under each plant, `three` changed after the run.
+const PLANT_RUN = {
+  sha: "abcdef0123456789abcdef0123456789abcdef01",
+  url: "https://github.com/o/r/actions/runs/9",
+  plants: ["ddp", "dmx-usb-pro"],
+  tests: [
+    { file: "a.rs", name: "one", hash: "h1", plants: ["ddp"] },
+    { file: "a.rs", name: "two", hash: "h2", plants: [] },
+    { file: "a.rs", name: "three", hash: "old", plants: ["ddp"] },
+    { file: "b.rs", name: "four", hash: "h4", plants: ["ddp"] },
+  ],
+};
+const NOT_READABLE = { problem: "`seen-red.json` of the branch is not readable: no test is proven." };
+const h = (name, hash, rowsOf = ["f-panic"], level = "engine") => ({ ...t(name, rowsOf, level), hash });
+
+// [case, the text of the file, result]
+const seenBeforeCases = [
+  ["the file of a plant run", JSON.stringify(PLANT_RUN), PLANT_RUN],
+  ["no file", null, null],
+  ["no JSON", "{", NOT_READABLE],
+  ["no list of tests", '{ "sha": "abc", "url": "" }', NOT_READABLE],
+  ["no link", '{ "sha": "abc", "tests": [] }', NOT_READABLE],
+  ["a test with no list of plants", '{ "sha": "abc", "url": "", "tests": [{ "file": "a.rs", "name": "one", "hash": "h1" }] }', NOT_READABLE],
+  ["a test with no hash", '{ "sha": "abc", "url": "", "tests": [{ "file": "a.rs", "name": "one", "plants": [] }] }', NOT_READABLE],
+  ["a test that is null", '{ "sha": "abc", "url": "", "tests": [null] }', NOT_READABLE],
+  ["no commit", '{ "url": "", "tests": [] }', NOT_READABLE],
+  ["the word null", "null", NOT_READABLE],
+];
+for (const [name, text, found] of seenBeforeCases) {
+  test(`seenBefore: ${name}`, () => assert.deepEqual(seenBefore(text), found));
+}
+
+// [case, test, what the plant run saw, state]
+const stateCases = [
+  ["the run holds the test with the hash of today, red under a plant", h("one", "h1"), PLANT_RUN, "proven"],
+  ["the run holds the test with the hash of today, red under no plant", h("two", "h2"), PLANT_RUN, "not red"],
+  ["the run holds the test with another hash: the test changed", h("three", "h3"), PLANT_RUN, "not run"],
+  ["the run does not hold the test", h("five", "h5"), PLANT_RUN, "not run"],
+  ["the run holds a test of this name in another file", h("four", "h4"), PLANT_RUN, "not run"],
+  ["no plant run", h("one", "h1"), null, "not run"],
+  ["a file that is not readable", h("one", "h1"), NOT_READABLE, "not run"],
+  ["a test with no hash", t("one", ["f-panic"]), PLANT_RUN, "not run"],
+];
+for (const [name, one, seen, state] of stateCases) {
+  test(`stateOf: ${name}`, () => assert.equal(stateOf(one, seen), state));
+}
+
+// [case, tests, the cell of the engine, the cell of the app]
+const cellCases = [
+  ["one proven, one that no plant turned red", [h("one", "h1"), h("two", "h2")], "2 tests, 1 proven: one (seen red at abcdef01); two (no plant turned it red)", "no test"],
+  ["a changed test and a new test", [h("three", "h3"), h("five", "h5")], `2 tests, 0 proven: three (${NR}); five (${NR})`, "no test"],
+  ["each level has its own count", [h("one", "h1"), h("two", "h2", ["f-panic"], "app")], "1 test, 1 proven: one (seen red at abcdef01)", "1 test, 0 proven: two (no plant turned it red)"],
+];
+for (const [name, tests, engine, appCell] of cellCases) {
+  test(`table, after a plant run: ${name}`, () =>
+    assert.equal(table(LIST, tests, PLANT_RUN).split("\n")[4], `| f-panic | Blackout | ${engine} | ${appCell} | no test | never |`));
 }
 test("table: the head has a column for each level and for the real light", () => {
-  assert.deepEqual(table(LIST, []).split("\n").slice(2, 4), [
+  assert.deepEqual(table(LIST, [], null).split("\n").slice(2, 4), [
     "| Row | What the owner gets | Engine: a command to bytes | App: a press in the window | Controls: a control alone, no engine | Real light: the owner tried it |",
     "|---|---|---|---|---|---|",
   ]);
 });
 test("table: the real light is never tried in each row", () => {
-  assert.ok(table(LIST, [t("one", ["f-panic"])]).split("\n").slice(4).every((line) => line.endsWith("| never |")));
+  assert.ok(table(LIST, [t("one", ["f-panic"])], null).split("\n").slice(4).every((line) => line.endsWith("| never |")));
 });
 // [case, tests, the first line]
 const countCases = [
@@ -195,7 +257,18 @@ const countCases = [
   ["a row with an app test and a catalog test counts one time", [t("tap", ["f-ddp"], "app"), t("alone", ["f-ddp"], "catalog")], "2 rows: 1 with an end-to-end test, 0 with only a test of the control, 1 with no test."],
 ];
 for (const [name, tests, line] of countCases) {
-  test(`table: the first line counts the rows: ${name}`, () => assert.equal(table(LIST, tests).split("\n")[0], line));
+  test(`table: the first line counts the rows: ${name}`, () => assert.equal(table(LIST, tests, null).split("\n")[0], `${line} 0 rows have a proven test.`));
+}
+// [case, tests, the end of the first line]
+const provenCountCases = [
+  ["one row with a proven test", [h("one", "h1"), h("two", "h2", ["f-ddp"])], "1 row has a proven test."],
+  ["a proven test that names two rows", [h("one", "h1", ["f-panic", "f-ddp"])], "2 rows have a proven test."],
+  ["a proven app test", [h("one", "h1", ["f-ddp"], "app")], "1 row has a proven test."],
+  ["two proven tests in one row", [h("one", "h1"), { ...h("four", "h4"), file: "b.rs" }], "1 row has a proven test."],
+  ["no proven test", [h("two", "h2"), h("three", "h3")], "0 rows have a proven test."],
+];
+for (const [name, tests, end] of provenCountCases) {
+  test(`table: the first line counts the rows with a proven test: ${name}`, () => assert.ok(table(LIST, tests, PLANT_RUN).split("\n")[0].endsWith(` with no test. ${end}`)));
 }
 
 // [case, the text of `cargo test --test scenarios -- --list`, names]
@@ -228,6 +301,7 @@ for (const [name, scanned, listed, found] of countCompareCases) {
 }
 
 const RUN = { of: "`main`", sha: "60f02244aaaabbbbccccddddeeeeffff00001111", result: "success", url: "https://github.com/o/r/actions/runs/7" };
+const NONE = { engine: [], app: [] };
 const RULE = { rule: "One engine.", checks: ["scripts/check-layers.mjs"], seenRed: "a new edge", open: "" };
 const SPEC = "e2e/live-press.spec.ts";
 const app = (name, rowsOf) => ({ file: SPEC, name, level: "app", rows: rowsOf });
@@ -245,7 +319,7 @@ const dataCases = [
     [],
     [],
     null,
-    { rows: [{ id: "f-panic", text: "Blackout", engine: ["on_the_wire"], app: ["tap", "hold"], pictures: [], evidence: [], catalog: 3, light: "never" }, { id: "f-ddp", text: "DDP pixel output", engine: [], app: [], pictures: [], evidence: [], catalog: 0, light: "never" }], rules: [], pictures: null },
+    { rows: [{ id: "f-panic", text: "Blackout", engine: ["on_the_wire"], app: ["tap", "hold"], proven: NONE, notRed: NONE, pictures: [], evidence: [], catalog: 3, light: "never" }, { id: "f-ddp", text: "DDP pixel output", engine: [], app: [], proven: NONE, notRed: NONE, pictures: [], evidence: [], catalog: 0, light: "never" }], rules: [], pictures: null },
   ],
   [
     "the rules, in the order of AGENTS.md",
@@ -254,7 +328,7 @@ const dataCases = [
     [RULE, { rule: "No GPL code.", checks: [], seenRed: "", open: "copied code" }],
     null,
     {
-      rows: [{ id: "f-panic", text: "Blackout", engine: [], app: [], pictures: [], evidence: [], catalog: 0, light: "never" }, { id: "f-ddp", text: "DDP pixel output", engine: [], app: [], pictures: [], evidence: [], catalog: 0, light: "never" }],
+      rows: [{ id: "f-panic", text: "Blackout", engine: [], app: [], proven: NONE, notRed: NONE, pictures: [], evidence: [], catalog: 0, light: "never" }, { id: "f-ddp", text: "DDP pixel output", engine: [], app: [], proven: NONE, notRed: NONE, pictures: [], evidence: [], catalog: 0, light: "never" }],
       rules: [{ rule: "No GPL code.", checks: [], seenRed: "", open: "copied code" }, RULE],
       pictures: null,
     },
@@ -267,8 +341,8 @@ const dataCases = [
     SAVED,
     {
       rows: [
-        { id: "f-panic", text: "Blackout", engine: [], app: ["tap", "hold"], pictures: ["tap/test-finished-1.png", "hold/test-finished-1.png", "hold/test-finished-2.png"], evidence: [], catalog: 0, light: "never" },
-        { id: "f-ddp", text: "DDP pixel output", engine: [], app: ["hold", "window", "tap"], pictures: ["hold/test-finished-1.png", "hold/test-finished-2.png"], evidence: [], catalog: 0, light: "never" },
+        { id: "f-panic", text: "Blackout", engine: [], app: ["tap", "hold"], proven: NONE, notRed: NONE, pictures: ["tap/test-finished-1.png", "hold/test-finished-1.png", "hold/test-finished-2.png"], evidence: [], catalog: 0, light: "never" },
+        { id: "f-ddp", text: "DDP pixel output", engine: [], app: ["hold", "window", "tap"], proven: NONE, notRed: NONE, pictures: ["hold/test-finished-1.png", "hold/test-finished-2.png"], evidence: [], catalog: 0, light: "never" },
       ],
       rules: [],
       pictures: SAVED,
@@ -282,8 +356,8 @@ const dataCases = [
     { ...SAVED, tests: [seen("tap", "passed", [], { evidence: ["evidence/tap.txt", "evidence/tap-2.txt"] }), seen("hold", "passed", ["hold/test-finished-1.png"], { evidence: ["evidence/hold.txt"] })] },
     {
       rows: [
-        { id: "f-panic", text: "Blackout", engine: [], app: ["tap", "hold"], pictures: ["hold/test-finished-1.png"], evidence: ["evidence/tap.txt", "evidence/tap-2.txt", "evidence/hold.txt"], catalog: 0, light: "never" },
-        { id: "f-ddp", text: "DDP pixel output", engine: [], app: ["hold"], pictures: ["hold/test-finished-1.png"], evidence: ["evidence/hold.txt"], catalog: 0, light: "never" },
+        { id: "f-panic", text: "Blackout", engine: [], app: ["tap", "hold"], proven: NONE, notRed: NONE, pictures: ["hold/test-finished-1.png"], evidence: ["evidence/tap.txt", "evidence/tap-2.txt", "evidence/hold.txt"], catalog: 0, light: "never" },
+        { id: "f-ddp", text: "DDP pixel output", engine: [], app: ["hold"], proven: NONE, notRed: NONE, pictures: ["hold/test-finished-1.png"], evidence: ["evidence/hold.txt"], catalog: 0, light: "never" },
       ],
       rules: [],
       pictures: { ...SAVED, tests: [seen("tap", "passed", [], { evidence: ["evidence/tap.txt", "evidence/tap-2.txt"] }), seen("hold", "passed", ["hold/test-finished-1.png"], { evidence: ["evidence/hold.txt"] })] },
@@ -297,8 +371,8 @@ const dataCases = [
     { ...SAVED, tests: [older("tap", "passed", ["tap/test-finished-1.png"])] },
     {
       rows: [
-        { id: "f-panic", text: "Blackout", engine: [], app: ["tap"], pictures: ["tap/test-finished-1.png"], evidence: [], catalog: 0, light: "never" },
-        { id: "f-ddp", text: "DDP pixel output", engine: [], app: [], pictures: [], evidence: [], catalog: 0, light: "never" },
+        { id: "f-panic", text: "Blackout", engine: [], app: ["tap"], proven: NONE, notRed: NONE, pictures: ["tap/test-finished-1.png"], evidence: [], catalog: 0, light: "never" },
+        { id: "f-ddp", text: "DDP pixel output", engine: [], app: [], proven: NONE, notRed: NONE, pictures: [], evidence: [], catalog: 0, light: "never" },
       ],
       rules: [],
       pictures: { ...SAVED, tests: [older("tap", "passed", ["tap/test-finished-1.png"])] },
@@ -306,7 +380,19 @@ const dataCases = [
   ],
 ];
 for (const [name, tests, rules, ruleRows, saved, found] of dataCases) {
-  test(`data: ${name}`, () => assert.deepEqual(data(LIST, tests, rules, ruleRows, RUN, saved), { ...RUN, ...found }));
+  test(`data: ${name}`, () => assert.deepEqual(data(LIST, tests, rules, ruleRows, RUN, saved, null), { ...RUN, plants: null, ...found }));
+}
+// [case, what the plant run saw, plants, proven of the first row, notRed of the first row]
+const dataPlantCases = [
+  ["a plant run: its commit and its link, and the names in each state", PLANT_RUN, { sha: PLANT_RUN.sha, url: PLANT_RUN.url }, { engine: ["one"], app: [] }, { engine: [], app: ["two"] }],
+  ["no plant run", null, null, NONE, NONE],
+  ["a file that is not readable", NOT_READABLE, null, NONE, NONE],
+];
+for (const [name, seen, plants, proven, notRed] of dataPlantCases) {
+  test(`data, the plants: ${name}`, () => {
+    const found = data(LIST, [h("one", "h1"), h("two", "h2", ["f-panic"], "app"), h("three", "h3")], [], [], RUN, null, seen);
+    assert.deepEqual([found.plants, found.rows[0].proven, found.rows[0].notRed, found.rows[0].engine, found.rows[0].app], [plants, proven, notRed, ["one", "three"], ["two"]]);
+  });
 }
 
 test("tables: the rules table is below the proof table, under its heading", () => {
@@ -315,35 +401,49 @@ test("tables: the rules table is below the proof table, under its heading", () =
 const run = (result) => ({ ...RUN, result });
 // [case, the run, the lines of the page above the first table]
 const pageCases = [
-  ["a green run", RUN, ["# Bossylights: what works, with proof", "", "`main` at `60f02244`. Each test in the proof table passed in [this run](https://github.com/o/r/actions/runs/7).", "", "## Proof table", ""]],
+  ["a green run", RUN, ["# Bossylights: what works, with proof", "", "`main` at `60f02244`. Each test in the proof table passed in [this run](https://github.com/o/r/actions/runs/7).", "", "PLANTS", "", "## Proof table", ""]],
   [
     "a red run",
     run("failure"),
-    ["# Bossylights: what works, with proof", "", "`main` at `60f02244`. **`npm test` did not pass in [this run](https://github.com/o/r/actions/runs/7): failure.** The table shows which tests name a row, not that they pass.", "", "## Proof table", ""],
+    ["# Bossylights: what works, with proof", "", "`main` at `60f02244`. **`npm test` did not pass in [this run](https://github.com/o/r/actions/runs/7): failure.** The table shows which tests name a row, not that they pass.", "", "PLANTS", "", "## Proof table", ""],
   ],
   [
     "a cancelled run",
     run("cancelled"),
-    ["# Bossylights: what works, with proof", "", "`main` at `60f02244`. **`npm test` did not pass in [this run](https://github.com/o/r/actions/runs/7): cancelled.** The table shows which tests name a row, not that they pass.", "", "## Proof table", ""],
+    ["# Bossylights: what works, with proof", "", "`main` at `60f02244`. **`npm test` did not pass in [this run](https://github.com/o/r/actions/runs/7): cancelled.** The table shows which tests name a row, not that they pass.", "", "PLANTS", "", "## Proof table", ""],
   ],
   [
     "a skipped run",
     run("skipped"),
-    ["# Bossylights: what works, with proof", "", "`main` at `60f02244`. **`npm test` did not pass in [this run](https://github.com/o/r/actions/runs/7): skipped.** The table shows which tests name a row, not that they pass.", "", "## Proof table", ""],
+    ["# Bossylights: what works, with proof", "", "`main` at `60f02244`. **`npm test` did not pass in [this run](https://github.com/o/r/actions/runs/7): skipped.** The table shows which tests name a row, not that they pass.", "", "PLANTS", "", "## Proof table", ""],
   ],
   [
     "a run of a pull request: its commit is not on main",
     { ...RUN, of: "The merge commit of pull request #12" },
-    ["# Bossylights: what works, with proof", "", "The merge commit of pull request #12 at `60f02244`. Each test in the proof table passed in [this run](https://github.com/o/r/actions/runs/7).", "", "## Proof table", ""],
+    ["# Bossylights: what works, with proof", "", "The merge commit of pull request #12 at `60f02244`. Each test in the proof table passed in [this run](https://github.com/o/r/actions/runs/7).", "", "PLANTS", "", "## Proof table", ""],
   ],
-  ["no run: a local tree", { of: "", sha: "", result: "", url: "" }, ["# Bossylights: what works, with proof", "", "A local tree: no run of CI made this page.", "", "## Proof table", ""]],
+  ["no run: a local tree", { of: "", sha: "", result: "", url: "" }, ["# Bossylights: what works, with proof", "", "A local tree: no run of CI made this page.", "", "PLANTS", "", "## Proof table", ""]],
 ];
 for (const [name, ran, head] of pageCases) {
-  test(`page: ${name}`, () => assert.deepEqual(page("PROOF", "RULES", ran, "PICTURES").split("\n").slice(0, 6), head));
+  test(`page: ${name}`, () => assert.deepEqual(page("PROOF", "RULES", ran, "PICTURES", "PLANTS").split("\n").slice(0, 8), head));
 }
 test("page: the two tables are below the head, as npm run proof prints them, then the pictures", () => {
-  assert.equal(page("PROOF", "RULES", RUN, "PICTURES").split("\n").slice(6).join("\n"), `${tables("PROOF", "RULES")}\n\n## Pictures of the app tests\n\nPICTURES\n`);
+  assert.equal(page("PROOF", "RULES", RUN, "PICTURES", "PLANTS").split("\n").slice(8).join("\n"), `${tables("PROOF", "RULES")}\n\n## Pictures of the app tests\n\nPICTURES\n`);
 });
+
+const MEANS =
+  "A proven test passed first, and then failed when an adapter sent wrong bytes on purpose. So the test reads the bytes on the wire. It does not show that each claim of its row is checked in bytes.";
+// [case, what the plant run saw, tests, line]
+const plantsLineCases = [
+  ["a plant run", PLANT_RUN, [h("one", "h1"), h("two", "h2"), h("three", "h3")], `1 test of this page is proven, by [the plant run](https://github.com/o/r/actions/runs/9) at \`abcdef01\`. ${MEANS}`],
+  ["a plant run on a desk: no link", { ...PLANT_RUN, url: "" }, [h("one", "h1"), { ...h("four", "h4"), file: "b.rs" }], `2 tests of this page are proven, by the plant run at \`abcdef01\`. ${MEANS}`],
+  ["a link that is no https address gets no link", { ...PLANT_RUN, url: "javascript:alert(1)" }, [h("one", "h1")], `1 test of this page is proven, by the plant run at \`abcdef01\`. ${MEANS}`],
+  ["no plant run", null, [h("one", "h1")], "No plant run yet: no test is proven."],
+  ["a file that is not readable", NOT_READABLE, [h("one", "h1")], "`seen-red.json` of the branch is not readable: no test is proven."],
+];
+for (const [name, seen, tests, line] of plantsLineCases) {
+  test(`plantsLine: ${name}`, () => assert.equal(plantsLine(seen, tests), line));
+}
 
 const OUT = "/home/runner/work/bossylights/bossylights/test-results";
 const shot = (path) => ({ name: "screenshot", contentType: "image/png", path });

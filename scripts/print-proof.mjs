@@ -7,4 +7,4 @@ import { readRules } from "./rules-read.mjs";
 
 const { list, sources } = read();
 const { rules, rows } = readRules();
-console.log(tables(table(list, sources.flatMap(({ tests }) => tests)), rulesTable(rules, rows)));
+console.log(tables(table(list, sources.flatMap(({ tests }) => tests), null), rulesTable(rules, rows)));
