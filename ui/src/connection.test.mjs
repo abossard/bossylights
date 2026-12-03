@@ -1,53 +1,34 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pickEngine, start, transition, versionEvent } from "./connection.ts";
+import { pickEngine, start, transition } from "./connection.ts";
 
 // Every state and event pair, as in docs/design/ui-states.md: [from, event, to, effects]
 const table = [
-  ["connecting", "matched", "connecting", ["open"]],
-  ["connecting", "mismatched", "other version", ["wait"]],
   ["connecting", "opened", "connected", []],
   ["connecting", "lost", "disconnected", ["wait"]],
   ["connecting", "retry", "connecting", []],
   ["connecting", "garbled", "connecting", []],
   ["connecting", "close", "closed", ["shut"]],
-  ["connected", "matched", "connected", []],
-  ["connected", "mismatched", "connected", []],
   ["connected", "opened", "connected", []],
   ["connected", "lost", "disconnected", ["wait"]],
   ["connected", "retry", "connected", []],
-  ["connected", "garbled", "unreadable reply", ["shut",  "wait"]],
+  ["connected", "garbled", "unreadable reply", ["shut", "wait"]],
   ["connected", "close", "closed", ["shut"]],
-  ["disconnected", "matched", "disconnected", []],
-  ["disconnected", "mismatched", "disconnected", []],
   ["disconnected", "opened", "disconnected", []],
   ["disconnected", "lost", "disconnected", []],
-  ["disconnected", "retry", "connecting", ["check"]],
+  ["disconnected", "retry", "connecting", ["open"]],
   ["disconnected", "garbled", "disconnected", []],
   ["disconnected", "close", "closed", ["shut"]],
-  ["other version", "matched", "connecting", ["open"]],
-  ["other version", "mismatched", "other version", ["wait"]],
-  ["other version", "opened", "other version", []],
-  ["other version", "lost", "other version", ["wait"]],
-  ["other version", "retry", "other version", ["check"]],
-  ["other version", "garbled", "other version", []],
-  ["other version", "close", "closed", ["shut"]],
-  ["unreadable reply", "matched", "unreadable reply", []],
-  ["unreadable reply", "mismatched", "unreadable reply", []],
   ["unreadable reply", "opened", "unreadable reply", []],
   ["unreadable reply", "lost", "unreadable reply", []],
-  ["unreadable reply", "retry", "connecting", ["check"]],
+  ["unreadable reply", "retry", "connecting", ["open"]],
   ["unreadable reply", "garbled", "unreadable reply", []],
   ["unreadable reply", "close", "closed", ["shut"]],
-  ["no address", "matched", "no address", []],
-  ["no address", "mismatched", "no address", []],
   ["no address", "opened", "no address", []],
   ["no address", "lost", "no address", []],
   ["no address", "retry", "no address", []],
   ["no address", "garbled", "no address", []],
   ["no address", "close", "closed", []],
-  ["closed", "matched", "closed", []],
-  ["closed", "mismatched", "closed", []],
   ["closed", "opened", "closed", []],
   ["closed", "lost", "closed", []],
   ["closed", "retry", "closed", []],
@@ -58,22 +39,6 @@ const table = [
 for (const [from, event, to, effects] of table) {
   test(`${from} + ${event} = ${to} ${JSON.stringify(effects)}`, () => {
     assert.deepEqual(transition(from, event), [to, effects]);
-  });
-}
-
-// The engine's answer to GET /version, this UI's version, the event: [answer, mine, event]
-const versions = [
-  [undefined, 1, "lost"],
-  ["1", 1, "matched"],
-  ["1\n", 1, "matched"],
-  ["2", 1, "mismatched"],
-  ["", 1, "mismatched"],
-  ["Not Found", 1, "mismatched"],
-];
-
-for (const [answer, mine, event] of versions) {
-  test(`version ${JSON.stringify(answer)} for ${mine} = ${event}`, () => {
-    assert.equal(versionEvent(answer, mine), event);
   });
 }
 
@@ -100,7 +65,7 @@ for (const [search, told, used] of engines) {
 
 // Where the machine starts: [address, state, effects]
 const starts = [
-  [{ url: new URL("ws://127.0.0.1:7744/api") }, "connecting", ["check"]],
+  [{ url: new URL("ws://127.0.0.1:7744/api") }, "connecting", ["open"]],
   [{ unusable: "" }, "no address", []],
 ];
 for (const [address, state, effects] of starts) {

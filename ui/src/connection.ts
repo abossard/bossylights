@@ -5,24 +5,23 @@ export type Connection =
   | "connecting"
   | "connected"
   | "disconnected"
-  | "other version"
   | "unreadable reply"
   | "no address"
   | "closed";
-export type ConnectionEvent = "matched" | "mismatched" | "opened" | "lost" | "retry" | "garbled" | "close";
+export type ConnectionEvent = "opened" | "lost" | "retry" | "garbled" | "close";
 /**
- * check: ask the engine its API version. open: a new socket. wait: retry later.
+ * open: a new socket. wait: retry later.
  * shut: close the socket, cancel the retry, and forget the socket so its late close is no event.
  * Effects run in their order: in [shut, wait] the shut cancels the old retry before the new wait.
  */
-export type Effect = "check" | "open" | "wait" | "shut";
+export type Effect = "open" | "wait" | "shut";
 
 /** An engine address the window can open, or the text it was given that it cannot. */
 export type Address = { url: URL } | { unusable: string };
 
 /** Where the machine starts for this address. */
 export function start(address: Address): [Connection, Effect[]] {
-  return "url" in address ? ["connecting", ["check"]] : ["no address", []];
+  return "url" in address ? ["connecting", ["open"]] : ["no address", []];
 }
 
 /** Every transition. A pair that is not a transition changes nothing. */
@@ -30,41 +29,16 @@ export function transition(state: Connection, event: ConnectionEvent): [Connecti
   if (state === "closed") return [state, []];
   if (state === "no address") return event === "close" ? ["closed", []] : [state, []];
   if (event === "close") return ["closed", ["shut"]];
-  // An engine of another version is not talked to, but asked again: the right one may be started later.
-  if (state === "other version") {
-    switch (event) {
-      case "matched":
-        return ["connecting", ["open"]];
-      case "mismatched":
-      case "lost":
-        return [state, ["wait"]];
-      case "retry":
-        return [state, ["check"]];
-      case "opened":
-      case "garbled":
-        return [state, []];
-    }
-  }
   switch (event) {
-    case "matched":
-      return state === "connecting" ? [state, ["open"]] : [state, []];
-    case "mismatched":
-      return state === "connecting" ? ["other version", ["wait"]] : [state, []];
     case "opened":
       return state === "connecting" ? ["connected", []] : [state, []];
     case "lost":
       return state === "connecting" || state === "connected" ? ["disconnected", ["wait"]] : [state, []];
     case "retry":
-      return state === "disconnected" || state === "unreadable reply" ? ["connecting", ["check"]] : [state, []];
+      return state === "disconnected" || state === "unreadable reply" ? ["connecting", ["open"]] : [state, []];
     case "garbled":
       return state === "connected" ? ["unreadable reply", ["shut", "wait"]] : [state, []];
   }
-}
-
-/** The event for the engine's answer to `GET /version`: nothing answered, the same version, or not. */
-export function versionEvent(answer: string | undefined, mine: number): ConnectionEvent {
-  if (answer === undefined) return "lost";
-  return answer.trim() === String(mine) ? "matched" : "mismatched";
 }
 
 const DEFAULT_ENGINE = "ws://127.0.0.1:7744/api";
