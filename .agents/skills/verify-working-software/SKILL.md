@@ -16,3 +16,5 @@ description: Use when you verify Bossylights or a crew command as a person uses 
 The current command and its scope are in [Verify one song](../../../docs/agents/verification-night.md). This kit has one automated pad and Blackout journey. It does not certify a whole night. A missing route, missing screenshot review or a test that did not reach its witness is not a pass.
 
 Use the hand table and planted breaks to check the kit itself. Count any later failure that reaches the owner against the kit. The owner's rig uses QLC+ fixture files only. Do not open a QLC+ workspace or require Bossylights to match QLC+.
+
+Remove only the temporary worktree that you created. First stop your own processes and save the report, screenshots and captures outside that worktree. If it has unexpected files or edits, keep it and report its path. Never remove the builder's checkout or the main checkout.

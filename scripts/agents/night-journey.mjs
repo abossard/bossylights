@@ -91,13 +91,6 @@ async function sample(witness, start, before, inputMs, next) {
 }
 
 async function ready(page, url) {
-  await page.addInitScript(() => {
-    // Passive observation only. No simulated event or engine timestamp.
-    globalThis.nightInputs = [];
-    document.addEventListener("pointerdown", (event) => {
-      if (event.isTrusted) globalThis.nightInputs.push({ unixMs: Date.now(), pointer: event.pointerType });
-    }, { capture: true, passive: true });
-  });
   await page.goto(url);
   await expect(page.getByRole("button", { name: "Blackout", exact: true })).toBeEnabled({ timeout: 10_000 });
   await expect(page.getByRole("button", { name: /^Row 1 blue/ })).toBeEnabled({ timeout: 10_000 });
@@ -111,6 +104,13 @@ export async function runNight({ address, ui, artifacts, repeats, witness, reset
     for (const { width, height, hasTouch } of WIDTHS) {
       const context = await browser.newContext({ viewport: { width, height }, hasTouch });
       try {
+        await context.addInitScript(() => {
+          // Passive observation only. No simulated event or engine timestamp.
+          globalThis.nightInputs = [];
+          document.addEventListener("pointerdown", (event) => {
+            if (event.isTrusted) globalThis.nightInputs.push({ unixMs: Date.now(), pointer: event.pointerType });
+          }, { capture: true, passive: true });
+        });
         const page = await context.newPage();
         for (let attempt = 1; attempt <= repeats; attempt++) {
           let error;

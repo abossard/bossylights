@@ -60,5 +60,6 @@ The output covers one universe, as requested in the setup. Unpatched addresses 3
 3. Run `node scripts/agents/verify-night.mjs <full-commit> <new-path-outside-the-checkout>`. Pass `1` as the last argument for a smoke test only.
 4. Read the raw view of a packet too, for example with `jq -r '.hex' ddp.jsonl | sed -n '1p' | xxd -r -p | xxd -g1`. Check the DDP header and the first and last pixels against the hand table. This checks the decoder calculation, not a second network capture.
 5. Check each shot. In the report, separate screen, wire and recovery checks. State what is missing. Add `Kit changes`.
+6. Stop your own processes. Preserve the evidence outside the worktree. Remove only the temporary worktree that you created, unless it has unexpected changes or files. Keep it and report its path in that case.
 
 This measures from a trusted browser pointer event to a timestamp on receipt in a separate Python process. Both use the host wall clock. macOS supplies a kernel receive stamp. Elsewhere, use the time after the receiver gets its datagram. Samples in the same millisecond as the input are ambiguous and are excluded from the latency summary. None of these measures the physical fixture. There is no automatic visual verdict, Art-Net, sACN, physical DMX, six-hour soak result, or planted product bug detection rate in this part.
