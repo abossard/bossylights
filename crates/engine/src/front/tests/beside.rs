@@ -2,7 +2,6 @@
 //! `plans/572.md` that the front decides.
 
 use super::*;
-use core::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
 struct Healthy;
@@ -61,14 +60,6 @@ fn number(output: u8) -> OutputNumber {
     OutputNumber::try_from(output).unwrap()
 }
 
-/// A DDP kind of its own for each port: another port is another kind.
-fn ddp(port: u16) -> OutputKind {
-    OutputKind::Ddp {
-        address: SocketAddrV4::new(Ipv4Addr::LOCALHOST, port),
-        color: Color::Rgb,
-    }
-}
-
 fn set(output: u8, kind: OutputKind, first: u16) -> Command {
     Command::SetOutput {
         output: number(output),
@@ -78,13 +69,11 @@ fn set(output: u8, kind: OutputKind, first: u16) -> Command {
     }
 }
 
-/// What output `output` runs before the test: its replacement is `replaced(output)`.
-fn running_kind(output: u8) -> OutputKind {
-    ddp(5000 + u16::from(output))
-}
+/// What each output runs before the test. A replacement is another kind.
+const RUNS: OutputKind = engine_core::TEST_STREAM_KIND;
 
 fn replaced(output: u8) -> Command {
-    set(output, ddp(6000 + u16::from(output)), 1)
+    set(output, engine_core::TEST_KIND, 1)
 }
 
 /// An engine whose outputs run, its tick held after it took them.
@@ -124,7 +113,7 @@ fn fill(sender: &mut Sender) {
 
 /// An edit that changes nothing: the front takes back the dropped openings first.
 fn edit(sender: &mut Sender) {
-    assert!(sender.begin(set(9, ddp(7000), 3), &[]).is_err());
+    assert!(sender.begin(set(9, RUNS, 3), &[]).is_err());
 }
 
 /// Rows S5a to S5d: the same output is refused, as before #572.
@@ -132,17 +121,13 @@ fn edit(sender: &mut Sender) {
 fn the_same_output_is_refused_at_once_while_it_opens() {
     // (case, A replaces an output, the next command for A)
     let cases = [
-        ("S5a", false, set(1, ddp(7000), 1)),
+        ("S5a", false, set(1, RUNS, 1)),
         ("S5b", false, Command::RemoveOutput { output: number(1) }),
-        ("S5c", true, set(1, ddp(7000), 1)),
+        ("S5c", true, set(1, RUNS, 1)),
         ("S5d", true, Command::RemoveOutput { output: number(1) }),
     ];
     for (case, replaces, next) in cases {
-        let before: &[(u8, OutputKind)] = if replaces {
-            &[(1, running_kind(1))]
-        } else {
-            &[]
-        };
+        let before: &[(u8, OutputKind)] = if replaces { &[(1, RUNS)] } else { &[] };
         let (_engine, mut sender, _wakes, _calls) = running(before);
         let opening = admit(&mut sender, replaced(1));
         assert_eq!(
@@ -203,10 +188,10 @@ fn an_opening_beside_another_keeps_its_own_place() {
         BCommitsBeforeANew,
         NewADropped,
     ] {
-        let mut outputs = vec![(1, running_kind(1)), (2, running_kind(2))];
+        let mut outputs = vec![(1, RUNS), (2, RUNS)];
         match case {
             BReusesAndCommitsFirst => outputs[1].1 = engine_core::TEST_KIND,
-            ThreeOpenings => outputs.push((3, running_kind(3))),
+            ThreeOpenings => outputs.push((3, RUNS)),
             NewACommitsFirst | BCommitsBeforeANew | NewADropped => {
                 outputs.remove(0);
             }
@@ -267,7 +252,7 @@ fn an_opening_beside_another_keeps_its_own_place() {
                 assert_eq!(
                     sender.project().output(number(first)),
                     Some(ProjectOutput::Kind {
-                        kind: running_kind(first),
+                        kind: RUNS,
                         universes: RunNumbers { first: 1, count: 1 }
                             .check(sender.universes)
                             .unwrap(),
@@ -355,7 +340,7 @@ fn an_opening_beside_another_keeps_its_own_place() {
                 }
             }
             NewACommitsFirst => {
-                let a = admit(&mut sender, set(1, running_kind(1), 1));
+                let a = admit(&mut sender, set(1, RUNS, 1));
                 let b = admit(&mut sender, replaced(2));
                 assert_eq!(count(&sender), 1, "{case:?}: a new output has no place");
                 fill(&mut sender);
@@ -370,7 +355,7 @@ fn an_opening_beside_another_keeps_its_own_place() {
                 handoffs.push(commit(&mut sender, b.open()).unwrap());
             }
             BCommitsBeforeANew => {
-                let a = admit(&mut sender, set(1, running_kind(1), 1));
+                let a = admit(&mut sender, set(1, RUNS, 1));
                 let b = admit(&mut sender, replaced(2));
                 fill(&mut sender);
                 calls.answer(true);
@@ -384,7 +369,7 @@ fn an_opening_beside_another_keeps_its_own_place() {
                 );
             }
             NewADropped => {
-                let a = admit(&mut sender, set(1, running_kind(1), 1));
+                let a = admit(&mut sender, set(1, RUNS, 1));
                 let b = admit(&mut sender, replaced(2));
                 fill(&mut sender);
                 drop(a);
@@ -403,9 +388,7 @@ fn an_opening_beside_another_keeps_its_own_place() {
 /// Rows S14a and S14b: each replacement of the 16 outputs has a place.
 #[test]
 fn sixteen_replacements_each_keep_a_place() {
-    let outputs: Vec<_> = (1..=16)
-        .map(|output| (output, running_kind(output)))
-        .collect();
+    let outputs: Vec<_> = (1..=16).map(|output| (output, RUNS)).collect();
     // (case, replacements admitted before the queue fills)
     for (case, admitted) in [("S14a", 15), ("S14b", 16)] {
         let (_engine, mut sender, wakes, calls) = running(&outputs);
@@ -437,22 +420,46 @@ fn sixteen_replacements_each_keep_a_place() {
     }
 }
 
-/// Row S24: a device call that waited at the lock opens nothing after the stop.
+/// When the outputs stop for a device call: before it, or while it waits at the lock.
+#[derive(Clone, Copy, Debug)]
+enum Stop {
+    Never,
+    Before,
+    AtTheLock,
+}
+
+/// Row S24: a device call opens nothing after the stop, also one that waited at the
+/// lock (D4: the life is read after the lock).
 #[test]
 fn after_stop_the_opener_makes_no_device_call() {
-    // (case, the outputs stopped, the calls, the answer)
+    // (when the outputs stop, the calls, the answer)
     let cases = [
-        ("sends", false, 1, Ok(())),
-        ("stopped", true, 0, Err(OpenFailure::Unavailable)),
+        (Stop::Never, 1, Ok(())),
+        (Stop::Before, 0, Err(OpenFailure::Unavailable)),
+        (Stop::AtTheLock, 0, Err(OpenFailure::Unavailable)),
     ];
-    for (case, stopped, made, answer) in cases {
+    for (stop, made, answer) in cases {
         let (_engine, sender, _wakes, calls) = running(&[]);
-        if stopped {
+        calls.answer(true);
+        if matches!(stop, Stop::Before) {
             sender.stop_outputs();
         }
-        calls.answer(true);
-        let device = sender.open.device(running_kind(1), &sender.shared.life);
-        assert_eq!(device.map(drop), answer, "{case}");
-        assert_eq!(calls.made(), made, "{case}");
+        let opener = sender.open.clone();
+        let held = opener.0.lock().unwrap();
+        let (calling, called) = sync_channel(1);
+        let call = thread::spawn({
+            let (opener, life) = (sender.open.clone(), Arc::clone(&sender.shared.life));
+            move || {
+                calling.send(()).unwrap();
+                opener.device(RUNS, &life).map(drop)
+            }
+        });
+        called.recv().unwrap();
+        if matches!(stop, Stop::AtTheLock) {
+            sender.stop_outputs();
+        }
+        drop(held);
+        assert_eq!(call.join().unwrap(), answer, "{stop:?}");
+        assert_eq!(calls.made(), made, "{stop:?}");
     }
 }
