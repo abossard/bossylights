@@ -86,7 +86,8 @@ export function results(json, dir, folder) {
   });
 }
 
-const sameTest = (one) => (other) => one.file === other.file && one.name === other.name;
+// True for the same test: a test is known by its file and its name.
+export const sameTest = (one) => (other) => one.file === other.file && one.name === other.name;
 
 // Each app test of the list with its result: the lines of `results`. status is null when the run has no
 // result for the test. found: the lines of `results` of each app config.

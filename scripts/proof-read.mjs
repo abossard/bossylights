@@ -4,6 +4,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
+import { SCENARIOS_FILE, hashed, helpers, modules } from "./plants.mjs";
 import { CONFIGS, LIST, OUTPUT, RESULTS, levelOf, playwrightTests, results, rows, rustTests, unreadConfigs } from "./proof.mjs";
 
 export const SCENARIOS = "crates/engine-server/tests/scenarios";
@@ -38,18 +39,27 @@ export function readResults() {
     });
 }
 
-// The Playwright configs that git holds.
-function configFiles() {
-  const run = spawnSync("git", ["ls-files", "*playwright*.config.ts"], { encoding: "utf8" });
+// The files of a pattern that git holds.
+function gitFiles(pattern) {
+  const run = spawnSync("git", ["ls-files", pattern], { encoding: "utf8" });
   if (run.error) throw run.error;
   return run.stdout.split("\n").filter(Boolean);
 }
 
-// { list, sources: [{ source, tests }], unread: the lines of `unreadConfigs` }
+// The sources, each engine test and each app test with the hash of the plant run (`plants.mjs`).
+function withHashes(sources) {
+  const tests = sources.flatMap((source) => source.tests);
+  const shared = helpers(modules(readFileSync(SCENARIOS_FILE, "utf8")), tests, gitFiles("e2e"));
+  const paths = new Set([...Object.values(shared).flat(), ...tests.filter((test) => Object.hasOwn(shared, test.level)).map((test) => test.file)]);
+  const texts = Object.fromEntries([...paths].map((path) => [path, readFileSync(path, "utf8")]));
+  return sources.map((source) => ({ ...source, tests: hashed(source.tests, texts, shared) }));
+}
+
+// { list, sources: [{ source, tests }], unread: the lines of `unreadConfigs` }. An engine test and an app test have a `hash`.
 export function read() {
   return {
-    unread: unreadConfigs(configFiles()),
+    unread: unreadConfigs(gitFiles("*playwright*.config.ts")),
     list: rows(readFileSync(LIST, "utf8")),
-    sources: [{ source: SCENARIOS, tests: scenarioTests() }, ...CONFIGS.map((config) => ({ source: config, tests: listed(config) }))],
+    sources: withHashes([{ source: SCENARIOS, tests: scenarioTests() }, ...CONFIGS.map((config) => ({ source: config, tests: listed(config) }))]),
   };
 }
