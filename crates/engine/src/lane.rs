@@ -364,6 +364,17 @@ struct Shared {
 #[derive(Clone)]
 pub(crate) struct Control(Arc<Worker>);
 
+/// What a reroute does with the old lane's device (#546).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OldDevice {
+    /// The new lane sends with it: the stream goes on.
+    Reused,
+    /// A device of the same kind replaces it, so its stream goes on in the new device.
+    Retired,
+    /// A device of another kind replaces it: its stream ends before the new lane starts.
+    Terminated,
+}
+
 type DeviceBox = Box<dyn Device>;
 
 /// A device that unwound is missing for recovery. Keep both allocations with
@@ -402,6 +413,18 @@ impl Adapter {
         catch_unwind(AssertUnwindSafe(|| self.device.finish_route())).ok()?;
         Some(self.device)
     }
+
+    /// Ends the device's stream for good: the output is removed or the engine stops.
+    /// Only called off the output and tick threads.
+    fn end(self) {
+        drop(self.finish().and_then(terminated));
+    }
+}
+
+/// The device after its closing frames (#546), or `None` when it unwound in them.
+fn terminated(mut device: DeviceBox) -> Option<DeviceBox> {
+    catch_unwind(AssertUnwindSafe(|| device.terminate())).ok()?;
+    Some(device)
 }
 
 // Scratch belongs to the opener. Returning it through join keeps its destruction
@@ -475,7 +498,7 @@ impl Control {
     /// T8 runs on the opener. The old worker acknowledges an empty frame queue
     /// by moving its device into the return slot, even when the device is absent.
     /// The old worker stays parked so reclamation happens on the free thread.
-    pub(crate) fn finish_handoff(&self, next: &Self, reuse: bool) -> Option<bool> {
+    pub(crate) fn finish_handoff(&self, next: &Self, old: OldDevice) -> Option<bool> {
         let stopping = || !self.0.shared.life.get().sends();
         let returned = loop {
             if stopping() {
@@ -495,7 +518,14 @@ impl Control {
         };
 
         let returned = returned.and_then(Adapter::finish);
+        // A new kind starts after the old stream ended: a receiver hears the end first.
+        let returned = if old == OldDevice::Terminated {
+            returned.and_then(terminated)
+        } else {
+            returned
+        };
         let carried = returned.is_some();
+        let reuse = old == OldDevice::Reused;
         if let Some(device) = returned {
             if reuse {
                 // T8 is the only producer until the new lane is released.
@@ -542,12 +572,28 @@ impl Control {
             return;
         };
         drop(port.old.pop());
-        drop(port.retired.take());
+        let retired = port.retired.take();
         // Release the delivery lock before joining. The handoff can now drain
         // the adapter even while the free thread reclaims the old worker.
         drop(port);
         if let Ok((Some(adapter), _scratch)) = thread.join() {
-            drop(adapter.finish());
+            adapter.end();
+        }
+        // While the engine sends, a new lane carries the stream of a retired device,
+        // and the opener can still reuse a returned one.
+        if self.0.shared.life.get().sends() {
+            return;
+        }
+        drop(retired.and_then(terminated));
+        let returned = self
+            .0
+            .port
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .returned
+            .pop();
+        if let Ok(Some(adapter)) = returned {
+            adapter.end();
         }
     }
 }
@@ -1141,7 +1187,14 @@ mod tests {
             let prepared = next.control.clone();
             let (answer, finished) = std::sync::mpsc::channel();
             thread::spawn(move || {
-                let _ = answer.send(prior.finish_handoff(&prepared, reuse));
+                let _ = answer.send(prior.finish_handoff(
+                    &prepared,
+                    if reuse {
+                        OldDevice::Reused
+                    } else {
+                        OldDevice::Retired
+                    },
+                ));
             });
             let result = finished.recv_timeout(Duration::from_secs(10));
             if result.is_err() {
@@ -1210,7 +1263,7 @@ mod tests {
         let (prior, prepared) = (old.control.clone(), next.control.clone());
         let (answer, finished) = std::sync::mpsc::channel();
         thread::spawn(move || {
-            let _ = answer.send(prior.finish_handoff(&prepared, true));
+            let _ = answer.send(prior.finish_handoff(&prepared, OldDevice::Reused));
         });
         let result = finished.recv_timeout(Duration::from_secs(10));
         if result.is_err() {
@@ -1311,12 +1364,105 @@ mod tests {
                 }
             }
             assert_eq!(marker.load(Ordering::Acquire), 0);
-            assert_eq!(old.control.finish_handoff(&new.control, true), Some(false));
+            assert_eq!(
+                old.control.finish_handoff(&new.control, OldDevice::Reused),
+                Some(false)
+            );
             assert_eq!(
                 wait_back(&mut new, 1),
                 [(Outcome::Accepted, Duration::ZERO, prefix(count))]
             );
             assert_eq!(marker.load(Ordering::Acquire), count);
+        }
+    }
+
+    /// Counts the calls of `terminate`.
+    struct Ends(Arc<AtomicUsize>);
+
+    impl Device for Ends {
+        fn take(&mut self, _: &[u8]) -> Outcome {
+            Outcome::Accepted
+        }
+
+        fn terminate(&mut self) {
+            self.0.fetch_add(1, Ordering::AcqRel);
+        }
+    }
+
+    #[test]
+    fn finish_handoff_terminates_only_a_new_kind() {
+        use OldDevice::{Retired, Reused, Terminated};
+        // Old device, the engine stops before the lanes go; terminate calls after T8,
+        // after the old lane goes, after the new lane goes.
+        for (old_device, stops, handoff, old_gone, new_gone) in [
+            (Reused, false, 0, 0, 1),
+            (Retired, false, 0, 0, 0),
+            (Terminated, false, 1, 1, 1),
+            (Reused, true, 0, 0, 1),
+            (Retired, true, 0, 1, 1),
+            // A second terminate sends nothing (`Device::terminate`).
+            (Terminated, true, 1, 2, 2),
+        ] {
+            let ends = Arc::new(AtomicUsize::new(0));
+            let calls = || ends.load(Ordering::Acquire);
+            let mut old = start_with(Some(Box::new(Ends(Arc::clone(&ends)))), None);
+            assert_eq!(take(&mut old), Outcome::Accepted);
+            old.control.cutover().apply(Event::Begin);
+            let next = start(
+                (old_device != Reused).then_some(Outcome::Accepted),
+                Some(&old.control),
+            );
+            old.control.publish();
+            assert!(
+                old.control
+                    .finish_handoff(&next.control, old_device)
+                    .is_some()
+            );
+            assert_eq!(calls(), handoff, "{old_device:?}, stops {stops}, after T8");
+            if stops {
+                old.control.0.shared.life.apply(LifeEvent::StopOutputs);
+            }
+            drop(old);
+            assert_eq!(calls(), old_gone, "{old_device:?}, stops {stops}, old lane");
+            drop(next);
+            assert_eq!(calls(), new_gone, "{old_device:?}, stops {stops}, new lane");
+        }
+    }
+
+    #[test]
+    fn a_device_left_in_returned() {
+        // The engine still sends; terminate calls after the old lane goes.
+        for (sends, calls) in [(false, 1), (true, 0)] {
+            let ends = Arc::new(AtomicUsize::new(0));
+            let mut old = start_with(Some(Box::new(Ends(Arc::clone(&ends)))), None);
+            assert_eq!(take(&mut old), Outcome::Accepted);
+            old.control.cutover().apply(Event::Begin);
+            let mut next = start(None, Some(&old.control));
+            old.control.publish();
+            // The old worker moves its device into the return slot; T8 has not run.
+            let started = Instant::now();
+            while old.control.0.port.lock().unwrap().returned.is_empty() {
+                assert!(
+                    started.elapsed() < Duration::from_secs(10),
+                    "never returned"
+                ); // guard
+                thread::sleep(Duration::from_millis(1));
+            }
+            if !sends {
+                old.control.0.shared.life.apply(LifeEvent::StopOutputs);
+            }
+            let prior = old.control.clone();
+            drop(old);
+            assert_eq!(ends.load(Ordering::Acquire), calls, "sends {sends}");
+            if sends {
+                // `stop` left the device: the opener can still reuse it.
+                assert!(
+                    prior
+                        .finish_handoff(&next.control, OldDevice::Reused)
+                        .is_some()
+                );
+                assert_eq!(take(&mut next), Outcome::Accepted);
+            }
         }
     }
 
@@ -1337,7 +1483,10 @@ mod tests {
         old.control.cutover().apply(Event::Begin);
         let mut new = start(None, Some(&old.control));
         old.control.publish();
-        assert_eq!(old.control.finish_handoff(&new.control, true), Some(true));
+        assert_eq!(
+            old.control.finish_handoff(&new.control, OldDevice::Reused),
+            Some(true)
+        );
         assert!(new.control.needs_open());
         new.control.install(Box::new(Constant(Outcome::Accepted)));
         assert_eq!(take(&mut new), Outcome::Accepted);
@@ -1395,7 +1544,10 @@ mod tests {
         let new = start(None, Some(&old.control));
         old.control.publish();
         open.store(true, Ordering::Release);
-        assert_eq!(old.control.finish_handoff(&new.control, true), Some(false));
+        assert_eq!(
+            old.control.finish_handoff(&new.control, OldDevice::Reused),
+            Some(false)
+        );
         assert_eq!(
             entered.load(Ordering::Acquire),
             2,
@@ -1434,7 +1586,10 @@ mod tests {
         let mut new = start(None, Some(&old.control));
         old.control.publish();
         // The carried loss is watched (output-cutover.md, "Lane recovery", carry).
-        assert_eq!(old.control.finish_handoff(&new.control, true), Some(true));
+        assert_eq!(
+            old.control.finish_handoff(&new.control, OldDevice::Reused),
+            Some(true)
+        );
         assert_eq!(take(&mut new), Outcome::Dropped);
         assert!(new.control.needs_open());
     }
