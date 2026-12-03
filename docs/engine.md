@@ -42,7 +42,7 @@ An output's route lists channel spans in stream order. The tick gathers those sp
 | 4 | Output workers | The old worker finishes its last send. The blocking pool drains the adapter and transfers a kept device to the new worker before replying. The new worker holds its frames until the transfer finishes. |
 | 5 | Free thread | Reclaims the retired lane and its boxes. |
 
-A pending open or device handoff refuses another `SetOutput` or `RemoveOutput` on that output with `Opening`. Pictures show the old run until the replacement is accepted.
+A pending open or device handoff refuses another `SetOutput` or `RemoveOutput` on that output with `Opening`. An output that opens beside another one is not refused. Its device opens after the device of the first. Pictures show the old run until the replacement is accepted.
 
 If the old device is lost after a refused open, health records `OutputLost` and the reopen worker restores it on the old run. An adapter already `Reconnecting` keeps its failure count across an accepted reroute and returns to `Running` when it sends on the new run.
 
@@ -182,11 +182,11 @@ Revision history (`Api::history` and `Api::spare` in `crates/engine-server/src/l
 
 | Press | Commands |
 |---|---|
-| sets a hold | `SetIntensity`, `SetColour`, `SetProperty`, `UpdateGrab` |
-| releases a hold | `EndGrab`, `ReleaseIntensity`, `ReleaseColour`, `ReleaseProperty`, `ReleaseAll` |
+| sets or keeps a hold | `SetIntensity`, `SetColour`, `SetProperty`, `UpdateGrab`, `EndGrab` (letting go of a fader keeps its value, #416) |
+| releases a hold | `ReleaseIntensity`, `ReleaseColour`, `ReleaseProperty`, `ReleaseAll` |
 | changes no hold | every other press |
 
-| History \ press | sets a hold | releases a hold | changes no hold |
+| History \ press | sets or keeps a hold | releases a hold | changes no hold |
 |---|---|---|---|
 | in step: the reader passed every moment | taken; its moment holds 256 KiB until a snapshot passes it, then all is free again | as a hold | taken; no moment, no bytes |
 | behind, room left | taken; paid as in step | as a hold | taken; no moment, no bytes |

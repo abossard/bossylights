@@ -8,7 +8,7 @@ export function suitesOf(testScript) {
 
 // What a change can reach (#315 G4). A path that matches no row reaches everything.
 const EVERYTHING = [/^Cargo\.(toml|lock)$/, /^rust-toolchain/, /^\.cargo\//, /^scripts\//, /^package(-lock)?\.json$/, /^\.github\//];
-const WORDS = [/^docs\//, /^[^/]+\.md$/, /^mockups\//, /^spikes\//, /^LICENSE$/];
+const WORDS = [/^docs\//, /^[^/]+\.md$/, /^(plans|research)\/.*\.md$/, /^mockups\//, /^spikes\//, /^LICENSE$/];
 const UI = [/^ui\//, /^e2e\//];
 const UI_CRATES = ["shell", "wire"];
 
