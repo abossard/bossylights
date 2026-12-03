@@ -12,18 +12,15 @@ stateDiagram-v2
   [*] --> connecting: a ws or wss address
   [*] --> no_address: anything else
   connecting --> connected: opened
-  connecting --> other_version: mismatched
   connecting --> disconnected: lost
   connected --> disconnected: lost
   connected --> unreadable_reply: garbled
   disconnected --> connecting: retry
   unreadable_reply --> connecting: retry
-  other_version --> connecting: matched
 ```
 
 | Effect | Does |
 |---|---|
-| check | asks `GET /version` |
 | open | opens a socket and subscribes |
 | wait | `retry` in 1 s |
 | shut | cancels the retry, forgets the socket (its late close is no event) and closes it |
@@ -32,26 +29,24 @@ Effects run in their order: in `[shut, wait]` the shut cancels the old retry bef
 
 | Event | Comes from |
 |---|---|
-| matched, mismatched | the answer to `GET /version` is this UI's API version, or another |
 | opened | the socket opened |
-| lost | the socket closed, or nothing answered `GET /version` |
+| lost | the socket closed |
 | retry | the wait is over |
 | garbled | a reply this UI cannot read: not JSON, not a string or an object of one key, or a `Picture` or `Changed` without its parts |
 | close | the page goes |
 
 `=` stays, nothing done.
 
-| state \ event | matched | mismatched | opened | lost | retry | garbled | close |
-|---|---|---|---|---|---|---|---|
-| connecting | = [open] | other version [wait] | connected | disconnected [wait] | = | = | closed [shut] |
-| connected | = | = | = | disconnected [wait] | = | unreadable reply [shut, wait] | closed [shut] |
-| disconnected | = | = | = | = | connecting [check] | = | closed [shut] |
-| other version | connecting [open] | = [wait] | = | = [wait] | = [check] | = | closed [shut] |
-| unreadable reply | = | = | = | = | connecting [check] | = | closed [shut] |
-| no address | = | = | = | = | = | = | closed |
-| closed | = | = | = | = | = | = | = |
+| state \ event | opened | lost | retry | garbled | close |
+|---|---|---|---|---|---|
+| connecting | connected | disconnected [wait] | = | = | closed [shut] |
+| connected | = | disconnected [wait] | = | unreadable reply [shut, wait] | closed [shut] |
+| disconnected | = | = | connecting [open] | = | closed [shut] |
+| unreadable reply | = | = | connecting [open] | = | closed [shut] |
+| no address | = | = | = | = | closed |
+| closed | = | = | = | = | = |
 
-Start: a `ws:` or `wss:` address without `#` is `connecting [check]`; anything else is `no address`, and the page says which text it was given.
+Start: a `ws:` or `wss:` address without `#` is `connecting [open]`; anything else is `no address`, and the page says which text it was given. The window asks no version (#455): an engine that sends other messages shows as `unreadable reply`.
 
 ## Live Blackout and pads
 

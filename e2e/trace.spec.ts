@@ -1,7 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { type ChildProcess, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createSocket } from "node:dgram";
 import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Command, Light, PlayId, Reply } from "../ui/src/engine-api.ts";
@@ -143,4 +146,36 @@ test("the trace writes a pad press, Blackout and an output that goes away, in th
   expect(lines().at(-1)).toMatch(/ end stopped$/);
   // The test has no window and no page: the trace text is its evidence on the proof page (#499).
   await test.info().attach("evidence", { path: file()!, contentType: "text/plain" });
+});
+
+// #455: with no version check, a socket of another program can answer. Its message that is not JSON
+// ends the trace with the failure line of plans/506.md part 7, not a raw stack. No engine is needed.
+test("the trace ends with a failure line for a socket that sends what is not JSON", { tag: "@f-trace" }, async () => {
+  const sockets: Socket[] = [];
+  const other = createServer((_, answer) => answer.writeHead(404).end());
+  // RFC 6455: the handshake answer, then one unmasked text frame "not json".
+  other.on("upgrade", (ask, socket: Socket) => {
+    sockets.push(socket);
+    const accept = createHash("sha1").update(`${ask.headers["sec-websocket-key"]}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    const text = Buffer.from("not json");
+    socket.write(Buffer.concat([Buffer.from([0x81, text.length]), text]));
+  });
+  await new Promise<void>((listening) => other.listen(0, "127.0.0.1", listening));
+  const address = other.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  const folder = mkdtempSync(join(tmpdir(), "trace-"));
+  try {
+    const trace = spawn(process.execPath, ["scripts/trace-run.mjs", "--engine", `127.0.0.1:${port}`], {
+      env: { ...process.env, BOSSYLIGHTS_DATA_DIR: folder },
+      stdio: "ignore",
+    });
+    expect(await new Promise<number | null>((done) => trace.on("exit", done))).toBe(1);
+    const [name] = readdirSync(join(folder, "traces"));
+    const lines = readFileSync(join(folder, "traces", name), "utf8").split("\n").filter(Boolean);
+    expect(lines.at(-1)).toMatch(/ frame=- end the trace failed: SyntaxError: /);
+  } finally {
+    for (const socket of sockets) socket.destroy();
+    await new Promise((closed) => other.close(closed));
+  }
 });

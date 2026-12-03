@@ -2,8 +2,8 @@
 // What happens next is decided by the state machine in connection.ts; what the
 // engine reported is kept by picture.ts.
 import { createSignal, type Accessor } from "solid-js";
-import { pickEngine, start, transition, versionEvent, type Address, type Connection, type ConnectionEvent, type Effect } from "./connection";
-import { API_VERSION, type Command, type Reply, type Request } from "./engine-api";
+import { pickEngine, start, transition, type Address, type Connection, type ConnectionEvent, type Effect } from "./connection";
+import type { Command, Reply, Request } from "./engine-api";
 import { decode, receive, type Picture } from "./picture";
 
 export type SaveRequest = Extract<Request, "RetrySave" | { SaveShowAs: unknown }>;
@@ -63,14 +63,6 @@ export function connectEngine(address: Address): Engine {
     if (!("url" in address)) return;
     const url = address.url;
     switch (effect) {
-      case "check": {
-        const version = new URL("/version", url.href.replace(/^ws/, "http"));
-        void fetch(version).then(
-          (response) => (response.ok ? response.text() : `not ok: ${response.status}`),
-          () => undefined,
-        ).then((answer) => send(versionEvent(answer, API_VERSION)));
-        return;
-      }
       case "open": {
         const opened = new WebSocket(url);
         socket = opened;
