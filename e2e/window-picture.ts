@@ -1,0 +1,38 @@
+// A picture of the app window for the proof page (#499): Playwright sees a page in Chromium, never the window of the shell.
+// For a display that no person looks at (Xvfb on the Linux runner), with `xdotool` and ImageMagick.
+import type { TestInfo } from "@playwright/test";
+import { execFile } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+
+const run = promisify(execFile);
+
+/** The first visible window of the process, or nothing: `xdotool` ends with 1 and no text when it finds none.
+ * By the process and not by the title: GTK keeps a second, hidden window with the name of the program. */
+async function windowOf(pid: number): Promise<string | undefined> {
+  const found = await run("xdotool", ["search", "--onlyvisible", "--pid", String(pid)]).catch((fault: { code?: unknown; stderr?: string }) => {
+    if (fault.code === 1 && !fault.stderr) return { stdout: "" };
+    throw fault;
+  });
+  return found.stdout.split("\n").find(Boolean);
+}
+
+/** Attaches a picture of the window of the process `pid` to the test, as a screenshot of its results file.
+ * No window on the display, or a window with one colour (its page did not draw yet): no picture, and no failure.
+ * A tool that is not there or fails: the error of the tool. No limit of its own: the caller races it against its deadline. */
+export async function windowPicture(testInfo: TestInfo, pid: number) {
+  const window = await windowOf(pid);
+  if (!window) return;
+  // `attach` copies the file into the output folder of the test: a file made there would be in the artifact twice.
+  const folder = await mkdtemp(join(tmpdir(), "bossylights-window-"));
+  try {
+    const file = join(folder, "window.png");
+    await run("import", ["-window", window, file]);
+    const colours = Number((await run("identify", ["-format", "%k", file])).stdout);
+    if (colours > 1) await testInfo.attach("screenshot", { path: file, contentType: "image/png" });
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}

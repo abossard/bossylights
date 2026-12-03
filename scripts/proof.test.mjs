@@ -530,7 +530,7 @@ const textCases = [
     "a reason, and a reason with a bar",
     [seen("tap", "passed", ["tap/test-finished-1.png"]), seen("close", "passed", [], { why: "the test closes the window" }), seen("hidden", "passed", [], { why: "hidden | not shown" })],
     {},
-    [`1 of 3 app tests have a picture, 0 have a text. ${SHOWS}`, ...TABLE, LINES[0], `| ${SPEC}: close |  | none: the test closes the window |`, `| ${SPEC}: hidden |  | none: hidden \\| not shown |`],
+    [`1 of 3 app tests have a picture, 0 have a text. ${SHOWS}`, ...TABLE, `| ${SPEC}: tap |  | \`tap/test-finished-1.png\` |`, `| ${SPEC}: close |  | none: the test closes the window |`, `| ${SPEC}: hidden |  | none: hidden \\| not shown |`],
   ],
   [
     "a reason does not hide that a test was skipped or has no result",

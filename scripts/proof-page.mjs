@@ -4,10 +4,11 @@
 // `PROOF_RUN` (the link of the run). With none of them, the page says that it is from a local tree.
 // `PROOF_BROUGHT` is `success` when CI brought the results files of the app tests into `test-results`.
 // A run that did not pass, or that did not bring them, keeps the pictures of the `proof.json` that the folder holds.
+// The texts of the app tests go into `evidence/` of the folder. A page that keeps older pictures keeps their texts.
 // Exit code 1: the run passed, brought its results, and an app test has no result. The page is written before that.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { appTests, data, page, pictureProblems, pictures, picturesBefore, picturesTable, table } from "./proof.mjs";
+import { appTests, copies, data, onPage, page, pictureProblems, pictures, picturesBefore, picturesTable, table } from "./proof.mjs";
 import { read, readResults } from "./proof-read.mjs";
 import { rulesTable } from "./rules.mjs";
 import { readRules } from "./rules-read.mjs";
@@ -25,9 +26,20 @@ if (!folder) {
   const { rules, rows } = readRules();
   const json = join(folder, "proof.json");
   const ran = appTests(tests, readResults());
-  const saved = pictures(run, ran, picturesBefore(existsSync(json) ? readFileSync(json, "utf8") : null), brought);
-  mkdirSync(folder, { recursive: true });
-  writeFileSync(join(folder, "README.md"), page(table(list, tests), rulesTable(rules, rows), run, picturesTable(saved, tests)));
+  const placed = onPage(ran);
+  const saved = pictures(run, placed, picturesBefore(existsSync(json) ? readFileSync(json, "utf8") : null), brought);
+  const texts = join(folder, "evidence");
+  // `pictures` gives back the tests of this run, or the pictures of an older page.
+  if (saved?.tests === placed) {
+    rmSync(texts, { recursive: true, force: true });
+    mkdirSync(texts, { recursive: true });
+    for (const { from, to } of copies(ran, placed)) copyFileSync(from, join(folder, to));
+  } else {
+    mkdirSync(folder, { recursive: true });
+  }
+  const held = (saved?.tests ?? []).flatMap((test) => test.evidence ?? []).filter((place) => existsSync(join(folder, place)));
+  const shown = Object.fromEntries(held.map((place) => [place, readFileSync(join(folder, place), "utf8")]));
+  writeFileSync(join(folder, "README.md"), page(table(list, tests), rulesTable(rules, rows), run, picturesTable(saved, tests, shown)));
   writeFileSync(json, `${JSON.stringify(data(list, tests, rules, rows, run, saved), null, 2)}\n`);
   const found = pictureProblems(run, ran, brought).map((problem) => `proof: ${problem}`);
   for (const line of found) console.error(line);

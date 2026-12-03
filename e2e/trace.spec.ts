@@ -61,10 +61,14 @@ test("the trace writes a pad press, Blackout and an output that goes away, in th
     stdio: "ignore",
   });
   const ended = new Promise<number | null>((done) => trace.on("exit", done));
-  const lines = () => {
-    if (!existsSync(join(folder, "traces"))) return [];
+  const file = () => {
+    if (!existsSync(join(folder, "traces"))) return undefined;
     const files = readdirSync(join(folder, "traces"), { withFileTypes: true }).filter((f) => f.isFile());
-    return files.length === 1 ? readFileSync(join(folder, "traces", files[0].name), "utf8").split("\n").filter(Boolean) : [];
+    return files.length === 1 ? join(folder, "traces", files[0].name) : undefined;
+  };
+  const lines = () => {
+    const written = file();
+    return written ? readFileSync(written, "utf8").split("\n").filter(Boolean) : [];
   };
   // Other spec files can write lines of their own Blackout: each order check looks after a line.
   const index = (pattern: RegExp, after = -1) => lines().findIndex((line, at) => at > after && pattern.test(line));
@@ -137,4 +141,6 @@ test("the trace writes a pad press, Blackout and an output that goes away, in th
   }
   expect(await ended).toBe(0);
   expect(lines().at(-1)).toMatch(/ end stopped$/);
+  // The test has no window and no page: the trace text is its evidence on the proof page (#499).
+  await test.info().attach("evidence", { path: file()!, contentType: "text/plain" });
 });
