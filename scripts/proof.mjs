@@ -246,14 +246,19 @@ export const NO_TEST_MEANS = "The row has no end-to-end test now: it needs one b
 
 const trial = (light) => `tried on ${light.date} at ${light.sha.slice(0, 8)}`;
 
-const ENTITIES = { "&": "&amp;", "<": "&lt;", ">": "&gt;" };
-// The owner's words as a text of a Markdown table: letter for letter on the page. A sign of HTML becomes its
-// entity, and a sign that Markdown reads gets a backslash.
-const asText = (words) => words.replace(/[&<>]/g, (sign) => ENTITIES[sign]).replace(/[\\`*_[\]~|]/g, "\\$&");
+// The owner's words as a code span of a Markdown table: letter for letter on the page. GitHub reads no sign in a
+// code span, and makes no link and no emoji there. The fence is one backtick longer than each run of backticks
+// in the words. A space on each side keeps a backtick, or a space, at an end of the words apart from the fence.
+// A bar gets a backslash: the table takes it away again.
+function asCode(words) {
+  const fence = "`".repeat(Math.max(0, ...(words.match(/`+/g) ?? []).map((run) => run.length)) + 1);
+  const pad = /^[` ]|[` ]$/.test(words) ? " " : "";
+  return `${fence}${pad}${words.replaceAll("|", "\\|")}${pad}${fence}`;
+}
 
 // The cell of the page for the real light of a row. light: one value of `lights` of `tried.mjs`.
 export function lightWords(light) {
-  if (light.state === "tried") return `${trial(light)}: "${asText(light.words)}"`;
+  if (light.state === "tried") return `${trial(light)}: ${asCode(light.words)}`;
   if (light.state === "stale") return `stale: ${trial(light)}. ${STALE_MEANS}`;
   if (light.state === "no test") return `stale: ${trial(light)}. ${NO_TEST_MEANS}`;
   return "never";

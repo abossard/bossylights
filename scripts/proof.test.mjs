@@ -253,17 +253,25 @@ test("table: the head has a column for each level and for the real light", () =>
 const TRIAL = { date: "2026-12-03", sha: "a".repeat(40), words: "Blackout works on both bars" };
 const TRIED = { state: "tried", ...TRIAL };
 const STALE = { state: "stale", ...TRIAL };
+const TRIED_CELL = "tried on 2026-12-03 at aaaaaaaa: `Blackout works on both bars`";
 const STALE_CELL = "stale: tried on 2026-12-03 at aaaaaaaa. The test files of this row are not the same as at that commit: try it again";
 const NO_TEST_CELL = "stale: tried on 2026-12-03 at aaaaaaaa. The row has no end-to-end test now: it needs one before a new trial";
+// The cells of the cases with signs are from GitHub (`gh api markdown`, a table with the cell, 3 Dec): it showed
+// the words of each case letter for letter, as code.
+const SAID = "tried on 2026-12-03 at aaaaaaaa: ";
 // [case, the light, the cell]
 const wordCases = [
   ["never", { state: "never" }, "never"],
-  ["tried", TRIED, 'tried on 2026-12-03 at aaaaaaaa: "Blackout works on both bars"'],
+  ["tried: the words as code", TRIED, `${SAID}\`Blackout works on both bars\``],
   ["stale", STALE, STALE_CELL],
   ["a trial of a row with no end-to-end test today", { ...STALE, state: "no test" }, NO_TEST_CELL],
-  ["a bar in the words does not break the table", { ...TRIED, words: "a | b" }, 'tried on 2026-12-03 at aaaaaaaa: "a \\| b"'],
-  // GitHub shows the cell of this case as the words, letter for letter (`gh api markdown`, 3 Dec).
-  ["signs of Markdown and of HTML in the words stay letters", { ...TRIED, words: "*a* _b_ `c` [d](e) ~f~ <b>g</b> & \\ h" }, 'tried on 2026-12-03 at aaaaaaaa: "\\*a\\* \\_b\\_ \\`c\\` \\[d\\](e) \\~f\\~ &lt;b&gt;g&lt;/b&gt; &amp; \\\\ h"'],
+  ["a bar in the words does not break the table", { ...TRIED, words: "a | b" }, `${SAID}\`a \\| b\``],
+  ["signs of Markdown and of HTML stay letters", { ...TRIED, words: "*a* _b_ [d](e) ~f~ <b>g</b> & \\ h" }, `${SAID}\`*a* _b_ [d](e) ~f~ <b>g</b> & \\ h\``],
+  ["a web address and the name of an emoji stay letters", { ...TRIED, words: "see https://example.com/a_b :smile:" }, `${SAID}\`see https://example.com/a_b :smile:\``],
+  ["a backtick in the words: a longer fence", { ...TRIED, words: "the `pad` works" }, `${SAID}\`\`the \`pad\` works\`\``],
+  ["two backticks in a row: a fence of three", { ...TRIED, words: "a `` b" }, `${SAID}\`\`\`a \`\` b\`\`\``],
+  ["a backtick at the end: a space on each side", { ...TRIED, words: "it is `on`" }, `${SAID}\`\` it is \`on\` \`\``],
+  ["a space at the start: a space on each side", { ...TRIED, words: " it works" }, `${SAID}\`  it works \``],
 ];
 for (const [name, light, cell] of wordCases) {
   test(`lightWords: ${name}`, () => assert.equal(lightWords(light), cell));
@@ -271,10 +279,10 @@ for (const [name, light, cell] of wordCases) {
 // [case, the real light of the two rows, the last cell of each row, the end of the first line]
 const lightCases = [
   ["no row tried", NEVERS, ["never", "never"], "Real light: 0 rows tried, 0 trials are stale."],
-  ["one row tried, one trial stale", { "f-panic": TRIED, "f-ddp": STALE }, ['tried on 2026-12-03 at aaaaaaaa: "Blackout works on both bars"', STALE_CELL], "Real light: 1 row tried, 1 trial is stale."],
-  ["two rows tried", { "f-panic": TRIED, "f-ddp": TRIED }, Array(2).fill('tried on 2026-12-03 at aaaaaaaa: "Blackout works on both bars"'), "Real light: 2 rows tried, 0 trials are stale."],
+  ["one row tried, one trial stale", { "f-panic": TRIED, "f-ddp": STALE }, [TRIED_CELL, STALE_CELL], "Real light: 1 row tried, 1 trial is stale."],
+  ["two rows tried", { "f-panic": TRIED, "f-ddp": TRIED }, [TRIED_CELL, TRIED_CELL], "Real light: 2 rows tried, 0 trials are stale."],
   ["two trials stale", { "f-panic": STALE, "f-ddp": STALE }, [STALE_CELL, STALE_CELL], "Real light: 0 rows tried, 2 trials are stale."],
-  ["a trial of a row with no end-to-end test today counts as stale", { "f-panic": TRIED, "f-ddp": { ...STALE, state: "no test" } }, ['tried on 2026-12-03 at aaaaaaaa: "Blackout works on both bars"', NO_TEST_CELL], "Real light: 1 row tried, 1 trial is stale."],
+  ["a trial of a row with no end-to-end test today counts as stale", { "f-panic": TRIED, "f-ddp": { ...STALE, state: "no test" } }, [TRIED_CELL, NO_TEST_CELL], "Real light: 1 row tried, 1 trial is stale."],
 ];
 for (const [name, light, cells, end] of lightCases) {
   test(`table, the real light: ${name}`, () => {
