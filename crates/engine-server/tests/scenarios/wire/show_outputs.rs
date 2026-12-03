@@ -306,3 +306,153 @@ fn a_show_with_an_output_that_cannot_open_attaches_no_output() {
         "only label 3 asks: {bytes:02X?}"
     );
 }
+
+/// Serves `engine` with the show file at `path`, sends each of `commands`, stops, and
+/// returns the replies. The last change is saved before the engine ends.
+async fn serve_and_stop(
+    path: &std::path::Path,
+    engine: Engine,
+    sender: Sender,
+    commands: &[serde_json::Value],
+) -> Vec<serde_json::Value> {
+    use crate::wire_common::{answer, command, connect, send};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let show = engine_server::show::Source::File(path.to_path_buf());
+    let serving = tokio::spawn(engine_server::serve(
+        listener,
+        engine,
+        sender,
+        None,
+        Some(show),
+    ));
+    let mut socket = connect(address).await;
+    let mut replies = Vec::new();
+    for sent in commands {
+        replies.push(command(&mut socket, sent.clone()).await);
+    }
+    send(&mut socket, &serde_json::json!("Stop")).await;
+    assert_eq!(answer(&mut socket).await, serde_json::json!("Stopping"));
+    let ended = tokio::time::timeout(HANG_GUARD, serving)
+        .await
+        .expect("hang: the engine did not end"); // guard
+    let engine = ended.unwrap().unwrap();
+    tokio::task::spawn_blocking(move || drop(engine))
+        .await
+        .unwrap();
+    replies
+}
+
+// proves: f-project, f-usbdmx
+#[tokio::test(flavor = "multi_thread")]
+async fn the_show_file_keeps_each_output_change_the_engine_accepts() {
+    use serde_json::json;
+    let local = ddp("127.0.0.1:4048");
+    let across = PatchCommand::PatchStrip {
+        name: Text::new("Across").unwrap(),
+        pixels: Pixels::try_from(2).unwrap(),
+        color: Color::Rgb,
+        at: ChannelNumbers {
+            universe: 1,
+            address: 510,
+        },
+    };
+    let set = |rate: serde_json::Value, count: u16| {
+        json!({"SetOutput": {"output": 1, "kind": {"Ddp": {"address": "127.0.0.1:4048", "color": "Rgb"}},
+            "universes": {"first": 1, "count": count}, "rate": rate}})
+    };
+    let pro_at_60 = json!({"SetOutput": {"output": 1, "kind": {"DmxUsbPro": {"adapter": 1}},
+        "universes": {"first": 1, "count": 1}, "rate": "60"}});
+    let remove = json!({"RemoveOutput": {"output": 1}});
+    let accepted = json!("Accepted");
+    let refused = |reason: serde_json::Value| json!({"Refused": {"reason": reason}});
+    let one = |rate, count| vec![output(1, local, rate, 1, count)];
+    // (row, a strip across universes 1 and 2, the outputs of the file before, the
+    // commands, their replies, the outputs of the file after; `None`: not saved)
+    let cases = [
+        (
+            "W1 SetOutput with no rate: the kind's",
+            false,
+            vec![],
+            vec![set(json!(null), 1)],
+            vec![accepted.clone()],
+            Some(one(Rate::Sixty, 1)),
+        ),
+        (
+            "W2, P1a the same output at another rate",
+            false,
+            one(Rate::Sixty, 1),
+            vec![set(json!("30"), 1)],
+            vec![accepted.clone()],
+            Some(one(Rate::Thirty, 1)),
+        ),
+        (
+            "W2 the same output over another run",
+            false,
+            one(Rate::Sixty, 1),
+            vec![set(json!("60"), 2)],
+            vec![accepted.clone()],
+            Some(one(Rate::Sixty, 2)),
+        ),
+        (
+            "W3 RemoveOutput",
+            false,
+            one(Rate::Sixty, 1),
+            vec![remove.clone()],
+            vec![accepted.clone()],
+            Some(vec![]),
+        ),
+        (
+            "W4 RemoveOutput of the output a strip needs",
+            true,
+            one(Rate::Sixty, 2),
+            vec![remove.clone()],
+            vec![refused(json!({"StreamsFixture": {"fixture": 1}}))],
+            None,
+        ),
+        (
+            "W5 SetOutput too fast",
+            false,
+            vec![],
+            vec![pro_at_60],
+            vec![refused(json!({"TooFast": {"most": "44"}}))],
+            None,
+        ),
+        (
+            "W13 SetOutput off a universe of the strip",
+            true,
+            one(Rate::Sixty, 2),
+            vec![set(json!("60"), 1)],
+            vec![refused(json!({"StreamsFixture": {"fixture": 1}}))],
+            None,
+        ),
+    ];
+    for (row, strip, before, commands, replies, after) in cases {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("w.bossylights");
+        let (find, _fake) = Fake::new(false);
+        let (engine, sender) =
+            Engine::start_with(Universes::new(2).unwrap(), with_adapter(find)).unwrap();
+        let mut patch = Patch::clone(&sender.patch());
+        if strip {
+            patch = patch.update(across, &[]).unwrap().0.unwrap();
+        }
+        let written = text(&patch, &before);
+        std::fs::write(&path, &written).unwrap();
+        let answered = serve_and_stop(&path, engine, sender, &commands).await;
+        assert_eq!(answered, replies, "{row}");
+        let saved = std::fs::read_to_string(&path).unwrap();
+        // W9: a status that changes while the engine runs saves nothing either
+        let expected = after.map_or_else(|| written.clone(), |after| text(&patch, &after));
+        assert_eq!(saved, expected, "{row}");
+        // W8: the file opens again with the same outputs
+        let (_engine, mut again) =
+            Engine::start_with(Universes::new(2).unwrap(), with_adapter(Fake::new(false).0))
+                .unwrap();
+        assert_eq!(
+            open_show("again", Some(&saved), &mut again),
+            ShowFile::Kept,
+            "{row}"
+        );
+    }
+}
