@@ -57,12 +57,13 @@ The skills `correct`, `principle-prove-it-works`, `principle-build-the-lever` an
 | `correct`: a rule table in the agent instruction file | the table is `docs/agents/rules.md`. `AGENTS.md` keeps 580 words |
 | `correct`: the frequent classes now, one commit each | one ticket, one branch, a plan first. `land` squashes |
 | `correct`: fix it at the highest level in the same change | one ticket, one branch, and a plan before code (`start-ticket`, `ticket-plan`). The fix of the mistake stays in the ticket when its plan covers it. A new check or rule is its own ticket with its own plan |
-| `correct`: an exception has a reason, an expiry date and a human's approval | open for the owner. Until the owner decides: an exception names its issue and quotes the owner's own word (a `verified_human` answer). The issue is the expiry: when it closes, the exception goes |
+| `correct`: an exception has a reason, an expiry date and a human's approval | open for the owner (#557). Until the owner decides: an exception names its issue and quotes the owner's own word (a `verified_human` answer). The issue is the expiry: when it closes, the exception goes |
 | `correct`: add the rule when the operator corrects you; drop a rule once its mistake cannot occur | propose a new or dropped rule to the planner. Only the owner or the planner changes a rule. `docs/agents/rules.md` has one row for each rule of `AGENTS.md` |
 | `principle-prove-it-works`: run the feature | a suite that starts the real app runs in `engine-slot`. A heavy run follows "Machine" above |
-| `principle-prove-it-works`: truncated output proves nothing | a heavy run writes to a file. Read the tail and the exit code |
+| `principle-prove-it-works`: truncated output proves nothing | a heavy run writes all its output to a file. The exit code is the proof. Read the tail for the cause |
 | `principle-prove-it-works`: before you declare done | done is `npm run verify`, the checker, then `land` |
 | `principle-build-the-lever`: a script for each task that is not trivial | the planner's choice: a new script follows `docs/coding.md`, has table tests, and is in the plan |
 | `principle-build-the-lever`: a skill that the delegates read | a new skill is a local skill with its index row. A pinned skill is never edited |
 | `principle-build-the-lever`: fan out to delegates | the crew roles decide who works (`docs/agents/orchestration.md`) |
 | `principle-encode-lessons-in-structure`: make the instruction more prominent | `AGENTS.md` has a limit of 580 words. Longer text goes in another file |
+| `principle-encode-lessons-in-structure`: a runtime check | never on the output thread or in the real-time core: the output thread never blocks, locks or allocates (`AGENTS.md`, Rules). A check runs in a test or in CI |

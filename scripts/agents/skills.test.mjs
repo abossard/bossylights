@@ -201,11 +201,23 @@ const lockCases = [
   ["L8: another source with no ref", { correct: { ...pstack, ref: undefined } }, on("correct"), [
     "correct: michael-denyer/pstack-claude has no ref: add it with @<full sha>",
   ]],
+  ["L6: a ref of 41 characters", { correct: { ...pstack, ref: `${PIN}0`, commit: `${PIN}0` } }, on("correct"), [
+    `correct: ref ${PIN}0 is not a full sha of 40 characters`,
+  ]],
+  ["L6: a ref in capital letters", { correct: { ...pstack, ref: PIN.toUpperCase(), commit: PIN.toUpperCase() } }, on("correct"), [
+    `correct: ref ${PIN.toUpperCase()} is not a full sha of 40 characters`,
+  ]],
   ["L9: findings of each name, in the order of the names", {
     "principle-build-the-lever": { ...pstack, ref: undefined }, correct: pstack, "stop-slop": bossycode,
-  }, { ...on("principle-build-the-lever"), ...on("correct", null), ...on("stop-slop", "0".repeat(64)) }, [
+    "principle-prove-it-works": { ...pstack, ref: "main" }, "principle-encode-lessons-in-structure": { ...pstack, ref: "c5c8417", commit: "c5c8417" },
+  }, {
+    ...on("principle-build-the-lever"), ...on("correct", null), ...on("stop-slop", "0".repeat(64)),
+    ...on("principle-prove-it-works"), ...on("principle-encode-lessons-in-structure"),
+  }, [
     "correct: no folder in .agents/skills",
     "principle-build-the-lever: michael-denyer/pstack-claude has no ref: add it with @<full sha>",
+    "principle-encode-lessons-in-structure: ref c5c8417 is not a full sha of 40 characters",
+    `principle-prove-it-works: ref main is not commit ${PIN}`,
     "stop-slop: the files differ from skills-lock.json. Never edit a pinned skill: git restore .agents/skills/stop-slop",
   ]],
   ["L10: files, then pin, for one name", { correct: { ...pstack, ref: "main" } }, on("correct", "0".repeat(64)), [
@@ -237,7 +249,8 @@ const sums = (bossy, pst) => ({ ".agents/LICENSE-bossycode": bossy, ".agents/LIC
 // [case, lock entries, sums, findings] (plans/499.md, slice 5, rows LC)
 const licenceCases = [
   ["LC1: each source with its licence", { "stop-slop": bossycode, correct: pstack }, sums(BOSSYCODE_SUM, PSTACK_SUM), []],
-  ["LC2: a changed licence", { correct: pstack }, sums(BOSSYCODE_SUM, BOSSYCODE_SUM), [
+  ["LC2: a changed licence, two entries of one source give one line", { correct: pstack, "principle-prove-it-works": pstack },
+    sums(BOSSYCODE_SUM, BOSSYCODE_SUM), [
     "michael-denyer/pstack-claude: .agents/LICENSE-pstack is not the licence of the source",
   ]],
   ["LC3: no licence file", { correct: pstack }, sums(BOSSYCODE_SUM, null), ["michael-denyer/pstack-claude: no .agents/LICENSE-pstack"]],

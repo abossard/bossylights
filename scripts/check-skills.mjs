@@ -1,8 +1,8 @@
 // Fails when a local skill (a folder in .agents/skills that is not in skills-lock.json) has the
 // wrong form, the AGENTS.md index does not match the skills, AGENTS.md grows past its limit,
 // or a relative link in the agent instructions finds no file (plans/472.md, "The check").
-// Fails when a pinned skill differs from its computedHash, has no link in .claude/skills or no full sha as its
-// pin, or when a source of the lock has no licence file with its known sha256 (plans/499.md, slice 5).
+// Fails when a pinned skill differs from its computedHash, has no link in .claude/skills or has no full sha as its pin.
+// Fails when a source of the lock has no licence file with its known sha256 (plans/499.md, slice 5).
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
