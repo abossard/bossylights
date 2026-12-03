@@ -1,14 +1,13 @@
 // `npm run trace [-- --engine 127.0.0.1:7744]`: one log file for each session, written by a
 // client of the running engine (#506). The lines come from trace.mjs; this file only feeds it.
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { NOTE, apiVersion, begin, fileName, stamp, step, traceFolder, utcOffset } from "./trace.mjs";
+import { NOTE, begin, fileName, stamp, step, traceFolder, utcOffset } from "./trace.mjs";
 
 const { values } = parseArgs({ options: { engine: { type: "string", default: "127.0.0.1:7744" } } });
 const engine = values.engine;
-const api = apiVersion(readFileSync(new URL("../ui/src/engine-api.ts", import.meta.url), "utf8"));
 const start = new Date();
 const east = -start.getTimezoneOffset();
 const folder = traceFolder(process.env, process.platform, homedir());
@@ -18,16 +17,31 @@ mkdirSync(folder, { recursive: true });
 console.log(`trace: ${file}`);
 appendFileSync(file, `${stamp(start, east)} frame=- ${NOTE}\n`);
 
-let state = begin(engine, api, utcOffset(east));
+let state = begin(engine, utcOffset(east));
 let socket = null;
 
 function feed(event) {
   try {
     handle(event);
   } catch (error) {
-    appendFileSync(file, `${stamp(new Date(), east)} frame=- end the trace failed: ${error}\n`);
-    process.exit(1);
+    failed(error);
   }
+}
+
+function failed(error) {
+  appendFileSync(file, `${stamp(new Date(), east)} frame=- end the trace failed: ${error}\n`);
+  process.exit(1);
+}
+
+/** A message of the engine. Text that is not JSON (a socket of another program) ends the trace as a failure. */
+function received(text) {
+  let message;
+  try {
+    message = JSON.parse(text);
+  } catch (error) {
+    failed(error);
+  }
+  feed(message);
 }
 
 function handle(event) {
@@ -35,7 +49,6 @@ function handle(event) {
   const result = step(state, event, stamp(now, -now.getTimezoneOffset()));
   state = result.state;
   if (result.lines.length > 0) appendFileSync(file, result.lines.map((line) => `${line}\n`).join(""));
-  if (result.act === "open") open();
   if (result.act === "subscribe") socket.send(JSON.stringify("Subscribe"));
   if (result.act?.exit !== undefined) {
     if (socket) socket.onclose = socket.onerror = socket.onmessage = null;
@@ -47,7 +60,7 @@ function handle(event) {
 function open() {
   socket = new WebSocket(`ws://${engine}/api`);
   socket.onopen = () => feed("open");
-  socket.onmessage = (message) => feed(JSON.parse(String(message.data)));
+  socket.onmessage = (message) => received(String(message.data));
   socket.onclose = () => feed("close");
   socket.onerror = () => feed("close");
 }
@@ -55,9 +68,6 @@ function open() {
 process.on("SIGINT", () => feed("stop"));
 process.on("SIGTERM", () => feed("stop"));
 
-try {
-  const answer = await fetch(`http://${engine}/version`, { signal: AbortSignal.timeout(10_000) });
-  feed({ version: Number((await answer.text()).trim()) });
-} catch {
-  feed("close");
-}
+// A host that drops packets ends the trace after 10 s, not after the system's TCP limit.
+setTimeout(() => feed("deadline"), 10_000);
+open();
