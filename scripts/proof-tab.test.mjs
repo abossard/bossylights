@@ -276,14 +276,16 @@ const WHEN = "tried on 2026-12-03 at <code>aaaaaaaa</code>";
 const lightCases = [
   ["never", { light: "never" }, `<td>${HOLLOW}never</td>`],
   ["tried: the green lamp, the day, the commit and the words", { light: "tried", tried: TRIAL }, `<td>${GREEN}${WHEN}<br><q>Blackout works on both bars</q></td>`],
-  ["stale: the amber lamp, and what to do", { light: "stale", tried: TRIAL }, `<td>${AMBER}stale: ${WHEN}. The test files of this row are not the same as on that day: try it again</td>`],
+  ["stale: the amber lamp, and what to do", { light: "stale", tried: TRIAL }, `<td>${AMBER}stale: ${WHEN}. The test files of this row are not the same as at that commit: try it again</td>`],
   ["a trial of a row with no end-to-end test today: the amber lamp, and why no new trial is possible", { light: "no test", tried: TRIAL }, `<td>${AMBER}stale: ${WHEN}. The row has no end-to-end test now: it needs one before a new trial</td>`],
   ["no test with no trial: the word as it is", { light: "no test" }, "<td>no test</td>"],
   ["the words of the owner are a text, never HTML", { light: "tried", tried: { ...TRIAL, words: "<b>on</b> & off" } }, `<td>${GREEN}${WHEN}<br><q>&lt;b&gt;on&lt;/b&gt; &amp; off</q></td>`],
-  ["signs of HTML in the day and the commit", { light: "stale", tried: { ...TRIAL, date: "<i>", sha: "<&>" } }, `<td>${AMBER}stale: tried on &lt;i&gt; at <code>&lt;&amp;&gt;</code>. The test files of this row are not the same as on that day: try it again</td>`],
+  ["signs of HTML in the day and the commit", { light: "stale", tried: { ...TRIAL, date: "<i>", sha: "<&>" } }, `<td>${AMBER}stale: tried on &lt;i&gt; at <code>&lt;&amp;&gt;</code>. The test files of this row are not the same as at that commit: try it again</td>`],
   ["tried with no trial: the word as it is", { light: "tried" }, "<td>tried</td>"],
   ["stale with a trial of null: the word as it is", { light: "stale", tried: null }, "<td>stale</td>"],
   ["tried with a trial that has no words: the word as it is", { light: "tried", tried: { date: TRIAL.date, sha: TRIAL.sha } }, "<td>tried</td>"],
+  ["tried with a trial that has no commit: the word as it is", { light: "tried", tried: { date: TRIAL.date, words: TRIAL.words } }, "<td>tried</td>"],
+  ["stale with a trial that has no day: the word as it is", { light: "stale", tried: { sha: TRIAL.sha, words: TRIAL.words } }, "<td>stale</td>"],
   ["a word that the tab does not know, with a trial: the word as it is", { light: "soon", tried: TRIAL }, "<td>soon</td>"],
   ["never with a trial: never", { light: "never", tried: TRIAL }, `<td>${HOLLOW}never</td>`],
 ];

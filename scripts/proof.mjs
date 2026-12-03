@@ -240,15 +240,20 @@ export const kindOf = (endToEnd, control) => (endToEnd > 0 ? "end to end" : cont
 export const LIGHT_MEANS =
   "Real light: tell the lead which row you tried and what you saw. The lead writes your words with `npm run tried`. A trial is stale when a test file of its row changed after it. A change in a helper file that tests share does not make it stale.";
 // What a stale trial asks of the owner.
-export const STALE_MEANS = "The test files of this row are not the same as on that day: try it again";
+export const STALE_MEANS = "The test files of this row are not the same as at that commit: try it again";
 // Why a trial of a row that lost each end-to-end test is old, and why the owner cannot try the row again yet.
 export const NO_TEST_MEANS = "The row has no end-to-end test now: it needs one before a new trial";
 
 const trial = (light) => `tried on ${light.date} at ${light.sha.slice(0, 8)}`;
 
+const ENTITIES = { "&": "&amp;", "<": "&lt;", ">": "&gt;" };
+// The owner's words as a text of a Markdown table: letter for letter on the page. A sign of HTML becomes its
+// entity, and a sign that Markdown reads gets a backslash.
+const asText = (words) => words.replace(/[&<>]/g, (sign) => ENTITIES[sign]).replace(/[\\`*_[\]~|]/g, "\\$&");
+
 // The cell of the page for the real light of a row. light: one value of `lights` of `tried.mjs`.
 export function lightWords(light) {
-  if (light.state === "tried") return `${trial(light)}: "${escaped(light.words)}"`;
+  if (light.state === "tried") return `${trial(light)}: "${asText(light.words)}"`;
   if (light.state === "stale") return `stale: ${trial(light)}. ${STALE_MEANS}`;
   if (light.state === "no test") return `stale: ${trial(light)}. ${NO_TEST_MEANS}`;
   return "never";

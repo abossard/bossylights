@@ -253,7 +253,7 @@ test("table: the head has a column for each level and for the real light", () =>
 const TRIAL = { date: "2026-12-03", sha: "a".repeat(40), words: "Blackout works on both bars" };
 const TRIED = { state: "tried", ...TRIAL };
 const STALE = { state: "stale", ...TRIAL };
-const STALE_CELL = "stale: tried on 2026-12-03 at aaaaaaaa. The test files of this row are not the same as on that day: try it again";
+const STALE_CELL = "stale: tried on 2026-12-03 at aaaaaaaa. The test files of this row are not the same as at that commit: try it again";
 const NO_TEST_CELL = "stale: tried on 2026-12-03 at aaaaaaaa. The row has no end-to-end test now: it needs one before a new trial";
 // [case, the light, the cell]
 const wordCases = [
@@ -262,6 +262,8 @@ const wordCases = [
   ["stale", STALE, STALE_CELL],
   ["a trial of a row with no end-to-end test today", { ...STALE, state: "no test" }, NO_TEST_CELL],
   ["a bar in the words does not break the table", { ...TRIED, words: "a | b" }, 'tried on 2026-12-03 at aaaaaaaa: "a \\| b"'],
+  // GitHub shows the cell of this case as the words, letter for letter (`gh api markdown`, 3 Dec).
+  ["signs of Markdown and of HTML in the words stay letters", { ...TRIED, words: "*a* _b_ `c` [d](e) ~f~ <b>g</b> & \\ h" }, 'tried on 2026-12-03 at aaaaaaaa: "\\*a\\* \\_b\\_ \\`c\\` \\[d\\](e) \\~f\\~ &lt;b&gt;g&lt;/b&gt; &amp; \\\\ h"'],
 ];
 for (const [name, light, cell] of wordCases) {
   test(`lightWords: ${name}`, () => assert.equal(lightWords(light), cell));

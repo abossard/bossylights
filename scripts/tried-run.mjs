@@ -26,12 +26,17 @@ function rowAt(id, sha) {
   const folder = mkdtempSync(join(tmpdir(), "tried-"));
   const tree = join(folder, "tree");
   try {
-    if (git("worktree", "add", "--detach", tree, sha) === null) throw new Error(`git made no worktree of ${sha}`);
+    if (git("worktree", "add", "--detach", tree, sha) === null) return { problem: `git made no worktree of ${sha.slice(0, 8)}` };
     symlinkSync(resolve("node_modules"), join(tree, "node_modules"));
     const run = spawnSync(process.execPath, [fileURLToPath(new URL("./tried-row.mjs", import.meta.url)), id], { cwd: tree, encoding: "utf8" });
     if (run.error) throw run.error;
     const error = run.stderr.split("\n").find((line) => line.startsWith("Error: ")) ?? run.stderr.trim();
-    return run.status === 0 ? JSON.parse(run.stdout) : { problem: `the scripts of today cannot read the tests of ${sha.slice(0, 8)}. ${error}` };
+    if (run.status !== 0) return { problem: `the scripts of today cannot read the tests of ${sha.slice(0, 8)}. ${error}` };
+    try {
+      return JSON.parse(run.stdout);
+    } catch {
+      return { problem: `the scripts of today gave no test files for ${sha.slice(0, 8)}: their output is no JSON` };
+    }
   } finally {
     git("worktree", "remove", "--force", tree);
     rmSync(folder, { recursive: true, force: true });
