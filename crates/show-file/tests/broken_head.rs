@@ -46,7 +46,7 @@ fn a_show_whose_head_names_a_channel_past_its_mode_is_refused() {
             .unwrap()
             .0
             .unwrap();
-        let valid = show_file::write(&patch, &Looks::new()).unwrap();
+        let valid = show_file::write(&patch, &Looks::new(), &[]).unwrap();
         show_file::read(&valid, &empty).expect("the original show opens");
         let mut file: Value = serde_json::from_str(&valid).unwrap();
         let modes = file["modes"].as_object_mut().unwrap();

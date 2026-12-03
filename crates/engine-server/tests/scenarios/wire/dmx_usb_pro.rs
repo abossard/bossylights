@@ -184,7 +184,7 @@ fn an_adapter_plugged_in_after_its_output_was_set_is_not_found_then_runs() {
 /// A fake adapter 1 that only one opener may hold, like the real port: a pseudo
 /// terminal opened by its name, exclusive. Returns the engine's `open`, the test's end
 /// and the port's name.
-fn exclusive_adapter() -> (Open, TTYPort, String) {
+pub(crate) fn exclusive_adapter() -> (Open, TTYPort, String) {
     let (ours, theirs) = TTYPort::pair().unwrap();
     let name = theirs.name().unwrap();
     let ours = common::end(ours).unwrap();
@@ -212,7 +212,12 @@ fn exclusive_adapter() -> (Open, TTYPort, String) {
 /// takes no byte for half a second counts as lost: the next output that looks would get
 /// the adapter (#314). Says on `heard` once a frame with `level` on channel 1 arrived.
 /// Answers each opener's label 3 request with the API's defaults, as a widget does.
-fn take_all(mut end: TTYPort, level: u8, heard: &mpsc::Sender<()>, keep: &mpsc::Receiver<()>) {
+pub(crate) fn take_all(
+    mut end: TTYPort,
+    level: u8,
+    heard: &mpsc::Sender<()>,
+    keep: &mpsc::Receiver<()>,
+) {
     let wanted = [0x7E, 6, 0x01, 0x02, 0, level];
     let mut seen = Vec::new();
     let mut tail = Vec::new();
