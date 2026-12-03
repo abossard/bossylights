@@ -1446,7 +1446,7 @@ mod tests {
                     started.elapsed() < Duration::from_secs(10),
                     "never returned"
                 ); // guard
-                thread::sleep(Duration::from_millis(1));
+                thread::sleep(Duration::from_millis(1)); // poll: the return slot fills
             }
             if !sends {
                 old.control.0.shared.life.apply(LifeEvent::StopOutputs);
