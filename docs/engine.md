@@ -113,7 +113,7 @@ Released comes from: `ReleaseHold`, `EndFlash` of a Manual play, `StopLook` when
 
 ## API
 
-Version 16. `GET /version` returns the API version. `GET /health` returns `ok` while the engine runs. Clients send commands on the WebSocket at `GET /api`. Generate the TypeScript types in `ui/src/engine-api.ts` with `UPDATE_TS=1 cargo test -p wire` (`crates/wire`).
+Version 17. `GET /version` returns the API version. `GET /health` returns `ok` while the engine runs. Clients send commands on the WebSocket at `GET /api`. Generate the TypeScript types in `ui/src/engine-api.ts` with `UPDATE_TS=1 cargo test -p wire` (`crates/wire`).
 
 | Who may open `/api` | Why |
 |---|---|
@@ -150,18 +150,30 @@ Health pacing per subscriber (`HealthPacing` in `crates/engine-server/src/lib.rs
 
 One connection (`talk` in `crates/engine-server/src/lib.rs`). An edit is a command that is prepared off the front or opens a device (`SetOutput`, `RemoveOutput`, `SetAcceptableDelay`, patch, groups, looks): its `Command::kind` is `Edit` or `Output`, the one list of which command is which kind (`crates/engine-core/src/lib.rs`). Replies go out in the order of their requests; pictures and health are no replies and never wait.
 
-| Event \ connection | Idle (nothing waiting) | Editing (an edit of this connection is pending) |
-|---|---|---|
-| a press arrives | admitted now, reply now | admitted now; its reply in its turn. A press after a pending edit on the same connection runs against the state before that edit |
-| An edit, RetrySave or SaveShowAs arrives | The worker starts it | Queued on the same worker in request order |
-| `Query`, `Subscribe`, `Search`, `Fixture`, `Failures`, `Controls` | answered now | answered when its turn comes. A subscription starts as its picture goes out, so no `Changed` comes before it |
-| bad JSON or Binary | `NotACommand` now | `NotACommand` in its turn |
-| `Stop` | stops the engine, `Stopping` | stops the engine at once; `Stopping` in its turn |
-| the edit is answered | | its reply and every ready reply behind it go out; the next edit starts, or Idle |
-| A picture, show-file change or health update is due | Sent | Sent |
-| the engine stops | close | every waiting request is answered in order (an edit `Stopping`), then close |
-| the client closes | end | end; the running edit finishes alone, its reply dropped; edits not started are dropped |
-| 32 requests wait (`WAITING`) | | the connection is read no further until a reply goes out |
+The connection reads every request at once; it never stops reading because a reply waits (#530). A slot is a request whose reply has not gone out. Equal ready replies in a row share one slot, with a count.
+
+| State | Is |
+|---|---|
+| Idle | no slot |
+| Editing | an edit or save of this connection is on its worker; fewer than 32 (`EDITS`); fewer than 4,096 slots |
+| Edits full | 32 edits and saves on the worker, the running one included; fewer than 4,096 slots |
+| Slots full | 4,096 slots (`SLOTS`) or more. Only a running edit holds slots behind it |
+
+| Event \ connection | Idle | Editing | Edits full | Slots full |
+|---|---|---|---|---|
+| a press arrives | admitted now, reply now | admitted now; its reply in its turn. A press after a pending edit on the same connection runs against the state before that edit | as Editing | refused `TooManyWaiting` in its turn; nothing changes |
+| An edit, RetrySave or SaveShowAs arrives | The worker starts it | Queued on the same worker in request order | refused `TooManyEdits` in its turn; nothing changes | refused `TooManyWaiting` in its turn |
+| `Query`, `Subscribe`, `Search`, `Fixture`, `Failures`, `Controls` | answered now | answered when its turn comes. A subscription starts as its picture goes out, so no `Changed` comes before it | as Editing | refused `TooManyWaiting` in its turn |
+| bad JSON or Binary | `NotACommand` now | `NotACommand` in its turn | as Editing | refused `TooManyWaiting` in its turn |
+| `Stop` | stops the engine, `Stopping` | stops the engine at once; `Stopping` in its turn | as Editing | while the engine runs: as Editing. Else refused `TooManyWaiting` in its turn |
+| the edit is answered | | its reply and every ready reply behind it go out; the next edit starts, or Idle | as Editing; then Editing (31 at most) | as Editing; then Editing, Idle, or Slots full while 4,096 slots still wait |
+| A picture, show-file change or health update is due | Sent | Sent | Sent | Sent |
+| the engine stops | close | every waiting request is answered in order (an edit `Stopping`), then close | as Editing | as Editing |
+| the client closes | end | end; the running edit finishes alone, its reply dropped; edits not started are dropped | as Editing | as Editing |
+
+The refusals of Slots full share one slot. With the `Stopping` of one `Stop` and a refusal slot before and after it, at most 4,099 slots wait on a connection. A client that reads no replies makes its own socket wait: nothing is read while a reply is sent.
+
+The front (`Api::turn`): every change of the engine takes a turn there, one at a time, first in, first out. A press turn is a press, `Stop`, a new hand or a let-go. An edit turn is the base read or the admission of an edit, the publish of an opened device, or a save; it passes one gate before the front. No turn waits for a file, a device or a sleep: an edit is prepared, a device opened and a show written with the front and the gate given back. So a press waits for the turn in progress, for the press turns queued before it (of every connection), and for at most one edit turn in total, in progress or queued before it.
 
 Revision history (`Api::history` and `Api::spare` in `crates/engine-server/src/lib.rs`, 64 MiB). Each change keeps its moment (the patch, looks and held lights a picture shows) until the reader takes a snapshot past it. Each moment is paid before its change: an edit with its plans, a hold press with one revision, 256 KiB, which fits a held list of all 16,384 lights. A stalled reader holds at most 64 MiB. The last revision is a spare only a release may take: what you touch stays yours until Release (theory 5).
 

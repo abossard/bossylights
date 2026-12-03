@@ -1,11 +1,15 @@
 // Each child remains a separately named scenario in one integration test target.
 #[path = "../../outputs/tests/common/mod.rs"]
 mod output_common;
+#[path = "../../outputs/tests/common/sacn.rs"]
+mod output_sacn;
 #[path = "../../outputs/tests/common/stream.rs"]
 mod output_stream;
 #[path = "common/mod.rs"]
 mod wire_common;
 
+#[path = "scenarios/reroute/a_device_that_ends_terminates.rs"]
+mod a_device_that_ends_terminates;
 #[path = "scenarios/wire/blackout_on_the_wire.rs"]
 mod blackout_on_the_wire;
 #[path = "scenarios/wire/channels_won_one_by_one.rs"]
@@ -30,6 +34,8 @@ mod last_pixel;
 mod mover_step_on_the_wire;
 #[path = "scenarios/wire/pixels.rs"]
 mod pixels;
+#[path = "scenarios/wire/press_behind_an_edit.rs"]
+mod press_behind_an_edit;
 #[path = "scenarios/reroute/reroute_drain_seen_by_a_second_client.rs"]
 mod reroute_drain_seen_by_a_second_client;
 #[path = "scenarios/reroute/reroute_keeps_a_due_press.rs"]

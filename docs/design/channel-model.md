@@ -165,7 +165,7 @@ The table gives the default rules. A dimmer can carry the change for several emi
 | C, M, Y on a fixture without a dimmer | yes | yes | 255 (subtractive) |
 | Shutter | no | yes | the first byte of its Closed range. A shutter with no Closed range does not follow Blackout |
 | Strobe, pan, tilt, zoom, focus, iris, wheels, prism | no | no | |
-| Fog output, haze amount and fan speed. These channels move fluid or air. On a mixed fog and LED fixture the LEDs use the emitter rows above. A plain dimmer sharing their cell, or sharing a mode with them when there are no cells, can dim the LEDs. Fog-off and fog-output steps identify a pump | no | no | |
+| Fog output, haze amount and fan speed. These channels move fluid or air. On a mixed fog and LED fixture the LEDs use the emitter rows above. A plain dimmer sharing their cell or named beam section, or sharing a mode with them when there are neither, can dim the LEDs. Fog-off and fog-output steps identify a pump | no | no | |
 | Unknown function | no | no | |
 
 - No virtual dimmer exists unless a user creates one (cx-4). Creating one is: pick a slot, pick follower channels in Patch. Looks can then set its control channel like any channel.

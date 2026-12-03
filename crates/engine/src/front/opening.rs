@@ -89,6 +89,16 @@ pub(super) fn open_action(
     }
 }
 
+/// What a reroute does with the old device after `action`. Only a `fresh` source is
+/// another kind. Stop never reaches a handoff: the opening refuses the lane first.
+pub(super) const fn old_device(action: OpenAction, fresh: bool) -> lane::OldDevice {
+    match (action, fresh) {
+        (OpenAction::Reuse, _) => lane::OldDevice::Reused,
+        (OpenAction::Open, true) => lane::OldDevice::Terminated,
+        (OpenAction::Open | OpenAction::Stop | OpenAction::Wait, _) => lane::OldDevice::Retired,
+    }
+}
+
 /// What came of an [`Opening`]. It brings the `open` back.
 #[must_use = "an opened output holds the one opener: finish it"]
 pub struct Opened {
@@ -99,7 +109,7 @@ pub struct Opened {
     pub(super) universes: Run,
     pub(super) rate: Rate,
     pub(super) opened: Result<(), OpenFailure>,
-    pub(super) reuse: bool,
+    pub(super) old: lane::OldDevice,
 }
 
 /// The one opener, lent to an output edit with what the edit holds. Finished by
@@ -165,7 +175,7 @@ pub struct Handoff {
     pub(super) previous: Option<lane::Control>,
     pub(super) next: Option<Recovery>,
     pub(super) retry: Retry,
-    pub(super) reuse: bool,
+    pub(super) old: lane::OldDevice,
     pub(super) shared: Arc<Shared>,
     pub(super) unfinished_wake: Option<u64>,
 }
@@ -183,7 +193,7 @@ impl Handoff {
         };
         self.shared.finish_wake(self.unfinished_wake);
         previous.publish();
-        match previous.finish_handoff(&next.lane, self.reuse) {
+        match previous.finish_handoff(&next.lane, self.old) {
             Some(watch) => {
                 if watch && let Err(request) = self.retry.send(next) {
                     request.0.lane.worker_gone();
@@ -233,7 +243,7 @@ impl Opening {
                 CutoverEffect::Open | CutoverEffect::Wait
             )
         });
-        let action = loop {
+        let (action, fresh) = loop {
             let port = match &self.source {
                 DeviceSource::Fresh => DeviceSource::Fresh,
                 DeviceSource::Exclusive => DeviceSource::Exclusive,
@@ -241,6 +251,7 @@ impl Opening {
                     DeviceSource::Reusable(ready.load(Ordering::Acquire))
                 }
             };
+            let fresh = matches!(port, DeviceSource::Fresh);
             let action = open_action(
                 port,
                 waits(&self.shared, self.devices),
@@ -252,10 +263,11 @@ impl Opening {
                     self.free.unpark();
                     thread::sleep(Duration::from_millis(1));
                 }
-                OpenAction::Open | OpenAction::Reuse | OpenAction::Stop => break action,
+                OpenAction::Open | OpenAction::Reuse | OpenAction::Stop => break (action, fresh),
             }
         };
-        let reuse = action == OpenAction::Reuse;
+        let old = old_device(action, fresh);
+        let reuse = old.reused();
         // Opening the device and starting the thread may both fail. The accepted
         // lane keeps sending until finish publishes a fully prepared replacement.
         let lane = (|| {
@@ -310,7 +322,7 @@ impl Opening {
             universes: self.universes,
             rate: self.rate,
             opened,
-            reuse,
+            old,
         }
     }
 }
