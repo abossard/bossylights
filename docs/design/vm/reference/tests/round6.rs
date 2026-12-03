@@ -604,17 +604,17 @@ fn b09_a_full_command_queue_refuses_no_report_of_an_output() {
     assert_eq!((refused(&m, "refused-item"), reason(&m)), (1, "full"));
     m.wake(120 * MS, vec![(6, vec![taken()])]).unwrap();
     assert_eq!(m.wake(1000 * MS, Vec::new()).unwrap()[0], (200, Tag::Raw));
-    // The report queue has 64 places in a wake. A wake with more is no input, and the
-    // machine does not change: the rest stays in the queue for the next wake.
+    // The report queue has 64 places in a wake. A report that finds it full is dropped
+    // and counted. The first 64 are taken, also with a full command queue.
     let mut m = begin();
     let many = |n: usize| -> Vec<Entry> { (0..n).map(|_| removed()).collect() };
-    assert!(
-        m.wake(110 * MS, vec![(REPORTS, many(MOST_REPORTS + 1))])
-            .is_err()
-    );
-    m.wake(110 * MS, vec![(5, full()), (REPORTS, many(MOST_REPORTS))])
+    let reports = many(MOST_REPORTS + 3);
+    m.wake(110 * MS, vec![(5, full()), (REPORTS, reports)])
         .unwrap();
     assert_eq!(refused(&m, "refused-item"), 0);
+    assert_eq!(refused(&m, "dropped-report"), 3);
+    let records = m.trace.iter().filter(|r| r.from.queue == REPORTS).count();
+    assert_eq!(records, MOST_REPORTS);
     // A bundle and a hold are not reports.
     let bundle = Entry::Bundle {
         stamp: 0,

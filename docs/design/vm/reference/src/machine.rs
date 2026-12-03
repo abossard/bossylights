@@ -29,7 +29,8 @@ pub const MOST_COMMANDS: usize = 256;
 pub const MOST_BEATS: usize = 8;
 pub const MOST_READINGS: usize = 2;
 pub const MOST_SWAPS: usize = 2;
-/// The places of the report queue in one wake. More stays in the queue for the next wake.
+/// The places of the report queue in one wake. A report that finds it full is dropped and
+/// counted: it gets no serial, no turn and no record.
 pub const MOST_REPORTS: usize = 64;
 /// The most releases that the engine can owe: each has a kept place of a command (K4).
 pub const MOST_OWED: usize = 256;
@@ -1021,7 +1022,6 @@ impl Machine {
                 .sum()
         };
         if sum(&commands) > MOST_COMMANDS
-            || sum(&|q| q == REPORTS) > MOST_REPORTS
             || sum(&|q| q == BEATS) > MOST_BEATS
             || sum(&|q| q == READINGS) > MOST_READINGS
             || sum(&|q| q == PROGRAMS) > MOST_SWAPS
@@ -1051,6 +1051,20 @@ impl Machine {
             .skip(MOST_REFUSED)
             .map(|(_, listed, i)| (*listed, *i))
             .collect();
+        // The report queue has 64 places for each wake: a report after that is dropped and
+        // counted, as a queue of a fixed size does (K4; round 6, B09).
+        let mut reports = 0usize;
+        let mut lost: Vec<(usize, usize)> = Vec::new();
+        for (listed, (queue, entries)) in taken.iter().enumerate() {
+            for i in 0..entries.len() {
+                if *queue == REPORTS {
+                    reports += 1;
+                    if reports > MOST_REPORTS {
+                        lost.push((listed, i));
+                    }
+                }
+            }
+        }
         // The places of the command queues that the entries of this wake took so far.
         let mut used = 0usize;
         // One order for each thing that happens: (time, place of the queue, serial). An entry
@@ -1060,6 +1074,10 @@ impl Machine {
             for (i, entry) in entries.into_iter().enumerate() {
                 if dropped.contains(&(listed, i)) {
                     self.add("dropped-packet");
+                    continue;
+                }
+                if lost.contains(&(listed, i)) {
+                    self.add("dropped-report");
                     continue;
                 }
                 let serial = self.serial.entry(queue).or_default();
