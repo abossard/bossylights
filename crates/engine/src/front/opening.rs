@@ -13,8 +13,9 @@ pub(crate) struct LaneDelivery {
     pub(crate) control: lane::Control,
 }
 
-/// Only opening workers call the configured factory. A retry can share it with a
-/// later SetOutput without holding the publisher, the tick, or an adapter's thread.
+/// Only opening workers call the configured factory. Each opening and each retry has a
+/// copy, without holding the publisher, the tick, or an adapter's thread. The device
+/// calls wait for each other at the lock, in no promised order.
 #[derive(Clone)]
 #[expect(
     clippy::disallowed_types,
@@ -23,16 +24,28 @@ pub(crate) struct LaneDelivery {
 pub(super) struct Opener(pub(super) Arc<std::sync::Mutex<Open>>);
 
 impl Opener {
-    fn device(&self, kind: OutputKind) -> io::Result<Box<dyn Device>> {
+    /// `Unavailable` once the engine stops sending: a call that waited at the lock
+    /// opens no device after the stop (output-cutover T13).
+    pub(super) fn device(
+        &self,
+        kind: OutputKind,
+        life: &EngineLife,
+    ) -> Result<Box<dyn Device>, OpenFailure> {
         let mut open = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if !life.get().sends() {
+            return Err(OpenFailure::Unavailable);
+        }
         panic::catch_unwind(AssertUnwindSafe(|| open(kind)))
             .unwrap_or_else(|_| Err(io::Error::other("opening the output panicked")))
+            .map_err(|error| OpenFailure::Device {
+                with: error.raw_os_error(),
+            })
     }
 }
 
 /// A device to open for `SetOutput`: [`Opening::open`] blocks, so it runs where it may,
 /// then [`Sender::finish`] puts the device on the tick thread.
-#[must_use = "an opening holds the one opener: open it and finish it"]
+#[must_use = "an opening holds its output's edit: open it and finish it"]
 pub struct Opening {
     pub(super) retry: Retry,
     pub(super) lease: Lease,
@@ -89,26 +102,39 @@ pub(super) fn open_action(
     }
 }
 
-/// What came of an [`Opening`]. It brings the `open` back.
-#[must_use = "an opened output holds the one opener: finish it"]
+/// What a reroute does with the old device after `action`. Only a `fresh` source is
+/// another kind. Stop never reaches a handoff: the opening refuses the lane first.
+pub(super) const fn old_device(action: OpenAction, fresh: bool) -> lane::OldDevice {
+    match (action, fresh) {
+        (OpenAction::Reuse, _) => lane::OldDevice::Reused,
+        (OpenAction::Open, true) => lane::OldDevice::Terminated,
+        (OpenAction::Open | OpenAction::Stop | OpenAction::Wait, _) => lane::OldDevice::Retired,
+    }
+}
+
+/// What came of an [`Opening`].
+#[must_use = "an opened output holds its output's edit: finish it"]
 pub struct Opened {
-    /// The opener and, when the open succeeded, the new lane.
+    /// The edit and, when the open succeeded, the new lane.
     pub(super) lease: Lease,
     pub(super) output: OutputNumber,
     pub(super) kind: OutputKind,
     pub(super) universes: Run,
     pub(super) rate: Rate,
     pub(super) opened: Result<(), OpenFailure>,
-    pub(super) reuse: bool,
+    pub(super) old: lane::OldDevice,
 }
 
-/// The one opener, lent to an output edit with what the edit holds. Finished by
-/// [`Sender::publish_output`]. Dropped unfinished (the caller let go of an [`Opening`]
-/// or an [`Opened`]), it goes back to the front, which undoes the edit like a failed
-/// open (output-cutover T4): the opener back, the old lane serving again, the project
-/// as before. A new lane it held is freed off the caller's thread.
+/// What an output edit holds while its device opens: a copy of the opener and, for a
+/// replacement, a reserved place. Finished by [`Sender::publish_output`]. Dropped
+/// unfinished (the caller let go of an [`Opening`] or an [`Opened`]), it goes back to the
+/// front, which undoes the edit like a failed open (output-cutover T4): its place back,
+/// the old lane serving again, the project as before. A new lane it held is freed off
+/// the caller's thread.
 pub(super) struct Lease {
     pub(super) open: Opener,
+    /// It holds one reserved place of the command queue.
+    pub(super) reserved: bool,
     pub(super) output: OutputNumber,
     pub(super) previous: Option<lane::Control>,
     pub(super) lane: Option<LaneDelivery>,
@@ -118,7 +144,7 @@ pub(super) struct Lease {
 
 /// What an unfinished [`Lease`] brings back to the front.
 pub(super) struct Unfinished {
-    pub(super) open: Opener,
+    pub(super) reserved: bool,
     pub(super) output: OutputNumber,
     pub(super) previous: Option<lane::Control>,
     pub(super) lane: Option<LaneDelivery>,
@@ -136,10 +162,10 @@ pub(super) type Abandon = std::sync::mpsc::Sender<Unfinished>;
 pub(super) type Abandoned = std::sync::mpsc::Receiver<Unfinished>;
 
 impl Lease {
-    /// The opener and the new lane, for publication.
-    pub(super) fn finish(mut self) -> (Opener, Option<LaneDelivery>) {
+    /// The opener, whether it held a reserved place, and the new lane, for publication.
+    pub(super) fn finish(mut self) -> (Opener, bool, Option<LaneDelivery>) {
         self.finished = true;
-        (self.open.clone(), self.lane.take())
+        (self.open.clone(), self.reserved, self.lane.take())
     }
 }
 
@@ -147,7 +173,7 @@ impl Drop for Lease {
     fn drop(&mut self) {
         if !self.finished {
             let _ = self.back.send(Unfinished {
-                open: self.open.clone(),
+                reserved: self.reserved,
                 output: self.output,
                 previous: self.previous.take(),
                 lane: self.lane.take(),
@@ -165,7 +191,7 @@ pub struct Handoff {
     pub(super) previous: Option<lane::Control>,
     pub(super) next: Option<Recovery>,
     pub(super) retry: Retry,
-    pub(super) reuse: bool,
+    pub(super) old: lane::OldDevice,
     pub(super) shared: Arc<Shared>,
     pub(super) unfinished_wake: Option<u64>,
 }
@@ -183,7 +209,7 @@ impl Handoff {
         };
         self.shared.finish_wake(self.unfinished_wake);
         previous.publish();
-        match previous.finish_handoff(&next.lane, self.reuse) {
+        match previous.finish_handoff(&next.lane, self.old) {
             Some(watch) => {
                 if watch && let Err(request) = self.retry.send(next) {
                     request.0.lane.worker_gone();
@@ -233,7 +259,7 @@ impl Opening {
                 CutoverEffect::Open | CutoverEffect::Wait
             )
         });
-        let action = loop {
+        let (action, fresh) = loop {
             let port = match &self.source {
                 DeviceSource::Fresh => DeviceSource::Fresh,
                 DeviceSource::Exclusive => DeviceSource::Exclusive,
@@ -241,6 +267,7 @@ impl Opening {
                     DeviceSource::Reusable(ready.load(Ordering::Acquire))
                 }
             };
+            let fresh = matches!(port, DeviceSource::Fresh);
             let action = open_action(
                 port,
                 waits(&self.shared, self.devices),
@@ -252,10 +279,11 @@ impl Opening {
                     self.free.unpark();
                     thread::sleep(Duration::from_millis(1));
                 }
-                OpenAction::Open | OpenAction::Reuse | OpenAction::Stop => break action,
+                OpenAction::Open | OpenAction::Reuse | OpenAction::Stop => break (action, fresh),
             }
         };
-        let reuse = action == OpenAction::Reuse;
+        let old = old_device(action, fresh);
+        let reuse = old.reused();
         // Opening the device and starting the thread may both fail. The accepted
         // lane keeps sending until finish publishes a fully prepared replacement.
         let lane = (|| {
@@ -266,10 +294,7 @@ impl Opening {
             let device = if reuse {
                 None
             } else {
-                let device = lease.open.device(self.kind);
-                Some(device.map_err(|error| OpenFailure::Device {
-                    with: error.raw_os_error(),
-                })?)
+                Some(lease.open.device(self.kind, &self.shared.life)?)
             };
             let (lane, control) = Lane::start(
                 device,
@@ -310,7 +335,7 @@ impl Opening {
             universes: self.universes,
             rate: self.rate,
             opened,
-            reuse,
+            old,
         }
     }
 }
@@ -364,7 +389,7 @@ pub(crate) fn recover(requests: std::sync::mpsc::Receiver<Recovery>, shared: &Sh
                 if retry.lane.closed() {
                     *place = None;
                 } else if retry.lane.needs_open()
-                    && let Ok(device) = retry.open.device(retry.kind)
+                    && let Ok(device) = retry.open.device(retry.kind, &shared.life)
                     && retry.lane.needs_open()
                     && !retry.lane.closed()
                 {

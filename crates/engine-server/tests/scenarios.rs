@@ -1,11 +1,15 @@
 // Each child remains a separately named scenario in one integration test target.
 #[path = "../../outputs/tests/common/mod.rs"]
 mod output_common;
+#[path = "../../outputs/tests/common/sacn.rs"]
+mod output_sacn;
 #[path = "../../outputs/tests/common/stream.rs"]
 mod output_stream;
 #[path = "common/mod.rs"]
 mod wire_common;
 
+#[path = "scenarios/reroute/a_device_that_ends_terminates.rs"]
+mod a_device_that_ends_terminates;
 #[path = "scenarios/wire/blackout_on_the_wire.rs"]
 mod blackout_on_the_wire;
 #[path = "scenarios/wire/channels_won_one_by_one.rs"]
@@ -26,6 +30,8 @@ mod health_on_the_wire;
 mod held_lights;
 #[path = "scenarios/wire/last_pixel.rs"]
 mod last_pixel;
+#[path = "scenarios/wire/message_size.rs"]
+mod message_size;
 #[path = "scenarios/wire/mover_step_on_the_wire.rs"]
 mod mover_step_on_the_wire;
 #[path = "scenarios/wire/pixels.rs"]
@@ -46,6 +52,8 @@ mod shared_channel;
 mod stop_during_switches;
 #[path = "scenarios/wire/streams.rs"]
 mod streams;
+#[path = "scenarios/reroute/two_outputs_open_side_by_side.rs"]
+mod two_outputs_open_side_by_side;
 #[path = "scenarios/wire/waves_on_the_wire.rs"]
 mod waves_on_the_wire;
 #[path = "scenarios/wire/who_wins_on_the_wire.rs"]
