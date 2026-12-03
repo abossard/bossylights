@@ -78,7 +78,7 @@ fn stepped(universes: Universes) -> io::Result<(Engine, engine::Sender)> {
 /// The child prints its address after obtaining the machine's slot. No deadline runs before that.
 async fn child_listening() -> (Running, mpsc::UnboundedReceiver<String>, SocketAddr) {
     let test = thread::current().name().unwrap().to_owned();
-    let mut child = Running(
+    let mut child = Running::new(
         Command::new(std::env::current_exe().unwrap())
             .args(["--exact", &test, "--nocapture"])
             .env(CHILD, "1")
