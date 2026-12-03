@@ -2,7 +2,7 @@
 //! one line for each frame, or the first statement of the scenario that is false.
 
 use crate::kernel::Value;
-use crate::machine::{Entry, Machine, prepare};
+use crate::machine::{Entry, Machine, REPORTS, prepare};
 use crate::mix::Tag;
 use crate::program::{Program, load};
 use crate::sexp::{Res, Sexp, parse};
@@ -337,7 +337,12 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                             _ => return Err(format!("{entry} is not an entry of a queue")),
                         }
                     }
-                    taken.push((int(number)? as u32, out));
+                    // `(queue reports ...)`: the report queue of the outputs.
+                    let number = match number.atom() {
+                        Ok("reports") => REPORTS,
+                        _ => int(number)? as u32,
+                    };
+                    taken.push((number, out));
                 }
                 frame = m.wake(int(time)?, taken)?;
                 let bytes: Vec<String> = frame.iter().map(|(byte, _)| byte.to_string()).collect();

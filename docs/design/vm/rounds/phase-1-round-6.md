@@ -4,16 +4,16 @@ Part 2C is "a tap gives light" (K7): part K of [semantics.md](../semantics.md), 
 
 | Answer | Breaks | Count |
 |---|---|---|
-| Corrected in the program or in the reference, with a test that runs | B04, B05, B07, B11, B12, B13, B18, B19 | 8 |
+| Corrected in the program or in the reference, with a test that runs | B04, B05, B07, B09, B11, B12, B13, B18, B19 | 9 |
 | Corrected before the round, by part 2D. With a test that runs | B14 | 1 |
 | Corrected in the tests or on the page | B16, B21 | 2 |
 | Refuted | none | 0 |
-| Accepted and open, each with a proposed change | B01, B02, B03, B06, B08, B09, B10, B15, B17, B20 | 10 |
+| Accepted and open, each with a proposed change | B01, B02, B03, B06, B08, B10, B15, B17, B20 | 9 |
 
 | Blockers | |
 |---|---|
-| Corrected | B04, B13, B14 |
-| Open | B01, B02, B03, B09 |
+| Corrected | B04, B09, B13, B14 |
+| Open | B01, B02, B03 |
 
 **The round is not complete.** The cost limit of the session stopped the work. Each open break is true: I refute none of them. The 3 notes of the breaker are open too (the last table).
 
@@ -26,6 +26,7 @@ To run the tests of this page: `cd docs/design/vm/reference && CARGO_TARGET_DIR=
 | B04 | blocker | The handler of `identify` reads `held-dark`: the latch, or a connection that did not release. A hold that lingers is dark only for the Mixer. `4-engine.vm` | `b04_...`: the bundle "Blackout off, Identify" at 125 ms is taken. The frame is dark until 151 ms, then Identify shows 255. 1 wrong version fails |
 | B05 | major | `launch` gives the duty the time of the crossing as `pressed`. Each frame from the crossing shows the play, so its outcome counts. `3-plays.vm` | `b05_...`: start for the next beat, a frame with no entry at 500 ms, its outcome and a release at 525 ms: rest, and no linger. 1 wrong version fails |
 | B07 | major | `duty-event` and `duty-lost` excuse a `Carried` obligation when a frame with the press fails before the obligation is met. The model of `tests/linger_law.rs` has the same rule | `b07_...`: accepted at 101 ms, the frame of 125 ms fails: rest, and 1 excuse. A frame that fails after 151 ms changes nothing. 2 wrong versions fail |
+| B09 | blocker | The outputs have a report queue of their own, with 64 places in a wake. A report takes no place of a command and needs none. At equal times a report comes after each command and before a beat. A report that the cutoff does not take stays in its queue. A bundle in that queue, and an item there that states a hold, is refused with `queue`. `machine.rs`, `REPORTS`, `MOST_REPORTS`; part F; part C; `contract.md`, K4 | `b09_...`: a kept place of a release and 255 commands take the 256 places. The report `removed` is taken, and the tap ends when output 0 takes its frame. The same report in a command queue gets `full`, and the byte is 200 at 1,000 ms. A wake with 65 reports is no input |
 | B11 | major | The handler of `grabs` counts the lingers of each change of the group. `4-engine.vm`, type `grab-run` | `b11_b12_...`: "free, start" as one group and as two items: the count is 1 in both. 1 wrong version fails |
 | B12 | major | `batch` is the number of the grabs plus 1 | The same test has room for one grab, and the port takes the group of 2 changes. 1 wrong version fails |
 | B13 | blocker | New rule R7 (part S). The swap is refused with `room` when a number inside a variant is not in its new range. `machine.rs`, `lost`. Not the change that the report proposes: the size is not converted. No play is lost, and the desk must release the play first | `b13_...`: the swap is refused, the record names `sources slots 0 some look targets 0 size`, the byte stays 255. A look with a target of one place stays through the same swap. 1 wrong version fails |
@@ -48,7 +49,6 @@ Each row has the change that I propose. None is built. The lead confirmed the th
 | B03 | blocker | A `start` into a slot replaces a play that lingers there, also a play of another pad | The block `sources` gets a list of plays that linger, with `plays` places. A `start` moves a lingering play of another number there. The result gives the Mixer both lists. The less room rule and the counts must read the new list |
 | B06 | major | Two wakes can have one time. An outcome names its frame by the frame time only | One design with B20: the outcome names the frame by the run of the output and the number of the frame. The duty keeps the number of the frame of the press |
 | B08 | major | The `each` of an instant ends a linger at the frame time of the wake. A `removed` item with an earlier stamp comes after it, and it is not counted | The handler of `output` settles the event at its own time before the linger ends. The `each` statements must not end a linger in the instant of an `output` item |
-| B09 | blocker | An `output` item takes a place of the 256 command places. A full queue refuses it with `full`, and the linger never ends | A queue of its own for the reports of the outputs, as for beats and readings (K4), with a stated limit. The bound of a wake counts its places. `machine.rs` near line 1169, part C, `contract.md` K4 |
 | B10 | major | `lingers` counts a linger only when an instant sees it. The report counted 2,964 starts in the 300 seeds, and the test 2,951 | The first instant after the end of a play counts the linger from the end time and the duty, also when the duty is met then. `tests/linger_law.rs` must count the same |
 | B15 | major | The swap is refused for a word in a place that goes, also when no field reads that word. The refusal is safe: nothing is lost. But the edit is valid | The room check reads which words the targets can offer after S6, for the type `look` only. That needs a rule of the program in the check: a decision on where that rule is written |
 | B17 | major | A count of excuses for an output that is gone refuses a swap to fewer outputs | Decision. The counts leave the cells: a statement `(count name n)` adds to the counts of the machine, which no swap removes |
@@ -65,6 +65,7 @@ Each row has the change that I propose. None is built. The lead confirmed the th
 |---|---|
 | R7 | Only the swap of `b13`. The earlier rounds pass with it |
 | B05 | One tempo, one beat. No test has a change of the tempo between the crossing and the next instant |
+| B09 | The number 64 is mine: no source gives the most reports of a wake. With one outcome for each output in a wake, 64 places are enough for 32 outputs or more; an engine with more outputs needs a larger number. The machine does not stop a command input that names the port `output`: the adapter of that input must not have the address. The tests of part K before this round send the reports in a command queue. No scenario on the page uses `(queue reports ...)` |
 | B18 | One swap, with a raw hold. A play, a grab and a Blackout hold use the same function `excuse`: no swap test for them. A count of excuses for the output that goes still refuses the swap: B17 is open |
 | B19 | One type: an array of `bool`. No test has an array in a record or in a variant, and no test has an owed release. The trace has the item as the machine holds it |
 | B07 | The model of the law test has the rule. The 300 generated runs pass. No count of how many runs have a failed frame for a `Carried` obligation |

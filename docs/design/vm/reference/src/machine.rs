@@ -19,6 +19,9 @@ pub type Key = (String, String);
 pub const BEATS: u32 = 0;
 pub const READINGS: u32 = 1;
 pub const PROGRAMS: u32 = 2;
+/// The report queue of the outputs: what an adapter knows of its output (K7). Its entries
+/// take no place of a command, so a full command queue refuses no report (round 6, B09).
+pub const REPORTS: u32 = u32::MAX;
 
 /// The most that one wake takes (`contract.md`, K4): places of commands, beats, readings.
 /// A bundle takes one place for each of its items, and one place when it has none.
@@ -26,6 +29,8 @@ pub const MOST_COMMANDS: usize = 256;
 pub const MOST_BEATS: usize = 8;
 pub const MOST_READINGS: usize = 2;
 pub const MOST_SWAPS: usize = 2;
+/// The places of the report queue in one wake. More stays in the queue for the next wake.
+pub const MOST_REPORTS: usize = 64;
 /// The most releases that the engine can owe: each has a kept place of a command (K4).
 pub const MOST_OWED: usize = 256;
 /// The most packets that the adapters refused and that one wake takes as entries (K4): the
@@ -173,9 +178,14 @@ pub struct Machine {
     pub reports: Vec<(u64, u64, &'static str)>,
 }
 
+/// A command queue: the queue of one input. Its entries take the 256 places of commands.
+fn commands(queue: u32) -> bool {
+    queue > PROGRAMS && queue != REPORTS
+}
+
 /// The place of a queue in the order of a wake at equal times: the program queue, the
-/// command queues by their number, then the beat queue, then the reading queue.
-/// So a command goes before a beat (`contract.md`, N5; O1).
+/// command queues by their number, the report queue, then the beat queue, then the reading
+/// queue. So a command goes before a report and before a beat (`contract.md`, N5; O1).
 fn place(queue: u32) -> u64 {
     if queue >= 2 {
         u64::from(queue)
@@ -1010,7 +1020,8 @@ impl Machine {
                 .flat_map(|(_, entries)| entries.iter().map(places))
                 .sum()
         };
-        if sum(&|q| q > PROGRAMS) > MOST_COMMANDS
+        if sum(&commands) > MOST_COMMANDS
+            || sum(&|q| q == REPORTS) > MOST_REPORTS
             || sum(&|q| q == BEATS) > MOST_BEATS
             || sum(&|q| q == READINGS) > MOST_READINGS
             || sum(&|q| q == PROGRAMS) > MOST_SWAPS
@@ -1141,8 +1152,14 @@ impl Machine {
                 Event::Arrives(queue, Entry::Item { .. }) if queue == PROGRAMS => {
                     self.note("refused-item", "queue", times, from)
                 }
-                Event::Arrives(queue, Entry::Bundle { .. }) if queue == PROGRAMS => {
+                Event::Arrives(queue, Entry::Bundle { .. })
+                    if queue == PROGRAMS || queue == REPORTS =>
+                {
                     self.note("refused-bundle", "queue", times, from)
+                }
+                // A report states no hold: the report queue keeps no place for a release.
+                Event::Arrives(queue, Entry::Item { owes: Some(_), .. }) if queue == REPORTS => {
+                    self.note("refused-item", "queue", times, from)
                 }
                 Event::Arrives(_, Entry::Bundle { ref items, .. })
                     if items.len() > MOST_COMMANDS =>
@@ -1150,7 +1167,7 @@ impl Machine {
                     self.note("refused-bundle", "size", times, from)
                 }
                 Event::Arrives(queue, Entry::Bundle { ref items, .. })
-                    if queue > PROGRAMS && items.len().max(1) > free =>
+                    if commands(queue) && items.len().max(1) > free =>
                 {
                     self.note("refused-bundle", "full", times, from)
                 }
@@ -1168,7 +1185,7 @@ impl Machine {
                     });
                     // The release that came has its kept place. Each other item needs a
                     // free place, and a hold needs one more for its release.
-                    let commands = queue > PROGRAMS;
+                    let commands = commands(queue);
                     let items = match came {
                         Some(at) => Ok(self.owed[at].calls.clone()),
                         None if commands && free == 0 => Err("full"),
@@ -1228,7 +1245,7 @@ impl Machine {
                     // The program in force takes each item, or the bundle is refused whole
                     // now: a bundle that is not accepted takes no place of the store.
                     let messages = items.len().max(1);
-                    if queue > PROGRAMS {
+                    if commands(queue) {
                         used += messages;
                     }
                     let unmapped = items

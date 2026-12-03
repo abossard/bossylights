@@ -2,7 +2,7 @@
 
 use engine_core as old;
 use vm_reference::kernel::Value;
-use vm_reference::machine::{Entry, Machine, PROGRAMS, prepare};
+use vm_reference::machine::{Entry, MOST_REPORTS, Machine, PROGRAMS, REPORTS, prepare};
 use vm_reference::mix::Tag;
 use vm_reference::program::Program;
 use vm_reference::today::{Sizes, Tree, text};
@@ -523,4 +523,104 @@ fn b19_a_swap_back_to_a_narrow_port_cuts_the_zero_of_a_held_item() {
     if let Err(false_line) = vm_reference::scenario::run(&text) {
         panic!("{false_line}");
     }
+}
+
+/// B09: two outputs owe a tap of channel 0. A hold of channel 1 keeps one place for its
+/// release, and 255 commands take each other place of the 256. Output 1 is removed in that
+/// wake. The report queue has its own places: the report is taken, and the linger ends
+/// when output 0 takes its frame. In a command queue the same report is refused with
+/// `full`, and the tap never ends: that was the defect.
+#[test]
+fn b09_a_full_command_queue_refuses_no_report_of_an_output() {
+    let wide = Sizes {
+        outputs: 2,
+        ..SIZES
+    };
+    let item = |port: &str, value: Value, owes: Option<(String, Value)>| Entry::Item {
+        stamp: 0,
+        port: port.to_string(),
+        value,
+        owes,
+    };
+    let set = |channel: u64, byte: u64| rec(&[("channel", int(channel)), ("byte", int(byte))]);
+    let attached = |o: u64| tagged("attached", rec(&[("output", int(o)), ("stay", int(0u64))]));
+    let taken = || {
+        let parts = [
+            ("output", int(0u64)),
+            ("frame", int((100 * MS) as u64)),
+            ("result", tagged("accepted", int(101 * MS as u64))),
+        ];
+        item("output", tagged("outcome", rec(&parts)), None)
+    };
+    let removed = || item("output", tagged("removed", int(1u64)), None);
+    let full = || -> Vec<Entry> {
+        (0..255)
+            .map(|_| item("set-channel", set(1, 9), None))
+            .collect()
+    };
+    let begin = || {
+        let mut m = Machine::start(engine("a", wide, &two(FADES)), 8);
+        let reports = vec![
+            item("output", attached(0), None),
+            item("output", attached(1), None),
+        ];
+        m.wake(10, vec![(REPORTS, reports)]).unwrap();
+        let hold = item(
+            "set-channel",
+            set(1, 9),
+            Some(("release-channel".into(), int(1u64))),
+        );
+        let tap = vec![
+            hold,
+            item("set-channel", set(0, 200), None),
+            item("release-channel", int(0u64), None),
+        ];
+        assert_eq!(
+            m.wake(100 * MS, vec![(5, tap)]).unwrap()[0],
+            (200, Tag::Raw)
+        );
+        m
+    };
+    let mut m = begin();
+    m.wake(110 * MS, vec![(5, full()), (REPORTS, vec![removed()])])
+        .unwrap();
+    assert_eq!(refused(&m, "refused-item"), 0);
+    let frame = m.wake(120 * MS, vec![(REPORTS, vec![taken()])]).unwrap();
+    assert_eq!(frame[0], (0, Tag::Rest));
+    // The same report in a command queue finds no place.
+    let mut m = begin();
+    m.wake(110 * MS, vec![(5, full()), (6, vec![removed()])])
+        .unwrap();
+    assert_eq!((refused(&m, "refused-item"), reason(&m)), (1, "full"));
+    m.wake(120 * MS, vec![(6, vec![taken()])]).unwrap();
+    assert_eq!(m.wake(1000 * MS, Vec::new()).unwrap()[0], (200, Tag::Raw));
+    // The report queue has 64 places in a wake. A wake with more is no input, and the
+    // machine does not change: the rest stays in the queue for the next wake.
+    let mut m = begin();
+    let many = |n: usize| -> Vec<Entry> { (0..n).map(|_| removed()).collect() };
+    assert!(
+        m.wake(110 * MS, vec![(REPORTS, many(MOST_REPORTS + 1))])
+            .is_err()
+    );
+    m.wake(110 * MS, vec![(5, full()), (REPORTS, many(MOST_REPORTS))])
+        .unwrap();
+    assert_eq!(refused(&m, "refused-item"), 0);
+    // A bundle and a hold are not reports.
+    let bundle = Entry::Bundle {
+        stamp: 0,
+        tag: None,
+        items: Vec::new(),
+    };
+    let hold = item(
+        "set-channel",
+        set(1, 9),
+        Some(("release-channel".into(), int(1u64))),
+    );
+    m.wake(130 * MS, vec![(REPORTS, vec![bundle, hold])])
+        .unwrap();
+    assert_eq!(
+        (refused(&m, "refused-bundle"), refused(&m, "refused-item")),
+        (1, 1)
+    );
+    assert_eq!(reason(&m), "queue");
 }
