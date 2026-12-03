@@ -1,6 +1,6 @@
 # Bossylights: what works, with proof
 
-`main` at `3b753995`. Each test in the proof table passed in [this run](https://github.com/abossard/bossylights/actions/runs/47162123507).
+`main` at `3ee36bd4`. Each test in the proof table passed in [this run](https://github.com/abossard/bossylights/actions/runs/47168191355).
 
 18 tests of this page are proven, by [the plant run](https://github.com/abossard/bossylights/actions/runs/47048669909) at `0bf2a9c7`. A proven test passed first, and then failed when an adapter sent wrong bytes on purpose. So the test reads the bytes on the wire. It does not show that each claim of its row is checked in bytes.
 
@@ -130,7 +130,7 @@ A person writes each row. A script checks that the rule is in `AGENTS.md` letter
 
 ## Pictures of the app tests
 
-Pictures of `main` at `3b753995`. The files are in the artifact `proof-screenshots` of [the run that made them](https://github.com/abossard/bossylights/actions/runs/47162123507).
+Pictures of `main` at `3ee36bd4`. The files are in the artifact `proof-screenshots` of [the run that made them](https://github.com/abossard/bossylights/actions/runs/47168191355).
 
 25 of 29 app tests have a picture, 1 has a text. A picture shows the page in Chromium at the end of the test, or the app window on the Linux runner before the test stops the app.
 
@@ -141,7 +141,7 @@ Pictures of `main` at `3b753995`. The files are in the artifact `proof-screensho
 | e2e/live-press.spec.ts: Blackout releases each held input once when the window reports blur | f-panic | `live-press-Blackout-releas-0d4aa-hen-the-window-reports-blur/test-finished-1.png` |
 | e2e/live-press.spec.ts: Blackout releases each held input once when the window reports hidden | f-panic | `live-press-Blackout-releas-a39b7-n-the-window-reports-hidden/test-finished-1.png` |
 | e2e/live-press.spec.ts: Space, the pointer and another desk each keep Blackout dark until their own release | f-panic | `live-press-Space-the-point-67504-ark-until-their-own-release/test-finished-1.png`<br/>`live-press-Space-the-point-67504-ark-until-their-own-release/test-finished-2.png` |
-| e2e/live-press.spec.ts: a saved pad follows the engine through held Enter, cancelled flashes and reconnect | r-first60 | `live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-2.png`<br/>`live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-1.png` |
+| e2e/live-press.spec.ts: a saved pad follows the engine through held Enter, cancelled flashes and reconnect | r-first60 | `live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-1.png`<br/>`live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-2.png` |
 | e2e/live-press.spec.ts: a refused press is shown, and a health push cannot take the next flash's Started reply | r-first60 | `live-press-a-refused-press-1ab1b--next-flash-s-Started-reply/test-finished-1.png` |
 | e2e/live-press.spec.ts: #432 an off Blackout and an off pad keep the focus, say why and send nothing | r-why | `live-press--432-an-off-Bla-b82f3-us-say-why-and-send-nothing/test-finished-1.png` |
 | e2e/press.spec.ts: a cancelled touch on Blackout or a pad is no press: nothing latches | f-panic | `press-a-cancelled-touch-on-d794b-is-no-press-nothing-latches/test-finished-1.png` |
@@ -154,38 +154,38 @@ Pictures of `main` at `3b753995`. The files are in the artifact `proof-screensho
 | e2e/status.spec.ts: the app loads Big Shoulders Display from its own files, nothing from off the machine | r-offline | `status-the-app-loads-Big-S-3c1f5-othing-from-off-the-machine/test-finished-1.png` |
 | e2e/trace.spec.ts: the trace writes a pad press, Blackout and an output that goes away, in this order | f-trace | text: [evidence/e2e-trace.spec.ts-the-trace-writes-a-pad-press-blackout-and-an-output-that-goes-away-in-this-order.txt](evidence/e2e-trace.spec.ts-the-trace-writes-a-pad-press-blackout-and-an-output-that-goes-away-in-this-order.txt) |
 | e2e/shell.spec.ts: save trouble and recovery follow the running show in both windows | f-project | `shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-1.png`<br/>`shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-2.png` |
-| e2e/shell.spec.ts: kill the shell: the engine keeps sending, a new shell adopts it and the frame count goes on | r-outlive | `shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-8bb06365ed5e12c755d659ab10c15a4ef40bc1a2.png`<br/>`shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-1c5fd5e883f0355431445d6a2016438b79a8fe96.png` |
-| e2e/shell.spec.ts: the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show | f-project | `shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-1a533f294986e83d3a16cd6e464551753a6c4256.png`<br/>`shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-6c5f648228a2fd5c26b35e85075291e3980bec49.png` |
+| e2e/shell.spec.ts: kill the shell: the engine keeps sending, a new shell adopts it and the frame count goes on | r-outlive | `shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-fec7584667ea18794724e27fa23d37a255c9f6f8.png`<br/>`shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-a8c8b0fb5af31bd93940ca71275f139a1dfc68d9.png` |
+| e2e/shell.spec.ts: the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show | f-project | `shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-a9ee73da22eb62d48a1c2b4fb7915ae2cd41674b.png`<br/>`shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-4ebd4c3d7858b01d8fce1ed1ab7692e297378c6f.png` |
 | e2e/shell.spec.ts: close the window: the engine started by the shell keeps sending its DDP bytes | r-outlive | none: the test closes the window |
 | e2e/shell.spec.ts: close the window: the engine adopted keeps sending its DDP bytes | r-outlive | none: the test closes the window |
-| e2e/shell.spec.ts: the window shows the engine on the test port | f-shell | `shell/shell-the-window-shows-the-engine-on-the-test-port/attachments/screenshot-7dee2a79e8c64df75ca51b0649d1281dc23cb932.png` |
-| e2e/shell.spec.ts: a second shell for the same engine opens no window and stops nothing | f-shell | `shell/shell-a-second-shell-for-t-2e020-no-window-and-stops-nothing/attachments/screenshot-c012868935077abef1def9a3aaee075ea9728313.png` |
-| e2e/shell.spec.ts: another engine version on the port: the shell says so and starts its engine once the port is free | f-shell | `shell/shell-another-engine-versi-51056-ngine-once-the-port-is-free/attachments/screenshot-0e3b92d6138e58581edd2dbb35c88f0c9d1e7a66.png` |
-| e2e/shell.spec.ts: something that is not Bossylights on the port: the shell says so and starts its engine once the port is free | f-shell | `shell/shell-something-that-is-no-837ce-ngine-once-the-port-is-free/attachments/screenshot-4612b0e0fb2c4df8c1586eb84d5e10842ca6c4a3.png` |
-| e2e/shell.spec.ts: an engine of its own that ends at start: the shell does not say the window talks to it | f-shell | `shell/shell-an-engine-of-its-own-f2321--say-the-window-talks-to-it/attachments/screenshot-7650241faa0463c1b423725568b827451c809f79.png` |
+| e2e/shell.spec.ts: the window shows the engine on the test port | f-shell | `shell/shell-the-window-shows-the-engine-on-the-test-port/attachments/screenshot-a7152f4e7c803515105681f7a28064d1091c765d.png` |
+| e2e/shell.spec.ts: a second shell for the same engine opens no window and stops nothing | f-shell | `shell/shell-a-second-shell-for-t-2e020-no-window-and-stops-nothing/attachments/screenshot-3a654cf897aa47bc0e1d4e2c7ea2b45bd18b658e.png` |
+| e2e/shell.spec.ts: another engine version on the port: the shell says so and starts its engine once the port is free | f-shell | `shell/shell-another-engine-versi-51056-ngine-once-the-port-is-free/attachments/screenshot-c73ddb315a1f0796d5604ed3ce2263a34b67859a.png` |
+| e2e/shell.spec.ts: something that is not Bossylights on the port: the shell says so and starts its engine once the port is free | f-shell | `shell/shell-something-that-is-no-837ce-ngine-once-the-port-is-free/attachments/screenshot-5228c6fa0f8f92201d60c5aadac315489f86fb65.png` |
+| e2e/shell.spec.ts: an engine of its own that ends at start: the shell does not say the window talks to it | f-shell | `shell/shell-an-engine-of-its-own-f2321--say-the-window-talks-to-it/attachments/screenshot-4acae04c4f714e416c1c95ec114a6ee634a30573.png` |
 | e2e/shell.spec.ts: a window the tests start: hidden, focus false | f-shell | none: the window of this test is hidden |
-| e2e/shell.spec.ts: a window a person starts: visible, focus true | f-shell | `shell/shell-a-window-a-person-starts-visible-focus-true/attachments/screenshot-26a220cead65d14ebed844bf95995c8721d82fed.png` |
+| e2e/shell.spec.ts: a window a person starts: visible, focus true | f-shell | `shell/shell-a-window-a-person-starts-visible-focus-true/attachments/screenshot-ccb078e5ff4773d15ebb2819413c716037c7085c.png` |
 
 ### Text of e2e/trace.spec.ts: the trace writes a pad press, Blackout and an output that goes away, in this order
 
 The first lines of [evidence/e2e-trace.spec.ts-the-trace-writes-a-pad-press-blackout-and-an-output-that-goes-away-in-this-order.txt](evidence/e2e-trace.spec.ts-the-trace-writes-a-pad-press-blackout-and-an-output-that-goes-away-in-this-order.txt):
 
 ```text
-17:34:27.300 frame=- note this trace is a client of the engine. It sees changes of state, not the commands or refusals of other clients, not each frame (about 11 ms merge). No Mixer bytes: they come with #510
-17:34:27.341 frame=163 start engine=127.0.0.1:34587 api=17 utc=+00:00
-17:34:27.341 frame=163 blackout off
-17:34:27.341 frame=163 latch off holders=0
-17:34:27.341 frame=163 master 255
-17:34:27.341 frame=163 patch 1 added name="Pixel" at=u2/1
-17:34:27.341 frame=163 patch 2 added name="Hazer" at=u2/5
-17:34:27.341 frame=163 show None
-17:34:27.341 frame=163 output 14 added kind=Ddp(address=127.0.0.1:43989,color=Rgb) universes=2+1
-17:34:27.341 frame=163 output 14 status=Running rate=30 accepted=19 dropped=0 failed=0
-17:34:27.341 frame=163 held u2 1=200 4=93
-17:34:27.404 frame=165 patch 3 added name="Trace pixel" at=u4/1
-17:34:27.404 frame=165 look 13 saved name="Trace red"
-17:34:27.404 frame=165 output 13 added kind=Ddp(address=127.0.0.1:40257,color=Rgb) universes=4+1
-17:34:27.404 frame=165 output 13 status=NotFound rate=30 accepted=0 dropped=0 failed=0
+18:09:26.258 frame=- note this trace is a client of the engine. It sees changes of state, not the commands or refusals of other clients, not each frame (about 11 ms merge). No Mixer bytes: they come with #510
+18:09:26.293 frame=254 start engine=127.0.0.1:34027 api=17 utc=+00:00
+18:09:26.293 frame=254 blackout on
+18:09:26.293 frame=254 latch on holders=0
+18:09:26.293 frame=254 master 255
+18:09:26.293 frame=254 patch 1 added name="Pixel" at=u2/1
+18:09:26.293 frame=254 patch 2 added name="Hazer" at=u2/5
+18:09:26.293 frame=254 show None
+18:09:26.293 frame=254 output 14 added kind=Ddp(address=127.0.0.1:55151,color=Rgb) universes=2+1
+18:09:26.293 frame=254 output 14 status=Running rate=30 accepted=12 dropped=0 failed=0
+18:09:26.293 frame=254 held u2 1=200 4=92
+18:09:26.345 frame=256 blackout off
+18:09:26.345 frame=256 latch off holders=0
+18:09:26.378 frame=257 patch 3 added name="Trace pixel" at=u4/1
+18:09:26.378 frame=257 look 13 saved name="Trace red"
 ```
 
-24 more lines are in the file.
+27 more lines are in the file.
