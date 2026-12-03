@@ -354,6 +354,11 @@ fn mode<'a>(
     } else {
         Vec::new()
     };
+    // The sections come from the rule for the whole mode. Then each section is a head of
+    // the fog rule, which only adds fog (#522).
+    if !beams.is_empty() {
+        set_dimming(kind, &mut channels, &beams);
+    }
     // A layout must have a place for every head. The mode's own may have spare places,
     // the last ones (Acme Ginamp "126 Channel": 46 heads in 10 x 5). The fixture's must fit
     // exactly: one with spare places is the grid of a mode with more heads (Beam Ball

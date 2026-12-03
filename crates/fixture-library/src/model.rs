@@ -300,8 +300,8 @@ pub(crate) enum Dimming {
     Preset,
     /// On a dimmer fixture, a group-only Intensity channel also controls light.
     DimmerPack,
-    /// A Smoke or Hazer channel with steps, or without an emitter in its head
-    /// (in its mode when headless). A dimmer preset here controls fog.
+    /// A Smoke or Hazer channel with steps, or without an emitter in its head or beam
+    /// section (in its mode when it has neither). A dimmer preset here controls fog.
     Fog,
 }
 
