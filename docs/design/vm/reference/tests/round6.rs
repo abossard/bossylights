@@ -1319,3 +1319,52 @@ fn b10_a_play_that_ends_between_two_instants_is_counted() {
     run(&mut m, 175 * MS, outcome(3, 125, 126));
     assert_eq!(lingers(&m), 1);
 }
+
+/// B15: a step gives 255 to field 0 and to field 1, from the words 0 and 1. The user
+/// removes field 1. A swap that removes the field and makes the room of the words smaller
+/// is refused: word 1 is in a place that goes, and the machine does not know that no field
+/// reads it. The refusal changes nothing. The rule of the desk (part S, "Less room"): a swap
+/// that changes the patch makes no size smaller. So the edit of the user runs at once. A
+/// swap that only makes a size smaller is a swap of its own: it is refused while a play
+/// has the word, and it runs after that.
+#[test]
+fn b15_a_change_of_the_patch_keeps_each_size_and_a_later_swap_makes_it_smaller() {
+    let both = Look {
+        words: vec![Some(65_535), Some(65_535)],
+        bindings: vec![Some((0, 2, 0))],
+        fields: vec![Some(0), Some(1)],
+        ..step(0)
+    };
+    let one = format!("{TWO} (field 0 byte 0 {FADES}) (next 2)");
+    let tree = Tree { words: 1, ..TREE };
+    let small = Sizes { tree, ..SIZES };
+    let lit = (255, Tag::Source(0));
+    let playing = || {
+        let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
+        let frame = run(&mut m, 10, vec![start(0, 0, value(&both, TREE))]);
+        assert_eq!(frame, vec![lit, lit]);
+        m
+    };
+    // The scenario of the report: the two changes in one swap.
+    let mut m = playing();
+    let frame = swap(&mut m, 20, engine("b", small, &one), &[DROPS]);
+    assert_eq!((refused(&m, "refused-swap"), reason(&m)), (1, "room"));
+    assert_eq!(part(&m), "sources slots 0 some look tree words 1");
+    assert_eq!(frame, vec![lit, lit]);
+    // The change of the patch with each size as it is: it runs, and field 0 stays.
+    let mut m = playing();
+    let frame = swap(&mut m, 20, engine("b", SIZES, &one), &[]);
+    assert_eq!(refused(&m, "refused-swap"), 0);
+    assert_eq!(frame, vec![lit, (0, Tag::Rest)]);
+    // Less room for the words, in a swap of its own: refused while the play has word 1.
+    let frame = swap(&mut m, 30, engine("c", small, &one), &[DROPS]);
+    assert_eq!((refused(&m, "refused-swap"), reason(&m)), (1, "room"));
+    assert_eq!(part(&m), "sources slots 0 some look tree words 1");
+    assert_eq!(frame, vec![lit, (0, Tag::Rest)]);
+    // The play is released: the same swap runs.
+    let id = rec(&[("slot", int(0u64)), ("generation", int(0u64))]);
+    run(&mut m, 40, vec![("release".to_string(), id)]);
+    swap(&mut m, 50, engine("c", small, &one), &[DROPS]);
+    assert_eq!(refused(&m, "refused-swap"), 1);
+    assert_eq!(m.reports.last().map(|r| r.2), Some("runs"));
+}

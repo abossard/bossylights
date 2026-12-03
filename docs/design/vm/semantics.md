@@ -320,6 +320,7 @@ So frame N−1 is whole from one program, and frame N is whole from the newest p
 | R5 | The record of the refusal names the first such part: the block, the cell, then each name, index and tag on the way to the part |
 | R6 | An offer for a field that is gone is a gap before the check (S6). So a word for a field that the new patch does not have refuses no swap |
 | R7 | A number inside a variant that is not in the range of its new type has no place too: the swap is refused with `room`, and the record names the number. Without this rule the `convert` gives the whole value of the variant, and a play that has a target of 2 places goes when the new targets have 1 place (round 6, B13). A number outside a variant is for the `convert` to decide, as before |
+| R8 | The machine does not know which words a look reads. So a word in a place that goes refuses the swap, also when the field that read it is gone. The desk has a rule for that: **a swap that changes the patch makes no size smaller.** Then the edit of the user runs at once (R6). Less room is a swap of its own. The desk sends it when no play has a value in a place that goes: before that, `room` refuses it, and the refusal changes nothing (round 6, B15) |
 
 Not a matter of room: a tag that the new type does not have, and a number outside its new range. There the `convert` gives the value, as before. A cell that the new program does not have is not checked: the map names the cells of the new program only, and the writer of the program removed that state. A held item with more parts than its new port follows R4: the machine cuts each last place of an array that is the zero of its type, which is the inverse of the rule for a shorter array (part V). So a swap to a wider port and back keeps a held item (round 6, B19). A last place that is not the zero refuses the swap with `held` (S2). A writer who wants less room and another place for each part gives the cell a new name: a `convert` for a cell that `from` does not have reads the old cells as it wants.
 
@@ -1047,8 +1048,9 @@ stateDiagram-v2
 | The counts of K7 | They are counts of the machine. Before, each of the three blocks had the cells `lingers` and `excused`, and a count for an output that was gone refused a swap to fewer outputs. New statement: `count` (part B). The engine has one count `lingers` and one count `excused` for each output, and no more a number for each block | B17 |
 | A released source and its cell | A source that is released stays in its cell until its duty is closed, and the result hides it when its duty is done at the frame time. Before, the `each` statements and the release ended a source at the frame time of the wake: a `removed` report with an earlier stamp came after that, and the tap was not counted. An output that goes is settled at the stamp of its report | B08 |
 | The linger of a play that ends | The count reads the end time of the play and the times of its obligations, not the frame times. Before, a play that ended between two instants, and whose duty was done at the second one, was in a frame after its end and was not counted | B10 |
+| A swap that removes a field and makes a size smaller | The machine refuses it when a play has a word in a place that goes. The desk does not send such a swap: R8 of part S | B15 |
 
-The page of the round has the 1 break that is open, B15: [rounds/phase-1-round-6.md](rounds/phase-1-round-6.md).
+No break of the round is open. The page of the round has the decisions that the lead must confirm: [rounds/phase-1-round-6.md](rounds/phase-1-round-6.md).
 
 ## Not in parts 2A to 2D
 

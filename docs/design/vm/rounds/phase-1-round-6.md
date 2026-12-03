@@ -7,15 +7,16 @@ Part 2C is "a tap gives light" (K7): part K of [semantics.md](../semantics.md), 
 | Corrected in the program or in the reference, with a test that runs | B01, B02, B03, B04, B05, B06, B07, B08, B09, B10, B11, B12, B13, B17, B18, B19, B20 | 17 |
 | Corrected before the round, by part 2D. With a test that runs | B14 | 1 |
 | Corrected in the tests or on the page | B16, B21 | 2 |
+| Answered with a rule for the desk, and a test that runs. No change of the machine | B15 | 1 |
 | Refuted | none | 0 |
-| Accepted and open, with a proposed change | B15 | 1 |
+| Open | none | 0 |
 
 | Blockers | |
 |---|---|
 | Corrected | B01, B02, B03, B04, B09, B13, B14 |
 | Open | none |
 
-**The round is not complete.** The open break is true: I do not refute it. B08 and B10 have one design, which the lead did not confirm yet: the section "B08 and B10" below.
+**Each break has an answer.** Two answers have a decision that the lead did not confirm yet: the design of B08 and B10, and the rule of the desk for B15. Each has its own section below.
 
 To run the tests of this page: `cd docs/design/vm/reference && CARGO_TARGET_DIR=/tmp/519-reference-target cargo test --test round6 --test linger --test linger_law`.
 
@@ -76,13 +77,24 @@ stateDiagram-v2
 
 I chose this in place of the change that I proposed before ("the `each` statements must not end a linger in the instant of an `output` item"). That change is not sufficient: a command with an earlier stamp in the same wake runs `each` too, and a report that a later wake takes finds no source.
 
-## Open
+## B15: a rule for the desk, for the lead to confirm
 
-The row has the change that I propose. It is not built. The lead confirmed three designs on 3 Dec (comment on #519): B01 with B02, B17, and B06 with B20. They are built (the table above). R7 for B13 is confirmed too, and B18, B19, the 64 places of B09 and "the same pad is the same number" of B03.
+What the report says is true: the machine refuses a swap that removes field 1 and makes the room of the words smaller, when a play has a word that only field 1 read. The machine does not know which words a look reads: a word is a plain value, and a target names the fields (part 2B).
 
-| Break | Severity | What is true | The change that I propose |
-|---|---|---|---|
-| B15 | major | The swap is refused for a word in a place that goes, also when no field reads that word. The refusal is safe: nothing is lost. But the edit is valid | The room check reads which words the targets can offer after S6, for the type `look` only. That needs a rule of the program in the check: a decision on where that rule is written |
+| Option | The change | Cost |
+|---|---|---|
+| **A, recommended and written** | A rule for the desk, R8 of part S: a swap that changes the patch makes no size smaller. The edit of the user runs at once. Less room is a swap of its own: `room` refuses it while a play has a value in a place that goes, and the desk sends it again later | No change of the machine. A size stays larger while a play has the old word: memory only |
+| B | A swap brings `plan` items. The machine runs them in the old program, on the copy of the cells, before the check for room. The desk compiles each look that plays again | A new part of a swap, with its cost bound. A kept play takes no plan today |
+| C | A function of the old program packs each look before the check | A pack function for each shape of a tree in the engine text: the largest change |
+| D | Each word has the number of its field | Equal rows of words are not shared (the design before part 2B): memory for each light |
+
+Before, I proposed that the room check reads which words the targets can offer. That is option C with the rule in the machine: I do not recommend it now. With option A no valid edit of the user is refused, and the refusal stays the one safe answer of the machine.
+
+| Evidence | |
+|---|---|
+| `b15_...` in `tests/round6.rs` | The two changes in one swap: refused with `room`, part `sources slots 0 some look tree words 1`, and the frame stays 255, 255. The change of the patch with each size as it is: it runs, and the frame is 255 and rest. Less room in a swap of its own: refused while the play has word 1. After the release: it runs |
+
+## Notes of the breaker
 
 | Note of the breaker | Answer |
 |---|---|
@@ -99,6 +111,7 @@ The row has the change that I propose. It is not built. The lead confirmed three
 | B02 | A play that Stay keeps at its end is not released: it shows its end row, also when that row is 0. No test has a start on a beat |
 | B08 | A new press of a source that was released takes its place, and the place of each obligation that is not closed: a report that comes later counts no tap for the old press. When the list `late` is full, the play goes, and only an obligation that is open at the frame time is counted. No test has a `removed` report with a stamp after a later report of the same output: one adapter gives its reports in order. No test has an output that gives no result after the time: the source stays in its cell until `removed` |
 | B10 | `ended-by` reads `beat-at` for a time before the time of the Clock: it knows one tempo before the tempo in force, as `play-lit` does. One look in the directed test, one tempo. The generated plays have one step |
+| B15 | The desk is not built: R8 is a rule for Phase 2 and for the ticket of the desk. A kept play, and a play that lingers, keep a size larger until they go. No test has a size other than the room of the words |
 | B03 | "The same pad" is the same `number` of a `start`: my reading of "the same source" in K7, not confirmed. `tests/linger_law.rs` passes with no change: I did not check that its generator starts another pad in a slot whose play lingers. A swap map needs an entry for the new cell |
 | B09 | The lead confirmed 64 places: 16 outputs have 4 places each. A dropped `removed` report leaves a tap of that output until the next report of the output: the adapter must give the state of its output again, and no rule says that yet. The machine does not stop a command input that names the port `output`: the adapter of that input must not have the address. The tests of part K before this round send the reports in a command queue. No scenario on the page uses `(queue reports ...)` |
 | B18 | One swap, with a raw hold. A play, a grab and a Blackout hold use the same function `excuse`: no swap test for them. A count of excuses for the output that goes refuses no swap now (B17) |
