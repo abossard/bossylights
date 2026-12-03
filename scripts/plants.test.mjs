@@ -46,7 +46,8 @@ const HELD = { file: MODULES.held_lights, name: "a_client_reads_back_what_a_ligh
 const rustCases = [
   ["a test that passed", [SUITE_STARTED, STARTED, OK, SUITE_OK], [HELD]],
   ["a test that failed", [event("pixels::pixel_171_is_green", "failed", ', "stdout": "thread panicked"'), SUITE_FAILED], [{ file: PIXELS, name: "pixel_171_is_green", status: "failed" }]],
-  ["an ignored test has no line", [event("pixels::later", "ignored"), OK, SUITE_OK], [HELD]],
+  ["an ignored test is skipped", [event("pixels::later", "ignored"), OK, SUITE_OK], [{ file: PIXELS, name: "later", status: "skipped" }, HELD]],
+  ["a failed test that wrote nothing: the line has no stdout", [event("pixels::pixel_171_is_green", "failed"), SUITE_FAILED], [{ file: PIXELS, name: "pixel_171_is_green", status: "failed" }]],
   ["started and timeout give no result", [STARTED, event("pixels::pixel_171_is_green", "timeout"), OK, SUITE_OK], [HELD]],
   ["a line that is no JSON, and JSON of another type", ["running 1 test", '"text"', '{ "type": "bench", "name": "pixels::x", "event": "ok" }', OK, SUITE_OK], [HELD]],
   ["no suite line: the run was stopped", [SUITE_STARTED, STARTED, OK], /gave no result/],
@@ -104,7 +105,7 @@ const kindCases = [
     '#[derive(Clone)]\n#[serde(deny_unknown_fields)]\npub enum OutputKind {\n    /// DDP over UDP.\n    Ddp {\n        #[cfg_attr(feature = "ts", ts(type = "string"))]\n        address: SocketAddrV4,\n        /// Whole pixels only.\n        color: Color,\n    },\n    /// An ENTTEC DMX USB Pro.\n    DmxUsbPro { adapter: Adapter },\n}\n\npub struct Adapter(u8);\n',
     ["ddp", "dmx-usb-pro"],
   ],
-  ["a kind with no field", "pub enum OutputKind {\n    ArtNet,\n}\n", ["art-net"]],
+  ["a kind with no field, and a kind with a value in brackets", "pub enum OutputKind {\n    ArtNet,\n    Idn(SocketAddrV4),\n}\n", ["art-net", "idn"]],
   ["no such enum", "pub enum Color {\n    Rgb,\n}\n", /no enum OutputKind/],
 ];
 for (const [name, text, result] of kindCases) {
@@ -139,7 +140,7 @@ const seenCases = [
   ["timed out on the clean tree", "timedOut", "passed", "passed", [], ["the clean run is red: a.rs: one (timedOut)"]],
   ["interrupted on the clean tree", "interrupted", "passed", "passed", [], ["the clean run is red: a.rs: one (interrupted)"]],
   ["skipped on the clean tree", "skipped", "failed", "failed", [], []],
-  ["no result on the clean tree", null, "failed", "failed", [], []],
+  ["no result on the clean tree: the suite did not start", null, "failed", "failed", [], ["the clean run is red: a.rs: one (no result)"]],
   ["no result under a plant", "passed", null, "failed", [{ ...SEEN, plants: ["B"] }], [NOT_WHOLE_A]],
   ["interrupted under a plant", "passed", "interrupted", "passed", [], [NOT_WHOLE_A]],
   ["timed out under a plant", "passed", "timedOut", "passed", [{ ...SEEN, plants: ["A"] }], []],
@@ -174,6 +175,7 @@ test("seenRed: a plant that turned no test red is a problem", () => {
 const cleanCases = [
   ["a clean run that passed", "passed", []],
   ["a clean run with a red test", "failed", ["the clean run is red: a.rs: one (failed)"]],
+  ["a clean run with no result for a test", null, ["the clean run is red: a.rs: one (no result)"]],
 ];
 for (const [name, clean, problems] of cleanCases) {
   test(`seenRed, with no plant yet: ${name}`, () => assert.deepEqual(seenRed([T], result(T, clean), []).problems, problems));

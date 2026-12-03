@@ -47,13 +47,13 @@ export function executable(text) {
   return found.executable;
 }
 
-const RUST_STATUS = { ok: "passed", failed: "failed" };
+const RUST_STATUS = { ok: "passed", failed: "failed", ignored: "skipped" };
 
 // The results of one run of the scenario tests: [{ file, name, status }]. text: the stdout of the test program with
 // `--format json`. modules: the result of `modules`. A run with no suite line is refused: the run was stopped.
 export function rustResults(text, modules) {
   const lines = jsonLines(text);
-  if (!lines.some((line) => line.type === "suite" && Object.hasOwn(RUST_STATUS, line.event))) throw new Error("the scenario tests gave no result: the run was stopped");
+  if (!lines.some((line) => line.type === "suite" && (line.event === "ok" || line.event === "failed"))) throw new Error("the scenario tests gave no result: the run was stopped");
   return lines
     .filter((line) => line.type === "test" && Object.hasOwn(RUST_STATUS, line.event))
     .map((line) => {
@@ -102,15 +102,15 @@ const RED = ["failed", "timedOut"];
 // What the plant run saw: { tests: [{ file, name, hash, plants }], problems }. tests: the tests of the list with
 // their hashes. clean: the results of the run on the clean tree. planted: [{ plant, results }], one for each plant.
 // A result is { file, name, status }. tests holds each engine test and app test that passed on the clean tree and
-// has a result under each plant: plants names the plants that turned it red, and is empty for a test that checks
-// no bytes. A problem stops the run: a red test on the clean tree, a test with no result under a plant, and a plant
-// that turned no test red.
+// has a result under each plant: plants names the plants that turned it red, and is empty for a test that no plant
+// turned red. A problem stops the run: a test that is red or has no result on the clean tree, a test with no result
+// under a plant, and a plant under which no test failed.
 export function seenRed(tests, clean, planted) {
   const statusIn = (results, test) => results.find(sameTest(test))?.status ?? null;
   const set = tests.filter((test) => test.level === "engine" || test.level === "app");
   const red = set
-    .filter((test) => [...RED, "interrupted"].includes(statusIn(clean, test)))
-    .map((test) => `the clean run is red: ${test.file}: ${test.name} (${statusIn(clean, test)})`);
+    .filter((test) => [...RED, "interrupted", null].includes(statusIn(clean, test)))
+    .map((test) => `the clean run is red: ${test.file}: ${test.name} (${statusIn(clean, test) ?? "no result"})`);
   const ran = set.filter((test) => statusIn(clean, test) === "passed");
   const under = (test) => planted.map(({ plant, results }) => ({ plant, status: statusIn(results, test) }));
   const holes = ran.flatMap((test) =>
