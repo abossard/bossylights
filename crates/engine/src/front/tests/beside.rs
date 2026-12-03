@@ -428,6 +428,37 @@ enum Stop {
     AtTheLock,
 }
 
+/// The return budget counts each reserved place: with `admitted` replacements, a remove
+/// that sends a device back fits only while the boxes on their way, the one it adds and
+/// the reserved places stay within `RETIRED`.
+#[test]
+fn the_return_budget_counts_each_reserved_place() {
+    // (replacements admitted, boxes on their way, the remove is refused)
+    let cases = [
+        (0, crate::RETIRED, true),
+        (0, crate::RETIRED - 1, false),
+        (1, crate::RETIRED - 1, true),
+        (1, crate::RETIRED - 2, false),
+        (2, crate::RETIRED - 2, true),
+        (2, crate::RETIRED - 3, false),
+    ];
+    for (admitted, on_their_way, refused) in cases {
+        let (_engine, mut sender, _wakes, _calls) = running(&[(1, RUNS), (2, RUNS), (3, RUNS)]);
+        let _openings: Vec<_> = (1..=admitted)
+            .map(|output| admit(&mut sender, replaced(output)))
+            .collect();
+        let freed = sender.shared.freed.load(Ordering::Acquire);
+        sender.retired = freed + on_their_way as u64;
+        let remove = sender.begin(Command::RemoveOutput { output: number(3) }, &[]);
+        assert_eq!(
+            remove.err() == Some(Refusal::QueueFull),
+            refused,
+            "{admitted} admitted, {on_their_way} on their way"
+        );
+        sender.retired = freed;
+    }
+}
+
 /// Row S24: a device call opens nothing after the stop, also one that waited at the
 /// lock (D4: the life is read after the lock).
 #[test]

@@ -58,4 +58,8 @@ exclude_re = [
   # loop then never awaits (`deliver` of no reply returns at once), so the socket tests of the
   # same binary never end and the run can only time out (#530).
   'engine-server/src/lib\.rs:\d+:\d+: replace Waiting::next -> Option<\(Option<String>, NonZeroU64\)> with Some\(\(None, 1\.try_into\(\)\.unwrap\(\)\)\)',
+  # With one place always free the command queue never fills: each test that sends until
+  # `QueueFull` (`fill` in front/tests/beside.rs, `once_drained`) never ends, and the run can
+  # only time out. The rows that need `QueueFull` (S14a, S21, S22 of #572) would fail (#572).
+  'engine/src/front\.rs:\d+:\d+: replace CommandQueue::slots -> usize with 1',
 ]
