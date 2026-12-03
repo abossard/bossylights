@@ -338,14 +338,16 @@ fn a_saved_membership_must_agree_with_the_pinned_channels() {
     assert!(!mode.valid_beams());
 }
 
+/// The channels of a Smoke mode, each channel's (runs fog, guarded), and the beams.
+type FogCase<'a> = (&'a [&'a str], &'a [(bool, bool)], Value);
+
 /// The fog rule reads the beam sections (#522): a section with no emitter runs fog, and so
 /// does a channel in no section, as a channel in no cell. The sections are those of the
 /// rule for the whole mode: a pump with steps is no dimmer of a section, and a mode with no
 /// emitter has no sections.
 #[test]
 fn a_beam_section_without_an_emitter_runs_fog() {
-    // (channels, each channel's (runs fog, guarded), the beams)
-    let cases: [(&[&str], &[(bool, bool)], Value); 3] = [
+    let cases: [FogCase; 3] = [
         (
             &FOG_BEAM,
             &[
