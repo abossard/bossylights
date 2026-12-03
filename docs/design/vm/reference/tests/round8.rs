@@ -18,6 +18,12 @@ fn r8_14_a_variant_must_have_room_for_its_tag() {
     let last = sexp::parse(&variant(u32::MAX - 1)).unwrap();
     let ty = kernel::type_of(&kernel::Defs::default(), &last[0]).unwrap();
     assert_eq!(kernel::size(&ty), Ok(u128::MAX));
+    let overflow = sexp::parse(&variant(u32::MAX)).unwrap();
+    let ty = kernel::type_of(&kernel::Defs::default(), &overflow[0]).unwrap();
+    assert_eq!(
+        kernel::size(&ty),
+        Err("a range or a bound does not fit 128 bits".into())
+    );
     scenario::run(&format!(
         "(refused-part 128 (port huge {}))",
         variant(u32::MAX)
