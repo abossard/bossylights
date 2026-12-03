@@ -29,9 +29,9 @@ impl Hand {
 }
 
 pub struct Sender {
-    /// `None` while an [`Opening`] has it: one device opens at a time.
-    open: Option<Opener>,
-    /// An opening dropped unfinished sends its opener back here ([`Lease`]).
+    /// Each [`Opening`] has a copy. The device calls wait for each other at its lock.
+    open: Opener,
+    /// An opening dropped unfinished sends its place back here ([`Lease`]).
     abandon: Abandon,
     abandoned: Abandoned,
     lanes: [Option<lane::Control>; MAX_OUTPUTS],
@@ -96,11 +96,13 @@ pub(crate) struct Sent {
     pub(crate) brings: Brings,
 }
 
-/// A replacement reserves one command and one retirement so its prepared lane can
-/// always be committed. Other commands, including multi-command edits, share the rest.
+/// Each replacement that opens reserves one command and one retirement so its prepared
+/// lane can always be committed. Other commands, including multi-command edits, share
+/// the rest.
 struct CommandQueue {
     fifo: rtrb::Producer<Sent>,
-    reserved: bool,
+    /// The places of the replacements that open now: one for each.
+    reserved: usize,
     /// One place for the let-go of each hand that holds something: a hand's let-go is
     /// never refused.
     held: usize,
@@ -117,9 +119,7 @@ fn require_tick(life: &EngineLife) -> Result<(), Refusal> {
 
 impl CommandQueue {
     fn slots(&self) -> usize {
-        self.fifo
-            .slots()
-            .saturating_sub(usize::from(self.reserved) + self.held)
+        self.fifo.slots().saturating_sub(self.reserved + self.held)
     }
 
     fn write_chunk_uninit(
@@ -827,7 +827,7 @@ impl Sender {
         let (abandon, abandoned) = std::sync::mpsc::channel();
         let (in_flight, kept) = rtrb::RingBuffer::new(1);
         let sender = Self {
-            open: Some(Opener(Arc::new(open.into()))),
+            open: Opener(Arc::new(open.into())),
             abandon,
             abandoned,
             lanes: std::array::from_fn(|_| None),
@@ -838,7 +838,7 @@ impl Sender {
             lane_pause: None,
             commands: CommandQueue {
                 fifo: commands,
-                reserved: false,
+                reserved: 0,
                 held: 0,
             },
             project: Project::new(universes),
@@ -1033,9 +1033,6 @@ impl Sender {
                 {
                     self.check_handoff(output)?;
                 }
-                if self.open.is_none() {
-                    return Err(Refusal::Opening);
-                }
                 // prepare checked the run against the kind's limits already
                 let route = Route::of_run(universes, outputs::limits(kind)).map_err(|_| {
                     Refusal::TooManyUniverses {
@@ -1061,9 +1058,10 @@ impl Sender {
                 } else {
                     DeviceSource::Fresh
                 };
-                if self.project.output(output).is_some() {
+                let reserved = self.project.output(output).is_some();
+                if reserved {
                     self.room(1, 1)?;
-                    self.commands.reserved = true;
+                    self.commands.reserved += 1;
                 }
                 let previous = self.lanes.get(output.slot()).cloned().flatten();
                 match previous
@@ -1074,13 +1072,16 @@ impl Sender {
                     None | Some(CutoverEffect::Open | CutoverEffect::Wait) => {}
                     // stopped (T13): no switch begins
                     Some(_) => {
-                        self.commands.reserved = false;
+                        if reserved {
+                            self.commands.reserved -= 1;
+                        }
                         return Err(Refusal::Opening);
                     }
                 }
                 Begun::Opening(Opening {
                     lease: Lease {
-                        open: self.open.take().ok_or(Refusal::Opening)?,
+                        open: self.open.clone(),
+                        reserved,
                         output,
                         previous,
                         lane: None,
@@ -1422,7 +1423,7 @@ impl Sender {
                 && on_their_way(&self.shared, self.retired)
                     + held
                     + returns as u64
-                    + u64::from(self.commands.reserved)
+                    + self.commands.reserved as u64
                     > RETIRED as u64
         {
             self.free.unpark();
@@ -1661,18 +1662,19 @@ impl Sender {
     }
 
     /// Undoes each output edit whose opening was dropped unfinished, as a failed open
-    /// (output-cutover T4): the opener is back, the old lane serves on, the project is
-    /// as before, a new lane goes to be freed.
+    /// (output-cutover T4): its reserved place is back, the old lane serves on, the
+    /// project is as before, a new lane goes to be freed.
     fn take_back_abandoned(&mut self) {
         while let Ok(Unfinished {
-            open,
+            reserved,
             output,
             previous,
             lane,
         }) = self.abandoned.try_recv()
         {
-            self.open = Some(open);
-            self.commands.reserved = false;
+            if reserved {
+                self.commands.reserved -= 1;
+            }
             if let Some(lane) = lane {
                 free_elsewhere(Brings::Device(lane));
             }
@@ -1708,10 +1710,11 @@ impl Sender {
             opened,
             old,
         } = opened;
-        let (open, lane) = lease.finish();
+        let (open, reserved, lane) = lease.finish();
         let lane = opened.and_then(|()| lane.ok_or(OpenFailure::Unavailable));
-        self.open = Some(open.clone());
-        self.commands.reserved = false;
+        if reserved {
+            self.commands.reserved -= 1;
+        }
         if !self.shared.life.get().sends() {
             if let Ok(lane) = lane {
                 free_elsewhere(Brings::Device(lane));

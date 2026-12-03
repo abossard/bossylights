@@ -344,6 +344,8 @@ sequenceDiagram
   You->>Engine: grab PAR 1 dimmer (Manual)
   Note over Engine: ch 36: Manual beats Show.<br/>Every other channel: the show
   You->>Engine: let go
+  Note over Engine: ch 36 keeps your value
+  You->>Engine: Release
   Note over Engine: ch 36 is the show's again
 ```
 
