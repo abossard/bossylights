@@ -1629,7 +1629,10 @@ async fn a_connection_that_ends_leaves_its_running_edit_and_drops_the_rest() {
         .expect("hang: the running edit did not finish");
         send(&mut other, &group("y")).await;
         assert_eq!(answer(&mut other).await, "Accepted", "{behind:?}, {end:?}");
-        assert_eq!(picture["Picture"]["universes"][0][2], 0, "{behind:?}, {end:?}");
+        assert_eq!(
+            picture["Picture"]["universes"][0][2], 0,
+            "{behind:?}, {end:?}"
+        );
         // the picture of `y` holds every group made before it
         let names = tokio::time::timeout(HANG_GUARD, async {
             loop {

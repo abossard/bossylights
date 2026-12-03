@@ -59,7 +59,10 @@ async fn until_packet(udp: &UdpSocket, value: u8) {
         }
     })
     .await;
-    assert!(came.is_ok(), "hang: 1/1 never came to {value}, last {last:?}");
+    assert!(
+        came.is_ok(),
+        "hang: 1/1 never came to {value}, last {last:?}"
+    );
 }
 
 fn press(address: u16, value: u8) -> Value {
@@ -71,6 +74,7 @@ fn press(address: u16, value: u8) -> Value {
 
 /// Rows R1 to R3: a message of exactly 1 MiB is read, in one frame or in two. A Ping of 125
 /// bytes gets its Pong.
+// proves: f-engine
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_of_1_mib_is_read_and_the_connection_stays() {
     let query = padded(&json!("Query"), MOST_MESSAGE);
@@ -79,7 +83,11 @@ async fn a_message_of_1_mib_is_read_and_the_connection_stays() {
     let not_a_command = json!({"Refused": {"reason": "NotACommand"}});
     let cases = [
         ("Text, one frame", vec![text], None),
-        ("Text, two frames", two_frames(query, Data::Text).to_vec(), None),
+        (
+            "Text, two frames",
+            two_frames(query, Data::Text).to_vec(),
+            None,
+        ),
         ("Binary, one frame", vec![binary], Some(not_a_command)),
     ];
     let address = served().await;
@@ -103,6 +111,7 @@ async fn a_message_of_1_mib_is_read_and_the_connection_stays() {
 
 /// Rows R4 and M7, table S Idle: a message above 1 MiB in two frames, Text or Binary. The
 /// close is the next thing the client reads, and nothing of the message was parsed.
+// proves: f-engine
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_above_1_mib_closes_its_connection_with_1009() {
     let address = served().await;
@@ -120,6 +129,7 @@ async fn a_message_above_1_mib_closes_its_connection_with_1009() {
 
 /// Rows R1 and M1: the largest valid command, a Save as with the longest path, each
 /// character escaped (plan #550, part 3), is read and answered.
+// proves: f-engine
 #[tokio::test(flavor = "multi_thread")]
 async fn the_largest_valid_command_is_answered() {
     let escaped = |text: &str| -> String {
@@ -149,6 +159,7 @@ async fn the_largest_valid_command_is_answered() {
 /// Row R5 with the payload: the engine reads only the header, so TCP can reset the
 /// connection. The test asserts only what is always true: no reply comes, and if a close
 /// frame comes, it is the close for size.
+// proves: f-engine
 #[tokio::test(flavor = "multi_thread")]
 async fn a_frame_above_1_mib_with_its_payload_gets_no_reply() {
     let address = served().await;
@@ -173,6 +184,7 @@ async fn a_frame_above_1_mib_with_its_payload_gets_no_reply() {
 /// Rows R5 and M2: the header of one frame says 1 MiB and 1 byte, and no payload follows.
 /// The close comes at once: the engine does not wait for the payload. Each opcode: Text,
 /// Binary, Continuation, Ping, Pong (RFC 6455 section 5.2).
+// proves: f-engine
 #[tokio::test(flavor = "multi_thread")]
 async fn a_frame_header_above_1_mib_closes_at_once() {
     let address = served().await;
@@ -195,6 +207,7 @@ async fn a_frame_header_above_1_mib_closes_at_once() {
 /// Rows R6 and R8: a Ping of 126 bytes is a protocol error, and a client that drops TCP
 /// after the upgrade ends its connection. Neither gets a close frame, and the engine
 /// answers the next client.
+// proves: f-engine
 #[tokio::test(flavor = "multi_thread")]
 async fn a_protocol_error_or_a_dropped_client_ends_with_no_close_frame() {
     let address = served().await;
@@ -248,7 +261,11 @@ async fn a_connection_closed_for_size_lets_go_what_it_held() {
     send(&mut other, &press(1, 200)).await;
     assert_eq!(answer(&mut other).await, "Accepted");
     until_packet(&udp, 200).await;
-    send(&mut desk, &json!({"Send": {"command": {"Blackout": {"on": true}}}})).await;
+    send(
+        &mut desk,
+        &json!({"Send": {"command": {"Blackout": {"on": true}}}}),
+    )
+    .await;
     assert_eq!(answer(&mut desk).await, "Accepted");
     until_packet(&udp, 0).await;
 

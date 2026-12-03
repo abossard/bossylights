@@ -1705,7 +1705,11 @@ mod tests {
                 tungstenite::Error::Io(std::io::ErrorKind::ConnectionReset.into()),
                 None,
             ),
-            ("Utf8", tungstenite::Error::Utf8("not UTF-8".to_owned()), None),
+            (
+                "Utf8",
+                tungstenite::Error::Utf8("not UTF-8".to_owned()),
+                None,
+            ),
         ];
         for (case, error, expected) in cases {
             assert_eq!(closing(axum::Error::new(error)), expected, "{case}");
