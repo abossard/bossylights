@@ -1,13 +1,14 @@
 // `npm run plants -- <folder>`: the plant run of the proof table (#499 part 3). It runs the engine tests and the app
 // tests on the clean tree, then again under each plant of `proof/plants/`, and writes `<folder>/seen-red.json`:
 // which tests an adapter with wrong bytes turned red. The folder also gets the raw output of each run.
-// The tree must be clean: the commit in the file is then the tree that ran. Each patch is taken back when its run
+// `sha` in the file is the commit of the tree, `url` is the value of `PLANTS_RUN` (the link of the run of CI), or "".
+// The tree must be clean, and the folder outside it: the commit in the file is then the tree that ran. Each patch is taken back when its run
 // ends, also by an error. A run that is killed leaves the plant in the tree: the next start refuses the tree, and
 // `git checkout -- crates/outputs` removes it. Start it in a worktree of its own, never in one where `verify` runs.
 // Exit code 1: the clean run is red, a run is not whole, or a plant turned no test red. Then no file is written.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { PLANTS, SCENARIOS_FILE, executable, modules, report, rustResults, seenRed } from "./plants.mjs";
 import { OUTPUT, RESULTS } from "./proof.mjs";
 import { read, readResults } from "./proof-read.mjs";
@@ -83,6 +84,9 @@ const folder = process.argv[2];
 if (!folder) {
   console.error("usage: npm run plants -- <folder>");
   process.exitCode = 2;
+} else if (!relative(process.cwd(), resolve(folder)).startsWith("..")) {
+  console.error("plants: the folder is in the tree. The plant run needs a folder outside it: the tree must stay clean.");
+  process.exitCode = 1;
 } else if (git("status", "--porcelain").trim()) {
   console.error("plants: the tree has changes. The plant run needs a clean tree.");
   process.exitCode = 1;
