@@ -62,3 +62,11 @@ For the proposed test rig, budget at most four pending frame results, one start,
 | R8-14 · major | True. `kernel::size` checks record sums and array products, but the tag of a variant uses unchecked `1 + most`. | Use the same checked sum and load refusal for the tag. With `n = 2³²`, nested arrays can make a record of size `(n − 1)(1 + n + n² + n³) = 2¹²⁸ − 1` without constructing its value. Its enclosing variant must return a load error, not panic or wrap. Check the adjacent representable size in the size calculation as well. |
 
 **Stop here for the lead.** This page proposes tests and rule changes. No interpreter, product or contract change is part of this commit. Phase 1 remains open.
+
+## Build results after approval
+
+The [lead confirmed the decisions](https://github.com/abossard/bossylights/issues/519#issuecomment-7391968359). For R8-07/08 the delay report must include the number of skipped frames.
+
+| Break | Evidence |
+|---|---|
+| R8-14 | `round8::r8_14_a_variant_must_have_room_for_its_tag` panicked on the unchecked addition before the fix. The loader now refuses a variant of size 2¹²⁸. A variant one place smaller still has the exact size `u128::MAX`. No test constructs the large value. |

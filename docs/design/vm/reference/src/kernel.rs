@@ -188,7 +188,7 @@ pub fn size(t: &Type) -> Res<u128> {
             for (_, tag) in tags {
                 most = most.max(size(tag)?);
             }
-            1 + most
+            fit(most.checked_add(1))?
         }
         Type::Arr(n, item) => fit(size(item)?.checked_mul(*n as u128))?,
     })
