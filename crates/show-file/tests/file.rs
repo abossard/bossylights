@@ -111,7 +111,7 @@ fn a_show_with_many_sequences_opens() {
         .0
         .unwrap();
     let mut project: serde_json::Value =
-        serde_json::from_str(&show_file::write(&patch, &Looks::new()).unwrap()).unwrap();
+        serde_json::from_str(&show_file::write(&patch, &Looks::new(), &[]).unwrap()).unwrap();
     let mut rows = vec![serde_json::json!({
         "look": 1, "name": "red",
         "step": {
@@ -127,7 +127,7 @@ fn a_show_with_many_sequences_opens() {
     }));
     project["looks"] = serde_json::Value::Array(rows);
 
-    let (_, looks) = show_file::read(&project.to_string(), &empty).unwrap();
+    let (_, looks, _) = show_file::read(&project.to_string(), &empty).unwrap();
     assert_eq!(looks.all().len(), 403);
 }
 
@@ -341,7 +341,10 @@ fn a_reopened_fixture_keeps_what_each_channel_declares() {
         .lines()
         .filter_map(|line| line.strip_prefix("  \"")?.split('"').next())
         .collect();
-    assert_eq!(keys, ["patch", "groups", "looks", "rules", "modes"]);
+    assert_eq!(
+        keys,
+        ["patch", "groups", "looks", "rules", "modes", "outputs"]
+    );
     let mode = show["modes"].as_object().unwrap().values().next().unwrap();
     let channels = mode["mode"]["channels"].as_array().unwrap();
     assert_eq!(
@@ -369,7 +372,8 @@ const DIMMER: &str = r#"{
         "modes": {"Generic / Dimmer / 1ch": {"maker":"Generic","model":"Dimmer","mode":{
             "name":"1ch","channels":[{"name":"Dimmer","byte":"Coarse","default":null,"direction":null,"ranges":[]}],
             "pixels":[],"layout":null,"degrees":null
-        }}}
+        }}},
+        "outputs": []
     }"#;
 
 #[test]
@@ -508,7 +512,7 @@ fn a_file_that_fails_a_check_of_the_commands_is_not_read() {
         (
             "a key it does not know",
             "\"groups\": []",
-            "\"groups\": [], \"outputs\": []",
+            "\"groups\": [], \"devices\": []",
             Unopened::Broken {
                 line: 6,
                 column: 25,
@@ -789,12 +793,12 @@ fn a_definition_is_encoded_once_when_patched_and_no_change_after_it_encodes_a_mo
 
 /// The text of `patch` with no looks.
 fn write(patch: &Patch) -> Option<String> {
-    show_file::write(patch, &Looks::new())
+    show_file::write(patch, &Looks::new(), &[])
 }
 
 /// The patch of `text`; its looks are tested in `looks.rs`.
 fn read(text: &str, empty: &Patch) -> Result<Patch, Unopened> {
-    show_file::read(text, empty).map(|(patch, _)| patch)
+    show_file::read(text, empty).map(|(patch, ..)| patch)
 }
 
 fn saved(look: u16, target: Target, values: Light) -> SavedLook {
@@ -843,8 +847,8 @@ fn looks_written_and_read_back_are_the_same_looks() {
             .iter()
             .try_fold(Looks::new(), |looks, saved| looks.put(*saved, &patch))
             .unwrap();
-        let file = show_file::write(&patch, &looks).unwrap();
-        let (_, read) = show_file::read(&file, &empty()).unwrap();
+        let file = show_file::write(&patch, &looks, &[]).unwrap();
+        let (_, read, _) = show_file::read(&file, &empty()).unwrap();
         assert_eq!(read, looks, "{case}");
     }
 }
@@ -855,7 +859,7 @@ fn a_look_the_patch_refuses_is_not_read() {
     let looks = Looks::new()
         .put(saved(1, Target::Fixture { fixture: 1 }, RED), &patch)
         .unwrap();
-    let file = show_file::write(&patch, &looks).unwrap();
+    let file = show_file::write(&patch, &looks, &[]).unwrap();
     let refused = |reason| Err(Unopened::Refused { reason });
     let row = r#"{"look":1,"name":"red","step":{"target":{"Fixture":{"fixture":1}}"#;
     assert!(file.contains(row), "{file}");
@@ -942,9 +946,124 @@ fn the_mixer_settings_are_saved_and_read_back() {
         other_end: OtherEnd::Stay,
     };
     for rules in [MixRules::default(), changed] {
-        let file = show_file::write(&empty(), &Looks::new().with_rules(rules)).unwrap();
-        let (_, looks) = show_file::read(&file, &empty()).unwrap();
+        let file = show_file::write(&empty(), &Looks::new().with_rules(rules), &[]).unwrap();
+        let (_, looks, _) = show_file::read(&file, &empty()).unwrap();
         assert_eq!(looks.rules(), rules);
+    }
+}
+
+/// The outputs of a file, each entry the shape of `SetOutput` with its rate (#507). A
+/// broken entry breaks the file at its line.
+#[test]
+fn a_file_keeps_its_outputs_each_number_once() {
+    use engine_core::{Color, OutputKind, OutputNumber, Rate, RunNumbers};
+    use show_file::SavedOutput;
+
+    let ddp = r#"{"id":1,"kind":{"Ddp":{"address":"10.0.0.5:4048","color":"Rgb"}},"rate":"60","universes":{"first":1,"count":1}}"#;
+    let pro = r#"{"id":2,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":{"first":2,"count":1}}"#;
+    let saved = |id, kind, rate, first| SavedOutput {
+        id: OutputNumber::try_from(id).unwrap(),
+        kind,
+        rate,
+        universes: RunNumbers { first, count: 1 },
+    };
+    let both = vec![
+        saved(
+            1,
+            OutputKind::Ddp {
+                address: "10.0.0.5:4048".parse().unwrap(),
+                color: Color::Rgb,
+            },
+            Rate::Sixty,
+            1,
+        ),
+        saved(
+            2,
+            OutputKind::DmxUsbPro {
+                adapter: engine_core::Adapter::FIRST,
+            },
+            Rate::FortyFour,
+            2,
+        ),
+    ];
+    let file = show_file::write(&empty(), &Looks::new(), &[]).unwrap();
+    let key = file
+        .lines()
+        .position(|line| line.starts_with("  \"outputs\""))
+        .unwrap();
+    let first = u32::try_from(key + 2).unwrap();
+    let twice = pro.replace(r#""id":2"#, r#""id":1"#);
+    let broken = |line| Err(line);
+    // (row, the entries, what is read: the outputs, or the line where the file breaks)
+    let cases = [
+        ("R1 none", vec![], Ok(vec![])),
+        ("R3 DDP and DMX USB Pro", vec![ddp, pro], Ok(both.clone())),
+        (
+            "R4 number 0",
+            vec![
+                r#"{"id":0,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":{"first":1,"count":1}}"#,
+            ],
+            broken(first),
+        ),
+        (
+            "R4 number 17",
+            vec![
+                r#"{"id":17,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":{"first":1,"count":1}}"#,
+            ],
+            broken(first),
+        ),
+        // serde names a check of the whole list where the list ends
+        (
+            "R5 one number twice",
+            vec![ddp, twice.as_str()],
+            broken(first + 2),
+        ),
+        (
+            "R6 an unknown kind",
+            vec![r#"{"id":1,"kind":{"Laser":{}},"rate":"44","universes":{"first":1,"count":1}}"#],
+            broken(first),
+        ),
+        (
+            "R7 an unknown key",
+            vec![
+                r#"{"id":1,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":{"first":1,"count":1},"route":[]}"#,
+            ],
+            broken(first),
+        ),
+        (
+            "R8 a rate of 50",
+            vec![
+                r#"{"id":1,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"50","universes":{"first":1,"count":1}}"#,
+            ],
+            broken(first),
+        ),
+        (
+            "R9 no rate",
+            vec![
+                r#"{"id":1,"kind":{"DmxUsbPro":{"adapter":1}},"universes":{"first":1,"count":1}}"#,
+            ],
+            broken(first),
+        ),
+    ];
+    for (row, entries, expected) in cases {
+        let list = if entries.is_empty() {
+            "[]".to_string()
+        } else {
+            format!("[\n    {}\n  ]", entries.join(",\n    "))
+        };
+        let text = file.replace(r#""outputs": []"#, &format!(r#""outputs": {list}"#));
+        let read = show_file::read(&text, &empty()).map(|(.., outputs)| outputs);
+        let read = read.map_err(|why| {
+            let Unopened::Broken { line, .. } = why else {
+                panic!("{row}: {why:?}");
+            };
+            line
+        });
+        assert_eq!(read, expected, "{row}");
+        if let Ok(outputs) = read {
+            let again = show_file::write(&empty(), &Looks::new(), &outputs).unwrap();
+            assert_eq!(again, text, "{row}: written again");
+        }
     }
 }
 
@@ -952,8 +1071,8 @@ fn the_mixer_settings_are_saved_and_read_back() {
 /// its last line (serde names a missing key at the closing brace).
 #[test]
 fn a_file_without_one_of_its_keys_is_broken() {
-    let file = show_file::write(&empty(), &Looks::new()).unwrap();
-    for key in ["patch", "groups", "looks", "rules", "modes"] {
+    let file = show_file::write(&empty(), &Looks::new(), &[]).unwrap();
+    for key in ["patch", "groups", "looks", "rules", "modes", "outputs"] {
         let start = file.find(&format!("  \"{key}\"")).unwrap();
         let end = start + file[start..].find('\n').unwrap() + 1;
         let mut without = file.clone();

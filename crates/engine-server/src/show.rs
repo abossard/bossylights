@@ -118,11 +118,14 @@ pub fn open(path: &Path, sender: &mut Sender) -> ShowFile {
     {
         Ok(_) => show_file::read(&text, &empty),
         Err(error) if error.kind() == ErrorKind::NotFound && !path.is_symlink() => {
-            Ok((Patch::clone(&empty), Looks::new()))
+            Ok((Patch::clone(&empty), Looks::new(), Vec::new()))
         }
         Err(_) => Err(Unopened::CannotRead),
     };
-    let opened = read.and_then(|(patch, looks)| {
+    let opened = read.and_then(|(patch, looks, outputs)| {
+        if !outputs.is_empty() {
+            return Err(show_file::at_the_first_output(&text));
+        }
         sender
             .open(patch.kept_in(show_file::LIMIT), looks)
             .map_err(|reason| Unopened::Refused { reason })
@@ -292,7 +295,8 @@ async fn write_snapshot(
         } else {
             path
         };
-        let text = show_file::write(&kept.patch, &kept.looks).ok_or(SaveFailure::CannotWrite)?;
+        let text =
+            show_file::write(&kept.patch, &kept.looks, &[]).ok_or(SaveFailure::CannotWrite)?;
         write_file(&target, &text, fresh)?;
         if let Some(locator) = locator {
             name(&locator, &target).inspect_err(|_| {

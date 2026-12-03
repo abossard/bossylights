@@ -320,12 +320,23 @@ async fn warm_and_cold_white_both_light_before_and_after_reopening() {
 async fn a_file_the_engine_cannot_open_is_left_alone_and_the_picture_says_why() {
     let mode = r#"{"name":"RGB","channels":[],"pixels":[],"layout":null,"degrees":null}"#;
     let rules = r#""rules":{"brightness":"Latest","other_end":"Reveal"}"#;
-    let empty = format!(r#"{{"patch":[],"groups":[],"looks":[],{rules},"modes":{{}}}}"#);
+    let empty =
+        format!(r#"{{"patch":[],"groups":[],"looks":[],{rules},"modes":{{}},"outputs":[]}}"#);
     let past = format!(
-        r#"{{"patch":[{{"fixture":1,"name":"PAR","mode":"m","at":{{"universe":9,"address":1}},"first":1}}],"groups":[],"looks":[],{rules},"modes":{{"m":{{"maker":"Generic","model":"Generic RGB","mode":{mode}}}}}}}"#
+        r#"{{"patch":[{{"fixture":1,"name":"PAR","mode":"m","at":{{"universe":9,"address":1}},"first":1}}],"groups":[],"looks":[],{rules},"modes":{{"m":{{"maker":"Generic","model":"Generic RGB","mode":{mode}}}}},"outputs":[]}}"#
     );
+    // #507 part 1: the engine does not start an output of a file yet
+    let ddp = r#"{"id":1,"kind":{"Ddp":{"address":"127.0.0.1:4048","color":"Rgb"}},"rate":"60","universes":{"first":1,"count":1}}"#;
+    let with_output = empty.replace(r#""outputs":[]"#, &format!(r#""outputs":[{ddp}]"#));
+    // broken at the `]` after the first entry: serde names a check of the list there
+    let list_ends = with_output.find(ddp).unwrap() + ddp.len() + 1;
     // (case, the file, why)
     let cases = [
+        (
+            "an_output",
+            with_output,
+            json!({"Broken": {"line": 1, "column": list_ends}}),
+        ),
         (
             "broken",
             "not a show file".to_string(),
@@ -685,7 +696,7 @@ async fn a_change_that_would_take_the_file_over_the_most_is_refused_and_the_file
     // A desk served without --show must apply the same limit to a patch it already
     // holds. Reuse these exact boundary bytes; this front has no file or file budget.
     let (desk, mut sender) = engine::Engine::start(engine::Universes::new(1).unwrap()).unwrap();
-    let (patch, looks) = show_file::read(&saved, &sender.patch()).unwrap();
+    let (patch, looks, _) = show_file::read(&saved, &sender.patch()).unwrap();
     sender.open(patch, looks).unwrap();
     drop(saved);
     let address = common::serve(desk, sender, None).await;
@@ -737,7 +748,7 @@ fn patch_and_sequence_edits_share_the_bytes_above_the_step_reserve() {
     sender
         .begin(serde_json::from_value(par("PAR", 1)).unwrap(), &library)
         .unwrap();
-    let short = show_file::write(&sender.patch(), &sender.looks()).unwrap();
+    let short = show_file::write(&sender.patch(), &sender.looks(), &[]).unwrap();
     let sequence = |name| {
         json!({ "look": 2, "name": name, "sequence": {
             "items": vec![json!({"look": 1}); Sequence::MOST]
@@ -754,7 +765,7 @@ fn patch_and_sequence_edits_share_the_bytes_above_the_step_reserve() {
         ),
         1,
     );
-    let (patch, _) = show_file::read(&padded, &empty).unwrap();
+    let (patch, _, _) = show_file::read(&padded, &empty).unwrap();
     drop((sender, first)); // one engine at a time
     // an open takes a front as it starts
     let (_opened, mut sender) = engine::Engine::start(engine::Universes::new(1).unwrap()).unwrap();
@@ -1056,7 +1067,7 @@ fn a_show_open_is_atomic_if_admission_runs_out_of_room() {
                 .0
                 .unwrap();
             let path = show_file("review-atomic");
-            std::fs::write(&path, show_file::write(&patch, &Looks::new()).unwrap()).unwrap();
+            std::fs::write(&path, show_file::write(&patch, &Looks::new(), &[]).unwrap()).unwrap();
             for _ in 0..filled {
                 sender
                     .send(Command::SetChannel {
@@ -1118,7 +1129,8 @@ fn a_show_opens_whole_or_not_at_all() {
           "modes": {"m":{"maker":"Example","model":"Dimmer","mode":{
             "name":"1ch","channels":[{"name":"Dimmer","byte":"Coarse","default":null,"direction":null,"ranges":[]}],
             "pixels":[],"layout":null,"degrees":null
-          }}}
+          }}},
+          "outputs": []
         }"#
     .to_string();
     let set = MixRules {
@@ -1215,7 +1227,7 @@ fn a_show_opens_whole_or_not_at_all() {
                     },
                 };
                 let patch = sender.patch().update(strip, &[]).unwrap().0.unwrap();
-                let text = show_file::write(&patch, &Looks::new()).unwrap();
+                let text = show_file::write(&patch, &Looks::new(), &[]).unwrap();
                 std::fs::write(&path, text).unwrap();
             }
             Holds::ADimmerAndALook => std::fs::write(&path, &dimmer).unwrap(),
@@ -1253,7 +1265,7 @@ async fn a_startup_link_keeps_saving_the_show_it_opened() {
     let opened = folder.join("first.bossylights");
     let other = folder.join("second.bossylights");
     let empty = json!({
-        "patch": [], "groups": [], "looks": [], "modes": {},
+        "patch": [], "groups": [], "looks": [], "modes": {}, "outputs": [],
         "rules": {"brightness":"Latest", "other_end":"Reveal"},
     });
     std::fs::write(&opened, empty.to_string()).unwrap();

@@ -1,9 +1,9 @@
-//! The show file: the patch, the groups, the saved looks and the Mixer's settings as JSON text, and back. A calculation: the
+//! The show file: the patch, the groups, the saved looks, the Mixer's settings and the outputs as JSON text, and back. A calculation: the
 //! engine process reads and writes the file (`engine-server`).
 //!
 //! ```text
-//! patch + looks --write--> text
-//! text + an empty patch --read--> the patch with its fixtures and groups, the looks | Unopened
+//! patch + looks + outputs --write--> text
+//! text + an empty patch --read--> the patch with its fixtures and groups, the looks, the outputs | Unopened
 //! ```
 //!
 //! What the text looks like. One line per fixture and per group, so moving one fixture
@@ -28,7 +28,10 @@
 //!       "model": "Generic RGB",
 //!       "mode": { "name": "RGB", "channels": [ ... ] }
 //!     }
-//!   }
+//!   },
+//!   "outputs": [
+//!     {"id":1,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":{"first":1,"count":1}}
+//!   ]
 //! }
 //! ```
 //!
@@ -39,6 +42,7 @@
 //! | `looks` | each saved look by number: its name and a Wave, a sequence, or a step. A step can store up to four RGB swatches and the slot of each gobo wheel in `gobos` |
 //! | `rules` | the Mixer's three settings |
 //! | `modes` | each mode a fixture is patched in, with its maker and model, by key |
+//! | `outputs` | each output as `SetOutput` sets it, with its rate: one entry for each output number |
 //!
 //! Reading checks what the commands check: a fixture is placed as patch places it, a
 //! group is set as set group sets it. A file that fails a check is not read at all.
@@ -66,8 +70,8 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
 use engine_core::{
-    ChannelNumbers, LOOKS, Member, Members, MixRules, PatchCommand, Refusal, SavedLook, Sequence,
-    Text, Unopened,
+    ChannelNumbers, LOOKS, Member, Members, MixRules, OutputKind, OutputNumber, PatchCommand, Rate,
+    Refusal, RunNumbers, SavedLook, Sequence, Text, Unopened,
 };
 use fixture_library::Mode;
 use looks::{Looks, Unrestored};
@@ -147,6 +151,7 @@ struct Parts {
     rules: String,
     /// Each different mode, sorted by key.
     modes: Vec<Mode3>,
+    outputs: Vec<String>,
 }
 
 /// A mode's key, the key as a line of JSON, and its text.
@@ -163,7 +168,7 @@ impl Parts {
 
     /// The length of the file: the same as `self.text().len()`, without making it.
     fn len(&self) -> usize {
-        let base = Self::frame("", "", "", "", "").len();
+        let base = Self::frame("", "", "", "", "", "").len();
         base + self.rules.len()
             + Self::join_len(
                 self.rows.len(),
@@ -184,11 +189,22 @@ impl Parts {
                     .map(|(_, k, t)| k.len() + 2 + t.len())
                     .sum::<usize>(),
             )
+            + Self::join_len(
+                self.outputs.len(),
+                self.outputs.iter().map(String::len).sum::<usize>(),
+            )
     }
 
-    fn frame(patch: &str, groups: &str, looks: &str, rules: &str, modes: &str) -> String {
+    fn frame(
+        patch: &str,
+        groups: &str,
+        looks: &str,
+        rules: &str,
+        modes: &str,
+        outputs: &str,
+    ) -> String {
         format!(
-            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},\n  \"looks\": {looks},\n  \"rules\": {rules},\n  \"modes\": {modes}\n}}\n",
+            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},\n  \"looks\": {looks},\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
         )
     }
 
@@ -204,15 +220,21 @@ impl Parts {
             &list(&self.looks, '[', ']'),
             &self.rules,
             &list(&modes, '{', '}'),
+            &list(&self.outputs, '[', ']'),
         )
     }
 }
 
-/// The text of `patch` and `looks`: its fixtures, their modes, its groups and the saved
-/// looks. `None` when it would be over [`MOST_BYTES`]: that file would not open.
-pub fn write(patch: &Patch, looks: &Looks) -> Option<String> {
+/// The text of `patch`, `looks` and `outputs`: its fixtures, their modes, its groups, the
+/// saved looks and the outputs in the order given. `None` when it would be over
+/// [`MOST_BYTES`]: that file would not open.
+pub fn write(patch: &Patch, looks: &Looks, outputs: &[SavedOutput]) -> Option<String> {
     let mut parts = parts(patch)?;
     parts.looks = looks.rows().map(line).collect::<Option<Vec<_>>>()?;
+    parts.outputs = outputs
+        .iter()
+        .map(|output| line(&OutputRow::of(output)))
+        .collect::<Option<Vec<_>>>()?;
     parts.rules = line(&looks.rules())?;
     (parts.len() <= MOST_BYTES).then(|| parts.text())
 }
@@ -266,17 +288,19 @@ fn parts(patch: &Patch) -> Option<Parts> {
         looks: Vec::new(),
         rules: line(&MixRules::default())?,
         modes,
+        outputs: Vec::new(),
     })
 }
 
-/// The patch and the looks of `text`: `empty` with the file's fixtures and groups, and
-/// the file's looks, each checked as `PutStep` checks it, or why not. Two looks of one
-/// number: `LookTaken`. `empty`
+/// The patch, the looks and the outputs of `text`: `empty` with the file's fixtures and
+/// groups, the file's looks, each checked as `PutStep` checks it, and the file's outputs
+/// in file order, or why not. Two looks of one number: `LookTaken`. Two outputs of one
+/// number: `Broken`. `empty`
 /// is the engine's patch with nothing in it, so the file is checked against its
 /// universes and lights. A file whose patch would be written back over [`MOST_BYTES`]
 /// (one with less space in it than this engine writes) is too big too: it could not be
 /// saved.
-pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks), Unopened> {
+pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks, Vec<SavedOutput>), Unopened> {
     let too_big = Unopened::TooBig {
         most: u32::try_from(MOST_BYTES).unwrap_or(u32::MAX),
     };
@@ -295,6 +319,7 @@ pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks), Unopened> {
         looks: saved,
         rules,
         modes,
+        outputs,
     } = serde_json::from_str(text).map_err(broken)?;
     let placed = patch
         .into_iter()
@@ -333,7 +358,78 @@ pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks), Unopened> {
         Unrestored::Taken(look) => Unopened::LookTaken { look },
         Unrestored::Refused(reason) => Unopened::Refused { reason },
     })?;
-    write(&patch, &looks).map(|_| (patch, looks)).ok_or(too_big)
+    write(&patch, &looks, &outputs)
+        .map(|_| (patch, looks, outputs))
+        .ok_or(too_big)
+}
+
+/// Where the list of outputs of `text` stops after its first entry: the engine of #507
+/// part 1 does not start the outputs of a file yet, so a file with an output is broken
+/// there. Part 2 removes it.
+pub fn at_the_first_output(text: &str) -> Unopened {
+    struct NoEntry;
+    impl<'de> Visitor<'de> for NoEntry {
+        type Value = NoEntry;
+        fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            f.write_str("no output yet")
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut rows: A) -> Result<NoEntry, A::Error> {
+            match rows.next_element::<IgnoredAny>()? {
+                Some(_) => Err(serde::de::Error::custom("no output yet")),
+                None => Ok(NoEntry),
+            }
+        }
+    }
+    impl<'de> Deserialize<'de> for NoEntry {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            d.deserialize_seq(NoEntry)
+        }
+    }
+    #[derive(Deserialize)]
+    struct Outputs {
+        #[serde(rename = "outputs")]
+        _outputs: NoEntry,
+    }
+    serde_json::from_str::<Outputs>(text)
+        .map_or_else(broken, |_| Unopened::Broken { line: 1, column: 1 })
+}
+
+/// An output as the file keeps it: the shape of `SetOutput`, with its rate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SavedOutput {
+    pub id: OutputNumber,
+    pub kind: OutputKind,
+    pub rate: Rate,
+    pub universes: RunNumbers,
+}
+
+#[derive(Serialize)]
+struct OutputRow<'a> {
+    id: usize,
+    kind: &'a OutputKind,
+    rate: Rate,
+    universes: Universes,
+}
+
+#[derive(Serialize)]
+struct Universes {
+    first: u16,
+    count: u16,
+}
+
+impl<'a> OutputRow<'a> {
+    fn of(output: &'a SavedOutput) -> Self {
+        Self {
+            id: output.id.slot() + 1,
+            kind: &output.kind,
+            rate: output.rate,
+            universes: Universes {
+                first: output.universes.first,
+                count: output.universes.count,
+            },
+        }
+    }
 }
 
 /// A fixture as the file has it.
@@ -402,6 +498,31 @@ struct File {
     looks: Vec<SavedLook>,
     rules: MixRules,
     modes: BTreeMap<String, DefinitionIn>,
+    #[serde(deserialize_with = "one_entry_each")]
+    outputs: Vec<SavedOutput>,
+}
+
+/// The outputs of a file, each number once. A second entry of one number breaks the file
+/// where the list ends: serde names a check of the whole list there.
+fn one_entry_each<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<SavedOutput>, D::Error> {
+    struct Entries;
+    impl<'de> Visitor<'de> for Entries {
+        type Value = Vec<SavedOutput>;
+        fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            f.write_str("an array of outputs")
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut rows: A) -> Result<Self::Value, A::Error> {
+            let mut outputs: Vec<SavedOutput> = Vec::new();
+            while let Some(output) = rows.next_element::<SavedOutput>()? {
+                if outputs.iter().any(|seen| seen.id == output.id) {
+                    return Err(serde::de::Error::custom("an output number twice"));
+                }
+                outputs.push(output);
+            }
+            Ok(outputs)
+        }
+    }
+    d.deserialize_seq(Entries)
 }
 
 #[derive(Deserialize)]
@@ -501,7 +622,7 @@ mod sequence_tests {
             Lights::new(8).unwrap(),
             Whole(|_| NonZeroU16::MIN),
         );
-        let file = write(&empty, &Looks::new()).unwrap();
+        let file = write(&empty, &Looks::new(), &[]).unwrap();
         // The next element is valid JSON, but could never deserialize as a look.
         // Only a reader that stops decoding at the limit can report TooManyLooks.
         for count in [LOOKS - 1, LOOKS, LOOKS + 1] {
@@ -537,7 +658,7 @@ mod sequence_tests {
             Lights::new(8).unwrap(),
             Whole(|_| NonZeroU16::MIN),
         );
-        let file = write(&empty, &Looks::new()).unwrap();
+        let file = write(&empty, &Looks::new(), &[]).unwrap();
         for fields in [
             r#""step":{"target":{"Light":{"light":1}},"values":{}},"sequence":null"#,
             r#""step":null,"sequence":{"items":[{"look":3}]}"#,
@@ -643,7 +764,7 @@ mod sequence_tests {
             .0
             .unwrap();
         let mut file: serde_json::Value =
-            serde_json::from_str(&write(&patch, &Looks::new()).unwrap()).unwrap();
+            serde_json::from_str(&write(&patch, &Looks::new(), &[]).unwrap()).unwrap();
         file["groups"] =
             serde_json::json!([{"name":"front","members":[{"Fixture":{"fixture":1}}]}]);
         let step = serde_json::json!({"look":3,"name":"red","step":{
@@ -664,9 +785,9 @@ mod sequence_tests {
             serde_json::json!([parent, wave, step]),
         ] {
             file["looks"] = looks;
-            let (rig, looks) = read(&file.to_string(), &empty).unwrap();
-            let canonical = write(&rig, &looks).unwrap();
-            assert_eq!(read(&canonical, &empty), Ok((rig, looks)));
+            let (rig, looks, outputs) = read(&file.to_string(), &empty).unwrap();
+            let canonical = write(&rig, &looks, &outputs).unwrap();
+            assert_eq!(read(&canonical, &empty), Ok((rig, looks, outputs)));
         }
     }
 
@@ -704,13 +825,13 @@ mod sequence_tests {
                 .into(),
             ),
         };
-        let step_file = write(&patch, &Looks::new().put(step, &patch).unwrap()).unwrap();
+        let step_file = write(&patch, &Looks::new().put(step, &patch).unwrap(), &[]).unwrap();
         let sequence = r#"{"look":1,"name":"parent","sequence":{"items":[{"look":9}]}}"#;
         let whole = step_file.replace("\"looks\": [", &format!("\"looks\": [\n    {sequence},"));
         // Compare with the patch as reopened, not the patch as built.
-        let (reopened, read_back) = read(&whole, &empty).unwrap();
+        let (reopened, read_back, outputs) = read(&whole, &empty).unwrap();
         assert_eq!(read_back.all().len(), 2);
-        let canonical = write(&patch, &read_back).unwrap();
-        assert_eq!(read(&canonical, &empty), Ok((reopened, read_back)));
+        let canonical = write(&patch, &read_back, &outputs).unwrap();
+        assert_eq!(read(&canonical, &empty), Ok((reopened, read_back, outputs)));
     }
 }
