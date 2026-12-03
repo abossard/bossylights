@@ -757,11 +757,11 @@ fn chart_pairs(fines: &[(usize, Fine)]) -> Vec<(usize, usize)> {
     pairs
 }
 
-/// Fog dimmer recognition uses declared QXF heads. Without any, an emitter anywhere
-/// in the mode qualifies a plain dimmer before named beam ownership is decided.
+/// Fog dimmer recognition uses the heads: declared QXF heads, else named beam sections
+/// (#522). Without either, an emitter anywhere in the mode qualifies a plain dimmer.
 fn emitter_in(mode: &Mode, heads: &[Vec<usize>], i: usize) -> bool {
     let channels = &mode.channels;
-    if mode.pixels.is_empty() {
+    if mode.heads().is_empty() {
         channels.iter().any(|c| colour(c).is_some())
     } else {
         (0..channels.len()).any(|j| {
