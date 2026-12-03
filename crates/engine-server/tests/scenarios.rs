@@ -34,6 +34,8 @@ mod last_pixel;
 mod mover_step_on_the_wire;
 #[path = "scenarios/wire/pixels.rs"]
 mod pixels;
+#[path = "scenarios/wire/press_behind_an_edit.rs"]
+mod press_behind_an_edit;
 #[path = "scenarios/reroute/reroute_drain_seen_by_a_second_client.rs"]
 mod reroute_drain_seen_by_a_second_client;
 #[path = "scenarios/reroute/reroute_keeps_a_due_press.rs"]
