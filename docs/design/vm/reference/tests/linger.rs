@@ -1,5 +1,5 @@
 //! K7, a tap gives light (`contract.md`, K7; Q9 = A): the rows of `Lingering` in the engine
-//! program (`../engine/2-plays.vm`, `duty`; `3-engine.vm`), as one table of wakes. Part 2C
+//! program (`../engine/3-plays.vm`, `duty`; `4-engine.vm`), as one table of wakes. Part 2C
 //! of Phase 1, not complete: L3 on generated inputs is not written.
 
 use vm_reference::kernel::Value;

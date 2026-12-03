@@ -2,6 +2,8 @@
 
 Part 2A is part T of [semantics.md](../semantics.md) at `3697aea8`. This page starts with what the author found in the engine of today while part 2A was built. The answers to the 26 breaks of the report come after it.
 
+The program files have new names after this round (part 2B, step 1): `2-plays.vm` is now `3-plays.vm`, and `3-engine.vm` is now `4-engine.vm`. This page has the names as they were.
+
 ## Found in the engine of today
 
 | # | Where | Defect, in one line | Failing scenario |

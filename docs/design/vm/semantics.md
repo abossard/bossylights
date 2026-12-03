@@ -595,11 +595,12 @@ flowchart LR
 | Text | Is | Written from |
 |---|---|---|
 | [engine/1-time.vm](engine/1-time.vm) | the Clock: 52 functions | `engine-core/src/clock.rs`, `tempo-feeds.md` |
-| [engine/2-plays.vm](engine/2-plays.vm) | the time inside a source, a look, a play, the launch, the end, Keep | `engine-core/src/playback.rs`, `evaluate.rs` (`Elapsed`, `Moment`), `engine/src/tick.rs` (`settle`, `stop`) |
-| [engine/3-engine.vm](engine/3-engine.vm) | the four blocks | `engine-core/src/lib.rs` (`update`), `mix.rs` (`Grabs`), `tick.rs` (`run`, `swap`) |
+| [engine/2-curves.vm](engine/2-curves.vm) | the time inside a source, and the arithmetic of a fade. Part 2B gives the tree of a look here | `engine-core/src/evaluate.rs` (`Elapsed`, `Moment`, `interpolate`) |
+| [engine/3-plays.vm](engine/3-plays.vm) | a look, a play, the launch, the end, Keep, a grab, K7 | `engine-core/src/playback.rs`, `evaluate.rs` (`Elapsed`, `Moment`), `engine/src/tick.rs` (`settle`, `stop`) |
+| [engine/4-engine.vm](engine/4-engine.vm) | the four blocks | `engine-core/src/lib.rs` (`update`), `mix.rs` (`Grabs`), `tick.rs` (`run`, `swap`) |
 | `reference/src/today.rs` | the text that the desk makes from the show: the sizes, the ports, the patch, the result | `rig/src/table.rs`: the table of the fields of each light |
 
-The program of a show is these texts in this order: sizes, `1-time.vm`, patch, `2-plays.vm`, ports, `3-engine.vm`, result. The sizes of today: 32 plays, 992 grabs. One more size is the number of words that one look or one grab can have: 1 or more, also for a patch with no field (round 4, B07). A change of a size or of the patch is a swap (part S).
+The program of a show is these texts in this order: sizes, `1-time.vm`, patch, `2-curves.vm`, `3-plays.vm`, ports, `4-engine.vm`, result. The sizes of today: 32 plays, 992 grabs. One more size is the number of words that one look or one grab can have: 1 or more, also for a patch with no field (round 4, B07). A change of a size or of the patch is a swap (part S).
 
 **The ports.** One port for each command of today (`engine-core/src/lib.rs`, `EngineCommand`).
 
@@ -685,7 +686,7 @@ stateDiagram-v2
 
 | Thing | Rule | In the text |
 |---|---|---|
-| The items of the outputs | One port, `output`, with four kinds of value: `attached` (output, stay(o)), `removed`, `silent` (no accepted frame for 11 periods), `outcome` (output, the frame time of the frame, and `accepted` with w(o), `dropped` or `failed`). The adapters send them as commands of their own input queue (part F) | `2-plays.vm`, `out-event`; `3-engine.vm`, block `outputs` |
+| The items of the outputs | One port, `output`, with four kinds of value: `attached` (output, stay(o)), `removed`, `silent` (no accepted frame for 11 periods), `outcome` (output, the frame time of the frame, and `accepted` with w(o), `dropped` or `failed`). The adapters send them as commands of their own input queue (part F) | `3-plays.vm`, `out-event`; `4-engine.vm`, block `outputs` |
 | A press | The sources with a release: a play that starts to play, a grab `start`, `set-channel`, `blackout` on. The source gets a `duty`: `pressed`, which is `wake`, the frame time of the wake that takes the press, and one obligation for each output that is attached at this time | `duty-new` |
 | An outcome | For an `Owed` obligation, and a frame time that is not before `pressed`: `accepted` makes it `Carried` with the time w(o) + stay(o). `failed` makes it `Excused`. `dropped` changes nothing. A frame from before the press does not carry it | `duty-event` |
 | Done | Each obligation is none, `Excused`, or `Carried` with a time at or before `wake` | `duty-done` |
@@ -709,7 +710,7 @@ stateDiagram-v2
 
 | Part | Gives | For |
 |---|---|---|
-| 2B | The tree of a look: sequence, wave, spread, speed, transition, with the left limit. A compare against `Program::sample`. A look that starts on a beat is in part 2A | stop condition 4 |
+| 2B | The tree of a look: sequence, wave, spread, speed, transition, with the left limit. A compare against `Program::sample`. A look that starts on a beat is in part 2A. Step 1 is done: the file order, and the arithmetic of a fade in `2-curves.vm` (`muldiv`, `interpolate`), equal to the formula of today on 20,000 generated fades (`tests/curves.rs`) | stop condition 4 |
 | 2C | Part K has the rules and a table test. Open: L3 on generated inputs, the counts, a play that ends before its stay time (the list in part K) | Round 1, B26 |
 | 2D | Each row of `who-wins.md` as a scenario of the engine program. L2 (b), L5 and L8 on generated inputs of the engine program. A `dimmed` hold. `pos`, `change`, `bpm` and `strength` of an OS2L beat (`contract.md`, N7) | stop conditions 3 and 4 |
 | 2E | The decisions of round 3 in the machine: B08 (a hold in a bundle states `owes`), B16 (t1 and the written tag in the trace), B18 (the bound of a refusal), B21 (2 waiting swaps). `contract.md`: K4, K5, N5 | the lead, 3 Dec: each is option A |

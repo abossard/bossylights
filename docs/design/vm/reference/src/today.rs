@@ -1,5 +1,5 @@
 //! The text of the engine program of today for one patch: the sizes, `engine/1-time.vm`,
-//! the patch, `engine/2-plays.vm`, the ports, `engine/3-engine.vm` and the result. The
+//! the patch, `engine/3-plays.vm`, the ports, `engine/4-engine.vm` and the result. The
 //! desk makes this text from the show. `semantics.md`, part T.
 
 /// How many of each thing the program has room for. Today: 32 plays, 992 grabs.
@@ -72,6 +72,7 @@ pub fn text_ruled(
   (const stay {stay}) (const rules {rules}) (const ids {ids}) (const outputs {outputs}) (const channels {space}) (const channel-last (- channels 1)) (const connection-last (- connections 1))
   {time}
   (patch (space {space}) {patch})
+  {curves}
   {plays_text}
   (type id (rec (slot (int 0 play-last)) (generation (int 0 4294967295))))
   (port settle (rec)) (port output out-event) (port tap (rec)) (port release-tempo (rec)) (port feed (int 30 300)) (port feeds feeds (when x (call feeds-valid x)))
@@ -96,7 +97,8 @@ pub fn text_ruled(
     (identify (call identify-shown (cell desk identify) at)))))",
         stay = u8::from(stay),
         time = read("1-time.vm"),
-        plays_text = read("2-plays.vm"),
-        engine_text = read("3-engine.vm"),
+        curves = read("2-curves.vm"),
+        plays_text = read("3-plays.vm"),
+        engine_text = read("4-engine.vm"),
     )
 }

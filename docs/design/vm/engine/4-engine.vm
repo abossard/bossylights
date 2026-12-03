@@ -1,5 +1,5 @@
-; The blocks of the engine of today. Part 3 of the engine program. The text before it has
-; the sizes, 1-time.vm, 2-plays.vm, the ports and the patch. The text after it is the
+; The blocks of the engine of today. Part 4 of the engine program. The text before it has
+; the sizes, 1-time.vm, 3-plays.vm, the ports and the patch. The text after it is the
 ; result, which the desk makes from the patch: one offer for each word of a look.
 
 (block outputs

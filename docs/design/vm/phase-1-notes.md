@@ -108,7 +108,11 @@ Not in the compare: virtual dimmers and Identify (the old engine has none), a so
 
 ## 9. Part 2B, the tree of a look: the design, not built (3 Dec, session 5)
 
-Read `engine-core/src/evaluate.rs:12-480` and `wave.rs:15-46` for this. Nothing of it is in a `.vm` file yet.
+Read `engine-core/src/evaluate.rs:12-480` and `wave.rs:15-46` for this.
+
+**Built (3 Dec, session 7), step 1.** The file order of the first row. `2-curves.vm` has the `moment` part of the old `2-plays.vm`, and `muldiv` and `interpolate` as the two rows below say. `interpolate` takes the weight as plain numbers (count, part, divisor, left), so it does not need the type `local` yet. `tests/curves.rs`: 20,000 generated fades with spans and divisors up to 2¹¹⁰ are equal to the formula of today (`evaluate.rs:447-459`, written again in the test, in 128 bits with no sign). 3 of 3 wrong versions fail. `muldiv` is exact on 20,000 cases up to `weight-most`. One input is not in the compare: a rising fade from 0 at the left limit of its start with a span of 1. There the formula of today computes 0 − 1 with no sign: an overflow. A compiled plan has no span of 1, so this is no claim against the engine of today. The program gives 0.
+
+**Not built:** `local`, `before-count`, the delay record, the offset in two limbs, `fade-weight`, the item index, the targets, `enter` and `visit-1` to `visit-8`, the probe compare, and the tree as `Look` in `tests/old_engine_wake.rs`.
 
 | Decision | Why |
 |---|---|

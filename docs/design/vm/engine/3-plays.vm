@@ -1,6 +1,6 @@
 ; The plays and the grabs of the engine of today (crates/engine-core/src/playback.rs,
 ; mix.rs `Grabs`, lib.rs `update`; crates/engine/src/tick.rs `settle`, `stop`, `frame`) as
-; functions of the kernel language. Part 2 of the engine program, after 1-time.vm.
+; functions of the kernel language. Part 3 of the engine program, after 2-curves.vm.
 ; The text before this part gives the sizes: plays (32 today), grabs (992), fields (the
 ; words of one look or grab, 1 or more, also with no field in the patch), connections, ids.
 ; The patch is before this part too: a word is an `offer`.
@@ -8,58 +8,6 @@
 (type order (int 0 most))
 (const play-last (- plays 1))
 (const grab-last (- grabs 1))
-(const factor 25600)                          ; 100 << MAX_DEPTH (evaluate.rs)
-(const scale-max (* spanmax factor))
-(const count-max (+ 1 (* 2 (+ (* u64max scale-max) scale-max))))
-
-; The time inside a source (evaluate.rs `Moment`): count / scale beats in Q32, plus
-; part / divisor of one count, and the side: `left` is the limit from the left.
-(type moment (rec (count (int 0 count-max)) (scale (int factor scale-max))
-                  (part (int 0 spanlast)) (divisor (int 1 spanmax)) (left bool)))
-(type placed (rec (n (int 0 count-max)) (r (int 0 spanlast))))
-
-(fn position ((t beat-time) (span (int 1 spanmax))) placed
-  (let scale (* span factor)
-  (let count (* (get (get t count) whole) scale)
-    (if (= (get t span) span)
-      (rec (n (clamp 0 count-max (+ count (* (get (get t count) part) factor)))) (r 0))
-      (let fraction (* (get (get t count) part) scale)
-        (rec (n (clamp 0 count-max (+ count (div fraction (get t span)))))
-             (r (clamp 0 spanlast (mod fraction (get t span))))))))))
-; Elapsed::between: the beat time from `start` to `now`, 0 when `now` is not after it.
-(fn between ((now beat-time) (start beat-time)) moment
-  (let span (max (get now span) (get start span))
-  (let a (call position now span)
-  (let b (call position start span)
-  (let zero (rec (count 0) (scale (* span factor)) (part 0) (divisor 1) (left false))
-    (if (or (< (get b n) (get a n)) (and (= (get a n) (get b n)) (< (get b r) (get a r))))
-      (let divisor (min (get now span) (get start span))
-      (let borrow (if (< (get a r) (get b r)) 1 0)
-      (let part (clamp 0 spanlast (- (+ (get a r) (* borrow divisor)) (get b r)))
-        (rec (count (clamp 0 count-max (- (- (get a n) (get b n)) borrow)))
-             (scale (* span factor)) (part part)
-             (divisor (if (= part 0) 1 divisor)) (left false)))))
-      zero))))))
-(fn moment-at ((m moment) (count u64)) moment
-  (rec (count (* count (get m scale))) (scale (get m scale)) (part 0) (divisor 1) (left false)))
-(fn before ((m moment) (edge moment)) bool
-  (let p (* (get m part) (get edge divisor))
-  (let e (* (get edge part) (get m divisor))
-    (or (or (< (get m count) (get edge count))
-            (and (= (get m count) (get edge count)) (< p e)))
-        (and (get m left) (and (= (get m count) (get edge count)) (= p e)))))))
-; 0 Half, 1 Normal, 2 Double.
-(fn at-speed ((m moment) (speed (int 0 2))) moment
-  (if (= speed 1) m
-    (if (= speed 0)
-      (with (with m part (clamp 0 spanlast
-                  (div (+ (* (mod (get m count) 2) (get m divisor)) (get m part)) 2)))
-            count (div (get m count) 2))
-      (let part (* 2 (get m part))
-      (let carry (if (< part (get m divisor)) 0 1)
-        (with (with m part (clamp 0 spanlast (- part (* carry (get m divisor)))))
-              count (clamp 0 count-max (+ (* 2 (get m count)) carry))))))))
-
 ; K7, a tap gives light (contract.md, K7; Q9 = A). A press makes one obligation for each
 ; attached output: owed, then carried until the time w(o) + stay(o), or excused.
 (const output-last (- outputs 1))
@@ -110,7 +58,7 @@
     (and ok (match (at (get d obs) i) (none u true) (excused u true) (owed u false) (carried t (<= t frame))))))
 
 ; A look as a play has it. `measure` 0: a step, which never ends. Else its length in Q32
-; beats. 3-curves.vm gives the tree of a look (part 2B); here a look has one item.
+; beats. 2-curves.vm gives the tree of a look (part 2B); here a look has one item.
 ; A word of a look or of a grab is an offer: it carries the number of its field (S6). So a
 ; swap of the patch sends no word to another field: a field that is gone makes a gap.
 (type words (arr fields offer))
