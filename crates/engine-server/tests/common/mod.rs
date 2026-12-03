@@ -17,6 +17,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
+use tokio_tungstenite::tungstenite::http::header::ORIGIN;
 use tokio_tungstenite::tungstenite::protocol::Role;
 use tokio_tungstenite::tungstenite::protocol::frame::Frame;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::{Data, OpCode};
@@ -177,6 +180,19 @@ pub async fn connect(address: SocketAddr) -> Socket {
     socket
 }
 
+/// A client on `/api` that sends one `Origin`, as a web page does: its socket, or the HTTP
+/// status that refused the upgrade.
+pub async fn connect_as(address: SocketAddr, origin: &str) -> Result<Socket, u16> {
+    let mut request = format!("ws://{address}/api").into_client_request().unwrap();
+    let origin = HeaderValue::from_str(origin).unwrap();
+    request.headers_mut().insert(ORIGIN, origin);
+    match tokio_tungstenite::connect_async(request).await {
+        Ok((socket, _)) => Ok(socket),
+        Err(Error::Http(response)) => Err(response.status().as_u16()),
+        Err(error) => panic!("no answer to the upgrade: {error}"),
+    }
+}
+
 pub async fn send(socket: &mut Socket, request: &Value) {
     tokio::time::timeout(HANG_GUARD, socket.send(Message::text(request.to_string())))
         .await
@@ -258,15 +274,23 @@ pub async fn closed(
     }
 }
 
+/// The upgrade request of `/api`, with one `Origin` or none.
+pub fn upgrade(address: SocketAddr, origin: Option<&str>) -> String {
+    let origin = origin.map(|origin| format!("Origin: {origin}\r\n"));
+    format!(
+        "GET /api HTTP/1.1\r\nHost: {address}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n{}\r\n",
+        origin.unwrap_or_default()
+    )
+}
+
 /// A client on `/api` that sent the upgrade request itself: it then sends frames that the
 /// library does not send, each masked (RFC 6455 section 5.3).
 pub async fn raw(address: SocketAddr) -> TcpStream {
     let mut tcp = TcpStream::connect(address).await.unwrap();
-    let upgrade = format!(
-        "GET /api HTTP/1.1\r\nHost: {address}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
-         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
-    );
-    tcp.write_all(upgrade.as_bytes()).await.unwrap();
+    tcp.write_all(upgrade(address, None).as_bytes())
+        .await
+        .unwrap();
     // the answer ends with an empty line, and the engine sends nothing before a request
     let mut answer = Vec::new();
     while !answer.ends_with(b"\r\n\r\n") {
