@@ -27,7 +27,7 @@ fn a_show_near_its_compiled_plan_limit_opens() {
             &[],
         )
         .unwrap();
-    let text = show_file::write(&patch.unwrap(), &Looks::new()).unwrap();
+    let text = show_file::write(&patch.unwrap(), &Looks::new(), &[]).unwrap();
     let mut file: Value = serde_json::from_str(&text).unwrap();
     let step = json!({"look": 1, "name": "Red", "step": {
         "target": {"Fixture": {"fixture": 1}},
@@ -39,6 +39,6 @@ fn a_show_near_its_compiled_plan_limit_opens() {
     rows.extend((2..=SEQUENCES + 1).map(sequence));
     file["looks"] = json!(rows);
 
-    let (_, restored) = show_file::read(&file.to_string(), &empty).unwrap();
+    let (_, restored, _) = show_file::read(&file.to_string(), &empty).unwrap();
     assert_eq!(restored.rows().count(), usize::from(SEQUENCES) + 1);
 }
