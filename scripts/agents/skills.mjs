@@ -1,4 +1,5 @@
 // Calculations for `scripts/check-skills.mjs` (plans/472.md, "The check"): no files, no processes.
+import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 
 export const SKILLS = ".agents/skills";
@@ -36,10 +37,74 @@ export const skillFindings = ({ name, text, link }) => {
     if (!STARTS.some((start) => (meta.description ?? "").startsWith(start)))
       found.push(`${name}: description does not start with ${STARTS.join(", ")}`);
   }
-  const want = `../../${SKILLS}/${name}`;
-  if (link !== want) found.push(`${name}: ${CLAUDE_SKILLS}/${name} is ${link ?? "missing"}, not a link to ${want}`);
-  return found;
+  return [...found, ...linkFindings(name, link)];
 };
+
+const linkFindings = (name, link) => {
+  const want = `../../${SKILLS}/${name}`;
+  return link === want ? [] : [`${name}: ${CLAUDE_SKILLS}/${name} is ${link ?? "missing"}, not a link to ${want}`];
+};
+
+// The computedHash of skills@1.9.0 (its README, "Lock File Content Hash"). files: [{ path, bytes }], path relative
+// to the skill folder with "/".
+const LEFT_OUT = [".git", "__pycache__", "__pypackages__"];
+export const folderHash = (files) => {
+  const hash = createHash("sha256");
+  files
+    .filter(({ path }) => {
+      const parts = path.split("/");
+      return parts.at(-1) !== "metadata.json" && !parts.slice(0, -1).some((part) => LEFT_OUT.includes(part));
+    })
+    .map(({ path, bytes }) => ({
+      path: Buffer.from(path),
+      bytes: bytes.includes(0) ? bytes : Buffer.from(bytes.toString("latin1").replaceAll("\r\n", "\n"), "latin1"),
+    }))
+    .sort((a, b) => Buffer.compare(a.path, b.path))
+    .forEach(({ path, bytes }) => hash.update(Buffer.concat([path, Buffer.from(`\0${bytes.length}\0`), bytes])));
+  return hash.digest("hex");
+};
+
+// Our own source follows its head (npm run skills:update moves it). Each other source holds a full sha in `ref`.
+const OWN_SOURCE = "abossard/bossycode";
+const pinFindings = (name, { source, ref, commit }) => {
+  if (ref === undefined) return source === OWN_SOURCE ? [] : [`${name}: ${source} has no ref: add it with @<full sha>`];
+  if (ref !== commit) return [`${name}: ref ${ref} is not commit ${commit}`];
+  return /^[0-9a-f]{40}$/.test(ref) ? [] : [`${name}: ref ${ref} is not a full sha of 40 characters`];
+};
+
+// folders: { name: { hash: hex or null when the folder is not there, link: as for skillFindings } }
+export const lockFindings = (lock, folders) =>
+  Object.keys(lock.skills)
+    .sort()
+    .flatMap((name) => {
+      const entry = lock.skills[name];
+      const { hash, link } = folders[name];
+      const files =
+        hash === null
+          ? [`${name}: no folder in ${SKILLS}`]
+          : hash === entry.computedHash
+            ? []
+            : [`${name}: the files differ from skills-lock.json. Never edit a pinned skill: git restore ${SKILLS}/${name}`];
+      return [...files, ...linkFindings(name, link), ...pinFindings(name, entry)];
+    });
+
+// The sha256 of LICENSE of each source: bossycode at c8a26647, pstack-claude at c5c8417a (plans/499.md, slice 5).
+export const LICENCES = {
+  "abossard/bossycode": { path: ".agents/LICENSE-bossycode", sha256: "f4304729f823e98b810c22c592b69d3cc1f9a2277cac994df10c774beacc34e4" },
+  "michael-denyer/pstack-claude": {
+    path: ".agents/LICENSE-pstack",
+    sha256: "5b1faca8cef6b7433b49c812c5e9e04bb1eb73b67171d67729983e0b46b9bb78",
+  },
+};
+
+// sums: { path: sha256, or null when the file is not there }
+export const licenceFindings = (lock, sums) =>
+  [...new Set(Object.values(lock.skills).map((entry) => entry.source))].sort().flatMap((source) => {
+    const licence = LICENCES[source];
+    if (!licence) return [`${source}: no licence file in LICENCES`];
+    if (sums[licence.path] === null) return [`${source}: no ${licence.path}`];
+    return sums[licence.path] === licence.sha256 ? [] : [`${source}: ${licence.path} is not the licence of the source`];
+  });
 
 // The index is the head of the table in the "## Skills" section and its rows with a skill link.
 // Each other line of that section counts as always on.
@@ -55,12 +120,18 @@ export const indexRows = (agentsMd) =>
     .filter(([, link]) => link)
     .map(([line, [, name, target]]) => ({ name, target, line }));
 
-export const indexFindings = (rows, skills) => {
+export const indexFindings = (rows, skills, pinned = []) => {
   const named = rows.map((row) => row.name);
   return [
     ...skills.filter((name) => !named.includes(name)).map((name) => `index: ${name} is not in the index of ${AGENTS_MD}`),
     ...named.filter((name, at) => named.indexOf(name) !== at).map((name) => `index: ${name} is in the index twice`),
-    ...[...new Set(named)].filter((name) => !skills.includes(name)).map((name) => `index: ${name} has no folder in ${SKILLS}`),
+    ...[...new Set(named)]
+      .filter((name) => !skills.includes(name))
+      .map((name) =>
+        pinned.includes(name)
+          ? `index: ${name} is pinned in skills-lock.json: a pinned skill has no row`
+          : `index: ${name} has no folder in ${SKILLS}`,
+      ),
     ...rows
       .filter((row) => row.target !== `${SKILLS}/${row.name}/SKILL.md`)
       .map((row) => `index: the line of ${row.name} links to ${row.target}, not to ${SKILLS}/${row.name}/SKILL.md`),
