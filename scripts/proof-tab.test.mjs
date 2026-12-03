@@ -56,57 +56,57 @@ const rowCases = [
     "an engine test and two app tests",
     row("f-ddp", "DDP output", { engine: ["pixel 171 is green"], app: ["a pad", "the window"] }),
     {},
-    `<tr class="k-e2e">${what("DDP output", "f-ddp")}<td class="level">${AMBER}1 test, none proven yet${names("pixel 171 is green")}</td><td class="level">${AMBER}2 tests, none proven yet${names("a pad", "the window")}</td>${NO_TEST}<td>never</td><td class="shots"><span class="mute">none</span></td></tr>`,
+    `<tr class="k-e2e">${what("DDP output", "f-ddp")}<td class="level">${AMBER}1 test, none proven yet${names("pixel 171 is green")}</td><td class="level">${AMBER}2 tests, none proven yet${names("a pad", "the window")}</td>${NO_TEST}<td>${HOLLOW}never</td><td class="shots"><span class="mute">none</span></td></tr>`,
   ],
   [
     "only tests of the control",
     row("r-words", "Plain words", { catalog: 3 }),
     {},
-    `<tr class="k-control">${what("Plain words", "r-words")}${NO_TEST}${NO_TEST}<td class="level">${AMBER}3 tests, not proven</td><td>never</td><td class="shots"></td></tr>`,
+    `<tr class="k-control">${what("Plain words", "r-words")}${NO_TEST}${NO_TEST}<td class="level">${AMBER}3 tests, not proven</td><td>${HOLLOW}never</td><td class="shots"></td></tr>`,
   ],
-  ["one test of the control", row("r-words", "Plain words", { catalog: 1 }), {}, `<tr class="k-control">${what("Plain words", "r-words")}${NO_TEST}${NO_TEST}<td class="level">${AMBER}1 test, not proven</td><td>never</td><td class="shots"></td></tr>`],
-  ["no test", row("f-cli", "Checks as commands", {}), {}, `<tr class="k-none">${what("Checks as commands", "f-cli")}${NO_TEST}${NO_TEST}${NO_TEST}<td>never</td><td class="shots"></td></tr>`],
+  ["one test of the control", row("r-words", "Plain words", { catalog: 1 }), {}, `<tr class="k-control">${what("Plain words", "r-words")}${NO_TEST}${NO_TEST}<td class="level">${AMBER}1 test, not proven</td><td>${HOLLOW}never</td><td class="shots"></td></tr>`],
+  ["no test", row("f-cli", "Checks as commands", {}), {}, `<tr class="k-none">${what("Checks as commands", "f-cli")}${NO_TEST}${NO_TEST}${NO_TEST}<td>${HOLLOW}never</td><td class="shots"></td></tr>`],
   [
     "two pictures, each with the name of its test",
     row("f-panic", "Blackout", { app: ["a pad", "the window"], pictures: [PAD, WINDOW] }),
     {},
-    `<tr class="k-e2e">${what("Blackout", "f-panic")}${NO_TEST}<td class="level">${AMBER}2 tests, none proven yet${names("a pad", "the window")}</td>${NO_TEST}<td>never</td><td class="shots">${shot(PAD, "a pad")}${shot(WINDOW, "the window")}</td></tr>`,
+    `<tr class="k-e2e">${what("Blackout", "f-panic")}${NO_TEST}<td class="level">${AMBER}2 tests, none proven yet${names("a pad", "the window")}</td>${NO_TEST}<td>${HOLLOW}never</td><td class="shots">${shot(PAD, "a pad")}${shot(WINDOW, "the window")}</td></tr>`,
   ],
   [
     "a text: its first 15 lines, the count of the others and the file on the branch",
     row("f-trace", "The trace", { app: ["the trace"], evidence: [TRACE] }),
     { [TRACE]: `${Array.from({ length: 17 }, (_, at) => `line ${at + 1}`).join("\n")}\n` },
-    `<tr class="k-e2e">${what("The trace", "f-trace")}${NO_TEST}<td class="level">${AMBER}1 test, none proven yet${names("the trace")}</td>${NO_TEST}<td>never</td><td class="shots"><details><summary>Text of the test: the trace</summary><pre>${Array.from({ length: 15 }, (_, at) => `line ${at + 1}`).join("\n")}</pre><p>2 more lines are in the file.</p><p><a href="https://github.com/o/r/blob/9f3c0de1/${TRACE}" target="_blank" rel="noopener">The file on the branch proof</a></p></details></td></tr>`,
+    `<tr class="k-e2e">${what("The trace", "f-trace")}${NO_TEST}<td class="level">${AMBER}1 test, none proven yet${names("the trace")}</td>${NO_TEST}<td>${HOLLOW}never</td><td class="shots"><details><summary>Text of the test: the trace</summary><pre>${Array.from({ length: 15 }, (_, at) => `line ${at + 1}`).join("\n")}</pre><p>2 more lines are in the file.</p><p><a href="https://github.com/o/r/blob/9f3c0de1/${TRACE}" target="_blank" rel="noopener">The file on the branch proof</a></p></details></td></tr>`,
   ],
   [
     "a text with one line more than the page shows",
     row("f-trace", "The trace", { app: ["the trace"], evidence: [TRACE] }),
     { [TRACE]: `${Array.from({ length: 16 }, () => "x").join("\n")}\n` },
-    `<tr class="k-e2e">${what("The trace", "f-trace")}${NO_TEST}<td class="level">${AMBER}1 test, none proven yet${names("the trace")}</td>${NO_TEST}<td>never</td><td class="shots"><details><summary>Text of the test: the trace</summary><pre>${Array.from({ length: 15 }, () => "x").join("\n")}</pre><p>1 more line is in the file.</p><p><a href="https://github.com/o/r/blob/9f3c0de1/${TRACE}" target="_blank" rel="noopener">The file on the branch proof</a></p></details></td></tr>`,
+    `<tr class="k-e2e">${what("The trace", "f-trace")}${NO_TEST}<td class="level">${AMBER}1 test, none proven yet${names("the trace")}</td>${NO_TEST}<td>${HOLLOW}never</td><td class="shots"><details><summary>Text of the test: the trace</summary><pre>${Array.from({ length: 15 }, () => "x").join("\n")}</pre><p>1 more line is in the file.</p><p><a href="https://github.com/o/r/blob/9f3c0de1/${TRACE}" target="_blank" rel="noopener">The file on the branch proof</a></p></details></td></tr>`,
   ],
   [
     "a short text with a sign of HTML",
     row("f-trace", "The trace", { app: ["the trace"], evidence: [TRACE] }),
     { [TRACE]: "a <b> & more\n" },
-    `<tr class="k-e2e">${what("The trace", "f-trace")}${NO_TEST}<td class="level">${AMBER}1 test, none proven yet${names("the trace")}</td>${NO_TEST}<td>never</td><td class="shots"><details><summary>Text of the test: the trace</summary><pre>a &lt;b&gt; &amp; more</pre><p><a href="https://github.com/o/r/blob/9f3c0de1/${TRACE}" target="_blank" rel="noopener">The file on the branch proof</a></p></details></td></tr>`,
+    `<tr class="k-e2e">${what("The trace", "f-trace")}${NO_TEST}<td class="level">${AMBER}1 test, none proven yet${names("the trace")}</td>${NO_TEST}<td>${HOLLOW}never</td><td class="shots"><details><summary>Text of the test: the trace</summary><pre>a &lt;b&gt; &amp; more</pre><p><a href="https://github.com/o/r/blob/9f3c0de1/${TRACE}" target="_blank" rel="noopener">The file on the branch proof</a></p></details></td></tr>`,
   ],
   [
     "a text that the branch does not hold is not shown",
     row("f-trace", "The trace", { app: ["the trace"], evidence: [TRACE] }),
     {},
-    `<tr class="k-e2e">${what("The trace", "f-trace")}${NO_TEST}<td class="level">${AMBER}1 test, none proven yet${names("the trace")}</td>${NO_TEST}<td>never</td><td class="shots"><span class="mute">none</span></td></tr>`,
+    `<tr class="k-e2e">${what("The trace", "f-trace")}${NO_TEST}<td class="level">${AMBER}1 test, none proven yet${names("the trace")}</td>${NO_TEST}<td>${HOLLOW}never</td><td class="shots"><span class="mute">none</span></td></tr>`,
   ],
   [
     "signs of HTML in the text, the id, a test name and a picture path; code between backticks",
     row('r-<i>"', "A <b>press</b> & `Enter`", { engine: ['<script>"x"</script>'], app: ["it's"], pictures: ['a"b<c>.png'] }),
     {},
-    `<tr class="k-e2e"><td class="what"><b>A &lt;b&gt;press&lt;/b&gt; &amp; <code>Enter</code></b><br><span class="mute">r-&lt;i&gt;&quot;</span></td><td class="level">${AMBER}1 test, none proven yet${names("&lt;script&gt;&quot;x&quot;&lt;/script&gt;")}</td><td class="level">${AMBER}1 test, none proven yet${names("it&#39;s")}</td>${NO_TEST}<td>never</td><td class="shots"><button type="button" class="shot" aria-pressed="false"><img data-pic="a&quot;b&lt;c&gt;.png" alt="Picture of the test: "></button></td></tr>`,
+    `<tr class="k-e2e"><td class="what"><b>A &lt;b&gt;press&lt;/b&gt; &amp; <code>Enter</code></b><br><span class="mute">r-&lt;i&gt;&quot;</span></td><td class="level">${AMBER}1 test, none proven yet${names("&lt;script&gt;&quot;x&quot;&lt;/script&gt;")}</td><td class="level">${AMBER}1 test, none proven yet${names("it&#39;s")}</td>${NO_TEST}<td>${HOLLOW}never</td><td class="shots"><button type="button" class="shot" aria-pressed="false"><img data-pic="a&quot;b&lt;c&gt;.png" alt="Picture of the test: "></button></td></tr>`,
   ],
   [
     "a row of an older page: no list of texts",
     { id: "f-panic", text: "Blackout", engine: [], app: ["a pad"], pictures: [PAD], catalog: 0, light: "never" },
     {},
-    `<tr class="k-e2e">${what("Blackout", "f-panic")}${NO_TEST}<td class="level">${AMBER}1 test, none proven yet${names("a pad")}</td>${NO_TEST}<td>never</td><td class="shots">${shot(PAD, "a pad")}</td></tr>`,
+    `<tr class="k-e2e">${what("Blackout", "f-panic")}${NO_TEST}<td class="level">${AMBER}1 test, none proven yet${names("a pad")}</td>${NO_TEST}<td>${HOLLOW}never</td><td class="shots">${shot(PAD, "a pad")}</td></tr>`,
   ],
 ];
 const GREEN = '<span class="lamp p-done"></span>';
@@ -182,14 +182,20 @@ test("tab: the numbers and the filter count the rows as the first line of the pa
     { level: "catalog", file: "pad.spec.ts", name: "a word", rows: ["r-words", "f-ddp"] },
   ];
   const plantRun = { sha: "abcdef0123456789", url: "", plants: ["ddp"], tests: [{ file: SPEC, name: "a pad", hash: "h", plants: ["ddp"] }] };
-  assert.equal(table(list, tests, plantRun).split("\n")[0], "6 rows: 3 with an end-to-end test, 1 with only a test of the control, 2 with no test. 2 rows have a proven test.");
-  const lines = body(data(list, tests, [], [], RUN, { ...SAVED, tests: [seen("a pad", "passed", [PAD]), seen("the window", "passed")] }, plantRun));
+  const trial = { date: "2026-12-03", sha: "a".repeat(40), words: "It works" };
+  const never = { state: "never" };
+  const light = { "r-words": never, "f-panic": { state: "tried", ...trial }, "f-ddp": { state: "stale", ...trial }, "f-cli": never, "f-script": never, "f-engine": { state: "no test", ...trial } };
+  assert.equal(
+    table(list, tests, plantRun, light).split("\n")[0],
+    "6 rows: 3 with an end-to-end test, 1 with only a test of the control, 2 with no test. 2 rows have a proven test. Real light: 1 row tried, 2 trials are stale.",
+  );
+  const lines = body(data(list, tests, [], [], RUN, { ...SAVED, tests: [seen("a pad", "passed", [PAD]), seen("the window", "passed")] }, plantRun, light));
   const number = (label, value) => `<div class="num"><dt>${label}</dt><dd>${value}</dd></div>`;
   assert.equal(
     lines[1],
-    `<dl class="nums">${number("Rows", 6)}${number("With an end-to-end test", 3)}${number("With only a test of the control", 1)}${number("With no test", 2)}${number("With a proven test", 2)}${number("App tests with a picture", "1 of 2")}</dl>`,
+    `<dl class="nums">${number("Rows", 6)}${number("With an end-to-end test", 3)}${number("With only a test of the control", 1)}${number("With no test", 2)}${number("With a proven test", 2)}${number("Tried on the real light", 1)}${number("Trials that are stale", 2)}${number("App tests with a picture", "1 of 2")}</dl>`,
   );
-  assert.deepEqual(lines.slice(5, 9), [
+  assert.deepEqual(lines.slice(7, 11), [
     '<input type="radio" name="pf" id="pf-all" checked><label for="pf-all">All<b>6</b></label>',
     '<input type="radio" name="pf" id="pf-e2e"><label for="pf-e2e">With an end-to-end test<b>3</b></label>',
     '<input type="radio" name="pf" id="pf-control"><label for="pf-control">Only a test of the control<b>1</b></label>',
@@ -220,7 +226,7 @@ test("tab: a text gets no link when the run or the commit of the branch is not k
 });
 
 test("tab: a page with no pictures has no number for them", () => {
-  assert.equal(body(proof())[1], '<dl class="nums"><div class="num"><dt>Rows</dt><dd>0</dd></div><div class="num"><dt>With an end-to-end test</dt><dd>0</dd></div><div class="num"><dt>With only a test of the control</dt><dd>0</dd></div><div class="num"><dt>With no test</dt><dd>0</dd></div><div class="num"><dt>With a proven test</dt><dd>0</dd></div></dl>');
+  assert.equal(body(proof())[1], '<dl class="nums"><div class="num"><dt>Rows</dt><dd>0</dd></div><div class="num"><dt>With an end-to-end test</dt><dd>0</dd></div><div class="num"><dt>With only a test of the control</dt><dd>0</dd></div><div class="num"><dt>With no test</dt><dd>0</dd></div><div class="num"><dt>With a proven test</dt><dd>0</dd></div><div class="num"><dt>Tried on the real light</dt><dd>0</dd></div><div class="num"><dt>Trials that are stale</dt><dd>0</dd></div></dl>');
 });
 
 // [case, rule, the line of the rule]
@@ -264,11 +270,43 @@ for (const [name, pictures, part] of pictureCases) {
   test(`tab, the pictures: ${name}`, () => assert.equal(body(proof({ pictures })).at(-2), part));
 }
 
+// [case, the row of `proof.json`, the cell of the real light]
+const TRIAL = { date: "2026-12-03", sha: "a".repeat(40), words: "Blackout works on both bars" };
+const WHEN = "tried on 2026-12-03 at <code>aaaaaaaa</code>";
+const lightCases = [
+  ["never", { light: "never" }, `<td>${HOLLOW}never</td>`],
+  ["tried: the green lamp, the day, the commit and the words", { light: "tried", tried: TRIAL }, `<td>${GREEN}${WHEN}<br><q>Blackout works on both bars</q></td>`],
+  ["stale: the amber lamp, and what to do", { light: "stale", tried: TRIAL }, `<td>${AMBER}stale: ${WHEN}. The test files of this row are not the same as at that commit: try it again</td>`],
+  ["a trial of a row with no end-to-end test today: the amber lamp, and why no new trial is possible", { light: "no test", tried: TRIAL }, `<td>${AMBER}stale: ${WHEN}. The row has no end-to-end test now: it needs one before a new trial</td>`],
+  ["no test with no trial: the word as it is", { light: "no test" }, "<td>no test</td>"],
+  ["the words of the owner are a text, never HTML", { light: "tried", tried: { ...TRIAL, words: "<b>on</b> & off" } }, `<td>${GREEN}${WHEN}<br><q>&lt;b&gt;on&lt;/b&gt; &amp; off</q></td>`],
+  ["signs of HTML in the day and the commit", { light: "stale", tried: { ...TRIAL, date: "<i>", sha: "<&>" } }, `<td>${AMBER}stale: tried on &lt;i&gt; at <code>&lt;&amp;&gt;</code>. The test files of this row are not the same as at that commit: try it again</td>`],
+  ["tried with no trial: the word as it is", { light: "tried" }, "<td>tried</td>"],
+  ["stale with a trial of null: the word as it is", { light: "stale", tried: null }, "<td>stale</td>"],
+  ["tried with a trial that has no words: the word as it is", { light: "tried", tried: { date: TRIAL.date, sha: TRIAL.sha } }, "<td>tried</td>"],
+  ["tried with a trial that has no commit: the word as it is", { light: "tried", tried: { date: TRIAL.date, words: TRIAL.words } }, "<td>tried</td>"],
+  ["stale with a trial that has no day: the word as it is", { light: "stale", tried: { sha: TRIAL.sha, words: TRIAL.words } }, "<td>stale</td>"],
+  ["a word that the tab does not know, with a trial: the word as it is", { light: "soon", tried: TRIAL }, "<td>soon</td>"],
+  ["never with a trial: never", { light: "never", tried: TRIAL }, `<td>${HOLLOW}never</td>`],
+];
+for (const [name, more, cell] of lightCases) {
+  test(`tab, the real light: ${name}`, () => {
+    const line = body(proof({ rows: [row("f-panic", "Blackout", more)] })).find((one) => one.startsWith("<tr class="));
+    assert.equal(line, `<tr class="k-none">${what("Blackout", "f-panic")}${NO_TEST}${NO_TEST}${NO_TEST}${cell}<td class="shots"></td></tr>`);
+  });
+}
+test("tab: the lamps of the real light and what the owner does, between the lamps of the tests and the filter", () => {
+  assert.deepEqual(body(proof()).slice(5, 7), [
+    `<p class="mute">In the column "Real light": ${GREEN}You tried the row. ${AMBER}Your trial is stale. ${HOLLOW}You never tried it.</p>`,
+    "<p>Real light: tell the lead which row you tried and what you saw. The lead writes your words with <code>npm run tried</code>. A trial is stale when a test file of its row changed after it. A change in a helper file that tests share does not make it stale.</p>",
+  ]);
+});
+
 test("tab: the parts in their order", () => {
   const lines = body(proof({ rows: [row("f-cli", "Checks as commands")], rules: [{ rule: "Words.", checks: [], seenRed: "", open: "all of it" }] }));
   assert.deepEqual(
     lines.map((line) => /^<(?:h2>[^<]+|[a-z0-9]+)/.exec(line)?.[0] ?? line),
-    ["<p", "<dl", "<p", "<h2>Proof table", "<p", "<input", "<input", "<input", "<input", "<div", "<tr", "</tbody></table></div>", "<h2>Rules of AGENTS.md", "<p", "<div", "<tr", "</tbody></table></div>", "<h2>Pictures of the app tests", "<p", "</div>"],
+    ["<p", "<dl", "<p", "<h2>Proof table", "<p", "<p", "<p", "<input", "<input", "<input", "<input", "<div", "<tr", "</tbody></table></div>", "<h2>Rules of AGENTS.md", "<p", "<div", "<tr", "</tbody></table></div>", "<h2>Pictures of the app tests", "<p", "</div>"],
   );
   assert.equal(tab(proof(), {}, COMMIT).split("\n")[0], '<div class="proof">');
 });

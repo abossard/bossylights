@@ -8,6 +8,8 @@ import {
   firstLines,
   headOf,
   kindOf,
+  LIGHT_MEANS,
+  lightWords,
   levelOf,
   listedTests,
   namesThisRun,
@@ -141,6 +143,8 @@ for (const [name, files, found] of unreadCases) {
 const NR = "not run under the plants yet";
 const LIST = [{ id: "f-panic", text: "Blackout" }, { id: "f-ddp", text: "DDP pixel output" }];
 const t = (name, rowsOf, level = "engine") => ({ file: "a.rs", name, level, rows: rowsOf });
+// The real light of the rows of LIST with no trial of the owner.
+const NEVERS = { "f-panic": { state: "never" }, "f-ddp": { state: "never" } };
 const from = (tests, source = "scenarios") => ({ source, tests });
 // [case, sources, problems]
 const problemCases = [
@@ -180,7 +184,7 @@ const tableCases = [
   ],
 ];
 for (const [name, tests, lines] of tableCases) {
-  test(`table: ${name}`, () => assert.deepEqual(table(LIST, tests, null).split("\n").slice(4), lines));
+  test(`table: ${name}`, () => assert.deepEqual(table(LIST, tests, null, NEVERS).split("\n").slice(6), lines));
 }
 
 // What a plant run saw: `one` went red under a plant, `two` passed under each plant, `three` changed after the run.
@@ -238,16 +242,67 @@ const cellCases = [
 ];
 for (const [name, tests, engine, appCell] of cellCases) {
   test(`table, after a plant run: ${name}`, () =>
-    assert.equal(table(LIST, tests, PLANT_RUN).split("\n")[4], `| f-panic | Blackout | ${engine} | ${appCell} | no test | never |`));
+    assert.equal(table(LIST, tests, PLANT_RUN, NEVERS).split("\n")[6], `| f-panic | Blackout | ${engine} | ${appCell} | no test | never |`));
 }
 test("table: the head has a column for each level and for the real light", () => {
-  assert.deepEqual(table(LIST, [], null).split("\n").slice(2, 4), [
+  assert.deepEqual(table(LIST, [], null, NEVERS).split("\n").slice(4, 6), [
     "| Row | What the owner gets | Engine: a command to bytes | App: a press in the window | Controls: a control alone, no engine | Real light: the owner tried it |",
     "|---|---|---|---|---|---|",
   ]);
 });
-test("table: the real light is never tried in each row", () => {
-  assert.ok(table(LIST, [t("one", ["f-panic"])], null).split("\n").slice(4).every((line) => line.endsWith("| never |")));
+const TRIAL = { date: "2026-12-03", sha: "a".repeat(40), words: "Blackout works on both bars" };
+const TRIED = { state: "tried", ...TRIAL };
+const STALE = { state: "stale", ...TRIAL };
+const TRIED_CELL = "tried on 2026-12-03 at aaaaaaaa: `Blackout works on both bars`";
+const STALE_CELL = "stale: tried on 2026-12-03 at aaaaaaaa. The test files of this row are not the same as at that commit: try it again";
+const NO_TEST_CELL = "stale: tried on 2026-12-03 at aaaaaaaa. The row has no end-to-end test now: it needs one before a new trial";
+// The cells of the cases with signs are from GitHub (`gh api markdown`, a table with the cell, 3 Dec): it showed
+// the words of each case letter for letter, as code.
+const SAID = "tried on 2026-12-03 at aaaaaaaa: ";
+// [case, the light, the cell]
+const wordCases = [
+  ["never", { state: "never" }, "never"],
+  ["tried: the words as code", TRIED, `${SAID}\`Blackout works on both bars\``],
+  ["stale", STALE, STALE_CELL],
+  ["a trial of a row with no end-to-end test today", { ...STALE, state: "no test" }, NO_TEST_CELL],
+  ["each bar in the words has a backslash: the table holds", { ...TRIED, words: "a | b | c" }, `${SAID}\`a \\| b \\| c\``],
+  ["signs of Markdown and of HTML stay letters", { ...TRIED, words: "*a* _b_ [d](e) ~f~ <b>g</b> & \\ h" }, `${SAID}\`*a* _b_ [d](e) ~f~ <b>g</b> & \\ h\``],
+  ["a web address and the name of an emoji stay letters", { ...TRIED, words: "see https://example.com/a_b :smile:" }, `${SAID}\`see https://example.com/a_b :smile:\``],
+  ["a backtick in the words: a longer fence", { ...TRIED, words: "the `pad` works" }, `${SAID}\`\`the \`pad\` works\`\``],
+  ["two backticks in a row: a fence of three", { ...TRIED, words: "a `` b" }, `${SAID}\`\`\`a \`\` b\`\`\``],
+  ["a backtick at the end: a space on each side", { ...TRIED, words: "it is `on`" }, `${SAID}\`\` it is \`on\` \`\``],
+  ["a space at the start: a space on each side", { ...TRIED, words: " it works" }, `${SAID}\`  it works \``],
+];
+for (const [name, light, cell] of wordCases) {
+  test(`lightWords: ${name}`, () => assert.equal(lightWords(light), cell));
+}
+// [case, the real light of the two rows, the last cell of each row, the end of the first line]
+const lightCases = [
+  ["no row tried", NEVERS, ["never", "never"], "Real light: 0 rows tried, 0 trials are stale."],
+  ["one row tried, one trial stale", { "f-panic": TRIED, "f-ddp": STALE }, [TRIED_CELL, STALE_CELL], "Real light: 1 row tried, 1 trial is stale."],
+  ["two rows tried", { "f-panic": TRIED, "f-ddp": TRIED }, [TRIED_CELL, TRIED_CELL], "Real light: 2 rows tried, 0 trials are stale."],
+  ["two trials stale", { "f-panic": STALE, "f-ddp": STALE }, [STALE_CELL, STALE_CELL], "Real light: 0 rows tried, 2 trials are stale."],
+  ["a trial of a row with no end-to-end test today counts as stale", { "f-panic": TRIED, "f-ddp": { ...STALE, state: "no test" } }, [TRIED_CELL, NO_TEST_CELL], "Real light: 1 row tried, 1 trial is stale."],
+];
+for (const [name, light, cells, end] of lightCases) {
+  test(`table, the real light: ${name}`, () => {
+    const lines = table(LIST, [t("one", ["f-panic"])], null, light).split("\n");
+    assert.deepEqual(lines.slice(6).map((line) => line.split(" | ").at(-1)), cells.map((cell) => `${cell} |`));
+    assert.ok(lines[0].endsWith(` 0 rows have a proven test. ${end}`));
+  });
+}
+test("table: the line about the real light is before the head", () => {
+  assert.deepEqual(table(LIST, [], null, NEVERS).split("\n").slice(1, 4), ["", LIGHT_MEANS, ""]);
+});
+test("table: a row with no state of the real light is refused", () => {
+  assert.throws(() => table(LIST, [], null, { "f-panic": TRIED }), /f-ddp: the caller gave no state of the real light/);
+});
+test("data: a row with no state of the real light is refused", () => {
+  assert.throws(() => data(LIST, [], [], [], RUN, null, null, { "f-panic": TRIED }), /f-ddp: the caller gave no state of the real light/);
+});
+test("data: the state of the real light, and the trial of a row that has one", () => {
+  const found = data([...LIST, { id: "f-cli", text: "Checks as commands" }, { id: "f-fx", text: "Effects" }], [], [], [], RUN, null, null, { "f-panic": TRIED, "f-ddp": STALE, "f-cli": { state: "never" }, "f-fx": { ...STALE, state: "no test" } });
+  assert.deepEqual(found.rows.map((row) => [row.light, row.tried]), [["tried", TRIAL], ["stale", TRIAL], ["never", null], ["no test", TRIAL]]);
 });
 // [case, tests, the first line]
 const countCases = [
@@ -257,7 +312,7 @@ const countCases = [
   ["a row with an app test and a catalog test counts one time", [t("tap", ["f-ddp"], "app"), t("alone", ["f-ddp"], "catalog")], "2 rows: 1 with an end-to-end test, 0 with only a test of the control, 1 with no test."],
 ];
 for (const [name, tests, line] of countCases) {
-  test(`table: the first line counts the rows: ${name}`, () => assert.equal(table(LIST, tests, null).split("\n")[0], `${line} 0 rows have a proven test.`));
+  test(`table: the first line counts the rows: ${name}`, () => assert.equal(table(LIST, tests, null, NEVERS).split("\n")[0], `${line} 0 rows have a proven test. Real light: 0 rows tried, 0 trials are stale.`));
 }
 // [case, tests, the end of the first line]
 const provenCountCases = [
@@ -268,7 +323,7 @@ const provenCountCases = [
   ["no proven test", [h("two", "h2"), h("three", "h3")], "0 rows have a proven test."],
 ];
 for (const [name, tests, end] of provenCountCases) {
-  test(`table: the first line counts the rows with a proven test: ${name}`, () => assert.ok(table(LIST, tests, PLANT_RUN).split("\n")[0].endsWith(` with no test. ${end}`)));
+  test(`table: the first line counts the rows with a proven test: ${name}`, () => assert.ok(table(LIST, tests, PLANT_RUN, NEVERS).split("\n")[0].includes(` with no test. ${end} Real light: `)));
 }
 
 // [case, the text of `cargo test --test scenarios -- --list`, names]
@@ -319,7 +374,7 @@ const dataCases = [
     [],
     [],
     null,
-    { rows: [{ id: "f-panic", text: "Blackout", engine: ["on_the_wire"], app: ["tap", "hold"], proven: NONE, notRed: NONE, pictures: [], evidence: [], catalog: 3, light: "never" }, { id: "f-ddp", text: "DDP pixel output", engine: [], app: [], proven: NONE, notRed: NONE, pictures: [], evidence: [], catalog: 0, light: "never" }], rules: [], pictures: null },
+    { rows: [{ id: "f-panic", text: "Blackout", engine: ["on_the_wire"], app: ["tap", "hold"], proven: NONE, notRed: NONE, pictures: [], evidence: [], catalog: 3, light: "never", tried: null }, { id: "f-ddp", text: "DDP pixel output", engine: [], app: [], proven: NONE, notRed: NONE, pictures: [], evidence: [], catalog: 0, light: "never", tried: null }], rules: [], pictures: null },
   ],
   [
     "the rules, in the order of AGENTS.md",
@@ -328,7 +383,7 @@ const dataCases = [
     [RULE, { rule: "No GPL code.", checks: [], seenRed: "", open: "copied code" }],
     null,
     {
-      rows: [{ id: "f-panic", text: "Blackout", engine: [], app: [], proven: NONE, notRed: NONE, pictures: [], evidence: [], catalog: 0, light: "never" }, { id: "f-ddp", text: "DDP pixel output", engine: [], app: [], proven: NONE, notRed: NONE, pictures: [], evidence: [], catalog: 0, light: "never" }],
+      rows: [{ id: "f-panic", text: "Blackout", engine: [], app: [], proven: NONE, notRed: NONE, pictures: [], evidence: [], catalog: 0, light: "never", tried: null }, { id: "f-ddp", text: "DDP pixel output", engine: [], app: [], proven: NONE, notRed: NONE, pictures: [], evidence: [], catalog: 0, light: "never", tried: null }],
       rules: [{ rule: "No GPL code.", checks: [], seenRed: "", open: "copied code" }, RULE],
       pictures: null,
     },
@@ -341,8 +396,8 @@ const dataCases = [
     SAVED,
     {
       rows: [
-        { id: "f-panic", text: "Blackout", engine: [], app: ["tap", "hold"], proven: NONE, notRed: NONE, pictures: ["tap/test-finished-1.png", "hold/test-finished-1.png", "hold/test-finished-2.png"], evidence: [], catalog: 0, light: "never" },
-        { id: "f-ddp", text: "DDP pixel output", engine: [], app: ["hold", "window", "tap"], proven: NONE, notRed: NONE, pictures: ["hold/test-finished-1.png", "hold/test-finished-2.png"], evidence: [], catalog: 0, light: "never" },
+        { id: "f-panic", text: "Blackout", engine: [], app: ["tap", "hold"], proven: NONE, notRed: NONE, pictures: ["tap/test-finished-1.png", "hold/test-finished-1.png", "hold/test-finished-2.png"], evidence: [], catalog: 0, light: "never", tried: null },
+        { id: "f-ddp", text: "DDP pixel output", engine: [], app: ["hold", "window", "tap"], proven: NONE, notRed: NONE, pictures: ["hold/test-finished-1.png", "hold/test-finished-2.png"], evidence: [], catalog: 0, light: "never", tried: null },
       ],
       rules: [],
       pictures: SAVED,
@@ -356,8 +411,8 @@ const dataCases = [
     { ...SAVED, tests: [seen("tap", "passed", [], { evidence: ["evidence/tap.txt", "evidence/tap-2.txt"] }), seen("hold", "passed", ["hold/test-finished-1.png"], { evidence: ["evidence/hold.txt"] })] },
     {
       rows: [
-        { id: "f-panic", text: "Blackout", engine: [], app: ["tap", "hold"], proven: NONE, notRed: NONE, pictures: ["hold/test-finished-1.png"], evidence: ["evidence/tap.txt", "evidence/tap-2.txt", "evidence/hold.txt"], catalog: 0, light: "never" },
-        { id: "f-ddp", text: "DDP pixel output", engine: [], app: ["hold"], proven: NONE, notRed: NONE, pictures: ["hold/test-finished-1.png"], evidence: ["evidence/hold.txt"], catalog: 0, light: "never" },
+        { id: "f-panic", text: "Blackout", engine: [], app: ["tap", "hold"], proven: NONE, notRed: NONE, pictures: ["hold/test-finished-1.png"], evidence: ["evidence/tap.txt", "evidence/tap-2.txt", "evidence/hold.txt"], catalog: 0, light: "never", tried: null },
+        { id: "f-ddp", text: "DDP pixel output", engine: [], app: ["hold"], proven: NONE, notRed: NONE, pictures: ["hold/test-finished-1.png"], evidence: ["evidence/hold.txt"], catalog: 0, light: "never", tried: null },
       ],
       rules: [],
       pictures: { ...SAVED, tests: [seen("tap", "passed", [], { evidence: ["evidence/tap.txt", "evidence/tap-2.txt"] }), seen("hold", "passed", ["hold/test-finished-1.png"], { evidence: ["evidence/hold.txt"] })] },
@@ -371,8 +426,8 @@ const dataCases = [
     { ...SAVED, tests: [older("tap", "passed", ["tap/test-finished-1.png"])] },
     {
       rows: [
-        { id: "f-panic", text: "Blackout", engine: [], app: ["tap"], proven: NONE, notRed: NONE, pictures: ["tap/test-finished-1.png"], evidence: [], catalog: 0, light: "never" },
-        { id: "f-ddp", text: "DDP pixel output", engine: [], app: [], proven: NONE, notRed: NONE, pictures: [], evidence: [], catalog: 0, light: "never" },
+        { id: "f-panic", text: "Blackout", engine: [], app: ["tap"], proven: NONE, notRed: NONE, pictures: ["tap/test-finished-1.png"], evidence: [], catalog: 0, light: "never", tried: null },
+        { id: "f-ddp", text: "DDP pixel output", engine: [], app: [], proven: NONE, notRed: NONE, pictures: [], evidence: [], catalog: 0, light: "never", tried: null },
       ],
       rules: [],
       pictures: { ...SAVED, tests: [older("tap", "passed", ["tap/test-finished-1.png"])] },
@@ -380,7 +435,7 @@ const dataCases = [
   ],
 ];
 for (const [name, tests, rules, ruleRows, saved, found] of dataCases) {
-  test(`data: ${name}`, () => assert.deepEqual(data(LIST, tests, rules, ruleRows, RUN, saved, null), { ...RUN, plants: null, ...found }));
+  test(`data: ${name}`, () => assert.deepEqual(data(LIST, tests, rules, ruleRows, RUN, saved, null, NEVERS), { ...RUN, plants: null, ...found }));
 }
 // [case, what the plant run saw, plants, proven of the first row, notRed of the first row]
 const dataPlantCases = [
@@ -390,7 +445,7 @@ const dataPlantCases = [
 ];
 for (const [name, seen, plants, proven, notRed] of dataPlantCases) {
   test(`data, the plants: ${name}`, () => {
-    const found = data(LIST, [h("one", "h1"), h("two", "h2", ["f-panic"], "app"), h("three", "h3")], [], [], RUN, null, seen);
+    const found = data(LIST, [h("one", "h1"), h("two", "h2", ["f-panic"], "app"), h("three", "h3")], [], [], RUN, null, seen, NEVERS);
     assert.deepEqual([found.plants, found.rows[0].proven, found.rows[0].notRed, found.rows[0].engine, found.rows[0].app], [plants, proven, notRed, ["one", "three"], ["two"]]);
   });
 }
