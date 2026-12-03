@@ -438,32 +438,39 @@ fn r8_06_an_unrelated_shrink_cannot_authorize_growth() {
 }
 
 #[test]
-fn r8_06_a_patch_edit_cannot_publish_as_press_growth() {
-    let before = engine("before", 1, TREE);
-    let mut m = Machine::start(before.clone(), 8);
-    wake(
-        &mut m,
-        5,
-        vec![item(5, start(0, 1, 7, Rank::Show, look(0)))],
-    );
-    let edited = before
-        .id
-        .replace("(field 0 byte 0", "(field 0 byte 1")
-        .replace("(field 1 byte 1", "(field 1 byte 0");
-    assert_ne!(edited, before.id);
-    let pressed = item(10, start(1, 2, 8, Rank::Show, look(1)));
-    assert_eq!(
-        m.publish_presses(3, pressed, 2, |need| {
-            let bigger = engine("bigger", need, TREE);
-            let edited = bigger
-                .id
-                .replace("(field 0 byte 0", "(field 0 byte 1")
-                .replace("(field 1 byte 1", "(field 1 byte 0");
-            let edited = program::load(&sexp::parse(&edited).unwrap()[0]).unwrap();
-            Ok(swap(&before, edited, 8).into())
-        })
-        .unwrap_err(),
-        "growth"
-    );
-    assert_eq!(intensities(wake(&mut m, 10, vec![])), [255, 0]);
+fn r8_06_a_program_edit_cannot_publish_as_press_growth() {
+    for (original, changed) in [
+        (
+            "(on master x (set master x))",
+            "(on master x (set master 0))",
+        ),
+        ("(field 0 byte 0", "(field 0 byte 1"),
+        ("(master (cell desk master))", "(master 0)"),
+    ] {
+        let before = engine("before", 1, TREE);
+        let mut m = Machine::start(before.clone(), 8);
+        wake(
+            &mut m,
+            5,
+            vec![item(5, start(0, 1, 7, Rank::Show, look(0)))],
+        );
+        let pressed = item(10, start(1, 2, 8, Rank::Show, look(1)));
+        assert_eq!(
+            m.publish_presses(3, pressed, 2, |need| {
+                let bigger = engine("bigger", need, TREE);
+                let edited = bigger.id.replace(original, changed);
+                let edited = if original.starts_with("(field") {
+                    edited.replace("(field 1 byte 1", "(field 1 byte 0")
+                } else {
+                    edited
+                };
+                assert_ne!(edited, bigger.id);
+                let edited = program::load(&sexp::parse(&edited).unwrap()[0]).unwrap();
+                Ok(swap(&before, edited, 8).into())
+            })
+            .unwrap_err(),
+            "growth"
+        );
+        assert_eq!(intensities(wake(&mut m, 10, vec![])), [255, 0]);
+    }
 }

@@ -5,7 +5,7 @@
 use crate::kernel::{Value, add};
 use crate::machine::{Machine, Swap};
 use crate::program::Program;
-use crate::sexp::Res;
+use crate::sexp::{self, Res, Sexp};
 
 /// How many of each thing the program has room for. Today: 32 plays, 992 grabs.
 #[derive(Clone, Copy, Debug)]
@@ -184,17 +184,7 @@ pub fn text_ruled(
         targets,
         size,
     } = tree;
-    let mut sources = String::new();
-    for i in 0..plays {
-        sources += &format!(
-            "(match (call slot-shown (at (cell sources slots) {i}) wake) (none u (tag source silent)) (some p (match (get p state) (waiting b (tag source silent)) (playing u (call sounding p (call elapsed (cell clock c) (get p start)))) (kept m (call sounding p m)))))\n"
-        );
-    }
-    for i in 0..grabs {
-        sources += &format!(
-            "(match (call grab-shown (at (cell sources grabs) {i}) wake) (none u (tag source silent)) (some g (tag source sounds (rec (rank 2) (order (get g order)) (offers (call grab-offers (get g words)))))))\n"
-        );
-    }
+    let sources = source_rows(plays, grabs);
     format!(
         "(program {name}
   (const plays {plays}) (const grabs {grabs}) (const connections {connections})
@@ -371,6 +361,81 @@ impl PressGrowth {
     }
 }
 
+// The compiler spells out one Mixer source per play and per grab. Use the
+// same generator for the program and for the desk's capacity-only check.
+fn source_rows(plays: usize, grabs: usize) -> String {
+    let mut sources = String::new();
+    for i in 0..plays {
+        sources += &format!(
+            "(match (call slot-shown (at (cell sources slots) {i}) wake) (none u (tag source silent)) (some p (match (get p state) (waiting b (tag source silent)) (playing u (call sounding p (call elapsed (cell clock c) (get p start)))) (kept m (call sounding p m)))))\n"
+        );
+    }
+    for i in 0..grabs {
+        sources += &format!(
+            "(match (call grab-shown (at (cell sources grabs) {i}) wake) (none u (tag source silent)) (some g (tag source sounds (rec (rank 2) (order (get g order)) (offers (call grab-offers (get g words)))))))\n"
+        );
+    }
+    sources
+}
+
+const CAPACITIES: [&str; 11] = [
+    "plays",
+    "grabs",
+    "grab-fields",
+    "connections",
+    "ids",
+    "outputs",
+    "tree-nodes",
+    "tree-items",
+    "tree-words",
+    "tree-targets",
+    "tree-size",
+];
+
+// Compare loaded text on the desk, not on the output thread. Erase only the
+// program name, literal capacities and the exact source rows they generate.
+fn capacity_independent_text(program: &Program) -> Option<Sexp> {
+    let Sexp::List(mut text) = sexp::parse(&program.id).ok()?.pop()? else {
+        return None;
+    };
+    *text.get_mut(1)? = Sexp::Atom(String::new());
+    for part in &mut text[2..] {
+        let Sexp::List(form) = part else { continue };
+        if let [head, key, n] = form.as_mut_slice()
+            && head.atom().ok() == Some("const")
+            && CAPACITIES.contains(&key.atom().ok()?)
+        {
+            n.atom().ok()?.parse::<usize>().ok()?;
+            *n = Sexp::Atom(String::new());
+        }
+        if let [head, Sexp::List(record)] = form.as_mut_slice()
+            && head.atom().ok() == Some("result")
+        {
+            let fields = record.get_mut(1..)?;
+            let field = fields
+                .iter_mut()
+                .find(|field| field.form().is_ok_and(|(name, _)| name == "sources"))?;
+            let Sexp::List(pair) = field else { return None };
+            let [_, Sexp::List(array)] = pair.as_mut_slice() else {
+                return None;
+            };
+            let plays = usize::try_from(*program.defs.consts.get("plays")?).ok()?;
+            let grabs = usize::try_from(*program.defs.consts.get("grabs")?).ok()?;
+            if array.first()?.atom().ok()? != "arr"
+                || array.len() - 1 != plays.checked_add(grabs)?
+                || !array[1..]
+                    .iter()
+                    .map(ToString::to_string)
+                    .eq(source_rows(plays, grabs).lines())
+            {
+                return None;
+            }
+            array.truncate(1);
+        }
+    }
+    Some(Sexp::List(text))
+}
+
 pub(crate) fn only_grows(base: &Program, swap: &Swap) -> bool {
     let next = &swap.to;
     let old = &base.patch;
@@ -381,24 +446,8 @@ pub(crate) fn only_grows(base: &Program, swap: &Swap) -> bool {
         && old.fields == new.fields
         && old.numbers == new.numbers
         && old.next == new.next
-        && ["stay", "rules"]
-            .iter()
-            .all(|name| base.defs.consts.get(*name) == next.defs.consts.get(*name))
-        && [
-            "plays",
-            "grabs",
-            "grab-fields",
-            "connections",
-            "ids",
-            "outputs",
-            "tree-nodes",
-            "tree-items",
-            "tree-words",
-            "tree-targets",
-            "tree-size",
-        ]
-        .iter()
-        .all(|name| base.defs.consts.get(*name) <= next.defs.consts.get(*name))
+        && CAPACITIES.iter().all(|name| matches!((base.defs.consts.get(*name), next.defs.consts.get(*name)), (Some(a), Some(b)) if a <= b))
+        && capacity_independent_text(base).is_some_and(|text| Some(text) == capacity_independent_text(next))
 }
 
 impl From<Swap> for PressGrowth {
