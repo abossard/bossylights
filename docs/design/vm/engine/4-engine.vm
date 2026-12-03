@@ -2,15 +2,6 @@
 ; the sizes, 1-time.vm, 3-plays.vm, the ports and the patch. The text after it is the
 ; result, which the desk makes from the patch: one offer for each word of a look.
 
-(block outputs
-  (shared attached attached (build i outputs (tag opt-link none)))
-  (on output e
-    (match e
-      (attached x (set (attached (at (get x output))) (tag opt-link some (rec (stay (get x stay)) (run (get x run))))))
-      (removed o (set (attached (at o)) (tag opt-link none)))
-      (silent o)
-      (outcome x))))
-
 (block clock
   ; `settled`: the Clock at the time of this instant, before its command. `c`: after it.
   (shared settled clock (rec (now 0) (sent 0) (origin (rec (from 0) (elapsed (rec (whole 0) (part 0))) (grid (rec (whole 0) (part 0))) (tempo (rec (span 60000000000) (beats 124))))) (dating (tag dating current)) (changed 0) (feed 124) (feeds (rec (slots (arr 0 0 0 0 0)) (len 1))) (locks (build i 5 (tag lock none))) (anchor (tag anchor none)) (source (tag tempo-source feed))))
@@ -314,3 +305,13 @@
          (end (match (get x lasts)
                 (stays u (tag identify-end open))
                 (ends n (tag identify-end until (min most (+ at n))))))))))))
+
+; Other blocks read the attachments of the instant before this report.
+(block outputs
+  (shared attached attached (build i outputs (tag opt-link none)))
+  (on output e
+    (match e
+      (attached x (set (attached (at (get x output))) (tag opt-link some (rec (stay (get x stay)) (run (get x run))))))
+      (removed o (set (attached (at o)) (tag opt-link none)))
+      (silent o)
+      (outcome x))))

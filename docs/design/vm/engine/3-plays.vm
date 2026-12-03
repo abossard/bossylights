@@ -38,7 +38,7 @@
 ; `t4`: the time when the adapter had the result: t4 for a frame that `take` got, and the
 ; time of the decision for a frame that `take` did not get. Two frames of one output with
 ; one write time are two items: the number and `t4` are different.
-(type native (variant (accepted time) (dropped) (failed) (nobody-listens)))
+(type native (variant (accepted time) (dropped) (failed) (nobody-listens) (not-called)))
 (type report (rec (output (int 0 output-last)) (run run) (number nth) (frame time) (t4 time)
                   (result native)))
 (type out-event (variant
@@ -52,6 +52,7 @@
   (match n
     (accepted w (tag outcome accepted w))
     (dropped u (tag outcome dropped))
+    (not-called u (tag outcome dropped))
     (failed u (tag outcome failed))
     (nobody-listens u (tag outcome failed))))
 ; The outcome is of the run that the output has now.
@@ -77,7 +78,7 @@
   (match e
     (attached x (call excuse d (get x output) true))   ; the output has another device now
     (removed o (call excuse d o true))
-    (silent o (call excuse d o false))
+    (silent o (call excuse d o true))
     (outcome x
       (if (call current a x)
         (match (at (get d obs) (get x output))
@@ -115,10 +116,9 @@
 ; run that the output has now, for a frame at or after that time, which `take` got
 ; (`accepted`, `failed`, `nobody-listens`). An output gives the results of the frames that
 ; `take` got in the order of the frames: so no frame from before that time can fail later,
-; and the device was there. `dropped` proves nothing: a frame that `take` did not get can be
-; reported before an older frame fails. `silent` proves nothing: a write that hangs makes
-; the output silent, and it can fail later. Then the obligation is none, and nothing is
-; counted: the output had the tap for its stay time.
+; and the device was there. A busy take (`dropped`) also proves that time. `not-called`
+; does not: it has no place in the order of the results of take. Silence closes a duty
+; in duty-event; duty-lost counts it only when it was open at the event stamp.
 (fn duty-met ((d duty) (a attached) (e out-event)) duty
   (match e
     (attached x d)
@@ -130,7 +130,7 @@
         (owed u d)
         (carried t
           (if (and (and (call current a x) (<= t (get x frame)))
-                   (match (get x result) (accepted w true) (dropped u false) (failed u true) (nobody-listens u true)))
+                   (match (get x result) (accepted w true) (not-called u false) (dropped u true) (failed u true) (nobody-listens u true)))
             (with d obs (put (get d obs) (get x output) (tag ob none)))
             d))))))
 ; One report for one duty: the event, then the proof of the time.
@@ -150,7 +150,7 @@
   (match e
     (attached x (if (call ob-open (at (get d obs) (get x output)) stamp) 1 0))
     (removed o (if (call ob-open (at (get d obs) o) stamp) 1 0))
-    (silent o (match (at (get d obs) o) (none u 0) (carried t 0) (owed u 1)))
+    (silent o (if (call ob-open (at (get d obs) o) stamp) 1 0))
     (outcome x
       (if (call current a x)
         (match (at (get d obs) (get x output))

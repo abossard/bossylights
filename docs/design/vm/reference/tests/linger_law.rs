@@ -57,6 +57,7 @@ struct Served {
     run: u64,
     number: u64,
     time: u64,
+    t4: u64,
 }
 #[derive(Clone, Copy, Debug)]
 enum Event {
@@ -123,16 +124,12 @@ impl Duty {
             Event::Outcome(o, served, _) if attached[o].map(|link| link.1) != Some(served.run) => {
                 false
             }
-            Event::Attached(o, ..) | Event::Removed(o) => {
+            Event::Attached(o, ..) | Event::Removed(o) | Event::Silent(o) => {
                 let lost = self.open(o, t);
                 if self.obs[o] != Ob::None {
                     self.obs[o] = Ob::Excused;
                 }
                 lost
-            }
-            Event::Silent(o) if self.obs[o] == Ob::Owed => {
-                self.obs[o] = Ob::Excused;
-                true
             }
             // K7: a frame with the press that fails before the obligation is met excuses it.
             // The same when nobody listens: no device got that frame.
@@ -419,7 +416,7 @@ fn item(command: Command) -> (&'static str, Value) {
                     ("run", int(served.run)),
                     ("number", int(served.number)),
                     ("frame", int(served.time)),
-                    ("t4", int(served.time)),
+                    ("t4", int(served.t4)),
                     ("result", result),
                 ]),
             )
@@ -491,28 +488,67 @@ struct Rig {
     /// The run of each output that has a device, and the last run number that it used.
     live: [Option<u64>; OUTPUTS],
     runs: [u64; OUTPUTS],
-    /// The results that no wake took yet: the wake that takes it, the output, the event.
-    owed: Vec<(usize, Event)>,
-    /// The wake that takes the last result of a frame that `take` got, for each output.
-    /// An output gives these results in the order of the frames.
-    ready: [usize; OUTPUTS],
+    lane: [Lane; OUTPUTS],
+}
+/// Four reserved frame boxes and a separate place for the end of the run. Only
+/// publication frees a box. The fixed array has no allocator or waiting operation.
+#[derive(Default)]
+struct Lane {
+    frames: [Option<(u64, Event)>; 4],
+    len: usize,
+    end: Option<(u64, Event)>,
+    skipped: u64,
+    last: u64,
+}
+impl Lane {
+    fn offer(&mut self, t4: u64, event: Event) {
+        if self.len == self.frames.len() || self.end.is_some() {
+            self.skipped = self.skipped.saturating_add(1);
+            return;
+        }
+        assert!(t4 >= self.last);
+        self.last = t4;
+        self.frames[self.len] = Some((t4, event));
+        self.len += 1;
+    }
+    fn finish(&mut self, stamp: u64, event: Event) {
+        assert!(self.end.is_none());
+        self.end = Some((stamp, event));
+    }
+    fn publish(&mut self, now: u64, mut put: impl FnMut(u64, Event) -> bool) {
+        while let Some((stamp, e)) = self.frames[0] {
+            if stamp > now || !put(stamp, e) {
+                return;
+            }
+            self.frames.rotate_left(1);
+            self.len -= 1;
+            self.frames[self.len] = None;
+        }
+        if let Some((stamp, e)) = self.end
+            && stamp <= now
+            && put(stamp, e)
+        {
+            self.end = None;
+        }
+    }
 }
 impl Rig {
     fn attach(&mut self, o: usize, stay: u64) -> Command {
+        assert!(self.lane[o].end.is_none() && self.lane[o].len == 0);
         self.runs[o] += 1;
         self.live[o] = Some(self.runs[o]);
         Command::Output(Event::Attached(o, stay, self.runs[o]))
     }
-    /// After the frame of the wake `wake`, which has the number `wake + 1`: each output that
-    /// has a device serves it 4 times of 5. An output that is not due serves no frame.
     fn serve(&mut self, g: &mut Gen, wake: usize, time: u64) {
         for o in 0..OUTPUTS {
             let Some(run) = self.live[o] else { continue };
             if g.below(5) == 0 {
                 continue;
             }
+            let lane = &mut self.lane[o];
+            let t4 = (time + g.below(6) * MS).max(lane.last);
             let result = match g.below(10) {
-                0..=5 => Outcome::Accepted(time + g.below(6) * MS),
+                0..=5 => Outcome::Accepted(t4),
                 6..=7 => Outcome::Dropped,
                 8 => Outcome::Failed,
                 _ => Outcome::Nobody,
@@ -521,33 +557,45 @@ impl Rig {
                 run,
                 number: wake as u64 + 1,
                 time,
+                t4,
             };
-            // Most results come in the next wake, some come up to 3 wakes later.
-            let late = if g.below(4) == 0 {
-                g.below(4) as usize
-            } else {
-                0
-            };
-            let mut due = wake + 1 + late;
-            if !matches!(result, Outcome::Dropped) {
-                due = due.max(self.ready[o]);
-                self.ready[o] = due;
-            }
-            self.owed.push((due, Event::Outcome(o, served, result)));
+            lane.offer(t4, Event::Outcome(o, served, result));
         }
     }
-    /// The results that the wake `wake` takes.
-    fn taken(&mut self, wake: usize) -> Vec<Command> {
-        let due = |entry: &(usize, Event)| entry.0 <= wake;
-        let list = self
-            .owed
-            .iter()
-            .filter(|e| due(e))
-            .map(|e| Command::Output(e.1));
-        let list = list.collect();
-        self.owed.retain(|e| !due(e));
-        list
+}
+
+#[test]
+fn no_box_skips_and_counts_without_reusing_an_unreported_frame() {
+    let mut lane = Lane::default();
+    for number in 1..=4 {
+        let frame = Served {
+            run: 1,
+            number,
+            time: number,
+            t4: number + 2,
+        };
+        lane.offer(frame.t4, Event::Outcome(0, frame, Outcome::Dropped));
     }
+    // There is no result yet at 2. At 7 the report queue has no free place.
+    lane.publish(2, |_, _| panic!("reported before t4"));
+    lane.publish(7, |_, _| false);
+    lane.offer(7, Event::Silent(0));
+    assert_eq!((lane.len, lane.skipped), (4, 1));
+    lane.finish(7, Event::Removed(0));
+    let mut records = vec![];
+    lane.publish(8, |stamp, e| {
+        records.push((
+            stamp,
+            match e {
+                Event::Outcome(_, f, _) => f.number,
+                Event::Removed(_) => 0,
+                _ => panic!(),
+            },
+        ));
+        true
+    });
+    assert_eq!(records, [(3, 1), (4, 2), (5, 3), (6, 4), (7, 0)]);
+    assert!(lane.end.is_none() && lane.len == 0);
 }
 
 /// The items of one wake: the commands of the desk and the changes of the outputs, and
@@ -555,21 +603,39 @@ impl Rig {
 fn commands(
     g: &mut Gen,
     rig: &mut Rig,
-    wake: usize,
+    before: u64,
+    time: u64,
     generations: &mut [u64; PLAYS],
 ) -> Vec<Command> {
     let mut list = Vec::new();
+    let mut changed = [false; OUTPUTS];
     for _ in 0..g.below(5) {
         let o = g.below(OUTPUTS as u64) as usize;
         let slot = g.below(2) as usize;
         let pick = g.below(72);
-        list.push(match pick {
-            0..=3 => rig.attach(o, g.of(&[0, 25, 50, 59]) * MS),
-            4..=5 => {
-                rig.live[o] = None;
-                Command::Output(Event::Removed(o))
+        if pick <= 7 {
+            if changed[o] {
+                continue;
             }
-            6..=7 => Command::Output(Event::Silent(o)),
+            changed[o] = true;
+        }
+        list.push(match pick {
+            0..=3 if rig.lane[o].len == 0 && rig.lane[o].end.is_none() => {
+                rig.attach(o, g.of(&[0, 25, 50, 59]) * MS)
+            }
+            0..=3 => continue,
+            4..=5 => {
+                if rig.live[o].take().is_some() {
+                    let stamp =
+                        (before + g.below((time - before) / MS + 1) * MS).max(rig.lane[o].last);
+                    rig.lane[o].finish(stamp, Event::Removed(o));
+                }
+                continue;
+            }
+            6..=7 if rig.lane[o].len == 0 && rig.live[o].is_some() => {
+                Command::Output(Event::Silent(o))
+            }
+            6..=7 => continue,
             // No command.
             8..=11 => continue,
             12..=23 => {
@@ -592,13 +658,6 @@ fn commands(
             66..=68 => Command::Blackout(slot, true),
             _ => Command::Blackout(slot, false),
         });
-    }
-    // The results keep their order.
-    let mut floor = 0;
-    for result in rig.taken(wake) {
-        let place = floor + g.below((list.len() - floor) as u64 + 1) as usize;
-        list.insert(place, result);
-        floor = place + 1;
     }
     list
 }
@@ -645,11 +704,11 @@ fn run(seed: u64, wakes: usize) -> [u64; 6] {
         } else {
             (1 + g.below(40)) * MS
         };
-        let mut list = commands(&mut g, &mut rig, wake, &mut generations);
+        let mut list = commands(&mut g, &mut rig, before, t, &mut generations);
         if wake == 0 {
             // The witness, and most times an output with a stay time of 50 ms.
             list.insert(0, Command::Start(WITNESS, 1, false, true));
-            if g.below(10) < 7 {
+            if g.below(10) < 7 && rig.lane[0].end.is_none() {
                 list.insert(0, rig.attach(0, 50 * MS));
             }
         }
@@ -663,30 +722,68 @@ fn run(seed: u64, wakes: usize) -> [u64; 6] {
                 .collect();
             stamps.sort_unstable();
         }
-        let entries = list.iter().zip(&stamps).map(|(&command, &stamp)| {
-            let (port, value) = item(command);
-            Entry::Item {
-                stamp: i128::from(stamp),
-                port: port.into(),
-                value,
-                owes: None,
-            }
-        });
-        let frame = m.wake(i128::from(t), vec![(3, entries.collect())]).unwrap();
+        let report = vm_reference::machine::REPORTS;
+        let mut turns: Vec<_> = list
+            .into_iter()
+            .zip(stamps)
+            .map(|(c, stamp)| {
+                let q = if matches!(c, Command::Output(_)) {
+                    report
+                } else {
+                    3
+                };
+                // Do not report a link change before the preceding result of its output.
+                let stamp = match c {
+                    Command::Output(Event::Attached(o, ..) | Event::Silent(o)) => {
+                        stamp.max(rig.lane[o].last)
+                    }
+                    _ => stamp,
+                };
+                (stamp, q, c)
+            })
+            .collect();
+        for lane in &mut rig.lane {
+            lane.publish(t, |stamp, e| {
+                turns.push((stamp, report, Command::Output(e)));
+                true
+            });
+        }
+        turns.sort_by_key(|&(stamp, q, _)| (stamp, q));
+        let entries = |q| {
+            turns
+                .iter()
+                .filter(|row| row.1 == q)
+                .map(|&(stamp, _, command)| {
+                    let (port, value) = item(command);
+                    Entry::Item {
+                        stamp: i128::from(stamp),
+                        port: port.into(),
+                        value,
+                        owes: None,
+                    }
+                })
+                .collect()
+        };
+        let frame = m
+            .wake(
+                i128::from(t),
+                vec![(3, entries(3)), (report, entries(report))],
+            )
+            .unwrap();
         assert_eq!(
             m.counts.get("refused-item"),
             None,
             "seed {seed}, wake {wake}"
         );
         model.wake = wake as u64 + 1;
-        for (&command, &stamp) in list.iter().zip(&stamps) {
+        for &(stamp, _, command) in &turns {
             model.apply(command, stamp, t);
         }
         let law = model.frame(t);
         assert_eq!(
             frame[..SPACE],
             law[..],
-            "seed {seed}, wake {wake} at {} ms, after {list:?}: the first row is the frame of the machine, the second row is the frame of the law",
+            "seed {seed}, wake {wake} at {} ms, after {turns:?}: the first row is the frame of the machine, the second row is the frame of the law",
             t / MS
         );
         rig.serve(&mut g, wake, t);

@@ -31,7 +31,7 @@ pub const REASONS: [&str; 13] = [
 ];
 
 /// The counts of the machine. No `count` statement has such a name.
-pub const COUNTS: [&str; 9] = [
+pub const COUNTS: [&str; 8] = [
     "refused-item",
     "refused-bundle",
     "refused-swap",
@@ -40,7 +40,6 @@ pub const COUNTS: [&str; 9] = [
     "late",
     "unmapped",
     "dropped-packet",
-    "dropped-report",
 ];
 
 /// Each word of a `refuse` statement in these statements.

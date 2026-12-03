@@ -615,17 +615,24 @@ fn b09_a_full_command_queue_refuses_no_report_of_an_output() {
     assert_eq!((refused(&m, "refused-item"), reason(&m)), (1, "full"));
     m.wake(120 * MS, vec![(6, vec![taken()])]).unwrap();
     assert_eq!(m.wake(1000 * MS, Vec::new()).unwrap()[0], (200, Tag::Raw));
-    // The report queue has 64 places in a wake. A report that finds it full is dropped
-    // and counted. The first 64 are taken, also with a full command queue.
+    // A cutoff takes 64 reports, even with a full command queue. The rest keep their order.
     let mut m = begin();
     let many = |n: usize| -> Vec<Entry> { (0..n).map(|_| removed()).collect() };
     let reports = many(MOST_REPORTS + 3);
     m.wake(110 * MS, vec![(5, full()), (REPORTS, reports)])
         .unwrap();
     assert_eq!(refused(&m, "refused-item"), 0);
-    assert_eq!(refused(&m, "dropped-report"), 3);
+    assert_eq!(refused(&m, "dropped-report"), 0);
     let records = m.trace.iter().filter(|r| r.from.queue == REPORTS).count();
     assert_eq!(records, MOST_REPORTS);
+    m.wake(115 * MS, vec![]).unwrap();
+    let serials: Vec<_> = m
+        .trace
+        .iter()
+        .filter(|r| r.from.queue == REPORTS)
+        .map(|r| r.from.serial)
+        .collect();
+    assert_eq!(serials, [67, 68, 69]);
     // A bundle and a hold are not reports.
     let bundle = Entry::Bundle {
         owes: Default::default(),
@@ -1242,7 +1249,7 @@ fn b08_an_output_that_goes_is_settled_at_the_time_of_its_report() {
     let dropped = |number: u64, frame: i128| {
         vec![(
             "output".to_string(),
-            report(0, number, frame, tagged("dropped", rec(&[]))),
+            report(0, number, frame, tagged("not-called", rec(&[]))),
         )]
     };
     let mut m = tap();
@@ -1263,16 +1270,20 @@ fn b08_an_output_that_goes_is_settled_at_the_time_of_its_report() {
     let failed = report(0, 4, 125, tagged("failed", rec(&[])));
     run(&mut m, 180 * MS, vec![("output".to_string(), failed)]);
     assert_eq!(counts(&m), (1, 1));
-    // The result of a frame at or after 151 ms that `take` got: the hold leaves its cell
-    // in the next instant, and nothing is counted.
-    let mut m = tap();
-    run(&mut m, 125 * MS, vec![release()]);
-    run(&mut m, 160 * MS, Vec::new());
-    run(&mut m, 170 * MS, outcome(5, 160, 161));
-    assert!(held(&m));
-    run(&mut m, 174 * MS, vec![("master".to_string(), int(255u64))]);
-    assert!(!held(&m));
-    assert_eq!(counts(&m), (1, 0));
+    // A result of take at the deadline closes the obligation, even on a busy socket.
+    // Silence also closes it; only silence before the deadline counts a missed tap.
+    for (stamp, event, lost) in [
+        (161, report(0, 5, 160, tagged("dropped", rec(&[]))), 0),
+        (150, tagged("silent", int(0u64)), 1),
+        (151, tagged("silent", int(0u64)), 0),
+    ] {
+        let mut m = tap();
+        run(&mut m, 125 * MS, vec![release()]);
+        stamped(&mut m, 170, vec![(stamp, ("output".into(), event))]);
+        run(&mut m, 174 * MS, vec![("master".to_string(), int(255u64))]);
+        assert!(!held(&m));
+        assert_eq!(counts(&m), (1, lost));
+    }
 }
 
 /// B10: a look of two steps that plays once. It starts at 100 ms and ends at 115.12 ms. The
@@ -1434,4 +1445,23 @@ fn r7_21_the_trace_keeps_the_item_before_padding_or_a_swap() {
         (&m.log[0].value, &m.log[1].value),
         (&Some(short), &Some(Value::Arr(vec![])))
     );
+}
+
+#[test]
+fn r7_14_a_beat_at_removal_uses_the_attachments_before_the_report() {
+    let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
+    let link = rec(&[
+        ("output", int(0u64)),
+        ("stay", int(0u64)),
+        ("run", int(1u64)),
+    ]);
+    run(&mut m, 0, vec![("output".into(), tagged("attached", link))]);
+    let next = with_part(start(0, 0, value(&step(65535), TREE)), "when", int(1u64));
+    run(&mut m, 100 * MS, vec![next]);
+    run(
+        &mut m,
+        500 * MS,
+        vec![("output".into(), tagged("removed", int(0u64)))],
+    );
+    assert_eq!(m.counted("excused", Some(0)), 1);
 }

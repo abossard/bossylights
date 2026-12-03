@@ -10,7 +10,7 @@ use crate::kernel::{
 use crate::mix::{self, Rank, Source, Tag};
 use crate::program::{MOST, Program, numbers};
 use crate::sexp::{Res, Sexp};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 /// A cell by the name of its block and its own name.
 pub type Key = (String, String);
@@ -29,8 +29,7 @@ pub const MOST_COMMANDS: usize = 256;
 pub const MOST_BEATS: usize = 8;
 pub const MOST_READINGS: usize = 2;
 pub const MOST_SWAPS: usize = 2;
-/// The places of the report queue in one wake. A report that finds it full is dropped and
-/// counted: it gets no serial, no turn and no record.
+/// The most reports one cutoff takes. The rest stay in order for the next wake.
 pub const MOST_REPORTS: usize = 64;
 /// The most releases that the engine can owe: each has a kept place of a command (K4).
 pub const MOST_OWED: usize = 256;
@@ -214,6 +213,8 @@ pub struct Machine {
     /// The program queue (K5): the swaps that were published and that no wake took yet,
     /// each with its stamp. It has 2 places (round 3, B21).
     waiting: Vec<(i128, Swap)>,
+    // Reports from the adapters that no cutoff took yet (outside the real-time core).
+    pending_reports: VecDeque<Entry>,
     /// The count of the last wake: 1 and its count for each record of the trace, and the
     /// work that has no record of its own (part C; round 3, B18).
     pub spent: u128,
@@ -753,6 +754,7 @@ impl Machine {
             counts: BTreeMap::new(),
             tally: BTreeMap::new(),
             waiting: Vec::new(),
+            pending_reports: VecDeque::new(),
             spent: 0,
             checked: 0,
             swaps: 0,
@@ -1166,6 +1168,36 @@ impl Machine {
         }
         // The order in which the queues are listed has no effect.
         taken.sort_by_key(|(queue, _)| place(*queue));
+        // Model the input side of the cutoff. Keep each whole entry, including its trace
+        // metadata, until its event has happened and this wake has room to read it.
+        for (_, entries) in taken.iter_mut().filter(|(q, _)| *q == REPORTS) {
+            self.pending_reports.extend(entries.drain(..));
+        }
+        let mut reports = Vec::new();
+        while reports.len() < MOST_REPORTS {
+            let Some(next) = self.pending_reports.front() else {
+                break;
+            };
+            let next = match next {
+                Entry::Told { entry, .. } => entry.as_ref(),
+                e => e,
+            };
+            let stamp = match next {
+                Entry::Item { stamp, .. }
+                | Entry::Bundle { stamp, .. }
+                | Entry::Swap { stamp, .. }
+                | Entry::Refused { stamp, .. } => *stamp,
+                Entry::Told { .. } => return Err("INPUT: an entry is told two times".into()),
+            };
+            if stamp > time {
+                break;
+            }
+            reports.extend(self.pending_reports.pop_front());
+        }
+        if !reports.is_empty() {
+            taken.push((REPORTS, reports));
+        }
+        taken.sort_by_key(|(queue, _)| place(*queue));
         // What an adapter told with an entry goes to the records of that entry.
         let mut told: BTreeMap<(usize, usize), (Option<i128>, Option<u128>)> = BTreeMap::new();
         for (listed, (_, entries)) in taken.iter_mut().enumerate() {
@@ -1232,20 +1264,6 @@ impl Machine {
             .skip(MOST_REFUSED)
             .map(|(_, listed, i)| (*listed, *i))
             .collect();
-        // The report queue has 64 places for each wake: a report after that is dropped and
-        // counted, as a queue of a fixed size does (K4; round 6, B09).
-        let mut reports = 0usize;
-        let mut lost: Vec<(usize, usize)> = Vec::new();
-        for (listed, (queue, entries)) in taken.iter().enumerate() {
-            for i in 0..entries.len() {
-                if *queue == REPORTS {
-                    reports += 1;
-                    if reports > MOST_REPORTS {
-                        lost.push((listed, i));
-                    }
-                }
-            }
-        }
         // The places of the command queues that the entries of this wake took so far.
         let mut used = 0usize;
         // One order for each thing that happens: (time, place of the queue, serial). An entry
@@ -1255,10 +1273,6 @@ impl Machine {
             for (i, entry) in entries.into_iter().enumerate() {
                 if dropped.contains(&(listed, i)) {
                     self.add("dropped-packet");
-                    continue;
-                }
-                if lost.contains(&(listed, i)) {
-                    self.add("dropped-report");
                     continue;
                 }
                 let serial = self.serial.entry(queue).or_default();

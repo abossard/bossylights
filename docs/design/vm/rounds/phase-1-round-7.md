@@ -4,9 +4,10 @@ The breaker (GPT 6.2 Astra) read [semantics.md](../semantics.md) at `fa0a8a23`. 
 
 | Answer | Breaks | Count |
 |---|---|---|
-| Corrected, with a test that runs | R7-18 to R7-22 | 5 |
+| Corrected, with a test that runs | R7-01 to R7-04, R7-06, R7-07, R7-14, R7-18 to R7-22 | 12 |
 | Refuted | none | 0 |
-| True, with a proposed change that is not built | R7-01 to R7-17 | 17 |
+| True, with a proposed change that is not built | R7-05, R7-08 to R7-13, R7-15, R7-16 | 9
+| Open limit | R7-17 | 1 |
 
 **The round is not complete.** I refute no break. This page first gives the change that I propose for each break, in 5 groups. Three groups change a design that the lead confirmed: the table "For the lead" has them.
 
@@ -87,3 +88,16 @@ flowchart LR
 ## Machine results
 
 `tests/round6.rs` has one regression for each machine break. Both directions of the old-zero test run. The trace test checks two different messages in a held bundle after a swap. B16 now sends the shared encoder’s look. All five tests failed before the changes.
+
+## Report results
+
+| Case | Evidence in the reference |
+|---|---|
+| 67 reports with commands full | `round6::b09`: the first wake takes 64. The next takes the last three in order. |
+| No free frame box | `linger_law::no_box_skips`: four results wait for the queue. The fifth frame gets no box. The skip count is one. The four results precede removal. |
+| Time of an event | The generated rig puts `t4` in both the report and its stamp. It cannot publish the result before `t4`. Example 6 uses the report queue. |
+| Silence and busy writes | `round6::b08` checks silence on both sides of the deadline. A busy `take` proves the time; `not-called` does not. |
+| Removal on the beat | `round6::r7_14`: a play starts in the removal instant. The count is one because it uses the old attachment. |
+| Art-Net | R7-17 remains open. Option A reports by output for now. B and C remain options; no decision excludes a universe. See “Open”. |
+
+The four boxes belong to the reference adapter. Phase 3 must test the adapters with actual devices. This reference test does not measure a device or a thread deadline.

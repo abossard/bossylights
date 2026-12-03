@@ -162,7 +162,7 @@ fn output(entry: &Sexp, parts: &[Sexp]) -> Res<Value> {
         ("outcome", [o, run, n, frame, t4, rest @ ..], _) => {
             let result = match (rest, &words[5..]) {
                 ([_, w], ["accepted", _]) => tag("accepted", number(w)?),
-                ([_], [word @ ("dropped" | "failed" | "nobody-listens")]) => {
+                ([_], [word @ ("dropped" | "failed" | "nobody-listens" | "not-called")]) => {
                     tag(word, rec(Vec::new()))
                 }
                 _ => return Err(format!("{entry} is not an item of an output")),
