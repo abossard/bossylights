@@ -338,9 +338,10 @@ for (const [name, tests, found, joined] of appTestCases) {
 
 const LOCAL = { of: "", sha: "", result: "", url: "" };
 const OLD = { ...SAVED, sha: "0b2cac4000001111222233334444555566667777", url: "https://github.com/o/r/actions/runs/5" };
-// [case, the run, the app tests, the pictures of the page before, the pictures]
+// [case, the run, the app tests, the pictures of the page before, the pictures] (CI brought the results files)
 const pictureCases = [
   ["a run that passed: its own pictures", RUN, SEEN, OLD, SAVED],
+  ["a run that passed, and no page before", RUN, SEEN, undefined, SAVED],
   ["a run of a pull request that passed", { ...RUN, of: "The merge commit of pull request #12" }, SEEN, OLD, { ...SAVED, of: "The merge commit of pull request #12" }],
   ["a red run keeps the pictures of the last run that passed", run("failure"), [seen("tap", "failed", ["tap/test-failed-1.png"])], OLD, OLD],
   ["a cancelled run keeps them", run("cancelled"), [], OLD, OLD],
@@ -351,7 +352,15 @@ const pictureCases = [
   ["a local tree with no result", LOCAL, [seen("tap", null), seen("hold", null)], OLD, null],
 ];
 for (const [name, ranAs, tests, before, found] of pictureCases) {
-  test(`pictures: ${name}`, () => assert.deepEqual(pictures(ranAs, tests, before), found));
+  test(`pictures: ${name}`, () => assert.deepEqual(pictures(ranAs, tests, before, true), found));
+}
+// [case, the pictures of the page before, the pictures]
+const notBroughtCases = [
+  ["a run that passed keeps the older pictures when CI did not bring its results", OLD, OLD],
+  ["the same, and no page before", undefined, null],
+];
+for (const [name, before, found] of notBroughtCases) {
+  test(`pictures: ${name}`, () => assert.deepEqual(pictures(RUN, [seen("tap", null)], before, false), found));
 }
 
 // [case, the text of the proof.json before, the pictures]
@@ -378,7 +387,7 @@ const HEAD = [
 const LINES = [
   `| ${SPEC}: tap | f-panic | \`tap/test-finished-1.png\` |`,
   `| ${SPEC}: hold | f-panic, f-ddp | \`hold/test-finished-1.png\`<br/>\`hold/test-finished-2.png\` |`,
-  `| ${SPEC}: window | f-ddp | none: the test has no page |`,
+  `| ${SPEC}: window | f-ddp | none: the run gave no picture |`,
 ];
 // [case, the pictures, the tests of the list, the lines]
 const pictureTableCases = [
@@ -413,16 +422,17 @@ for (const [name, saved, tests, lines] of pictureTableCases) {
 }
 
 const MISSING = [seen("tap", "passed"), seen("hold", null)];
-// [case, the run, the app tests, problems]
+// [case, the run, CI brought the results files, the app tests, problems]
 const pictureProblemCases = [
-  ["a run that passed, each test has a result", RUN, SEEN, []],
-  ["a run that passed, a skipped test", RUN, [seen("tap", "skipped")], []],
-  ["a run that passed, a test with no result", RUN, MISSING, [`${SPEC}: hold has no result in a run that passed`]],
-  ["a red run", run("failure"), MISSING, []],
-  ["a cancelled run", run("cancelled"), MISSING, []],
-  ["a skipped run", run("skipped"), MISSING, []],
-  ["a local tree", LOCAL, MISSING, []],
+  ["a run that passed, each test has a result", RUN, true, SEEN, []],
+  ["a run that passed, a skipped test", RUN, true, [seen("tap", "skipped")], []],
+  ["a run that passed, a test with no result", RUN, true, MISSING, [`${SPEC}: hold has no result in a run that passed`]],
+  ["a run that passed, the download of the results failed", RUN, false, MISSING, []],
+  ["a red run", run("failure"), true, MISSING, []],
+  ["a cancelled run", run("cancelled"), true, MISSING, []],
+  ["a skipped run", run("skipped"), true, MISSING, []],
+  ["a local tree", LOCAL, false, MISSING, []],
 ];
-for (const [name, ranAs, tests, found] of pictureProblemCases) {
-  test(`picture problems: ${name}`, () => assert.deepEqual(pictureProblems(ranAs, tests), found));
+for (const [name, ranAs, brought, tests, found] of pictureProblemCases) {
+  test(`picture problems: ${name}`, () => assert.deepEqual(pictureProblems(ranAs, tests, brought), found));
 }

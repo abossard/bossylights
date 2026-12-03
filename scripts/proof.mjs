@@ -91,10 +91,11 @@ export const appTests = (tests, found) =>
     .map((test) => ({ file: test.file, name: test.name, status: null, pictures: [], ...found.find(sameTest(test)) }));
 
 // The pictures that the page names: { of, sha, url, artifact, tests }, or null. A run that passed names its own.
-// A run that did not pass keeps the pictures of the page before it: those of the last run that passed.
+// A run that did not pass keeps the pictures of the page before it: those of the last run that passed. So does a run
+// that passed when CI did not bring its results files (brought: the download of the artifact passed).
 // A local tree names the files of its output folder. before: the `pictures` of the page before, when it had them.
-export function pictures(run, tests, before) {
-  if (run.result === "success") return { of: run.of, sha: run.sha, url: run.url, artifact: ARTIFACT, tests };
+export function pictures(run, tests, before, brought) {
+  if (run.result === "success" && brought) return { of: run.of, sha: run.sha, url: run.url, artifact: ARTIFACT, tests };
   if (run.result) return before ?? null;
   return tests.some((test) => test.status !== null) ? { of: "", sha: "", url: "", artifact: "", tests } : null;
 }
@@ -109,10 +110,11 @@ export function picturesBefore(text) {
   }
 }
 
-// What stops the page script: an app test with no result in a run that passed. The reader did not find the results
-// file that a config wrote, or CI did not bring it.
-export const pictureProblems = (run, tests) =>
-  run.result === "success" ? tests.filter((test) => test.status === null).map((test) => `${test.file}: ${test.name} has no result in a run that passed`) : [];
+// What stops the page script: an app test with no result in a run that passed and brought its results files.
+// The reader did not find the results file that a config wrote. A download that failed stops nothing: the page
+// keeps the older pictures and names their commit.
+export const pictureProblems = (run, tests, brought) =>
+  run.result === "success" && brought ? tests.filter((test) => test.status === null).map((test) => `${test.file}: ${test.name} has no result in a run that passed`) : [];
 
 // What stops the check: a source with no test, a test that names no row, and a name that is no row of the list.
 // sources: [{ source, tests }], one for each place that tests come from.
@@ -180,7 +182,7 @@ export const tables = (proofTable, rulesTable) => `${proofTable}\n\n## Rules of 
 function pictureCell({ status, pictures: files }) {
   if (files.length > 0) return files.map((file) => `\`${file}\``).join("<br/>");
   if (status === null) return "none: no result in this run";
-  return status === "skipped" ? "none: skipped" : "none: the test has no page";
+  return status === "skipped" ? "none: skipped" : "none: the run gave no picture";
 }
 
 // The section of the page about the pictures, as Markdown: where the files are, how many tests have one, and a line

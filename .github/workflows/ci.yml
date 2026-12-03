@@ -53,6 +53,7 @@ jobs:
             test-results/**/*.png
             test-results/**/results.json
           if-no-files-found: ignore
+          overwrite: true  # a second attempt of this job saves its own files: with no overwrite the step fails on the name
 
   # The page for the owner (#499): the two tables on the branch `proof`, and in the summary of this job.
   # Each run makes the page and its commit. Only a push to main pushes it, and only when the page on the branch
@@ -75,9 +76,11 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      # Into the folder where a run on a desk has them. No artifact (the job test ended before the app tests):
-      # the step fails, the job goes on, and the page keeps the pictures of the last run that passed.
+      # Into the folder where a run on a desk has them. No artifact (the job test ended before the app tests), or
+      # a download that fails: the step fails, the job goes on, and the page keeps the pictures of the last run
+      # that passed and brought them.
       - name: The pictures and the results of the app tests
+        id: pictures
         uses: actions/download-artifact@v8
         continue-on-error: true
         with:
@@ -101,6 +104,7 @@ jobs:
           PROOF_SHA: ${{ github.sha }}
           PROOF_RESULT: ${{ needs.test.result }}
           PROOF_RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PROOF_BROUGHT: ${{ steps.pictures.outcome }}
         run: |
           page="$RUNNER_TEMP/proof-page"
           before=$(jq -r '.sha // empty' "$page/proof.json" 2>/dev/null || true)
