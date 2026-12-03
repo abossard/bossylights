@@ -47,12 +47,14 @@ export const levelOf = (config) => (config.startsWith("ui/src/catalog/") ? "cata
 export const unreadConfigs = (files) =>
   files.filter((file) => !CONFIGS.includes(file) && !file.startsWith("spikes/")).map((file) => `${file}: the proof table does not read this Playwright config`);
 
+// Each test call of a Playwright JSON, in its order: the list and the results file have the same suites.
+const specs = (suite) => [...(suite.specs ?? []), ...(suite.suites ?? []).flatMap(specs)];
+
 // The tests of one Playwright config, from the JSON of `playwright test --list --reporter=json`.
 // A test names its rows as tags: `test("...", { tag: "@f-panic" }, ...)`. dir: the config's testDir.
 // level: the level of `levelOf`. A list with an error is refused: it can hide tests.
 export function playwrightTests(json, dir, config, level) {
   if (json.errors?.length) throw new Error(`${config}: ${json.errors[0].message}`);
-  const specs = (suite) => [...(suite.specs ?? []), ...(suite.suites ?? []).flatMap(specs)];
   return (json.suites ?? []).flatMap(specs).map((spec) => ({
     file: `${dir}/${spec.file}`,
     level,
@@ -60,6 +62,59 @@ export function playwrightTests(json, dir, config, level) {
     rows: spec.tags.map((tag) => tag.replace(/^@/, "")),
   }));
 }
+
+// The results file that the `json` reporter of each app config writes. The configs name the same paths.
+export const RESULTS = { "playwright.config.ts": "test-results/results.json", "playwright.shell.config.ts": "test-results/shell/results.json" };
+// The output folder of the app tests. CI saves its pictures and results files as the artifact of the run.
+export const OUTPUT = "test-results";
+export const ARTIFACT = "proof-screenshots";
+
+// The tests of one results file: [{ file, name, status, pictures }]. dir: the config's testDir, as in `playwrightTests`.
+// folder: the output folder on the machine of the run. status: the word of the last result of the test.
+// pictures: the screenshots of that result, as paths below the folder. A test that did not start has no result: it is not here.
+export function results(json, dir, folder) {
+  return (json.suites ?? []).flatMap(specs).flatMap((spec) => {
+    const last = spec.tests.flatMap((test) => test.results).at(-1);
+    if (!last) return [];
+    const shots = last.attachments.filter((file) => file.name === "screenshot" && file.path?.startsWith(`${folder}/`));
+    return [{ file: `${dir}/${spec.file}`, name: spec.title, status: last.status, pictures: shots.map((file) => file.path.slice(folder.length + 1)) }];
+  });
+}
+
+const sameTest = (one) => (other) => one.file === other.file && one.name === other.name;
+
+// Each app test of the list with its result: [{ file, name, status, pictures }]. status is null when the run has no
+// result for the test. found: the lines of `results` of each app config.
+export const appTests = (tests, found) =>
+  tests
+    .filter((test) => test.level === "app")
+    .map((test) => ({ file: test.file, name: test.name, status: null, pictures: [], ...found.find(sameTest(test)) }));
+
+// The pictures that the page names: { of, sha, url, artifact, tests }, or null. A run that passed names its own.
+// A run that did not pass keeps the pictures of the page before it: those of the last run that passed. So does a run
+// that passed when CI did not bring its results files (brought: the download of the artifact passed).
+// A local tree names the files of its output folder. before: the `pictures` of the page before, when it had them.
+export function pictures(run, tests, before, brought) {
+  if (run.result === "success" && brought) return { of: run.of, sha: run.sha, url: run.url, artifact: ARTIFACT, tests };
+  if (run.result) return before ?? null;
+  return tests.some((test) => test.status !== null) ? { of: "", sha: "", url: "", artifact: "", tests } : null;
+}
+
+// The `pictures` of a page that an older run wrote, or undefined: no page, a page with no pictures, a text that is no JSON.
+export function picturesBefore(text) {
+  try {
+    const saved = JSON.parse(text ?? "null")?.pictures;
+    return Array.isArray(saved?.tests) ? saved : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// What stops the page script: an app test with no result in a run that passed and brought its results files.
+// The reader did not find the results file that a config wrote. A download that failed stops nothing: the page
+// keeps the older pictures and names their commit.
+export const pictureProblems = (run, tests, brought) =>
+  run.result === "success" && brought ? tests.filter((test) => test.status === null).map((test) => `${test.file}: ${test.name} has no result in a run that passed`) : [];
 
 // What stops the check: a source with no test, a test that names no row, and a name that is no row of the list.
 // sources: [{ source, tests }], one for each place that tests come from.
@@ -100,7 +155,8 @@ export function countProblems(source, scanned, listed) {
 
 // One cell of a level. Until the plant run (#499 slice 3) no test is proven, so no cell is green.
 const count = (tests) => `${tests.length} test${tests.length === 1 ? "" : "s"}`;
-const named = (tests) => (tests.length === 0 ? "no test" : `${count(tests)}, bytes not proven: ${tests.map((test) => test.name.replaceAll("|", "\\|")).join("; ")}`);
+const escaped = (text) => text.replaceAll("|", "\\|");
+const named = (tests) => (tests.length === 0 ? "no test" : `${count(tests)}, bytes not proven: ${tests.map((test) => escaped(test.name)).join("; ")}`);
 // A catalog test sends no bytes, and the catalog has hundreds of tests: the cell holds the count only.
 const counted = (tests) => (tests.length === 0 ? "no test" : `${count(tests)}, not proven`);
 
@@ -123,15 +179,45 @@ export function table(list, tests) {
 // The two tables as one text: `npm run proof` prints it, and the page holds it.
 export const tables = (proofTable, rulesTable) => `${proofTable}\n\n## Rules of \`AGENTS.md\`\n\n${rulesTable}`;
 
-// What `proof.json` holds: the run, each row of the list with its tests, and the rows of the rules table in the
-// order of `AGENTS.md`. run: { of, sha, result, url }: what the commit is ("`main`", or the merge commit of a pull request),
-// the commit, the result of the job `test` and the link of the run.
-export function data(list, tests, rules, ruleRows, run) {
-  const of = (row, level) => tests.filter((test) => test.level === level && test.rows.includes(row.id)).map((test) => test.name);
+function pictureCell({ status, pictures: files }) {
+  if (files.length > 0) return files.map((file) => `\`${file}\``).join("<br/>");
+  if (status === null) return "none: no result in this run";
+  return status === "skipped" ? "none: skipped" : "none: the run gave no picture";
+}
+
+// The section of the page about the pictures, as Markdown: where the files are, how many tests have one, and a line
+// for each app test. saved: the result of `pictures`. tests: the tests of the list, for the rows that a test names today.
+export function picturesTable(saved, tests) {
+  if (!saved) return "This page has no pictures: no run that passed brought them here.";
+  const where = saved.url
+    ? `Pictures of ${saved.of} at \`${saved.sha.slice(0, 8)}\`. The files are in the artifact \`${saved.artifact}\` of [the run that made them](${saved.url}).`
+    : `Pictures of a local tree. The files are in \`${OUTPUT}/\`.`;
+  const withOne = saved.tests.filter((test) => test.pictures.length > 0).length;
+  const rowsOf = (test) => tests.find(sameTest(test))?.rows.join(", ") ?? "";
+  return [
+    where,
+    "",
+    `${withOne} of ${saved.tests.length} app tests have a picture of the page at the end of the test. A picture shows the page in Chromium. No picture shows the app window: Playwright cannot see it.`,
+    "",
+    "| App test | Rows | Picture |",
+    "|---|---|---|",
+    ...saved.tests.map((test) => `| ${test.file}: ${escaped(test.name)} | ${rowsOf(test)} | ${pictureCell(test)} |`),
+  ].join("\n");
+}
+
+// What `proof.json` holds: the run, each row of the list with its tests and the pictures of its app tests, the rows of
+// the rules table in the order of `AGENTS.md`, and the pictures. run: { of, sha, result, url }: what the commit is
+// ("`main`", or the merge commit of a pull request), the commit, the result of the job `test` and the link of the run.
+// saved: the result of `pictures`.
+export function data(list, tests, rules, ruleRows, run, saved) {
+  const naming = (row, level) => tests.filter((test) => test.level === level && test.rows.includes(row.id));
+  const names = (row, level) => naming(row, level).map((test) => test.name);
+  const shots = (row) => naming(row, "app").flatMap((test) => saved?.tests.find(sameTest(test))?.pictures ?? []);
   return {
     ...run,
-    rows: list.map((row) => ({ id: row.id, text: row.text, engine: of(row, "engine"), app: of(row, "app"), catalog: of(row, "catalog").length, light: "never" })),
+    rows: list.map((row) => ({ id: row.id, text: row.text, engine: names(row, "engine"), app: names(row, "app"), pictures: shots(row), catalog: names(row, "catalog").length, light: "never" })),
     rules: rules.flatMap((rule) => ruleRows.filter((row) => row.rule === rule)),
+    pictures: saved,
   };
 }
 
@@ -144,5 +230,6 @@ function ran({ of, sha, result, url }) {
     : `${commit} **\`npm test\` did not pass in [this run](${url}): ${result}.** The table shows which tests name a row, not that they pass.`;
 }
 
-// The page for the owner, as Markdown: what the run says, then the two tables.
-export const page = (proofTable, rulesTable, run) => ["# Bossylights: what works, with proof", "", ran(run), "", "## Proof table", "", tables(proofTable, rulesTable), ""].join("\n");
+// The page for the owner, as Markdown: what the run says, the two tables, then the text of `picturesTable`.
+export const page = (proofTable, rulesTable, run, picturesText) =>
+  ["# Bossylights: what works, with proof", "", ran(run), "", "## Proof table", "", tables(proofTable, rulesTable), "", "## Pictures of the app tests", "", picturesText, ""].join("\n");

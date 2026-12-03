@@ -1,6 +1,25 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { countProblems, data, levelOf, listedTests, page, playwrightTests, problems, rows, rustTests, table, tables, unreadConfigs } from "./proof.mjs";
+import {
+  appTests,
+  countProblems,
+  data,
+  levelOf,
+  listedTests,
+  page,
+  pictureProblems,
+  pictures,
+  picturesBefore,
+  picturesTable,
+  playwrightTests,
+  problems,
+  results,
+  rows,
+  rustTests,
+  table,
+  tables,
+  unreadConfigs,
+} from "./proof.mjs";
 
 // [case, text, rows] (the shapes of docs/plan/requirements.md)
 const rowCases = [
@@ -182,6 +201,12 @@ for (const [name, scanned, listed, found] of countCompareCases) {
 
 const RUN = { of: "`main`", sha: "60f02244aaaabbbbccccddddeeeeffff00001111", result: "success", url: "https://github.com/o/r/actions/runs/7" };
 const RULE = { rule: "One engine.", checks: ["scripts/check-layers.mjs"], seenRed: "a new edge", open: "" };
+const SPEC = "e2e/live-press.spec.ts";
+const app = (name, rowsOf) => ({ file: SPEC, name, level: "app", rows: rowsOf });
+const seen = (name, status, files = []) => ({ file: SPEC, name, status, pictures: files });
+// The pictures of a run that passed: one page, two pages, a test of the app window.
+const SEEN = [seen("tap", "passed", ["tap/test-finished-1.png"]), seen("hold", "passed", ["hold/test-finished-1.png", "hold/test-finished-2.png"]), seen("window", "passed")];
+const SAVED = { of: RUN.of, sha: RUN.sha, url: RUN.url, artifact: "proof-screenshots", tests: SEEN };
 // [case, tests, rules, the rows of the rules table, the data without the run]
 const dataCases = [
   [
@@ -189,21 +214,39 @@ const dataCases = [
     [t("on_the_wire", ["f-panic"]), t("tap", ["f-panic"], "app"), t("hold", ["f-panic"], "app"), t("a", ["f-panic"], "catalog"), t("b", ["f-panic"], "catalog"), t("c", ["f-panic"], "catalog")],
     [],
     [],
-    { rows: [{ id: "f-panic", text: "Blackout", engine: ["on_the_wire"], app: ["tap", "hold"], catalog: 3, light: "never" }, { id: "f-ddp", text: "DDP pixel output", engine: [], app: [], catalog: 0, light: "never" }], rules: [] },
+    null,
+    { rows: [{ id: "f-panic", text: "Blackout", engine: ["on_the_wire"], app: ["tap", "hold"], pictures: [], catalog: 3, light: "never" }, { id: "f-ddp", text: "DDP pixel output", engine: [], app: [], pictures: [], catalog: 0, light: "never" }], rules: [], pictures: null },
   ],
   [
     "the rules, in the order of AGENTS.md",
     [],
     ["No GPL code.", "One engine."],
     [RULE, { rule: "No GPL code.", checks: [], seenRed: "", open: "copied code" }],
+    null,
     {
-      rows: [{ id: "f-panic", text: "Blackout", engine: [], app: [], catalog: 0, light: "never" }, { id: "f-ddp", text: "DDP pixel output", engine: [], app: [], catalog: 0, light: "never" }],
+      rows: [{ id: "f-panic", text: "Blackout", engine: [], app: [], pictures: [], catalog: 0, light: "never" }, { id: "f-ddp", text: "DDP pixel output", engine: [], app: [], pictures: [], catalog: 0, light: "never" }],
       rules: [{ rule: "No GPL code.", checks: [], seenRed: "", open: "copied code" }, RULE],
+      pictures: null,
+    },
+  ],
+  [
+    "pictures: each row has the files of the app tests that name it",
+    [app("tap", ["f-panic"]), app("hold", ["f-panic", "f-ddp"]), app("window", ["f-ddp"]), { ...app("tap", ["f-ddp"]), file: "e2e/other.spec.ts" }],
+    [],
+    [],
+    SAVED,
+    {
+      rows: [
+        { id: "f-panic", text: "Blackout", engine: [], app: ["tap", "hold"], pictures: ["tap/test-finished-1.png", "hold/test-finished-1.png", "hold/test-finished-2.png"], catalog: 0, light: "never" },
+        { id: "f-ddp", text: "DDP pixel output", engine: [], app: ["hold", "window", "tap"], pictures: ["hold/test-finished-1.png", "hold/test-finished-2.png"], catalog: 0, light: "never" },
+      ],
+      rules: [],
+      pictures: SAVED,
     },
   ],
 ];
-for (const [name, tests, rules, ruleRows, found] of dataCases) {
-  test(`data: ${name}`, () => assert.deepEqual(data(LIST, tests, rules, ruleRows, RUN), { ...RUN, ...found }));
+for (const [name, tests, rules, ruleRows, saved, found] of dataCases) {
+  test(`data: ${name}`, () => assert.deepEqual(data(LIST, tests, rules, ruleRows, RUN, saved), { ...RUN, ...found }));
 }
 
 test("tables: the rules table is below the proof table, under its heading", () => {
@@ -236,8 +279,181 @@ const pageCases = [
   ["no run: a local tree", { of: "", sha: "", result: "", url: "" }, ["# Bossylights: what works, with proof", "", "A local tree: no run of CI made this page.", "", "## Proof table", ""]],
 ];
 for (const [name, ran, head] of pageCases) {
-  test(`page: ${name}`, () => assert.deepEqual(page("PROOF", "RULES", ran).split("\n").slice(0, 6), head));
+  test(`page: ${name}`, () => assert.deepEqual(page("PROOF", "RULES", ran, "PICTURES").split("\n").slice(0, 6), head));
 }
-test("page: the two tables are below the head, as npm run proof prints them", () => {
-  assert.equal(page("PROOF", "RULES", RUN).split("\n").slice(6).join("\n"), `${tables("PROOF", "RULES")}\n`);
+test("page: the two tables are below the head, as npm run proof prints them, then the pictures", () => {
+  assert.equal(page("PROOF", "RULES", RUN, "PICTURES").split("\n").slice(6).join("\n"), `${tables("PROOF", "RULES")}\n\n## Pictures of the app tests\n\nPICTURES\n`);
 });
+
+const OUT = "/home/runner/work/bossylights/bossylights/test-results";
+const shot = (path) => ({ name: "screenshot", contentType: "image/png", path });
+const ended = (status, ...attachments) => ({ status, attachments });
+const ran = (title, ...ends) => ({ title, file: "live-press.spec.ts", tests: [{ results: ends }] });
+// [case, the JSON of the results file, tests]
+const resultCases = [
+  ["a test that passed, with one picture", { suites: [{ specs: [ran("tap", ended("passed", shot(`${OUT}/live-press-tap/test-finished-1.png`)))] }] }, [seen("tap", "passed", ["live-press-tap/test-finished-1.png"])]],
+  [
+    "two pages: two pictures, in the order of the file",
+    { suites: [{ specs: [ran("hold", ended("passed", shot(`${OUT}/live-press-hold/test-finished-1.png`), shot(`${OUT}/live-press-hold/test-finished-2.png`)))] }] },
+    [seen("hold", "passed", ["live-press-hold/test-finished-1.png", "live-press-hold/test-finished-2.png"])],
+  ],
+  ["no attachment: the test has no page", { suites: [{ specs: [ran("window", ended("passed"))] }] }, [seen("window", "passed")]],
+  [
+    "a trace, a picture with no path and a picture outside the folder are no pictures",
+    { suites: [{ specs: [ran("tap", ended("passed", { name: "trace", contentType: "application/zip", path: `${OUT}/live-press-tap/trace.zip` }, { name: "screenshot", contentType: "image/png", body: "aGk=" }, shot("/tmp/elsewhere/test-finished-1.png")))] }] },
+    [seen("tap", "passed")],
+  ],
+  ["a test that failed", { suites: [{ specs: [ran("tap", ended("failed", shot(`${OUT}/live-press-tap/test-failed-1.png`)))] }] }, [seen("tap", "failed", ["live-press-tap/test-failed-1.png"])]],
+  [
+    "a retry: the last result",
+    { suites: [{ specs: [ran("tap", ended("failed", shot(`${OUT}/live-press-tap/test-failed-1.png`)), ended("passed", shot(`${OUT}/live-press-tap-retry1/test-finished-1.png`)))] }] },
+    [seen("tap", "passed", ["live-press-tap-retry1/test-finished-1.png"])],
+  ],
+  ["a describe inside a file", { suites: [{ specs: [], suites: [{ specs: [ran("inner", ended("passed"))] }] }] }, [seen("inner", "passed")]],
+  ["a skipped test", { suites: [{ specs: [ran("tap", ended("skipped"))] }] }, [seen("tap", "skipped")]],
+  [
+    "a test that opened a page and then skipped itself keeps its picture",
+    { suites: [{ specs: [ran("tap", ended("skipped", shot(`${OUT}/live-press-tap/test-finished-1.png`)))] }] },
+    [seen("tap", "skipped", ["live-press-tap/test-finished-1.png"])],
+  ],
+  ["a test that did not start has no result", { suites: [{ specs: [ran("tap")] }] }, []],
+  ["the shell config: a folder below the output folder", { suites: [{ specs: [ran("save", ended("passed", shot(`${OUT}/shell/shell-save/test-finished-1.png`)))] }] }, [seen("save", "passed", ["shell/shell-save/test-finished-1.png"])]],
+  ["a run that ended before its tests", { errors: [{ message: "Timed out waiting 60000ms from config.webServer." }], suites: [] }, []],
+];
+for (const [name, json, found] of resultCases) {
+  test(`results: ${name}`, () => assert.deepEqual(results(json, "e2e", OUT), found));
+}
+
+// [case, the tests of the list, the results, the app tests]
+const appTestCases = [
+  ["a result for a listed app test", [app("tap", ["f-panic"])], [SEEN[0]], [SEEN[0]]],
+  ["no result: the config of the test did not run", [app("tap", ["f-panic"])], [], [seen("tap", null)]],
+  ["a result for a test that the list does not hold", [app("tap", ["f-panic"])], [SEEN[0], SEEN[1]], [SEEN[0]]],
+  ["engine tests and catalog tests are no app tests", [t("tap", ["f-panic"]), t("tap", ["f-panic"], "catalog"), app("tap", ["f-panic"])], [SEEN[0]], [SEEN[0]]],
+  [
+    "one name in two files: each has the result of its file",
+    [app("tap", ["f-panic"]), { ...app("tap", ["f-ddp"]), file: "e2e/press.spec.ts" }],
+    [{ ...seen("tap", "failed"), file: "e2e/press.spec.ts" }, SEEN[0]],
+    [SEEN[0], { ...seen("tap", "failed"), file: "e2e/press.spec.ts" }],
+  ],
+];
+for (const [name, tests, found, joined] of appTestCases) {
+  test(`app tests: ${name}`, () => assert.deepEqual(appTests(tests, found), joined));
+}
+
+const LOCAL = { of: "", sha: "", result: "", url: "" };
+const OLD = { ...SAVED, sha: "0b2cac4000001111222233334444555566667777", url: "https://github.com/o/r/actions/runs/5" };
+// [case, the run, the app tests, the pictures of the page before, the pictures] (CI brought the results files)
+const pictureCases = [
+  ["a run that passed: its own pictures", RUN, SEEN, OLD, SAVED],
+  ["a run that passed, and no page before", RUN, SEEN, undefined, SAVED],
+  ["a run of a pull request that passed", { ...RUN, of: "The merge commit of pull request #12" }, SEEN, OLD, { ...SAVED, of: "The merge commit of pull request #12" }],
+  ["a red run keeps the pictures of the last run that passed", run("failure"), [seen("tap", "failed", ["tap/test-failed-1.png"])], OLD, OLD],
+  ["a cancelled run keeps them", run("cancelled"), [], OLD, OLD],
+  ["a skipped run keeps them", run("skipped"), [], OLD, OLD],
+  ["a red run, and no page before", run("failure"), SEEN, undefined, null],
+  ["a red run, and a page before with no pictures", run("failure"), SEEN, null, null],
+  ["a local tree with results", LOCAL, SEEN, OLD, { of: "", sha: "", url: "", artifact: "", tests: SEEN }],
+  ["a local tree with no result", LOCAL, [seen("tap", null), seen("hold", null)], OLD, null],
+];
+for (const [name, ranAs, tests, before, found] of pictureCases) {
+  test(`pictures: ${name}`, () => assert.deepEqual(pictures(ranAs, tests, before, true), found));
+}
+// [case, the pictures of the page before, the pictures]
+const notBroughtCases = [
+  ["a run that passed keeps the older pictures when CI did not bring its results", OLD, OLD],
+  ["the same, and no page before", undefined, null],
+];
+for (const [name, before, found] of notBroughtCases) {
+  test(`pictures: ${name}`, () => assert.deepEqual(pictures(RUN, [seen("tap", null)], before, false), found));
+}
+
+// [case, the text of the proof.json before, the pictures]
+const beforeCases = [
+  ["no page before", null, undefined],
+  ["a page with pictures", JSON.stringify({ sha: "0b2cac4", pictures: OLD }), OLD],
+  ["a page of a run with no pictures", JSON.stringify({ sha: "0b2cac4", pictures: null }), undefined],
+  ["a page from before the pictures", JSON.stringify({ sha: "0b2cac4", rows: [] }), undefined],
+  ["pictures with no list of tests", JSON.stringify({ pictures: { sha: "0b2cac4" } }), undefined],
+  ["a text that is no JSON", "<<<<<<< HEAD", undefined],
+];
+for (const [name, text, found] of beforeCases) {
+  test(`pictures before: ${name}`, () => assert.deepEqual(picturesBefore(text), found));
+}
+
+const LISTED = [app("tap", ["f-panic"]), app("hold", ["f-panic", "f-ddp"]), app("window", ["f-ddp"])];
+const HEAD = [
+  "",
+  "2 of 3 app tests have a picture of the page at the end of the test. A picture shows the page in Chromium. No picture shows the app window: Playwright cannot see it.",
+  "",
+  "| App test | Rows | Picture |",
+  "|---|---|---|",
+];
+const LINES = [
+  `| ${SPEC}: tap | f-panic | \`tap/test-finished-1.png\` |`,
+  `| ${SPEC}: hold | f-panic, f-ddp | \`hold/test-finished-1.png\`<br/>\`hold/test-finished-2.png\` |`,
+  `| ${SPEC}: window | f-ddp | none: the run gave no picture |`,
+];
+// [case, the pictures, the tests of the list, the lines]
+const pictureTableCases = [
+  ["no pictures", null, LISTED, ["This page has no pictures: no run that passed brought them here."]],
+  [
+    "one name in two files: each line has the rows of its file",
+    { ...SAVED, tests: [SEEN[0], { ...seen("tap", "passed", ["press-tap/test-finished-1.png"]), file: "e2e/press.spec.ts" }] },
+    [app("tap", ["f-panic"]), { ...app("tap", ["f-ddp"]), file: "e2e/press.spec.ts" }],
+    [
+      "Pictures of `main` at `60f02244`. The files are in the artifact `proof-screenshots` of [the run that made them](https://github.com/o/r/actions/runs/7).",
+      "",
+      "2 of 2 app tests have a picture of the page at the end of the test. A picture shows the page in Chromium. No picture shows the app window: Playwright cannot see it.",
+      "",
+      "| App test | Rows | Picture |",
+      "|---|---|---|",
+      `| ${SPEC}: tap | f-panic | \`tap/test-finished-1.png\` |`,
+      "| e2e/press.spec.ts: tap | f-ddp | `press-tap/test-finished-1.png` |",
+    ],
+  ],
+  [
+    "the pictures of a run",
+    SAVED,
+    LISTED,
+    ["Pictures of `main` at `60f02244`. The files are in the artifact `proof-screenshots` of [the run that made them](https://github.com/o/r/actions/runs/7).", ...HEAD, ...LINES],
+  ],
+  ["a local tree", { ...SAVED, of: "", sha: "", url: "", artifact: "" }, LISTED, ["Pictures of a local tree. The files are in `test-results/`.", ...HEAD, ...LINES]],
+  [
+    "a skipped test, a test with no result, a name with a bar, a test that the list does not hold today, a failed test with no picture",
+    { ...SAVED, tests: [seen("tap", "skipped"), seen("hold", null), seen("a | b", "passed", ["a-b/test-finished-1.png"]), seen("gone", "passed", ["gone/test-finished-1.png"]), seen("window", "failed")] },
+    [...LISTED, app("a | b", ["f-ddp"])],
+    [
+      "Pictures of `main` at `60f02244`. The files are in the artifact `proof-screenshots` of [the run that made them](https://github.com/o/r/actions/runs/7).",
+      "",
+      "2 of 5 app tests have a picture of the page at the end of the test. A picture shows the page in Chromium. No picture shows the app window: Playwright cannot see it.",
+      "",
+      "| App test | Rows | Picture |",
+      "|---|---|---|",
+      `| ${SPEC}: tap | f-panic | none: skipped |`,
+      `| ${SPEC}: hold | f-panic, f-ddp | none: no result in this run |`,
+      `| ${SPEC}: a \\| b | f-ddp | \`a-b/test-finished-1.png\` |`,
+      `| ${SPEC}: gone |  | \`gone/test-finished-1.png\` |`,
+      `| ${SPEC}: window | f-ddp | none: the run gave no picture |`,
+    ],
+  ],
+];
+for (const [name, saved, tests, lines] of pictureTableCases) {
+  test(`pictures table: ${name}`, () => assert.deepEqual(picturesTable(saved, tests).split("\n"), lines));
+}
+
+const MISSING = [seen("tap", "passed"), seen("hold", null)];
+// [case, the run, CI brought the results files, the app tests, problems]
+const pictureProblemCases = [
+  ["a run that passed, each test has a result", RUN, true, SEEN, []],
+  ["a run that passed, a skipped test", RUN, true, [seen("tap", "skipped")], []],
+  ["a run that passed, a test with no result", RUN, true, MISSING, [`${SPEC}: hold has no result in a run that passed`]],
+  ["a run that passed, the download of the results failed", RUN, false, MISSING, []],
+  ["a red run", run("failure"), true, MISSING, []],
+  ["a cancelled run", run("cancelled"), true, MISSING, []],
+  ["a skipped run", run("skipped"), true, MISSING, []],
+  ["a local tree", LOCAL, false, MISSING, []],
+];
+for (const [name, ranAs, brought, tests, found] of pictureProblemCases) {
+  test(`picture problems: ${name}`, () => assert.deepEqual(pictureProblems(ranAs, tests, brought), found));
+}
