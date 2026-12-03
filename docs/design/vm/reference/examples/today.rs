@@ -11,7 +11,7 @@ fn main() {
         outputs: 2,
     };
     let patch = "(channel 0 0 0) (channel 1 0 0) (field 0 byte 0 fades highest (follows 0 1) identify) (field 1 byte 1 jumps latest (follows))";
-    let text = text("today", sizes, 2, patch, &[0, 1], "../engine");
+    let text = text("today", sizes, 2, patch, 2, "../engine");
     let parsed = sexp::parse(&text).unwrap();
     match program::load(&parsed[0]) {
         Ok(p) => println!(

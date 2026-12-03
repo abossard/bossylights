@@ -84,7 +84,7 @@ fn a_tap_stays_for_the_stay_time_of_each_attached_output() {
     };
     let patch = "(channel 0 0 0) (field 0 byte 0 fades latest (follows 0 1))";
     let engine = std::env::var("ENGINE").unwrap_or("../engine".into());
-    let text = text("today", sizes, 2, patch, &[0], &engine);
+    let text = text("today", sizes, 2, patch, 1, &engine);
     let mut machine = Machine::start(program::load(&sexp::parse(&text).unwrap()[0]).unwrap(), 8);
     let unit = || rec(&[]);
     let grab = (
@@ -93,7 +93,13 @@ fn a_tap_stays_for_the_stay_time_of_each_attached_output() {
             ("entry", int(0)),
             (
                 "change",
-                tagged("start", Value::Arr(vec![tagged("some", int(65535))])),
+                tagged(
+                    "start",
+                    Value::Arr(vec![tagged(
+                        "word",
+                        rec(&[("field", int(0)), ("value", int(65535))]),
+                    )]),
+                ),
             ),
         ]),
     );

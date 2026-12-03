@@ -66,7 +66,7 @@
                 (none u (tag opt-beat none))
                 (some b (if (call reached k b) (tag opt-beat none) (tag opt-beat some b)))))
     (set (slots (at (get x slot))) (tag slot some (rec
-      (generation (get x generation)) (rank (get x rank))
+      (generation (get x generation)) (number (get x number)) (rank (get x rank))
       (state (match beat (none u (tag play-state playing)) (some b (tag play-state waiting b))))
       (order (cell order)) (start (call beat-at k wake)) (look (get x look))
       (duty (match beat (none u (call duty-new (cell outputs attached) wake)) (some b (call duty-none))))
@@ -75,6 +75,17 @@
     (let r (call launch (cell slots) k (cell launches) (cell outputs attached) wake))
     (set launches (get r launches))
     (set slots (get r slots)))
+  ; A new look for a play that waits or plays (`Plan` of today, `Plays::takes_plan`): its
+  ; own generation only. The start, the order and the duty stay. A kept play takes none.
+  (on plan x
+    (match (at (cell slots) (get x slot))
+      (none u)
+      (some p (if (and (= (get p generation) (get x generation)) (not (get p gone)))
+                ((match (get p state)
+                   (kept m)
+                   (waiting b (set (slots (at (get x slot))) (tag slot some (with p look (get x look)))))
+                   (playing u (set (slots (at (get x slot))) (tag slot some (with p look (get x look)))))))
+                ()))))
   (on keep x (set slots (call keep (cell slots) (cell clock c) (get x slot) (get x generation))))
   (on release x
     (match (at (cell slots) (get x slot))

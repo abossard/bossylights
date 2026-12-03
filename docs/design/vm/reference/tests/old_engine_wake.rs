@@ -40,6 +40,21 @@ impl Gen {
 pub const SPACE: u32 = 10;
 pub const PLAYS: usize = 4;
 pub const GRABS: usize = 3;
+/// The start orders of two sides as a ranking: for each play, how many plays have a lower
+/// order. The number itself is no output of the engine of today (`playback.rs`, `order`:
+/// `serde(skip)`), and it depends on how many frames ran (round 4, B24).
+fn ranked(slots: Vec<Option<(&'static str, u64, u64)>>) -> Vec<String> {
+    slots
+        .iter()
+        .map(|slot| match slot {
+            None => "none".to_string(),
+            Some((state, order, number)) => {
+                let lower = slots.iter().flatten().filter(|(_, o, _)| o < order).count();
+                format!("{state}, place {lower}, look {number}")
+            }
+        })
+        .collect()
+}
 /// The fields of a look, in the order of its words: (coarse, fine).
 pub const FIELDS: [(u32, Option<u32>); 5] =
     [(0, None), (1, None), (2, Some(3)), (4, None), (6, Some(7))];
@@ -57,8 +72,14 @@ pub enum Cmd {
     Start {
         slot: usize,
         generation: u32,
+        number: u16,
         rank: u8,
         when: u8,
+        look: Look,
+    },
+    Plan {
+        slot: usize,
+        generation: u32,
         look: Look,
     },
     Keep {
@@ -360,9 +381,20 @@ impl Old {
         use old::EngineCommand as E;
         let id = |slot: usize, generation: u32| old::PlayId::new(slot, generation).unwrap();
         match command.clone() {
+            Cmd::Plan {
+                slot,
+                generation,
+                look,
+            } => {
+                // `tick.rs`, `swap`, `Brings::Plan`: the plan of a kept play stays.
+                if self.state.takes_plan(id(slot, generation)) {
+                    self.plans[slot] = Some(look);
+                }
+            }
             Cmd::Start {
                 slot,
                 generation,
+                number,
                 rank,
                 when,
                 look,
@@ -370,7 +402,7 @@ impl Old {
                 let play = id(slot, generation);
                 self.apply(E::Start {
                     play,
-                    look: 0,
+                    look: number,
                     rank: [old::Rank::Autopilot, old::Rank::Show, old::Rank::Manual]
                         [usize::from(rank)],
                     when: [old::When::Now, old::When::Beat, old::When::Bar][usize::from(when)],
@@ -546,16 +578,23 @@ impl Old {
             .collect()
     }
 
-    /// The state of each play slot: `none`, `waiting`, `playing` or `kept`.
-    pub fn slots(&self) -> Vec<&'static str> {
-        (0..PLAYS)
-            .map(|slot| match self.state.play_at(slot).map(|p| p.state) {
-                None => "none",
-                Some(old::PlayState::Waiting { .. }) => "waiting",
-                Some(old::PlayState::Playing) => "playing",
-                Some(old::PlayState::Kept) => "kept",
-            })
-            .collect()
+    /// Each play slot: its state, the place of its start order among the plays, and the
+    /// number of its saved look.
+    pub fn slots(&self) -> Vec<String> {
+        ranked(
+            (0..PLAYS)
+                .map(|slot| {
+                    self.state.play_at(slot).map(|p| {
+                        let state = match p.state {
+                            old::PlayState::Waiting { .. } => "waiting",
+                            old::PlayState::Playing => "playing",
+                            old::PlayState::Kept => "kept",
+                        };
+                        (state, p.order, u64::from(p.look))
+                    })
+                })
+                .collect(),
+        )
     }
 }
 
@@ -578,12 +617,22 @@ fn words(words: &[Option<u16>]) -> Value {
     Value::Arr(
         words
             .iter()
-            .map(|w| match w {
-                Some(w) => tagged("some", int(*w)),
-                None => tagged("none", rec(&[])),
+            .enumerate()
+            .map(|(k, w)| match w {
+                Some(w) => tagged("word", rec(&[("field", int(k as u64)), ("value", int(*w))])),
+                None => tagged("gap", rec(&[])),
             })
             .collect(),
     )
+}
+
+fn look_value(look: &Look) -> Value {
+    rec(&[
+        ("measure", int(look.measure)),
+        ("speed", int(look.speed)),
+        ("once", Value::Bool(look.once)),
+        ("words", words(&look.words)),
+    ])
 }
 
 /// The item of the engine program for a command of today.
@@ -595,6 +644,7 @@ pub fn item(command: &Cmd) -> (&'static str, Value) {
         Cmd::Start {
             slot,
             generation,
+            number,
             rank,
             when,
             look,
@@ -603,17 +653,22 @@ pub fn item(command: &Cmd) -> (&'static str, Value) {
             rec(&[
                 ("slot", int(slot as u64)),
                 ("generation", int(generation)),
+                ("number", int(number)),
                 ("rank", int(rank)),
                 ("when", int(when)),
-                (
-                    "look",
-                    rec(&[
-                        ("measure", int(look.measure)),
-                        ("speed", int(look.speed)),
-                        ("once", Value::Bool(look.once)),
-                        ("words", words(&look.words)),
-                    ]),
-                ),
+                ("look", look_value(&look)),
+            ]),
+        ),
+        Cmd::Plan {
+            slot,
+            generation,
+            look,
+        } => (
+            "plan",
+            rec(&[
+                ("slot", int(slot as u64)),
+                ("generation", int(generation)),
+                ("look", look_value(&look)),
             ]),
         ),
         Cmd::Keep { slot, generation } => ("keep", id(slot, generation)),
@@ -686,31 +741,38 @@ pub fn machine(configs: &[Config]) -> Machine {
         ids: 1,
         outputs: 2,
     };
-    let fields: Vec<u64> = (0..FIELDS.len() as u64).collect();
     let engine = std::env::var("ENGINE").unwrap_or("../engine".into());
-    let text = text("today", sizes, SPACE, &patch, &fields, &engine);
+    let text = text("today", sizes, SPACE, &patch, FIELDS.len(), &engine);
     Machine::start(program::load(&sexp::parse(&text).unwrap()[0]).unwrap(), 8)
 }
 
-pub fn new_slots(machine: &Machine) -> Vec<&'static str> {
+pub fn new_slots(machine: &Machine) -> Vec<String> {
     let Value::Arr(slots) = &machine.cells[&("sources".to_string(), "slots".to_string())] else {
         panic!()
     };
-    slots
-        .iter()
-        .map(|slot| match slot {
-            Value::Variant(tag, _) if tag == "none" => "none",
-            Value::Variant(_, play) => {
-                let Value::Rec(parts) = &**play else { panic!() };
-                match &parts.iter().find(|(n, _)| n == "state").unwrap().1 {
-                    Value::Variant(tag, _) if tag == "waiting" => "waiting",
-                    Value::Variant(tag, _) if tag == "playing" => "playing",
-                    _ => "kept",
+    ranked(
+        slots
+            .iter()
+            .map(|slot| match slot {
+                Value::Variant(tag, _) if tag == "none" => None,
+                Value::Variant(_, play) => {
+                    let Value::Rec(parts) = &**play else { panic!() };
+                    let part = |name: &str| &parts.iter().find(|(n, _)| n == name).unwrap().1;
+                    let state = match part("state") {
+                        Value::Variant(tag, _) if tag == "waiting" => "waiting",
+                        Value::Variant(tag, _) if tag == "playing" => "playing",
+                        _ => "kept",
+                    };
+                    let (Value::Int(order), Value::Int(number)) = (part("order"), part("number"))
+                    else {
+                        panic!()
+                    };
+                    Some((state, *order as u64, *number as u64))
                 }
-            }
-            _ => panic!(),
-        })
-        .collect()
+                _ => panic!(),
+            })
+            .collect(),
+    )
 }
 
 fn look(g: &mut Gen) -> Look {
@@ -746,12 +808,18 @@ fn look(g: &mut Gen) -> Look {
 
 pub fn command(g: &mut Gen, generations: &mut [u32; PLAYS]) -> Cmd {
     let slot = g.below(PLAYS as u64) as usize;
-    match g.below(24) {
+    match g.below(26) {
+        24 | 25 => Cmd::Plan {
+            slot,
+            generation: generations[slot].saturating_sub((g.below(4) == 0) as u32),
+            look: look(g),
+        },
         0..=6 => {
             generations[slot] += 1;
             Cmd::Start {
                 slot,
                 generation: generations[slot],
+                number: g.below(3) as u16,
                 rank: g.below(3) as u8,
                 when: g.below(3) as u8,
                 look: look(g),
@@ -797,6 +865,7 @@ pub fn command(g: &mut Gen, generations: &mut [u32; PLAYS]) -> Cmd {
         },
         20 | 21 => Cmd::Tap,
         22 => Cmd::ReleaseTempo,
+        23 => Cmd::Feed(120),
         _ => Cmd::Feed(if g.coin() {
             120
         } else {

@@ -1,6 +1,6 @@
 # The semantics of the engine core (#519, Phase 1)
 
-Status: Phase 1, part 1 of 2, after breaker round 2 ([rounds/phase-1-round-1.md](rounds/phase-1-round-1.md): 34 breaks; [rounds/phase-1-round-2.md](rounds/phase-1-round-2.md): 26 breaks, each corrected here). Round 3 ([rounds/phase-1-round-3.md](rounds/phase-1-round-3.md)): 24 breaks. A field number is the identity of a field ([rounds/phase-1-round-3.md](rounds/phase-1-round-3.md), "B10 of round 2"). Part 1 gives the language, the machine and the swap. Part 2 gives the engine of today as a program. Part 2A is here (part T): the plays, the grabs, the holds, Blackout, Master, Identify and the Clock, with 0 differences against the engine of today on 300 generated cases. Parts 2B to 2E are in the list at the end.
+Status: Phase 1, part 1 of 2, after breaker round 2 ([rounds/phase-1-round-1.md](rounds/phase-1-round-1.md): 34 breaks; [rounds/phase-1-round-2.md](rounds/phase-1-round-2.md): 26 breaks, each corrected here). Round 3 ([rounds/phase-1-round-3.md](rounds/phase-1-round-3.md)): 24 breaks. A field number is the identity of a field ([rounds/phase-1-round-3.md](rounds/phase-1-round-3.md), "B10 of round 2"). Part 1 gives the language, the machine and the swap. Part 2 gives the engine of today as a program. Part 2A is here (part T): the plays, the grabs, the holds, Blackout, Master, Identify and the Clock, with 0 differences against the engine of today on 300 generated cases. Parts 2B to 2E are in the list at the end. Round 4 ([rounds/phase-1-round-4.md](rounds/phase-1-round-4.md)): 26 breaks of part 2A, 7 corrected, 1 refuted, 18 open with the planned change.
 
 The executable form of this page is [reference/](reference/). Each block below that starts with `scenario` is run from this page by `reference/tests/page.rs`. To run them, or a scenario of your own:
 
@@ -578,18 +578,19 @@ flowchart LR
 
 | Text | Is | Written from |
 |---|---|---|
-| [engine/1-time.vm](engine/1-time.vm) | the Clock: 60 functions | `engine-core/src/clock.rs`, `tempo-feeds.md` |
+| [engine/1-time.vm](engine/1-time.vm) | the Clock: 52 functions | `engine-core/src/clock.rs`, `tempo-feeds.md` |
 | [engine/2-plays.vm](engine/2-plays.vm) | the time inside a source, a look, a play, the launch, the end, Keep | `engine-core/src/playback.rs`, `evaluate.rs` (`Elapsed`, `Moment`), `engine/src/tick.rs` (`settle`, `stop`) |
 | [engine/3-engine.vm](engine/3-engine.vm) | the four blocks | `engine-core/src/lib.rs` (`update`), `mix.rs` (`Grabs`), `tick.rs` (`run`, `swap`) |
 | `reference/src/today.rs` | the text that the desk makes from the show: the sizes, the ports, the patch, the result | `rig/src/table.rs`: the table of the fields of each light |
 
-The program of a show is these texts in this order: sizes, `1-time.vm`, `2-plays.vm`, ports, patch, `3-engine.vm`, result. The sizes of today: 32 plays, 992 grabs. A change of a size or of the patch is a swap (part S).
+The program of a show is these texts in this order: sizes, `1-time.vm`, patch, `2-plays.vm`, ports, `3-engine.vm`, result. The sizes of today: 32 plays, 992 grabs. One more size is the number of words that one look or one grab can have: 1 or more, also for a patch with no field (round 4, B07). A change of a size or of the patch is a swap (part S).
 
 **The ports.** One port for each command of today (`engine-core/src/lib.rs`, `EngineCommand`).
 
 | Port | Value | Command of today |
 |---|---|---|
-| `start` | slot, generation, rank, when (0 at once, 1 next beat, 2 next bar), the look | `Start`, and the `Plan` that follows it. One item: a play is never without its look |
+| `start` | slot, generation, the number of the saved look, rank, when (0 at once, 1 next beat, 2 next bar), the look | `Start` with the plan that it brings (`front.rs:1182-1196`). One item: a play is never without its look |
+| `plan` | slot, generation, the look | `Plan`: a new look for a play that waits or plays, after an edit (`tick.rs:635-643`; round 4, B02) |
 | `keep`, `release` | slot, generation | `Keep` (`tick.rs`, `stop`), `Release` |
 | `release-all` | | `ReleaseAll` |
 | `rules` | `stay` | `Rules`, the part `other_end` |
@@ -616,6 +617,7 @@ The program of a show is these texts in this order: sizes, `1-time.vm`, `2-plays
 |---|---|---|
 | Each instant, with `settled` | 1. When the time of the Clock is later than `seen`: it keeps one start order for each play slot (`launches`), and `order` goes past them. 2. Launch: while a waiting play has a beat that the Clock reached, the play with the lowest beat, then the lowest order, then the lowest slot starts. Its start is the beat time at the crossing of its beat, and it takes the next kept order. 3. End: a play that plays once and is not before its end goes. A Show or Autopilot play stays as `kept`, with the time of this instant, when `stay` is on and the look gives a word | `update`, `Settle`; `Plays::launch`; `tick.rs`, `settle` |
 | `start` | The beat is `next(when)` of the Clock. No beat, or a beat that is reached: `playing`. Else `waiting`. The play takes `order`, and `order` goes up by 1. Its start is the beat time at `wake` (O4). Then a launch | `Plays::start` |
+| `plan` | Its own generation only, and not a kept play (`Plays::takes_plan`). The look changes. The start, the start order and the number stay | `tick.rs`, `swap`, `Brings::Plan` |
 | `keep` | Its own generation only. `waiting`: the play goes. `playing`: `kept` with the time of now, or gone when the look gives no word | `tick.rs`, `stop` |
 | `release` | Its own generation only: the slot is free | `Plays::release` |
 | `release-all` | Each Manual play and each grab goes. The block `raw` frees each hold | `ReleaseAll` |
@@ -627,7 +629,7 @@ The program of a show is these texts in this order: sizes, `1-time.vm`, `2-plays
 
 **The time inside a source** is a `moment`: `count` / `scale` beats in Q32, plus `part` / `divisor` of one count, and `left`, the limit from the left (`evaluate.rs`, `Moment`). `between` gives the time from the start of a play to now, as an exact number, also when the tempo changed between the two. `before` compares two moments: a left limit at an edge is before the edge. A look ends when its time at its speed is not before its `measure`. Part 2A has the look of one item: `measure` (0: a step, which never ends), `speed`, `once`, and one word or nothing for each field. Part 2B gives the tree of a look.
 
-**The result.** `sources` has one place for each play slot, then one for each grab entry: the tag of a channel is the place, as today. A play that waits is silent. A play that plays offers the words of its look at the time since its start. A kept play offers them at its kept time. Each word goes to its field with a number that the text has: `today.rs` writes one offer for each word, because a field number is known at load (part V).
+**The result.** `sources` has one place for each play slot, then one for each grab entry: the tag of a channel is the place, as today. A play that waits is silent. A play that plays offers the words of its look at the time since its start. A kept play offers them at its kept time. Each word is an offer: it carries the number of its field, from the item that brought it. So a swap of the patch sends no word to another field, and a word for a field that is gone is a gap (S6; round 4, B01). The program text does not depend on the fields of the patch.
 
 **Not in the program, with the reason**
 
@@ -645,9 +647,9 @@ The program of a show is these texts in this order: sizes, `1-time.vm`, `2-plays
 | T1 | A `release` with another generation changes nothing. Today `tick.rs`, `swap`, drops the plan of the slot for each `Release`: the newer play stays `playing` and gives no light | a possible defect of today, reported to the lead. The test has both forms (`STALE=1`) |
 | T2 | A frame changes no cell (D4). The end of a play that a frame showed becomes state in the next instant, which settles to `shown` first. So the kept time of a play is the time of that instant, not of the frame. The bytes are equal: a look that ended gives its last values at each later time | none in a frame |
 | T3 | The start order stops at 2⁶³ − 1, not at 2⁶⁴ − 1 | the Mixer reads an order of that range (part P). Not reached: one new order each nanosecond lasts 292 years |
-| T4 | `start` is one item for `Start` and `Plan` | today a play has no light between the two commands |
+| T4 | Removed (round 4, B25). Today a `Start` brings its plan in one queue entry, and the tick has the plan before the frame. The item `start` is the same | no difference |
 
-**Evidence.** `tests/old_engine_wake.rs` runs generated wakes on the program and on the engine of today (`engine_core::update`, `engine_core::frame`, `Program::finished`, `Program::sample`, with the steps of `tick.rs` between them): 300 cases of 40 wakes, each with 0 to 4 commands from two input queues, late commands, exact beat times, a patch with bytes and pairs. After each wake: the byte and the source tag of 10 channels, and the state of each play slot. **0 differences.** 13 wrong versions of the program: 11 fail. Not found: the borrow in `between` (a difference of one part of a count at a tempo change), and the launch in `tap` (the next instant does the same launch with the same order).
+**Evidence.** `tests/old_engine_wake.rs` runs generated wakes on the program and on the engine of today (`engine_core::update`, `engine_core::frame`, `Program::finished`, `Program::sample`, with the steps of `tick.rs` between them): 300 cases of 40 wakes, each with 0 to 4 commands from two input queues, late commands, exact beat times, a patch with bytes and pairs. After each wake: the byte and the source tag of 10 channels, and for each play slot its state, the number of its look and the place of its start order among the plays. The commands have `plan` too (round 4). **0 differences.** 13 wrong versions of the program: 11 fail. Not found: the borrow in `between` (a difference of one part of a count at a tempo change), and the launch in `tap` (the next instant does the same launch with the same order).
 
 ## K. A tap gives light: `Lingering` (part 2C, not complete)
 
@@ -701,4 +703,4 @@ stateDiagram-v2
 | O1 | **Closed** (the lead, 3 Dec): at equal times the command goes before the beat, as `docs/design/tempo-feeds.md`, 5c and the owner rule "A press goes first". `contract.md`, N5 has the new order, and step 4 of part F uses the place of the queue. The engine of today has one queue and no beat on the tick, so no byte of Phase 4 depends on this |
 | O2 | The count of `keep` is the size of the cell (S5). At 1,024 universes that can be more than a wake has. Phase 2 must give a design in which a kept cell stays in its place |
 | O3 | A function has one type for each parameter. A function for two ranges is written twice. If part 2 shows that this is a burden, the answer is a type parameter, not a wider integer |
-| O4 | **Closed** (the lead, 3 Dec): `wake`. Owner rule of 22 Nov: a late beat press starts when the engine sees it. So a play that starts "now" starts at the frame time of the wake that takes its command, as the engine of today (`engine-core/src/lib.rs`, `Start`; `playback.rs`, `start`). A press that reaches the tick after a later frame picks its beat from the settled Clock (`clock.rs`, `next` and `reached`): the engine program reads `at` there, not `sent`. L2 has this as its one exception. `sent` stays a name of the language: the trace needs it, and a program that must not depend on the wake times reads it |
+| O4 | **Closed** (the lead, 3 Dec): `wake`. Owner rule of 22 Nov: a late beat press starts when the engine sees it. So a play that starts "now" starts at the frame time of the wake that takes its command, as the engine of today (`engine-core/src/lib.rs`, `Start`; `playback.rs`, `start`). A press picks its beat from its own time, `sent` (`1-time.vm`, `next`; `clock.rs:575-582`). The settled Clock says if that beat is reached, and a play whose beat is reached starts at `wake` (round 4, B23: the sentence before said `at`, and that was wrong). L2 has this as its one exception. `sent` stays a name of the language: the trace needs it, and a program that must not depend on the wake times reads it |

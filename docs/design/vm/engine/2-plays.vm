@@ -2,7 +2,8 @@
 ; mix.rs `Grabs`, lib.rs `update`; crates/engine/src/tick.rs `settle`, `stop`, `frame`) as
 ; functions of the kernel language. Part 2 of the engine program, after 1-time.vm.
 ; The text before this part gives the sizes: plays (32 today), grabs (992), fields (the
-; words of one look or grab), connections, ids.
+; words of one look or grab, 1 or more, also with no field in the patch), connections, ids.
+; The patch is before this part too: a word is an `offer`.
 
 (type order (int 0 most))
 (const play-last (- plays 1))
@@ -110,19 +111,21 @@
 
 ; A look as a play has it. `measure` 0: a step, which never ends. Else its length in Q32
 ; beats. 3-curves.vm gives the tree of a look (part 2B); here a look has one item.
-(type opt-word (variant (none) (some (int 0 65535))))
-(type words (arr fields opt-word))
+; A word of a look or of a grab is an offer: it carries the number of its field (S6). So a
+; swap of the patch sends no word to another field: a field that is gone makes a gap.
+(type words (arr fields offer))
 (type look (rec (measure u64) (speed (int 0 2)) (once bool) (words words)))
 (fn look-finished ((l look) (e moment)) bool
   (and (and (< 0 (get l measure)) (get l once))
        (not (call before (call at-speed e (get l speed)) (call moment-at e (get l measure))))))
 (fn look-words ((l look) (e moment)) words (get l words))
 (fn words-any ((w words)) bool
-  (for i fields (any bool false) (or any (match (at w i) (none u false) (some v true)))))
+  (for i fields (any bool false) (or any (match (at w i) (gap u false) (word v true)))))
 
 ; A play (playback.rs `Play`, with the plan and the frozen time that tick.rs keeps).
 (type play-state (variant (waiting asked) (playing) (kept moment)))
-(type play (rec (generation (int 0 4294967295)) (rank (int 0 2)) (state play-state)
+; `number`: the number of the saved look, for the readback of a play (playback.rs `Play`).
+(type play (rec (generation (int 0 4294967295)) (number (int 0 65535)) (rank (int 0 2)) (state play-state)
                 (order order) (start beat-time) (look look)
                 (duty duty) (gone bool)))   ; gone: released, and it lingers (K7)
 (type slot (variant (none) (some play)))
