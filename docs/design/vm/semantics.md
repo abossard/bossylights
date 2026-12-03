@@ -1027,7 +1027,7 @@ stateDiagram-v2
 |---|---|
 | A new press of a source that was released | It takes the place of the source, and of each obligation that is not closed: a report that comes later counts no tap for the old press |
 | A source that waits for the proof of the time | It is in its cell, and no frame shows it. A swap that makes its place go is refused for room until the output gives the result of a frame at or after the time, or goes. An attached output gives a result for each frame that it serves |
-| The order of the results | The proof of the time reads this: an output gives the results of the frames that `take` got in the order of the frames. That is a rule for each adapter, new in round 6, and the lead did not confirm it yet. The test rig keeps that order |
+| The order of the results | The proof of the time reads this: an output gives the results of the frames that `take` got in the order of the frames. That is a rule for each adapter, new in round 6 (confirmed by the lead, 3 Dec: each adapter test must prove the order). The test rig keeps that order |
 | The generated inputs | Each time is a whole millisecond. The stamps of one wake are in the order of the queue: no item is late. A play starts at once: no play waits for a beat. The tempo is the default tempo. No swap is in a run |
 
 ### What round 6 changed in part K
@@ -1050,7 +1050,7 @@ stateDiagram-v2
 | The linger of a play that ends | The count reads the end time of the play and the times of its obligations, not the frame times. Before, a play that ended between two instants, and whose duty was done at the second one, was in a frame after its end and was not counted | B10 |
 | A swap that removes a field and makes a size smaller | The machine refuses it when a play has a word in a place that goes. The desk does not send such a swap: R8 of part S | B15 |
 
-No break of the round is open. The page of the round has the decisions that the lead must confirm: [rounds/phase-1-round-6.md](rounds/phase-1-round-6.md).
+No break of the round is open. The lead confirmed each decision of the round on 3 Dec. The page of the round: [rounds/phase-1-round-6.md](rounds/phase-1-round-6.md).
 
 ## Not in parts 2A to 2D
 

@@ -16,7 +16,7 @@ Part 2C is "a tap gives light" (K7): part K of [semantics.md](../semantics.md), 
 | Corrected | B01, B02, B03, B04, B09, B13, B14 |
 | Open | none |
 
-**Each break has an answer.** Two answers have a decision that the lead did not confirm yet: the design of B08 and B10, and the rule of the desk for B15. Each has its own section below.
+**Each break has an answer.** The lead confirmed the design of B08 and B10 and the rule of the desk for B15 on 3 Dec (comment 7383122260 on #519). Each has its own section below.
 
 To run the tests of this page: `cd docs/design/vm/reference && CARGO_TARGET_DIR=/tmp/519-reference-target cargo test --test round6 --test linger --test linger_law`.
 
@@ -47,7 +47,7 @@ To run the tests of this page: `cd docs/design/vm/reference && CARGO_TARGET_DIR=
 
 One wrong version of R7 passes: R7 for each number, also outside a variant. No test shows that a number outside a variant is for the `convert` to decide.
 
-## B08 and B10: one design, for the lead to confirm
+## B08 and B10: one design, confirmed by the lead on 3 Dec
 
 One time, `wake`, gave two answers before: "does this frame show the source" and "did the device get its stay time". Now they are apart.
 
@@ -71,13 +71,13 @@ stateDiagram-v2
 | Decision | Why | Cost |
 |---|---|---|
 | A released source stays in its cell until its duty is closed | A wake can take a report after the frame time of an obligation. With a sweep at a time, a `removed` report or a failed frame that a later wake takes finds no source | A released source is in its cell for 1 or 2 wakes more. A swap that makes its place go is refused for room in that time |
-| **New rule for each adapter:** an output gives the results of the frames that `take` got in the order of the frames | Only then a result for a frame at or after w(o) + stay(o) proves that no older frame can fail. `dropped` proves nothing: P4 lets the adapter report a frame that `take` did not get before an older frame fails | One rule in `contract.md`, K7. The port thread of each output has that order today |
+| **New rule for each adapter:** an output gives the results of the frames that `take` got in the order of the frames | Only then a result for a frame at or after w(o) + stay(o) proves that no older frame can fail. `dropped` proves nothing: P4 lets the adapter report a frame that `take` did not get before an older frame fails | One rule in `contract.md`, K7. The port thread of each output has that order today. The lead: each adapter test must prove the order |
 | `removed` and `attached` read the stamp of the report | The stamp is the time of the event. The frame time of the wake that takes the report is later | A report of an output must have the time of its event as its stamp (part F) |
 | `lingers` for a play that ends reads the end time, not the frame times | A frame changes no cell (D4, L2). So no cell knows which frame was the first after the end | The count has a play that ends before its tap had its stay time, also when no frame is between the end and that time: no frame showed that linger |
 
 I chose this in place of the change that I proposed before ("the `each` statements must not end a linger in the instant of an `output` item"). That change is not sufficient: a command with an earlier stamp in the same wake runs `each` too, and a report that a later wake takes finds no source.
 
-## B15: a rule for the desk, for the lead to confirm
+## B15: a rule for the desk, confirmed by the lead on 3 Dec
 
 What the report says is true: the machine refuses a swap that removes field 1 and makes the room of the words smaller, when a play has a word that only field 1 read. The machine does not know which words a look reads: a word is a plain value, and a target names the fields (part 2B).
 
@@ -112,7 +112,7 @@ Before, I proposed that the room check reads which words the targets can offer. 
 | B08 | A new press of a source that was released takes its place, and the place of each obligation that is not closed: a report that comes later counts no tap for the old press. When the list `late` is full, the play goes, and only an obligation that is open at the frame time is counted. No test has a `removed` report with a stamp after a later report of the same output: one adapter gives its reports in order. No test has an output that gives no result after the time: the source stays in its cell until `removed` |
 | B10 | `ended-by` reads `beat-at` for a time before the time of the Clock: it knows one tempo before the tempo in force, as `play-lit` does. One look in the directed test, one tempo. The generated plays have one step |
 | B15 | The desk is not built: R8 is a rule for Phase 2 and for the ticket of the desk. A kept play, and a play that lingers, keep a size larger until they go. No test has a size other than the room of the words |
-| B03 | "The same pad" is the same `number` of a `start`: my reading of "the same source" in K7, not confirmed. `tests/linger_law.rs` passes with no change: I did not check that its generator starts another pad in a slot whose play lingers. A swap map needs an entry for the new cell |
+| B03 | "The same pad" is the same `number` of a `start` (confirmed by the lead, 3 Dec). `tests/linger_law.rs` passes with no change: I did not check that its generator starts another pad in a slot whose play lingers. A swap map needs an entry for the new cell |
 | B09 | The lead confirmed 64 places: 16 outputs have 4 places each. A dropped `removed` report leaves a tap of that output until the next report of the output: the adapter must give the state of its output again, and no rule says that yet. The machine does not stop a command input that names the port `output`: the adapter of that input must not have the address. The tests of part K before this round send the reports in a command queue. No scenario on the page uses `(queue reports ...)` |
 | B18 | One swap, with a raw hold. A play, a grab and a Blackout hold use the same function `excuse`: no swap test for them. A count of excuses for the output that goes refuses no swap now (B17) |
 | B17 | The engine has one count `lingers` for the three blocks: the numbers for raw holds, Blackout holds and plays apart are gone, because `contract.md` asks for one. No test has a count at 2⁶⁴ − 1. The table of the counts in the engine, and how the swap gives its sums to the reader off the tick, are a statement of part C: not built, and Phase 2 must give the limit of the count places. No test has a count statement in the step of a swap of the engine program |
