@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { alone, baseOf, lightOf, lights, readTried, refusals, rowFiles, rowHash, withEntry } from "./tried.mjs";
+import { alone, baseOf, lightOf, lights, noTest, readTried, refusals, rowFiles, rowHash, withEntry } from "./tried.mjs";
 
 const LIST = [
   { id: "f-panic", text: "Blackout" },
@@ -45,6 +45,9 @@ const readCases = [
     ["of spaces only", "  "],
     ["that are a number", 3],
     ["with a line break", "one\ntwo"],
+    ["with a carriage return", "one\rtwo"],
+    ["with a line separator", "one\u2028two"],
+    ["with a paragraph separator", "one\u2029two"],
   ].map(([name, words]) => notWhole(`words ${name}`, { ...E, words })),
   notWhole("one more key", { ...E, by: "an agent" }),
   ...[
@@ -96,7 +99,8 @@ const stateCases = [
   ["no entry, and the row has no end-to-end test", undefined, null, "never"],
   ["the hash of the entry is the hash of today", E, HASH, "tried"],
   ["the hash of today is another one", E, HASH_A, "stale"],
-  ["an entry, and the row has no end-to-end test today", E, null, "stale"],
+  ["an entry, and the row has no end-to-end test today", E, null, "no test"],
+  ["an entry with the hash of today's files, and no file today cannot be", { ...E, hash: HASH_A }, null, "no test"],
 ];
 for (const [name, entry, hashNow, state] of stateCases) {
   test(`lightOf: ${name}`, () => assert.equal(lightOf(entry, hashNow), state));
@@ -115,7 +119,7 @@ const lightsCases = [
     { "f-panic": { ...E, hash: HASH_A }, "f-ddp": E },
     { "f-panic": { state: "tried", ...TRIAL }, "f-ddp": { state: "stale", ...TRIAL }, "f-cli": NEVER },
   ],
-  ["an entry of a row with no end-to-end test", [PANIC], { "a.rs": "A" }, { "f-cli": E }, { "f-panic": NEVER, "f-ddp": NEVER, "f-cli": { state: "stale", ...TRIAL } }],
+  ["an entry of a row with no end-to-end test", [PANIC], { "a.rs": "A" }, { "f-cli": E }, { "f-panic": NEVER, "f-ddp": NEVER, "f-cli": { state: "no test", ...TRIAL } }],
   ["no entry at all", [PANIC, DDP], { "a.rs": "A", "b.rs": "B" }, {}, { "f-panic": NEVER, "f-ddp": NEVER, "f-cli": NEVER }],
 ];
 for (const [name, tests, texts, entries, result] of lightsCases) {
@@ -123,25 +127,33 @@ for (const [name, tests, texts, entries, result] of lightsCases) {
 }
 
 const NO_ROW = "f-gone is no row of docs/plan/requirements.md";
-const NO_TEST = "f-panic has no end-to-end test: nothing can tell when a trial of it is old. The row needs a test first";
 const NO_WORDS = "give the owner's words, letter for letter";
 const ONE_LINE = "the owner's words are one line";
-const DIRTY = "a.rs has a change that is not in a commit: the hash would not be the hash of the commit";
-// [case, the row, the files, the words, the dirty files, the lines]
+const BROKEN = ["proof/tried.json is no JSON"];
+// [case, the row, the words, the problems of the file, the lines]
 const refusalCases = [
-  ["a row with a test file, words of one line, each file in a commit", "f-panic", ["a.rs"], E.words, [], []],
-  ["an id that is no row", "f-gone", ["a.rs"], E.words, [], [NO_ROW]],
-  ["a row with no end-to-end test", "f-panic", [], E.words, [], [NO_TEST]],
-  ["no words", "f-panic", ["a.rs"], "", [], [NO_WORDS]],
-  ["words of spaces only", "f-panic", ["a.rs"], "  ", [], [NO_WORDS]],
-  ["words with a line break", "f-panic", ["a.rs"], "one\ntwo", [], [ONE_LINE]],
-  ["a file with a change that is not in a commit", "f-panic", ["a.rs"], E.words, ["a.rs"], [DIRTY]],
-  ["no row and no words: the line of the row only", "f-gone", [], "", [], [NO_ROW]],
-  ["no test and a line break: both lines", "f-panic", [], "one\ntwo", [], [NO_TEST, ONE_LINE]],
-  ["a line break and a dirty file: both lines", "f-panic", ["a.rs"], "one\ntwo", ["a.rs"], [ONE_LINE, DIRTY]],
+  ["a row of the list, words of one line, a file with no problem", "f-panic", E.words, [], []],
+  ["an id that is no row", "f-gone", E.words, [], [NO_ROW]],
+  ["no words", "f-panic", "", [], [NO_WORDS]],
+  ["words of spaces only", "f-panic", "  ", [], [NO_WORDS]],
+  ["words with a line break", "f-panic", "one\ntwo", [], [ONE_LINE]],
+  ["words with a carriage return", "f-panic", "one\rtwo", [], [ONE_LINE]],
+  ["words with a line separator", "f-panic", "one\u2028two", [], [ONE_LINE]],
+  ["no row and no words: the line of the row only", "f-gone", "", [], [NO_ROW]],
+  ["a file with a problem: its lines", "f-panic", E.words, BROKEN, BROKEN],
+  ["a file with two problems, no row and no words: the lines of the file only", "f-gone", "", ["one", "two"], ["one", "two"]],
 ];
-for (const [name, id, files, words, dirty, lines] of refusalCases) {
-  test(`refusals: ${name}`, () => assert.deepEqual(refusals(id, LIST, files, words, dirty), lines));
+for (const [name, id, words, problems, lines] of refusalCases) {
+  test(`refusals: ${name}`, () => assert.deepEqual(refusals(id, LIST, words, problems), lines));
+}
+
+// [case, the files of the row at the commit, the lines]
+const noTestCases = [
+  ["a row with a test file at the commit", ["a.rs"], []],
+  ["a row with no end-to-end test at the commit", [], ["f-panic has no end-to-end test at aaaaaaaa: nothing can tell when a trial of it is old. The row needs a test first"]],
+];
+for (const [name, files, lines] of noTestCases) {
+  test(`noTest: ${name}`, () => assert.deepEqual(noTest("f-panic", files, SHA), lines));
 }
 
 const E2 = { ...E, date: "2026-12-04", words: "Again, with the haze on" };

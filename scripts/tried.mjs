@@ -9,6 +9,11 @@ export const TRIED = "proof/tried.json";
 
 const KEYS = ["date", "hash", "sha", "words"];
 
+// A sign that ends a line in a text file or in a browser. The owner's words go into one cell of a table.
+const LINE_END = /[\r\n\u2028\u2029]/;
+// True for words that are not empty and are one line.
+const oneLine = (words) => words.trim() !== "" && !LINE_END.test(words);
+
 // True for a day of the calendar in the form 2026-12-03.
 function isDay(text) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
@@ -26,8 +31,7 @@ const whole = (entry) =>
   isDay(entry.date) &&
   /^[0-9a-f]{40}$/.test(entry.sha) &&
   /^[0-9a-f]{64}$/.test(entry.hash) &&
-  entry.words.trim() !== "" &&
-  !/[\r\n]/.test(entry.words);
+  oneLine(entry.words);
 
 // The entries of the file: { entries: { id: entry }, problems }. text: the content of `TRIED`, or null for no file.
 // list: the rows of `rows`. entries holds each whole entry of a row of the list. An entry with a problem is no
@@ -70,10 +74,15 @@ export function rowHash(files, texts) {
   return createHash("sha256").update(files.map(part).join("")).digest("hex");
 }
 
-// The state of the real light of a row: "never" (no entry), "tried" (the test files are those of the day of the
-// trial) or "stale" (they are not, or the row has no end-to-end test today). entry: a whole entry, or undefined.
+// The state of the real light of a row: "never" (no entry), "tried" (the test files are those of the commit of
+// the trial), "stale" (they are not) or "no test" (the row has an entry and no end-to-end test today: the trial
+// is old, and no new trial is possible before the row has a test). entry: a whole entry, or undefined.
 // hashNow: the result of `rowHash`.
-export const lightOf = (entry, hashNow) => (entry === undefined ? "never" : entry.hash === hashNow ? "tried" : "stale");
+export function lightOf(entry, hashNow) {
+  if (entry === undefined) return "never";
+  if (hashNow === null) return "no test";
+  return entry.hash === hashNow ? "tried" : "stale";
+}
 
 // The real light of each row of the list: { id: { state, date, sha, words } }, or { state: "never" } for a row
 // with no entry. tests: the tests of the list. entries: the `entries` of `readTried`.
@@ -86,19 +95,21 @@ export const lights = (list, tests, texts, entries) =>
     }),
   );
 
-// What stops `npm run tried`: an id that is no row, a row with no end-to-end test (nothing can make its trial
-// stale), words that are empty or not one line, and a test file of the row with a change that is not in a commit
-// (the entry names the commit, so the hash must be of the commit). files: the result of `rowFiles`. dirty: the
-// paths of `files` with such a change.
-export function refusals(id, list, files, words, dirty) {
+// What stops `npm run tried` before it reads the commit of the trial: a file with a problem (the command would
+// write it again without the entries that it cannot read), an id that is no row, and words that are empty or not
+// one line. problems: the `problems` of `readTried`. The problems of the file come alone, then the row alone:
+// the other lines need a file and a row.
+export function refusals(id, list, words, problems) {
+  if (problems.length > 0) return problems;
   if (!list.some((row) => row.id === id)) return [`${id} is no row of ${LIST}`];
-  const said = words.trim() === "" ? ["give the owner's words, letter for letter"] : /[\r\n]/.test(words) ? ["the owner's words are one line"] : [];
-  return [
-    ...(files.length === 0 ? [`${id} has no end-to-end test: nothing can tell when a trial of it is old. The row needs a test first`] : []),
-    ...said,
-    ...dirty.map((path) => `${path} has a change that is not in a commit: the hash would not be the hash of the commit`),
-  ];
+  if (words.trim() === "") return ["give the owner's words, letter for letter"];
+  return LINE_END.test(words) ? ["the owner's words are one line"] : [];
 }
+
+// What stops `npm run tried` after it read the commit of the trial: the row had no end-to-end test there.
+// Nothing can make a trial of such a row stale. files: the result of `rowFiles` at that commit.
+export const noTest = (id, files, sha) =>
+  files.length === 0 ? [`${id} has no end-to-end test at ${sha.slice(0, 8)}: nothing can tell when a trial of it is old. The row needs a test first`] : [];
 
 // The content of the file with one more entry, or with a newer entry of the same row: the keys in the order of
 // the list. entries: the `entries` of `readTried`.

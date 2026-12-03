@@ -241,6 +241,8 @@ export const LIGHT_MEANS =
   "Real light: tell the lead which row you tried and what you saw. The lead writes your words with `npm run tried`. A trial is stale when a test file of its row changed after it.";
 // What a stale trial asks of the owner.
 export const STALE_MEANS = "The test files of this row are not the same as on that day: try it again";
+// Why a trial of a row that lost each end-to-end test is old, and why the owner cannot try the row again yet.
+export const NO_TEST_MEANS = "The row has no end-to-end test now: it needs one before a new trial";
 
 const trial = (light) => `tried on ${light.date} at ${light.sha.slice(0, 8)}`;
 
@@ -248,6 +250,7 @@ const trial = (light) => `tried on ${light.date} at ${light.sha.slice(0, 8)}`;
 export function lightWords(light) {
   if (light.state === "tried") return `${trial(light)}: "${escaped(light.words)}"`;
   if (light.state === "stale") return `stale: ${trial(light)}. ${STALE_MEANS}`;
+  if (light.state === "no test") return `stale: ${trial(light)}. ${NO_TEST_MEANS}`;
   return "never";
 }
 
@@ -269,7 +272,7 @@ export function table(list, tests, seen, light) {
   const proven = list.filter((row) => provenIn(of(row, "engine", "app"), seen).length > 0).length;
   const inLight = (state) => list.filter((row) => light[row.id].state === state).length;
   const tried = inLight("tried");
-  const stale = inLight("stale");
+  const stale = inLight("stale") + inLight("no test");
   return [
     `${list.length} rows: ${how("end to end")} with an end-to-end test, ${how("control")} with only a test of the control, ${how("none")} with no test. ${proven} ${proven === 1 ? "row has" : "rows have"} a proven test. Real light: ${tried} ${tried === 1 ? "row" : "rows"} tried, ${stale} ${stale === 1 ? "trial is" : "trials are"} stale.`,
     "",

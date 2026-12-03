@@ -184,7 +184,7 @@ test("tab: the numbers and the filter count the rows as the first line of the pa
   const plantRun = { sha: "abcdef0123456789", url: "", plants: ["ddp"], tests: [{ file: SPEC, name: "a pad", hash: "h", plants: ["ddp"] }] };
   const trial = { date: "2026-12-03", sha: "a".repeat(40), words: "It works" };
   const never = { state: "never" };
-  const light = { "r-words": never, "f-panic": { state: "tried", ...trial }, "f-ddp": { state: "stale", ...trial }, "f-cli": never, "f-script": never, "f-engine": { state: "stale", ...trial } };
+  const light = { "r-words": never, "f-panic": { state: "tried", ...trial }, "f-ddp": { state: "stale", ...trial }, "f-cli": never, "f-script": never, "f-engine": { state: "no test", ...trial } };
   assert.equal(
     table(list, tests, plantRun, light).split("\n")[0],
     "6 rows: 3 with an end-to-end test, 1 with only a test of the control, 2 with no test. 2 rows have a proven test. Real light: 1 row tried, 2 trials are stale.",
@@ -277,6 +277,8 @@ const lightCases = [
   ["never", { light: "never" }, `<td>${HOLLOW}never</td>`],
   ["tried: the green lamp, the day, the commit and the words", { light: "tried", tried: TRIAL }, `<td>${GREEN}${WHEN}<br><q>Blackout works on both bars</q></td>`],
   ["stale: the amber lamp, and what to do", { light: "stale", tried: TRIAL }, `<td>${AMBER}stale: ${WHEN}. The test files of this row are not the same as on that day: try it again</td>`],
+  ["a trial of a row with no end-to-end test today: the amber lamp, and why no new trial is possible", { light: "no test", tried: TRIAL }, `<td>${AMBER}stale: ${WHEN}. The row has no end-to-end test now: it needs one before a new trial</td>`],
+  ["no test with no trial: the word as it is", { light: "no test" }, "<td>no test</td>"],
   ["the words of the owner are a text, never HTML", { light: "tried", tried: { ...TRIAL, words: "<b>on</b> & off" } }, `<td>${GREEN}${WHEN}<br><q>&lt;b&gt;on&lt;/b&gt; &amp; off</q></td>`],
   ["signs of HTML in the day and the commit", { light: "stale", tried: { ...TRIAL, date: "<i>", sha: "<&>" } }, `<td>${AMBER}stale: tried on &lt;i&gt; at <code>&lt;&amp;&gt;</code>. The test files of this row are not the same as on that day: try it again</td>`],
   ["tried with no trial: the word as it is", { light: "tried" }, "<td>tried</td>"],

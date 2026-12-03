@@ -254,11 +254,13 @@ const TRIAL = { date: "2026-12-03", sha: "a".repeat(40), words: "Blackout works 
 const TRIED = { state: "tried", ...TRIAL };
 const STALE = { state: "stale", ...TRIAL };
 const STALE_CELL = "stale: tried on 2026-12-03 at aaaaaaaa. The test files of this row are not the same as on that day: try it again";
+const NO_TEST_CELL = "stale: tried on 2026-12-03 at aaaaaaaa. The row has no end-to-end test now: it needs one before a new trial";
 // [case, the light, the cell]
 const wordCases = [
   ["never", { state: "never" }, "never"],
   ["tried", TRIED, 'tried on 2026-12-03 at aaaaaaaa: "Blackout works on both bars"'],
   ["stale", STALE, STALE_CELL],
+  ["a trial of a row with no end-to-end test today", { ...STALE, state: "no test" }, NO_TEST_CELL],
   ["a bar in the words does not break the table", { ...TRIED, words: "a | b" }, 'tried on 2026-12-03 at aaaaaaaa: "a \\| b"'],
 ];
 for (const [name, light, cell] of wordCases) {
@@ -270,6 +272,7 @@ const lightCases = [
   ["one row tried, one trial stale", { "f-panic": TRIED, "f-ddp": STALE }, ['tried on 2026-12-03 at aaaaaaaa: "Blackout works on both bars"', STALE_CELL], "Real light: 1 row tried, 1 trial is stale."],
   ["two rows tried", { "f-panic": TRIED, "f-ddp": TRIED }, Array(2).fill('tried on 2026-12-03 at aaaaaaaa: "Blackout works on both bars"'), "Real light: 2 rows tried, 0 trials are stale."],
   ["two trials stale", { "f-panic": STALE, "f-ddp": STALE }, [STALE_CELL, STALE_CELL], "Real light: 0 rows tried, 2 trials are stale."],
+  ["a trial of a row with no end-to-end test today counts as stale", { "f-panic": TRIED, "f-ddp": { ...STALE, state: "no test" } }, ['tried on 2026-12-03 at aaaaaaaa: "Blackout works on both bars"', NO_TEST_CELL], "Real light: 1 row tried, 1 trial is stale."],
 ];
 for (const [name, light, cells, end] of lightCases) {
   test(`table, the real light: ${name}`, () => {
@@ -288,8 +291,8 @@ test("data: a row with no state of the real light is refused", () => {
   assert.throws(() => data(LIST, [], [], [], RUN, null, null, { "f-panic": TRIED }), /f-ddp: the caller gave no state of the real light/);
 });
 test("data: the state of the real light, and the trial of a row that has one", () => {
-  const found = data([...LIST, { id: "f-cli", text: "Checks as commands" }], [], [], [], RUN, null, null, { "f-panic": TRIED, "f-ddp": STALE, "f-cli": { state: "never" } });
-  assert.deepEqual(found.rows.map((row) => [row.light, row.tried]), [["tried", TRIAL], ["stale", TRIAL], ["never", null]]);
+  const found = data([...LIST, { id: "f-cli", text: "Checks as commands" }, { id: "f-fx", text: "Effects" }], [], [], [], RUN, null, null, { "f-panic": TRIED, "f-ddp": STALE, "f-cli": { state: "never" }, "f-fx": { ...STALE, state: "no test" } });
+  assert.deepEqual(found.rows.map((row) => [row.light, row.tried]), [["tried", TRIAL], ["stale", TRIAL], ["never", null], ["no test", TRIAL]]);
 });
 // [case, tests, the first line]
 const countCases = [
