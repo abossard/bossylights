@@ -895,6 +895,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-tungstenite",
+ "tungstenite",
  "wire",
 ]
 

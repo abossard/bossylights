@@ -42,7 +42,7 @@ An output's route lists channel spans in stream order. The tick gathers those sp
 | 4 | Output workers | The old worker finishes its last send. The blocking pool drains the adapter and transfers a kept device to the new worker before replying. The new worker holds its frames until the transfer finishes. |
 | 5 | Free thread | Reclaims the retired lane and its boxes. |
 
-A pending open or device handoff refuses another `SetOutput` or `RemoveOutput` on that output with `Opening`. Pictures show the old run until the replacement is accepted.
+A pending open or device handoff refuses another `SetOutput` or `RemoveOutput` on that output with `Opening`. An output that opens beside another one is not refused. Its device opens after the device of the first. Pictures show the old run until the replacement is accepted.
 
 If the old device is lost after a refused open, health records `OutputLost` and the reopen worker restores it on the old run. An adapter already `Reconnecting` keeps its failure count across an accepted reroute and returns to `Running` when it sends on the new run.
 
@@ -170,6 +170,9 @@ The connection reads every request at once; it never stops reading because a rep
 | A picture, show-file change or health update is due | Sent | Sent | Sent | Sent |
 | the engine stops | close | every waiting request is answered in order (an edit `Stopping`), then close | as Editing | as Editing |
 | the client closes | end | end; the running edit finishes alone, its reply dropped; edits not started are dropped | as Editing | as Editing |
+| a message or a frame above 1 MiB | close 1009, end | close 1009, end; the running edit finishes alone, its reply dropped; edits not started are dropped | as Editing | as Editing |
+
+A message or a frame has at most 1 MiB, 1,048,576 bytes (`MOST_MESSAGE`, #550). The largest valid command is a `SaveShowAs` with the longest path and each character escaped: 786,528 bytes. One parse of it takes about 1 ms (release build, Apple M1 Max). The engine reads at most 1 MiB of one frame: when the header of a frame says more, it reads none of its payload. It adds up the frames of one message and stops after the frame that passes 1 MiB: it reads at most 2 MiB of one message. Then it tries one time to send a close frame with code 1009 ("Message Too Big", RFC 6455) and the reason `a message above 1048576 bytes`, then ends the connection. A page gets them as `code` and `reason` of its `CloseEvent`. The close frame came in each run on macOS and on Linux (plan #550). A client that sent bytes that the engine did not read can get a TCP reset in place of the close frame.
 
 The refusals of Slots full share one slot. With the `Stopping` of one `Stop` and a refusal slot before and after it, at most 4,099 slots wait on a connection. A client that reads no replies makes its own socket wait: nothing is read while a reply is sent.
 
@@ -179,11 +182,11 @@ Revision history (`Api::history` and `Api::spare` in `crates/engine-server/src/l
 
 | Press | Commands |
 |---|---|
-| sets a hold | `SetIntensity`, `SetColour`, `SetProperty`, `UpdateGrab` |
-| releases a hold | `EndGrab`, `ReleaseIntensity`, `ReleaseColour`, `ReleaseProperty`, `ReleaseAll` |
+| sets or keeps a hold | `SetIntensity`, `SetColour`, `SetProperty`, `UpdateGrab`, `EndGrab` (letting go of a fader keeps its value, #416) |
+| releases a hold | `ReleaseIntensity`, `ReleaseColour`, `ReleaseProperty`, `ReleaseAll` |
 | changes no hold | every other press |
 
-| History \ press | sets a hold | releases a hold | changes no hold |
+| History \ press | sets or keeps a hold | releases a hold | changes no hold |
 |---|---|---|---|
 | in step: the reader passed every moment | taken; its moment holds 256 KiB until a snapshot passes it, then all is free again | as a hold | taken; no moment, no bytes |
 | behind, room left | taken; paid as in step | as a hold | taken; no moment, no bytes |

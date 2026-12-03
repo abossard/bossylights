@@ -31,7 +31,7 @@ pub mod show;
 use axum::Router;
 use axum::extract::State;
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade, close_code};
 use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, ORIGIN};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -43,12 +43,14 @@ use engine::{
 use engine_core::{HeldLight, Kind, ShowFile, Text};
 use library::Shelf;
 use std::collections::VecDeque;
+use std::future::poll_fn;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::num::{NonZeroU16, NonZeroU64};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
+use std::task::Poll;
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio::sync::{Mutex, MutexGuard, OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
@@ -505,11 +507,25 @@ async fn connect(
         return StatusCode::FORBIDDEN.into_response();
     }
     let connection = api.connections.subscribe();
+    let socket = socket
+        .max_message_size(MOST_MESSAGE)
+        .max_frame_size(MOST_MESSAGE);
     socket.on_upgrade(move |socket| async move {
         talk(socket, api).await;
         drop(connection);
     })
 }
+
+/// The most bytes of one message, and of one frame, that a connection reads (#550). Above
+/// it the connection closes with 1009. The largest valid command fits: a Save as of the
+/// longest path, each byte escaped as `\u0001` (6 bytes), 96 bytes around it.
+const MOST_MESSAGE: usize = 1_048_576;
+const _: () = assert!(6 * show::MOST_PATH_BYTES + 96 <= MOST_MESSAGE);
+
+/// The reason of the close for a message above [`MOST_MESSAGE`]. A close frame holds 125
+/// bytes, and the code takes 2 (RFC 6455 section 5.5).
+const TOO_BIG: &str = "a message above 1048576 bytes";
+const _: () = assert!(TOO_BIG.len() <= 123);
 
 /// How many edits and saves of one connection may be on its worker, the running one
 /// included. The next one is refused `TooManyEdits`.
@@ -749,7 +765,13 @@ async fn serve_socket(mut socket: WebSocket, api: Arc<Api>) {
                     waiting.push(slot);
                 }
                 Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
-                Some(Ok(Message::Close(_)) | Err(_)) | None => return,
+                Some(Ok(Message::Close(_))) | None => return,
+                Some(Err(error)) => {
+                    if let Some(frame) = closing(error) {
+                        close_once(&mut socket, frame).await;
+                    }
+                    return;
+                }
             },
             Some(reply) = results.recv() => waiting.answered(reply),
             Ok(()) = async {
@@ -767,6 +789,34 @@ async fn serve_socket(mut socket: WebSocket, api: Arc<Api>) {
             }
         }
     }
+}
+
+/// The close frame of a read that failed (rows R4 to R7 of plan #550): code 1009 and its
+/// reason for a message or a frame above [`MOST_MESSAGE`], none for any other error. A
+/// calculation.
+fn closing(error: axum::Error) -> Option<CloseFrame> {
+    let error = error.into_inner();
+    let too_big = matches!(error.downcast_ref(), Some(tungstenite::Error::Capacity(_)));
+    too_big.then(|| CloseFrame {
+        code: close_code::SIZE,
+        reason: Utf8Bytes::from_static(TOO_BIG),
+    })
+}
+
+/// Sends `frame` with one try, so that a client that reads nothing holds nothing; the
+/// connection then ends (#550).
+async fn close_once(socket: &mut WebSocket, frame: CloseFrame) {
+    let _ = once(socket.send(Message::Close(Some(frame)))).await;
+}
+
+/// Polls `future` one time, then drops it: its output if it was ready then. It never waits.
+async fn once<F: Future>(future: F) -> Option<F::Output> {
+    let mut future = std::pin::pin!(future);
+    poll_fn(|context| match future.as_mut().poll(context) {
+        Poll::Ready(output) => Poll::Ready(Some(output)),
+        Poll::Pending => Poll::Ready(None),
+    })
+    .await
 }
 
 /// A connection's hand. However the connection ends (closed, failed, the server stops,
@@ -1636,6 +1686,76 @@ fn json(reply: &Reply) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The one try of plan #550 (row R4, M6): `once` gives the output of a future that is
+    /// ready at its first poll, and `None` for every other, after that one poll.
+    #[test]
+    fn once_polls_its_future_one_time() {
+        let mut polls = 0;
+        let second = poll_fn(move |context| {
+            polls += 1;
+            if polls == 1 {
+                context.waker().wake_by_ref();
+                Poll::Pending
+            } else {
+                Poll::Ready(2)
+            }
+        });
+        type Polled = std::pin::Pin<Box<dyn Future<Output = u8>>>;
+        let cases: [(&str, Polled, Option<u8>); 3] = [
+            ("ready", Box::pin(std::future::ready(1)), Some(1)),
+            ("never ready", Box::pin(std::future::pending()), None),
+            ("ready at its second poll", Box::pin(second), None),
+        ];
+        let mut context = Context::from_waker(Waker::noop());
+        for (case, future, expected) in cases {
+            let mut once = std::pin::pin!(once(future));
+            assert_eq!(
+                once.as_mut().poll(&mut context),
+                Poll::Ready(expected),
+                "{case}"
+            );
+        }
+    }
+
+    /// Rows R4 to R7 of plan #550: only a message or a frame above the limit gets a close
+    /// frame, 1009 with its reason.
+    #[test]
+    fn a_read_error_closes_with_1009_only_for_its_size() {
+        use tungstenite::error::{CapacityError, ProtocolError};
+        let above = |size| {
+            tungstenite::Error::Capacity(CapacityError::MessageTooLong {
+                size,
+                max_size: MOST_MESSAGE,
+            })
+        };
+        let size = Some(CloseFrame {
+            code: 1009,
+            reason: "a message above 1048576 bytes".into(),
+        });
+        let cases = [
+            ("a message", above(MOST_MESSAGE + 1), size.clone()),
+            ("a frame", above(16 << 20), size),
+            (
+                "Protocol",
+                tungstenite::Error::Protocol(ProtocolError::ControlFrameTooBig),
+                None,
+            ),
+            (
+                "Io",
+                tungstenite::Error::Io(std::io::ErrorKind::ConnectionReset.into()),
+                None,
+            ),
+            (
+                "Utf8",
+                tungstenite::Error::Utf8("not UTF-8".to_owned()),
+                None,
+            ),
+        ];
+        for (case, error, expected) in cases {
+            assert_eq!(closing(axum::Error::new(error)), expected, "{case}");
+        }
+    }
 
     #[test]
     fn the_engine_listens_on_127_0_0_1_only() {
@@ -2888,6 +3008,9 @@ mod tests {
         let open: engine::Open = Box::new(move |_| Ok(Box::new(Draining { held: held.take() })));
         let (mut engine, sender, wakes) =
             Engine::start_stepped(Universes::new(2).unwrap(), open).unwrap();
+        // declared after the engine, so dropped before it: on an unwind the engine's drop
+        // joins a route that waits for this release (#624)
+        let release = release;
         wakes.hold().unwrap();
         let (api, _front) = stalled(&mut engine, sender);
         let route = |first: u16| {
@@ -3156,10 +3279,7 @@ mod tests {
                 serde_json::json!({"UpdateGrab": {"grab": grab, "value": intensity}}),
                 Press::Holds,
             ),
-            (
-                serde_json::json!({"EndGrab": {"grab": grab}}),
-                Press::Releases,
-            ),
+            (serde_json::json!({"EndGrab": {"grab": grab}}), Press::Holds),
             (
                 serde_json::json!({"ReleaseIntensity": {"target": fixture}}),
                 Press::Releases,
@@ -3208,6 +3328,85 @@ mod tests {
         for (wire, pays) in cases {
             let command: Command = serde_json::from_value(wire.clone()).unwrap();
             assert_eq!(Press::of(&command), pays, "{wire}");
+        }
+    }
+
+    /// Letting go of a fader keeps its value (#416), so `EndGrab` pays as a hold: with
+    /// history full it is refused, and the spare stays for a release (#524).
+    #[tokio::test]
+    async fn an_ended_grab_leaves_the_spare_for_release_all() {
+        let fixture = Target::Fixture { fixture: 1 };
+        let red = engine_core::Value::Colour(engine_core::Rgb {
+            red: u16::MAX,
+            green: 0,
+            blue: 0,
+        });
+        let (mut engine, wakes, api, mut front) = desk(1, &[], [two_pixels()]);
+        let grabbed = Command::SetProperty {
+            target: fixture,
+            value: red,
+        };
+        let Ok(Reply::Grabbed { grab }) = send(&api, grabbed, Hand::ENGINE).await else {
+            panic!("a grab");
+        };
+        wakes.wake().unwrap();
+        for at in 1..PAID_MOMENTS {
+            let at = u16::try_from(at).unwrap();
+            assert!(
+                send(&api, hold(fixture, u16::MAX - at), Hand::ENGINE)
+                    .await
+                    .is_ok(),
+                "press {at}"
+            );
+            wakes.wake().unwrap();
+        }
+        let filled = waiting(&mut front);
+        front.kept.extend(filled);
+        assert_eq!(free(&api), REVISION, "only the release's spare is left");
+        // In order: (history, press, reply, bytes free after it, moments kept, red of pixel 1
+        // in the next frame). The grab is live, then `ReleaseAll` lets it go.
+        let steps = [
+            (
+                "behind, full",
+                Command::EndGrab { grab },
+                Err(Refusal::WorkLimit),
+                REVISION,
+                0,
+                255,
+            ),
+            ("behind, full", Command::ReleaseAll, Ok(()), 0, 1, 0),
+            (
+                "behind, full, spare used",
+                Command::EndGrab { grab },
+                Err(Refusal::WorkLimit),
+                0,
+                0,
+                0,
+            ),
+            // an ended grab: nothing changes, no moment, its credit comes back
+            ("in step", Command::EndGrab { grab }, Ok(()), ALL, 0, 0),
+        ];
+        for (history, press, reply, left, kept, byte) in steps {
+            let case = format!("{history}, {press:?}");
+            if history == "in step" {
+                pass(&mut engine, &wakes, &mut front, &case);
+            }
+            let grabs = api.sender.lock().await.sender.grabs_revision();
+            let answer = send(&api, press, Hand::ENGINE).await.map(|_| ());
+            assert_eq!(answer, reply, "{case}");
+            if reply.is_err() {
+                let after = api.sender.lock().await.sender.grabs_revision();
+                assert_eq!(after, grabs, "{case}: a refused press changes no grab");
+            }
+            assert_eq!(free(&api), left, "{case}: history");
+            let made = waiting(&mut front);
+            assert_eq!(made.len(), kept, "{case}: moment");
+            front.kept.extend(made);
+            assert_eq!(
+                next_frame(&mut engine, &wakes, 1),
+                byte,
+                "{case}: next frame"
+            );
         }
     }
 
