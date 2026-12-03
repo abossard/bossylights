@@ -1,0 +1,995 @@
+{
+  "of": "`main`",
+  "sha": "3b703dd506f122e338994e68993b1bbf352ab3a5",
+  "result": "success",
+  "url": "https://github.com/abossard/bossylights/actions/runs/47003890008",
+  "rows": [
+    {
+      "id": "r-first60",
+      "text": "A press on a pad changes the real lights at once",
+      "engine": [],
+      "app": [
+        "a saved pad follows the engine through held Enter, cancelled flashes and reconnect",
+        "a refused press is shown, and a health push cannot take the next flash's Started reply"
+      ],
+      "catalog": 3,
+      "light": "never"
+    },
+    {
+      "id": "r-visible",
+      "text": "State is always visible",
+      "engine": [],
+      "app": [
+        "shows connected for the test engine",
+        "shows disconnected for an address with no engine",
+        "shows other version for an engine that speaks another API version"
+      ],
+      "catalog": 39,
+      "light": "never"
+    },
+    {
+      "id": "r-layers",
+      "text": "Simple by default, expert on request",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "r-words",
+      "text": "Plain words",
+      "engine": [],
+      "app": [],
+      "catalog": 1,
+      "light": "never"
+    },
+    {
+      "id": "r-nomemory",
+      "text": "Never remember a number",
+      "engine": [],
+      "app": [],
+      "catalog": 4,
+      "light": "never"
+    },
+    {
+      "id": "r-rt",
+      "text": "Output never glitches",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "r-headless",
+      "text": "One engine, one API, no UI inside",
+      "engine": [
+        "a_client_reads_back_what_a_light_holds_after_each_set_and_release"
+      ],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "r-tests",
+      "text": "Every feature has an end-to-end test",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "r-license",
+      "text": "Fully open source",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "r-crossplat",
+      "text": "macOS first, others possible",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "r-ci",
+      "text": "Signed Mac build on every commit",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "r-laser-safe",
+      "text": "Laser safety defaults",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "r-outlive",
+      "text": "The lights stay on when the window closes or the app is killed",
+      "engine": [],
+      "app": [
+        "kill the shell: the engine keeps sending, a new shell adopts it and the frame count goes on",
+        "close the window: the engine started by the shell keeps sending its DDP bytes",
+        "close the window: the engine adopted keeps sending its DDP bytes"
+      ],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "r-offline",
+      "text": "The app works with no internet",
+      "engine": [],
+      "app": [
+        "the app loads Archivo from its own files, nothing from off the machine",
+        "the app loads Big Shoulders Display from its own files, nothing from off the machine"
+      ],
+      "catalog": 4,
+      "light": "never"
+    },
+    {
+      "id": "r-catalog",
+      "text": "You see and rate each control in the catalog before a screen uses it",
+      "engine": [],
+      "app": [],
+      "catalog": 23,
+      "light": "never"
+    },
+    {
+      "id": "r-why",
+      "text": "A control that is off, or an entry that the desk refuses, says why",
+      "engine": [],
+      "app": [
+        "#432 an off Blackout and an off pad keep the focus, say why and send nothing"
+      ],
+      "catalog": 85,
+      "light": "never"
+    },
+    {
+      "id": "r-access",
+      "text": "You can use every control with the keyboard alone or with a finger",
+      "engine": [],
+      "app": [],
+      "catalog": 38,
+      "light": "never"
+    },
+    {
+      "id": "r-steady",
+      "text": "Nothing jumps and nothing is cut",
+      "engine": [],
+      "app": [],
+      "catalog": 39,
+      "light": "never"
+    },
+    {
+      "id": "f-engine",
+      "text": "DMX engine",
+      "engine": [
+        "master_scales_only_what_follows_it",
+        "a_sixteen_bit_dimmer_is_won_as_one_word_in_both_orders",
+        "each_gobo_wheel_wins_on_its_own"
+      ],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-project",
+      "text": "Project file with autosave and resume. Readable, friendly to git.",
+      "engine": [
+        "the_night_and_its_replay_reach_each_outputs_first_due_frame"
+      ],
+      "app": [
+        "save trouble and recovery follow the running show in both windows",
+        "the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show"
+      ],
+      "catalog": 2,
+      "light": "never"
+    },
+    {
+      "id": "f-undo",
+      "text": "Undo for everything. QLC+ v5 has it in parts (Tardis), with gaps in the Virtual Console editor.",
+      "engine": [],
+      "app": [],
+      "catalog": 5,
+      "light": "never"
+    },
+    {
+      "id": "f-qxw",
+      "text": "Import QLC+ workspaces: patch, functions, Virtual Console. Later (map #88); the first show is hand-written in the Bossylights format.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-shell",
+      "text": "The app: one window and one engine. It starts its engine or finds the one that runs, and says which. A second start opens no second window.",
+      "engine": [],
+      "app": [
+        "the window shows the engine on the test port",
+        "a second shell for the same engine opens no window and stops nothing",
+        "another engine version on the port: the shell says so and starts its engine once the port is free",
+        "something that is not Bossylights on the port: the shell says so and starts its engine once the port is free",
+        "an engine of its own that ends at start: the shell does not say the window talks to it",
+        "a window the tests start: hidden, focus false",
+        "a window a person starts: visible, focus true"
+      ],
+      "catalog": 8,
+      "light": "never"
+    },
+    {
+      "id": "f-fixlib",
+      "text": "Fixture library",
+      "engine": [
+        "a_falling_dimmer_is_0_at_full_and_255_at_none",
+        "a_brightness_never_moves_fog_or_haze",
+        "a_master_dimmer_is_the_only_dimming_of_cells_without_one",
+        "a_master_dimmer_beside_head_dimmers_rests_open"
+      ],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-patch",
+      "text": "Patch: fixture, mode, universe, address. Multi-head and pixel fixtures.",
+      "engine": [
+        "a_dimmer_two_heads_name_is_the_fixtures_own_light_and_nothing_overlaps_it",
+        "a_patch_and_the_outputs_never_leave_a_fixture_over_universes_no_output_streams"
+      ],
+      "app": [],
+      "catalog": 11,
+      "light": "never"
+    },
+    {
+      "id": "f-autopatch",
+      "text": "Guided patch: free address proposal, DIP switch or display value, flash to confirm. QLC+ has a Stage Wizard as a starting point.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-groups",
+      "text": "Groups and the rig map. Fixtures and heads on a grid, used by effects and selection.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-remap",
+      "text": "Move a show to another rig.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-fixeditor",
+      "text": "Fixture editor.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-rdm",
+      "text": "RDM discovery. QLC+ has the plumbing in Art-Net and DMX USB but no v5 screen.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-usbdmx",
+      "text": "USB DMX: Enttec Open, Pro and Pro Mk2, DMXKing UltraPro, Eurolite Pro, DMX4ALL, Vince, NanoDMX, generic FTDI. No driver install.",
+      "engine": [
+        "unplugged_it_reconnects_and_runs_again_by_itself",
+        "an_adapter_plugged_in_after_its_output_was_set_is_not_found_then_runs",
+        "a_dmx_usb_pro_output_is_set_again_replaced_and_moved_through_send",
+        "a_removed_dmx_usb_pro_output_frees_its_port_without_another_command",
+        "usb_dmx_refuses_a_rate_above_44",
+        "an_output_set_again_counts_what_its_new_widget_answered",
+        "adapter_found_names_the_usb_id_and_the_answer_of_the_widget",
+        "dmx_out_sends_each_channel_at_0_and_counts_the_frames",
+        "a_light_with_a_dimmer_only_answers",
+        "a_light_whose_shutter_is_closed_at_0_answers_with_its_shutter_at_rest",
+        "a_light_with_a_16_bit_dimmer_answers_with_both_bytes",
+        "a_light_with_rgb_only_answers_white",
+        "a_light_with_a_dimmer_and_rgb_answers_white",
+        "a_light_with_four_cells_answers_with_each_cell",
+        "a_light_answers_in_the_universe_of_output_1",
+        "a_fog_machine_with_fog_in_the_intensity_group_is_refused",
+        "a_fog_machine_with_a_fog_dimmer_preset_is_refused",
+        "a_light_is_not_patched_while_blackout_is_on",
+        "a_fixture_an_earlier_check_left_is_removed_first",
+        "blackout_while_the_light_is_on_ends_the_check",
+        "ctrl_c_while_the_light_is_on_makes_it_dark"
+      ],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-artnet",
+      "text": "Art-Net and sACN, in and out.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-ddp",
+      "text": "DDP pixel output with offsets.",
+      "engine": [
+        "the_last_pixel_an_rgb_output_sends_is_patched_and_lit_one_channel_over_is_refused",
+        "a_strip_of_300_rgbw_pixels_on_universes_1_to_3_pixel_171_green_sends_0_255_0_0"
+      ],
+      "app": [
+        "channel 1 set through the API goes out as DDP and the page says where the output sends",
+        "channel 2 set through the API goes out as DDP and the page says where the output sends"
+      ],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-health",
+      "text": "Output health: the desk says when an output is lost, late or back, with the numbers (lateness, press to light, drops).",
+      "engine": [
+        "the_new_run_shows_how_late_its_held_frames_were",
+        "t9_counts_its_own_outputs_old_frames_before_any_other",
+        "the_old_runs_counters_end_at_the_last_snapshot_before_t9",
+        "a_failure_returned_before_reroute_is_kept_on_the_same_adapter",
+        "health_reports_a_usb_return_even_if_the_reader_missed_the_rerouted_outage",
+        "frames_2_ms_late_warn_once_at_the_second_bad_window_then_recover_once_on_time",
+        "a_row_names_what_follows_its_handoff_for_its_kind_and_patched_slots",
+        "a_widget_that_answers_has_its_own_break_mark_and_rate_in_its_row",
+        "a_row_of_a_device_brought_by_a_test_names_its_one_part_not_known",
+        "a_press_1_ms_before_a_deadline_served_2_ms_after_is_in_the_first_eligible_frame_and_its_window",
+        "a_device_that_fails_then_takes_frames_is_lost_once_then_back_once",
+        "a_query_keeps_pending_events_and_health_waits_500_ms_of_engine_time",
+        "first_health_waits_after_a_subscribe_picture_with_an_old_snapshot",
+        "an_unchanged_health_revision_is_not_resent_while_frames_keep_arriving",
+        "a_loss_at_the_last_grid_time_resets_the_timing_state",
+        "an_unavailable_repeat_cannot_confirm_lateness_on_the_wire",
+        "a_return_after_the_grid_does_not_warn_at_the_unavailable_endpoint",
+        "a_fresh_engine_has_no_health_and_a_slow_socket_counts_what_it_missed_and_stays_open"
+      ],
+      "app": [],
+      "catalog": 1,
+      "light": "never"
+    },
+    {
+      "id": "f-reroute",
+      "text": "Change or remove an output while the show runs: no frame and no press is lost. A stop during the change is clean.",
+      "engine": [
+        "the_next_open_waits_for_the_previous_cutover_to_be_visible",
+        "stop_discards_the_held_frame_and_answers_the_waiting_writer",
+        "an_old_retry_in_flight_at_cutover_recovers_the_reused_adapter",
+        "a_removal_after_acceptance_cannot_bring_back_the_accepted_lane",
+        "a_fresh_adapter_on_the_same_route_waits_for_the_old_frames_and_drain",
+        "an_open_begun_before_t9_waits_for_it_or_is_refused",
+        "a_pending_explicit_route_streams_no_patched_fixture_until_t9",
+        "a_second_clients_picture_keeps_the_old_run_until_the_reroute_is_accepted",
+        "a_single_due_press_queued_before_reroute_reaches_the_old_run",
+        "stopping_cancels_a_queued_frame_even_with_a_remove_at_the_next_cutoff",
+        "a_stopped_engine_begins_no_switch",
+        "finishing_an_open_after_stop_does_not_accept_or_queue_the_route",
+        "a_stop_after_the_switch_is_queued_still_answers_stopping",
+        "abandoning_an_opening_does_not_hold_the_only_opener_forever",
+        "abandoning_an_opened_restart_puts_the_output_back",
+        "a_stop_before_open_opens_no_device"
+      ],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-programmer",
+      "text": "Select on the rig map, change color, position or beam, see it at once.",
+      "engine": [
+        "a_grab_holds_until_its_end_or_release_on_dmx"
+      ],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-palettes",
+      "text": "Palettes: dimmer, color, pan, tilt, position, shutter, gobo, zoom. Linked, not copied.",
+      "engine": [
+        "group_reorder_and_palette_edits_reach_a_wave_and_a_playing_sequence"
+      ],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-looks",
+      "text": "Looks (QLC+ scenes) with fade times.",
+      "engine": [
+        "mover_properties_reach_their_channels_at_address_1",
+        "a_gobo_cuts_to_its_slot_and_a_colour_not_on_the_wheel_is_refused"
+      ],
+      "app": [],
+      "catalog": 1,
+      "light": "never"
+    },
+    {
+      "id": "f-fx",
+      "text": "Effects across a group",
+      "engine": [
+        "a_grid_with_a_spare_place_takes_its_heads_row_by_row",
+        "matrix_columns_follow_head_order_at_beat_tempo_and_wrap_boundaries",
+        "one_beat_wave_rounds_exact_swatch_midpoints_on_dmx",
+        "one_beat_wave_rounds_both_channels_up_at_an_exact_midpoint"
+      ],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-matrix",
+      "text": "Pixel matrix effects. QLC+ ships 61 scripts.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-huematrix",
+      "text": "Audio-reactive color scripts: the 72 HUE Matrix scripts ported from LedFx.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-genlooks",
+      "text": "Looks generated per fixture type. Grows out of the fixture page engine.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-tracking",
+      "text": "Tracking cue lists with per-fixture timing.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-tempo",
+      "text": "One tempo: tap, audio beat, MIDI clock, OS2L, Art-Net, sACN, OSC beat hooks, DJ software.",
+      "engine": [],
+      "app": [],
+      "catalog": 4,
+      "light": "never"
+    },
+    {
+      "id": "f-chaser",
+      "text": "Chasers and sequences. Step timing default, common or per step.",
+      "engine": [
+        "a_once_sequence_keeps_the_left_limit_of_its_fade_into_a_wave"
+      ],
+      "app": [],
+      "catalog": 3,
+      "light": "never"
+    },
+    {
+      "id": "f-cuelist",
+      "text": "Cue lists: go, back, crossfade.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-collection",
+      "text": "Collections.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-playbacks",
+      "text": "Layers: base, override, flash. From the LTP mix layers built for DJ sets.",
+      "engine": [
+        "a_sequence_item_that_leaves_a_light_out_reveals_the_autopilot_under_it",
+        "brightness_on_a_dimmerless_par_is_baked_into_its_colour",
+        "a_stopped_show_stays_or_reveals_per_channel_and_a_kept_play_is_released",
+        "rank_stop_and_release_decide_each_light_on_dmx"
+      ],
+      "app": [],
+      "catalog": 1,
+      "light": "never"
+    },
+    {
+      "id": "f-quantize",
+      "text": "Launch on the beat or bar.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-speed",
+      "text": "Live speed and fade control with presets and multipliers.",
+      "engine": [],
+      "app": [],
+      "catalog": 1,
+      "light": "never"
+    },
+    {
+      "id": "f-vc",
+      "text": "Build your own surface: pages, frames, solo frames, collapse, enable.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-vc-widgets",
+      "text": "Widgets",
+      "engine": [],
+      "app": [],
+      "catalog": 10,
+      "light": "never"
+    },
+    {
+      "id": "f-vc-edit",
+      "text": "Comfortable editing: outline, grid layout, arrange, snap, multi-select, smooth trackpad.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-autosurface",
+      "text": "Surface generated from the rig. The page planner.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-kiosk",
+      "text": "Show mode that locks the surface.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-flow",
+      "text": "Flow Console.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-midi",
+      "text": "MIDI in with learn, auto-connect.",
+      "engine": [],
+      "app": [],
+      "catalog": 16,
+      "light": "never"
+    },
+    {
+      "id": "f-feedback",
+      "text": "Pads mirror the screen: color, flash, pulse, beat LED.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-ctrl-pages",
+      "text": "Controller pages: a controller switches between pages, each with its own mapping and its own pad colours (owner, 2026-11-19).",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-profiles",
+      "text": "Controller profiles. QLC+ ships 41, including Launchpad, Launchpad MK2, Mini MK3, Pro, APC20, APC40, APC mini and mk2.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-osc",
+      "text": "OSC in and out with feedback, published over OSCQuery.",
+      "engine": [],
+      "app": [],
+      "catalog": 2,
+      "light": "never"
+    },
+    {
+      "id": "f-web",
+      "text": "Tablet and phone remote.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-hid",
+      "text": "Keyboard, HID, gamepads.",
+      "engine": [],
+      "app": [],
+      "catalog": 1,
+      "light": "never"
+    },
+    {
+      "id": "f-audioin",
+      "text": "Audio in: BPM, beat phase, band levels. Audio profiles from the fork. Levels over OSC from Synesthesia or Magic.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-analysis",
+      "text": "Song analysis: beat grid, the five section labels, drops, energy, confidence. Must not exhaust memory (the EDMFormer run crashed the Mac).",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-vdj",
+      "text": "VirtualDJ link: OS2L with Bonjour, VDJ Bridge telemetry, OSC. Looks follow the play position literally.",
+      "engine": [],
+      "app": [],
+      "catalog": 5,
+      "light": "never"
+    },
+    {
+      "id": "f-timeline",
+      "text": "Show timeline with waveform, tracks, audio.",
+      "engine": [],
+      "app": [],
+      "catalog": 4,
+      "light": "never"
+    },
+    {
+      "id": "f-record",
+      "text": "Record what you busk into command tracks.",
+      "engine": [],
+      "app": [],
+      "catalog": 14,
+      "light": "never"
+    },
+    {
+      "id": "f-timecode",
+      "text": "Follow MIDI timecode, LTC, Art-Net timecode, DJ deck position.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-songdir",
+      "text": "Song Director: one block per analysed section.",
+      "engine": [],
+      "app": [],
+      "catalog": 1,
+      "light": "never"
+    },
+    {
+      "id": "f-djset",
+      "text": "DJ set shows: a recorded set with one nested show per song.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-djperform",
+      "text": "DJ Perform: one show per song, decks mixed by weight.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-autopilot",
+      "text": "Autopilot that yields when you grab a control.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-neverdark",
+      "text": "Beat-synced fallback when nothing is programmed.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-link",
+      "text": "Ableton Link.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-av",
+      "text": "Audio and video playback.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-2d",
+      "text": "2D rig view with live output.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-blind",
+      "text": "Preview-only mode.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-monitor",
+      "text": "DMX monitor and channel tester (Simple Desk).",
+      "engine": [],
+      "app": [],
+      "catalog": 2,
+      "light": "never"
+    },
+    {
+      "id": "f-trace",
+      "text": "Trace: one log file for each session says each press, each Blackout and what each output did.",
+      "engine": [],
+      "app": [
+        "the trace writes a pad press, Blackout and an output that goes away, in this order"
+      ],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-3d",
+      "text": "3D preview with beams.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-demo",
+      "text": "Opens on an example setup of the owner's rig: real fixtures, a real show file in the Bossylights format, real looks, nothing playing. Nothing is a demo or a mock.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-golive",
+      "text": "Connect your lights, then LIVE. Lights follow the app at once. The LIVE switch starts the night: DJ link, recording, autopilot, lock. There is no preview mode.",
+      "engine": [],
+      "app": [],
+      "catalog": 9,
+      "light": "never"
+    },
+    {
+      "id": "f-panic",
+      "text": "Blackout, panic and \"surprise me\".",
+      "engine": [
+        "blackout_moves_only_the_channels_its_rules_name",
+        "two_hands_hold_blackout_until_both_let_go"
+      ],
+      "app": [
+        "a tapped Blackout stays dark after the window closes until a long release, including after a cancelled press",
+        "one Enter press or a held Enter toggles focused Blackout exactly once",
+        "Blackout releases each held input once when the window reports blur",
+        "Blackout releases each held input once when the window reports hidden",
+        "Space, the pointer and another desk each keep Blackout dark until their own release",
+        "a cancelled touch on Blackout or a pad is no press: nothing latches"
+      ],
+      "catalog": 4,
+      "light": "never"
+    },
+    {
+      "id": "t-laser-id",
+      "text": "Identify the laser and its inputs.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-laser-dmx",
+      "text": "Laser as a DMX fixture.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-laser-dac",
+      "text": "DAC output: Helios, Ether Dream, IDN, LaserCube.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-laser-gen",
+      "text": "Shapes and ILD frames as looks, one zone with keystone per projector.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-mcp",
+      "text": "MCP server. The fork registers 105 tools and 3 prompts: query and patch, functions, shows, I/O, channels, stage, live control, Virtual Console, workspace, palettes, input profiles, timing diagnostics.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-cli",
+      "text": "Checks and repairs as tested commands.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    },
+    {
+      "id": "f-script",
+      "text": "Scripting and plugins.",
+      "engine": [],
+      "app": [],
+      "catalog": 0,
+      "light": "never"
+    }
+  ],
+  "rules": [
+    {
+      "rule": "Code: `docs/coding.md`, read before writing or reviewing code. Allowed edges: `scripts/layers.mjs`; a new crate or ui file goes there first.",
+      "checks": [
+        "Cargo.toml",
+        "crates/rig/src/lib.rs",
+        "ui/.oxlintrc.json",
+        "scripts/check-layers.mjs"
+      ],
+      "seenRed": "a struct with 4 `bool` (the lints of the workspace); an `unwrap()` in `rig` (the lints at the top of its `lib.rs`); a `fetch(` in a view; a crate and a ui file that are not on the list",
+      "open": "that the doc was read. \"Tests are tables\" has no lint. A new file in a listed ui folder (`kit/`, `controls/`, `catalog/`) needs no line"
+    },
+    {
+      "rule": "One engine, one API, no UI in the engine. The engine is its own process and outlives the window.",
+      "checks": [
+        "crates/engine-server/tests/process.rs",
+        "scripts/check-layers.mjs"
+      ],
+      "seenRed": "an engine that takes no port lock; `engine-server` with a dependency on `shell`",
+      "open": "\"one API\". A UI crate from outside the workspace (`tauri`) in `engine-server`. \"The engine outlives the window\": `e2e/shell.spec.ts` was read, not seen red"
+    },
+    {
+      "rule": "The output thread never blocks, locks or allocates, and runs real-time. A press is in the very next frame. Each output has its own rate (`docs/design/theory.md`).",
+      "checks": [
+        "crates/engine/clippy.toml",
+        "crates/engine/tests/no_alloc.rs",
+        "crates/engine/tests/channel_core.rs",
+        "crates/engine-core/tests/unit/engine.rs"
+      ],
+      "seenRed": "a `std::sync::Mutex` and a `Vec::with_capacity` in the tick loop; a frame made before the commands of its wake; each output served when one is due",
+      "open": "\"runs real-time\": `crates/rt-thread/tests/spawn.rs` stays green when no thread asks for real-time. A `sleep` or a lock of another crate in the tick loop. A press: the two plants changed the order inside a wake and left the last command of a wake in the queue; the tests hold raw levels and Blackout only"
+    },
+    {
+      "rule": "Apache-2.0 only: no GPL or AGPL code or dependencies. Ideas from BlinderKitten, Chataigne and Mizer are fine, their code is not.",
+      "checks": [
+        "scripts/check-licences.mjs"
+      ],
+      "seenRed": "a GPL licence on a crate and on an npm package",
+      "open": "copied source code, also of BlinderKitten, Chataigne and Mizer. A GPL crate from crates.io was not planted"
+    },
+    {
+      "rule": "Words: looks, pads in the default view. Desk words: Playback, Patch, Show file, Looks, Tempo. A song has one show. QLC+ head = cell (`GLOSSARY.md`).",
+      "checks": [],
+      "seenRed": "",
+      "open": "all of it"
+    },
+    {
+      "rule": "Who wins between two values for one channel is decided only in the Mixer table (`docs/design/who-wins.md`).",
+      "checks": [],
+      "seenRed": "",
+      "open": "that the Mixer table is the only place that decides"
+    },
+    {
+      "rule": "The engine is a channel manager: channels, their metadata and types, compound types in the API (X/Y, RGB, CMYK, RGBW). Never a \"light\". 1 byte per channel; coarse and fine move as one 16-bit value. Fixtures are data, no shape assumed (#239).",
+      "checks": [
+        "crates/rig/tests/library.rs",
+        "crates/engine-core/src/mix.rs",
+        "crates/rig/tests/channels.rs"
+      ],
+      "seenRed": "a rig that joins no coarse and fine pair; a fine byte that is never written; RGB taken in file order; each cell taken as cell 0",
+      "open": "never a \"light\": `engine_core::Light` exists, and no check reads the name. Compound types in the API"
+    },
+    {
+      "rule": "Outputs are adapters over one channel space: DMX USB, Art-Net, sACN as 512-slot universes, DDP as one stream.",
+      "checks": [
+        "scripts/check-names.mjs"
+      ],
+      "seenRed": "a function `ddp_frame` in the engine",
+      "open": "`artnet` and `sacn` in a name pass: the list comes from `OutputKind`. \"One channel space\""
+    },
+    {
+      "rule": "Every control comes from fixture metadata (colour picker, X/Y pad, named ranges as buttons, faders); never a raw number only.",
+      "checks": [
+        "crates/rig/tests/range_controls.rs",
+        "crates/engine-server/src/controls/tests.rs"
+      ],
+      "seenRed": "a rig that makes no button for a named range; a `Controls` reply that leaves out each slot",
+      "open": "a control in the window that is only a raw number"
+    },
+    {
+      "rule": "Nothing mocked, demo or half-working is reachable in the app.",
+      "checks": [
+        "scripts/check-release-shell.mjs"
+      ],
+      "seenRed": "the debug hook `BOSSYLIGHTS_HIDDEN_WINDOW` open in the release shell",
+      "open": "a new hook, mock data or a demo control: the check knows 9 names"
+    },
+    {
+      "rule": "Identify only, no Test output. Haze, strobe, sound and macro channels move only when a look or a hand sets them.",
+      "checks": [
+        "ui/src/controls.test.mjs",
+        "crates/fixture-library/tests/channels.rs",
+        "crates/rig/tests/library.rs"
+      ],
+      "seenRed": "a command `TestOutput`; a strobe channel that is not guarded; a strobe channel that follows Master and Blackout",
+      "open": "a test command with another name. The value that the tick sends to such a channel (#522)"
+    },
+    {
+      "rule": "No invalid project state: refuse the command, and a later command that would break it. Never allow and flag.",
+      "checks": [
+        "crates/engine-server/tests/admit.rs",
+        "crates/show-file/tests/file.rs"
+      ],
+      "seenRed": "a look that keeps a group which does not compile; a show file read that leaves out a refused group",
+      "open": "the play guard of a patch change. \"Never allow and flag\""
+    },
+    {
+      "rule": "Machine load is normal: never hold, delay or stop work because of it.",
+      "checks": [
+        "scripts/check-timing.mjs"
+      ],
+      "seenRed": "a test that asserts a time under 500 ms",
+      "open": "a time limit in a constant that a later statement compares with `elapsed()`. Product code that holds work under load"
+    },
+    {
+      "rule": "A map item (issue labelled `map`) becomes buildable as a spec, then `ready-for-agent` tickets naming it as parent.",
+      "checks": [],
+      "seenRed": "",
+      "open": "all of it"
+    }
+  ]
+}
