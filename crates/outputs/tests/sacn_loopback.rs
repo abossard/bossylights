@@ -147,11 +147,12 @@ fn each_universe_runs_its_sequence_0_to_255_and_round() {
 #[test]
 fn one_device_sending_another_route_carries_each_universes_sequence_on() {
     let (receiver, mut device) = unicast(1);
-    // (channels of the route, what arrives: universe, sequence)
+    // (channels of the route, what arrives: universe, sequence, options). A universe that
+    // the shorter route leaves closes, and comes back with data in the longer route.
     let cases = [
-        (1_536, vec![(1, 0), (2, 0), (3, 0)]),
-        (512, vec![(1, 1)]),
-        (1_536, vec![(1, 2), (2, 1), (3, 1)]),
+        (1_536, vec![(1, 0, 0), (2, 0, 0), (3, 0, 0)]),
+        (512, vec![(1, 1, 0), (2, 1, 0x40), (3, 1, 0x40)]),
+        (1_536, vec![(1, 2, 0), (2, 2, 0), (3, 2, 0)]),
     ];
     for (channels, expected) in cases {
         assert_eq!(device.take(&counting(channels)), Outcome::Accepted);
@@ -159,11 +160,38 @@ fn one_device_sending_another_route_carries_each_universes_sequence_on() {
             .iter()
             .map(|_| {
                 let data = next(&receiver);
-                (data.universe, data.sequence)
+                (data.universe, data.sequence, data.options)
             })
             .collect();
         assert_eq!(found, expected, "{channels}");
     }
+    nothing_more(&receiver);
+}
+
+#[test]
+fn a_shorter_route_terminates_the_universes_it_leaves() {
+    let (receiver, mut device) = unicast(1);
+    // (channels of the frame, packets: universe, sequence, options, slots): E1.31-2025
+    // 6.2.6, three terminated packets for each universe that stops, then nothing for it.
+    let cases = [
+        (1_536, vec![(1, 0, 0, 512), (2, 0, 0, 512), (3, 0, 0, 512)]),
+        (512, vec![(1, 1, 0, 512), (2, 1, 0x40, 0), (3, 1, 0x40, 0)]),
+        (512, vec![(1, 2, 0, 512), (2, 2, 0x40, 0), (3, 2, 0x40, 0)]),
+        (512, vec![(1, 3, 0, 512), (2, 3, 0x40, 0), (3, 3, 0x40, 0)]),
+        (512, vec![(1, 4, 0, 512)]),
+    ];
+    for (frame, (channels, expected)) in cases.into_iter().enumerate() {
+        assert_eq!(device.take(&counting(channels)), Outcome::Accepted);
+        let found: Vec<_> = expected
+            .iter()
+            .map(|_| {
+                let data = next(&receiver);
+                (data.universe, data.sequence, data.options, data.slots.len())
+            })
+            .collect();
+        assert_eq!(found, expected, "frame {frame}");
+    }
+    nothing_more(&receiver);
 }
 
 #[test]
@@ -187,7 +215,7 @@ fn terminate_sends_three_rounds_of_stream_terminated_then_nothing() {
             "{universe} {sequence}"
         );
     }
-    // Ended: a frame and another terminate send nothing.
+    // After the last round: a frame and another terminate send nothing.
     assert_eq!(device.take(&frame), Outcome::Accepted);
     device.terminate();
     nothing_more(&receiver);
@@ -199,15 +227,18 @@ fn terminate_closes_the_universes_of_the_last_frame() {
     for channels in [1_536, 512] {
         assert_eq!(device.take(&counting(channels)), Outcome::Accepted);
     }
-    for _ in 0..4 {
+    // 3 data packets, then universe 1 data and universes 2 and 3 in their first round
+    for _ in 0..6 {
         next(&receiver);
     }
     device.terminate();
-    for sequence in [2, 3, 4] {
+    // (universe, sequence) of each terminated packet: 2 and 3 end their rounds first
+    let expected = [(1, 2), (2, 2), (3, 2), (1, 3), (2, 3), (3, 3), (1, 4)];
+    for (universe, sequence) in expected {
         let data = next(&receiver);
         assert_eq!(
             (data.universe, data.sequence, data.options),
-            (1, sequence, 0x40)
+            (universe, sequence, 0x40)
         );
     }
     nothing_more(&receiver);
