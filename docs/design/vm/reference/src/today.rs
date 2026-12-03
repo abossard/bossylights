@@ -196,6 +196,14 @@ pub fn text_ruled(
             "(match (at (cell sources grabs) {i}) (none u (tag source silent)) (some g (tag source sounds (rec (rank 2) (order (get g order)) (offers (call grab-offers (get g words)))))))\n"
         );
     }
+    // The plays that linger out of their slot (round 6, B03), after each other source.
+    for i in 0..plays {
+        sources += &format!(
+            "(match (at (cell sources late) {i}) (none u (tag source silent)) (some p (match (get p state) (waiting b (tag source silent)) (playing u {}) (kept m {}))))\n",
+            sounds("p", "(call elapsed (cell clock c) (get p start))"),
+            sounds("p", "m")
+        );
+    }
     format!(
         "(program {name}
   (const plays {plays}) (const grabs {grabs}) (const connections {connections})

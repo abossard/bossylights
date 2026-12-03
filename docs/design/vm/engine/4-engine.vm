@@ -39,6 +39,8 @@
 
 (block sources
   (cell slots slots (build i plays (tag slot none)))
+  ; The plays that linger, and whose slot has a play of another pad now (round 6, B03).
+  (cell late slots (build i plays (tag slot none)))
   (cell grabs (arr grabs grab) (build i grabs (tag grab none)))
   (cell order order (+ 1 plays))
   (cell launches launches (rec (next 1) (end (+ 1 plays))))
@@ -71,6 +73,7 @@
     (let r (call launch (cell slots) k (cell launches) (cell outputs attached) wake false))
     (set launches (get r launches))
     (set slots (call sweep (call finish (get r slots) k (= stay 1) wake) wake))
+    (set late (call sweep (cell late) wake))
     (set lingers (call tally-add (cell lingers) (call plays-began was (cell slots))))
     (set grabs (build i grabs
       (match (at (cell grabs) i)
@@ -78,8 +81,9 @@
         (some g (if (and (get g gone) (call duty-done (get g duty) wake)) (tag grab none) (at (cell grabs) i)))))))
   (on output e
     (set (excused (at (call event-output e)))
-      (call tally-add (at (cell excused) (call event-output e)) (+ (call plays-lost (cell slots) e wake) (call grabs-lost (cell grabs) e wake))))
+      (call tally-add (at (cell excused) (call event-output e)) (+ (+ (call plays-lost (cell slots) e wake) (call plays-lost (cell late) e wake)) (call grabs-lost (cell grabs) e wake))))
     (set slots (call plays-event (cell slots) (cell outputs attached) e))
+    (set late (call plays-event (cell late) (cell outputs attached) e))
     (set grabs (build i grabs
       (match (at (cell grabs) i)
         (none u (tag grab none))
@@ -89,6 +93,14 @@
     (let beat (match (call next-at k (get x when) (cell clock bar))
                 (none u (tag opt-beat none))
                 (some b (if (call reached k b) (tag opt-beat none) (tag opt-beat some b)))))
+    ; A play of another pad that lingers in this slot keeps its tap: it goes to `late`.
+    (match (at (cell slots) (get x slot))
+      (none u)
+      (some p (if (and (get p gone) (not (= (get p number) (get x number))))
+                ((if (call late-full (cell late))
+                   ((set excused (call drop-count (cell excused) (get p duty) wake)))
+                   ((set late (call park (cell late) p)))))
+                ())))
     (set (slots (at (get x slot))) (tag slot some (rec
       (generation (get x generation)) (number (get x number)) (rank (get x rank))
       (state (match beat (none u (tag play-state playing)) (some b (tag play-state waiting b))))

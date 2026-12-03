@@ -1027,13 +1027,14 @@ enum Change {
 }
 
 /// The start value of each cell whose type has a size of the program.
-const STARTS: [(&str, &str, &str); 10] = [
+const STARTS: [(&str, &str, &str); 11] = [
     (
         "outputs",
         "attached",
         "(build i outputs (tag opt-stay none))",
     ),
     ("sources", "slots", "(build i plays (tag slot none))"),
+    ("sources", "late", "(build i plays (tag slot none))"),
     ("sources", "grabs", "(build i grabs (tag grab none))"),
     ("sources", "excused", "(build i outputs 0)"),
     ("raw", "excused", "(build i outputs 0)"),

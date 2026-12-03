@@ -1015,10 +1015,11 @@ stateDiagram-v2
 | A frame with the press that fails | It excuses an obligation that is `Carried` and not met at the time of that frame, and the count has it. A frame that fails after the obligation is met changes nothing | B07 |
 | A group of grab changes | Each change of the group counts its own linger, as the same changes do as items | B11 |
 | An obligation that is `Excused` | Its place in the duty is none after its event, and the event counts it. No rule reads it after that. So a removed output keeps no part of a duty, and a swap to fewer outputs has room for a hold that is live. A `Carried` obligation of an attached output stays: a later frame that fails can excuse it | B18 |
+| A `start` into a slot with a play that lingers | A slot is storage, and a tap is of a pad. When the play that lingers has another `number`, it goes to the list `late` of the block `sources`, which has `plays` places. It keeps its rank, its order, its look and its duty, and the Mixer reads it as a source after the slots and the grabs. No command names it. It goes in the first instant in which its duty is done. A `start` of the same `number` ends the linger at once, as K7 says. When the list is full, the play goes, and each open obligation is counted for its output in `excused` | B03 |
 | The reports of the outputs | They come in the report queue, which has 64 places in a wake and takes no place of a command. A report that the cutoff does not take stays in its queue for the next wake: no report is refused for room. The tests of part K before round 6 send the reports in a command queue; the port and the program are the same | B09 |
 | The times of example 6 | An adapter gives `silent` after 11 periods of its output. The example does not count periods: its `silent` item is an input | B21 |
 
-The page of the round has the 9 breaks that are open: [rounds/phase-1-round-6.md](rounds/phase-1-round-6.md).
+The page of the round has the 8 breaks that are open: [rounds/phase-1-round-6.md](rounds/phase-1-round-6.md).
 
 ## Not in parts 2A to 2D
 
