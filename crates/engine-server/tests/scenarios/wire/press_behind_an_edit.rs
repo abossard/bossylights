@@ -28,7 +28,7 @@ fn press(value: u8) -> Value {
     }}}})
 }
 
-// proves: f-engine
+// proves: f-engine, f-reroute
 #[tokio::test(flavor = "multi_thread")]
 async fn press_41_behind_a_held_output_open_reaches_the_output_while_the_open_waits() {
     let (opening, opened) = tokio::sync::oneshot::channel();

@@ -513,7 +513,7 @@ const SLOTS: u16 = 4096;
 /// order of their requests.
 #[expect(
     clippy::large_enum_variant,
-    reason = "a search or a fixture keeps its texts in place: at most `SLOTS` and one slots a connection"
+    reason = "a search or a fixture keeps its texts in place: at most `SLOTS` and three slots a connection"
 )]
 enum Slot {
     /// A reply that goes out `times` times: equal ready replies in a row share a slot.
@@ -2498,6 +2498,81 @@ mod tests {
             tokio::task::yield_now().await;
         }
         assert_eq!(holders(&mut engine), 0, "let go");
+    }
+
+    /// The slots of a connection, each with its count: `"working"`, `"later"`, or a reply.
+    fn shape(waiting: &Waiting) -> Vec<String> {
+        waiting
+            .slots
+            .iter()
+            .map(|slot| match slot {
+                Slot::Ready { reply, times } => {
+                    format!("{} x{times}", reply.as_deref().unwrap_or("none"))
+                }
+                Slot::Working => "working".to_owned(),
+                Slot::Later(_) => "later".to_owned(),
+            })
+            .collect()
+    }
+
+    /// The socket table in docs/engine.md (#530): equal ready replies in a row share a slot.
+    /// An edit or a read between them keeps them apart; the reply of an edit fills the
+    /// oldest edit.
+    #[test]
+    fn a_connection_joins_only_equal_ready_replies_in_a_row() {
+        let ready = |reply: &str| Slot::ready(Some(reply.to_owned()));
+        let query = || Slot::Later(Later::Query);
+        // (the slots pushed in order, an edit's reply then, the slots, the edits on the worker)
+        let cases = [
+            (vec![ready("a"), ready("a")], None, vec!["a x2"], 0),
+            (
+                vec![ready("a"), ready("b"), ready("a")],
+                None,
+                vec!["a x1", "b x1", "a x1"],
+                0,
+            ),
+            (
+                vec![ready("a"), Slot::Working, ready("a")],
+                None,
+                vec!["a x1", "working", "a x1"],
+                1,
+            ),
+            (
+                vec![ready("a"), query(), ready("a")],
+                None,
+                vec!["a x1", "later", "a x1"],
+                0,
+            ),
+            (
+                vec![Slot::Working, Slot::Working],
+                None,
+                vec!["working", "working"],
+                2,
+            ),
+            (
+                vec![Slot::ready(None), Slot::ready(None)],
+                None,
+                vec!["none x2"],
+                0,
+            ),
+            (
+                vec![Slot::Working, ready("a"), Slot::Working],
+                Some("b"),
+                vec!["b x1", "a x1", "working"],
+                1,
+            ),
+        ];
+        for (pushed, answered, slots, edits) in cases {
+            let mut waiting = Waiting::new();
+            for slot in pushed {
+                waiting.push(slot);
+            }
+            if let Some(reply) = answered {
+                waiting.answered(Some(reply.to_owned()));
+            }
+            assert_eq!(shape(&waiting), slots, "{slots:?}");
+            assert_eq!(waiting.edits, edits, "{slots:?}");
+        }
     }
 
     /// The socket table in docs/engine.md: a press is answered where it is read, an edit

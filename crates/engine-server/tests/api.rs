@@ -945,7 +945,7 @@ async fn a_device_that_opens_slowly_stalls_no_other_client_and_the_project_shows
     let (release, released) = std::sync::mpsc::channel::<()>();
     let slow_open: engine::Open = Box::new(move |kind| {
         opening.send(()).unwrap();
-        // Never longer than 5 s: a server that waits for it still ends the test.
+        // Until the test releases it, or ends: then `released` is closed.
         let _ = released.recv();
         outputs::open(kind)
     });
@@ -1202,7 +1202,7 @@ async fn held_open() -> (
     let (release, released) = std::sync::mpsc::channel::<()>();
     let slow_open: engine::Open = Box::new(move |kind| {
         opening.send(()).unwrap();
-        let _ = released.recv_timeout(Duration::from_secs(5));
+        let _ = released.recv();
         outputs::open(kind)
     });
     let (engine, sender) = Engine::start_with(Universes::ONE, slow_open).unwrap();
