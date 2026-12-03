@@ -1,34 +1,40 @@
-18:40:16.474 frame=- note this trace is a client of the engine. It sees changes of state, not the commands or refusals of other clients, not each frame (about 11 ms merge). No Mixer bytes: they come with #510
-18:40:16.539 frame=225 start engine=127.0.0.1:46447 api=17 utc=+00:00
-18:40:16.539 frame=225 blackout off
-18:40:16.539 frame=225 latch off holders=0
-18:40:16.539 frame=225 master 255
-18:40:16.539 frame=225 patch 1 added name="Pixel" at=u2/1
-18:40:16.539 frame=225 patch 2 added name="Hazer" at=u2/5
-18:40:16.539 frame=225 show None
-18:40:16.539 frame=225 output 14 added kind=Ddp(address=127.0.0.1:56976,color=Rgb) universes=2+1
-18:40:16.539 frame=225 output 14 status=Running rate=30 accepted=9 dropped=0 failed=0
-18:40:16.539 frame=225 held u2 1=200 4=91
-18:40:16.579 frame=226 blackout on
-18:40:16.579 frame=226 latch off holders=1
-18:40:16.632 frame=229 held u2 4=92
-18:40:16.733 frame=232 blackout off
-18:40:16.733 frame=232 latch off holders=0
-18:40:16.802 frame=234 output 13 added kind=Ddp(address=127.0.0.1:48001,color=Rgb) universes=4+1
-18:40:16.802 frame=234 output 13 status=NotFound rate=30 accepted=0 dropped=0 failed=0
-18:40:16.837 frame=235 patch 3 added name="Trace pixel" at=u4/1
-18:40:16.837 frame=235 look 13 saved name="Trace red"
-18:40:16.837 frame=235 output 13 status=Connecting rate=30 accepted=1 dropped=0 failed=0
-18:40:16.837 frame=235 held u2 4=93
-18:40:16.870 frame=236 output 13 status=Running rate=30 accepted=2 dropped=0 failed=0
-18:40:16.939 frame=238 play 0.1 started look=13 rank=Manual state=Playing
-18:40:16.972 frame=239 held u2 4=94
-18:40:17.041 frame=241 blackout on
-18:40:17.041 frame=241 latch off holders=1
-18:40:17.131 frame=244 blackout off
-18:40:17.131 frame=244 latch off holders=0
-18:40:17.234 frame=247 output 13 gone
-18:40:17.336 frame=250 blackout on
-18:40:17.336 frame=250 latch off holders=1
-18:40:17.343 frame=250 output 14 total accepted=34 dropped=0 failed=0 off_beat=0
-18:40:17.343 frame=250 end stopped
+19:21:12.431 frame=- note this trace is a client of the engine. It sees changes of state, not the commands or refusals of other clients, not each frame (about 11 ms merge). No Mixer bytes: they come with #510
+19:21:12.471 frame=268 start engine=127.0.0.1:36103 api=17 utc=+00:00
+19:21:12.471 frame=268 blackout off
+19:21:12.471 frame=268 latch off holders=0
+19:21:12.471 frame=268 master 255
+19:21:12.471 frame=268 patch 1 added name="Pixel" at=u2/1
+19:21:12.471 frame=268 patch 2 added name="Hazer" at=u2/5
+19:21:12.471 frame=268 show None
+19:21:12.471 frame=268 output 14 added kind=Ddp(address=127.0.0.1:51277,color=Rgb) universes=2+1
+19:21:12.471 frame=268 output 14 status=Running rate=30 accepted=20 dropped=0 failed=0
+19:21:12.471 frame=268 held u2 1=200 4=93
+19:21:12.526 frame=270 output 13 added kind=Ddp(address=127.0.0.1:37957,color=Rgb) universes=4+1
+19:21:12.526 frame=270 output 13 status=NotFound rate=30 accepted=0 dropped=0 failed=0
+19:21:12.526 frame=270 held u2 1=0 4=0
+19:21:12.562 frame=271 patch 3 added name="Trace pixel" at=u4/1
+19:21:12.562 frame=271 patch 1 removed name="Pixel"
+19:21:12.562 frame=271 patch 2 removed name="Hazer"
+19:21:12.562 frame=271 look 13 saved name="Trace red"
+19:21:12.562 frame=271 output 13 status=Connecting rate=30 accepted=1 dropped=0 failed=0
+19:21:12.562 frame=271 output 14 gone
+19:21:12.595 frame=272 patch 1 added name="Pixel" at=u2/1
+19:21:12.595 frame=272 patch 2 added name="Hazer" at=u2/5
+19:21:12.595 frame=272 output 13 status=Running rate=30 accepted=2 dropped=0 failed=0
+19:21:12.595 frame=272 output 14 added kind=Ddp(address=127.0.0.1:34367,color=Rgb) universes=2+1
+19:21:12.595 frame=272 output 14 status=NotFound rate=30 accepted=0 dropped=0 failed=0
+19:21:12.595 frame=272 held u2 1=200 4=91
+19:21:12.618 frame=273 output 14 status=Connecting rate=30 accepted=1 dropped=0 failed=0
+19:21:12.651 frame=274 play 0.1 started look=13 rank=Manual state=Playing
+19:21:12.651 frame=274 output 14 status=Running rate=30 accepted=2 dropped=0 failed=0
+19:21:12.754 frame=277 blackout on
+19:21:12.754 frame=277 latch off holders=1
+19:21:12.788 frame=278 latch off holders=2
+19:21:12.788 frame=278 held u2 4=92
+19:21:12.856 frame=280 latch off holders=1
+19:21:12.925 frame=282 blackout off
+19:21:12.925 frame=282 latch off holders=0
+19:21:12.958 frame=283 output 13 gone
+19:21:13.026 frame=285 held u2 4=93
+19:21:13.051 frame=285 output 14 total accepted=13 dropped=0 failed=0 off_beat=0
+19:21:13.051 frame=285 end stopped
