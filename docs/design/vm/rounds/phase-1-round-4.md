@@ -46,7 +46,7 @@ To run the tests of this page: `cd docs/design/vm/reference && CARGO_TARGET_DIR=
 
 ### Accepted and open
 
-Each row has the planned change. A row with options needs a choice of the lead; the recommended option is first.
+Each row has the planned change. The lead decided the two rows with options on 3 Dec, in the pane of the author: B06 = A and B09 = A. The order of the lead: build each of the 18 changes, and part 2B.
 
 | # | Break | Planned change | Part |
 |---|---|---|---|
