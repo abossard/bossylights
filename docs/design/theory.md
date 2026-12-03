@@ -267,7 +267,7 @@ flowchart LR
 | Never on the tick or output threads | Where it happens instead |
 |---|---|
 | allocate, free | at engine start, or in the front before the command is sent; the free thread frees |
-| lock, wait, open a device | off the tick; a press never waits for an edit or an open |
+| lock, wait, open a device | off the tick; a press waits for no prepare and no open |
 | compile, look up a light | the front and the Rig |
 
 The engine is its own process. A frozen or closed window cannot stop the lights.

@@ -174,9 +174,9 @@ pub async fn connect(address: SocketAddr) -> Socket {
 }
 
 pub async fn send(socket: &mut Socket, request: &Value) {
-    socket
-        .send(Message::text(request.to_string()))
+    tokio::time::timeout(HANG_GUARD, socket.send(Message::text(request.to_string())))
         .await
+        .expect("hang: the engine read nothing")
         .unwrap();
 }
 
