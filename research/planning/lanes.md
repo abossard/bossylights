@@ -2,6 +2,109 @@
 
 Planner, 2026-12-01. The map was read on `main` at `9b3257d`. The check below was read on `main` at `0b2cac4` (#413 landed), and updated at `ad1f14a` (#369 landed), `5a6eb5d` (#420 landed), `1ea5fb8` (#399 landed), `ebe4657` (#394 landed), `c9a6820` (#396 slice 1 landed), `2cda4cb` (#415 slice a landed), `4e0ebd6` (#423 landed), `8dcb841` (#416 landed), `89f8d2d` (#429 landed), `684943f` (#398 slices 1, 2, 5 and the shell half of 6 landed), `259bb74` (#439 landed), `d11d039` (#368 landed), `d147bc9` (#435 landed), `33e7afb` (#393 slice 1 landed) `91ff58d` (#428 landed), `3016c30` (#415 slice c landed), `d343b48` (#430 landed), `f80b77b` (#431 landed), `0d445d7` (#377 landed), `9abf568` (#463 landed: the STE rule card, by the lead), `1d1f5e3` (#465 landed: shorter agent instructions), `cb69eb4` (#398 slice 3 landed), `dc5241b` (#396 slice 2 landed), `05bc6c2` (#395 slice 1 landed), `6b5666e` (#468 landed), `022318e` (#473 landed), `fa63f9b` (#415 part 1 of slice b landed), `4e2f3b6` (#432 landed), `e1016c8` (#398 slice 4 landed: #398 is closed) `f60dfb2` (#456 landed) `5e240fb` (#396 slice 3 landed: #396 is closed), `fb45d4f` (#469 landed), `578b291` (#472 slice 1 landed) and `0edaef9` (#395 slice 2 landed).
 
+**20:41 UTC: #608 merged as `ddb02cda`. The land hold of the lead ended (mail 450).** Each open branch merges cleanly with it (`git merge-tree`): `wip/531`, `566`, `455`, `591`, `507`, `609`, `616`, `605`, `583`, `584`, `567`, `547`. Landing order: #531 part 1, #566, #455 part 1 (#628), then #625, #605, #609, #616 for the crew tools. The re-run of run 47182289804 on `70cc9db4` is green: GitHub gave a macOS runner. `wip/584` merged `main` (`e3b2a860`), so the old timeout of #624 is gone from #601. `wip/625` is at `21c94fe0` and still holds the merge commits of `wip/608`.
+
+**20:07 UTC: `main` shows red, and the cause is not in the code. #625 and #626 get a place.**
+
+| Fact | Evidence | Effect |
+|---|---|---|
+| GitHub gave no macOS runner to two runs on `main`: `a205d43d` (run 47178781671) and `70cc9db4` (run 47182289804) | the job `test (macos-latest)` has 0 steps and no runner name. GitHub cancelled it after 15 minutes: "The job was not acquired by Runner of type hosted even after multiple attempts", "capacity constraints, jobs targeting macOS arm64 runners". The status page shows no incident | no revert and no "CI red on main" fix: the code did not run. A re-run of the cancelled job makes the head green again |
+| The same job of #628 (#455 part 1) is in the queue since 20:03 UTC | run 47174312127 | each landing after the hold needs this job. When GitHub gives no runner, a pull request waits and does not merge |
+| A run of `wip/524` at 18:53 UTC got a macOS runner | run 47178823929, green | the runners come and go: a re-run can pass |
+
+| Ticket | Files | Place | Why there |
+|---|---|---|---|
+| #625 (harness 1.1b) | `scripts/verify.mjs` (the list `WORDS`, one pattern), `scripts/verify.test.mjs` (two rows) | crew tools, `dev-tools`: directly after #608, before the `verify` of #609 | #609 and #616 change `.agents/skills/*.md`. Without #625 each of their `verify` runs is the full suite. #616 does not change the line `WORDS`, so it merges cleanly |
+| #626 (`no_alloc` failed one time on macOS) | `crates/engine/tests/no_alloc.rs` only | area A, after #531 part 1 and #583. No label and no builder yet: the lead decides | the test file is the one of the real-time path. My reading of the test is on the issue: a play waits for a beat in 8 windows of 16 commands, and nothing in the test makes a beat fall into a window |
+
+New order of the crew tools: #608, #625, #605, #609, #616.
+
+The lead agreed at about 20:10 UTC (mail 440): it asked for a re-run of run 47182289804 and opens no ticket, `dev-tools` has the new order, and #626 is `ready-for-agent` in area A after #531 part 1 and #583.
+
+**19:16 UTC: #524 merged as `70cc9db4`** (pull request #594). Each open branch merges cleanly with it. Area A: #531 part 1 is next, then #583. Area B: #566 has its content review at `884bd0e9` (one docs sentence changed; the fact that a refused window can see 1006 is on #587) and waits for the end of the land hold; the plan of #591 is ok at `3d91f010` (mail 425): a new file `crates/engine-server/src/end.rs` holds the limit of the wait for axum, and #589 and #590 can put their limits there.
+
+**18:53 UTC: #572 merged as `a205d43d`** (pull request #603). Each open branch merges cleanly with it. Area C: the code of #507 slice 2 is next (plan ok at version 5), then #582. #592 can close. #601 (#584) stays red until `wip/584` merges `main`: its `mutants` run of 16:59 UTC has the timeout of #624. The plan of #616 is ok (mail 411): `land` trusts the `verify` of the tip when the files that `main` changed reach nothing that the record reached; order #608, #605, #609, #616.
+
+**18:35 UTC: #624 merged as `f8e13325`** (pull request #627): the timeout of the mutant `show.rs:159` is corrected for each branch that merges `main`. Each open branch merges cleanly with `f8e13325`. #455 part 1 is pull request #628. Approvals at the new heads: #608 at `7447c973`, #524 at `4748e5d3`, #572 at `be86608c`. **The lead holds each `land`** when #628, #603, #601 and #598 have merged, until #608 is on `main` (mail 405): #608 makes a change of a plan or a note reach no suite.
+
+**17:58 UTC: #507 part 1 merged as `3ee36bd4`** (pull request #595). #624 is pull request #627 at `9a05d797` (approval, mail 385; auto-merge on). Trial merges with `3ee36bd4`: all open branches are clean but `wip/572` (`e9b48186`, pull request #603, each check green): a conflict in `.cargo/mutants.toml`, its 2 pins beside the 2 pins of #507 part 1. `wip/566` is at `80917ff4` with `main` merged. The plan of #507 slice 2 is ok at version 5 (`e532ccea`, mail 391): `push` of the front splits into `needs` and `record`, and #582, #580 and #583 do not change `push`. #455 part 1 has its approval for the tree after a clean merge of `main` (mail 392).
+
+**17:35 UTC: #550 merged as `3b753995`** (pull request #606; its `mutants` check did not get the timeout of #624). Trial merges with `3b753995`: `wip/524`, `531`, `507`, `455`, `547`, `583`, `572`, `584`, `567`, `605`, `608`, `609`, `624` are clean. **`wip/566` (`becd0675`) has a conflict in `crates/engine-server/tests/common/mod.rs`** (the helpers that #550 added): it merges `main` before its code goes on. `wip/624` is at `9a05d797`: 3 lines in the test, `let release = release;` after `Engine::start_stepped`. #507 part 1 is at `0dfca0ac` (approval, mail 377: the merge of `main` and plan text only). The plan of #507 slice 2, version 4, has 2 gaps (mail 378): the chunk is a second place that queues an `Attach` with a device, and `push` records 5 things for it (`front.rs:2006-2110` at `e9b48186`: `lanes`, `generations`, `previous_outputs`, `retired` and `devices`, `sent`); no row fails when the lane of a shown output is not recorded. The plan of #609 is ok for slice 1 with 2 gaps as rows (mail 368).
+
+**17:10 UTC: the harness (#607, children #608 to #623) and #624.** The owner decided (lead, mail 358): `dev-tools` builds the harness now and starts with #608. The hang of the block below is **#624** (high): `dev-codex-2` does it before the code of #566. A commit that changes only `.cargo/mutants.toml` needs no new `verify`.
+
+| What | Tickets | Files | Meets |
+|---|---|---|---|
+| Phase 1: `verify`, `land`, `approve`, the audit | #608 to #613 | `scripts/verify*`, `scripts/land*`, a new `approve`, `scripts/agents/crew-audit`, `docs/agents/`, `.gitignore`, the cockpit | **#605** is in `scripts/land-run.test.mjs`, the test of `land` that #609 and #616 give more rows. #605 goes before #609, or in its branch |
+| Phase 2: hand-over, one `verify` at a time, mail | #614 to #617 | `scripts/agents/crew-handover`, `scripts/verify*`, `scripts/land.mjs`, a Stop hook | #615 changes the load beside a test of `verify`: the cause of #605 can go with it, so the plant of #605 runs after #615 or names why it is independent. #614 trims this file and `HANDOVER.md` |
+| Phase 3: cost | #618 to #623 | the briefs, agent files, the crew settings | #618: after #609 the planner approves only the real-time core; the approve script and the Opus checker approve each other ticket |
+
+Area B is now **#624, #566, #591, #589, #604, #588, #600, #551** (#550 is pull request #606). Area F (`dev-tools`) waits behind the harness: #547 (plan ok at `f1ca111c`, no code), #586, #548, #536, #580, #590, #599, and the two tests that are not reliable, #602 and #597. One case that #609 does not cover is on the issue (comment 7386076886): a push after `land` keeps the auto-merge.
+
+**17:08 UTC: one test of #530 part 2 holds the landing queue of `engine-server`.** The `mutants` check is red on #594 (#524) and #601 (#584) for the same mutant, and neither branch changes that file. The issue is #624 (mail 355 to the lead).
+
+```mermaid
+flowchart LR
+  M["mutant: show.rs:159<br/>delete ! in Kept::follow"] --> F["5 or 6 unit tests fail:<br/>the mutant is caught"]
+  M --> A["an assert fails in<br/>an_output_edit_that_waits_<br/>for_a_cutover_holds_no_turn"]
+  A --> D["unwind: the engine drops<br/>before the sender 'release'"]
+  D --> H["Drop for Engine joins a thread<br/>that waits in finish_route:<br/>no end, the engine slot is held"]
+  H --> T["cargo-mutants: TIMEOUT<br/>after 981 to 1,013 s,<br/>the check is red"]
+```
+
+| Fact | Evidence |
+|---|---|
+| The mutant was caught before #530 part 2 | `wip/524` at `162e604f` (base `a81a6c20`), run 47137041675: 5 tests fail, the binary ends in 29.65 s, `Failure(101)` |
+| The same mutant times out after #530 part 2 (`c3b86b69`) | `wip/524` at `e8cc21d2` and `28cf553f` (runs 47142782757, 47149415626), `wip/584` at `90e7d40c` (run 47150146589): `TIMEOUT ... delete ! in Kept::follow`, 981 to 1,013 s of test (5 times the baseline) |
+| One test holds the engine slot to the end | the log of the mutant in each artifact `mutants-engine-server`: `an_output_edit_that_waits_for_a_cutover_holds_no_turn` "has been running for over 60 seconds" in both runs, and each other test that still runs prints "waiting for the engine slot ... held by process" once a minute |
+| The test is new with `c3b86b69` | `git log -S`: `crates/engine-server/src/lib.rs:2884` on `main` |
+| Why it has no end (read, not run) | `lib.rs:2864-2878`: the device `Draining` waits in `finish_route` for `release.recv()`. The sender `release` is a local that is declared before `engine` (`lib.rs:2886-2890`), so on a panic it drops after `engine`. `Drop for Engine` joins its threads with no limit (`crates/engine/src/lib.rs:359-372`) |
+
+What it holds: each pull request whose mutants reach an assert of that test. #594 and #601 now; #603 (#572) and #606 (#550) run at 17:08 UTC. The second effect is on the machine of the crew: when that test fails for any reason (it has two limits of 10 s), its process holds the one engine slot until somebody kills it. That is a possible holder for #597 (not shown).
+
+The correction is in the test, not in a pin (the mutant is caught): `release` drops before `engine` on each path, for example a binding `let release = release;` after `Engine::start_stepped`. `Draining` is the only device of `mod tests` that blocks. The proof is one plant: an assert of that test that fails must end the test in seconds. Then #594, #601 and each later branch merge `main`.
+
+**Two pull requests have a commit after their approval, with auto-merge on** (compared, 17:08 UTC; mail 356 to `dev-codex-3`):
+
+| Pull request | Approved | Head now | Since the approval | Result |
+|---|---|---|---|---|
+| #603 (#572) | `fa224bd5` | `e9b48186` (tree `b7b9c2ba`) | 5 test lines in the case `StopWhileBothOpen`: B sends a press behind its route, the test waits for 93 on the old lane of output 2, then the `Stop`. Reason: the macOS CI of `fa224bd5` failed there, B got a close frame and no reply (`tests/common/mod.rs:191`, "EOF while parsing"), because the server had not read the route of B at the `Stop` | approval of `e9b48186`. B still makes no device call: its call waits at the lock of `Opener::device` (`front/opening.rs:34`) while the call of A is held |
+| #595 (#507 part 1) | `92678bf3` | `e60ce06b` (tree `81654639`) | 3 lines of `.cargo/mutants.toml`: a pin for the two `expecting` mutants that CI missed (`show-file/src/lib.rs:374`, `:513`) | approval of `e60ce06b`. The reason of the pin is true: each serde error of the crate goes through `broken` (`lib.rs:598-603`), which keeps the line and the column only |
+
+**17:01 UTC (twenty-seventh session): five tickets had no place.** `main` is at `cd271ab1`. The lead agreed with all five (mail 350): #605, #602, #597 and #604 are `ready-for-agent`, and the three tickets of the crew tools go to the slot of `dev-tools` (the owner chooses if that slot does the harness Phase 1 first). No branch in flight changes a file of these five, but `wip/584` changes `crates/engine-server/tests/process*`, where #597 was seen.
+
+| Ticket | What | Files | Place (proposal) | Why there |
+|---|---|---|---|---|
+| #605 | a test of the `land` script stops at its limit of 60 s inside a `verify` | `scripts/land-run.test.mjs:87` (`{ timeout: 60_000 }`), suite `test:checks` | area E, the crew tools: **first, before the next ticket of its builder** | it made the `verify` of #524 red at `28cf553f` (mail 342), so an approval that is valid on a green `verify` waits for one more run of 30 minutes or more. Each `verify` can fail the same way |
+| #602 | a test of the fake DMX USB Pro gets no pseudo terminal (one time, in the `verify` of `wip/550`) | `crates/outputs/tests/dmx_usb_pro.rs:120`, `crates/outputs/tests/common/mod.rs` (7 calls of `TTYPort::pair` in 6 files) | area F or E, after #605, before #547 | a test that fails by chance makes a `verify` red. It is before #534 and #551, which change `dmx_usb_pro.rs` and its tests |
+| #597 | two test engines waited 2 hours for the engine slot, each blocked in a write to stderr | `crates/engine-slot/src/lib.rs:77-87` (the line once a minute), `crates/engine-server/tests/process/` | area E, after #584 is merged | #584 reads the stderr of each test engine on a thread, so the same block cannot come there. Open: who held the slot for 2 hours. A slot that is held stops each test engine of the crew |
+| #604 | the arm `None` of the read in `serve_socket` has no test (follow-up F3 of the check of #550) | `crates/engine-server/src/lib.rs` (`serve_socket`), `tests/api.rs` | area B, `dev-codex-2`, after #589: **#550, #566, #591, #589, #604, #588, #600** | #566 and #589 each add a close that the engine starts (1013, the close after the drain). After #589 no later ticket adds a way to end a connection, so the test or the plan sentence is written one time |
+| #592 | row S13 at the socket cannot show the life read after the lock (follow-up F2 of the check of #572) | none, or `crates/engine-server/tests/routes/` | close it when #603 (#572) is merged | the front test `after_stop_the_opener_makes_no_device_call`, case `AtTheLock`, fails for that plant. The issue recommends the same |
+
+Measured for these places, 17:00 UTC, on the machine of the crew:
+
+| Ticket | Measured | What it says |
+|---|---|---|
+| #605 | `node --test scripts/land-run.test.mjs` alone on `main` at `cd271ab1`, load average 44: the row "the squash onto the moved main" needs 6.0 s, the row "the branch alone" 3.5 s (`user` 1.4 s, `sys` 1.2 s of 9.8 s). In the `verify` of #524 the same rows needed more than 60 s and 32.3 s, at load average 51 to 63 | the row is 10 times slower inside `verify` than alone at about the same load. The time comes from what runs beside it, not from the row. A larger limit does not make the test independent of load: the plan says what the limit is for, or removes it (the test ends when `land` ends) |
+| #602 | 38 pseudo terminals are open (`ls /dev/ttys*`), the limit `kern.tty.ptmx_max` is 511 | one sample: the normal crew load is far below the limit. The plan finds the errno that `TTYPort::pair` hides before it names the limit as the cause |
+| #597 | read, not run: `take` waits in `thread::sleep(LOOK)` and writes one line each 60 s. A stack that is in `write_all` in each sample is a pipe that is full, not a slot wait that is long | the two facts are separate: a full pipe (how, with about 80 bytes each minute?) and a holder of 2 hours. Since #584 the reader thread keeps each "waiting" line, and that line names the process id of the holder: the next time gives the holder |
+
+**15:54 UTC (twenty-sixth session): the end of the engine is three tickets, and one follow-up.** The lead decided (the owner's message at the start of the session, and mail 327): the half request is **#591** (bug, `area:foundation`, medium, `ready-for-agent`), area B, after #566 and before #589. **E2 is 2.5 s** (#590). #588 stays low. The follow-up "the devices end one after another" is **#599** (low, area F, `needs-triage`). The follow-up "the drain waits for an edit on its worker" is **#600** (low, area B, `needs-triage`; mail 335). **`engine-end-design.md` is version 2 and ok after its second Opus check (16:07 UTC, 12 findings, all in)**: the plans of #591, #589 and #590 start from it. New in #590: row F9, the tick fails after `serve` returned `Ok` (`main.rs:101-106`); the lead keeps it in #590.
+
+| Ticket | What | Files | Place | Why there |
+|---|---|---|---|---|
+| #591 | a client that sent part of an HTTP request holds the end of the engine for all time, at a `Stop` and after a failed tick. Measured in the engine: 5 of 5 runs each (`engine-end-check/end-times/report.md`) | `crates/engine-server/src/lib.rs` (`serve`, the wait at lines 169-173), `tests/api.rs`, `tests/tick_failure.rs`, `tests/process/`, `docs/engine.md` | area B, `dev-codex-2`: **#550, #566, #591, #589, #588** | one race at one place; it does not touch `deliver` (#589) or `failed_engine` (#590) |
+| #599 | the devices end one after another on one thread: a device that hangs in output 1 takes the end from each output behind it | `crates/engine/src/lib.rs:359-373` (`Drop for Engine`), `crates/engine/src/lane.rs:537-552` | area F, `dev-tools`, after #590 (the same counting device of #580; `lane.rs` is the real-time core file of #546 part 2, #580 and #535) | low and `needs-triage`: its first step is one run with a device that hangs in output 1 and a healthy device in output 2 |
+| #600 | at a `Stop`, the drain of a connection waits with no limit for an edit on its worker: a save that the file system holds, a blocking thread that is not free, a long prepare (read, not run; follow-up 6 of the floor) | `crates/engine-server/src/lib.rs` (the drain in `serve_socket`, line 681 at `a81a6c20`; the worker, lines 1202-1216) | area B, `dev-codex-2`, last: **#550, #566, #591, #589, #588, #600** | low and `needs-triage`. It changes the same drain as #589, so it goes after it. Its first step is one test: a `Stop` while the one blocking thread is held (`tests/tick_failure.rs:46-52` makes that state) |
+
+Three notes from this session:
+
+1. **The end of a DMX USB Pro is short.** One healthy port: 54 ms. A port that takes no byte: 288 ms, and 2 or 4 of them take the same time, not N times. A slow port: 1,353 ms (the longest run 1,416 ms). The 2.07 s of the 14:42 block was a bound by reading and did not occur.
+2. **A note for #588** (from the check of the plan of #566): a limit at the TCP accept cannot read the `Origin`. Idle TCP connections can then keep the window out, and the place that #566 keeps for a window does not help. The limit of #588 must leave room above the 64 places. #566 counts at the upgrade request of `/api`, so #588 can count at the accept.
+3. **One function for the close that is one try:** it is made in #550 (its first user), #566 calls it for close code 1013, #589 calls it for the close frame after the drain.
+
+**Plans and approvals of this session:** #566 plan ok at `28ec546a` with 7 points for the code (mail 308). Approvals: #530 part 2 at `1c6b3d53` (pull request #593, mail 310), #524 at `162e604f` (#594, mail 313), #546 part 2 at `f81f3f14` (#596, mail 322). #507 part 1 is pull request #595. Trial merges between the four are clean. `wip/572` conflicts with #596 in `crates/engine/src/front/opening.rs`: #572 merges `main` after #596.
+
 **14:20 UTC (twenty-fifth session): the lead decided the two open points of mail 272.** The order in area F is #547, #586, #548, #536: #548 has its source now, so it goes before #536 again (this replaces mail 263). The sACN tickets #546, #547 and #548 keep `severity:medium`: they stop sACN as an output kind (#211), and version 1 needs that kind. #536, #580, #586 and #590 stay `severity:low`. There is no docs pull request of its own. The rows of `docs/design/outputs-sacn.md` change with the ticket that changes the rule:
 
 | Line (at `5b643893`) | Row | Ticket | Change |
@@ -12,7 +115,7 @@ Planner, 2026-12-01. The map was read on `main` at `9b3257d`. The check below wa
 | 122 | Rate | #536 | data that does not change: 3 packets, then one packet each 800 to 1,000 ms (6.6.2) |
 | 128 | Reroute | #536 | one sentence: the 2.5 s are correct (6.7.1), but no clause says what a receiver shows in that time |
 
-**14:42 UTC: one floor for #589 and #590: `engine-end-design.md`** (version 1; its Opus check runs). Both tickets change how the engine process ends, in the same 30 lines of `crates/engine-server/src/lib.rs`: #589 changes `deliver` (a connection that takes no reply for 1 s after a `Stop` is closed), #590 changes `failed_engine` (after a failed tick the process waits for the end of the devices, at most 2 s). Different functions, so the second one only merges `main`. #589 stays in area B after #566; #590 stays in area F after #546 part 2 and #580. On `main` no code calls `Device::terminate` before #546 part 2 merges.
+**14:42 UTC: one floor for #589 and #590: `engine-end-design.md`** (**version 1 is NOT OK after its Opus check, 14:52 UTC:** the table at its top says what version 2 must change. New, measured: a TCP client that sent one byte of an HTTP request holds the end of the engine for all time, at a `Stop` and after a failed tick). Both tickets change how the engine process ends, in the same 30 lines of `crates/engine-server/src/lib.rs`: #589 changes `deliver` (a connection that takes no reply for 1 s after a `Stop` is closed), #590 changes `failed_engine` (after a failed tick the process waits for the end of the devices, at most 2 s). Different functions, so the second one only merges `main`. #589 stays in area B after #566; #590 stays in area F after #546 part 2 and #580. On `main` no code calls `Device::terminate` before #546 part 2 merges.
 
 **Merged, 3 Dec, 14:14 UTC:** #530 part 1 as `a81a6c20` (pull request #578; API version 17, `TooManyEdits` and `TooManyWaiting`; `.cargo/mutants.toml` leaves out one mutant of `Waiting::next`, named in the text of #578 and in comment 7381130204 on #530). It merged before its `verify` ended and before the approval of the planner (mail 282 came 1 minute later, with no finding): the builder read a planner mail about auto-merge as the approval. The lead examined it and did not revert (mail 288). Trial merges with `a81a6c20`: `wip/524`, `531`, `546`, `507`, `455`, `547`, `550`, `583`, `566` are clean. `wip/572` has one conflict of 3 lines in `crates/engine-server/tests/api.rs` (the closure `slow_open`; `dev-codex-3` knows). Next in the order: #524 (merge `main`, `verify`, approval), then #531 part 1; #530 part 2 (its second check runs), then the code of #550; #546 part 2, #507 part 1 and #455 part 1 when their `verify` is green.
 
@@ -112,9 +215,9 @@ A floor is written for #531 part 1: `531-part1-design.md` (a start-over keeps th
 | Area | Builder | Holds now | Then | Waits for the floor `delay-report-design.md` |
 |---|---|---|---|---|
 | A, the real-time core | `dev-codex` | #522 | #524, #531 part 1 | #531 part 2, #540, #529, #535 |
-| B, the socket and the report | `dev-codex-2` | #530 (high) | #550, #566, #551 | #534, #510 part 1 with #525 |
+| B, the socket and the report | `dev-codex-2` | #530 (high) | #550, #624, #566, #591, #589, #604, #588, #600, #551 | #534, #510 part 1 with #525 |
 | C, the first feature | `dev-codex-3` | the plan of #455 (it merges `main` after #530) | #507, #508, #509, #523 | nothing |
-| F, the adapters | `dev-tools` | #558 (a test that fails by chance) | #546 part 1 (`sacn.rs`), **#569** (a test of `sacn_loopback.rs` that fails by chance: directly after part 1, before the code of part 2), #546 part 2 (`lane.rs`, the real-time core, before #535), #547, #586, #548, #536, #549; #580 and #590 (`lane.rs`, `engine-server`) after #546 part 2, before #535 | #539 (after #529: both change `udp.rs`), then #545, the same adapter |
+| F, the adapters | `dev-tools` | #558 (a test that fails by chance) | #546 part 1 (`sacn.rs`), **#569** (a test of `sacn_loopback.rs` that fails by chance: directly after part 1, before the code of part 2), #546 part 2 (`lane.rs`, the real-time core, before #535), #547, #586, #548, #536, #549; #580, #590 and #599 (`lane.rs`, `engine-server`, `engine/src/lib.rs`) after #546 part 2, before #535 | #539 (after #529: both change `udp.rs`), then #545, the same adapter |
 | D, the screens | `dev-ux` | at rest: 4 workers is the limit | #434 | nothing |
 
 The floor is written and checked (3 Dec, 09:12 UTC): `delay-report-design.md`, version 2 with the 15 findings of its Opus check. 12 decisions, five words for a frame (`Unproven` with #529, `NoReceiver` with #539). #539 changes `Outcome` and `lane.rs` too: its plan goes to the planner. Area F changes `crates/outputs/src/ddp.rs` and `dmx_usb_pro.rs` only with a correction of `proof/plants/*.patch` in the same pull request: `npm test` tells the builder.
@@ -132,6 +235,7 @@ flowchart LR
   end
   subgraph B["Work area B: the socket and the report, dev-codex-2"]
     T505["#505 part 2"] --> B530["#530 HIGH: press 33 waits<br/>engine-server lib.rs"] --> B550["#550 message size"] --> B534["#534, #551 DMX USB Pro<br/>dmx_usb_pro.rs"] --> T510["#510 part 1 with #525<br/>the stamp and the trace"]
+    B550 --> B566["#566 at most<br/>64 connections"] --> B591["#591 half a request<br/>holds the end"] --> B589["#589 a client that<br/>reads nothing"] --> B588["#588 a limit for<br/>TCP connections"] --> B600["#600 the drain waits<br/>for an edit"]
   end
   subgraph C["Work area C: the first feature, dev-codex-3"]
     B572["#572 a test that<br/>fails by chance"] --> T455["#455 slice 2:<br/>no API gate"] --> T507["#507 show file<br/>holds its outputs"] --> T508["#508"] --> T509["#509 day B"]
@@ -141,7 +245,7 @@ flowchart LR
   end
   subgraph F["Work area F: the adapters, dev-tools"]
     B558["#558 a test that<br/>fails by chance"] --> B546["#546, #547, #586,<br/>#548, #536 sACN"] --> B549["#549 sACN IPv6<br/>a spec first"]
-    B546 --> B580["#580 a device held<br/>at an engine stop<br/>lane.rs"] --> B590["#590 terminate after<br/>a failed tick<br/>engine-server lib.rs, main.rs"]
+    B546 --> B580["#580 a device held<br/>at an engine stop<br/>lane.rs"] --> B590["#590 terminate after<br/>a failed tick<br/>engine-server lib.rs, main.rs"] --> B599["#599 the devices end<br/>one after another<br/>engine lib.rs, lane.rs"]
     B539["#539, #545 Art-Net<br/>after the floor"]
   end
   B530 --> T455
