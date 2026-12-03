@@ -2004,6 +2004,31 @@ impl Sender {
     /// `RemoveOutput` send the old one back; `Attach` with no device keeps it. `Writers`
     /// send the old writers back.
     fn push(&mut self, command: EngineCommand, brings: Brings) -> Result<(), Refusal> {
+        let needs = self.needs(command, &brings);
+        if let Err(reason) = self.room(1, usize::from(needs.adds)) {
+            free_elsewhere(brings);
+            return Err(reason);
+        }
+        let at = self.clock.now();
+        let chunk = match self.commands.write_chunk_uninit(1, &self.shared.life) {
+            Ok(chunk) => chunk,
+            Err(reason) => {
+                free_elsewhere(brings);
+                return Err(reason);
+            }
+        };
+        chunk.fill_from_iter(std::iter::once(Sent {
+            command,
+            at,
+            brings,
+        }));
+        self.record(needs);
+        Ok(())
+    }
+
+    /// What queueing `command` with `brings` asks of the queue and changes in the front.
+    /// Changes nothing.
+    fn needs(&self, command: EngineCommand, brings: &Brings) -> Needs {
         // The output this command changes, and whether the device there goes back.
         let (changes, sends_back) = match command {
             EngineCommand::Attach { output, .. } => (
@@ -2033,6 +2058,7 @@ impl Sender {
             | EngineCommand::ReleaseTempo
             | EngineCommand::Feed { .. } => (None, false),
         };
+        let removes = matches!(command, EngineCommand::RemoveOutput { .. });
         // What goes back now: a start, the plan of a play in its slot; a new plan or a
         // release, the play's plan. A plan the tick thread keeps has its return kept from
         // its start on, so a release takes no more of the queue back: it needs only a
@@ -2055,41 +2081,46 @@ impl Sender {
         // one more box on its way back or held by the tick thread: all but a release
         let adds = back && !matches!(command, EngineCommand::Release { .. })
             || matches!(command, EngineCommand::Start { .. });
-        if let Err(reason) = self.room(1, usize::from(adds)) {
-            free_elsewhere(brings);
-            return Err(reason);
-        }
-        let next = if let Brings::Device(delivery) | Brings::Reroute(delivery, _) = &brings {
+        let next = if let Brings::Device(delivery) | Brings::Reroute(delivery, _) = brings {
             Some(Some(delivery.control.clone()))
         } else {
-            matches!(command, EngineCommand::RemoveOutput { .. }).then_some(None)
+            removes.then_some(None)
         };
-        let cutover = matches!(brings, Brings::Reroute(_, _));
-        let next_is_keep = matches!(brings, Brings::Nothing);
-        let at = self.clock.now();
-        let chunk = match self.commands.write_chunk_uninit(1, &self.shared.life) {
-            Ok(chunk) => chunk,
-            Err(reason) => {
-                free_elsewhere(brings);
-                return Err(reason);
+        let generation = if !removes && (sends_back || matches!(brings, Brings::Nothing)) {
+            Generation::Next {
+                cutover: matches!(brings, Brings::Reroute(_, _)),
             }
+        } else {
+            Generation::Same
         };
-        chunk.fill_from_iter(std::iter::once(Sent {
-            command,
-            at,
-            brings,
-        }));
-        if let (Some(slot), Some(next)) = (
-            changes.and_then(|output| self.lanes.get_mut(output.slot())),
+        Needs {
+            changes,
+            back: match (back, device) {
+                (false, _) => Back::Nothing,
+                (true, false) => Back::Box,
+                (true, true) => Back::Device,
+            },
+            adds,
             next,
+            generation,
+        }
+    }
+
+    /// Records in the front one command that is in the queue now: the one place that
+    /// does, for [`Sender::push`] and for a chunk of the show.
+    fn record(&mut self, needs: Needs) {
+        if let (Some(slot), Some(next)) = (
+            needs
+                .changes
+                .and_then(|output| self.lanes.get_mut(output.slot())),
+            needs.next,
         ) {
             *slot = next;
         }
-        if let Some(output) = changes
-            && !matches!(command, EngineCommand::RemoveOutput { .. })
+        if let Some(output) = needs.changes
+            && let Generation::Next { cutover } = needs.generation
             && let Some(generation) = self.generations.get_mut(output.slot())
             && let Some(prior) = self.previous_outputs.get_mut(output.slot())
-            && (sends_back || next_is_keep)
         {
             *prior = self
                 .project
@@ -2101,14 +2132,45 @@ impl Sender {
                 });
             *generation = generation.wrapping_add(1);
         }
-        if back {
+        if needs.back != Back::Nothing {
             self.retired += 1;
-            self.devices += u64::from(device);
+            self.devices += u64::from(needs.back == Back::Device);
             self.free.unpark();
         }
         self.sent += 1;
-        Ok(())
     }
+}
+
+/// What one queued command asks of the queue and changes in the front ([`Sender::needs`]).
+struct Needs {
+    /// The output the command changes.
+    changes: Option<OutputNumber>,
+    back: Back,
+    /// One more box on its way back or held by the tick thread.
+    adds: bool,
+    /// The new control of the lane at `changes`: `Some(None)` takes it away.
+    next: Option<Option<lane::Control>>,
+    generation: Generation,
+}
+
+/// What goes back from the tick thread for one queued command.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Back {
+    Nothing,
+    /// A box: a plan, a field table, a probe.
+    Box,
+    /// The device of a project output.
+    Device,
+}
+
+/// The generation of the output a command changes.
+#[derive(Clone, Copy)]
+enum Generation {
+    Same,
+    /// The next one; with `cutover`, the readers keep the output as it was until then.
+    Next {
+        cutover: bool,
+    },
 }
 
 fn run_visits(runs: &[LightRun]) -> usize {
