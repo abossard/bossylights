@@ -36,12 +36,44 @@
       "skillPath": "skills/axiomatic-select/SKILL.md",
       "computedHash": "0cbe0a26bb20aaac96be28f1124abd8da03473ea720365774e87df64292a6cdd"
     },
+    "correct": {
+      "source": "michael-denyer/pstack-claude",
+      "ref": "c5c8417aea6bac28da9b9166f85d143f61d2b2ca",
+      "commit": "c5c8417aea6bac28da9b9166f85d143f61d2b2ca",
+      "sourceType": "github",
+      "skillPath": "plugins/pstack/skills/correct/SKILL.md",
+      "computedHash": "7962b6c21f6f3207ac9bbae36ee2ddb6f7eb9ec4ba842c3906b44eba726f5502"
+    },
     "ousterhout-review": {
       "source": "abossard/bossycode",
       "commit": "c8a26647ce15ea79279700ad0295f5d6455e8290",
       "sourceType": "github",
       "skillPath": "skills/ousterhout-review/SKILL.md",
       "computedHash": "bde368c509a1985ba8108cc91e32e26d584134be57c86077add94db661cee0a4"
+    },
+    "principle-build-the-lever": {
+      "source": "michael-denyer/pstack-claude",
+      "ref": "c5c8417aea6bac28da9b9166f85d143f61d2b2ca",
+      "commit": "c5c8417aea6bac28da9b9166f85d143f61d2b2ca",
+      "sourceType": "github",
+      "skillPath": "plugins/pstack/skills/principle-build-the-lever/SKILL.md",
+      "computedHash": "883affb6e7142f96630f6b8169d4d803c21f60d61cb096c2740601d64b617b56"
+    },
+    "principle-encode-lessons-in-structure": {
+      "source": "michael-denyer/pstack-claude",
+      "ref": "c5c8417aea6bac28da9b9166f85d143f61d2b2ca",
+      "commit": "c5c8417aea6bac28da9b9166f85d143f61d2b2ca",
+      "sourceType": "github",
+      "skillPath": "plugins/pstack/skills/principle-encode-lessons-in-structure/SKILL.md",
+      "computedHash": "ccc35e6111cf11a1cf3f72cc97a611d4d3982e113921f0f2eaedfb7173973716"
+    },
+    "principle-prove-it-works": {
+      "source": "michael-denyer/pstack-claude",
+      "ref": "c5c8417aea6bac28da9b9166f85d143f61d2b2ca",
+      "commit": "c5c8417aea6bac28da9b9166f85d143f61d2b2ca",
+      "sourceType": "github",
+      "skillPath": "plugins/pstack/skills/principle-prove-it-works/SKILL.md",
+      "computedHash": "a97ab580d7ecaf091ad3fd6373abafcd1a5179b1366b830fa75a6cf349c65a2b"
     },
     "simplicity-review": {
       "source": "abossard/bossycode",

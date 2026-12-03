@@ -32,6 +32,7 @@ The plan is `plans/<N>.md` in your worktree, committed. Tables, in this order. P
 - No backward compatibility: no old shows, file versions or migration (`docs/agents/owner-rules.md`, Product).
 - A rule for one fixture model: fix the file instead.
 - It touches the real-time core (`engine-core`, `engine`, `rt-thread`, `rig`): say so in the first line. State what runs on the tick, and that it does not allocate, lock or wait.
+- Work that is not trivial: name the tool that does it or proves it in Files (`principle-build-the-lever`; our rules: `docs/agents/owner-rules.md`, Skills from pstack).
 - A new module or a moved seam: run `ousterhout-review`. New shared state, or an effect in a calculation: run `simplicity-review`.
 
 ## Send

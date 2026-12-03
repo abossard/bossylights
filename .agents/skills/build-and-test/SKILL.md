@@ -13,6 +13,7 @@ Read `docs/coding.md` first.
 4. **One engine.** A test holds at most one engine. Every test engine waits for the one engine slot of the machine (`engine-slot`, see `AGENTS.md`).
 5. **Expected values** come from the plan (`ticket-plan`, part 3).
 6. **A heavy run** (`npm test`, a whole suite) starts as `nice -n 15 env CARGO_BUILD_JOBS=4 <command>`. Output to a file, read the tail. The machine rules: `docs/agents/owner-rules.md`, Machine.
+7. **A correction.** The owner corrects you: `correct`. A correction comes a second time: `principle-encode-lessons-in-structure`. Our rules: `docs/agents/owner-rules.md`, Skills from pstack.
 
 | Trap | |
 |---|---|

@@ -1,6 +1,19 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { alwaysOnFindings, brokenLinks, claudeOnlyFindings, indexFindings, indexRows, localSkills, relativeLinks, skillFindings } from "./skills.mjs";
+import {
+  alwaysOnFindings,
+  brokenLinks,
+  claudeOnlyFindings,
+  folderHash,
+  indexFindings,
+  indexRows,
+  licenceFindings,
+  localSkills,
+  lockFindings,
+  relativeLinks,
+  skillFindings,
+} from "./skills.mjs";
 
 const skillMd = (name, description) => `---\nname: ${name}\ndescription: ${description}\n---\n\n# Title\n`;
 const good = { name: "hand-over", text: skillMd("hand-over", "Use when you stop."), link: "../../.agents/skills/hand-over" };
@@ -63,9 +76,12 @@ const indexCases = [
   ["4: the last section", "# AGENTS.md\n\n## Skills\n\n" + row("hand-over") + "\n", ["hand-over"], []],
   ["6: 25 words", agentsMd([row("hand-over", words(24))]), ["hand-over"], []],
   ["6: 26 words", agentsMd([row("hand-over", words(25))]), ["hand-over"], ["index: the line of hand-over has more than 25 words"]],
+  ["IX1: a row for a pinned skill", agentsMd([row("hand-over"), row("correct")]), ["hand-over"], [
+    "index: correct is pinned in skills-lock.json: a pinned skill has no row",
+  ], ["correct"]],
 ];
-for (const [name, text, skills, findings] of indexCases) {
-  test(`index: ${name}`, () => assert.deepEqual(indexFindings(indexRows(text), skills), findings));
+for (const [name, text, skills, findings, pinned] of indexCases) {
+  test(`index: ${name}`, () => assert.deepEqual(indexFindings(indexRows(text), skills, pinned), findings));
 }
 
 // [case, AGENTS.md, limit, findings] (rule 5: the words outside the index table. Outside the table, the fixture
@@ -140,3 +156,109 @@ for (const [name, claude, agents, findings] of claudeOnlyCases) {
 
 test("local skills: the pinned ones are not local", () =>
   assert.deepEqual(localSkills(["stop-slop", "public-text", "hand-over"], { skills: { "stop-slop": {} } }), ["hand-over", "public-text"]));
+
+// [case, files, hash] (plans/499.md, slice 5, rows H). H1 to H3: the test vectors of the README of skills@1.9.0.
+// H5, H6: printf | shasum -a 256 by hand. H8: the computedHash that skills@1.9.0 wrote for the folder at the pin.
+const file = (path, text) => ({ path, bytes: Buffer.from(text, "latin1") });
+const pinned = (path) => file(path, readFileSync(`.agents/skills/principle-prove-it-works/${path}`, "latin1"));
+const hashCases = [
+  ["H1: no file", [], "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],
+  ["H2: one file", [file("SKILL.md", "# hi\n")], "93c36952d8843b33e68ae970ebabcc03e1687c9bb0dd1ecaf357060318952f55"],
+  ["H3: two files in the other order", [file("docs/b.md", "b\n"), file("SKILL.md", "a\n")],
+    "b22c4d22aa319d2924312fa18fcbfedc88fa89c74dbd8f298c683e1caf7b7f24"],
+  ["H4: CRLF in a text file", [file("docs/b.md", "b\r\n"), file("SKILL.md", "a\r\n")],
+    "b22c4d22aa319d2924312fa18fcbfedc88fa89c74dbd8f298c683e1caf7b7f24"],
+  ["H5: CRLF in a binary file stays", [file("b.bin", "a\0\r\n")], "77d789263011b9ad139f5e9dbc58f4f900d1326802e0a2ee41096e6eea73eb36"],
+  ["H6: sort by bytes", [file("a.md", "a\n"), file("Z.md", "z\n")], "d2671421a757a55625b890d029676d8e0c9d9dbcad2307874a85981116382a18"],
+  ["H7: the files that the tool does not copy", [
+    file("SKILL.md", "# hi\n"), file("metadata.json", "{}"), file("docs/metadata.json", "{}"), file(".git/x", "x"),
+    file("__pycache__/x", "x"), file("docs/__pypackages__/x", "x"),
+  ], "93c36952d8843b33e68ae970ebabcc03e1687c9bb0dd1ecaf357060318952f55"],
+  ["H8: principle-prove-it-works at the pin", [pinned("SKILL.md"), pinned("agents/openai.yaml")],
+    "a97ab580d7ecaf091ad3fd6373abafcd1a5179b1366b830fa75a6cf349c65a2b"],
+];
+for (const [name, files, hash] of hashCases) {
+  test(`folderHash: ${name}`, () => assert.equal(folderHash(files), hash));
+}
+
+const PIN = "c5c8417aea6bac28da9b9166f85d143f61d2b2ca";
+const HASH = "7962b6c21f6f3207ac9bbae36ee2ddb6f7eb9ec4ba842c3906b44eba726f5502";
+const pstack = { source: "michael-denyer/pstack-claude", ref: PIN, commit: PIN, computedHash: HASH };
+const bossycode = { source: "abossard/bossycode", commit: "c8a26647ce15ea79279700ad0295f5d6455e8290", computedHash: HASH };
+const linked = (name) => `../../.agents/skills/${name}`;
+const on = (name, hash = HASH, link = linked(name)) => ({ [name]: { hash, link } });
+const edited = "correct: the files differ from skills-lock.json. Never edit a pinned skill: git restore .agents/skills/correct";
+// [case, lock entries, folders, findings] (plans/499.md, slice 5, rows L)
+const lockCases = [
+  ["L1, L4: as the tool wrote it", { correct: pstack }, on("correct"), []],
+  ["L2: an edited file", { correct: pstack }, on("correct", "0".repeat(64)), [edited]],
+  ["L3: no folder", { correct: pstack }, on("correct", null), ["correct: no folder in .agents/skills"]],
+  ["L5: ref is not commit", { correct: { ...pstack, ref: "main" } }, on("correct"), [`correct: ref main is not commit ${PIN}`]],
+  ["L6: a short ref", { correct: { ...pstack, ref: "c5c8417", commit: "c5c8417" } }, on("correct"), [
+    "correct: ref c5c8417 is not a full sha of 40 characters",
+  ]],
+  ["L7: bossycode with no ref", { "stop-slop": bossycode }, on("stop-slop"), []],
+  ["L8: another source with no ref", { correct: { ...pstack, ref: undefined } }, on("correct"), [
+    "correct: michael-denyer/pstack-claude has no ref: add it with @<full sha>",
+  ]],
+  ["L6: a ref of 41 characters", { correct: { ...pstack, ref: `${PIN}0`, commit: `${PIN}0` } }, on("correct"), [
+    `correct: ref ${PIN}0 is not a full sha of 40 characters`,
+  ]],
+  ["L6: a ref in capital letters", { correct: { ...pstack, ref: PIN.toUpperCase(), commit: PIN.toUpperCase() } }, on("correct"), [
+    `correct: ref ${PIN.toUpperCase()} is not a full sha of 40 characters`,
+  ]],
+  ["L9: findings of each name, in the order of the names", {
+    "principle-build-the-lever": { ...pstack, ref: undefined }, correct: pstack, "stop-slop": bossycode,
+    "principle-prove-it-works": { ...pstack, ref: "main" }, "principle-encode-lessons-in-structure": { ...pstack, ref: "c5c8417", commit: "c5c8417" },
+  }, {
+    ...on("principle-build-the-lever"), ...on("correct", null), ...on("stop-slop", "0".repeat(64)),
+    ...on("principle-prove-it-works"), ...on("principle-encode-lessons-in-structure"),
+  }, [
+    "correct: no folder in .agents/skills",
+    "principle-build-the-lever: michael-denyer/pstack-claude has no ref: add it with @<full sha>",
+    "principle-encode-lessons-in-structure: ref c5c8417 is not a full sha of 40 characters",
+    `principle-prove-it-works: ref main is not commit ${PIN}`,
+    "stop-slop: the files differ from skills-lock.json. Never edit a pinned skill: git restore .agents/skills/stop-slop",
+  ]],
+  ["L10: files, then pin, for one name", { correct: { ...pstack, ref: "main" } }, on("correct", "0".repeat(64)), [
+    edited, `correct: ref main is not commit ${PIN}`,
+  ]],
+  ["L11: no link", { correct: pstack }, on("correct", HASH, null), [
+    "correct: .claude/skills/correct is missing, not a link to ../../.agents/skills/correct",
+  ]],
+  ["L11: a link to another place", { correct: pstack }, on("correct", HASH, "../../skills/correct"), [
+    "correct: .claude/skills/correct is ../../skills/correct, not a link to ../../.agents/skills/correct",
+  ]],
+  ["L11: a copy, not a link", { correct: pstack }, on("correct", HASH, "not a link"), [
+    "correct: .claude/skills/correct is not a link, not a link to ../../.agents/skills/correct",
+  ]],
+  ["L10, L11: files, link, pin", { correct: { ...pstack, ref: "main" } }, on("correct", "0".repeat(64), null), [
+    edited,
+    "correct: .claude/skills/correct is missing, not a link to ../../.agents/skills/correct",
+    `correct: ref main is not commit ${PIN}`,
+  ]],
+];
+for (const [name, skills, folders, findings] of lockCases) {
+  test(`lockFindings: ${name}`, () => assert.deepEqual(lockFindings({ skills }, folders), findings));
+}
+
+// The sums: shasum -a 256 of LICENSE of each source (bossycode at c8a26647, pstack at the pin), by hand on 3 Dec.
+const BOSSYCODE_SUM = "f4304729f823e98b810c22c592b69d3cc1f9a2277cac994df10c774beacc34e4";
+const PSTACK_SUM = "5b1faca8cef6b7433b49c812c5e9e04bb1eb73b67171d67729983e0b46b9bb78";
+const sums = (bossy, pst) => ({ ".agents/LICENSE-bossycode": bossy, ".agents/LICENSE-pstack": pst });
+// [case, lock entries, sums, findings] (plans/499.md, slice 5, rows LC)
+const licenceCases = [
+  ["LC1: each source with its licence", { "stop-slop": bossycode, correct: pstack }, sums(BOSSYCODE_SUM, PSTACK_SUM), []],
+  ["LC2: a changed licence, two entries of one source give one line", { correct: pstack, "principle-prove-it-works": pstack },
+    sums(BOSSYCODE_SUM, BOSSYCODE_SUM), [
+    "michael-denyer/pstack-claude: .agents/LICENSE-pstack is not the licence of the source",
+  ]],
+  ["LC3: no licence file", { correct: pstack }, sums(BOSSYCODE_SUM, null), ["michael-denyer/pstack-claude: no .agents/LICENSE-pstack"]],
+  ["LC4: a source with no licence in LICENCES", { other: { ...pstack, source: "someone/skills" } }, sums(BOSSYCODE_SUM, PSTACK_SUM), [
+    "someone/skills: no licence file in LICENCES",
+  ]],
+  ["LC5: a source of LICENCES that the lock does not hold", { "stop-slop": bossycode }, sums(BOSSYCODE_SUM, null), []],
+];
+for (const [name, skills, found, findings] of licenceCases) {
+  test(`licenceFindings: ${name}`, () => assert.deepEqual(licenceFindings({ skills }, found), findings));
+}
