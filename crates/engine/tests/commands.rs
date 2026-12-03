@@ -341,15 +341,15 @@ fn removing_an_output_needs_a_free_return_only_if_it_has_a_device() {
         if n % (QUEUE / 2) == 0 {
             engine.fresh().unwrap();
         }
-        sender.open((*patch).clone(), Looks::new()).unwrap();
+        sender.open(Vec::new(), (*patch).clone(), Looks::new()).unwrap();
     }
     engine.fresh().unwrap();
     let Begun::Opening(restart) = sender.begin(set(2), &[]).unwrap() else {
         panic!("the longer route needs to reopen");
     };
     assert_eq!(
-        sender.open((*patch).clone(), Looks::new()),
-        Err(Refusal::QueueFull)
+        sender.open(Vec::new(), (*patch).clone(), Looks::new()),
+        Err(engine::Unsent::Refused(Refusal::QueueFull))
     );
     for (number, expected) in [(1, Ok(())), (2, Err(Refusal::QueueFull))] {
         let sent = sender.sent();

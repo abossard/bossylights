@@ -411,8 +411,8 @@ fn an_open_takes_patch_and_looks_whole_on_a_front_as_it_starts_or_changes_nothin
             }
         }
         let (patch, looks) = (sender.patch(), sender.looks());
-        let opened = sender.open(a_strip_from(&sender), brought);
-        assert_eq!(opened, answer, "{case}");
+        let opened = sender.open(Vec::new(), a_strip_from(&sender), brought);
+        assert_eq!(opened, answer.map_err(engine::Unsent::Refused), "{case}");
         if opened.is_err() {
             assert!(
                 Arc::ptr_eq(&patch, &sender.patch()),

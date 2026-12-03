@@ -2,8 +2,9 @@
 //! one save at a time on the blocking pool, never on the tick thread. What the file
 //! holds: the `show-file` crate.
 
-use engine::{Looks, Patch, Sender};
-use engine_core::{ShowFile, Unopened};
+use engine::{Begun, Looks, Opened, Opening, Patch, Sender, Unsent};
+use engine_core::{Command, MAX_OUTPUTS, Refusal, RunNumbers, ShowFile, Unopened};
+use show_file::SavedOutput;
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
@@ -103,14 +104,19 @@ pub(crate) fn startup_path(path: PathBuf) -> PathBuf {
         .unwrap_or(path)
 }
 
-/// Opens the show file at `path` into the patch and looks of `sender`, whole or not at
-/// all ([`Sender::open`]). A file that is not there: the patch stays empty and the first
-/// change makes the file. Either way the patch is kept in the file from now on
+/// Opens the show file at `path` into the outputs, patch and looks of `sender`, whole or
+/// not at all. A file that is not there: no output, the patch stays empty and the first
+/// change makes the file. Either way the show is kept in the file from now on
 /// ([`show_file::LIMIT`]): a change that would not fit in it is refused. A file that
-/// cannot be opened is left alone: nothing half opens, the patch and the looks stay
-/// empty. Reads at most one byte over [`show_file::MOST_BYTES`]: enough for `read` to
-/// say the file is too big, never a file of gigabytes.
-pub fn open(path: &Path, sender: &mut Sender) -> ShowFile {
+/// cannot be opened is left alone: nothing half opens, no output stays, the patch and the
+/// looks stay empty. Reads at most one byte over [`show_file::MOST_BYTES`]: enough for
+/// `read` to say the file is too big, never a file of gigabytes.
+///
+/// The outputs open in four steps (plan #507, version 5): 1. the whole show is checked on
+/// a copy ([`Sender::check_show`]), 2. each output begins as `SetOutput`, 3. each device
+/// opens, on this thread, 4. [`Sender::open`] attaches them with the patch in one chunk.
+/// `Stopping` when the outputs stopped first: nothing is open.
+pub fn open(path: &Path, sender: &mut Sender) -> Result<ShowFile, Stopping> {
     let mut text = String::new();
     let most = u64::try_from(show_file::MOST_BYTES).unwrap_or(u64::MAX);
     let empty = sender.patch();
@@ -122,41 +128,90 @@ pub fn open(path: &Path, sender: &mut Sender) -> ShowFile {
         }
         Err(_) => Err(Unopened::CannotRead),
     };
-    let opened = read.and_then(|(patch, looks, outputs)| {
-        if !outputs.is_empty() {
-            return Err(show_file::at_the_first_output(&text));
-        }
-        sender
-            .open(patch.kept_in(show_file::LIMIT), looks)
-            .map_err(|reason| Unopened::Refused { reason })
-    });
-    match opened {
+    let opened = match read {
+        Ok((patch, looks, outputs)) => start(sender, patch, looks, &outputs)?,
+        Err(why) => Err(why),
+    };
+    Ok(match opened {
         Ok(()) => ShowFile::Kept,
         Err(why) => ShowFile::LeftAlone { why },
+    })
+}
+
+/// The outputs stopped while a show opened: nothing of it is open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stopping;
+
+/// Starts a show that was read: steps 1 to 4 of [`open`]. The outer `Err` when the
+/// outputs stopped first.
+fn start(
+    sender: &mut Sender,
+    patch: Patch,
+    looks: Looks,
+    outputs: &[SavedOutput],
+) -> Result<Result<(), Unopened>, Stopping> {
+    let refused = |reason| Ok(Err(Unopened::Refused { reason }));
+    let commands: Vec<Command> = outputs.iter().map(SavedOutput::command).collect();
+    if let Err(reason) = sender.check_show(&commands, &patch) {
+        return refused(reason);
+    }
+    let mut openings = Vec::with_capacity(commands.len());
+    for command in commands {
+        // Dropped, each opening begun before it goes back to the front (T4).
+        match sender.begin(command, &[]) {
+            Ok(Begun::Opening(opening)) => openings.push(opening),
+            // a new output always opens: the check found none set before
+            Ok(_) => return refused(Refusal::Stale),
+            Err(reason) => return refused(reason),
+        }
+    }
+    let devices: Vec<Opened> = openings.into_iter().map(Opening::open).collect();
+    match sender.open(devices, patch.kept_in(show_file::LIMIT), looks) {
+        Ok(()) => Ok(Ok(())),
+        Err(Unsent::Refused(reason)) => refused(reason),
+        Err(Unsent::Stopping) => Err(Stopping),
     }
 }
 
-/// What the show file keeps: the front's patch and looks after a change.
+/// What the show file keeps: the front's outputs, patch and looks after a change.
 #[derive(Clone)]
 pub struct Kept {
     patch: Arc<Patch>,
     looks: Arc<Looks>,
+    outputs: [Option<SavedOutput>; MAX_OUTPUTS],
 }
 
 impl Kept {
     pub fn of(sender: &Sender) -> Self {
+        let mut outputs = [None; MAX_OUTPUTS];
+        for (id, kind, run, rate) in sender.project_for_snapshot().kept_outputs() {
+            if let Some(kept) = outputs.get_mut(id.slot()) {
+                *kept = Some(SavedOutput {
+                    id,
+                    kind,
+                    rate,
+                    universes: RunNumbers {
+                        first: run.first(),
+                        count: run.count(),
+                    },
+                });
+            }
+        }
         Self {
             patch: sender.patch(),
             looks: sender.looks(),
+            outputs,
         }
     }
 
     fn same(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.patch, &other.patch) && Arc::ptr_eq(&self.looks, &other.looks)
+        Arc::ptr_eq(&self.patch, &other.patch)
+            && Arc::ptr_eq(&self.looks, &other.looks)
+            && self.outputs == other.outputs
     }
 
-    /// Takes the patch and the looks of `sender` when either is another than kept: whether
-    /// it did.
+    /// Takes the outputs, the patch and the looks of `sender` when any is another than
+    /// kept: whether it did.
     pub fn follow(&mut self, sender: &Sender) -> bool {
         let now = Self::of(sender);
         let other = !now.same(self);
@@ -164,6 +219,12 @@ impl Kept {
             *self = now;
         }
         other
+    }
+
+    /// The text of the file, `None` when it would be over [`show_file::MOST_BYTES`].
+    fn text(&self) -> Option<String> {
+        let outputs: Vec<SavedOutput> = self.outputs.iter().flatten().copied().collect();
+        show_file::write(&self.patch, &self.looks, &outputs)
     }
 }
 
@@ -295,8 +356,7 @@ async fn write_snapshot(
         } else {
             path
         };
-        let text =
-            show_file::write(&kept.patch, &kept.looks, &[]).ok_or(SaveFailure::CannotWrite)?;
+        let text = kept.text().ok_or(SaveFailure::CannotWrite)?;
         write_file(&target, &text, fresh)?;
         if let Some(locator) = locator {
             name(&locator, &target).inspect_err(|_| {

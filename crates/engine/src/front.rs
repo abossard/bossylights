@@ -9,6 +9,7 @@ use looks::Plan;
 use rig::{FieldPlan, PatchEffect, Whole};
 
 mod opening;
+mod show;
 use opening::{
     Abandon, Abandoned, DeviceSource, Lease, Opener, Recovery, Retry, Unfinished, free_elsewhere,
     on_their_way,
@@ -334,6 +335,12 @@ impl ProjectView {
             && self.project.acceptable_delays_us() == other.project.acceptable_delays_us()
     }
 
+    /// Each output the engine opened, as the show file keeps it: while one switches,
+    /// what it switches from ([`Project::kept_outputs`]).
+    pub fn kept_outputs(&self) -> impl Iterator<Item = (OutputNumber, OutputKind, Run, Rate)> {
+        self.project.kept_outputs()
+    }
+
     pub fn at(&self, snapshot: &Snapshot) -> Project {
         let mut project = self.project;
         for (slot, prior) in self.previous.iter().enumerate() {
@@ -536,6 +543,9 @@ impl Base {
             ) => {
                 let limits = outputs::limits(kind);
                 limits.check(universes, Some(rate))?;
+                // the show file keeps the outputs in their own room: a patch and looks
+                // that leave it the room (`fits_looks`) leave room for every output
+                self.patch.fits_looks(self.looks.rows())?;
                 self.routed.check_edit(
                     &self.patch,
                     &self.project,
@@ -1438,39 +1448,6 @@ impl Sender {
         self.patch = Arc::new((*self.patch).clone().kept_in(limit));
     }
 
-    /// Takes `patch` and `looks` in place of the empty patch and no looks, as a show file
-    /// brings them: all of it in one chunk of the queue, or nothing. `patch` is made
-    /// from [`Sender::patch`], so it has this engine's universes and lights.
-    ///
-    /// | The front | `patch` and `looks` | Result |
-    /// |---|---|---|
-    /// | not as it starts: a fixture patched, or Mixer settings other than the defaults | any | `Stale`: an open never replaces work |
-    /// | as it starts | refused as a change of the patch, or a look names nothing in it | that refusal |
-    /// | as it starts | fine, but no room in the queue | `QueueFull` |
-    /// | as it starts | fine | writers and rules in one chunk, then the patch and looks |
-    ///
-    /// Every refusal leaves the front as it was.
-    pub fn open(&mut self, patch: Patch, looks: Looks) -> Result<(), Refusal> {
-        if !self.as_it_starts() {
-            return Err(Refusal::Stale);
-        }
-        check_pending_patch(&patch, self.project, &self.pending_outputs(), &self.routed)?;
-        let looks = looks.rebind(&patch)?;
-        self.publish(
-            vec![
-                PatchEffect::Fields(patch.prepare()),
-                PatchEffect::Send(EngineCommand::Rules {
-                    rules: looks.rules(),
-                }),
-            ],
-            None,
-            Some(&patch),
-        )?;
-        self.patch = Arc::new(patch);
-        self.looks = Arc::new(looks);
-        Ok(())
-    }
-
     /// No fixture patched and the Mixer's default settings: nothing an open could
     /// replace. A saved look, a play and a live or kept grab each need a patched fixture
     /// (an unpatch lets the grabs of its lights go), so none is left either.
@@ -2023,6 +2000,42 @@ impl Sender {
             brings,
         }));
         self.record(needs);
+        Ok(())
+    }
+
+    /// Queues `commands` in one chunk, in order: the tick takes all of them in one wake.
+    /// All or nothing: with no room, each device they bring is freed off this thread.
+    fn push_all(&mut self, commands: Vec<(EngineCommand, Brings)>) -> Result<(), Refusal> {
+        let needs: Vec<Needs> = commands
+            .iter()
+            .map(|(command, brings)| self.needs(*command, brings))
+            .collect();
+        let adds = needs.iter().filter(|needs| needs.adds).count();
+        let refuse = |commands: Vec<(EngineCommand, Brings)>, reason| {
+            for (_, brings) in commands {
+                free_elsewhere(brings);
+            }
+            Err(reason)
+        };
+        if let Err(reason) = self.room(commands.len(), adds) {
+            return refuse(commands, reason);
+        }
+        let at = self.clock.now();
+        let chunk = match self
+            .commands
+            .write_chunk_uninit(commands.len(), &self.shared.life)
+        {
+            Ok(chunk) => chunk,
+            Err(reason) => return refuse(commands, reason),
+        };
+        chunk.fill_from_iter(commands.into_iter().map(|(command, brings)| Sent {
+            command,
+            at,
+            brings,
+        }));
+        for needs in needs {
+            self.record(needs);
+        }
         Ok(())
     }
 

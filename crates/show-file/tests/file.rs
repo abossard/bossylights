@@ -891,6 +891,34 @@ fn a_look_the_patch_refuses_is_not_read() {
     }
 }
 
+/// Row B1 of plan #507: beside a patch at its most, every output number with the longest
+/// line fits in the file, and the looks keep their room.
+#[test]
+fn the_longest_outputs_fit_beside_a_patch_at_its_most() {
+    use engine_core::{Color, MAX_OUTPUTS, OutputKind, OutputNumber, Rate, RunNumbers};
+    let longest = |id| show_file::SavedOutput {
+        id: OutputNumber::try_from(id).unwrap(),
+        kind: OutputKind::Ddp {
+            address: "255.255.255.255:65535".parse().unwrap(),
+            color: Color::Rgbw,
+        },
+        rate: Rate::FortyFour,
+        universes: RunNumbers {
+            first: 64,
+            count: 64,
+        },
+    };
+    let short = write(&par_with_a_longer_name(0)).unwrap().len();
+    let patch = par_with_a_longer_name(show_file::LIMIT.most - short);
+    let outputs: Vec<_> = (1..=u8::try_from(MAX_OUTPUTS).unwrap())
+        .map(longest)
+        .collect();
+    let file = show_file::write(&patch, &Looks::new(), &outputs).unwrap();
+    assert!(file.len() <= show_file::MOST_BYTES - show_file::LOOKS_ROOM);
+    let (_, _, read) = show_file::read(&file, &empty()).unwrap();
+    assert_eq!(read, outputs);
+}
+
 #[test]
 fn a_file_one_byte_over_the_most_is_not_read() {
     use engine_core::{Color, OutputKind, OutputNumber, Rate, RunNumbers};
