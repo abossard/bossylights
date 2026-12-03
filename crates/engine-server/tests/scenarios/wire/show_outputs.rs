@@ -88,7 +88,14 @@ fn a_show_opens_its_outputs_whole_or_not_at_all() {
     };
     // (row, the outputs of the file, a strip across universes 1 and 2, why it is left
     // alone, the outputs after the open). No file: `None`.
-    let cases: [(&str, Option<Vec<SavedOutput>>, bool, Option<Refusal>, Vec<u8>); 11] = [
+    type Case = (
+        &'static str,
+        Option<Vec<SavedOutput>>,
+        bool,
+        Option<Refusal>,
+        Vec<u8>,
+    );
+    let cases: [Case; 11] = [
         ("O11 no file", None, false, None, vec![]),
         ("R1 no output", Some(vec![]), false, None, vec![]),
         (
@@ -181,7 +188,9 @@ fn a_show_opens_its_outputs_whole_or_not_at_all() {
                 why: Unopened::Refused { reason },
             } => Some(reason),
             ShowFile::Kept => None,
-            other => panic!("{row}: {other:?}"),
+            other @ (ShowFile::None | ShowFile::NotSaved | ShowFile::LeftAlone { .. }) => {
+                panic!("{row}: {other:?}")
+            }
         };
         let same = match (why, refused) {
             (Some(Refusal::CannotOpen { .. }), Some(Refusal::CannotOpen { .. })) => true,
@@ -219,7 +228,10 @@ fn at_rest() -> [u8; MESSAGE] {
 
 fn status(engine: &mut Engine) -> Option<Status> {
     let one = OutputNumber::try_from(1).unwrap();
-    engine.latest().output(one).map(|output| output.connection())
+    engine
+        .latest()
+        .output(one)
+        .map(|output| output.connection())
 }
 
 fn until_status(engine: &mut Engine, wanted: Status) {
@@ -483,8 +495,8 @@ fn slot_1_of_each_frame(mut end: TTYPort) -> Vec<u8> {
 // proves: f-project, f-usbdmx
 #[tokio::test(flavor = "multi_thread")]
 async fn a_shown_output_reroutes_through_the_cutover() {
-    use crate::output_stream as stream;
     use crate::cutover::Drain;
+    use crate::output_stream as stream;
     use crate::wire_common::{answer, command, connect, send};
     use serde_json::json;
     use std::sync::atomic::AtomicUsize;
@@ -531,7 +543,10 @@ async fn a_shown_output_reroutes_through_the_cutover() {
         at_the_gate.await.unwrap().is_ok(),
         "hang: the old device never got finish_route"
     );
-    assert!(!reply.is_finished(), "no reply before the old device returned");
+    assert!(
+        !reply.is_finished(),
+        "no reply before the old device returned"
+    );
     let_go.send(()).unwrap();
     let (mut socket, reply) = reply.await.unwrap();
     assert_eq!(reply, json!("Accepted"));

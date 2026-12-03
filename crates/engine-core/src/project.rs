@@ -1087,9 +1087,9 @@ mod tests {
             ),
         ];
         for (case, events, expected) in cases {
-            let project = events.iter().fold(Project::new(Universes::ONE), |p, e| {
-                p.update(*e).unwrap().0
-            });
+            let project = events
+                .iter()
+                .fold(Project::new(Universes::ONE), |p, e| p.update(*e).unwrap().0);
             assert_eq!(project.kept_outputs().next(), expected, "{case}");
         }
     }

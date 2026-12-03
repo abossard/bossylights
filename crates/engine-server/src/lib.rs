@@ -98,7 +98,9 @@ pub async fn serve(
             // Nothing stops the outputs before the API serves (plan #507, row O13).
             Err(show::Stopping) => {
                 drop(tokio::task::spawn_blocking(move || drop((sender, engine))));
-                return Err(io::Error::other("the outputs stopped while the show opened"));
+                return Err(io::Error::other(
+                    "the outputs stopped while the show opened",
+                ));
             }
         },
         Some(Err(why)) => ShowFile::LeftAlone { why: *why },
