@@ -595,7 +595,7 @@ async fn the_show_file_keeps_the_output_that_settled_before_stop() {
         let (_wire, local) = crate::output_stream::receiver(Color::Rgb);
         let kind = match case {
             Case::OpenFails => ddp("127.0.0.1:0"),
-            _ => local,
+            Case::StopBeforePublish | Case::StopAfterPublish | Case::OpenSucceeds => local,
         };
         let (arrived, waiting) = tokio::sync::oneshot::channel();
         let (resume, release) = std::sync::mpsc::channel();
