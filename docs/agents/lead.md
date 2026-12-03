@@ -51,6 +51,7 @@ tuios wait-for agent-state --select 'session:bossy-crew' --until needs_input,err
 | a ticket lands | `content/road`: part `status` (done, partial, missing, parked), step `pct` (done 1, partial 0.4). `content/meta`: `updated`, `by`, `headline`, `numbers`. "ready to try" when the owner can try it |
 | an agent chose without asking | append to `content/decisions`. Not owner answers |
 | a run of `main` ended, green or red | the Proof tab (#499). After each merge, in the main checkout and in the background: `run=$(gh run list --workflow ci.yml --branch main --event push --limit 1 --json databaseId --jq '.[0].databaseId'); gh run watch "$run"; git pull; npm run proof:cockpit`. Then one `publish_files` call: `slug` and `base_version` from `get_artifact`, one file, `as` is `proof-tab.json`, `path` is the path that the script prints. Exit code 1: no upload, mail the planner the lines |
+| the plant run of the night ended green (`gh run list --workflow proof-plants.yml --limit 1`) | the Proof tab again, with the same command and the same call: the branch `proof` has the page with the proven tests |
 
 ## Decisions page
 
