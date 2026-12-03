@@ -27,7 +27,7 @@ pub const DEFAULT: &str = "Show.bossylights";
 
 /// Most bytes of a show path: bounds the path retained by each queued job and the read of
 /// a locator. This also fits the longest Windows path (32,767 UTF-16 units) as UTF-8.
-const MOST_PATH_BYTES: usize = 128 * 1024;
+pub(crate) const MOST_PATH_BYTES: usize = 128 * 1024;
 
 impl Source {
     /// The show file to open, or why there is none, and the locator a Save as writes. A
