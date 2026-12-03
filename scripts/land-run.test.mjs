@@ -83,8 +83,10 @@ const landCases = [
   ["the squash onto the moved main", true],
   ["the branch alone", false],
 ];
+// A hang limit, not a speed check: under a load average of 60 one row took more than 60 s (#605).
+const HANG_MS = 600_000;
 for (const [recorded, lands] of landCases) {
-  test(`land run: recorded is ${recorded}: ${lands ? "a pull request with auto-merge, main untouched, no check run again" : "refused, no pull request"}`, { timeout: 60_000 }, async (t) => {
+  test(`land run: recorded is ${recorded}: ${lands ? "a pull request with auto-merge, main untouched, no check run again" : "refused, no pull request"}`, { timeout: HANG_MS }, async (t) => {
     const w = world();
     try {
       assert.notEqual(w.squash, w.tipTree);
