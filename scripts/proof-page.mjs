@@ -1,11 +1,13 @@
-// Writes the page of the proof (#499) into a folder: `README.md` with the two tables, and `proof.json` with their
-// data. CI gives the run in the environment: `PROOF_OF` (what the commit is: "`main`", or the merge commit of a pull
-// request), `PROOF_SHA`, `PROOF_RESULT` (the result of the job `test`) and `PROOF_RUN` (the link of the run).
-// With none of them, the page says that it is from a local tree.
-import { mkdirSync, writeFileSync } from "node:fs";
+// Writes the page of the proof (#499) into a folder: `README.md` with the two tables and the pictures of the app
+// tests, and `proof.json` with their data. CI gives the run in the environment: `PROOF_OF` (what the commit is:
+// "`main`", or the merge commit of a pull request), `PROOF_SHA`, `PROOF_RESULT` (the result of the job `test`) and
+// `PROOF_RUN` (the link of the run). With none of them, the page says that it is from a local tree.
+// A run that did not pass keeps the pictures of the `proof.json` that the folder holds. Exit code 1: the run passed
+// and an app test has no result. The page is written before that.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { data, page, table } from "./proof.mjs";
-import { read } from "./proof-read.mjs";
+import { appTests, data, page, pictureProblems, pictures, picturesBefore, picturesTable, table } from "./proof.mjs";
+import { read, readResults } from "./proof-read.mjs";
 import { rulesTable } from "./rules.mjs";
 import { readRules } from "./rules-read.mjs";
 
@@ -19,7 +21,13 @@ if (!folder) {
   const { list, sources } = read();
   const tests = sources.flatMap((source) => source.tests);
   const { rules, rows } = readRules();
+  const json = join(folder, "proof.json");
+  const ran = appTests(tests, readResults());
+  const saved = pictures(run, ran, picturesBefore(existsSync(json) ? readFileSync(json, "utf8") : null));
   mkdirSync(folder, { recursive: true });
-  writeFileSync(join(folder, "README.md"), page(table(list, tests), rulesTable(rules, rows), run));
-  writeFileSync(join(folder, "proof.json"), `${JSON.stringify(data(list, tests, rules, rows, run), null, 2)}\n`);
+  writeFileSync(join(folder, "README.md"), page(table(list, tests), rulesTable(rules, rows), run, picturesTable(saved, tests)));
+  writeFileSync(json, `${JSON.stringify(data(list, tests, rules, rows, run, saved), null, 2)}\n`);
+  const found = pictureProblems(run, ran).map((problem) => `proof: ${problem}`);
+  for (const line of found) console.error(line);
+  if (found.length > 0) process.exitCode = 1;
 }

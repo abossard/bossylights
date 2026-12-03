@@ -42,6 +42,17 @@ jobs:
       - name: npm test (with a display, for the shell's window)
         if: runner.os == 'Linux'
         run: xvfb-run -a npm test
+      # The pictures of the app tests and the results files that name them (#499). The job proof-page reads them.
+      # A red run saves them too: a failed test has its picture here. One writer: Linux.
+      - name: Save the pictures of the app tests
+        if: runner.os == 'Linux' && !cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: proof-screenshots
+          path: |
+            test-results/**/*.png
+            test-results/**/results.json
+          if-no-files-found: ignore
 
   # The page for the owner (#499): the two tables on the branch `proof`, and in the summary of this job.
   # Each run makes the page and its commit. Only a push to main pushes it, and only when the page on the branch
@@ -64,6 +75,14 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # Into the folder where a run on a desk has them. No artifact (the job test ended before the app tests):
+      # the step fails, the job goes on, and the page keeps the pictures of the last run that passed.
+      - name: The pictures and the results of the app tests
+        uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: proof-screenshots
+          path: test-results
       - name: A worktree of the branch proof, outside the checkout
         run: |
           page="$RUNNER_TEMP/proof-page"

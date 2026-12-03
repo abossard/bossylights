@@ -9,6 +9,7 @@ import {
   page,
   pictureProblems,
   pictures,
+  picturesBefore,
   picturesTable,
   playwrightTests,
   problems,
@@ -351,6 +352,19 @@ const pictureCases = [
 ];
 for (const [name, ranAs, tests, before, found] of pictureCases) {
   test(`pictures: ${name}`, () => assert.deepEqual(pictures(ranAs, tests, before), found));
+}
+
+// [case, the text of the proof.json before, the pictures]
+const beforeCases = [
+  ["no page before", null, undefined],
+  ["a page with pictures", JSON.stringify({ sha: "0b2cac4", pictures: OLD }), OLD],
+  ["a page of a run with no pictures", JSON.stringify({ sha: "0b2cac4", pictures: null }), undefined],
+  ["a page from before the pictures", JSON.stringify({ sha: "0b2cac4", rows: [] }), undefined],
+  ["pictures with no list of tests", JSON.stringify({ pictures: { sha: "0b2cac4" } }), undefined],
+  ["a text that is no JSON", "<<<<<<< HEAD", undefined],
+];
+for (const [name, text, found] of beforeCases) {
+  test(`pictures before: ${name}`, () => assert.deepEqual(picturesBefore(text), found));
 }
 
 const LISTED = [app("tap", ["f-panic"]), app("hold", ["f-panic", "f-ddp"]), app("window", ["f-ddp"])];

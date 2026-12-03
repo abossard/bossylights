@@ -1,10 +1,10 @@
-// The one action that reads for the proof table (#499): the list of rows, the scenario tests of the engine
-// and the tests that Playwright lists for the app and for the catalog. `check-proof.mjs`, `check-proof-count.mjs`
-// and `print-proof.mjs` use it.
+// The one action that reads for the proof table (#499): the list of rows, the scenario tests of the engine,
+// the tests that Playwright lists for the app and for the catalog, and the results of the last run of the app tests.
+// `check-proof.mjs`, `check-proof-count.mjs`, `print-proof.mjs` and `proof-page.mjs` use it.
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
-import { CONFIGS, LIST, levelOf, playwrightTests, rows, rustTests, unreadConfigs } from "./proof.mjs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { CONFIGS, LIST, OUTPUT, RESULTS, levelOf, playwrightTests, results, rows, rustTests, unreadConfigs } from "./proof.mjs";
 
 export const SCENARIOS = "crates/engine-server/tests/scenarios";
 
@@ -24,6 +24,18 @@ export function scenarioTests() {
     .map((entry) => join(entry.parentPath, entry.name))
     .sort()
     .flatMap((file) => rustTests(file, readFileSync(file, "utf8")));
+}
+
+// The lines of `results` for each app config that has a results file here: a run of the app tests wrote it,
+// or CI brought it from the job that ran them. The file names the folder of the machine that ran.
+export function readResults() {
+  return Object.values(RESULTS)
+    .filter((file) => existsSync(file))
+    .flatMap((file) => {
+      const json = JSON.parse(readFileSync(file, "utf8"));
+      const root = dirname(json.config.configFile);
+      return results(json, relative(root, json.config.rootDir), join(root, OUTPUT));
+    });
 }
 
 // The Playwright configs that git holds.
