@@ -133,6 +133,8 @@ struct Held {
     place: u64,
     from: From,
     items: Vec<(String, Value)>,
+    /// Index of the original message for each resolved call. A pattern can match several ports.
+    origins: Vec<usize>,
     /// One place for each message, and one when it has none (K4): not for each matched port.
     places: usize,
     /// The queue, and each message as it came with the release that it states.
@@ -923,6 +925,7 @@ impl Machine {
         from: From,
         port: &str,
         value: &Value,
+        original: &Value,
     ) -> Res<(u128, Option<String>, Vec<Counted>)> {
         (self.now, self.fresh) = (times.at, false);
         let cells = std::mem::take(&mut self.cells);
@@ -945,7 +948,7 @@ impl Machine {
             why: "",
             count,
             from,
-            value: Some(value.clone()),
+            value: Some(original.clone()),
             part: String::new(),
         };
         self.log.push(record.clone());
@@ -959,11 +962,11 @@ impl Machine {
     /// machine is as it was before the entry: the cells, `now`, and no instant in the
     /// trace. Then this gives the word of the statement, and `weight` is the count of the
     /// refusal: the instants that ran, and the work to put each place back.
-    fn items(
+    fn items<'a>(
         &mut self,
         times: Times,
         from: From,
-        items: &[(String, Value)],
+        items: impl Iterator<Item = (&'a (String, Value), &'a Value)>,
     ) -> Res<Option<&'static str>> {
         let before = (!self.program.refusers.is_empty()).then(|| {
             let marks = (self.now, self.fresh, self.log.len(), self.trace.len());
@@ -972,8 +975,8 @@ impl Machine {
         // The counts of an entry are kept when the entry is whole: a refusal drops them.
         let (mut total, mut counted) = (0, Vec::new());
         let checked = self.checked;
-        for (port, value) in items {
-            let (count, refused, added) = self.item(times, from, port, value)?;
+        for ((port, value), original) in items {
+            let (count, refused, added) = self.item(times, from, port, value, original)?;
             total += count;
             counted.extend(added);
             if let Some(word) = refused {
@@ -1002,7 +1005,7 @@ impl Machine {
             let value = translated(value, self.program.ports.get(port)?, &fields)?;
             // A place that the new port does not have goes when it is empty (round 6, B19).
             let to = swap.to.ports.get(port)?;
-            let value = padded(&trimmed(&value, to), to);
+            let value = padded(&trimmed(&value, &self.program.ports[port], to)?, to);
             let takes = fits(&value, &swap.to.ports[port]);
             // The guard of the new port is a part of its check.
             (takes && guard_in(&swap.to, port, &value).0).then_some(value)
@@ -1346,7 +1349,11 @@ impl Machine {
                         .position(|held| (held.place, held.from.serial) == (place, serial))
                         .ok_or("a due bundle is not in the store")?;
                     let held = self.store.remove(at);
-                    match self.items(times, from, &held.items)? {
+                    let calls = held
+                        .items
+                        .iter()
+                        .zip(held.origins.iter().map(|&i| &held.said[i].value));
+                    match self.items(times, from, calls)? {
                         Some(why) => self.note("refused-bundle", why, times, from),
                         None => self.settle(held.queue, held.said),
                     }
@@ -1366,7 +1373,12 @@ impl Machine {
                     self.note("refused-bundle", "queue", times, from)
                 }
                 // A report states no hold: the report queue keeps no place for a release.
-                Event::Arrives(queue, Entry::Item { owes: Some(_), .. }) if queue == REPORTS => {
+                Event::Arrives(
+                    queue,
+                    Entry::Item {
+                        ref port, ref owes, ..
+                    },
+                ) if queue == REPORTS && (port != "output" || owes.is_some()) => {
                     self.note("refused-item", "queue", times, from)
                 }
                 Event::Arrives(_, Entry::Bundle { ref items, .. })
@@ -1392,7 +1404,7 @@ impl Machine {
                     let items = match came {
                         Some(at) => Ok(self.owed[at].calls.clone()),
                         None if commands && free == 0 => Err("full"),
-                        None => self.resolved(&[(port, value)], false),
+                        None => self.resolved(&[(port, value.clone())], false),
                     };
                     // A hold is taken with its release, or not at all. The release is
                     // matched as an item is: each port that its name matches must take the
@@ -1431,7 +1443,9 @@ impl Machine {
                     }
                     self.checked += self.check(&calls);
                     // A `refuse` statement ran: the item is refused, and it took no place.
-                    if let Some(why) = self.items(times, from, &items)? {
+                    if let Some(why) =
+                        self.items(times, from, items.iter().map(|call| (call, &value)))?
+                    {
                         self.note("refused-item", why, times, from);
                         continue;
                     }
@@ -1493,7 +1507,8 @@ impl Machine {
                     // now: a bundle that is not accepted takes no place of the store.
                     let mut calls = Vec::new();
                     let mut why = None;
-                    for (item, at) in items.iter().zip(&came) {
+                    let mut origins = Vec::new();
+                    for (i, (item, at)) in items.iter().zip(&came).enumerate() {
                         match at {
                             Some(at) => calls.extend(self.owed[*at].calls.clone()),
                             None => match self.resolved(std::slice::from_ref(item), true) {
@@ -1501,6 +1516,7 @@ impl Machine {
                                 Err(word) => why = why.or(Some(word)),
                             },
                         }
+                        origins.resize(calls.len(), i);
                     }
                     // A hold is taken with its release, or not at all, and so is its
                     // bundle: the release is checked as the release of an item is, and
@@ -1554,7 +1570,11 @@ impl Machine {
                     let releases: u128 = releases.map(|owed| self.check(&owed.calls)).sum();
                     self.checked += releases;
                     let Some(tag) = tag.filter(|tag| *tag > effective) else {
-                        match self.items(times, from, &calls)? {
+                        match self.items(
+                            times,
+                            from,
+                            calls.iter().zip(origins.iter().map(|&i| &items[i].1)),
+                        )? {
                             Some(why) => self.note("refused-bundle", why, times, from),
                             None => self.settle(queue, said),
                         }
@@ -1579,6 +1599,7 @@ impl Machine {
                         place,
                         from,
                         items: calls,
+                        origins,
                         places,
                         queue,
                         said,

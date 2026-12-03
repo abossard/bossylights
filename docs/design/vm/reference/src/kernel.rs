@@ -329,30 +329,35 @@ pub fn padded(v: &Value, t: &Type) -> Value {
 /// is cut to the array of the type when each of its last places is the zero of the type.
 /// A place that goes must be empty, as for a cell (part S, R4). Else the value stays as it
 /// is, and the type refuses it.
-pub fn trimmed(v: &Value, t: &Type) -> Value {
-    match (v, t) {
-        (Value::Rec(vs), Type::Rec(ts)) if vs.len() == ts.len() => Value::Rec(
+pub fn trimmed(v: &Value, old: &Type, to: &Type) -> Option<Value> {
+    Some(match (v, old, to) {
+        (Value::Rec(vs), Type::Rec(os), Type::Rec(ts)) => Value::Rec(
             vs.iter()
-                .zip(ts)
-                .map(|((name, v), (_, t))| (name.clone(), trimmed(v, t)))
-                .collect(),
+                .zip(os)
+                .map(|((name, v), (_, o))| {
+                    let t = &ts.iter().find(|(n, _)| n == name)?.1;
+                    Some((name.clone(), trimmed(v, o, t)?))
+                })
+                .collect::<Option<_>>()?,
         ),
-        (Value::Variant(name, payload), Type::Variant(tags)) => {
-            match tags.iter().find(|(n, _)| n == name) {
-                Some((_, t)) => Value::Variant(name.clone(), Box::new(trimmed(payload, t))),
-                None => v.clone(),
-            }
+        (Value::Variant(name, v), Type::Variant(os), Type::Variant(ts)) => {
+            let o = &os.iter().find(|(n, _)| n == name)?.1;
+            let t = &ts.iter().find(|(n, _)| n == name)?.1;
+            Value::Variant(name.clone(), Box::new(trimmed(v, o, t)?))
         }
-        (Value::Arr(vs), Type::Arr(n, t)) => {
-            let mut out: Vec<Value> = vs.iter().map(|v| trimmed(v, t)).collect();
-            let empty = |zero: &Value| out[*n..].iter().all(|v| padded(v, t) == *zero);
-            if out.len() > *n && zero(t).is_some_and(|zero| empty(&zero)) {
-                out.truncate(*n);
+        (Value::Arr(vs), Type::Arr(_, o), Type::Arr(n, t)) => {
+            if vs.iter().skip(*n).any(|v| Some(v) != zero(o).as_ref()) {
+                return None;
             }
-            Value::Arr(out)
+            Value::Arr(
+                vs.iter()
+                    .take(*n)
+                    .map(|v| trimmed(v, o, t))
+                    .collect::<Option<_>>()?,
+            )
         }
         _ => v.clone(),
-    }
+    })
 }
 
 /// A whole number that is known when the program is loaded: a number or a constant.
@@ -1290,7 +1295,9 @@ pub fn check_stmts(d: &Defs, s: &mut Scope, stmts: &[Sexp]) -> Res<u128> {
                 let (places, ci) = match index {
                     None => (1, 0),
                     Some(index) => match check(d, s, index)? {
-                        (Type::Int(lo, hi), c) if lo >= 0 => (hi as u128 + 1, c),
+                        (Type::Int(lo, hi), c) if lo >= 0 && hi <= i128::from(u64::MAX) => {
+                            (hi as u128 + 1, c)
+                        }
                         _ => {
                             return Err(format!(
                                 "the index of {stmt} is not a whole number from 0"

@@ -4,9 +4,9 @@ The breaker (GPT 6.2 Astra) read [semantics.md](../semantics.md) at `fa0a8a23`. 
 
 | Answer | Breaks | Count |
 |---|---|---|
-| Corrected, with a test that runs | none yet | 0 |
+| Corrected, with a test that runs | R7-18 to R7-22 | 5 |
 | Refuted | none | 0 |
-| True, with a proposed change that is not built | each of the 22 | 22 |
+| True, with a proposed change that is not built | R7-01 to R7-17 | 17 |
 
 **The round is not complete.** I refute no break. This page first gives the change that I propose for each break, in 5 groups. Three groups change a design that the lead confirmed: the table "For the lead" has them.
 
@@ -83,3 +83,7 @@ flowchart LR
 | Break | Options | Recommended |
 |---|---|---|
 | R7-17 | A: a limit on the page. One result for one frame of an output: `nobody-listens` only when no universe of the output has a listener. A tap for a universe with no listener is then `Carried`. The trace has each `send` (P4). B: one K7 output for each universe of an Art-Net output: up to 128 for one output, and each tap still owes each of them. C: the result has one part for each universe, and the Mixer says which universes a source wrote to: a new output of the Mixer | **A** for Phase 1. C is the full answer, and it is a change of the Mixer: Phase 2 |
+
+## Machine results
+
+`tests/round6.rs` has one regression for each machine break. Both directions of the old-zero test run. The trace test checks two different messages in a held bundle after a swap. B16 now sends the shared encoder’s look. All five tests failed before the changes.

@@ -488,7 +488,12 @@ fn b05_a_look_that_starts_on_a_beat_counts_its_first_frame() {
 #[test]
 fn b16_a_place_that_the_look_does_not_use_is_zero() {
     let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
-    run(&mut m, 10, vec![start(0, 0, value(&step(65_535), TREE))]);
+    let word = tagged(
+        "word",
+        rec(&[("field", int(0u64)), ("value", int(65535u64))]),
+    );
+    let look = vm_reference::today::plain_look(TREE, 0, 1, false, vec![word]);
+    run(&mut m, 10, vec![start(0, 0, look)]);
     let tree = Tree { items: 1, ..TREE };
     let small = engine("b", Sizes { tree, ..SIZES }, &two(FADES));
     let frame = swap(&mut m, 20, small, &[DROPS]);
@@ -1369,4 +1374,64 @@ fn b15_a_change_of_the_patch_keeps_each_size_and_a_later_swap_makes_it_smaller()
     swap(&mut m, 50, engine("c", small, &one), &[DROPS]);
     assert_eq!(refused(&m, "refused-swap"), 1);
     assert_eq!(m.reports.last().map(|r| r.2), Some("runs"));
+}
+
+#[test]
+fn r7_18_discarded_places_use_the_old_zero() {
+    let old = lamp("a", 2)
+        .replace("(port mask (arr 2 bool))", "(port mask (arr 2 (int 1 9)))")
+        .replace("(set lit x)", "(set lit (arr true true))");
+    let new = lamp("b", 1)
+        .replace("(port mask (arr 1 bool))", "(port mask (arr 1 (int 2 9)))")
+        .replace("(set lit x)", "(set lit (arr true))");
+    for (tail, result) in [(1, "runs"), (2, "refused")] {
+        let text = format!(
+            "{old}{new}(start a) (wake 10 (queue 3 (bundle 5 40 (mask (arr 3 {tail}))))) (wake 20 (queue 2 (swap 15 1 a b (k lit (convert (arr false)))))) (reports (1 {result})) (wake 40) (frame (0 255))"
+        );
+        vm_reference::scenario::run(&text).unwrap();
+    }
+}
+
+#[test]
+fn r7_19_count_indices_fit_the_report() {
+    let text = lamp("p", 1)
+        + "(start p) (refused-part index (block b (cell c bool true) (each (count (n 18446744073709551616) 1))))";
+    vm_reference::scenario::run(&text).unwrap();
+}
+
+#[test]
+fn r7_20_reports_call_only_the_literal_output_port() {
+    let text = lamp("p", 1)
+        + "(start p) (wake 1 (queue reports (item 1 mask (arr true)) (item 1 m* (arr true)))) (frame (0 0)) (trace (4294967295 1 refused-item queue) (4294967295 2 refused-item queue) (frame))";
+    vm_reference::scenario::run(&text).unwrap();
+}
+
+#[test]
+fn r7_21_the_trace_keeps_the_item_before_padding_or_a_swap() {
+    let load = |name, n| program::load(&sexp::parse(&lamp(name, n)).unwrap()[0]).unwrap();
+    let mut m = Machine::start(load("a", 2), 4);
+    let short = Value::Arr(vec![Value::Bool(true)]);
+    run(&mut m, 1, vec![("mask".into(), short.clone())]);
+    assert_eq!(m.log[0].value.as_ref(), Some(&short));
+    let bundle = Entry::Bundle {
+        stamp: 2,
+        tag: Some(5),
+        items: vec![
+            ("m*".into(), short.clone()),
+            ("mask".into(), Value::Arr(vec![])),
+        ],
+        owes: Default::default(),
+    };
+    m.wake(2, vec![(5, vec![bundle])]).unwrap();
+    swap(
+        &mut m,
+        3,
+        load("b", 3),
+        &[("k", "lit", "(build i 3 false)")],
+    );
+    m.wake(5, vec![]).unwrap();
+    assert_eq!(
+        (&m.log[0].value, &m.log[1].value),
+        (&Some(short), &Some(Value::Arr(vec![])))
+    );
 }
