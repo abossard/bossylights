@@ -77,7 +77,8 @@ jobs:
           fi
       - name: The page, its commit, and the push on main
         env:
-          PROOF_OF: ${{ github.event_name == 'push' && '`main`' || format('The merge commit of pull request #{0}', github.event.pull_request.number) }}
+          # In quotes: YAML reads " #" in a value with no quotes as the start of a comment.
+          PROOF_OF: "${{ github.event_name == 'push' && '`main`' || format('The merge commit of pull request #{0}', github.event.pull_request.number) }}"
           PROOF_SHA: ${{ github.sha }}
           PROOF_RESULT: ${{ needs.test.result }}
           PROOF_RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
