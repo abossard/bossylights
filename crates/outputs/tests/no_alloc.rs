@@ -204,6 +204,10 @@ fn main() {
     }
     for (kind, device, expected) in &mut devices {
         measure(kind, device.as_mut(), *expected, &frame);
+        // A shorter route: universe 2 closes with terminated packets (#546).
+        if kind.starts_with("sACN") {
+            measure(kind, device.as_mut(), *expected, &frame[..512]);
+        }
     }
     drop(devices);
     drop(discovery);
