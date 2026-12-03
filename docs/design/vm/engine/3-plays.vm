@@ -180,14 +180,17 @@
           (some p
             (let l (get r launches)
             (let takes (< (get p order) (get l end))
-            (let started (with (with (with (with p duty (call duty-new a frame)) state (tag play-state playing))
+            ; The press is at the crossing: each frame from there shows the play, also a frame
+            ; with no entry, which changes no cell. So the outcome of that frame counts (round 6, B05).
+            (let pressed (if late frame (min frame (clamp 0 tmax (call crossing k (get c beat)))))
+            (let started (with (with (with (with p duty (call duty-new a pressed)) state (tag play-state playing))
                            order (if takes (get l next) (get p order)))
                            start (if late (call beat-at k frame) (call beat-at k (clamp 0 tmax (call crossing k (get c beat))))))
               (rec (slots (put (get r slots) (get c i) (tag slot some started)))
                    (launches (if takes
                                (with l next (min (min most (+ (get l next) 1))
                                                  (max 0 (- (get l end) 1))))
-                               l))))))))))))
+                               l)))))))))))))
 ; A play that plays once and reached its end: Manual goes. Show and Autopilot stay with
 ; their last values when the rule says Stay, and when the look gives a word.
 ; A play that goes at its end, and whose press an output still needs, lingers as a released

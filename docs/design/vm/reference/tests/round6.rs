@@ -52,15 +52,6 @@ struct Look {
     usage: old::Use,
 }
 
-fn item(child: usize, end: u64, transition: u8) -> old::Item {
-    old::Item {
-        child,
-        end,
-        settings: old::Use::default(),
-        transition,
-    }
-}
-
 /// One step with one word for field 0.
 fn step(word: u16) -> Look {
     Look {
@@ -76,12 +67,13 @@ fn step(word: u16) -> Look {
 
 /// The look as a value of a program with the sizes `tree`: each list gets its last places.
 fn value(look: &Look, tree: Tree) -> Value {
-    let (mut nodes, mut items) = (look.nodes.clone(), look.items.clone());
+    let (mut nodes, items) = (look.nodes.clone(), look.items.clone());
     let (mut words, mut bindings) = (look.words.clone(), look.bindings.clone());
     let mut fields = look.fields.clone();
     let size = fields.len();
     nodes.resize(tree.nodes, old::Node::Step);
-    items.resize(tree.items, item(0, 0, 0));
+    // No place for an item that the look does not have: the machine gives the zero of
+    // the type to each missing place (round 5, B05; round 6, B16).
     words.resize(tree.words, None);
     bindings.resize(tree.nodes, None);
     fields.resize(tree.size, None);
@@ -370,4 +362,59 @@ fn b07_a_failed_frame_excuses_an_obligation_that_is_carried() {
     let frame = run(&mut m, 160 * MS, outcome(151, tagged("failed", rec(&[]))));
     assert_eq!(frame[0], (200, Tag::Raw));
     assert_eq!(excused(&m), Value::Arr(vec![int(0u64)]));
+}
+
+/// B05: a look for the next beat, asked at 100 ms. At 124 beats a minute the grid has
+/// beat 1 at 483.87 ms. The frame of 500 ms has no entry and shows the look. The output
+/// takes that frame at 501 ms, with a stay of 0. So a release at 525 ms ends the look.
+#[test]
+fn b05_a_look_that_starts_on_a_beat_counts_its_first_frame() {
+    let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
+    let attached = rec(&[("output", int(0u64)), ("stay", int(0u64))]);
+    run(
+        &mut m,
+        10,
+        vec![("output".into(), tagged("attached", attached))],
+    );
+    let on_the_beat = rec(&[
+        ("slot", int(0u64)),
+        ("generation", int(0u64)),
+        ("number", int(7u64)),
+        ("rank", int(2u64)),
+        ("when", int(1u64)),
+        ("look", value(&step(65_535), TREE)),
+    ]);
+    let frame = run(&mut m, 100 * MS, vec![("start".into(), on_the_beat)]);
+    assert_eq!(frame[0], (0, Tag::Rest));
+    assert_eq!(run(&mut m, 483 * MS, Vec::new())[0], (0, Tag::Rest));
+    assert_eq!(run(&mut m, 500 * MS, Vec::new())[0], (255, Tag::Source(0)));
+    let parts = [
+        ("output", int(0u64)),
+        ("frame", int(500 * MS as u64)),
+        ("result", tagged("accepted", int(501 * MS as u64))),
+    ];
+    let id = rec(&[("slot", int(0u64)), ("generation", int(0u64))]);
+    let items = vec![
+        ("output".to_string(), tagged("outcome", rec(&parts))),
+        ("release".to_string(), id),
+    ];
+    assert_eq!(run(&mut m, 525 * MS, items)[0], (0, Tag::Rest));
+    assert_eq!(
+        m.cells[&("sources".to_string(), "lingers".to_string())],
+        int(0u64)
+    );
+}
+
+/// B16: a look of one step has no item. The sender gives no place that the look does not
+/// have, and the machine gives the zero of the type to each missing place. So a swap to
+/// room for one item removes a place that is zero: it runs, and the play stays.
+#[test]
+fn b16_a_place_that_the_look_does_not_use_is_zero() {
+    let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
+    run(&mut m, 10, vec![start(0, 0, value(&step(65_535), TREE))]);
+    let tree = Tree { items: 1, ..TREE };
+    let small = engine("b", Sizes { tree, ..SIZES }, &two(FADES));
+    let frame = swap(&mut m, 20, small, &[DROPS]);
+    assert_eq!((refused(&m, "refused-swap"), part(&m)), (0, ""));
+    assert_eq!(frame[0], (255, Tag::Source(0)));
 }

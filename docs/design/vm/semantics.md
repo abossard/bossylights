@@ -304,6 +304,7 @@ So frame N−1 is whole from one program, and frame N is whole from the newest p
 | R4 | A part with no place must be the zero of its old type (part V). A type with no zero has no such value. Else the swap is refused with the reason `room`, and the copy of the cells is dropped: no cell changes, and `now` stays |
 | R5 | The record of the refusal names the first such part: the block, the cell, then each name, index and tag on the way to the part |
 | R6 | An offer for a field that is gone is a gap before the check (S6). So a word for a field that the new patch does not have refuses no swap |
+| R7 | A number inside a variant that is not in the range of its new type has no place too: the swap is refused with `room`, and the record names the number. Without this rule the `convert` gives the whole value of the variant, and a play that has a target of 2 places goes when the new targets have 1 place (round 6, B13). A number outside a variant is for the `convert` to decide, as before |
 
 Not a matter of room: a tag that the new type does not have, and a number outside its new range. There the `convert` gives the value, as before. A cell that the new program does not have is not checked: the map names the cells of the new program only, and the writer of the program removed that state. A held item with more parts than its new port is refused with `held` (S2). A writer who wants less room and another place for each part gives the cell a new name: a `convert` for a cell that `from` does not have reads the old cells as it wants.
 
@@ -735,7 +736,7 @@ The program of a show is these texts in this order: sizes, `1-time.vm`, patch, `
 | `release-all` | | `ReleaseAll` |
 | no port: a swap | the constants `stay` and `rules` of the program text | `Rules`. `stay` is the part `other_end`. `rules` is the count of the rule changes of the desk. The part `brightness` is the policy of each field in the patch. So a change of the rules is one swap, and no frame has one half of it (round 4, B09) |
 | `grab` | entry, and `start` words, `offers` words, `keep` or `free` | `Grab` with `GrabChange`, and the words that come with it |
-| `grabs` | a list of `batch` places, each with nothing or with one entry and its change | `Grabs` with some changes, as a release of a group: one command, applied in the order of the list (`tick.rs:699-715`; round 4, B10). `batch` is the number of grabs: one command can change each grab one time |
+| `grabs` | a list of `batch` places, each with nothing or with one entry and its change. `batch` is the number of the grabs plus 1: the desk of today frees each grab of one target and starts the grab of their group in one command (round 6, B12) | `Grabs` with some changes, as a release of a group: one command, applied in the order of the list (`tick.rs:699-715`; round 4, B10). `batch` is the number of grabs: one command can change each grab one time |
 | `set-channel`, `release-channel`, `release-channels` | channel, byte | `SetChannel`, `ReleaseChannel`, `ReleaseChannels` |
 | `set-dimmer`, `release-dimmer` | the slot of a virtual dimmer, 2 to 7, and the byte. Slot 0 is Master and slot 1 is Blackout: they have their own ports | designed, not built (`who-wins.md`, step 4). A hold of a hand on a virtual dimmer, as `set-channel` is for a channel |
 | `master` | 0 to 255 | `Master` |
@@ -1003,6 +1004,18 @@ stateDiagram-v2
 |---|---|
 | A linger that no instant saw | A frame changes no cell (D4). A play that ends and lingers only in frames, with no instant before its duty is done, is in each of these frames, and `lingers` does not count it. With an attached output each frame gives an outcome, which is an instant |
 | The generated inputs | Each time is a whole millisecond. A play starts at once: no play waits for a beat. The tempo is the default tempo. No swap is in a run |
+
+### What round 6 changed in part K
+
+| Rule | | Break |
+|---|---|---|
+| A Blackout hold that lingers is released | The handler of `identify` reads `held-dark`: the latch, or a connection that did not release its hold. The Mixer reads `dark`: that, or a hold that lingers | B04 |
+| The press of a play that starts on a beat | `pressed` is the time of the crossing, and not the frame time of the next instant. A frame with no entry shows the play and changes no cell: its outcome counts. A play that starts late for its beat has `wake`, as before | B05 |
+| A frame with the press that fails | It excuses an obligation that is `Carried` and not met at the time of that frame, and the count has it. A frame that fails after the obligation is met changes nothing | B07 |
+| A group of grab changes | Each change of the group counts its own linger, as the same changes do as items | B11 |
+| The times of example 6 | An adapter gives `silent` after 11 periods of its output. The example does not count periods: its `silent` item is an input | B21 |
+
+The page of the round has the 12 breaks that are open: [rounds/phase-1-round-6.md](rounds/phase-1-round-6.md).
 
 ## Not in parts 2A to 2D
 
