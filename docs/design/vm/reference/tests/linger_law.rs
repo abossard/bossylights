@@ -65,7 +65,7 @@ enum Event {
     /// The output, its stay time, and the number of the run that starts.
     Attached(usize, u64, u64),
     Removed(usize),
-    Silent(usize),
+    Silent(usize, u64),
     Outcome(usize, Served, Outcome),
 }
 #[derive(Clone, Copy, Debug)]
@@ -121,11 +121,12 @@ impl Duty {
     /// an obligation that was open: a tap that the output did not get.
     fn event(&mut self, attached: &Attached, e: Event, t: u64) -> bool {
         match e {
+            Event::Silent(o, run) if attached[o].map(|link| link.1) != Some(run) => false,
             // An outcome of another run of the output is of another device.
             Event::Outcome(o, served, _) if attached[o].map(|link| link.1) != Some(served.run) => {
                 false
             }
-            Event::Attached(o, ..) | Event::Removed(o) | Event::Silent(o) => {
+            Event::Attached(o, ..) | Event::Removed(o) | Event::Silent(o, _) => {
                 let lost = self.open(o, t);
                 if self.obs[o] != Ob::None {
                     self.obs[o] = Ob::Excused;
@@ -260,7 +261,7 @@ impl Model {
                         self.attached[o] = None;
                         o
                     }
-                    Event::Silent(o) | Event::Outcome(o, ..) => o,
+                    Event::Silent(o, _) | Event::Outcome(o, ..) => o,
                 };
                 let attached = self.attached;
                 // A receipt can arrive after an empty wake showed the end. Use the
@@ -427,7 +428,9 @@ fn item(command: Command) -> (&'static str, Value) {
             ]),
         ),
         Command::Output(Event::Removed(o)) => out("removed", output(o)),
-        Command::Output(Event::Silent(o)) => out("silent", output(o)),
+        Command::Output(Event::Silent(o, run)) => {
+            out("silent", rec(&[("output", output(o)), ("run", int(run))]))
+        }
         Command::Output(Event::Outcome(o, served, result)) => {
             let result = match result {
                 Outcome::Accepted(w) => tagged("accepted", int(w)),
@@ -611,7 +614,7 @@ fn no_box_skips_and_counts_without_reusing_an_unreported_frame() {
     // There is no result yet at 2. At 7 the report queue has no free place.
     lane.publish(2, |_, _| panic!("reported before t4"));
     lane.publish(7, |_, _| false);
-    lane.offer(7, Event::Silent(0));
+    lane.offer(7, Event::Silent(0, 1));
     assert_eq!((lane.len, lane.skipped), (4, 1));
     lane.finish(7, Event::Removed(0));
     let mut records = vec![];
@@ -665,7 +668,7 @@ fn commands(
                 continue;
             }
             6..=7 if rig.lane[o].len == 0 && rig.live[o].is_some() => {
-                Command::Output(Event::Silent(o))
+                Command::Output(Event::Silent(o, rig.runs[o]))
             }
             6..=7 => continue,
             // No command.
@@ -766,7 +769,7 @@ fn run(seed: u64, wakes: usize) -> [u64; 6] {
                 };
                 // Do not report a link change before the preceding result of its output.
                 let stamp = match c {
-                    Command::Output(Event::Attached(o, ..) | Event::Silent(o)) => {
+                    Command::Output(Event::Attached(o, ..) | Event::Silent(o, _)) => {
                         stamp.max(rig.lane[o].last)
                     }
                     _ => stamp,

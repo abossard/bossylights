@@ -139,7 +139,7 @@ fn tag_of(e: &Sexp) -> Res<Option<(i128, i128)>> {
 }
 
 /// An item of an output: `(attached stamp output stay run)`, `(removed stamp output)`,
-/// `(silent stamp output)`, `(outcome stamp output run number frame t4 accepted w)`, or
+/// `(silent stamp output run)`, `(outcome stamp output run number frame t4 accepted w)`, or
 /// the same with `dropped`, `failed` or `nobody-listens` and no `w`.
 fn output(entry: &Sexp, parts: &[Sexp]) -> Res<Value> {
     let number = |e: &Sexp| int(e).map(Value::Int);
@@ -158,7 +158,11 @@ fn output(entry: &Sexp, parts: &[Sexp]) -> Res<Value> {
                 ("run", number(run)?),
             ]),
         ),
-        ("removed" | "silent", [o], _) => tag(head, number(o)?),
+        ("silent", [o, run], _) => tag(
+            head,
+            rec(vec![("output", number(o)?), ("run", number(run)?)]),
+        ),
+        ("removed", [o], _) => tag(head, number(o)?),
         ("outcome", [o, run, n, frame, t4, rest @ ..], _) => {
             let result = match (rest, &words[5..]) {
                 ([_, w], ["accepted", _]) => tag("accepted", number(w)?),

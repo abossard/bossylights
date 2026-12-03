@@ -41,10 +41,11 @@
 (type native (variant (accepted time) (dropped) (failed) (nobody-listens) (not-called)))
 (type report (rec (output (int 0 output-last)) (run run) (number nth) (frame time) (t4 time)
                   (result native) (offered (arr plays bool))))
+(type silence (rec (output (int 0 output-last)) (run run)))
 (type out-event (variant
   (attached (rec (output (int 0 output-last)) (stay time) (run run)))
   (removed (int 0 output-last))
-  (silent (int 0 output-last))
+  (silent silence)
   (outcome report)))
 ; The K7 event of a result. Nobody listens: no device got the frame with the press, as when
 ; the frame fails. So the obligation is excused at once, and the tap is counted for the output.
@@ -59,13 +60,13 @@
 (fn current ((a attached) (x report)) bool
   (match (at a (get x output)) (none u false) (some l (= (get l run) (get x run)))))
 (fn event-output ((e out-event)) (int 0 output-last)
-  (match e (attached x (get x output)) (removed o o) (silent o o) (outcome x (get x output))))
+  (match e (attached x (get x output)) (removed o o) (silent x (get x output)) (outcome x (get x output))))
 (fn carries ((d duty) (x report)) bool
   (and (<= (get d from) (get x number)) (<= (get d pressed) (get x frame))))
 (fn duty-none () duty (rec (pressed 0) (from 0) (obs (build i outputs (tag ob none)))))
 ; A play that waits for its beat: no obligation yet. `from`: the wake that took its start.
 (fn duty-waits ((from nth)) duty (with (call duty-none) from from))
-; A press in the wake `from` at the frame time `pressed`. That frame carries it.
+; A press takes effect at `pressed`. Wake `from` is the first that can show it.
 (fn duty-new ((a attached) (pressed time) (from nth)) duty
   (rec (pressed pressed) (from from)
        (obs (build i outputs (match (at a i) (none u (tag ob none)) (some s (tag ob owed)))))))
@@ -74,11 +75,15 @@
     (none u d)
     (owed u (with d obs (put (get d obs) o (tag ob none))))
     (carried t (if also-carried (with d obs (put (get d obs) o (tag ob none))) d))))
-(fn duty-event ((d duty) (a attached) (e out-event)) duty
+; `pressed` is the event boundary. `from` still excludes every earlier frame.
+(fn silence-applies ((d duty) (a attached) (x silence) (stamp time)) bool
+  (and (<= (get d pressed) stamp)
+       (match (at a (get x output)) (none u false) (some l (= (get l run) (get x run))))))
+(fn duty-event ((d duty) (a attached) (e out-event) (stamp time)) duty
   (match e
     (attached x (call excuse d (get x output) true))   ; the output has another device now
     (removed o (call excuse d o true))
-    (silent o (call excuse d o true))
+    (silent x (if (call silence-applies d a x stamp) (call excuse d (get x output) true) d))
     (outcome x
       (if (call current a x)
         (match (at (get d obs) (get x output))
@@ -134,8 +139,8 @@
             (with d obs (put (get d obs) (get x output) (tag ob none)))
             d))))))
 ; One report for one duty: the event, then the proof of the time.
-(fn duty-settle ((d duty) (a attached) (e out-event)) duty
-  (call duty-met (call duty-event d a e) a e))
+(fn duty-settle ((d duty) (a attached) (e out-event) (stamp time)) duty
+  (call duty-met (call duty-event d a e stamp) a e))
 ; The counts of K7 (contract.md, "Counts"): `lingers`, and `excused` for each output: the
 ; obligations that are excused, which are the taps that the output did not get. They are
 ; counts of the machine: a `count` statement adds to them, and no cell has them (round 6, B17).
@@ -150,7 +155,7 @@
   (match e
     (attached x (if (call ob-open (at (get d obs) (get x output)) stamp) 1 0))
     (removed o (if (call ob-open (at (get d obs) o) stamp) 1 0))
-    (silent o (if (call ob-open (at (get d obs) o) stamp) 1 0))
+    (silent x (if (and (call silence-applies d a x stamp) (call ob-open (at (get d obs) (get x output)) stamp)) 1 0))
     (outcome x
       (if (call current a x)
         (match (at (get d obs) (get x output))
@@ -380,13 +385,13 @@
 ; The changes of one command so far, and the lingers that began in it (round 6, B11).
 (type grab-run (rec (g grabbed) (n (int 0 batch))))
 ; One change of a grab (mix.rs `Grabs::change`). `start` takes the next start order.
-(fn grab-apply ((r grabbed) (x grab-one) (a attached) (frame time) (n nth)) grabbed
+(fn grab-apply ((r grabbed) (x grab-one) (a attached) (pressed time) (n nth)) grabbed
   (let i (get x entry)
   (let now (at (get r grabs) i)
     (match (get x change)
       (start w
         (rec (grabs (put (get r grabs) i (tag grab some (rec (order (get r order)) (kept false) (words w)
-                      (duty (call duty-new a frame n)) (gone false)))))
+                      (duty (call duty-new a pressed n)) (gone false)))))
              (order (min most (+ (get r order) 1)))))
       (offers w
         (match now
@@ -431,7 +436,7 @@
     (match (at (get (get p duty) obs) (call event-output e))
       (none u false) (carried t false)
       (owed u (match e
-        (attached x (< end stamp)) (removed o (< end stamp)) (silent o (< end stamp))
+        (attached x (< end stamp)) (removed o (< end stamp)) (silent x (and (call silence-applies (get p duty) a x stamp) (< end stamp)))
         (outcome x (and (call current a x)
           (match (get x result)
             (not-called u false)
@@ -446,7 +451,7 @@
   (build i plays
     (match (at s i)
       (none u (at s i))
-      (some p (let d (if (call play-hears i e) (call duty-settle (get p duty) a e) (call duty-met (get p duty) a e))
+      (some p (let d (if (call play-hears i e) (call duty-settle (get p duty) a e stamp) (call duty-met (get p duty) a e))
         (tag slot some (with (with p duty d) end-due
           (if (or (not (call awaits d)) (call end-proved p i a e stamp)) (tag opt-time none) (get p end-due)))))))))
 ; The plays that linger in `new` and did not in `old`, and the open obligations of the

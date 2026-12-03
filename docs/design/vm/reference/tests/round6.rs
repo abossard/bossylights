@@ -1249,8 +1249,16 @@ fn b08_an_output_that_goes_is_settled_at_the_time_of_its_report() {
     // Silence also closes it; only silence before the deadline counts a missed tap.
     for (stamp, event, lost) in [
         (161, report(0, 5, 160, tagged("dropped", rec(&[]))), 0),
-        (150, tagged("silent", int(0u64)), 1),
-        (151, tagged("silent", int(0u64)), 0),
+        (
+            150,
+            tagged("silent", rec(&[("output", int(0u64)), ("run", int(1u64))])),
+            1,
+        ),
+        (
+            151,
+            tagged("silent", rec(&[("output", int(0u64)), ("run", int(1u64))])),
+            0,
+        ),
     ] {
         let mut m = tap();
         run(&mut m, 125 * MS, vec![release()]);
@@ -1769,6 +1777,6 @@ fn r7_10_reserved_words_change_the_work_of_one_receipt() {
     let (one, wide) = (measure(1), measure(16));
     assert!(wide.0 > one.0 && wide.1 > one.1);
     // Exact counts in this reference, not milliseconds or a production work budget.
-    assert_eq!((one.2, one.3), (1694, 979181));
-    assert_eq!((wide.2, wide.3), (1859, 980111));
+    assert_eq!((one.2, one.3), (1696, 979203));
+    assert_eq!((wide.2, wide.3), (1861, 980133));
 }

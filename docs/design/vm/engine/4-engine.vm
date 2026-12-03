@@ -81,7 +81,7 @@
     (set grabs (build i grabs
       (match (at (cell grabs) i)
         (none u (tag grab none))
-        (some g (tag grab some (with g duty (call duty-settle (get g duty) (cell outputs attached) e))))))))
+        (some g (tag grab some (with g duty (call duty-settle (get g duty) (cell outputs attached) e sent))))))))
   (on start x
     (let k (cell clock c))
     (let beat (match (call next-at k (get x when) (cell clock bar))
@@ -100,7 +100,7 @@
       (generation (get x generation)) (number (get x number)) (rank (get x rank))
       (state (match beat (none u (tag play-state playing)) (some b (tag play-state waiting b))))
       (order (cell order)) (start (call beat-at k wake)) (look (get x look))
-      (duty (match beat (none u (call play-duty (get x look) (cell outputs attached) wake wake-number)) (some b (call duty-waits wake-number))))
+      (duty (match beat (none u (call play-duty (get x look) (cell outputs attached) at wake-number)) (some b (call duty-waits wake-number))))
       (tap-row (if (match beat (none u true) (some b false)) (call press-row (get x look)) (call gaps)))
       (end-due (tag opt-time none)) (gone false))))
     (set order (min most (+ (cell order) 1)))
@@ -164,7 +164,7 @@
     (set launches (get r launches))
     (set slots (call begin-at (get r slots) (cell clock c) wake)))
   (on grab x
-    (let r (call grab-apply (rec (grabs (cell grabs)) (order (cell order))) x (cell outputs attached) wake wake-number))
+    (let r (call grab-apply (rec (grabs (cell grabs)) (order (cell order))) x (cell outputs attached) at wake-number))
     (count lingers (call grabs-began (cell grabs) (get r grabs) wake))
     (set grabs (get r grabs))
     (set order (get r order)))
@@ -176,7 +176,7 @@
              (match (at x i)
                (none u r)
                (some one
-                 (let next (call grab-apply (get r g) one (cell outputs attached) wake wake-number)
+                 (let next (call grab-apply (get r g) one (cell outputs attached) at wake-number)
                    (rec (g next)
                         (n (min batch (+ (get r n) (call grabs-began (get (get r g) grabs) (get next grabs) wake))))))))))
     (count lingers (get r n))
@@ -205,14 +205,14 @@
     (set held (build i channels
       (match (at (cell held) i)
         (none u (tag hold none))
-        (some x (tag hold some (with x duty (call duty-settle (get x duty) (cell outputs attached) e)))))))
+        (some x (tag hold some (with x duty (call duty-settle (get x duty) (cell outputs attached) e sent)))))))
     (set dimmed (build i dimmers
       (match (at (cell dimmed) i)
         (none u (tag hold none))
-        (some x (tag hold some (with x duty (call duty-settle (get x duty) (cell outputs attached) e))))))))
+        (some x (tag hold some (with x duty (call duty-settle (get x duty) (cell outputs attached) e sent))))))))
   (on set-channel x
     (set (held (at (get x channel))) (tag hold some (rec (byte (get x byte))
-      (duty (call duty-new (cell outputs attached) wake wake-number)) (gone false)))))
+      (duty (call duty-new (cell outputs attached) at wake-number)) (gone false)))))
   (on release-channel x
     (let was (cell held))
     (set (held (at x)) (call hold-go (at (cell held) x)))
@@ -221,7 +221,7 @@
   ; is a raw hold of the control channel of the slot, with the duty of each press.
   (on set-dimmer x
     (set (dimmed (at (- (get x slot) 2))) (tag hold some (rec (byte (get x byte))
-      (duty (call duty-new (cell outputs attached) wake wake-number)) (gone false)))))
+      (duty (call duty-new (cell outputs attached) at wake-number)) (gone false)))))
   (on release-dimmer x
     (let was (cell dimmed))
     (set (dimmed (at (- x 2))) (call hold-go (at (cell dimmed) (- x 2))))
@@ -282,13 +282,13 @@
     (set holders (build i connections
       (match (at (cell holders) i)
         (off u (tag holder off))
-        (on d (tag holder on (call duty-settle d (cell outputs attached) e)))
-        (lingers d (tag holder lingers (call duty-settle d (cell outputs attached) e)))))))
+        (on d (tag holder on (call duty-settle d (cell outputs attached) e sent)))
+        (lingers d (tag holder lingers (call duty-settle d (cell outputs attached) e sent)))))))
   (on master x (set master x))
   (on blackout-latch x (set latch x))
   (on blackout x
     (if (get x on)
-      ((set (holders (at (get x connection))) (tag holder on (call duty-new (cell outputs attached) wake wake-number))))
+      ((set (holders (at (get x connection))) (tag holder on (call duty-new (cell outputs attached) at wake-number))))
       ((match (at (cell holders) (get x connection))
          (off u)
          (lingers d)

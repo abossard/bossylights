@@ -223,7 +223,10 @@ fn a_tap_stays_for_the_stay_time_of_each_attached_output() {
         ),
         (
             650,
-            vec![("output", tagged("silent", int(0)))],
+            vec![(
+                "output",
+                tagged("silent", rec(&[("output", int(0)), ("run", int(2))])),
+            )],
             rest,
             rest,
             "no frame for 11 periods: Excused",

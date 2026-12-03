@@ -70,3 +70,4 @@ The [lead confirmed the decisions](https://github.com/abossard/bossylights/issue
 | Break | Evidence |
 |---|---|
 | R8-14 | `round8::r8_14_a_variant_must_have_room_for_its_tag` panicked on the unchecked addition before the fix. The loader now refuses a variant of size 2¹²⁸. A variant one place smaller still has the exact size `u128::MAX`. No test constructs the large value. |
+| R8-01 | Before the fix, the 425 ms frame was dark. It now keeps the 400 ms tap at 200 until its own receipt arrives. The tests also cover an older tap, another run, and a press at the silence stamp before the frame. |

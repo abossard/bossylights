@@ -24,3 +24,38 @@ fn r8_14_a_variant_must_have_room_for_its_tag() {
     ))
     .unwrap();
 }
+
+const RAW: &str = "(engine today
+  (sizes (plays 1) (grabs 1) (grab 1) (connections 1) (ids 1) (outputs 1))
+  (tree (nodes 2) (items 1) (words 1) (targets 1) (size 1))
+  (space 2) (channel 0 0 0) (field 0 byte 0 fades latest (follows 0 1)))
+  (start today 8) (wake 100ms (queue reports (attached 100ms 0 0 1)))";
+
+#[test]
+fn r8_01_late_silence_and_recovery_do_not_excuse_a_newer_tap() {
+    for (press, run, expected, lost) in [
+        (400, 1, "200 raw", 0),
+        (350, 1, "0 rest", 1),
+        (367, 1, "0 rest", 1),
+        (350, 2, "200 raw", 0),
+    ] {
+        scenario::run(&format!("{RAW}
+          (wake {press}ms (queue 3 (item {press}ms set-channel (rec (channel 1) (byte 200)))
+            (item {press}ms release-channel 1))) (frame (1 200 raw))
+          (wake 425ms (queue reports (silent 367ms 0 {run}) (outcome 376ms 0 1 1 100ms 376ms accepted 376ms)))
+          (frame (1 {expected})) (count excused 0 {lost})
+          (wake 450ms (queue reports (outcome 426ms 0 1 3 425ms 426ms accepted 426ms)))
+          (frame (1 0 rest)) (count excused 0 {lost})")).unwrap();
+    }
+}
+
+#[test]
+fn r8_01_commands_precede_silence_at_the_same_stamp_before_the_frame() {
+    scenario::run(&format!(
+        "{RAW}
+      (wake 425ms (queue reports (silent 400ms 0 1)) (queue 3
+        (item 400ms set-channel (rec (channel 1) (byte 200))) (item 400ms release-channel 1)))
+      (frame (1 0 rest)) (count excused 0 1)"
+    ))
+    .unwrap();
+}
