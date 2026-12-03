@@ -54,4 +54,7 @@ exclude_re = [
   # (plans/398.md, table D). on_reopen, the decision, has its unit table.
   'shell/src/main\.rs:\d+:\d+: replace raise with \(\)',
   'shell/src/main\.rs:\d+:\d+: replace == with != in main',
+  # The text of a serde error is dropped: `broken` keeps only its line and column (#507).
+  'show-file/src/lib\.rs:\d+:\d+: replace .* for NoEntry>::expecting -> core::fmt::Result with Ok\(Default::default\(\)\)',
+  'show-file/src/lib\.rs:\d+:\d+: replace .* for Entries>::expecting -> core::fmt::Result with Ok\(Default::default\(\)\)',
 ]

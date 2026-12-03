@@ -3,7 +3,9 @@
 
 mod common;
 
-use common::{HANG_GUARD, Socket, answer, connect as open, send};
+use common::{
+    HANG_GUARD, Socket, answer, closed, closed_for_size, connect as open, send, too_big, two_frames,
+};
 use engine::{Engine, Universes};
 use futures_util::{FutureExt, SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -14,6 +16,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpStream, UdpSocket};
 use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::Data;
 
 async fn connect() -> Socket {
     let (_, socket, _) = start().await;
@@ -1549,14 +1552,40 @@ async fn a_stop_drains_each_waiting_reply_in_order_then_closes() {
     }
 }
 
-/// The socket table in docs/engine.md (#530): a client that closes while requests wait.
-/// The running edit finishes alone; an edit not started is dropped.
+/// How a connection ends while requests wait.
+#[derive(Clone, Copy, Debug)]
+enum End {
+    /// Its client closes (#530).
+    Close,
+    /// It sends a message above 1 MiB: the engine closes it with 1009 (#550).
+    TooBig,
+}
+
+impl End {
+    async fn make(self, desk: &mut Socket) {
+        match self {
+            Self::Close => desk.close(None).await.unwrap(),
+            Self::TooBig => {
+                for frame in two_frames(too_big(), Data::Text) {
+                    desk.send(frame).await.unwrap();
+                }
+                assert_eq!(closed(desk).await, closed_for_size());
+            }
+        }
+    }
+}
+
+/// The socket table in docs/engine.md (#530, #550): a connection that ends while requests
+/// wait, by its client's close or by a message above 1 MiB. The running edit finishes
+/// alone; an edit not started is dropped; nothing of the large message is parsed.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_client_that_closes_leaves_its_running_edit_and_drops_the_rest() {
+async fn a_connection_that_ends_leaves_its_running_edit_and_drops_the_rest() {
     let holders = |picture: &Value| picture["Picture"]["state"]["blackout_hold"]["holders"].clone();
     let group =
         |name: &str| json!({"Send": {"command": {"SetGroup": {"name": name, "members": []}}}});
-    for behind in [Behind::Editing, Behind::EditsFull, Behind::SlotsFull] {
+    let behinds = [Behind::Editing, Behind::EditsFull, Behind::SlotsFull];
+    let ends = [End::Close, End::TooBig];
+    for (behind, end) in behinds.into_iter().flat_map(|b| ends.map(|e| (b, e))) {
         let (address, served, opened, release) = held_open().await;
         let (mut desk, mut other) = (open(address).await, open(address).await);
         send(
@@ -1572,7 +1601,7 @@ async fn a_client_that_closes_leaves_its_running_edit_and_drops_the_rest() {
         // its worker drops what waits
         for count in [1, 0] {
             if count == 0 {
-                desk.close(None).await.unwrap();
+                end.make(&mut desk).await;
             }
             tokio::time::timeout(HANG_GUARD, async {
                 loop {
@@ -1599,7 +1628,11 @@ async fn a_client_that_closes_leaves_its_running_edit_and_drops_the_rest() {
         .await
         .expect("hang: the running edit did not finish");
         send(&mut other, &group("y")).await;
-        assert_eq!(answer(&mut other).await, "Accepted", "{behind:?}");
+        assert_eq!(answer(&mut other).await, "Accepted", "{behind:?}, {end:?}");
+        assert_eq!(
+            picture["Picture"]["universes"][0][2], 0,
+            "{behind:?}, {end:?}"
+        );
         // the picture of `y` holds every group made before it
         let names = tokio::time::timeout(HANG_GUARD, async {
             loop {
@@ -1618,11 +1651,52 @@ async fn a_client_that_closes_leaves_its_running_edit_and_drops_the_rest() {
         })
         .await
         .expect("hang: group y never came");
-        assert_eq!(names, [json!("y")], "{behind:?}: {picture}");
+        assert_eq!(names, [json!("y")], "{behind:?}, {end:?}: {picture}");
         send(&mut other, &json!("Stop")).await;
         assert_eq!(answer(&mut other).await, "Stopping");
         served.await.unwrap().unwrap();
     }
+}
+
+/// Table T in plan #550, T-a: the engine stops while a message above 1 MiB comes on a
+/// connection whose edit is held. The engine read its first frame: the Pong of a Ping
+/// after it came. Its last frame never comes. The drain answers the waiting request, then
+/// closes with no code: never 1009.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_while_a_message_above_1_mib_comes_drains_with_no_close_for_size() {
+    let (address, served, opened, release) = held_open().await;
+    let (mut desk, mut other) = (open(address).await, open(address).await);
+    let _udp = attach_held(&mut desk, opened).await;
+    let [first, _] = two_frames(too_big(), Data::Text);
+    desk.send(first).await.unwrap();
+    // a control frame may come between the frames of a message (RFC 6455 section 5.4)
+    desk.send(Message::Ping(vec![5].into())).await.unwrap();
+    let pong = tokio::time::timeout(HANG_GUARD, desk.next()).await;
+    let pong = pong.expect("hang: no Pong came").unwrap().unwrap();
+    assert_eq!(pong, Message::Pong(vec![5].into()));
+    send(&mut other, &json!("Stop")).await;
+    assert_eq!(answer(&mut other).await, "Stopping");
+
+    release.send(()).unwrap();
+    assert_eq!(answer(&mut desk).await, "Stopping", "the attach");
+    let close = tokio::time::timeout(HANG_GUARD, desk.next()).await;
+    let close = close.expect("hang: no close came").unwrap().unwrap();
+    assert_eq!(close, Message::Close(None));
+    served.await.unwrap().unwrap();
+}
+
+/// Table T in plan #550, T-b: a message above 1 MiB is read before the stop. The
+/// connection closes with 1009 and its waiting replies are dropped; the engine then stops.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_above_1_mib_before_a_stop_closes_for_size_and_the_engine_stops() {
+    let (address, served, opened, release) = held_open().await;
+    let (mut desk, mut other) = (open(address).await, open(address).await);
+    let _udp = attach_held(&mut desk, opened).await;
+    End::TooBig.make(&mut desk).await;
+    send(&mut other, &json!("Stop")).await;
+    assert_eq!(answer(&mut other).await, "Stopping");
+    release.send(()).unwrap();
+    served.await.unwrap().unwrap();
 }
 
 /// The socket table in docs/engine.md (#530): a `Stop` behind 5,000 waiting requests is
