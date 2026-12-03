@@ -32,23 +32,27 @@ for (const [name, lines, result] of executableCases) {
   test(`executable: ${name}`, () => (result instanceof RegExp ? assert.throws(() => executable(lines.join("\n")), result) : assert.equal(executable(lines.join("\n")), result)));
 }
 
-const MODULES = { pixels: PIXELS, held_lights: "crates/engine-server/tests/scenarios/held_lights.rs" };
-// Lines of the test program on this desk, 3 Dec (rustc of `rust-toolchain.toml`): the suite lines, `started` and `ok`.
+const HARDWARE = "crates/engine-server/tests/scenarios/wire/hardware_checks.rs";
+const MODULES = { pixels: PIXELS, held_lights: "crates/engine-server/tests/scenarios/held_lights.rs", hardware_checks: HARDWARE, blackout_on_the_wire: "crates/engine-server/tests/scenarios/wire/blackout_on_the_wire.rs" };
+// Lines of the test program on this desk, 3 Dec (rustc of `rust-toolchain.toml`). `started`, `ok` and the suite line
+// `ok` are of a run on the clean tree. `failed`, `timeout` and the suite line `failed` are of the first plant run.
 const SUITE_STARTED = '{ "type": "suite", "event": "started", "test_count": 1 }';
 const STARTED = '{ "type": "test", "event": "started", "name": "held_lights::a_client_reads_back_what_a_light_holds_after_each_set_and_release" }';
 const OK = '{ "type": "test", "name": "held_lights::a_client_reads_back_what_a_light_holds_after_each_set_and_release", "event": "ok" }';
 const SUITE_OK = '{ "type": "suite", "event": "ok", "passed": 1, "failed": 0, "ignored": 0, "measured": 0, "filtered_out": 82, "exec_time": 0.139025125 }';
-const SUITE_FAILED = '{ "type": "suite", "event": "failed", "passed": 0, "failed": 1, "ignored": 0, "measured": 0, "filtered_out": 0, "exec_time": 60.2 }';
-const event = (name, word, more = "") => `{ "type": "test", "name": "${name}", "event": "${word}"${more} }`;
+const SUITE_FAILED = '{ "type": "suite", "event": "failed", "passed": 65, "failed": 18, "ignored": 0, "measured": 0, "filtered_out": 0, "exec_time": 470.591102833 }';
+const FAILED = String.raw`{ "type": "test", "name": "hardware_checks::a_light_with_rgb_only_answers_white", "event": "failed", "stdout": "\nthread 'hardware_checks::a_light_with_rgb_only_answers_white' (53522519) panicked at crates/engine-server/tests/scenarios/wire/hardware_checks.rs:279:5:\nNo fixture \"Generic\" \"Generic RGB\" in the library.\n\n" }`;
+const TIMEOUT = '{ "type": "test", "event": "timeout", "name": "blackout_on_the_wire::blackout_moves_only_the_channels_its_rules_name" }';
+const event = (name, word) => `{ "type": "test", "name": "${name}", "event": "${word}" }`;
 const HELD = { file: MODULES.held_lights, name: "a_client_reads_back_what_a_light_holds_after_each_set_and_release", status: "passed" };
 
 // [case, lines, results, or the words of the refusal]
 const rustCases = [
   ["a test that passed", [SUITE_STARTED, STARTED, OK, SUITE_OK], [HELD]],
-  ["a test that failed", [event("pixels::pixel_171_is_green", "failed", ', "stdout": "thread panicked"'), SUITE_FAILED], [{ file: PIXELS, name: "pixel_171_is_green", status: "failed" }]],
+  ["a test that failed", [FAILED, SUITE_FAILED], [{ file: HARDWARE, name: "a_light_with_rgb_only_answers_white", status: "failed" }]],
   ["an ignored test is skipped", [event("pixels::later", "ignored"), OK, SUITE_OK], [{ file: PIXELS, name: "later", status: "skipped" }, HELD]],
   ["a failed test that wrote nothing: the line has no stdout", [event("pixels::pixel_171_is_green", "failed"), SUITE_FAILED], [{ file: PIXELS, name: "pixel_171_is_green", status: "failed" }]],
-  ["started and timeout give no result", [STARTED, event("pixels::pixel_171_is_green", "timeout"), OK, SUITE_OK], [HELD]],
+  ["started and timeout give no result", [STARTED, TIMEOUT, OK, SUITE_OK], [HELD]],
   ["a line that is no JSON, and JSON of another type", ["running 1 test", '"text"', '{ "type": "bench", "name": "pixels::x", "event": "ok" }', OK, SUITE_OK], [HELD]],
   ["no suite line: the run was stopped", [SUITE_STARTED, STARTED, OK], /gave no result/],
   ["a module that the list does not hold", [event("unknown::a_test", "ok"), SUITE_OK], /unknown::a_test: the script cannot tell the file/],
