@@ -10,6 +10,31 @@ pub struct Sizes {
     pub connections: usize,
     pub ids: usize,
     pub outputs: usize,
+    pub tree: Tree,
+}
+
+/// The sizes of the tree of a look (`engine/2-curves.vm`): how many nodes, items, words
+/// and targets one look can have, and `size`, the most fields of one target.
+#[derive(Clone, Copy, Debug)]
+pub struct Tree {
+    pub nodes: usize,
+    pub items: usize,
+    pub words: usize,
+    pub targets: usize,
+    pub size: usize,
+}
+
+impl Tree {
+    /// A step, or a sequence of one step, for one target of `size` fields.
+    pub const fn one(size: usize) -> Tree {
+        Tree {
+            nodes: 2,
+            items: 1,
+            words: size,
+            targets: 1,
+            size,
+        }
+    }
 }
 
 /// `patch`: the parts of the patch after `(space n)`. `words`: how many words one look or
@@ -47,7 +72,15 @@ pub fn text_ruled(
         connections,
         ids,
         outputs,
+        tree,
     } = sizes;
+    let Tree {
+        nodes,
+        items,
+        words: tree_words,
+        targets,
+        size,
+    } = tree;
     let sounds = |p: &str, e: &str| {
         format!(
             "(tag source sounds (rec (rank (get {p} rank)) (order (get {p} order)) (offers (call look-words (get {p} look) {e}))))"
@@ -69,6 +102,7 @@ pub fn text_ruled(
     format!(
         "(program {name}
   (const plays {plays}) (const grabs {grabs}) (const fields {words}) (const connections {connections})
+  (const tree-nodes {nodes}) (const tree-items {items}) (const tree-words {tree_words}) (const tree-targets {targets}) (const tree-size {size})
   (const stay {stay}) (const rules {rules}) (const ids {ids}) (const outputs {outputs}) (const channels {space}) (const channel-last (- channels 1)) (const connection-last (- connections 1))
   {time}
   (patch (space {space}) {patch})

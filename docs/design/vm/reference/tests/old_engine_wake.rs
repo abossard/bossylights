@@ -9,7 +9,7 @@ use std::time::Duration;
 use vm_reference::kernel::Value;
 use vm_reference::machine::{Entry, Machine};
 use vm_reference::mix::Tag;
-use vm_reference::today::Sizes;
+use vm_reference::today::{Sizes, Tree};
 use vm_reference::{program, sexp};
 
 pub struct Gen(pub u64);
@@ -745,6 +745,7 @@ pub fn program_of(configs: &[Config], stay: bool, rules: u64) -> program::Progra
         connections: 2,
         ids: 1,
         outputs: 2,
+        tree: Tree::one(FIELDS.len()),
     };
     let engine = std::env::var("ENGINE").unwrap_or("../engine".into());
     let text = vm_reference::today::text_ruled(

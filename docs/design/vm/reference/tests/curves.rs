@@ -2,7 +2,7 @@
 //! of the engine of today (`crates/engine-core/src/evaluate.rs`, `interpolate`).
 
 use vm_reference::kernel::{Defs, Env, Value, eval};
-use vm_reference::today::{Sizes, text};
+use vm_reference::today::{Sizes, Tree, text};
 use vm_reference::{program, sexp};
 
 fn defs() -> Defs {
@@ -12,6 +12,7 @@ fn defs() -> Defs {
         connections: 1,
         ids: 1,
         outputs: 1,
+        tree: Tree::one(1),
     };
     let text = text("a", sizes, 1, "(channel 0 0 0)", 1, "../engine");
     program::load(&sexp::parse(&text).unwrap()[0]).unwrap().defs

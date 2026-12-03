@@ -5,7 +5,7 @@ use vm_reference::kernel::Value;
 use vm_reference::machine::{Entry, Machine, PROGRAMS, prepare};
 use vm_reference::mix::Tag;
 use vm_reference::program::Program;
-use vm_reference::today::{Sizes, text};
+use vm_reference::today::{Sizes, Tree, text};
 use vm_reference::{program, sexp};
 
 fn int(n: u64) -> Value {
@@ -32,6 +32,7 @@ const SIZES: Sizes = Sizes {
     connections: 1,
     ids: 1,
     outputs: 1,
+    tree: Tree::one(1),
 };
 
 fn engine(name: &str, space: u32, patch: &str, words: usize) -> Program {

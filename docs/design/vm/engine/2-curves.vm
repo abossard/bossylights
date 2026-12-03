@@ -198,3 +198,241 @@
                                       (divisor (get age divisor)) (left (get age left)) (span span)))
               (tag opt-fade none))
             (tag opt-fade none))))))))))))
+
+; The tree of a look (evaluate.rs `Program`, `Sampled`, `Sampler`; wave.rs `Ramp`). The text
+; before this part gives its sizes: tree-nodes, tree-items, tree-words, tree-targets and
+; tree-size, the most fields of one target. A word of a tree is an offer: it carries the
+; number of its field. A place past the end of `words` is a gap, as today.
+(const node-last (- tree-nodes 1))
+(const item-last (- tree-items 1))
+(const word-last (- tree-words 1))
+(const size-last (- tree-size 1))
+(const wave-most (* (* 255 one) scale-max))   ; the count of the longest pass of a wave
+; How a node is used: 0 Half, 1 Normal, 2 Double; once or as a loop; the spread in percent.
+(type use (rec (speed (int 0 2)) (once bool) (spread (int 0 100))))
+; `seq`: `count` items from the item `first`, and the length of one pass in Q32 beats.
+; `wave`: the period in beats, and the number of swatches of the ramp.
+(type node (variant (step)
+                    (wave (rec (period (int 0 255)) (swatches (int 0 255))))
+                    (seq (rec (first (int 0 tree-items)) (count (int 0 tree-items))
+                              (measure (int 0 pow60))))))
+; `end`: where the item ends in the pass of its sequence. `transition`: the part of the
+; item, in percent, in which the item before it fades into it.
+(type item (rec (child (int 0 node-last)) (end (int 0 pow60)) (use use) (transition (int 0 100))))
+; The place of a target in a node: its index of `count` places, and where its words start.
+(type binding (rec (index (int 0 ordered-most)) (count (int 0 ordered-most))
+                   (words (int 0 tree-words))))
+(type opt-binding (variant (none) (some binding)))
+(type tree (rec (nodes (arr tree-nodes node)) (items (arr tree-items item))
+                (root (int 0 node-last)) (words (arr tree-words offer))))
+; One target: a binding or nothing for each node, the number of its fields, and which of
+; them fade (the others cut at entry: wheels, gobos).
+(type target (rec (bindings (arr tree-nodes opt-binding)) (size (int 0 tree-size))
+                  (fades (arr tree-size bool))))
+(type row (arr tree-size offer))
+(type child (rec (node (int 0 node-last)) (time local) (use use)))
+(type opt-child (variant (none) (some child)))
+
+(fn no-row () row (build i tree-size (tag offer gap)))
+; The words of a step: one for each field of the target, from the start of its binding.
+(fn step-row ((l tree) (t target) (b binding)) row
+  (build i tree-size
+    (if (< i (get t size))
+      (in j (+ (get b words) i) 0 word-last (at (get l words) j) (tag offer gap))
+      (tag offer gap))))
+; The word of field `i` in swatch `s` of a wave. A swatch that is not whole inside `words`
+; is all gaps (wave.rs `set`).
+(fn swatch ((l tree) (t target) (b binding) (s (int 0 254)) (i (int 0 size-last))) offer
+  (let first (+ (get b words) (* s (get t size)))
+    (if (<= (+ first (get t size)) tree-words)
+      (in j (+ first i) 0 word-last (at (get l words) j) (tag offer gap))
+      (tag offer gap))))
+; A wave at the phase `p` of a pass of `span` counts (wave.rs `Ramp::sample`): the whole
+; spans select two swatches, and the rest is the weight between them. A field that does
+; not fade shows the first of the two. The value takes the field of the first one.
+(fn wave-row ((l tree) (t target) (b binding) (p local) (span (int 1 wave-most)) (n (int 1 255))) row
+  (let fraction (* (get p part) n)
+  (let count (+ (* (clamp 0 wave-most (get p count)) n)
+                (clamp 0 254 (div fraction (get p divisor))))
+  (let part (mod fraction (get p divisor))
+  (let index (mod (div count span) n)
+  (let next (mod (+ index 1) n)
+    (build i tree-size
+      (if (< i (get t size))
+        (let a (call swatch l t b index i)
+        (let z (call swatch l t b next i)
+          (match a
+            (gap u z)
+            (word x (match z
+              (gap u a)
+              (word y (if (at (get t fades) i)
+                        (tag offer word (with x value
+                          (call interpolate (get x value) (get y value) (mod count span) part
+                                (get p divisor) (get p left) span)))
+                        a)))))))
+        (tag offer gap)))))))))
+; Only the incoming row can claim a field. A field that fades and has a word on both
+; sides goes from the one value to the other; the others cut at entry (evaluate.rs `blend`).
+(fn blend ((from row) (to row) (t target) (f fade)) row
+  (build i tree-size
+    (match (at to i)
+      (gap u (at to i))
+      (word b (if (at (get t fades) i)
+                (match (at from i)
+                  (gap u (at to i))
+                  (word a (tag offer word (with b value
+                    (call interpolate (get a value) (get b value) (get f count) (get f part)
+                          (get f divisor) (get f left) (get f span))))))
+                (at to i))))))
+
+; The phase in one use of a node of `measure` Q32 beats, and whether it has an item before
+; it across the end of a pass (evaluate.rs `phase`). Nothing: `shifted` gives nothing.
+(type phased (variant (none) (some (rec (m local) (wrapped bool)))))
+(fn phase ((m local) (measure (int 1 pow60)) (u use) (b binding)) phased
+  (let end (* measure (get m scale))
+    (match (call shifted (call at-speed m (get u speed)) end (get u spread) (get b index) (get b count))
+      (none v (tag phased none))
+      (some p
+        (if (call before-count p end)
+          (tag phased some (rec (m p) (wrapped false)))
+          (let last (rec (count end) (scale (get m scale)) (part 0) (divisor 1) (left true))
+            (if (get u once)
+              (tag phased some (rec (m last) (wrapped false)))
+              (let count (mod (get p count) end)
+                (if (and (get p left) (and (= count 0) (= (get p part) 0)))
+                  (tag phased some (rec (m last) (wrapped true)))
+                  (tag phased some (rec (m (with p count count)) (wrapped true))))))))))))
+; Item `index` of a sequence and where it starts (evaluate.rs `item_at`).
+(type placed-item (variant (none) (some (rec (item item) (start (int 0 pow60))))))
+(fn item-at ((l tree) (first (int 0 tree-items)) (count (int 0 tree-items)) (index (int 0 tree-items))) placed-item
+  (if (< index count)
+    (in j (+ first index) 0 item-last
+      (tag placed-item some
+        (rec (item (at (get l items) j))
+             (start (if (= index 0) 0 (in h (- j 1) 0 item-last (get (at (get l items) h) end) 0)))))
+      (tag placed-item none))
+    (tag placed-item none)))
+; The delay of an item at its entry: only a step with a spread has one.
+(fn step-delay ((l tree) (t target) (i item) (width (int 0 width-most))) delay
+  (match (at (get l nodes) (get i child))
+    (wave w (call delay-of width 0 0 0))
+    (seq q (call delay-of width 0 0 0))
+    (step s (match (at (get t bindings) (get i child))
+      (none u (call delay-of width 0 0 0))
+      (some b (call delay-of width (get (get i use) spread) (get b index) (get b count)))))))
+; The item before item `index`: the last item of the pass before, when the phase wrapped.
+; Its time is the left limit of its end.
+(fn previous ((l tree) (first (int 0 tree-items)) (count (int 0 tree-items)) (index (int 0 tree-items))
+              (wrapped bool) (scale (int factor scale-max))) opt-child
+  (in k (if (< 0 index) (- index 1) (if wrapped (max 0 (- count 1)) -1)) 0 tree-items
+    (match (call item-at l first count k)
+      (none u (tag opt-child none))
+      (some x (tag opt-child some
+        (rec (node (get (get x item) child))
+             (time (rec (count (* (max 0 (- (get (get x item) end) (get x start))) scale))
+                        (scale scale) (part 0) (divisor 1) (left true)))
+             (use (get (get x item) use))))))
+    (tag opt-child none)))
+
+; One node, but for the visits of its children (evaluate.rs `visit`). `gaps`: the node
+; shows nothing. `row`: the words of a step or of a wave. `child`: the row of this child.
+; `blend`: the fade from the row of the one child to the row of the other.
+(type entered (variant (gaps) (row row) (child child)
+                       (blend (rec (from child) (to child) (fade fade)))))
+; The item that the phase `p` is in: the number of items whose end the phase is not before.
+; That is the search of today when the ends go up, as the compiler makes them. An item
+; longer than 2^44 counts shows nothing: the compiler makes none (api.rs `Width`).
+(fn enter-items ((l tree) (t target) (first (int 0 tree-items)) (count (int 0 tree-items))
+                 (p local) (wrapped bool)) entered
+  (let scale (get p scale)
+  (let index (for k tree-items (n (int 0 tree-items) 0)
+               (if (< k count)
+                 (in j (+ first k) 0 item-last
+                   (if (call before-count p (* (get (at (get l items) j) end) scale)) n (min tree-items (+ n 1)))
+                   n)
+                 n))
+    (match (call item-at l first count index)
+      (none u (tag entered gaps))
+      (some x
+        (in w (max 0 (- (get (get x item) end) (get x start))) 0 item-most
+          (let width (* w scale)
+          (let age (with p count (max 0 (- (get p count) (* (get x start) scale))))
+          (let d (call step-delay l t (get x item) width)
+          (let to (rec (node (get (get x item) child)) (time age) (use (get (get x item) use)))
+          (let from (call previous l first count index wrapped scale)
+            (if (call before-delay age d)
+              (match from (none u (tag entered gaps)) (some o (tag entered child o)))
+              (match (call fade-weight age d width (get (get x item) transition))
+                (none u (tag entered child to))
+                (some f (match from
+                  (none u (tag entered child to))
+                  (some o (tag entered blend (rec (from o) (to to) (fade f)))))))))))))
+          (tag entered gaps)))))))
+(fn enter ((l tree) (t target) (c child)) entered
+  (match (at (get t bindings) (get c node))
+    (none u (tag entered gaps))
+    (some b
+      (match (at (get l nodes) (get c node))
+        (step s (tag entered row (call step-row l t b)))
+        (wave w
+          (in period (get w period) 1 255
+            (in n (get w swatches) 1 255
+              (match (call phase (get c time) (* period one) (get c use) b)
+                (none u (tag entered gaps))
+                (some ph (tag entered row
+                  (call wave-row l t b (get ph m) (* (* period one) (get (get c time) scale)) n))))
+              (tag entered gaps))
+            (tag entered gaps)))
+        (seq q
+          (in measure (get q measure) 1 pow60
+            (if (<= (+ (get q first) (get q count)) tree-items)
+              (match (call phase (get c time) measure (get c use) b)
+                (none u (tag entered gaps))
+                (some ph (call enter-items l t (get q first) (get q count) (get ph m) (get ph wrapped))))
+              (tag entered gaps))
+            (tag entered gaps)))))))
+
+; At most 8 nodes deep, with the step or the wave at the end (evaluate.rs `MAX_DEPTH`). No
+; function calls itself, so each depth has its function: `visit-1` shows no sequence.
+(fn visit-1 ((l tree) (t target) (c child)) row
+  (match (call enter l t c)
+    (gaps u (call no-row)) (row r r) (child x (call no-row)) (blend x (call no-row))))
+(fn visit-2 ((l tree) (t target) (c child)) row
+  (match (call enter l t c)
+    (gaps u (call no-row)) (row r r) (child x (call visit-1 l t x))
+    (blend x (call blend (call visit-1 l t (get x from)) (call visit-1 l t (get x to)) t (get x fade)))))
+(fn visit-3 ((l tree) (t target) (c child)) row
+  (match (call enter l t c)
+    (gaps u (call no-row)) (row r r) (child x (call visit-2 l t x))
+    (blend x (call blend (call visit-2 l t (get x from)) (call visit-2 l t (get x to)) t (get x fade)))))
+(fn visit-4 ((l tree) (t target) (c child)) row
+  (match (call enter l t c)
+    (gaps u (call no-row)) (row r r) (child x (call visit-3 l t x))
+    (blend x (call blend (call visit-3 l t (get x from)) (call visit-3 l t (get x to)) t (get x fade)))))
+(fn visit-5 ((l tree) (t target) (c child)) row
+  (match (call enter l t c)
+    (gaps u (call no-row)) (row r r) (child x (call visit-4 l t x))
+    (blend x (call blend (call visit-4 l t (get x from)) (call visit-4 l t (get x to)) t (get x fade)))))
+(fn visit-6 ((l tree) (t target) (c child)) row
+  (match (call enter l t c)
+    (gaps u (call no-row)) (row r r) (child x (call visit-5 l t x))
+    (blend x (call blend (call visit-5 l t (get x from)) (call visit-5 l t (get x to)) t (get x fade)))))
+(fn visit-7 ((l tree) (t target) (c child)) row
+  (match (call enter l t c)
+    (gaps u (call no-row)) (row r r) (child x (call visit-6 l t x))
+    (blend x (call blend (call visit-6 l t (get x from)) (call visit-6 l t (get x to)) t (get x fade)))))
+(fn visit-8 ((l tree) (t target) (c child)) row
+  (match (call enter l t c)
+    (gaps u (call no-row)) (row r r) (child x (call visit-7 l t x))
+    (blend x (call blend (call visit-7 l t (get x from)) (call visit-7 l t (get x to)) t (get x fade)))))
+; The row of one target of a tree at the time `e` since its start (evaluate.rs `sample`).
+(fn tree-row ((l tree) (t target) (u use) (e local)) row
+  (call visit-8 l t (rec (node (get l root)) (time e) (use u))))
+; A tree that plays once ends when its time at its speed, with no spread, is not before
+; the measure of its root (evaluate.rs `finished`). A step never ends.
+(fn tree-finished ((l tree) (u use) (e local)) bool
+  (and (get u once)
+       (match (at (get l nodes) (get l root))
+         (step s false)
+         (wave w (not (call before-count (call at-speed e (get u speed)) (* (* (get w period) one) (get e scale)))))
+         (seq q (not (call before-count (call at-speed e (get u speed)) (* (get q measure) (get e scale))))))))

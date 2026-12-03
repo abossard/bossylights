@@ -5,7 +5,7 @@
 use vm_reference::kernel::Value;
 use vm_reference::machine::{Entry, Machine};
 use vm_reference::mix::Tag;
-use vm_reference::today::{Sizes, text};
+use vm_reference::today::{Sizes, Tree, text};
 use vm_reference::{program, sexp};
 
 fn int(n: u64) -> Value {
@@ -81,6 +81,7 @@ fn a_tap_stays_for_the_stay_time_of_each_attached_output() {
         connections: 1,
         ids: 1,
         outputs: 2,
+        tree: Tree::one(1),
     };
     let patch = "(channel 0 0 0) (field 0 byte 0 fades latest (follows 0 1))";
     let engine = std::env::var("ENGINE").unwrap_or("../engine".into());
