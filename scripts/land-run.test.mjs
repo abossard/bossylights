@@ -20,8 +20,11 @@ if (args[1] === "view") console.log(JSON.stringify({ number: 9, url: "https://gi
 process.exit(1);`,
 };
 
-/** origin, its main checkout, wip-x on wip/x (one commit, pushed), main moved past it by mainFile, and the worktree other. */
-function world(mainFile = "moved") {
+/**
+ * origin, its main checkout, wip-x on wip/x (one commit, pushed), main moved past it by mainFile, and the worktree other.
+ * moveFrom: a file on main before the branch, which main then moves to mainFile.
+ */
+function world(mainFile = "moved", moveFrom = null) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "land-run-")));
   const bin = join(root, "bin");
   mkdirSync(bin);
@@ -48,11 +51,16 @@ function world(mainFile = "moved") {
   git(root, "init", "-q", "--bare", "-b", "main", "origin.git");
   git(root, "clone", "-q", "origin.git", "main");
   commit(main, "first");
+  if (moveFrom) commit(main, moveFrom);
   git(main, "push", "-q", "origin", "main");
   git(main, "worktree", "add", "-q", "-b", "wip/x", wip, "origin/main");
   commit(wip, "slice");
   git(wip, "push", "-q", "origin", "wip/x");
-  commit(main, mainFile);
+  if (moveFrom) {
+    mkdirSync(dirname(join(main, mainFile)), { recursive: true });
+    git(main, "mv", moveFrom, mainFile);
+    git(main, "commit", "-q", "-m", "move");
+  } else commit(main, mainFile);
   git(main, "push", "-q", "origin", "main");
   git(main, "worktree", "add", "-q", "--detach", other, "main");
   writeFileSync(join(root, "message"), "#335 a slice\n");
@@ -98,6 +106,7 @@ const landCases = [
   ["recorded and approved is the squash onto the moved main", "squash", "squash", "Verdict: MERGE\n", null, null],
   ["T3 (#616): the tip is recorded and approved, main changed only a doc: trusted", "tip", "tip", "Verdict: MERGE\n", null, null, "docs/moved.md"],
   ["T4 (#616): the tip is recorded and approved, main changed the crate the branch verified", "tip", "tip", "Verdict: MERGE\n", null, /both reach a/, "crates/a/src/moved.rs"],
+  ["T7e (#616): main moved a file of the verified crate to docs/", "tip", "tip", "Verdict: MERGE\n", null, /both reach a/, "docs/x.rs", "crates/a/src/x.rs"],
   ["recorded is the branch alone", "tip", "squash", "Verdict: MERGE\n", null, /another tree than wip\/x/],
   ["no approval (#609)", "squash", null, "Verdict: MERGE\n", null, /no approval for the tree of wip\/x/],
   ["an approval of the branch alone (#609)", "squash", "tip", "Verdict: MERGE\n", null, /no approval for the tree of wip\/x/],
@@ -106,9 +115,9 @@ const landCases = [
 ];
 // A hang limit, not a speed check: under a load average of 60 one row took more than 60 s (#605).
 const HANG_MS = 600_000;
-for (const [name, recorded, approved, report, edited, refused, mainFile] of landCases) {
+for (const [name, recorded, approved, report, edited, refused, mainFile, moveFrom] of landCases) {
   test(`land run: ${name}: ${refused ? "refused, no pull request" : "a pull request with auto-merge, main untouched, no check run again"}`, { timeout: HANG_MS }, async (t) => {
-    const w = world(mainFile);
+    const w = world(mainFile, moveFrom);
     try {
       assert.notEqual(w.squash, w.tipTree);
       const trees = { squash: w.squash, tip: w.tipTree };

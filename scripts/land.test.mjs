@@ -94,6 +94,7 @@ const coveredCases = [
   ["T7b", "the tip reached everything (a script), main changed a doc", { tipRecord: tipRecordOf(["scripts/land.mjs"]) }, "tip"],
   ["T7c", "the tip changed an e2e test, main changed the engine that e2e runs", { tipRecord: tipRecordOf(["e2e/a.spec.ts"]), mainFiles: ["crates/outputs/src/a.rs"] }, /the engine that test:e2e runs/],
   ["T7c", "the tip changed an e2e test, main changed a crate e2e does not run", { tipRecord: tipRecordOf(["e2e/a.spec.ts"]), mainFiles: ["crates/audio-in/src/a.rs"] }, "tip"],
+  ["T7g", "the tip changed a crate e2e does not run, main changed the UI", { mainFiles: ["ui/src/a.ts"] }, "tip"],
   ["T7d", "the tip changed the engine, main changed the UI", { tipRecord: tipRecordOf(["crates/outputs/src/a.rs"]), mainFiles: ["ui/src/a.ts"] }, /the engine that test:e2e runs/],
   ["T7e", "main moved a file of the verified crate to docs/ (both paths)", { mainFiles: ["crates/audio-in/tests/a.json", "docs/archive/a.json"] }, /both reach audio-in/],
   ["T7f", "a tip record of another tree under the tip's name", { tipRecord: { ...tipRecordOf(["crates/audio-in/src/lib.rs"]), tree: "8".repeat(40) } }, again],

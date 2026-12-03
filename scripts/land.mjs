@@ -16,25 +16,18 @@ export function worktreeOf(porcelain, branch) {
   return entry?.match(/^worktree (.+)$/m)?.[1] ?? null;
 }
 
-/** engine-server and each crate it depends on: test:e2e runs `cargo run -p engine-server` (playwright.config.ts). */
-function e2eCrates(crates) {
-  const runs = new Set(["engine-server"]);
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const c of crates) if (runs.has(c.name)) for (const d of c.deps) if (!runs.has(d)) grew = runs.add(d);
-  }
-  return runs;
-}
-
-/** What main's reach shares with the reach of the branch's verify, as words, or null (#616). crates: the tip's list. */
-function shared(main, tip, crates) {
+/**
+ * What main's reach shares with the reach of the branch's verify, as words, or null (#616). test:e2e runs
+ * `cargo run -p engine-server` (playwright.config.ts), so the UI also meets each reach that holds engine-server: a reach
+ * holds each crate that depends on its crates.
+ */
+function shared(main, tip) {
   if (!main.everything && main.crates.length === 0 && !main.ui) return null;
   if (main.everything) return `main changed ${main.everything}, which reaches everything`;
   if (tip.everything) return `the verify reached everything (${tip.everything})`;
   const crate = main.crates.find((c) => tip.crates.includes(c));
   if (crate) return `main and the branch both reach ${crate}`;
-  const e2e = e2eCrates(crates);
-  const engine = (reach) => reach.crates.some((c) => e2e.has(c));
+  const engine = (reach) => reach.crates.includes("engine-server");
   if ((main.ui && (tip.ui || engine(tip))) || (tip.ui && engine(main))) return "main and the branch both reach the UI or the engine that test:e2e runs";
   return null;
 }
@@ -50,7 +43,7 @@ export function coveredTree({ branch, tree, tipTree, record, tipRecord = null, m
   if (tree === tipTree) return { tree: null, trusted: false, why: `no passed "npm run verify -- <commit>" for the tree of ${branch}: verify its tip, then land` };
   const again = `${branch} squashed onto origin/main is another tree than ${branch}: merge origin/main into it, push, verify again`;
   if (!(tipRecord?.tree === tipTree && tipRecord.suites?.length > 0 && tipRecord.reach && tipRecord.crates)) return { tree: null, trusted: false, why: again };
-  const both = shared(reachOf(mainFiles, tipRecord.crates), tipRecord.reach, tipRecord.crates);
+  const both = shared(reachOf(mainFiles, tipRecord.crates), tipRecord.reach);
   if (both) return { tree: null, trusted: false, why: `${again} (${both})` };
   return { tree: tipTree, trusted: true, why: null };
 }
