@@ -1,6 +1,6 @@
 # Bossylights: what works, with proof
 
-`main` at `efa9b317`. Each test in the proof table passed in [this run](https://github.com/abossard/bossylights/actions/runs/47084425687).
+`main` at `2fe41919`. **`npm test` did not pass in [this run](https://github.com/abossard/bossylights/actions/runs/47091217545): failure.** The table shows which tests name a row, not that they pass.
 
 80 tests of this page are proven, by [the plant run](https://github.com/abossard/bossylights/actions/runs/47048669909) at `0bf2a9c7`. A proven test passed first, and then failed when an adapter sent wrong bytes on purpose. So the test reads the bytes on the wire. It does not show that each claim of its row is checked in bytes.
 
