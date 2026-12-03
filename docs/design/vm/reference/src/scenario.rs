@@ -302,6 +302,11 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                         ran.from.serial,
                         Sexp::Atom(what.to_string())
                     ),
+                    // A swap with no room names the part after the reason.
+                    what if why && !ran.part.is_empty() => format!(
+                        "({} {} {what} {} {})",
+                        ran.from.queue, ran.from.serial, ran.why, ran.part
+                    ),
                     what if why && !ran.why.is_empty() => {
                         format!(
                             "({} {} {what} {})",

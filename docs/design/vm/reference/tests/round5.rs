@@ -266,6 +266,89 @@ fn b03_room_for_one_more_word_keeps_a_play() {
     );
     let frame = swap(&mut m, 30, to, &[DROPS]);
     assert_eq!(frame[0], (255, Tag::Source(0)));
+    assert_eq!(refused(&m, "refused-swap"), 0);
+}
+
+fn narrow(name: &str) -> Program {
+    let tree = Tree { words: 1, ..TREE };
+    engine(name, Sizes { tree, ..SIZES }, &two(FADES))
+}
+/// The part of the swap that the last wake refused for room.
+fn part(m: &Machine) -> &str {
+    let record = m.trace.iter().find(|r| r.why == "room");
+    record.map_or("", |r| r.part.as_str())
+}
+
+/// Less room (the lead, after round 5): a swap is refused when a part that plays has no
+/// place in the new type. The play of slot 1 has a word in place 1, and the new type has
+/// one word. Nothing changes: at 750 ms the second step is 0.55 of its fade, the byte 140.
+#[test]
+fn less_room_refuses_a_swap_that_removes_a_word_that_plays() {
+    let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
+    run(&mut m, 0, vec![start(1, 0, value(&two_steps(), TREE))]);
+    let frame = swap(&mut m, 750 * MS, narrow("b"), &[DROPS]);
+    assert_eq!((refused(&m, "refused-swap"), reason(&m)), (1, "room"));
+    assert_eq!(part(&m), "sources slots 1 some look tree words 1");
+    assert_eq!(m.reports.last().map(|r| r.2), Some("refused"));
+    assert_eq!(frame[0].0, 140);
+    // The old program stays in force: it takes a start with the old sizes.
+    let frame = run(&mut m, 750 * MS, Vec::new());
+    assert_eq!(frame[0].0, 140);
+    // The play is released: no part plays, and the same swap runs.
+    let id = rec(&[("slot", int(1u64)), ("generation", int(0u64))]);
+    run(&mut m, 760 * MS, vec![("release".into(), id)]);
+    swap(&mut m, 770 * MS, narrow("c"), &[DROPS]);
+    assert_eq!((refused(&m, "refused-swap"), part(&m)), (1, ""));
+    assert_eq!(m.reports.last().map(|r| r.2), Some("runs"));
+}
+
+/// Less room for plays: one slot in place of two. The play of slot 1 has no place, so the
+/// swap is refused. The play of slot 0 has its place, so the swap runs and the play stays.
+#[test]
+fn less_room_refuses_a_swap_that_removes_a_slot_that_plays() {
+    let one = |name: &str| engine(name, Sizes { plays: 1, ..SIZES }, &two(FADES));
+    const ONE: (&str, &str, &str) = ("sources", "slots", "(build i plays (tag slot none))");
+    for (slot, refusals, place, byte) in [(1, 1, "sources slots 1", 255), (0, 0, "", 255)] {
+        let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
+        run(&mut m, 10, vec![start(slot, 0, value(&step(65_535), TREE))]);
+        let frame = swap(&mut m, 20, one("b"), &[ONE]);
+        assert_eq!((refused(&m, "refused-swap"), part(&m)), (refusals, place));
+        assert_eq!(frame[0].0, byte);
+    }
+}
+
+/// A part of a record that the new type does not have. With 7 in it the swap is refused,
+/// and the record names the part. With the zero of its type in it the swap runs.
+/// A refused swap changes no cell: `n` counts the instants, and it has no step for the swap.
+#[test]
+fn less_room_refuses_a_swap_that_removes_a_part_of_a_record() {
+    let program = |name: &str, extra: &str, set: &str| {
+        format!(
+            "(program {name} (patch (space 1) (channel 0 0 0) (field 0 byte 0 fades latest (follows 0 1)))
+  (type s (variant (silent) (sounds (rec (rank (int 0 2)) (order (int 0 9)) (offers (arr 1 offer))))))
+  (port level (int 0 255))
+  (block k (cell pair (rec (level (int 0 255)) {extra}) (rec (level 0) {set})) (cell n (int 0 99) 0)
+    (each (set n (min 99 (+ (cell k n) 1)))) (on level x (set pair (with (cell k pair) level x))))
+  (result (rec (sources (arr (tag s sounds (rec (rank 2) (order 1) (offers (arr (tag offer word (rec (field 0) (value (* 256 (get (cell k pair) level))))))))))) (raw (arr (tag raw free))) (master 255) (blackout false) (identify (arr (tag offer gap))))))\n"
+        )
+    };
+    let text = program("v1", "(extra (int 1 9))", "(extra 7)")
+        + &program("v2", "(extra (int 1 9))", "(extra 1)")
+        + &program("v3", "", "")
+        + "(start v1)
+        (wake 10 (queue 3 (item 5 level 70)))
+        (wake 20 (queue 2 (swap 15 1 v1 v3 (k pair (convert (rec (level 0)))) (k n keep))))
+        (reports (1 refused)) (count refused-swap 1)
+        (trace (2 1 refused-swap room k pair extra) (frame))
+        (frame (0 70)) (cell k n 1)
+        (start v2)
+        (wake 10 (queue 3 (item 5 level 70)))
+        (wake 20 (queue 2 (swap 15 2 v2 v3 (k pair (convert (rec (level 0)))) (k n keep))))
+        (reports (2 runs)) (count refused-swap 0)
+        (frame (0 70))";
+    if let Err(false_line) = vm_reference::scenario::run(&text) {
+        panic!("{false_line}");
+    }
 }
 
 /// B05: an item for the sizes before a swap is the same item after it. A start that waits

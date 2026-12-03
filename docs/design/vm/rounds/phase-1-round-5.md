@@ -36,6 +36,7 @@ Four changes go past the tree. Each one is in `semantics.md`.
 | N2 | The zero of a type. A shorter array of an item is the array of its type with the zero in each missing place | V | B05 |
 | N3 | A converted cell: a variant keeps its tag when the new type has it. A place that the old value does not have gets the zero | S, the map table | B03 |
 | N4 | A swap checks a held item against the guard of the new port too. Before this round it checked only the type: the author found this when the guard came | S2, S5 | B10 |
+| N5 | Less room: a swap is refused with the reason `room` when a part that plays has no place in the new type. The record names the part | S, "Less room" | the lead, after the round |
 
 ## The breaks
 
@@ -84,6 +85,20 @@ A Wave that plays once ends on its first swatch (B11). That is no defect. The ow
 | `tests/tree.rs` | the 24 of part 2B, run again | 24 |
 | `tests/old_engine_wake.rs` | 8 of part 2B, 100 cases each | 6. The two others need a tree 8 nodes deep and a word in a place with no field. A tree that the ports take has neither in this test. `tests/tree.rs` has both |
 
+## After the round: less room
+
+The author asked the lead: a swap to a type with fewer places removed the parts that have no place (round 4, B11), so a play lost a word when `tree-words` got smaller. The lead decided: refuse such a swap (AGENTS.md: "refuse the command").
+
+| Thing | Now |
+|---|---|
+| The rule | N5: `semantics.md`, part S, "Less room", R1 to R6. A part with no place must be the zero of its type |
+| A play in a slot that the new type does not have | The swap is refused: `room`, part `sources slots 1` |
+| A word of a play in a place that the new type does not have | The swap is refused: `room`, part `sources slots 1 some look tree words 1`. After the release of the play the same swap runs |
+| A part of a record that the new type does not have | The swap is refused when the part is not the zero of its type. The `each` statements of the check change no cell |
+| `b03` | Does not change: its play has one word in place 0, and each place that goes has no word. The test now also states that no swap is refused |
+| Tests | `tests/round5.rs`: three tests `less_room_...`. 8 of 8 wrong versions of the check fail |
+| Not a matter of room | A tag that the new type does not have and a number outside its new range (the `convert` gives the value). A cell that the new program does not have. A held item with more parts than its new port (`held`) |
+
 ## Not checked
 
 | Thing | State |
@@ -91,7 +106,6 @@ A Wave that plays once ends on its first swatch (B11). That is no defect. The ow
 | The scenarios of the report as text | Not run. Each test is a scenario of the author with the numbers of the report: B02, B03, B05, B08, B09, B10 give the bytes that the report names |
 | B01 through a fixture file and the patch of today | Not run. The test gives the binding (1 of 32,768) by hand. The author did not compile a mode with a layout of 32,768 columns |
 | B06 on the sampler of today | Not run: no public function makes a time with that tempo. The 124 bits for a tapped tempo are a computation for 1,927 and 8,191 places and three gaps, not a proof |
-| Less room | A swap to a type with fewer places drops the parts that have no place (round 4, B11). So a play can lose a word when `tree-words` gets smaller. The report did not ask this. A choice for the lead: stay so, or refuse such a swap (AGENTS.md: refuse the command) |
 | The translation of a compiled plan of today into a look | Not written. It must follow the rule of B04, and each of its looks must pass `look-valid`. The whole-wake test makes its looks by a generator |
 | The bound of `look-valid` with the sizes of a real show | Not computed. It is nodes × items. O5 has the same question for `tree-row` |
 | `npm test` | Not run: no product file changed |

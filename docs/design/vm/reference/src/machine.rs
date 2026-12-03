@@ -126,6 +126,9 @@ pub struct Ran {
     pub from: From,
     /// The value of the item, as it came: for an instant of a port and for a refused item.
     pub value: Option<Value>,
+    /// For a swap that is refused with `room`: the cell and the path of the part that has
+    /// no place, as words with a space between them. Empty for each other record.
+    pub part: String,
 }
 
 #[derive(Clone)]
@@ -320,6 +323,46 @@ fn carried(old: &Value, t: &Type) -> Option<Value> {
     })
 }
 
+/// A part of the old value of a cell that has no place in the new type and is not the zero
+/// of its own type: a part of a record with a name that the new record does not have, or a
+/// part of an array at an index that the new array does not have. The walk follows each
+/// name, each index and the tag that the two types have. True: `path` is the way to it.
+fn lost(old: &Value, was: &Type, t: &Type, path: &mut Vec<String>) -> bool {
+    let mut part = |word: String, o: &Value, w: &Type, t: Option<&Type>| {
+        path.push(word);
+        let gone = match t {
+            Some(t) => lost(o, w, t, path),
+            None => zero(w).as_ref() != Some(o),
+        };
+        if !gone {
+            path.pop();
+        }
+        gone
+    };
+    let named = |parts: &'_ [(String, Type)], name: &str| -> Option<Type> {
+        parts
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, t)| t.clone())
+    };
+    match (old, was, t) {
+        (Value::Rec(o), Type::Rec(ws), Type::Rec(ts)) => o.iter().any(|(name, o)| {
+            named(ws, name).is_some_and(|w| part(name.clone(), o, &w, named(ts, name).as_ref()))
+        }),
+        (Value::Arr(o), Type::Arr(_, w), Type::Arr(n, t)) => o
+            .iter()
+            .enumerate()
+            .any(|(i, o)| part(i.to_string(), o, w, (i < *n).then_some(&**t))),
+        (Value::Variant(name, o), Type::Variant(ws), Type::Variant(ts)) => {
+            match (named(ws, name), named(ts, name)) {
+                (Some(w), Some(t)) => part(name.clone(), o, &w, Some(&t)),
+                _ => false,
+            }
+        }
+        _ => false,
+    }
+}
+
 /// The value of a converted cell: each part of a record or of an array whose old value fits
 /// its new type stays (round 3, B09). `new` is the value of the `convert`.
 fn kept(old: &Value, new: Value, t: &Type) -> Value {
@@ -329,6 +372,7 @@ fn kept(old: &Value, new: Value, t: &Type) -> Value {
     match (old, new, t) {
         // A part is the same part by its name, or by its index, also when the record or the
         // array has more parts or fewer than before (round 4, B11).
+        // A part that goes is the zero of its type: `lost` refused the swap else.
         (Value::Rec(o), Value::Rec(n), Type::Rec(ts)) => Value::Rec(
             n.into_iter()
                 .zip(ts)
@@ -452,6 +496,10 @@ pub fn prepare(old: &Program, to: Program, map: &[Sexp], token: u64, places: usi
         // A cell with one identity in both programs is kept (K5). When its old values do
         // not all fit the new type, a value that fits is kept, and `convert` gives the rest.
         let fitting = old_cells.get(&key).map(|have| within(have, want));
+        // The check for room reads the old value of a cell that the map converts.
+        if let (Some(false), Some(have)) = (fitting, old_cells.get(&key)) {
+            bound = add(&[bound, size(have)?])?;
+        }
         let how = match how {
             Sexp::Atom(word) if word == "start" => {
                 if fitting.is_some() {
@@ -658,6 +706,7 @@ impl Machine {
             } else {
                 None
             },
+            part: String::new(),
         });
     }
 
@@ -754,6 +803,7 @@ impl Machine {
             count,
             from,
             value: Some(value.clone()),
+            part: String::new(),
         };
         self.log.push(record.clone());
         self.trace.push(record);
@@ -833,15 +883,14 @@ impl Machine {
             self.reports.push((from.serial, swap.token, "refused"));
             return Ok(());
         };
-        self.now = times.at;
         // The old program goes to the time of the swap. Then the map reads its cells. A
         // program that a swap brought, and that ran no instant and made no frame, takes no
         // step: two swaps with nothing between them are the two maps in turn.
-        let cells = std::mem::take(&mut self.cells);
+        // The step is on a copy: a swap that has no room changes nothing.
         let (old, each) = if self.fresh {
-            (cells, 0)
+            (self.cells.clone(), 0)
         } else {
-            let ran = blocks(&self.program, cells, times, None, false)?;
+            let ran = blocks(&self.program, self.cells.clone(), times, None, false)?;
             (ran.cells, ran.count)
         };
         let types = self.program.cell_types();
@@ -851,6 +900,27 @@ impl Machine {
             env.old.insert(key, v);
         }
         env.count = 1 + each;
+        let wanted = swap.to.cell_types();
+        // Room: a cell that the map converts keeps each part by its name or its index. A
+        // part with no place in the new type must be the zero of its type. Else the swap
+        // would remove something that plays: it is refused, and the record names the part.
+        for (key, how) in &swap.map {
+            let (How::Convert(_), Some(old)) = (how, env.old.get(key)) else {
+                continue;
+            };
+            env.count += value_size(old);
+            let mut path = vec![key.0.clone(), key.1.clone()];
+            if lost(old, &types[key], &wanted[key], &mut path) {
+                self.weight = env.count;
+                self.note("refused-swap", "room", times, from);
+                if let Some(record) = self.trace.last_mut() {
+                    record.part = path.join(" ");
+                }
+                self.reports.push((from.serial, swap.token, "refused"));
+                return Ok(());
+            }
+        }
+        self.now = times.at;
         for (held, new) in self.store.iter_mut().zip(store) {
             env.count += 1;
             for (item, new) in held.items.iter_mut().zip(new) {
@@ -864,7 +934,6 @@ impl Machine {
                 call.1 = new;
             }
         }
-        let wanted = swap.to.cell_types();
         let mut cells = swap.to.start();
         for (key, how) in &swap.map {
             let before = env.old.get(key).cloned();
@@ -908,6 +977,7 @@ impl Machine {
             count: env.count,
             from,
             value: None,
+            part: String::new(),
         };
         self.log.push(ran.clone());
         self.trace.push(ran);
@@ -1222,6 +1292,7 @@ impl Machine {
             count,
             from: From::default(),
             value: None,
+            part: String::new(),
         };
         self.log.push(ran.clone());
         self.trace.push(ran);
