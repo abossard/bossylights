@@ -13,6 +13,11 @@ license = "Apache-2.0"
 # Its own workspace: the checks of the product do not build it.
 [workspace]
 
+# The interpreter is slow without this. The checks for an overflow stay on: the engine
+# of today panics in a compare when a step of it is above 128 bits.
+[profile.dev]
+opt-level = 2
+
 [dependencies]
 
 [dev-dependencies]

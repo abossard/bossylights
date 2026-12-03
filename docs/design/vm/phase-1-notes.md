@@ -114,7 +114,16 @@ Read `engine-core/src/evaluate.rs:12-480` and `wave.rs:15-46` for this.
 
 **Built (3 Dec, session 8), step 2 of the list: the time of the tree.** `2-curves.vm` has `local`, `before-count`, `at-speed` on a `local`, `offset` (two limbs), `shifted`, the `delay` record with `delay-of` and `before-delay`, and `fade-weight`. `moment-at` and `before` on two moments are gone: an edge is a count. The look of part 2A has a measure of 0 to 2⁶⁰. `tests/curves.rs` has `Moment` of today word for word, and 5 new tests: 6,000 speeds, 20,000 shifts (with a divisor of exactly 2¹¹² and a part equal to the new divisor), 20,000 delays with `before` and `fade_weight`, and 20,000 offsets up to the longest measure, where the product of today is above 128 bits. Each value is equal. 9 of 9 wrong versions fail. `shifted` and `delay-of` take the index and the count as plain numbers, not a binding.
 
-**Not built:** the item index, the targets, `enter` and `visit-1` to `visit-8`, the probe compare, and the tree as `Look` in `tests/old_engine_wake.rs`.
+**Built (3 Dec, session 8), steps 2 and 3 of the list: the tree and its compare.** `2-curves.vm` has the types `use`, `node`, `item`, `binding`, `tree`, `target`, `row` and `child`, and the functions `step-row`, `swatch`, `wave-row`, `blend`, `phase`, `item-at`, `step-delay`, `previous`, `enter-items`, `enter`, `visit-1` to `visit-8`, `tree-row` and `tree-finished`. `enter` gives `gaps`, `row`, `child` (one row to show) or `blend` (two children and the fade). The program text has five new sizes (`src/today.rs`, `Tree`). `tests/tree.rs` calls `tree-row` and `tree-finished` with no machine: 6,000 generated trees at 4 times each, against `Program::sample` and `Program::finished`. **0 differences.** The engine of today did not panic: no overflow in these trees. A directed test has the two left limits that the generated trees reach too seldom. 23 of 23 wrong versions fail. The bound of `tree-row` for 6 nodes, 10 items and 3 fields is 700,110; the most that a case used is 157,045. The compare did not need the read by reference.
+
+| Found in step 3 | |
+|---|---|
+| The rule of today "a left limit at a wrap is the end of the pass" (`evaluate.rs`, `phase`, the last `if`) changes a value only when the pass does not end at the end of its last item | a left limit at the start of an item is before each delay, also a delay of 0, so the item before it shows. On a pass that the compiler makes, the two forms are equal |
+| The field of a value between two words: the incoming word in a sequence, the first swatch in a wave | today a place is a field. A rule of the program alone. `tests/tree.rs` has it as a table |
+| A caller of today that gives a `spare` shorter than 8 rows gets a cut and no fade | the program has no `spare`: it always fades. Not a row of the differences: `tick.rs` gives 8 rows |
+| `[profile.dev] opt-level = 2` in the reference | the interpreter is 10 times faster, and the overflow checks stay on |
+
+**Not built:** the tree as `Look` in `tests/old_engine_wake.rs`, and part 2B in `semantics.md`.
 
 | Decision | Why |
 |---|---|
