@@ -1,0 +1,308 @@
+//! A show file with outputs (plan #507, part 2): the open starts them with the patch in
+//! their first frame, all or nothing. Rows O1 to O11 and O9d.
+
+use crate::output_common::{ASKED, Fake, read_message};
+use engine::{
+    Adapter, ChannelNumbers, Color, Device, Engine, Looks, Open, OpenFailure, OutputKind,
+    OutputNumber, Patch, Rate, Refusal, RunNumbers, Sender, Status, Text, Universes,
+};
+use engine_core::{PatchCommand, Pixels, ShowFile, Unopened};
+use outputs::dmx_usb_pro::{DmxUsbPro, MESSAGE};
+use serialport::TTYPort;
+use show_file::SavedOutput;
+use std::io::Read;
+use std::thread;
+use std::time::{Duration, Instant};
+
+const HANG_GUARD: Duration = crate::wire_common::HANG_GUARD;
+
+fn output(id: u8, kind: OutputKind, rate: Rate, first: u16, count: u16) -> SavedOutput {
+    SavedOutput {
+        id: OutputNumber::try_from(id).unwrap(),
+        kind,
+        rate,
+        universes: RunNumbers { first, count },
+    }
+}
+
+fn ddp(address: &str) -> OutputKind {
+    OutputKind::Ddp {
+        address: address.parse().unwrap(),
+        color: Color::Rgb,
+    }
+}
+
+const PRO: OutputKind = OutputKind::DmxUsbPro {
+    adapter: Adapter::FIRST,
+};
+
+/// The engine's own `open`, but adapter 1 is the fake that `find` gives.
+fn with_adapter(find: outputs::dmx_usb_pro::Find) -> Open {
+    let mut find = Some(find);
+    Box::new(move |kind| match (kind, find.take()) {
+        (OutputKind::DmxUsbPro { .. }, Some(find)) => {
+            Ok(Box::new(DmxUsbPro::open(find)?) as Box<dyn Device>)
+        }
+        (OutputKind::DmxUsbPro { .. }, None) => Err(std::io::Error::other("one adapter")),
+        (OutputKind::Ddp { .. }, _) => outputs::open(kind),
+    })
+}
+
+/// Opens `text` as the show file of `sender`, from a file of its own.
+fn open_show(name: &str, text: Option<&str>, sender: &mut Sender) -> ShowFile {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join(format!("{name}.bossylights"));
+    if let Some(text) = text {
+        std::fs::write(&path, text).unwrap();
+    }
+    engine_server::show::open(&path, sender).unwrap()
+}
+
+fn text(patch: &Patch, outputs: &[SavedOutput]) -> String {
+    show_file::write(patch, &Looks::new(), outputs).unwrap()
+}
+
+/// The numbers of the outputs the project has.
+fn outputs_of(sender: &Sender) -> Vec<u8> {
+    (1..)
+        .zip(sender.project().outputs())
+        .filter_map(|(number, output)| output.map(|_| number))
+        .collect()
+}
+
+// proves: f-project, f-usbdmx
+#[test]
+fn a_show_opens_its_outputs_whole_or_not_at_all() {
+    let local = ddp("127.0.0.1:4048");
+    let across = PatchCommand::PatchStrip {
+        name: Text::new("Across").unwrap(),
+        pixels: Pixels::try_from(2).unwrap(),
+        color: Color::Rgb,
+        at: ChannelNumbers {
+            universe: 1,
+            address: 510,
+        },
+    };
+    let cannot_open = Refusal::CannotOpen {
+        why: OpenFailure::Unavailable,
+    };
+    // (row, the outputs of the file, a strip across universes 1 and 2, why it is left
+    // alone, the outputs after the open). No file: `None`.
+    let cases: [(&str, Option<Vec<SavedOutput>>, bool, Option<Refusal>, Vec<u8>); 11] = [
+        ("O11 no file", None, false, None, vec![]),
+        ("R1 no output", Some(vec![]), false, None, vec![]),
+        (
+            "O6 DDP",
+            Some(vec![output(1, local, Rate::Sixty, 1, 1)]),
+            false,
+            None,
+            vec![1],
+        ),
+        (
+            "O2 DMX USB Pro, no adapter",
+            Some(vec![output(1, PRO, Rate::FortyFour, 1, 1)]),
+            false,
+            None,
+            vec![1],
+        ),
+        (
+            "O7 the output streams the strip",
+            Some(vec![output(3, local, Rate::Thirty, 1, 3)]),
+            true,
+            None,
+            vec![3],
+        ),
+        (
+            "O8 no output streams the strip",
+            Some(vec![]),
+            true,
+            Some(Refusal::NotStreamed { first: 1, last: 2 }),
+            vec![],
+        ),
+        (
+            "O9a universe 5 of 4",
+            Some(vec![output(1, local, Rate::Sixty, 5, 1)]),
+            false,
+            Some(Refusal::NoSuchUniverse { universes: 4 }),
+            vec![],
+        ),
+        (
+            "O9b DMX USB Pro, 2 universes",
+            Some(vec![output(1, PRO, Rate::FortyFour, 1, 2)]),
+            false,
+            Some(Refusal::TooManyUniverses { most: 1 }),
+            vec![],
+        ),
+        (
+            "O9c DMX USB Pro at 60",
+            Some(vec![output(1, PRO, Rate::Sixty, 1, 1)]),
+            false,
+            Some(Refusal::TooFast {
+                most: Rate::FortyFour,
+            }),
+            vec![],
+        ),
+        (
+            "O9d a device that cannot open",
+            Some(vec![
+                output(1, PRO, Rate::FortyFour, 1, 1),
+                output(2, ddp("10.0.0.5:0"), Rate::Sixty, 1, 1),
+            ]),
+            false,
+            Some(cannot_open),
+            vec![],
+        ),
+        (
+            "O10 output 2 refused",
+            Some(vec![
+                output(1, local, Rate::Sixty, 1, 1),
+                output(2, PRO, Rate::Sixty, 1, 1),
+            ]),
+            false,
+            Some(Refusal::TooFast {
+                most: Rate::FortyFour,
+            }),
+            vec![],
+        ),
+    ];
+    for (row, outputs, strip, refused, after) in cases {
+        let (find, _fake) = Fake::new(false);
+        let (_engine, mut sender) =
+            Engine::start_with(Universes::new(4).unwrap(), with_adapter(find)).unwrap();
+        let mut patch = Patch::clone(&sender.patch());
+        if strip {
+            patch = patch.update(across, &[]).unwrap().0.unwrap();
+        }
+        let file = outputs.as_ref().map(|outputs| text(&patch, outputs));
+        let sent = sender.sent();
+        let opened = open_show("open", file.as_deref(), &mut sender);
+        let why = match opened {
+            ShowFile::LeftAlone {
+                why: Unopened::Refused { reason },
+            } => Some(reason),
+            ShowFile::Kept => None,
+            other => panic!("{row}: {other:?}"),
+        };
+        let same = match (why, refused) {
+            (Some(Refusal::CannotOpen { .. }), Some(Refusal::CannotOpen { .. })) => true,
+            (why, refused) => why == refused,
+        };
+        assert!(same, "{row}: {why:?}");
+        assert_eq!(outputs_of(&sender), after, "{row}");
+        // the writers, the rules and each output's attach in one chunk, or nothing
+        let chunk = match refused {
+            None => 2 + outputs.map_or(0, |outputs| outputs.len() as u64),
+            Some(_) => 0,
+        };
+        assert_eq!(sender.sent() - sent, chunk, "{row}");
+    }
+}
+
+/// A fixture at universe 1, address 1, whose one channel is a Pan that rests at 128
+/// (`"default": 128`), and output 1 on adapter 1.
+fn a_head_on_adapter_1() -> String {
+    let mode = r#"{"name":"1ch","channels":[{"name":"Pan","byte":"Coarse","default":128,"direction":null,"ranges":[]}],"pixels":[],"layout":null,"degrees":null}"#;
+    let pro = r#"{"id":1,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":{"first":1,"count":1}}"#;
+    format!(
+        r#"{{"patch":[{{"fixture":1,"name":"Head","mode":"m","at":{{"universe":1,"address":1}},"first":1}}],"groups":[],"looks":[],"rules":{{"brightness":"Latest","other_end":"Reveal"}},"modes":{{"m":{{"maker":"Example","model":"Head","mode":{mode}}}}},"outputs":[{pro}]}}"#
+    )
+}
+
+/// The frame of a head at rest: label 6, length 513 (LSB first), start code 0, slot 1 at
+/// 128 (`80`), 511 slots at 0, end `E7` (DMX USB Pro API v1.44, p.2).
+fn at_rest() -> [u8; MESSAGE] {
+    let mut frame = [0; MESSAGE];
+    frame[..6].copy_from_slice(&[0x7E, 6, 0x01, 0x02, 0, 0x80]);
+    frame[MESSAGE - 1] = 0xE7;
+    frame
+}
+
+fn status(engine: &mut Engine) -> Option<Status> {
+    let one = OutputNumber::try_from(1).unwrap();
+    engine.latest().output(one).map(|output| output.connection())
+}
+
+fn until_status(engine: &mut Engine, wanted: Status) {
+    let started = Instant::now();
+    while status(engine) != Some(wanted) {
+        assert!(started.elapsed() < HANG_GUARD, "hang: {:?}", status(engine)); // guard
+        thread::sleep(Duration::from_millis(5)); // poll
+    }
+}
+
+// proves: f-project, f-usbdmx
+#[test]
+fn the_first_frame_of_a_shown_output_has_the_rest_of_its_channels() {
+    let (find, mut fake) = Fake::new(true);
+    let (mut engine, mut sender) = Engine::start_with(Universes::ONE, with_adapter(find)).unwrap();
+    let opened = open_show("head", Some(&a_head_on_adapter_1()), &mut sender);
+    assert_eq!(opened, ShowFile::Kept);
+    let mut end = fake.next_end();
+    // O1b: from the first frame on, slot 1 has the rest of the Pan
+    for frame in 1..=3 {
+        assert_eq!(read_message(&mut end), at_rest(), "frame {frame}");
+    }
+    // O1: no command was sent, the output runs
+    until_status(&mut engine, Status::Running);
+}
+
+// proves: f-project, f-usbdmx
+#[test]
+fn a_shown_output_with_no_adapter_runs_once_it_is_plugged_in() {
+    let (find, mut fake) = Fake::new(false);
+    let plugged = fake.plugged();
+    let (mut engine, mut sender) = Engine::start_with(Universes::ONE, with_adapter(find)).unwrap();
+    let opened = open_show("unplugged", Some(&a_head_on_adapter_1()), &mut sender);
+    // O2: the show is kept, the output is not found
+    assert_eq!(opened, ShowFile::Kept);
+    until_status(&mut engine, Status::NotFound);
+    // O3: plugged in, it runs with no command, the head at rest
+    plugged.store(true, std::sync::atomic::Ordering::Relaxed);
+    let mut end = fake.next_end();
+    assert_eq!(read_message(&mut end), at_rest());
+    until_status(&mut engine, Status::Running);
+}
+
+/// Every byte on `end` until the port thread closes the port.
+fn until_closed(end: &mut TTYPort) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut chunk = [0; MESSAGE];
+    while let Ok(read @ 1..) = end.read(&mut chunk) {
+        bytes.extend_from_slice(&chunk[..read]);
+    }
+    bytes
+}
+
+// proves: f-project, f-usbdmx
+#[test]
+fn a_show_with_an_output_that_cannot_open_attaches_no_output() {
+    let (find, mut fake) = Fake::new(true);
+    let (_engine, mut sender) = Engine::start_with(Universes::ONE, with_adapter(find)).unwrap();
+    let head = a_head_on_adapter_1();
+    // output 2 sends to port 0, which the socket refuses
+    let ddp = r#"{"id":2,"kind":{"Ddp":{"address":"10.0.0.5:0","color":"Rgb"}},"rate":"60","universes":{"first":1,"count":1}}"#;
+    let file = head.replace(r#"}}]}"#, &format!(r#"}}}},{ddp}]}}"#));
+    assert!(file.contains(ddp), "{file}");
+    let sent = sender.sent();
+    let opened = open_show("cannot", Some(&file), &mut sender);
+    assert!(
+        matches!(
+            opened,
+            ShowFile::LeftAlone {
+                why: Unopened::Refused {
+                    reason: Refusal::CannotOpen { .. }
+                }
+            }
+        ),
+        "{opened:?}"
+    );
+    assert_eq!(outputs_of(&sender), Vec::<u8>::new());
+    assert_eq!(sender.sent(), sent, "no chunk");
+    // the opened device of output 1 is freed: its port closes, and it sent no frame
+    let mut end = fake.next_end();
+    let bytes = until_closed(&mut end);
+    assert!(
+        bytes.chunks(ASKED.len()).all(|ask| ask == ASKED),
+        "only label 3 asks: {bytes:02X?}"
+    );
+}

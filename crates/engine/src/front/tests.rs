@@ -1991,3 +1991,132 @@ fn a_failed_tick_refuses_single_and_batch_publications() {
     reason = "a test that cannot set itself up fails; the device calls rendezvous with the test"
 )]
 mod beside;
+
+/// A device that counts its drops.
+#[cfg(feature = "test-support")]
+struct Counted(Arc<AtomicU32>);
+
+#[cfg(feature = "test-support")]
+impl Device for Counted {
+    fn take(&mut self, _frame: &[u8]) -> Outcome {
+        Outcome::Accepted
+    }
+}
+
+#[cfg(feature = "test-support")]
+impl Drop for Counted {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::Release);
+    }
+}
+
+/// The open of a show that ends early attaches no output (plan #507, rows O12 and O14,
+/// P3): nothing is queued, the project has no output, each opened device is freed.
+#[cfg(feature = "test-support")]
+#[test]
+#[expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "a test that cannot set itself up fails"
+)]
+fn a_show_open_that_ends_early_attaches_no_output() {
+    #[derive(Clone, Copy, Debug)]
+    enum End {
+        /// O12: the tick failed after the devices opened.
+        TickFailed,
+        /// The outputs stopped after the devices opened.
+        Stopped,
+        /// P3: the queue is full.
+        NoRoom,
+        /// O14: the tick failed after output 1 began, so output 2 does not begin.
+        AtABegin,
+    }
+    let refused = |reason| Err(Unsent::Refused(reason));
+    // (case, the answer of the open, devices opened)
+    let cases = [
+        (End::TickFailed, refused(Refusal::TickFailed), 2),
+        (End::Stopped, Err(Unsent::Stopping), 2),
+        (End::NoRoom, refused(Refusal::QueueFull), 2),
+        (End::AtABegin, refused(Refusal::TickFailed), 0),
+    ];
+    for (end, answer, devices) in cases {
+        let drops = Arc::new(AtomicU32::new(0));
+        let open: Open = Box::new({
+            let drops = Arc::clone(&drops);
+            move |_| Ok(Box::new(Counted(Arc::clone(&drops))))
+        });
+        let (_engine, mut sender, wakes) =
+            Engine::start_stepped(Universes::new(2).unwrap(), open).unwrap();
+        wakes.hold().unwrap();
+        let set = |output| Command::SetOutput {
+            output: OutputNumber::try_from(output).unwrap(),
+            kind: engine_core::TEST_STREAM_KIND,
+            universes: RunNumbers { first: 1, count: 1 },
+            rate: None,
+        };
+        if let End::NoRoom = end {
+            while sender.send(Command::SetMaster { level: 255 }).is_ok() {}
+        }
+        let mut openings = Vec::new();
+        for output in 1..=2 {
+            if let (End::AtABegin, 2) = (end, output) {
+                sender.shared.life.apply(LifeEvent::TickPanicked);
+            }
+            match sender.begin(set(output), &[]) {
+                Ok(Begun::Opening(opening)) => openings.push(opening),
+                Ok(_) => panic!("{end:?}: a new output opens"),
+                Err(reason) => assert_eq!(reason, Refusal::TickFailed, "{end:?}"),
+            }
+        }
+        let sent = sender.sent();
+        let opened: Vec<Opened> = openings.into_iter().map(Opening::open).collect();
+        match end {
+            End::TickFailed => {
+                sender.shared.life.apply(LifeEvent::TickPanicked);
+            }
+            End::Stopped => sender.stop_outputs(),
+            End::NoRoom | End::AtABegin => {}
+        }
+        let answered = if let End::AtABegin = end {
+            // the show ends at the begin: the opening begun before is dropped (T4)
+            drop(opened);
+            refused(Refusal::TickFailed)
+        } else {
+            sender.open(opened, Patch::clone(&sender.patch()), Looks::new())
+        };
+        assert_eq!(answered, answer, "{end:?}");
+        assert_eq!(sender.sent(), sent, "{end:?}: nothing queued");
+        assert!(
+            sender.project().outputs().iter().all(Option::is_none),
+            "{end:?}: no output"
+        );
+        let started = Instant::now();
+        while drops.load(Ordering::Acquire) < devices {
+            assert!(started.elapsed() < Duration::from_secs(60), "hang: {end:?}"); // guard
+            thread::sleep(Duration::from_millis(1)); // poll
+        }
+    }
+}
+
+/// Row B3 of plan #507: a show whose patch and looks leave the outputs no room refuses
+/// `SetOutput`, as it refuses a look.
+#[test]
+#[expect(clippy::unwrap_used, reason = "the engine starts for the test")]
+fn an_output_that_the_show_file_has_no_room_for_is_refused() {
+    let (_engine, mut sender) = Engine::start(Universes::ONE).unwrap();
+    sender.keep_show_in(rig::Limit {
+        most: 0,
+        fits: |_, _| false,
+        encode: |_, _, _| None,
+    });
+    let set = Command::SetOutput {
+        output: OutputNumber::try_from(1).unwrap(),
+        kind: engine_core::TEST_STREAM_KIND,
+        universes: RunNumbers { first: 1, count: 1 },
+        rate: None,
+    };
+    assert_eq!(
+        sender.send(set),
+        Err(Unsent::Refused(Refusal::ShowFileFull { most: 0 }))
+    );
+}
