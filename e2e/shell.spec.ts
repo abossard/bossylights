@@ -23,8 +23,9 @@ let programs: Record<string, string> = {};
 const HANG_MS = 600_000;
 /** How long `afterEach` may take to stop what the test left. */
 const TEARDOWN_MS = 120_000;
-// #334: a hang ends at the named deadline, before the test's limit. The limit has room for `afterEach` too.
-test.describe.configure({ timeout: HANG_MS + TEARDOWN_MS + 60_000 });
+// #334: a hang ends at the named deadline, before the test's limit. The limit has room for `afterEach` too: once to end the programs
+// (on the runner's display with their pictures), once to stop the engine.
+test.describe.configure({ timeout: HANG_MS + 2 * TEARDOWN_MS + 60_000 });
 /** A locator expect ends on its event; a text that never comes ends at the test's limit, which names the locator. */
 const expect = base.configure({ timeout: HANG_MS });
 
@@ -187,6 +188,8 @@ test.afterEach(async () => {
   started.clear();
   shown.clear();
   const faults = pictureFaults.splice(0);
+  // A picture that waited to the deadline leaves the engine its own time to stop.
+  deadline = { at: Date.now() + TEARDOWN_MS, hang: "a hang in teardown" };
   if ((await health()) === 200) expect(await request(ADDRESS, "Stop")).toBe("Stopping");
   await until("the engine stops listening", health, (status) => status === "nobody");
   await until("the engine process ends", gone, (ended) => ended);
