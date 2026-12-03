@@ -892,7 +892,7 @@ fn a_look_the_patch_refuses_is_not_read() {
 }
 
 /// Row B1 of plan #507: beside a patch at its most, every output number with the longest
-/// line fits in the file, and the looks keep their room.
+/// line fits in the file, and the looks keep their room. B2: the patch may still edit to its limit.
 #[test]
 fn the_longest_outputs_fit_beside_a_patch_at_its_most() {
     use engine_core::{Color, MAX_OUTPUTS, OutputKind, OutputNumber, Rate, RunNumbers};
@@ -917,6 +917,39 @@ fn the_longest_outputs_fit_beside_a_patch_at_its_most() {
     assert!(file.len() <= show_file::MOST_BYTES - show_file::LOOKS_ROOM);
     let (_, _, read) = show_file::read(&file, &empty()).unwrap();
     assert_eq!(read, outputs);
+
+    let most = show_file::LIMIT.most;
+    let below = par_with_a_longer_name(most - short - 1);
+    let file = show_file::write(&below, &Looks::new(), &outputs).unwrap();
+    let (below, looks, read) = show_file::read(&file, &empty()).unwrap();
+    let below = below.kept_in(show_file::LIMIT);
+    for (name, expected) in [
+        ("PAR 12", Ok(most)),
+        (
+            "PAR 123",
+            Err(Refusal::ShowFileFull {
+                most: most.try_into().unwrap(),
+            }),
+        ),
+    ] {
+        let result = below.update(
+            PatchCommand::Rename {
+                fixture: 1,
+                name: text(name),
+            },
+            &[],
+        );
+        let saved = result.map(|(patch, _)| {
+            let patch = patch.unwrap();
+            let file = show_file::write(&patch, &looks, &read).unwrap();
+            assert!(file.len() <= show_file::MOST_BYTES - show_file::LOOKS_ROOM);
+            let (opened, _, kept) = show_file::read(&file, &empty()).unwrap();
+            assert_same_patch(&opened.kept_in(show_file::LIMIT), &patch);
+            assert_eq!(kept, outputs);
+            write(&patch).unwrap().len()
+        });
+        assert_eq!(saved, expected, "B2: {name}");
+    }
 }
 
 #[test]

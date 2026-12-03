@@ -452,6 +452,14 @@ async fn the_show_file_keeps_each_output_change_the_engine_accepts() {
             Some(vec![]),
         ),
         (
+            "W15 RemoveOutput before SetOutput",
+            false,
+            one(Rate::Sixty, 1),
+            vec![remove.clone(), set(json!("30"), 1)],
+            vec![accepted.clone(), accepted.clone()],
+            Some(one(Rate::Thirty, 1)),
+        ),
+        (
             "W4 RemoveOutput of the output a strip needs",
             true,
             one(Rate::Sixty, 2),
@@ -503,6 +511,234 @@ async fn the_show_file_keeps_each_output_change_the_engine_accepts() {
             ShowFile::Kept,
             "{row}"
         );
+    }
+}
+
+/// Waits off the tick until the test reaches the next step. A dropped sender also
+/// releases the gate, so a failed assertion cannot leave a device blocked.
+#[cfg(unix)]
+struct SwitchGate {
+    arrived: tokio::sync::oneshot::Sender<()>,
+    release: std::sync::mpsc::Receiver<()>,
+}
+
+#[cfg(unix)]
+impl SwitchGate {
+    fn wait(self) {
+        let _ = self.arrived.send(());
+        let _ = self.release.recv();
+    }
+}
+
+#[cfg(unix)]
+struct HeldReturn {
+    device: Box<dyn Device>,
+    gate: Option<SwitchGate>,
+}
+
+#[cfg(unix)]
+impl Device for HeldReturn {
+    fn take(&mut self, bytes: &[u8]) -> outputs::Outcome {
+        self.device.take(bytes)
+    }
+
+    fn finish_route(&mut self) {
+        if let Some(gate) = self.gate.take() {
+            gate.wait();
+        }
+        self.device.finish_route();
+    }
+}
+
+#[cfg(unix)]
+async fn next_save(path: &std::path::Path, before: &str, expected: &str, row: &str) {
+    let saved = tokio::time::timeout(HANG_GUARD, async {
+        loop {
+            let text = std::fs::read_to_string(path).unwrap();
+            if text != before {
+                break text;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{row}: hang: the show file did not change")); // guard
+    assert_eq!(saved, expected, "{row}: the next save");
+}
+
+// proves: f-project, f-reroute
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_show_file_keeps_the_output_that_settled_before_stop() {
+    use crate::wire_common::{answer, command, connect, send};
+    use serde_json::json;
+    use std::fs::File;
+    use std::os::unix::fs::MetadataExt;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Case {
+        StopBeforePublish,
+        StopAfterPublish,
+        OpenSucceeds,
+        OpenFails,
+    }
+
+    for (row, case) in [
+        ("W7a Stop before publication", Case::StopBeforePublish),
+        ("W7b Stop during handoff", Case::StopAfterPublish),
+        (
+            "W11, W15 patch and refused removal during an open that succeeds",
+            Case::OpenSucceeds,
+        ),
+        ("W12, P1b patch during an open that fails", Case::OpenFails),
+    ] {
+        let (_wire, local) = crate::output_stream::receiver(Color::Rgb);
+        let kind = match case {
+            Case::OpenFails => ddp("127.0.0.1:0"),
+            _ => local,
+        };
+        let (arrived, waiting) = tokio::sync::oneshot::channel();
+        let (resume, release) = std::sync::mpsc::channel();
+        let mut gate = Some(SwitchGate { arrived, release });
+        let mut adapter = with_adapter(Fake::new(false).0);
+        let open: Open = Box::new(move |kind| {
+            if kind == PRO && case == Case::StopAfterPublish {
+                return adapter(kind).map(|device| {
+                    Box::new(HeldReturn {
+                        device,
+                        gate: gate.take(),
+                    }) as Box<dyn Device>
+                });
+            }
+            if kind != PRO
+                && let Some(gate) = gate.take()
+            {
+                gate.wait();
+            }
+            adapter(kind)
+        });
+        let (engine, sender) = Engine::start_with(Universes::ONE, open).unwrap();
+        let was = [output(1, PRO, Rate::FortyFour, 1, 1)];
+        let to = [output(1, kind, Rate::Sixty, 1, 1)];
+        let patch = sender.patch();
+        let strip = json!({"PatchStrip": {"name": "A strip", "pixels": 2, "color": "Rgb",
+            "at": {"universe": 1, "address": 2}}});
+        let patched = patch
+            .update(
+                PatchCommand::PatchStrip {
+                    name: Text::new("A strip").unwrap(),
+                    pixels: Pixels::try_from(2).unwrap(),
+                    color: Color::Rgb,
+                    at: ChannelNumbers {
+                        universe: 1,
+                        address: 2,
+                    },
+                },
+                &[],
+            )
+            .unwrap()
+            .0
+            .unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("switch.bossylights");
+        let before = text(&patch, &was);
+        std::fs::write(&path, &before).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let serving = tokio::spawn(engine_server::serve(
+            listener,
+            engine,
+            sender,
+            None,
+            Some(engine_server::show::Source::File(path.clone())),
+        ));
+        let mut writer = connect(address).await;
+        let mut operator = connect(address).await;
+        let set = json!({"SetOutput": {"output": 1, "kind": kind, "rate": "60",
+            "universes": {"first": 1, "count": 1}}});
+        send(&mut writer, &json!({"Send": {"command": set}})).await;
+        tokio::time::timeout(HANG_GUARD, waiting)
+            .await
+            .expect("hang: the switch did not reach its gate")
+            .unwrap(); // guard
+        let (expected, held_file) = match case {
+            Case::StopBeforePublish | Case::StopAfterPublish => {
+                send(&mut operator, &json!("Stop")).await;
+                assert_eq!(answer(&mut operator).await, "Stopping", "{row}");
+                assert_eq!(answer(&mut writer).await, "Stopping", "{row}");
+                resume.send(()).unwrap();
+                let expected = if case == Case::StopBeforePublish {
+                    before
+                } else {
+                    text(&patch, &to)
+                };
+                (expected, None)
+            }
+            Case::OpenSucceeds | Case::OpenFails => {
+                if case == Case::OpenSucceeds {
+                    let remove = json!({"RemoveOutput": {"output": 1}});
+                    assert_eq!(
+                        command(&mut operator, remove).await,
+                        json!({"Refused": {"reason": "Opening"}}),
+                        "{row}"
+                    );
+                }
+                assert_eq!(
+                    command(&mut operator, strip).await,
+                    json!({"Patched": {"fixture": 1}}),
+                    "{row}"
+                );
+                let during = text(&patched, &was);
+                next_save(&path, &before, &during, row).await;
+                let held_file = File::open(&path).unwrap();
+                resume.send(()).unwrap();
+                let reply = answer(&mut writer).await;
+                let (expected, held_file) = if case == Case::OpenSucceeds {
+                    assert_eq!(reply, "Accepted", "{row}");
+                    let expected = text(&patched, &to);
+                    // The settle alone must trigger this save. Do not send Stop first.
+                    next_save(&path, &during, &expected, row).await;
+                    (expected, None)
+                } else {
+                    assert!(
+                        reply["Refused"]["reason"]["CannotOpen"].is_object(),
+                        "{row}: {reply}"
+                    );
+                    (during, Some(held_file))
+                };
+                send(&mut operator, &json!("Stop")).await;
+                assert_eq!(answer(&mut operator).await, "Stopping", "{row}");
+                (expected, held_file)
+            }
+        };
+        let engine = tokio::time::timeout(HANG_GUARD, serving)
+            .await
+            .expect("hang: the engine did not end")
+            .unwrap()
+            .unwrap(); // guard
+        tokio::task::spawn_blocking(move || drop(engine))
+            .await
+            .unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(saved, expected, "{row}");
+        if let Some(held_file) = held_file {
+            // A save replaces the file atomically. Holding it open prevents reuse of
+            // its inode, so even a second save of identical bytes would be visible.
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().ino(),
+                held_file.metadata().unwrap().ino(),
+                "{row}: the failed open saved again"
+            );
+        }
+        if case == Case::StopAfterPublish {
+            let (_engine, mut again) = Engine::start(Universes::ONE).unwrap();
+            assert_eq!(
+                engine_server::show::open(&path, &mut again).unwrap(),
+                ShowFile::Kept,
+                "{row}"
+            );
+            assert_eq!(outputs_of(&again), [1], "{row}");
+        }
     }
 }
 
