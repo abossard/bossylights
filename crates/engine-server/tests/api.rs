@@ -1993,7 +1993,10 @@ async fn a_stop_waits_at_most_its_limit_for_http_connections() {
                 served
             }
         };
-        let served = served.expect("hang: serve did not end").unwrap();
+        let Ok(served) = served else {
+            panic!("hang: {row}: serve did not end");
+        };
+        let served = served.unwrap();
         assert_eq!(served.is_err(), fails, "{row}");
         if let Err(error) = served {
             assert!(
@@ -2056,8 +2059,7 @@ async fn a_stop_ends_the_wait_for_a_half_request_and_hands_no_frame_after_it() {
     let mut h = TcpStream::connect(address).await.unwrap();
     h.write_all(b"G").await.unwrap();
     assert!(health(address).await.starts_with("HTTP/1.1 200"));
-    send(&mut b, &json!("Stop")).await;
-    assert_eq!(answer(&mut b).await, "Stopping");
+    stop(&mut b).await;
     wakes.events();
     block_in_place(|| wakes.wake()).unwrap();
     let after = wakes.events();
