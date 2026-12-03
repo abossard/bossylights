@@ -41,17 +41,19 @@ export function commandsOf(line) {
   return commands;
 }
 
-/** The words after `gh` and its repository option, or null when the command is not gh. */
+// Words that run the command after them.
+const PREFIXES = ["env", "time", "command", "nohup", "xargs", "exec", "builtin", "{"];
+
+/** The words after `gh` without its repository option, or null when the command is not gh. */
 function ghArgs(words) {
   let start = 0;
-  while (start < words.length && (words[start] === "env" || /^[A-Za-z_]\w*=/.test(words[start]))) start++;
+  while (start < words.length && (PREFIXES.includes(words[start]) || /^[A-Za-z_]\w*=/.test(words[start]))) start++;
   const rest = words.slice(start);
   if (!rest.length || basename(rest[0]) !== "gh") return null;
   const args = [];
   for (let i = 1; i < rest.length; i++) {
-    if (args.length === 0 && (rest[i] === "-R" || rest[i] === "--repo")) i++;
-    else if (args.length === 0 && rest[i].startsWith("--repo=")) continue;
-    else args.push(rest[i]);
+    if (rest[i] === "-R" || rest[i] === "--repo") i++;
+    else if (!rest[i].startsWith("--repo=")) args.push(rest[i]);
   }
   return args;
 }
@@ -60,7 +62,7 @@ function ghArgs(words) {
 function merges(args) {
   if (args[0] === "pr" && args[1] === "merge") return !args.includes("--disable-auto");
   if (args[0] === "api") return args.some((w) => /enablePullRequestAutoMerge|mergePullRequest/.test(w) || /(^|\/)pulls\/\d+\/merge$/.test(w));
-  if (args[0] === "alias" && args[1] === "set") return args.slice(2).some((w) => /^pr\s+merge\b/.test(w) && !/--disable-auto/.test(w));
+  if (args[0] === "alias" && args[1] === "set") return args.slice(2).some((w) => /(^|\bgh\s+)pr\s+merge\b/.test(w) && !/--disable-auto/.test(w));
   return false;
 }
 

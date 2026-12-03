@@ -92,12 +92,12 @@ function world() {
 //  the land message after the approval or null, refusal pattern or null (lands)]. Only the rows that read a file:
 //  the other refusals are rows of land.test.mjs.
 const landCases = [
-  ["recorded and approved is the squash onto the moved main", "squash", "squash", "MERGE\n", null, null],
-  ["recorded is the branch alone", "tip", "squash", "MERGE\n", null, /another tree than wip\/x/],
-  ["no approval (#609)", "squash", null, "MERGE\n", null, /no approval for the tree of wip\/x/],
-  ["an approval of the branch alone (#609)", "squash", "tip", "MERGE\n", null, /no approval for the tree of wip\/x/],
+  ["recorded and approved is the squash onto the moved main", "squash", "squash", "Verdict: MERGE\n", null, null],
+  ["recorded is the branch alone", "tip", "squash", "Verdict: MERGE\n", null, /another tree than wip\/x/],
+  ["no approval (#609)", "squash", null, "Verdict: MERGE\n", null, /no approval for the tree of wip\/x/],
+  ["an approval of the branch alone (#609)", "squash", "tip", "Verdict: MERGE\n", null, /no approval for the tree of wip\/x/],
   ["the check report of the approval is gone (#610)", "squash", "squash", null, null, /check report .* missing or empty/],
-  ["the land message changed after the approval (#609)", "squash", "squash", "MERGE\n", "#335 another text\n", /land message differs/],
+  ["the land message changed after the approval (#609)", "squash", "squash", "Verdict: MERGE\n", "#335 another text\n", /land message differs/],
 ];
 // A hang limit, not a speed check: under a load average of 60 one row took more than 60 s (#605).
 const HANG_MS = 600_000;

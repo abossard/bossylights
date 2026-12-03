@@ -24,9 +24,9 @@ export function messageHash(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-/** The last verdict of a check report: MERGE, MERGE AFTER CHANGES, DO NOT MERGE, or null. A line "Verdict: <word>". */
+/** The last verdict of a check report: MERGE, MERGE AFTER CHANGES, DO NOT MERGE, or null. "Verdict: <word>" anywhere. */
 export function verdictOf(report) {
-  const verdicts = [...report.matchAll(/^\W*verdict\W*(DO NOT MERGE|MERGE AFTER CHANGES|MERGE)\b/gim)];
+  const verdicts = [...report.matchAll(/\bverdict\W*(DO NOT MERGE|MERGE AFTER CHANGES|MERGE)\b/gi)];
   return verdicts.at(-1)?.[1].toUpperCase() ?? null;
 }
 

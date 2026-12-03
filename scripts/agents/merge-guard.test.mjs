@@ -47,6 +47,15 @@ const guardCases = [
   ["H13", `bash -c "gh pr merge 12"`, false],
   ["H14", "gh alias set pm 'pr merge --auto'", true],
   ["H14", "gh alias set pv 'pr view'", false],
+  ["H14", "gh alias set --shell pm 'gh pr merge $1'", true],
+  ["H9", "gh pr -R o/r merge 12", true],
+  ["H9", "gh pr --repo=o/r merge 12", true],
+  ["H15", "time gh pr merge 12", true],
+  ["H15", "command gh pr merge 12", true],
+  ["H15", "nohup gh pr merge 12", true],
+  ["H15", "echo 12 | xargs gh pr merge", true],
+  ["H15", "{ gh pr merge 12; }", true],
+  ["H15", "exec gh pr merge 12", true],
 ];
 for (const [row, command, denied] of guardCases) {
   test(`merge guard ${row}: ${JSON.stringify(command)}: ${denied ? "denied in an agent pane" : "allowed"}`, () => {

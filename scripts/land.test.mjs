@@ -61,7 +61,7 @@ for (const [name, facts, refused] of recordCases) {
 
 const hash = "a".repeat(64);
 const approval = { tree, commit: "c".repeat(40), branch: "wip/x", approver: "planner", report: "/p/crew/reports/x-check.md", message: hash };
-const approved = { branch: "wip/x", tree, approval, report: "MERGE\n", message: hash };
+const approved = { branch: "wip/x", tree, approval, report: "Verdict: MERGE\n", message: hash };
 // [name, approval facts that differ from an approved branch (#609, #610), refusal pattern or null]
 const approvalCases = [
   ["approved: its tree, its branch, its report, its message", {}, null],
@@ -70,6 +70,7 @@ const approvalCases = [
   ["an approval of another branch", { approval: { ...approval, branch: "wip/y" } }, /the approval is for wip\/y, not wip\/x/],
   ["the report of the approval is gone", { report: null }, /check report .*x-check\.md.* missing or empty/],
   ["the report of the approval is empty", { report: " \n" }, /check report .*x-check\.md.* missing or empty/],
+  ["a later round of the report says DO NOT MERGE", { report: "Verdict: MERGE\n\nRound 2 verdict: DO NOT MERGE\n" }, /check report .*x-check\.md.*its last verdict is not MERGE/],
   ["the land message differs from the approved one", { message: "b".repeat(64) }, /the land message differs from the approved one/],
 ];
 for (const [name, facts, refused] of approvalCases) {

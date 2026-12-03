@@ -26,24 +26,30 @@ function world() {
     root, reports,
     commit: git("rev-parse", "HEAD"),
     tree: git("rev-parse", "HEAD^{tree}"),
-    approve: (sha) => spawnSync(process.execPath, [script, "wip/609", sha, join(root, "message")], { cwd: root, env, encoding: "utf8" }),
+    approve: (sha, cwd = root) => spawnSync(process.execPath, [script, "wip/609", sha, join(root, "message")], { cwd, env, encoding: "utf8" }),
+    // a linked worktree, as the planner's or a builder's: approve finds the report and the record folder of the main checkout
+    linked: () => {
+      git("worktree", "add", "-q", "--detach", join(root, "linked"), "HEAD");
+      return join(root, "linked");
+    },
   };
 }
 
-// [name, check reports by file name, refusal pattern or null (writes the approval)]
+// [name, check reports by file name, refusal pattern or null (writes the approval), run from a linked worktree]
 const runCases = [
   ["the report of the ticket says MERGE: writes the approval", { "609-check.md": "Verdict: **MERGE**\n" }, null],
+  ["from a linked worktree: the report and the record folder of the main checkout", { "609-check.md": "Verdict: **MERGE**\n" }, null, true],
   ["no report (#610)", {}, /no check report at .*609-check\.md/],
   ["an empty report (#610)", { "609-check.md": "" }, /is empty/],
   ["only the report of another ticket (#610)", { "608-check.md": "Verdict: **MERGE**\n" }, /no check report at .*609-check\.md/],
   ["the report says MERGE AFTER CHANGES", { "609-check.md": "Verdict: **MERGE AFTER CHANGES**\n" }, /approve needs MERGE/],
 ];
-for (const [name, reports, refused] of runCases) {
+for (const [name, reports, refused, linked = false] of runCases) {
   test(`approve run: ${name}`, () => {
     const w = world();
     try {
       for (const [file, text] of Object.entries(reports)) writeFileSync(join(w.reports, file), text);
-      const ran = w.approve(w.commit.slice(0, 8));
+      const ran = w.approve(w.commit.slice(0, 8), linked ? w.linked() : undefined);
       const path = approvalPath(join(w.root, ".git"), w.tree);
       if (refused) {
         assert.equal(ran.status, 1, ran.stdout + ran.stderr);

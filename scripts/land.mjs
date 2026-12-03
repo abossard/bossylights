@@ -1,4 +1,5 @@
 // Calculations for `npm run land` (skill `land-ticket`): no files, no processes.
+import { verdictOf } from "./approve.mjs";
 
 /** Arguments: <wip/branch> <message-file>. Throws the usage text otherwise. */
 export function parseArgs(argv) {
@@ -33,7 +34,7 @@ export function approvalRefusal({ branch, tree, approval, report, message }) {
   if (approval === null) return `no approval for the tree of ${branch}: the planner runs npm run approve -- ${branch} <sha> <message-file>`;
   if (approval.tree !== tree) return `the approval names another tree than ${branch}`;
   if (approval.branch !== branch) return `the approval is for ${approval.branch}, not ${branch}`;
-  if (report === null || report.trim() === "") return `the check report ${approval.report} of the approval is missing or empty`;
+  if (report === null || verdictOf(report) !== "MERGE") return `the check report ${approval.report} of the approval is missing or empty, or its last verdict is not MERGE`;
   if (approval.message !== message) return "the land message differs from the approved one: approve again";
   return null;
 }
