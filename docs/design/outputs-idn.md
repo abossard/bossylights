@@ -141,7 +141,8 @@ The one exception to "the last good frame stays" (`docs/coding.md` rule 6): a la
 | Armed, fewer than 2 points | an empty frame |
 | Disarmed | empty frames |
 | A send failed: nobody listens, or the socket broke | disarmed: empty frames after the link is back, until Arm |
-| The engine stops sending | nothing: the projector stops by itself after 1 s (H 7.2) |
+| The output is removed, the engine stops, or a reroute to another kind | Terminate: the shutter closes at once (#546) |
+| The process ends another way (a failed tick, a signal) | nothing: the projector stops by itself after 1 s (H 7.2) |
 | The cable is pulled (no send error) | still armed: the projector stops after 1 s; when the cable is back the frame is drawn again. Accepted only while IDN is not reachable; #341 disarms on a missing acknowledge before the wiring ticket |
 | Terminate | close channel, close session (the shutter closes, S 3.3) |
 
