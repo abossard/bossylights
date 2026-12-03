@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { countProblems, levelOf, listedTests, playwrightTests, problems, rows, rustTests, table, unreadConfigs } from "./proof.mjs";
+import { countProblems, data, levelOf, listedTests, page, playwrightTests, problems, rows, rustTests, table, tables, unreadConfigs } from "./proof.mjs";
 
 // [case, text, rows] (the shapes of docs/plan/requirements.md)
 const rowCases = [
@@ -179,3 +179,65 @@ const countCompareCases = [
 for (const [name, scanned, listed, found] of countCompareCases) {
   test(`count: ${name}`, () => assert.deepEqual(countProblems(SCAN, scanned.map((n) => t(n, ["f-ddp"])), listed), found));
 }
+
+const RUN = { of: "`main`", sha: "60f02244aaaabbbbccccddddeeeeffff00001111", result: "success", url: "https://github.com/o/r/actions/runs/7" };
+const RULE = { rule: "One engine.", checks: ["scripts/check-layers.mjs"], seenRed: "a new edge", open: "" };
+// [case, tests, rules, the rows of the rules table, the data without the run]
+const dataCases = [
+  [
+    "a row with a test at each level",
+    [t("on_the_wire", ["f-panic"]), t("tap", ["f-panic"], "app"), t("hold", ["f-panic"], "app"), t("a", ["f-panic"], "catalog"), t("b", ["f-panic"], "catalog"), t("c", ["f-panic"], "catalog")],
+    [],
+    [],
+    { rows: [{ id: "f-panic", text: "Blackout", engine: ["on_the_wire"], app: ["tap", "hold"], catalog: 3, light: "never" }, { id: "f-ddp", text: "DDP pixel output", engine: [], app: [], catalog: 0, light: "never" }], rules: [] },
+  ],
+  [
+    "the rules, in the order of AGENTS.md",
+    [],
+    ["No GPL code.", "One engine."],
+    [RULE, { rule: "No GPL code.", checks: [], seenRed: "", open: "copied code" }],
+    {
+      rows: [{ id: "f-panic", text: "Blackout", engine: [], app: [], catalog: 0, light: "never" }, { id: "f-ddp", text: "DDP pixel output", engine: [], app: [], catalog: 0, light: "never" }],
+      rules: [{ rule: "No GPL code.", checks: [], seenRed: "", open: "copied code" }, RULE],
+    },
+  ],
+];
+for (const [name, tests, rules, ruleRows, found] of dataCases) {
+  test(`data: ${name}`, () => assert.deepEqual(data(LIST, tests, rules, ruleRows, RUN), { ...RUN, ...found }));
+}
+
+test("tables: the rules table is below the proof table, under its heading", () => {
+  assert.equal(tables("PROOF", "RULES"), "PROOF\n\n## Rules of `AGENTS.md`\n\nRULES");
+});
+const run = (result) => ({ ...RUN, result });
+// [case, the run, the lines of the page above the first table]
+const pageCases = [
+  ["a green run", RUN, ["# Bossylights: what works, with proof", "", "`main` at `60f02244`. Each test in the proof table passed in [this run](https://github.com/o/r/actions/runs/7).", "", "## Proof table", ""]],
+  [
+    "a red run",
+    run("failure"),
+    ["# Bossylights: what works, with proof", "", "`main` at `60f02244`. **`npm test` did not pass in [this run](https://github.com/o/r/actions/runs/7): failure.** The table shows which tests name a row, not that they pass.", "", "## Proof table", ""],
+  ],
+  [
+    "a cancelled run",
+    run("cancelled"),
+    ["# Bossylights: what works, with proof", "", "`main` at `60f02244`. **`npm test` did not pass in [this run](https://github.com/o/r/actions/runs/7): cancelled.** The table shows which tests name a row, not that they pass.", "", "## Proof table", ""],
+  ],
+  [
+    "a skipped run",
+    run("skipped"),
+    ["# Bossylights: what works, with proof", "", "`main` at `60f02244`. **`npm test` did not pass in [this run](https://github.com/o/r/actions/runs/7): skipped.** The table shows which tests name a row, not that they pass.", "", "## Proof table", ""],
+  ],
+  [
+    "a run of a pull request: its commit is not on main",
+    { ...RUN, of: "The merge commit of pull request #12" },
+    ["# Bossylights: what works, with proof", "", "The merge commit of pull request #12 at `60f02244`. Each test in the proof table passed in [this run](https://github.com/o/r/actions/runs/7).", "", "## Proof table", ""],
+  ],
+  ["no run: a local tree", { of: "", sha: "", result: "", url: "" }, ["# Bossylights: what works, with proof", "", "A local tree: no run of CI made this page.", "", "## Proof table", ""]],
+];
+for (const [name, ran, head] of pageCases) {
+  test(`page: ${name}`, () => assert.deepEqual(page("PROOF", "RULES", ran).split("\n").slice(0, 6), head));
+}
+test("page: the two tables are below the head, as npm run proof prints them", () => {
+  assert.equal(page("PROOF", "RULES", RUN).split("\n").slice(6).join("\n"), `${tables("PROOF", "RULES")}\n`);
+});
