@@ -185,7 +185,7 @@ fn output(entry: &Sexp, parts: &[Sexp]) -> Res<Value> {
 /// are one entry. Each bundle in it is an entry of its own, after it, with its own tag.
 /// `None`: a bundle in it has a tag before the tag of the bundle around it.
 fn lower(stamp: i128, tag: Option<(i128, i128)>, elements: &[Sexp]) -> Res<Option<Vec<Entry>>> {
-    let (mut items, mut inner) = (Vec::new(), Vec::new());
+    let (mut items, mut inner, mut owes) = (Vec::new(), Vec::new(), BTreeMap::new());
     for element in elements {
         match element.list()? {
             [head, child, rest @ ..] if head.atom() == Ok("bundle") => {
@@ -199,11 +199,28 @@ fn lower(stamp: i128, tag: Option<(i128, i128)>, elements: &[Sexp]) -> Res<Optio
                 }
             }
             [port, value] => items.push((port.atom()?.to_string(), literal(value)?)),
-            _ => return Err(format!("{element} is not (port value) or (bundle tag ...)")),
+            // A hold: `(port value (owes port value))` (round 3, B08).
+            [port, value, release] => match release.form()? {
+                ("owes", [name, stated]) => {
+                    owes.insert(items.len(), (name.atom()?.to_string(), literal(stated)?));
+                    items.push((port.atom()?.to_string(), literal(value)?));
+                }
+                _ => return Err(format!("{release} is not (owes port value)")),
+            },
+            _ => {
+                return Err(format!(
+                    "{element} is not (port value), (port value (owes port value)) or (bundle tag ...)"
+                ));
+            }
         }
     }
     let tag = tag.map(|(_, ns)| ns);
-    let mut out = vec![Entry::Bundle { stamp, tag, items }];
+    let mut out = vec![Entry::Bundle {
+        stamp,
+        tag,
+        items,
+        owes,
+    }];
     out.extend(inner);
     Ok(Some(out))
 }

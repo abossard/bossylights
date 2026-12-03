@@ -151,6 +151,7 @@ fn b01_a_patch_swap_sends_no_word_to_another_field() {
     // A start that waits in the store for its tag time, and a swap that adds a field.
     let mut m = Machine::start(a, 8);
     let bundle = Entry::Bundle {
+        owes: Default::default(),
         stamp: 10,
         tag: Some(30),
         items: vec![start(0, 1, vec![word(0, 0xffff)])],
@@ -454,6 +455,7 @@ fn b16_b17_the_clock_ports_have_guards_and_a_beat_has_its_publication_time() {
     let set = rec(&[("channel", int(0)), ("byte", int(200))]);
     give(&mut m, 10, vec![("set-channel".into(), set)]);
     let bundle = Entry::Bundle {
+        owes: Default::default(),
         stamp: 20,
         tag: None,
         items: vec![
@@ -542,6 +544,7 @@ fn b13_identify_under_blackout_is_refused_with_its_reason() {
         owes: None,
     };
     let bundle = |stamp: i128, items: Vec<(String, Value)>| Entry::Bundle {
+        owes: Default::default(),
         stamp,
         tag: None,
         items,

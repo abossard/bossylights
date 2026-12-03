@@ -227,6 +227,7 @@ fn b02_a_play_follows_a_swap_from_fades_to_jumps() {
     // A start that waits in the store follows the policy too: no item has a fade bit.
     let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
     let held = Entry::Bundle {
+        owes: Default::default(),
         stamp: 0,
         tag: Some(10 * MS),
         items: vec![start(0, 0, value(&two_steps(), TREE))],
@@ -368,6 +369,7 @@ fn b05_a_start_for_the_old_sizes_is_taken() {
     let old_start = || start(0, 0, value(&step(65_535), TREE));
     let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
     let held = Entry::Bundle {
+        owes: Default::default(),
         stamp: 0,
         tag: Some(40),
         items: vec![old_start()],

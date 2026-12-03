@@ -76,6 +76,7 @@ fn the_value_of_an_item_is_not_a_name() {
 fn a_bundle_of_more_than_256_items_is_refused_whole() {
     let program = || load(&parse(&fader("fader", 255)).unwrap()[0]).unwrap();
     let bundle = |items: usize| Entry::Bundle {
+        owes: Default::default(),
         stamp: 5,
         tag: None,
         items: (0..items).map(|_| level(1)).collect(),
@@ -95,6 +96,7 @@ fn a_wake_takes_256_places_of_commands() {
     let program = || load(&parse(&fader("fader", 255)).unwrap()[0]).unwrap();
     let mut m = Machine::start(program(), 4);
     let bundle = |items: usize| Entry::Bundle {
+        owes: Default::default(),
         stamp: 5,
         tag: None,
         items: (0..items).map(|_| level(1)).collect(),

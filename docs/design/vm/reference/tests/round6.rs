@@ -262,6 +262,7 @@ fn b04_a_blackout_hold_that_lingers_refuses_no_command() {
         ("lasts", tagged("stays", rec(&[]))),
     ]);
     let bundle = Entry::Bundle {
+        owes: Default::default(),
         stamp: 125 * MS,
         tag: None,
         items: vec![
@@ -622,6 +623,7 @@ fn b09_a_full_command_queue_refuses_no_report_of_an_output() {
     assert_eq!(records, MOST_REPORTS);
     // A bundle and a hold are not reports.
     let bundle = Entry::Bundle {
+        owes: Default::default(),
         stamp: 0,
         tag: None,
         items: Vec::new(),

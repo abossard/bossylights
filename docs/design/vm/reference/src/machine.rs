@@ -86,6 +86,9 @@ pub enum Entry {
         stamp: i128,
         tag: Option<i128>,
         items: Vec<(String, Value)>,
+        /// For a message that states a hold: the place of the message in `items`, and the
+        /// release that the adapter sends when the hold ends (K4; round 3, B08).
+        owes: BTreeMap<usize, (String, Value)>,
     },
     Swap {
         stamp: i128,
@@ -120,6 +123,26 @@ struct Held {
     items: Vec<(String, Value)>,
     /// One place for each message, and one when it has none (K4): not for each matched port.
     places: usize,
+    /// The queue, and each message as it came with the release that it states.
+    queue: u32,
+    said: Vec<Message>,
+}
+
+/// One message of a bundle as it came: its name and its value. `holds`: the release that
+/// the engine owes from the turn in which the message runs. The place of that release is
+/// kept from the turn in which the bundle is accepted.
+#[derive(Clone)]
+struct Message {
+    port: String,
+    value: Value,
+    holds: Option<Owed>,
+}
+
+impl Held {
+    /// The holds of the bundle: each one keeps the place of its release.
+    fn holds(&self) -> usize {
+        self.said.iter().filter(|m| m.holds.is_some()).count()
+    }
 }
 
 /// One record in the trace of a wake.
@@ -755,6 +778,21 @@ impl Machine {
         });
     }
 
+    /// A bundle ran. In the order of its messages: a hold has its owed release from now,
+    /// and a message that is equal to an owed release of its queue is that release: its
+    /// kept place is free again. A bundle that is refused changes no owed release.
+    fn settle(&mut self, queue: u32, said: Vec<Message>) {
+        for message in said {
+            let equal = |owed: &Owed| {
+                (owed.queue, &owed.port, &owed.stated) == (queue, &message.port, &message.value)
+            };
+            if let Some(at) = self.owed.iter().position(equal) {
+                self.owed.remove(at);
+            }
+            self.owed.extend(message.holds);
+        }
+    }
+
     /// Why the program in force does not take this value at this port. `field`: the value
     /// names a field that the patch in force does not have, and no other part of it is wrong.
     fn refuses(&self, port: &str, value: &Value) -> Option<&'static str> {
@@ -909,9 +947,13 @@ impl Machine {
             .iter()
             .map(|held| held.items.iter().map(|(p, v)| moved(p, v)).collect())
             .collect();
+        // The release of a hold in a held bundle is an owed release too (round 3, B08).
+        let waiting = self.store.iter().flat_map(|held| &held.said);
+        let waiting = waiting.filter_map(|message| message.holds.as_ref());
         let owed: Option<Vec<Vec<Value>>> = self
             .owed
             .iter()
+            .chain(waiting)
             .map(|owed| {
                 let kept = |(p, v): &(String, Value)| {
                     // A release that the engine owes is never refused (K4): the new
@@ -979,7 +1021,9 @@ impl Machine {
                 item.1 = new;
             }
         }
-        for (one, new) in self.owed.iter_mut().zip(owed) {
+        let waiting = self.store.iter_mut().flat_map(|held| &mut held.said);
+        let waiting = waiting.filter_map(|message| message.holds.as_mut());
+        for (one, new) in self.owed.iter_mut().chain(waiting).zip(owed) {
             for (call, new) in one.calls.iter_mut().zip(new) {
                 env.count += 1 + value_size(&new) + guard_in(&swap.to, &call.0, &new).1;
                 call.1 = new;
@@ -1178,7 +1222,10 @@ impl Machine {
             };
             // The places of the command queues: 256, and each owed release holds one of
             // them until it comes (K4; round 4, B20).
-            let free = MOST_COMMANDS.saturating_sub(used + self.owed.len());
+            // A hold in a held bundle keeps the place of its release from the turn in
+            // which the bundle was accepted (round 3, B08).
+            let kept: usize = self.store.iter().map(Held::holds).sum();
+            let free = MOST_COMMANDS.saturating_sub(used + self.owed.len() + kept);
             match event {
                 Event::Arrives(_, Entry::Refused { .. }) => {
                     self.note("refused-bundle", "packet", times, from)
@@ -1190,8 +1237,9 @@ impl Machine {
                         .position(|held| (held.place, held.from.serial) == (place, serial))
                         .ok_or("a due bundle is not in the store")?;
                     let held = self.store.remove(at);
-                    if let Some(why) = self.items(times, from, &held.items)? {
-                        self.note("refused-bundle", why, times, from);
+                    match self.items(times, from, &held.items)? {
+                        Some(why) => self.note("refused-bundle", why, times, from),
+                        None => self.settle(held.queue, held.said),
                     }
                 }
                 Event::Arrives(queue, Entry::Swap { swap, .. }) if queue != PROGRAMS => {
@@ -1216,11 +1264,6 @@ impl Machine {
                     if items.len() > MOST_COMMANDS =>
                 {
                     self.note("refused-bundle", "size", times, from)
-                }
-                Event::Arrives(queue, Entry::Bundle { ref items, .. })
-                    if commands(queue) && items.len().max(1) > free =>
-                {
-                    self.note("refused-bundle", "full", times, from)
                 }
                 Event::Arrives(
                     queue,
@@ -1292,10 +1335,35 @@ impl Machine {
                         });
                     }
                 }
-                Event::Arrives(queue, Entry::Bundle { tag, items, .. }) => {
-                    // The program in force takes each item, or the bundle is refused whole
-                    // now: a bundle that is not accepted takes no place of the store.
-                    let messages = items.len().max(1);
+                Event::Arrives(
+                    queue,
+                    Entry::Bundle {
+                        tag, items, owes, ..
+                    },
+                ) => {
+                    if owes.keys().any(|at| *at >= items.len()) {
+                        return Err("INPUT: a release of a bundle names no message".into());
+                    }
+                    // A message that is equal to a release that the engine owes to this
+                    // queue is that release: it has its kept place, and it runs as the
+                    // patch in force has it. Each owed release is one message at most.
+                    let mut came: Vec<Option<usize>> = Vec::new();
+                    for (name, value) in &items {
+                        let equal = |(at, owed): (usize, &Owed)| {
+                            let same =
+                                (owed.queue, &owed.port, &owed.stated) == (queue, name, value);
+                            (same && !came.contains(&Some(at))).then_some(at)
+                        };
+                        let at = self.owed.iter().enumerate().find_map(equal);
+                        came.push(at);
+                    }
+                    // One place for each other message, and one when the bundle has none.
+                    let new = came.iter().filter(|at| at.is_none()).count();
+                    let messages = if items.is_empty() { 1 } else { new };
+                    if commands(queue) && messages > free {
+                        self.note("refused-bundle", "full", times, from);
+                        continue;
+                    }
                     if commands(queue) {
                         used += messages;
                     }
@@ -1306,19 +1374,63 @@ impl Machine {
                                 == Ok(Vec::new())
                         })
                         .count();
-                    let items = match self.resolved(&items, true) {
-                        Ok(items) => items,
-                        Err(why) => {
-                            self.note("refused-bundle", why, times, from);
-                            continue;
+                    // The program in force takes each item, or the bundle is refused whole
+                    // now: a bundle that is not accepted takes no place of the store.
+                    let mut calls = Vec::new();
+                    let mut why = None;
+                    for (item, at) in items.iter().zip(&came) {
+                        match at {
+                            Some(at) => calls.extend(self.owed[*at].calls.clone()),
+                            None => match self.resolved(std::slice::from_ref(item), true) {
+                                Ok(some) => calls.extend(some),
+                                Err(word) => why = why.or(Some(word)),
+                            },
                         }
-                    };
+                    }
+                    // A hold is taken with its release, or not at all, and so is its
+                    // bundle: the release is checked as the release of an item is, and
+                    // each hold needs one more free place (round 3, B08).
+                    let mut said = Vec::new();
+                    for (at, (port, value)) in items.iter().enumerate() {
+                        let holds = match owes.get(&at) {
+                            None => None,
+                            Some((name, stated)) => {
+                                let pair = [(name.clone(), stated.clone())];
+                                let calls = self.resolved(&pair, false).unwrap_or_default();
+                                let refuser = |(port, _): &(String, Value)| {
+                                    self.program.refusers.contains(port)
+                                };
+                                if calls.is_empty() || calls.iter().any(refuser) {
+                                    why = why.or(Some("release"));
+                                }
+                                Some(Owed {
+                                    queue,
+                                    port: name.clone(),
+                                    stated: stated.clone(),
+                                    calls,
+                                })
+                            }
+                        };
+                        said.push(Message {
+                            port: port.clone(),
+                            value: value.clone(),
+                            holds,
+                        });
+                    }
+                    if why.is_none() && commands(queue) && messages + owes.len() > free {
+                        why = Some("owed");
+                    }
+                    if let Some(why) = why {
+                        self.note("refused-bundle", why, times, from);
+                        continue;
+                    }
                     for _ in 0..unmapped {
                         self.note("unmapped", "", times, from);
                     }
                     let Some(tag) = tag.filter(|tag| *tag > effective) else {
-                        if let Some(why) = self.items(times, from, &items)? {
-                            self.note("refused-bundle", why, times, from);
+                        match self.items(times, from, &calls)? {
+                            Some(why) => self.note("refused-bundle", why, times, from),
+                            None => self.settle(queue, said),
                         }
                         continue;
                     };
@@ -1326,8 +1438,9 @@ impl Machine {
                     // each item, and one when it has no item.
                     // The store as it is at this turn: a bundle leaves it at its own turn, so
                     // no moment has more bundles than places (round 3, B13, B15).
+                    let places = items.len().max(1);
                     let used: usize = self.store.iter().map(|held| held.places).sum();
-                    if used + messages > self.places {
+                    if used + places > self.places {
                         self.note("refused-bundle", "store", times, from);
                         continue;
                     }
@@ -1339,8 +1452,10 @@ impl Machine {
                         tag,
                         place,
                         from,
-                        items,
-                        places: messages,
+                        items: calls,
+                        places,
+                        queue,
+                        said,
                     });
                 }
             }

@@ -136,6 +136,7 @@ fn the_cutoffs_do_not_change_the_frame() {
                         let items = vec![(e.2.to_string(), Value::Int(e.3))];
                         taken[(e.1 - 3) as usize].1.push(match e.4 {
                             Some(tag) => Entry::Bundle {
+                                owes: Default::default(),
                                 stamp: e.0,
                                 tag: Some(tag),
                                 items,
