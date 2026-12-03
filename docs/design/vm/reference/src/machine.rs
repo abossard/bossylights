@@ -28,6 +28,21 @@ pub const MOST_READINGS: usize = 2;
 pub const MOST_SWAPS: usize = 2;
 /// The most releases that the engine can owe: each has a kept place of a command (K4).
 pub const MOST_OWED: usize = 256;
+/// The most packets that the adapters refused and that one wake takes as entries (K4): the
+/// places of the refusal queue. A packet above that is dropped and only counted.
+pub const MOST_REFUSED: usize = 256;
+
+/// A release that the engine owes (K4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Owed {
+    pub queue: u32,
+    /// The name or the pattern, and the value, as the hold stated them: they name the
+    /// release when it comes.
+    pub port: String,
+    pub stated: Value,
+    /// Each port that the release calls, with the value as the patch in force has it.
+    pub calls: Vec<(String, Value)>,
+}
 
 pub enum How {
     Keep,
@@ -109,6 +124,8 @@ pub struct Ran {
     pub why: &'static str,
     pub count: u128,
     pub from: From,
+    /// The value of the item, as it came: for an instant of a port and for a refused item.
+    pub value: Option<Value>,
 }
 
 #[derive(Clone)]
@@ -130,12 +147,13 @@ pub struct Machine {
     turn: (i128, u64),
     /// The count of the check of the entry of this turn, for a record of a refusal.
     weight: u128,
-    /// The releases that the engine owes: (queue, port, the value as the hold stated it, the
-    /// value as the patch in force has it). The first value names the release when it comes.
-    pub owed: Vec<(u32, String, Value, Value)>,
+    /// The value of the item of this turn, for a record of a refusal.
+    said: Option<Value>,
+    /// The releases that the engine owes. Each one holds a place of the command queues.
+    pub owed: Vec<Owed>,
     /// The program made a frame.
     used: bool,
-    /// The program came by a swap, and ran no instant and made no frame since.
+    /// The program came by a swap, and ran no instant and made no frame since (round 4, B05).
     fresh: bool,
     /// The receipt and the token of the swap that brought the program. None for the first one.
     token: Option<(u64, u64)>,
@@ -274,19 +292,26 @@ fn kept(old: &Value, new: Value, t: &Type) -> Value {
         return old.clone();
     }
     match (old, new, t) {
-        (Value::Rec(o), Value::Rec(n), Type::Rec(ts))
-            if o.len() == ts.len() && o.iter().zip(ts).all(|(o, t)| o.0 == t.0) =>
-        {
-            let parts = o.iter().zip(n).zip(ts);
-            Value::Rec(
-                parts
-                    .map(|((o, n), t)| (n.0, kept(&o.1, n.1, &t.1)))
-                    .collect(),
-            )
-        }
-        (Value::Arr(o), Value::Arr(n), Type::Arr(len, t)) if o.len() == *len => {
-            Value::Arr(o.iter().zip(n).map(|(o, n)| kept(o, n, t)).collect())
-        }
+        // A part is the same part by its name, or by its index, also when the record or the
+        // array has more parts or fewer than before (round 4, B11).
+        (Value::Rec(o), Value::Rec(n), Type::Rec(ts)) => Value::Rec(
+            n.into_iter()
+                .zip(ts)
+                .map(|((name, n), (_, t))| match o.iter().find(|(old, _)| *old == name) {
+                    Some((_, o)) => (name, kept(o, n, t)),
+                    None => (name, n),
+                })
+                .collect(),
+        ),
+        (Value::Arr(o), Value::Arr(n), Type::Arr(_, t)) => Value::Arr(
+            n.into_iter()
+                .enumerate()
+                .map(|(i, n)| match o.get(i) {
+                    Some(o) => kept(o, n, t),
+                    None => n,
+                })
+                .collect(),
+        ),
         (_, new, _) => new,
     }
 }
@@ -325,13 +350,20 @@ pub fn prepare(old: &Program, to: Program, map: &[Sexp], token: u64, places: usi
     let new_cells = to.cell_types();
     let mut out: Vec<(Key, How)> = Vec::new();
     // The swap, `each` of the old program, each held bundle and item, each owed release.
+    // A held message and an owed release can call each port that the program has: a pattern
+    // can match them all (round 4, B03, B19).
+    let calls = (old.ports.len().max(1) as u128)
+        .checked_mul(add(&[1, old.largest_port])?)
+        .ok_or("a bound does not fit 128 bits")?;
     let mut bound = add(&[
         1,
         old.each_bound,
         (places as u128)
-            .checked_mul(add(&[2, old.largest_port])?)
+            .checked_mul(add(&[1, calls])?)
             .ok_or("a bound does not fit 128 bits")?,
-        MOST_OWED as u128 * add(&[1, old.largest_port])?,
+        (MOST_OWED as u128)
+            .checked_mul(calls)
+            .ok_or("a bound does not fit 128 bits")?,
     ])?;
     for entry in map {
         let [block, cell, how] = entry.list()? else {
@@ -498,6 +530,7 @@ impl Machine {
             floor: BTreeMap::new(),
             turn: (0, 0),
             weight: 0,
+            said: None,
             owed: Vec::new(),
             used: false,
             fresh: false,
@@ -527,6 +560,11 @@ impl Machine {
                 0
             },
             from,
+            value: if name == "refused-item" {
+                self.said.clone()
+            } else {
+                None
+            },
         });
     }
 
@@ -535,10 +573,25 @@ impl Machine {
     fn refuses(&self, port: &str, value: &Value) -> Option<&'static str> {
         match self.program.ports.get(port) {
             None => Some("port"),
-            Some(t) if fits(value, t) => None,
+            Some(t) if fits(value, t) => match self.guard(port, value) {
+                (false, _) => Some("guard"),
+                (true, _) => None,
+            },
             Some(t) if fits_as(value, t, true) => Some("field"),
             Some(_) => Some("value"),
         }
+    }
+
+    /// The guard of a port for this value, and its count. A port with no guard takes each
+    /// value of its type.
+    fn guard(&self, port: &str, value: &Value) -> (bool, u128) {
+        let Some((var, e, _)) = self.program.guards.get(port) else {
+            return (true, 0);
+        };
+        let mut env = Env::default();
+        env.name(var, value.clone());
+        let truth = eval(&self.program.defs, &mut env, e);
+        (truth == Ok(Value::Bool(true)), env.count)
     }
 
     /// The items as the ports that take them. A name with `*`, `?`, `[` or `{` is an OSC
@@ -585,7 +638,7 @@ impl Machine {
         let cells = std::mem::take(&mut self.cells);
         let (cells, count, _) = blocks(&self.program, cells, times, Some((port, value)), false)?;
         self.cells = cells;
-        let count = count + 1 + value_size(value);
+        let count = count + 1 + value_size(value) + self.guard(port, value).1;
         if count > self.program.bound[port] {
             return Err(format!(
                 "LAW: the count {count} of an instant of {port} is more than its bound {}",
@@ -599,6 +652,7 @@ impl Machine {
             why: "",
             count,
             from,
+            value: Some(value.clone()),
         };
         self.log.push(ran.clone());
         self.trace.push(ran);
@@ -630,7 +684,11 @@ impl Machine {
             .iter()
             .map(|held| held.items.iter().map(|(p, v)| moved(p, v)).collect())
             .collect();
-        let owed: Option<Vec<Value>> = self.owed.iter().map(|(_, p, _, v)| moved(p, v)).collect();
+        let owed: Option<Vec<Vec<Value>>> = self
+            .owed
+            .iter()
+            .map(|owed| owed.calls.iter().map(|(p, v)| moved(p, v)).collect())
+            .collect();
         // A refused swap changes nothing: not the cells, and not `now`.
         let why = match (&store, &owed) {
             _ if swap.from != self.program.id => "from",
@@ -668,8 +726,10 @@ impl Machine {
             }
         }
         for (one, new) in self.owed.iter_mut().zip(owed) {
-            env.count += 1 + value_size(&new);
-            one.3 = new;
+            for (call, new) in one.calls.iter_mut().zip(new) {
+                env.count += 1 + value_size(&new);
+                call.1 = new;
+            }
         }
         let wanted = swap.to.cell_types();
         let mut cells = swap.to.start();
@@ -714,6 +774,7 @@ impl Machine {
             why: "",
             count: env.count,
             from,
+            value: None,
         };
         self.log.push(ran.clone());
         self.trace.push(ran);
@@ -751,11 +812,33 @@ impl Machine {
         let wake = time.clamp(0, MOST);
         // The order in which the queues are listed has no effect.
         taken.sort_by_key(|(queue, _)| place(*queue));
+        // The refusal queue has 256 places for each wake: a packet that an adapter refused
+        // after that is dropped and only counted (K4; round 4, B06).
+        let mut packets: Vec<(i128, usize, usize)> = Vec::new();
+        for (listed, (_, entries)) in taken.iter().enumerate() {
+            for (i, entry) in entries.iter().enumerate() {
+                if let Entry::Refused { stamp, .. } = entry {
+                    packets.push((*stamp, listed, i));
+                }
+            }
+        }
+        packets.sort();
+        let dropped: Vec<(usize, usize)> = packets
+            .iter()
+            .skip(MOST_REFUSED)
+            .map(|(_, listed, i)| (*listed, *i))
+            .collect();
+        // The places of the command queues that the entries of this wake took so far.
+        let mut used = 0usize;
         // One order for each thing that happens: (time, place of the queue, serial). An entry
         // arrives at its arrival. A held bundle is due at its tag.
         let mut events: BTreeMap<(i128, u64, u64), (From, Event)> = BTreeMap::new();
-        for (queue, entries) in taken {
-            for entry in entries {
+        for (listed, (queue, entries)) in taken.into_iter().enumerate() {
+            for (i, entry) in entries.into_iter().enumerate() {
+                if dropped.contains(&(listed, i)) {
+                    self.add("dropped-packet");
+                    continue;
+                }
                 let serial = self.serial.entry(queue).or_default();
                 *serial += 1;
                 let (stamp, tag) = match &entry {
@@ -786,9 +869,16 @@ impl Machine {
             );
         }
         while let Some(((effective, place, serial), (from, event))) = events.pop_first() {
-            let sent = effective.clamp(0, MOST);
+            // `sent` is the stamp as it came, or the tag of a held bundle. The turn of an
+            // entry can be later: the arrival of the entry before it in its queue raises the
+            // turn, not the stamp (round 4, B08).
+            let sent = match event {
+                Event::Due => effective,
+                Event::Arrives(..) => from.stamp,
+            }
+            .clamp(0, MOST);
             let times = Times {
-                at: sent.max(self.now),
+                at: effective.clamp(0, MOST).max(self.now),
                 sent,
                 wake,
                 shown: self.shown,
@@ -808,6 +898,13 @@ impl Machine {
                 }
                 _ => 1,
             };
+            self.said = match &event {
+                Event::Arrives(_, Entry::Item { value, .. }) => Some(value.clone()),
+                _ => None,
+            };
+            // The places of the command queues: 256, and each owed release holds one of
+            // them until it comes (K4; round 4, B20).
+            let free = MOST_COMMANDS.saturating_sub(used + self.owed.len());
             match event {
                 Event::Arrives(_, Entry::Refused { .. }) => {
                     self.note("refused-bundle", "packet", times, from)
@@ -838,6 +935,11 @@ impl Machine {
                 {
                     self.note("refused-bundle", "size", times, from)
                 }
+                Event::Arrives(queue, Entry::Bundle { ref items, .. })
+                    if queue > PROGRAMS && items.len().max(1) > free =>
+                {
+                    self.note("refused-bundle", "full", times, from)
+                }
                 Event::Arrives(
                     queue,
                     Entry::Item {
@@ -847,21 +949,34 @@ impl Machine {
                     // The release that the engine owed is named by the value that its hold
                     // stated. It is never refused (K4): it runs as the patch in force has
                     // it, with a gap for each field that is gone.
-                    let came = self
-                        .owed
-                        .iter()
-                        .position(|(q, p, stated, _)| (*q, p, stated) == (queue, &port, &value));
+                    let came = self.owed.iter().position(|owed| {
+                        (owed.queue, &owed.port, &owed.stated) == (queue, &port, &value)
+                    });
+                    // The release that came has its kept place. Each other item needs a
+                    // free place, and a hold needs one more for its release.
+                    let commands = queue > PROGRAMS;
                     let items = match came {
-                        Some(at) => Ok(vec![(port, self.owed[at].3.clone())]),
+                        Some(at) => Ok(self.owed[at].calls.clone()),
+                        None if commands && free == 0 => Err("full"),
                         None => self.resolved(&[(port, value)], false),
                     };
-                    // A hold is taken with its release, or not at all.
+                    // A hold is taken with its release, or not at all. The release is
+                    // matched as an item is: each port that its name matches must take the
+                    // value, and all of them are one obligation (round 4, B19).
+                    let mut calls = Vec::new();
                     let items = items.and_then(|items| match &owes {
-                        Some((port, value)) if self.refuses(port, value).is_some() => {
-                            Err("release")
+                        Some((port, value)) => {
+                            calls = self
+                                .resolved(&[(port.clone(), value.clone())], false)
+                                .map_err(|_| "release")?;
+                            let places = usize::from(came.is_none()) + 1;
+                            if places > free + usize::from(came.is_some()) {
+                                Err("owed")
+                            } else {
+                                Ok(items)
+                            }
                         }
-                        Some(_) if self.owed.len() >= MOST_OWED => Err("owed"),
-                        _ => Ok(items),
+                        None => Ok(items),
                     });
                     let items = match items {
                         Ok(items) => items,
@@ -871,18 +986,28 @@ impl Machine {
                         }
                     };
                     // Its kept place is free again.
-                    if let Some(at) = came {
-                        self.owed.remove(at);
+                    match came {
+                        Some(at) => drop(self.owed.remove(at)),
+                        None if commands => used += 1,
+                        None => {}
                     }
-                    if let Some((port, value)) = owes {
-                        self.owed.push((queue, port, value.clone(), value));
+                    if let Some((port, stated)) = owes {
+                        self.owed.push(Owed {
+                            queue,
+                            port,
+                            stated,
+                            calls,
+                        });
                     }
                     self.items(times, from, &items)?;
                 }
-                Event::Arrives(_, Entry::Bundle { tag, items, .. }) => {
+                Event::Arrives(queue, Entry::Bundle { tag, items, .. }) => {
                     // The program in force takes each item, or the bundle is refused whole
                     // now: a bundle that is not accepted takes no place of the store.
                     let messages = items.len().max(1);
+                    if queue > PROGRAMS {
+                        used += messages;
+                    }
                     let unmapped = items
                         .iter()
                         .filter(|(name, _)| {
@@ -950,9 +1075,13 @@ impl Machine {
             why: "",
             count,
             from: From::default(),
+            value: None,
         };
         self.log.push(ran.clone());
         self.trace.push(ran);
+        // A program that made a frame is in use: the next swap takes its `each` step
+        // (S3; round 4, B05).
+        self.fresh = false;
         if !self.used {
             self.used = true;
             if let Some((receipt, token)) = self.token {

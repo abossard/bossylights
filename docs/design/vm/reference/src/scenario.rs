@@ -268,7 +268,7 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                     .iter()
                     .map(|ran| {
                         let time = if head == "order" { ran.at } else { ran.sent };
-                        format!("({time} {})", ran.what)
+                        format!("({time} {})", Sexp::Atom(ran.what.clone()))
                     })
                     .collect();
                 let want: Vec<String> = instants.iter().map(Sexp::to_string).collect();
@@ -296,6 +296,12 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                 // A record of a refusal can be written with its reason: (queue serial word why).
                 let show = |ran: &crate::machine::Ran, why: bool| match ran.what.as_str() {
                     "frame" => "(frame)".to_string(),
+                    what if what.contains(['(', ')', ';', ' ']) => format!(
+                        "({} {} {})",
+                        ran.from.queue,
+                        ran.from.serial,
+                        Sexp::Atom(what.to_string())
+                    ),
                     what if why && !ran.why.is_empty() => {
                         format!(
                             "({} {} {what} {})",

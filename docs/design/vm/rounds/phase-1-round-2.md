@@ -170,6 +170,8 @@ New words of a scenario: `(owes port value)` at the end of an item; `(trace (que
 
 ### B06
 
+Changed in round 4 (B08): `sent` is the stamp as it came, 5. The turn of the entry is 10, the arrival of the entry before it in its queue: `order` shows it. Both are equal with one cutoff and with two.
+
 ```scenario
 (program fader (patch (space 1) (channel 0 0 0) (field 0 byte 0 fades latest (follows 0 1)))
   (type s (variant (silent) (sounds (rec (rank (int 0 2)) (order (int 0 9)) (offers (arr 1 offer))))))
@@ -179,11 +181,11 @@ New words of a scenario: `(owes port value)` at the end of an item; `(trace (que
   (result (rec (sources (arr (tag s sounds (rec (rank 2) (order 1) (offers (arr (tag offer word (rec (field 0) (value (* 256 (cell desk level))))))))))) (raw (arr (tag raw free))) (master (cell desk master)) (blackout false) (identify (arr (tag offer gap))))))
 (start fader)
 (wake 30 (queue 3 (item 10 level 0) (item 5 level 0)))
-(sent (10 level) (10 level) (30 frame)) (frame (0 10 0))
+(order (10 level) (10 level) (30 frame)) (sent (10 level) (5 level) (30 frame)) (frame (0 5 0))
 (start fader)
 (wake 15 (queue 3 (item 10 level 0)))
 (wake 30 (queue 3 (item 5 level 0)))
-(sent (10 level) (30 frame)) (frame (0 10 0)) (count late 0)
+(order (10 level) (30 frame)) (sent (5 level) (30 frame)) (frame (0 5 0)) (count late 0)
 ```
 
 ### B07
@@ -302,6 +304,8 @@ New words of a scenario: `(owes port value)` at the end of an item; `(trace (que
 
 ### B12
 
+Changed in round 4 (B05): in the second half, `b` made the frame of wake 2. So `b` is in use, and the swap of wake 3 takes its `each` step: `x` is 1. Round 3, B04 said 0 (a frame does not count). That let a second swap bring back a play that a frame showed as ended. `contract.md`, K5 says "replaced before use" only of a program that made no frame.
+
 ```scenario
 (program a (patch (space 1))
   (type s (variant (silent) (sounds (rec (rank (int 0 2)) (order (int 0 9)) (offers (arr 1 offer))))))
@@ -321,7 +325,7 @@ New words of a scenario: `(owes port value)` at the end of an item; `(trace (que
 (start a) (wake 1)
 (wake 2 (queue 2 (swap 2 1 a b (k x keep))))
 (wake 3 (queue 2 (swap 3 2 b c (k x keep))))
-(cell k x 0)
+(cell k x 1)
 ```
 
 ### B14

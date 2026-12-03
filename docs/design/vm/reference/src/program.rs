@@ -44,6 +44,8 @@ pub struct Program {
     pub id: String,
     pub defs: Defs,
     pub ports: BTreeMap<String, Type>,
+    /// port -> its guard: the name of the value, the expression, the bound of its count.
+    pub guards: BTreeMap<String, (String, Sexp, u128)>,
     pub space: u32,
     pub patch: Patch,
     pub blocks: Vec<Block>,
@@ -353,6 +355,7 @@ pub fn load(text: &Sexp) -> Res<Program> {
         id: text.to_string(),
         defs: Defs::default(),
         ports: BTreeMap::new(),
+        guards: BTreeMap::new(),
         space: 0,
         patch: Patch::default(),
         blocks: Vec::new(),
@@ -420,7 +423,7 @@ pub fn load(text: &Sexp) -> Res<Program> {
                     },
                 );
             }
-            ("port", [name, t]) => {
+            ("port", [name, t] | [name, t, _]) => {
                 fresh(p.ports.contains_key(name.atom()?), name)?;
                 if ["at", "sent", "wake", "shown"].contains(&name.atom()?) {
                     return Err(format!("{name} is a time of the instant, not a port"));
@@ -429,6 +432,22 @@ pub fn load(text: &Sexp) -> Res<Program> {
                     return Err(format!("{name} is a word of the trace, not a port"));
                 }
                 let t = type_of(&p.defs, t)?;
+                // A guard: a truth value from the value of the item alone. No cell, no time.
+                if let [_, _, guard] = rest {
+                    let ("when", [var, e]) = guard.form()? else {
+                        return Err(format!("{guard} is not (when x a)"));
+                    };
+                    let mut scope = Scope::default();
+                    scope.vars.push((var.atom()?.to_string(), t.clone()));
+                    let (truth, bound) = check(&p.defs, &mut scope, e)?;
+                    if truth != Type::Bool {
+                        return Err(format!("the guard of the port {name} is not a truth value"));
+                    }
+                    p.guards.insert(
+                        name.atom()?.to_string(),
+                        (var.atom()?.to_string(), e.clone(), bound),
+                    );
+                }
                 p.ports.insert(name.atom()?.to_string(), t);
             }
             ("patch", _) if p.space == 0 => {
@@ -529,7 +548,8 @@ pub fn load(text: &Sexp) -> Res<Program> {
     for (port, t) in &p.ports {
         let own = size(t)?;
         p.largest_port = p.largest_port.max(own);
-        p.bound.insert(port.clone(), add(&[1, own])?);
+        let guard = p.guards.get(port).map_or(0, |guard| guard.2);
+        p.bound.insert(port.clone(), add(&[1, own, guard])?);
     }
     for (at, code, defs) in pending {
         for (on, stmts) in code {
