@@ -456,3 +456,105 @@ async fn the_show_file_keeps_each_output_change_the_engine_accepts() {
         );
     }
 }
+
+/// Slot 1 of each label 6 frame on `end`, until the port thread closes the port.
+fn slot_1_of_each_frame(mut end: TTYPort) -> Vec<u8> {
+    use std::io::Read as _;
+    let mut slots = Vec::new();
+    let mut message = [0; MESSAGE];
+    loop {
+        let (head, rest) = message.split_at_mut(ASKED.len());
+        if end.read_exact(head).is_err() {
+            return slots;
+        }
+        if *head == ASKED {
+            continue;
+        }
+        if end.read_exact(rest).is_err() {
+            return slots;
+        }
+        slots.push(message[5]);
+    }
+}
+
+/// Row W16: output 1 of a show runs on adapter 1; `SetOutput` moves it to DDP. The old
+/// device gets `finish_route` (output-cutover T8) before the reply, which needs the lane
+/// the show's chunk recorded in the front.
+// proves: f-project, f-usbdmx
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shown_output_reroutes_through_the_cutover() {
+    use crate::output_stream as stream;
+    use crate::cutover::Drain;
+    use crate::wire_common::{answer, command, connect, send};
+    use serde_json::json;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::{Arc, mpsc};
+    let (find, mut fake) = Fake::new(true);
+    let (wire, kind) = stream::receiver(Color::Rgb);
+    let (entered, returning) = mpsc::channel();
+    let (let_go, wait) = mpsc::channel();
+    let mut first = Some((find, (entered, wait)));
+    let open: Open = Box::new(move |kind| match (kind, first.take()) {
+        (OutputKind::DmxUsbPro { .. }, Some((find, gate))) => Ok(Box::new(Drain {
+            device: Box::new(DmxUsbPro::open(find)?),
+            live: Arc::new(AtomicUsize::new(1)),
+            gate: Some(gate),
+        }) as Box<dyn Device>),
+        (OutputKind::DmxUsbPro { .. }, None) => Err(std::io::Error::other("one adapter")),
+        (OutputKind::Ddp { .. }, _) => outputs::open(kind),
+    });
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("w16.bossylights");
+    std::fs::write(&path, a_head_on_adapter_1()).unwrap();
+    let (engine, sender) = Engine::start_with(Universes::ONE, open).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let show = engine_server::show::Source::File(path.clone());
+    let serving = tokio::spawn(engine_server::serve(
+        listener,
+        engine,
+        sender,
+        None,
+        Some(show),
+    ));
+    let end = fake.next_end();
+    let reading = thread::spawn(move || slot_1_of_each_frame(end));
+    let mut socket = connect(address).await;
+    let to_ddp = json!({"SetOutput": {"output": 1, "kind": kind,
+        "universes": {"first": 1, "count": 1}, "rate": "60"}});
+    let reply = tokio::spawn(async move {
+        let reply = command(&mut socket, to_ddp).await;
+        (socket, reply)
+    });
+    let at_the_gate = tokio::task::spawn_blocking(move || returning.recv_timeout(HANG_GUARD));
+    assert!(
+        at_the_gate.await.unwrap().is_ok(),
+        "hang: the old device never got finish_route"
+    );
+    assert!(!reply.is_finished(), "no reply before the old device returned");
+    let_go.send(()).unwrap();
+    let (mut socket, reply) = reply.await.unwrap();
+    assert_eq!(reply, json!("Accepted"));
+    // the first DDP packet: version 1 and push, RGB 8 bits, the head at rest
+    let mut packet = [0; 1500];
+    wire.recv(&mut packet).expect("hang: no DDP packet came");
+    assert_eq!(
+        (packet[0], packet[2], packet[10]),
+        (0x41, 0x0B, 0x80),
+        "{:02X?}",
+        &packet[..11]
+    );
+    send(&mut socket, &json!("Stop")).await;
+    assert_eq!(answer(&mut socket).await, json!("Stopping"));
+    let ended = tokio::time::timeout(HANG_GUARD, serving)
+        .await
+        .expect("hang: the engine did not end"); // guard
+    let engine = ended.unwrap().unwrap();
+    tokio::task::spawn_blocking(move || drop(engine))
+        .await
+        .unwrap();
+    // each frame on the adapter had the head at rest, until the port closed
+    let slots = reading.join().unwrap();
+    assert!(!slots.is_empty(), "no frame on the adapter");
+    assert!(slots.iter().all(|slot| *slot == 0x80), "{slots:02X?}");
+}
