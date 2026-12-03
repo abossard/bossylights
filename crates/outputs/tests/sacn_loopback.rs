@@ -320,7 +320,8 @@ fn multicast_sends_each_universe_to_its_own_group() {
     }
     let mut device = open(Destination::Multicast(address.port()), 1, 2);
     let frame = counting(1_024);
-    // Frames at the rate until one arrives: the system may let the first ones go.
+    // Frames at the rate until one arrives: the system may let the first ones go. On a
+    // busy Mac the firewall can take more than 10 s to allow the device's flow (#569).
     let mut packet = [0; 1000];
     let started = Instant::now();
     let size = loop {
@@ -332,7 +333,7 @@ fn multicast_sends_each_universe_to_its_own_group() {
         {
             break size;
         }
-        assert!(started.elapsed() < Duration::from_secs(10), "never came"); // guard
+        assert!(started.elapsed() < Duration::from_secs(30), "never came"); // guard
     };
     receiver
         .set_read_timeout(Some(Duration::from_secs(10)))
