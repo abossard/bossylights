@@ -1,8 +1,8 @@
 {
   "of": "`main`",
-  "sha": "c3b86b6959457c6e1cd43b4494d7a1bd0347f805",
+  "sha": "cd271ab126bce220b2061d5d39324e2824e57c89",
   "result": "abandoned",
-  "url": "https://github.com/abossard/bossylights/actions/runs/47142475230",
+  "url": "https://github.com/abossard/bossylights/actions/runs/47145552818",
   "plants": {
     "sha": "0bf2a9c7b418efaded66850df88672db2e304734",
     "url": "https://github.com/abossard/bossylights/actions/runs/47048669909"
@@ -811,6 +811,10 @@
       "id": "f-reroute",
       "text": "Change or remove an output while the show runs: no frame and no press is lost. A stop during the change is clean.",
       "engine": [
+        "a_removed_output_and_a_stopping_engine_terminate_every_universe",
+        "a_shorter_reused_route_terminates_only_the_universe_it_leaves",
+        "another_kind_starts_after_the_old_stream_ended",
+        "only_a_served_device_that_did_not_unwind_or_get_replaced_terminates",
         "the_next_open_waits_for_the_previous_cutover_to_be_visible",
         "stop_discards_the_held_frame_and_answers_the_waiting_writer",
         "an_old_retry_in_flight_at_cutover_recovers_the_reused_adapter",
