@@ -969,10 +969,13 @@ async fn a_device_that_opens_slowly_stalls_no_other_client_and_the_project_shows
     }}}});
     let remove_1 = json!({"Send": {"command": {"RemoveOutput": {"output": 1}}}});
     let refused = |reason: &str| json!({"Refused": {"reason": reason}});
+    // an edit that is admitted: no edit turn holds the gate while a device opens (#530)
+    let group = json!({"Send": {"command": {"SetGroup": {"name": "y", "members": []}}}});
     let cases = [
         (set(1, 1, 9), json!("Accepted")),
         (add_2, refused("Opening")),
         (remove_1, refused("Opening")),
+        (group, json!("Accepted")),
     ];
     for (request, expected) in cases {
         send(&mut other, &request).await;
@@ -1133,7 +1136,7 @@ async fn a_pending_open_holds_no_picture_of_its_connection_and_replies_keep_thei
     let (release, released) = std::sync::mpsc::channel::<()>();
     let slow_open: engine::Open = Box::new(move |kind| {
         opening.send(()).unwrap();
-        let _ = released.recv_timeout(Duration::from_secs(5));
+        let _ = released.recv();
         outputs::open(kind)
     });
     let (engine, sender) = Engine::start_with(Universes::ONE, slow_open).unwrap();

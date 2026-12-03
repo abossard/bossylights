@@ -173,6 +173,8 @@ The connection reads every request at once; it never stops reading because a rep
 
 The refusals of Slots full share one slot. With the `Stopping` of one `Stop` and a refusal slot before and after it, at most 4,099 slots wait on a connection. A client that reads no replies makes its own socket wait: nothing is read while a reply is sent.
 
+The front (`Api::turn`): every change of the engine takes a turn there, one at a time, first in, first out. A press turn is a press, `Stop`, a new hand or a let-go. An edit turn is the base read or the admission of an edit, the publish of an opened device, or a save; it passes one gate before the front. No turn waits for a file, a device or a sleep: an edit is prepared, a device opened and a show written with the front and the gate given back. So a press waits for the turn in progress, for the press turns queued before it (of every connection), and for at most one edit turn in total, in progress or queued before it.
+
 Revision history (`Api::history` and `Api::spare` in `crates/engine-server/src/lib.rs`, 64 MiB). Each change keeps its moment (the patch, looks and held lights a picture shows) until the reader takes a snapshot past it. Each moment is paid before its change: an edit with its plans, a hold press with one revision, 256 KiB, which fits a held list of all 16,384 lights. A stalled reader holds at most 64 MiB. The last revision is a spare only a release may take: what you touch stays yours until Release (theory 5).
 
 | Press | Commands |
