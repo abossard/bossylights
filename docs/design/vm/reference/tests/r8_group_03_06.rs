@@ -1,5 +1,5 @@
 use vm_reference::kernel::{Type, Value};
-use vm_reference::machine::{Entry, Machine, REPORTS, Swap, prepare};
+use vm_reference::machine::{Entry, InputTrace, Machine, REPORTS, Swap, prepare};
 use vm_reference::mix::{Rank, Tag};
 use vm_reference::program::Program;
 use vm_reference::today::{LessRoom, Sizes, Tree, plain_look, text};
@@ -290,15 +290,12 @@ fn r8_05_bundle_claims_are_all_or_none_and_d150_still_releases_at_the_tag() {
         ("half", int(1)),
         ("lasts", tagged("stays", rec(&[]))),
     ]);
-    let later = held(
-        10,
-        100,
-        vec![
-            start(0, 3, 8, Rank::Show, look(1)),
-            ("identify".into(), identify),
-            ("release-channel".into(), int(0)),
-        ],
-    );
+    let messages = vec![
+        start(0, 3, 8, Rank::Show, look(1)),
+        ("identify".into(), identify),
+        ("release-channel".into(), int(0)),
+    ];
+    let later = held(10, 100, messages.clone());
     assert_eq!(publish(&mut m, later, 1), [0]);
     wake(&mut m, 10, vec![]);
     assert_eq!(m.owed.len(), 1);
@@ -315,6 +312,15 @@ fn r8_05_bundle_claims_are_all_or_none_and_d150_still_releases_at_the_tag() {
             ("frame", "")
         ]
     );
+    assert_eq!(m.trace[0].input, Some(InputTrace::Bundle(messages)));
+    assert_eq!(
+        m.trace[1].input,
+        Some(InputTrace::Message {
+            address: "release-channel".into(),
+            index: Some(2),
+        })
+    );
+    assert_eq!(m.trace[1].value, Some(int(0)));
     assert_eq!(
         intensities(wake(&mut m, 101, vec![latch(101, false)])),
         [0, 0]

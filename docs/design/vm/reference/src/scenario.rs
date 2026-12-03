@@ -2,7 +2,7 @@
 //! one line for each frame, or the first statement of the scenario that is false.
 
 use crate::kernel::Value;
-use crate::machine::{Entry, Machine, OutputTimes, REPORTS, prepare};
+use crate::machine::{Entry, InputTrace, Machine, OutputTimes, REPORTS, prepare};
 use crate::mix::Tag;
 use crate::program::{Program, load};
 use crate::sexp::{Res, Sexp, parse};
@@ -138,19 +138,69 @@ fn tag_of(e: &Sexp) -> Res<Option<(i128, i128)>> {
     }
 }
 
-/// An item of an output: `(attached stamp output stay run)`, `(removed stamp output)`,
-/// `(silent stamp output run [eligible through])`, `(outcome stamp output run number frame t4 accepted w)`, or
-/// the same with `dropped`, `failed` or `nobody-listens` and no `w`.
-fn output(entry: &Sexp, stamp: i128, parts: &[Sexp]) -> Res<Value> {
+struct CapturedFrame {
+    number: i128,
+    time: i128,
+    offered: Vec<Value>,
+}
+
+fn frame_evidence(
+    evidence: &Sexp,
+    number: i128,
+    time: i128,
+    captures: &BTreeMap<String, CapturedFrame>,
+) -> Res<Value> {
+    let bits = match evidence.form()? {
+        ("capture", [name]) => {
+            let captured = captures
+                .get(name.atom()?)
+                .ok_or_else(|| format!("no captured frame {name}"))?;
+            if captured.number != number {
+                return Err(format!(
+                    "{name} has frame number {}, expected {number}",
+                    captured.number
+                ));
+            }
+            if captured.time != time {
+                return Err(format!(
+                    "{name} has frame time {}, expected {time}",
+                    captured.time
+                ));
+            }
+            captured.offered.clone()
+        }
+        ("offered", bits) => bits
+            .iter()
+            .map(|bit| match bit.atom()? {
+                "true" => Ok(Value::Bool(true)),
+                "false" => Ok(Value::Bool(false)),
+                _ => Err(format!("{bit} is not an offered bit")),
+            })
+            .collect::<Res<_>>()?,
+        _ => {
+            return Err(format!(
+                "{evidence} is not (capture name) or (offered bits ...)"
+            ));
+        }
+    };
+    Ok(Value::Arr(bits))
+}
+
+/// An outcome ends with `(capture name)` or `(offered bits ...)`.
+fn output(
+    entry: &Sexp,
+    stamp: i128,
+    parts: &[Sexp],
+    captures: &BTreeMap<String, CapturedFrame>,
+) -> Res<Value> {
     let number = |e: &Sexp| int(e).map(Value::Int);
     let rec = |parts: Vec<(&str, Value)>| {
         Value::Rec(parts.into_iter().map(|(n, v)| (n.to_string(), v)).collect())
     };
     let tag = |name: &str, v: Value| Value::Variant(name.to_string(), Box::new(v));
     let (head, _) = entry.form()?;
-    let words: Vec<&str> = parts.iter().map(|e| e.atom().unwrap_or("")).collect();
-    Ok(match (head, parts, &words[..]) {
-        ("attached", [o, stay, run], _) => tag(
+    Ok(match (head, parts) {
+        ("attached", [o, stay, run]) => tag(
             head,
             rec(vec![
                 ("output", number(o)?),
@@ -158,7 +208,7 @@ fn output(entry: &Sexp, stamp: i128, parts: &[Sexp]) -> Res<Value> {
                 ("run", number(run)?),
             ]),
         ),
-        ("silent", [o, run, evidence @ ..], _) => {
+        ("silent", [o, run, evidence @ ..]) => {
             let (eligible, through) = match evidence {
                 [] => (stamp, stamp),
                 [eligible, through] => (int(eligible)?, int(through)?),
@@ -174,23 +224,38 @@ fn output(entry: &Sexp, stamp: i128, parts: &[Sexp]) -> Res<Value> {
                 ]),
             )
         }
-        ("removed", [o], _) => tag(head, number(o)?),
-        ("outcome", [o, run, n, frame, t4, rest @ ..], _) => {
-            let result = match (rest, &words[5..]) {
-                ([_, w], ["accepted", _]) => tag("accepted", number(w)?),
-                ([_], [word @ ("dropped" | "failed" | "nobody-listens" | "not-called")]) => {
-                    tag(word, rec(Vec::new()))
+        ("removed", [o]) => tag(head, number(o)?),
+        ("outcome", [o, run, n, frame, t4, rest @ ..]) => {
+            let Some((evidence @ Sexp::List(_), result)) = rest.split_last() else {
+                return Err(format!(
+                    "{entry} requires (capture name) or (offered bits ...)"
+                ));
+            };
+            let result = match result {
+                [word, w] if word.atom()? == "accepted" => tag("accepted", number(w)?),
+                [word]
+                    if matches!(
+                        word.atom()?,
+                        "dropped" | "failed" | "nobody-listens" | "not-called"
+                    ) =>
+                {
+                    tag(word.atom()?, rec(Vec::new()))
                 }
                 _ => return Err(format!("{entry} is not an item of an output")),
             };
+            let frame_number = int(n)?;
+            let time = int(frame)?;
             let parts = vec![
                 ("output", number(o)?),
                 ("run", number(run)?),
-                ("number", number(n)?),
-                ("frame", number(frame)?),
+                ("number", Value::Int(frame_number)),
+                ("frame", Value::Int(time)),
                 ("t4", number(t4)?),
                 ("result", result),
-                ("offered", Value::Arr(vec![])),
+                (
+                    "offered",
+                    frame_evidence(evidence, frame_number, time, captures)?,
+                ),
             ];
             tag(head, rec(parts))
         }
@@ -198,7 +263,7 @@ fn output(entry: &Sexp, stamp: i128, parts: &[Sexp]) -> Res<Value> {
     })
 }
 
-fn output_item(entry: &Sexp) -> Res<Entry> {
+fn output_item(entry: &Sexp, captures: &BTreeMap<String, CapturedFrame>) -> Res<Entry> {
     let (_, [stamp, rest @ ..]) = entry.form()? else {
         return Err(format!("{entry} is not an item of an output"));
     };
@@ -206,7 +271,7 @@ fn output_item(entry: &Sexp) -> Res<Entry> {
     Ok(Entry::Item {
         stamp,
         port: "output".into(),
-        value: output(entry, stamp, rest)?,
+        value: output(entry, stamp, rest, captures)?,
         owes: None,
     })
 }
@@ -296,6 +361,7 @@ pub fn run(text: &str) -> Res<Vec<String>> {
     let mut texts: BTreeMap<String, Sexp> = BTreeMap::new();
     let mut machine: Option<Machine> = None;
     let mut frame: Vec<(u8, Tag)> = Vec::new();
+    let mut captures = BTreeMap::new();
     let mut lines = Vec::new();
     // token -> the bound and the work memory of the last swap that was prepared with it.
     let mut prepared: BTreeMap<u64, (u128, u128)> = BTreeMap::new();
@@ -353,6 +419,7 @@ pub fn run(text: &str) -> Res<Vec<String>> {
             ("start", [name, places @ ..]) => {
                 let places = places.first().map(int).transpose()?.unwrap_or(4) as usize;
                 machine = Some(Machine::start(named(&texts, name)?, places));
+                captures.clear();
             }
             ("prepare-refused", [word, to, map @ ..]) => {
                 let m = machine.as_ref().ok_or("no machine")?;
@@ -445,7 +512,7 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                             }
                             // The items of an output (K7), as items of the port `output`.
                             ("attached" | "removed" | "silent" | "outcome", _) => {
-                                out.push(output_item(entry)?);
+                                out.push(output_item(entry, &captures)?);
                             }
                             ("reported", [produced, published, output]) => {
                                 let published = match published.atom()? {
@@ -459,7 +526,7 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                                         produced: int(produced)?,
                                         published,
                                     }),
-                                    entry: Box::new(output_item(output)?),
+                                    entry: Box::new(output_item(output, &captures)?),
                                 });
                             }
                             _ => return Err(format!("{entry} is not an entry of a queue")),
@@ -486,6 +553,22 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                     m.program.name,
                     bytes.join(" ")
                 ));
+            }
+            ("capture", [name]) => {
+                let m = machine.as_ref().ok_or("no machine")?;
+                let time = m.log.last().ok_or("no frame to capture")?.at;
+                let name = name.atom()?.to_string();
+                if captures.contains_key(&name) {
+                    return Err(format!("frame {name} is already captured"));
+                }
+                captures.insert(
+                    name,
+                    CapturedFrame {
+                        number: i128::from(m.n),
+                        time,
+                        offered: m.offered.iter().copied().map(Value::Bool).collect(),
+                    },
+                );
             }
             ("frame", checks) => {
                 for check in checks {
@@ -616,6 +699,62 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                         .all(|(want, (long, short))| want == long || want == short);
                 if !equal {
                     return Err(format!("FALSE: {form}: the trace is {}", got.join(" ")));
+                }
+            }
+            // The original message of each call, unmapped message or refusal.
+            ("input-trace", records) => {
+                let m = machine.as_ref().ok_or("no machine")?;
+                let mut got = Vec::new();
+                for ran in &m.trace {
+                    let row = |index, address: &String, value: &Value| {
+                        (
+                            i128::from(ran.from.queue),
+                            i128::from(ran.from.serial),
+                            ran.what.clone(),
+                            index,
+                            address.clone(),
+                            value.clone(),
+                        )
+                    };
+                    match &ran.input {
+                        Some(InputTrace::Message { address, index }) => {
+                            let value = ran.value.as_ref().ok_or("trace message has no value")?;
+                            got.push(row(index.map(|i| i as i128), address, value));
+                        }
+                        Some(InputTrace::Bundle(messages)) => {
+                            got.extend(
+                                messages.iter().enumerate().map(|(i, (address, value))| {
+                                    row(Some(i as i128), address, value)
+                                }),
+                            );
+                        }
+                        None => {}
+                    }
+                }
+                let want = records
+                    .iter()
+                    .map(|record| {
+                        let [queue, serial, what, index, address, value] = record.list()? else {
+                            return Err(format!(
+                                "{record} is not (queue serial what index address value)"
+                            ));
+                        };
+                        let index = match index.atom()? {
+                            "none" => None,
+                            _ => Some(int(index)?),
+                        };
+                        Ok((
+                            int(queue)?,
+                            int(serial)?,
+                            what.atom()?.to_string(),
+                            index,
+                            address.atom()?.to_string(),
+                            literal(value)?,
+                        ))
+                    })
+                    .collect::<Res<Vec<_>>>()?;
+                if got != want {
+                    return Err(format!("FALSE: {form}: the trace inputs are {got:?}"));
                 }
             }
             // What the adapter told with the entry of each record, but for the frame:

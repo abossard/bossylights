@@ -25,7 +25,7 @@ fn r8_09_the_same_write_can_clear_different_frames() {
     for (published, last_lit, first_dark) in [(102, 0, 122_727_273), (180, 3, 190_909_091)] {
         let mut checks = format!(
             "(wake 122727273 (queue reports (reported 101ms {published}ms
-                (outcome 101ms 0 1 2 100ms 101ms accepted 101ms))))"
+                (outcome 101ms 0 1 2 100ms 101ms accepted 101ms (offered)))))"
         );
         let dues = [122_727_273, 145_454_546, 168_181_819, 190_909_091];
         for (index, due) in dues.into_iter().enumerate() {
@@ -54,7 +54,7 @@ fn r8_09_the_same_write_can_clear_different_frames() {
 fn r8_10_acceptance_waits_for_usb_completion_and_uses_its_stay_deadline() {
     tap(
         50,
-        "(wake 105ms (queue reports (outcome 101ms 0 1 2 100ms 101ms accepted 120ms)))
+        "(wake 105ms (queue reports (outcome 101ms 0 1 2 100ms 101ms accepted 120ms (offered))))
          (frame (0 200 raw))
          (trace (frame))
          (wake 119ms)
@@ -76,7 +76,7 @@ fn r8_10_failure_waits_for_completion_and_publication() {
     tap(
         50,
         "(wake 105ms (queue reports (reported 120ms 125ms
-             (outcome 101ms 0 1 2 100ms 101ms failed))))
+             (outcome 101ms 0 1 2 100ms 101ms failed (offered)))))
          (frame (0 200 raw))
          (count excused 0 0)
          (wake 120ms)

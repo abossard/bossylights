@@ -208,7 +208,7 @@ The machine is: the program, the value of each cell, `now` (the time of the last
 | Bundle | `(stamp, tag, items)`. The tag is a time, or "immediately". An item of a bundle is `(port, value)`, and for a hold the release that the engine owes, as for an item (round 3, B08) | as a command |
 | Swap | `(stamp, the swap)` | the clock value when it was published |
 
-**What the adapter tells.** Each entry can have two more values from its adapter: `t1`, the time when the adapter got the message, and for a bundle its time tag as it was written, in units of 2⁻³² s. Each bundle of one packet has the `t1` of the packet and its own tag. The machine copies both to each record of the entry and reads neither: two tags that are the same nanosecond for the machine are two tags in the trace (`contract.md`, N3 and P4; round 3, B16).
+**What the adapter tells.** Each entry can have two more values from its adapter: `t1`, the time when the adapter got the message, and for a bundle its time tag as it was written, in units of 2⁻³² s. Each bundle of one packet has the `t1` of the packet and its own tag. The machine copies both to each record of the entry and reads neither: two tags that are the same nanosecond for the machine are two tags in the trace (`contract.md`, N3 and P4; round 3, B16). Each resolved call keeps the original address and value beside the port it called. Each message in a bundle keeps its zero-based index, also after a swap. An unmapped message or a refused item keeps its identity. A refusal of a decoded bundle keeps its messages in packet order.
 
 **A packet.** An OSC bundle is one entry with its messages as items, in packet order. A bundle inside it is an entry of its own, after it in the queue, with the same stamp and its own tag (N5). A packet in which a bundle has a tag before the tag of the bundle around it is refused whole (OSC 1.0): the adapter compares the two tags as they are written, before a rounding (round 2, B05). An OSC tag is a number of units of 2⁻³² s. The adapter changes it to the least nanosecond that is not before it. So no bundle is applied before its tag (Q5).
 
@@ -385,6 +385,8 @@ Not a matter of room: a tag that the new type does not have, and a number outsid
 
 For `observe-rows`, let A be the size of its declared array. The frame bound includes 3A for two scans, the selected words and the bit per row. The machine reserves A for the rows. Commit can consume the rows by resetting their validity; rollback retains the old input. A frame box and its queued result each need P bits in addition to the bytes of the frame. The output thread never waits for a box. These are interpreter units, not measured tick times.
 
+For the P4 output details, reserve staging and ring places before the adapters run. If a prepared route has at most B changed bytes and S send attempts per frame, each place holds a fixed header, B offset and byte pairs, and S send records. An output trace lane uses the largest B and S of its prepared routes. The wake adds at most 2 × staging places × (1 + B + S) units, for copying and draining the records. The reference charges the actual record sizes within that bound. Only the tick writes those details to the ring. A record lost in staging or at the ring increments `trace-lost` and leaves the K7 report intact. The reference limits an original address to 65,535 bytes. A refused bundle shares that address budget across at most 256 messages. The reference counts a loss of detail beyond those limits.
+
 | | Rule |
 |---|---|
 | Bound of a port | 1, plus the size of the type of the port, plus the bound of its guard, plus the sum, over the blocks, of the bound of `each` and of the `on` part of that port. So an item with no `on` part has a bound too |
@@ -417,7 +419,7 @@ Each expected byte and count below is worked by hand from the rules of this page
 
 ### 1. A fader and Master
 
-`(frame (channel byte who) ...)` states bytes of the last frame; `who` is `rest`, `raw`, `identify` or the place of a source. `(order (time what) ...)` states the instants of the last wake with `at`; `(sent ...)` states them with `sent`; `(trace (queue serial what) ...)` states each record of the trace. Example 6 has the words for the engine of today and for the items of an output. A record of a refusal can have its reason after the word, and a record of `room` has the part after the reason: `(2 1 refused-swap room k pair extra)`. The value of an item is written whole: a number, `true`, `false`, `(rec (name value) ...)`, `(arr value ...)`, `(tag name)` or `(tag name value)`. Part 2E added these words. In a bundle, `(port value (owes port value))` is a hold. `(from t1 entry)` gives `t1` to an entry, and a tag `(osc units)` is a tag as it was written. `(origin (queue serial t1 tag) ...)` states both for each record but the frame, with `none` for a value that the adapter did not tell. `(spent n)` states the count of the last wake, `(wake-bound n)` the bound of a wake with no swap, and `(refusals (queue serial count) ...)` the count of each record of a refusal. `(publish stamp token from to map ...)` is a publish call that gives a receipt, and `(publish-refused ...)` is one that finds no place.
+`(frame (channel byte who) ...)` states bytes of the last frame; `who` is `rest`, `raw`, `identify` or the place of a source. `(order (time what) ...)` states the instants of the last wake with `at`; `(sent ...)` states them with `sent`; `(trace (queue serial what) ...)` states each record of the trace. `(input-trace (queue serial what index address value) ...)` checks the original messages of the last wake. Use `none` for the index of a message outside a bundle. Example 6 has the words for the engine of today and for the items of an output. A record of a refusal can have its reason after the word, and a record of `room` has the part after the reason: `(2 1 refused-swap room k pair extra)`. The value of an item is written whole: a number, `true`, `false`, `(rec (name value) ...)`, `(arr value ...)`, `(tag name)` or `(tag name value)`. Part 2E added these words. In a bundle, `(port value (owes port value))` is a hold. `(from t1 entry)` gives `t1` to an entry, and a tag `(osc units)` is a tag as it was written. `(origin (queue serial t1 tag) ...)` states both for each record but the frame, with `none` for a value that the adapter did not tell. `(spent n)` states the count of the last wake, `(wake-bound n)` the bound of a wake with no swap, and `(refusals (queue serial count) ...)` the count of each record of a refusal. `(publish stamp token from to map ...)` is a publish call that gives a receipt, and `(publish-refused ...)` is one that finds no place.
 
 | Wake | Item | Byte of channel 0 | Worked |
 |---|---|---|---|
@@ -683,9 +685,11 @@ The engine program of today with one output. Channel 1 has a raw hold. Channel 0
 
 The counts at the end: 8 lingers, which are 6 of raw holds and 2 of Blackout holds, and 3 excused obligations of output 0. `(count lingers n)` is the count `lingers`, and `(count excused o n)` is the count `excused` of output `o`.
 
-`(engine name (sizes ...) (tree ...) (space n) patch ...)` is the engine program of today with these sizes and this patch (part T). These are items of the port `output`: `(attached stamp output stay run)`, `(removed stamp output)`, `(silent stamp output run [eligible through])` and `(outcome stamp output run number frame t4 accepted w)`, with `not-called`, `dropped`, `failed` or `nobody-listens` in place of `accepted w`. `run` is the run of the output, `number` is the number of the wake that made the frame, `frame` is its frame time. For silence, `eligible` is the latest press time covered by the report, and `through` is the latest observation. Both default to the event stamp. A number with `ms` is that number of milliseconds.
+`(engine name (sizes ...) (tree ...) (space n) patch ...)` is the engine program of today with these sizes and this patch (part T). The port `output` takes `(attached stamp output stay run)`, `(removed stamp output)`, `(silent stamp output run [eligible through])` and `(outcome stamp output run number frame t4 accepted w (capture name))`. An outcome can use `not-called`, `dropped`, `failed` or `nobody-listens` in place of `accepted w`.
 
-`(reported produced published item)` supplies the times when the final evidence became available and entered the queue. The item keeps its event stamp. Without timing metadata, the scenario uses the event stamp for a link change, the latest observation for silence, and the latest of the event stamp, t4 and the write time for a frame. For a simulated asynchronous failure, give its completion in `reported`. Publication may be `NotKnown`. `(output-delays (event produced published cutoff producer-wait queue-wait) ...)` checks the last cutoff. The two waits are `NotKnown` when publication has no stamp.
+`run` identifies the output run. `number` identifies the wake that made the frame, and `frame` is its time. For silence, `eligible` is the latest press time covered by the report, and `through` is the latest observation. Both default to the event stamp. After a wake, `(capture name)` saves the frame number, time and offered bits. An outcome that uses the capture must match its frame number and time. An outcome can also give the bits directly with `(offered true false ...)`. Use `(offered)` when the frame provides no play evidence. A number with `ms` gives a time in milliseconds.
+
+`(reported produced published item)` supplies the times when the final evidence became available and entered the queue. The item keeps its event stamp. Without timing metadata, the scenario uses the event stamp for a link change, the latest observation for silence, and the latest of the event stamp, t4 and the write time for a frame. For a simulated asynchronous failure, give its completion in `reported`. A K7 report from the adapter's trace details uses any known write completion to determine when the result became available. This applies to successful and failed writes. Publication may be `NotKnown`. `(output-delays (event produced published cutoff producer-wait queue-wait) ...)` checks the last cutoff. The two waits are `NotKnown` when publication has no stamp.
 
 ```scenario
 (engine today
@@ -700,9 +704,9 @@ The counts at the end: 8 lingers, which are 6 of raw holds and 2 of Blackout hol
 (wake 200ms (queue 3 (item 200ms set-channel (rec (channel 1) (byte 200))) (item 200ms release-channel 1)))
 (frame (1 200 raw))
 (count lingers 1)
-(wake 225ms (queue reports (outcome 201ms 0 1 3 200ms 201ms dropped)))
+(wake 225ms (queue reports (outcome 201ms 0 1 3 200ms 201ms dropped (offered))))
 (frame (1 200 raw))
-(wake 250ms (queue reports (outcome 226ms 0 1 4 225ms 226ms accepted 226ms)))
+(wake 250ms (queue reports (outcome 226ms 0 1 4 225ms 226ms accepted 226ms (offered))))
 (frame (1 200 raw))
 (wake 275ms)
 (frame (1 200 raw))
@@ -710,7 +714,7 @@ The counts at the end: 8 lingers, which are 6 of raw holds and 2 of Blackout hol
 (frame (1 0 rest))
 (wake 400ms (queue 3 (item 400ms set-channel (rec (channel 1) (byte 7))) (item 400ms release-channel 1)))
 (frame (1 7 raw))
-(wake 425ms (queue reports (outcome 401ms 0 1 8 400ms 401ms failed)))
+(wake 425ms (queue reports (outcome 401ms 0 1 8 400ms 401ms failed (offered))))
 (frame (1 0 rest))
 (count excused 0 1)
 (wake 500ms (queue 3 (item 500ms set-channel (rec (channel 1) (byte 8))) (item 500ms release-channel 1)))
@@ -720,7 +724,7 @@ The counts at the end: 8 lingers, which are 6 of raw holds and 2 of Blackout hol
 (wake 550ms (queue reports (attached 550ms 0 50ms 2)))
 (wake 600ms (queue 3 (item 600ms set-channel (rec (channel 1) (byte 6))) (item 600ms release-channel 1)))
 (frame (1 6 raw))
-(wake 625ms (queue reports (outcome 551ms 0 2 12 550ms 551ms accepted 551ms)))
+(wake 625ms (queue reports (outcome 551ms 0 2 12 550ms 551ms accepted 551ms (offered))))
 (frame (1 6 raw))
 (wake 650ms (queue reports (silent 650ms 0 2)))
 (frame (1 0 rest))
@@ -730,7 +734,7 @@ The counts at the end: 8 lingers, which are 6 of raw holds and 2 of Blackout hol
   (item 700ms release-channel 1)
   (item 700ms set-channel (rec (channel 1) (byte 20)))))
 (frame (1 20 raw))
-(wake 725ms (queue 3 (item 725ms release-channel 1)) (queue reports (outcome 701ms 0 2 16 700ms 701ms accepted 701ms)))
+(wake 725ms (queue 3 (item 725ms release-channel 1)) (queue reports (outcome 701ms 0 2 16 700ms 701ms accepted 701ms (offered))))
 (frame (1 20 raw))
 (wake 750ms)
 (frame (1 20 raw))
@@ -746,7 +750,7 @@ The counts at the end: 8 lingers, which are 6 of raw holds and 2 of Blackout hol
 (frame (0 0 1))
 (wake 825ms (queue 3 (item 825ms blackout (rec (connection 0) (on false)))))
 (frame (0 0 1))
-(wake 850ms (queue reports (outcome 826ms 0 3 22 825ms 826ms accepted 826ms)))
+(wake 850ms (queue reports (outcome 826ms 0 3 22 825ms 826ms accepted 826ms (offered))))
 (frame (0 255 1))
 (count lingers 8)
 (count excused 0 3) (count excused 1 0)

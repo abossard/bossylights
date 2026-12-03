@@ -48,9 +48,9 @@ fn r8_01_late_silence_and_recovery_do_not_excuse_a_newer_tap() {
         scenario::run(&format!("{RAW}
           (wake {press}ms (queue 3 (item {press}ms set-channel (rec (channel 1) (byte 200)))
             (item {press}ms release-channel 1))) (frame (1 200 raw))
-          (wake 425ms (queue reports (silent 367ms 0 {run}) (outcome 376ms 0 1 1 100ms 376ms accepted 376ms)))
+          (wake 425ms (queue reports (silent 367ms 0 {run}) (outcome 376ms 0 1 1 100ms 376ms accepted 376ms (offered))))
           (frame (1 {expected})) (count excused 0 {lost})
-          (wake 450ms (queue reports (outcome 426ms 0 1 3 425ms 426ms accepted 426ms)))
+          (wake 450ms (queue reports (outcome 426ms 0 1 3 425ms 426ms accepted 426ms (offered))))
           (frame (1 0 rest)) (count excused 0 {lost})")).unwrap();
     }
 }
@@ -73,7 +73,7 @@ fn r8_01_silence_from_a_previous_run_cannot_excuse_a_new_run() {
       (wake 150ms (queue reports (attached 150ms 0 50ms 2)))
       (wake 400ms (queue 3 (item 400ms set-channel (rec (channel 1) (byte 200)))
         (item 400ms release-channel 1)))
-      (wake 405ms (queue reports (outcome 401ms 0 2 3 400ms 401ms accepted 401ms)))
+      (wake 405ms (queue reports (outcome 401ms 0 2 3 400ms 401ms accepted 401ms (offered))))
       (wake 420ms (queue reports (silent 415ms 0 1))) (frame (1 200 raw)) (count excused 0 0)
       (wake 451ms) (frame (1 0 rest))"
     ))

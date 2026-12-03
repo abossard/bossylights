@@ -9,6 +9,7 @@ use crate::kernel::{
 };
 use crate::mix::{self, Rank, Source, Tag};
 use crate::output_reports::Queue;
+use crate::output_trace::{OutputTrace, OutputTraceBuffer, TraceLimits, WrittenOutputTrace};
 use crate::program::{MOST, Program, numbers};
 use crate::sexp::{Res, Sexp};
 use crate::today::{Claim, DeskPlace, PressGrowth, choose_slot, only_grows, slots};
@@ -38,6 +39,8 @@ pub const MOST_OWED: usize = 256;
 /// The most packets that the adapters refused and that one wake takes as entries (K4): the
 /// places of the refusal queue. A packet above that is dropped and only counted.
 pub const MOST_REFUSED: usize = 256;
+/// Maximum address bytes retained in one input trace record.
+pub const MOST_INPUT_ADDRESS_BYTES: usize = 65_535;
 
 /// A release that the engine owes (K4).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -336,11 +339,23 @@ pub struct Ran {
     pub why: &'static str,
     pub count: u128,
     pub from: From,
-    /// The value of the item, as it came: for an instant of a port and for a refused item.
+    /// The value of one message, as it came.
     pub value: Option<Value>,
+    pub input: Option<InputTrace>,
     /// For a swap that is refused with `room`: the cell and the path of the part that has
     /// no place, as words with a space between them. Empty for each other record.
     pub part: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InputTrace {
+    /// Each resolved call retains the address and, in a bundle, the original message index.
+    Message {
+        address: String,
+        index: Option<usize>,
+    },
+    /// A refused bundle retains its messages in packet order, without resolving them again.
+    Bundle(Vec<(String, Value)>),
 }
 
 #[derive(Clone)]
@@ -367,8 +382,6 @@ pub struct Machine {
     turn: (i128, u64),
     /// The count of the check of the entry of this turn, for a record of a refusal.
     weight: u128,
-    /// The value of the item of this turn, for a record of a refusal.
-    said: Option<Value>,
     /// The releases that the engine owes. Each one holds a place of the command queues.
     pub owed: Vec<Owed>,
     /// The program made a frame.
@@ -400,6 +413,7 @@ pub struct Machine {
     pub log: Vec<Ran>,
     /// The last wake: each instant, each refusal, each held bundle and each late entry.
     pub trace: Vec<Ran>,
+    output_trace: Option<OutputTraceBuffer>,
     /// The last wake: (receipt, token of a swap, `refused`, `replaced` or `runs`).
     pub reports: Vec<(u64, u64, &'static str)>,
 }
@@ -859,6 +873,22 @@ struct Ran1 {
     counted: Vec<Counted>,
 }
 
+#[derive(Clone, Copy)]
+struct Original<'a> {
+    address: &'a str,
+    value: &'a Value,
+    index: Option<usize>,
+}
+
+impl Original<'_> {
+    fn trace_address(self) -> Option<InputTrace> {
+        (self.address.len() <= MOST_INPUT_ADDRESS_BYTES).then(|| InputTrace::Message {
+            address: self.address.to_string(),
+            index: self.index,
+        })
+    }
+}
+
 /// The blocks of one instant, on the cells that are given: for each block in the written
 /// order its `each` statements, then its statements for the port of the item. Then the result.
 fn blocks(
@@ -955,7 +985,6 @@ impl Machine {
             floor: BTreeMap::new(),
             turn: (0, 0),
             weight: 0,
-            said: None,
             owed: Vec::new(),
             used: false,
             fresh: false,
@@ -971,6 +1000,7 @@ impl Machine {
             swaps: 0,
             log: Vec::new(),
             trace: Vec::new(),
+            output_trace: None,
             reports: Vec::new(),
         }
     }
@@ -1019,8 +1049,85 @@ impl Machine {
         *self.counts.entry(name).or_default() += 1;
     }
 
+    /// Prepare the staging lane and ring before producing adapter detail records.
+    pub fn enable_output_trace(&mut self, limits: TraceLimits) -> Res<()> {
+        if self.output_trace.is_some() {
+            return Err("output trace is already enabled".into());
+        }
+        self.output_trace = Some(OutputTraceBuffer::prepare(limits)?);
+        Ok(())
+    }
+
+    /// Stage P4 facts from an adapter. The adapter publishes its K7 result independently.
+    pub fn stage_output_trace(&mut self, detail: OutputTrace) -> bool {
+        self.output_trace
+            .as_mut()
+            .is_some_and(|trace| trace.stage(detail))
+    }
+
+    pub fn pop_output_trace(&mut self) -> Option<WrittenOutputTrace> {
+        self.output_trace.as_mut()?.read()
+    }
+
+    fn lose_trace(&mut self, n: u64) {
+        if n > 0 {
+            let total = self.counts.entry("trace-lost").or_default();
+            *total = total.saturating_add(n);
+        }
+    }
+
     /// A count and a record in the trace, for an entry that is not an instant.
     fn note(&mut self, name: &'static str, why: &'static str, times: Times, from: From) {
+        self.note_input(name, why, times, from, None, None);
+    }
+
+    fn note_message(
+        &mut self,
+        name: &'static str,
+        why: &'static str,
+        times: Times,
+        from: From,
+        original: Original<'_>,
+    ) {
+        let input = original.trace_address();
+        self.lose_trace(u64::from(input.is_none()));
+        self.note_input(name, why, times, from, Some(original.value.clone()), input);
+    }
+
+    fn note_bundle<'a>(
+        &mut self,
+        why: &'static str,
+        times: Times,
+        from: From,
+        messages: impl ExactSizeIterator<Item = (&'a String, &'a Value)> + Clone,
+    ) {
+        let fits = messages.len() <= MOST_COMMANDS
+            && messages
+                .clone()
+                .try_fold(MOST_INPUT_ADDRESS_BYTES, |left, (address, _)| {
+                    left.checked_sub(address.len())
+                })
+                .is_some();
+        let input = if fits {
+            Some(InputTrace::Bundle(
+                messages.map(|(p, v)| (p.clone(), v.clone())).collect(),
+            ))
+        } else {
+            self.lose_trace(1);
+            None
+        };
+        self.note_input("refused-bundle", why, times, from, None, input);
+    }
+
+    fn note_input(
+        &mut self,
+        name: &'static str,
+        why: &'static str,
+        times: Times,
+        from: From,
+        value: Option<Value>,
+        input: Option<InputTrace>,
+    ) {
         self.add(name);
         self.trace.push(Ran {
             at: times.at,
@@ -1033,11 +1140,8 @@ impl Machine {
                 0
             },
             from,
-            value: if name == "refused-item" {
-                self.said.clone()
-            } else {
-                None
-            },
+            value,
+            input,
             part: String::new(),
         });
     }
@@ -1267,11 +1371,16 @@ impl Machine {
     /// at most, and the frame instant with its record.
     pub fn wake_bound(&self) -> u128 {
         let places = (MOST_COMMANDS + MOST_REPORTS + MOST_BEATS + MOST_READINGS) as u128;
-        self.program.place_bound * places
+        let program = self.program.place_bound * places
             + self.program.due_bound * self.places as u128
             + 3 * MOST_REFUSED as u128
             + 1
-            + self.program.frame_bound
+            + self.program.frame_bound;
+        program.saturating_add(
+            self.output_trace
+                .as_ref()
+                .map_or(0, OutputTraceBuffer::bound),
+        )
     }
 
     /// The count of the check of these calls: for each port, 1, the size of the value and
@@ -1352,7 +1461,7 @@ impl Machine {
         from: From,
         port: &str,
         value: &Value,
-        original: &Value,
+        original: Original<'_>,
     ) -> Res<(u128, Option<String>, Vec<Counted>)> {
         (self.now, self.fresh) = (times.at, false);
         let cells = std::mem::take(&mut self.cells);
@@ -1383,7 +1492,8 @@ impl Machine {
             why: "",
             count,
             from,
-            value: Some(original.clone()),
+            value: Some(original.value.clone()),
+            input: original.trace_address(),
             part: String::new(),
         };
         self.log.push(record.clone());
@@ -1401,17 +1511,18 @@ impl Machine {
         &mut self,
         times: Times,
         from: From,
-        items: impl Iterator<Item = (&'a (String, Value), &'a Value)>,
+        items: impl Iterator<Item = (&'a (String, Value), Original<'a>)>,
     ) -> Res<Option<&'static str>> {
         let before = (!self.program.refusers.is_empty()).then(|| {
             let marks = (self.now, self.fresh, self.log.len(), self.trace.len());
             (self.cells.clone(), self.first_rows.clone(), marks)
         });
         // The counts of an entry are kept when the entry is whole: a refusal drops them.
-        let (mut total, mut counted) = (0, Vec::new());
+        let (mut total, mut counted, mut trace_lost) = (0, Vec::new(), 0);
         let checked = self.checked;
         for ((port, value), original) in items {
             let (count, refused, added) = self.item(times, from, port, value, original)?;
+            trace_lost += u64::from(original.address.len() > MOST_INPUT_ADDRESS_BYTES);
             total += count;
             counted.extend(added);
             if let Some(word) = refused {
@@ -1430,6 +1541,7 @@ impl Machine {
             }
         }
         self.keep(counted);
+        self.lose_trace(trace_lost);
         Ok(None)
     }
 
@@ -1598,6 +1710,7 @@ impl Machine {
             count: env.count,
             from,
             value: None,
+            input: None,
             part: String::new(),
         };
         self.log.push(ran.clone());
@@ -1898,10 +2011,6 @@ impl Machine {
                 }
                 _ => 1,
             };
-            self.said = match &event {
-                Event::Arrives(_, Entry::Item { value, .. }) => Some(value.clone()),
-                _ => None,
-            };
             // The places of the command queues: 256, and each owed release holds one of
             // them until it comes (K4; round 4, B20).
             // A hold in a held bundle keeps the place of its release from the turn in
@@ -1925,15 +2034,28 @@ impl Machine {
                     let calls = held
                         .items
                         .iter()
-                        .zip(held.origins.iter().map(|&i| &held.said[i].value));
+                        .zip(held.origins.iter().map(|&i| Original {
+                            address: &held.said[i].port,
+                            value: &held.said[i].value,
+                            index: Some(i),
+                        }));
                     match self.items(times, from, calls)? {
                         Some(why) => {
-                            self.note("refused-bundle", why, times, from);
+                            self.note_bundle(
+                                why,
+                                times,
+                                from,
+                                held.said.iter().map(|m| (&m.port, &m.value)),
+                            );
                             // D150: after rollback, only obligations still owed at the tag run.
-                            for message in held.said {
+                            for (i, message) in held.said.into_iter().enumerate() {
                                 if let Some(owed) = self.take_owed(held.queue, &message) {
-                                    let calls =
-                                        owed.calls.iter().map(|call| (call, &message.value));
+                                    let original = Original {
+                                        address: &message.port,
+                                        value: &message.value,
+                                        index: Some(i),
+                                    };
+                                    let calls = owed.calls.iter().map(|call| (call, original));
                                     if self.items(times, from, calls)?.is_some() {
                                         return Err("LAW: an owed release refused".into());
                                     }
@@ -1969,27 +2091,47 @@ impl Machine {
                     }
                     self.swap(times, from, *swap, &press_claims)?;
                 }
-                Event::Arrives(queue, Entry::Item { .. }) if queue == PROGRAMS => {
-                    self.note("refused-item", "queue", times, from)
+                Event::Arrives(
+                    queue,
+                    Entry::Item {
+                        ref port,
+                        ref value,
+                        ..
+                    },
+                ) if queue == PROGRAMS => {
+                    let original = Original {
+                        address: port,
+                        value,
+                        index: None,
+                    };
+                    self.note_message("refused-item", "queue", times, from, original)
                 }
-                Event::Arrives(queue, Entry::Bundle { .. })
+                Event::Arrives(queue, Entry::Bundle { ref items, .. })
                     if queue == PROGRAMS || queue == REPORTS =>
                 {
-                    self.note("refused-bundle", "queue", times, from)
+                    self.note_bundle("queue", times, from, items.iter().map(|(p, v)| (p, v)))
                 }
                 // A report states no hold: the report queue keeps no place for a release.
                 Event::Arrives(
                     queue,
                     Entry::Item {
-                        ref port, ref owes, ..
+                        ref port,
+                        ref value,
+                        ref owes,
+                        ..
                     },
                 ) if queue == REPORTS && (port != "output" || owes.is_some()) => {
-                    self.note("refused-item", "queue", times, from)
+                    let original = Original {
+                        address: port,
+                        value,
+                        index: None,
+                    };
+                    self.note_message("refused-item", "queue", times, from, original)
                 }
                 Event::Arrives(_, Entry::Bundle { ref items, .. })
                     if items.len() > MOST_COMMANDS =>
                 {
-                    self.note("refused-bundle", "size", times, from)
+                    self.note_bundle("size", times, from, items.iter().map(|(p, v)| (p, v)))
                 }
                 Event::Arrives(
                     queue,
@@ -1997,6 +2139,11 @@ impl Machine {
                         port, value, owes, ..
                     },
                 ) => {
+                    let original = Original {
+                        address: &port,
+                        value: &value,
+                        index: None,
+                    };
                     // The release that the engine owed is named by the value that its hold
                     // stated. It is never refused (K4): it runs as the patch in force has
                     // it, with a gap for each field that is gone.
@@ -2023,7 +2170,7 @@ impl Machine {
                                 // has no witness for a later press in a reused slot.
                                 bits.truncate(*n);
                             }
-                            self.resolved(&[(port, delivered)], false)
+                            self.resolved(&[(port.clone(), delivered)], false)
                         }
                     };
                     // A hold is taken with its release, or not at all. The release is
@@ -2052,7 +2199,7 @@ impl Machine {
                     let items = match items {
                         Ok(items) => items,
                         Err(why) => {
-                            self.note("refused-item", why, times, from);
+                            self.note_message("refused-item", why, times, from, original);
                             continue;
                         }
                     };
@@ -2063,7 +2210,7 @@ impl Machine {
                             .chain(press_claims.values().flatten())
                             .any(|other| claim.slot == other.slot)
                     }) {
-                        self.note("refused-item", "slot", times, from);
+                        self.note_message("refused-item", "slot", times, from, original);
                         continue;
                     }
                     // The check of the item and of its release. A release that came was
@@ -2074,9 +2221,9 @@ impl Machine {
                     self.checked += self.check(&calls);
                     // A `refuse` statement ran: the item is refused, and it took no place.
                     if let Some(why) =
-                        self.items(times, from, items.iter().map(|call| (call, &value)))?
+                        self.items(times, from, items.iter().map(|call| (call, original)))?
                     {
-                        self.note("refused-item", why, times, from);
+                        self.note_message("refused-item", why, times, from, original);
                         continue;
                     }
                     // Its kept place is free again.
@@ -2119,29 +2266,25 @@ impl Machine {
                     // One place for each other message, and one when the bundle has none.
                     let new = came.iter().filter(|at| at.is_none()).count();
                     let messages = if items.is_empty() { 1 } else { new };
+                    let originals = || items.iter().map(|(p, v)| (p, v));
                     if commands(queue) && messages > free {
-                        self.note("refused-bundle", "full", times, from);
+                        self.note_bundle("full", times, from, originals());
                         continue;
                     }
                     if commands(queue) {
                         used += messages;
                     }
-                    let unmapped = items
-                        .iter()
-                        .filter(|(name, _)| {
-                            self.resolved(&[(name.to_string(), Value::Bool(false))], true)
-                                == Ok(Vec::new())
-                        })
-                        .count();
                     // The program in force takes each item, or the bundle is refused whole
                     // now: a bundle that is not accepted takes no place of the store.
                     let mut calls = Vec::new();
                     let mut why = None;
                     let mut origins = Vec::new();
+                    let mut unmapped = Vec::new();
                     for (i, (item, at)) in items.iter().zip(&came).enumerate() {
                         match at {
                             Some(at) => calls.extend(self.owed[*at].calls.clone()),
                             None => match self.resolved(std::slice::from_ref(item), true) {
+                                Ok(some) if some.is_empty() => unmapped.push(i),
                                 Ok(some) => calls.extend(some),
                                 Err(word) => why = why.or(Some(word)),
                             },
@@ -2182,7 +2325,7 @@ impl Machine {
                         why = Some("owed");
                     }
                     if let Some(why) = why {
-                        self.note("refused-bundle", why, times, from);
+                        self.note_bundle(why, times, from, originals());
                         continue;
                     }
                     let claims: Vec<_> = start_claims(&self.cells, &calls).collect();
@@ -2193,11 +2336,17 @@ impl Machine {
                             .chain(press_claims.values().flatten())
                             .any(|other| claim.slot == other.slot)
                     }) {
-                        self.note("refused-bundle", "slot", times, from);
+                        self.note_bundle("slot", times, from, originals());
                         continue;
                     }
-                    for _ in 0..unmapped {
-                        self.note("unmapped", "", times, from);
+                    for i in unmapped {
+                        let (address, value) = &items[i];
+                        let original = Original {
+                            address,
+                            value,
+                            index: Some(i),
+                        };
+                        self.note_message("unmapped", "", times, from, original);
                     }
                     // The check of each message that is no owed release, and of the
                     // release of each hold.
@@ -2214,9 +2363,13 @@ impl Machine {
                         match self.items(
                             times,
                             from,
-                            calls.iter().zip(origins.iter().map(|&i| &items[i].1)),
+                            calls.iter().zip(origins.iter().map(|&i| Original {
+                                address: &items[i].0,
+                                value: &items[i].1,
+                                index: Some(i),
+                            })),
                         )? {
-                            Some(why) => self.note("refused-bundle", why, times, from),
+                            Some(why) => self.note_bundle(why, times, from, originals()),
                             None => self.settle(queue, said),
                         }
                         continue;
@@ -2228,7 +2381,7 @@ impl Machine {
                     let places = items.len().max(1);
                     let used: usize = self.store.iter().map(|held| held.places).sum();
                     if used + places > self.places {
-                        self.note("refused-bundle", "store", times, from);
+                        self.note_bundle("store", times, from, originals());
                         continue;
                     }
                     if let Some(slots) = slots(&self.cells)
@@ -2237,7 +2390,7 @@ impl Machine {
                                 || claims[..i].iter().any(|other| claim.slot == other.slot)
                         })
                     {
-                        self.note("refused-bundle", "slot", times, from);
+                        self.note_bundle("slot", times, from, originals());
                         continue;
                     }
                     self.note("held", "", times, from);
@@ -2291,6 +2444,7 @@ impl Machine {
             count,
             from: From::default(),
             value: None,
+            input: None,
             part: String::new(),
         };
         self.log.push(ran.clone());
@@ -2305,13 +2459,18 @@ impl Machine {
             }
         }
         // The count of the wake is within its bound (L9; part C; round 3, B18).
+        let (trace_work, lost) = self
+            .output_trace
+            .as_mut()
+            .map_or((0, 0), |trace| trace.write(self.n));
+        self.lose_trace(lost);
         let records: u128 = self.trace.iter().map(|ran| 1 + ran.count).sum();
-        self.spent = records + self.checked;
-        if self.spent > self.wake_bound() + self.swaps {
+        self.spent = records + self.checked + trace_work;
+        if self.spent > self.wake_bound().saturating_add(self.swaps) {
             return Err(format!(
                 "LAW: the count {} of a wake is more than its bound {}",
                 self.spent,
-                self.wake_bound() + self.swaps
+                self.wake_bound().saturating_add(self.swaps)
             ));
         }
         // The next wake reads the time of this frame as `shown`. No cell holds it.
@@ -2322,6 +2481,7 @@ impl Machine {
     /// Keep the first row with a word, including zero-valued words and words that
     /// lose in the Mixer. Empty wakes can supply that row but never change a cell.
     fn observe(&mut self, result: &Value) -> Res<u128> {
+        self.offered.clear();
         let Some(Value::Arr(rows)) = &mut self.first_rows else {
             return Ok(0);
         };
@@ -2335,7 +2495,6 @@ impl Machine {
             row.iter()
                 .any(|v| matches!(v, Value::Variant(t, _) if t == "word"))
         };
-        self.offered.clear();
         let mut cost = 0;
         for (row, source) in rows.iter_mut().zip(sources) {
             let Value::Arr(first) = row else {
