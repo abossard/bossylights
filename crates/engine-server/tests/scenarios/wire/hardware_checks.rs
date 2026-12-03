@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::process::{self, Child, Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -174,12 +174,15 @@ async fn dmx_out_sends_each_channel_at_0_and_counts_the_frames() {
     assert!(counted.ends_with(" dropped, 0 failed in 1 s"), "{out}");
 }
 
-/// A folder with these files of the library of the repository (`fixtures/qlcplus`).
+/// A new folder with these files of the library of the repository (`fixtures/qlcplus`): a
+/// test in parallel cannot write over a file that this engine reads (#558).
 fn library(files: &[&str]) -> PathBuf {
     let name = files.join("+").replace('/', "-");
-    let folder =
-        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("hardware-{}-{name}", process::id()));
-    fs::create_dir_all(&folder).unwrap();
+    let folder = tempfile::Builder::new()
+        .prefix(&format!("hardware-{name}-"))
+        .tempdir_in(env!("CARGO_TARGET_TMPDIR"))
+        .unwrap()
+        .keep();
     let qlcplus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/qlcplus");
     for file in files {
         let to = folder.join(Path::new(file).file_name().unwrap());
