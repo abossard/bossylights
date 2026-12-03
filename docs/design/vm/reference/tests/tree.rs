@@ -352,9 +352,13 @@ fn a_tree_gives_the_words_of_the_engine_of_today() {
             panic!("{difference}");
         }
     }
+    let bound = |name: &str| d.functions[name].bound;
     println!(
-        "{seen:?}, the bound of tree-row is {}",
-        d.functions["tree-row"].bound
+        "{seen:?}, the bounds: enter {}, visit-1 {}, visit-2 {}, tree-row {}",
+        bound("enter"),
+        bound("visit-1"),
+        bound("visit-2"),
+        bound("tree-row")
     );
     assert!(seen.words > 1_000 && seen.gaps > 1_000 && seen.finished > 100);
 }

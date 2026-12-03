@@ -1,6 +1,6 @@
 # The semantics of the engine core (#519, Phase 1)
 
-Status: Phase 1, part 1 of 2, after breaker round 2 ([rounds/phase-1-round-1.md](rounds/phase-1-round-1.md): 34 breaks; [rounds/phase-1-round-2.md](rounds/phase-1-round-2.md): 26 breaks, each corrected here). Round 3 ([rounds/phase-1-round-3.md](rounds/phase-1-round-3.md)): 24 breaks. A field number is the identity of a field ([rounds/phase-1-round-3.md](rounds/phase-1-round-3.md), "B10 of round 2"). Part 1 gives the language, the machine and the swap. Part 2 gives the engine of today as a program. Part 2A is here (part T): the plays, the grabs, the holds, Blackout, Master, Identify and the Clock, with 0 differences against the engine of today on 300 generated cases. Parts 2B to 2E are in the list at the end. Round 4 ([rounds/phase-1-round-4.md](rounds/phase-1-round-4.md)): 26 breaks of part 2A, 25 corrected, 1 refuted, 0 open.
+Status: Phase 1, part 1 of 2, after breaker round 2 ([rounds/phase-1-round-1.md](rounds/phase-1-round-1.md): 34 breaks; [rounds/phase-1-round-2.md](rounds/phase-1-round-2.md): 26 breaks, each corrected here). Round 3 ([rounds/phase-1-round-3.md](rounds/phase-1-round-3.md)): 24 breaks. A field number is the identity of a field ([rounds/phase-1-round-3.md](rounds/phase-1-round-3.md), "B10 of round 2"). Part 1 gives the language, the machine and the swap. Part 2 gives the engine of today as a program. Parts 2A and 2B are here (part T): the plays, the grabs, the holds, Blackout, Master, Identify, the Clock and the tree of a look, with 0 differences against the engine of today on 300 generated cases of whole wakes and on 6,000 generated trees. Parts 2C to 2E are in the list at the end. Round 4 ([rounds/phase-1-round-4.md](rounds/phase-1-round-4.md)): 26 breaks of part 2A, 25 corrected, 1 refuted, 0 open.
 
 The executable form of this page is [reference/](reference/). Each block below that starts with `scenario` is run from this page by `reference/tests/page.rs`. To run them, or a scenario of your own:
 
@@ -578,7 +578,7 @@ The last 6 lines are maps that the preparation refuses, against v2: a `keep` of 
 
 ## T. The engine of today as a program (part 2A)
 
-Part 2 comes in parts that a breaker can check one by one. This is part 2A: the plays, the grabs, the raw holds, Blackout, Master, Identify and the Clock, with a look of one item. Parts 2B to 2D are in the list at the end.
+Part 2 comes in parts that a breaker can check one by one. This is part 2A: the plays, the grabs, the raw holds, Blackout, Master, Identify and the Clock. Part 2B, the tree of a look, has its own heading below. Parts 2C to 2E are in the list at the end.
 
 ```mermaid
 flowchart LR
@@ -595,12 +595,12 @@ flowchart LR
 | Text | Is | Written from |
 |---|---|---|
 | [engine/1-time.vm](engine/1-time.vm) | the Clock: 52 functions | `engine-core/src/clock.rs`, `tempo-feeds.md` |
-| [engine/2-curves.vm](engine/2-curves.vm) | the time inside a source, and the arithmetic of a fade. Part 2B gives the tree of a look here | `engine-core/src/evaluate.rs` (`Elapsed`, `Moment`, `interpolate`) |
+| [engine/2-curves.vm](engine/2-curves.vm) | the time inside a source, the arithmetic of a fade, and the tree of a look (part 2B) | `engine-core/src/evaluate.rs`, `wave.rs` |
 | [engine/3-plays.vm](engine/3-plays.vm) | a look, a play, the launch, the end, Keep, a grab, K7 | `engine-core/src/playback.rs`, `evaluate.rs` (`Elapsed`, `Moment`), `engine/src/tick.rs` (`settle`, `stop`) |
 | [engine/4-engine.vm](engine/4-engine.vm) | the four blocks | `engine-core/src/lib.rs` (`update`), `mix.rs` (`Grabs`), `tick.rs` (`run`, `swap`) |
 | `reference/src/today.rs` | the text that the desk makes from the show: the sizes, the ports, the patch, the result | `rig/src/table.rs`: the table of the fields of each light |
 
-The program of a show is these texts in this order: sizes, `1-time.vm`, patch, `2-curves.vm`, `3-plays.vm`, ports, `4-engine.vm`, result. The sizes of today: 32 plays, 992 grabs. One more size is the number of words that one look or one grab can have: 1 or more, also for a patch with no field (round 4, B07). A change of a size or of the patch is a swap (part S).
+The program of a show is these texts in this order: sizes, `1-time.vm`, patch, `2-curves.vm`, `3-plays.vm`, ports, `4-engine.vm`, result. The sizes of today: 32 plays, 992 grabs. Five more sizes are for the tree of a look (part 2B): its nodes, items, words and targets, and the most fields of one target. One look or one grab has targets × fields words: 1 or more, also for a patch with no field (round 4, B07). A change of a size or of the patch is a swap (part S).
 
 **The ports.** One port for each command of today (`engine-core/src/lib.rs`, `EngineCommand`).
 
@@ -645,9 +645,9 @@ The program of a show is these texts in this order: sizes, `1-time.vm`, patch, `
 | `feeds`, `lock`, `beat` | As `tap`: they can move the grid. A `beat` that was heard before the last frame (`sent` is before `shown`) starts its plays at `wake`, not at the crossing (`tempo-feeds.md`, 5b, row 7). `tests/round4.rs`, `b04`: the scenario of the breaker gives 255 in the frame that takes the beat, and 0 with no such rule (round 4, B04) | designed |
 | `grab`, `grabs` | `start`: the entry takes `order` and the words, and `order` goes up by 1. `offers`: new words for an entry that is in use. `keep`: a mark, no light changes. `free`: the entry is free | `Grabs::change`; `tick.rs`, `swap` |
 
-**The time inside a source** is a `moment`: `count` / `scale` beats in Q32, plus `part` / `divisor` of one count, and `left`, the limit from the left (`evaluate.rs`, `Moment`). `between` gives the time from the start of a play to now, as an exact number, also when the tempo changed between the two. `before` compares two moments: a left limit at an edge is before the edge. A look ends when its time at its speed is not before its `measure`. Part 2A has the look of one item: `measure` (0: a step, which never ends), `speed`, `once`, and one word or nothing for each field. Part 2B gives the tree of a look.
+**The time inside a source** is a `moment`: `count` / `scale` beats in Q32, plus `part` / `divisor` of one count, and `left`, the limit from the left (`evaluate.rs`, `Moment`). `between` gives the time from the start of a play to now, as an exact number, also when the tempo changed between the two. `before` compares two moments: a left limit at an edge is before the edge. A look ends when its time at its speed is not before its `measure`. A look is a tree: part 2B.
 
-**The result.** `sources` has one place for each play slot, then one for each grab entry: the tag of a channel is the place, as today. A play that waits is silent. A play that plays offers the words of its look at the time since its start. A kept play offers them at its kept time. Each word is an offer: it carries the number of its field, from the item that brought it. So a swap of the patch sends no word to another field, and a word for a field that is gone is a gap (S6; round 4, B01). The program text does not depend on the fields of the patch.
+**The result.** `sources` has one place for each play slot, then one for each grab entry: the tag of a channel is the place, as today. A play that waits is silent. A play that plays offers the words of its look at the time since its start. A kept play offers them at its kept time. Each word is an offer: it carries the number of its field, from the item that brought it. For a look, the target names the field of each place of its row (part 2B). So a swap of the patch sends no word to another field, and a word for a field that is gone is a gap (S6; round 4, B01). The program text does not depend on the fields of the patch.
 
 **Not in the program, with the reason**
 
@@ -667,8 +667,105 @@ The program of a show is these texts in this order: sizes, `1-time.vm`, patch, `
 | T3 | The start order stops at 2⁶³ − 1, not at 2⁶⁴ − 1 | the Mixer reads an order of that range (part P). Not reached: one new order each nanosecond lasts 292 years |
 | T4 | Removed (round 4, B25). Today a `Start` brings its plan in one queue entry, and the tick has the plan before the frame. The item `start` is the same | no difference |
 | T5 | Two changes of the rules in one wake with no command between them. The program of the first change is replaced before use (K5), and it takes no step. So a kept play that only the first rule lets go stays. Today each `Rules` command applies | a difference in a frame. `tests/old_engine_wake.rs` found it with two rule changes in a wake (seed 115, wake 32) and now makes at most one |
+| T6 | A place with an index that is not below its count, on a node with a spread, shows nothing. Today the offset is then more than one pass | not in a compiled look: the compiler makes `index % count` (`looks/src/sequence.rs:297`). `tests/tree.rs` has both sides as a table |
+| T7 | An item that is longer than 2⁴⁴ counts (4,096 beats) shows nothing. Today it shows | not in a compiled look: an item has at most 65,535 sixteenths (`api.rs`, `Width`). The same table |
+| T8 | A sequence whose ends go down. The program counts the items whose end the phase is not before. Today it is a binary search, which has no written result there | not in a compiled look. Not in a test |
+| T9 | A child, a root or the first word of a binding outside the tree is no value of the type: the item is refused. Today each one shows nothing | AGENTS.md: refuse the command |
+| T10 | A rising fade from 0, at the left limit of its start, with a span of 1: today 0 − 1 with no sign, an overflow. The program gives 0 | a compiled look has no span of 1 |
 
-**Evidence.** `tests/old_engine_wake.rs` runs generated wakes on the program and on the engine of today (`engine_core::update`, `engine_core::frame`, `Program::finished`, `Program::sample`, with the steps of `tick.rs` between them): 300 cases of 40 wakes, each with 0 to 4 commands from two input queues, late commands, exact beat times, a patch with bytes and pairs. After each wake: the byte and the source tag of 10 channels, and for each play slot its state, the number of its look and the place of its start order among the plays. The commands have `plan` too (round 4). A `Rules` command is a swap to the program with the new rule (B09). **0 differences.** 13 wrong versions of the program: 11 fail. Not found: the borrow in `between` (a difference of one part of a count at a tempo change), and the launch in `tap` (the next instant does the same launch with the same order).
+**Evidence.** `tests/old_engine_wake.rs` runs generated wakes on the program and on the engine of today (`engine_core::update`, `engine_core::frame`, `Program::finished`, `Program::sample`, with the steps of `tick.rs` between them): 300 cases of 40 wakes, each with 0 to 4 commands from two input queues, late commands, exact beat times, a patch with bytes and pairs. Two of three looks are generated trees with two targets (part 2B). After each wake: the byte and the source tag of 10 channels, and for each play slot its state, the number of its look and the place of its start order among the plays. The commands have `plan` too (round 4). A `Rules` command is a swap to the program with the new rule (B09). **0 differences.** 13 wrong versions of the program: 11 fail. Not found: the borrow in `between` (a difference of one part of a count at a tempo change), and the launch in `tap` (the next instant does the same launch with the same order).
+
+### The tree of a look (part 2B)
+
+A look is a tree, at most 8 nodes deep. `tree-row` gives the words of one target at one time, as `Program::sample` of today.
+
+```mermaid
+flowchart TB
+  L["look<br/>tree, use of the root,<br/>targets"] --> V["visit-8 to visit-1<br/>one function for each depth"]
+  V --> E["enter<br/>one node, no child"]
+  E -- "a step" --> R1["row<br/>the words of its binding"]
+  E -- "a wave" --> R2["row<br/>between two swatches"]
+  E -- "a sequence" --> S["the item<br/>of the phase"]
+  S -- "before its delay" --> C1["child<br/>the item before it, at the<br/>left limit of its end"]
+  S -- "no fade" --> C2["child<br/>the item, at its age"]
+  S -- "in its fade" --> B["blend<br/>both children,<br/>then the fade"]
+  C1 --> V
+  C2 --> V
+  B --> V
+  R1 --> O["row-offers<br/>each place gets the<br/>field of the target"]
+  R2 --> O
+```
+
+**The data.**
+
+| Type | Parts | Today |
+|---|---|---|
+| `tree` | `nodes`, `items`, `root`, and `words`: a value or nothing for each place | `Program` |
+| `node` | `step`. `wave`: the period in beats, the number of swatches. `seq`: the first item, the count of items, the measure in Q32 beats | `Node` |
+| `item` | the child, the end in the pass, the use, the transition in percent | `Item` |
+| `use` | the speed (Half, Normal, Double), once or a loop, the spread in percent | `Use` |
+| `target` | for each node a binding or nothing (index, count, where its words start). `size`: the number of its fields. `fades`: which of them fade. `fields`: the field of each place, written as an offer | `Sampled`, `Binding`, and the field table of the light |
+| `look` | the tree, the use of the root, the targets | a compiled plan |
+
+The words name no field. So many targets can read the same words, as the compiler of today lets them: it keeps equal rows one time (`looks/src/sequence.rs:272`). The target names the field of each place of its row. S6 holds as for a grab: the field number comes with the item, the machine checks it when the item arrives, and a field that is gone makes its place a gap. A place with no field gives no offer.
+
+**The rules.** Each one is the rule of today, with its function in `2-curves.vm`.
+
+| Step | Rule | Function |
+|---|---|---|
+| The time | A `local`: a `moment` with a divisor up to 2¹¹². A `moment` is within it. An edge is a count with no part, and a left limit at an edge is before the edge | `local`, `before-count` |
+| Speed | Half: half the count, and an odd count goes into the part. Double: two times the count and the part, with a carry | `at-speed` |
+| Spread | The offset of a place: (span / 100) × spread × index / count, exact. Its remainder becomes a part, and the divisor is multiplied by the count. A divisor above 2¹¹² gives nothing | `offset`, `shifted` |
+| Phase | The time at the speed, with the spread. Before the measure: that time. Else, once: the left limit of the measure. Else: the remainder after whole passes, and `wrapped`. A left limit after exactly a whole number of passes is the left limit of the measure | `phase` |
+| A step | The words from the start of its binding, one for each field of the target | `step-row` |
+| A wave | The phase times the number of swatches: the whole spans select two swatches, the rest is the weight. A field that fades, with a word in both: the value between them. Else the first of the two that has a word. A swatch that is not whole inside the words has no word | `wave-row`, `swatch` |
+| The item | Its index is the number of items whose end the phase is not before. Its age is the phase after its start | `enter-items`, `item-at` |
+| The delay | Only a step with a spread has one: the offset of its place in the width of its item | `step-delay`, `delay-of` |
+| Before the delay | The item before it shows, at the left limit of its end. After a wrap that is the last item of the pass. No item before it: nothing | `before-delay`, `previous` |
+| The fade | Its span is the part of the item after the delay, times the transition in percent. In the span, a field goes from the value of the item before to the value of the item, when it fades and has a word on both sides. Only the incoming item can claim a field | `fade-weight`, `blend` |
+| A value between two | From `from` to `to` at count / span, plus a part of one count: rounded to the nearest, a half up. At a rising tie a left limit rounds down | `interpolate`, `muldiv` |
+| Depth | 8 nodes, with the step or the wave at the end. No function calls itself (part X), so each depth has its function, and `visit-1` shows no sequence | `visit-1` to `visit-8` |
+| The end | A tree that plays once ends when its time is not before the measure of the root. That time is at the speed of the root, with no spread. A step never ends | `tree-finished` |
+
+**128 bits.** Today the sampler works in 128 bits with no sign and with no check. The program has a range for each step, and the check of part E accepts each one. Three forms differ from the text of today, and each gives the same number.
+
+| Where | Today | The program |
+|---|---|---|
+| The offset of a spread | one product, up to 2¹³¹ for the longest measure | two limbs of 2⁶⁰, exact (`offset`) |
+| A value between two | `from × (span − count) + to × count`, one division | `muldiv`: 8 digits of base 4, no product of a word and a span |
+| `before` on two times | two products of a part and a divisor | an edge is a count, and a delay is its own record with a divisor up to 32,767 |
+
+A clamp in these functions changes no value for a tree within the limits below: each one has its reason in the text.
+
+**The limits of the data, as types.** Each compiled look of today is a value of these types.
+
+| Thing | Range | The compiler of today |
+|---|---|---|
+| The count and the index of a binding | 0 to 32,767 | at most 16,384 targets in a timed plan (`sample_work`, `WORK_LIMIT`) |
+| A measure, an end | 0 to 2⁶⁰ Q32 beats | at most 65,536 items of at most 4,096 beats |
+| The width of an item | 0 to 2⁴⁴ Q32 beats: more shows nothing (T7) | at most 65,535 sixteenths (`api.rs`, `Width`) |
+| Spread, transition | 0 to 100 | `Percent` |
+| Period, swatches | 0 to 255 | one byte each |
+
+**Found in the compare.**
+
+| Finding | |
+|---|---|
+| No overflow of today | The sampler of today did not panic on a generated tree, with the checks for an overflow on. The author estimated that a long item with a spread over many targets goes past 128 bits (E2). The compare does not show that, and it is no claim |
+| The rule "a left limit after a whole pass is the end of the pass" changes a value only when the pass does not end at the end of its last item | a left limit at the start of an item is before each delay, also a delay of 0. So the item before it shows, and that is the last item at its end. `tests/tree.rs` has two trees where the two differ |
+| Two targets read the same words | the first form of the tree had a field number in each word. The compare of whole wakes found it: 4 of 300 cases differed |
+
+**The cost.** The bound of `tree-row` does not depend on the look. For 6 nodes, 10 items and 3 fields: one node (`enter`) 1,919, `visit-1` 1,943, `visit-2` 7,359, `tree-row` 689,790. The most that one of 24,000 samples used is 157,045. Open point O5 has what Phase 2 must do with this.
+
+**Evidence.**
+
+| Test | What | Result |
+|---|---|---|
+| `tests/curves.rs` | `interpolate`, `muldiv`, `at-speed`, `offset`, `shifted`, `delay-of`, `before-delay`, `fade-weight`, each against `Moment` of today, written again in the test. 106,000 generated values, up to the longest measure and the longest item | each value is equal. 12 of 12 wrong versions fail (3 of them at `fa5acd2f`, not run again) |
+| `tests/tree.rs` | `tree-row` and `tree-finished` against `Program::sample` and `Program::finished`: 6,000 generated trees at 4 times each. Loops in the tree, spreads, fades, waves of up to 255 swatches, words after the end, times on each edge and beside it, times from the Clock of today with a change of the tempo. A directed test for two left limits. Two tables: the fields of a target, and T6 and T7 | **0 differences.** 24 of 24 wrong versions fail |
+| `tests/old_engine_wake.rs` | whole wakes, with generated trees as the looks of the plays: two targets of 3 and 2 fields that read the same words | **0 differences** in 300 cases. 10 of 11 wrong versions of part 2B fail. The last one needs a place with no field, which this test does not have: `tests/tree.rs` has it |
+
+**Not in the compare.** A caller of `Program::sample` gives it a `spare` buffer, and with less than 8 rows today cuts where it ends and does not fade. The program has no such buffer: it always fades. Each test gives today 8 rows.
 
 ## K. A tap gives light: `Lingering` (part 2C, not complete)
 
@@ -705,12 +802,11 @@ stateDiagram-v2
 | A play that plays once and ends before its stay time | its end is not a release: today it goes at its end. A choice for the lead: it lingers as a released play does (recommended: a tap of a short look gives light), or it goes as today |
 | A scenario word for the outcomes, so that the page runs a K7 scenario | `scenario.rs` |
 
-## Not in part 2A
+## Not in parts 2A and 2B
 
 
 | Part | Gives | For |
 |---|---|---|
-| 2B | The tree of a look: sequence, wave, spread, speed, transition, with the left limit. A compare against `Program::sample`. A look that starts on a beat is in part 2A. Step 1 is done: the file order, and the arithmetic of a fade in `2-curves.vm` (`muldiv`, `interpolate`), equal to the formula of today on 20,000 generated fades (`tests/curves.rs`) | stop condition 4 |
 | 2C | Part K has the rules and a table test. Open: L3 on generated inputs, the counts, a play that ends before its stay time (the list in part K) | Round 1, B26 |
 | 2D | Each row of `who-wins.md` as a scenario of the engine program. L2 (b), L5 and L8 on generated inputs of the engine program. A `dimmed` hold. `pos`, `change`, `bpm` and `strength` of an OS2L beat (`contract.md`, N7) | stop conditions 3 and 4 |
 | 2E | The decisions of round 3 in the machine: B08 (a hold in a bundle states `owes`), B16 (t1 and the written tag in the trace), B18 (the bound of a refusal), B21 (2 waiting swaps). `contract.md`: K4, K5, N5 | the lead, 3 Dec: each is option A |
@@ -723,3 +819,4 @@ stateDiagram-v2
 | O2 | The count of `keep` is the size of the cell (S5). At 1,024 universes that can be more than a wake has. Phase 2 must give a design in which a kept cell stays in its place |
 | O3 | A function has one type for each parameter. A function for two ranges is written twice. If part 2 shows that this is a burden, the answer is a type parameter, not a wider integer |
 | O4 | **Closed** (the lead, 3 Dec): `wake`. Owner rule of 22 Nov: a late beat press starts when the engine sees it. So a play that starts "now" starts at the frame time of the wake that takes its command, as the engine of today (`engine-core/src/lib.rs`, `Start`; `playback.rs`, `start`). A press picks its beat from its own time, `sent` (`1-time.vm`, `next`; `clock.rs:575-582`). The settled Clock says if that beat is reached, and a play whose beat is reached starts at `wake` (round 4, B23: the sentence before said `at`, and that was wrong). L2 has this as its one exception. `sent` stays a name of the language: the trace needs it, and a program that must not depend on the wake times reads it |
+| O5 | The bound of a tree is 2⁷ times the bound of one node, for each target, and one node has a loop over each item of the tree. The bound is a fact of the sizes, not of the look. Today the compiler counts the visits of the plan itself, lights times visits for each light, and refuses a plan whose two samples of one wake are above 65,536 (`looks/src/compile.rs`, `sample_work`, `WORK_LIMIT`). With the sizes of a real show (16,384 targets, 65,536 items) the unit budget of K2 can refuse a program whose looks are all small. Phase 2 must give: a depth as a size (the desk writes `tree-row` with `visit-k` for the deepest saved look), a search for the item in place of the loop, and a bound for each look that the desk checks when it compiles (as `WORK_LIMIT` today) |

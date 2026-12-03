@@ -7,6 +7,10 @@ use vm_reference::kernel::Value;
 
 pub struct Gen(pub u64);
 impl Gen {
+    #[allow(
+        clippy::should_implement_trait,
+        reason = "a draw of the generator, as in each test of the reference"
+    )]
     pub fn next(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = self.0;
