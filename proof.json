@@ -1,8 +1,8 @@
 {
   "of": "`main`",
-  "sha": "887606cab6f98b1a239cae29729956b403f34543",
-  "result": "success",
-  "url": "https://github.com/abossard/bossylights/actions/runs/47202587438",
+  "sha": "955dfb5aea7f8d36be92d1d123f30b8c66e339b6",
+  "result": "abandoned",
+  "url": "https://github.com/abossard/bossylights/actions/runs/47210433726",
   "plants": {
     "sha": "0bf2a9c7b418efaded66850df88672db2e304734",
     "url": "https://github.com/abossard/bossylights/actions/runs/47048669909"
@@ -44,7 +44,8 @@
       "app": [
         "shows connected for the test engine",
         "shows disconnected for an address with no engine",
-        "shows other version for an engine that speaks another API version"
+        "shows disconnected for a server that answers /version but has no socket",
+        "shows unreadable reply for a socket that sends what the window cannot read"
       ],
       "proven": {
         "engine": [],
@@ -52,16 +53,11 @@
       },
       "notRed": {
         "engine": [],
-        "app": [
-          "shows connected for the test engine",
-          "shows disconnected for an address with no engine",
-          "shows other version for an engine that speaks another API version"
-        ]
+        "app": []
       },
       "pictures": [
         "status-shows-connected-for-the-test-engine/test-finished-1.png",
-        "status-shows-disconnected-for-an-address-with-no-engine/test-finished-1.png",
-        "status-shows-other-version-e409d--speaks-another-API-version/test-finished-1.png"
+        "status-shows-disconnected-for-an-address-with-no-engine/test-finished-1.png"
       ],
       "evidence": [],
       "catalog": 39,
@@ -304,10 +300,7 @@
       },
       "notRed": {
         "engine": [],
-        "app": [
-          "the app loads Archivo from its own files, nothing from off the machine",
-          "the app loads Big Shoulders Display from its own files, nothing from off the machine"
-        ]
+        "app": []
       },
       "pictures": [
         "status-the-app-loads-Archi-ef3f8-othing-from-off-the-machine/test-finished-1.png",
@@ -406,6 +399,7 @@
       "engine": [
         "master_scales_only_what_follows_it",
         "a_sixteen_bit_dimmer_is_won_as_one_word_in_both_orders",
+        "sixty_four_connections_keep_their_places_and_the_next_gets_1013",
         "a_message_of_1_mib_is_read_and_the_connection_stays",
         "a_message_above_1_mib_closes_its_connection_with_1009",
         "the_largest_valid_command_is_answered",
@@ -760,10 +754,7 @@
       ],
       "proven": {
         "engine": [],
-        "app": [
-          "channel 1 set through the API goes out as DDP and the page says where the output sends",
-          "channel 2 set through the API goes out as DDP and the page says where the output sends"
-        ]
+        "app": []
       },
       "notRed": {
         "engine": [],
@@ -1718,13 +1709,12 @@
       "text": "Trace: one log file for each session says each press, each Blackout and what each output did.",
       "engine": [],
       "app": [
-        "the trace writes a pad press, Blackout and an output that goes away, in this order"
+        "the trace writes a pad press, Blackout and an output that goes away, in this order",
+        "the trace ends with a failure line for a socket that sends what is not JSON"
       ],
       "proven": {
         "engine": [],
-        "app": [
-          "the trace writes a pad press, Blackout and an output that goes away, in this order"
-        ]
+        "app": []
       },
       "notRed": {
         "engine": [],
