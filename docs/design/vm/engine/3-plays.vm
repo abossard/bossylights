@@ -9,12 +9,15 @@
 (const play-last (- plays 1))
 (const grab-last (- grabs 1))
 ; K7, a tap gives light (contract.md, K7; Q9 = A). A press makes one obligation for each
-; attached output: owed, then carried until the time w(o) + stay(o), or excused.
+; attached output: owed, then carried until the time w(o) + stay(o). Excused: none.
 (const output-last (- outputs 1))
 (const twice (* 2 most))
 (type opt-stay (variant (none) (some time)))
 (type attached (arr outputs opt-stay))
-(type ob (variant (none) (owed) (carried (int 0 twice)) (excused)))
+; An excused obligation is `none`: its event counts it (`duty-lost`), and no function reads
+; it after that. So a closed obligation of a removed output is the zero of its type, and a
+; swap to fewer outputs has room for it (round 6, B18).
+(type ob (variant (none) (owed) (carried (int 0 twice))))
 (type duty (rec (pressed time) (obs (arr outputs ob))))
 (type outcome (variant (accepted time) (dropped) (failed)))
 (type out-event (variant
@@ -30,9 +33,8 @@
 (fn excuse ((d duty) (o (int 0 output-last)) (also-carried bool)) duty
   (match (at (get d obs) o)
     (none u d)
-    (excused u d)
-    (owed u (with d obs (put (get d obs) o (tag ob excused))))
-    (carried t (if also-carried (with d obs (put (get d obs) o (tag ob excused))) d))))
+    (owed u (with d obs (put (get d obs) o (tag ob none))))
+    (carried t (if also-carried (with d obs (put (get d obs) o (tag ob none))) d))))
 (fn duty-event ((d duty) (a attached) (e out-event)) duty
   (match e
     (attached x (call excuse d (get x output) true))   ; the output has another device now
@@ -41,7 +43,6 @@
     (outcome x
       (match (at (get d obs) (get x output))
         (none u d)
-        (excused u d)
         ; A frame with the press that fails, before the obligation is met, excuses it
         ; (K7: "when a frame of o with the press fails"; round 6, B07).
         (carried t
@@ -60,7 +61,7 @@
 ; Each obligation is met at the frame time `frame`, or excused.
 (fn duty-done ((d duty) (frame time)) bool
   (for i outputs (ok bool true)
-    (and ok (match (at (get d obs) i) (none u true) (excused u true) (owed u false) (carried t (<= t frame))))))
+    (and ok (match (at (get d obs) i) (none u true) (owed u false) (carried t (<= t frame))))))
 ; The counts of K7 (contract.md, "Counts"): the lingers, and for each output the excused
 ; obligations, which are the taps that the output did not get. A count stops at `most`.
 (type tally (int 0 most))
@@ -68,17 +69,16 @@
 (fn tally-add ((n tally) (k (int 0 most))) tally (min most (+ n k)))
 ; An obligation that the press still needs at the frame time: owed, or carried and not met.
 (fn ob-open ((o ob) (frame time)) bool
-  (match o (none u false) (excused u false) (owed u true) (carried t (< frame t))))
+  (match o (none u false) (owed u true) (carried t (< frame t))))
 ; 1 when this event excuses an open obligation of the duty. As `duty-event`, case by case.
 (fn duty-lost ((d duty) (e out-event) (frame time)) (int 0 1)
   (match e
     (attached x (if (call ob-open (at (get d obs) (get x output)) frame) 1 0))
     (removed o (if (call ob-open (at (get d obs) o) frame) 1 0))
-    (silent o (match (at (get d obs) o) (none u 0) (excused u 0) (carried t 0) (owed u 1)))
+    (silent o (match (at (get d obs) o) (none u 0) (carried t 0) (owed u 1)))
     (outcome x
       (match (at (get d obs) (get x output))
         (none u 0)
-        (excused u 0)
         (carried t
           (if (and (<= (get d pressed) (get x frame)) (< (get x frame) t))
             (match (get x result) (dropped u 0) (accepted w 0) (failed u 1))

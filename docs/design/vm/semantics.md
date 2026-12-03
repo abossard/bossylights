@@ -980,7 +980,7 @@ stateDiagram-v2
 | The items of the outputs | One port, `output`, with four kinds of value: `attached` (output, stay(o)), `removed`, `silent` (no accepted frame for 11 periods), `outcome` (output, the frame time of the frame, and `accepted` with w(o), `dropped` or `failed`). The adapters send them as commands of their own input queue (part F) | `3-plays.vm`, `out-event`; `4-engine.vm`, block `outputs` |
 | A press | The sources with a release: a play that starts to play, a grab `start`, `set-channel`, `set-dimmer`, `blackout` on. The source gets a `duty`: `pressed`, which is `wake`, the frame time of the wake that takes the press, and one obligation for each output that is attached at this time | `duty-new` |
 | An outcome | For an `Owed` obligation, and a frame time that is not before `pressed`: `accepted` makes it `Carried` with the time w(o) + stay(o). `failed` makes it `Excused`. `dropped` changes nothing. A frame from before the press does not carry it | `duty-event` |
-| Done | Each obligation is none, `Excused`, or `Carried` with a time at or before `wake` | `duty-done` |
+| Done | Each obligation is none, or `Carried` with a time at or before `wake`. An obligation that is `Excused` is none: the event that excuses it counts it (round 6, B18) | `duty-done` |
 | A release | `release`, `release-all`, `rules` for a play; `free` and `release-all` for a grab; the three releases of a raw hold; `blackout` off. Done: the source goes at once, as today. Not done: it **lingers**. It is released for each command (`keep`, `release`, `offers` do nothing to it), and it offers its values as before | `let-go`, `hold-go`, `holder` |
 | The end of a linger | In the first instant, and so in the first frame, in which the duty is done. `wake` is the frame time: the length of a linger depends on the outputs, and L2 names that | `sweep`, and the `each` of each block |
 | The end of a play | A play that plays once and goes at its end: its end is as a release. With each obligation done it goes at once, as today. Else it lingers and offers the values of its end (decision of the lead, 3 Dec: a tap of a short look gives light). A play that the rule keeps at its end does not go, so it does not linger | `finish` |
@@ -1013,9 +1013,10 @@ stateDiagram-v2
 | The press of a play that starts on a beat | `pressed` is the time of the crossing, and not the frame time of the next instant. A frame with no entry shows the play and changes no cell: its outcome counts. A play that starts late for its beat has `wake`, as before | B05 |
 | A frame with the press that fails | It excuses an obligation that is `Carried` and not met at the time of that frame, and the count has it. A frame that fails after the obligation is met changes nothing | B07 |
 | A group of grab changes | Each change of the group counts its own linger, as the same changes do as items | B11 |
+| An obligation that is `Excused` | Its place in the duty is none after its event, and the event counts it. No rule reads it after that. So a removed output keeps no part of a duty, and a swap to fewer outputs has room for a hold that is live. A `Carried` obligation of an attached output stays: a later frame that fails can excuse it | B18 |
 | The times of example 6 | An adapter gives `silent` after 11 periods of its output. The example does not count periods: its `silent` item is an input | B21 |
 
-The page of the round has the 12 breaks that are open: [rounds/phase-1-round-6.md](rounds/phase-1-round-6.md).
+The page of the round has the 11 breaks that are open: [rounds/phase-1-round-6.md](rounds/phase-1-round-6.md).
 
 ## Not in parts 2A to 2D
 

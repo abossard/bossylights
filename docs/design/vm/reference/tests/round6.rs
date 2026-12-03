@@ -364,6 +364,61 @@ fn b07_a_failed_frame_excuses_an_obligation_that_is_carried() {
     assert_eq!(excused(&m), Value::Arr(vec![int(0u64)]));
 }
 
+/// The cells whose type has the number of outputs, each with its start value. A part whose
+/// old value fits stays (part S), so the map keeps each play and each hold.
+const FEWER: [(&str, &str, &str); 9] = [
+    ("outputs", "attached", "(build i outputs (tag opt-stay none))"),
+    ("sources", "excused", "(build i outputs 0)"),
+    ("raw", "excused", "(build i outputs 0)"),
+    ("desk", "excused", "(build i outputs 0)"),
+    DROPS,
+    ("sources", "grabs", "(build i grabs (tag grab none))"),
+    ("raw", "held", "(build i channels (tag hold none))"),
+    ("raw", "dimmed", "(build i dimmers (tag hold none))"),
+    ("desk", "holders", "(build i connections (tag holder off))"),
+];
+
+/// B18: a raw hold of 200 at 100 ms, with two outputs. Output 1 takes its frame at 101 ms,
+/// with a stay of 0, and then it is removed. No obligation was open, so no count moves.
+/// The obligation of output 1 is closed: its place is empty, and a swap to one output has
+/// room. The hold stays: 200. An output that is attached refuses the same swap.
+#[test]
+fn b18_a_closed_obligation_of_a_removed_output_refuses_no_swap() {
+    let wide = Sizes { outputs: 2, ..SIZES };
+    let output = |part: Value| vec![("output".to_string(), part)];
+    let begin = || {
+        let mut m = Machine::start(engine("a", wide, &two(FADES)), 8);
+        let attached = rec(&[("output", int(1u64)), ("stay", int(0u64))]);
+        run(&mut m, 10, output(tagged("attached", attached)));
+        let set = rec(&[("channel", int(0u64)), ("byte", int(200u64))]);
+        let frame = run(&mut m, 100 * MS, vec![("set-channel".to_string(), set)]);
+        assert_eq!(frame[0], (200, Tag::Raw));
+        let parts = [
+            ("output", int(1u64)),
+            ("frame", int((100 * MS) as u64)),
+            ("result", tagged("accepted", int(101 * MS as u64))),
+        ];
+        run(&mut m, 110 * MS, output(tagged("outcome", rec(&parts))));
+        m
+    };
+    let mut m = begin();
+    run(&mut m, 120 * MS, output(tagged("removed", int(1u64))));
+    let excused = m.cells[&("raw".to_string(), "excused".to_string())].clone();
+    assert_eq!(excused, Value::Arr(vec![int(0u64), int(0u64)]));
+    let frame = swap(&mut m, 130 * MS, engine("b", SIZES, &two(FADES)), &FEWER);
+    assert_eq!((refused(&m, "refused-swap"), part(&m)), (0, ""));
+    assert_eq!(frame[0], (200, Tag::Raw));
+    // The hold is live in the new program: a release ends it.
+    let release = vec![("release-channel".to_string(), int(0u64))];
+    assert_eq!(run(&mut m, 140 * MS, release)[0], (0, Tag::Rest));
+    // Output 1 is attached: the new program has no place for it.
+    let mut m = begin();
+    let frame = swap(&mut m, 130 * MS, engine("b", SIZES, &two(FADES)), &FEWER);
+    assert_eq!((refused(&m, "refused-swap"), reason(&m)), (1, "room"));
+    assert_eq!(part(&m), "outputs attached 1");
+    assert_eq!(frame[0], (200, Tag::Raw));
+}
+
 /// B05: a look for the next beat, asked at 100 ms. At 124 beats a minute the grid has
 /// beat 1 at 483.87 ms. The frame of 500 ms has no entry and shows the look. The output
 /// takes that frame at 501 ms, with a stay of 0. So a release at 525 ms ends the look.
