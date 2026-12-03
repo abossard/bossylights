@@ -174,9 +174,9 @@ pub async fn serve(engine: Engine, sender: Sender, fixtures: Option<PathBuf>) ->
 }
 
 pub async fn connect(address: SocketAddr) -> Socket {
-    let (socket, _) = tokio_tungstenite::connect_async(format!("ws://{address}/api"))
-        .await
-        .unwrap();
+    let upgrade = tokio_tungstenite::connect_async(format!("ws://{address}/api"));
+    let answer = tokio::time::timeout(HANG_GUARD, upgrade).await;
+    let (socket, _) = answer.expect("hang: no answer to the upgrade").unwrap();
     socket
 }
 
@@ -186,7 +186,8 @@ pub async fn connect_as(address: SocketAddr, origin: &str) -> Result<Socket, u16
     let mut request = format!("ws://{address}/api").into_client_request().unwrap();
     let origin = HeaderValue::from_str(origin).unwrap();
     request.headers_mut().insert(ORIGIN, origin);
-    match tokio_tungstenite::connect_async(request).await {
+    let answer = tokio::time::timeout(HANG_GUARD, tokio_tungstenite::connect_async(request)).await;
+    match answer.expect("hang: no answer to the upgrade") {
         Ok((socket, _)) => Ok(socket),
         Err(Error::Http(response)) => Err(response.status().as_u16()),
         Err(error) => panic!("no answer to the upgrade: {error}"),

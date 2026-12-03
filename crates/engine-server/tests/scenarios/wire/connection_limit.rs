@@ -190,7 +190,9 @@ async fn sixty_four_connections_keep_their_places_and_the_next_gets_1013() {
     for client in &mut open {
         ends(client).await;
     }
-    match tokio_tungstenite::connect_async(format!("ws://{address}/api")).await {
+    let after = tokio_tungstenite::connect_async(format!("ws://{address}/api"));
+    let after = tokio::time::timeout(HANG_GUARD, after).await;
+    match after.expect("hang: no answer after the stop") {
         Err(Error::Http(response)) => assert_eq!(response.status().as_u16(), 503),
         Err(Error::Io(_)) => {} // the listener closed at the stop
         Err(error) => panic!("a client after the stop: {error}"),

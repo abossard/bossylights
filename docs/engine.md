@@ -135,7 +135,8 @@ At most 64 connections on `/api` are open at one time (`PLACES`, #566). Each con
 | 64 | any client | close 1013 |
 | any | a web page that may not open `/api` | 403. It takes no place |
 | any | any client, while the engine does not run | 503. It takes no place |
-| 64 | a connection ends: the client closes or goes, close 1009, a failed tick, a Stop | its place is free for the next client |
+| 64 | a connection ends: the client closes or goes, or close 1009 | its place is free for the next client |
+| any | the engine stops, or the tick fails | each connection ends. The engine server ends when every place is back |
 
 A client with no place gets the upgrade, then one try of a close frame: code 1013 ("Try Again Later", IANA) and the reason `at most 64 connections`. A page can read them as `code` and `reason` of its `CloseEvent`, but it cannot read the HTTP status of a refused upgrade (WHATWG WebSockets). That connection gets no hand and no worker. The count starts at the upgrade request of `/api`: a TCP connection that sends no request, or asks only `/health` or `/version`, holds no place (#588). The app window that finds no place shows `disconnected` and tries again each second.
 
