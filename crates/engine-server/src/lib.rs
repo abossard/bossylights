@@ -3008,6 +3008,9 @@ mod tests {
         let open: engine::Open = Box::new(move |_| Ok(Box::new(Draining { held: held.take() })));
         let (mut engine, sender, wakes) =
             Engine::start_stepped(Universes::new(2).unwrap(), open).unwrap();
+        // declared after the engine, so dropped before it: on an unwind the engine's drop
+        // joins a route that waits for this release (#624)
+        let release = release;
         wakes.hold().unwrap();
         let (api, _front) = stalled(&mut engine, sender);
         let route = |first: u16| {
