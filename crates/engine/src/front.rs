@@ -1708,7 +1708,7 @@ impl Sender {
             universes,
             rate,
             opened,
-            reuse,
+            old,
         } = opened;
         let (open, reserved, lane) = lease.finish();
         let lane = opened.and_then(|()| lane.ok_or(OpenFailure::Unavailable));
@@ -1726,7 +1726,7 @@ impl Sender {
                 previous: None,
                 next: None,
                 retry: self.retry.clone(),
-                reuse,
+                old,
                 shared: Arc::clone(&self.shared),
                 unfinished_wake: None,
             }));
@@ -1742,7 +1742,7 @@ impl Sender {
             .and_then(|delivery| {
                 let next = delivery.control.clone();
                 let brings = if previous.is_some() {
-                    Brings::Reroute(delivery, reuse)
+                    Brings::Reroute(delivery, old.reused())
                 } else {
                     Brings::Device(delivery)
                 };
@@ -1762,7 +1762,7 @@ impl Sender {
                             lane: next,
                         }),
                         retry: self.retry.clone(),
-                        reuse,
+                        old,
                         shared: Arc::clone(&self.shared),
                         unfinished_wake,
                     }
@@ -1898,7 +1898,7 @@ impl Sender {
         if let Some(previous) = previous {
             self.shared.finish_wake(self.shared.published());
             previous.publish();
-            previous.finish_handoff(&next, false);
+            previous.finish_handoff(&next, lane::OldDevice::Retired);
         }
         self.set_attached_route(output, explicit);
         self.project = project;
