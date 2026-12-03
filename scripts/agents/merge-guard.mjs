@@ -42,7 +42,7 @@ export function commandsOf(line) {
 }
 
 // Words that run the command after them.
-const PREFIXES = ["env", "time", "command", "nohup", "xargs", "exec", "builtin", "{"];
+const PREFIXES = ["env", "time", "command", "nohup", "xargs", "exec", "{"];
 
 /** The words after `gh` without its repository option, or null when the command is not gh. */
 function ghArgs(words) {

@@ -21,7 +21,7 @@ description: Use when the code of a Bossylights ticket or slice is done - "the c
 | Scripts, docs | an Opus checker (subagent `checker`) | the planner's approval |
 | Both in one ticket | each part by its row | the planner's approval |
 
-Each checker, the UI verifier too, writes its report to `crew/reports/<N>-check.md`, `<N>` as in `wip/<N>`, with a line `Verdict: <word>`: MERGE, MERGE AFTER CHANGES or DO NOT MERGE. "LAND" is no verdict for `approve`. `npm run approve` refuses without it (#610). The evidence comment of the issue links it.
+Each checker, the UI verifier too, writes its report to `crew/reports/<N>-check.md`, `<N>` as in `wip/<N>`. The report ends with a line `Verdict: <word>`: MERGE, MERGE AFTER CHANGES or DO NOT MERGE. "LAND" is no verdict for `approve`. Two checkers of one ticket: the last one writes the verdict for all parts. `npm run approve` refuses without it (#610). The evidence comment of the issue links it.
 
 | Trap | |
 |---|---|

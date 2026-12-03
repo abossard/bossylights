@@ -24,10 +24,10 @@ export function messageHash(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-/** The last verdict of a check report: MERGE, MERGE AFTER CHANGES, DO NOT MERGE, or null. "Verdict: <word>" anywhere. */
+/** The last verdict of a check report: MERGE, MERGE AFTER CHANGES, DO NOT MERGE, or null. "Verdict: <word>" in one line, the words in capitals. */
 export function verdictOf(report) {
-  const verdicts = [...report.matchAll(/\bverdict\W*(DO NOT MERGE|MERGE AFTER CHANGES|MERGE)\b/gi)];
-  return verdicts.at(-1)?.[1].toUpperCase() ?? null;
+  const verdicts = [...report.matchAll(/\b[Vv]erdict[^\w\n]*(DO NOT MERGE|MERGE AFTER CHANGES|MERGE)\b/g)];
+  return verdicts.at(-1)?.[1] ?? null;
 }
 
 /** Why the commit may not be approved, or null. commit: the full sha or null; report, message: file text or null. */

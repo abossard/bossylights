@@ -55,6 +55,9 @@ const verdictCases = [
   ["a verdict inside a sentence", "All rows pass. Verdict: **MERGE**, with one note.\n", "MERGE"],
   ["a later round in a heading takes it back", "Verdict: MERGE\n\n## Round 2 verdict: DO NOT MERGE\n", "DO NOT MERGE"],
   ["two verdicts in one line: the last decides", "Verdict: MERGE AFTER CHANGES, then verdict: MERGE\n", "MERGE"],
+  ["prose after a verdict is no verdict (merge order)", "Verdict: DO NOT MERGE\n\nWhy the verdict:\n\nMerge order: first #608\n", "DO NOT MERGE"],
+  ["a table header Verdict above a row is no verdict", "Verdict: DO NOT MERGE\n\n| Row | Verdict\n|---|---|\nmerge-guard | ok\n", "DO NOT MERGE"],
+  ["a lower-case merge is no verdict", "Verdict: DO NOT MERGE\nthe verdict: merge it later\n", "DO NOT MERGE"],
   ["no verdict line", "a report\n", null],
 ];
 for (const [name, report, verdict] of verdictCases) {
