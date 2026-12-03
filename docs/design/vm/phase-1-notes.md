@@ -105,3 +105,30 @@ Not in the compare: virtual dimmers and Identify (the old engine has none), a so
 2. `reference/src/`: `time.rs` (exact beat time with a left limit), `curve.rs` (step, sequence, wave of today, from `looks.md` and `channel-model.md`), `clock.rs` (from `tempo-feeds.md` 4a, 5b), `plays.rs` (the play table with `Lingering`), `wake.rs` (D5), `swap.rs` (D7), then the kernel language (D2, D3) and the blocks above written in it.
 3. For each module one compare test against `engine-core` (D10), as for the Mixer.
 4. The laws L1 to L11 as tests with generated inputs.
+
+## 9. Part 2B, the tree of a look: the design, not built (3 Dec, session 5)
+
+Read `engine-core/src/evaluate.rs:12-480` and `wave.rs:15-46` for this. Nothing of it is in a `.vm` file yet.
+
+| Decision | Why |
+|---|---|
+| File order: `1-time.vm`, `2-curves.vm` (the `moment` part of `2-plays.vm` moves here, then the tree), `3-plays.vm`, `4-engine.vm` | the tree needs `moment`, and a play needs `look`. A part names only what is written before it |
+| One time type for the tree: `local` = `moment` with `count` to `count-max + wtop + 1`, `part` to 2¹¹² − 1, `divisor` to 2¹¹². A `moment` is within it, so the root time and a kept time pass | `shifted` of today refuses a divisor above 2¹¹² (`evaluate.rs:270`). The same cap gives the same gaps |
+| An edge is a plain count, not a moment: `before-count(m, edge)` = `count < edge`, or `left` and `count = edge` and `part = 0` | each `before` of today has an edge with divisor 1, but for the delay |
+| The delay is its own record: `count`, `part` 0 to 32,766, `divisor` 1 to 32,767. `before-delay` multiplies a part of 2¹¹² by 32,767: under 2¹²⁷ | this is the answer to O3 of the hand-over: no three moment types |
+| Limits of the data, as types: a binding count and index 0 to 32,767 (`ordered-most`); a measure and an end 0 to 2⁶⁰; an item 0 to 2⁴⁴ counts; spread and transition 0 to 100; period and swatches 0 to 255 | the compiler of today makes `index % count` (`looks/src/sequence.rs:297`), at most 16,384 targets in a timed plan (`sample_work`, `WORK_LIMIT` 65,536), an item of at most 65,535 sixteenths (`api.rs:81`, `Width`) and at most 65,536 items. So each compiled plan is a value of these types |
+| A binding with `index >= count > 0`: `shifted` gives nothing (gaps in `phase`, no delay in a delay). An item longer than 2⁴⁴ counts: gaps | the compiler makes neither. Each is a row for the list of differences |
+| The offset `(span / 100) × spread × index / lights` in two limbs of 2⁶⁰: `a = a1 × 2⁶⁰ + a0`; `x1 = a1 × index`; `q1 = x1 div lights`; `x0 = (x1 mod lights) × 2⁶⁰ + a0 × index`; `q = q1 × 2⁶⁰ + x0 div lights`, `r = x0 mod lights`. `q1` has a clamp to `scale-max` that does nothing when `index < lights` | the product is up to 2¹³¹: more than 128 bits |
+| `interpolate` without the product `word × span`: `(Q, R) = muldiv(delta, count, span)`, `(F, G) = muldiv(delta, part, divisor)`, `h = span div 2`. Rising: `from + Q + (R + h + F − lf) div span`, `lf` = 1 when `left` and `G = 0`. Falling or equal: `from − Q + (h − R − F − (G != 0)) div span`. Clamp to 0 to 65,535 | equal to `evaluate.rs:447-459` by algebra where today does not overflow |
+| `muldiv(d, a, b)` for `d` to 65,535 and `a < b`: 8 digits of base 4 from the top (`(at (arr 16384 4096 1024 256 64 16 4 1) i)`), `x = 4r + digit × a`, `q = 4q + x div b`, `r = x mod b`. Needs `7 × b < 2¹²⁷`: `weight-most` = 2⁴⁴ × `scale-max` × 32,767 × 100 = 5.9 × 10³⁶ fits | the fade span of today is `remaining × divisor of the delay × 100` |
+| `fade-weight` in one form: `k` = 1, or the divisor of the delay when it has a part. `times(1)` changes nothing | `evaluate.rs:226-249` |
+| The item index is the number of items of the sequence whose end the phase is not before (a `for` over `tree-items`) | equal to `partition_point` when the ends go up, as the compiler makes them. Phase 2 can give a search |
+| A target has one optional binding for each node (`(arr tree-nodes binding)`), its `size` (the number of its fields: the step of the words of a wave) and its `fades` | `Sampled`; `binary_search_by_key` on bindings sorted by node |
+| `visit-1` to `visit-8`, the deepest first. `enter` does all but the visits of the children: it gives `gaps`, a `row` (step, wave), or `seq` (the incoming child with its time and use, `early`, the fade, the outgoing child or none). `visit-1` gives gaps for `seq` | `depth.checked_sub(1)`, and a sequence needs one more level |
+| The words of a look carry their field: see the answer to B01 of round 4 | S6 |
+
+**E2, a defect of today to check and then report to the lead in one line.** `fade_weight` and `interpolate` (`evaluate.rs:226-249, 447-459`) work in `u128` with no check. The span of a fade is `(item in subcounts) × (lights of the binding) × 100`, and `interpolate` multiplies it by a word of 16 bits. Subcounts of one count: `tempo span × 25,600`. With the feed tempo (span 6 × 10¹⁰) that is 2⁵⁰·⁴: an item of 4,096 beats (2⁴⁴ counts) with a spread over 2,048 lights and a fade gives 2⁴⁴ × 2⁵⁰·⁴ × 2¹¹ × 100 × 65,535 = 2¹²⁸·¹. Not run yet: write it as a call of `Program::sample` and see if the test profile panics.
+
+**Compare.** A probe program with a port `sample` (look, moment) and a cell for the words, as `tests/old_engine_clock.rs` does (`PROBE`). Generated trees: children at random (a loop in the tree ends at depth 8 on both sides), ends that go up, `index < count`. Then `Look` in `tests/old_engine_wake.rs` becomes the tree.
+
+**Speed of the reference.** `eval` clones a named value at each read (`kernel.rs:646`). A look that is a parameter of each call is copied at each `(get l ...)`. Give `get` and `at` a read by reference when the base is a name, before the compare runs 300 cases. The counts do not change.
