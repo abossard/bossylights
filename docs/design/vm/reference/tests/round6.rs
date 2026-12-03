@@ -1,0 +1,279 @@
+//! Round 6 of the breaker (`../../rounds/phase-1-round-6.md`): each test is one break.
+
+use engine_core as old;
+use vm_reference::kernel::Value;
+use vm_reference::machine::{Entry, Machine, PROGRAMS, prepare};
+use vm_reference::mix::Tag;
+use vm_reference::program::Program;
+use vm_reference::today::{Sizes, Tree, text};
+use vm_reference::{program, sexp};
+
+mod trees;
+use trees::{int, rec, tagged};
+
+/// The sizes of a tree in this file: 3 nodes, 2 items, 4 words, 2 targets of 2 fields.
+const TREE: Tree = Tree {
+    nodes: 3,
+    items: 2,
+    words: 4,
+    targets: 2,
+    size: 2,
+};
+const SIZES: Sizes = Sizes {
+    plays: 2,
+    grabs: 1,
+    grab: 1,
+    connections: 1,
+    ids: 1,
+    outputs: 1,
+    tree: TREE,
+};
+const TWO: &str = "(channel 0 0 0) (channel 1 0 0)";
+const FADES: &str = "fades latest (follows)";
+const MS: i128 = 1_000_000;
+
+fn engine(name: &str, sizes: Sizes, patch: &str) -> Program {
+    let text = text(name, sizes, 2, patch, "../engine");
+    program::load(&sexp::parse(&text).unwrap()[0]).unwrap()
+}
+fn two(policy: &str) -> String {
+    format!("{TWO} (field 0 byte 0 {policy}) (field 1 byte 1 {FADES})")
+}
+
+/// A look as the engine of today has it, with one target: for each node nothing or
+/// (index, count, words), and the field of each place.
+struct Look {
+    nodes: Vec<old::Node>,
+    items: Vec<old::Item>,
+    root: usize,
+    words: Vec<Option<u16>>,
+    bindings: Vec<Option<(u16, u16, u32)>>,
+    fields: Vec<Option<u64>>,
+    usage: old::Use,
+}
+
+fn item(child: usize, end: u64, transition: u8) -> old::Item {
+    old::Item {
+        child,
+        end,
+        settings: old::Use::default(),
+        transition,
+    }
+}
+
+/// One step with one word for field 0.
+fn step(word: u16) -> Look {
+    Look {
+        nodes: vec![old::Node::Step],
+        items: Vec::new(),
+        root: 0,
+        words: vec![Some(word)],
+        bindings: vec![Some((0, 1, 0))],
+        fields: vec![Some(0)],
+        usage: old::Use::default(),
+    }
+}
+
+/// The look as a value of a program with the sizes `tree`: each list gets its last places.
+fn value(look: &Look, tree: Tree) -> Value {
+    let (mut nodes, mut items) = (look.nodes.clone(), look.items.clone());
+    let (mut words, mut bindings) = (look.words.clone(), look.bindings.clone());
+    let mut fields = look.fields.clone();
+    let size = fields.len();
+    nodes.resize(tree.nodes, old::Node::Step);
+    items.resize(tree.items, item(0, 0, 0));
+    words.resize(tree.words, None);
+    bindings.resize(tree.nodes, None);
+    fields.resize(tree.size, None);
+    let mut targets = vec![trees::target_value(&bindings, size, &fields)];
+    let nothing = trees::target_value(&vec![None; tree.nodes], 0, &vec![None; tree.size]);
+    targets.resize(tree.targets, nothing);
+    rec(&[
+        ("tree", trees::tree_value(&nodes, &items, look.root, &words)),
+        ("use", trees::use_value(look.usage)),
+        ("targets", Value::Arr(targets)),
+    ])
+}
+
+fn start(slot: u64, generation: u64, look: Value) -> (String, Value) {
+    let value = rec(&[
+        ("slot", int(slot)),
+        ("generation", int(generation)),
+        ("number", int(7u64)),
+        ("rank", int(1u64)),
+        ("when", int(0u64)),
+        ("look", look),
+    ]);
+    ("start".into(), value)
+}
+
+fn run(m: &mut Machine, now: i128, items: Vec<(String, Value)>) -> Vec<(u8, Tag)> {
+    let entries = items
+        .into_iter()
+        .map(|(port, value)| Entry::Item {
+            stamp: now,
+            port,
+            value,
+            owes: None,
+        })
+        .collect();
+    m.wake(now, vec![(5, entries)]).unwrap()
+}
+fn refused(m: &Machine, word: &str) -> u64 {
+    m.counts.get(word).copied().unwrap_or(0)
+}
+/// The reason of the last refusal of the last wake.
+fn reason(m: &Machine) -> &'static str {
+    let last = m.trace.iter().rev().find(|r| !r.why.is_empty());
+    last.map_or("", |r| r.why)
+}
+
+/// A swap that keeps each cell, but for the cells of `converts`: (block, cell, expression).
+fn swap(
+    m: &mut Machine,
+    now: i128,
+    to: Program,
+    converts: &[(&str, &str, &str)],
+) -> Vec<(u8, Tag)> {
+    let map: String = to
+        .cell_types()
+        .keys()
+        .map(
+            |(block, cell)| match converts.iter().find(|c| (c.0, c.1) == (block, cell)) {
+                Some(c) => format!("({block} {cell} (convert {}))", c.2),
+                None => format!("({block} {cell} keep)"),
+            },
+        )
+        .collect();
+    let swap = prepare(&m.program, to, &sexp::parse(&map).unwrap(), 1, m.places).unwrap();
+    let entry = Entry::Swap {
+        stamp: now,
+        swap: Box::new(swap),
+    };
+    m.wake(now, vec![(PROGRAMS, vec![entry])]).unwrap()
+}
+
+/// The part of the swap that the last wake refused for room.
+fn part(m: &Machine) -> &str {
+    let record = m.trace.iter().find(|r| r.why == "room");
+    record.map_or("", |r| r.part.as_str())
+}
+
+const DROPS: (&str, &str, &str) = ("sources", "slots", "(build i plays (tag slot none))");
+
+/// B13: the target of a play has the size 2: field 0 and a place with no field. The new
+/// program has targets of one place, and the map gives each slot as empty. The place that
+/// goes is empty, but the size 2 is no value of the new type. So the swap is refused with
+/// `room` (R7), and the play stays: 255.
+#[test]
+fn b13_a_number_that_does_not_fit_refuses_the_swap() {
+    let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
+    let look = Look {
+        fields: vec![Some(0), None],
+        ..step(65_535)
+    };
+    assert_eq!(
+        run(&mut m, 10, vec![start(0, 0, value(&look, TREE))])[0].0,
+        255
+    );
+    let tree = Tree { size: 1, ..TREE };
+    let small = |name: &str| engine(name, Sizes { tree, ..SIZES }, &two(FADES));
+    let frame = swap(&mut m, 20, small("b"), &[DROPS]);
+    assert_eq!((refused(&m, "refused-swap"), reason(&m)), (1, "room"));
+    assert_eq!(part(&m), "sources slots 0 some look targets 0 size");
+    assert_eq!(frame[0], (255, Tag::Source(0)));
+    // A look with a target of one place has its place: the same swap runs, and it stays.
+    let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
+    run(&mut m, 10, vec![start(0, 0, value(&step(65_535), TREE))]);
+    let frame = swap(&mut m, 20, small("b"), &[DROPS]);
+    assert_eq!((refused(&m, "refused-swap"), part(&m)), (0, ""));
+    assert_eq!(frame[0], (255, Tag::Source(0)));
+}
+
+/// B14: a wave of two swatches of two places: (0, nothing) and (65,535, nothing). Field 0
+/// jumps. At 375 ms and 124 beats a minute the wave is at 0.775 of its beat: the second
+/// swatch, 255. A swap to room for 3 words removes the last place, which is empty. The
+/// tree has the count of its words, 4, so the second swatch is whole as before: 255.
+#[test]
+fn b14_a_swatch_stays_whole_when_an_empty_word_goes() {
+    let mut m = Machine::start(engine("a", SIZES, &two("jumps latest (follows)")), 8);
+    let look = Look {
+        nodes: vec![old::Node::Wave {
+            period: 1,
+            swatches: 2,
+        }],
+        words: vec![Some(0), None, Some(65_535), None],
+        fields: vec![Some(0), None],
+        ..step(0)
+    };
+    run(&mut m, 0, vec![start(0, 0, value(&look, TREE))]);
+    assert_eq!(run(&mut m, 100 * MS, Vec::new())[0].0, 0);
+    assert_eq!(run(&mut m, 370 * MS, Vec::new())[0].0, 255);
+    let tree = Tree { words: 3, ..TREE };
+    let small = engine("b", Sizes { tree, ..SIZES }, &two("jumps latest (follows)"));
+    let frame = swap(&mut m, 375 * MS, small, &[DROPS]);
+    assert_eq!((refused(&m, "refused-swap"), part(&m)), (0, ""));
+    assert_eq!(m.reports.last().map(|r| r.2), Some("runs"));
+    assert_eq!(frame[0], (255, Tag::Source(0)));
+    assert_eq!(run(&mut m, 500 * MS, Vec::new())[0].0, 0);
+    assert_eq!(run(&mut m, 860 * MS, Vec::new())[0].0, 255);
+}
+
+/// B04: a connection holds Blackout at 100 ms, and the output owes its frame: the hold
+/// lingers after its release. A bundle at 125 ms releases the hold, then asks for Identify.
+/// The hold is released, so the bundle is taken. The Mixer is dark until the output has
+/// the frame of the press for 50 ms: 151 ms. Then Identify shows.
+#[test]
+fn b04_a_blackout_hold_that_lingers_refuses_no_command() {
+    let patch =
+        "(channel 0 0 0) (channel 1 0 0) (field 0 byte 0 fades latest (follows 0 1) identify)";
+    let mut m = Machine::start(engine("a", SIZES, patch), 8);
+    let attached = rec(&[("output", int(0u64)), ("stay", int(50 * MS as u64))]);
+    run(
+        &mut m,
+        10,
+        vec![("output".into(), tagged("attached", attached))],
+    );
+    let frame = run(
+        &mut m,
+        50 * MS,
+        vec![start(0, 0, value(&step(65_535), TREE))],
+    );
+    assert_eq!(frame[0], (255, Tag::Source(0)));
+    let hold = |on: bool| rec(&[("connection", int(0u64)), ("on", Value::Bool(on))]);
+    let frame = run(&mut m, 100 * MS, vec![("blackout".into(), hold(true))]);
+    assert_eq!(frame[0].0, 0);
+    let word = tagged(
+        "word",
+        rec(&[("field", int(0u64)), ("value", int(65_535u64))]),
+    );
+    let identify = rec(&[
+        ("on", Value::Arr(vec![word.clone()])),
+        ("off", Value::Arr(vec![word])),
+        ("half", int(1_000 * MS as u64)),
+        ("lasts", tagged("stays", rec(&[]))),
+    ]);
+    let bundle = Entry::Bundle {
+        stamp: 125 * MS,
+        tag: None,
+        items: vec![
+            ("blackout".into(), hold(false)),
+            ("identify".into(), identify),
+        ],
+    };
+    let frame = m.wake(125 * MS, vec![(5, vec![bundle])]).unwrap();
+    assert_eq!(refused(&m, "refused-bundle"), 0);
+    assert_eq!(frame[0].0, 0);
+    let accepted = rec(&[
+        ("output", int(0u64)),
+        ("frame", int(100 * MS as u64)),
+        ("result", tagged("accepted", int(101 * MS as u64))),
+    ]);
+    let frame = run(
+        &mut m,
+        150 * MS,
+        vec![("output".into(), tagged("outcome", accepted))],
+    );
+    assert_eq!(frame[0].0, 0);
+    assert_eq!(run(&mut m, 175 * MS, Vec::new())[0], (255, Tag::Identify));
+}

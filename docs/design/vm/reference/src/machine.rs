@@ -330,11 +330,11 @@ fn carried(old: &Value, t: &Type) -> Option<Value> {
 /// of its own type: a part of a record with a name that the new record does not have, or a
 /// part of an array at an index that the new array does not have. The walk follows each
 /// name, each index and the tag that the two types have. True: `path` is the way to it.
-fn lost(old: &Value, was: &Type, t: &Type, path: &mut Vec<String>) -> bool {
-    let mut part = |word: String, o: &Value, w: &Type, t: Option<&Type>| {
+fn lost(old: &Value, was: &Type, t: &Type, path: &mut Vec<String>, live: bool) -> bool {
+    let mut part = |word: String, o: &Value, w: &Type, t: Option<&Type>, live: bool| {
         path.push(word);
         let gone = match t {
-            Some(t) => lost(o, w, t, path),
+            Some(t) => lost(o, w, t, path, live),
             None => zero(w).as_ref() != Some(o),
         };
         if !gone {
@@ -350,18 +350,22 @@ fn lost(old: &Value, was: &Type, t: &Type, path: &mut Vec<String>) -> bool {
     };
     match (old, was, t) {
         (Value::Rec(o), Type::Rec(ws), Type::Rec(ts)) => o.iter().any(|(name, o)| {
-            named(ws, name).is_some_and(|w| part(name.clone(), o, &w, named(ts, name).as_ref()))
+            named(ws, name)
+                .is_some_and(|w| part(name.clone(), o, &w, named(ts, name).as_ref(), live))
         }),
         (Value::Arr(o), Type::Arr(_, w), Type::Arr(n, t)) => o
             .iter()
             .enumerate()
-            .any(|(i, o)| part(i.to_string(), o, w, (i < *n).then_some(&**t))),
+            .any(|(i, o)| part(i.to_string(), o, w, (i < *n).then_some(&**t), live)),
         (Value::Variant(name, o), Type::Variant(ws), Type::Variant(ts)) => {
             match (named(ws, name), named(ts, name)) {
-                (Some(w), Some(t)) => part(name.clone(), o, &w, Some(&t)),
+                (Some(w), Some(t)) => part(name.clone(), o, &w, Some(&t), true),
                 _ => false,
             }
         }
+        // R7: a number inside a variant that is not in its new range has no place. The
+        // convert would take the whole value of the variant from the map (round 6, B13).
+        (Value::Int(_), _, t) => live && !fits(old, t),
         _ => false,
     }
 }
@@ -913,7 +917,7 @@ impl Machine {
             };
             env.count += value_size(old);
             let mut path = vec![key.0.clone(), key.1.clone()];
-            if lost(old, &types[key], &wanted[key], &mut path) {
+            if lost(old, &types[key], &wanted[key], &mut path, false) {
                 self.weight = env.count;
                 self.note("refused-swap", "room", times, from);
                 if let Some(record) = self.trace.last_mut() {

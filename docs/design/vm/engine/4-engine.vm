@@ -236,6 +236,10 @@
 
 (fn dark ((latch bool) (h (arr connections holder))) bool
   (or latch (for i connections (any bool false) (or any (match (at h i) (off u false) (on d true) (lingers d true))))))
+; A hand holds Blackout: the latch, or a connection that did not release it. A hold that
+; lingers is released: it is dark for the Mixer only (round 6, B04).
+(fn held-dark ((latch bool) (h (arr connections holder))) bool
+  (or latch (for i connections (any bool false) (or any (match (at h i) (off u false) (on d true) (lingers d false))))))
 (fn asks ((w (arr ids offer))) bool
   (for i ids (any bool false) (or any (match (at w i) (gap u false) (word v true)))))
 (fn identify-idle () identify
@@ -288,7 +292,7 @@
   ; entry with it (channel-model.md, "Identify": the refusal `Blackout`; round 4, B13). An
   ; item with no word ends Identify also then. The blink starts at the time of the instant.
   (on identify x
-    (if (and (call dark (cell latch) (cell holders)) (or (call asks (get x on)) (call asks (get x off))))
+    (if (and (call held-dark (cell latch) (cell holders)) (or (call asks (get x on)) (call asks (get x off))))
       ((refuse blackout))
       ((set identify (rec (on (get x on)) (off (get x off)) (half (get x half)) (from at)
          (end (match (get x lasts)
