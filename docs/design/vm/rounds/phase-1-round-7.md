@@ -4,12 +4,11 @@ The breaker (GPT 6.2 Astra) read [semantics.md](../semantics.md) at `fa0a8a23`. 
 
 | Answer | Breaks | Count |
 |---|---|---|
-| Corrected, with a test that runs | R7-01 to R7-07, R7-09, R7-11 to R7-16, R7-18 to R7-22 | 19 |
+| Corrected, with a test that runs | R7-01 to R7-16, R7-18 to R7-22 | 21 |
 | Refuted | none | 0 |
-| True, with a proposed change that is not built | R7-08, R7-10 | 2 |
 | Open limit | R7-17 | 1 |
 
-**The round is not complete.** I refute no break. This page first gives the change that I propose for each break, in 5 groups. Three groups change a design that the lead confirmed: the table "For the lead" has them.
+**Round 7 is complete, not Phase 1.** R7-17 stays open with three options. The proposal tables below record the original review. The results sections give the rules that were built and tested. In particular, point 5 uses prepared growth, not a wait for a slot.
 
 ```mermaid
 flowchart LR
@@ -123,3 +122,23 @@ The four boxes belong to the reference adapter. Phase 3 must test the adapters w
 | R7-05 | `r7_05`: the play ends at 115.121 ms. The receipt of the write at 101 ms arrives at 150 ms. With or without an empty wake at 125 ms, zero stay gives count 0; 50 ms gives 1. |
 
 All five tests failed before the changes. The four frame boxes do **not** put a limit of four wakes on a receipt. Each box keeps the offered bits of its frame. The queued receipt keeps those bits until the cutoff takes it. `first-rows` retains the first nonempty row across empty wakes, not just the last frame. Part B specifies its lifetime and part C gives its bound. Neither measure requires a wait on the output thread.
+
+## R8 results
+
+| Break | Evidence |
+|---|---|
+| R7-08 | `round6::r7_08`: the edit arrives before the receipt of the swap for less room. On refusal, the desk prepares the edit against the original program. On success, it uses the smaller program. In both cases the next frame moves from `255 0` to `0 255`. A different receipt or token releases no edit. |
+| R7-10 | `round6::r7_10`: one play, one field, one live word. Only the room for the look words changes. Both receipts return the same byte and source tag. |
+
+| Room for words | State and observed rows (integer places) | Bound on work memory (integer places) | Receipt (operations) | Receipt bound (operations) |
+|---:|---:|---:|---:|---:|
+| 1 | 241 | 2,402,551,150,272 | 1,694 | 979,181 |
+| 16 | 271 | 2,407,389,635,352 | 1,859 | 980,111 |
+
+The old rule prepared the edit against a shrink that failed. Its frame stayed at `255 0`. The old memory-only claim also failed. Neither the cost bound nor the receipt count measures elapsed time. Phase 2 still needs a tighter bound for work memory.
+
+## Separate decision on held releases
+
+[Lead, D150](https://github.com/abossard/bossylights/issues/519#issuecomment-7384042009): a release in a held bundle must run at its tag even if another item refuses the bundle. The current `Event::Due` branch rolls the bundle back and settles only a successful bundle. This is not one of the 22 breaks.
+
+Proposed correction: after rollback, run only the releases that match outstanding holds, at the tag and in message order. Remove each matched obligation once. Do not install holds from the refused bundle. Budget the extra release instants in part C. Test a bundle with an owed release, an item that refuses, and an unrelated hold. The expected frame releases the first hold and keeps the unrelated one. This correction is not built or counted above.

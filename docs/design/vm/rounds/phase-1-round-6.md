@@ -83,7 +83,7 @@ What the report says is true: the machine refuses a swap that removes field 1 an
 
 | Option | The change | Cost |
 |---|---|---|
-| **A, recommended and written** | A rule for the desk, R8 of part S: a swap that changes the patch makes no size smaller. The edit of the user runs at once. Less room is a swap of its own: `room` refuses it while a play has a value in a place that goes, and the desk sends it again later | No change of the machine. A size stays larger while a play has the old word: memory only |
+| **A, recommended and written** | A rule for the desk, R8 of part S: a swap that changes the patch makes no size smaller. The edit of the user runs at once. Less room is a swap of its own: `room` refuses it while a play has a value in a place that goes, and the desk sends it again later | No change of the machine. A size stays larger while a play has the old word: memory and tick work (corrected in [round 7](phase-1-round-7.md#r8-results)) |
 | B | A swap brings `plan` items. The machine runs them in the old program, on the copy of the cells, before the check for room. The desk compiles each look that plays again | A new part of a swap, with its cost bound. A kept play takes no plan today |
 | C | A function of the old program packs each look before the check | A pack function for each shape of a tree in the engine text: the largest change |
 | D | Each word has the number of its field | Equal rows of words are not shared (the design before part 2B): memory for each light |

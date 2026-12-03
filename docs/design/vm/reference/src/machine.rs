@@ -834,6 +834,15 @@ impl Machine {
         }
     }
 
+    /// The desk publishes optional compaction only from a confirmed base with no
+    /// prepared swap ahead of it. Declining compaction is not a machine refusal.
+    pub(crate) fn publish_alone(&mut self, stamp: i128, swap: Swap) -> Option<u64> {
+        if !self.waiting.is_empty() || swap.from != self.program.id {
+            return None;
+        }
+        self.publish(stamp, swap)
+    }
+
     /// The publish call of a sender, off the tick: the swap goes into the program queue,
     /// and the call gives its receipt, which is its serial in that queue. The queue has 2
     /// places. When both are taken the call is refused: no receipt, no serial, and the

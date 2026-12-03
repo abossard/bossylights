@@ -282,3 +282,47 @@ pub fn place_press(slots: &Value, pad: u16, limit: usize) -> DeskPlace {
         None => DeskPlace::Refused("show-play-limit"),
     }
 }
+
+/// Desk rule R8. Publish a swap for less room by itself. Keep subsequent edits
+/// as user requests until the matching receipt identifies their base program.
+/// The desk owns both texts. The output thread never consults this object.
+pub struct LessRoom<'a> {
+    receipt: u64,
+    token: u64,
+    before: &'a crate::program::Program,
+    smaller: crate::program::Program,
+}
+
+impl<'a> LessRoom<'a> {
+    pub fn publish(
+        machine: &mut crate::machine::Machine,
+        stamp: i128,
+        confirmed: &'a crate::program::Program,
+        swap: crate::machine::Swap,
+    ) -> Option<Self> {
+        if swap.from != confirmed.id {
+            return None;
+        }
+        let token = swap.token;
+        let smaller = swap.to.clone();
+        let receipt = machine.publish_alone(stamp, swap)?;
+        Some(Self {
+            receipt,
+            token,
+            before: confirmed,
+            smaller,
+        })
+    }
+
+    /// There is no base for this edit while the request for less room is pending.
+    pub fn edit_base(&self, reports: &[(u64, u64, &str)]) -> Option<&crate::program::Program> {
+        let report = reports
+            .iter()
+            .find(|(r, t, _)| (*r, *t) == (self.receipt, self.token))?;
+        match report.2 {
+            "runs" => Some(&self.smaller),
+            "refused" => Some(self.before),
+            _ => None,
+        }
+    }
+}

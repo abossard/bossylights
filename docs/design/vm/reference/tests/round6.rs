@@ -1644,3 +1644,131 @@ fn an_old_receipt_still_applies_after_a_swap_to_fewer_slots() {
     assert_eq!(deliver(&mut m, 110, lit)[0], (0, Tag::Rest));
     assert_eq!(refused(&m, "refused-item"), 0);
 }
+
+/// Prepare against a specific base on the desk, not against whatever runs at delivery.
+fn desk_swap(base: &Program, to: Program, token: u64, shrink: bool) -> vm_reference::machine::Swap {
+    let mut entries = Vec::new();
+    for (b, c) in to.cell_types().keys() {
+        if shrink && b == "sources" && c == "slots" {
+            entries.push(format!("({b} {c} (convert {}))", DROPS.2));
+        } else {
+            entries.push(format!("({b} {c} keep)"));
+        }
+    }
+    prepare(
+        base,
+        to,
+        &sexp::parse(&entries.join(" ")).unwrap(),
+        token,
+        8,
+    )
+    .unwrap()
+}
+
+#[test]
+fn r7_08_an_edit_waits_for_the_result_of_less_room_not_for_room_itself() {
+    let patch = format!("{TWO} (field 0 byte 0 {FADES})");
+    let moved = format!("{TWO} (field 0 byte 1 {FADES})");
+    let small = Sizes {
+        tree: Tree { words: 1, ..TREE },
+        ..SIZES
+    };
+    for refuses in [true, false] {
+        let old = engine("wide", SIZES, &patch);
+        let smaller = engine("small", small, &patch);
+        let mut m = Machine::start(old.clone(), 8);
+        let mut look = step(65_535);
+        if refuses {
+            look.words = vec![None, Some(65_535)];
+            look.bindings[0] = Some((0, 1, 1));
+        }
+        assert_eq!(run(&mut m, 11, vec![manual(&look)])[0].0, 255);
+        let pending = vm_reference::today::LessRoom::publish(
+            &mut m,
+            12,
+            &old,
+            desk_swap(&old, smaller.clone(), 7, true),
+        )
+        .unwrap();
+        // No second compaction can enter behind the first.
+        assert!(
+            vm_reference::today::LessRoom::publish(
+                &mut m,
+                12,
+                &old,
+                desk_swap(&old, smaller.clone(), 9, true)
+            )
+            .is_none()
+        );
+        // The person asks to move field 0 before the desk knows whether it has less room.
+        let edit = &moved;
+        assert!(pending.edit_base(&[]).is_none());
+        assert!(
+            pending
+                .edit_base(&[(1, 6, "runs"), (2, 7, "refused")])
+                .is_none()
+        );
+        m.wake(12, vec![]).unwrap();
+        assert_eq!(
+            m.reports,
+            [(1, 7, if refuses { "refused" } else { "runs" })]
+        );
+        if refuses {
+            assert_eq!(reason(&m), "room");
+        }
+        let base = pending.edit_base(&m.reports).unwrap();
+        let sizes = if base.id == old.id { SIZES } else { small };
+        m.publish(13, desk_swap(base, engine("edit", sizes, edit), 8, false))
+            .unwrap();
+        assert_eq!(
+            m.wake(13, vec![]).unwrap(),
+            [(0, Tag::Rest), (255, Tag::Source(0))]
+        );
+        assert_eq!(m.reports[0].2, "runs");
+    }
+}
+
+#[test]
+fn r7_10_reserved_words_change_the_work_of_one_receipt() {
+    let measure = |words| {
+        let sizes = Sizes {
+            plays: 1,
+            tree: Tree {
+                words,
+                ..Tree::one(1)
+            },
+            ..SIZES
+        };
+        let patch = format!("{TWO} (field 0 byte 0 {FADES})");
+        let mut m = Machine::start(engine("room", sizes, &patch), 8);
+        let attached = rec(&[
+            ("output", int(0u64)),
+            ("stay", int(0u64)),
+            ("run", int(1u64)),
+        ]);
+        run(
+            &mut m,
+            10,
+            vec![("output".into(), tagged("attached", attached))],
+        );
+        run(
+            &mut m,
+            100 * MS,
+            vec![start(0, 0, value(&step(65_535), sizes.tree))],
+        );
+        let result = receipt(&m, 100, 101);
+        assert_eq!(deliver(&mut m, 125, result)[0], (255, Tag::Source(0)));
+        let cost = m.log.iter().find(|r| r.what == "output").unwrap().count;
+        (
+            m.program.memory.0,
+            m.program.memory.1,
+            cost,
+            m.program.bound["output"],
+        )
+    };
+    let (one, wide) = (measure(1), measure(16));
+    assert!(wide.0 > one.0 && wide.1 > one.1);
+    // Exact counts in this reference, not milliseconds or a production work budget.
+    assert_eq!((one.2, one.3), (1694, 979181));
+    assert_eq!((wide.2, wide.3), (1859, 980111));
+}
