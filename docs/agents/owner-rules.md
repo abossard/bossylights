@@ -21,7 +21,15 @@ Rules `AGENTS.md` does not state. Only the owner or the planner changes one.
 | Size: 1,024 universes and 16 outputs | | 24 Nov |
 | No fixed millisecond delay limit, not in a test, the scorecard or the product. The engine reports its delay accurately and names what it leaves out | the user and the showrunner judge delay | 25 Nov |
 | The product sleeps by default and spins only where the measured delay needs it | it never blocks the machine | 25 Nov (#318) |
-| The example rig is the owner's real lights from their QLC+ workspaces, loaded as a real show | nothing fake is reachable | 20 Nov |
+| The example rig is the owner's real lights in a Bossylights show file (#202, #275). Only QLC+ fixture files are product inputs from QLC+ | Bossylights does not import QLC+ workspaces (#88) | 3 Dec |
+
+## Verification
+
+| Rule | What to use |
+|---|---|
+| Verify the result as the user would (#632). The verifier does not read source code or a diff | Use the real app or send the same input that the user's controller sends. Check the visible result or the bytes that the real output sends. |
+| Use expected answers that do not come from the implementation or from QLC+ behavior | Use hand tables, fixture files and manuals, standards, catalog rows, and the owner's words. |
+| Verify a crew change as a crew member would | Use the documented steps in a fresh pane. Check the result and that a planted mistake fails where a test should detect it. |
 
 ## Machine
 

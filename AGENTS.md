@@ -9,6 +9,8 @@ Bossylights: an open-source lighting desk, easy first, deep on request. Rust eng
 | `npm test` | runs everything CI runs |
 | `engine-slot` | wraps only suites that start the real app. Never wrap `cargo test`: crate tests take the slot themselves, a wrap deadlocks |
 
+Expected answers: hand tables, fixture files and manuals, standards, catalog rows, and the owner's words.
+
 ## Rules
 
 - Code: `docs/coding.md`, read before writing or reviewing code. Allowed edges: `scripts/layers.mjs`; a new crate or ui file goes there first.
