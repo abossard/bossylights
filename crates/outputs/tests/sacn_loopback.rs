@@ -287,26 +287,22 @@ fn multicast_sends_each_universe_to_its_own_group() {
         eprintln!("multicast {here:?} here: checked by hand instead");
         return;
     }
+    let mut device = open(Destination::Multicast(address.port()), 1, 2);
     let frame = counting(1_024);
-    // Frames at the rate until one arrives: the system may let the first ones go. The
-    // macOS firewall drops all of a flow when it cannot identify this binary (#569), so
-    // a device that got nothing through gives way to a new device, on a new flow.
+    // Frames at the rate until one arrives: the system may let the first ones go. On a
+    // busy Mac the firewall can take more than 10 s to allow the device's flow (#569).
     let mut packet = [0; 1000];
     let started = Instant::now();
-    let size = 'arrived: loop {
-        let mut device = open(Destination::Multicast(address.port()), 1, 2);
-        let opened = Instant::now();
-        while opened.elapsed() < Duration::from_secs(3) {
-            // A busy system drops a frame: only what arrives is checked.
-            let _ = at_its_rate(&mut device, &frame);
-            // A probe that came late is not the device's.
-            if let Ok(size) = receiver.recv(&mut packet)
-                && &packet[..size] != b"probe"
-            {
-                break 'arrived size;
-            }
-            assert!(started.elapsed() < Duration::from_secs(30), "never came"); // guard
+    let size = loop {
+        // A busy system drops a frame: only what arrives is checked.
+        let _ = at_its_rate(&mut device, &frame);
+        // A probe that came late is not the device's.
+        if let Ok(size) = receiver.recv(&mut packet)
+            && &packet[..size] != b"probe"
+        {
+            break size;
         }
+        assert!(started.elapsed() < Duration::from_secs(30), "never came"); // guard
     };
     receiver
         .set_read_timeout(Some(Duration::from_secs(10)))
