@@ -129,16 +129,18 @@ function startShell(address = ADDRESS, env: Record<string, string | undefined> =
 }
 
 /** Ends a program that still runs. A shell with a window on the runner's display gets its picture first, unless the deadline has passed.
- * The exit is listened for before the picture: a program that ends by itself in that time still ends the wait. */
+ * The picture waits for the window and its page. The exit is listened for before the picture: a program that ends by itself ends both waits. */
 async function kill(child: ChildProcess) {
   if (child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise((done) => child.once("exit", done));
   const inTheTime = Date.now() < deadline.at; // guard
   if (shown.has(child) && inTheTime) {
     const capture = new AbortController();
-    await inTime("the picture of the window", windowPicture(test.info(), child.pid!, capture.signal))
-      .catch((fault) => pictureFaults.push(fault))
-      .finally(() => capture.abort()); // at the deadline the tools stop, and no picture comes after the test
+    const picture = windowPicture(test.info(), child.pid!, capture.signal);
+    await inTime("the picture of the window", Promise.race([picture, exited])).catch((fault) => pictureFaults.push(fault));
+    // At the deadline, or when the program ended, the tools stop: no picture comes after the test.
+    capture.abort();
+    await picture.catch(() => {});
   }
   child.kill("SIGKILL");
   await exited;
