@@ -112,7 +112,9 @@ Read `engine-core/src/evaluate.rs:12-480` and `wave.rs:15-46` for this.
 
 **Built (3 Dec, session 7), step 1.** The file order of the first row. `2-curves.vm` has the `moment` part of the old `2-plays.vm`, and `muldiv` and `interpolate` as the two rows below say. `interpolate` takes the weight as plain numbers (count, part, divisor, left), so it does not need the type `local` yet. `tests/curves.rs`: 20,000 generated fades with spans and divisors up to 2¹¹⁰ are equal to the formula of today (`evaluate.rs:447-459`, written again in the test, in 128 bits with no sign). 3 of 3 wrong versions fail. `muldiv` is exact on 20,000 cases up to `weight-most`. One input is not in the compare: a rising fade from 0 at the left limit of its start with a span of 1. There the formula of today computes 0 − 1 with no sign: an overflow. A compiled plan has no span of 1, so this is no claim against the engine of today. The program gives 0.
 
-**Not built:** `local`, `before-count`, the delay record, the offset in two limbs, `fade-weight`, the item index, the targets, `enter` and `visit-1` to `visit-8`, the probe compare, and the tree as `Look` in `tests/old_engine_wake.rs`.
+**Built (3 Dec, session 8), step 2 of the list: the time of the tree.** `2-curves.vm` has `local`, `before-count`, `at-speed` on a `local`, `offset` (two limbs), `shifted`, the `delay` record with `delay-of` and `before-delay`, and `fade-weight`. `moment-at` and `before` on two moments are gone: an edge is a count. The look of part 2A has a measure of 0 to 2⁶⁰. `tests/curves.rs` has `Moment` of today word for word, and 5 new tests: 6,000 speeds, 20,000 shifts (with a divisor of exactly 2¹¹² and a part equal to the new divisor), 20,000 delays with `before` and `fade_weight`, and 20,000 offsets up to the longest measure, where the product of today is above 128 bits. Each value is equal. 9 of 9 wrong versions fail. `shifted` and `delay-of` take the index and the count as plain numbers, not a binding.
+
+**Not built:** the item index, the targets, `enter` and `visit-1` to `visit-8`, the probe compare, and the tree as `Look` in `tests/old_engine_wake.rs`.
 
 | Decision | Why |
 |---|---|

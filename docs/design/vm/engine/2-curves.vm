@@ -34,33 +34,106 @@
              (scale (* span factor)) (part part)
              (divisor (if (= part 0) 1 divisor)) (left false)))))
       zero))))))
-(fn moment-at ((m moment) (count u64)) moment
-  (rec (count (* count (get m scale))) (scale (get m scale)) (part 0) (divisor 1) (left false)))
-(fn before ((m moment) (edge moment)) bool
-  (let p (* (get m part) (get edge divisor))
-  (let e (* (get edge part) (get m divisor))
-    (or (or (< (get m count) (get edge count))
-            (and (= (get m count) (get edge count)) (< p e)))
-        (and (get m left) (and (= (get m count) (get edge count)) (= p e)))))))
-; 0 Half, 1 Normal, 2 Double.
-(fn at-speed ((m moment) (speed (int 0 2))) moment
+
+; The time inside the tree of a look. A `local` is a moment with wider ranges: each binding
+; with a spread can multiply the divisor by its count, up to 2^112 (evaluate.rs `shifted`).
+; A moment is within it: the time since the start of a play and a kept time are a `local`.
+(const pow112 5192296858534827628530496329220096)       ; 2^112: the cap of a divisor
+(const part-most (- pow112 1))
+(const pow60 1152921504606846976)             ; 2^60: the longest measure and the last end, in Q32
+(const item-most 17592186044416)              ; 2^44: the longest item (4,096 beats), in Q32
+(const ordered-most 32767)                    ; the most places of an ordered target
+(const ordered-last 32766)
+(const edge-most (* pow60 scale-max))         ; the count of the last edge
+(const local-most (+ (+ count-max edge-most) 1))
+(const width-most (* item-most scale-max))    ; the count of the longest item
+(type local (rec (count (int 0 local-most)) (scale (int factor scale-max))
+                 (part (int 0 part-most)) (divisor (int 1 pow112)) (left bool)))
+(type edge (int 0 edge-most))
+; An edge is a count with no part. A left limit at an edge is before the edge.
+(fn before-count ((m local) (edge edge)) bool
+  (or (< (get m count) edge)
+      (and (get m left) (and (= (get m count) edge) (= (get m part) 0)))))
+; 0 Half, 1 Normal, 2 Double. No clamp changes a value: a part is less than its divisor,
+; and a time of the tree is not after the last edge.
+(fn at-speed ((m local) (speed (int 0 2))) local
   (if (= speed 1) m
     (if (= speed 0)
-      (with (with m part (clamp 0 spanlast
+      (with (with m part (clamp 0 part-most
                   (div (+ (* (mod (get m count) 2) (get m divisor)) (get m part)) 2)))
             count (div (get m count) 2))
       (let part (* 2 (get m part))
       (let carry (if (< part (get m divisor)) 0 1)
-        (with (with m part (clamp 0 spanlast (- part (* carry (get m divisor)))))
-              count (clamp 0 count-max (+ (* 2 (get m count)) carry))))))))
+        (with (with m part (clamp 0 part-most (- part (* carry (get m divisor)))))
+              count (clamp 0 local-most (+ (* 2 (get m count)) carry))))))))
 
+; The offset of one place of an ordered target (evaluate.rs `shifted`):
+; (span / 100) x spread x index / lights, and its remainder. The product is up to 2^131, so
+; it is divided in two limbs of 2^60. For index < lights the quotient is not more than the
+; span, and no clamp changes a value.
+(type offset (rec (q edge) (r (int 0 ordered-last))))
+(fn offset ((span edge) (spread (int 1 100)) (index (int 0 ordered-most)) (lights (int 1 ordered-most))) offset
+  (let a (* (div span 100) spread)
+  (let x1 (* (div a pow60) index)
+  (let q1 (clamp 0 scale-max (div x1 lights))
+  (let x0 (+ (* (mod x1 lights) pow60) (* (mod a pow60) index))
+    (rec (q (clamp 0 edge-most (+ (* q1 pow60) (div x0 lights))))
+         (r (mod x0 lights))))))))
+; The time with the offset of a place. Nothing: a divisor above 2^112, as today. Also
+; nothing: an index that is not below the count. The compiler of today makes no such place
+; (looks/src/sequence.rs: index % count), and today the offset is then more than the span.
+(type shifted (variant (none) (some local)))
+(fn shifted ((m local) (span edge) (spread (int 0 100)) (index (int 0 ordered-most))
+             (lights (int 0 ordered-most))) shifted
+  (if (or (or (= spread 0) (= index 0)) (= lights 0))
+    (tag shifted some m)
+    (in s spread 1 100
+      (in n lights 1 ordered-most
+        (if (< index n)
+          (let o (call offset span s index n)
+          (let count (clamp 0 local-most (+ (get m count) (get o q)))
+            (if (= (get o r) 0)
+              (tag shifted some (with m count count))
+              (in d (* (get m divisor) n) 1 pow112
+                (let part (+ (clamp 0 pow112 (* (get m part) n))
+                             (clamp 0 pow112 (* (get o r) (get m divisor))))
+                (let carry (if (< part d) 0 1)
+                  (tag shifted some
+                    (rec (count (clamp 0 local-most (+ count carry))) (scale (get m scale))
+                         (part (clamp 0 part-most (- part (* carry d)))) (divisor d)
+                         (left (get m left))))))
+                (tag shifted none)))))
+          (tag shifted none))
+        (tag shifted none))
+      (tag shifted none))))
+; The delay of a step at its entry: the offset of its place in the width of its item, as a
+; count and a part of one count. It is its own record: its divisor is the count of a
+; binding, so a compare with a local stays under 2^127.
+(type delay (rec (count (int 0 width-most)) (part (int 0 ordered-last)) (divisor (int 1 ordered-most))))
+(fn delay-of ((width (int 0 width-most)) (spread (int 0 100)) (index (int 0 ordered-most))
+              (lights (int 0 ordered-most))) delay
+  (in s spread 1 100
+    (in n lights 1 ordered-most
+      (if (and (< 0 index) (< index n))
+        (let o (call offset width s index n)
+          (rec (count (clamp 0 width-most (get o q))) (part (get o r))
+               (divisor (if (= (get o r) 0) 1 n))))
+        (rec (count 0) (part 0) (divisor 1)))
+      (rec (count 0) (part 0) (divisor 1)))
+    (rec (count 0) (part 0) (divisor 1))))
+(fn before-delay ((m local) (d delay)) bool
+  (let p (* (get m part) (get d divisor))
+  (let e (* (get d part) (get m divisor))
+    (or (or (< (get m count) (get d count))
+            (and (= (get m count) (get d count)) (< p e)))
+        (and (get m left) (and (= (get m count) (get d count)) (= p e)))))))
 
 ; The arithmetic of a fade (evaluate.rs `fade_weight`, `interpolate`). Today it works in
 ; 128 bits with no sign and with no check. Here no step is above 7 times the divisor, so
 ; each range fits 128 signed bits.
-(const pow112 5192296858534827628530496329220096)       ; 2^112: the cap of a divisor
-; The longest fade span: an item of 2^44 counts, the divisor of a delay, the factor 100.
-(const weight-most (* (* (* 17592186044416 scale-max) 32767) 100))
+; The longest fade span: the longest item, the divisor of a delay, the factor 100.
+(const delayed-most (* width-most ordered-most))
+(const weight-most (* delayed-most 100))
 (type word (int 0 65535))
 (type weight (int 0 weight-most))
 (type muldiv (rec (q word) (r weight)))
@@ -87,3 +160,41 @@
         (div (- (+ (+ (get m r) h) (get f q)) (if (and left (= (get f r) 0)) 1 0)) span)))
       (clamp 0 65535 (+ (- from (get m q))
         (div (- (- (- h (get m r)) (get f q)) (if (= (get f r) 0) 0 1)) span)))))))))
+
+; How far a fade is (evaluate.rs `fade_weight`): the time since the delay of the step, of
+; the part of the item that is left after the delay, times `percent` / 100. Both are in
+; the same unit: counts times `k`, the divisor of the delay when it has a part, and times
+; 100 when the span is no whole number without it. Nothing: no fade (0%), or the fade is
+; over. For an age that is not before the delay and not after the width, no clamp changes
+; a value.
+(type fade (rec (count weight) (part (int 0 part-most)) (divisor (int 1 pow112)) (left bool)
+                (span (int 1 weight-most))))
+(type opt-fade (variant (none) (some fade)))
+(fn fade-weight ((age local) (d delay) (width (int 0 width-most)) (percent (int 0 100))) opt-fade
+  (if (= percent 0)
+    (tag opt-fade none)
+    (let k (if (= (get d part) 0) 1 (get d divisor))
+    (let fraction (* (get age part) k)
+    (let count (clamp 0 delayed-most
+                 (- (+ (* (clamp 0 width-most (- (clamp 0 width-most (get age count)) (get d count))) k)
+                       (clamp 0 ordered-last (div fraction (get age divisor))))
+                    (get d part)))
+    (let part (mod fraction (get age divisor))
+    (let remaining (clamp 0 delayed-most
+                     (- (* (clamp 0 width-most (- width (get d count))) k) (get d part)))
+      (if (= (mod remaining 100) 0)
+        (in span (* (div remaining 100) percent) 1 weight-most
+          (if (< count span)
+            (tag opt-fade some (rec (count count) (part part) (divisor (get age divisor))
+                                    (left (get age left)) (span span)))
+            (tag opt-fade none))
+          (tag opt-fade none))
+        (let hundred (* part 100)
+        (let count (+ (* count 100) (clamp 0 99 (div hundred (get age divisor))))
+          (in span (* remaining percent) 1 weight-most
+            (if (< count span)
+              (tag opt-fade some (rec (count (clamp 0 weight-most count))
+                                      (part (mod hundred (get age divisor)))
+                                      (divisor (get age divisor)) (left (get age left)) (span span)))
+              (tag opt-fade none))
+            (tag opt-fade none))))))))))))

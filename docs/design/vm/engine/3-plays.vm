@@ -62,10 +62,10 @@
 ; A word of a look or of a grab is an offer: it carries the number of its field (S6). So a
 ; swap of the patch sends no word to another field: a field that is gone makes a gap.
 (type words (arr fields offer))
-(type look (rec (measure u64) (speed (int 0 2)) (once bool) (words words)))
+(type look (rec (measure (int 0 pow60)) (speed (int 0 2)) (once bool) (words words)))
 (fn look-finished ((l look) (e moment)) bool
   (and (and (< 0 (get l measure)) (get l once))
-       (not (call before (call at-speed e (get l speed)) (call moment-at e (get l measure))))))
+       (not (call before-count (call at-speed e (get l speed)) (* (get l measure) (get e scale))))))
 (fn look-words ((l look) (e moment)) words (get l words))
 (fn words-any ((w words)) bool
   (for i fields (any bool false) (or any (match (at w i) (gap u false) (word v true)))))
