@@ -1,8 +1,8 @@
 {
   "of": "`main`",
-  "sha": "a81a6c2088c83517eddae4ed81ba235dbfff622f",
-  "result": "success",
-  "url": "https://github.com/abossard/bossylights/actions/runs/47124446558",
+  "sha": "c3b86b6959457c6e1cd43b4494d7a1bd0347f805",
+  "result": "abandoned",
+  "url": "https://github.com/abossard/bossylights/actions/runs/47142475230",
   "plants": {
     "sha": "0bf2a9c7b418efaded66850df88672db2e304734",
     "url": "https://github.com/abossard/bossylights/actions/runs/47048669909"
