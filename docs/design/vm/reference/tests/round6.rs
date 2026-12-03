@@ -603,17 +603,19 @@ fn b09_a_full_command_queue_refuses_no_report_of_an_output() {
     assert_eq!((refused(&m, "refused-item"), reason(&m)), (1, "full"));
     m.wake(120 * MS, vec![(6, vec![taken()])]).unwrap();
     assert_eq!(m.wake(1000 * MS, Vec::new()).unwrap()[0], (200, Tag::Raw));
-    // A cutoff takes 64 reports, even with a full command queue. The rest keep their order.
+    // A cutoff takes 64 reports, even with a full command queue. An adapter keeps any
+    // reports that it could not yet publish and gives them to the queue in order.
     let mut m = begin();
     let many = |n: usize| -> Vec<Entry> { (0..n).map(|_| removed()).collect() };
-    let reports = many(MOST_REPORTS + 3);
+    let mut reports = many(MOST_REPORTS + 3);
+    let later = reports.split_off(MOST_REPORTS);
     m.wake(110 * MS, vec![(5, full()), (REPORTS, reports)])
         .unwrap();
     assert_eq!(refused(&m, "refused-item"), 0);
     assert_eq!(refused(&m, "dropped-report"), 0);
     let records = m.trace.iter().filter(|r| r.from.queue == REPORTS).count();
     assert_eq!(records, MOST_REPORTS);
-    m.wake(115 * MS, vec![]).unwrap();
+    m.wake(115 * MS, vec![(REPORTS, later)]).unwrap();
     let serials: Vec<_> = m
         .trace
         .iter()
@@ -1251,12 +1253,28 @@ fn b08_an_output_that_goes_is_settled_at_the_time_of_its_report() {
         (161, report(0, 5, 160, tagged("dropped", rec(&[]))), 0),
         (
             150,
-            tagged("silent", rec(&[("output", int(0u64)), ("run", int(1u64))])),
+            tagged(
+                "silent",
+                rec(&[
+                    ("output", int(0u64)),
+                    ("run", int(1u64)),
+                    ("eligible", int((150 * MS) as u64)),
+                    ("through", int((150 * MS) as u64)),
+                ]),
+            ),
             1,
         ),
         (
             151,
-            tagged("silent", rec(&[("output", int(0u64)), ("run", int(1u64))])),
+            tagged(
+                "silent",
+                rec(&[
+                    ("output", int(0u64)),
+                    ("run", int(1u64)),
+                    ("eligible", int((151 * MS) as u64)),
+                    ("through", int((151 * MS) as u64)),
+                ]),
+            ),
             0,
         ),
     ] {
@@ -1776,7 +1794,8 @@ fn r7_10_reserved_words_change_the_work_of_one_receipt() {
     };
     let (one, wide) = (measure(1), measure(16));
     assert!(wide.0 > one.0 && wide.1 > one.1);
-    // Exact counts in this reference, not milliseconds or a production work budget.
-    assert_eq!((one.2, one.3), (1712, 979309));
-    assert_eq!((wide.2, wide.3), (1877, 980269));
+    // Silence evidence increases the output handler bound. The accepted receipt
+    // still runs the same number of operations at each width.
+    assert_eq!((one.2, one.3), (1712, 979438));
+    assert_eq!((wide.2, wide.3), (1877, 980398));
 }

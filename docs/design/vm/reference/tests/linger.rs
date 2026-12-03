@@ -225,7 +225,15 @@ fn a_tap_stays_for_the_stay_time_of_each_attached_output() {
             650,
             vec![(
                 "output",
-                tagged("silent", rec(&[("output", int(0)), ("run", int(2))])),
+                tagged(
+                    "silent",
+                    rec(&[
+                        ("output", int(0)),
+                        ("run", int(2)),
+                        ("eligible", int(650 * MS)),
+                        ("through", int(650 * MS)),
+                    ]),
+                ),
             )],
             rest,
             rest,

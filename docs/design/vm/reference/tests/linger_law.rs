@@ -13,6 +13,7 @@
 use vm_reference::kernel::Value;
 use vm_reference::machine::{Entry, Machine, OutputTimes};
 use vm_reference::mix::Tag;
+use vm_reference::output_reports::{OutputLane, OutputReport, Taken};
 use vm_reference::today::{Sizes, Tree, plain_look, text};
 use vm_reference::{program, sexp};
 
@@ -65,17 +66,33 @@ enum Event {
     /// The output, its stay time, and the number of the run that starts.
     Attached(usize, u64, u64),
     Removed(usize),
-    Silent(usize, u64),
+    Silent {
+        output: usize,
+        run: u64,
+        eligible: u64,
+        through: u64,
+    },
     Outcome(usize, Served, Outcome),
 }
 impl Event {
-    fn produced(self, stamp: u64) -> u64 {
-        match self {
-            Event::Outcome(_, frame, Outcome::Accepted(done) | Outcome::Failed(done)) => {
-                stamp.max(frame.t4).max(done)
-            }
-            _ => stamp,
+    fn silence_at(self, attached: &Attached, stamp: u64, pressed: u64) -> Option<u64> {
+        let Self::Silent {
+            output,
+            run,
+            eligible,
+            through,
+        } = self
+        else {
+            return None;
+        };
+        if pressed > eligible || attached[output].map(|(_, run)| run) != Some(run) {
+            return None;
         }
+        Some(if pressed <= stamp {
+            stamp
+        } else {
+            pressed + (through - eligible)
+        })
     }
 }
 #[derive(Clone, Copy, Debug)]
@@ -128,26 +145,25 @@ impl Duty {
     fn done(&self, t: u64) -> bool {
         (0..OUTPUTS).all(|o| !self.open(o, t))
     }
+    fn excuse(&mut self, o: usize, time: u64) -> bool {
+        let lost = self.open(o, time);
+        if self.obs[o] != Ob::None {
+            self.obs[o] = Ob::Excused;
+        }
+        lost
+    }
     /// One item of an output with the stamp `t`: the time of its event. True: it excused
     /// an obligation that was open: a tap that the output did not get.
     fn event(&mut self, attached: &Attached, e: Event, t: u64) -> bool {
         match e {
-            Event::Silent(o, run)
-                if t < self.pressed || attached[o].map(|link| link.1) != Some(run) =>
-            {
-                false
-            }
+            Event::Silent { output, .. } => e
+                .silence_at(attached, t, self.pressed)
+                .is_some_and(|time| self.excuse(output, time)),
             // An outcome of another run of the output is of another device.
             Event::Outcome(o, served, _) if attached[o].map(|link| link.1) != Some(served.run) => {
                 false
             }
-            Event::Attached(o, ..) | Event::Removed(o) | Event::Silent(o, _) => {
-                let lost = self.open(o, t);
-                if self.obs[o] != Ob::None {
-                    self.obs[o] = Ob::Excused;
-                }
-                lost
-            }
+            Event::Attached(o, ..) | Event::Removed(o) => self.excuse(o, t),
             // K7: a frame with the press that fails before the obligation is met excuses it.
             // The same when nobody listens: no device got that frame.
             Event::Outcome(o, served, Outcome::Failed(_) | Outcome::Nobody)
@@ -200,6 +216,8 @@ struct Source {
 struct Model {
     /// The number of the wake that runs.
     wake: u64,
+    /// Time of the last item that took effect. A frame without an item leaves it alone.
+    now: u64,
     attached: Attached,
     plays: [Option<Play>; PLAYS],
     grabs: [Option<Source>; GRABS],
@@ -262,8 +280,10 @@ impl Model {
             }
         }
     }
-    /// One item with the stamp `now`, in a wake with the frame time `t`.
-    fn apply(&mut self, command: Command, now: u64, t: u64) {
+    /// One item with its original stamp, in a wake with the frame time `t`.
+    fn apply(&mut self, command: Command, stamp: u64, turn: u64, t: u64) {
+        let now = self.now.max(turn);
+        self.now = now;
         self.ends(now);
         match command {
             Command::Output(e) => {
@@ -276,7 +296,7 @@ impl Model {
                         self.attached[o] = None;
                         o
                     }
-                    Event::Silent(o, _) | Event::Outcome(o, ..) => o,
+                    Event::Silent { output, .. } | Event::Outcome(output, ..) => output,
                 };
                 let attached = self.attached;
                 // A receipt can arrive after an empty wake showed the end. Use the
@@ -287,19 +307,16 @@ impl Model {
                         continue;
                     }
                     let proves = match e {
-                        Event::Silent(_, run)
-                            if now < p.source.duty.pressed
-                                || attached[o].map(|v| v.1) != Some(run) =>
-                        {
-                            false
-                        }
+                        Event::Silent { .. } => e
+                            .silence_at(&attached, stamp, p.source.duty.pressed)
+                            .is_some_and(|time| time >= end),
                         Event::Outcome(_, f, _) if attached[o].map(|v| v.1) != Some(f.run) => false,
                         Event::Outcome(_, f, Outcome::Accepted(w))
                             if f.number >= p.source.duty.from =>
                         {
                             w + attached[o].unwrap().0 >= end
                         }
-                        _ => now >= end,
+                        _ => stamp >= end,
                     };
                     if proves {
                         p.end_pending = false;
@@ -316,8 +333,8 @@ impl Model {
                 for source in plays.chain(rest.flatten()) {
                     let goes = matches!(e, Event::Attached(..) | Event::Removed(_));
                     self.by_stamp +=
-                        u64::from(goes && source.duty.open(o, now) && !source.duty.open(o, t));
-                    self.excused[o] += u64::from(source.duty.event(&attached, e, now));
+                        u64::from(goes && source.duty.open(o, stamp) && !source.duty.open(o, t));
+                    self.excused[o] += u64::from(source.duty.event(&attached, e, stamp));
                 }
             }
             Command::Start(slot, generation, once, lit) => {
@@ -451,9 +468,20 @@ fn item(command: Command) -> (&'static str, Value) {
             ]),
         ),
         Command::Output(Event::Removed(o)) => out("removed", output(o)),
-        Command::Output(Event::Silent(o, run)) => {
-            out("silent", rec(&[("output", output(o)), ("run", int(run))]))
-        }
+        Command::Output(Event::Silent {
+            output: o,
+            run,
+            eligible,
+            through,
+        }) => out(
+            "silent",
+            rec(&[
+                ("output", output(o)),
+                ("run", int(run)),
+                ("eligible", int(eligible)),
+                ("through", int(through)),
+            ]),
+        ),
         Command::Output(Event::Outcome(o, served, result)) => {
             let result = match result {
                 Outcome::Accepted(w) => tagged("accepted", int(w)),
@@ -537,6 +565,16 @@ fn item(command: Command) -> (&'static str, Value) {
     }
 }
 
+fn entry(stamp: u64, command: Command) -> Entry {
+    let (port, value) = item(command);
+    Entry::Item {
+        stamp: i128::from(stamp),
+        port: port.into(),
+        value,
+        owes: None,
+    }
+}
+
 /// What the outputs of the test rig do, outside the engine. An output with a device serves
 /// most frames: for each frame that it served it gives one result, and a later wake takes it.
 #[derive(Default)]
@@ -544,53 +582,12 @@ struct Rig {
     /// The run of each output that has a device, and the last run number that it used.
     live: [Option<u64>; OUTPUTS],
     runs: [u64; OUTPUTS],
-    lane: [Lane; OUTPUTS],
-}
-/// Four reserved frame boxes and a separate place for the end of the run. Only
-/// publication frees a box. The fixed array has no allocator or waiting operation.
-#[derive(Default)]
-struct Lane {
-    frames: [Option<(u64, Event)>; 4],
-    len: usize,
-    end: Option<(u64, Event)>,
-    skipped: u64,
-    last: u64,
-}
-impl Lane {
-    fn offer(&mut self, t4: u64, event: Event) {
-        if self.len == self.frames.len() || self.end.is_some() {
-            self.skipped = self.skipped.saturating_add(1);
-            return;
-        }
-        assert!(t4 >= self.last);
-        self.last = t4;
-        self.frames[self.len] = Some((t4, event));
-        self.len += 1;
-    }
-    fn finish(&mut self, stamp: u64, event: Event) {
-        assert!(self.end.is_none());
-        self.end = Some((stamp, event));
-    }
-    fn publish(&mut self, now: u64, mut put: impl FnMut(u64, Event) -> bool) {
-        while let Some((stamp, e)) = self.frames[0] {
-            if e.produced(stamp) > now || !put(stamp, e) {
-                return;
-            }
-            self.frames.rotate_left(1);
-            self.len -= 1;
-            self.frames[self.len] = None;
-        }
-        if let Some((stamp, e)) = self.end
-            && stamp <= now
-            && put(stamp, e)
-        {
-            self.end = None;
-        }
-    }
+    lane: [OutputLane<Event>; OUTPUTS],
+    last: [u64; OUTPUTS],
 }
 impl Rig {
     fn attach(&mut self, o: usize, stay: u64) -> Command {
-        assert!(self.lane[o].end.is_none() && self.lane[o].len == 0);
+        assert!(self.lane[o].is_idle() && self.live[o].is_none());
         self.runs[o] += 1;
         self.live[o] = Some(self.runs[o]);
         Command::Output(Event::Attached(o, stay, self.runs[o]))
@@ -602,11 +599,13 @@ impl Rig {
                 continue;
             }
             let lane = &mut self.lane[o];
-            let t4 = (time + g.below(6) * MS).max(lane.last);
+            let t4 = (time + g.below(6) * MS).max(self.last[o]);
+            // Output 0 uses a serial writer. Its writes can finish after `take` returns.
+            let done = if o == 0 { t4 + 4 * MS } else { t4 };
             let result = match g.below(10) {
-                0..=5 => Outcome::Accepted(t4),
+                0..=5 => Outcome::Accepted(done),
                 6..=7 => Outcome::Dropped,
-                8 => Outcome::Failed(t4),
+                8 => Outcome::Failed(done),
                 _ => Outcome::Nobody,
             };
             let served = Served {
@@ -616,44 +615,71 @@ impl Rig {
                 time,
                 t4,
             };
-            lane.offer(t4, Event::Outcome(o, served, result));
+            let accepted = match result {
+                Outcome::Accepted(w) => Some(w),
+                _ => None,
+            };
+            let produced = match result {
+                Outcome::Accepted(w) | Outcome::Failed(w) => w,
+                _ => t4,
+            };
+            if lane.offer_frame(|| Taken {
+                stamp: t4,
+                produced,
+                accepted,
+                result: Event::Outcome(o, served, result),
+            }) {
+                self.last[o] = t4;
+            }
         }
     }
 }
 
 #[test]
 fn no_box_skips_and_counts_without_reusing_an_unreported_frame() {
-    let mut lane = Lane::default();
+    let mut lane = OutputLane::default();
+    assert!(lane.open(0, 1, 0, 1));
+    lane.publish(0, |e| matches!(e, OutputReport::Attached { .. }));
     for number in 1..=4 {
-        let frame = Served {
-            offered: [false; PLAYS],
-            run: 1,
-            number,
-            time: number,
-            t4: number + 2,
-        };
-        lane.offer(frame.t4, Event::Outcome(0, frame, Outcome::Dropped));
+        assert!(lane.offer_frame(|| Taken {
+            stamp: number + 2,
+            produced: number + 2,
+            accepted: None,
+            result: number,
+        }));
     }
-    // There is no result yet at 2. At 7 the report queue has no free place.
-    lane.publish(2, |_, _| panic!("reported before t4"));
-    lane.publish(7, |_, _| false);
-    lane.offer(7, Event::Silent(0, 1));
-    assert_eq!((lane.len, lane.skipped), (4, 1));
-    lane.finish(7, Event::Removed(0));
+    lane.publish(2, |_| panic!("reported before t4"));
+    lane.publish(11, |_| false);
+    lane.observe_silence(11);
+    assert_eq!(lane.delay_report().skipped_frames, 0);
+    assert!(!lane.offer_frame(|| panic!("a full lane must skip before take")));
+    assert_eq!(lane.delay_report().skipped_frames, 1);
+    lane.finish(11);
     let mut records = vec![];
-    lane.publish(8, |stamp, e| {
+    lane.publish(11, |e| {
         records.push((
-            stamp,
-            match e {
-                Event::Outcome(_, f, _) => f.number,
-                Event::Removed(_) => 0,
+            e.stamp(),
+            match *e {
+                OutputReport::Frame { result, .. } => ("frame", result),
+                OutputReport::Silent { .. } => ("silence", 0),
+                OutputReport::Removed { .. } => ("end", 0),
                 _ => panic!(),
             },
         ));
         true
     });
-    assert_eq!(records, [(3, 1), (4, 2), (5, 3), (6, 4), (7, 0)]);
-    assert!(lane.end.is_none() && lane.len == 0);
+    assert_eq!(
+        records,
+        [
+            (3, ("frame", 1)),
+            (4, ("frame", 2)),
+            (5, ("frame", 3)),
+            (6, ("frame", 4)),
+            (11, ("silence", 0)),
+            (11, ("end", 0)),
+        ]
+    );
+    assert!(lane.is_idle());
 }
 
 /// The items of one wake: the commands of the desk and the changes of the outputs, and
@@ -678,20 +704,23 @@ fn commands(
             changed[o] = true;
         }
         list.push(match pick {
-            0..=3 if rig.lane[o].len == 0 && rig.lane[o].end.is_none() => {
-                rig.attach(o, g.of(&[0, 25, 50, 59]) * MS)
-            }
+            0..=3 if rig.lane[o].is_idle() => rig.attach(o, g.of(&[0, 25, 50, 59]) * MS),
             0..=3 => continue,
             4..=5 => {
                 if rig.live[o].take().is_some() {
-                    let stamp =
-                        (before + g.below((time - before) / MS + 1) * MS).max(rig.lane[o].last);
-                    rig.lane[o].finish(stamp, Event::Removed(o));
+                    let stamp = (before + g.below((time - before) / MS + 1) * MS).max(rig.last[o]);
+                    rig.last[o] = stamp;
+                    rig.lane[o].finish(stamp);
                 }
                 continue;
             }
-            6..=7 if rig.lane[o].len == 0 && rig.live[o].is_some() => {
-                Command::Output(Event::Silent(o, rig.runs[o]))
+            6..=7 if rig.lane[o].pending_count() == 0 && rig.live[o].is_some() => {
+                Command::Output(Event::Silent {
+                    output: o,
+                    run: rig.runs[o],
+                    eligible: 0,
+                    through: 0,
+                })
             }
             6..=7 => continue,
             // No command.
@@ -754,6 +783,7 @@ fn run(seed: u64, wakes: usize) -> [u64; 6] {
     let mut g = Gen(seed);
     let (mut m, mut model) = (machine(), Model::default());
     let (mut t, mut rig, mut generations) = (0, Rig::default(), [0; PLAYS]);
+    let mut report_turn = [0; OUTPUTS];
     for wake in 0..wakes {
         let before = t;
         // One wake in 8 has the frame time of the wake before it.
@@ -766,7 +796,7 @@ fn run(seed: u64, wakes: usize) -> [u64; 6] {
         if wake == 0 {
             // The witness, and most times an output with a stay time of 50 ms.
             list.insert(0, Command::Start(WITNESS, 1, false, true));
-            if g.below(10) < 7 && rig.lane[0].end.is_none() {
+            if g.below(10) < 7 && rig.lane[0].is_idle() && rig.live[0].is_none() {
                 list.insert(0, rig.attach(0, 50 * MS));
             }
         }
@@ -781,73 +811,80 @@ fn run(seed: u64, wakes: usize) -> [u64; 6] {
             stamps.sort_unstable();
         }
         let report = vm_reference::machine::REPORTS;
-        let mut turns: Vec<_> = list
-            .into_iter()
-            .zip(stamps)
-            .map(|(c, stamp)| {
-                let q = if matches!(c, Command::Output(_)) {
-                    report
-                } else {
-                    3
+        let mut turns = Vec::new();
+        let mut commands = Vec::new();
+        for (command, stamp) in list.into_iter().zip(stamps) {
+            match command {
+                Command::Output(Event::Attached(o, stay, run)) => {
+                    let stamp = stamp.max(rig.last[o]);
+                    rig.last[o] = stamp;
+                    assert!(rig.lane[o].open(stamp, run, stay, MS));
+                }
+                Command::Output(Event::Silent { output: o, .. }) => {
+                    let stamp = stamp.max(rig.last[o]);
+                    rig.last[o] = stamp;
+                    rig.lane[o].observe_silence(stamp);
+                }
+                _ => {
+                    commands.push(entry(stamp, command));
+                    turns.push((stamp, 3, stamp, command));
+                }
+            }
+        }
+        for (o, lane) in rig.lane.iter_mut().enumerate() {
+            lane.publish(t, |record| {
+                let event = match *record {
+                    OutputReport::Attached { run, stay, .. } => Event::Attached(o, stay, run),
+                    OutputReport::Silent {
+                        run,
+                        eligible,
+                        through,
+                        ..
+                    } => Event::Silent {
+                        output: o,
+                        run,
+                        eligible,
+                        through,
+                    },
+                    OutputReport::Removed { .. } => Event::Removed(o),
+                    OutputReport::Frame { result, .. } => result,
                 };
-                // Do not report a link change before the preceding result of its output.
-                let stamp = match c {
-                    Command::Output(Event::Attached(o, ..) | Event::Silent(o, _)) => {
-                        stamp.max(rig.lane[o].last)
-                    }
+                let stamp = record.stamp();
+                let command = Command::Output(event);
+                if !m.publish_report(|| Entry::Told {
+                    t1: None,
+                    written: None,
+                    output_times: Some(OutputTimes {
+                        produced: i128::from(record.produced()),
+                        published: Some(i128::from(t)),
+                    }),
+                    entry: Box::new(entry(stamp, command)),
+                }) {
+                    return false;
+                }
+                // Extended evidence settles each covered press when its threshold is known.
+                // Each output keeps its own event order.
+                let event_turn = match event {
+                    Event::Silent {
+                        eligible, through, ..
+                    } if eligible > stamp => through,
                     _ => stamp,
                 };
-                (stamp, q, c)
-            })
-            .collect();
-        for lane in &mut rig.lane {
-            lane.publish(t, |stamp, e| {
-                turns.push((stamp, report, Command::Output(e)));
+                report_turn[o] = report_turn[o].max(event_turn);
+                turns.push((report_turn[o], report, stamp, command));
                 true
             });
         }
-        turns.sort_by_key(|&(stamp, q, _)| (stamp, q));
-        let entries = |q| {
-            turns
-                .iter()
-                .filter(|row| row.1 == q)
-                .map(|&(stamp, _, command)| {
-                    let (port, value) = item(command);
-                    let entry = Entry::Item {
-                        stamp: i128::from(stamp),
-                        port: port.into(),
-                        value,
-                        owes: None,
-                    };
-                    match command {
-                        Command::Output(event) => Entry::Told {
-                            t1: None,
-                            written: None,
-                            output_times: Some(OutputTimes {
-                                produced: i128::from(event.produced(stamp)),
-                                published: Some(i128::from(t)),
-                            }),
-                            entry: Box::new(entry),
-                        },
-                        _ => entry,
-                    }
-                })
-                .collect()
-        };
-        let frame = m
-            .wake(
-                i128::from(t),
-                vec![(3, entries(3)), (report, entries(report))],
-            )
-            .unwrap();
+        turns.sort_by_key(|&(turn, queue, _, _)| (turn, queue));
+        let frame = m.wake(i128::from(t), vec![(3, commands)]).unwrap();
         assert_eq!(
             m.counts.get("refused-item"),
             None,
             "seed {seed}, wake {wake}"
         );
         model.wake = wake as u64 + 1;
-        for &(stamp, _, command) in &turns {
-            model.apply(command, stamp, t);
+        for &(turn, _, stamp, command) in &turns {
+            model.apply(command, stamp, turn, t);
         }
         let law = model.frame(t);
         assert_eq!(
@@ -896,10 +933,24 @@ fn each_press_stays_and_no_release_waits() {
 #[test]
 fn silence_predating_a_carried_tap_or_from_its_previous_run_is_not_an_excuse() {
     let attached = [Some((50, 2)); OUTPUTS];
-    let mut duty = Duty::new(&attached, 9, 400);
-    duty.obs[0] = Ob::Carried(451);
-    for (time, run, excused) in [(367, 2, false), (420, 1, false), (420, 2, true)] {
-        assert_eq!(duty.event(&attached, Event::Silent(0, run), time), excused);
-        assert_eq!(duty.open(0, 420), !excused);
+    for (stamp, eligible, run, obligation, excused, open) in [
+        (367, 399, 2, Ob::Carried(451), false, true),
+        (420, 420, 1, Ob::Carried(451), false, true),
+        (420, 420, 2, Ob::Carried(451), true, false),
+        (420, 470, 2, Ob::Carried(451), true, false),
+        (451, 470, 2, Ob::Carried(451), false, false),
+        (367, 399, 2, Ob::Owed, false, true),
+        (367, 400, 2, Ob::Owed, true, false),
+    ] {
+        let mut duty = Duty::new(&attached, 9, 400);
+        duty.obs[0] = obligation;
+        let event = Event::Silent {
+            output: 0,
+            run,
+            eligible,
+            through: eligible + 11,
+        };
+        assert_eq!(duty.event(&attached, event, stamp), excused);
+        assert_eq!(duty.open(0, 420), open);
     }
 }

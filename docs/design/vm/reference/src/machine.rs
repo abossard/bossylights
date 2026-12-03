@@ -8,10 +8,11 @@ use crate::kernel::{
     size, trimmed, value_size, within, zero,
 };
 use crate::mix::{self, Rank, Source, Tag};
+use crate::output_reports::Queue;
 use crate::program::{MOST, Program, numbers};
 use crate::sexp::{Res, Sexp};
 use crate::today::{Claim, DeskPlace, PressGrowth, choose_slot, only_grows, slots};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 
 /// A cell by the name of its block and its own name.
 pub type Key = (String, String);
@@ -30,7 +31,7 @@ pub const MOST_COMMANDS: usize = 256;
 pub const MOST_BEATS: usize = 8;
 pub const MOST_READINGS: usize = 2;
 pub const MOST_SWAPS: usize = 2;
-/// The most reports one cutoff takes. The rest stay in order for the next wake.
+/// The number of places in the output report queue and the most reports one cutoff takes.
 pub const MOST_REPORTS: usize = 64;
 /// The most releases that the engine can owe: each has a kept place of a command (K4).
 pub const MOST_OWED: usize = 256;
@@ -132,12 +133,12 @@ pub enum Entry {
 }
 
 /// A result cannot exist before `take` returns or before the device write completes.
-/// Keep both times in the original value. Control events keep their own event stamp.
+/// Silence can include evidence from after the original event stamp.
 fn report_produced(stamp: i128, value: &Value) -> i128 {
     let Value::Variant(tag, data) = value else {
         return stamp;
     };
-    let ("outcome", Value::Rec(fields)) = (tag.as_str(), data.as_ref()) else {
+    let Value::Rec(fields) = data.as_ref() else {
         return stamp;
     };
     let field = |name| {
@@ -146,6 +147,15 @@ fn report_produced(stamp: i128, value: &Value) -> i128 {
             .find(|(key, _)| key == name)
             .map(|(_, value)| value)
     };
+    if tag == "silent" {
+        return match field("through") {
+            Some(Value::Int(through)) if (0..=MOST).contains(through) => stamp.max(*through),
+            _ => stamp,
+        };
+    }
+    if tag != "outcome" {
+        return stamp;
+    }
     let mut produced = stamp;
     if let Some(Value::Int(t4)) = field("t4")
         && (0..=MOST).contains(t4)
@@ -162,7 +172,56 @@ fn report_produced(stamp: i128, value: &Value) -> i128 {
     produced
 }
 
+fn silence_evidence(value: &Value) -> Option<(i128, i128)> {
+    let Value::Variant(tag, data) = value else {
+        return None;
+    };
+    let ("silent", Value::Rec(fields)) = (tag.as_str(), data.as_ref()) else {
+        return None;
+    };
+    let time = |key| {
+        fields.iter().find_map(|(name, value)| match value {
+            Value::Int(time) if name == key && (0..=MOST).contains(time) => Some(*time),
+            _ => None,
+        })
+    };
+    Some((time("eligible")?, time("through")?))
+}
+
 impl Entry {
+    // All real outputs share 64 places but each producer orders its own records.
+    // A malformed or generic report cannot create a new output ordering lane.
+    fn report_lane(&self, outputs: i128) -> Option<i128> {
+        let entry = if let Self::Told { entry, .. } = self {
+            entry.as_ref()
+        } else {
+            self
+        };
+        let Self::Item {
+            port,
+            value: Value::Variant(tag, data),
+            owes: None,
+            ..
+        } = entry
+        else {
+            return None;
+        };
+        if port != "output" {
+            return None;
+        }
+        let output = match (tag.as_str(), data.as_ref()) {
+            ("removed", Value::Int(output)) => *output,
+            ("attached" | "outcome" | "silent", Value::Rec(fields)) => {
+                fields.iter().find_map(|(name, value)| match value {
+                    Value::Int(output) if name == "output" => Some(*output),
+                    _ => None,
+                })?
+            }
+            _ => return None,
+        };
+        (0..outputs).contains(&output).then_some(output)
+    }
+
     /// First time a cutoff can take this entry. Timing metadata does not change its turn.
     fn report_ready_at(&self) -> Res<i128> {
         let (entry, times) = match self {
@@ -303,7 +362,7 @@ pub struct Machine {
     pub places: usize,
     serial: BTreeMap<u32, u64>,
     /// The arrival of the last entry of each queue: it stays from wake to wake.
-    floor: BTreeMap<u32, i128>,
+    floor: BTreeMap<(u32, Option<i128>), i128>,
     /// The time and the queue place of the last turn. An entry with a turn before it is late.
     turn: (i128, u64),
     /// The count of the check of the entry of this turn, for a record of a refusal.
@@ -329,7 +388,7 @@ pub struct Machine {
     presses: Vec<PublishedPresses>,
     growth: Option<PublishedGrowth>,
     // Reports from the adapters that no cutoff took yet (outside the real-time core).
-    pending_reports: VecDeque<Entry>,
+    pending_reports: Queue<Entry, MOST_REPORTS>,
     /// The count of the last wake: 1 and its count for each record of the trace, and the
     /// work that has no record of its own (part C; round 3, B18).
     pub spent: u128,
@@ -906,7 +965,7 @@ impl Machine {
             waiting: Vec::new(),
             presses: Vec::new(),
             growth: None,
-            pending_reports: VecDeque::new(),
+            pending_reports: Queue::default(),
             spent: 0,
             checked: 0,
             swaps: 0,
@@ -1550,42 +1609,70 @@ impl Machine {
         Ok(())
     }
 
+    /// Publish a report to the shared queue. Leave it with its producer when full.
+    pub fn publish_report(&mut self, report: impl FnOnce() -> Entry) -> bool {
+        if self.pending_report_count() == MOST_REPORTS {
+            return false;
+        }
+        let report = report();
+        if report.report_ready_at().is_err() {
+            return false;
+        }
+        self.pending_reports.push(report).is_ok()
+    }
+
+    pub fn pending_report_count(&self) -> usize {
+        self.pending_reports.len()
+    }
+
     /// Wake N: the entries that the cutoff took, by queue, then the frame for `time`.
     /// `INPUT`: the entries are more than one wake takes. The machine did not change.
     pub fn wake(&mut self, time: i128, mut taken: Vec<(u32, Vec<Entry>)>) -> Res<Vec<(u8, Tag)>> {
+        let mut incoming_reports = 0;
+        let mut beats = 0;
+        let mut readings = 0;
+        let mut other_swaps = 0;
+        let mut other_commands = 0;
         for (queue, entries) in &taken {
             for entry in entries {
                 if *queue == REPORTS {
                     entry.report_ready_at()?;
-                } else if matches!(
-                    entry,
-                    Entry::Told {
-                        output_times: Some(_),
+                    incoming_reports += 1;
+                } else {
+                    if let Entry::Told {
+                        entry,
+                        output_times,
                         ..
+                    } = entry
+                    {
+                        if matches!(entry.as_ref(), Entry::Told { .. }) {
+                            return Err("INPUT: an entry is told two times".into());
+                        }
+                        if output_times.is_some() {
+                            return Err("INPUT: output times outside the report queue".into());
+                        }
                     }
-                ) {
-                    return Err("INPUT: output times outside the report queue".into());
+                    let places = entry_places(entry);
+                    match *queue {
+                        BEATS => beats += places,
+                        READINGS => readings += places,
+                        PROGRAMS => other_swaps += places,
+                        _ => other_commands += places,
+                    }
                 }
             }
+        }
+        if incoming_reports > MOST_REPORTS - self.pending_report_count() {
+            return Err("INPUT: the output reports do not fit in their queue (K4)".into());
         }
         let presses = self
             .presses
             .iter()
             .map(|press| entry_places(&press.entry))
             .sum::<usize>();
-        let other_commands: usize = taken
-            .iter()
-            .filter(|(queue, _)| commands(*queue))
-            .flat_map(|(_, entries)| entries)
-            .map(entry_places)
-            .sum();
-        let other_swaps: usize = taken
-            .iter()
-            .filter(|(queue, _)| *queue == PROGRAMS)
-            .flat_map(|(_, entries)| entries)
-            .map(entry_places)
-            .sum();
         if presses + other_commands > MOST_COMMANDS
+            || beats > MOST_BEATS
+            || readings > MOST_READINGS
             || self.waiting.len() + usize::from(self.growth.is_some()) + other_swaps > MOST_SWAPS
         {
             return Err("INPUT: the entries are more than one wake takes (K4)".into());
@@ -1594,6 +1681,14 @@ impl Machine {
             || (self.growth.is_some() && other_swaps > 0)
         {
             return Err("INPUT: the press publications do not belong to this cutoff".into());
+        }
+        // Replay batches use the same places as published adapter reports.
+        for (_, entries) in taken.iter_mut().filter(|(queue, _)| *queue == REPORTS) {
+            for entry in entries.drain(..) {
+                if self.pending_reports.push(entry).is_err() {
+                    return Err("LAW: a checked report has no place in its queue".into());
+                }
+            }
         }
         let mut press_claims = BTreeMap::new();
         let mut serials = BTreeMap::new();
@@ -1630,26 +1725,30 @@ impl Machine {
         if !waiting.is_empty() {
             taken.insert(0, (PROGRAMS, waiting));
         }
-        // The order in which the queues are listed has no effect.
-        taken.sort_by_key(|(queue, _)| place(*queue));
-        // Model the input side of the cutoff. Keep each whole entry, including its trace
-        // metadata, until its event has happened and this wake has room to read it.
-        for (_, entries) in taken.iter_mut().filter(|(q, _)| *q == REPORTS) {
-            self.pending_reports.extend(entries.drain(..));
-        }
         let mut reports = Vec::new();
-        while reports.len() < MOST_REPORTS {
-            let Some(next) = self.pending_reports.front() else {
-                break;
-            };
-            if next.report_ready_at()? > time {
-                break;
+        let outputs = self
+            .program
+            .defs
+            .consts
+            .get("outputs")
+            .copied()
+            .unwrap_or(0);
+        let mut blocked = std::collections::BTreeSet::new();
+        // Examine each occupied place once. Keep a producer's later reports behind
+        // its first unfinished one, but take ready reports from other producers.
+        for _ in 0..self.pending_reports.len() {
+            let next = self.pending_reports.pop().expect("occupied report place");
+            let lane = next.report_lane(outputs);
+            if blocked.contains(&lane) || next.report_ready_at()? > time {
+                blocked.insert(lane);
+                assert!(self.pending_reports.push(next).is_ok());
+            } else {
+                reports.push(next);
             }
-            reports.extend(self.pending_reports.pop_front());
         }
-        if !reports.is_empty() {
-            taken.push((REPORTS, reports));
-        }
+        taken.retain(|(queue, _)| *queue != REPORTS);
+        taken.push((REPORTS, reports));
+        // The order in which the queues are listed has no effect.
         taken.sort_by_key(|(queue, _)| place(*queue));
         // What an adapter told with an entry goes to the records of that entry.
         let mut told = BTreeMap::new();
@@ -1679,28 +1778,12 @@ impl Machine {
                 }
             }
         }
-        let sum = |pick: &dyn Fn(u32) -> bool| -> usize {
-            taken
-                .iter()
-                .filter(|(queue, _)| pick(*queue))
-                .flat_map(|(_, entries)| entries.iter().map(entry_places))
-                .sum()
-        };
-        if sum(&commands) > MOST_COMMANDS
-            || sum(&|q| q == BEATS) > MOST_BEATS
-            || sum(&|q| q == READINGS) > MOST_READINGS
-            || sum(&|q| q == PROGRAMS) > MOST_SWAPS
-        {
-            return Err("INPUT: the entries are more than one wake takes (K4)".into());
-        }
         self.n += 1;
         (self.checked, self.swaps) = (0, 0);
         self.log.clear();
         self.trace.clear();
         self.reports.clear();
         let wake = time.clamp(0, MOST);
-        // The order in which the queues are listed has no effect.
-        taken.sort_by_key(|(queue, _)| place(*queue));
         // The refusal queue has 256 places for each wake: a packet that an adapter refused
         // after that is dropped and only counted (K4; round 4, B06).
         let mut packets: Vec<(i128, usize, usize)> = Vec::new();
@@ -1739,9 +1822,26 @@ impl Machine {
                 };
                 let (t1, written, output_times) =
                     told.get(&(listed, i)).copied().unwrap_or_default();
-                // The arrival: not less than the arrival before it in its queue, in each wake.
-                let floor = self.floor.entry(queue).or_insert(stamp);
-                *floor = (*floor).max(stamp);
+                // Extended silence can cover a later press and prove its end. Run that
+                // evidence at its observation time, keeping the original event stamp.
+                let mut turn = stamp;
+                if queue == REPORTS
+                    && let Entry::Item { port, value, .. } = &entry
+                    && port == "output"
+                    && let Some((eligible, through)) = silence_evidence(value)
+                    && stamp < eligible
+                    && eligible <= through
+                {
+                    turn = through;
+                }
+                // An arrival cannot pass an earlier entry in its queue.
+                let lane = if queue == REPORTS {
+                    entry.report_lane(outputs)
+                } else {
+                    None
+                };
+                let floor = self.floor.entry((queue, lane)).or_insert(turn);
+                *floor = (*floor).max(turn);
                 let from = From {
                     queue,
                     serial: *serial,

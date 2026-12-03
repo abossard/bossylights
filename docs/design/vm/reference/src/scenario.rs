@@ -139,9 +139,9 @@ fn tag_of(e: &Sexp) -> Res<Option<(i128, i128)>> {
 }
 
 /// An item of an output: `(attached stamp output stay run)`, `(removed stamp output)`,
-/// `(silent stamp output run)`, `(outcome stamp output run number frame t4 accepted w)`, or
+/// `(silent stamp output run [eligible through])`, `(outcome stamp output run number frame t4 accepted w)`, or
 /// the same with `dropped`, `failed` or `nobody-listens` and no `w`.
-fn output(entry: &Sexp, parts: &[Sexp]) -> Res<Value> {
+fn output(entry: &Sexp, stamp: i128, parts: &[Sexp]) -> Res<Value> {
     let number = |e: &Sexp| int(e).map(Value::Int);
     let rec = |parts: Vec<(&str, Value)>| {
         Value::Rec(parts.into_iter().map(|(n, v)| (n.to_string(), v)).collect())
@@ -158,10 +158,22 @@ fn output(entry: &Sexp, parts: &[Sexp]) -> Res<Value> {
                 ("run", number(run)?),
             ]),
         ),
-        ("silent", [o, run], _) => tag(
-            head,
-            rec(vec![("output", number(o)?), ("run", number(run)?)]),
-        ),
+        ("silent", [o, run, evidence @ ..], _) => {
+            let (eligible, through) = match evidence {
+                [] => (stamp, stamp),
+                [eligible, through] => (int(eligible)?, int(through)?),
+                _ => return Err(format!("{entry} is not an item of an output")),
+            };
+            tag(
+                head,
+                rec(vec![
+                    ("output", number(o)?),
+                    ("run", number(run)?),
+                    ("eligible", Value::Int(eligible)),
+                    ("through", Value::Int(through)),
+                ]),
+            )
+        }
         ("removed", [o], _) => tag(head, number(o)?),
         ("outcome", [o, run, n, frame, t4, rest @ ..], _) => {
             let result = match (rest, &words[5..]) {
@@ -190,10 +202,11 @@ fn output_item(entry: &Sexp) -> Res<Entry> {
     let (_, [stamp, rest @ ..]) = entry.form()? else {
         return Err(format!("{entry} is not an item of an output"));
     };
+    let stamp = int(stamp)?;
     Ok(Entry::Item {
-        stamp: int(stamp)?,
+        stamp,
         port: "output".into(),
-        value: output(entry, rest)?,
+        value: output(entry, stamp, rest)?,
         owes: None,
     })
 }

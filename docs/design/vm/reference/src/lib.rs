@@ -5,6 +5,7 @@
 pub mod kernel;
 pub mod machine;
 pub mod mix;
+pub mod output_reports;
 pub mod program;
 pub mod scenario;
 pub mod sexp;

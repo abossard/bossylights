@@ -41,7 +41,7 @@
 (type native (variant (accepted time) (dropped) (failed) (nobody-listens) (not-called)))
 (type report (rec (output (int 0 output-last)) (run run) (number nth) (frame time) (t4 time)
                   (result native) (offered (arr plays bool))))
-(type silence (rec (output (int 0 output-last)) (run run)))
+(type silence (rec (output (int 0 output-last)) (run run) (eligible time) (through time)))
 (type out-event (variant
   (attached (rec (output (int 0 output-last)) (stay time) (run run)))
   (removed (int 0 output-last))
@@ -75,10 +75,16 @@
     (none u d)
     (owed u (with d obs (put (get d obs) o (tag ob none))))
     (carried t (if also-carried (with d obs (put (get d obs) o (tag ob none))) d))))
-; `pressed` is the event boundary. `from` still excludes every earlier frame.
+; The interval can cover a later press while keeping its original event stamp.
 (fn silence-applies ((d duty) (a attached) (x silence) (stamp time)) bool
-  (and (<= (get d pressed) stamp)
-       (match (at a (get x output)) (none u false) (some l (= (get l run) (get x run))))))
+  (and (and (<= stamp (get x eligible)) (<= (get x eligible) (get x through)))
+       (and (<= (get d pressed) (get x eligible))
+            (match (at a (get x output)) (none u false) (some l (= (get l run) (get x run)))))))
+; A later tap has its own eleven periods. For extended evidence, through minus eligible
+; is the threshold. The first observation still decides for a tap that already existed.
+(fn silence-at ((d duty) (x silence) (stamp time)) time
+  (if (<= (get d pressed) stamp) stamp
+    (min (get x through) (+ (get d pressed) (max 0 (- (get x through) (get x eligible)))))))
 (fn duty-event ((d duty) (a attached) (e out-event) (stamp time)) duty
   (match e
     (attached x (call excuse d (get x output) true))   ; the output has another device now
@@ -155,7 +161,8 @@
   (match e
     (attached x (if (call ob-open (at (get d obs) (get x output)) stamp) 1 0))
     (removed o (if (call ob-open (at (get d obs) o) stamp) 1 0))
-    (silent x (if (and (call silence-applies d a x stamp) (call ob-open (at (get d obs) (get x output)) stamp)) 1 0))
+    (silent x (if (and (call silence-applies d a x stamp)
+                       (call ob-open (at (get d obs) (get x output)) (call silence-at d x stamp))) 1 0))
     (outcome x
       (if (call current a x)
         (match (at (get d obs) (get x output))
@@ -451,7 +458,9 @@
     (match (at (get (get p duty) obs) (call event-output e))
       (none u false) (carried t false)
       (owed u (match e
-        (attached x (< end stamp)) (removed o (< end stamp)) (silent x (and (call silence-applies (get p duty) a x stamp) (< end stamp)))
+        (attached x (< end stamp)) (removed o (< end stamp))
+        (silent x (and (call silence-applies (get p duty) a x stamp)
+                       (< end (call silence-at (get p duty) x stamp))))
         (outcome x (and (call current a x)
           (match (get x result)
             (not-called u false)
