@@ -242,6 +242,11 @@ async fn walk(case: Beside) {
                 &json!({"Send": {"command": route(2, next_2, "60")}}),
             )
             .await;
+            // the press behind it is on the wire: the server has read the route of B,
+            // so B gets a reply before its connection closes
+            common::send(&mut b, &json!({"Send": {"command": press(93)}})).await;
+            wakes.run();
+            until(&old_2, 93);
             assert_eq!(stop(&mut performer).await, "Stopping");
             hook.release.send(()).unwrap();
             assert_eq!(common::answer(&mut a).await, "Stopping", "{case:?}");
