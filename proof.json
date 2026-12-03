@@ -1,8 +1,8 @@
 {
   "of": "`main`",
-  "sha": "0bf2a9c7b418efaded66850df88672db2e304734",
+  "sha": "ebf0d6b9871a4c658f19e56836fca01d49d89d18",
   "result": "success",
-  "url": "https://github.com/abossard/bossylights/actions/runs/47048470788",
+  "url": "https://github.com/abossard/bossylights/actions/runs/47058534999",
   "plants": {
     "sha": "0bf2a9c7b418efaded66850df88672db2e304734",
     "url": "https://github.com/abossard/bossylights/actions/runs/47048669909"
@@ -28,13 +28,14 @@
         "app": []
       },
       "pictures": [
-        "live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-2.png",
         "live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-1.png",
+        "live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-2.png",
         "live-press-a-refused-press-1ab1b--next-flash-s-Started-reply/test-finished-1.png"
       ],
       "evidence": [],
       "catalog": 3,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "r-visible",
@@ -64,7 +65,8 @@
       ],
       "evidence": [],
       "catalog": 39,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "r-layers",
@@ -82,7 +84,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "r-words",
@@ -100,7 +103,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 1,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "r-nomemory",
@@ -118,7 +122,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 4,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "r-rt",
@@ -136,7 +141,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "r-headless",
@@ -158,7 +164,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "r-tests",
@@ -176,7 +183,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "r-license",
@@ -194,7 +202,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "r-crossplat",
@@ -212,7 +221,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "r-ci",
@@ -230,7 +240,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "r-laser-safe",
@@ -248,7 +259,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "r-outlive",
@@ -272,12 +284,13 @@
         "app": []
       },
       "pictures": [
-        "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-66dbf50041bed3d57992a7491afa9bb9d2357e01.png",
-        "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-07e3afab63dda2d4a1cb5ade2afacbc62832bd70.png"
+        "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-5b6165cf2a3e518707f92e9393d7c55e0db5432b.png",
+        "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-f1ecd98e7f23ad1df74b4687a3a6b1439c890ecc.png"
       ],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "r-offline",
@@ -304,7 +317,8 @@
       ],
       "evidence": [],
       "catalog": 4,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "r-catalog",
@@ -322,7 +336,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 23,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "r-why",
@@ -346,7 +361,8 @@
       ],
       "evidence": [],
       "catalog": 85,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "r-access",
@@ -364,7 +380,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 38,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "r-steady",
@@ -382,7 +399,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 39,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-engine",
@@ -408,7 +426,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-project",
@@ -436,12 +455,13 @@
       "pictures": [
         "shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-1.png",
         "shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-2.png",
-        "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-1845862353c86bfab373df31893fa1e8c991136b.png",
-        "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-f37ce3344f9c642427472cc5fe18cdb708215a1f.png"
+        "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-1ad831e668c03be5b660623384c31e009eb1e65d.png",
+        "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-9e5dda3ee0fd5c6b8dbac3d887a4ed4f6d1ebbf7.png"
       ],
       "evidence": [],
       "catalog": 2,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-undo",
@@ -459,7 +479,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 5,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-qxw",
@@ -477,7 +498,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-shell",
@@ -510,16 +532,17 @@
         ]
       },
       "pictures": [
-        "shell/shell-the-window-shows-the-engine-on-the-test-port/attachments/screenshot-c9bb2c891927f47a9f83d1fb99bad189882ab4b7.png",
-        "shell/shell-a-second-shell-for-t-2e020-no-window-and-stops-nothing/attachments/screenshot-4080a011d01ff0422418afde0e61807b36bfb780.png",
-        "shell/shell-another-engine-versi-51056-ngine-once-the-port-is-free/attachments/screenshot-62009c8f9e555be450d541d44e50ca64022245c9.png",
-        "shell/shell-something-that-is-no-837ce-ngine-once-the-port-is-free/attachments/screenshot-5b54bf0a802dfa82e59a1aa4ae0b5910667f44b4.png",
-        "shell/shell-an-engine-of-its-own-f2321--say-the-window-talks-to-it/attachments/screenshot-adc992734fcc7e35c3fba841961760b8f7dcdb01.png",
-        "shell/shell-a-window-a-person-starts-visible-focus-true/attachments/screenshot-a612ed417b5302e71440d34bbb08df8bdf8373c3.png"
+        "shell/shell-the-window-shows-the-engine-on-the-test-port/attachments/screenshot-2a4f655ad874b8ca6d47cc47e4df75dcbc27f59b.png",
+        "shell/shell-a-second-shell-for-t-2e020-no-window-and-stops-nothing/attachments/screenshot-56af622855094a91dd55b157f3d2e62576ed374a.png",
+        "shell/shell-another-engine-versi-51056-ngine-once-the-port-is-free/attachments/screenshot-c3b0321ef423cd03638f27650879e1656e0b9575.png",
+        "shell/shell-something-that-is-no-837ce-ngine-once-the-port-is-free/attachments/screenshot-d4bed76f4e1c9d20ff44b14e80c021cc12e6270c.png",
+        "shell/shell-an-engine-of-its-own-f2321--say-the-window-talks-to-it/attachments/screenshot-722bc7430fa1c653611cbc675b95af613516c33e.png",
+        "shell/shell-a-window-a-person-starts-visible-focus-true/attachments/screenshot-1c1a27720091bc7703faec356efb2a5115bc00ac.png"
       ],
       "evidence": [],
       "catalog": 8,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-fixlib",
@@ -547,7 +570,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-patch",
@@ -572,7 +596,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 11,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-autopatch",
@@ -590,7 +615,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-groups",
@@ -608,7 +634,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-remap",
@@ -626,7 +653,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-fixeditor",
@@ -644,7 +672,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-rdm",
@@ -662,7 +691,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-usbdmx",
@@ -725,7 +755,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-artnet",
@@ -743,7 +774,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-ddp",
@@ -776,7 +808,8 @@
       ],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-health",
@@ -833,7 +866,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 1,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-reroute",
@@ -886,7 +920,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-programmer",
@@ -908,7 +943,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-palettes",
@@ -930,7 +966,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-looks",
@@ -954,7 +991,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 1,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-fx",
@@ -982,7 +1020,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-matrix",
@@ -1000,7 +1039,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-huematrix",
@@ -1018,7 +1058,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-genlooks",
@@ -1036,7 +1077,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-tracking",
@@ -1054,7 +1096,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-tempo",
@@ -1072,7 +1115,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 4,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-chaser",
@@ -1094,7 +1138,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 3,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-cuelist",
@@ -1112,7 +1157,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-collection",
@@ -1130,7 +1176,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-playbacks",
@@ -1158,7 +1205,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 1,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-quantize",
@@ -1176,7 +1224,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-speed",
@@ -1194,7 +1243,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 1,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-vc",
@@ -1212,7 +1262,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-vc-widgets",
@@ -1230,7 +1281,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 10,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-vc-edit",
@@ -1248,7 +1300,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-autosurface",
@@ -1266,7 +1319,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-kiosk",
@@ -1284,7 +1338,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-flow",
@@ -1302,7 +1357,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-midi",
@@ -1320,7 +1376,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 16,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-feedback",
@@ -1338,7 +1395,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-ctrl-pages",
@@ -1356,7 +1414,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-profiles",
@@ -1374,7 +1433,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-osc",
@@ -1392,7 +1452,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 2,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-web",
@@ -1410,7 +1471,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-hid",
@@ -1428,7 +1490,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 1,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-audioin",
@@ -1446,7 +1509,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-analysis",
@@ -1464,7 +1528,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-vdj",
@@ -1482,7 +1547,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 5,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-timeline",
@@ -1500,7 +1566,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 4,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-record",
@@ -1518,7 +1585,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 14,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-timecode",
@@ -1536,7 +1604,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-songdir",
@@ -1554,7 +1623,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 1,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-djset",
@@ -1572,7 +1642,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-djperform",
@@ -1590,7 +1661,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-autopilot",
@@ -1608,7 +1680,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-neverdark",
@@ -1626,7 +1699,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-link",
@@ -1644,7 +1718,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-av",
@@ -1662,7 +1737,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-2d",
@@ -1680,7 +1756,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-blind",
@@ -1698,7 +1775,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-monitor",
@@ -1716,7 +1794,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 2,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-trace",
@@ -1740,7 +1819,8 @@
         "evidence/e2e-trace.spec.ts-the-trace-writes-a-pad-press-blackout-and-an-output-that-goes-away-in-this-order.txt"
       ],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-3d",
@@ -1758,7 +1838,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-demo",
@@ -1776,7 +1857,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-golive",
@@ -1794,7 +1876,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 9,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-panic",
@@ -1835,13 +1918,14 @@
         "live-press-one-Enter-press-ab460-cused-Blackout-exactly-once/test-finished-1.png",
         "live-press-Blackout-releas-0d4aa-hen-the-window-reports-blur/test-finished-1.png",
         "live-press-Blackout-releas-a39b7-n-the-window-reports-hidden/test-finished-1.png",
-        "live-press-Space-the-point-67504-ark-until-their-own-release/test-finished-1.png",
         "live-press-Space-the-point-67504-ark-until-their-own-release/test-finished-2.png",
+        "live-press-Space-the-point-67504-ark-until-their-own-release/test-finished-1.png",
         "press-a-cancelled-touch-on-d794b-is-no-press-nothing-latches/test-finished-1.png"
       ],
       "evidence": [],
       "catalog": 4,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "t-laser-id",
@@ -1859,7 +1943,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-laser-dmx",
@@ -1877,7 +1962,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-laser-dac",
@@ -1895,7 +1981,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-laser-gen",
@@ -1913,7 +2000,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-mcp",
@@ -1931,7 +2019,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-cli",
@@ -1949,7 +2038,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     },
     {
       "id": "f-script",
@@ -1967,7 +2057,8 @@
       "pictures": [],
       "evidence": [],
       "catalog": 0,
-      "light": "never"
+      "light": "never",
+      "tried": null
     }
   ],
   "rules": [
@@ -2089,12 +2180,20 @@
       "checks": [],
       "seenRed": "",
       "open": "all of it"
+    },
+    {
+      "rule": "`proof/tried.json` holds the owner's own words only: an entry comes from a `verified_human` answer, by `npm run tried`, alone in its pull request.",
+      "checks": [
+        "scripts/check-tried.mjs"
+      ],
+      "seenRed": "a commit that changes `proof/tried.json` and one more file; an entry of a row that the list does not hold",
+      "open": "that the words are the owner's: each agent uses the owner's GitHub account. That the commit of the entry is the one that the owner ran"
     }
   ],
   "pictures": {
     "of": "`main`",
-    "sha": "0bf2a9c7b418efaded66850df88672db2e304734",
-    "url": "https://github.com/abossard/bossylights/actions/runs/47048470788",
+    "sha": "ebf0d6b9871a4c658f19e56836fca01d49d89d18",
+    "url": "https://github.com/abossard/bossylights/actions/runs/47058534999",
     "artifact": "proof-screenshots",
     "tests": [
       {
@@ -2142,8 +2241,8 @@
         "name": "Space, the pointer and another desk each keep Blackout dark until their own release",
         "status": "passed",
         "pictures": [
-          "live-press-Space-the-point-67504-ark-until-their-own-release/test-finished-1.png",
-          "live-press-Space-the-point-67504-ark-until-their-own-release/test-finished-2.png"
+          "live-press-Space-the-point-67504-ark-until-their-own-release/test-finished-2.png",
+          "live-press-Space-the-point-67504-ark-until-their-own-release/test-finished-1.png"
         ],
         "evidence": [],
         "why": ""
@@ -2153,8 +2252,8 @@
         "name": "a saved pad follows the engine through held Enter, cancelled flashes and reconnect",
         "status": "passed",
         "pictures": [
-          "live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-2.png",
-          "live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-1.png"
+          "live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-1.png",
+          "live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-2.png"
         ],
         "evidence": [],
         "why": ""
@@ -2285,8 +2384,8 @@
         "name": "kill the shell: the engine keeps sending, a new shell adopts it and the frame count goes on",
         "status": "passed",
         "pictures": [
-          "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-66dbf50041bed3d57992a7491afa9bb9d2357e01.png",
-          "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-07e3afab63dda2d4a1cb5ade2afacbc62832bd70.png"
+          "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-5b6165cf2a3e518707f92e9393d7c55e0db5432b.png",
+          "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-f1ecd98e7f23ad1df74b4687a3a6b1439c890ecc.png"
         ],
         "evidence": [],
         "why": ""
@@ -2296,8 +2395,8 @@
         "name": "the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show",
         "status": "passed",
         "pictures": [
-          "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-1845862353c86bfab373df31893fa1e8c991136b.png",
-          "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-f37ce3344f9c642427472cc5fe18cdb708215a1f.png"
+          "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-1ad831e668c03be5b660623384c31e009eb1e65d.png",
+          "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-9e5dda3ee0fd5c6b8dbac3d887a4ed4f6d1ebbf7.png"
         ],
         "evidence": [],
         "why": ""
@@ -2323,7 +2422,7 @@
         "name": "the window shows the engine on the test port",
         "status": "passed",
         "pictures": [
-          "shell/shell-the-window-shows-the-engine-on-the-test-port/attachments/screenshot-c9bb2c891927f47a9f83d1fb99bad189882ab4b7.png"
+          "shell/shell-the-window-shows-the-engine-on-the-test-port/attachments/screenshot-2a4f655ad874b8ca6d47cc47e4df75dcbc27f59b.png"
         ],
         "evidence": [],
         "why": ""
@@ -2333,7 +2432,7 @@
         "name": "a second shell for the same engine opens no window and stops nothing",
         "status": "passed",
         "pictures": [
-          "shell/shell-a-second-shell-for-t-2e020-no-window-and-stops-nothing/attachments/screenshot-4080a011d01ff0422418afde0e61807b36bfb780.png"
+          "shell/shell-a-second-shell-for-t-2e020-no-window-and-stops-nothing/attachments/screenshot-56af622855094a91dd55b157f3d2e62576ed374a.png"
         ],
         "evidence": [],
         "why": ""
@@ -2343,7 +2442,7 @@
         "name": "another engine version on the port: the shell says so and starts its engine once the port is free",
         "status": "passed",
         "pictures": [
-          "shell/shell-another-engine-versi-51056-ngine-once-the-port-is-free/attachments/screenshot-62009c8f9e555be450d541d44e50ca64022245c9.png"
+          "shell/shell-another-engine-versi-51056-ngine-once-the-port-is-free/attachments/screenshot-c3b0321ef423cd03638f27650879e1656e0b9575.png"
         ],
         "evidence": [],
         "why": ""
@@ -2353,7 +2452,7 @@
         "name": "something that is not Bossylights on the port: the shell says so and starts its engine once the port is free",
         "status": "passed",
         "pictures": [
-          "shell/shell-something-that-is-no-837ce-ngine-once-the-port-is-free/attachments/screenshot-5b54bf0a802dfa82e59a1aa4ae0b5910667f44b4.png"
+          "shell/shell-something-that-is-no-837ce-ngine-once-the-port-is-free/attachments/screenshot-d4bed76f4e1c9d20ff44b14e80c021cc12e6270c.png"
         ],
         "evidence": [],
         "why": ""
@@ -2363,7 +2462,7 @@
         "name": "an engine of its own that ends at start: the shell does not say the window talks to it",
         "status": "passed",
         "pictures": [
-          "shell/shell-an-engine-of-its-own-f2321--say-the-window-talks-to-it/attachments/screenshot-adc992734fcc7e35c3fba841961760b8f7dcdb01.png"
+          "shell/shell-an-engine-of-its-own-f2321--say-the-window-talks-to-it/attachments/screenshot-722bc7430fa1c653611cbc675b95af613516c33e.png"
         ],
         "evidence": [],
         "why": ""
@@ -2381,7 +2480,7 @@
         "name": "a window a person starts: visible, focus true",
         "status": "passed",
         "pictures": [
-          "shell/shell-a-window-a-person-starts-visible-focus-true/attachments/screenshot-a612ed417b5302e71440d34bbb08df8bdf8373c3.png"
+          "shell/shell-a-window-a-person-starts-visible-focus-true/attachments/screenshot-1c1a27720091bc7703faec356efb2a5115bc00ac.png"
         ],
         "evidence": [],
         "why": ""
