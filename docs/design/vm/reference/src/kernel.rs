@@ -34,6 +34,7 @@ pub fn unit() -> Type {
 /// (block, cell) -> its type or its value.
 pub type Cells<T> = BTreeMap<(String, String), T>;
 
+#[derive(Clone)]
 pub struct Function {
     pub params: Vec<(String, Type)>,
     pub result: Type,
@@ -41,7 +42,7 @@ pub struct Function {
     pub bound: u128,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Defs {
     pub consts: BTreeMap<String, i128>,
     pub types: BTreeMap<String, Type>,
@@ -70,7 +71,7 @@ pub struct Env {
 }
 
 fn fit<T>(value: Option<T>) -> Res<T> {
-    value.ok_or_else(|| "a range does not fit 128 bits".to_string())
+    value.ok_or_else(|| "a range or a bound does not fit 128 bits".to_string())
 }
 
 fn floor_div(a: i128, b: i128) -> Option<i128> {
@@ -177,7 +178,7 @@ pub fn number(d: &Defs, e: &Sexp) -> Res<i128> {
 fn count_of(d: &Defs, e: &Sexp) -> Res<usize> {
     let n = number(d, e)?;
     if n < 1 || n > u32::MAX as i128 {
-        return Err(format!("a size must be 1 or more, found {n}"));
+        return Err(format!("a size must be 1 to 4294967295, found {n}"));
     }
     Ok(n as usize)
 }
@@ -253,7 +254,7 @@ fn field<'t>(fields: &'t [(String, Type)], name: &str, of: &Sexp) -> Res<&'t Typ
         .ok_or_else(|| format!("{of} has no {name}"))
 }
 
-fn add(parts: &[u128]) -> Res<u128> {
+pub fn add(parts: &[u128]) -> Res<u128> {
     let mut sum = 0u128;
     for part in parts {
         sum = fit(sum.checked_add(*part))?;
@@ -543,7 +544,7 @@ pub fn check(d: &Defs, s: &mut Scope, e: &Sexp) -> Res<(Type, u128)> {
             };
             let t = cells
                 .and_then(|c| c.get(&key))
-                .ok_or_else(|| format!("there is no cell {e}"))?;
+                .ok_or_else(|| format!("there is no cell {e} that this text can read"))?;
             Ok((t.clone(), 1))
         }
         _ => Err(format!("{e} is not an expression")),
@@ -624,9 +625,14 @@ pub fn eval(d: &Defs, env: &mut Env, e: &Sexp) -> Res<Value> {
                 "max" => Some(x.max(y)),
                 _ if y == 0 => return Err("division by 0".into()),
                 "div" => floor_div(x, y),
-                _ => floor_div(x, y)
-                    .and_then(|q| q.checked_mul(y))
-                    .and_then(|p| x.checked_sub(p)),
+                // The floor remainder with no product: the remainder of Rust has the sign
+                // of `x`, and the sum of a remainder and a divisor of two signs fits.
+                _ if y == -1 => Some(0),
+                _ => Some(if x % y != 0 && ((x % y < 0) != (y < 0)) {
+                    x % y + y
+                } else {
+                    x % y
+                }),
             };
             out.map(Value::Int).ok_or_else(|| "overflow".into())
         }

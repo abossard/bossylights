@@ -1,6 +1,6 @@
 # The semantics of the engine core (#519, Phase 1)
 
-Status: Phase 1, part 1 of 2, before its first breaker round. This part gives the language, the machine and the swap. Part 2 gives the engine of today as a program: the Clock, the plays with `Lingering` (K7), the curves, and each row of `who-wins.md`. The list is at the end.
+Status: Phase 1, part 1 of 2, after breaker round 1 ([rounds/phase-1-round-1.md](rounds/phase-1-round-1.md): 34 breaks, 32 corrected here, 2 are part 2). This part gives the language, the machine and the swap. Part 2 gives the engine of today as a program: the Clock, the plays with `Lingering` (K7), the curves, and each row of `who-wins.md`. The list is at the end.
 
 The executable form of this page is [reference/](reference/). Each block below that starts with `scenario` is run from this page by `reference/tests/page.rs`. To run them, or a scenario of your own:
 
@@ -10,10 +10,10 @@ The executable form of this page is [reference/](reference/). Each block below t
 
 ```mermaid
 flowchart LR
-  IN["Items of wake N<br/>commands, beats,<br/>bundles, swaps"] --> ORD["Order<br/>by effective time,<br/>queue, place"]
+  IN["Entries of wake N<br/>commands, beats,<br/>bundles, swaps"] --> ORD["Order<br/>by effective time,<br/>queue, place"]
   ORD --> INST["One instant for each item<br/>each block, in the written order"]
   ST[("Cells<br/>the state,<br/>fixed shape")] <--> INST
-  INST --> FR["Frame instant<br/>then the result:<br/>a pure expression"]
+  ST -- "a copy" --> FR["Frame instant<br/>on the copy, then the result:<br/>a pure expression"]
   FR --> MIX["The one Mixer<br/>who-wins.md"]
   MIX --> OUT(["Frame N<br/>1 byte for each channel"])
 ```
@@ -31,13 +31,13 @@ Each one is a target for the breakers. Sources: [sources.md](sources.md), "Earli
 
 | # | Decision | Why | Source |
 |---|---|---|---|
-| D1 | Synchronous dataflow in its scheduled form. An instant runs each block once, in the order of the program text. A block reads the cells of a block before it as they are in this instant, and the cells of a block after it as they were at the end of the instant before | that second read is the delay of Lustre (`pre`). So a loop without a delay cannot be written, and no check for it is needed. Memory and time have a bound by construction | Halbwachs and others 1991; Benveniste and others 2003: "block diagrams contain no zero-delay loops" |
+| D1 | Synchronous dataflow in its scheduled form. An instant runs each block once, in the order of the program text. A block reads the shared cells of a block before it as they are in this instant, and the shared cells of a block after it as they were at the end of the instant before | that second read is the delay of Lustre (`pre`). So a loop without a delay cannot be written, and no check for it is needed. Memory and time have a bound by construction | Halbwachs and others 1991; Benveniste and others 2003: "block diagrams contain no zero-delay loops" |
 | D2 | A block is a definition in the kernel, not native code. The engine may run a native form of a block when differential tests show equal results (Phase 3) | the cost bound of K2 comes from the text. A new effect is data, loaded live | Wilhelm and others 2008; the eBPF verifier |
 | D3 | One kind of number: the integer with a range in its type. Each range fits a signed integer of 128 bits | the check refuses each overflow, each division by 0 and each index outside an array. Floats cannot give equal bytes on two machines. Each number of the engine of today is an integer with a written rounding (`engine-core/src/evaluate.rs:160-480`) | |
-| D4 | The logical instant is one item, not one wake. A wake is a list of instants and then one frame instant | a wake of the engine of today applies each command after the clock settles to its time (`engine/src/tick.rs:403-494`) | |
-| D5 | The Mixer is a part of the machine. The result of a program is what the Mixer reads: offers, raw holds and levels. No expression makes a frame byte | `AGENTS.md`: who wins "is decided only in the Mixer table" | `docs/design/who-wins.md` |
-| D6 | The state is in cells. Only the block that owns a cell sets it. A function reads no cell | a swap needs the identity and the type of each part of the state (K5) | |
-| D7 | A swap is an item in the order of the wake. It has a map with one entry for each cell of the new program: `keep`, `start` or `convert`. A swap instant runs no block | K5 and its laws | Erlang `code_change`; scsynth node replace |
+| D4 | The logical instant is one item, not one wake. A wake is a list of instants and then one frame instant. The frame instant runs on a copy of the cells: a frame changes no state | a wake of the engine of today applies each command after the clock settles to its time (`engine/src/tick.rs:403-494`). `theory.md:69`: "A frame is computed for a moment in time, so nothing in it knows a rate" | |
+| D5 | The Mixer is a part of the machine. The result of a program is what the Mixer reads: offers, raw holds, Master, Blackout and Identify. No expression makes a frame byte | `AGENTS.md`: who wins "is decided only in the Mixer table" | `docs/design/who-wins.md` |
+| D6 | The state is in cells. Only the block that owns a cell sets it. Only that block reads it, but for a cell that it marks `shared`. A function reads no cell | a swap needs the identity and the type of each part of the state (K5). `theory.md:378`: a source does not read another source | |
+| D7 | A swap is an item in the order of the wake. It has a map with one entry for each cell of the new program: `keep`, `start` or `convert`. A swap instant first takes the old program to the time of the swap, then reads its cells | K5 and its laws | Erlang `code_change`; scsynth node replace |
 | D8 | The text form is lists in parentheses: the form that is checked is the form that is written | no rule of precedence that a reader and the interpreter can read in two ways | |
 | D9 | K7 is not a rule of the machine. The machine gives the outcomes of the outputs to the program as items. The block that owns a source keeps it in `Lingering` | only that block has the values that the source must still offer. Part 2 has the state tables | `contract.md`, K7 |
 | D10 | Chance is not in the language. A hash of (seed, cell, slot) is an expression | law L1 | `docs/design/effects.md`, part 3 |
@@ -58,14 +58,14 @@ There is no other type: no function as a value, no text, no float, no pointer, n
 
 ## E. Expressions
 
-An expression has no effect. The check gives each expression a type and a **bound** with no input. The run gives it a value and a **count**. `n`, `lo` and `hi` are numbers or constants, known at load.
+An expression has no effect. The check gives each expression a type and a **bound** with no input. The run gives it a value and a **count**. `n`, `lo` and `hi` are numbers or constants, known at load. Each sum of bounds is checked: a program with a bound that does not fit 128 bits is refused.
 
 | Form | Type. Refused when | Value | Count (the parts are added) |
 |---|---|---|---|
 | a number, `true`, `false`, a name | `(int n n)`, `bool`, the type of the name | | 0 |
 | `(let x a body)` | of `body`, with `x` as `a` | | 0 |
-| `(+ a b)` `(- a b)` `(* a b)` `(min a b)` `(max a b)` `(neg a)` `(abs a)` | the exact range of the results. Refused when that range does not fit 128 bits | | 1 |
-| `(div a b)` `(mod a b)` | `div`: the least and the greatest of the four corners. `mod`: 0 to `hi(b)` − 1 for a positive `b`, `lo(b)` + 1 to 0 for a negative `b`. Refused when the range of `b` has 0 | `div` rounds toward minus infinity. `mod` is `a − b × (div a b)` | 1 |
+| `(+ a b)` `(- a b)` `(* a b)` `(min a b)` `(max a b)` `(neg a)` `(abs a)` | the range of the results when each operand takes each value of its type, one operand independent of the other. So `(- x x)` has the range of `(- x y)`: a narrower range needs `clamp`. Refused when that range does not fit 128 bits | | 1 |
+| `(div a b)` `(mod a b)` | `div`: the least and the greatest of the four corners. `mod`: 0 to `hi(b)` − 1 for a positive `b`, `lo(b)` + 1 to 0 for a negative `b`. Refused when the range of `b` has 0, or when the range of `div` does not fit 128 bits | `div` rounds toward minus infinity. `mod` is the one number of its range that has the same remainder as `a`: `a − b × (div a b)` as an exact integer. No step of either can be outside 128 bits | 1 |
 | `(clamp lo hi a)` | `(int lo hi)` | `lo` when `a` < `lo`, `hi` when `a` > `hi`, else `a` | 1 |
 | `(in x a lo hi then else)` | the join of both. `x` is `(int lo hi)` in `then` | `then` when `lo` ≤ `a` ≤ `hi`, else `else` | 1 + the branch that runs |
 | `(= a b)` `(< a b)` `(<= a b)` | `bool`. Integers only | | 1 |
@@ -77,12 +77,12 @@ An expression has no effect. The check gives each expression a type and a **boun
 | `(tag T name a)` | `T`. Refused when `a` is not within the type of the tag. `(tag T name)` has the value of `(rec)` | | 1 + the size of the value |
 | `(match v (tag x body) ...)` | the join of the bodies. Refused when a tag is missing or there twice | the body of the tag of `v`, with `x` as its value | 1 + the body that runs |
 | `(arr a b ...)` | `(arr n J)`, `J` the join of the parts | | 1 + the size of the value |
-| `(build i n body)` | `(arr n T)`. `i` is `(int 0 n-1)` | `body` for `i` = 0 to `n` − 1 | for each `i`: 1 + the size of the part + `body` |
+| `(build i n body)` | `(arr n T)`. `i` is `(int 0 n-1)`. `n` is 1 to 4,294,967,295, here and in `for` and `arr` | `body` for `i` = 0 to `n` − 1 | for each `i`: 1 + the size of the part + `body` |
 | `(at v i)` | the type of a part. Refused when the type of `i` is not within `(int 0 n-1)` | | 1 |
 | `(put v i a)` | `(arr n J)`, `J` the join of the part type and `a`. The same rule for `i` | a copy with the new part | 1 + the size of the value |
 | `(for i n (x T start) body)` | `T`. Refused when `start` or `body` is not within `T` | `x` starts as `start`. For `i` = 0 to `n` − 1, `x` becomes `body` | for each `i`: 1 + `body` |
 | `(call f a ...)` | the result type of `f`. Refused when a value is not within the type of its parameter, or when `f` is not defined before this text | the body of `f`, which sees only its parameters | 1 + the body |
-| `(cell c)` `(cell b c)` | the type of the cell. Only in a block and in the result | the cell as it is now. `(cell c)` is a cell of this block | 1 |
+| `(cell c)` `(cell b c)` | the type of the cell. Only in a block and in the result. In a block: a cell of this block, or a `shared` cell of another block | the cell as it is now. `(cell c)` is a cell of this block | 1 |
 | `(old b c)` | the type of that cell of the old program. Only in the map of a swap | | 1 |
 
 The **bound** of a form is its count with two changes: a branch counts as its most expensive arm, and a made value counts as the size of its type. The size of a value is never more than the size of its type: a variant value has the size 1 + its part. So the count is never more than the bound.
@@ -93,11 +93,20 @@ Parts run from left to right. An expression that the check accepts has a value f
 
 | Part | Written | Rule |
 |---|---|---|
-| Cell | `(cell name T start)` | `start` is an expression with no name and no cell. Refused when it is not within `T` |
-| Each | `(each statement ...)` | runs in each instant, before the statements of the port |
+| Cell | `(cell name T start)` | `start` is an expression with no name and no cell. Refused when it is not within `T`. Only this block reads it |
+| Shared cell | `(shared name T start)` | as a cell. Each other block can read it. Only this block sets it |
+| Each | `(each statement ...)` | runs in each instant, before the statements of the port. It also runs in a frame instant and before a swap |
 | On | `(on port x statement ...)` | runs in an instant of that port, with `x` as the value of the item. At most one for each port |
 
-In a block, `at` is the time of the instant and `n` is the number of the wake. Both are `(int 0 9223372036854775807)`. No other time can be read.
+A block is checked with the constants, types and functions that are written before it.
+
+A block and the result can read three times. Each is `(int 0 9223372036854775807)`, a number of nanoseconds on the one clock of the engine. No other time can be read, and no number of a wake.
+
+| Name | Is | Depends on the wake times |
+|---|---|---|
+| `sent` | the effective time of the entry (part F): when the command was sent, when the beat was heard, the time of the tag | no |
+| `at` | the time of the instant: `sent`, but not before the instant before it. Time never goes back | no |
+| `wake` | the frame time T of the wake that runs this instant | yes: which wake takes an entry is a fact of the output rates (open point O4) |
 
 | Statement | Rule | Count |
 |---|---|---|
@@ -112,76 +121,122 @@ Statements run in the written order. A read of a cell after a `set` gives the ne
 
 ## P. A program
 
-`(program name part ...)`. Each part can name only a constant, a type or a function that is written before it. So no function calls itself, and no type names itself.
+`(program name part ...)`. Each part can name only a constant, a type or a function that is written before it. So no function calls itself, and no type names itself. Two programs are one program only when their texts are equal: a name is not an identity.
 
 | Part | Written | Rule |
 |---|---|---|
 | Constant | `(const name a)` | an integer expression with no name and no cell |
 | Type | `(type name T)` | |
 | Function | `(fn name ((x T) ...) T body)` | refused when `body` is not within the result type |
-| Port | `(port name T)` | where an item can go. `frame` is a port of each program, with the type `(rec)`. Only the machine sends to it |
-| Patch | `(patch (space n) (channel at rest dark fades\|jumps latest\|highest (follows slot ...)) ... (field byte at) (field word coarse fine) ...)` | once. What the fixture files say about each channel (`who-wins.md`). `n` channels, 1 to 524,288 (1,024 universes). A field has the number of its place, from 0. Refused: a channel that is patched twice, a field with a channel that is not patched or that is in a field before it |
-| Block | `(block name part ...)` | cells first, then `each`, then the `on` parts. The statements can read each cell of the program |
-| Result | `(result a)` | last. An expression over the cells, `at` and `n`. Its type must be what the Mixer reads |
+| Port | `(port name T)` | where an item can go. No port is for the frame: no item starts a frame instant |
+| Patch | `(patch (space n) part ...)` | once, `(space n)` first. What the fixture files say (`who-wins.md`). `n` channels, 1 to 524,288 (1,024 universes) |
+| Block | `(block name part ...)` | cells first, then `each`, then the `on` parts |
+| Result | `(result a)` | last. An expression over the cells, `at`, `sent` and `wake`. Its type must be what the Mixer reads |
 
-The patch defines two types. `offer` is `(variant (gap) (word (rec (field (int 0 F-1)) (value (int 0 65535)))))` for `F` fields; with no field it has only `gap`. `raw` is `(variant (free) (held (rec (channel (int 0 n-1)) (byte (int 0 255)))))`.
+**The patch**
 
-**What the Mixer reads:** `(rec (sources (arr S source)) (raw (arr R raw)) (levels (arr 8 (int 0 255))))`, where `source` is `(variant (silent) (sounds (rec (rank (int 0 2)) (order (int 0 9223372036854775807)) (offers (arr K offer)))))`. `S`, `R` and `K` are the choice of the program. Each part can be a type within the part that is written here. Rank 0 is Autopilot, 1 is Show, 2 is Manual. Level 0 is Master, level 1 is Blackout (0 is on), levels 2 to 7 are the virtual dimmers.
+| Part | Written | Rule |
+|---|---|---|
+| Channel | `(channel at rest dark)` | the byte when nobody offers, and the byte where a modifier at 0 takes it. Refused when `at` is patched twice |
+| Control channel | `(channel n+k rest dark)`, `k` = 2 to 7 | the level of the virtual dimmer `k`. It is mixed as each channel, and it is never in a frame (`channel-model.md`, "control channels"). Not patched: the level is 255. `n` and `n` + 1 are no channels: Master and Blackout are not channels |
+| Field | `(field k byte at policy)` `(field k word coarse fine policy)` | `k` is the number of the field, written. The numbers go from 0 with no gap, each one time, in any order of the text. So the number of a field does not change when the text is put in another order. Each channel of a field must be patched |
+| Policy | `fades\|jumps latest\|highest (follows slot ...) [identify]` | of the field: a pair has one policy for both halves. `follows`: the modifier slots, 0 Master, 1 Blackout, 2 to 7 the virtual dimmers. A field of a control channel follows nothing: refused. `identify`: Identify can write this field. The fixture files give it to brightness and colour only |
+
+A channel can be in two fields. That is a shared address, which the owner allows and the desk shows as a clash (`docs/agents/owner-rules.md:20`). Part M says who wins there.
+
+The patch defines two types. `offer` is `(variant (gap) (word (rec (field (int 0 F-1)) (value (int 0 65535)))))` for `F` fields; with no field it has only `gap`. `raw` is `(variant (free) (held (rec (channel (int 0 n+7)) (byte (int 0 255)))))`.
+
+**What the Mixer reads:** `(rec (sources (arr S source)) (raw (arr R raw)) (master (int 0 255)) (blackout bool) (identify (arr I offer)))`, where `source` is `(variant (silent) (sounds (rec (rank (int 0 2)) (order (int 0 9223372036854775807)) (offers (arr K offer)))))`. `S`, `R`, `I` and `K` are the choice of the program. Each part can be a type within the part that is written here. Rank 0 is Autopilot, 1 is Show, 2 is Manual. Blackout is on or off: no other value can be written.
 
 ## M. The Mixer
 
-The Mixer is `who-wins.md`, rules 1 to 3 and "After the winner". Its executable form is `reference/src/mix.rs`: 18 rows of `who-wins.md` with bytes worked by hand (`tests/who_wins.rs`), and 0 differences against `engine_core::frame` on 20,000 generated cases (`tests/old_engine_mix.rs`). Identify is not in it yet: part 2.
+The Mixer is `who-wins.md`, rules 1 to 3 and "After the winner", and the table of `channel-model.md`, "Who wins per channel". Its executable form is `reference/src/mix.rs`: 18 rows of `who-wins.md` with bytes worked by hand (`tests/who_wins.rs`), and 0 differences against `engine_core::frame` on 20,000 generated cases (`tests/old_engine_mix.rs`).
 
-The machine makes the rules total for each result that a program can give:
+| Step | Rule | Source |
+|---|---|---|
+| 1 | Each patched channel starts at its rest | `who-wins.md`, rule 5 |
+| 2 | Each channel goes to the greatest offer among the offers for a field that has this channel. Greatest: the rank; then, for a `highest` field, the distance of the offered value from dark; then the start order; then the lower place of the source in `sources`; then the lower place of the offer in `offers`. A byte field takes the high byte of the word. A channel of a pair takes its half of the word | rules 1 to 3. "First in breaks an equal instant" |
+| 3 | A raw hold replaces its byte, also with 0, also one byte of a pair, also a control channel. Two holds of one channel: the lower place in `raw` stays | "After the winner" |
+| 4 | The level of the virtual dimmer `k` is now the byte of the control channel `n` + `k`, or 255. The level of Master is `master` | `channel-model.md` |
+| 5 | Each field moves toward dark by the product of the levels that it follows, with one rounding, half away from dark. A `jumps` field moves only when a level is 0. Fields go in the order of their numbers. A channel moves one time only: with the first field that has it | `theory.md`, idea 2 |
+| 6 | Identify: each word of `identify` is written to its field when the patch marks the field with `identify`. The lower place stays. A word for a field without the mark does nothing | `channel-model.md:154`: after Master and the virtual dimmers, before Blackout |
+| 7 | When `blackout` is true, each field that follows slot 1 goes to dark | |
+
+So the rules are total for each result that a program can give, and no rule reads the order in which the offers come: step 2 is one total order.
 
 | Case | Rule |
 |---|---|
-| Two sources offer one field with equal rank, equal distance from dark (with `highest`) and equal order | the source with the lower place in `sources` wins |
-| One source has two offers for one field | the offer with the later place in its `offers` stays |
-| Two raw holds name one channel | the hold with the later place in `raw` stays |
+| One source has two offers for one field | step 2: on a `highest` field the greater distance from dark; else the first offer stays. The engine of today does the same: an equal order does not take (`engine-core/src/mix.rs`, `wins`) |
+| A channel in two fields (a clash) | step 2 is for each channel. The channel of the clash goes to the greatest offer of both fields. Each other channel goes to its own |
 | A channel that is not patched | 0, tag rest. A raw hold can set it. It follows nothing |
 
-Frame N has one byte and one tag (rest, raw, or the place of the source) for each channel of the space.
+Frame N has one byte and one tag (rest, raw, identify, or the place of the source) for each channel of the space. A place is a whole number: it does not wrap.
 
 ## F. Wake N
 
-`wake : (machine, time T, the taken entries of each queue) -> (machine', frame N)`
+`wake : (machine, time T, the taken entries of each queue) -> (machine', frame N, reports)`
 
-The machine is: the program, the value of each cell, `now` (the time of the last instant, 0 at start), N, the store of held bundles with its number of places, one serial counter for each queue, and the counts. An entry is an item `(stamp, port, value)`, a bundle `(stamp, tag, items)` or a swap `(stamp, the swap)`. The stamp is the clock value that the adapter read before the queue (`contract.md`, N5). Each queue has a number: 0 is the beat queue, 1 is the reading queue of the Clock, 2 and up are the command queues by the number of their input. Each queue has a **place** for step 6: the command queues come first, by their number, then the beat queue, then the reading queue. So at equal times a command goes before a beat (O1: `contract.md`, N5; `tempo-feeds.md`, 5c).
+The machine is: the program, the value of each cell, `now` (the time of the last instant of an entry, 0 at start), the store of held bundles with its number of places, one serial counter for each queue, the counts, and for the program: the token of its swap and whether it made a frame.
+
+| Entry | Is | Its stamp |
+|---|---|---|
+| Item | `(stamp, port, value)` | a command: the clock value that the adapter read before the queue (`contract.md`, N5). A beat: the time at which it was heard (`tempo-feeds.md`, 5c: "beats by their heard time"); the time at which it was published is a part of its value |
+| Bundle | `(stamp, tag, items)`. The tag is a time, or "immediately" | as a command |
+| Swap | `(stamp, the swap)` | the clock value when it was published |
+
+**A packet.** An OSC bundle is one entry with its messages as items, in packet order. A bundle inside it is an entry of its own, after it in the queue, with the same stamp and its own tag (N5). A packet in which a bundle has a tag before the tag of the bundle around it is refused whole (OSC 1.0). An OSC tag is a number of units of 2⁻³² s. The adapter changes it to the least nanosecond that is not before it. So no bundle is applied before its tag (Q5).
+
+| Queue | Number | Place at equal times |
+|---|---|---|
+| The program queue: swaps only, in the order in which they were prepared (K5) | 2 | first |
+| The command queue of input `i` | 3 + `i` | then, by their number |
+| The beat queue | 0 | then |
+| The reading queue of the Clock | 1 | last |
+
+So at equal times a command goes before a beat (O1: `contract.md`, N5; `tempo-feeds.md`, 5c), and the program is the newest that was published before the cutoff (K5).
+
+One wake takes at most 256 places of commands, 8 beats, 2 readings and 2 swaps (K4; the 2 swaps are new here). A bundle takes one place for each of its items. More is not an input of a wake: the cutoff leaves it in its queue.
 
 | Step | Rule |
 |---|---|
-| 1 | N becomes N + 1 |
-| 2 | Each entry gets the next serial of its queue, in queue order |
-| 3 | A bundle with a tag time greater than T goes to the store. When the store is full, the bundle is refused whole and counted (N8) |
-| 4 | Each other entry gets an **effective time**. A bundle with a tag time: the greater of its stamp and its tag. Each other entry: its stamp. Then, in queue order, each effective time is raised to the effective time of the entry before it in its queue in this wake. So the order of a queue stays |
-| 5 | Each held bundle with a tag time of T or less leaves the store. Its effective time is its tag, and it keeps its queue and its serial |
-| 6 | All these entries are put in one order: effective time, then the place of the queue, then serial |
-| 7 | For each entry in that order: an item is one instant; a bundle is one instant for each of its items, in packet order, all at one time; a swap is part S. The time of an instant is the greater of the effective time and `now`. Then `now` is that time |
-| 8 | The frame instant: its time is the greater of T and `now`. Its port is `frame` |
-| 9 | The result is evaluated in the frame instant, after the blocks. The Mixer makes frame N from it and from the patch |
+| 1 | Each entry gets the next serial of its queue, in queue order. Its **arrival** is its stamp, but not less than the arrival of the entry before it in its queue in this wake |
+| 2 | The entries are admitted in the order: arrival, then the place of the queue, then serial. The order in which the queues are listed has no effect |
+| 2a | Refused and counted: a swap that is not in the program queue; an item or a bundle in the program queue; a bundle of more than 256 items, whole |
+| 2b | A **scheduled bundle** has a tag time after its arrival. It needs one place of the store for each item, from its arrival to its tag. When the items of the held bundles with a tag after this arrival, plus its items, are more than the places: it is refused whole and counted (N8). Else it is held, and its effective time is its tag. It raises no other entry |
+| 2c | Each other entry: its effective time is its arrival |
+| 3 | Each held bundle with a tag of T or less leaves the store. It keeps the place of its queue and its serial |
+| 4 | All these entries are put in one order: effective time, then the place of the queue, then serial |
+| 5 | For each entry in that order: `sent` is its effective time, and `at` is the greater of `sent` and `now`. An item is one instant. A bundle is one instant for each of its items, in packet order, all with the same times. A swap is part S. Then `now` is `at` |
+| 6 | The frame instant: `at` and `sent` are the greater of T and `now`. It runs on a **copy** of the cells: the `each` statements of each block, then the result. The copy is dropped. No cell changes, and `now` stays |
+| 7 | The Mixer makes frame N from the result and from the patch |
 
-**An instant** of port `p` with value `v`: for each block in the written order, its `each` statements run, then its `on p` statements. An item is **refused** and counted, and nothing runs and `now` stays, when the program has no port `p`, when `v` is not a value of the type of `p`, or when `p` is `frame`.
+**An instant** of port `p` with value `v`: for each block in the written order, its `each` statements run, then its `on p` statements. An item is **refused** and counted, and nothing runs and `now` stays, when the program has no port `p`, or when `v` is not a value of the type of `p`. A bundle is whole: when the program refuses one of its items, the bundle is refused and counted, and no item of it runs.
 
-So frame N is a function of the program, the cells after frame N−1, T, and the entries. Which outputs are due does not enter it: each output that is served in wake N gets parts of this one frame. The program gets two more kinds of item on its ports: the outcomes of the outputs with w(o), and the attached outputs with stay(o) (D9, part 2).
+So frame N is a function of the program, the cells, T, and the entries. Which outputs are due does not enter it: each output that is served in wake N gets parts of this one frame. A scheduled bundle gives the same instants when its tag is before the cutoff and when it is after it: the store is not a second rule. The program gets two more kinds of item on its ports: the outcomes of the outputs with w(o), and the attached outputs with stay(o) (D9, part 2).
+
+| Limit, stated | |
+|---|---|
+| Admission is in the order of the arrivals of one wake | an entry of a later wake with an earlier stamp is admitted later. So when the store is full, which of two bundles from two inputs is refused can depend on the cutoffs. Each refusal is counted and in the trace |
+| `wake` | see part B and open point O4 |
 
 ## S. A swap
 
-A swap is prepared off the tick, against the program that it replaces: `from`. It brings the new program and a map with exactly one entry for each cell of the new program.
+A swap is prepared off the tick, against the text of the program that it replaces: `from`. It brings the new program, a token that its sender chose, and a map with exactly one entry for each cell of the new program. A cell is **the same cell** in both programs when the name of its block and its own name are equal (K5: "the same identity").
 
-| Entry | The new cell gets | Refused at preparation when |
+| Entry | The new cell gets | Permitted when |
 |---|---|---|
-| `(block cell keep)` | the value of the cell with the same block name and cell name in `from` | `from` has no such cell, or its type is not within the new type |
-| `(block cell start)` | its start value | |
-| `(block cell (convert a))` | the value of `a`, which reads cells of `from` with `(old b c)` | `a` is not within the new type |
+| `(block cell keep)` | the value of the same cell of `from` | `from` has the same cell, and its type is within the new type |
+| `(block cell start)` | its start value | `from` does not have the same cell. So no swap sets a state of the desk again: a kept Master stays (K5) |
+| `(block cell (convert a))` | the value of `a`, which reads cells of `from` with `(old b c)`. `a` must be within the new type | `from` does not have the same cell; or it has it with a type that is not within the new type, and `a` reads `(old block cell)` of that cell. A cell that can be kept must be kept |
 
 | # | Rule at the tick |
 |---|---|
-| S1 | A swap is an entry in the order of the wake (step 6). Each instant before it runs the old program. Each instant after it runs the new one |
-| S2 | When the name of the program of the machine is not `from`, the swap is refused and counted, and nothing changes. Each prepared program has a name that no other program of the run has |
-| S3 | Each entry of the map reads the cells of the old program as they were before the swap. Then the machine has the new program and the new cells. No block runs, and `now` stays |
-| S4 | When the old program made no frame, it is counted as replaced before use (K5) |
-| S5 | The count of a swap is, for each cell, 1 + the size of the value, plus the count of each `convert`. Its bound uses the sizes of the types. Phase 2 can give `keep` a smaller count |
+| S1 | A swap is an entry of the program queue in the order of the wake (step 4). Each instant before it runs the old program. Each instant after it runs the new one |
+| S2 | The swap is refused, counted and reported, and nothing changes, when: the text of the program of the machine is not `from`; or a held bundle has an item that the new program refuses. So a bundle that was accepted stays whole |
+| S3 | Else, at the time of the swap as for each entry (step 5): the `each` statements of each block of the **old** program run. So the old state is the state at this time: a play that ended before the swap has ended. Then each entry of the map reads the cells of the old program. Then the machine has the new program and the new cells |
+| S4 | Reports, each with the token of a swap: `refused` (S2); `runs`, in the wake in which the new program makes its first frame; `replaced`, when a later swap replaces a program that made no frame (K5: replaced before use). "No use" means no frame. An instant between the two swaps runs in the middle program, and the second map reads what it did |
+| S5 | The count of a swap is 1, plus the count of the `each` statements, plus 1 + the size of each item in the store, plus, for each cell, 1 + the size of the value, plus the count of each `convert`. Its bound uses the sizes of the types and the places of the store. Phase 2 can give `keep` a smaller count |
+| S6 | A change of the patch is a swap. The number of a field is written, so a kept cell that holds a number names the same field in both texts. A swap that gives a number to another field must `convert` each cell that holds it: the check cannot see that, and it is a rule for the tool that makes the program |
 
 So frame N−1 is whole from one program, and frame N is whole from the newest program before the cutoff: the frame instant is the last instant of a wake.
 
@@ -189,41 +244,47 @@ So frame N−1 is whole from one program, and frame N is whole from the newest p
 
 | Not expressible | What stops it |
 |---|---|
-| A function that calls itself, also through another function | a part names only what is written before it |
+| A function that calls itself, also through another function | a part names only what is written before it. A block too |
 | A loop with no constant bound | `for` and `build` take a number that is known at load. There is no other loop |
 | A value of a size that is not known at load | each type has one size. No type names itself |
-| A read of a clock, a file, a device, or chance | no such form. The time is `at`, the same for each block of an instant |
+| A read of a clock, a file, a device, or chance | no such form. The times are `at`, `sent` and `wake`, the same for each block of an instant |
+| A read of the number of a wake, or of how many wakes there were | no such name. A frame instant changes no cell, so a program cannot count frames |
 | A loop in the graph without a delay | D1: the read of a later block is the value of the instant before |
 | An integer outside its range, a division by 0, an index outside an array | the type rules of part E |
 | A write to the cell of another block | `set` takes a cell of its own block |
+| A read of the state of another block that the block did not share | `(cell b c)` takes a `shared` cell. The engine program keeps the state of each source in cells that are not shared (part 2). The result reads each cell: it is not a source |
 | A frame byte that the Mixer did not make | the result has the type that the Mixer reads, and no form makes a frame |
-| A source that reads the output of the Mixer | the frame is not a value of the language. The control channels of the virtual dimmers are levels of the result |
+| A source that reads the output of the Mixer | the frame is not a value of the language |
+| A level of a virtual dimmer that the Mixer did not mix | the level is the byte of a control channel after steps 1 to 3. The result has no part for it |
+| Identify on a channel that is not brightness or colour | step 6 of part M writes only a field with the mark of the patch |
+| A Blackout that is not on or off | `blackout` is `bool` |
 | Memory that grows | the cells have fixed types. A name lives to the end of its list |
 
 ## C. The cost bound and the memory
 
 | | Rule |
 |---|---|
-| Bound of a port | the sum, over the blocks, of the bound of `each` and of the `on` part of that port. For `frame`: plus the bound of the result |
-| Bound of a wake | for each instant, the bound of its port; for each swap, its bound; plus the count of the Mixer, a formula of the offers and the channels (Phase 2) |
+| Bound of a port | 1, plus the size of the type of the port, plus the sum, over the blocks, of the bound of `each` and of the `on` part of that port. So an item with no `on` part has a bound too |
+| Bound of the frame instant | 1, plus the bound of `each` of each block, plus the bound of the result |
+| Bound of a wake | for each instant, the bound of its port; for each swap, its bound; the frame instant; plus the count of the Mixer, a formula of the offers and the channels (Phase 2) |
 | Refusal | the engine refuses a program whose bounds, at the largest wake of K4, are more than the unit budget (K2). The unit budget is a number of Phase 2 |
-| Memory | the sum of the sizes of the cell types, plus the largest depth of names. Both are known at load |
+| Memory | `cells`: the sum of the sizes of the cell types. The frame instant has a copy, so the machine keeps two times that. `work`: at most B × (1 + Z), where B is the largest bound of an instant and Z is the largest size of a value: of a cell, of a port, or B. Each form makes or reads at most one value, and a value that a form made is not larger than B. Both numbers are known at load. The runner prints them for each program, and `(memory cells work)` states them. Phase 2 gives a smaller number for `work` |
 
 ## L. The laws
 
 | # | Law | Checked by |
 |---|---|---|
 | L1 | The same inputs give the same frame | `tests/page.rs` runs each scenario twice. No form reads a clock or chance |
-| L2 | A frame does not depend on the rate of an output | (a) by part F: the due outputs are not an input. (b) an added wake with no entry changes no later frame when no later entry has a stamp before its time: **not checked yet**, part 2, with the Clock |
+| L2 | A frame does not depend on the rate of an output | (a) by part F: the due outputs are not an input. (b) an added wake with no entry changes no cell and not `now` (step 6), so each later instant and each later frame is equal: round 1, B02. (c) a scheduled bundle gives the same instants on each side of a cutoff: round 1, B11. Limits: the two rows at the end of part F. Generated wakes: **part 2**, with the Clock |
 | L3 | Each press stays for the stay time of each attached output. A release never waits | **part 2** (D9) |
-| L4 | A swap obeys K5 | scenario 5: S1, S3 |
-| L5 | A swap keeps each play, hold, Blackout, Master and the Clock | scenario 5 for `keep`. For the cells of the engine program: **part 2** |
+| L4 | A swap obeys K5 | scenario 5: S1, S3. Round 1: B03, B04, B07 |
+| L5 | A swap keeps each play, hold, Blackout, Master and the Clock | by the map rule: the same cell is kept, or converted from its own old value. Scenario 5; round 1, B05. For the cells of the engine program: **part 2** |
 | L6 | A refused swap leaves the state as it was | scenario 5: at preparation and at the tick (S2) |
-| L7 | Replaced before use: the state is the result of each map in turn, with no instant between | scenario 5: two swaps at one cutoff (S3, S4) |
+| L7 | Replaced before use: the state is the result of each map in turn, and of each instant between them in the middle program. The middle program makes no frame | scenario 5: two swaps and an item between them in one wake (S4) |
 | L8 | Two swaps in two wakes give the state of the interpreter that runs them in turn | by S1 to S3: there is no other rule. Generated swaps: **part 2** |
 | L9 | Each program ends within its cost bound | the machine of the reference stops with `LAW` when the count of an instant or of a swap is more than its bound. `tests/sound.rs` |
-| L10 | Memory after the load is constant | the machine of the reference stops with `LAW` when a cell has a value outside its type, after each instant |
-| L11 | The order of offers does not matter | part M makes the order of the Mixer total. `tests/who_wins.rs` runs each row in both orders |
+| L10 | Memory after the load is constant | the machine of the reference stops with `LAW` when a cell has a value outside its type, after each instant. Part C gives the number |
+| L11 | The order of offers does not matter | step 2 of part M is one total order. `tests/who_wins.rs` runs each row in both orders. Round 1: B24, B25 |
 
 ## Examples
 
@@ -231,7 +292,7 @@ Each expected byte and count below is worked by hand from the rules of this page
 
 ### 1. A fader and Master
 
-`(frame (channel byte who) ...)` states bytes of the last frame; `who` is `rest`, `raw` or the place of a source. `(order (time port) ...)` states the instants of the last wake.
+`(frame (channel byte who) ...)` states bytes of the last frame; `who` is `rest`, `raw`, `identify` or the place of a source. `(order (time what) ...)` states the instants of the last wake with `at`; `(sent ...)` states them with `sent`. The value of an item is written whole: a number, `true`, `false`, `(rec (name value) ...)`, `(arr value ...)`, `(tag name)` or `(tag name value)`.
 
 | Wake | Item | Byte of channel 0 | Worked |
 |---|---|---|---|
@@ -240,15 +301,15 @@ Each expected byte and count below is worked by hand from the rules of this page
 | 3 | `master` 128 | 100 | 0 + 200 × 128 / 255 = 100.39 |
 | 4 | `level` 3 | 2 | 3 × 128 / 255 = 1.506: rounded half away from dark |
 
-Counts: `(set level x)` is 1 + 1. The result has the bound 99 and the count 86. `offer` has the size 3, the source type 6, `raw` 3. The bound of `levels` is 8 × (1 + 1 + 3); its count is 5 + 7 × 4, because only `i` = 0 reads the cell. `(tag raw free)` has the bound 1 + 3 and the count 1 + 1.
+Counts. An instant of `level`: 1, plus the size 1 of the value, plus `(set level x)` with 1 + 1: 4. `offer` has the size 3, the source type 6, `raw` 3, the result type 14. The sources have the bound and the count 33. `(arr (tag raw free))` has the bound 1 + 3 + (1 + 3) = 8 and the count 1 + 1 + (1 + 1) = 4; the same for `identify`. The result has the bound 1 + 14 + 33 + 8 + 1 + 0 + 8 = 65 and the count 1 + 10 + 33 + 4 + 1 + 0 + 4 = 53. The frame instant adds 1. Memory: 2 cells; `work` is 66 × (1 + 66).
 
 ```scenario
 (program fader
   (port level (int 0 255))
   (port master (int 0 255))
   (patch (space 2)
-    (channel 0 0 0 fades latest (follows 0 1))
-    (field byte 0))
+    (channel 0 0 0)
+    (field 0 byte 0 fades latest (follows 0 1)))
   (type source (variant (silent) (sounds (rec (rank (int 0 2)) (order (int 0 9)) (offers (arr 1 offer))))))
   (block desk
     (cell level (int 0 255) 0)
@@ -259,24 +320,27 @@ Counts: `(set level x)` is 1 + 1. The result has the bound 99 and the count 86. 
     (sources (arr (tag source sounds (rec (rank 2) (order 1)
       (offers (arr (tag offer word (rec (field 0) (value (* 256 (cell desk level)))))))))))
     (raw (arr (tag raw free)))
-    (levels (build i 8 (if (= i 0) (cell desk master) 255))))))
+    (master (cell desk master))
+    (blackout false)
+    (identify (arr (tag offer gap))))))
 (start fader)
+(memory 2 4422)
 (wake 1000)
 (frame (0 0 0) (1 0 rest))
-(wake 2000 (queue 2 (item 1500 level 200)))
+(wake 2000 (queue 3 (item 1500 level 200)))
 (frame (0 200 0))
 (order (1500 level) (2000 frame))
-(bound level 2) (counted level 2)
-(bound frame 99) (counted frame 86)
-(wake 3000 (queue 2 (item 2500 master 128)))
+(bound level 4) (counted level 4)
+(bound frame 66) (counted frame 54)
+(wake 3000 (queue 3 (item 2500 master 128)))
 (frame (0 100 0))
-(wake 4000 (queue 2 (item 3500 level 3)))
+(wake 4000 (queue 3 (item 3500 level 3)))
 (frame (0 2 0))
 ```
 
 ### 2. The delay
 
-Two programs with the same two blocks in two orders. `a` adds 1 to `y` of `b`. `b` copies `x` of `a`.
+Two programs with the same two blocks in two orders. `a` adds 1 to `y` of `b`. `b` copies `x` of `a`. Both cells are `shared`.
 
 | After instant | `a` first: x, y | `b` first: x, y | Why |
 |---|---|---|---|
@@ -288,45 +352,45 @@ Two programs with the same two blocks in two orders. `a` adds 1 to `y` of `b`. `
   (port tick (rec))
   (patch (space 1))
   (type source (variant (silent) (sounds (rec (rank (int 0 2)) (order (int 0 9)) (offers (arr 1 offer))))))
-  (block a (cell x (int 0 100) 0) (on tick v (set x (clamp 0 100 (+ (cell b y) 1)))))
-  (block b (cell y (int 0 100) 0) (on tick v (set y (cell a x))))
-  (result (rec (sources (arr (tag source silent))) (raw (arr (tag raw free))) (levels (build i 8 255)))))
+  (block a (shared x (int 0 100) 0) (on tick v (set x (clamp 0 100 (+ (cell b y) 1)))))
+  (block b (shared y (int 0 100) 0) (on tick v (set y (cell a x))))
+  (result (rec (sources (arr (tag source silent))) (raw (arr (tag raw free))) (master 255) (blackout false) (identify (arr (tag offer gap))))))
 (program b-first
   (port tick (rec))
   (patch (space 1))
   (type source (variant (silent) (sounds (rec (rank (int 0 2)) (order (int 0 9)) (offers (arr 1 offer))))))
-  (block b (cell y (int 0 100) 0) (on tick v (set y (cell a x))))
-  (block a (cell x (int 0 100) 0) (on tick v (set x (clamp 0 100 (+ (cell b y) 1)))))
-  (result (rec (sources (arr (tag source silent))) (raw (arr (tag raw free))) (levels (build i 8 255)))))
+  (block b (shared y (int 0 100) 0) (on tick v (set y (cell a x))))
+  (block a (shared x (int 0 100) 0) (on tick v (set x (clamp 0 100 (+ (cell b y) 1)))))
+  (result (rec (sources (arr (tag source silent))) (raw (arr (tag raw free))) (master 255) (blackout false) (identify (arr (tag offer gap))))))
 (start a-first)
-(wake 100 (queue 2 (item 10 tick (rec))))
+(wake 100 (queue 3 (item 10 tick (rec))))
 (cell a x 1) (cell b y 1)
-(wake 200 (queue 2 (item 110 tick (rec))))
+(wake 200 (queue 3 (item 110 tick (rec))))
 (cell a x 2) (cell b y 2)
 (start b-first)
-(wake 100 (queue 2 (item 10 tick (rec))))
+(wake 100 (queue 3 (item 10 tick (rec))))
 (cell a x 1) (cell b y 0)
-(wake 200 (queue 2 (item 110 tick (rec))))
+(wake 200 (queue 3 (item 110 tick (rec))))
 (cell a x 2) (cell b y 1)
 ```
 
 ### 3. The order of a wake
 
-The store has 1 place. The cell `last` keeps the last value that a port got.
+The store has 2 places. The cell `last` keeps the last value that a port got. The cell `late` keeps `at` − `sent` of the last item of `a`. The queues are listed in another order than their places: that has no effect.
 
 | Wake, T | Entry | Effective time | Why |
 |---|---|---|---|
-| 1, 1000 | queue 2: item, stamp 600 | 600 | |
-| | queue 0: item, stamp 700 | 700 | |
-| | queue 2: bundle, stamp 650, tag 900 | 900 | the tag is not after T, so it applies now, at its tag |
-| | queue 2: item, stamp 660 | 900 | raised to the bundle before it in its queue |
-| | queue 3: item, stamp 900 | 900 | after queue 2: the queue number |
-| | queue 0: item, stamp 900 | 900 | a beat. After each command of the same time (O1) |
-| | queue 3: bundle, tag 5000 | held | |
-| | queue 3: bundle, tag 6000 | refused | the store is full |
-| 2, 5000 | queue 2: items, stamps 4000 and 5000 | 4000, 5000 | |
-| | the held bundle | 5000 | after the item of queue 2 at 5000: queue 3 |
-| 3, 5500 | queue 2: item, stamp 100 | 100, runs at 5000 | `now` is 5000 |
+| 1, 1000 | queue 3: item, stamp 600 | 600 | |
+| | queue 3: bundle of 2 items, stamp 650, tag 900 | 900 | scheduled: 2 places from 650 to 900. It leaves the store in this wake |
+| | queue 3: item, stamp 660 | 660 | a scheduled bundle raises nothing |
+| | queue 0: beat, stamp 700 | 700 | |
+| | queue 4: item, stamp 900 | 900 | after the bundle of queue 3: the queue number |
+| | queue 0: beat, stamp 900 | 900 | after each command of the same time (O1) |
+| | queue 4: bundle of 1 item, stamp 950, tag 5000 | held | 0 places are in use at 950 |
+| | queue 4: bundle of 2 items, stamp 960, tag 6000 | refused | 1 place is in use at 960, and 1 + 2 is more than 2 |
+| 2, 5000 | queue 3: items, stamps 4000 and 5000 | 4000, 5000 | |
+| | the held bundle | 5000 | after the item of queue 3 at 5000: queue 4 |
+| 3, 5500 | queue 3: item, stamp 100 | 100, runs at 5000 | `sent` is 100, `at` is 5000: `now` is 5000 |
 | | item to a port that is not there; item with the value 77 | refused | |
 
 ```scenario
@@ -335,28 +399,33 @@ The store has 1 place. The cell `last` keeps the last value that a port got.
   (port b (int 0 9))
   (patch (space 1))
   (type source (variant (silent) (sounds (rec (rank (int 0 2)) (order (int 0 9)) (offers (arr 1 offer))))))
-  (block seen (cell last (int 0 9) 0) (on a x (set last x)) (on b x (set last x)))
-  (result (rec (sources (arr (tag source silent))) (raw (arr (tag raw free))) (levels (build i 8 255)))))
-(start log 1)
+  (block seen
+    (cell last (int 0 9) 0)
+    (cell late (int 0 9223372036854775807) 0)
+    (on a x (set last x) (set late (max 0 (- at sent))))
+    (on b x (set last x)))
+  (result (rec (sources (arr (tag source silent))) (raw (arr (tag raw free))) (master 255) (blackout false) (identify (arr (tag offer gap))))))
+(start log 2)
 (wake 1000
+  (queue 4 (item 900 a 4) (bundle 950 5000 (a 5)) (bundle 960 6000 (a 6) (a 7)))
   (queue 0 (item 700 b 1) (item 900 b 6))
-  (queue 2 (item 600 a 1) (bundle 650 900 (a 2) (b 2)) (item 660 a 3))
-  (queue 3 (item 900 a 4) (bundle 950 5000 (a 5)) (bundle 960 6000 (a 6))))
-(order (600 a) (700 b) (900 a) (900 b) (900 a) (900 a) (900 b) (1000 frame))
+  (queue 3 (item 600 a 1) (bundle 650 900 (a 2) (b 2)) (item 660 a 3)))
+(order (600 a) (660 a) (700 b) (900 a) (900 b) (900 a) (900 b) (1000 frame))
 (cell seen last 6)
-(count held 1) (count refused-bundle 1)
-(wake 5000 (queue 2 (item 4000 a 7) (item 5000 a 8)))
+(count held 2) (count refused-bundle 1)
+(wake 5000 (queue 3 (item 4000 a 7) (item 5000 a 8)))
 (order (4000 a) (5000 a) (5000 a) (5000 frame))
 (cell seen last 5)
-(wake 5500 (queue 2 (item 100 a 9) (item 5200 nothing 1) (item 5300 a 77)))
+(wake 5500 (queue 3 (item 100 a 9) (item 5200 nothing 1) (item 5300 a 77)))
 (order (5000 a) (5500 frame))
-(cell seen last 9)
+(sent (100 a) (5500 frame))
+(cell seen last 9) (cell seen late 4900)
 (count refused-item 2)
 ```
 
 ### 4. Refused at load
 
-Each `refused-part` line puts its parts into the smallest program, which is accepted alone. The last line is a whole program whose result is an array of bytes. The word after `refused-part` or `refused` must be in the reason.
+Each `refused-part` line puts its parts into the smallest program, which is accepted alone. A `refused` line is a whole program. The word after `refused-part` or `refused` must be in the reason.
 
 ```scenario
 (refused-part before (fn f ((x (int 0 9))) (int 0 9) (call f x)))
@@ -368,91 +437,111 @@ Each `refused-part` line puts its parts into the smallest program, which is acce
 (refused-part fit (fn f ((x (int 0 9))) (int 0 9) (clamp 0 9 (* 170141183460469231731687303715884105727 (+ x 2)))))
 (refused-part index (fn f ((a (arr 4 bool)) (i (int 0 4))) bool (at a i)))
 (refused-part outside (block b (cell c (int 0 9) 0) (each (set c (+ (cell c) 1)))))
-(refused-part cell (block a (cell c (int 0 9) 0)) (block b (each (set c 1))))
+(refused-part cell (block a (shared c (int 0 9) 0)) (block b (each (set c 1))))
+(refused-part cell (block a (cell c (int 0 9) 0)) (block b (cell d (int 0 9) 0) (each (set d (cell a c)))))
+(refused-part before (block a (cell c (int 0 9) 0) (each (set c (call f)))) (fn f () (int 0 9) 1))
+(refused-part port (block a (cell c (int 0 9) 0) (on frame x (set c 1))))
 (refused-part each (type t (variant (x) (y))) (fn f ((v t)) (int 0 9) (match v (x u 1))))
 (refused Mixer (program bytes (patch (space 1)) (block a (cell c (int 0 255) 0)) (result (arr (cell a c)))))
+(refused gap (program p (patch (space 2) (channel 0 0 0) (channel 1 0 0) (field 1 byte 0 fades latest (follows)) (field 2 byte 1 fades latest (follows)))))
+(refused control (program p (patch (space 2) (channel 4 255 0) (field 0 byte 4 fades latest (follows 0)))))
+(refused Master (program p (patch (space 2) (channel 2 255 0))))
+(refused policy (program p (patch (space 2) (channel 0 0 0) (field 0 byte 0))))
 ```
 
 ### 5. Swaps
 
-Three programs with one block, `desk`. `v1`: the byte is `level`. `v2`: one more cell, `dim`, starts at 128 and is the Master level. `v3`: the cell is a 16-bit word, `level16`.
+Four programs with one block, `desk`. `v1`: the byte is `level`. `v2`: one more cell, `dim`, starts at 128 and is the Master level. `v3`: the cell is a 16-bit word, `level16`. `v4`: `level` goes to 100 only. Swaps go in queue 2, with a token after the stamp.
 
-| Wake | Entries | Program of the frame | State | Byte | Worked |
-|---|---|---|---|---|---|
-| 1 | `level` 200 | v1 | level 200 | 200 | |
-| 2 | swap to v2: `level` keep, `dim` start | v2 | level 200, dim 128 | 100 | 200 × 128 / 255 = 100.39 |
-| 3 | swap to v3: `level16` = 257 × level; then `level` 5 | v3 | level16 1285 | 5 | v3 runs the item: 5 × 257. The high byte of 1285 is 5 |
-| 4 | swap to v1: level = level16 div 257; swap to v2 | v2 | level 5, dim 128 | 3 | v1 made no frame: replaced before use. 5 × 128 / 255 = 2.51 |
-| 5 | a swap that was prepared against v1 | v2 | as before | 3 | refused at the tick (S2) |
+| Wake | Entries | Program of the frame | State | Byte | Reports | Worked |
+|---|---|---|---|---|---|---|
+| 1 | `level` 200 | v1 | level 200 | 200 | | |
+| 2 | swap 1 to v2: `level` keep, `dim` start | v2 | level 200, dim 128 | 100 | 1 runs | 200 × 128 / 255 = 100.39 |
+| 3 | swap 2 to v3: `level16` = 257 × level; then `level` 5 | v3 | level16 1285 | 5 | 2 runs | v3 runs the item: 5 × 257. The high byte of 1285 is 5 |
+| 4 | swap 3 to v1 at 3100; `level` 7 at 3150; swap 4 to v2 at 3200 | v2 | level 7, dim 128 | 4 | 3 replaced, 4 runs | v1 runs the item and makes no frame. 7 × 128 / 255 = 3.51 |
+| 5 | swap 5, prepared against v1 | v2 | as before | 4 | 5 refused | refused at the tick (S2) |
+
+The last 6 lines are maps that the preparation refuses, against v2: a `keep` of a cell that v2 does not have; a `convert` that can be outside its type; a map that does not name each cell; a `start` and a `convert` for a cell that can be kept; a `convert` for the same cell with a narrower type that does not read the old cell.
 
 ```scenario
 (program v1
   (port level (int 0 255))
-  (patch (space 1) (channel 0 0 0 fades latest (follows 0 1)) (field byte 0))
+  (patch (space 1) (channel 0 0 0) (field 0 byte 0 fades latest (follows 0 1)))
   (type source (variant (silent) (sounds (rec (rank (int 0 2)) (order (int 0 9)) (offers (arr 1 offer))))))
   (block desk (cell level (int 0 255) 0) (on level x (set level x)))
-  (result (rec
-    (sources (arr (tag source sounds (rec (rank 2) (order 1) (offers (arr (tag offer word (rec (field 0) (value (* 256 (cell desk level)))))))))))
-    (raw (arr (tag raw free))) (levels (build i 8 255)))))
+  (result (rec (sources (arr (tag source sounds (rec (rank 2) (order 1) (offers (arr (tag offer word (rec (field 0) (value (* 256 (cell desk level))))))))))) (raw (arr (tag raw free))) (master 255) (blackout false) (identify (arr (tag offer gap))))))
 (program v2
   (port level (int 0 255))
-  (patch (space 1) (channel 0 0 0 fades latest (follows 0 1)) (field byte 0))
+  (patch (space 1) (channel 0 0 0) (field 0 byte 0 fades latest (follows 0 1)))
   (type source (variant (silent) (sounds (rec (rank (int 0 2)) (order (int 0 9)) (offers (arr 1 offer))))))
   (block desk (cell level (int 0 255) 0) (cell dim (int 0 255) 128) (on level x (set level x)))
-  (result (rec
-    (sources (arr (tag source sounds (rec (rank 2) (order 1) (offers (arr (tag offer word (rec (field 0) (value (* 256 (cell desk level)))))))))))
-    (raw (arr (tag raw free))) (levels (build i 8 (if (= i 0) (cell desk dim) 255))))))
+  (result (rec (sources (arr (tag source sounds (rec (rank 2) (order 1) (offers (arr (tag offer word (rec (field 0) (value (* 256 (cell desk level))))))))))) (raw (arr (tag raw free))) (master (cell desk dim)) (blackout false) (identify (arr (tag offer gap))))))
 (program v3
   (port level (int 0 255))
-  (patch (space 1) (channel 0 0 0 fades latest (follows 0 1)) (field byte 0))
+  (patch (space 1) (channel 0 0 0) (field 0 byte 0 fades latest (follows 0 1)))
   (type source (variant (silent) (sounds (rec (rank (int 0 2)) (order (int 0 9)) (offers (arr 1 offer))))))
   (block desk (cell level16 (int 0 65535) 0) (on level x (set level16 (* 257 x))))
-  (result (rec
-    (sources (arr (tag source sounds (rec (rank 2) (order 1) (offers (arr (tag offer word (rec (field 0) (value (cell desk level16))))))))))
-    (raw (arr (tag raw free))) (levels (build i 8 255)))))
+  (result (rec (sources (arr (tag source sounds (rec (rank 2) (order 1) (offers (arr (tag offer word (rec (field 0) (value (cell desk level16)))))))))) (raw (arr (tag raw free))) (master 255) (blackout false) (identify (arr (tag offer gap))))))
+(program v4
+  (port level (int 0 255))
+  (patch (space 1) (channel 0 0 0) (field 0 byte 0 fades latest (follows 0 1)))
+  (type source (variant (silent) (sounds (rec (rank (int 0 2)) (order (int 0 9)) (offers (arr 1 offer))))))
+  (block desk (cell level (int 0 100) 0) (on level x (set level (min x 100))))
+  (result (rec (sources (arr (tag source sounds (rec (rank 2) (order 1) (offers (arr (tag offer word (rec (field 0) (value (* 256 (cell desk level))))))))))) (raw (arr (tag raw free))) (master 255) (blackout false) (identify (arr (tag offer gap))))))
 (start v1)
-(wake 1000 (queue 2 (item 500 level 200)))
+(wake 1000 (queue 3 (item 500 level 200)))
 (frame (0 200 0))
-(wake 2000 (queue 2 (swap 1500 v1 v2 (desk level keep) (desk dim start))))
+(wake 2000 (queue 2 (swap 1500 1 v1 v2 (desk level keep) (desk dim start))))
 (cell desk level 200) (cell desk dim 128)
 (frame (0 100 0))
+(reports (1 runs))
 (count replaced 0)
-(wake 3000 (queue 2 (swap 2100 v2 v3 (desk level16 (convert (* 257 (old desk level))))) (item 2200 level 5)))
-(order (2000 swap) (2200 level) (3000 frame))
+(wake 3000
+  (queue 2 (swap 2100 2 v2 v3 (desk level16 (convert (* 257 (old desk level))))))
+  (queue 3 (item 2200 level 5)))
+(order (2100 swap) (2200 level) (3000 frame))
 (cell desk level16 1285)
 (frame (0 5 0))
-(wake 4000 (queue 2
-  (swap 3100 v3 v1 (desk level (convert (div (old desk level16) 257))))
-  (swap 3200 v1 v2 (desk level keep) (desk dim start))))
-(order (3000 swap) (3000 swap) (4000 frame))
-(cell desk level 5) (cell desk dim 128)
-(frame (0 3 0))
+(wake 4000
+  (queue 2
+    (swap 3100 3 v3 v1 (desk level (convert (div (old desk level16) 257))))
+    (swap 3200 4 v1 v2 (desk level keep) (desk dim start)))
+  (queue 3 (item 3150 level 7)))
+(order (3100 swap) (3150 level) (3200 swap) (4000 frame))
+(cell desk level 7) (cell desk dim 128)
+(frame (0 4 0))
+(reports (3 replaced) (4 runs))
 (count replaced 1)
-(wake 5000 (queue 2 (swap 4100 v1 v3 (desk level16 (convert (* 257 (old desk level)))))))
+(wake 5000 (queue 2 (swap 4100 5 v1 v3 (desk level16 (convert (* 257 (old desk level)))))))
+(reports (5 refused))
 (count refused-swap 1)
-(cell desk level 5)
-(frame (0 3 0))
+(cell desk level 7)
+(frame (0 4 0))
 (prepare-refused keep v3 (desk level16 keep))
-(prepare-refused outside v1 (desk level (convert (+ (old desk level) 1))))
+(prepare-refused outside v3 (desk level16 (convert (* 300 (old desk level)))))
 (prepare-refused each v2 (desk level keep))
+(prepare-refused start v1 (desk level start))
+(prepare-refused keep v1 (desk level (convert 0)))
+(prepare-refused read v4 (desk level (convert 0)))
 ```
 
 ## Not in part 1
 
 | # | Part 2 gives | For |
 |---|---|---|
-| 1 | The engine of today as a program: the Clock, the plays, the grabs, the raw holds, Blackout and Master, with their ports | stop condition 4 |
-| 2 | The state table of each source with `Lingering`, and the obligation of each attached output (K7, Q9 = A, Q10 = A) | L3 |
+| 1 | The engine of today as a program: the Clock, the plays, the grabs, the raw holds, Blackout and Master, with their ports | stop condition 4. Round 1, B27 |
+| 2 | The state table of each source with `Lingering`, and the obligation of each attached output (K7, Q9 = A, Q10 = A) | L3. Round 1, B26 |
 | 3 | Time inside a source: exact beat time with a left limit; a curve, a pair, a modifier, a look that starts on a beat | stop condition 4 |
-| 4 | Each row of `who-wins.md` as a program with its bytes; Identify in the Mixer | stop condition 4 |
+| 4 | Each row of `who-wins.md` as a program with its bytes | stop condition 4 |
 | 5 | A compare of whole wakes against `engine_core::update` and `engine_core::frame` | evidence |
-| 6 | L2 (b), L3, L5 and L8 on generated inputs | stop condition 3 |
-| 7 | `pos` and `change` of an OS2L beat | `contract.md`, N7 |
+| 6 | L2, L3, L5 and L8 on generated inputs | stop condition 3 |
+| 7 | `pos`, `change`, `bpm` and `strength` of an OS2L beat | `contract.md`, N7 |
 
 ## Open points
 
 | # | Point |
 |---|---|
-| O1 | **Closed** (the lead, 3 Dec): at equal times the command goes before the beat, as `docs/design/tempo-feeds.md`, 5c and the owner rule "A press goes first". `contract.md`, N5 has the new order, and step 6 of part F uses the place of the queue. The engine of today has one queue and no beat on the tick, so no byte of Phase 4 depends on this |
+| O1 | **Closed** (the lead, 3 Dec): at equal times the command goes before the beat, as `docs/design/tempo-feeds.md`, 5c and the owner rule "A press goes first". `contract.md`, N5 has the new order, and step 4 of part F uses the place of the queue. The engine of today has one queue and no beat on the tick, so no byte of Phase 4 depends on this |
 | O2 | The count of `keep` is the size of the cell (S5). At 1,024 universes that can be more than a wake has. Phase 2 must give a design in which a kept cell stays in its place |
 | O3 | A function has one type for each parameter. A function for two ranges is written twice. If part 2 shows that this is a burden, the answer is a type parameter, not a wider integer |
+| O4 | `wake` is the only name that depends on the wake times. The engine of today needs it: a play that starts "now" starts at the frame time of the wake, not at the time of its command (`engine-core/src/lib.rs`, `Start`; `playback.rs`, `start`). So the same press gives another start when another output makes a wake earlier. To give the bytes of today, part 2 reads `wake` there. To obey L2 in full, the start must be `sent`: then the bytes of a fade differ from today by less than one frame time. This is a choice for the lead |

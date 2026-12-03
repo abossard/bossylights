@@ -2,7 +2,8 @@
 //! byte is worked by hand from that page, not from code.
 
 use std::collections::BTreeMap;
-use vm_reference::mix::{BLACKOUT, Config, Field, MASTER, Patch, Rank, SLOTS, Source, Tag, frame};
+mod common;
+use common::{BLACKOUT, Config, Field, MASTER, Patch, Rank, SLOTS, Source, Tag, frame};
 
 const FULL: [u8; SLOTS] = [255; SLOTS];
 

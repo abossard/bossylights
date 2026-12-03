@@ -2,9 +2,10 @@
 //! (`semantics.md`, part P). `load` checks the whole text, or refuses it with a reason.
 
 use crate::kernel::{
-    Cells, Defs, Env, Function, Scope, Type, Value, check, check_stmts, eval, type_of, within,
+    Cells, Defs, Env, Function, Scope, Type, Value, add, check, check_stmts, eval, size, type_of,
+    within,
 };
-use crate::mix::{Config, Field, Patch, SLOTS};
+use crate::mix::{Config, Field, Patch, SLOTS, Target};
 use crate::sexp::{Res, Sexp};
 use std::collections::BTreeMap;
 
@@ -16,8 +17,8 @@ type Code = Vec<(Option<(String, String)>, Vec<Sexp>)>;
 
 pub struct Block {
     pub name: String,
-    /// name, type, start value
-    pub cells: Vec<(String, Type, Value)>,
+    /// name, type, start value, can another block read it
+    pub cells: Vec<(String, Type, Value, bool)>,
     pub each: Vec<Sexp>,
     /// port -> (the name of its value, the statements)
     pub on: BTreeMap<String, (String, Vec<Sexp>)>,
@@ -25,16 +26,24 @@ pub struct Block {
 
 pub struct Program {
     pub name: String,
+    /// The whole text. Two programs are one program only when their texts are equal.
+    pub id: String,
     pub defs: Defs,
-    /// The ports in the written order. `frame` is a port of each program.
     pub ports: BTreeMap<String, Type>,
     pub space: u32,
     pub patch: Patch,
-    pub fields: Vec<Field>,
     pub blocks: Vec<Block>,
     pub result: Sexp,
-    /// port -> the bound of the count of one instant of that port. For `frame`: with the result.
+    /// port -> the bound of the count of one instant of that port.
     pub bound: BTreeMap<String, u128>,
+    /// The bound of the `each` statements of all blocks.
+    pub each_bound: u128,
+    /// The bound of the frame instant: 1, `each` and the result.
+    pub frame_bound: u128,
+    /// The largest size of a port type.
+    pub largest_port: u128,
+    /// The sum of the sizes of the cell types, and the bound of the work memory of an instant.
+    pub memory: (u128, u128),
 }
 
 impl Program {
@@ -44,7 +53,7 @@ impl Program {
             .flat_map(|b| {
                 b.cells
                     .iter()
-                    .map(|(c, t, _)| ((b.name.clone(), c.clone()), t.clone()))
+                    .map(|(c, t, ..)| ((b.name.clone(), c.clone()), t.clone()))
             })
             .collect()
     }
@@ -55,42 +64,72 @@ impl Program {
             .flat_map(|b| {
                 b.cells
                     .iter()
-                    .map(|(c, _, v)| ((b.name.clone(), c.clone()), v.clone()))
+                    .map(|(c, _, v, _)| ((b.name.clone(), c.clone()), v.clone()))
             })
             .collect()
     }
 }
 
-fn instant_vars() -> Vec<(String, Type)> {
-    vec![
-        ("at".into(), Type::Int(0, MOST)),
-        ("n".into(), Type::Int(0, MOST)),
-    ]
+/// The three times that a block and the result can read.
+pub fn instant_vars() -> Vec<(String, Type)> {
+    ["at", "sent", "wake"]
+        .iter()
+        .map(|name| (name.to_string(), Type::Int(0, MOST)))
+        .collect()
 }
 
-/// The shape that the Mixer reads: `(rec (sources ..) (raw ..) (levels ..))`.
+fn rec(fields: &[(&str, Type)]) -> Type {
+    Type::Rec(
+        fields
+            .iter()
+            .map(|(n, t)| (n.to_string(), t.clone()))
+            .collect(),
+    )
+}
+
+/// The types `offer` and `raw` of a patch with `fields` fields and `space` channels.
+fn patch_types(fields: usize, space: u32) -> (Type, Type) {
+    let mut offer = vec![("gap".to_string(), crate::kernel::unit())];
+    if fields > 0 {
+        offer.push((
+            "word".into(),
+            rec(&[
+                ("field", Type::Int(0, fields as i128 - 1)),
+                ("value", Type::Int(0, 65535)),
+            ]),
+        ));
+    }
+    let raw = vec![
+        ("free".to_string(), crate::kernel::unit()),
+        (
+            "held".into(),
+            rec(&[
+                ("channel", Type::Int(0, space as i128 + SLOTS as i128 - 1)),
+                ("byte", Type::Int(0, 255)),
+            ]),
+        ),
+    ];
+    (Type::Variant(offer), Type::Variant(raw))
+}
+
+/// The shape that the Mixer reads:
+/// `(rec (sources ..) (raw ..) (master ..) (blackout bool) (identify ..))`.
 fn mixer_reads(t: &Type, fields: usize, space: u32) -> Res<()> {
     let bad = || Err("the result does not have the shape that the Mixer reads".to_string());
     let Type::Rec(parts) = t else { return bad() };
     let [
         (a, Type::Arr(_, source)),
         (b, Type::Arr(_, raw)),
-        (c, levels),
+        (c, master),
+        (d, Type::Bool),
+        (e, Type::Arr(_, identify)),
     ] = parts.as_slice()
     else {
         return bad();
     };
-    if (a.as_str(), b.as_str(), c.as_str()) != ("sources", "raw", "levels") {
+    if [a, b, c, d, e] != ["sources", "raw", "master", "blackout", "identify"] {
         return bad();
     }
-    let rec = |fields: &[(&str, Type)]| {
-        Type::Rec(
-            fields
-                .iter()
-                .map(|(n, t)| (n.to_string(), t.clone()))
-                .collect(),
-        )
-    };
     let Type::Variant(tags) = &**source else {
         return bad();
     };
@@ -100,46 +139,22 @@ fn mixer_reads(t: &Type, fields: usize, space: u32) -> Res<()> {
     let [(rank, rt), (order, ot), (offers, Type::Arr(_, offer))] = s1.as_slice() else {
         return bad();
     };
-    let offer_shape = Type::Variant(vec![
-        ("gap".into(), rec(&[])),
-        (
-            "word".into(),
-            rec(&[
-                ("field", Type::Int(0, fields as i128 - 1)),
-                ("value", Type::Int(0, 65535)),
-            ]),
-        ),
-    ]);
-    let raw_shape = Type::Variant(vec![
-        ("free".into(), rec(&[])),
-        (
-            "held".into(),
-            rec(&[
-                ("channel", Type::Int(0, space as i128 - 1)),
-                ("byte", Type::Int(0, 255)),
-            ]),
-        ),
-    ]);
-    let good = (
-        silent.as_str(),
-        sounds.as_str(),
-        rank.as_str(),
-        order.as_str(),
-        offers.as_str(),
-    ) == ("silent", "sounds", "rank", "order", "offers")
+    let (offer_shape, raw_shape) = patch_types(fields, space);
+    let good = [silent, sounds, rank, order, offers]
+        == ["silent", "sounds", "rank", "order", "offers"]
         && *s0 == rec(&[])
         && within(rt, &Type::Int(0, 2))
         && within(ot, &Type::Int(0, MOST))
-        && (fields == 0 && **offer == Type::Variant(vec![("gap".into(), rec(&[]))])
-            || within(offer, &offer_shape))
+        && within(offer, &offer_shape)
+        && within(identify, &offer_shape)
         && within(raw, &raw_shape)
-        && within(levels, &Type::Arr(SLOTS, Box::new(Type::Int(0, 255))));
+        && within(master, &Type::Int(0, 255));
     if good { Ok(()) } else { bad() }
 }
 
-fn patch_of(d: &Defs, rest: &[Sexp]) -> Res<(u32, Patch, Vec<Field>)> {
-    let (mut space, mut patch, mut fields, mut used) =
-        (0u32, Patch::default(), Vec::new(), Vec::new());
+fn patch_of(d: &Defs, rest: &[Sexp]) -> Res<Patch> {
+    let mut patch = Patch::default();
+    let mut fields: BTreeMap<u32, Target> = BTreeMap::new();
     let num = |e: &Sexp, most: i128| -> Res<u32> {
         let n = crate::kernel::number(d, e)?;
         if n < 0 || n > most {
@@ -150,21 +165,54 @@ fn patch_of(d: &Defs, rest: &[Sexp]) -> Res<(u32, Patch, Vec<Field>)> {
     };
     for item in rest {
         let (head, args) = item.form()?;
-        let last = space as i128 - 1;
+        // The channels of the space, and the control channels of the virtual dimmers 2 to 7.
+        let place = |e: &Sexp| -> Res<u32> {
+            let at = num(e, patch.space as i128 + SLOTS as i128 - 1)?;
+            if at == patch.space || at == patch.space + 1 {
+                return Err(format!(
+                    "{at} is not a channel: Master and Blackout have no control channel"
+                ));
+            }
+            Ok(at)
+        };
         match (head, args) {
-            ("space", [n]) if space == 0 => space = num(n, 524_288)?,
-            ("channel", [at, rest_byte, dark, fades, highest, follows]) => {
-                let at = num(at, last)?;
-                let mut slots = [false; SLOTS];
-                for slot in &follows.form()?.1.to_vec() {
-                    slots[num(slot, SLOTS as i128 - 1)? as usize] = true;
-                }
-                if follows.form()?.0 != "follows" {
-                    return Err(format!("{follows} is not (follows ...)"));
-                }
+            ("space", [n]) if patch.space == 0 => patch.space = num(n, 524_288)?,
+            ("channel", [at, rest_byte, dark]) => {
                 let config = Config {
                     rest: num(rest_byte, 255)? as u8,
                     dark: num(dark, 255)? as u8,
+                };
+                let at = place(at)?;
+                if patch.channels.insert(at, config).is_some() {
+                    return Err(format!("the channel {at} is patched twice"));
+                }
+            }
+            ("field", [number, kind, parts @ ..]) => {
+                let (field, policy) = match (kind.atom()?, parts) {
+                    ("byte", [at, policy @ ..]) => (Field::Byte(place(at)?), policy),
+                    ("word", [coarse, fine, policy @ ..]) => (
+                        Field::Word {
+                            coarse: place(coarse)?,
+                            fine: place(fine)?,
+                        },
+                        policy,
+                    ),
+                    _ => return Err(format!("{item} is not a field")),
+                };
+                let (policy, identify) = match policy {
+                    [policy @ .., last] if last.atom() == Ok("identify") => (policy, true),
+                    policy => (policy, false),
+                };
+                let [fades, highest, follows] = policy else {
+                    return Err(format!(
+                        "{item} does not have its policy: fades or jumps, latest or highest, (follows ...)"
+                    ));
+                };
+                let ("follows", slots) = follows.form()? else {
+                    return Err(format!("{follows} is not (follows ...)"));
+                };
+                let mut target = Target {
+                    field,
                     fades: match fades.atom()? {
                         "fades" => true,
                         "jumps" => false,
@@ -175,45 +223,50 @@ fn patch_of(d: &Defs, rest: &[Sexp]) -> Res<(u32, Patch, Vec<Field>)> {
                         "latest" => false,
                         w => return Err(format!("{w} is not highest or latest")),
                     },
-                    follows: slots,
+                    follows: [false; SLOTS],
+                    identify,
                 };
-                if patch.channels.insert(at, config).is_some() {
-                    return Err(format!("the channel {at} is patched twice"));
+                for slot in slots {
+                    target.follows[num(slot, SLOTS as i128 - 1)? as usize] = true;
                 }
-            }
-            ("field", [kind, channels @ ..]) => {
-                let field = match (kind.atom()?, channels) {
-                    ("byte", [at]) => Field::Byte(num(at, last)?),
-                    ("word", [coarse, fine]) => Field::Word {
-                        coarse: num(coarse, last)?,
-                        fine: num(fine, last)?,
-                    },
-                    _ => return Err(format!("{item} is not a field")),
-                };
                 let members = match field {
                     Field::Byte(at) => vec![at],
                     Field::Word { coarse, fine } => vec![coarse, fine],
                 };
+                if members.len() == 2 && members[0] == members[1] {
+                    return Err(format!("{item} has one channel twice"));
+                }
                 for at in members {
-                    if used.contains(&at) || !patch.channels.contains_key(&at) {
+                    if !patch.channels.contains_key(&at) {
                         return Err(format!(
-                            "the channel {at} of {item} is in two fields, or is not patched before it"
+                            "the channel {at} of {item} is not patched before it"
                         ));
                     }
-                    used.push(at);
+                    if at >= patch.space && !slots.is_empty() {
+                        return Err(format!(
+                            "{item} has a control channel, and a control channel cannot follow a modifier"
+                        ));
+                    }
                 }
-                if let Field::Word { coarse, fine } = field {
-                    patch.pairs.insert(coarse, fine);
+                if fields.insert(num(number, 65535)?, target).is_some() {
+                    return Err(format!("the field number of {item} is there twice"));
                 }
-                fields.push(field);
             }
             _ => return Err(format!("{item} is not a part of a patch")),
         }
     }
-    if space == 0 {
+    if patch.space == 0 {
         return Err("the patch has no (space n), or it is not first".into());
     }
-    Ok((space, patch, fields))
+    for (place, (number, target)) in fields.into_iter().enumerate() {
+        if place as u32 != number {
+            return Err(format!(
+                "the patch has no field {place}: the numbers go from 0 with no gap"
+            ));
+        }
+        patch.fields.push(target);
+    }
+    Ok(patch)
 }
 
 /// A value that is known when the program is loaded, with its type: no variable, no cell.
@@ -229,17 +282,22 @@ pub fn load(text: &Sexp) -> Res<Program> {
     };
     let mut p = Program {
         name: name.atom()?.to_string(),
+        id: text.to_string(),
         defs: Defs::default(),
-        ports: BTreeMap::from([("frame".to_string(), crate::kernel::unit())]),
+        ports: BTreeMap::new(),
         space: 0,
         patch: Patch::default(),
-        fields: Vec::new(),
         blocks: Vec::new(),
         result: Sexp::List(Vec::new()),
         bound: BTreeMap::new(),
+        each_bound: 0,
+        frame_bound: 0,
+        largest_port: 0,
+        memory: (0, 0),
     };
     let mut result = None;
-    let mut pending: Vec<(usize, Code)> = Vec::new();
+    // The statements of each block, with the definitions that are written before the block.
+    let mut pending: Vec<(usize, Code, Defs)> = Vec::new();
     for item in items {
         let (head, rest) = item.form()?;
         if result.is_some() {
@@ -296,41 +354,24 @@ pub fn load(text: &Sexp) -> Res<Program> {
             }
             ("port", [name, t]) => {
                 fresh(p.ports.contains_key(name.atom()?), name)?;
+                if ["at", "sent", "wake"].contains(&name.atom()?) {
+                    return Err(format!("{name} is a time of the instant, not a port"));
+                }
                 let t = type_of(&p.defs, t)?;
                 p.ports.insert(name.atom()?.to_string(), t);
             }
             ("patch", _) if p.space == 0 => {
-                (p.space, p.patch, p.fields) = patch_of(&p.defs, rest)?;
+                p.patch = patch_of(&p.defs, rest)?;
+                p.space = p.patch.space;
                 // The patch defines the two types that name its fields and its channels.
-                let rec = |fields: &[(&str, i128)]| {
-                    Type::Rec(
-                        fields
-                            .iter()
-                            .map(|(n, most)| (n.to_string(), Type::Int(0, *most)))
-                            .collect(),
-                    )
-                };
-                let mut offer = vec![("gap".to_string(), crate::kernel::unit())];
-                if !p.fields.is_empty() {
-                    offer.push((
-                        "word".into(),
-                        rec(&[("field", p.fields.len() as i128 - 1), ("value", 65535)]),
-                    ));
-                }
-                let raw = vec![
-                    ("free".to_string(), crate::kernel::unit()),
-                    (
-                        "held".into(),
-                        rec(&[("channel", p.space as i128 - 1), ("byte", 255)]),
-                    ),
-                ];
+                let (offer, raw) = patch_types(p.patch.fields.len(), p.space);
                 if p.defs.types.contains_key("offer") || p.defs.types.contains_key("raw") {
                     return Err(
                         "offer and raw are the types of the patch: they are defined twice".into(),
                     );
                 }
-                p.defs.types.insert("offer".into(), Type::Variant(offer));
-                p.defs.types.insert("raw".into(), Type::Variant(raw));
+                p.defs.types.insert("offer".into(), offer);
+                p.defs.types.insert("raw".into(), raw);
             }
             ("block", [name, parts @ ..]) => {
                 fresh(
@@ -346,7 +387,7 @@ pub fn load(text: &Sexp) -> Res<Program> {
                 let mut code: Code = Vec::new();
                 for part in parts {
                     match part.form()? {
-                        ("cell", [name, t, start]) if code.is_empty() => {
+                        ("cell" | "shared", [name, t, start]) if code.is_empty() => {
                             fresh(
                                 block
                                     .cells
@@ -361,7 +402,10 @@ pub fn load(text: &Sexp) -> Res<Program> {
                                     "the start value of the cell {name} is outside its type"
                                 ));
                             }
-                            block.cells.push((name.atom()?.to_string(), want, v));
+                            let shared = part.form()?.0 == "shared";
+                            block
+                                .cells
+                                .push((name.atom()?.to_string(), want, v, shared));
                         }
                         ("each", stmts) if code.is_empty() => code.push((None, stmts.to_vec())),
                         ("on", [port, var, stmts @ ..])
@@ -382,7 +426,7 @@ pub fn load(text: &Sexp) -> Res<Program> {
                         }
                     }
                 }
-                pending.push((p.blocks.len(), code));
+                pending.push((p.blocks.len(), code, p.defs.clone()));
                 p.blocks.push(block);
             }
             ("result", [e]) => result = Some(e.clone()),
@@ -394,15 +438,40 @@ pub fn load(text: &Sexp) -> Res<Program> {
         }
     }
     let result = result.ok_or("the program has no result")?;
-    // The statements are checked when each cell and each port is known: a block can read the
-    // cells of each block. The cells of a block after it still have the values of the instant before.
+    if p.space == 0 {
+        return Err("the program has no patch".into());
+    }
+    // The statements are checked when each cell and each port is known. A block reads its
+    // own cells and the shared cells of each other block. The cells of a block after it
+    // still have the values of the instant before.
+    let shared: Vec<(String, String)> = p
+        .blocks
+        .iter()
+        .flat_map(|b| {
+            b.cells
+                .iter()
+                .filter(|c| c.3)
+                .map(|c| (b.name.clone(), c.0.clone()))
+        })
+        .collect();
     let cells = p.cell_types();
-    for (at, code) in pending {
+    for (port, t) in &p.ports {
+        let own = size(t)?;
+        p.largest_port = p.largest_port.max(own);
+        p.bound.insert(port.clone(), add(&[1, own])?);
+    }
+    for (at, code, defs) in pending {
         for (on, stmts) in code {
             let name = p.blocks[at].name.clone();
             let mut scope = Scope {
                 vars: instant_vars(),
-                cells: Some(cells.clone()),
+                cells: Some(
+                    cells
+                        .iter()
+                        .filter(|(key, _)| key.0 == name || shared.contains(key))
+                        .map(|(key, t)| (key.clone(), t.clone()))
+                        .collect(),
+                ),
                 old: None,
                 block: Some(name.clone()),
             };
@@ -414,36 +483,44 @@ pub fn load(text: &Sexp) -> Res<Program> {
                 })?;
                 scope.vars.push((var.clone(), t.clone()));
             }
-            let bound = check_stmts(&p.defs, &mut scope, &stmts)?;
+            let bound = check_stmts(&defs, &mut scope, &stmts)?;
             match on {
                 None => {
-                    for port in p.ports.keys() {
-                        *p.bound.entry(port.clone()).or_default() += bound;
-                    }
+                    p.each_bound = add(&[p.each_bound, bound])?;
                     p.blocks[at].each = stmts;
                 }
                 Some((port, var)) => {
-                    *p.bound.entry(port.clone()).or_default() += bound;
+                    let sum = add(&[p.bound[&port], bound])?;
+                    p.bound.insert(port.clone(), sum);
                     p.blocks[at].on.insert(port, (var, stmts));
                 }
             }
         }
     }
-    if p.space == 0 {
-        return Err("the program has no patch".into());
+    for bound in p.bound.values_mut() {
+        *bound = add(&[*bound, p.each_bound])?;
     }
     let mut scope = Scope {
         vars: instant_vars(),
-        cells: Some(p.cell_types()),
+        cells: Some(cells.clone()),
         old: None,
         block: None,
     };
     let (t, bound) = check(&p.defs, &mut scope, &result)?;
-    mixer_reads(&t, p.fields.len(), p.space)?;
-    for port in p.ports.keys() {
-        p.bound.entry(port.clone()).or_default();
+    mixer_reads(&t, p.patch.fields.len(), p.space)?;
+    p.frame_bound = add(&[1, p.each_bound, bound])?;
+    // The memory: the cells, and the work of one instant (`semantics.md`, part C).
+    let (mut state, mut largest) = (0u128, p.largest_port);
+    for t in cells.values() {
+        state = add(&[state, size(t)?])?;
+        largest = largest.max(size(t)?);
     }
-    *p.bound.get_mut("frame").unwrap() += bound;
+    // A form makes or reads one value. A value that a form made is not larger than the bound.
+    let most = p.bound.values().copied().fold(p.frame_bound, u128::max);
+    let work = most
+        .checked_mul(add(&[1, largest.max(most)])?)
+        .ok_or("the bound of the memory does not fit 128 bits")?;
+    p.memory = (state, work);
     p.result = result;
     Ok(p)
 }

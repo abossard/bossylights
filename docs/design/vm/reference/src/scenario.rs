@@ -1,9 +1,10 @@
 //! A scenario as text: programs, wakes and what the page states about them. `run` gives
 //! one line for each frame, or the first statement of the scenario that is false.
 
+use crate::kernel::Value;
 use crate::machine::{Entry, Machine, prepare};
 use crate::mix::Tag;
-use crate::program::{Program, constant, load};
+use crate::program::{Program, load};
 use crate::sexp::{Res, Sexp, parse};
 use std::collections::BTreeMap;
 
@@ -11,6 +12,82 @@ fn int(e: &Sexp) -> Res<i128> {
     e.atom()?
         .parse::<i128>()
         .map_err(|_| format!("{e} is not a number"))
+}
+
+/// The value of an item, written whole: a number, `true`, `false`, `(rec (name value) ...)`,
+/// `(arr value ...)`, `(tag name)` or `(tag name value)`. No name of a program can be in it.
+pub fn literal(e: &Sexp) -> Res<Value> {
+    if let Sexp::Atom(word) = e {
+        return match word.as_str() {
+            "true" => Ok(Value::Bool(true)),
+            "false" => Ok(Value::Bool(false)),
+            _ => int(e).map(Value::Int),
+        };
+    }
+    match e.form()? {
+        ("rec", fields) => {
+            let mut out = Vec::new();
+            for field in fields {
+                let [name, value] = field.list()? else {
+                    return Err(format!("{field} is not (name value)"));
+                };
+                out.push((name.atom()?.to_string(), literal(value)?));
+            }
+            Ok(Value::Rec(out))
+        }
+        ("arr", items) => Ok(Value::Arr(items.iter().map(literal).collect::<Res<_>>()?)),
+        ("tag", [name]) => Ok(Value::Variant(
+            name.atom()?.to_string(),
+            Box::new(Value::Rec(Vec::new())),
+        )),
+        ("tag", [name, value]) => Ok(Value::Variant(
+            name.atom()?.to_string(),
+            Box::new(literal(value)?),
+        )),
+        _ => Err(format!("{e} is not a written value")),
+    }
+}
+
+/// A time tag: a number of the time unit, `now` for "immediately", or `(osc u)` for `u`
+/// units of 2^-32 s after the start: the least time that is not before it.
+fn tag_of(e: &Sexp) -> Res<Option<i128>> {
+    match e {
+        Sexp::Atom(word) if word == "now" => Ok(None),
+        Sexp::Atom(_) => int(e).map(Some),
+        Sexp::List(_) => {
+            let ("osc", [units]) = e.form()? else {
+                return Err(format!("{e} is not a time tag"));
+            };
+            let scaled = int(units)? * 1_000_000_000;
+            Ok(Some((scaled + (1i128 << 32) - 1).div_euclid(1i128 << 32)))
+        }
+    }
+}
+
+/// One packet as its bundles (`semantics.md`, part F, "A packet"). The messages of a bundle
+/// are one entry. Each bundle in it is an entry of its own, after it, with its own tag.
+/// `None`: a bundle in it has a tag before the tag of the bundle around it.
+fn lower(stamp: i128, tag: Option<i128>, elements: &[Sexp]) -> Res<Option<Vec<Entry>>> {
+    let (mut items, mut inner) = (Vec::new(), Vec::new());
+    for element in elements {
+        match element.list()? {
+            [head, child, rest @ ..] if head.atom() == Ok("bundle") => {
+                let child = tag_of(child)?;
+                if tag.is_some() && child.is_none_or(|c| Some(c) < tag) {
+                    return Ok(None);
+                }
+                match lower(stamp, child, rest)? {
+                    Some(entries) => inner.extend(entries),
+                    None => return Ok(None),
+                }
+            }
+            [port, value] => items.push((port.atom()?.to_string(), literal(value)?)),
+            _ => return Err(format!("{element} is not (port value) or (bundle tag ...)")),
+        }
+    }
+    let mut out = vec![Entry::Bundle { stamp, tag, items }];
+    out.extend(inner);
+    Ok(Some(out))
 }
 
 pub fn run(text: &str) -> Res<Vec<String>> {
@@ -34,8 +111,20 @@ pub fn run(text: &str) -> Res<Vec<String>> {
         let (head, rest) = form.form()?;
         match (head, rest) {
             ("program", [name, ..]) => {
-                load(&form).map_err(|reason| format!("the program {name} is refused: {reason}"))?;
-                texts.insert(name.atom()?.to_string(), form.clone());
+                let p = load(&form)
+                    .map_err(|reason| format!("the program {name} is refused: {reason}"))?;
+                if texts
+                    .insert(name.atom()?.to_string(), form.clone())
+                    .is_some()
+                {
+                    return Err(format!(
+                        "the scenario has two programs with the name {name}"
+                    ));
+                }
+                lines.push(format!(
+                    "program {name}: memory {} for the cells, at most {} for the work of an instant",
+                    p.memory.0, p.memory.1
+                ));
             }
             ("refused", [word, program]) => {
                 lines.push(must_fail(program, word, load(program).map(|_| ()))?)
@@ -44,7 +133,7 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                 // The parts go into the smallest program. That program alone is accepted.
                 let wrap = |parts: &[Sexp]| -> Res<Sexp> {
                     let text = format!("(program smallest (patch (space 1)) (type source (variant (silent) (sounds (rec (rank (int 0 2)) (order (int 0 9)) (offers (arr 1 offer))))))
-                        {} (result (rec (sources (arr (tag source silent))) (raw (arr (tag raw free))) (levels (build i 8 255)))))",
+                        {} (result (rec (sources (arr (tag source silent))) (raw (arr (tag raw free))) (master 255) (blackout false) (identify (arr (tag offer gap))))))",
                         parts.iter().map(Sexp::to_string).collect::<Vec<_>>().join(" "));
                     Ok(parse(&text)?.remove(0))
                 };
@@ -61,56 +150,44 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                 lines.push(must_fail(
                     &form,
                     word,
-                    prepare(&m.program, named(&texts, to)?, map).map(|_| ()),
+                    prepare(&m.program, named(&texts, to)?, map, 0).map(|_| ()),
                 )?);
             }
             ("wake", [time, queues @ ..]) => {
                 let m = machine.as_mut().ok_or("no machine")?;
                 let mut taken = Vec::new();
-                // A swap in this wake is prepared against the program that the swaps before it give.
-                let mut current: Option<Program> = None;
                 for queue in queues {
                     let ("queue", [number, entries @ ..]) = queue.form()? else {
                         return Err(format!("{queue} is not a queue"));
                     };
                     let mut out = Vec::new();
                     for entry in entries {
-                        let defs = &current.as_ref().unwrap_or(&m.program).defs;
-                        let value = |e: &Sexp| constant(defs, e).map(|(_, v)| v);
-                        out.push(match entry.form()? {
-                            ("item", [stamp, port, e]) => Entry::Item {
+                        match entry.form()? {
+                            ("item", [stamp, port, e]) => out.push(Entry::Item {
                                 stamp: int(stamp)?,
                                 port: port.atom()?.to_string(),
-                                value: value(e)?,
-                            },
-                            ("bundle", [stamp, tag, items @ ..]) => {
-                                let mut list = Vec::new();
-                                for item in items {
-                                    let [port, e] = item.list()? else {
-                                        return Err(format!("{item} is not (port value)"));
-                                    };
-                                    list.push((port.atom()?.to_string(), value(e)?));
-                                }
-                                Entry::Bundle {
-                                    stamp: int(stamp)?,
-                                    tag: if tag.atom()? == "now" {
-                                        None
-                                    } else {
-                                        Some(int(tag)?)
-                                    },
-                                    items: list,
+                                value: literal(e)?,
+                            }),
+                            ("bundle", [stamp, tag, elements @ ..]) => {
+                                match lower(int(stamp)?, tag_of(tag)?, elements)? {
+                                    Some(entries) => out.extend(entries),
+                                    // The adapter refuses the packet whole.
+                                    None => m.add("refused-bundle"),
                                 }
                             }
-                            ("swap", [stamp, from, to, map @ ..]) => {
-                                let swap = prepare(&named(&texts, from)?, named(&texts, to)?, map)?;
-                                current = Some(named(&texts, to)?);
-                                Entry::Swap {
+                            ("swap", [stamp, token, from, to, map @ ..]) => {
+                                out.push(Entry::Swap {
                                     stamp: int(stamp)?,
-                                    swap: Box::new(swap),
-                                }
+                                    swap: Box::new(prepare(
+                                        &named(&texts, from)?,
+                                        named(&texts, to)?,
+                                        map,
+                                        int(token)? as u64,
+                                    )?),
+                                });
                             }
                             _ => return Err(format!("{entry} is not an entry of a queue")),
-                        });
+                        }
                     }
                     taken.push((int(number)? as u32, out));
                 }
@@ -119,7 +196,7 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                 lines.push(format!(
                     "frame {} at {} of {}: {}",
                     m.n,
-                    m.now,
+                    m.log.last().map_or(0, |ran| ran.at),
                     m.program.name,
                     bytes.join(" ")
                 ));
@@ -136,13 +213,14 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                         None => got.1,
                         Some("rest") => Tag::Rest,
                         Some("raw") => Tag::Raw,
-                        Some(entry) => Tag::Source(
-                            entry
-                                .parse()
-                                .map_err(|_| format!("{entry} is not rest, raw or a source"))?,
-                        ),
+                        Some("identify") => Tag::Identify,
+                        Some(entry) => Tag::Source(entry.parse().map_err(|_| {
+                            format!("{entry} is not rest, raw, identify or a source")
+                        })?),
                     };
-                    if got != (int(byte)? as u8, tag) {
+                    let byte = u8::try_from(int(byte)?)
+                        .map_err(|_| format!("FALSE: {check}: {byte} is not a byte"))?;
+                    if got != (byte, tag) {
                         return Err(format!("FALSE: {check}: the frame has {got:?}"));
                     }
                 }
@@ -153,20 +231,35 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                     .cells
                     .get(&(block.atom()?.to_string(), cell.atom()?.to_string()))
                     .ok_or_else(|| format!("no cell {block} {cell}"))?;
-                if *got != constant(&m.program.defs, e)?.1 {
+                if *got != literal(e)? {
                     return Err(format!("FALSE: {form}: the cell has {got:?}"));
                 }
             }
-            ("order", instants) => {
+            ("order" | "sent", instants) => {
                 let m = machine.as_ref().ok_or("no machine")?;
                 let got: Vec<String> = m
                     .log
                     .iter()
-                    .map(|(at, port, _)| format!("({at} {port})"))
+                    .map(|ran| {
+                        let time = if head == "order" { ran.at } else { ran.sent };
+                        format!("({time} {})", ran.what)
+                    })
                     .collect();
                 let want: Vec<String> = instants.iter().map(Sexp::to_string).collect();
                 if got != want {
                     return Err(format!("FALSE: {form}: the wake ran {}", got.join(" ")));
+                }
+            }
+            ("reports", reports) => {
+                let m = machine.as_ref().ok_or("no machine")?;
+                let got: Vec<String> = m
+                    .reports
+                    .iter()
+                    .map(|(token, word)| format!("({token} {word})"))
+                    .collect();
+                let want: Vec<String> = reports.iter().map(Sexp::to_string).collect();
+                if got != want {
+                    return Err(format!("FALSE: {form}: the reports are {}", got.join(" ")));
                 }
             }
             ("count", [name, n]) => {
@@ -182,27 +275,40 @@ pub fn run(text: &str) -> Res<Vec<String>> {
             }
             ("bound", [port, n]) => {
                 let m = machine.as_ref().ok_or("no machine")?;
-                let got = m
-                    .program
-                    .bound
-                    .get(port.atom()?)
-                    .copied()
-                    .ok_or_else(|| format!("no port {port}"))?;
+                let got = match port.atom()? {
+                    "frame" => m.program.frame_bound,
+                    port => *m
+                        .program
+                        .bound
+                        .get(port)
+                        .ok_or_else(|| format!("no port {port}"))?,
+                };
                 if got as i128 != int(n)? {
                     return Err(format!("FALSE: {form}: the bound is {got}"));
                 }
             }
-            ("counted", [port, n]) => {
+            ("counted", [what, n]) => {
                 let m = machine.as_ref().ok_or("no machine")?;
                 let got = m
                     .log
                     .iter()
                     .rev()
-                    .find(|(_, p, _)| p == port.atom().unwrap_or(""))
-                    .map(|(_, _, c)| *c)
-                    .ok_or_else(|| format!("no instant of {port}"))?;
+                    .find(|ran| ran.what == what.atom().unwrap_or(""))
+                    .map(|ran| ran.count)
+                    .ok_or_else(|| format!("no instant of {what}"))?;
                 if got as i128 != int(n)? {
                     return Err(format!("FALSE: {form}: the count is {got}"));
+                }
+            }
+            ("memory", [cells, work]) => {
+                let m = machine.as_ref().ok_or("no machine")?;
+                if (m.program.memory.0 as i128, m.program.memory.1 as i128)
+                    != (int(cells)?, int(work)?)
+                {
+                    return Err(format!(
+                        "FALSE: {form}: the memory is {:?}",
+                        m.program.memory
+                    ));
                 }
             }
             _ => return Err(format!("{form} is not a part of a scenario")),

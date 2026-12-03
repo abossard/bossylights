@@ -4,7 +4,8 @@
 
 use engine_core as old;
 use std::collections::BTreeMap;
-use vm_reference::mix::{BLACKOUT, Config, Field, MASTER, Patch, Rank, SLOTS, Source, Tag, frame};
+mod common;
+use common::{BLACKOUT, Config, Field, MASTER, Patch, Rank, SLOTS, Source, Tag, frame};
 
 /// SplitMix64: a small generator with a seed, so each case can be made again.
 struct Gen(u64);
@@ -278,7 +279,7 @@ fn old_frame(case: &Case) -> Vec<(u8, Tag)> {
             } else if tag == old::SourceTag::RAW {
                 Tag::Raw
             } else {
-                Tag::Source(tag.entry().unwrap() as u16)
+                Tag::Source(tag.entry().unwrap() as u32)
             };
             (byte, tag)
         })
