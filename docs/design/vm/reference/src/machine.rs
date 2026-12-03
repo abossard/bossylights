@@ -5,7 +5,7 @@
 
 use crate::kernel::{
     Cells, Env, Numbers, Scope, Type, Value, check, eval, exec, fits, fits_as, padded, size,
-    value_size, within, zero,
+    trimmed, value_size, within, zero,
 };
 use crate::mix::{self, Rank, Source, Tag};
 use crate::program::{MOST, Program, numbers};
@@ -856,7 +856,9 @@ impl Machine {
         let fields = numbers(&swap.to.patch);
         let moved = |port: &String, value: &Value| -> Option<Value> {
             let value = translated(value, self.program.ports.get(port)?, &fields)?;
-            let value = padded(&value, swap.to.ports.get(port)?);
+            // A place that the new port does not have goes when it is empty (round 6, B19).
+            let to = swap.to.ports.get(port)?;
+            let value = padded(&trimmed(&value, to), to);
             let takes = fits(&value, &swap.to.ports[port]);
             // The guard of the new port is a part of its check.
             (takes && guard_in(&swap.to, port, &value).0).then_some(value)

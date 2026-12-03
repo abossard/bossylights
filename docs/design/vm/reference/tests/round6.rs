@@ -367,7 +367,11 @@ fn b07_a_failed_frame_excuses_an_obligation_that_is_carried() {
 /// The cells whose type has the number of outputs, each with its start value. A part whose
 /// old value fits stays (part S), so the map keeps each play and each hold.
 const FEWER: [(&str, &str, &str); 9] = [
-    ("outputs", "attached", "(build i outputs (tag opt-stay none))"),
+    (
+        "outputs",
+        "attached",
+        "(build i outputs (tag opt-stay none))",
+    ),
     ("sources", "excused", "(build i outputs 0)"),
     ("raw", "excused", "(build i outputs 0)"),
     ("desk", "excused", "(build i outputs 0)"),
@@ -384,7 +388,10 @@ const FEWER: [(&str, &str, &str); 9] = [
 /// room. The hold stays: 200. An output that is attached refuses the same swap.
 #[test]
 fn b18_a_closed_obligation_of_a_removed_output_refuses_no_swap() {
-    let wide = Sizes { outputs: 2, ..SIZES };
+    let wide = Sizes {
+        outputs: 2,
+        ..SIZES
+    };
     let output = |part: Value| vec![("output".to_string(), part)];
     let begin = || {
         let mut m = Machine::start(engine("a", wide, &two(FADES)), 8);
@@ -472,4 +479,48 @@ fn b16_a_place_that_the_look_does_not_use_is_zero() {
     let frame = swap(&mut m, 20, small, &[DROPS]);
     assert_eq!((refused(&m, "refused-swap"), part(&m)), (0, ""));
     assert_eq!(frame[0], (255, Tag::Source(0)));
+}
+
+/// A program with one byte field on channel 0, and one port of `places` switches. The
+/// field is 255 when the first switch is on.
+fn lamp(name: &str, places: u8) -> String {
+    format!(
+        "(program {name} (patch (space 1) (channel 0 0 0) (field 0 byte 0 fades latest (follows 0 1)))
+  (type s (variant (silent) (sounds (rec (rank (int 0 2)) (order (int 0 9)) (offers (arr 1 offer))))))
+  (port mask (arr {places} bool))
+  (block k (cell lit (arr {places} bool) (build i {places} false)) (on mask x (set lit x)))
+  (result (rec (sources (arr (tag s sounds (rec (rank 2) (order 1) (offers (arr (tag offer word (rec (field 0) (value (if (at (cell k lit) 0) 65280 0)))))))))) (raw (arr (tag raw free))) (master 255) (blackout false) (identify (arr (tag offer gap))))))\n"
+    )
+}
+
+/// B19: a held item of one place, for the time 40. A swap to a port of two places gives it
+/// the zero in its last place (part V). The swap back to the first program cuts that place:
+/// a place that goes must be the zero of its type, as for a cell (R4). The item runs at its
+/// time. A last place that is not the zero refuses the swap with `held`, as before.
+#[test]
+fn b19_a_swap_back_to_a_narrow_port_cuts_the_zero_of_a_held_item() {
+    let text = lamp("v1", 1)
+        + &lamp("v2", 2)
+        + "(start v1)
+        (wake 10 (queue 3 (bundle 5 40 (mask (arr true)))))
+        (wake 20 (queue 2 (swap 15 1 v1 v2 (k lit (convert (build i 2 false))))))
+        (reports (1 runs))
+        (wake 30 (queue 2 (swap 25 2 v2 v1 (k lit (convert (build i 1 false))))))
+        (reports (2 runs)) (count refused-swap 0)
+        (wake 35) (frame (0 0))
+        (wake 50) (frame (0 255))";
+    if let Err(false_line) = vm_reference::scenario::run(&text) {
+        panic!("{false_line}");
+    }
+    let text = lamp("v1", 1)
+        + &lamp("v2", 2)
+        + "(start v2)
+        (wake 10 (queue 3 (bundle 5 40 (mask (arr true true)))))
+        (wake 20 (queue 2 (swap 15 1 v2 v1 (k lit (convert (build i 1 false))))))
+        (reports (1 refused)) (count refused-swap 1)
+        (trace (2 1 refused-swap held) (frame))
+        (wake 50) (frame (0 255))";
+    if let Err(false_line) = vm_reference::scenario::run(&text) {
+        panic!("{false_line}");
+    }
 }

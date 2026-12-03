@@ -302,6 +302,36 @@ pub fn padded(v: &Value, t: &Type) -> Value {
     }
 }
 
+/// The inverse of `padded`, for an item that the machine holds across a swap: a longer array
+/// is cut to the array of the type when each of its last places is the zero of the type.
+/// A place that goes must be empty, as for a cell (part S, R4). Else the value stays as it
+/// is, and the type refuses it.
+pub fn trimmed(v: &Value, t: &Type) -> Value {
+    match (v, t) {
+        (Value::Rec(vs), Type::Rec(ts)) if vs.len() == ts.len() => Value::Rec(
+            vs.iter()
+                .zip(ts)
+                .map(|((name, v), (_, t))| (name.clone(), trimmed(v, t)))
+                .collect(),
+        ),
+        (Value::Variant(name, payload), Type::Variant(tags)) => {
+            match tags.iter().find(|(n, _)| n == name) {
+                Some((_, t)) => Value::Variant(name.clone(), Box::new(trimmed(payload, t))),
+                None => v.clone(),
+            }
+        }
+        (Value::Arr(vs), Type::Arr(n, t)) => {
+            let mut out: Vec<Value> = vs.iter().map(|v| trimmed(v, t)).collect();
+            let empty = |zero: &Value| out[*n..].iter().all(|v| padded(v, t) == *zero);
+            if out.len() > *n && zero(t).is_some_and(|zero| empty(&zero)) {
+                out.truncate(*n);
+            }
+            Value::Arr(out)
+        }
+        _ => v.clone(),
+    }
+}
+
 /// A whole number that is known when the program is loaded: a number or a constant.
 pub fn number(d: &Defs, e: &Sexp) -> Res<i128> {
     let word = e.atom()?;
