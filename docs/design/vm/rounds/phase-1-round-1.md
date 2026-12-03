@@ -11,7 +11,7 @@ Round 1 of Phase 1 had one breaker: GPT 6.2 Astra, on commit `84a5ec9d`, part 1 
 
 Report: `crew/reports/519-p1-r1-astra.md`. I counted 34 rows against the verdict.
 
-Round 2 changed 4 scenario lines of this page ([phase-1-round-2.md](phase-1-round-2.md)): B18 has the numbers 1197930, 1094 and 1082, because `let` counts 1 (round 2, B19). B20 holds the virtual dimmer with `dimmed` and its slot (B11). B21 has the tag `raw` under Blackout, because Identify writes nothing there (B15).
+Round 3 changed 2 scenario lines: B25 has 65,533 sources and the places 1 and 65,532, because the tag of a channel has two bytes (round 3, B24). Also the bundle of B07 has a wrong value, not a port that is not there, because a message that no port matches calls nothing and the other messages run (round 3, B14). Round 2 changed 4 scenario lines of this page ([phase-1-round-2.md](phase-1-round-2.md)): B18 has the numbers 1197930, 1094 and 1082, because `let` counts 1 (round 2, B19). B20 holds the virtual dimmer with `dimmed` and its slot (B11). B21 has the tag `raw` under Blackout, because Identify writes nothing there (B15).
 
 To run each scenario of this page:
 
@@ -217,7 +217,7 @@ The byte 200 is on while `on` is true. The old program ends the play at 10 or la
 (wake 30)
 (order (30 level) (30 master) (30 frame))
 (cell desk level 200) (cell desk master 0)
-(wake 40 (queue 3 (bundle 35 now (level 9) (nothing 1))))
+(wake 40 (queue 3 (bundle 35 now (level 9) (level 999))))
 (order (40 frame))
 (count refused-bundle 1)
 (cell desk level 200)
@@ -517,7 +517,7 @@ The word 4660 is 18 and 52. The byte field offers 200.
   (patch (space 1) (channel 0 0 0) (field 0 byte 0 fades latest (follows)))
   (type source (variant (silent) (sounds (rec (rank (int 0 2)) (order (int 0 9)) (offers (arr 1 offer))))))
   (result (rec
-    (sources (build i 65537 (if (= i 1) (tag source sounds (rec (rank 2) (order 1) (offers (arr (tag offer word (rec (field 0) (value 256))))))) (if (= i 65536) (tag source sounds (rec (rank 2) (order 1) (offers (arr (tag offer word (rec (field 0) (value 512))))))) (tag source silent)))))
+    (sources (build i 65533 (if (= i 1) (tag source sounds (rec (rank 2) (order 1) (offers (arr (tag offer word (rec (field 0) (value 256))))))) (if (= i 65532) (tag source sounds (rec (rank 2) (order 1) (offers (arr (tag offer word (rec (field 0) (value 512))))))) (tag source silent)))))
     (raw (arr (tag raw free))) (master 255) (blackout false) (identify (arr (tag offer gap))))))
 (start many) (wake 1) (frame (0 1 1))
 ```

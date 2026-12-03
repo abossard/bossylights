@@ -67,6 +67,12 @@ pub enum Entry {
         stamp: i128,
         swap: Box<Swap>,
     },
+    /// A packet that the adapter refused whole: it takes a serial and no place, and the
+    /// trace has it (round 3, B17).
+    Refused {
+        stamp: i128,
+        tag: Option<i128>,
+    },
 }
 
 /// Where an entry came from: the trace has it for each record of the entry.
@@ -87,6 +93,8 @@ struct Held {
     place: u64,
     from: From,
     items: Vec<(String, Value)>,
+    /// One place for each message, and one when it has none (K4): not for each matched port.
+    places: usize,
 }
 
 /// One record in the trace of a wake.
@@ -116,6 +124,10 @@ pub struct Machine {
     serial: BTreeMap<u32, u64>,
     /// The arrival of the last entry of each queue: it stays from wake to wake.
     floor: BTreeMap<u32, i128>,
+    /// The time and the queue place of the last turn. An entry with a turn before it is late.
+    turn: (i128, u64),
+    /// The count of the check of the entry of this turn, for a record of a refusal.
+    weight: u128,
     /// The releases that the engine owes: (queue, port, the value as the hold stated it, the
     /// value as the patch in force has it). The first value names the release when it comes.
     pub owed: Vec<(u32, String, Value, Value)>,
@@ -149,6 +161,12 @@ fn place(queue: u32) -> u64 {
 /// An OSC 1.0 address pattern against one name: `?`, `*`, `[a-z]`, `[!a]`, `{one,two}`.
 /// `?` and `*` do not go over a `/`.
 pub fn matches(pattern: &[u8], name: &[u8]) -> bool {
+    // OSC 1.1: `//` is each number of whole parts, also none (round 3, B12).
+    if pattern.starts_with(b"//") {
+        return (0..name.len())
+            .filter(|&i| name[i] == b'/')
+            .any(|i| matches(&pattern[1..], &name[i..]));
+    }
     let Some((&first, rest)) = pattern.split_first() else {
         return name.is_empty();
     };
@@ -163,6 +181,10 @@ pub fn matches(pattern: &[u8], name: &[u8]) -> bool {
             else {
                 return false;
             };
+            // No part of a pattern goes over a `/` (OSC 1.0; round 3, B11).
+            if c == b'/' {
+                return false;
+            }
             let (not, set) = match rest[..end].split_first() {
                 Some((b'!', set)) => (true, set),
                 _ => (false, &rest[..end]),
@@ -241,6 +263,30 @@ fn translated(v: &Value, t: &Type, fields: &Numbers) -> Option<Value> {
         }
         _ => v.clone(),
     })
+}
+
+/// The value of a converted cell: each part of a record or of an array whose old value fits
+/// its new type stays (round 3, B09). `new` is the value of the `convert`.
+fn kept(old: &Value, new: Value, t: &Type) -> Value {
+    if fits(old, t) {
+        return old.clone();
+    }
+    match (old, new, t) {
+        (Value::Rec(o), Value::Rec(n), Type::Rec(ts))
+            if o.len() == ts.len() && o.iter().zip(ts).all(|(o, t)| o.0 == t.0) =>
+        {
+            let parts = o.iter().zip(n).zip(ts);
+            Value::Rec(
+                parts
+                    .map(|((o, n), t)| (n.0, kept(&o.1, n.1, &t.1)))
+                    .collect(),
+            )
+        }
+        (Value::Arr(o), Value::Arr(n), Type::Arr(len, t)) if o.len() == *len => {
+            Value::Arr(o.iter().zip(n).map(|(o, n)| kept(o, n, t)).collect())
+        }
+        (_, new, _) => new,
+    }
 }
 
 /// Checks a swap against the program that it replaces, for a store of `places` places.
@@ -448,6 +494,8 @@ impl Machine {
             places,
             serial: BTreeMap::new(),
             floor: BTreeMap::new(),
+            turn: (0, 0),
+            weight: 0,
             owed: Vec::new(),
             used: false,
             fresh: false,
@@ -471,7 +519,11 @@ impl Machine {
             sent: times.sent,
             what: name.to_string(),
             why,
-            count: 0,
+            count: if name.starts_with("refused") {
+                self.weight
+            } else {
+                0
+            },
             from,
         });
     }
@@ -491,10 +543,15 @@ impl Machine {
     /// address pattern: each port that it matches gets the value, in the byte order of the
     /// names. An error is the reason: a name matches no port, or one port does not take its
     /// value. So a message and a bundle are whole.
-    fn resolved(&self, items: &[(String, Value)]) -> Result<Vec<(String, Value)>, &'static str> {
+    fn resolved(
+        &self,
+        items: &[(String, Value)],
+        bundle: bool,
+    ) -> Result<Vec<(String, Value)>, &'static str> {
         let mut out = Vec::new();
         for (name, value) in items {
-            let ports: Vec<&String> = if name.contains(['*', '?', '[', '{']) {
+            let ports: Vec<&String> = if name.contains(['*', '?', '[', '{']) || name.contains("//")
+            {
                 let hit = |port: &&String| matches(name.as_bytes(), port.as_bytes());
                 self.program.ports.keys().filter(hit).collect()
             } else {
@@ -504,6 +561,11 @@ impl Machine {
                     .filter(|port| *port == name)
                     .collect()
             };
+            // In a bundle, a message that no port matches calls nothing: OSC 1.0 runs the
+            // other messages (round 3, B14). The trace has it as `unmapped`.
+            if ports.is_empty() && bundle {
+                continue;
+            }
             if ports.is_empty() {
                 return Err("port");
             }
@@ -543,10 +605,6 @@ impl Machine {
 
     /// The instants of one entry: each item, in packet order, with the same times.
     fn items(&mut self, times: Times, from: From, items: &[(String, Value)]) -> Res<()> {
-        if times.at > times.sent {
-            // A cutoff took it after an instant of a later time ran (N7). It is not held back.
-            self.note("late", "", times, from);
-        }
         for (port, value) in items {
             self.item(times, from, port, value)?;
         }
@@ -583,9 +641,6 @@ impl Machine {
             self.reports.push((from.serial, swap.token, "refused"));
             return Ok(());
         };
-        if times.at > times.sent {
-            self.note("late", "", times, from);
-        }
         self.now = times.at;
         // The old program goes to the time of the swap. Then the map reads its cells. A
         // program that a swap brought, and that ran no instant and made no frame, takes no
@@ -617,12 +672,20 @@ impl Machine {
         let wanted = swap.to.cell_types();
         let mut cells = swap.to.start();
         for (key, how) in &swap.map {
-            let v = match (how, env.old.get(key)) {
+            let before = env.old.get(key).cloned();
+            let v = match (how, before.as_ref()) {
                 (How::Start, _) => cells[key].clone(),
                 (How::Keep, _) => env.old[key].clone(),
                 // The same cell with a value that fits the new type: that value stays.
                 (How::Convert(_), Some(old)) if fits(old, &wanted[key]) => old.clone(),
-                (How::Convert(e), _) => eval(&swap.to.defs, &mut env, e)?,
+                // A part of a record or of an array that fits its new type stays too (B09).
+                (How::Convert(e), old) => {
+                    let new = eval(&swap.to.defs, &mut env, e)?;
+                    match old {
+                        Some(old) => kept(old, new, &wanted[key]),
+                        None => new,
+                    }
+                }
             };
             env.count += 1 + value_size(&v);
             cells.insert(key.clone(), v);
@@ -662,6 +725,7 @@ impl Machine {
     pub fn wake(&mut self, time: i128, mut taken: Vec<(u32, Vec<Entry>)>) -> Res<Vec<(u8, Tag)>> {
         let places = |entry: &Entry| match entry {
             Entry::Bundle { items, .. } => items.len().clamp(1, MOST_COMMANDS),
+            Entry::Refused { .. } => 0,
             _ => 1,
         };
         let sum = |pick: &dyn Fn(u32) -> bool| -> usize {
@@ -693,7 +757,9 @@ impl Machine {
                 let serial = self.serial.entry(queue).or_default();
                 *serial += 1;
                 let (stamp, tag) = match &entry {
-                    Entry::Bundle { stamp, tag, .. } => (*stamp, *tag),
+                    Entry::Bundle { stamp, tag, .. } | Entry::Refused { stamp, tag } => {
+                        (*stamp, *tag)
+                    }
                     Entry::Item { stamp, .. } | Entry::Swap { stamp, .. } => (*stamp, None),
                 };
                 // The arrival: not less than the arrival before it in its queue, in each wake.
@@ -725,7 +791,25 @@ impl Machine {
                 wake,
                 shown: self.shown,
             };
+            // An entry with a turn before the last turn is late: a cutoff took it after a
+            // later turn ran (N7; round 3, B05, B06). It is not held back.
+            if (effective, place) < self.turn {
+                self.note("late", "", times, from);
+            } else {
+                self.turn = (effective, place);
+            }
+            let sized = |v: &Value| 1 + value_size(v).min(self.program.largest_port);
+            self.weight = match &event {
+                Event::Arrives(_, Entry::Item { value, .. }) => sized(value),
+                Event::Arrives(_, Entry::Bundle { items, .. }) => {
+                    1 + items.iter().map(|(_, v)| sized(v)).sum::<u128>()
+                }
+                _ => 1,
+            };
             match event {
+                Event::Arrives(_, Entry::Refused { .. }) => {
+                    self.note("refused-bundle", "packet", times, from)
+                }
                 Event::Due => {
                     let at = self
                         .store
@@ -736,8 +820,9 @@ impl Machine {
                     self.items(times, from, &held.items)?;
                 }
                 Event::Arrives(queue, Entry::Swap { swap, .. }) if queue != PROGRAMS => {
+                    // Not in the program queue: it has no receipt (round 3, B22).
                     self.note("refused-swap", "queue", times, from);
-                    self.reports.push((from.serial, swap.token, "refused"));
+                    self.reports.push((0, swap.token, "refused"));
                 }
                 Event::Arrives(_, Entry::Swap { swap, .. }) => self.swap(times, from, *swap)?,
                 Event::Arrives(queue, Entry::Item { .. }) if queue == PROGRAMS => {
@@ -766,7 +851,7 @@ impl Machine {
                         .position(|(q, p, stated, _)| (*q, p, stated) == (queue, &port, &value));
                     let items = match came {
                         Some(at) => Ok(vec![(port, self.owed[at].3.clone())]),
-                        None => self.resolved(&[(port, value)]),
+                        None => self.resolved(&[(port, value)], false),
                     };
                     // A hold is taken with its release, or not at all.
                     let items = items.and_then(|items| match &owes {
@@ -795,26 +880,34 @@ impl Machine {
                 Event::Arrives(_, Entry::Bundle { tag, items, .. }) => {
                     // The program in force takes each item, or the bundle is refused whole
                     // now: a bundle that is not accepted takes no place of the store.
-                    let items = match self.resolved(&items) {
+                    let messages = items.len().max(1);
+                    let unmapped = items
+                        .iter()
+                        .filter(|(name, _)| {
+                            self.resolved(&[(name.to_string(), Value::Bool(false))], true)
+                                == Ok(Vec::new())
+                        })
+                        .count();
+                    let items = match self.resolved(&items, true) {
                         Ok(items) => items,
                         Err(why) => {
                             self.note("refused-bundle", why, times, from);
                             continue;
                         }
                     };
+                    for _ in 0..unmapped {
+                        self.note("unmapped", "", times, from);
+                    }
                     let Some(tag) = tag.filter(|tag| *tag > effective) else {
                         self.items(times, from, &items)?;
                         continue;
                     };
                     // A scheduled bundle has its places from its arrival to its tag: one for
                     // each item, and one when it has no item.
-                    let used: usize = self
-                        .store
-                        .iter()
-                        .filter(|held| held.tag > effective)
-                        .map(|held| held.items.len().max(1))
-                        .sum();
-                    if used + items.len().max(1) > self.places {
+                    // The store as it is at this turn: a bundle leaves it at its own turn, so
+                    // no moment has more bundles than places (round 3, B13, B15).
+                    let used: usize = self.store.iter().map(|held| held.places).sum();
+                    if used + messages > self.places {
                         self.note("refused-bundle", "store", times, from);
                         continue;
                     }
@@ -827,6 +920,7 @@ impl Machine {
                         place,
                         from,
                         items,
+                        places: messages,
                     });
                 }
             }
@@ -857,7 +951,6 @@ impl Machine {
         };
         self.log.push(ran.clone());
         self.trace.push(ran);
-        self.fresh = false;
         if !self.used {
             self.used = true;
             if let Some((receipt, token)) = self.token {

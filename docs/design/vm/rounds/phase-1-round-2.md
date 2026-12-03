@@ -8,7 +8,7 @@ Round 2 of Phase 1 had one breaker: GPT 6.2 Astra, on commit `09f64acf`, part 1 
 | Corrected: the page and the runner changed, and the runner agrees | 26 |
 | Refuted | 0 |
 
-The work before round 3 changed the answer and the scenario of B10 on this page ([phase-1-round-3.md](phase-1-round-3.md), "B10 of round 2"): the field map is gone, and a field number is the identity of the field.
+Round 3 changed 2 scenario lines of this page: B12 has `x` 0 also with two wakes, because a frame does not make the step of the next swap (round 3, B04). B24 has a wrong value, not a port that is not there (round 3, B14). The work before round 3 changed the answer and the scenario of B10 on this page ([phase-1-round-3.md](phase-1-round-3.md), "B10 of round 2"): the field map is gone, and a field number is the identity of the field.
 
 Report: `crew/reports/519-p1-r2-astra.md`. I counted 26 rows against the verdict. Each of the 26 cases failed on `a604e7d3` as the report says, before the change.
 
@@ -321,7 +321,7 @@ New words of a scenario: `(owes port value)` at the end of an item; `(trace (que
 (start a) (wake 1)
 (wake 2 (queue 2 (swap 2 1 a b (k x keep))))
 (wake 3 (queue 2 (swap 3 2 b c (k x keep))))
-(cell k x 1)
+(cell k x 0)
 ```
 
 ### B14
@@ -495,7 +495,7 @@ New words of a scenario: `(owes port value)` at the end of an item; `(trace (que
     (on level x (set level x)) (on master x (set master x)))
   (result (rec (sources (arr (tag s sounds (rec (rank 2) (order 1) (offers (arr (tag offer word (rec (field 0) (value (* 256 (cell desk level))))))))))) (raw (arr (tag raw free))) (master (cell desk master)) (blackout false) (identify (arr (tag offer gap))))))
 (start fader 1)
-(wake 10 (queue 3 (bundle 2 30 (missing 1)) (bundle 3 25 (level 200))))
+(wake 10 (queue 3 (bundle 2 30 (level 999)) (bundle 3 25 (level 200))))
 (count refused-bundle 1) (count held 1)
 (trace (3 1 refused-bundle) (3 2 held) (frame))
 (wake 20 (queue 2 (swap 15 7 fader fader (desk level keep) (desk master keep))))

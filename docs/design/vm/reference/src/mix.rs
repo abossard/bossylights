@@ -153,6 +153,19 @@ pub fn frame(
         tag.insert(at, Tag::Rest);
     }
 
+    // The first field of each channel, in the order of the numbers. A channel is `mixed`
+    // when two fields that have it follow different slots: no modifier writes it (B01).
+    let mut first: BTreeMap<Channel, usize> = BTreeMap::new();
+    let mut mixed: BTreeSet<Channel> = BTreeSet::new();
+    for (k, target) in patch.fields.iter().enumerate() {
+        for at in target.field.channels() {
+            let k0 = *first.entry(at).or_insert(k);
+            if patch.fields[k0].follows != target.follows {
+                mixed.insert(at);
+            }
+        }
+    }
+
     // 2: each stage takes the greatest of a set by a total order, so the order in which the
     // offers come does not matter.
     struct Offer {
@@ -180,7 +193,7 @@ pub fn frame(
                     rank: source.rank,
                     number,
                     field: if target.highest { far } else { 0 },
-                    byte_far: if target.highest { here } else { 0 },
+                    byte_far: here,
                     order: source.order,
                     entry: source.entry,
                     place,
@@ -207,7 +220,10 @@ pub fn frame(
             }
         }
         // (c) between two fields of a shared address: the distance of this byte.
-        let key = |o: &&Offer| (o.byte_far, o.order, Reverse(o.entry), Reverse(o.place));
+        // One policy for the byte: that of the first field that has this channel (B23).
+        let highest = first.get(&at).is_some_and(|&k| patch.fields[k].highest);
+        let far = |o: &Offer| if highest { o.byte_far } else { 0 };
+        let key = |o: &&Offer| (far(o), o.order, Reverse(o.entry), Reverse(o.place));
         if let Some(best) = of_field.into_values().max_by_key(key) {
             value.insert(at, best.byte);
             tag.insert(at, Tag::Source(best.entry));
@@ -238,7 +254,7 @@ pub fn frame(
             .field
             .channels()
             .into_iter()
-            .filter(|at| moved.insert(*at))
+            .filter(|at| moved.insert(*at) && !mixed.contains(at))
             .collect();
         let slots: Vec<usize> = (0..SLOTS)
             .filter(|&slot| slot != BLACKOUT && target.follows[slot])
@@ -277,6 +293,15 @@ pub fn frame(
         let Some(target) = patch.fields.get(number).filter(|target| target.identify) else {
             continue;
         };
+        // A word is whole: when one of its channels cannot be written, none is (B02).
+        if target
+            .field
+            .channels()
+            .iter()
+            .any(|at| unmarked.contains(at))
+        {
+            continue;
+        }
         let free: Vec<Channel> = target
             .field
             .channels()
@@ -296,7 +321,8 @@ pub fn frame(
     // 7
     if blackout {
         for target in patch.fields.iter().filter(|t| t.follows[BLACKOUT]) {
-            let all = target.field.channels();
+            let mut all = target.field.channels();
+            all.retain(|at| !mixed.contains(at));
             write(
                 &mut value,
                 target.field,

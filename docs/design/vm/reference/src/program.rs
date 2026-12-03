@@ -13,11 +13,12 @@ use std::collections::BTreeMap;
 pub const MOST: i128 = i64::MAX as i128;
 
 /// What the trace says of an entry that is not an instant of a port. No port has such a name.
-pub const TRACE_WORDS: [&str; 7] = [
+pub const TRACE_WORDS: [&str; 8] = [
     "frame",
     "swap",
     "held",
     "late",
+    "unmapped",
     "refused-item",
     "refused-bundle",
     "refused-swap",
@@ -144,7 +145,7 @@ fn mixer_reads(t: &Type, fields: &Numbers, space: u32) -> Res<()> {
     let bad = || Err("the result does not have the shape that the Mixer reads".to_string());
     let Type::Rec(parts) = t else { return bad() };
     let [
-        (a, Type::Arr(_, source)),
+        (a, Type::Arr(places, source)),
         (b, Type::Arr(_, raw)),
         (c, master),
         (d, Type::Bool),
@@ -165,6 +166,10 @@ fn mixer_reads(t: &Type, fields: &Numbers, space: u32) -> Res<()> {
     let [(rank, rt), (order, ot), (offers, Type::Arr(_, offer))] = s1.as_slice() else {
         return bad();
     };
+    // The tag of a channel has two bytes: rest, raw, identify and 65,533 places (B24).
+    if *places > 65_533 {
+        return Err("sources: more than 65533 places do not fit the tag of a channel".into());
+    }
     let (offer_shape, raw_shape) = patch_types(fields, space);
     let good = [silent, sounds, rank, order, offers]
         == ["silent", "sounds", "rank", "order", "offers"]
@@ -182,6 +187,7 @@ fn patch_of(d: &Defs, rest: &[Sexp]) -> Res<Patch> {
     let mut patch = Patch::default();
     let mut fields: BTreeMap<u64, Target> = BTreeMap::new();
     let mut next: Option<u64> = None;
+    let mut spaced = false;
     let num = |e: &Sexp, most: i128| -> Res<u32> {
         let n = crate::kernel::number(d, e)?;
         if n < 0 || n > most {
@@ -211,7 +217,13 @@ fn patch_of(d: &Defs, rest: &[Sexp]) -> Res<Patch> {
             Ok(at)
         };
         match (head, args) {
-            ("space", [n]) if patch.space == 0 => patch.space = num(n, 524_288)?,
+            ("space", [n]) if !spaced => {
+                spaced = true;
+                patch.space = num(n, 524_288)?;
+                if patch.space == 0 {
+                    return Err("space: 0 is outside 1 to 524288".into());
+                }
+            }
             ("next", [h]) if next.is_none() => {
                 let h = crate::kernel::number(d, h)?;
                 next = Some(

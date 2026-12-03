@@ -565,7 +565,7 @@ pub fn check(d: &Defs, s: &mut Scope, e: &Sexp) -> Res<(Type, u128)> {
             if f.params.len() != args.len() {
                 return Err(format!("{e} has the wrong number of values"));
             }
-            let mut cost = add(&[1, f.bound])?;
+            let mut cost = add(&[1, f.params.len() as u128, f.bound])?;
             for (arg, (param, want)) in args.iter().zip(&f.params) {
                 let (t, c) = check(d, s, arg)?;
                 if !within(&t, want) {
@@ -862,7 +862,7 @@ pub fn eval(d: &Defs, env: &mut Env, e: &Sexp) -> Res<Value> {
             for (arg, (param, _)) in args.iter().zip(&f.params) {
                 vars.push((param.clone(), eval(d, env, arg)?));
             }
-            env.count += 1;
+            env.count += 1 + f.params.len() as u128;
             // A function sees its own values only: no cell, no value of its caller.
             let live: u128 = env.vars.iter().map(|(_, v)| value_size(v)).sum();
             let mut inner = Env {

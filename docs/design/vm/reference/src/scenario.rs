@@ -192,7 +192,10 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                                 match lower(int(stamp)?, tag_of(tag)?, elements)? {
                                     Some(entries) => out.extend(entries),
                                     // The adapter refuses the packet whole.
-                                    None => m.add("refused-bundle"),
+                                    None => out.push(Entry::Refused {
+                                        stamp: int(stamp)?,
+                                        tag: tag_of(tag)?.map(|t| t.1),
+                                    }),
                                 }
                             }
                             ("swap", [stamp, token, from, to, map @ ..]) => {
