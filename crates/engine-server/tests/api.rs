@@ -1501,7 +1501,7 @@ async fn past_4096_slots_each_request_is_refused_in_one_slot() {
 
 /// The socket table in docs/engine.md (#530): the engine stops while requests wait. Each
 /// gets its reply in order, a slot of equal replies that many times, then the close. In
-/// Slots full the `Stop` comes from the full connection: it is taken, not refused.
+/// Edits full and Slots full the `Stop` comes from the full connection: it is taken.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stop_drains_each_waiting_reply_in_order_then_closes() {
     for behind in [Behind::Editing, Behind::EditsFull, Behind::SlotsFull] {
@@ -1516,8 +1516,8 @@ async fn a_stop_drains_each_waiting_reply_in_order_then_closes() {
         } else {
             until_level(&mut other, 3, 55).await;
         }
-        let full = matches!(behind, Behind::SlotsFull);
-        if full {
+        let own = !matches!(behind, Behind::Editing);
+        if own {
             send(&mut desk, &json!("Stop")).await;
             until_stopped(&mut other).await;
         } else {
@@ -1532,19 +1532,14 @@ async fn a_stop_drains_each_waiting_reply_in_order_then_closes() {
             "{behind:?}: the attach"
         );
         behind.replies(&mut desk, 0, &json!("Stopping")).await;
-        if full {
-            assert_eq!(
-                answer(&mut desk).await,
-                too_many_waiting(),
-                "the last press"
-            );
-            assert_eq!(answer(&mut desk).await, "Stopping", "the Stop of desk");
+        let press = if matches!(behind, Behind::SlotsFull) {
+            too_many_waiting()
         } else {
-            assert_eq!(
-                answer(&mut desk).await,
-                "Accepted",
-                "{behind:?}: the last press"
-            );
+            json!("Accepted")
+        };
+        assert_eq!(answer(&mut desk).await, press, "{behind:?}: the last press");
+        if own {
+            assert_eq!(answer(&mut desk).await, "Stopping", "{behind:?}: the Stop");
         }
         closes(&mut desk).await;
         served.await.unwrap().unwrap();
