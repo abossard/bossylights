@@ -124,7 +124,7 @@ Due looks every 100 ms. Known limit: when a reroute opens a new device for an ou
 | Source name | `Bossylights` and the output's number | ✅ |
 | CID | one UUID per engine, kept | see the plan |
 | Sequence start | 0, then +1, 255 wraps to 0 | ✅ as the `sacn` crate |
-| Stop | 3 rounds of terminated packets, start code only, per universe of the last frame, back to back (E1.31-2025, 6.2.6). Best effort: a busy socket drops the rest of a round | ✅ as the `sacn` crate |
+| Stop | 3 rounds of terminated packets, start code only, per universe of the last frame, back to back; a universe that already closes sends only its rounds left (E1.31-2025, 6.2.6). Best effort: a busy socket drops the rest of a round | ✅ as the `sacn` crate |
 | Reroute | the device moves with its output, its counters carry on. A universe that a shorter route leaves gets 3 rounds of terminated packets, one with each of the next 3 frames, then nothing (E1.31-2025, 6.2.6; without them a receiver holds the last look 2.5 s, 6.7.1). A longer route sends it data again (#546) | ✅ |
 | Multicast interface | the one of the default route, TTL 1 (one network). A lighting network without a gateway has no route, so multicast cannot leave there. Choosing the interface: the wiring ticket | ❔ needed on most desks |
 | Discovery | one stream per engine, name `Bossylights`, the engine's CID: the universes its multicast outputs send, sorted, each once. First as soon as one is sent, then every 10 s. Unicast outputs are not listed | ✅ as ETC (❔ required) |
@@ -144,6 +144,9 @@ stateDiagram-v2
   Closing3 --> Closing2: not in frame (round 1)
   Closing2 --> Closing1: not in frame (round 2)
   Closing1 --> Silent: not in frame (round 3)
+  Closing3 --> Sent: in frame
+  Closing2 --> Sent: in frame
+  Closing1 --> Sent: in frame
 ```
 
 | place \ event | in frame | not in frame | terminate |

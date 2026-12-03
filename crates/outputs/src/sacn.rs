@@ -179,6 +179,7 @@ enum Stream {
 /// ```text
 /// Silent --in frame--> Sent --not in frame--> Closing{2} --> Closing{1} --> Silent
 ///                        \--stop--> Closing{3}
+/// Closing{n} --in frame--> Sent
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Place {
@@ -295,8 +296,11 @@ impl Protocol for Streams {
             Stream::Live => universes(channels, self.source.first),
             Stream::Stopped => 0,
         };
+        // Past the last universe that is not Silent, a frame that holds none moves nothing.
+        let end = held.max(announced(&self.places));
         let mut sends = [Sends::Nothing; UNIVERSES];
-        for (index, (place, send)) in self.places.iter_mut().zip(&mut sends).enumerate() {
+        let places = self.places.iter_mut().zip(&mut sends).take(end);
+        for (index, (place, send)) in places.enumerate() {
             let event = if index < held {
                 Event::InFrame
             } else {

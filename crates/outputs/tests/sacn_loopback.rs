@@ -215,7 +215,7 @@ fn terminate_sends_three_rounds_of_stream_terminated_then_nothing() {
             "{universe} {sequence}"
         );
     }
-    // Ended: a frame and another terminate send nothing.
+    // After the last round: a frame and another terminate send nothing.
     assert_eq!(device.take(&frame), Outcome::Accepted);
     device.terminate();
     nothing_more(&receiver);
