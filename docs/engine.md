@@ -76,13 +76,13 @@ stateDiagram-v2
 | Ended | ends | no | refused | (no engine to ask) |
 | TickFailed | gone | no | refused | `Err(TickFailed)`: the server exits non-zero |
 
-The server starts in Running. Stop moves it to Stopping. A failed tick moves either state to TickFailed, which is final. The server observes the tick until its connections and show keeper finish.
+The server starts in Running. Stop moves it to Stopping. A failed tick moves either state to TickFailed, which is final. The server observes the tick until its WebSocket connections and show keeper finish. It waits for an HTTP connection that did not upgrade at most 1 s after a Stop, and not at all after a failed tick (`HTTP_WAIT`, #591). Such a connection then lives on until its client closes or the process ends; a request that ends on it gets 503 from `/health` and `/api`.
 
 | Headless API | Admission and health | Connected clients | Exit |
 |---|---|---|---|
 | Tick running | Commands enter the queue. Health returns 200 | Replies arrive in order | Keeps serving |
-| Stop while running | Close admission and listener | Send existing replies and Stopping | Save and report, exit 0 |
-| Tick unwinds | Refuse commands at the queue. Health and new upgrades return 503 while reachable | Close sockets, discard pending replies and pictures | Exit 1 with the tick failure |
+| Stop while running | Close admission and listener. Wait at most 1 s for HTTP connections that did not upgrade: a client that sent part of a request holds the end no longer | Send existing replies and Stopping | Save and report, exit 0 |
+| Tick unwinds | Refuse commands at the queue. Health and new upgrades return 503 while reachable. No wait for HTTP connections that did not upgrade | Close sockets, discard pending replies and pictures | Exit 1 with the tick failure |
 | Stop after the unwind | Refuse Stop | Close the socket before a Stopping reply | Exit 1 |
 | Tick unwinds while Stop drains | Admission stays closed | Cancel the drain, including any parked device open | Exit 1 |
 

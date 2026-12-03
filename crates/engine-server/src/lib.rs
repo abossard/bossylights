@@ -1,5 +1,5 @@
 //! The engine API on one WebSocket. What the messages are: `wire::Request` and
-//! `wire::Reply`. This file moves them, and holds five policies of its own:
+//! `wire::Reply`. This file moves them, and holds six policies of its own:
 //!
 //! | Policy | Where |
 //! |---|---|
@@ -8,6 +8,7 @@
 //! | an output edit waits for the old route to finish | `CUTOVER_WAIT` |
 //! | an edit turn passes one gate before the front: a press waits for at most one edit turn | `Api::turn`, `Api::edits` |
 //! | health goes to a subscriber at most once per 500 ms of engine time | `HealthPacing` |
+//! | at a `Stop`, `serve` waits at most 1 s for the HTTP connections that did not upgrade; after a failed tick it does not wait | `end` |
 //!
 //! | Route | What |
 //! |---|---|
@@ -23,6 +24,7 @@
 #![forbid(unsafe_code)]
 
 mod controls;
+mod end;
 mod health;
 mod library;
 mod report_line;
@@ -77,10 +79,36 @@ pub fn local_only(address: SocketAddr) -> Result<(), String> {
 /// change.
 pub async fn serve(
     listener: TcpListener,
+    engine: Engine,
+    sender: Sender,
+    fixtures: Option<PathBuf>,
+    show: Option<show::Source>,
+) -> io::Result<Engine> {
+    run(listener, engine, sender, fixtures, show, end::HTTP_WAIT).await
+}
+
+/// Under `test-support`: [`serve`], with `http_wait` in place of [`end::HTTP_WAIT`] (#591). A
+/// test that expects no cut gives a limit far above its hang guard, so the verdict holds at
+/// any load.
+#[cfg(feature = "test-support")]
+pub async fn serve_waiting(
+    listener: TcpListener,
+    engine: Engine,
+    sender: Sender,
+    fixtures: Option<PathBuf>,
+    show: Option<show::Source>,
+    http_wait: Duration,
+) -> io::Result<Engine> {
+    run(listener, engine, sender, fixtures, show, http_wait).await
+}
+
+async fn run(
+    listener: TcpListener,
     mut engine: Engine,
     mut sender: Sender,
     fixtures: Option<PathBuf>,
     show: Option<show::Source>,
+    http_wait: Duration,
 ) -> io::Result<Engine> {
     local_only(listener.local_addr()?)
         .map_err(|problem| io::Error::new(io::ErrorKind::InvalidInput, problem))?;
@@ -172,11 +200,10 @@ pub async fn serve(
         )
         .route("/api", get(connect))
         .with_state(Arc::clone(&api));
-    let served = axum::serve(listener, routes)
-        .with_graceful_shutdown(async move {
-            let _ = stopped.wait_for(|life| *life != ServerLife::Running).await;
-        })
-        .await;
+    let axum = axum::serve(listener, routes).with_graceful_shutdown(async move {
+        let _ = stopped.wait_for(|life| life.ending()).await;
+    });
+    let served = end::served(axum.into_future(), api.life.subscribe(), http_wait).await;
     api.stopping().await;
     // stopping() crossed the publisher lock: even an edit racing the unwind has now
     // given its admitted patch to the keeper. No later admission can change it.
@@ -208,6 +235,18 @@ enum ServerLife {
     Running,
     Stopping,
     TickFailed,
+}
+
+impl ServerLife {
+    /// Whether the server ends: after a `Stop` or a failed tick. A calculation.
+    const fn ending(self) -> bool {
+        !matches!(self, Self::Running)
+    }
+
+    /// Whether the tick failed. A calculation.
+    const fn failed(self) -> bool {
+        matches!(self, Self::TickFailed)
+    }
 }
 
 struct Api {
@@ -693,7 +732,7 @@ async fn talk(socket: WebSocket, api: Arc<Api>) {
     let mut life = api.life.subscribe();
     tokio::select! {
         biased;
-        _ = life.wait_for(|life| *life == ServerLife::TickFailed) => {}
+        _ = life.wait_for(|life| life.failed()) => {}
         () = serve_socket(socket, api) => {}
     }
 }
@@ -730,7 +769,7 @@ async fn serve_socket(mut socket: WebSocket, api: Arc<Api>) {
             continue;
         }
         tokio::select! {
-            () = async { let _ = stopped.wait_for(|life| *life != ServerLife::Running).await; } => {
+            () = async { let _ = stopped.wait_for(|life| life.ending()).await; } => {
                 // Every request read gets its reply, then the connection closes.
                 loop {
                     match waiting.next(|later| answer(&api, later, &mut pictures, &mut subscription)) {
@@ -1234,7 +1273,7 @@ async fn send(api: &Arc<Api>, command: Command, hand: Hand) -> Result<Reply<'sta
                 // the old device. The worker finishes cleanup when the driver returns.
                 tokio::select! {
                     biased;
-                    _ = stopped.wait_for(|life| *life != ServerLife::Running) => Ok(Reply::Stopping),
+                    _ = stopped.wait_for(|life| life.ending()) => Ok(Reply::Stopping),
                     answer = worker => answer.unwrap_or_else(|_| Ok(failed(api, "a device open"))),
                 }
             }
@@ -1399,7 +1438,7 @@ impl Api {
     }
 
     fn running(&self) -> bool {
-        !self.tick_failed() && *self.life.borrow() == ServerLife::Running
+        !self.tick_failed() && !self.life.borrow().ending()
     }
 
     /// Changes the front with `change`, and tells the reader the front as `change` left

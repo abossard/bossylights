@@ -4,17 +4,21 @@
 mod common;
 
 use common::{
-    HANG_GUARD, Socket, answer, closed, closed_for_size, connect as open, send, too_big, two_frames,
+    HANG_GUARD, Heard, Socket, answer, closed, closed_for_size, command, connect as open, send,
+    taken, too_big, two_frames,
 };
-use engine::{Engine, Universes};
+use engine::{Engine, Event, Universes};
 use futures_util::{FutureExt, SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpStream, UdpSocket};
 use tokio::task::JoinHandle;
+use tokio::task::block_in_place;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::Data;
 
@@ -1785,4 +1789,285 @@ async fn a_subscribe_behind_a_pending_edit_sends_no_change_before_its_picture() 
     send(&mut other, &json!("Stop")).await;
     assert_eq!(answer(&mut other).await, "Stopping");
     served.await.unwrap().unwrap();
+}
+
+/// A limit far above `HANG_GUARD` (plan #591): a row with it ends only by another arm.
+const NEVER: Duration = Duration::from_secs(600);
+
+/// `GET /version` with no end of its head, and the end.
+const HALF_VERSION: (&str, &str) = ("GET /version HTTP/1.1\r\nHost: engine\r\n", "\r\n");
+
+/// Half an upgrade request of `/api`, and its rest.
+const HALF_UPGRADE: (&str, &str) = (
+    "GET /api HTTP/1.1\r\nHost: engine\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n",
+    "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+);
+
+/// What H, a raw TCP client, writes before the end of a row of plan #591.
+#[derive(Clone, Copy, Debug)]
+enum First {
+    Nothing,
+    Bytes(&'static str),
+    /// a whole `GET /version`; H reads the answer and stays
+    WholeVersion,
+}
+
+/// How the engine of a row ends.
+#[derive(Clone, Copy, Debug)]
+enum Ending {
+    Stop,
+    TickFails,
+    StopThenTickFails,
+}
+
+/// What H does after the end.
+#[derive(Clone, Copy, Debug)]
+enum Then {
+    Stays,
+    /// while `serve` waits for it
+    Closes,
+    /// while `serve` waits for it: H gets the version
+    Rest(&'static str),
+    /// after `serve` returned: H gets 503 or a closed connection
+    RestAfterServe(&'static str),
+}
+
+/// A whole `GET /health` on a new client. After it, axum accepted each client before it,
+/// and hyper read what they sent (plan #591, the order of the rows).
+async fn health(address: SocketAddr) -> String {
+    let mut tcp = TcpStream::connect(address).await.unwrap();
+    let request = format!("GET /health HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n");
+    tcp.write_all(request.as_bytes()).await.unwrap();
+    let mut response = String::new();
+    let read = tokio::time::timeout(HANG_GUARD, tcp.read_to_string(&mut response)).await;
+    read.expect("hang: no health").unwrap();
+    response
+}
+
+/// What `tcp` reads until the engine closes it; an empty text for a reset.
+async fn rest(tcp: &mut TcpStream) -> String {
+    let mut response = String::new();
+    let read = tokio::time::timeout(HANG_GUARD, tcp.read_to_string(&mut response)).await;
+    match read.expect("hang: no answer and no close") {
+        Ok(_) => response,
+        Err(error) => {
+            assert_eq!(error.kind(), std::io::ErrorKind::ConnectionReset, "{error}");
+            String::new()
+        }
+    }
+}
+
+/// B sends `Stop` and gets `Stopping`, then its connection ends.
+async fn stop(socket: &mut Socket) {
+    send(socket, &json!("Stop")).await;
+    assert_eq!(answer(socket).await, "Stopping");
+    tokio::time::timeout(HANG_GUARD, async {
+        while let Some(Ok(message)) = socket.next().await {
+            if matches!(message, Message::Close(_)) {
+                return;
+            }
+        }
+    })
+    .await
+    .expect("hang: B was not closed");
+}
+
+/// Plan #591, rows H2 to H7: at a `Stop`, `serve` waits for an HTTP connection that did not
+/// upgrade until it ends or the limit passes; after a failed tick it does not wait.
+// proves: f-engine
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_waits_at_most_its_limit_for_http_connections() {
+    let half = |(head, _): (&'static str, &str)| First::Bytes(head);
+    // (row, H writes first, the end, then H, the limit, `serve` fails)
+    let cases = [
+        (
+            "H2",
+            First::Bytes("G"),
+            Ending::TickFails,
+            Then::Stays,
+            NEVER,
+            true,
+        ),
+        (
+            "H3a",
+            First::Nothing,
+            Ending::Stop,
+            Then::Stays,
+            NEVER,
+            false,
+        ),
+        (
+            "H3b",
+            First::WholeVersion,
+            Ending::Stop,
+            Then::Stays,
+            NEVER,
+            false,
+        ),
+        (
+            "H4",
+            First::Bytes("G"),
+            Ending::Stop,
+            Then::Closes,
+            NEVER,
+            false,
+        ),
+        (
+            "H5",
+            half(HALF_VERSION),
+            Ending::Stop,
+            Then::Rest(HALF_VERSION.1),
+            NEVER,
+            false,
+        ),
+        (
+            "H6",
+            half(HALF_UPGRADE),
+            Ending::Stop,
+            Then::RestAfterServe(HALF_UPGRADE.1),
+            Duration::from_secs(1),
+            false,
+        ),
+        (
+            "H7",
+            First::Bytes("G"),
+            Ending::StopThenTickFails,
+            Then::Stays,
+            NEVER,
+            true,
+        ),
+    ];
+    for (row, first, end, then, limit, fails) in cases {
+        let (engine, sender, wakes) =
+            Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(engine_server::serve_waiting(
+            listener, engine, sender, None, None, limit,
+        ));
+        let mut b = open(address).await;
+        let mut h = TcpStream::connect(address).await.unwrap();
+        match first {
+            First::Nothing => {}
+            First::Bytes(bytes) => h.write_all(bytes.as_bytes()).await.unwrap(),
+            First::WholeVersion => {
+                let request = "GET /version HTTP/1.1\r\nHost: engine\r\n\r\n";
+                h.write_all(request.as_bytes()).await.unwrap();
+                let mut answer = [0; 512];
+                let read = tokio::time::timeout(HANG_GUARD, h.read(&mut answer)).await;
+                let size = read.expect("hang: no version").unwrap();
+                assert!(answer[..size].starts_with(b"HTTP/1.1 200"), "{row}");
+            }
+        }
+        assert!(health(address).await.starts_with("HTTP/1.1 200"), "{row}");
+        match end {
+            Ending::Stop => stop(&mut b).await,
+            Ending::TickFails => wakes.fail_tick(),
+            Ending::StopThenTickFails => {
+                stop(&mut b).await;
+                wakes.fail_tick();
+            }
+        }
+        let served = match then {
+            Then::Stays => tokio::time::timeout(HANG_GUARD, server).await,
+            Then::Closes => {
+                assert!(!server.is_finished(), "{row}: serve waits for H");
+                drop(h.shutdown().await);
+                tokio::time::timeout(HANG_GUARD, server).await
+            }
+            Then::Rest(rest_of_it) => {
+                assert!(!server.is_finished(), "{row}: serve waits for H");
+                h.write_all(rest_of_it.as_bytes()).await.unwrap();
+                let version = rest(&mut h).await;
+                assert!(version.starts_with("HTTP/1.1 200"), "{row}: {version}");
+                tokio::time::timeout(HANG_GUARD, server).await
+            }
+            Then::RestAfterServe(rest_of_it) => {
+                let served = tokio::time::timeout(HANG_GUARD, server).await;
+                let _ = h.write_all(rest_of_it.as_bytes()).await; // a closed connection refuses it
+                let answer = rest(&mut h).await;
+                assert!(
+                    answer.is_empty() || answer.starts_with("HTTP/1.1 503"),
+                    "{row}: {answer}"
+                );
+                served
+            }
+        };
+        let served = served.expect("hang: serve did not end").unwrap();
+        assert_eq!(served.is_err(), fails, "{row}");
+        if let Err(error) = served {
+            assert!(
+                error
+                    .get_ref()
+                    .is_some_and(|e| e.is::<engine::TickFailed>()),
+                "{row}: {error}"
+            );
+        }
+        drop(h);
+    }
+}
+
+/// Plan #591, row H1 and its bytes: H sent `G` and stays. At `Stop`, `serve` waits for H at
+/// most `HTTP_WAIT`, and the wake after `Stopping` hands no frame of the DMX USB Pro.
+// proves: f-engine
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_ends_the_wait_for_a_half_request_and_hands_no_frame_after_it() {
+    let heard = Heard::default();
+    let stopped = Arc::new(AtomicBool::new(false));
+    let opens = common::open(Some(Arc::clone(&heard)), Arc::clone(&stopped));
+    let (engine, sender, mut wakes) = Engine::start_stepped(Universes::ONE, opens).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(engine_server::serve(listener, engine, sender, None, None));
+    let mut b = open(address).await;
+    let adapter = json!({"SetOutput": {
+        "output": 1, "kind": {"DmxUsbPro": {"adapter": 1}},
+        "universes": {"first": 1, "count": 1}, "rate": null,
+    }});
+    assert_eq!(command(&mut b, adapter).await, "Accepted");
+    block_in_place(|| wakes.hold()).unwrap();
+    wakes.events();
+    let press = json!({"SetChannel": {"channel": {"universe": 1, "address": 1}, "value": 200}});
+    assert!(taken(&command(&mut b, press).await));
+    tokio::time::timeout(HANG_GUARD, async {
+        loop {
+            let at = block_in_place(|| wakes.wake()).unwrap();
+            let handed = wakes.events().into_iter().any(|event| {
+                matches!(event, Event::Handed { output, at: handed, .. }
+                    if output.slot() == 0 && handed == at)
+            });
+            if handed {
+                return;
+            }
+        }
+    })
+    .await
+    .expect("hang: no frame of output 1");
+    let mut frame = [0; 512];
+    frame[0] = 200;
+    tokio::time::timeout(HANG_GUARD, async {
+        while !heard.lock().unwrap().contains(&frame) {
+            tokio::time::sleep(Duration::from_millis(1)).await; // poll
+        }
+    })
+    .await
+    .expect("hang: the press is not on the port");
+
+    let mut h = TcpStream::connect(address).await.unwrap();
+    h.write_all(b"G").await.unwrap();
+    assert!(health(address).await.starts_with("HTTP/1.1 200"));
+    send(&mut b, &json!("Stop")).await;
+    assert_eq!(answer(&mut b).await, "Stopping");
+    wakes.events();
+    block_in_place(|| wakes.wake()).unwrap();
+    let after = wakes.events();
+    let handed = after
+        .iter()
+        .any(|event| matches!(event, Event::Handed { output, .. } if output.slot() == 0));
+    assert!(!handed, "a frame after the Stop: {after:?}");
+    wakes.run();
+    let served = tokio::time::timeout(HANG_GUARD, server).await;
+    served.expect("hang: serve waits for H").unwrap().unwrap();
+    stopped.store(true, std::sync::atomic::Ordering::Relaxed);
+    drop(h);
 }
