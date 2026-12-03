@@ -3,7 +3,10 @@
   "sha": "0bf2a9c7b418efaded66850df88672db2e304734",
   "result": "success",
   "url": "https://github.com/abossard/bossylights/actions/runs/47048470788",
-  "plants": null,
+  "plants": {
+    "sha": "0bf2a9c7b418efaded66850df88672db2e304734",
+    "url": "https://github.com/abossard/bossylights/actions/runs/47048669909"
+  },
   "rows": [
     {
       "id": "r-first60",
@@ -15,7 +18,10 @@
       ],
       "proven": {
         "engine": [],
-        "app": []
+        "app": [
+          "a saved pad follows the engine through held Enter, cancelled flashes and reconnect",
+          "a refused press is shown, and a health push cannot take the next flash's Started reply"
+        ]
       },
       "notRed": {
         "engine": [],
@@ -45,7 +51,11 @@
       },
       "notRed": {
         "engine": [],
-        "app": []
+        "app": [
+          "shows connected for the test engine",
+          "shows disconnected for an address with no engine",
+          "shows other version for an engine that speaks another API version"
+        ]
       },
       "pictures": [
         "status-shows-connected-for-the-test-engine/test-finished-1.png",
@@ -140,7 +150,9 @@
         "app": []
       },
       "notRed": {
-        "engine": [],
+        "engine": [
+          "a_client_reads_back_what_a_light_holds_after_each_set_and_release"
+        ],
         "app": []
       },
       "pictures": [],
@@ -249,7 +261,11 @@
       ],
       "proven": {
         "engine": [],
-        "app": []
+        "app": [
+          "kill the shell: the engine keeps sending, a new shell adopts it and the frame count goes on",
+          "close the window: the engine started by the shell keeps sending its DDP bytes",
+          "close the window: the engine adopted keeps sending its DDP bytes"
+        ]
       },
       "notRed": {
         "engine": [],
@@ -277,7 +293,10 @@
       },
       "notRed": {
         "engine": [],
-        "app": []
+        "app": [
+          "the app loads Archivo from its own files, nothing from off the machine",
+          "the app loads Big Shoulders Display from its own files, nothing from off the machine"
+        ]
       },
       "pictures": [
         "status-the-app-loads-Archi-ef3f8-othing-from-off-the-machine/test-finished-1.png",
@@ -314,7 +333,9 @@
       ],
       "proven": {
         "engine": [],
-        "app": []
+        "app": [
+          "#432 an off Blackout and an off pad keep the focus, say why and send nothing"
+        ]
       },
       "notRed": {
         "engine": [],
@@ -373,7 +394,11 @@
       ],
       "app": [],
       "proven": {
-        "engine": [],
+        "engine": [
+          "master_scales_only_what_follows_it",
+          "a_sixteen_bit_dimmer_is_won_as_one_word_in_both_orders",
+          "each_gobo_wheel_wins_on_its_own"
+        ],
         "app": []
       },
       "notRed": {
@@ -396,8 +421,13 @@
         "the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show"
       ],
       "proven": {
-        "engine": [],
-        "app": []
+        "engine": [
+          "the_night_and_its_replay_reach_each_outputs_first_due_frame"
+        ],
+        "app": [
+          "save trouble and recovery follow the running show in both windows",
+          "the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show"
+        ]
       },
       "notRed": {
         "engine": [],
@@ -464,11 +494,20 @@
       ],
       "proven": {
         "engine": [],
-        "app": []
+        "app": [
+          "another engine version on the port: the shell says so and starts its engine once the port is free",
+          "something that is not Bossylights on the port: the shell says so and starts its engine once the port is free"
+        ]
       },
       "notRed": {
         "engine": [],
-        "app": []
+        "app": [
+          "the window shows the engine on the test port",
+          "a second shell for the same engine opens no window and stops nothing",
+          "an engine of its own that ends at start: the shell does not say the window talks to it",
+          "a window the tests start: hidden, focus false",
+          "a window a person starts: visible, focus true"
+        ]
       },
       "pictures": [
         "shell/shell-the-window-shows-the-engine-on-the-test-port/attachments/screenshot-c9bb2c891927f47a9f83d1fb99bad189882ab4b7.png",
@@ -493,7 +532,12 @@
       ],
       "app": [],
       "proven": {
-        "engine": [],
+        "engine": [
+          "a_falling_dimmer_is_0_at_full_and_255_at_none",
+          "a_brightness_never_moves_fog_or_haze",
+          "a_master_dimmer_is_the_only_dimming_of_cells_without_one",
+          "a_master_dimmer_beside_head_dimmers_rests_open"
+        ],
         "app": []
       },
       "notRed": {
@@ -514,11 +558,15 @@
       ],
       "app": [],
       "proven": {
-        "engine": [],
+        "engine": [
+          "a_dimmer_two_heads_name_is_the_fixtures_own_light_and_nothing_overlaps_it"
+        ],
         "app": []
       },
       "notRed": {
-        "engine": [],
+        "engine": [
+          "a_patch_and_the_outputs_never_leave_a_fixture_over_universes_no_output_streams"
+        ],
         "app": []
       },
       "pictures": [],
@@ -644,11 +692,34 @@
       ],
       "app": [],
       "proven": {
-        "engine": [],
+        "engine": [
+          "a_dmx_usb_pro_output_is_set_again_replaced_and_moved_through_send",
+          "dmx_out_sends_each_channel_at_0_and_counts_the_frames",
+          "a_light_with_a_dimmer_only_answers",
+          "a_light_whose_shutter_is_closed_at_0_answers_with_its_shutter_at_rest",
+          "a_light_with_a_16_bit_dimmer_answers_with_both_bytes",
+          "a_light_with_rgb_only_answers_white",
+          "a_light_with_a_dimmer_and_rgb_answers_white",
+          "a_light_with_four_cells_answers_with_each_cell",
+          "a_light_answers_in_the_universe_of_output_1",
+          "a_fog_machine_with_fog_in_the_intensity_group_is_refused",
+          "a_fog_machine_with_a_fog_dimmer_preset_is_refused",
+          "a_fixture_an_earlier_check_left_is_removed_first",
+          "blackout_while_the_light_is_on_ends_the_check",
+          "ctrl_c_while_the_light_is_on_makes_it_dark"
+        ],
         "app": []
       },
       "notRed": {
-        "engine": [],
+        "engine": [
+          "unplugged_it_reconnects_and_runs_again_by_itself",
+          "an_adapter_plugged_in_after_its_output_was_set_is_not_found_then_runs",
+          "a_removed_dmx_usb_pro_output_frees_its_port_without_another_command",
+          "usb_dmx_refuses_a_rate_above_44",
+          "an_output_set_again_counts_what_its_new_widget_answered",
+          "adapter_found_names_the_usb_id_and_the_answer_of_the_widget",
+          "a_light_is_not_patched_while_blackout_is_on"
+        ],
         "app": []
       },
       "pictures": [],
@@ -686,8 +757,14 @@
         "channel 2 set through the API goes out as DDP and the page says where the output sends"
       ],
       "proven": {
-        "engine": [],
-        "app": []
+        "engine": [
+          "the_last_pixel_an_rgb_output_sends_is_patched_and_lit_one_channel_over_is_refused",
+          "a_strip_of_300_rgbw_pixels_on_universes_1_to_3_pixel_171_green_sends_0_255_0_0"
+        ],
+        "app": [
+          "channel 1 set through the API goes out as DDP and the page says where the output sends",
+          "channel 2 set through the API goes out as DDP and the page says where the output sends"
+        ]
       },
       "notRed": {
         "engine": [],
@@ -726,11 +803,31 @@
       ],
       "app": [],
       "proven": {
-        "engine": [],
+        "engine": [
+          "the_old_runs_counters_end_at_the_last_snapshot_before_t9",
+          "a_failure_returned_before_reroute_is_kept_on_the_same_adapter",
+          "health_reports_a_usb_return_even_if_the_reader_missed_the_rerouted_outage",
+          "frames_2_ms_late_warn_once_at_the_second_bad_window_then_recover_once_on_time",
+          "a_row_names_what_follows_its_handoff_for_its_kind_and_patched_slots",
+          "a_widget_that_answers_has_its_own_break_mark_and_rate_in_its_row",
+          "a_press_1_ms_before_a_deadline_served_2_ms_after_is_in_the_first_eligible_frame_and_its_window",
+          "a_device_that_fails_then_takes_frames_is_lost_once_then_back_once",
+          "a_query_keeps_pending_events_and_health_waits_500_ms_of_engine_time",
+          "first_health_waits_after_a_subscribe_picture_with_an_old_snapshot",
+          "an_unchanged_health_revision_is_not_resent_while_frames_keep_arriving",
+          "a_loss_at_the_last_grid_time_resets_the_timing_state",
+          "an_unavailable_repeat_cannot_confirm_lateness_on_the_wire",
+          "a_return_after_the_grid_does_not_warn_at_the_unavailable_endpoint",
+          "a_fresh_engine_has_no_health_and_a_slow_socket_counts_what_it_missed_and_stays_open"
+        ],
         "app": []
       },
       "notRed": {
-        "engine": [],
+        "engine": [
+          "the_new_run_shows_how_late_its_held_frames_were",
+          "t9_counts_its_own_outputs_old_frames_before_any_other",
+          "a_row_of_a_device_brought_by_a_test_names_its_one_part_not_known"
+        ],
         "app": []
       },
       "pictures": [],
@@ -761,11 +858,29 @@
       ],
       "app": [],
       "proven": {
-        "engine": [],
+        "engine": [
+          "the_next_open_waits_for_the_previous_cutover_to_be_visible",
+          "stop_discards_the_held_frame_and_answers_the_waiting_writer",
+          "an_old_retry_in_flight_at_cutover_recovers_the_reused_adapter",
+          "a_removal_after_acceptance_cannot_bring_back_the_accepted_lane",
+          "a_fresh_adapter_on_the_same_route_waits_for_the_old_frames_and_drain",
+          "a_second_clients_picture_keeps_the_old_run_until_the_reroute_is_accepted",
+          "a_single_due_press_queued_before_reroute_reaches_the_old_run"
+        ],
         "app": []
       },
       "notRed": {
-        "engine": [],
+        "engine": [
+          "an_open_begun_before_t9_waits_for_it_or_is_refused",
+          "a_pending_explicit_route_streams_no_patched_fixture_until_t9",
+          "stopping_cancels_a_queued_frame_even_with_a_remove_at_the_next_cutoff",
+          "a_stopped_engine_begins_no_switch",
+          "finishing_an_open_after_stop_does_not_accept_or_queue_the_route",
+          "a_stop_after_the_switch_is_queued_still_answers_stopping",
+          "abandoning_an_opening_does_not_hold_the_only_opener_forever",
+          "abandoning_an_opened_restart_puts_the_output_back",
+          "a_stop_before_open_opens_no_device"
+        ],
         "app": []
       },
       "pictures": [],
@@ -781,7 +896,9 @@
       ],
       "app": [],
       "proven": {
-        "engine": [],
+        "engine": [
+          "a_grab_holds_until_its_end_or_release_on_dmx"
+        ],
         "app": []
       },
       "notRed": {
@@ -801,7 +918,9 @@
       ],
       "app": [],
       "proven": {
-        "engine": [],
+        "engine": [
+          "group_reorder_and_palette_edits_reach_a_wave_and_a_playing_sequence"
+        ],
         "app": []
       },
       "notRed": {
@@ -822,7 +941,10 @@
       ],
       "app": [],
       "proven": {
-        "engine": [],
+        "engine": [
+          "mover_properties_reach_their_channels_at_address_1",
+          "a_gobo_cuts_to_its_slot_and_a_colour_not_on_the_wheel_is_refused"
+        ],
         "app": []
       },
       "notRed": {
@@ -845,7 +967,12 @@
       ],
       "app": [],
       "proven": {
-        "engine": [],
+        "engine": [
+          "a_grid_with_a_spare_place_takes_its_heads_row_by_row",
+          "matrix_columns_follow_head_order_at_beat_tempo_and_wrap_boundaries",
+          "one_beat_wave_rounds_exact_swatch_midpoints_on_dmx",
+          "one_beat_wave_rounds_both_channels_up_at_an_exact_midpoint"
+        ],
         "app": []
       },
       "notRed": {
@@ -955,7 +1082,9 @@
       ],
       "app": [],
       "proven": {
-        "engine": [],
+        "engine": [
+          "a_once_sequence_keeps_the_left_limit_of_its_fade_into_a_wave"
+        ],
         "app": []
       },
       "notRed": {
@@ -1014,7 +1143,12 @@
       ],
       "app": [],
       "proven": {
-        "engine": [],
+        "engine": [
+          "a_sequence_item_that_leaves_a_light_out_reveals_the_autopilot_under_it",
+          "brightness_on_a_dimmerless_par_is_baked_into_its_colour",
+          "a_stopped_show_stays_or_reveals_per_channel_and_a_kept_play_is_released",
+          "rank_stop_and_release_decide_each_light_on_dmx"
+        ],
         "app": []
       },
       "notRed": {
@@ -1593,7 +1727,9 @@
       ],
       "proven": {
         "engine": [],
-        "app": []
+        "app": [
+          "the trace writes a pad press, Blackout and an output that goes away, in this order"
+        ]
       },
       "notRed": {
         "engine": [],
@@ -1676,12 +1812,23 @@
         "a cancelled touch on Blackout or a pad is no press: nothing latches"
       ],
       "proven": {
-        "engine": [],
-        "app": []
+        "engine": [
+          "blackout_moves_only_the_channels_its_rules_name",
+          "two_hands_hold_blackout_until_both_let_go"
+        ],
+        "app": [
+          "a tapped Blackout stays dark after the window closes until a long release, including after a cancelled press",
+          "one Enter press or a held Enter toggles focused Blackout exactly once",
+          "Blackout releases each held input once when the window reports blur",
+          "Blackout releases each held input once when the window reports hidden",
+          "Space, the pointer and another desk each keep Blackout dark until their own release"
+        ]
       },
       "notRed": {
         "engine": [],
-        "app": []
+        "app": [
+          "a cancelled touch on Blackout or a pad is no press: nothing latches"
+        ]
       },
       "pictures": [
         "live-press-a-tapped-Blacko-34f46-ing-after-a-cancelled-press/test-finished-1.png",
