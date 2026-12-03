@@ -1,11 +1,15 @@
 name: Proof plants
 
 # Each night: which end-to-end tests go red when an output adapter sends wrong bytes? (#499 part 3)
-# The proof table shows a test as proven only when this run saw it red. A red run here is no red run of a commit.
+# The proof table shows a test as proven only when this run saw it red. A red run of this workflow is not a red run of `main`: no commit failed.
 on:
   schedule:
     - cron: "47 1 * * *"
   workflow_dispatch:
+
+# Only the job seen-red writes: it has its own permission.
+permissions:
+  contents: read
 
 jobs:
   # The long job: the test set on the clean tree, then under each plant of proof/plants. No concurrency group:
@@ -23,6 +27,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           prefix-key: v1-rust
+          cache-on-failure: true  # a red night must not make the next night build from nothing
       - name: System libraries for Tauri
         run: |
           sudo apt-get update
@@ -35,7 +40,7 @@ jobs:
         env:
           PLANTS_RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: xvfb-run -a npm run plants -- "$RUNNER_TEMP/plants"
-      # The raw output of each run, and seen-red.json when the run is whole. Also after a red run and after the time limit.
+      # This step saves the raw output of each run, and seen-red.json when the run is whole. It also runs after a red run and after the time limit.
       - name: Save what the run saw
         if: always()
         uses: actions/upload-artifact@v7
@@ -43,6 +48,7 @@ jobs:
           name: seen-red
           path: ${{ runner.temp }}/plants
           if-no-files-found: ignore
+          overwrite: true  # a second attempt of this job saves its own files: with no overwrite the step fails on the name
 
   # The short job: seen-red.json goes to the branch proof, and the page is made again with it. It shares the group
   # of the job proof-page of ci.yml: one writer of the branch at a time. Only a run on main writes.
@@ -81,7 +87,7 @@ jobs:
         run: |
           page="$RUNNER_TEMP/proof-page"
           cp "$RUNNER_TEMP/plants/seen-red.json" "$page/seen-red.json"
-          # The page names a commit of main. Its tests and its scripts make the page again: only the proof cells change.
+          # The page names a commit of main. The tests and the scripts of that commit make the page again: only the proof cells change.
           of=$(jq -r '.sha // empty' "$page/proof.json" 2>/dev/null || true)
           if [ -n "$of" ] && git cat-file -e "$of^{commit}" 2>/dev/null; then
             git checkout -q --detach "$of"
