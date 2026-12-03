@@ -908,8 +908,11 @@ fn the_longest_outputs_fit_beside_a_patch_at_its_most() {
             count: 64,
         },
     };
+    // Plan #507, B1/B2: 16 × (128 bytes + 6 separators), plus 10 for the section.
+    let most = show_file::MOST_BYTES - show_file::LOOKS_ROOM - 2154;
+    assert_eq!(show_file::LIMIT.most, most, "reserved output room");
     let short = write(&par_with_a_longer_name(0)).unwrap().len();
-    let patch = par_with_a_longer_name(show_file::LIMIT.most - short);
+    let patch = par_with_a_longer_name(most - short);
     let outputs: Vec<_> = (1..=u8::try_from(MAX_OUTPUTS).unwrap())
         .map(longest)
         .collect();
@@ -918,7 +921,6 @@ fn the_longest_outputs_fit_beside_a_patch_at_its_most() {
     let (_, _, read) = show_file::read(&file, &empty()).unwrap();
     assert_eq!(read, outputs);
 
-    let most = show_file::LIMIT.most;
     let below = par_with_a_longer_name(most - short - 1);
     let file = show_file::write(&below, &Looks::new(), &outputs).unwrap();
     let (below, looks, read) = show_file::read(&file, &empty()).unwrap();

@@ -436,7 +436,11 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
             when: When::Now,
             usage: Default::default(),
         };
-        while once_drained(&mut engine, &mut sender, restart).is_ok() {}
+        for _ in 0..RETIRED {
+            if once_drained(&mut engine, &mut sender, restart).is_err() {
+                break;
+            }
+        }
         assert_eq!(
             sender.send(restart),
             Err(Unsent::Refused(Refusal::QueueFull)),
@@ -718,6 +722,9 @@ mod output_restart {
     #[test]
     fn refused_restart_preserves_the_only_stream_for_a_patched_strip() {
         let (receiver, kind) = stream::receiver(Color::Rgb);
+        receiver
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap(); // hang guard
         let mut initial = true;
         let open = Box::new(move |kind| {
             if std::mem::take(&mut initial) {
@@ -795,6 +802,9 @@ mod output_restart {
         // (fixture universe, run length, packet length, offset before the move)
         for (fixture_universe, count, len, offset) in [(1, 1, 510, 0), (2, 2, 1023, 512)] {
             let (receiver, kind) = stream::receiver(Color::Rgb);
+            receiver
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap(); // hang guard
             let universes = Universes::new(3).unwrap();
             let (_engine, mut sender, wakes) =
                 Engine::start_stepped(universes, Box::new(outputs::open)).unwrap();
@@ -904,7 +914,7 @@ fn a_restart_with_a_full_fifo_commits_only_a_working_replacement() {
         let Ok(Begun::Opening(restart)) = sender.begin(set(3), &[]) else {
             panic!("changing the route length must retire the current lane");
         };
-        while sender.send(Command::SetMaster { level: 255 }).is_ok() {}
+        fill_command_queue(&mut sender);
         assert_eq!(sender.finish(restart.open()), answer, "fresh {fresh}");
         let run = RunNumbers { first: 1, count }.check(universes).unwrap();
         let expected = Some(ProjectOutput::Kind {
@@ -1005,6 +1015,7 @@ fn an_opening_waits_for_the_device_sent_back_not_for_a_cancelled_plan() {
     let run = RunNumbers { first: 1, count: 1 }
         .check(sender.universes)
         .unwrap();
+    let sent = sender.sent();
     sender
         .attach(
             output,
@@ -1016,6 +1027,7 @@ fn an_opening_waits_for_the_device_sent_back_not_for_a_cancelled_plan() {
             Rate::Sixty,
         )
         .unwrap();
+    assert_eq!(sender.sent(), sent + 1, "the tick receives the device");
     let strip = Command::PatchStrip {
         name: Text::new("strip").unwrap(),
         pixels: engine_core::Pixels::try_from(1).unwrap(),
@@ -1819,9 +1831,10 @@ fn a_hands_let_go_keeps_its_place_in_the_queue() {
         value: 1,
     };
     let fill = |sender: &mut Sender, free: usize| {
-        while sender.commands.slots() > free {
+        for _ in 0..sender.commands.slots() - free {
             sender.send(raw).unwrap();
         }
+        assert_eq!(sender.commands.slots(), free);
     };
     let on = Command::Blackout { on: true };
     let full = Err(Refusal::QueueFull);
@@ -2055,7 +2068,7 @@ fn a_show_open_that_ends_early_attaches_no_output() {
             rate: None,
         };
         if let End::NoRoom = end {
-            while sender.send(Command::SetMaster { level: 255 }).is_ok() {}
+            fill_command_queue(&mut sender);
         }
         let before = sender.project();
         let mut openings = Vec::new();
@@ -2121,5 +2134,125 @@ fn an_output_that_the_show_file_has_no_room_for_is_refused() {
     assert_eq!(
         sender.send(set),
         Err(Unsent::Refused(Refusal::ShowFileFull { most: 0 }))
+    );
+}
+
+/// Fill a queue with its tick held. A broken send must fail here, not loop forever.
+#[cfg(feature = "test-support")]
+#[expect(clippy::unwrap_used, reason = "each free slot takes one command")]
+fn fill_command_queue(sender: &mut Sender) {
+    let command = Command::SetMaster { level: 255 };
+    for _ in 0..sender.commands.slots() {
+        sender.send(command).unwrap();
+    }
+    assert_eq!(
+        sender.send(command),
+        Err(Unsent::Refused(Refusal::QueueFull))
+    );
+}
+
+/// A show can be checked at startup, but not over work the desk must keep.
+#[test]
+#[expect(
+    clippy::unwrap_used,
+    reason = "the engine starts and accepts the mixer edit"
+)]
+fn a_show_check_never_accepts_a_desk_with_mixer_edits() {
+    let (_engine, mut sender) = Engine::start(Universes::ONE).unwrap();
+    let patch = sender.patch();
+    assert_eq!(sender.check_show(&[], &patch), Ok(()));
+    sender
+        .send(Command::SetMixRules {
+            rules: MixRules {
+                other_end: OtherEnd::Stay,
+                ..MixRules::default()
+            },
+        })
+        .unwrap();
+    assert_eq!(sender.check_show(&[], &patch), Err(Refusal::Stale));
+}
+
+/// The saved view has the open output; removing it does not advance its generation.
+#[cfg(feature = "test-support")]
+#[test]
+#[expect(
+    clippy::unwrap_used,
+    reason = "the engine starts and accepts the output commands"
+)]
+fn the_saved_output_is_gone_after_removal_without_advancing_the_generation() {
+    let (_engine, mut sender, wakes) = Engine::start_stepped(
+        Universes::ONE,
+        Box::new(|_| Ok(Box::new(Counted(Arc::new(AtomicU32::new(0)))))),
+    )
+    .unwrap();
+    wakes.hold().unwrap();
+    let output = OutputNumber::try_from(1).unwrap();
+    let kind = engine_core::TEST_STREAM_KIND;
+    let numbers = RunNumbers { first: 1, count: 1 };
+    let run = numbers.check(Universes::ONE).unwrap();
+    sender
+        .send(Command::SetOutput {
+            output,
+            kind,
+            universes: numbers,
+            rate: Some(Rate::Thirty),
+        })
+        .unwrap();
+    assert_eq!(
+        sender
+            .project_for_snapshot()
+            .kept_outputs()
+            .collect::<Vec<_>>(),
+        [(output, kind, run, Rate::Thirty)]
+    );
+    let generation = sender.generations.get(output.slot()).copied();
+    sender.send(Command::RemoveOutput { output }).unwrap();
+    assert_eq!(sender.project_for_snapshot().kept_outputs().next(), None);
+    assert_eq!(sender.generations.get(output.slot()).copied(), generation);
+}
+
+/// An open that ends with a reserved slot returns it, even if Stop won the race.
+#[cfg(feature = "test-support")]
+#[test]
+#[expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "the engine starts and prepares the second output"
+)]
+fn a_show_open_returns_the_slot_of_a_replacement_after_stop() {
+    let (_engine, mut sender, wakes) = Engine::start_stepped(
+        Universes::ONE,
+        Box::new(|_| Ok(Box::new(Counted(Arc::new(AtomicU32::new(0)))))),
+    )
+    .unwrap();
+    wakes.hold().unwrap();
+    let output = OutputNumber::try_from(1).unwrap();
+    let set = |kind| Command::SetOutput {
+        output,
+        kind,
+        universes: RunNumbers { first: 1, count: 1 },
+        rate: Some(Rate::Thirty),
+    };
+    sender.send(set(engine_core::TEST_STREAM_KIND)).unwrap();
+    wakes.wake().unwrap();
+    let slots = sender.commands.slots();
+    let other = OutputKind::Ddp {
+        address: "127.0.0.1:50000".parse().unwrap(),
+        color: Color::Rgb,
+    };
+    let Ok(Begun::Opening(opening)) = sender.begin(set(other), &[]) else {
+        panic!("a different output opens");
+    };
+    assert_eq!(sender.commands.slots(), slots - 1, "one slot reserved");
+    let opened = opening.open();
+    sender.stop_outputs();
+    assert_eq!(
+        sender.open(vec![opened], Patch::clone(&sender.patch()), Looks::new()),
+        Err(Unsent::Stopping)
+    );
+    assert_eq!(
+        sender.commands.slots(),
+        slots,
+        "the reserved slot is free again"
     );
 }

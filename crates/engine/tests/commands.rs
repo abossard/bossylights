@@ -286,7 +286,13 @@ fn a_device_the_full_queue_refuses_is_freed_without_holding_up_the_sender() {
     let run = run(1, 1).check(Universes::ONE).unwrap();
     let (let_go, hold) = mpsc::channel();
     let device = Box::new(SlowToFree(hold));
-    while sender.send(set(1, 1, 1)) != Err(Unsent::Refused(Refusal::QueueFull)) {}
+    for _ in 0..QUEUE {
+        sender.send(set(1, 1, 1)).unwrap();
+    }
+    assert_eq!(
+        sender.send(set(1, 1, 1)),
+        Err(Unsent::Refused(Refusal::QueueFull))
+    );
     let (done, answered) = mpsc::channel();
     let attaching = thread::spawn(move || {
         let _ = done.send(sender.attach(output(1), device, run, Rate::Sixty));
