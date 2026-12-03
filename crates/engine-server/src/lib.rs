@@ -2917,9 +2917,9 @@ mod tests {
         .await
         .expect("hang: the old route does not drain");
         let output = engine::OutputNumber::try_from(1).unwrap();
-        let pending = api
-            .turn(Turn::Press)
+        let pending = tokio::time::timeout(Duration::from_secs(10), api.turn(Turn::Press))
             .await
+            .expect("hang: a press turn waits")
             .publisher
             .sender
             .cutover_pending(output);
