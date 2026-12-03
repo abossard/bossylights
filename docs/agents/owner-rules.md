@@ -40,3 +40,29 @@ Rules `AGENTS.md` does not state. Only the owner or the planner changes one.
 | Chat with the owner: no ticket numbers, milestone codes or engine terms without a one-line meaning. A new term goes into `GLOSSARY.md` | the owner follows the result | 20 Nov |
 | No AI attribution. Never push `main` by hand, force-push, delete someone's work, or create issues in another repository | | standing |
 | Simplified Technical English (ASD-STE100) for public text: issues, pull requests, commits, review comments, README, every artifact page. Terms in `GLOSSARY.md` stay. Not product docs, not crew mail: the skill [public-text](../../.agents/skills/public-text/SKILL.md) | non-native readers and translation tools read it one way | 2 Dec |
+
+## Skills from pstack
+
+The skills `correct`, `principle-prove-it-works`, `principle-build-the-lever` and `principle-encode-lessons-in-structure` are copies from pstack, unchanged (`skills-lock.json`). Claude Code loads them by their description. Codex loads the 3 principles only when a prompt names them. Where a skill and our rule differ, our rule wins.
+
+| Skill | Step |
+|---|---|
+| `principle-build-the-lever` | the plan, part Files: the tool that does the work or proves it (`ticket-plan`) |
+| `principle-encode-lessons-in-structure` | a correction that comes a second time: a check, not more text (`build-and-test`) |
+| `correct` | the owner corrects you (`build-and-test`) |
+| `principle-prove-it-works` | before `verify`, step 3 (`verify-branch`) |
+
+| Skill says | Our rule |
+|---|---|
+| `correct`: a rule table in the agent instruction file | the table is `docs/agents/rules.md`. `AGENTS.md` keeps 580 words |
+| `correct`: the frequent classes now, one commit each | one ticket, one branch, a plan first. `land` squashes |
+| `correct`: fix it at the highest level in the same change | one ticket, one branch, and a plan before code (`start-ticket`, `ticket-plan`). The fix of the mistake stays in the ticket when its plan covers it. A new check or rule is its own ticket with its own plan |
+| `correct`: an exception has a reason, an expiry date and a human's approval | open for the owner. Until the owner decides: an exception names its issue and quotes the owner's own word (a `verified_human` answer). The issue is the expiry: when it closes, the exception goes |
+| `correct`: add the rule when the operator corrects you; drop a rule once its mistake cannot occur | propose a new or dropped rule to the planner. Only the owner or the planner changes a rule. `docs/agents/rules.md` has one row for each rule of `AGENTS.md` |
+| `principle-prove-it-works`: run the feature | a suite that starts the real app runs in `engine-slot`. A heavy run follows "Machine" above |
+| `principle-prove-it-works`: truncated output proves nothing | a heavy run writes to a file. Read the tail and the exit code |
+| `principle-prove-it-works`: before you declare done | done is `npm run verify`, the checker, then `land` |
+| `principle-build-the-lever`: a script for each task that is not trivial | the planner's choice: a new script follows `docs/coding.md`, has table tests, and is in the plan |
+| `principle-build-the-lever`: a skill that the delegates read | a new skill is a local skill with its index row. A pinned skill is never edited |
+| `principle-build-the-lever`: fan out to delegates | the crew roles decide who works (`docs/agents/orchestration.md`) |
+| `principle-encode-lessons-in-structure`: make the instruction more prominent | `AGENTS.md` has a limit of 580 words. Longer text goes in another file |
