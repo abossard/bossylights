@@ -1,8 +1,8 @@
 {
   "of": "`main`",
-  "sha": "46efc9e0fc9fd44315cd82c44d466ecf0b6f3720",
+  "sha": "85cc18dbfcb400db2261edd5fca319532e647508",
   "result": "success",
-  "url": "https://github.com/abossard/bossylights/actions/runs/47007650201",
+  "url": "https://github.com/abossard/bossylights/actions/runs/47017100417",
   "rows": [
     {
       "id": "r-first60",
@@ -13,10 +13,11 @@
         "a refused press is shown, and a health push cannot take the next flash's Started reply"
       ],
       "pictures": [
-        "live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-1.png",
         "live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-2.png",
+        "live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-1.png",
         "live-press-a-refused-press-1ab1b--next-flash-s-Started-reply/test-finished-1.png"
       ],
+      "evidence": [],
       "catalog": 3,
       "light": "never"
     },
@@ -34,6 +35,7 @@
         "status-shows-disconnected-for-an-address-with-no-engine/test-finished-1.png",
         "status-shows-other-version-e409d--speaks-another-API-version/test-finished-1.png"
       ],
+      "evidence": [],
       "catalog": 39,
       "light": "never"
     },
@@ -43,6 +45,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -52,6 +55,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 1,
       "light": "never"
     },
@@ -61,6 +65,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 4,
       "light": "never"
     },
@@ -70,6 +75,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -81,6 +87,7 @@
       ],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -90,6 +97,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -99,6 +107,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -108,6 +117,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -117,6 +127,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -126,6 +137,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -138,7 +150,11 @@
         "close the window: the engine started by the shell keeps sending its DDP bytes",
         "close the window: the engine adopted keeps sending its DDP bytes"
       ],
-      "pictures": [],
+      "pictures": [
+        "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-93b9d242c6b0e712ef08046105a085b48a141aa3.png",
+        "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-b7ac4e8802a8a72db6f1b8f190aef29dc910020f.png"
+      ],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -154,6 +170,7 @@
         "status-the-app-loads-Archi-ef3f8-othing-from-off-the-machine/test-finished-1.png",
         "status-the-app-loads-Big-S-3c1f5-othing-from-off-the-machine/test-finished-1.png"
       ],
+      "evidence": [],
       "catalog": 4,
       "light": "never"
     },
@@ -163,6 +180,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 23,
       "light": "never"
     },
@@ -176,6 +194,7 @@
       "pictures": [
         "live-press--432-an-off-Bla-b82f3-us-say-why-and-send-nothing/test-finished-1.png"
       ],
+      "evidence": [],
       "catalog": 85,
       "light": "never"
     },
@@ -185,6 +204,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 38,
       "light": "never"
     },
@@ -194,6 +214,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 39,
       "light": "never"
     },
@@ -207,6 +228,7 @@
       ],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -221,9 +243,12 @@
         "the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show"
       ],
       "pictures": [
+        "shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-1.png",
         "shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-2.png",
-        "shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-1.png"
+        "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-52af4cbf0ab9804f0c0968d544509e08e215dcc9.png",
+        "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-72eca86aacf1ee67642dd46b0713c65fdd0a2e60.png"
       ],
+      "evidence": [],
       "catalog": 2,
       "light": "never"
     },
@@ -233,6 +258,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 5,
       "light": "never"
     },
@@ -242,6 +268,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -258,7 +285,15 @@
         "a window the tests start: hidden, focus false",
         "a window a person starts: visible, focus true"
       ],
-      "pictures": [],
+      "pictures": [
+        "shell/shell-the-window-shows-the-engine-on-the-test-port/attachments/screenshot-54c3fb5b664c3fc7bd76ead6769599ab399f566e.png",
+        "shell/shell-a-second-shell-for-t-2e020-no-window-and-stops-nothing/attachments/screenshot-39e1b167be07cd78ac03b9ff8faf66463f067b48.png",
+        "shell/shell-another-engine-versi-51056-ngine-once-the-port-is-free/attachments/screenshot-42904630b9299608eb06e218f498ddd08ec8c338.png",
+        "shell/shell-something-that-is-no-837ce-ngine-once-the-port-is-free/attachments/screenshot-ac87671d51ff63d2aadce57856214e7c52c5ccea.png",
+        "shell/shell-an-engine-of-its-own-f2321--say-the-window-talks-to-it/attachments/screenshot-036f8520cecbc2b61b76705106ac10622ea88ab2.png",
+        "shell/shell-a-window-a-person-starts-visible-focus-true/attachments/screenshot-c0514309f313f20bcdb71765ea6c8861c2a240cb.png"
+      ],
+      "evidence": [],
       "catalog": 8,
       "light": "never"
     },
@@ -273,6 +308,7 @@
       ],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -285,6 +321,7 @@
       ],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 11,
       "light": "never"
     },
@@ -294,6 +331,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -303,6 +341,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -312,6 +351,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -321,6 +361,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -330,6 +371,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -361,6 +403,7 @@
       ],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -370,6 +413,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -388,6 +432,7 @@
         "status-channel-1-set-throu-b4594-says-where-the-output-sends/test-finished-1.png",
         "status-channel-2-set-throu-58606-says-where-the-output-sends/test-finished-1.png"
       ],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -416,6 +461,7 @@
       ],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 1,
       "light": "never"
     },
@@ -442,6 +488,7 @@
       ],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -453,6 +500,7 @@
       ],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -464,6 +512,7 @@
       ],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -476,6 +525,7 @@
       ],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 1,
       "light": "never"
     },
@@ -490,6 +540,7 @@
       ],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -499,6 +550,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -508,6 +560,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -517,6 +570,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -526,6 +580,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -535,6 +590,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 4,
       "light": "never"
     },
@@ -546,6 +602,7 @@
       ],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 3,
       "light": "never"
     },
@@ -555,6 +612,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -564,6 +622,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -578,6 +637,7 @@
       ],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 1,
       "light": "never"
     },
@@ -587,6 +647,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -596,6 +657,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 1,
       "light": "never"
     },
@@ -605,6 +667,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -614,6 +677,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 10,
       "light": "never"
     },
@@ -623,6 +687,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -632,6 +697,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -641,6 +707,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -650,6 +717,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -659,6 +727,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 16,
       "light": "never"
     },
@@ -668,6 +737,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -677,6 +747,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -686,6 +757,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -695,6 +767,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 2,
       "light": "never"
     },
@@ -704,6 +777,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -713,6 +787,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 1,
       "light": "never"
     },
@@ -722,6 +797,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -731,6 +807,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -740,6 +817,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 5,
       "light": "never"
     },
@@ -749,6 +827,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 4,
       "light": "never"
     },
@@ -758,6 +837,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 14,
       "light": "never"
     },
@@ -767,6 +847,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -776,6 +857,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 1,
       "light": "never"
     },
@@ -785,6 +867,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -794,6 +877,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -803,6 +887,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -812,6 +897,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -821,6 +907,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -830,6 +917,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -839,6 +927,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -848,6 +937,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -857,6 +947,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 2,
       "light": "never"
     },
@@ -868,6 +959,9 @@
         "the trace writes a pad press, Blackout and an output that goes away, in this order"
       ],
       "pictures": [],
+      "evidence": [
+        "evidence/e2e-trace.spec.ts-the-trace-writes-a-pad-press-blackout-and-an-output-that-goes-away-in-this-order.txt"
+      ],
       "catalog": 0,
       "light": "never"
     },
@@ -877,6 +971,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -886,6 +981,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -895,6 +991,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 9,
       "light": "never"
     },
@@ -922,6 +1019,7 @@
         "live-press-Space-the-point-67504-ark-until-their-own-release/test-finished-2.png",
         "press-a-cancelled-touch-on-d794b-is-no-press-nothing-latches/test-finished-1.png"
       ],
+      "evidence": [],
       "catalog": 4,
       "light": "never"
     },
@@ -931,6 +1029,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -940,6 +1039,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -949,6 +1049,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -958,6 +1059,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -967,6 +1069,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -976,6 +1079,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     },
@@ -985,6 +1089,7 @@
       "engine": [],
       "app": [],
       "pictures": [],
+      "evidence": [],
       "catalog": 0,
       "light": "never"
     }
@@ -1112,8 +1217,8 @@
   ],
   "pictures": {
     "of": "`main`",
-    "sha": "46efc9e0fc9fd44315cd82c44d466ecf0b6f3720",
-    "url": "https://github.com/abossard/bossylights/actions/runs/47007650201",
+    "sha": "85cc18dbfcb400db2261edd5fca319532e647508",
+    "url": "https://github.com/abossard/bossylights/actions/runs/47017100417",
     "artifact": "proof-screenshots",
     "tests": [
       {
@@ -1122,7 +1227,9 @@
         "status": "passed",
         "pictures": [
           "live-press-a-tapped-Blacko-34f46-ing-after-a-cancelled-press/test-finished-1.png"
-        ]
+        ],
+        "evidence": [],
+        "why": ""
       },
       {
         "file": "e2e/live-press.spec.ts",
@@ -1130,7 +1237,9 @@
         "status": "passed",
         "pictures": [
           "live-press-one-Enter-press-ab460-cused-Blackout-exactly-once/test-finished-1.png"
-        ]
+        ],
+        "evidence": [],
+        "why": ""
       },
       {
         "file": "e2e/live-press.spec.ts",
@@ -1138,7 +1247,9 @@
         "status": "passed",
         "pictures": [
           "live-press-Blackout-releas-0d4aa-hen-the-window-reports-blur/test-finished-1.png"
-        ]
+        ],
+        "evidence": [],
+        "why": ""
       },
       {
         "file": "e2e/live-press.spec.ts",
@@ -1146,7 +1257,9 @@
         "status": "passed",
         "pictures": [
           "live-press-Blackout-releas-a39b7-n-the-window-reports-hidden/test-finished-1.png"
-        ]
+        ],
+        "evidence": [],
+        "why": ""
       },
       {
         "file": "e2e/live-press.spec.ts",
@@ -1155,16 +1268,20 @@
         "pictures": [
           "live-press-Space-the-point-67504-ark-until-their-own-release/test-finished-1.png",
           "live-press-Space-the-point-67504-ark-until-their-own-release/test-finished-2.png"
-        ]
+        ],
+        "evidence": [],
+        "why": ""
       },
       {
         "file": "e2e/live-press.spec.ts",
         "name": "a saved pad follows the engine through held Enter, cancelled flashes and reconnect",
         "status": "passed",
         "pictures": [
-          "live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-1.png",
-          "live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-2.png"
-        ]
+          "live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-2.png",
+          "live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-1.png"
+        ],
+        "evidence": [],
+        "why": ""
       },
       {
         "file": "e2e/live-press.spec.ts",
@@ -1172,7 +1289,9 @@
         "status": "passed",
         "pictures": [
           "live-press-a-refused-press-1ab1b--next-flash-s-Started-reply/test-finished-1.png"
-        ]
+        ],
+        "evidence": [],
+        "why": ""
       },
       {
         "file": "e2e/live-press.spec.ts",
@@ -1180,7 +1299,9 @@
         "status": "passed",
         "pictures": [
           "live-press--432-an-off-Bla-b82f3-us-say-why-and-send-nothing/test-finished-1.png"
-        ]
+        ],
+        "evidence": [],
+        "why": ""
       },
       {
         "file": "e2e/press.spec.ts",
@@ -1188,7 +1309,9 @@
         "status": "passed",
         "pictures": [
           "press-a-cancelled-touch-on-d794b-is-no-press-nothing-latches/test-finished-1.png"
-        ]
+        ],
+        "evidence": [],
+        "why": ""
       },
       {
         "file": "e2e/status.spec.ts",
@@ -1196,7 +1319,9 @@
         "status": "passed",
         "pictures": [
           "status-channel-1-set-throu-b4594-says-where-the-output-sends/test-finished-1.png"
-        ]
+        ],
+        "evidence": [],
+        "why": ""
       },
       {
         "file": "e2e/status.spec.ts",
@@ -1204,7 +1329,9 @@
         "status": "passed",
         "pictures": [
           "status-channel-2-set-throu-58606-says-where-the-output-sends/test-finished-1.png"
-        ]
+        ],
+        "evidence": [],
+        "why": ""
       },
       {
         "file": "e2e/status.spec.ts",
@@ -1212,7 +1339,9 @@
         "status": "passed",
         "pictures": [
           "status-shows-connected-for-the-test-engine/test-finished-1.png"
-        ]
+        ],
+        "evidence": [],
+        "why": ""
       },
       {
         "file": "e2e/status.spec.ts",
@@ -1220,7 +1349,9 @@
         "status": "passed",
         "pictures": [
           "status-shows-disconnected-for-an-address-with-no-engine/test-finished-1.png"
-        ]
+        ],
+        "evidence": [],
+        "why": ""
       },
       {
         "file": "e2e/status.spec.ts",
@@ -1228,7 +1359,9 @@
         "status": "passed",
         "pictures": [
           "status-shows-other-version-e409d--speaks-another-API-version/test-finished-1.png"
-        ]
+        ],
+        "evidence": [],
+        "why": ""
       },
       {
         "file": "e2e/status.spec.ts",
@@ -1236,7 +1369,9 @@
         "status": "passed",
         "pictures": [
           "status-the-app-loads-Archi-ef3f8-othing-from-off-the-machine/test-finished-1.png"
-        ]
+        ],
+        "evidence": [],
+        "why": ""
       },
       {
         "file": "e2e/status.spec.ts",
@@ -1244,88 +1379,136 @@
         "status": "passed",
         "pictures": [
           "status-the-app-loads-Big-S-3c1f5-othing-from-off-the-machine/test-finished-1.png"
-        ]
+        ],
+        "evidence": [],
+        "why": ""
       },
       {
         "file": "e2e/trace.spec.ts",
         "name": "the trace writes a pad press, Blackout and an output that goes away, in this order",
         "status": "passed",
-        "pictures": []
+        "pictures": [],
+        "evidence": [
+          "evidence/e2e-trace.spec.ts-the-trace-writes-a-pad-press-blackout-and-an-output-that-goes-away-in-this-order.txt"
+        ],
+        "why": ""
       },
       {
         "file": "e2e/shell.spec.ts",
         "name": "save trouble and recovery follow the running show in both windows",
         "status": "passed",
         "pictures": [
-          "shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-2.png",
-          "shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-1.png"
-        ]
+          "shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-1.png",
+          "shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-2.png"
+        ],
+        "evidence": [],
+        "why": ""
       },
       {
         "file": "e2e/shell.spec.ts",
         "name": "kill the shell: the engine keeps sending, a new shell adopts it and the frame count goes on",
         "status": "passed",
-        "pictures": []
+        "pictures": [
+          "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-93b9d242c6b0e712ef08046105a085b48a141aa3.png",
+          "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-b7ac4e8802a8a72db6f1b8f190aef29dc910020f.png"
+        ],
+        "evidence": [],
+        "why": ""
       },
       {
         "file": "e2e/shell.spec.ts",
         "name": "the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show",
         "status": "passed",
-        "pictures": []
+        "pictures": [
+          "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-52af4cbf0ab9804f0c0968d544509e08e215dcc9.png",
+          "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-72eca86aacf1ee67642dd46b0713c65fdd0a2e60.png"
+        ],
+        "evidence": [],
+        "why": ""
       },
       {
         "file": "e2e/shell.spec.ts",
         "name": "close the window: the engine started by the shell keeps sending its DDP bytes",
         "status": "passed",
-        "pictures": []
+        "pictures": [],
+        "evidence": [],
+        "why": "the test closes the window"
       },
       {
         "file": "e2e/shell.spec.ts",
         "name": "close the window: the engine adopted keeps sending its DDP bytes",
         "status": "passed",
-        "pictures": []
+        "pictures": [],
+        "evidence": [],
+        "why": "the test closes the window"
       },
       {
         "file": "e2e/shell.spec.ts",
         "name": "the window shows the engine on the test port",
         "status": "passed",
-        "pictures": []
+        "pictures": [
+          "shell/shell-the-window-shows-the-engine-on-the-test-port/attachments/screenshot-54c3fb5b664c3fc7bd76ead6769599ab399f566e.png"
+        ],
+        "evidence": [],
+        "why": ""
       },
       {
         "file": "e2e/shell.spec.ts",
         "name": "a second shell for the same engine opens no window and stops nothing",
         "status": "passed",
-        "pictures": []
+        "pictures": [
+          "shell/shell-a-second-shell-for-t-2e020-no-window-and-stops-nothing/attachments/screenshot-39e1b167be07cd78ac03b9ff8faf66463f067b48.png"
+        ],
+        "evidence": [],
+        "why": ""
       },
       {
         "file": "e2e/shell.spec.ts",
         "name": "another engine version on the port: the shell says so and starts its engine once the port is free",
         "status": "passed",
-        "pictures": []
+        "pictures": [
+          "shell/shell-another-engine-versi-51056-ngine-once-the-port-is-free/attachments/screenshot-42904630b9299608eb06e218f498ddd08ec8c338.png"
+        ],
+        "evidence": [],
+        "why": ""
       },
       {
         "file": "e2e/shell.spec.ts",
         "name": "something that is not Bossylights on the port: the shell says so and starts its engine once the port is free",
         "status": "passed",
-        "pictures": []
+        "pictures": [
+          "shell/shell-something-that-is-no-837ce-ngine-once-the-port-is-free/attachments/screenshot-ac87671d51ff63d2aadce57856214e7c52c5ccea.png"
+        ],
+        "evidence": [],
+        "why": ""
       },
       {
         "file": "e2e/shell.spec.ts",
         "name": "an engine of its own that ends at start: the shell does not say the window talks to it",
         "status": "passed",
-        "pictures": []
+        "pictures": [
+          "shell/shell-an-engine-of-its-own-f2321--say-the-window-talks-to-it/attachments/screenshot-036f8520cecbc2b61b76705106ac10622ea88ab2.png"
+        ],
+        "evidence": [],
+        "why": ""
       },
       {
         "file": "e2e/shell.spec.ts",
         "name": "a window the tests start: hidden, focus false",
         "status": "passed",
-        "pictures": []
+        "pictures": [],
+        "evidence": [],
+        "why": "the window of this test is hidden"
       },
       {
         "file": "e2e/shell.spec.ts",
         "name": "a window a person starts: visible, focus true",
         "status": "passed",
-        "pictures": []
+        "pictures": [
+          "shell/shell-a-window-a-person-starts-visible-focus-true/attachments/screenshot-c0514309f313f20bcdb71765ea6c8861c2a240cb.png"
+        ],
+        "evidence": [],
+        "why": ""
       }
     ]
   }
