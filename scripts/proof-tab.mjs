@@ -1,0 +1,136 @@
+// The Proof tab of the cockpit (#499 part 2e): the HTML that the cockpit page shows, made from the `proof.json` of
+// the branch `proof`. Calculations only: `proof-cockpit.mjs` reads the branch and the pictures and writes the file.
+// The cockpit page puts the HTML into its tab and gives each `img[data-pic]` its picture. Each value is escaped here.
+// The page holds the style of the classes: `research/planning/499-part2e/edits.json` is the change that added it.
+import { TEXT_LINES, headOf, kindOf, noPicture, pictureCount } from "./proof.mjs";
+
+const ENTITIES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+const esc = (text) => String(text).replace(/[&<>"']/g, (sign) => ENTITIES[sign]);
+// A text of the repository: the part between two backticks shows as code.
+const inline = (text) => esc(text).replace(/`([^`]+)`/g, "<code>$1</code>");
+const link = (url, text) => (url.startsWith("https://") ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(text)}</a>` : esc(text));
+const lamp = (kind) => `<span class="lamp ${kind}"></span>`;
+const tests = (count) => `${count} test${count === 1 ? "" : "s"}`;
+// The class of a row for the filter, from the word of `kindOf`.
+const CLASS = { "end to end": "k-e2e", control: "k-control", none: "k-none" };
+const kind = (row) => kindOf(row.engine.length + row.app.length, row.catalog);
+
+// The pictures of an older commit: a run that did not pass keeps those of the last run that passed.
+const older = (data) =>
+  data.pictures && data.pictures.sha !== data.sha ? [`<p class="bad">The pictures are older than the table: they are of <code>${esc(data.pictures.sha.slice(0, 8))}</code>, the last run that passed and brought them.</p>`] : [];
+
+// The first line: what the run says. A run that did not pass must not read as proof.
+function ran({ of, sha, result, url }) {
+  if (!result) return "<p>A local tree: no run of CI made this table.</p>";
+  const commit = `${inline(of)} at <code>${esc(sha.slice(0, 8))}</code>.`;
+  return result === "success"
+    ? `<p>${commit} Each test in the proof table passed in ${link(url, "this run")}.</p>`
+    : `<p class="bad">${commit} npm test did not pass in ${link(url, "this run")}: ${esc(result)}. The table shows which tests name a row, not that they pass.</p>`;
+}
+
+const number = (label, value) => `<div class="num"><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`;
+
+// One cell of the levels Engine and App. Until the plant run (#499 part 3) no test is proven, so no lamp is green.
+const level = (names) =>
+  names.length === 0
+    ? `<td class="level">${lamp("p-missing")}no test</td>`
+    : `<td class="level">${lamp("p-partial")}${tests(names.length)}, bytes not proven<details><summary>Names</summary><ul>${names.map((name) => `<li>${esc(name)}</li>`).join("")}</ul></details></td>`;
+// A catalog test sends no bytes, and the catalog has hundreds of tests: the cell holds the count only.
+const control = (count) => `<td class="level">${count === 0 ? `${lamp("p-missing")}no test` : `${lamp("p-partial")}${tests(count)}, not proven`}</td>`;
+
+// The repository of a run, from the link of the run. "" for a link of another form.
+const repoOf = (url) => /^(https:\/\/github\.com\/[^/]+\/[^/]+)\/actions\/runs\/\d+/.exec(url)?.[1] ?? "";
+
+// The pictures and the texts of one row. saved: the `pictures` of `proof.json`, for the test of each file.
+// where: the address of the folder of the page at GitHub, or "".
+function shots(row, saved, texts, where) {
+  const testOf = (key, file) => saved?.tests.find((test) => (test[key] ?? []).includes(file))?.name ?? "";
+  const shown = row.pictures.map(
+    (file) => `<button type="button" class="shot" aria-pressed="false"><img data-pic="${esc(file)}" alt="${esc(`Picture of the test: ${testOf("pictures", file)}`)}"></button>`,
+  );
+  const read = (row.evidence ?? [])
+    .filter((file) => Object.hasOwn(texts, file))
+    .map((file) => {
+      const { head, more } = headOf(texts[file], TEXT_LINES);
+      const rest = more > 0 ? `<p>${more} more ${more === 1 ? "line is" : "lines are"} in the file.</p>` : "";
+      const whole = where ? `<p>${link(`${where}/${file}`, "The file on the branch proof")}</p>` : "";
+      return `<details><summary>${esc(`Text of the test: ${testOf("evidence", file)}`)}</summary><pre>${esc(head.join("\n"))}</pre>${rest}${whole}</details>`;
+    });
+  if (shown.length + read.length > 0) return [...shown, ...read].join("");
+  return row.app.length > 0 ? '<span class="mute">none</span>' : "";
+}
+
+const proofRow = (row, saved, texts, where) =>
+  `<tr class="${CLASS[kind(row)]}"><td class="what"><b>${inline(row.text)}</b><br><span class="mute">${esc(row.id)}</span></td>${level(row.engine)}${level(row.app)}${control(row.catalog)}<td>${esc(row.light)}</td><td class="shots">${shots(row, saved, texts, where)}</td></tr>`;
+
+// One line of the rules table. No lamp is green: a person wrote the planted break into `docs/agents/rules.md`,
+// and no run of CI plants it again.
+function ruleRow({ rule, checks, seenRed, open }) {
+  const state = checks.length === 0 ? `${lamp("p-missing")}no check` : `${lamp("p-partial")}${checks.map((check) => `<code>${esc(check)}</code>`).join("<br>")}`;
+  return `<tr><td class="what">${inline(rule)}</td><td>${state}</td><td>${inline(seenRed)}</td><td>${inline(open)}</td></tr>`;
+}
+
+// The part about the pictures: where they are from, how many tests have one, and each test that has none with the reason.
+function without(saved) {
+  if (!saved) return "<p>This page has no pictures: no run that passed brought them here.</p>";
+  const where = saved.url
+    ? `<p>Pictures of ${inline(saved.of)} at <code>${esc(saved.sha.slice(0, 8))}</code>, from the artifact <code>${esc(saved.artifact)}</code> of ${link(saved.url, "the run that made them")}.</p>`
+    : "<p>Pictures of a local tree.</p>";
+  const none = saved.tests.filter((test) => test.pictures.length === 0 && (test.evidence ?? []).length === 0);
+  const lines = none.map((test) => `<tr><td>${esc(test.file)}: ${esc(test.name)}</td><td>${esc(noPicture(test))}</td></tr>`).join("");
+  const list = none.length > 0 ? `<div class="scroll"><table><thead><tr><th>App test with no picture</th><th>Why</th></tr></thead><tbody>${lines}</tbody></table></div>` : "";
+  return `${where}<p>${esc(pictureCount(saved))}</p>${list}`;
+}
+
+// The HTML of the tab. data: the content of `proof.json`. texts: { place: text } for each text of the branch.
+// commit: the commit of the branch `proof` that holds them. The link of a text names it, so the link stays true
+// when a later run writes the texts again.
+export function tab(data, texts, commit) {
+  const kinds = data.rows.map(kind);
+  const how = (word) => kinds.filter((one) => one === word).length;
+  const saved = data.pictures;
+  const repo = repoOf(data.url);
+  const where = repo && commit ? `${repo}/blob/${commit}` : "";
+  const choice = (id, label, count, checked) => `<input type="radio" name="pf" id="pf-${id}"${checked ? " checked" : ""}><label for="pf-${id}">${esc(label)}<b>${count}</b></label>`;
+  return [
+    '<div class="proof">',
+    ran(data),
+    ...older(data),
+    `<dl class="nums">${[
+      number("Rows", data.rows.length),
+      number("With an end-to-end test", how("end to end")),
+      number("With only a test of the control", how("control")),
+      number("With no test", how("none")),
+      ...(saved ? [number("App tests with a picture", `${saved.tests.filter((test) => test.pictures.length > 0).length} of ${saved.tests.length}`)] : []),
+    ].join("")}</dl>`,
+    "<h2>Proof table</h2>",
+    `<p class="mute">${lamp("p-partial")}A test names the row. No plant run proved its bytes yet. ${lamp("p-missing")}No test. A click on a picture makes it large.</p>`,
+    choice("all", "All", data.rows.length, true),
+    choice("e2e", "With an end-to-end test", how("end to end"), false),
+    choice("control", "Only a test of the control", how("control"), false),
+    choice("none", "No test", how("none"), false),
+    '<div class="scroll"><table><thead><tr><th>What you get</th><th>Engine: a command to bytes</th><th>App: a press in the window</th><th>Controls: a control alone, no engine</th><th>Real light: you tried it</th><th>Pictures</th></tr></thead><tbody>',
+    ...data.rows.map((row) => proofRow(row, saved, texts, where)),
+    "</tbody></table></div>",
+    "<h2>Rules of AGENTS.md</h2>",
+    `<p class="mute">${lamp("p-partial")}A check enforces the rule. An agent planted the break by hand and saw the check red. No run plants it again. ${lamp("p-missing")}No check.</p>`,
+    '<div class="scroll"><table><thead><tr><th>Rule</th><th>Checks</th><th>A break, planted by hand, that turned a check red</th><th>What no check covers</th></tr></thead><tbody>',
+    ...data.rules.map(ruleRow),
+    "</tbody></table></div>",
+    "<h2>Pictures of the app tests</h2>",
+    without(saved),
+    "</div>",
+  ].join("\n");
+}
+
+// The pictures that the file must hold: each picture of a row, once.
+export const named = (data) => [...new Set(data.rows.flatMap((row) => row.pictures))];
+
+// The names that are not found.
+export const missing = (names, found) => names.filter((name) => !found.includes(name));
+
+// The number of the run that made the pictures, from its link. "" for a link of another form.
+export const runOf = (url) => /\/actions\/runs\/(\d+)(?:\/|$)/.exec(url)?.[1] ?? "";
+
+// The text of the file `proof-tab.json`. pictures: { path: the picture as a `data:` address }.
+export const file = (html, pictures) => `${JSON.stringify({ html, pictures })}\n`;

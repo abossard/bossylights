@@ -113,14 +113,18 @@ export function onPage(tests) {
 // tests: the lines of `appTests`. placed: the result of `onPage` for them.
 export const copies = (tests, placed) => tests.flatMap((test, at) => test.evidence.map((from, n) => ({ from: `${OUTPUT}/${from}`, to: placed[at].evidence[n] })));
 
+// The head of a text: { head: its first `count` lines, more: how many more lines the text holds }.
+export function headOf(text, count) {
+  const lines = text.split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  return { head: lines.slice(0, count), more: Math.max(0, lines.length - count) };
+}
+
 // The head of a text as a code block of Markdown: its first `count` lines, and how many more the file holds.
 // The fence is longer than each run of backticks in the lines, so no line can end the block.
 export function firstLines(text, count) {
-  const lines = text.split("\n");
-  if (lines.at(-1) === "") lines.pop();
-  const head = lines.slice(0, count);
+  const { head, more } = headOf(text, count);
   const fence = "`".repeat(Math.max(3, ...head.flatMap((line) => line.match(/`+/g) ?? []).map((run) => run.length + 1)));
-  const more = lines.length - head.length;
   return [`${fence}text`, ...head, fence, ...(more > 0 ? ["", `${more} more ${more === 1 ? "line is" : "lines are"} in the file.`] : [])].join("\n");
 }
 
@@ -197,15 +201,18 @@ const named = (tests) => (tests.length === 0 ? "no test" : `${count(tests)}, byt
 // A catalog test sends no bytes, and the catalog has hundreds of tests: the cell holds the count only.
 const counted = (tests) => (tests.length === 0 ? "no test" : `${count(tests)}, not proven`);
 
+// What tests a row has: "end to end" when an engine test or an app test names it, "control" when only a test of
+// the catalog does, or "none". endToEnd, control: how many tests of that kind name the row.
+export const kindOf = (endToEnd, control) => (endToEnd > 0 ? "end to end" : control > 0 ? "control" : "none");
+
 // The table as Markdown: one line for each row of the list, a column for each level, "never" for the real light.
-// The first line counts a row as end to end only when an engine test or an app test names it.
 export function table(list, tests) {
   const of = (row, ...levels) => tests.filter((test) => levels.includes(test.level) && test.rows.includes(row.id));
   const lines = list.map((row) => `| ${row.id} | ${row.text} | ${named(of(row, "engine"))} | ${named(of(row, "app"))} | ${counted(of(row, "catalog"))} | never |`);
-  const endToEnd = list.filter((row) => of(row, "engine", "app").length > 0);
-  const controlOnly = list.filter((row) => !endToEnd.includes(row) && of(row, "catalog").length > 0);
+  const kinds = list.map((row) => kindOf(of(row, "engine", "app").length, of(row, "catalog").length));
+  const how = (kind) => kinds.filter((one) => one === kind).length;
   return [
-    `${list.length} rows: ${endToEnd.length} with an end-to-end test, ${controlOnly.length} with only a test of the control, ${list.length - endToEnd.length - controlOnly.length} with no test.`,
+    `${list.length} rows: ${how("end to end")} with an end-to-end test, ${how("control")} with only a test of the control, ${how("none")} with no test.`,
     "",
     "| Row | What the owner gets | Engine: a command to bytes | App: a press in the window | Controls: a control alone, no engine | Real light: the owner tried it |",
     "|---|---|---|---|---|---|",
@@ -217,16 +224,27 @@ export function table(list, tests) {
 export const tables = (proofTable, rulesTable) => `${proofTable}\n\n## Rules of \`AGENTS.md\`\n\n${rulesTable}`;
 
 // How many lines of a text the page shows.
-const TEXT_LINES = 15;
+export const TEXT_LINES = 15;
 // A test of a page that an older run wrote can have no texts.
 const textsOf = (test) => test.evidence ?? [];
 
+// Why a test has no picture and no text.
+export function noPicture(test) {
+  if (test.status === null) return "no result in this run";
+  if (test.status === "skipped") return "skipped";
+  return test.why || "the run gave no picture";
+}
+
 function pictureCell(test) {
   const shown = [...test.pictures.map((file) => `\`${file}\``), ...textsOf(test).map((file) => `text: [${file}](${file})`)];
-  if (shown.length > 0) return shown.join("<br/>");
-  if (test.status === null) return "none: no result in this run";
-  if (test.status === "skipped") return "none: skipped";
-  return `none: ${escaped(test.why || "the run gave no picture")}`;
+  return shown.length > 0 ? shown.join("<br/>") : `none: ${escaped(noPicture(test))}`;
+}
+
+// How many app tests have a picture, and how many have a text. saved: the result of `pictures`.
+export function pictureCount(saved) {
+  const withOne = saved.tests.filter((test) => test.pictures.length > 0).length;
+  const withText = saved.tests.filter((test) => textsOf(test).length > 0).length;
+  return `${withOne} of ${saved.tests.length} app tests have a picture, ${withText} ${withText === 1 ? "has" : "have"} a text.`;
 }
 
 // The section of the page about the pictures, as Markdown: where the files are, how many tests have one, a line
@@ -237,8 +255,6 @@ export function picturesTable(saved, tests, texts) {
   const where = saved.url
     ? `Pictures of ${saved.of} at \`${saved.sha.slice(0, 8)}\`. The files are in the artifact \`${saved.artifact}\` of [the run that made them](${saved.url}).`
     : `Pictures of a local tree. The files are in \`${OUTPUT}/\`.`;
-  const withOne = saved.tests.filter((test) => test.pictures.length > 0).length;
-  const withText = saved.tests.filter((test) => textsOf(test).length > 0).length;
   const rowsOf = (test) => tests.find(sameTest(test))?.rows.join(", ") ?? "";
   const blocks = saved.tests.flatMap((test) =>
     textsOf(test)
@@ -248,7 +264,7 @@ export function picturesTable(saved, tests, texts) {
   return [
     where,
     "",
-    `${withOne} of ${saved.tests.length} app tests have a picture, ${withText} ${withText === 1 ? "has" : "have"} a text. A picture shows the page in Chromium at the end of the test, or the app window on the Linux runner before the test stops the app.`,
+    `${pictureCount(saved)} A picture shows the page in Chromium at the end of the test, or the app window on the Linux runner before the test stops the app.`,
     "",
     "| App test | Rows | Picture |",
     "|---|---|---|",
