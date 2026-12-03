@@ -731,7 +731,7 @@ fn red_step(look: u16, name: &str) -> Value {
 
 #[test]
 fn patch_and_sequence_edits_share_the_bytes_above_the_step_reserve() {
-    use engine_core::{LOOKS, SavedLook, Sequence};
+    use engine_core::{SavedLook, Sequence};
     let (first, mut sender) = engine::Engine::start(engine::Universes::new(1).unwrap()).unwrap();
     let empty = sender.patch();
     let library = [fixture_library::parse("Generic-Generic-RGB.qxf", GENERIC_RGB).unwrap()];
@@ -746,7 +746,8 @@ fn patch_and_sequence_edits_share_the_bytes_above_the_step_reserve() {
     };
     let saved: SavedLook = serde_json::from_value(sequence("loop")).unwrap();
     let excess = serde_json::to_string(&saved).unwrap().len() - 2048;
-    let above_reserve = show_file::MOST_BYTES - LOOKS * (2048 + 6) - 128;
+    // the bytes above the reserves of the steps and the outputs
+    let above_reserve = show_file::LIMIT.most;
     let padded = short.replacen(
         r#""name": "Red"#,
         &format!(
@@ -871,13 +872,25 @@ async fn mix_rules_must_fit_before_the_next_frame_or_save() {
         wakes.hold().unwrap();
 
         let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        let set = json!({"SetOutput": {
-            "output": 1, "kind": {"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}},
-            "universes": {"first": 1, "count": 1}, "rate": null,
-        }});
+        // a test's own device: the show file does not keep it (#507, row W10)
+        let kind = engine::OutputKind::Ddp {
+            address: udp.local_addr().unwrap().to_string().parse().unwrap(),
+            color: engine::Color::Rgb,
+        };
+        let run = engine::RunNumbers { first: 1, count: 1 }
+            .check(engine::Universes::ONE)
+            .unwrap();
+        sender
+            .attach(
+                engine::OutputNumber::try_from(1).unwrap(),
+                outputs::open(kind).unwrap(),
+                run,
+                engine::Rate::Sixty,
+            )
+            .unwrap();
         let start = json!({"StartLook": {"look": 1, "rank": "Manual"}});
         let dark = json!({"SetIntensity": {"target": {"Fixture": {"fixture": 1}}, "intensity": 0}});
-        for command in [set, start, dark] {
+        for command in [start, dark] {
             sender
                 .send(serde_json::from_value(command).unwrap())
                 .unwrap();
