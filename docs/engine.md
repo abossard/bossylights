@@ -182,11 +182,11 @@ Revision history (`Api::history` and `Api::spare` in `crates/engine-server/src/l
 
 | Press | Commands |
 |---|---|
-| sets a hold | `SetIntensity`, `SetColour`, `SetProperty`, `UpdateGrab` |
-| releases a hold | `EndGrab`, `ReleaseIntensity`, `ReleaseColour`, `ReleaseProperty`, `ReleaseAll` |
+| sets or keeps a hold | `SetIntensity`, `SetColour`, `SetProperty`, `UpdateGrab`, `EndGrab` (letting go of a fader keeps its value, #416) |
+| releases a hold | `ReleaseIntensity`, `ReleaseColour`, `ReleaseProperty`, `ReleaseAll` |
 | changes no hold | every other press |
 
-| History \ press | sets a hold | releases a hold | changes no hold |
+| History \ press | sets or keeps a hold | releases a hold | changes no hold |
 |---|---|---|---|
 | in step: the reader passed every moment | taken; its moment holds 256 KiB until a snapshot passes it, then all is free again | as a hold | taken; no moment, no bytes |
 | behind, room left | taken; paid as in step | as a hold | taken; no moment, no bytes |
