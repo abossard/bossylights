@@ -161,7 +161,9 @@
                           mine b))))
             b)))))))
 ; Each waiting play whose beat the Clock reached starts at the crossing of that beat.
-(fn launch ((s0 slots) (k clock) (l0 launches) (a attached) (frame time)) launched
+; `late`: the beat that moved the Clock was heard before the last frame. Then the play starts
+; at the frame time, not at the crossing.
+(fn launch ((s0 slots) (k clock) (l0 launches) (a attached) (frame time) (late bool)) launched
   (for n plays (r launched (rec (slots s0) (launches l0)))
     (match (call due (get r slots) k)
       (none u r)
@@ -173,7 +175,7 @@
             (let takes (< (get p order) (get l end))
             (let started (with (with (with (with p duty (call duty-new a frame)) state (tag play-state playing))
                            order (if takes (get l next) (get p order)))
-                           start (call beat-at k (clamp 0 tmax (call crossing k (get c beat)))))
+                           start (if late (call beat-at k frame) (call beat-at k (clamp 0 tmax (call crossing k (get c beat))))))
               (rec (slots (put (get r slots) (get c i) (tag slot some started)))
                    (launches (if takes
                                (with l next (min (min most (+ (get l next) 1))
@@ -222,6 +224,33 @@
 
 ; A grab (mix.rs `Grab`, with the words that tick.rs keeps for it).
 (type grab (variant (none) (some (rec (order order) (kept bool) (words words) (duty duty) (gone bool)))))
+(type grab-change (variant (start words) (offers words) (keep) (free)))
+(type grab-one (rec (entry (int 0 grab-last)) (change grab-change)))
+(type grab-item (variant (none) (some grab-one)))
+(const batch grabs)                            ; one command can change each grab one time
+(type grabbed (rec (grabs (arr grabs grab)) (order order)))
+; One change of a grab (mix.rs `Grabs::change`). `start` takes the next start order.
+(fn grab-apply ((r grabbed) (x grab-one) (a attached) (frame time)) grabbed
+  (let i (get x entry)
+  (let now (at (get r grabs) i)
+    (match (get x change)
+      (start w
+        (rec (grabs (put (get r grabs) i (tag grab some (rec (order (get r order)) (kept false) (words w)
+                      (duty (call duty-new a frame)) (gone false)))))
+             (order (min most (+ (get r order) 1)))))
+      (offers w
+        (match now
+          (none u r)
+          (some g (if (get g gone) r (with r grabs (put (get r grabs) i (tag grab some (with g words w))))))))
+      (keep u
+        (match now
+          (none v r)
+          (some g (if (get g gone) r (with r grabs (put (get r grabs) i (tag grab some (with g kept true))))))))
+      (free u
+        (match now
+          (none v r)
+          (some g (with r grabs (put (get r grabs) i
+                    (if (call duty-done (get g duty) frame) (tag grab none) (tag grab some (with g gone true))))))))))))
 
 ; A release (K7): the source goes at once when each obligation is done. Else it lingers:
 ; it is released for each command, and it still offers its values.

@@ -18,11 +18,11 @@ The report of the breaker (GPT 6.2 Astra, on `3697aea8`) has 26 breaks: 7 blocke
 
 | Answer | Breaks | Count |
 |---|---|---|
-| Corrected, with a test that runs | B01, B02, B07, B15, B22, B23, B25, B26 | 8 |
+| Corrected, with a test that runs | B01 to B03, B05 to B08, B10, B11, B14 to B23, B25, B26 | 21 |
 | Refuted, with a source | B24 | 1 |
-| Accepted and open: the change is planned, not made | B03 to B06, B08 to B14, B16 to B21 | 17 |
+| Accepted and open | B04, B09, B12, and one part of B13 | 4 |
 
-The author ran only the scenarios of the corrected breaks. B15 was corrected after the first answer (`b858b2d5`). For each open break the author takes the runner result of the breaker as true.
+B15 was corrected after the first answer (`b858b2d5`). The second session corrected 13 more. Each test is a scenario of the author that shows the rule: the author did not run the text of each scenario of the breaker. For each open break the author takes the runner result of the breaker as true.
 
 To run the tests of this page: `cd docs/design/vm/reference && CARGO_TARGET_DIR=/tmp/519-reference-target cargo test --test round4 --test old_engine_wake`.
 
@@ -38,6 +38,19 @@ To run the tests of this page: `cd docs/design/vm/reference && CARGO_TARGET_DIR=
 | B23 | O4 names the wrong time | The text of O4: a press picks its beat from `sent`. The program was right (`1-time.vm`, `next`) | `semantics.md`, O4 |
 | B25 | T4 is no difference | T4 is removed. `plan` is the port for an edit (B02) | `semantics.md`, part T |
 | B26 | 60 functions | 52: `grep -c '^(fn ' engine/1-time.vm` | `semantics.md`, part T |
+| B03 | A stored message that matches 258 ports is more than the bound of a swap | The bound of a swap counts, for each place of the store and for each owed release, each port that the program has: a pattern can match them all (S5). The bound of a wake counts a place of a command as the sum of the bounds of the ports (part C) | `b03`: 258 ports, one held `/p/*`, a swap of the program to itself: the count is 518, and no `LAW` |
+| B05 | A second swap brings back a play that a frame showed as ended | S3: only a program that made no frame takes no step. A program that made a frame is in use (K5) and takes its `each` step at the next swap. This replaces round 3, B04. The scenario B12 of the round 2 page changed, with a note | `b05`: the frame at 10 is 0, the swap at 15 keeps 0. Both swaps in one wake: 255, and the report `replaced` |
+| B06 | Refused packets have no upper count in a wake | The refusal queue has 256 places for each wake. A packet above that is dropped: `dropped-packet`, no serial, no turn, no record (`contract.md`, K4) | `b06`: 300 refused packets: 256 records, `dropped-packet` is 44 |
+| B08 | The Clock gets the raised time of a beat | `sent` is the stamp as it came. An earlier entry of the queue raises the turn and `at`, not `sent`. The scenario B06 of the round 2 page changed, with a note | `b08`: a beat with the stamp 500, then one with the stamp 100: `sent` is 100, `at` is 500, and it is not late. The scenario of the breaker with the Clock was not run |
+| B10 | A release of 257 grabs is more than one bundle | Port `grabs`: a list of `batch` places, applied in order by the function `grab-apply`, which the port `grab` uses too. `batch` is the number of grabs | `b10`: two starts in one command, then free, free and start in one command. A raw hold that the command does not name stays |
+| B11 | A record that grows loses a part that fits | `convert`: a part is the same part by its name, an array part by its index, also when the shape has more parts or fewer | `b11`: `master` 73 stays and `extra` is new. An array `4 5` becomes `4 5 1` |
+| B14 | Identify cannot probe an address that is not patched | No new rule. A probe is a swap that adds a field with the mark `identify` and the next number, and a second swap that removes it | `b14`: channel 1 shows 255 with the tag identify, the field of the user stays at rest. After the second swap: at rest, and an item for the number 1 is refused, reason `field` |
+| B16 | A feed list that is not valid counts as applied | A port can have a guard, `(when x a)`: a truth value from the value alone. The machine checks it when the item arrives, as the type. Reason `guard`. `feeds`, `lock` and `beat` have one | `b16`: a value outside the guard, alone and in a bundle. `b16_b17`: the feed list `1 1` in a bundle with `master 0`: refused whole, the byte stays 200 |
+| B17 | The beat port has no publication time | `beat` has `published` | `b16_b17`: a beat that was heard at 2,760 ms and published at 2,772 ms is taken. The trace has `sent` and the value |
+| B18 | A port name cannot have `(`, `)` or `;` | A word in double quotes can have each character | `b18`: the port `"/desk/(solo);x"` takes an item, a pattern matches it, and the program text is equal after a write and a read |
+| B19 | A hold cannot owe a release pattern | The owed release is matched as an item is. All matched ports are one obligation | `b19_b20`: a hold owes `/release/*`. The release from another queue runs and stays owed. The release from its queue runs both ports, and nothing is owed |
+| B20 | An owed release takes no place of the command queue | Each owed release holds one of the 256 places. Reason `full` | `b19_b20`: with one owed release, 255 writes of 11 are taken, and the write of 22 is refused: the frame has 11 |
+| B21 | The trace does not have the value of a command | The record of an instant of a port, and of a refused item, has the value | `b21`: the values 3 and 77 (refused) are in the trace |
 
 ### Refuted
 
@@ -47,30 +60,18 @@ To run the tests of this page: `cd docs/design/vm/reference && CARGO_TARGET_DIR=
 
 ### Accepted and open
 
-Each row has the planned change. The lead decided the two rows with options on 3 Dec, in the pane of the author: B06 = A and B09 = A. The order of the lead: build each of the open changes, and part 2B.
-
-| # | Break | Planned change | Part |
+| # | Break | State | Next |
 |---|---|---|---|
-| B03 | A stored pattern message that matches 258 ports is more than the bound of a swap | The bound of a held message counts each port that the program has: the count of a swap adds 1 + the size for each matched port. Alternative: a limit of matched ports for one message, and a refusal above it | 2E, `machine.rs` |
-| B04 | A late beat from outside starts a look and ends it before a frame shows it | `tempo-feeds.md:341`: a play that a late beat launches starts at the frame time of the wake that takes the beat. In `on beat`: when `sent` is before `shown`, the launch uses `wake` and not the crossing. A beat in time keeps the crossing | 2D, with the OS2L beat parts |
-| B05 | A second swap brings back a play that a frame showed as ended | S3: the shortcut is only for a program that made no frame. A program that made a frame takes its `each` step at the next swap. L7 stays: "no use" means no frame | 2E, `machine.rs`, S3 |
-| B06 | Refused packets have no upper count in a wake | **A:** a refusal takes a place of its own queue of 256 for each wake; above that the packet is dropped and only counted (`contract.md`, K4, P5). B: one count for each adapter and no record | 2E, `contract.md` |
-| B08 | The Clock gets the raised time of a beat, not the time it was heard | The machine raises the turn of an entry, not its stamp: `sent` stays the stamp as it came, and `at` is the order time. The Clock reads `sent` for the stale check. Part F, steps 1 and 5 | 2E, `machine.rs` |
-| B09 | A change of the rules is a swap (brightness) and an item (`stay`): two frames can show it in halves | **A:** `stay` becomes a constant of the program text, as the policy of a field. Then a rule change is one swap. The `each` of `sources` lets each kept play go that the rule does not keep. B: a swap can bring items that run in its instant | 2D |
-| B10 | A release of 257 grabs is more than one bundle | Port `grabs`: an array of a fixed size of (entry, change), applied in order, as `Grabs` of today (`tick.rs:699-715`). The size is a size of the program | 2D |
-| B11 | A record that grows loses a part that fits | S, `convert`: the parts are matched by name, and array parts by index, also when the shape grows | 2E, `machine.rs` |
-| B12 | Identify does not blink and does not end | The block `desk` keeps the start of each Identify and its end time, and the result computes the offer from `at` (`channel-model.md:482`) | 2D |
-| B13 | Identify under Blackout is taken and shows later | `on identify`: refused when Blackout is on. The port needs a way to refuse with a reason: see B16 | 2D |
-| B14 | Identify cannot probe an address that is not patched | A probe is a swap that adds a field with the mark `identify` and a number from `next`. The desk removes it with a second swap. No new rule in the Mixer | 2D |
-| B16 | A feed list that is not valid counts as applied, and the rest of its bundle runs | A port can have a guard: `(port name T (when a))`, an expression over the value with no cell. The machine checks it at admission, as the type. Reason `guard`. `feeds`, `lock` and `beat` get their checks as guards | 2D, parts P and F |
-| B17 | The beat port has no publication time | `beat` gets `published`. The trace has the value (B21) | 2D |
-| B18 | A port name cannot have `(`, `)` or `;` | A quoted atom in the text form: `"/desk/(solo)"`. The match uses the bytes | 2E, `sexp.rs` |
-| B19 | A hold cannot owe a release pattern | The owed release is matched as an item is: each matched port must take the value, and all of them are one obligation | 2E, `machine.rs` |
-| B20 | An owed release takes no place of the command queue | K4: each owed release holds one place of its queue until it comes. The 256 places of a queue are counted with them | 2E, `contract.md`, `machine.rs` |
-| B21 | The trace does not have the value of a command | The record of an instant has the value of the item | 2E, `machine.rs` |
+| B04 | A late beat from outside starts a look and ends it before a frame shows it | The program text has the change: `launch` has `late`, and `on beat` gives `(< sent shown)`. Then the play starts at `wake`. **No test shows it.** The author tried a grid with beats at 200, 700 and 1,200 ms, a look that waits for 1,200 ms, a frame at 1,050 ms, and a late beat that was heard at 820, 900, 960, 1,000 or 1,040 ms: in each case the play still waits. `align` (`1-time.vm:289`) did not put beat 2 on the heard time | Run the scenario of the breaker as it is written: `[VirtualDJ, Tap]`, a request at 700 ms, a frame at 900 ms, a beat heard at 850 ms in the wake of 1,100 ms |
+| B09 | A change of the rules can show in two frames | Not built. Option A (the lead). Today each `Rules` command lets each kept Manual play go, also when `stay` did not change (`tick.rs`, `unkept`). So a constant `stay` is not enough: the program must see each rule change. Design: the constants `stay` and `rules` (the count of the rule changes) in the program text, a cell `ruled` in `sources`, and `each` does `unkept` when `ruled` is not `rules` | Build it. In `tests/old_engine_wake.rs` a `Rules` command becomes a swap. A swap goes before a command of an equal time, so the generator must give it a time of its own |
+| B12 | Identify does not blink and does not end | Not built. `channel-model.md` and `who-wins.md` give no blink period and no timeout: T8 has only the word "timeout" | A question for the lead: the source of the two numbers. Then the block `desk` keeps the start and the end of each Identify |
+| B13 | Identify under Blackout is taken and shows later | The state is corrected: under Blackout an item with a word is not taken (`b13`: the frames are 0, also after Blackout is off). **Open: the refusal with the reason `Blackout`.** A guard reads no cell (B16), so it cannot read Blackout | A: a guard can read a shared cell, at the turn of the entry. A held bundle is checked when it arrives, so the rule in the block stays as the second line. B: a statement `refuse` in a block: then a bundle is not whole. Recommended: A |
 
 ## Not checked
 
-- The author did not run the scenarios of the 18 open breaks.
+- The text of each scenario of the breaker. Each test of the author shows the rule with a scenario of the same kind.
+- B08 with the Clock: the stale check of `beat` with a heard time before the beat before it.
+- B04: see the table.
+- The compare `tests/old_engine_wake.rs` has no `grabs`, no `beat`, no `feeds`, no `lock` and no `identify` command, and no patch swap.
 - `plan` for a play that lingers changes nothing. No test has this case.
-- The compare has no patch swap. `tests/round4.rs`, `b01` is the only test of a swap of the engine program.
+- `stop-slop` and the read checker were not run on this page.

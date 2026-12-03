@@ -23,15 +23,10 @@
   (on tap x (set c (call tap (cell c))))
   (on release-tempo x (set c (call release (cell c))))
   (on feed x (set c (call set-feed (cell c) x)))
-  (on feeds x (if (call feeds-valid x) ((set c (call set-feeds (cell c) (call feeds-clean x)))) ()))
-  (on lock x
-    (if (match (get x t) (none u true) (some t (call tempo-valid t)))
-      ((set c (call lock (cell c) (get x f) (get x t))))
-      ()))
-  (on beat x
-    (if (call tempo-valid (get x t))
-      ((set c (call beat (cell c) (get x f) sent (get x t))))
-      ())))
+  ; The guard of each of these three ports checked the value before this instant (B16).
+  (on feeds x (set c (call set-feeds (cell c) (call feeds-clean x))))
+  (on lock x (set c (call lock (cell c) (get x f) (get x t))))
+  (on beat x (set c (call beat (cell c) (get x f) sent (get x t)))))
 
 (block sources
   (cell slots slots (build i plays (tag slot none)))
@@ -47,7 +42,7 @@
        (set order (get (cell launches) end)))
       ())
     (set seen (get k now))
-    (let r (call launch (cell slots) k (cell launches) (cell outputs attached) wake))
+    (let r (call launch (cell slots) k (cell launches) (cell outputs attached) wake false))
     (set launches (get r launches))
     (set slots (call sweep (call finish (get r slots) k (cell stay)) wake))
     (set grabs (build i grabs
@@ -72,7 +67,7 @@
       (duty (match beat (none u (call duty-new (cell outputs attached) wake)) (some b (call duty-none))))
       (gone false))))
     (set order (min most (+ (cell order) 1)))
-    (let r (call launch (cell slots) k (cell launches) (cell outputs attached) wake))
+    (let r (call launch (cell slots) k (cell launches) (cell outputs attached) wake false))
     (set launches (get r launches))
     (set slots (get r slots)))
   ; A new look for a play that waits or plays (`Plan` of today, `Plays::takes_plan`): its
@@ -112,43 +107,38 @@
           (playing u (at (cell slots) i))
           (kept m (if (or (get p gone) (and (get x stay) (< (get p rank) 2))) (at (cell slots) i) (call let-go p wake)))))))))
   (on tap x
-    (let r (call launch (cell slots) (cell clock c) (cell launches) (cell outputs attached) wake))
+    (let r (call launch (cell slots) (cell clock c) (cell launches) (cell outputs attached) wake false))
     (set launches (get r launches))
     (set slots (call begin-at (get r slots) (cell clock c) wake)))
   (on release-tempo x (set slots (call begin-at (cell slots) (cell clock c) wake)))
   (on feed x (set slots (call begin-at (cell slots) (cell clock c) wake)))
   (on feeds x
-    (let r (call launch (cell slots) (cell clock c) (cell launches) (cell outputs attached) wake))
+    (let r (call launch (cell slots) (cell clock c) (cell launches) (cell outputs attached) wake false))
     (set launches (get r launches))
     (set slots (call begin-at (get r slots) (cell clock c) wake)))
   (on lock x
-    (let r (call launch (cell slots) (cell clock c) (cell launches) (cell outputs attached) wake))
+    (let r (call launch (cell slots) (cell clock c) (cell launches) (cell outputs attached) wake false))
     (set launches (get r launches))
     (set slots (call begin-at (get r slots) (cell clock c) wake)))
+  ; A beat that was heard before the last frame is late: its plays start at the frame time
+  ; of this wake, and not in a frame that is sent (tempo-feeds.md, 5b, row 7; round 4, B04).
   (on beat x
-    (let r (call launch (cell slots) (cell clock c) (cell launches) (cell outputs attached) wake))
+    (let r (call launch (cell slots) (cell clock c) (cell launches) (cell outputs attached) wake (< sent shown)))
     (set launches (get r launches))
     (set slots (call begin-at (get r slots) (cell clock c) wake)))
   (on grab x
-    (match (get x change)
-      (start w
-        (set (grabs (at (get x entry))) (tag grab some (rec (order (cell order)) (kept false) (words w)
-          (duty (call duty-new (cell outputs attached) wake)) (gone false))))
-        (set order (min most (+ (cell order) 1))))
-      (offers w
-        (match (at (cell grabs) (get x entry))
-          (none u)
-          (some g (if (get g gone) () ((set (grabs (at (get x entry))) (tag grab some (with g words w))))))))
-      (keep u
-        (match (at (cell grabs) (get x entry))
-          (none v)
-          (some g (if (get g gone) () ((set (grabs (at (get x entry))) (tag grab some (with g kept true))))))))
-      (free u
-        (match (at (cell grabs) (get x entry))
-          (none v)
-          (some g (if (call duty-done (get g duty) wake)
-                    ((set (grabs (at (get x entry))) (tag grab none)))
-                    ((set (grabs (at (get x entry))) (tag grab some (with g gone true)))))))))))
+    (let r (call grab-apply (rec (grabs (cell grabs)) (order (cell order))) x (cell outputs attached) wake))
+    (set grabs (get r grabs))
+    (set order (get r order)))
+  ; Some changes of grabs as one command, in the order of the list (`Grabs` of today,
+  ; tick.rs:699-715; round 4, B10).
+  (on grabs x
+    (let r (for i batch (r grabbed (rec (grabs (cell grabs)) (order (cell order))))
+             (match (at x i)
+               (none u r)
+               (some one (call grab-apply r one (cell outputs attached) wake)))))
+    (set grabs (get r grabs))
+    (set order (get r order))))
 
 (fn hold-go ((h hold) (frame time)) hold
   (match h
@@ -173,6 +163,10 @@
   (on release-channels x (set held (build i channels (call hold-go (at (cell held) i) wake))))
   (on release-all x (set held (build i channels (call hold-go (at (cell held) i) wake)))))
 
+(fn dark ((latch bool) (h (arr connections holder))) bool
+  (or latch (for i connections (any bool false) (or any (match (at h i) (off u false) (on d true) (lingers d true))))))
+(fn asks ((w (arr ids offer))) bool
+  (for i ids (any bool false) (or any (match (at w i) (gap u false) (word v true)))))
 (block desk
   (cell master (int 0 255) 255)
   (cell latch bool false)
@@ -200,4 +194,7 @@
          (lingers d)
          (on d (set (holders (at (get x connection)))
                  (if (call duty-done d wake) (tag holder off) (tag holder lingers d))))))))
-  (on identify x (set identify x)))
+  ; Under Blackout a new request for Identify is not taken (channel-model.md, "Identify":
+  ; the refusal `Blackout`; round 4, B13). An item with no word ends Identify also then.
+  (on identify x
+    (if (and (call dark (cell latch) (cell holders)) (call asks x)) () ((set identify x)))))

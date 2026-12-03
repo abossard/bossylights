@@ -1,6 +1,6 @@
 # The semantics of the engine core (#519, Phase 1)
 
-Status: Phase 1, part 1 of 2, after breaker round 2 ([rounds/phase-1-round-1.md](rounds/phase-1-round-1.md): 34 breaks; [rounds/phase-1-round-2.md](rounds/phase-1-round-2.md): 26 breaks, each corrected here). Round 3 ([rounds/phase-1-round-3.md](rounds/phase-1-round-3.md)): 24 breaks. A field number is the identity of a field ([rounds/phase-1-round-3.md](rounds/phase-1-round-3.md), "B10 of round 2"). Part 1 gives the language, the machine and the swap. Part 2 gives the engine of today as a program. Part 2A is here (part T): the plays, the grabs, the holds, Blackout, Master, Identify and the Clock, with 0 differences against the engine of today on 300 generated cases. Parts 2B to 2E are in the list at the end. Round 4 ([rounds/phase-1-round-4.md](rounds/phase-1-round-4.md)): 26 breaks of part 2A, 8 corrected, 1 refuted, 17 open with the planned change.
+Status: Phase 1, part 1 of 2, after breaker round 2 ([rounds/phase-1-round-1.md](rounds/phase-1-round-1.md): 34 breaks; [rounds/phase-1-round-2.md](rounds/phase-1-round-2.md): 26 breaks, each corrected here). Round 3 ([rounds/phase-1-round-3.md](rounds/phase-1-round-3.md)): 24 breaks. A field number is the identity of a field ([rounds/phase-1-round-3.md](rounds/phase-1-round-3.md), "B10 of round 2"). Part 1 gives the language, the machine and the swap. Part 2 gives the engine of today as a program. Part 2A is here (part T): the plays, the grabs, the holds, Blackout, Master, Identify and the Clock, with 0 differences against the engine of today on 300 generated cases. Parts 2B to 2E are in the list at the end. Round 4 ([rounds/phase-1-round-4.md](rounds/phase-1-round-4.md)): 26 breaks of part 2A, 21 corrected, 1 refuted, 4 open (B04, B09, B12, and the reason of the refusal of B13).
 
 The executable form of this page is [reference/](reference/). Each block below that starts with `scenario` is run from this page by `reference/tests/page.rs`. To run them, or a scenario of your own:
 
@@ -595,13 +595,14 @@ The program of a show is these texts in this order: sizes, `1-time.vm`, patch, `
 | `release-all` | | `ReleaseAll` |
 | `rules` | `stay` | `Rules`, the part `other_end` |
 | `grab` | entry, and `start` words, `offers` words, `keep` or `free` | `Grab` with `GrabChange`, and the words that come with it |
+| `grabs` | a list of `batch` places, each with nothing or with one entry and its change | `Grabs` with some changes, as a release of a group: one command, applied in the order of the list (`tick.rs:699-715`; round 4, B10). `batch` is the number of grabs: one command can change each grab one time |
 | `set-channel`, `release-channel`, `release-channels` | channel, byte | `SetChannel`, `ReleaseChannel`, `ReleaseChannels` |
 | `master` | 0 to 255 | `Master` |
 | `blackout-latch` | on or off | `Blackout`, the part `latched` |
 | `blackout` | connection, on or off | `Blackout`, the part `holders`: the program keeps who holds, not a count |
 | `tap`, `release-tempo`, `feed` | | `Tap`, `ReleaseTempo`, `Feed` |
-| `feeds`, `lock`, `beat` | | designed, not built (`tempo-feeds.md`, 4a, 4d, 5b). `oracle/` has the Clock of today with these parts |
-| `identify` | one offer for each place | designed, not built (`channel-model.md`). Step 6 of part M decides what it can write |
+| `feeds`, `lock`, `beat` | `beat`: the feed, the time at which it was published, the tempo. The time at which it was heard is `sent` (round 4, B17) | designed, not built (`tempo-feeds.md`, 4a, 4d, 5b). `oracle/` has the Clock of today with these parts. Each of the three has a guard (part P): a feed list that has one feed two times, and a tempo outside 15 to 600 beats a minute, are refused when they arrive, and the bundle with them (round 4, B16) |
+| `identify` | one offer for each place | designed, not built (`channel-model.md`). Step 6 of part M decides what it can write. Under Blackout an item with a word is not taken (round 4, B13). A probe of an address with no fixture is a field with the mark `identify` that one swap adds, with a number from `next`, and that a second swap removes (B14) |
 | `settle` | | none. An item with no statement: the state goes to its time |
 
 **The blocks.**
@@ -624,8 +625,8 @@ The program of a show is these texts in this order: sizes, `1-time.vm`, patch, `
 | `rules` | `stay` changes. A kept play goes when it is Manual, or when `stay` is off | `unkept` |
 | `tap` | A launch with `c`. Then each play whose start is after the settled time starts at `wake` | `launch`, `retempo` |
 | `release-tempo`, `feed` | Only the second step of `tap` | `retempo` |
-| `feeds`, `lock`, `beat` | As `tap`: they can move the grid | designed |
-| `grab` | `start`: the entry takes `order` and the words, and `order` goes up by 1. `offers`: new words for an entry that is in use. `keep`: a mark, no light changes. `free`: the entry is free | `Grabs::change`; `tick.rs`, `swap` |
+| `feeds`, `lock`, `beat` | As `tap`: they can move the grid. A `beat` that was heard before the last frame (`sent` is before `shown`) starts its plays at `wake`, not at the crossing (`tempo-feeds.md`, 5b, row 7). No test shows this yet: round 4, B04 is open | designed |
+| `grab`, `grabs` | `start`: the entry takes `order` and the words, and `order` goes up by 1. `offers`: new words for an entry that is in use. `keep`: a mark, no light changes. `free`: the entry is free | `Grabs::change`; `tick.rs`, `swap` |
 
 **The time inside a source** is a `moment`: `count` / `scale` beats in Q32, plus `part` / `divisor` of one count, and `left`, the limit from the left (`evaluate.rs`, `Moment`). `between` gives the time from the start of a play to now, as an exact number, also when the tempo changed between the two. `before` compares two moments: a left limit at an edge is before the edge. A look ends when its time at its speed is not before its `measure`. Part 2A has the look of one item: `measure` (0: a step, which never ends), `speed`, `once`, and one word or nothing for each field. Part 2B gives the tree of a look.
 

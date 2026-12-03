@@ -222,7 +222,9 @@ fn runs(text: &str) {
 /// B03: one stored message that matches 258 ports is within the bound of a swap.
 #[test]
 fn b03_a_swap_has_a_bound_for_each_port_that_a_held_message_calls() {
-    let ports: String = (0..258).map(|i| format!("(port /p/{i} (int 0 9))")).collect();
+    let ports: String = (0..258)
+        .map(|i| format!("(port /p/{i} (int 0 9))"))
+        .collect();
     let text = desk("p", &ports, "0")
         + "(start p 1)
         (wake 1 (queue 3 (bundle 1 3 (/p/* 1)))) (count held 1)
@@ -238,7 +240,11 @@ fn b03_a_swap_has_a_bound_for_each_port_that_a_held_message_calls() {
 fn b05_a_swap_does_not_bring_back_what_a_frame_showed_as_ended() {
     let on = "(if (cell k on) 65535 0)";
     let text = desk("a", "(block k (cell on bool true))", on)
-        + &desk("b", "(block k (cell on bool true) (each (if (<= 10 at) ((set on false)) ())))", on)
+        + &desk(
+            "b",
+            "(block k (cell on bool true) (each (if (<= 10 at) ((set on false)) ())))",
+            on,
+        )
         + &desk("c", "(block k (cell on bool true))", on)
         + "(start a)
         (wake 5 (queue 2 (swap 5 1 a b (k on keep)))) (frame (0 255))
@@ -292,7 +298,8 @@ fn b11_a_record_that_grows_keeps_its_parts() {
 /// B16: a port with a guard refuses a value at admission, and its bundle with it.
 #[test]
 fn b16_a_guard_refuses_a_value_before_a_block_runs() {
-    let parts = format!("(port level (int 0 255) (when x (< x 100))) (port other (int 0 255)) {LEVEL}");
+    let parts =
+        format!("(port level (int 0 255) (when x (< x 100))) (port other (int 0 255)) {LEVEL}");
     let text = desk("p", &parts, SHOWN)
         + "(start p)
         (wake 10 (queue 3 (item 5 level 99))) (frame (0 99)) (counted level 5)
@@ -328,7 +335,9 @@ fn b18_a_quoted_name_has_each_character_of_an_osc_method() {
 fn b19_b20_an_owed_release_is_matched_as_an_item_and_holds_a_place() {
     let parts = "(port level (int 0 255)) (port hold (rec)) (port off (rec)) (port /release/a (rec)) (port /release/b (rec))
       (block k (cell level (int 0 255) 0) (on level x (set level x)) (on /release/a x (set level 1)) (on /release/b x (set level 2)))";
-    let writes: String = (0..255).map(|i| format!("(item {} level 11)", 20 + i)).collect();
+    let writes: String = (0..255)
+        .map(|i| format!("(item {} level 11)", 20 + i))
+        .collect();
     let text = desk("p", parts, SHOWN)
         + "(start p)
         (wake 10 (queue 3 (item 5 hold (rec) (owes /release/* (rec))))) (owed 1) (count refused-item 0)
@@ -347,15 +356,178 @@ fn b19_b20_an_owed_release_is_matched_as_an_item_and_holds_a_place() {
 #[test]
 fn b21_the_trace_has_the_value_of_a_command() {
     let program = desk("p", &format!("(port level (int 0 9)) {LEVEL}"), SHOWN);
-    let mut m = Machine::start(program::load(&sexp::parse(&program).unwrap()[0]).unwrap(), 4);
+    let mut m = Machine::start(
+        program::load(&sexp::parse(&program).unwrap()[0]).unwrap(),
+        4,
+    );
     let item = |stamp: i128, n: u64| Entry::Item {
         stamp,
         port: "level".into(),
         value: int(n),
         owes: None,
     };
-    m.wake(10, vec![(3, vec![item(1, 3), item(2, 77)])]).unwrap();
+    m.wake(10, vec![(3, vec![item(1, 3), item(2, 77)])])
+        .unwrap();
     let values: Vec<_> = m.trace.iter().map(|ran| ran.value.clone()).collect();
     assert_eq!(values, [Some(int(3)), Some(int(77)), None]);
     assert_eq!(m.trace[1].why, "value");
+}
+
+// The changes of round 4 in the engine program.
+
+fn enter(
+    m: &mut Machine,
+    now: i128,
+    queue: u32,
+    stamp: i128,
+    port: &str,
+    value: Value,
+) -> Vec<(u8, Tag)> {
+    let item = Entry::Item {
+        stamp,
+        port: port.into(),
+        value,
+        owes: None,
+    };
+    m.wake(now, vec![(queue, vec![item])]).unwrap()
+}
+fn feeds(slots: [u64; 5], len: u64) -> Value {
+    let slots = Value::Arr(slots.iter().map(|n| int(*n)).collect());
+    rec(&[("slots", slots), ("len", int(len))])
+}
+fn beat(feed: u64, published: u64) -> Value {
+    let tempo = rec(&[("span", int(500_000_000)), ("beats", int(1))]);
+    rec(&[
+        ("f", int(feed)),
+        ("published", int(published)),
+        ("t", tempo),
+    ])
+}
+const MS: i128 = 1_000_000;
+
+/// B16: a feed list that has one feed two times is refused, and its bundle with it.
+/// B17: a beat has the time at which it was published, and the trace has it.
+#[test]
+fn b16_b17_the_clock_ports_have_guards_and_a_beat_has_its_publication_time() {
+    let mut m = Machine::start(engine("a", 2, TWO, 1), 8);
+    let set = rec(&[("channel", int(0)), ("byte", int(200))]);
+    give(&mut m, 10, vec![("set-channel".into(), set)]);
+    let bundle = Entry::Bundle {
+        stamp: 20,
+        tag: None,
+        items: vec![
+            ("feeds".into(), feeds([1, 1, 0, 0, 0], 2)),
+            ("master".into(), int(0)),
+        ],
+    };
+    let frame = m.wake(20, vec![(5, vec![bundle])]).unwrap();
+    assert_eq!(frame[0], (200, Tag::Raw));
+    assert_eq!((m.counts["refused-bundle"], m.trace[0].why), (1, "guard"));
+    enter(&mut m, 30, 5, 30, "feeds", feeds([1, 0, 0, 0, 0], 2));
+    assert_eq!(m.counts.get("refused-item"), None);
+    enter(
+        &mut m,
+        2_772 * MS,
+        0,
+        2_760 * MS,
+        "beat",
+        beat(1, 2_772_000_000),
+    );
+    assert_eq!(m.counts.get("refused-item"), None);
+    assert_eq!(
+        (m.trace[0].sent, &m.trace[0].value),
+        (2_760 * MS, &Some(beat(1, 2_772_000_000)))
+    );
+    // A tempo of 4 beats in 0.1 s is outside 15 to 600 beats a minute.
+    let fast = rec(&[("span", int(100_000_000)), ("beats", int(4))]);
+    let value = rec(&[("f", int(1)), ("published", int(0)), ("t", fast)]);
+    enter(&mut m, 3_000 * MS, 0, 2_900 * MS, "beat", value);
+    assert_eq!((m.counts["refused-item"], m.trace[0].why), (1, "guard"));
+}
+
+/// B10: one command changes some grabs, in order. A raw hold that it does not name stays.
+#[test]
+fn b10_one_command_changes_some_grabs() {
+    let patch = format!("{TWO} (field 0 byte 0 {POLICY})");
+    let sizes = Sizes { grabs: 3, ..SIZES };
+    let mut m = Machine::start(sized("a", sizes, 2, &patch, 1), 8);
+    let one = |entry: u64, change: Value| {
+        tagged("some", rec(&[("entry", int(entry)), ("change", change)]))
+    };
+    let none = || tagged("none", rec(&[]));
+    let words = |value: u64| Value::Arr(vec![word(0, value << 8)]);
+    let set = rec(&[("channel", int(1)), ("byte", int(9))]);
+    give(&mut m, 10, vec![("set-channel".into(), set)]);
+    // Two starts in one command: the later place has the later start order, so it wins.
+    let batch = Value::Arr(vec![
+        one(0, tagged("start", words(50))),
+        one(2, tagged("start", words(90))),
+        none(),
+    ]);
+    let frame = give(&mut m, 20, vec![("grabs".into(), batch)]);
+    assert_eq!((frame[0], frame[1]), ((90, Tag::Source(4)), (9, Tag::Raw)));
+    // One command frees a grab, and starts it again with a new look: in order.
+    let free = || tagged("free", rec(&[]));
+    let batch = Value::Arr(vec![
+        one(2, free()),
+        one(0, free()),
+        one(0, tagged("start", words(7))),
+    ]);
+    let frame = give(&mut m, 30, vec![("grabs".into(), batch)]);
+    assert_eq!((frame[0], frame[1]), ((7, Tag::Source(2)), (9, Tag::Raw)));
+}
+
+/// B13: a request for Identify under Blackout is not taken, and shows nothing later.
+#[test]
+fn b13_identify_under_blackout_is_not_taken() {
+    let patch = format!("{TWO} (field 0 byte 0 fades latest (follows 0 1) identify)");
+    let mut m = Machine::start(engine("a", 2, &patch, 1), 8);
+    let ask = |value: u64| {
+        (
+            "identify".to_string(),
+            Value::Arr(vec![word(0, value << 8)]),
+        )
+    };
+    let latch = |on: bool| ("blackout-latch".to_string(), Value::Bool(on));
+    let frame = give(&mut m, 10, vec![latch(true), ask(255), latch(false)]);
+    assert_eq!(frame[0], (0, Tag::Rest));
+    // With no Blackout the request is taken. Blackout then hides it, and it comes back.
+    assert_eq!(give(&mut m, 20, vec![ask(255)])[0], (255, Tag::Identify));
+    assert_eq!(give(&mut m, 30, vec![latch(true)])[0].0, 0);
+    // An item with no word ends Identify also under Blackout.
+    let end = (
+        "identify".to_string(),
+        Value::Arr(vec![tagged("gap", rec(&[]))]),
+    );
+    assert_eq!(give(&mut m, 40, vec![end, latch(false)])[0], (0, Tag::Rest));
+}
+
+/// B14: a probe of an address that has no fixture is a field that one swap adds and a
+/// second swap removes. The patch of the user does not change, and the Mixer has no new rule.
+#[test]
+fn b14_a_probe_is_a_field_that_one_swap_adds_and_one_removes() {
+    let mark = "fades latest (follows 0 1) identify";
+    let own = format!("{TWO} (field 0 byte 0 {mark})");
+    let mut m = Machine::start(engine("a", 2, &own, 1), 8);
+    let ask = |field: u64| {
+        let offers = Value::Arr(vec![word(field, 0xff00)]);
+        ("identify".to_string(), offers)
+    };
+    // The desk adds the probe field on the free channel 1, with the next number: 1.
+    let probe = format!("{own} (field 1 byte 1 {mark})");
+    swap(&mut m, 10, engine("b", 2, &probe, 1));
+    let frame = give(&mut m, 20, vec![ask(1)]);
+    assert_eq!((frame[0], frame[1]), ((0, Tag::Rest), (255, Tag::Identify)));
+    // The second swap removes it: its offer is a gap, and no later patch has the number 1.
+    let frame = swap(&mut m, 30, engine("c", 2, &format!("(next 2) {own}"), 1));
+    assert_eq!((frame[0], frame[1]), ((0, Tag::Rest), (0, Tag::Rest)));
+    let (port, value) = ask(1);
+    let item = Entry::Item {
+        stamp: 40,
+        port,
+        value,
+        owes: None,
+    };
+    m.wake(40, vec![(5, vec![item])]).unwrap();
+    assert_eq!(m.trace[0].why, "field");
 }

@@ -297,10 +297,12 @@ fn kept(old: &Value, new: Value, t: &Type) -> Value {
         (Value::Rec(o), Value::Rec(n), Type::Rec(ts)) => Value::Rec(
             n.into_iter()
                 .zip(ts)
-                .map(|((name, n), (_, t))| match o.iter().find(|(old, _)| *old == name) {
-                    Some((_, o)) => (name, kept(o, n, t)),
-                    None => (name, n),
-                })
+                .map(
+                    |((name, n), (_, t))| match o.iter().find(|(old, _)| *old == name) {
+                        Some((_, o)) => (name, kept(o, n, t)),
+                        None => (name, n),
+                    },
+                )
                 .collect(),
         ),
         (Value::Arr(o), Value::Arr(n), Type::Arr(_, t)) => Value::Arr(
