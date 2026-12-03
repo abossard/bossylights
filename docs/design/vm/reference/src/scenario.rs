@@ -470,13 +470,20 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                     return Err(format!("FALSE: {form}: the swap has {got:?}"));
                 }
             }
+            ("count", [name, index, n]) => {
+                let m = machine.as_ref().ok_or("no machine")?;
+                let got = m.counted(name.atom()?, Some(int(index)? as u64));
+                if got as i128 != int(n)? {
+                    return Err(format!("FALSE: {form}: the count is {got}"));
+                }
+            }
             ("count", [name, n]) => {
                 let m = machine.as_ref().ok_or("no machine")?;
                 let got = m
                     .counts
                     .iter()
                     .find(|(k, _)| **k == name.atom().unwrap_or(""))
-                    .map_or(0, |(_, v)| *v);
+                    .map_or_else(|| m.counted(name.atom().unwrap_or(""), None), |(_, v)| *v);
                 if got as i128 != int(n)? {
                     return Err(format!("FALSE: {form}: the count is {got}"));
                 }

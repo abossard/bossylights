@@ -4,11 +4,11 @@ Part 2C is "a tap gives light" (K7): part K of [semantics.md](../semantics.md), 
 
 | Answer | Breaks | Count |
 |---|---|---|
-| Corrected in the program or in the reference, with a test that runs | B01, B02, B03, B04, B05, B06, B07, B09, B11, B12, B13, B18, B19, B20 | 14 |
+| Corrected in the program or in the reference, with a test that runs | B01, B02, B03, B04, B05, B06, B07, B09, B11, B12, B13, B17, B18, B19, B20 | 15 |
 | Corrected before the round, by part 2D. With a test that runs | B14 | 1 |
 | Corrected in the tests or on the page | B16, B21 | 2 |
 | Refuted | none | 0 |
-| Accepted and open, each with a proposed change | B08, B10, B15, B17 | 4 |
+| Accepted and open, each with a proposed change | B08, B10, B15 | 3 |
 
 | Blockers | |
 |---|---|
@@ -34,6 +34,7 @@ To run the tests of this page: `cd docs/design/vm/reference && CARGO_TARGET_DIR=
 | B12 | major | `batch` is the number of the grabs plus 1 | The same test has room for one grab, and the port takes the group of 2 changes. 1 wrong version fails |
 | B13 | blocker | New rule R7 (part S). The swap is refused with `room` when a number inside a variant is not in its new range. `machine.rs`, `lost`. Not the change that the report proposes: the size is not converted. No play is lost, and the desk must release the play first | `b13_...`: the swap is refused, the record names `sources slots 0 some look targets 0 size`, the byte stays 255. A look with a target of one place stays through the same swap. 1 wrong version fails |
 | B14 | blocker | Part 2D gave the tree `count`, the number of its words. A swatch is whole when it ends at or before `count`. The room of the program is not in the rule (`9b91a3e7`, law L5) | `b14_...`: the swap from 4 to 3 words runs, and the byte is 255 before and after. 1 wrong version fails |
+| B17 | major | The counts of K7 are counts of the machine, and no cell has them. New statement: `(count name n)` and `(count (name i) n)` (`semantics.md`, part B, "A count of the program"). No form reads a count, and a swap keeps each count. A count is kept exactly when the cell changes of its instant are kept: not in a frame instant, not in an entry that the program refuses (L13), not in the step of a swap that is refused. The three blocks add to one count `lingers` and to one count `excused` for each output. `4-engine.vm`, `kernel.rs`, `machine.rs` | `b17_a_count_of_an_output_that_is_gone_...`: two outputs, a tap, output 1 is removed with the obligation open: `excused` of output 1 is 1. The swap to one output runs, each count stays, and the new program adds to the same counts. `b17_a_count_is_kept_...`: a small program, 10 wakes, each case of "kept" and "dropped", 6 texts that the load refuses, and the count of one refusal by hand: 15 |
 | B18 | major | An excused obligation is `none` in the duty: its event counts it, and no function reads it after that. The type `ob` has no `excused`. So a closed obligation of a removed output is the zero of its type, and the swap has room (R4). Not the change that I proposed first: a `Carried` obligation of an attached output stays, because a later frame that fails can excuse it (B07). `3-plays.vm`, `excuse` | `b18_...`: a raw hold of 200, output 1 takes its frame and is removed, no count moves. The swap from 2 outputs to 1 runs, the byte stays 200, and a release ends the hold. With output 1 attached, the same swap is refused: `outputs attached 1`. The program before the change fails with `raw held 0 some duty obs 1` |
 | B19 | major | A swap cuts each last place of a held item that the new port does not have, when that place is the zero of its type. It is the inverse of the pad, and the rule of a cell (R4). The same rule is for an owed release. `kernel.rs`, `trimmed`; `machine.rs`, `moved`. Not the change that the report proposes: the machine does not keep the item as the sender wrote it. By part V the item of 1 place and the item with the zero in place 2 are one value for the wide port, so the cut loses nothing. An item that comes in with more places than its port is refused, as before | `b19_...`: a held item of 1 place, a swap to 2 places and back to the same first program: the two swaps run, and the item runs at its time: 255. An item with `true` in place 2 refuses the swap with `held`. The machine before the change refuses the swap back |
 | B16 | major | A sender gives no place that the look does not have. The machine gives the zero of the type to each missing place (round 5, B05). The encoder of the tests gave Normal speed to places that the look did not use: that was the defect | `b16_...`: a look of one step, and a swap from 2 items to 1: it runs, and the byte stays 255 |
@@ -45,14 +46,13 @@ One wrong version of R7 passes: R7 for each number, also outside a variant. No t
 
 ## Open
 
-Each row has the change that I propose. None is built. The lead confirmed three designs on 3 Dec (comment on #519): B01 with B02, B17, and B06 with B20. B06 and B20 are built now (the table above). R7 for B13 is confirmed too, and B18, B19, the 64 places of B09 and "the same pad is the same number" of B03.
+Each row has the change that I propose. None is built. The lead confirmed three designs on 3 Dec (comment on #519): B01 with B02, B17, and B06 with B20. B06, B20 and B17 are built now (the table above). R7 for B13 is confirmed too, and B18, B19, the 64 places of B09 and "the same pad is the same number" of B03.
 
 | Break | Severity | What is true | The change that I propose |
 |---|---|---|---|
 | B08 | major | The `each` of an instant ends a linger at the frame time of the wake. A `removed` item with an earlier stamp comes after it, and it is not counted | The handler of `output` settles the event at its own time before the linger ends. The `each` statements must not end a linger in the instant of an `output` item |
 | B10 | major | `lingers` counts a linger only when an instant sees it. The report counted 2,964 starts in the 300 seeds, and the test 2,951 | The first instant after the end of a play counts the linger from the end time and the duty, also when the duty is met then. `tests/linger_law.rs` must count the same |
 | B15 | major | The swap is refused for a word in a place that goes, also when no field reads that word. The refusal is safe: nothing is lost. But the edit is valid | The room check reads which words the targets can offer after S6, for the type `look` only. That needs a rule of the program in the check: a decision on where that rule is written |
-| B17 | major | A count of excuses for an output that is gone refuses a swap to fewer outputs | Decision. The counts leave the cells: a statement `(count name n)` adds to the counts of the machine, which no swap removes |
 
 | Note of the breaker | Answer |
 |---|---|
@@ -69,6 +69,7 @@ Each row has the change that I propose. None is built. The lead confirmed three 
 | B02 | A play that Stay keeps at its end is not released: it shows its end row, also when that row is 0. No test has a start on a beat |
 | B03 | "The same pad" is the same `number` of a `start`: my reading of "the same source" in K7, not confirmed. `tests/linger_law.rs` passes with no change: I did not check that its generator starts another pad in a slot whose play lingers. A swap map needs an entry for the new cell |
 | B09 | The lead confirmed 64 places: 16 outputs have 4 places each. A dropped `removed` report leaves a tap of that output until the next report of the output: the adapter must give the state of its output again, and no rule says that yet. The machine does not stop a command input that names the port `output`: the adapter of that input must not have the address. The tests of part K before this round send the reports in a command queue. No scenario on the page uses `(queue reports ...)` |
-| B18 | One swap, with a raw hold. A play, a grab and a Blackout hold use the same function `excuse`: no swap test for them. A count of excuses for the output that goes still refuses the swap: B17 is open |
+| B18 | One swap, with a raw hold. A play, a grab and a Blackout hold use the same function `excuse`: no swap test for them. A count of excuses for the output that goes refuses no swap now (B17) |
+| B17 | The engine has one count `lingers` for the three blocks: the numbers for raw holds, Blackout holds and plays apart are gone, because `contract.md` asks for one. No test has a count at 2⁶⁴ − 1. The table of the counts in the engine, and how the swap gives its sums to the reader off the tick, are a statement of part C: not built, and Phase 2 must give the limit of the count places. No test has a count statement in the step of a swap of the engine program |
 | B19 | One type: an array of `bool`. No test has an array in a record or in a variant, and no test has an owed release. The trace has the item as the machine holds it |
 | B07 | The model of the law test has the rule. The 300 generated runs pass. No count of how many runs have a failed frame for a `Carried` obligation |

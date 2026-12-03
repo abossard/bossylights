@@ -562,8 +562,7 @@ fn a_tap_on_a_virtual_dimmer_stays_for_the_stay_time() {
     // The tap: a hold and its release in one wake. The level 0 shows.
     let tap = vec![set_dimmer(2, 0), ("release-dimmer", int(2))];
     assert_eq!(desk.at(100, tap)[7], (0, play(0)));
-    let lingers = &desk.0.cells[&("raw".to_string(), "lingers".to_string())];
-    assert_eq!(*lingers, int(1));
+    assert_eq!(desk.0.counted("lingers", None), 1);
     // The output took the frame of 100 ms at 101 ms: the hold stays until 151 ms.
     // The tap came in wake 2.
     let parts = [

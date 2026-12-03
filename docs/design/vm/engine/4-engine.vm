@@ -45,9 +45,8 @@
   (cell order order (+ 1 plays))
   (cell launches launches (rec (next 1) (end (+ 1 plays))))
   (cell seen ctime 0)
-  ; The counts of K7 for the plays and the grabs.
-  (cell lingers tally 0)
-  (cell excused tallies (build i outputs 0))
+  ; The counts of K7 are counts of the machine, not cells: `lingers`, and `excused` for
+  ; each output. No swap changes them (round 6, B17).
   ; `rules` of the program text is the count of the rule changes of the desk. A program
   ; with a new count lets each kept play go that the new rule does not keep, in its first
   ; instant (`Rules` of today, tick.rs `unkept`; round 4, B09).
@@ -74,14 +73,13 @@
     (set launches (get r launches))
     (set slots (call sweep (call finish (get r slots) k (= stay 1) wake) k wake))
     (set late (call sweep (cell late) k wake))
-    (set lingers (call tally-add (cell lingers) (call plays-began was (cell slots))))
+    (count lingers (call plays-began was (cell slots)))
     (set grabs (build i grabs
       (match (at (cell grabs) i)
         (none u (tag grab none))
         (some g (if (and (get g gone) (call duty-done (get g duty) wake)) (tag grab none) (at (cell grabs) i)))))))
   (on output e
-    (set (excused (at (call event-output e)))
-      (call tally-add (at (cell excused) (call event-output e)) (+ (+ (call plays-lost (cell slots) (cell clock c) (cell outputs attached) e wake) (call plays-lost (cell late) (cell clock c) (cell outputs attached) e wake)) (call grabs-lost (cell grabs) (cell outputs attached) e wake))))
+    (count (excused (call event-output e)) (+ (+ (call plays-lost (cell slots) (cell clock c) (cell outputs attached) e wake) (call plays-lost (cell late) (cell clock c) (cell outputs attached) e wake)) (call grabs-lost (cell grabs) (cell outputs attached) e wake)))
     (set slots (call plays-event (cell slots) (cell clock c) (cell outputs attached) e))
     (set late (call plays-event (cell late) (cell clock c) (cell outputs attached) e))
     (set grabs (build i grabs
@@ -98,7 +96,7 @@
       (none u)
       (some p (if (and (get p gone) (not (= (get p number) (get x number))))
                 ((if (call late-full (cell late))
-                   ((set excused (call drop-count (cell excused) (get p duty) wake)))
+                   ((for o outputs (count (excused o) (if (call ob-open (at (get (get p duty) obs) o) wake) 1 0))))
                    ((set late (call park (cell late) p)))))
                 ())))
     (set (slots (at (get x slot))) (tag slot some (rec
@@ -125,14 +123,14 @@
   (on keep x
     (let was (cell slots))
     (set slots (call keep (cell slots) (cell clock c) (get x slot) (get x generation) wake))
-    (set lingers (call tally-add (cell lingers) (call plays-began was (cell slots)))))
+    (count lingers (call plays-began was (cell slots))))
   (on release x
     (match (at (cell slots) (get x slot))
       (none u)
       (some p (if (and (= (get p generation) (get x generation)) (not (get p gone)))
                 ((let was (cell slots))
                  (set (slots (at (get x slot))) (call let-go p wake))
-                 (set lingers (call tally-add (cell lingers) (call plays-began was (cell slots)))))
+                 (count lingers (call plays-began was (cell slots))))
                 ()))))
   (on release-all x
     (let was (cell slots))
@@ -145,8 +143,8 @@
       (match (at (cell slots) i)
         (none u (tag slot none))
         (some p (if (and (= (get p rank) 2) (not (get p gone))) (call let-go p wake) (at (cell slots) i))))))
-    (set lingers (call tally-add (cell lingers)
-      (+ (call plays-began was (cell slots)) (call grabs-began had (cell grabs))))))
+    (count lingers
+      (+ (call plays-began was (cell slots)) (call grabs-began had (cell grabs)))))
   (on tap x
     (let r (call launch (cell slots) (cell clock c) (cell launches) (cell outputs attached) wake wake-number false false))
     (set launches (get r launches))
@@ -169,7 +167,7 @@
     (set slots (call begin-at (get r slots) (cell clock c) wake)))
   (on grab x
     (let r (call grab-apply (rec (grabs (cell grabs)) (order (cell order))) x (cell outputs attached) wake wake-number))
-    (set lingers (call tally-add (cell lingers) (call grabs-began (cell grabs) (get r grabs))))
+    (count lingers (call grabs-began (cell grabs) (get r grabs)))
     (set grabs (get r grabs))
     (set order (get r order)))
   ; Some changes of grabs as one command, in the order of the list (`Grabs` of today,
@@ -183,7 +181,7 @@
                  (let next (call grab-apply (get r g) one (cell outputs attached) wake wake-number)
                    (rec (g next)
                         (n (min batch (+ (get r n) (call grabs-began (get (get r g) grabs) (get next grabs)))))))))))
-    (set lingers (call tally-add (cell lingers) (get r n)))
+    (count lingers (get r n))
     (set grabs (get (get r g) grabs))
     (set order (get (get r g) order))))
 
@@ -195,8 +193,6 @@
   (cell held (arr channels hold) (build i channels (tag hold none)))
   ; A hold of the level of a virtual dimmer: place 0 to 5 is the slot 2 to 7.
   (cell dimmed (arr dimmers hold) (build i dimmers (tag hold none)))
-  (cell lingers tally 0)
-  (cell excused tallies (build i outputs 0))
   (each
     (set held (build i channels
       (match (at (cell held) i)
@@ -207,9 +203,7 @@
         (none u (tag hold none))
         (some x (if (and (get x gone) (call duty-done (get x duty) wake)) (tag hold none) (at (cell dimmed) i)))))))
   (on output e
-    (set (excused (at (call event-output e)))
-      (call tally-add (at (cell excused) (call event-output e))
-        (+ (call holds-lost (cell held) (cell outputs attached) e wake) (call dimmers-lost (cell dimmed) (cell outputs attached) e wake))))
+    (count (excused (call event-output e)) (+ (call holds-lost (cell held) (cell outputs attached) e wake) (call dimmers-lost (cell dimmed) (cell outputs attached) e wake)))
     (set held (build i channels
       (match (at (cell held) i)
         (none u (tag hold none))
@@ -224,7 +218,7 @@
   (on release-channel x
     (let was (cell held))
     (set (held (at x)) (call hold-go (at (cell held) x) wake))
-    (set lingers (call tally-add (cell lingers) (call holds-began was (cell held)))))
+    (count lingers (call holds-began was (cell held))))
   ; `SetVirtualDimmer` (channel-model.md, T5): a hand on the level of a virtual dimmer. It
   ; is a raw hold of the control channel of the slot, with the duty of each press.
   (on set-dimmer x
@@ -233,22 +227,22 @@
   (on release-dimmer x
     (let was (cell dimmed))
     (set (dimmed (at (- x 2))) (call hold-go (at (cell dimmed) (- x 2)) wake))
-    (set lingers (call tally-add (cell lingers) (call dimmers-began was (cell dimmed)))))
+    (count lingers (call dimmers-began was (cell dimmed))))
   ; Each hold of the block goes, also a hold of a virtual dimmer.
   (on release-channels x
     (let was (cell held))
     (let had (cell dimmed))
     (set held (build i channels (call hold-go (at (cell held) i) wake)))
     (set dimmed (build i dimmers (call hold-go (at (cell dimmed) i) wake)))
-    (set lingers (call tally-add (cell lingers)
-      (+ (call holds-began was (cell held)) (call dimmers-began had (cell dimmed))))))
+    (count lingers
+      (+ (call holds-began was (cell held)) (call dimmers-began had (cell dimmed)))))
   (on release-all x
     (let was (cell held))
     (let had (cell dimmed))
     (set held (build i channels (call hold-go (at (cell held) i) wake)))
     (set dimmed (build i dimmers (call hold-go (at (cell dimmed) i) wake)))
-    (set lingers (call tally-add (cell lingers)
-      (+ (call holds-began was (cell held)) (call dimmers-began had (cell dimmed)))))))
+    (count lingers
+      (+ (call holds-began was (cell held)) (call dimmers-began had (cell dimmed))))))
 
 (fn dark ((latch bool) (h (arr connections holder))) bool
   (or latch (for i connections (any bool false) (or any (match (at h i) (off u false) (on d true) (lingers d true))))))
@@ -271,8 +265,6 @@
   (cell master (int 0 255) 255)
   (cell latch bool false)
   (cell holders (arr connections holder) (build i connections (tag holder off)))
-  (cell lingers tally 0)
-  (cell excused tallies (build i outputs 0))
   (cell identify identify (rec (on (build i ids (tag offer gap))) (off (build i ids (tag offer gap))) (half 1) (from 0) (end (tag identify-end open))))
   (each
     ; An Identify that reached its end is idle again.
@@ -285,8 +277,7 @@
         (on d (at (cell holders) i))
         (lingers d (if (call duty-done d wake) (tag holder off) (at (cell holders) i)))))))
   (on output e
-    (set (excused (at (call event-output e)))
-      (call tally-add (at (cell excused) (call event-output e)) (call holders-lost (cell holders) (cell outputs attached) e wake)))
+    (count (excused (call event-output e)) (call holders-lost (cell holders) (cell outputs attached) e wake))
     (set holders (build i connections
       (match (at (cell holders) i)
         (off u (tag holder off))
@@ -303,7 +294,7 @@
          (on d (if (call duty-done d wake)
                  ((set (holders (at (get x connection))) (tag holder off)))
                  ((set (holders (at (get x connection))) (tag holder lingers d))
-                  (set lingers (call tally-add (cell lingers) 1)))))))))
+                  (count lingers 1))))))))
   ; Under Blackout a request for Identify is refused with the reason `blackout`, and its
   ; entry with it (channel-model.md, "Identify": the refusal `Blackout`; round 4, B13). An
   ; item with no word ends Identify also then. The blink starts at the time of the instant.

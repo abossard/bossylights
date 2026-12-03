@@ -598,21 +598,13 @@ fn machine() -> Machine {
 }
 
 /// The sum of a count of K7 over the three blocks that have a source with a release.
-fn count(m: &Machine, cell: &str) -> Vec<u64> {
-    let mut sum = vec![0; OUTPUTS];
-    for block in ["sources", "raw", "desk"] {
-        let numbers = match &m.cells[&(block.to_string(), cell.to_string())] {
-            Value::Arr(parts) => parts.clone(),
-            one => vec![one.clone()],
-        };
-        for (sum, number) in sum.iter_mut().zip(numbers) {
-            let Value::Int(n) = number else {
-                panic!("{cell} is no number")
-            };
-            *sum += n as u64;
-        }
+fn count(m: &Machine, name: &str) -> Vec<u64> {
+    if name == "lingers" {
+        return vec![m.counted(name, None)];
     }
-    sum
+    (0..OUTPUTS)
+        .map(|o| m.counted(name, Some(o as u64)))
+        .collect()
 }
 
 /// One generated run: (frames, frames that showed a source after its release, lingers,

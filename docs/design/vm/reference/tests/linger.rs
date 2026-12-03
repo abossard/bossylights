@@ -318,14 +318,8 @@ fn a_tap_stays_for_the_stay_time_of_each_attached_output() {
     // the instant at 940. Excused, output 0: the failed frame at 425, `removed` at 525 and
     // `silent` at 650. Not counted: a new press that takes the place (700, 800), and the
     // grab at 900, whose obligation was met before the other device came.
-    let cell =
-        |block: &str, name: &str| machine.cells[&(block.to_string(), name.to_string())].clone();
-    let lingers = ["raw", "desk", "sources"].map(|block| cell(block, "lingers"));
-    assert_eq!(lingers, [int(6), int(2), int(1)]);
-    let excused = ["raw", "desk", "sources"].map(|block| cell(block, "excused"));
-    let none = Value::Arr(vec![int(0), int(0)]);
-    assert_eq!(
-        excused,
-        [Value::Arr(vec![int(3), int(0)]), none.clone(), none]
-    );
+    // They are counts of the machine: one count of lingers, and one for each output.
+    assert_eq!(machine.counted("lingers", None), 6 + 2 + 1);
+    let excused = [0, 1].map(|o| machine.counted("excused", Some(o)));
+    assert_eq!(excused, [3, 0]);
 }

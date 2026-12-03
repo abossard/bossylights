@@ -101,11 +101,9 @@
 (fn duty-done ((d duty) (frame time)) bool
   (for i outputs (ok bool true)
     (and ok (match (at (get d obs) i) (none u true) (owed u false) (carried t (<= t frame))))))
-; The counts of K7 (contract.md, "Counts"): the lingers, and for each output the excused
-; obligations, which are the taps that the output did not get. A count stops at `most`.
-(type tally (int 0 most))
-(type tallies (arr outputs tally))
-(fn tally-add ((n tally) (k (int 0 most))) tally (min most (+ n k)))
+; The counts of K7 (contract.md, "Counts"): `lingers`, and `excused` for each output: the
+; obligations that are excused, which are the taps that the output did not get. They are
+; counts of the machine: a `count` statement adds to them, and no cell has them (round 6, B17).
 ; An obligation that the press still needs at the frame time: owed, or carried and not met.
 (fn ob-open ((o ob) (frame time)) bool
   (match o (none u false) (owed u true) (carried t (< frame t))))
@@ -387,9 +385,8 @@
              (some q r)
              (none u (rec (l (put (get r l) i (tag slot some p))) (done true))))))
        l))
-; The list is full: the play goes, and each open obligation is a tap that its output did not get.
-(fn drop-count ((n tallies) (d duty) (frame time)) tallies
-  (build i outputs (call tally-add (at n i) (if (call ob-open (at (get d obs) i) frame) 1 0))))
+; When the list is full, the play goes, and each open obligation is a tap that its output
+; did not get: the handler of `start` counts it.
 ; The plays that linger in `new` and did not in `old`, and the open obligations of the
 ; plays that this event excuses.
 (fn play-gone ((s slot)) bool (match s (none u false) (some p (get p gone))))

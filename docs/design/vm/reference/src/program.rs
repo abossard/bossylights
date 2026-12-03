@@ -30,6 +30,19 @@ pub const REASONS: [&str; 13] = [
     "packet", "from", "held",
 ];
 
+/// The counts of the machine. No `count` statement has such a name.
+pub const COUNTS: [&str; 9] = [
+    "refused-item",
+    "refused-bundle",
+    "refused-swap",
+    "held",
+    "replaced",
+    "late",
+    "unmapped",
+    "dropped-packet",
+    "dropped-report",
+];
+
 /// Each word of a `refuse` statement in these statements.
 fn refuse_words(stmts: &[Sexp], out: &mut Vec<String>) {
     for stmt in stmts {
@@ -83,6 +96,9 @@ pub struct Program {
     pub largest_port: u128,
     /// The sum of the sizes of the cell types, and the bound of the work memory of an instant.
     pub memory: (u128, u128),
+    /// The count places of the `count` statements: the name, whether the place has an
+    /// index, and the number of places. The machine keeps one number of 64 bits for each.
+    pub counts: BTreeMap<(String, bool), u128>,
 }
 
 impl Program {
@@ -391,6 +407,7 @@ pub fn load(text: &Sexp) -> Res<Program> {
         refusers: Vec::new(),
         largest_port: 0,
         memory: (0, 0),
+        counts: BTreeMap::new(),
     };
     let mut result = None;
     // The statements of each block, with the definitions that are written before the block.
@@ -597,6 +614,7 @@ pub fn load(text: &Sexp) -> Res<Program> {
                 old: None,
                 block: Some(name.clone()),
                 refuse: on.is_some(),
+                counts: BTreeMap::new(),
             };
             if let Some((port, var)) = &on {
                 let t = p.ports.get(port).ok_or_else(|| {
@@ -607,6 +625,16 @@ pub fn load(text: &Sexp) -> Res<Program> {
                 scope.vars.push((var.clone(), t.clone()));
             }
             let bound = check_stmts(&defs, &mut scope, &stmts)?;
+            for (place, places) in scope.counts {
+                if COUNTS.contains(&place.0.as_str()) {
+                    return Err(format!(
+                        "{} is a count of the machine, not a count of a program",
+                        place.0
+                    ));
+                }
+                let most = p.counts.entry(place).or_default();
+                *most = (*most).max(places);
+            }
             if let Some((port, _)) = &on {
                 let mut words = Vec::new();
                 refuse_words(&stmts, &mut words);
@@ -641,6 +669,7 @@ pub fn load(text: &Sexp) -> Res<Program> {
         old: None,
         block: None,
         refuse: false,
+        counts: BTreeMap::new(),
     };
     let (t, bound) = check(&p.defs, &mut scope, &result)?;
     mixer_reads(&t, &numbers(&p.patch), p.space)?;

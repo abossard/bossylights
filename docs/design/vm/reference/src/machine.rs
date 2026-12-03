@@ -4,8 +4,8 @@
 //! most the work memory.
 
 use crate::kernel::{
-    Cells, Env, Numbers, Scope, Type, Value, check, eval, exec, fits, fits_as, padded, size,
-    trimmed, value_size, within, zero,
+    Cells, Counted, Env, Numbers, Scope, Type, Value, check, eval, exec, fits, fits_as, padded,
+    size, trimmed, value_size, within, zero,
 };
 use crate::mix::{self, Rank, Source, Tag};
 use crate::program::{MOST, Program, numbers};
@@ -171,6 +171,9 @@ pub struct Machine {
     token: Option<(u64, u64)>,
     /// refused-item, refused-bundle, refused-swap, held, replaced, late
     pub counts: BTreeMap<&'static str, u64>,
+    /// The counts of the programs: what the `count` statements added, for each name and
+    /// index. No swap changes them, and no program reads them.
+    pub tally: BTreeMap<(String, Option<u64>), u64>,
     /// The last wake: each instant, in order.
     pub log: Vec<Ran>,
     /// The last wake: each instant, each refusal, each held bundle and each late entry.
@@ -601,6 +604,8 @@ struct Ran1 {
     refused: Option<String>,
     /// The count to put back each place that a `set` wrote.
     undo: u128,
+    /// What the `count` statements added. It is kept when the cells are kept.
+    counted: Vec<Counted>,
 }
 
 /// The blocks of one instant, on the cells that are given: for each block in the written
@@ -668,6 +673,7 @@ fn blocks(
         result: out,
         refused: env.refused,
         undo: env.undo,
+        counted: env.counted,
     })
 }
 
@@ -698,9 +704,27 @@ impl Machine {
             fresh: false,
             token: None,
             counts: BTreeMap::new(),
+            tally: BTreeMap::new(),
             log: Vec::new(),
             trace: Vec::new(),
             reports: Vec::new(),
+        }
+    }
+
+    /// A count of the programs: 0 when no statement added to it.
+    pub fn counted(&self, name: &str, index: Option<u64>) -> u64 {
+        self.tally
+            .get(&(name.to_string(), index))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Keeps what the `count` statements of an entry, or of the step of a swap, added.
+    /// A count stops at 2^64 - 1.
+    fn keep(&mut self, counted: Vec<Counted>) {
+        for (name, index, n) in counted {
+            let sum = self.tally.entry((name, index)).or_default();
+            *sum = sum.saturating_add(n);
         }
     }
 
@@ -801,7 +825,7 @@ impl Machine {
         from: From,
         port: &str,
         value: &Value,
-    ) -> Res<(u128, Option<String>)> {
+    ) -> Res<(u128, Option<String>, Vec<Counted>)> {
         (self.now, self.fresh) = (times.at, false);
         let cells = std::mem::take(&mut self.cells);
         let ran = blocks(&self.program, cells, times, Some((port, value)), false)?;
@@ -814,7 +838,7 @@ impl Machine {
             ));
         }
         if ran.refused.is_some() {
-            return Ok((count + ran.undo, ran.refused));
+            return Ok((count + ran.undo, ran.refused, Vec::new()));
         }
         let record = Ran {
             at: times.at,
@@ -828,7 +852,7 @@ impl Machine {
         };
         self.log.push(record.clone());
         self.trace.push(record);
-        Ok((count + ran.undo, None))
+        Ok((count + ran.undo, None, ran.counted))
     }
 
     /// The instants of one entry: each item, in packet order, with the same times.
@@ -846,10 +870,12 @@ impl Machine {
             let marks = (self.now, self.fresh, self.log.len(), self.trace.len());
             (self.cells.clone(), marks)
         });
-        let mut total = 0;
+        // The counts of an entry are kept when the entry is whole: a refusal drops them.
+        let (mut total, mut counted) = (0, Vec::new());
         for (port, value) in items {
-            let (count, refused) = self.item(times, from, port, value)?;
+            let (count, refused, added) = self.item(times, from, port, value)?;
             total += count;
+            counted.extend(added);
             if let Some(word) = refused {
                 let (cells, marks) = before.ok_or("LAW: a port that cannot refuse refused")?;
                 self.cells = cells;
@@ -861,6 +887,7 @@ impl Machine {
                 return Ok(Some(Box::leak(word.into_boxed_str())));
             }
         }
+        self.keep(counted);
         Ok(None)
     }
 
@@ -910,11 +937,12 @@ impl Machine {
         // program that a swap brought, and that ran no instant and made no frame, takes no
         // step: two swaps with nothing between them are the two maps in turn.
         // The step is on a copy: a swap that has no room changes nothing.
-        let (old, each) = if self.fresh {
-            (self.cells.clone(), 0)
+        // The counts of the step are kept when the swap runs.
+        let (old, each, counted) = if self.fresh {
+            (self.cells.clone(), 0, Vec::new())
         } else {
             let ran = blocks(&self.program, self.cells.clone(), times, None, false)?;
-            (ran.cells, ran.count)
+            (ran.cells, ran.count, ran.counted)
         };
         let types = self.program.cell_types();
         let mut env = Env::default();
@@ -1005,6 +1033,7 @@ impl Machine {
         self.log.push(ran.clone());
         self.trace.push(ran);
         (self.program, self.cells, self.used) = (swap.to, cells, false);
+        self.keep(counted);
         (self.token, self.fresh) = (Some((from.serial, swap.token)), true);
         Ok(())
     }

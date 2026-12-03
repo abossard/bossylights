@@ -124,9 +124,20 @@ A block and the result can read four times and the number of the wake. Each time
 | `(in x a lo hi (statement ...) (statement ...))` | as the expression | 1 + the list that runs |
 | `(match v (tag x statement ...) ...)` | each tag once | 1 + the list that runs |
 | `(for i n statement ...)` | `i` = 0 to `n` − 1 | for each `i`: 1 + the list |
+| `(count name n)` `(count (name i) n)` | adds `n` to a **count of the machine**: the place `name`, or the place `i` of `name`. `n` is a whole number from 0 to 2⁶⁴ − 1, and `i` is a whole number from 0: else the program is refused at load. `name` is not a count of the machine itself (part F, "The counts"). First `i` runs, then `n`. No cell changes ("A count of the program" below; round 6, B17) | 1 |
 | `(refuse word)` | only in an `on` part. `word` is a reason of the program: it is not one of the reasons of the machine (part F, "The reason"). The entry of this instant is refused with that reason. No statement of the entry runs after it, and each cell is put back as it was before the entry (part F, "A refusal by the program"; round 4, B13) | 1 |
 
 Statements run in the written order. A read of a cell after a `set` gives the new value.
+
+**A count of the program.** A count is not state of the program: it is a number that the machine keeps for the people who read the reports (`contract.md`, "Counts").
+
+| | Rule |
+|---|---|
+| Who reads it | No form reads a count. So no count changes a frame, and a swap has nothing to convert |
+| When it is kept | Exactly when the cell changes of its instant are kept. Kept: an instant of an entry that is not refused, and the step of a swap that runs (S3). Dropped: the frame instant, an entry that a `refuse` statement refuses, and the step of a swap that is refused |
+| A swap | It keeps each count, also a count that the new program does not name, and a place of an index that the new program does not have. A new program with the same name adds to the same count |
+| Blocks | A count is of the machine and not of a block: two blocks that name `lingers` add to one count |
+| Its end | A count stops at 2⁶⁴ − 1 |
 
 ## P. A program
 
@@ -186,7 +197,7 @@ Frame N has one byte and one tag (rest, raw, identify, or the place of the sourc
 
 `wake : (machine, time T, the taken entries of each queue) -> (machine', frame N, reports)`
 
-The machine is: the program, the value of each cell, `now` (the time of the last instant of an entry, 0 at start), `shown` (the time of the last frame), N (the number of the last wake, 0 at start), the store of held bundles with its number of places, the owed releases (256 places), one serial counter and the last arrival for each queue, the counts, and for the program: the receipt and the token of its swap, whether it made a frame, and whether it ran an instant. An owed release is kept two times: as its hold stated it, and as the patch in force has it (S6).
+The machine is: the program, the value of each cell, `now` (the time of the last instant of an entry, 0 at start), `shown` (the time of the last frame), N (the number of the last wake, 0 at start), the store of held bundles with its number of places, the owed releases (256 places), one serial counter and the last arrival for each queue, the counts of the machine and the counts of the programs (part B, "A count of the program"), and for the program: the receipt and the token of its swap, whether it made a frame, and whether it ran an instant. An owed release is kept two times: as its hold stated it, and as the patch in force has it (S6).
 
 | Entry | Is | Its stamp |
 |---|---|---|
@@ -218,7 +229,7 @@ One wake takes at most 256 places of commands, 64 reports of the outputs, 8 beat
 | 3 | A held bundle leaves the store at its own turn, not before. So a swap with an earlier turn sees it, also in the wake in which the bundle is due (round 2, B02). It keeps the place of its queue and its serial. Its effective time is its tag |
 | 4 | So the instants of a wake have one order: effective time, then the place of the queue, then serial |
 | 5 | For each turn: `sent` is the stamp of the entry as it came, or the tag of a scheduled bundle. `at` is the greater of the time of the turn and `now`. So an earlier entry of a queue raises the turn of an entry, and not its `sent`: the Clock gets the time at which a beat was heard (round 4, B08). An item is one instant. A bundle is one instant for each of its items, in packet order, all with the same times. A swap is part S. Then `now` is `at`. An entry is **late** when its turn (the time, then the place of the queue) is before the last turn that the machine did, in this wake or in a wake before: a cutoff took it after a later turn. So an entry with `at` after the time of its turn is late. An entry of an equal time from a queue with an earlier place is late too, and so is a bundle that comes to the store after a later one (round 3, B05, B06). It is not held back. It is counted, and the trace has it |
-| 6 | The frame instant: `at` and `sent` are the greater of T and `now`. It runs on a **copy** of the cells: the `each` statements of each block, then the result. The copy is dropped. No cell changes, and `now` stays |
+| 6 | The frame instant: `at` and `sent` are the greater of T and `now`. It runs on a **copy** of the cells: the `each` statements of each block, then the result. The copy is dropped. No cell changes, no count of the program changes, and `now` stays |
 | 7 | The Mixer makes frame N from the result and from the patch |
 
 **An instant** of port `p` with value `v`: for each block in the written order, its `each` statements run, then its `on p` statements. An item is **refused** and counted, and nothing runs and `now` stays, when the program has no port `p`, or when `v` is not a value of the type of `p`. A bundle is whole: when the program refuses one of its items, the bundle is refused and counted, and no item of it runs.
@@ -228,8 +239,8 @@ One wake takes at most 256 places of commands, 64 reports of the outputs, 8 beat
 | | Rule |
 |---|---|
 | What runs | No statement runs after the `refuse`: not in this block, not in a later block, and no later item of the bundle |
-| The state | Each cell has the value that it had before the first instant of the entry. `now` is as before |
-| The trace | No instant of the entry. One record, `refused-item` or `refused-bundle`, with the word as its reason. Its count is the count of the instants of the entry that ran, plus 1 + the size of the old value for each `set` that is put back |
+| The state | Each cell has the value that it had before the first instant of the entry. `now` is as before. Each count of the program is as before: what the `count` statements of the entry added is dropped |
+| The trace | No instant of the entry. One record, `refused-item` or `refused-bundle`, with the word as its reason. Its count is the count of the instants of the entry that ran, plus 1 + the size of the old value for each `set` that is put back, plus 1 for each `count` statement that ran |
 | What it reads | The state at the turn of the item, after the items before it in its bundle. A guard cannot do that: it reads the value alone (part P) |
 | A held bundle | It is refused at its time. Its sender has the record `held` first, and then `refused-bundle` |
 | An owed release | A port **can refuse** when one of its `on` parts has a `refuse` statement. No hold can state such a port as its release: that item is refused with the reason `release`. A swap to a program in which the port of an owed release can refuse is refused too (S2). So a release that the engine owes is never refused (`contract.md`, K4) |
@@ -258,6 +269,8 @@ The offer never goes to another field: a number names one field for the life of 
 | A swap | `queue`: it is not in the program queue. `from`: the text of the program of the machine is not `from`. `held`: the new program refuses an item of a held bundle. `release`: it refuses an owed release, or the port of an owed release can refuse in it. `room`: a part that is not the zero of its type has no place in the new type (part S, "Less room") |
 
 **The trace** of a wake has one record for each instant, each refused entry, each held bundle and each late entry, in the order of the turns. Each record has the queue, the serial, the stamp as it came, the tag, `sent`, `at`, the word (a port, `swap`, `frame`, `held`, `late`, `refused-item`, `refused-bundle`, `refused-swap`), the reason of a refusal, and the count. The record of an instant of a port, and of a refused item, has the value of the item as it came (round 4, B21). The record of a swap that is refused with `room` has the part that has no place. A packet that the adapter refused is an entry too: it takes a serial and a place of the refusal queue, and its record has the reason `packet` (round 3, B17). The count of a refusal is 1 + the integers that the check read (B18). So two runs that refuse the bundles of two inputs have two traces (round 2, B21).
+
+**The counts** of the machine itself: `refused-item`, `refused-bundle`, `refused-swap`, `held`, `replaced`, `late`, `unmapped`, `dropped-packet` and `dropped-report`. A `count` statement can name none of them: such a program is refused at load. The counts of the programs are apart from them (part B, "A count of the program").
 
 So frame N is a function of the program, the cells, T, and the entries. Which outputs are due does not enter it: each output that is served in wake N gets parts of this one frame. A scheduled bundle gives the same instants when its tag is before the cutoff and when it is after it: the store is not a second rule. The program gets two more kinds of item on its ports: the outcomes of the outputs with w(o), and the attached outputs with stay(o) (D9, part 2).
 
@@ -318,6 +331,7 @@ Not a matter of room: a tag that the new type does not have, and a number outsid
 | A loop with no constant bound | `for` and `build` take a number that is known at load. There is no other loop |
 | A value of a size that is not known at load | each type has one size. No type names itself |
 | A read of a clock, a file, a device, or chance | no such form. The times are `at`, `sent`, `wake` and `shown`, the same for each block of an instant. The number of the wake, `wake-number`, is an input of the wake as its frame time is |
+| A read of a count | no form reads a count of the machine or of a program. A program that needs the number keeps it in a cell, with a type and a place in each swap map |
 | A count of the frames that a program keeps | a frame instant changes no cell, so a program cannot count frames. It can read the number of the wake that runs an instant (`wake-number`, part B): the machine counts the wakes, not the program |
 | A loop in the graph without a delay | D1: the read of a later block is the value of the instant before |
 | An integer outside its range, a division by 0, an index outside an array | the type rules of part E |
@@ -339,9 +353,9 @@ Not a matter of room: a tag that the new type does not have, and a number outsid
 |---|---|
 | Bound of a port | 1, plus the size of the type of the port, plus the bound of its guard, plus the sum, over the blocks, of the bound of `each` and of the `on` part of that port. So an item with no `on` part has a bound too |
 | Bound of the frame instant | 1, plus the bound of `each` of each block, plus the bound of the result |
-| Bound of a wake | for each instant, the bound of its port. The largest wake has each place of each queue: 256 commands, 64 reports, 8 beats, 2 readings. A message with a pattern is one instant for each port that it matches, so the largest wake counts each place of a command as the sum of the bounds of the ports (round 4, B03); for each swap, its bound; the frame instant; plus the count of the Mixer, a formula of the offers and the channels (Phase 2). For a program with a `refuse` statement, each instant of a port counts two times: to put the cells back is 1 + the size of the value for each `set` that ran, and that is not more than the count of the instant (round 4, B13) |
+| Bound of a wake | for each instant, the bound of its port. The largest wake has each place of each queue: 256 commands, 64 reports, 8 beats, 2 readings. A message with a pattern is one instant for each port that it matches, so the largest wake counts each place of a command as the sum of the bounds of the ports (round 4, B03); for each swap, its bound; the frame instant; plus the count of the Mixer, a formula of the offers and the channels (Phase 2). For a program with a `refuse` statement, each instant of a port counts two times: to put the cells back is 1 + the size of the value for each `set` that ran, and 1 for each `count` statement that ran, and that is not more than the count of the instant (round 4, B13) |
 | Refusal | the engine refuses a program whose bounds, at the largest wake of K4, are more than the unit budget (K2). The unit budget is a number of Phase 2 |
-| Memory | `cells`: the sum of the sizes of the cell types. The frame instant has a copy, so the machine keeps two times that. `work`: at most B × (1 + Z), where B is the largest bound of an instant and Z is the largest size of a value: of a cell, of a port, or B. Each form that makes, reads or names a value counts 1 or more (`let` counts 1: round 2, B19), and a value that a form made is not larger than B. A swap has its own `work` by the same formula, with the bound of the swap (S5). Both numbers are known at load. The runner prints them for each program, and `(memory cells work)` states them. Phase 2 gives a smaller number for `work`. `undo`: a program with a `refuse` statement keeps the old value of each place that the entry in turn wrote, until the entry ends. That is at most the sum of the bounds of the instants of the largest entry, and never more than `cells` when the machine keeps only the first old value of a place. Phase 2 gives the form: a list of old values, or a third copy of the cells |
+| Memory | `cells`: the sum of the sizes of the cell types. The frame instant has a copy, so the machine keeps two times that. `work`: at most B × (1 + Z), where B is the largest bound of an instant and Z is the largest size of a value: of a cell, of a port, or B. Each form that makes, reads or names a value counts 1 or more (`let` counts 1: round 2, B19), and a value that a form made is not larger than B. A swap has its own `work` by the same formula, with the bound of the swap (S5). Both numbers are known at load. The runner prints them for each program, and `(memory cells work)` states them. Phase 2 gives a smaller number for `work`. `undo`: a program with a `refuse` statement keeps the old value of each place that the entry in turn wrote, until the entry ends. That is at most the sum of the bounds of the instants of the largest entry, and never more than `cells` when the machine keeps only the first old value of a place. Phase 2 gives the form: a list of old values, or a third copy of the cells. `counts`: one number of 64 bits for each count place of the text: 1 for a name, and for a name with an index each number that the type of the index can have. It is known at load. The reference sums the counts of each program in one table. In the engine the table is of the program, and the swap gives the sums of the old table to the reader of the counts, off the tick |
 
 ## L. The laws
 
@@ -359,7 +373,7 @@ Not a matter of room: a tag that the new type does not have, and a number outsid
 | L10 | Memory after the load is constant | the machine of the reference stops with `LAW` when a cell has a value outside its type, after each instant, and when the named values of an instant or of a swap hold more integers than `work`. Part C gives the number |
 | L11 | The order of offers does not matter | step 2 of part M is one total order. `tests/who_wins.rs` runs each row in both orders. Round 1: B24, B25. `tests/who_wins_engine.rs` runs each row of `who-wins.md` on the engine program (part 2D) |
 | L12 | A field number names one field for the life of a machine. An item reaches the field of its number, or it is refused | S6 and part F, "A field number from outside". `tests/round3.rs`: 300 generated chains of patch swaps, some with a wrong patch. After each swap an item comes for each number that a patch had: its byte is on the channel of its own fixture, or the item is refused with the reason `field` |
-| L13 | An entry that the program refuses leaves each cell and `now` as they were | part F, "A refusal by the program". `tests/round4.rs`, `b13_a_refuse_statement_puts_the_entry_back`: an item, a bundle with a `set` of an earlier item, and a held bundle at its time. The count of one refusal is worked by hand: 9 |
+| L13 | An entry that the program refuses leaves each cell, each count of the program and `now` as they were | part F, "A refusal by the program". `tests/round6.rs`, `b17_a_count_is_kept_when_the_cells_of_its_instant_are_kept`, for the counts. `tests/round4.rs`, `b13_a_refuse_statement_puts_the_entry_back`: an item, a bundle with a `set` of an earlier item, and a held bundle at its time. The count of one refusal is worked by hand: 9 |
 
 ## Examples
 
@@ -631,7 +645,7 @@ The engine program of today with one output. Channel 1 has a raw hold. Channel 0
 | 825 | Blackout off | 0 | 0 | the Blackout hold lingers: `Owed` |
 | 850 | the frame of 825 was accepted, w = 826 | 0 | 255 | stay 0: `Met` in this wake |
 
-The counts at the end: 6 lingers of raw holds, 2 lingers of Blackout holds, 3 excused obligations of output 0.
+The counts at the end: 8 lingers, which are 6 of raw holds and 2 of Blackout holds, and 3 excused obligations of output 0. `(count lingers n)` is the count `lingers`, and `(count excused o n)` is the count `excused` of output `o`.
 
 `(engine name (sizes ...) (tree ...) (space n) patch ...)` is the engine program of today with these sizes and this patch (part T). These are items of the port `output`: `(attached stamp output stay run)`, `(removed stamp output)`, `(silent stamp output)` and `(outcome stamp output run number frame t4 accepted w)`, with `dropped`, `failed` or `nobody-listens` in place of `accepted w`. `run` is the run of the output, `number` is the number of the wake that made the frame, `frame` is its frame time. A number with `ms` is that number of milliseconds.
 
@@ -647,7 +661,7 @@ The counts at the end: 6 lingers of raw holds, 2 lingers of Blackout holds, 3 ex
 (wake 100ms (queue 3 (attached 100ms 0 50ms 1)))
 (wake 200ms (queue 3 (item 200ms set-channel (rec (channel 1) (byte 200))) (item 200ms release-channel 1)))
 (frame (1 200 raw))
-(cell raw lingers 1)
+(count lingers 1)
 (wake 225ms (queue 3 (outcome 225ms 0 1 3 200ms 201ms dropped)))
 (frame (1 200 raw))
 (wake 250ms (queue 3 (outcome 250ms 0 1 4 225ms 226ms accepted 226ms)))
@@ -660,7 +674,7 @@ The counts at the end: 6 lingers of raw holds, 2 lingers of Blackout holds, 3 ex
 (frame (1 7 raw))
 (wake 425ms (queue 3 (outcome 425ms 0 1 8 400ms 401ms failed)))
 (frame (1 0 rest))
-(cell raw excused (arr 1 0))
+(count excused 0 1)
 (wake 500ms (queue 3 (item 500ms set-channel (rec (channel 1) (byte 8))) (item 500ms release-channel 1)))
 (frame (1 8 raw))
 (wake 525ms (queue 3 (removed 525ms 0)))
@@ -672,7 +686,7 @@ The counts at the end: 6 lingers of raw holds, 2 lingers of Blackout holds, 3 ex
 (frame (1 6 raw))
 (wake 650ms (queue 3 (silent 650ms 0)))
 (frame (1 0 rest))
-(cell raw excused (arr 3 0))
+(count excused 0 3)
 (wake 700ms (queue 3
   (item 700ms set-channel (rec (channel 1) (byte 10)))
   (item 700ms release-channel 1)
@@ -697,8 +711,8 @@ The counts at the end: 6 lingers of raw holds, 2 lingers of Blackout holds, 3 ex
 (frame (0 0 1))
 (wake 850ms (queue 3 (outcome 850ms 0 3 22 825ms 826ms accepted 826ms)))
 (frame (0 255 1))
-(cell raw lingers 6) (cell desk lingers 2) (cell sources lingers 0)
-(cell raw excused (arr 3 0)) (cell desk excused (arr 0 0)) (cell sources excused (arr 0 0))
+(count lingers 8)
+(count excused 0 3) (count excused 1 0)
 (count refused-item 0)
 ```
 
@@ -995,7 +1009,7 @@ stateDiagram-v2
 | A play that waits for its beat | It has no duty before it plays. A release before its beat: it goes, and no frame showed it | `let-go` |
 | No output is attached | No obligation: each release is at once. So the compare of part T against the engine of today holds with this text | `tests/old_engine_wake.rs` |
 
-| The counts | Each block that has a source with a release has two cells. `lingers`: one for each source that starts to linger. `excused`, for each output: one for each obligation that becomes `Excused` while the press needs it, which is `Owed`, or `Carried` and not `Met`. That is a tap that the output did not get. A new press that takes the place of a linger is not counted. A count stops at 2⁶³ − 1. The count of the engine is the sum over the blocks `sources`, `raw` and `desk` | `duty-lost`, `plays-began`, the cells `lingers` and `excused` |
+| The counts | Two counts of the machine, which each block that has a source with a release adds to (part B, "A count of the program"). `lingers`: one for each source that starts to linger. `excused`, for each output: one for each obligation that becomes `Excused` while the press needs it, which is `Owed`, or `Carried` and not `Met`. That is a tap that the output did not get. A new press that takes the place of a linger is not counted. No cell has a count, so no swap loses one and no count refuses a swap (round 6, B17) | `duty-lost`, `plays-began`, the statements `(count lingers ...)` and `(count (excused o) ...)` |
 
 **Evidence.**
 
@@ -1026,8 +1040,9 @@ stateDiagram-v2
 | The times of example 6 | An adapter gives `silent` after 11 periods of its output. The example does not count periods: its `silent` item is an input | B21 |
 | The frame of an outcome | An outcome names its frame by the run of the output and the number of the wake. Before, it had the frame time only: with two wakes of one frame time, the outcome of the first, dark frame ended the linger of a tap in the second. New name of the instant: `wake-number` (part B). The duty keeps `from` | B06 |
 | What an outcome keeps | The run, the number, the frame time, `t4` and the result of the adapter, with `nobody-listens`. K7 reads a smaller event (`heard`) | B20 |
+| The counts of K7 | They are counts of the machine. Before, each of the three blocks had the cells `lingers` and `excused`, and a count for an output that was gone refused a swap to fewer outputs. New statement: `count` (part B). The engine has one count `lingers` and one count `excused` for each output, and no more a number for each block | B17 |
 
-The page of the round has the 4 breaks that are open: [rounds/phase-1-round-6.md](rounds/phase-1-round-6.md).
+The page of the round has the 3 breaks that are open: [rounds/phase-1-round-6.md](rounds/phase-1-round-6.md).
 
 ## Not in parts 2A to 2D
 

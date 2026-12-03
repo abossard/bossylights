@@ -288,7 +288,7 @@ fn b11_b12_a_group_of_grab_changes_has_one_more_place_and_counts_each_linger() {
     let change =
         |tag: &str, inside: Value| rec(&[("entry", int(0u64)), ("change", tagged(tag, inside))]);
     let starts = || change("start", Value::Arr(vec![word.clone()]));
-    let lingers = |m: &Machine| m.cells[&("sources".to_string(), "lingers".to_string())].clone();
+    let lingers = |m: &Machine| int(m.counted("lingers", None));
     let attached = rec(&[
         ("output", int(0u64)),
         ("stay", int(50 * MS as u64)),
@@ -343,7 +343,7 @@ fn b07_a_failed_frame_excuses_an_obligation_that_is_carried() {
     let outcome = |number: u64, frame: i128, result: Value| {
         vec![("output".to_string(), report(0, number, frame, result))]
     };
-    let excused = |m: &Machine| m.cells[&("raw".to_string(), "excused".to_string())].clone();
+    let excused = |m: &Machine| Value::Arr(vec![int(m.counted("excused", Some(0)))]);
     let taken = outcome(2, 100, tagged("accepted", int(101 * MS as u64)));
     assert_eq!(run(&mut m, 110 * MS, taken)[0], (200, Tag::Raw));
     assert_eq!(run(&mut m, 125 * MS, Vec::new())[0], (200, Tag::Raw));
@@ -386,15 +386,12 @@ fn b07_a_failed_frame_excuses_an_obligation_that_is_carried() {
 
 /// The cells whose type has the number of outputs, each with its start value. A part whose
 /// old value fits stays (part S), so the map keeps each play and each hold.
-const FEWER: [(&str, &str, &str); 9] = [
+const FEWER: [(&str, &str, &str); 6] = [
     (
         "outputs",
         "attached",
         "(build i outputs (tag opt-link none))",
     ),
-    ("sources", "excused", "(build i outputs 0)"),
-    ("raw", "excused", "(build i outputs 0)"),
-    ("desk", "excused", "(build i outputs 0)"),
     DROPS,
     ("sources", "grabs", "(build i grabs (tag grab none))"),
     ("raw", "held", "(build i channels (tag hold none))"),
@@ -430,8 +427,8 @@ fn b18_a_closed_obligation_of_a_removed_output_refuses_no_swap() {
     };
     let mut m = begin();
     run(&mut m, 120 * MS, output(tagged("removed", int(1u64))));
-    let excused = m.cells[&("raw".to_string(), "excused".to_string())].clone();
-    assert_eq!(excused, Value::Arr(vec![int(0u64), int(0u64)]));
+    let excused = [0, 1].map(|o| m.counted("excused", Some(o)));
+    assert_eq!(excused, [0, 0]);
     let frame = swap(&mut m, 130 * MS, engine("b", SIZES, &two(FADES)), &FEWER);
     assert_eq!((refused(&m, "refused-swap"), part(&m)), (0, ""));
     assert_eq!(frame[0], (200, Tag::Raw));
@@ -479,10 +476,7 @@ fn b05_a_look_that_starts_on_a_beat_counts_its_first_frame() {
     let mut items = outcome(4, 500, 501);
     items.push(("release".to_string(), id));
     assert_eq!(run(&mut m, 525 * MS, items)[0], (0, Tag::Rest));
-    assert_eq!(
-        m.cells[&("sources".to_string(), "lingers".to_string())],
-        int(0u64)
-    );
+    assert_eq!(m.counted("lingers", None), 0);
 }
 
 /// B16: a look of one step has no item. The sender gives no place that the look does not
@@ -751,8 +745,8 @@ fn b03_a_full_list_counts_the_tap_and_a_swap_reads_the_list() {
     };
     let none = tagged("none", rec(&[]));
     assert!(late.iter().all(|place| *place != none));
-    assert_eq!(cell(&m, "excused"), Value::Arr(vec![int(1u64)]));
-    assert_eq!(cell(&m, "lingers"), int(3u64));
+    assert_eq!(m.counted("excused", Some(0)), 1);
+    assert_eq!(m.counted("lingers", None), 3);
     let tree = Tree { size: 1, ..TREE };
     let small = engine("b", Sizes { tree, ..SIZES }, &two(FADES));
     swap(&mut m, 110 * MS, small, &[DROPS]);
@@ -860,10 +854,9 @@ fn b01_a_frame_with_no_word_of_the_play_carries_no_press() {
         run(&mut m, 175 * MS, outcome(4, 150, 151))[0],
         (0, Tag::Rest)
     );
-    let cell = |name: &str| m.cells[&("sources".to_string(), name.to_string())].clone();
     assert_eq!(
-        (cell("lingers"), cell("excused")),
-        (int(1u64), Value::Arr(vec![int(0u64)]))
+        (m.counted("lingers", None), m.counted("excused", Some(0))),
+        (1, 0)
     );
     // A look with no word at all owes nothing: Keep lets it go, and it does not linger.
     let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
@@ -884,7 +877,7 @@ fn b01_a_frame_with_no_word_of_the_play_carries_no_press() {
     let none = tagged("none", rec(&[]));
     let cell = |name: &str| m.cells[&("sources".to_string(), name.to_string())].clone();
     assert_eq!(cell("slots"), Value::Arr(vec![none.clone(), none]));
-    assert_eq!(cell("lingers"), int(0u64));
+    assert_eq!(m.counted("lingers", None), 0);
 }
 
 /// B02: a look that plays once: 255 and then 0, each for one part in 64 of a beat (7.56 ms).
@@ -921,7 +914,7 @@ fn b02_a_play_that_lingers_after_its_end_shows_the_row_of_its_press_time() {
     );
     assert_eq!(run(&mut m, 150 * MS, Vec::new())[0], (255, Tag::Source(0)));
     assert_eq!(run(&mut m, 151 * MS, Vec::new())[0], (0, Tag::Rest));
-    let lingers = m.cells[&("sources".to_string(), "lingers".to_string())].clone();
+    let lingers = int(m.counted("lingers", None));
     assert_eq!(lingers, int(1u64));
 }
 
@@ -959,7 +952,7 @@ fn b06_an_outcome_names_its_frame_by_the_number_of_the_wake() {
         run(&mut m, 150 * MS, outcome(4, 125, 126))[0],
         (0, Tag::Rest)
     );
-    let lingers = m.cells[&("sources".to_string(), "lingers".to_string())].clone();
+    let lingers = int(m.counted("lingers", None));
     assert_eq!(lingers, int(1u64));
 }
 
@@ -983,7 +976,7 @@ fn b20_an_outcome_keeps_what_the_adapter_knows_of_the_frame() {
             ("release-channel".to_string(), int(0u64)),
         ]
     };
-    let excused = |m: &Machine| m.cells[&("raw".to_string(), "excused".to_string())].clone();
+    let excused = |m: &Machine| Value::Arr(vec![int(m.counted("excused", Some(0)))]);
     // Nobody listens: no node lists the universe (Art-Net), and nothing was sent. No device
     // got the frame with the press: the obligation is excused at once, and it is counted.
     let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
@@ -1024,4 +1017,137 @@ fn b20_an_outcome_keeps_what_the_adapter_knows_of_the_frame() {
     run(&mut m, 125 * MS, both);
     let taken = m.trace.iter().filter(|r| r.what == "output").count();
     assert_eq!((taken, refused(&m, "refused-item")), (2, 0));
+}
+
+/// B17: a tap of a raw channel at 100 ms, with two outputs. Output 1 is attached, and it
+/// is removed at 120 ms: its obligation was open, so the count `excused` of output 1 is 1.
+/// The counts are counts of the machine and no cell has them. So a swap to one output has
+/// room, and each count stays, also the count of the output that the new program does not
+/// have. With the counts in cells, this swap was refused: `room`, `raw excused 1`.
+#[test]
+fn b17_a_count_of_an_output_that_is_gone_refuses_no_swap() {
+    let wide = Sizes {
+        outputs: 2,
+        ..SIZES
+    };
+    let output = |part: Value| vec![("output".to_string(), part)];
+    let mut m = Machine::start(engine("a", wide, &two(FADES)), 8);
+    let attached = rec(&[
+        ("output", int(1u64)),
+        ("stay", int(50 * MS as u64)),
+        ("run", int(1u64)),
+    ]);
+    run(&mut m, 10, output(tagged("attached", attached)));
+    let set = rec(&[("channel", int(0u64)), ("byte", int(200u64))]);
+    let tap = vec![
+        ("set-channel".to_string(), set),
+        ("release-channel".to_string(), int(0u64)),
+    ];
+    assert_eq!(run(&mut m, 100 * MS, tap)[0], (200, Tag::Raw));
+    let frame = run(&mut m, 120 * MS, output(tagged("removed", int(1u64))));
+    assert_eq!(frame[0], (0, Tag::Rest));
+    let counts = |m: &Machine| {
+        (
+            m.counted("lingers", None),
+            [0, 1].map(|o| m.counted("excused", Some(o))),
+        )
+    };
+    assert_eq!(counts(&m), (1, [0, 1]));
+    swap(&mut m, 130 * MS, engine("b", SIZES, &two(FADES)), &FEWER);
+    assert_eq!((refused(&m, "refused-swap"), part(&m)), (0, ""));
+    assert_eq!(counts(&m), (1, [0, 1]));
+    // The new program adds to the same counts.
+    let attached = rec(&[
+        ("output", int(0u64)),
+        ("stay", int(50 * MS as u64)),
+        ("run", int(1u64)),
+    ]);
+    run(&mut m, 140 * MS, output(tagged("attached", attached)));
+    let set = rec(&[("channel", int(0u64)), ("byte", int(200u64))]);
+    let tap = vec![
+        ("set-channel".to_string(), set),
+        ("release-channel".to_string(), int(0u64)),
+    ];
+    assert_eq!(run(&mut m, 150 * MS, tap)[0], (200, Tag::Raw));
+    run(&mut m, 160 * MS, output(tagged("removed", int(0u64))));
+    assert_eq!(counts(&m), (2, [1, 1]));
+    // No cell of the engine program has a count.
+    assert!(
+        m.cells
+            .keys()
+            .all(|(_, cell)| cell != "lingers" && cell != "excused")
+    );
+}
+
+/// B17, the statement `count` in the machine. A count is kept exactly when the cells of
+/// its instant are kept: not in a frame instant, not in an entry that the program
+/// refuses, not in the step of a swap that is refused. A swap keeps each count.
+#[test]
+fn b17_a_count_is_kept_when_the_cells_of_its_instant_are_kept() {
+    let program = |name: &str, pair: u8, more: &str| {
+        format!(
+            "(program {name} (patch (space 1) (channel 0 0 0) (field 0 byte 0 fades latest (follows 0 1)))
+  (type s (variant (silent) (sounds (rec (rank (int 0 2)) (order (int 0 9)) (offers (arr 1 offer))))))
+  (port level (int 0 255)) (port lock bool) (port mark (int 0 9))
+  (block k (cell level (int 0 255) 0) (cell locked bool false) (cell pair (arr {pair} (int 0 9)) (build i {pair} 0))
+    (each (count seen 1))
+    (on lock x (set locked x))
+    (on level x {more} (count (by-lock (if (cell locked) 1 0)) x) (set level x)
+      (if (cell locked) ((refuse locked)) ()))
+    (on mark x (set (pair (at (- {pair} 1))) x)))
+  (result (rec (sources (arr (tag s sounds (rec (rank 2) (order 1) (offers (arr (tag offer word (rec (field 0) (value (* 256 (cell k level))))))))))) (raw (arr (tag raw free))) (master 255) (blackout false) (identify (arr (tag offer gap))))))\n"
+        )
+    };
+    let text = program("p", 2, "(count levels 1)")
+        + &program("q", 1, "")
+        + "(start p)
+        (wake 10 (queue 3 (item 5 level 50))) (frame (0 50))
+        (count seen 1) (count levels 1) (count by-lock 0 50) (count by-lock 1 0)
+        (wake 20) (count seen 1)
+        (wake 30 (queue 3 (item 25 lock true) (item 26 level 60))) (frame (0 50))
+        (trace (3 2 lock) (3 3 refused-item locked) (frame))
+        (count seen 2) (count levels 1) (count by-lock 1 0)
+        (wake 40 (queue 3 (bundle 35 now (lock false) (level 70) (lock true) (level 80))))
+        (trace (3 4 refused-bundle locked) (frame)) (frame (0 50))
+        (count seen 2) (count levels 1) (count by-lock 0 50)
+        (wake 50 (queue 3 (bundle 45 now (lock false) (level 70)))) (frame (0 70))
+        (count seen 4) (count levels 2) (count by-lock 0 120)
+        (wake 60 (queue 3 (item 55 mark 5)))
+        (count seen 5)
+        (wake 70 (queue 2 (swap 65 1 p q (k level keep) (k locked keep) (k pair (convert (arr 0))))))
+        (trace (2 1 refused-swap room k pair 1) (frame)) (count seen 5)
+        (wake 75 (queue 3 (item 72 mark 0))) (count seen 6)
+        (wake 80 (queue 2 (swap 76 2 p q (k level keep) (k locked keep) (k pair (convert (arr 0))))))
+        (trace (2 2 swap) (frame)) (frame (0 70))
+        (count seen 7) (count levels 2) (count by-lock 0 120)
+        (wake 90 (queue 3 (item 85 level 5))) (frame (0 5))
+        (count seen 8) (count levels 2) (count by-lock 0 125)
+        (refused-part machine (block b (cell c bool true) (each (count late 1))))
+        (refused-part number (block b (cell c bool true) (each (count n (- 0 1)))))
+        (refused-part number (block b (cell c bool true) (each (count n (cell c)))))
+        (refused-part index (block b (cell c bool true) (each (count (n (- 0 1)) 1))))
+        (refused-part place (block b (cell c bool true) (each (count (n 0 0) 1))))
+        (refused-part statement (block b (cell c bool true) (each (count n))))";
+    if let Err(false_line) = vm_reference::scenario::run(&text) {
+        panic!("{false_line}");
+    }
+    // The count of the refusal of `level 60`, by hand. The instant 1, the value 1. `each`:
+    // `count` 1. The `on` part: `count` 1, with its index: `if` 1 and the read of the
+    // cell 1; `set` 1 + 1; `if` 1 with its test 1; `refuse` 1. That is 11. To put the
+    // entry back: 1 for each `count` that ran, 2, and 1 + 1 for `level`. So 15.
+    let p = program::load(&sexp::parse(&program("p", 2, "")).unwrap()[0]).unwrap();
+    assert_eq!(p.counts.values().sum::<u128>(), 1 + 2);
+    let mut m = Machine::start(p, 8);
+    run(
+        &mut m,
+        10,
+        vec![
+            ("lock".into(), Value::Bool(true)),
+            ("level".into(), int(60u64)),
+        ],
+    );
+    assert_eq!(
+        (m.trace[1].why, m.trace[1].count, m.now),
+        ("locked", 15, 10)
+    );
 }

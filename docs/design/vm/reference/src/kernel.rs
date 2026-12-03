@@ -74,6 +74,9 @@ pub struct Scope {
     pub block: Option<String>,
     /// The statements are an `on` part: only there a `refuse` can be written.
     pub refuse: bool,
+    /// The count places that the checked statements name: the name, whether the place
+    /// has an index, and the number of places.
+    pub counts: BTreeMap<(String, bool), u128>,
 }
 
 /// A named value. A call shares the value of a name with the function, with no copy, and
@@ -100,7 +103,27 @@ pub struct Env {
     /// The word of the `refuse` statement that ran: no statement runs after it.
     pub refused: Option<String>,
     /// The count to put back each place that a `set` wrote: 1 + the size of the old value.
+    /// A `count` statement adds 1.
     pub undo: u128,
+    /// What the `count` statements added, in the order in which they ran: the name, the
+    /// index when the place has one, and the number. The machine keeps it or drops it.
+    pub counted: Vec<Counted>,
+}
+
+/// One `count` statement that ran: the name, the index, the number.
+pub type Counted = (String, Option<u64>, u64);
+
+/// The name and the index of the place of a `count` statement.
+fn count_place(target: &Sexp) -> Res<(&str, Option<&Sexp>)> {
+    match target {
+        Sexp::Atom(name) => Ok((name, None)),
+        Sexp::List(parts) => match &parts[..] {
+            [Sexp::Atom(name), index] => Ok((name, Some(index))),
+            _ => Err(format!(
+                "{target}: a count place is a name, or (name index)"
+            )),
+        },
+    }
 }
 
 impl Env {
@@ -1262,6 +1285,34 @@ pub fn check_stmts(d: &Defs, s: &mut Scope, stmts: &[Sexp]) -> Res<u128> {
                 s.vars.pop();
                 fit(add(&[1, cb?])?.checked_mul(n as u128))?
             }
+            ("count", [target, value]) => {
+                let (name, index) = count_place(target)?;
+                let (places, ci) = match index {
+                    None => (1, 0),
+                    Some(index) => match check(d, s, index)? {
+                        (Type::Int(lo, hi), c) if lo >= 0 => (hi as u128 + 1, c),
+                        _ => {
+                            return Err(format!(
+                                "the index of {stmt} is not a whole number from 0"
+                            ));
+                        }
+                    },
+                };
+                let c = match check(d, s, value)? {
+                    (Type::Int(lo, hi), c) if lo >= 0 && hi <= u64::MAX as i128 => c,
+                    _ => {
+                        return Err(format!(
+                            "the number of {stmt} is not a whole number from 0 to 2^64 - 1"
+                        ));
+                    }
+                };
+                let most = s
+                    .counts
+                    .entry((name.to_string(), index.is_some()))
+                    .or_default();
+                *most = (*most).max(places);
+                add(&[1, ci, c])?
+            }
             ("refuse", [word]) if s.refuse => {
                 word.atom()?;
                 1
@@ -1297,6 +1348,18 @@ pub fn exec(d: &Defs, env: &mut Env, stmts: &[Sexp]) -> Res<()> {
                 let v = eval(d, env, value)?;
                 env.count += 1;
                 env.name(name.atom()?, v);
+            }
+            ("count", [target, value]) => {
+                // First the index, then the number. No cell changes.
+                let (name, index) = count_place(target)?;
+                let place = match index {
+                    None => None,
+                    Some(index) => Some(whole(&eval(d, env, index)?)? as u64),
+                };
+                let n = whole(&eval(d, env, value)?)? as u64;
+                env.count += 1;
+                env.undo += 1;
+                env.counted.push((name.to_string(), place, n));
             }
             ("set", [target, value]) => {
                 // First each index from left to right, then the value, then the write.
