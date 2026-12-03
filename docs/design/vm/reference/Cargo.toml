@@ -1,6 +1,8 @@
 # The reference interpreter of #519, Phase 1: the executable form of semantics.md.
 # Not a part of the product. No product crate depends on it. Run it by hand:
 #   CARGO_TARGET_DIR=/tmp/519-reference-target cargo test
+# Run the scenarios of a page, or of a file of your own:
+#   CARGO_TARGET_DIR=/tmp/519-reference-target cargo run --example run -- ../semantics.md
 [package]
 name = "vm-reference"
 version = "0.0.0"

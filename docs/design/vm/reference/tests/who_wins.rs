@@ -2,7 +2,7 @@
 //! byte is worked by hand from that page, not from code.
 
 use std::collections::BTreeMap;
-use vm_reference::mix::{frame, Config, Field, Patch, Rank, Source, Tag, BLACKOUT, MASTER, SLOTS};
+use vm_reference::mix::{BLACKOUT, Config, Field, MASTER, Patch, Rank, SLOTS, Source, Tag, frame};
 
 const FULL: [u8; SLOTS] = [255; SLOTS];
 
@@ -21,19 +21,73 @@ fn follows(slots: &[usize]) -> [bool; SLOTS] {
 /// 5: a colour wheel (jumps, follows Master: a jump follower).
 fn rig() -> Patch {
     let mut patch = Patch::default();
-    let dimmer = Config { rest: 0, dark: 0, fades: true, highest: false, follows: follows(&[MASTER, BLACKOUT]) };
+    let dimmer = Config {
+        rest: 0,
+        dark: 0,
+        fades: true,
+        highest: false,
+        follows: follows(&[MASTER, BLACKOUT]),
+    };
     patch.channels.insert(0, dimmer);
-    patch.channels.insert(1, Config { rest: 255, dark: 0, fades: false, highest: false, follows: follows(&[BLACKOUT]) });
-    patch.channels.insert(2, Config { rest: 128, dark: 0, fades: true, highest: false, follows: follows(&[]) });
-    patch.channels.insert(3, Config { rest: 0, dark: 0, fades: true, highest: false, follows: follows(&[]) });
-    patch.channels.insert(4, Config { rest: 255, dark: 255, ..dimmer });
-    patch.channels.insert(5, Config { rest: 0, dark: 0, fades: false, highest: false, follows: follows(&[MASTER]) });
+    patch.channels.insert(
+        1,
+        Config {
+            rest: 255,
+            dark: 0,
+            fades: false,
+            highest: false,
+            follows: follows(&[BLACKOUT]),
+        },
+    );
+    patch.channels.insert(
+        2,
+        Config {
+            rest: 128,
+            dark: 0,
+            fades: true,
+            highest: false,
+            follows: follows(&[]),
+        },
+    );
+    patch.channels.insert(
+        3,
+        Config {
+            rest: 0,
+            dark: 0,
+            fades: true,
+            highest: false,
+            follows: follows(&[]),
+        },
+    );
+    patch.channels.insert(
+        4,
+        Config {
+            rest: 255,
+            dark: 255,
+            ..dimmer
+        },
+    );
+    patch.channels.insert(
+        5,
+        Config {
+            rest: 0,
+            dark: 0,
+            fades: false,
+            highest: false,
+            follows: follows(&[MASTER]),
+        },
+    );
     patch.pairs.insert(2, 3);
     patch
 }
 
 fn source(entry: u16, rank: Rank, order: u64, offers: &[(Field, u16)]) -> Source {
-    Source { entry, rank, order, offers: offers.iter().copied().collect() }
+    Source {
+        entry,
+        rank,
+        order,
+        offers: offers.iter().copied().collect(),
+    }
 }
 
 /// A byte as an offered word: the byte field takes the high byte.
@@ -72,84 +126,135 @@ fn the_rows_of_who_wins() {
     let rows = vec![
         Row {
             name: "nobody offers: rest, an open shutter",
-            patch: rig(), sources: vec![], raw: vec![], levels: FULL,
-            expected: vec![(0, 0, Tag::Rest), (1, 255, Tag::Rest), (2, 128, Tag::Rest), (3, 0, Tag::Rest)],
+            patch: rig(),
+            sources: vec![],
+            raw: vec![],
+            levels: FULL,
+            expected: vec![
+                (0, 0, Tag::Rest),
+                (1, 255, Tag::Rest),
+                (2, 128, Tag::Rest),
+                (3, 0, Tag::Rest),
+            ],
         },
         Row {
             name: "rule 1: each channel on its own",
             patch: rig(),
-            sources: vec![source(0, Show, 1, &[(d, byte(10))]), source(1, Autopilot, 2, &[(d, byte(20)), (Field::Byte(1), byte(30))])],
-            raw: vec![], levels: FULL,
+            sources: vec![
+                source(0, Show, 1, &[(d, byte(10))]),
+                source(
+                    1,
+                    Autopilot,
+                    2,
+                    &[(d, byte(20)), (Field::Byte(1), byte(30))],
+                ),
+            ],
+            raw: vec![],
+            levels: FULL,
             expected: vec![(0, 10, Tag::Source(0)), (1, 30, Tag::Source(1))],
         },
         Row {
             name: "rule 2: manual beats show, also when the show started later",
             patch: rig(),
-            sources: vec![source(0, Manual, 1, &[(d, byte(10))]), source(1, Show, 2, &[(d, byte(200))])],
-            raw: vec![], levels: FULL,
+            sources: vec![
+                source(0, Manual, 1, &[(d, byte(10))]),
+                source(1, Show, 2, &[(d, byte(200))]),
+            ],
+            raw: vec![],
+            levels: FULL,
             expected: vec![(0, 10, Tag::Source(0))],
         },
         Row {
             name: "rule 2: show beats autopilot",
             patch: rig(),
-            sources: vec![source(0, Autopilot, 5, &[(d, byte(99))]), source(1, Show, 1, &[(d, byte(7))])],
-            raw: vec![], levels: FULL,
+            sources: vec![
+                source(0, Autopilot, 5, &[(d, byte(99))]),
+                source(1, Show, 1, &[(d, byte(7))]),
+            ],
+            raw: vec![],
+            levels: FULL,
             expected: vec![(0, 7, Tag::Source(1))],
         },
         Row {
             name: "rule 3: among equals the one that started last wins",
             patch: rig(),
-            sources: vec![source(0, Show, 1, &[(d, byte(200))]), source(1, Show, 2, &[(d, byte(10))])],
-            raw: vec![], levels: FULL,
+            sources: vec![
+                source(0, Show, 1, &[(d, byte(200))]),
+                source(1, Show, 2, &[(d, byte(10))]),
+            ],
+            raw: vec![],
+            levels: FULL,
             expected: vec![(0, 10, Tag::Source(1))],
         },
         Row {
             name: "rule 3, highest: the greater distance from dark wins among equals",
             patch: highest_on(rig(), 0),
-            sources: vec![source(0, Show, 1, &[(d, byte(200))]), source(1, Show, 2, &[(d, byte(10))])],
-            raw: vec![], levels: FULL,
+            sources: vec![
+                source(0, Show, 1, &[(d, byte(200))]),
+                source(1, Show, 2, &[(d, byte(10))]),
+            ],
+            raw: vec![],
+            levels: FULL,
             expected: vec![(0, 200, Tag::Source(0))],
         },
         Row {
             name: "rule 3, highest: a reverse dimmer at 0 beats 255",
             patch: highest_on(rig(), 4),
-            sources: vec![source(0, Show, 2, &[(Field::Byte(4), byte(255))]), source(1, Show, 1, &[(Field::Byte(4), byte(0))])],
-            raw: vec![], levels: FULL,
+            sources: vec![
+                source(0, Show, 2, &[(Field::Byte(4), byte(255))]),
+                source(1, Show, 1, &[(Field::Byte(4), byte(0))]),
+            ],
+            raw: vec![],
+            levels: FULL,
             expected: vec![(4, 0, Tag::Source(1))],
         },
         Row {
             name: "rule 3, highest: rank still goes first",
             patch: highest_on(rig(), 0),
-            sources: vec![source(0, Show, 1, &[(d, byte(200))]), source(1, Manual, 2, &[(d, byte(10))])],
-            raw: vec![], levels: FULL,
+            sources: vec![
+                source(0, Show, 1, &[(d, byte(200))]),
+                source(1, Manual, 2, &[(d, byte(10))]),
+            ],
+            raw: vec![],
+            levels: FULL,
             expected: vec![(0, 10, Tag::Source(1))],
         },
         Row {
             name: "rule 1: a pair is one word, split last",
             patch: rig(),
-            sources: vec![source(0, Show, 1, &[(PAN, 0x1234)]), source(1, Show, 2, &[(PAN, 0xABCD)])],
-            raw: vec![], levels: FULL,
+            sources: vec![
+                source(0, Show, 1, &[(PAN, 0x1234)]),
+                source(1, Show, 2, &[(PAN, 0xABCD)]),
+            ],
+            raw: vec![],
+            levels: FULL,
             expected: vec![(2, 0xAB, Tag::Source(1)), (3, 0xCD, Tag::Source(1))],
         },
         Row {
             name: "a gap: the next source down shows through",
             patch: rig(),
-            sources: vec![source(0, Manual, 2, &[(Field::Byte(1), byte(1))]), source(1, Autopilot, 1, &[(d, byte(77))])],
-            raw: vec![], levels: FULL,
+            sources: vec![
+                source(0, Manual, 2, &[(Field::Byte(1), byte(1))]),
+                source(1, Autopilot, 1, &[(d, byte(77))]),
+            ],
+            raw: vec![],
+            levels: FULL,
             expected: vec![(0, 77, Tag::Source(1)), (1, 1, Tag::Source(0))],
         },
         Row {
             name: "a raw hold replaces the byte, also with 0",
             patch: rig(),
             sources: vec![source(0, Manual, 1, &[(Field::Byte(1), byte(200))])],
-            raw: vec![(1, 0)], levels: FULL,
+            raw: vec![(1, 0)],
+            levels: FULL,
             expected: vec![(1, 0, Tag::Raw)],
         },
         Row {
             name: "a held fine under a winning word: the winner's coarse, the held fine",
             patch: rig(),
             sources: vec![source(0, Show, 1, &[(PAN, 0x1234)])],
-            raw: vec![(3, 0x99)], levels: FULL,
+            raw: vec![(3, 0x99)],
+            levels: FULL,
             expected: vec![(2, 0x12, Tag::Source(0)), (3, 0x99, Tag::Raw)],
         },
         Row {
@@ -157,7 +262,8 @@ fn the_rows_of_who_wins() {
             name: "Master scales: a dimmer at 179 under Master 128 sends 90",
             patch: rig(),
             sources: vec![source(0, Show, 1, &[(d, byte(179))])],
-            raw: vec![], levels: levels(128, 255),
+            raw: vec![],
+            levels: levels(128, 255),
             expected: vec![(0, 90, Tag::Source(0)), (1, 255, Tag::Rest)],
         },
         Row {
@@ -165,35 +271,51 @@ fn the_rows_of_who_wins() {
             name: "Master moves a reverse dimmer toward its dark, 255",
             patch: rig(),
             sources: vec![source(0, Show, 1, &[(Field::Byte(4), byte(55))])],
-            raw: vec![], levels: levels(128, 255),
+            raw: vec![],
+            levels: levels(128, 255),
             expected: vec![(4, 155, Tag::Source(0))],
         },
         Row {
             name: "a jump follower: the byte while no level is 0",
             patch: rig(),
             sources: vec![source(0, Show, 1, &[(Field::Byte(5), byte(40))])],
-            raw: vec![], levels: levels(1, 255),
+            raw: vec![],
+            levels: levels(1, 255),
             expected: vec![(5, 40, Tag::Source(0))],
         },
         Row {
             name: "a jump follower: dark when a level is 0",
             patch: rig(),
             sources: vec![source(0, Show, 1, &[(Field::Byte(5), byte(40))])],
-            raw: vec![], levels: levels(0, 255),
+            raw: vec![],
+            levels: levels(0, 255),
             expected: vec![(5, 0, Tag::Source(0))],
         },
         Row {
             name: "Blackout: each follower to its dark, a shutter closes, pan stays, the tag stays",
             patch: rig(),
-            sources: vec![source(0, Show, 1, &[(d, byte(179)), (PAN, 0x1234), (Field::Byte(4), byte(55))])],
-            raw: vec![], levels: levels(255, 0),
-            expected: vec![(0, 0, Tag::Source(0)), (1, 0, Tag::Rest), (2, 0x12, Tag::Source(0)), (3, 0x34, Tag::Source(0)), (4, 255, Tag::Source(0))],
+            sources: vec![source(
+                0,
+                Show,
+                1,
+                &[(d, byte(179)), (PAN, 0x1234), (Field::Byte(4), byte(55))],
+            )],
+            raw: vec![],
+            levels: levels(255, 0),
+            expected: vec![
+                (0, 0, Tag::Source(0)),
+                (1, 0, Tag::Rest),
+                (2, 0x12, Tag::Source(0)),
+                (3, 0x34, Tag::Source(0)),
+                (4, 255, Tag::Source(0)),
+            ],
         },
         Row {
             name: "Blackout also takes a raw hold on a follower to dark",
             patch: rig(),
             sources: vec![],
-            raw: vec![(0, 200)], levels: levels(255, 0),
+            raw: vec![(0, 200)],
+            levels: levels(255, 0),
             expected: vec![(0, 0, Tag::Raw)],
         },
     ];
@@ -203,9 +325,19 @@ fn the_rows_of_who_wins() {
         // The order of the sources must not matter.
         let mut turned = row.sources.clone();
         turned.reverse();
-        assert_eq!(out, frame(&row.patch, &turned, &raw, row.levels), "{}: order of sources", row.name);
+        assert_eq!(
+            out,
+            frame(&row.patch, &turned, &raw, row.levels),
+            "{}: order of sources",
+            row.name
+        );
         for (at, byte, who) in row.expected {
-            assert_eq!(out.get(&at), Some(&(byte, who)), "{}: channel {at}", row.name);
+            assert_eq!(
+                out.get(&at),
+                Some(&(byte, who)),
+                "{}: channel {at}",
+                row.name
+            );
         }
     }
 }
@@ -220,7 +352,16 @@ fn two_virtual_dimmers_and_master_round_once() {
     let mut patch = Patch::default();
     let mut f = follows(&[MASTER, BLACKOUT]);
     f[2] = true;
-    patch.channels.insert(0, Config { rest: 0, dark: 0, fades: true, highest: false, follows: f });
+    patch.channels.insert(
+        0,
+        Config {
+            rest: 0,
+            dark: 0,
+            fades: true,
+            highest: false,
+            follows: f,
+        },
+    );
     let mut lv = FULL;
     lv[MASTER] = 128;
     lv[2] = 128;

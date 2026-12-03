@@ -4,7 +4,7 @@
 
 use engine_core as old;
 use std::collections::BTreeMap;
-use vm_reference::mix::{frame, Config, Field, Patch, Rank, Source, Tag, BLACKOUT, MASTER, SLOTS};
+use vm_reference::mix::{BLACKOUT, Config, Field, MASTER, Patch, Rank, SLOTS, Source, Tag, frame};
 
 /// SplitMix64: a small generator with a seed, so each case can be made again.
 struct Gen(u64);
@@ -63,7 +63,16 @@ fn case(seed: u64) -> Case {
         let width = if pair.is_some() { 2 } else { 1 };
         if patched {
             for member in at..at + width {
-                patch.channels.insert(member, Config { rest: g.byte(), dark: g.byte(), fades, highest, follows });
+                patch.channels.insert(
+                    member,
+                    Config {
+                        rest: g.byte(),
+                        dark: g.byte(),
+                        fades,
+                        highest,
+                        follows,
+                    },
+                );
             }
             match pair {
                 Some((coarse, fine)) => {
@@ -85,7 +94,10 @@ fn case(seed: u64) -> Case {
                 continue;
             }
             slots.push(slot);
-            (slot, [Rank::Autopilot, Rank::Show, Rank::Manual][g.below(3) as usize])
+            (
+                slot,
+                [Rank::Autopilot, Rank::Show, Rank::Manual][g.below(3) as usize],
+            )
         } else {
             let entry = g.below(992) as u16;
             if entries.contains(&entry) {
@@ -97,17 +109,35 @@ fn case(seed: u64) -> Case {
         let mut offers = BTreeMap::new();
         for &field in &fields {
             if g.below(3) != 0 {
-                let word = if g.coin() { u16::from(g.byte()) << 8 | u16::from(g.byte()) } else { g.next() as u16 };
+                let word = if g.coin() {
+                    u16::from(g.byte()) << 8 | u16::from(g.byte())
+                } else {
+                    g.next() as u16
+                };
                 offers.insert(field, word);
             }
         }
-        sources.push((play, Source { entry, rank, order, offers }));
+        sources.push((
+            play,
+            Source {
+                entry,
+                rank,
+                order,
+                offers,
+            },
+        ));
     }
     let mut raw = BTreeMap::new();
     for _ in 0..g.below(4) {
         raw.insert(g.below(u64::from(SPACE)) as u32, g.byte());
     }
-    Case { patch, sources, raw, master: g.byte(), blackout: g.below(4) == 0 }
+    Case {
+        patch,
+        sources,
+        raw,
+        master: g.byte(),
+        blackout: g.below(4) == 0,
+    }
 }
 
 fn old_field(field: Field) -> old::Field {
@@ -149,7 +179,13 @@ fn old_frame(case: &Case) -> Vec<(u8, Tag)> {
             if c.follows[BLACKOUT] {
                 follows = follows.with(old::Follows::BLACKOUT);
             }
-            old::Configured { at, rest: c.rest, dark: c.dark, flags, follows }
+            old::Configured {
+                at,
+                rest: c.rest,
+                dark: c.dark,
+                flags,
+                follows,
+            }
         })
         .collect();
     channels.configure(&[], &configured);
@@ -175,35 +211,64 @@ fn old_frame(case: &Case) -> Vec<(u8, Tag)> {
                 Rank::Manual => old::Rank::Manual,
             };
             let play = old::PlayId::new(usize::from(source.entry), 1).unwrap();
-            old::EngineCommand::Start { play, look: 0, rank, when: old::When::Now }
+            old::EngineCommand::Start {
+                play,
+                look: 0,
+                rank,
+                when: old::When::Now,
+            }
         } else {
             let entry = old::GrabEntry::new(usize::from(source.entry - 32)).unwrap();
-            old::EngineCommand::Grab { entry, change: old::GrabChange::Start }
+            old::EngineCommand::Grab {
+                entry,
+                change: old::GrabChange::Start,
+            }
         };
         state = apply(state, command);
     }
     let channel = |at: u32| {
-        old::ChannelNumbers { universe: 1, address: at as u16 + 1 }.check(universes_count).unwrap()
+        old::ChannelNumbers {
+            universe: 1,
+            address: at as u16 + 1,
+        }
+        .check(universes_count)
+        .unwrap()
     };
     for (&at, &value) in &case.raw {
-        state = apply(state, old::EngineCommand::SetChannel { channel: channel(at), value });
+        state = apply(
+            state,
+            old::EngineCommand::SetChannel {
+                channel: channel(at),
+                value,
+            },
+        );
     }
     state = apply(state, old::EngineCommand::Master { level: case.master });
-    let hold = old::BlackoutHold { latched: case.blackout, holders: 0 };
+    let hold = old::BlackoutHold {
+        latched: case.blackout,
+        holders: 0,
+    };
     state = apply(state, old::EngineCommand::Blackout { hold });
 
-    old::frame(&state, &grabs, (&universes, &holds), (&configured, &followers), &mut channels, |offers| {
-        for (play, source) in &case.sources {
-            for (&field, &word) in &source.offers {
-                if *play {
-                    offers.play(usize::from(source.entry), old_field(field), word);
-                } else {
-                    let entry = old::GrabEntry::new(usize::from(source.entry - 32)).unwrap();
-                    offers.grab(entry, old_field(field), word);
+    old::frame(
+        &state,
+        &grabs,
+        (&universes, &holds),
+        (&configured, &followers),
+        &mut channels,
+        |offers| {
+            for (play, source) in &case.sources {
+                for (&field, &word) in &source.offers {
+                    if *play {
+                        offers.play(usize::from(source.entry), old_field(field), word);
+                    } else {
+                        let entry = old::GrabEntry::new(usize::from(source.entry - 32)).unwrap();
+                        offers.grab(entry, old_field(field), word);
+                    }
                 }
             }
-        }
-    });
+        },
+    );
     (0..SPACE)
         .map(|at| {
             let byte = channels.values()[0].0[at as usize];
@@ -238,5 +303,10 @@ fn the_mixer_gives_the_bytes_of_the_engine_of_today() {
             }
         }
     }
-    assert!(differences.is_empty(), "{} differences (seed, channel, reference, engine); the first: {:?}", differences.len(), &differences[..differences.len().min(8)]);
+    assert!(
+        differences.is_empty(),
+        "{} differences (seed, channel, reference, engine); the first: {:?}",
+        differences.len(),
+        &differences[..differences.len().min(8)]
+    );
 }

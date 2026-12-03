@@ -160,7 +160,10 @@ pub fn frame(
             };
             let key = (source.rank, bright, source.order, word, source.entry);
             let best = fields.entry(field).or_insert(key);
-            if (key.0, key.1, key.2) > (best.0, best.1, best.2) {
+            // Equal in all three: the lower place in the source table wins.
+            if (key.0, key.1, key.2, std::cmp::Reverse(key.4))
+                > (best.0, best.1, best.2, std::cmp::Reverse(best.4))
+            {
                 *best = key;
             }
         }

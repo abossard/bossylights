@@ -1,0 +1,1069 @@
+//! The kernel: types, values, expressions and statements (`semantics.md`, parts V, E and B).
+//!
+//! `check` gives each expression its type and its cost bound, with no input. `eval` gives
+//! its value and counts the operations. Both read the same text, and each form has one
+//! arm in each of them.
+
+use crate::sexp::{Res, Sexp};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Type {
+    /// Each integer from the first to the second number, both in it.
+    Int(i128, i128),
+    Bool,
+    Rec(Vec<(String, Type)>),
+    /// One of the tags, with the value of that tag.
+    Variant(Vec<(String, Type)>),
+    Arr(usize, Box<Type>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Value {
+    Int(i128),
+    Bool(bool),
+    Rec(Vec<(String, Value)>),
+    Variant(String, Box<Value>),
+    Arr(Vec<Value>),
+}
+
+pub fn unit() -> Type {
+    Type::Rec(Vec::new())
+}
+
+/// (block, cell) -> its type or its value.
+pub type Cells<T> = BTreeMap<(String, String), T>;
+
+pub struct Function {
+    pub params: Vec<(String, Type)>,
+    pub result: Type,
+    pub body: Sexp,
+    pub bound: u128,
+}
+
+#[derive(Default)]
+pub struct Defs {
+    pub consts: BTreeMap<String, i128>,
+    pub types: BTreeMap<String, Type>,
+    pub functions: BTreeMap<String, Function>,
+}
+
+/// What a text can name while it is checked.
+#[derive(Default)]
+pub struct Scope {
+    pub vars: Vec<(String, Type)>,
+    pub cells: Option<Cells<Type>>,
+    pub old: Option<Cells<Type>>,
+    /// The block whose statements are checked: only its cells can be set.
+    pub block: Option<String>,
+}
+
+/// What a text can read while it runs.
+#[derive(Default)]
+pub struct Env {
+    pub vars: Vec<(String, Value)>,
+    pub cells: Cells<Value>,
+    pub old: Cells<Value>,
+    pub block: Option<String>,
+    /// The operations so far.
+    pub count: u128,
+}
+
+fn fit<T>(value: Option<T>) -> Res<T> {
+    value.ok_or_else(|| "a range does not fit 128 bits".to_string())
+}
+
+fn floor_div(a: i128, b: i128) -> Option<i128> {
+    let q = a.checked_div(b)?;
+    Some(if a % b != 0 && ((a < 0) != (b < 0)) {
+        q - 1
+    } else {
+        q
+    })
+}
+
+/// The number of integers that a value of the type holds: its place in memory.
+pub fn size(t: &Type) -> Res<u128> {
+    Ok(match t {
+        Type::Int(..) | Type::Bool => 1,
+        Type::Rec(fields) => {
+            let mut sum = 0u128;
+            for (_, field) in fields {
+                sum = fit(sum.checked_add(size(field)?))?;
+            }
+            sum
+        }
+        Type::Variant(tags) => {
+            let mut most = 0;
+            for (_, tag) in tags {
+                most = most.max(size(tag)?);
+            }
+            1 + most
+        }
+        Type::Arr(n, item) => fit(size(item)?.checked_mul(*n as u128))?,
+    })
+}
+
+/// Each value of `a` is a value of `b`.
+pub fn within(a: &Type, b: &Type) -> bool {
+    match (a, b) {
+        (Type::Int(al, ah), Type::Int(bl, bh)) => bl <= al && ah <= bh,
+        (Type::Bool, Type::Bool) => true,
+        (Type::Rec(x), Type::Rec(y)) | (Type::Variant(x), Type::Variant(y)) => {
+            x.len() == y.len()
+                && x.iter()
+                    .zip(y)
+                    .all(|((xn, xt), (yn, yt))| xn == yn && within(xt, yt))
+        }
+        (Type::Arr(n, x), Type::Arr(m, y)) => n == m && within(x, y),
+        _ => false,
+    }
+}
+
+/// The smallest type that has each value of both.
+pub fn join(a: &Type, b: &Type) -> Res<Type> {
+    let each = |x: &[(String, Type)], y: &[(String, Type)]| -> Res<Vec<(String, Type)>> {
+        if x.len() != y.len() || x.iter().zip(y).any(|(p, q)| p.0 != q.0) {
+            return Err("two branches give two different shapes".into());
+        }
+        x.iter()
+            .zip(y)
+            .map(|(p, q)| Ok((p.0.clone(), join(&p.1, &q.1)?)))
+            .collect()
+    };
+    match (a, b) {
+        (Type::Int(al, ah), Type::Int(bl, bh)) => Ok(Type::Int(*al.min(bl), *ah.max(bh))),
+        (Type::Bool, Type::Bool) => Ok(Type::Bool),
+        (Type::Rec(x), Type::Rec(y)) => Ok(Type::Rec(each(x, y)?)),
+        (Type::Variant(x), Type::Variant(y)) => Ok(Type::Variant(each(x, y)?)),
+        (Type::Arr(n, x), Type::Arr(m, y)) if n == m => Ok(Type::Arr(*n, Box::new(join(x, y)?))),
+        _ => Err("two branches give two different shapes".into()),
+    }
+}
+
+/// The value has the shape of the type and each integer is in its range.
+pub fn fits(v: &Value, t: &Type) -> bool {
+    match (v, t) {
+        (Value::Int(i), Type::Int(lo, hi)) => lo <= i && i <= hi,
+        (Value::Bool(_), Type::Bool) => true,
+        (Value::Rec(vs), Type::Rec(ts)) => {
+            vs.len() == ts.len()
+                && vs
+                    .iter()
+                    .zip(ts)
+                    .all(|((vn, v), (tn, t))| vn == tn && fits(v, t))
+        }
+        (Value::Variant(name, v), Type::Variant(tags)) => {
+            tags.iter().any(|(n, t)| n == name && fits(v, t))
+        }
+        (Value::Arr(vs), Type::Arr(n, t)) => vs.len() == *n && vs.iter().all(|v| fits(v, t)),
+        _ => false,
+    }
+}
+
+/// A whole number that is known when the program is loaded: a number or a constant.
+pub fn number(d: &Defs, e: &Sexp) -> Res<i128> {
+    let word = e.atom()?;
+    match word.parse::<i128>() {
+        Ok(n) => Ok(n),
+        Err(_) => d
+            .consts
+            .get(word)
+            .copied()
+            .ok_or_else(|| format!("{word} is not a number or a constant")),
+    }
+}
+
+fn count_of(d: &Defs, e: &Sexp) -> Res<usize> {
+    let n = number(d, e)?;
+    if n < 1 || n > u32::MAX as i128 {
+        return Err(format!("a size must be 1 or more, found {n}"));
+    }
+    Ok(n as usize)
+}
+
+pub fn type_of(d: &Defs, e: &Sexp) -> Res<Type> {
+    if let Sexp::Atom(name) = e {
+        return match name.as_str() {
+            "bool" => Ok(Type::Bool),
+            _ => d
+                .types
+                .get(name)
+                .cloned()
+                .ok_or_else(|| format!("{name} is not a type")),
+        };
+    }
+    let (head, rest) = e.form()?;
+    let named = |rest: &[Sexp], bare: bool| -> Res<Vec<(String, Type)>> {
+        let mut out: Vec<(String, Type)> = Vec::new();
+        for item in rest {
+            let parts = item.list()?;
+            let (name, t) = match parts {
+                [name] if bare => (name.atom()?, unit()),
+                [name, t] => (name.atom()?, type_of(d, t)?),
+                _ => return Err(format!("expected (name type), found {item}")),
+            };
+            if out.iter().any(|(n, _)| n == name) {
+                return Err(format!("the name {name} is there twice"));
+            }
+            out.push((name.to_string(), t));
+        }
+        Ok(out)
+    };
+    match (head, rest) {
+        ("int", [lo, hi]) => {
+            let (lo, hi) = (number(d, lo)?, number(d, hi)?);
+            if lo > hi {
+                return Err(format!("the range {lo} to {hi} is empty"));
+            }
+            Ok(Type::Int(lo, hi))
+        }
+        ("rec", _) => Ok(Type::Rec(named(rest, false)?)),
+        ("variant", [_, ..]) => Ok(Type::Variant(named(rest, true)?)),
+        ("arr", [n, item]) => Ok(Type::Arr(count_of(d, n)?, Box::new(type_of(d, item)?))),
+        _ => Err(format!("{e} is not a type")),
+    }
+}
+
+fn int(t: &Type, what: &Sexp) -> Res<(i128, i128)> {
+    match t {
+        Type::Int(lo, hi) => Ok((*lo, *hi)),
+        _ => Err(format!("{what} is not an integer")),
+    }
+}
+
+fn corners(a: (i128, i128), b: (i128, i128), op: impl Fn(i128, i128) -> Option<i128>) -> Res<Type> {
+    let all = [
+        fit(op(a.0, b.0))?,
+        fit(op(a.0, b.1))?,
+        fit(op(a.1, b.0))?,
+        fit(op(a.1, b.1))?,
+    ];
+    Ok(Type::Int(
+        *all.iter().min().unwrap(),
+        *all.iter().max().unwrap(),
+    ))
+}
+
+fn field<'t>(fields: &'t [(String, Type)], name: &str, of: &Sexp) -> Res<&'t Type> {
+    fields
+        .iter()
+        .find(|(n, _)| n == name)
+        .map(|(_, t)| t)
+        .ok_or_else(|| format!("{of} has no {name}"))
+}
+
+fn add(parts: &[u128]) -> Res<u128> {
+    let mut sum = 0u128;
+    for part in parts {
+        sum = fit(sum.checked_add(*part))?;
+    }
+    Ok(sum)
+}
+
+/// The type of an expression and the bound of its count. An error refuses the program.
+pub fn check(d: &Defs, s: &mut Scope, e: &Sexp) -> Res<(Type, u128)> {
+    if let Sexp::Atom(word) = e {
+        if let Some((_, t)) = s.vars.iter().rev().find(|(n, _)| n == word) {
+            return Ok((t.clone(), 0));
+        }
+        return match word.as_str() {
+            "true" | "false" => Ok((Type::Bool, 0)),
+            _ => number(d, e).map(|n| (Type::Int(n, n), 0)),
+        };
+    }
+    let (head, rest) = e.form()?;
+    let bind = |s: &mut Scope, name: &Sexp, t: Type, body: &Sexp| -> Res<(Type, u128)> {
+        s.vars.push((name.atom()?.to_string(), t));
+        let out = check(d, s, body);
+        s.vars.pop();
+        out
+    };
+    match (head, rest) {
+        ("let", [name, value, body]) => {
+            let (t, c) = check(d, s, value)?;
+            let (out, c2) = bind(s, name, t, body)?;
+            Ok((out, add(&[c, c2])?))
+        }
+        ("+" | "-" | "*" | "div" | "mod" | "min" | "max", [a, b]) => {
+            let ((ta, ca), (tb, cb)) = (check(d, s, a)?, check(d, s, b)?);
+            let (x, y) = (int(&ta, a)?, int(&tb, b)?);
+            let t = match head {
+                "+" => Type::Int(fit(x.0.checked_add(y.0))?, fit(x.1.checked_add(y.1))?),
+                "-" => Type::Int(fit(x.0.checked_sub(y.1))?, fit(x.1.checked_sub(y.0))?),
+                "*" => corners(x, y, i128::checked_mul)?,
+                "min" => Type::Int(x.0.min(y.0), x.1.min(y.1)),
+                "max" => Type::Int(x.0.max(y.0), x.1.max(y.1)),
+                _ => {
+                    if y.0 <= 0 && 0 <= y.1 {
+                        return Err(format!("the divisor {b} can be 0"));
+                    }
+                    if head == "div" {
+                        corners(x, y, floor_div)?
+                    } else if y.0 > 0 {
+                        Type::Int(0, y.1 - 1)
+                    } else {
+                        Type::Int(y.0 + 1, 0)
+                    }
+                }
+            };
+            Ok((t, add(&[1, ca, cb])?))
+        }
+        ("neg" | "abs", [a]) => {
+            let (ta, ca) = check(d, s, a)?;
+            let x = int(&ta, a)?;
+            let t = if head == "neg" {
+                Type::Int(fit(x.1.checked_neg())?, fit(x.0.checked_neg())?)
+            } else {
+                let (p, q) = (fit(x.0.checked_abs())?, fit(x.1.checked_abs())?);
+                Type::Int(if x.0 <= 0 && 0 <= x.1 { 0 } else { p.min(q) }, p.max(q))
+            };
+            Ok((t, add(&[1, ca])?))
+        }
+        ("clamp", [lo, hi, a]) => {
+            let (lo, hi) = (number(d, lo)?, number(d, hi)?);
+            let (ta, ca) = check(d, s, a)?;
+            int(&ta, a)?;
+            if lo > hi {
+                return Err(format!("the range {lo} to {hi} is empty"));
+            }
+            Ok((Type::Int(lo, hi), add(&[1, ca])?))
+        }
+        ("in", [name, a, lo, hi, then, other]) => {
+            let (lo, hi) = (number(d, lo)?, number(d, hi)?);
+            let (ta, ca) = check(d, s, a)?;
+            int(&ta, a)?;
+            if lo > hi {
+                return Err(format!("the range {lo} to {hi} is empty"));
+            }
+            let (t1, c1) = bind(s, name, Type::Int(lo, hi), then)?;
+            let (t2, c2) = check(d, s, other)?;
+            Ok((join(&t1, &t2)?, add(&[1, ca, c1.max(c2)])?))
+        }
+        ("=" | "<" | "<=", [a, b]) => {
+            let ((ta, ca), (tb, cb)) = (check(d, s, a)?, check(d, s, b)?);
+            int(&ta, a)?;
+            int(&tb, b)?;
+            Ok((Type::Bool, add(&[1, ca, cb])?))
+        }
+        ("and" | "or", [a, b]) => {
+            let ((ta, ca), (tb, cb)) = (check(d, s, a)?, check(d, s, b)?);
+            if ta != Type::Bool || tb != Type::Bool {
+                return Err(format!("{e} needs two truth values"));
+            }
+            Ok((Type::Bool, add(&[1, ca, cb])?))
+        }
+        ("not", [a]) => {
+            let (ta, ca) = check(d, s, a)?;
+            if ta != Type::Bool {
+                return Err(format!("{e} needs a truth value"));
+            }
+            Ok((Type::Bool, add(&[1, ca])?))
+        }
+        ("if", [c, then, other]) => {
+            let (tc, cc) = check(d, s, c)?;
+            if tc != Type::Bool {
+                return Err(format!("{c} is not a truth value"));
+            }
+            let ((t1, c1), (t2, c2)) = (check(d, s, then)?, check(d, s, other)?);
+            Ok((join(&t1, &t2)?, add(&[1, cc, c1.max(c2)])?))
+        }
+        ("rec", _) => {
+            let (mut fields, mut cost): (Vec<(String, Type)>, u128) = (Vec::new(), 1);
+            for item in rest {
+                let [name, value] = item.list()? else {
+                    return Err(format!("expected (name value), found {item}"));
+                };
+                let (t, c) = check(d, s, value)?;
+                if fields.iter().any(|(n, _)| n == name.atom().unwrap_or("")) {
+                    return Err(format!("the name {name} is there twice"));
+                }
+                fields.push((name.atom()?.to_string(), t));
+                cost = add(&[cost, c])?;
+            }
+            let t = Type::Rec(fields);
+            Ok((t.clone(), add(&[cost, size(&t)?])?))
+        }
+        ("get", [of, name]) => {
+            let (t, c) = check(d, s, of)?;
+            let Type::Rec(fields) = &t else {
+                return Err(format!("{of} is not a record"));
+            };
+            Ok((field(fields, name.atom()?, of)?.clone(), add(&[1, c])?))
+        }
+        ("with", [of, name, value]) => {
+            let ((t, c), (tv, cv)) = (check(d, s, of)?, check(d, s, value)?);
+            let Type::Rec(mut fields) = t else {
+                return Err(format!("{of} is not a record"));
+            };
+            field(&fields, name.atom()?, of)?;
+            for f in fields
+                .iter_mut()
+                .filter(|(n, _)| n == name.atom().unwrap_or(""))
+            {
+                f.1 = tv.clone();
+            }
+            let t = Type::Rec(fields);
+            Ok((t.clone(), add(&[1, c, cv, size(&t)?])?))
+        }
+        ("tag", [of, name, ..]) if rest.len() <= 3 => {
+            let t = type_of(d, of)?;
+            let Type::Variant(tags) = &t else {
+                return Err(format!("{of} is not a variant"));
+            };
+            let want = field(tags, name.atom()?, of)?;
+            let (tv, cv) = match rest.get(2) {
+                Some(value) => check(d, s, value)?,
+                None => (unit(), 0),
+            };
+            if !within(&tv, want) {
+                return Err(format!(
+                    "the value of {e} can be outside the type of {name}"
+                ));
+            }
+            Ok((t.clone(), add(&[1, cv, size(&t)?])?))
+        }
+        ("match", [of, arms @ ..]) => {
+            let (t, c) = check(d, s, of)?;
+            let Type::Variant(tags) = &t else {
+                return Err(format!("{of} is not a variant"));
+            };
+            let (mut out, mut most, mut seen): (Option<Type>, u128, Vec<&str>) =
+                (None, 0, Vec::new());
+            for arm in arms {
+                let [name, var, body] = arm.list()? else {
+                    return Err(format!("expected (tag name value), found {arm}"));
+                };
+                let tag = field(tags, name.atom()?, of)?;
+                if seen.contains(&name.atom()?) {
+                    return Err(format!("the tag {name} is there twice"));
+                }
+                seen.push(name.atom()?);
+                let (tb, cb) = bind(s, var, tag.clone(), body)?;
+                most = most.max(cb);
+                out = Some(match out {
+                    Some(so_far) => join(&so_far, &tb)?,
+                    None => tb,
+                });
+            }
+            if seen.len() != tags.len() {
+                return Err(format!("{e} does not name each tag"));
+            }
+            Ok((out.unwrap(), add(&[1, c, most])?))
+        }
+        ("arr", [first, more @ ..]) => {
+            let (mut t, mut cost) = check(d, s, first)?;
+            for item in more {
+                let (ti, ci) = check(d, s, item)?;
+                t = join(&t, &ti)?;
+                cost = add(&[cost, ci])?;
+            }
+            let t = Type::Arr(rest.len(), Box::new(t));
+            Ok((t.clone(), add(&[1, cost, size(&t)?])?))
+        }
+        ("build", [index, n, body]) => {
+            let n = count_of(d, n)?;
+            let (t, c) = bind(s, index, Type::Int(0, n as i128 - 1), body)?;
+            let each = add(&[1, c, size(&t)?])?;
+            Ok((Type::Arr(n, Box::new(t)), fit(each.checked_mul(n as u128))?))
+        }
+        ("at", [of, index]) => {
+            let ((t, c), (ti, ci)) = (check(d, s, of)?, check(d, s, index)?);
+            let Type::Arr(n, item) = &t else {
+                return Err(format!("{of} is not an array"));
+            };
+            if !within(&ti, &Type::Int(0, *n as i128 - 1)) {
+                return Err(format!("the index {index} can be outside 0 to {}", n - 1));
+            }
+            Ok(((**item).clone(), add(&[1, c, ci])?))
+        }
+        ("put", [of, index, value]) => {
+            let ((t, c), (ti, ci), (tv, cv)) =
+                (check(d, s, of)?, check(d, s, index)?, check(d, s, value)?);
+            let Type::Arr(n, item) = &t else {
+                return Err(format!("{of} is not an array"));
+            };
+            if !within(&ti, &Type::Int(0, *n as i128 - 1)) {
+                return Err(format!("the index {index} can be outside 0 to {}", n - 1));
+            }
+            let t = Type::Arr(*n, Box::new(join(item, &tv)?));
+            Ok((t.clone(), add(&[1, c, ci, cv, size(&t)?])?))
+        }
+        ("for", [index, n, acc, body]) => {
+            let n = count_of(d, n)?;
+            let [name, t, start] = acc.list()? else {
+                return Err(format!("expected (name type start), found {acc}"));
+            };
+            let t = type_of(d, t)?;
+            let (ts, cs) = check(d, s, start)?;
+            s.vars
+                .push((index.atom()?.to_string(), Type::Int(0, n as i128 - 1)));
+            let body = bind(s, name, t.clone(), body);
+            s.vars.pop();
+            let (tb, cb) = body?;
+            if !within(&ts, &t) || !within(&tb, &t) {
+                return Err(format!(
+                    "the value of {name} in {e} can be outside its type"
+                ));
+            }
+            Ok((t, add(&[cs, fit(add(&[1, cb])?.checked_mul(n as u128))?])?))
+        }
+        ("call", [name, args @ ..]) => {
+            let f = d
+                .functions
+                .get(name.atom()?)
+                .ok_or_else(|| format!("no function {name} is defined before this one"))?;
+            if f.params.len() != args.len() {
+                return Err(format!("{e} has the wrong number of values"));
+            }
+            let mut cost = add(&[1, f.bound])?;
+            for (arg, (param, want)) in args.iter().zip(&f.params) {
+                let (t, c) = check(d, s, arg)?;
+                if !within(&t, want) {
+                    return Err(format!(
+                        "the value for {param} in {e} can be outside its type"
+                    ));
+                }
+                cost = add(&[cost, c])?;
+            }
+            Ok((f.result.clone(), cost))
+        }
+        ("cell" | "old", [..]) => {
+            let (table, key) = cell_key(
+                head,
+                rest,
+                s.block.as_deref(),
+                s.cells.is_some(),
+                s.old.is_some(),
+            )?;
+            let cells = if table {
+                s.old.as_ref()
+            } else {
+                s.cells.as_ref()
+            };
+            let t = cells
+                .and_then(|c| c.get(&key))
+                .ok_or_else(|| format!("there is no cell {e}"))?;
+            Ok((t.clone(), 1))
+        }
+        _ => Err(format!("{e} is not an expression")),
+    }
+}
+
+/// `(cell c)`, `(cell b c)` or `(old b c)` as (is it old, key).
+fn cell_key(
+    head: &str,
+    rest: &[Sexp],
+    block: Option<&str>,
+    cells: bool,
+    old: bool,
+) -> Res<(bool, (String, String))> {
+    let key = match (head, rest, block) {
+        ("cell", [c], Some(b)) => (b.to_string(), c.atom()?.to_string()),
+        (_, [b, c], _) => (b.atom()?.to_string(), c.atom()?.to_string()),
+        _ => return Err(format!("({head} ...) does not name a cell")),
+    };
+    if (head == "old" && !old) || (head == "cell" && !cells) {
+        return Err(format!("({head} ...) cannot be read here"));
+    }
+    Ok((head == "old", key))
+}
+
+fn whole(v: &Value) -> Res<i128> {
+    match v {
+        Value::Int(i) => Ok(*i),
+        _ => Err("not an integer".into()),
+    }
+}
+
+fn truth(v: &Value) -> Res<bool> {
+    match v {
+        Value::Bool(b) => Ok(*b),
+        _ => Err("not a truth value".into()),
+    }
+}
+
+fn index_of(v: &Value, len: usize) -> Res<usize> {
+    let i = whole(v)?;
+    if i < 0 || i >= len as i128 {
+        return Err(format!("the index {i} is outside 0 to {}", len - 1));
+    }
+    Ok(i as usize)
+}
+
+/// The value of an expression that `check` accepted. An error here is a defect of the checker.
+pub fn eval(d: &Defs, env: &mut Env, e: &Sexp) -> Res<Value> {
+    if let Sexp::Atom(word) = e {
+        if let Some((_, v)) = env.vars.iter().rev().find(|(n, _)| n == word) {
+            return Ok(v.clone());
+        }
+        return match word.as_str() {
+            "true" => Ok(Value::Bool(true)),
+            "false" => Ok(Value::Bool(false)),
+            _ => number(d, e).map(Value::Int),
+        };
+    }
+    let (head, rest) = e.form()?;
+    let made = |env: &mut Env, v: &Value| env.count += 1 + value_size(v);
+    match (head, rest) {
+        ("let", [name, value, body]) => {
+            let v = eval(d, env, value)?;
+            env.vars.push((name.atom()?.to_string(), v));
+            let out = eval(d, env, body);
+            env.vars.pop();
+            out
+        }
+        ("+" | "-" | "*" | "div" | "mod" | "min" | "max", [a, b]) => {
+            let (x, y) = (whole(&eval(d, env, a)?)?, whole(&eval(d, env, b)?)?);
+            env.count += 1;
+            let out = match head {
+                "+" => x.checked_add(y),
+                "-" => x.checked_sub(y),
+                "*" => x.checked_mul(y),
+                "min" => Some(x.min(y)),
+                "max" => Some(x.max(y)),
+                _ if y == 0 => return Err("division by 0".into()),
+                "div" => floor_div(x, y),
+                _ => floor_div(x, y)
+                    .and_then(|q| q.checked_mul(y))
+                    .and_then(|p| x.checked_sub(p)),
+            };
+            out.map(Value::Int).ok_or_else(|| "overflow".into())
+        }
+        ("neg" | "abs", [a]) => {
+            let x = whole(&eval(d, env, a)?)?;
+            env.count += 1;
+            let out = if head == "neg" {
+                x.checked_neg()
+            } else {
+                x.checked_abs()
+            };
+            out.map(Value::Int).ok_or_else(|| "overflow".into())
+        }
+        ("clamp", [lo, hi, a]) => {
+            let x = whole(&eval(d, env, a)?)?;
+            env.count += 1;
+            Ok(Value::Int(x.max(number(d, lo)?).min(number(d, hi)?)))
+        }
+        ("in", [name, a, lo, hi, then, other]) => {
+            let x = whole(&eval(d, env, a)?)?;
+            env.count += 1;
+            if number(d, lo)? <= x && x <= number(d, hi)? {
+                env.vars.push((name.atom()?.to_string(), Value::Int(x)));
+                let out = eval(d, env, then);
+                env.vars.pop();
+                out
+            } else {
+                eval(d, env, other)
+            }
+        }
+        ("=" | "<" | "<=", [a, b]) => {
+            let (x, y) = (whole(&eval(d, env, a)?)?, whole(&eval(d, env, b)?)?);
+            env.count += 1;
+            Ok(Value::Bool(match head {
+                "=" => x == y,
+                "<" => x < y,
+                _ => x <= y,
+            }))
+        }
+        ("and" | "or", [a, b]) => {
+            let (x, y) = (truth(&eval(d, env, a)?)?, truth(&eval(d, env, b)?)?);
+            env.count += 1;
+            Ok(Value::Bool(if head == "and" { x && y } else { x || y }))
+        }
+        ("not", [a]) => {
+            let x = truth(&eval(d, env, a)?)?;
+            env.count += 1;
+            Ok(Value::Bool(!x))
+        }
+        ("if", [c, then, other]) => {
+            let c = truth(&eval(d, env, c)?)?;
+            env.count += 1;
+            eval(d, env, if c { then } else { other })
+        }
+        ("rec", _) => {
+            let mut fields = Vec::new();
+            for item in rest {
+                let [name, value] = item.list()? else {
+                    return Err("not a field".into());
+                };
+                fields.push((name.atom()?.to_string(), eval(d, env, value)?));
+            }
+            let v = Value::Rec(fields);
+            made(env, &v);
+            Ok(v)
+        }
+        ("get", [of, name]) => {
+            let Value::Rec(fields) = eval(d, env, of)? else {
+                return Err("not a record".into());
+            };
+            env.count += 1;
+            fields
+                .into_iter()
+                .find(|(n, _)| n == name.atom().unwrap_or(""))
+                .map(|(_, v)| v)
+                .ok_or_else(|| "no such field".into())
+        }
+        ("with", [of, name, value]) => {
+            let Value::Rec(mut fields) = eval(d, env, of)? else {
+                return Err("not a record".into());
+            };
+            let new = eval(d, env, value)?;
+            for f in fields
+                .iter_mut()
+                .filter(|(n, _)| n == name.atom().unwrap_or(""))
+            {
+                f.1 = new.clone();
+            }
+            let v = Value::Rec(fields);
+            made(env, &v);
+            Ok(v)
+        }
+        ("tag", [_, name, ..]) => {
+            let payload = match rest.get(2) {
+                Some(value) => eval(d, env, value)?,
+                None => Value::Rec(Vec::new()),
+            };
+            let v = Value::Variant(name.atom()?.to_string(), Box::new(payload));
+            made(env, &v);
+            Ok(v)
+        }
+        ("match", [of, arms @ ..]) => {
+            let Value::Variant(tag, payload) = eval(d, env, of)? else {
+                return Err("not a variant".into());
+            };
+            env.count += 1;
+            for arm in arms {
+                let [name, var, body] = arm.list()? else {
+                    return Err("not an arm".into());
+                };
+                if name.atom()? == tag {
+                    env.vars.push((var.atom()?.to_string(), *payload));
+                    let out = eval(d, env, body);
+                    env.vars.pop();
+                    return out;
+                }
+            }
+            Err(format!("no arm for {tag}"))
+        }
+        ("arr", [_, ..]) => {
+            let mut items = Vec::new();
+            for item in rest {
+                items.push(eval(d, env, item)?);
+            }
+            let v = Value::Arr(items);
+            made(env, &v);
+            Ok(v)
+        }
+        ("build", [index, n, body]) => {
+            let mut items = Vec::new();
+            for i in 0..count_of(d, n)? {
+                env.vars
+                    .push((index.atom()?.to_string(), Value::Int(i as i128)));
+                let item = eval(d, env, body);
+                env.vars.pop();
+                let item = item?;
+                made(env, &item);
+                items.push(item);
+            }
+            Ok(Value::Arr(items))
+        }
+        ("at", [of, index]) => {
+            let Value::Arr(mut items) = eval(d, env, of)? else {
+                return Err("not an array".into());
+            };
+            let i = index_of(&eval(d, env, index)?, items.len())?;
+            env.count += 1;
+            Ok(items.swap_remove(i))
+        }
+        ("put", [of, index, value]) => {
+            let Value::Arr(mut items) = eval(d, env, of)? else {
+                return Err("not an array".into());
+            };
+            let i = index_of(&eval(d, env, index)?, items.len())?;
+            items[i] = eval(d, env, value)?;
+            let v = Value::Arr(items);
+            made(env, &v);
+            Ok(v)
+        }
+        ("for", [index, n, acc, body]) => {
+            let [name, _, start] = acc.list()? else {
+                return Err("not an accumulator".into());
+            };
+            let mut so_far = eval(d, env, start)?;
+            for i in 0..count_of(d, n)? {
+                env.count += 1;
+                env.vars
+                    .push((index.atom()?.to_string(), Value::Int(i as i128)));
+                env.vars.push((name.atom()?.to_string(), so_far));
+                let next = eval(d, env, body);
+                env.vars.pop();
+                env.vars.pop();
+                so_far = next?;
+            }
+            Ok(so_far)
+        }
+        ("call", [name, args @ ..]) => {
+            let f = d.functions.get(name.atom()?).ok_or("no such function")?;
+            let mut vars = Vec::new();
+            for (arg, (param, _)) in args.iter().zip(&f.params) {
+                vars.push((param.clone(), eval(d, env, arg)?));
+            }
+            env.count += 1;
+            // A function sees its own values only: no cell, no value of its caller.
+            let mut inner = Env {
+                vars,
+                count: env.count,
+                ..Env::default()
+            };
+            let out = eval(d, &mut inner, &f.body);
+            env.count = inner.count;
+            out
+        }
+        ("cell" | "old", [..]) => {
+            let (old, key) = cell_key(head, rest, env.block.as_deref(), true, true)?;
+            env.count += 1;
+            let cells = if old { &env.old } else { &env.cells };
+            cells
+                .get(&key)
+                .cloned()
+                .ok_or_else(|| format!("there is no cell {e}"))
+        }
+        _ => Err(format!("{e} is not an expression")),
+    }
+}
+
+/// The size of a value: the integers that it holds. Never more than the size of its type.
+pub fn value_size(v: &Value) -> u128 {
+    match v {
+        Value::Int(_) | Value::Bool(_) => 1,
+        Value::Rec(fields) => fields.iter().map(|(_, v)| value_size(v)).sum(),
+        Value::Variant(_, payload) => 1 + value_size(payload),
+        Value::Arr(items) => items.iter().map(value_size).sum(),
+    }
+}
+
+/// The type at a place in a cell: `c` or `(c selector ...)`. A selector is a field name or `(at index)`.
+fn place(d: &Defs, s: &mut Scope, target: &Sexp) -> Res<(Type, u128)> {
+    let block = s.block.clone().ok_or("a cell can be set only in a block")?;
+    let (name, selectors) = match target {
+        Sexp::Atom(name) => (name.as_str(), &[][..]),
+        Sexp::List(_) => target.form()?,
+    };
+    let mut t = s
+        .cells
+        .as_ref()
+        .and_then(|c| c.get(&(block.clone(), name.to_string())))
+        .cloned()
+        .ok_or_else(|| format!("{name} is not a cell of the block {block}"))?;
+    let mut cost = 0;
+    for selector in selectors {
+        t = match (selector, t) {
+            (Sexp::Atom(name), Type::Rec(fields)) => field(&fields, name, target)?.clone(),
+            (Sexp::List(_), Type::Arr(n, item)) => {
+                let ("at", [index]) = selector.form()? else {
+                    return Err(format!("{selector} is not a selector"));
+                };
+                let (ti, ci) = check(d, s, index)?;
+                if !within(&ti, &Type::Int(0, n as i128 - 1)) {
+                    return Err(format!("the index {index} can be outside 0 to {}", n - 1));
+                }
+                cost = add(&[cost, ci])?;
+                *item
+            }
+            _ => return Err(format!("{selector} does not select a part of {target}")),
+        };
+    }
+    Ok((t, cost))
+}
+
+fn two_lists(rest: &[Sexp]) -> Res<(&[Sexp], &[Sexp])> {
+    match rest {
+        [a, b] => Ok((a.list()?, b.list()?)),
+        _ => Err("expected two lists of statements".into()),
+    }
+}
+
+/// The bound of the count of a list of statements. An error refuses the program.
+pub fn check_stmts(d: &Defs, s: &mut Scope, stmts: &[Sexp]) -> Res<u128> {
+    let depth = s.vars.len();
+    let mut cost = 0u128;
+    for stmt in stmts {
+        let (head, rest) = stmt.form()?;
+        let c = match (head, rest) {
+            ("let", [name, value]) => {
+                let (t, c) = check(d, s, value)?;
+                s.vars.push((name.atom()?.to_string(), t));
+                c
+            }
+            ("set", [target, value]) => {
+                let (want, ci) = place(d, s, target)?;
+                let (t, c) = check(d, s, value)?;
+                if !within(&t, &want) {
+                    return Err(format!(
+                        "the value of {stmt} can be outside the type of its cell"
+                    ));
+                }
+                add(&[1, ci, c, size(&want)?])?
+            }
+            ("if", [c, branches @ ..]) => {
+                let (tc, cc) = check(d, s, c)?;
+                if tc != Type::Bool {
+                    return Err(format!("{c} is not a truth value"));
+                }
+                let (then, other) = two_lists(branches)?;
+                add(&[
+                    1,
+                    cc,
+                    check_stmts(d, s, then)?.max(check_stmts(d, s, other)?),
+                ])?
+            }
+            ("in", [name, a, lo, hi, branches @ ..]) => {
+                let (lo, hi) = (number(d, lo)?, number(d, hi)?);
+                let (ta, ca) = check(d, s, a)?;
+                int(&ta, a)?;
+                if lo > hi {
+                    return Err(format!("the range {lo} to {hi} is empty"));
+                }
+                let (then, other) = two_lists(branches)?;
+                s.vars.push((name.atom()?.to_string(), Type::Int(lo, hi)));
+                let c1 = check_stmts(d, s, then);
+                s.vars.pop();
+                add(&[1, ca, c1?.max(check_stmts(d, s, other)?)])?
+            }
+            ("match", [of, arms @ ..]) => {
+                let (t, c) = check(d, s, of)?;
+                let Type::Variant(tags) = &t else {
+                    return Err(format!("{of} is not a variant"));
+                };
+                let (mut most, mut seen): (u128, Vec<&str>) = (0, Vec::new());
+                for arm in arms {
+                    let [name, var, body @ ..] = arm.list()? else {
+                        return Err(format!("expected (tag name statements), found {arm}"));
+                    };
+                    let tag = field(tags, name.atom()?, of)?;
+                    if seen.contains(&name.atom()?) {
+                        return Err(format!("the tag {name} is there twice"));
+                    }
+                    seen.push(name.atom()?);
+                    s.vars.push((var.atom()?.to_string(), tag.clone()));
+                    let cb = check_stmts(d, s, body);
+                    s.vars.pop();
+                    most = most.max(cb?);
+                }
+                if seen.len() != tags.len() {
+                    return Err(format!("{stmt} does not name each tag"));
+                }
+                add(&[1, c, most])?
+            }
+            ("for", [index, n, body @ ..]) => {
+                let n = count_of(d, n)?;
+                s.vars
+                    .push((index.atom()?.to_string(), Type::Int(0, n as i128 - 1)));
+                let cb = check_stmts(d, s, body);
+                s.vars.pop();
+                fit(add(&[1, cb?])?.checked_mul(n as u128))?
+            }
+            _ => return Err(format!("{stmt} is not a statement")),
+        };
+        cost = add(&[cost, c])?;
+    }
+    s.vars.truncate(depth);
+    Ok(cost)
+}
+
+/// Runs a list of statements that `check_stmts` accepted, in the written order.
+pub fn exec(d: &Defs, env: &mut Env, stmts: &[Sexp]) -> Res<()> {
+    let depth = env.vars.len();
+    for stmt in stmts {
+        let (head, rest) = stmt.form()?;
+        match (head, rest) {
+            ("let", [name, value]) => {
+                let v = eval(d, env, value)?;
+                env.vars.push((name.atom()?.to_string(), v));
+            }
+            ("set", [target, value]) => {
+                // First each index from left to right, then the value, then the write.
+                let (name, selectors) = match target {
+                    Sexp::Atom(name) => (name.as_str(), &[][..]),
+                    Sexp::List(_) => target.form()?,
+                };
+                let mut path = Vec::new();
+                for selector in selectors {
+                    path.push(match selector {
+                        Sexp::Atom(name) => Err(name.clone()),
+                        Sexp::List(_) => Ok(whole(&eval(d, env, &selector.list()?[1])?)?),
+                    });
+                }
+                let v = eval(d, env, value)?;
+                env.count += 1 + value_size(&v);
+                let key = (env.block.clone().ok_or("no block")?, name.to_string());
+                let mut slot = env.cells.get_mut(&key).ok_or("no such cell")?;
+                for step in path {
+                    slot = match (step, slot) {
+                        (Err(name), Value::Rec(fields)) => fields
+                            .iter_mut()
+                            .find(|(n, _)| *n == name)
+                            .map(|(_, v)| v)
+                            .ok_or("no such field")?,
+                        (Ok(i), Value::Arr(items)) => {
+                            let i = index_of(&Value::Int(i), items.len())?;
+                            &mut items[i]
+                        }
+                        _ => return Err("not a place".into()),
+                    };
+                }
+                *slot = v;
+            }
+            ("if", [c, branches @ ..]) => {
+                let c = truth(&eval(d, env, c)?)?;
+                env.count += 1;
+                let (then, other) = two_lists(branches)?;
+                exec(d, env, if c { then } else { other })?;
+            }
+            ("in", [name, a, lo, hi, branches @ ..]) => {
+                let x = whole(&eval(d, env, a)?)?;
+                env.count += 1;
+                let (then, other) = two_lists(branches)?;
+                if number(d, lo)? <= x && x <= number(d, hi)? {
+                    env.vars.push((name.atom()?.to_string(), Value::Int(x)));
+                    let out = exec(d, env, then);
+                    env.vars.pop();
+                    out?;
+                } else {
+                    exec(d, env, other)?;
+                }
+            }
+            ("match", [of, arms @ ..]) => {
+                let Value::Variant(tag, payload) = eval(d, env, of)? else {
+                    return Err("not a variant".into());
+                };
+                env.count += 1;
+                for arm in arms {
+                    let [name, var, body @ ..] = arm.list()? else {
+                        return Err("not an arm".into());
+                    };
+                    if name.atom()? == tag {
+                        env.vars.push((var.atom()?.to_string(), (*payload).clone()));
+                        let out = exec(d, env, body);
+                        env.vars.pop();
+                        out?;
+                    }
+                }
+            }
+            ("for", [index, n, body @ ..]) => {
+                for i in 0..count_of(d, n)? {
+                    env.count += 1;
+                    env.vars
+                        .push((index.atom()?.to_string(), Value::Int(i as i128)));
+                    let out = exec(d, env, body);
+                    env.vars.pop();
+                    out?;
+                }
+            }
+            _ => return Err(format!("{stmt} is not a statement")),
+        }
+    }
+    env.vars.truncate(depth);
+    Ok(())
+}

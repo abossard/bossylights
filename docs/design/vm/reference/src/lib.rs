@@ -2,4 +2,9 @@
 //! `docs/design/vm/semantics.md`. It is written from the design pages, not from the code
 //! of the engine. Speed does not matter here: each rule is one function.
 
+pub mod kernel;
+pub mod machine;
 pub mod mix;
+pub mod program;
+pub mod scenario;
+pub mod sexp;

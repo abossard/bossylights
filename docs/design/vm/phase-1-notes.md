@@ -1,6 +1,6 @@
 # Phase 1 working notes (#519)
 
-Written 3 Dec while round 3 of phase 0 ran. After round 3 (`bf5c0e85`): D6 is in the contract as rule K7 (Q9, answer A proposed), and O1 is closed by the new N5. These are the notes of the architect for `semantics.md` and the reference interpreter. Nothing here is decided until a breaker round. Delete this file when `semantics.md` has its content.
+Written 3 Dec while round 3 of phase 0 ran. **3 Dec, later:** part 1 of `semantics.md` is written (language, machine, swap). It replaces D1 to D11 and the laws below: where the two differ, `semantics.md` is right (the Mixer is a part of the machine, K7 is in the blocks, the text form is lists). Parts 2, 5, 6 and 8 of these notes are still the material for part 2 of `semantics.md`. Delete this file when part 2 has its content.
 
 ## 1. What `semantics.md` must give (contract, stop conditions of Phase 1)
 
