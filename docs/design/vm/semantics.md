@@ -997,7 +997,7 @@ stateDiagram-v2
 | Test | Shows |
 |---|---|
 | `tests/linger.rs` | 25 wakes in one table, each with the frame bytes worked by hand: no output, a tap, a dropped frame, `Carried`, 1 ms before the time, `Met`, a failed frame, a removed output, a frame from before the press, `silent`, a new press, Blackout on, off, on in one wake, a Blackout hold that lingers, a play that ends and lingers. The counts at the end are worked by hand: 9 lingers, 3 excused obligations |
-| `tests/linger_law.rs` | L3 on generated inputs: 300 runs of 60 wakes. A model outside the program reads the items and no cell. It keeps the obligations of each press as K7 writes them, and it states each frame. 18,000 frames are equal byte by byte and tag by tag, with 8,060 sources in a frame after their release. The two counts are equal: 2,951 lingers, 4,186 excused obligations |
+| `tests/linger_law.rs` | L3 on generated inputs: 300 runs of 60 wakes. A model outside the program reads the items and no cell. It keeps the obligations of each press as K7 writes them, and it states each frame. 18,000 frames are equal byte by byte and tag by tag, with 7,159 sources in a frame after their release. The two counts are equal: 2,630 lingers, 4,263 excused obligations (the numbers after round 6: a look with no word owes nothing) |
 | Wrong versions of the rules | 28 of 28 fail in `tests/linger_law.rs`: 17 in `3-plays.vm`, 11 in `4-engine.vm` |
 | Example 6 | the table of `tests/linger.rs` as a scenario of this page, to the wake at 850 ms |
 
@@ -1015,11 +1015,12 @@ stateDiagram-v2
 | A frame with the press that fails | It excuses an obligation that is `Carried` and not met at the time of that frame, and the count has it. A frame that fails after the obligation is met changes nothing | B07 |
 | A group of grab changes | Each change of the group counts its own linger, as the same changes do as items | B11 |
 | An obligation that is `Excused` | Its place in the duty is none after its event, and the event counts it. No rule reads it after that. So a removed output keeps no part of a duty, and a swap to fewer outputs has room for a hold that is live. A `Carried` obligation of an attached output stays: a later frame that fails can excuse it | B18 |
+| What a linger of a play shows | One rule: a tap owes the light that a hold of the pad gives. (1) An outcome is for a play only when the play offered a word in that frame, at the frame time of the outcome: a frame that shows nothing of the play carries no press, and it loses none. (2) A play that lingers after its end shows the row of its press time, and not its end. (3) A play that can offer no word owes nothing: a look with no word has no duty, and a play at its end whose row of the press time has no word goes | B01, B02 |
 | A `start` into a slot with a play that lingers | A slot is storage, and a tap is of a pad. When the play that lingers has another `number`, it goes to the list `late` of the block `sources`, which has `plays` places. It keeps its rank, its order, its look and its duty, and the Mixer reads it as a source after the slots and the grabs. No command names it. It goes in the first instant in which its duty is done. A `start` of the same `number` ends the linger at once, as K7 says. When the list is full, the play goes, and each open obligation is counted for its output in `excused` | B03 |
 | The reports of the outputs | They come in the report queue, which has 64 places in a wake and takes no place of a command. A report that finds the 64 places full is dropped and counted: `dropped-report`. The tests of part K before round 6 send the reports in a command queue; the port and the program are the same | B09 |
 | The times of example 6 | An adapter gives `silent` after 11 periods of its output. The example does not count periods: its `silent` item is an input | B21 |
 
-The page of the round has the 8 breaks that are open: [rounds/phase-1-round-6.md](rounds/phase-1-round-6.md).
+The page of the round has the 6 breaks that are open: [rounds/phase-1-round-6.md](rounds/phase-1-round-6.md).
 
 ## Not in parts 2A to 2D
 

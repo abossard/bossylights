@@ -248,7 +248,17 @@ impl Model {
                     lit,
                     kept: false,
                     manual: slot != WITNESS,
-                    source: self.press(t, 255),
+                    // A look with no word owes nothing: a hold of its pad gives no light
+                    // (round 6, B01).
+                    source: if lit {
+                        self.press(t, 255)
+                    } else {
+                        Source {
+                            duty: Duty::new(&[None; OUTPUTS], t),
+                            gone: false,
+                            byte: 255,
+                        }
+                    },
                 });
             }
             // A play with no word at this time is not kept: it goes, as for a release.

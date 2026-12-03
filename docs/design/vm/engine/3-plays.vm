@@ -143,6 +143,42 @@
 
 (fn elapsed ((k clock) (start beat-time)) moment
   (call between (call beat-at k (get k now)) start))
+; What a linger shows (round 6, B01, B02).
+; A play that lingers after its end shows the row of its press time.
+(fn shown-at ((p play) (e moment)) moment
+  (if (and (get p gone) (call look-finished (get p look) e))
+    (call between (get p start) (get p start))
+    e))
+; A look with no word in each place offers nothing at each time.
+(fn look-dark ((l look)) bool
+  (for i tree-words (dark bool true)
+    (and dark (match (at (get (get l tree) words) i) (none u true) (some w false)))))
+; The play offers a word in the frame of the time `t`.
+(fn play-lit ((p play) (k clock) (t time)) bool
+  (match (get p state)
+    (waiting b false)
+    (kept m (call words-any (call look-words (get p look) m)))
+    (playing u
+      (call words-any (call look-words (get p look)
+        (call shown-at p (call between (call beat-at k (clamp 0 tmax t)) (get p start))))))))
+; An outcome is for a play only when the play offered a word in that frame: a frame that
+; shows nothing of the play carries no press, and it loses none.
+(fn play-hears ((p play) (k clock) (e out-event)) bool
+  (match e (attached x true) (removed o true) (silent o true)
+           (outcome x (call play-lit p k (get x frame)))))
+; A play that can offer no word any more owes nothing: a hold of its pad gives no light.
+; That is a look with no word, and a play at its end whose row of the press time has none.
+(fn play-void ((p play) (k clock)) bool
+  (or (call look-dark (get p look))
+      (match (get p state)
+        (waiting b false)
+        (kept m false)
+        (playing u
+          (and (call look-finished (get p look) (call elapsed k (get p start)))
+               (not (call words-any (call look-words (get p look)
+                      (call between (get p start) (get p start))))))))))
+(fn play-duty ((l look) (a attached) (pressed time)) duty
+  (if (call look-dark l) (call duty-none) (call duty-new a pressed)))
 (fn after ((a beat-time) (b beat-time)) bool
   (let p (* (get (get a count) part) (get b span))
   (let q (* (get (get b count) part) (get a span))
@@ -183,7 +219,7 @@
             ; The press is at the crossing: each frame from there shows the play, also a frame
             ; with no entry, which changes no cell. So the outcome of that frame counts (round 6, B05).
             (let pressed (if late frame (min frame (clamp 0 tmax (call crossing k (get c beat)))))
-            (let started (with (with (with (with p duty (call duty-new a pressed)) state (tag play-state playing))
+            (let started (with (with (with (with p duty (call play-duty (get p look) a pressed)) state (tag play-state playing))
                            order (if takes (get l next) (get p order)))
                            start (if late (call beat-at k frame) (call beat-at k (clamp 0 tmax (call crossing k (get c beat))))))
               (rec (slots (put (get r slots) (get c i) (tag slot some started)))
@@ -274,16 +310,24 @@
 (fn let-go ((p play) (frame time)) slot
   (match (get p state)
     (waiting b (tag slot none))
-    (playing u (if (call duty-done (get p duty) frame) (tag slot none) (tag slot some (with p gone true))))
+    (playing u (if (or (call duty-done (get p duty) frame) (call look-dark (get p look)))
+                 (tag slot none)
+                 (tag slot some (with p gone true))))
     (kept m (if (call duty-done (get p duty) frame) (tag slot none) (tag slot some (with p gone true))))))
-(fn sweep ((s slots) (frame time)) slots
+(fn sweep ((s slots) (k clock) (frame time)) slots
   (build i plays
     (match (at s i)
       (none u (at s i))
-      (some p (if (and (get p gone) (call duty-done (get p duty) frame)) (tag slot none) (at s i))))))
-(fn plays-event ((s slots) (a attached) (e out-event)) slots
+      (some p (if (and (get p gone) (or (call duty-done (get p duty) frame) (call play-void p k)))
+                (tag slot none)
+                (at s i))))))
+(fn plays-event ((s slots) (k clock) (a attached) (e out-event)) slots
   (build i plays
-    (match (at s i) (none u (at s i)) (some p (tag slot some (with p duty (call duty-event (get p duty) a e)))))))
+    (match (at s i)
+      (none u (at s i))
+      (some p (if (call play-hears p k e)
+                (tag slot some (with p duty (call duty-event (get p duty) a e)))
+                (at s i))))))
 ; A play that lingers when another pad starts in its slot goes to the list `late`: the slot
 ; is storage, and the tap is of the pad (round 6, B03). The Mixer reads both lists.
 (fn late-full ((l slots)) bool
@@ -305,9 +349,11 @@
 (fn plays-began ((old slots) (new slots)) (int 0 plays)
   (for i plays (n (int 0 plays) 0)
     (min plays (+ n (if (and (call play-gone (at new i)) (not (call play-gone (at old i)))) 1 0)))))
-(fn plays-lost ((s slots) (e out-event) (frame time)) (int 0 plays)
+(fn plays-lost ((s slots) (k clock) (e out-event) (frame time)) (int 0 plays)
   (for i plays (n (int 0 plays) 0)
-    (min plays (+ n (match (at s i) (none u 0) (some p (call duty-lost (get p duty) e frame)))))))
+    (min plays (+ n (match (at s i)
+                      (none u 0)
+                      (some p (if (call play-hears p k e) (call duty-lost (get p duty) e frame) 0)))))))
 (fn grab-gone ((g grab)) bool (match g (none u false) (some x (get x gone))))
 (fn grabs-began ((old (arr grabs grab)) (new (arr grabs grab))) (int 0 grabs)
   (for i grabs (n (int 0 grabs) 0)

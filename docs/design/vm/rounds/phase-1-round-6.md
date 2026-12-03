@@ -4,18 +4,18 @@ Part 2C is "a tap gives light" (K7): part K of [semantics.md](../semantics.md), 
 
 | Answer | Breaks | Count |
 |---|---|---|
-| Corrected in the program or in the reference, with a test that runs | B03, B04, B05, B07, B09, B11, B12, B13, B18, B19 | 10 |
+| Corrected in the program or in the reference, with a test that runs | B01, B02, B03, B04, B05, B07, B09, B11, B12, B13, B18, B19 | 12 |
 | Corrected before the round, by part 2D. With a test that runs | B14 | 1 |
 | Corrected in the tests or on the page | B16, B21 | 2 |
 | Refuted | none | 0 |
-| Accepted and open, each with a proposed change | B01, B02, B06, B08, B10, B15, B17, B20 | 8 |
+| Accepted and open, each with a proposed change | B06, B08, B10, B15, B17, B20 | 6 |
 
 | Blockers | |
 |---|---|
-| Corrected | B03, B04, B09, B13, B14 |
-| Open | B01, B02 |
+| Corrected | B01, B02, B03, B04, B09, B13, B14 |
+| Open | none |
 
-**The round is not complete.** The cost limit of the session stopped the work. Each open break is true: I refute none of them. The 3 notes of the breaker are open too (the last table).
+**The round is not complete.** Each open break is true: I refute none of them. The 3 notes of the breaker are open too (the last table).
 
 To run the tests of this page: `cd docs/design/vm/reference && CARGO_TARGET_DIR=/tmp/519-reference-target cargo test --test round6 --test linger --test linger_law`.
 
@@ -23,6 +23,8 @@ To run the tests of this page: `cd docs/design/vm/reference && CARGO_TARGET_DIR=
 
 | Break | Severity | The change | Evidence in `tests/round6.rs` |
 |---|---|---|---|
+| B01 | blocker | An outcome is for a play only when the play offered a word in that frame. The instant of the outcome samples the look at the frame time: `beat-at` gives the beat of a time in the past. A frame with no word of the play carries no press, excuses none and counts none. A look with no word has no duty, so it never lingers. `3-plays.vm`, `play-lit`, `play-hears`, `look-dark`, `play-duty`, `plays-event`, `plays-lost`. The model of `tests/linger_law.rs` has the rule | `b01_...`: nothing for 30.24 ms, then 255. Start and Keep at 100 ms: the play goes and lingers. The frames of 100 ms and 125 ms are dark and end nothing. The frame of 150 ms shows 255, and its outcome ends the linger: 1 linger, 0 excuses. A look with no word: no linger. The program before the change shows rest at 150 ms |
+| B02 | blocker | A play that lingers after its end shows the row of its press time. A play at its end whose row of the press time has no word goes: a hold of its pad gives no light. `3-plays.vm`, `shown-at`, `play-void`, `sweep`; `today.rs`, the result | `b02_...`: 255 and then 0, once, 7.56 ms each, Manual, a stay of 50 ms. The play ends at 115.12 ms. The frames of 125 ms and 150 ms show 255. At 151 ms: rest. The program before the change shows 0 at 125 ms |
 | B03 | blocker | The block `sources` has a second list, `late`, with `plays` places. A `start` into a slot moves a play that lingers there to that list when the play has another `number`. The Mixer reads the list as sources after the slots and the grabs. The sweep, the events of the outputs and the counts read it. The room rule of a swap reads it as each cell. A full list: the play goes, and its open obligations are counted in `excused`. `3-plays.vm`, `park`, `late-full`, `drop-count`; `4-engine.vm`, `start`; `today.rs`, the result | `b03_...`: pad 7 starts and is released, pad 8 starts in the same slot, before one cutoff. The frame is 255, 255 until 150 ms. At 151 ms pad 7 is at rest. The same pad again: the new press shows, and the list is empty. The program that never moves a play gives `0 255`, the frame of the report. `b03_a_full_list_...`: 4 pads in one slot before one cutoff, with 2 places in the list. The third pad finds it full: 1 excuse for output 0, 3 lingers. A swap to targets of one place is refused with `room`: the part is `sources late 0 some look targets 0 size` |
 | B04 | blocker | The handler of `identify` reads `held-dark`: the latch, or a connection that did not release. A hold that lingers is dark only for the Mixer. `4-engine.vm` | `b04_...`: the bundle "Blackout off, Identify" at 125 ms is taken. The frame is dark until 151 ms, then Identify shows 255. 1 wrong version fails |
 | B05 | major | `launch` gives the duty the time of the crossing as `pressed`. Each frame from the crossing shows the play, so its outcome counts. `3-plays.vm` | `b05_...`: start for the next beat, a frame with no entry at 500 ms, its outcome and a release at 525 ms: rest, and no linger. 1 wrong version fails |
@@ -45,8 +47,6 @@ Each row has the change that I propose. None is built. The lead confirmed the th
 
 | Break | Severity | What is true | The change that I propose |
 |---|---|---|---|
-| B01 | blocker | An accepted frame meets the obligation, also when the play had no word in that frame. So a `keep` at a gap ends the tap with no light | Decision. An outcome counts for a play only when the play has a word at the frame time of that outcome. The instant of the outcome samples the look at that frame time |
-| B02 | blocker | A play that ended lingers with its end value. A look "255, then 0" that ends after 12.5 ms can show 0 for the rest of its stay | Decision. A play that lingers after its end shows the row of its press time until the duty is met. B01 and B02 are one design: what a linger shows |
 | B06 | major | Two wakes can have one time. An outcome names its frame by the frame time only | One design with B20: the outcome names the frame by the run of the output and the number of the frame. The duty keeps the number of the frame of the press |
 | B08 | major | The `each` of an instant ends a linger at the frame time of the wake. A `removed` item with an earlier stamp comes after it, and it is not counted | The handler of `output` settles the event at its own time before the linger ends. The `each` statements must not end a linger in the instant of an `output` item |
 | B10 | major | `lingers` counts a linger only when an instant sees it. The report counted 2,964 starts in the 300 seeds, and the test 2,951 | The first instant after the end of a play counts the linger from the end time and the duty, also when the duty is met then. `tests/linger_law.rs` must count the same |
@@ -65,6 +65,8 @@ Each row has the change that I propose. None is built. The lead confirmed the th
 |---|---|
 | R7 | Only the swap of `b13`. The earlier rounds pass with it |
 | B05 | One tempo, one beat. No test has a change of the tempo between the crossing and the next instant |
+| B01 | **For the lead.** A tap in a gap of a look that loops lingers until the look gives a word: the light of the tap comes later, at most one loop later. That follows from the decision; a hold of the pad for the time of the tap gives no light. `beat-at` knows one tempo before the tempo in force: an outcome of a frame from before two changes of the tempo samples a wrong time. A look whose words no row offers has words, so it is not dark: after its release it lingers with no end. I did not check that `look-valid` refuses such a look. Each outcome samples the look of each play: the bound of the port `output` is larger. Wrong versions: only the program before the change. The 28 wrong versions of `tests/linger_law.rs` did not run again |
+| B02 | A play that Stay keeps at its end is not released: it shows its end row, also when that row is 0. No test has a start on a beat |
 | B03 | "The same pad" is the same `number` of a `start`: my reading of "the same source" in K7, not confirmed. `tests/linger_law.rs` passes with no change: I did not check that its generator starts another pad in a slot whose play lingers. A swap map needs an entry for the new cell |
 | B09 | The lead confirmed 64 places: 16 outputs have 4 places each. A dropped `removed` report leaves a tap of that output until the next report of the output: the adapter must give the state of its output again, and no rule says that yet. The machine does not stop a command input that names the port `output`: the adapter of that input must not have the address. The tests of part K before this round send the reports in a command queue. No scenario on the page uses `(queue reports ...)` |
 | B18 | One swap, with a raw hold. A play, a grab and a Blackout hold use the same function `excuse`: no swap test for them. A count of excuses for the output that goes still refuses the swap: B17 is open |

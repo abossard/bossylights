@@ -748,3 +748,136 @@ fn b03_a_full_list_counts_the_tap_and_a_swap_reads_the_list() {
     assert_eq!((refused(&m, "refused-swap"), reason(&m)), (1, "room"));
     assert_eq!(part(&m), "sources late 0 some look targets 0 size");
 }
+
+const BEAT: u64 = 1 << 32;
+
+/// A sequence of two steps for field 0, each of `part` of a beat: `first`, then `second`.
+fn pair(first: Option<u16>, second: Option<u16>, part: u64, usage: old::Use) -> Look {
+    let item = |child: usize, end: u64| old::Item {
+        child,
+        end,
+        settings: old::Use::default(),
+        transition: 0,
+    };
+    Look {
+        nodes: vec![
+            old::Node::Step,
+            old::Node::Step,
+            old::Node::Sequence {
+                first: 0,
+                count: 2,
+                measure: 2 * part,
+            },
+        ],
+        items: vec![item(0, part), item(1, 2 * part)],
+        root: 2,
+        words: vec![first, second],
+        // One binding for each node: the place of its first word.
+        bindings: vec![Some((0, 1, 0)), Some((0, 1, 1)), Some((0, 1, 2))],
+        fields: vec![Some(0)],
+        usage,
+    }
+}
+
+/// One part of a start with another value.
+fn with_part((port, value): (String, Value), name: &str, to: Value) -> (String, Value) {
+    let Value::Rec(mut parts) = value else {
+        panic!("a start is a record");
+    };
+    for part in &mut parts {
+        if part.0 == name {
+            part.1 = to.clone();
+        }
+    }
+    (port, Value::Rec(parts))
+}
+
+fn outcome(frame: i128, written: i128) -> Vec<(String, Value)> {
+    let parts = [
+        ("output", int(0u64)),
+        ("frame", int((frame * MS) as u64)),
+        ("result", tagged("accepted", int((written * MS) as u64))),
+    ];
+    vec![("output".to_string(), tagged("outcome", rec(&parts)))]
+}
+
+/// B01: a look of two steps: nothing for one sixteenth of a beat (30.24 ms at 124 beats a
+/// minute), then 255. Start and Keep at 100 ms: the play has no word, so Keep lets it go,
+/// and it lingers. The output has a stay of 0. The frames of 100 ms and 125 ms show nothing
+/// of the play: their outcomes carry no press. The frame of 150 ms shows 255, and its
+/// outcome ends the linger. Before the change the frame of 100 ms ended it: no light.
+#[test]
+fn b01_a_frame_with_no_word_of_the_play_carries_no_press() {
+    let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
+    let attached = rec(&[("output", int(0u64)), ("stay", int(0u64))]);
+    run(
+        &mut m,
+        10,
+        vec![("output".into(), tagged("attached", attached))],
+    );
+    let look = pair(None, Some(65_535), BEAT / 16, old::Use::default());
+    let id = rec(&[("slot", int(0u64)), ("generation", int(0u64))]);
+    let items = vec![start(0, 0, value(&look, TREE)), ("keep".to_string(), id)];
+    assert_eq!(run(&mut m, 100 * MS, items)[0], (0, Tag::Rest));
+    assert_eq!(run(&mut m, 125 * MS, outcome(100, 101))[0], (0, Tag::Rest));
+    assert_eq!(
+        run(&mut m, 150 * MS, outcome(125, 126))[0],
+        (255, Tag::Source(0))
+    );
+    assert_eq!(run(&mut m, 175 * MS, outcome(150, 151))[0], (0, Tag::Rest));
+    let cell = |name: &str| m.cells[&("sources".to_string(), name.to_string())].clone();
+    assert_eq!(
+        (cell("lingers"), cell("excused")),
+        (int(1u64), Value::Arr(vec![int(0u64)]))
+    );
+    // A look with no word at all owes nothing: Keep lets it go, and it does not linger.
+    let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
+    let attached = rec(&[("output", int(0u64)), ("stay", int(0u64))]);
+    run(
+        &mut m,
+        10,
+        vec![("output".into(), tagged("attached", attached))],
+    );
+    let dark = pair(None, None, BEAT / 16, old::Use::default());
+    let id = rec(&[("slot", int(0u64)), ("generation", int(0u64))]);
+    let items = vec![start(0, 0, value(&dark, TREE)), ("keep".to_string(), id)];
+    run(&mut m, 100 * MS, items);
+    let none = tagged("none", rec(&[]));
+    let cell = |name: &str| m.cells[&("sources".to_string(), name.to_string())].clone();
+    assert_eq!(cell("slots"), Value::Arr(vec![none.clone(), none]));
+    assert_eq!(cell("lingers"), int(0u64));
+}
+
+/// B02: a look that plays once: 255 and then 0, each for one part in 64 of a beat (7.56 ms).
+/// It starts at 100 ms and ends at 115.12 ms. The pad is Manual, so the play goes at its
+/// end. The output has a stay of 50 ms, and it took the frame of 100 ms at 101 ms. The play
+/// lingers with the row of its press time, 255, until 151 ms. Before the change it showed
+/// its end.
+#[test]
+fn b02_a_play_that_lingers_after_its_end_shows_the_row_of_its_press_time() {
+    let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
+    let attached = rec(&[("output", int(0u64)), ("stay", int(50 * MS as u64))]);
+    run(
+        &mut m,
+        10,
+        vec![("output".into(), tagged("attached", attached))],
+    );
+    let once = old::Use {
+        repeat: old::Repeat::Once,
+        ..old::Use::default()
+    };
+    let look = pair(Some(65_535), Some(0), BEAT / 64, once);
+    let manual = with_part(start(0, 0, value(&look, TREE)), "rank", int(2u64));
+    assert_eq!(
+        run(&mut m, 100 * MS, vec![manual])[0],
+        (255, Tag::Source(0))
+    );
+    assert_eq!(
+        run(&mut m, 125 * MS, outcome(100, 101))[0],
+        (255, Tag::Source(0))
+    );
+    assert_eq!(run(&mut m, 150 * MS, Vec::new())[0], (255, Tag::Source(0)));
+    assert_eq!(run(&mut m, 151 * MS, Vec::new())[0], (0, Tag::Rest));
+    let lingers = m.cells[&("sources".to_string(), "lingers".to_string())].clone();
+    assert_eq!(lingers, int(1u64));
+}

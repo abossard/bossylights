@@ -187,7 +187,10 @@ pub fn text_ruled(
     for i in 0..plays {
         sources += &format!(
             "(match (at (cell sources slots) {i}) (none u (tag source silent)) (some p (match (get p state) (waiting b (tag source silent)) (playing u {}) (kept m {}))))\n",
-            sounds("p", "(call elapsed (cell clock c) (get p start))"),
+            sounds(
+                "p",
+                "(call shown-at p (call elapsed (cell clock c) (get p start)))"
+            ),
             sounds("p", "m")
         );
     }
@@ -200,7 +203,10 @@ pub fn text_ruled(
     for i in 0..plays {
         sources += &format!(
             "(match (at (cell sources late) {i}) (none u (tag source silent)) (some p (match (get p state) (waiting b (tag source silent)) (playing u {}) (kept m {}))))\n",
-            sounds("p", "(call elapsed (cell clock c) (get p start))"),
+            sounds(
+                "p",
+                "(call shown-at p (call elapsed (cell clock c) (get p start)))"
+            ),
             sounds("p", "m")
         );
     }

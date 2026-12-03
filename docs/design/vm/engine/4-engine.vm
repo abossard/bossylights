@@ -72,8 +72,8 @@
     (set seen (get k now))
     (let r (call launch (cell slots) k (cell launches) (cell outputs attached) wake false))
     (set launches (get r launches))
-    (set slots (call sweep (call finish (get r slots) k (= stay 1) wake) wake))
-    (set late (call sweep (cell late) wake))
+    (set slots (call sweep (call finish (get r slots) k (= stay 1) wake) k wake))
+    (set late (call sweep (cell late) k wake))
     (set lingers (call tally-add (cell lingers) (call plays-began was (cell slots))))
     (set grabs (build i grabs
       (match (at (cell grabs) i)
@@ -81,9 +81,9 @@
         (some g (if (and (get g gone) (call duty-done (get g duty) wake)) (tag grab none) (at (cell grabs) i)))))))
   (on output e
     (set (excused (at (call event-output e)))
-      (call tally-add (at (cell excused) (call event-output e)) (+ (+ (call plays-lost (cell slots) e wake) (call plays-lost (cell late) e wake)) (call grabs-lost (cell grabs) e wake))))
-    (set slots (call plays-event (cell slots) (cell outputs attached) e))
-    (set late (call plays-event (cell late) (cell outputs attached) e))
+      (call tally-add (at (cell excused) (call event-output e)) (+ (+ (call plays-lost (cell slots) (cell clock c) e wake) (call plays-lost (cell late) (cell clock c) e wake)) (call grabs-lost (cell grabs) e wake))))
+    (set slots (call plays-event (cell slots) (cell clock c) (cell outputs attached) e))
+    (set late (call plays-event (cell late) (cell clock c) (cell outputs attached) e))
     (set grabs (build i grabs
       (match (at (cell grabs) i)
         (none u (tag grab none))
@@ -105,7 +105,7 @@
       (generation (get x generation)) (number (get x number)) (rank (get x rank))
       (state (match beat (none u (tag play-state playing)) (some b (tag play-state waiting b))))
       (order (cell order)) (start (call beat-at k wake)) (look (get x look))
-      (duty (match beat (none u (call duty-new (cell outputs attached) wake)) (some b (call duty-none))))
+      (duty (match beat (none u (call play-duty (get x look) (cell outputs attached) wake)) (some b (call duty-none))))
       (gone false))))
     (set order (min most (+ (cell order) 1)))
     (let r (call launch (cell slots) k (cell launches) (cell outputs attached) wake false))
