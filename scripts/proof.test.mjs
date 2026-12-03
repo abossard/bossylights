@@ -265,7 +265,7 @@ const wordCases = [
   ["tried: the words as code", TRIED, `${SAID}\`Blackout works on both bars\``],
   ["stale", STALE, STALE_CELL],
   ["a trial of a row with no end-to-end test today", { ...STALE, state: "no test" }, NO_TEST_CELL],
-  ["a bar in the words does not break the table", { ...TRIED, words: "a | b" }, `${SAID}\`a \\| b\``],
+  ["each bar in the words has a backslash: the table holds", { ...TRIED, words: "a | b | c" }, `${SAID}\`a \\| b \\| c\``],
   ["signs of Markdown and of HTML stay letters", { ...TRIED, words: "*a* _b_ [d](e) ~f~ <b>g</b> & \\ h" }, `${SAID}\`*a* _b_ [d](e) ~f~ <b>g</b> & \\ h\``],
   ["a web address and the name of an emoji stay letters", { ...TRIED, words: "see https://example.com/a_b :smile:" }, `${SAID}\`see https://example.com/a_b :smile:\``],
   ["a backtick in the words: a longer fence", { ...TRIED, words: "the `pad` works" }, `${SAID}\`\`the \`pad\` works\`\``],
