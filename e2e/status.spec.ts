@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
+import { createHash } from "node:crypto";
 import { createSocket } from "node:dgram";
 import { createServer } from "node:http";
+import type { Socket } from "node:net";
 import type { OutputKind } from "../ui/src/engine-api.ts";
 import { send as sendTo } from "./api";
 import { ENGINE } from "./ports";
@@ -73,6 +75,35 @@ test("shows disconnected for a server that answers /version but has no socket", 
     await expect(page.getByTestId("status")).toHaveText("disconnected");
     expect(versionAsks).toBe(0);
   } finally {
+    await new Promise((closed) => other.close(closed));
+  }
+});
+
+// #455: a socket that sends what the window cannot read is "unreadable reply", with no version asked first (docs/design/ui-states.md).
+test("shows unreadable reply for a socket that sends what the window cannot read", { tag: "@r-visible" }, async ({ page }) => {
+  let versionAsks = 0;
+  const sockets: Socket[] = [];
+  const other = createServer((ask, answer) => {
+    if (ask.url === "/version") versionAsks += 1;
+    answer.writeHead(404).end();
+  });
+  // RFC 6455: the handshake answer, then one unmasked text frame "not json".
+  other.on("upgrade", (ask, socket: Socket) => {
+    sockets.push(socket);
+    const accept = createHash("sha1").update(`${ask.headers["sec-websocket-key"]}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    const text = Buffer.from("not json");
+    socket.write(Buffer.concat([Buffer.from([0x81, text.length]), text]));
+  });
+  await new Promise<void>((listening) => other.listen(0, "127.0.0.1", listening));
+  try {
+    const address = other.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    await page.goto(`/?engine=ws://127.0.0.1:${port}/api`);
+    await expect(page.getByTestId("status")).toHaveText("unreadable reply");
+    expect(versionAsks).toBe(0);
+  } finally {
+    for (const socket of sockets) socket.destroy();
     await new Promise((closed) => other.close(closed));
   }
 });
