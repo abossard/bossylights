@@ -88,6 +88,7 @@ pub struct From {
 
 /// A scheduled bundle that the machine accepted: each item is the name of a port and a
 /// value that the program takes.
+#[derive(Clone)]
 struct Held {
     tag: i128,
     place: u64,
@@ -110,6 +111,7 @@ pub struct Ran {
     pub from: From,
 }
 
+#[derive(Clone)]
 pub struct Machine {
     pub program: Program,
     pub cells: Cells<Value>,

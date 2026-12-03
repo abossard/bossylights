@@ -27,6 +27,7 @@ pub const TRACE_WORDS: [&str; 8] = [
 /// The statements of a block before they are checked: `each` (None) or `on` (port, name of its value).
 type Code = Vec<(Option<(String, String)>, Vec<Sexp>)>;
 
+#[derive(Clone)]
 pub struct Block {
     pub name: String,
     /// name, type, start value, can another block read it
@@ -36,6 +37,7 @@ pub struct Block {
     pub on: BTreeMap<String, (String, Vec<Sexp>)>,
 }
 
+#[derive(Clone)]
 pub struct Program {
     pub name: String,
     /// The whole text. Two programs are one program only when their texts are equal.

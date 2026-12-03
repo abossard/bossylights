@@ -1,0 +1,127 @@
+; The blocks of the engine of today. Part 3 of the engine program. The text before it has
+; the sizes, 1-time.vm, 2-plays.vm, the ports and the patch. The text after it is the
+; result, which the desk makes from the patch: one offer for each word of a look.
+
+(block clock
+  ; `settled`: the Clock at the time of this instant, before its command. `c`: after it.
+  (shared settled clock (rec (now 0) (sent 0) (origin (rec (from 0) (elapsed (rec (whole 0) (part 0))) (grid (rec (whole 0) (part 0))) (tempo (rec (span 60000000000) (beats 124))))) (dating (tag dating current)) (changed 0) (feed 124) (feeds (rec (slots (arr 0 0 0 0 0)) (len 1))) (locks (build i 5 (tag lock none))) (anchor (tag anchor none)) (source (tag tempo-source feed))))
+  (shared c clock (rec (now 0) (sent 0) (origin (rec (from 0) (elapsed (rec (whole 0) (part 0))) (grid (rec (whole 0) (part 0))) (tempo (rec (span 60000000000) (beats 124))))) (dating (tag dating current)) (changed 0) (feed 124) (feeds (rec (slots (arr 0 0 0 0 0)) (len 1))) (locks (build i 5 (tag lock none))) (anchor (tag anchor none)) (source (tag tempo-source feed))))
+  (each
+    ; The frame before this instant settled the Clock to its time, on a copy (part F,
+    ; step 6). So the Clock first goes to `shown`, then to the time of this instant.
+    (set settled (call settle (call settle (cell c) shown) sent))
+    (set c (cell settled)))
+  (on tap x (set c (call tap (cell c))))
+  (on release-tempo x (set c (call release (cell c))))
+  (on feed x (set c (call set-feed (cell c) x)))
+  (on feeds x (if (call feeds-valid x) ((set c (call set-feeds (cell c) (call feeds-clean x)))) ()))
+  (on lock x
+    (if (match (get x t) (none u true) (some t (call tempo-valid t)))
+      ((set c (call lock (cell c) (get x f) (get x t))))
+      ()))
+  (on beat x
+    (if (call tempo-valid (get x t))
+      ((set c (call beat (cell c) (get x f) sent (get x t))))
+      ())))
+
+(block sources
+  (cell slots slots (build i plays (tag slot none)))
+  (cell grabs (arr grabs grab) (build i grabs (tag grab none)))
+  (cell order order (+ 1 plays))
+  (cell launches launches (rec (next 1) (end (+ 1 plays))))
+  (cell seen ctime 0)
+  (cell stay bool false)
+  (each
+    (let k (cell clock settled))
+    (if (< (cell seen) (get k now))
+      ((set launches (call reserve (cell order)))
+       (set order (get (cell launches) end)))
+      ())
+    (set seen (get k now))
+    (let r (call launch (cell slots) k (cell launches)))
+    (set launches (get r launches))
+    (set slots (call finish (get r slots) k (cell stay))))
+  (on start x
+    (let k (cell clock c))
+    (let beat (match (call next k (get x when))
+                (none u (tag opt-beat none))
+                (some b (if (call reached k b) (tag opt-beat none) (tag opt-beat some b)))))
+    (set (slots (at (get x slot))) (tag slot some (rec
+      (generation (get x generation)) (rank (get x rank))
+      (state (match beat (none u (tag play-state playing)) (some b (tag play-state waiting b))))
+      (order (cell order)) (start (call beat-at k wake)) (look (get x look)))))
+    (set order (min most (+ (cell order) 1)))
+    (let r (call launch (cell slots) k (cell launches)))
+    (set launches (get r launches))
+    (set slots (get r slots)))
+  (on keep x (set slots (call keep (cell slots) (cell clock c) (get x slot) (get x generation))))
+  (on release x
+    (match (at (cell slots) (get x slot))
+      (none u)
+      (some p (if (= (get p generation) (get x generation))
+                ((set (slots (at (get x slot))) (tag slot none)))
+                ()))))
+  (on release-all x
+    (set grabs (build i grabs (tag grab none)))
+    (set slots (build i plays
+      (match (at (cell slots) i)
+        (none u (tag slot none))
+        (some p (if (= (get p rank) 2) (tag slot none) (at (cell slots) i)))))))
+  (on rules x
+    (set stay (get x stay))
+    (set slots (build i plays
+      (match (at (cell slots) i)
+        (none u (tag slot none))
+        (some p (match (get p state)
+          (waiting b (at (cell slots) i))
+          (playing u (at (cell slots) i))
+          (kept m (if (and (get x stay) (< (get p rank) 2)) (at (cell slots) i) (tag slot none)))))))))
+  (on tap x
+    (let r (call launch (cell slots) (cell clock c) (cell launches)))
+    (set launches (get r launches))
+    (set slots (call begin-at (get r slots) (cell clock c) wake)))
+  (on release-tempo x (set slots (call begin-at (cell slots) (cell clock c) wake)))
+  (on feed x (set slots (call begin-at (cell slots) (cell clock c) wake)))
+  (on feeds x
+    (let r (call launch (cell slots) (cell clock c) (cell launches)))
+    (set launches (get r launches))
+    (set slots (call begin-at (get r slots) (cell clock c) wake)))
+  (on lock x
+    (let r (call launch (cell slots) (cell clock c) (cell launches)))
+    (set launches (get r launches))
+    (set slots (call begin-at (get r slots) (cell clock c) wake)))
+  (on beat x
+    (let r (call launch (cell slots) (cell clock c) (cell launches)))
+    (set launches (get r launches))
+    (set slots (call begin-at (get r slots) (cell clock c) wake)))
+  (on grab x
+    (match (get x change)
+      (start w
+        (set (grabs (at (get x entry))) (tag grab some (rec (order (cell order)) (kept false) (words w))))
+        (set order (min most (+ (cell order) 1))))
+      (offers w
+        (match (at (cell grabs) (get x entry))
+          (none u)
+          (some g (set (grabs (at (get x entry))) (tag grab some (with g words w))))))
+      (keep u
+        (match (at (cell grabs) (get x entry))
+          (none v)
+          (some g (set (grabs (at (get x entry))) (tag grab some (with g kept true))))))
+      (free u (set (grabs (at (get x entry))) (tag grab none))))))
+
+(block raw
+  (cell held (arr channels opt-byte) (build i channels (tag opt-byte none)))
+  (on set-channel x (set (held (at (get x channel))) (tag opt-byte some (get x byte))))
+  (on release-channel x (set (held (at x)) (tag opt-byte none)))
+  (on release-channels x (set held (build i channels (tag opt-byte none))))
+  (on release-all x (set held (build i channels (tag opt-byte none)))))
+
+(block desk
+  (cell master (int 0 255) 255)
+  (cell latch bool false)
+  (cell holders (arr connections bool) (build i connections false))
+  (cell identify (arr ids offer) (build i ids (tag offer gap)))
+  (on master x (set master x))
+  (on blackout-latch x (set latch x))
+  (on blackout x (set (holders (at (get x connection))) (get x on)))
+  (on identify x (set identify x)))

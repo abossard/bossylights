@@ -1,0 +1,914 @@
+//! Whole wakes of the engine program of today (`../engine/`, `src/today.rs`) against the
+//! engine of today: `engine_core::update`, `engine_core::frame`, `Program::finished` and
+//! `Program::sample`, with the steps of `crates/engine/src/tick.rs` (`run`, `settle`,
+//! `stop`, `ended`, `frame`) between them. After each wake: the byte and the source tag of
+//! each channel, and the state of each play slot. Evidence for #519, Phase 1, part 2A.
+
+use engine_core as old;
+use std::time::Duration;
+use vm_reference::kernel::Value;
+use vm_reference::machine::{Entry, Machine};
+use vm_reference::mix::Tag;
+use vm_reference::today::{Sizes, text};
+use vm_reference::{program, sexp};
+
+pub struct Gen(pub u64);
+impl Gen {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+    fn coin(&mut self) -> bool {
+        self.below(2) == 0
+    }
+    fn byte(&mut self) -> u8 {
+        match self.below(6) {
+            0 => 0,
+            1 => 255,
+            2 => 1,
+            _ => self.below(256) as u8,
+        }
+    }
+}
+
+pub const SPACE: u32 = 10;
+pub const PLAYS: usize = 4;
+pub const GRABS: usize = 3;
+/// The fields of a look, in the order of its words: (coarse, fine).
+pub const FIELDS: [(u32, Option<u32>); 5] =
+    [(0, None), (1, None), (2, Some(3)), (4, None), (6, Some(7))];
+
+#[derive(Clone, Debug)]
+pub struct Look {
+    pub measure: u64,
+    pub speed: u8,
+    pub once: bool,
+    pub words: Vec<Option<u16>>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Cmd {
+    Start {
+        slot: usize,
+        generation: u32,
+        rank: u8,
+        when: u8,
+        look: Look,
+    },
+    Keep {
+        slot: usize,
+        generation: u32,
+    },
+    Release {
+        slot: usize,
+        generation: u32,
+    },
+    ReleaseAll,
+    Rules {
+        stay: bool,
+    },
+    Grab {
+        entry: usize,
+        change: u8,
+        words: Vec<Option<u16>>,
+    },
+    Set {
+        channel: u32,
+        byte: u8,
+    },
+    ReleaseChannel(u32),
+    ReleaseChannels,
+    Master(u8),
+    Latch(bool),
+    Hold {
+        connection: usize,
+        on: bool,
+    },
+    Tap,
+    ReleaseTempo,
+    Feed(u16),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Config {
+    rest: u8,
+    dark: u8,
+    fades: bool,
+    highest: bool,
+    master: bool,
+    blackout: bool,
+}
+
+pub fn configs(g: &mut Gen) -> Vec<Config> {
+    FIELDS
+        .iter()
+        .map(|_| Config {
+            rest: g.byte(),
+            dark: g.byte(),
+            fades: g.coin(),
+            highest: g.coin(),
+            master: g.coin(),
+            blackout: g.coin(),
+        })
+        .collect()
+}
+
+fn usage(look: &Look) -> old::Use {
+    old::Use {
+        speed: [old::Speed::Half, old::Speed::Normal, old::Speed::Double][usize::from(look.speed)],
+        repeat: if look.once {
+            old::Repeat::Once
+        } else {
+            old::Repeat::Loop
+        },
+        spread: old::Percent::LEAST,
+    }
+}
+
+/// The look as a program of the sampler of today: a step, or a sequence of one step.
+fn with_program<R>(look: &Look, run: impl FnOnce(&old::Program<'_>, &[old::Binding]) -> R) -> R {
+    let binding = |node| old::Binding {
+        node,
+        index: 0,
+        count: 1,
+        words: 0,
+    };
+    let plain = old::Use {
+        speed: old::Speed::Normal,
+        repeat: old::Repeat::Loop,
+        spread: old::Percent::LEAST,
+    };
+    if look.measure == 0 {
+        let program = old::Program {
+            nodes: &[old::Node::Step],
+            items: &[],
+            root: 0,
+            words: &look.words,
+        };
+        run(&program, &[binding(0)])
+    } else {
+        let nodes = [
+            old::Node::Sequence {
+                first: 0,
+                count: 1,
+                measure: look.measure,
+            },
+            old::Node::Step,
+        ];
+        let items = [old::Item {
+            child: 1,
+            end: look.measure,
+            settings: plain,
+            transition: 0,
+        }];
+        let program = old::Program {
+            nodes: &nodes,
+            items: &items,
+            root: 0,
+            words: &look.words,
+        };
+        run(&program, &[binding(0), binding(1)])
+    }
+}
+
+fn sample(look: &Look, fades: &[bool], at: old::Elapsed) -> Vec<Option<u16>> {
+    let mut out = vec![None; FIELDS.len()];
+    let mut spare = vec![None; FIELDS.len() * old::MAX_DEPTH];
+    with_program(look, |program, bindings| {
+        program.sample(
+            old::Sampled { bindings, fades },
+            at,
+            usage(look),
+            &mut out,
+            &mut spare,
+        );
+    });
+    out
+}
+
+/// The engine of today: the state of `engine-core` and what `tick.rs` keeps beside it.
+pub struct Old {
+    state: old::State,
+    universes: Vec<old::Levels>,
+    holds: Vec<old::ChannelSet>,
+    grabs: Box<old::Grabs>,
+    channels: Box<old::Channels>,
+    configured: Vec<old::Configured>,
+    followers: Vec<old::Field>,
+    fields: Vec<old::Field>,
+    fades: Vec<bool>,
+    plans: Vec<Option<Look>>,
+    frozen: Vec<Option<old::Elapsed>>,
+    boxes: Vec<Option<Vec<Option<u16>>>>,
+    latch: bool,
+    holders: Vec<bool>,
+}
+
+fn channel(at: u32) -> old::Channel {
+    old::ChannelNumbers {
+        universe: 1,
+        address: at as u16 + 1,
+    }
+    .check(old::Universes::new(old::MAX_UNIVERSES).unwrap())
+    .unwrap()
+}
+
+impl Old {
+    pub fn new(configs: &[Config]) -> Old {
+        let mut channels = Box::new(old::Channels::NEW);
+        let (mut configured, mut followers, mut fields) = (Vec::new(), Vec::new(), Vec::new());
+        for (&(coarse, fine), c) in FIELDS.iter().zip(configs) {
+            let mut flags = old::Flags::NONE;
+            if c.fades {
+                flags = flags.with(old::Flags::FADE);
+            }
+            if c.highest {
+                flags = flags.with(old::Flags::HIGHEST);
+            }
+            if fine.is_some() {
+                flags = flags.with(old::Flags::PAIR);
+            }
+            let mut follows = old::Follows::NONE;
+            if c.master {
+                follows = follows.with(old::Follows::MASTER);
+            }
+            if c.blackout {
+                follows = follows.with(old::Follows::BLACKOUT);
+            }
+            for at in std::iter::once(coarse).chain(fine) {
+                configured.push(old::Configured {
+                    at,
+                    rest: c.rest,
+                    dark: c.dark,
+                    flags,
+                    follows,
+                });
+            }
+            let field = match fine {
+                Some(fine) => old::Field::Word(old::Pair { coarse, fine }),
+                None => old::Field::Byte(coarse),
+            };
+            if c.master || c.blackout {
+                followers.push(field);
+            }
+            fields.push(field);
+        }
+        configured.sort_by_key(|c| c.at);
+        channels.configure(&[], &configured);
+        Old {
+            state: old::State::new(old::Priority::RealTime),
+            universes: vec![old::Levels([0; old::ADDRESSES]); usize::from(old::MAX_UNIVERSES)],
+            holds: vec![old::ChannelSet::NONE; usize::from(old::MAX_UNIVERSES)],
+            grabs: Box::new(old::Grabs::NONE),
+            channels,
+            configured,
+            followers,
+            fields,
+            fades: configs.iter().map(|c| c.fades).collect(),
+            plans: vec![None; old::PLAYS],
+            frozen: vec![None; old::PLAYS],
+            boxes: vec![None; GRABS],
+            latch: false,
+            holders: vec![false; 2],
+        }
+    }
+
+    fn apply(&mut self, command: old::EngineCommand) {
+        self.state = old::update(
+            self.state,
+            &mut self.universes,
+            &mut self.holds,
+            &mut self.grabs,
+            command,
+        );
+    }
+
+    fn ended(&mut self, play: old::PlayId) {
+        self.apply(old::EngineCommand::Release { play });
+        self.plans[play.slot()] = None;
+        self.frozen[play.slot()] = None;
+    }
+
+    fn stop(&mut self, id: old::PlayId) {
+        let slot = id.slot();
+        let Some(play) = self.state.play_at(slot).filter(|p| p.play == id) else {
+            return;
+        };
+        if play.state == old::PlayState::Kept {
+            return;
+        }
+        let at = self.state.elapsed_since(play.start);
+        if play.state == old::PlayState::Playing
+            && let Some(look) = &self.plans[slot]
+            && sample(look, &self.fades, at).iter().any(Option::is_some)
+        {
+            self.frozen[slot] = Some(at);
+            self.apply(old::EngineCommand::Keep { play: id });
+        } else {
+            self.ended(id);
+        }
+    }
+
+    fn settle(&mut self, at: u64) {
+        self.apply(old::EngineCommand::Settle {
+            at: Duration::from_nanos(at),
+        });
+        for slot in 0..old::PLAYS {
+            if let Some(play) = self.state.play_at(slot)
+                && play.state == old::PlayState::Playing
+                && let Some(look) = &self.plans[slot]
+                && look.once
+                && with_program(look, |p, _| {
+                    p.finished(self.state.elapsed_since(play.start), usage(look))
+                })
+            {
+                let stay = self.state.rules.other_end == old::OtherEnd::Stay;
+                if play.rank != old::Rank::Manual && stay {
+                    self.stop(play.play);
+                } else {
+                    self.ended(play.play);
+                }
+            }
+        }
+    }
+
+    fn unplanned(&mut self) {
+        for (entry, place) in self.boxes.iter_mut().enumerate() {
+            if self
+                .grabs
+                .get(old::GrabEntry::new(entry).unwrap())
+                .is_none()
+            {
+                *place = None;
+            }
+        }
+        for slot in 0..old::PLAYS {
+            if !self.state.has_play(slot) {
+                self.plans[slot] = None;
+                self.frozen[slot] = None;
+            }
+        }
+    }
+
+    fn command(&mut self, command: &Cmd) {
+        use old::EngineCommand as E;
+        let id = |slot: usize, generation: u32| old::PlayId::new(slot, generation).unwrap();
+        match command.clone() {
+            Cmd::Start {
+                slot,
+                generation,
+                rank,
+                when,
+                look,
+            } => {
+                let play = id(slot, generation);
+                self.apply(E::Start {
+                    play,
+                    look: 0,
+                    rank: [old::Rank::Autopilot, old::Rank::Show, old::Rank::Manual]
+                        [usize::from(rank)],
+                    when: [old::When::Now, old::When::Beat, old::When::Bar][usize::from(when)],
+                });
+                if self.state.takes_plan(play) {
+                    self.plans[slot] = Some(look);
+                    self.frozen[slot] = None;
+                }
+            }
+            Cmd::Keep { slot, generation } => self.stop(id(slot, generation)),
+            Cmd::Release { slot, generation } => {
+                // `tick.rs`, `swap`, drops the plan of the slot also when the release names
+                // another generation: the newer play stays and gives no light. That is
+                // reported as a defect of the engine of today. Here the plan goes only
+                // with its own play (`STALE=1`: as `tick.rs` has it).
+                let own = self
+                    .state
+                    .play_at(slot)
+                    .is_some_and(|p| p.play == id(slot, generation));
+                self.apply(E::Release {
+                    play: id(slot, generation),
+                });
+                if own || std::env::var("STALE").is_ok() {
+                    self.plans[slot] = None;
+                    self.frozen[slot] = None;
+                }
+            }
+            Cmd::ReleaseAll => {
+                self.apply(E::ReleaseAll);
+                self.unplanned();
+            }
+            Cmd::Rules { stay } => {
+                let other_end = if stay {
+                    old::OtherEnd::Stay
+                } else {
+                    old::OtherEnd::Reveal
+                };
+                let rules = old::MixRules {
+                    other_end,
+                    ..self.state.rules
+                };
+                self.apply(E::Rules { rules });
+                self.unplanned();
+            }
+            Cmd::Grab {
+                entry,
+                change,
+                words,
+            } => {
+                let at = old::GrabEntry::new(entry).unwrap();
+                let change = [
+                    old::GrabChange::Start,
+                    old::GrabChange::Offers,
+                    old::GrabChange::Keep,
+                    old::GrabChange::Free,
+                ][usize::from(change)];
+                self.apply(E::Grab { entry: at, change });
+                if self.grabs.get(at).is_none() {
+                    self.boxes[entry] = None;
+                } else if matches!(change, old::GrabChange::Start | old::GrabChange::Offers) {
+                    self.boxes[entry] = Some(words);
+                }
+            }
+            Cmd::Set { channel: at, byte } => self.apply(E::SetChannel {
+                channel: channel(at),
+                value: byte,
+            }),
+            Cmd::ReleaseChannel(at) => self.apply(E::ReleaseChannel {
+                channel: channel(at),
+            }),
+            Cmd::ReleaseChannels => self.apply(E::ReleaseChannels),
+            Cmd::Master(level) => self.apply(E::Master { level }),
+            Cmd::Latch(on) => {
+                self.latch = on;
+                self.blackout();
+            }
+            Cmd::Hold { connection, on } => {
+                self.holders[connection] = on;
+                self.blackout();
+            }
+            Cmd::Tap => self.apply(E::Tap),
+            Cmd::ReleaseTempo => self.apply(E::ReleaseTempo),
+            Cmd::Feed(bpm) => self.apply(E::Feed {
+                bpm: old::Bpm::new(bpm).unwrap(),
+            }),
+        }
+    }
+
+    fn blackout(&mut self) {
+        let hold = old::BlackoutHold {
+            latched: self.latch,
+            holders: self.holders.iter().filter(|h| **h).count() as _,
+        };
+        self.apply(old::EngineCommand::Blackout { hold });
+    }
+
+    /// One wake of `tick.rs`: the tick, each command after the Clock settled to its stamp,
+    /// the settle to the frame time, the frame.
+    pub fn wake(&mut self, now: u64, commands: &[(u32, u64, Cmd)]) -> Vec<(u8, Tag)> {
+        self.apply(old::EngineCommand::Tick {
+            now: Duration::from_nanos(now),
+        });
+        for (_, stamp, command) in commands {
+            self.settle(*stamp);
+            self.command(command);
+        }
+        self.settle(now);
+        let Old {
+            state,
+            grabs,
+            universes,
+            holds,
+            configured,
+            followers,
+            channels,
+            plans,
+            frozen,
+            boxes,
+            fields,
+            fades,
+            ..
+        } = self;
+        old::frame(
+            state,
+            grabs,
+            (universes, holds),
+            (configured, followers),
+            channels,
+            |offers| {
+                for play in state.sounding_plays() {
+                    let slot = play.play.slot();
+                    let at = match play.state {
+                        old::PlayState::Kept => frozen[slot],
+                        old::PlayState::Playing => Some(state.elapsed_since(play.start)),
+                        old::PlayState::Waiting { .. } => None,
+                    };
+                    if let (Some(at), Some(look)) = (at, &plans[slot]) {
+                        for (field, word) in fields.iter().zip(sample(look, fades, at)) {
+                            if let Some(word) = word {
+                                offers.play(slot, *field, word);
+                            }
+                        }
+                    }
+                }
+                for (entry, words) in boxes.iter().enumerate() {
+                    if let Some(words) = words {
+                        for (field, word) in fields.iter().zip(words) {
+                            if let Some(word) = word {
+                                offers.grab(old::GrabEntry::new(entry).unwrap(), *field, *word);
+                            }
+                        }
+                    }
+                }
+            },
+        );
+        (0..SPACE)
+            .map(|at| {
+                let tag = channels.source(channel(at));
+                let tag = if tag == old::SourceTag::REST {
+                    Tag::Rest
+                } else if tag == old::SourceTag::RAW {
+                    Tag::Raw
+                } else {
+                    let entry = tag.entry().unwrap() as usize;
+                    Tag::Source(if entry < old::PLAYS {
+                        entry
+                    } else {
+                        PLAYS + entry - old::PLAYS
+                    } as u32)
+                };
+                (channels.values()[0].0[at as usize], tag)
+            })
+            .collect()
+    }
+
+    /// The state of each play slot: `none`, `waiting`, `playing` or `kept`.
+    pub fn slots(&self) -> Vec<&'static str> {
+        (0..PLAYS)
+            .map(|slot| match self.state.play_at(slot).map(|p| p.state) {
+                None => "none",
+                Some(old::PlayState::Waiting { .. }) => "waiting",
+                Some(old::PlayState::Playing) => "playing",
+                Some(old::PlayState::Kept) => "kept",
+            })
+            .collect()
+    }
+}
+
+// The values of the items of the engine program.
+fn int(n: impl Into<i128>) -> Value {
+    Value::Int(n.into())
+}
+fn rec(fields: &[(&str, Value)]) -> Value {
+    Value::Rec(
+        fields
+            .iter()
+            .map(|(n, v)| (n.to_string(), v.clone()))
+            .collect(),
+    )
+}
+fn tagged(tag: &str, value: Value) -> Value {
+    Value::Variant(tag.into(), Box::new(value))
+}
+fn words(words: &[Option<u16>]) -> Value {
+    Value::Arr(
+        words
+            .iter()
+            .map(|w| match w {
+                Some(w) => tagged("some", int(*w)),
+                None => tagged("none", rec(&[])),
+            })
+            .collect(),
+    )
+}
+
+/// The item of the engine program for a command of today.
+pub fn item(command: &Cmd) -> (&'static str, Value) {
+    let id = |slot: usize, generation: u32| {
+        rec(&[("slot", int(slot as u64)), ("generation", int(generation))])
+    };
+    match command.clone() {
+        Cmd::Start {
+            slot,
+            generation,
+            rank,
+            when,
+            look,
+        } => (
+            "start",
+            rec(&[
+                ("slot", int(slot as u64)),
+                ("generation", int(generation)),
+                ("rank", int(rank)),
+                ("when", int(when)),
+                (
+                    "look",
+                    rec(&[
+                        ("measure", int(look.measure)),
+                        ("speed", int(look.speed)),
+                        ("once", Value::Bool(look.once)),
+                        ("words", words(&look.words)),
+                    ]),
+                ),
+            ]),
+        ),
+        Cmd::Keep { slot, generation } => ("keep", id(slot, generation)),
+        Cmd::Release { slot, generation } => ("release", id(slot, generation)),
+        Cmd::ReleaseAll => ("release-all", rec(&[])),
+        Cmd::Rules { stay } => ("rules", rec(&[("stay", Value::Bool(stay))])),
+        Cmd::Grab {
+            entry,
+            change,
+            words: w,
+        } => {
+            let change = match change {
+                0 => tagged("start", words(&w)),
+                1 => tagged("offers", words(&w)),
+                2 => tagged("keep", rec(&[])),
+                _ => tagged("free", rec(&[])),
+            };
+            (
+                "grab",
+                rec(&[("entry", int(entry as u64)), ("change", change)]),
+            )
+        }
+        Cmd::Set { channel, byte } => (
+            "set-channel",
+            rec(&[("channel", int(channel)), ("byte", int(byte))]),
+        ),
+        Cmd::ReleaseChannel(at) => ("release-channel", int(at)),
+        Cmd::ReleaseChannels => ("release-channels", rec(&[])),
+        Cmd::Master(level) => ("master", int(level)),
+        Cmd::Latch(on) => ("blackout-latch", Value::Bool(on)),
+        Cmd::Hold { connection, on } => (
+            "blackout",
+            rec(&[
+                ("connection", int(connection as u64)),
+                ("on", Value::Bool(on)),
+            ]),
+        ),
+        Cmd::Tap => ("tap", rec(&[])),
+        Cmd::ReleaseTempo => ("release-tempo", rec(&[])),
+        Cmd::Feed(bpm) => ("feed", int(bpm)),
+    }
+}
+
+/// The engine program of today for the patch of the test.
+pub fn machine(configs: &[Config]) -> Machine {
+    let mut patch = String::new();
+    for (k, (&(coarse, fine), c)) in FIELDS.iter().zip(configs).enumerate() {
+        let policy = format!(
+            "{} {} (follows{}{})",
+            if c.fades { "fades" } else { "jumps" },
+            if c.highest { "highest" } else { "latest" },
+            if c.master { " 0" } else { "" },
+            if c.blackout { " 1" } else { "" }
+        );
+        patch += &format!("(channel {coarse} {} {}) ", c.rest, c.dark);
+        match fine {
+            Some(fine) => {
+                patch += &format!(
+                    "(channel {fine} {} {}) (field {k} word {coarse} {fine} {policy}) ",
+                    c.rest, c.dark
+                )
+            }
+            None => patch += &format!("(field {k} byte {coarse} {policy}) "),
+        }
+    }
+    let sizes = Sizes {
+        plays: PLAYS,
+        grabs: GRABS,
+        connections: 2,
+        ids: 1,
+    };
+    let fields: Vec<u64> = (0..FIELDS.len() as u64).collect();
+    let engine = std::env::var("ENGINE").unwrap_or("../engine".into());
+    let text = text("today", sizes, SPACE, &patch, &fields, &engine);
+    Machine::start(program::load(&sexp::parse(&text).unwrap()[0]).unwrap(), 8)
+}
+
+pub fn new_slots(machine: &Machine) -> Vec<&'static str> {
+    let Value::Arr(slots) = &machine.cells[&("sources".to_string(), "slots".to_string())] else {
+        panic!()
+    };
+    slots
+        .iter()
+        .map(|slot| match slot {
+            Value::Variant(tag, _) if tag == "none" => "none",
+            Value::Variant(_, play) => {
+                let Value::Rec(parts) = &**play else { panic!() };
+                match &parts.iter().find(|(n, _)| n == "state").unwrap().1 {
+                    Value::Variant(tag, _) if tag == "waiting" => "waiting",
+                    Value::Variant(tag, _) if tag == "playing" => "playing",
+                    _ => "kept",
+                }
+            }
+            _ => panic!(),
+        })
+        .collect()
+}
+
+fn look(g: &mut Gen) -> Look {
+    let measure = match g.below(8) {
+        0 | 1 => 0,
+        2 => 1 << 31,
+        3 => 1 << 32,
+        4 => 3 << 31,
+        5 => 1,
+        _ => g.below(4 << 32),
+    };
+    Look {
+        measure,
+        speed: g.below(3) as u8,
+        once: g.below(3) != 0,
+        words: if g.below(6) == 0 {
+            vec![None; FIELDS.len()] // a look that gives no word: a Keep ends it (tick.rs, `stop`)
+        } else {
+            (0..FIELDS.len())
+                .map(|_| {
+                    (g.below(4) != 0).then(|| {
+                        if g.coin() {
+                            g.next() as u16
+                        } else {
+                            u16::from(g.byte()) << 8
+                        }
+                    })
+                })
+                .collect()
+        },
+    }
+}
+
+pub fn command(g: &mut Gen, generations: &mut [u32; PLAYS]) -> Cmd {
+    let slot = g.below(PLAYS as u64) as usize;
+    match g.below(24) {
+        0..=6 => {
+            generations[slot] += 1;
+            Cmd::Start {
+                slot,
+                generation: generations[slot],
+                rank: g.below(3) as u8,
+                when: g.below(3) as u8,
+                look: look(g),
+            }
+        }
+        7 => Cmd::Keep {
+            slot,
+            generation: generations[slot],
+        },
+        8 => Cmd::Keep {
+            slot,
+            generation: generations[slot].saturating_sub(g.below(2) as u32),
+        },
+        9 => Cmd::Release {
+            slot,
+            generation: generations[slot].saturating_sub(g.below(2) as u32),
+        },
+        10 => {
+            if g.below(4) == 0 {
+                Cmd::ReleaseAll
+            } else {
+                Cmd::ReleaseChannels
+            }
+        }
+        11 => Cmd::Rules { stay: g.coin() },
+        12..=14 => Cmd::Grab {
+            entry: g.below(GRABS as u64) as usize,
+            change: g.below(4) as u8,
+            words: (0..FIELDS.len())
+                .map(|_| g.coin().then(|| g.next() as u16))
+                .collect(),
+        },
+        15 => Cmd::Set {
+            channel: g.below(u64::from(SPACE)) as u32,
+            byte: g.byte(),
+        },
+        16 => Cmd::ReleaseChannel(g.below(u64::from(SPACE)) as u32),
+        17 => Cmd::Master(g.byte()),
+        18 => Cmd::Latch(g.below(3) == 0),
+        19 => Cmd::Hold {
+            connection: g.below(2) as usize,
+            on: g.below(3) == 0,
+        },
+        20 | 21 => Cmd::Tap,
+        22 => Cmd::ReleaseTempo,
+        _ => Cmd::Feed(if g.coin() {
+            120
+        } else {
+            30 + g.below(271) as u16
+        }),
+    }
+}
+
+/// The frame time of a wake, and its commands: queue, stamp, command.
+pub type Wake = (u64, Vec<(u32, u64, Cmd)>);
+
+/// The wakes of one case: the frame time and the commands in the order of the wake, each
+/// with its queue and its stamp. The engine of today has one queue. Here two inputs have
+/// one queue each, so a command can be late (part F, step 5). In one queue no stamp is
+/// before the stamp before it, as a producer has it (part F, step 1).
+pub fn wakes(g: &mut Gen, count: usize) -> Vec<Wake> {
+    let mut generations = [0u32; PLAYS];
+    let (mut now, mut out, mut last) = (0u64, Vec::new(), [0u64; 2]);
+    for _ in 0..count {
+        let before = now;
+        now += match g.below(8) {
+            0 => 22_727_272,
+            1 => 25_000_000,
+            2 => 1 + g.below(3_000_000_000),
+            // At 120 beats a minute these are whole and half beats: an exact end of a look.
+            3 | 4 => 500_000_000,
+            5 => 250_000_000,
+            _ => 1 + g.below(700_000_000),
+        };
+        let mut commands: Vec<(u32, u64, Cmd)> = (0..g.below(5))
+            .map(|_| {
+                let queue = g.below(2) as usize;
+                let stamp = match g.below(8) {
+                    0 => g.below(before + 1),
+                    1 => now,
+                    _ => before + 1 + g.below(now - before),
+                };
+                last[queue] = last[queue].max(stamp);
+                (3 + queue as u32, last[queue], command(g, &mut generations))
+            })
+            .collect();
+        commands.sort_by_key(|(queue, stamp, _)| (*stamp, *queue));
+        out.push((now, commands));
+    }
+    out
+}
+
+/// Run one case on both engines. The first difference, or none.
+pub fn differs(seed: u64, count: usize) -> Option<String> {
+    let mut g = Gen(seed);
+    let configs = configs(&mut g);
+    let (mut old, mut new) = (Old::new(&configs), machine(&configs));
+    for (number, (now, commands)) in wakes(&mut g, count).iter().enumerate() {
+        let entries = |queue: u32| {
+            commands
+                .iter()
+                .filter(|(q, _, _)| *q == queue)
+                .map(|(_, stamp, command)| {
+                    let (port, value) = item(command);
+                    Entry::Item {
+                        stamp: i128::from(*stamp),
+                        port: port.into(),
+                        value,
+                        owes: None,
+                    }
+                })
+                .collect::<Vec<_>>()
+        };
+        let frame = match new.wake(i128::from(*now), vec![(4, entries(4)), (3, entries(3))]) {
+            Ok(frame) => frame,
+            Err(e) => return Some(format!("seed {seed}, wake {number}: {e:?}")),
+        };
+        if new.counts.get("refused-item").copied().unwrap_or(0) != 0 {
+            return Some(format!(
+                "seed {seed}, wake {number}: an item was refused: {commands:?}"
+            ));
+        }
+        let expected = old.wake(*now, commands);
+        // A frame changes no cell. The state at the frame time: a copy takes one more item
+        // at that time, on a port with no statement.
+        let mut copy = new.clone();
+        let settle = Entry::Item {
+            stamp: i128::from(*now),
+            port: "settle".into(),
+            value: rec(&[]),
+            owes: None,
+        };
+        copy.wake(i128::from(*now), vec![(3, vec![settle])])
+            .unwrap();
+        if frame[..SPACE as usize] != expected[..] || new_slots(&copy) != old.slots() {
+            return Some(format!(
+                "seed {seed}, wake {number} at {now}:\n new {:?} {:?}\n old {:?} {:?}\n commands {commands:?}",
+                &frame[..SPACE as usize],
+                new_slots(&copy),
+                expected,
+                old.slots()
+            ));
+        }
+    }
+    None
+}
+
+#[test]
+fn whole_wakes_give_the_bytes_of_the_engine_of_today() {
+    let cases: u64 = std::env::var("CASES")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(300);
+    let differences: Vec<String> = (0..cases).filter_map(|seed| differs(seed, 40)).collect();
+    assert!(
+        differences.is_empty(),
+        "{} of {cases} cases differ. The first:\n{}",
+        differences.len(),
+        differences[0]
+    );
+}
