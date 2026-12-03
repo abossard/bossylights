@@ -35,7 +35,11 @@ const SIZES: Sizes = Sizes {
 };
 
 fn engine(name: &str, space: u32, patch: &str, words: usize) -> Program {
-    let text = text(name, SIZES, space, patch, words, "../engine");
+    sized(name, SIZES, space, patch, words)
+}
+
+fn sized(name: &str, sizes: Sizes, space: u32, patch: &str, words: usize) -> Program {
+    let text = text(name, sizes, space, patch, words, "../engine");
     program::load(&sexp::parse(&text).unwrap()[0]).unwrap()
 }
 
@@ -173,4 +177,24 @@ fn b02_a_play_takes_a_new_look_and_keeps_its_place() {
     give(&mut m, 50, vec![("keep".into(), id(0, 1))]);
     let frame = give(&mut m, 60, vec![plan(0, 1, 9)]);
     assert_eq!(frame[0], (200, Tag::Source(0)));
+}
+
+/// B15: two Identify offers that share a channel. The first one has it. The second one is
+/// a word, and it is written whole or not at all.
+#[test]
+fn b15_a_second_identify_offer_does_not_take_half_a_word() {
+    let mark = "fades latest (follows) identify";
+    let patch = format!("{TWO} (field 0 byte 1 {mark}) (field 1 word 0 1 {mark})");
+    let sizes = Sizes { ids: 2, ..SIZES };
+    let mut m = Machine::start(sized("a", sizes, 2, &patch, 1), 8);
+    let offers = Value::Arr(vec![word(0, 0x5600), word(1, 0xabcd)]);
+    let frame = give(&mut m, 10, vec![("identify".into(), offers)]);
+    assert_eq!(
+        (frame[0], frame[1]),
+        ((0, Tag::Rest), (0x56, Tag::Identify))
+    );
+    // In the other order the word has both channels, and the byte field gets nothing.
+    let offers = Value::Arr(vec![word(1, 0xabcd), word(0, 0x5600)]);
+    let frame = give(&mut m, 20, vec![("identify".into(), offers)]);
+    assert_eq!((frame[0].0, frame[1].0), (0xab, 0xcd));
 }

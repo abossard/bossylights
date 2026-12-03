@@ -18,11 +18,11 @@ The report of the breaker (GPT 6.2 Astra, on `3697aea8`) has 26 breaks: 7 blocke
 
 | Answer | Breaks | Count |
 |---|---|---|
-| Corrected, with a test that runs | B01, B02, B07, B22, B23, B25, B26 | 7 |
+| Corrected, with a test that runs | B01, B02, B07, B15, B22, B23, B25, B26 | 8 |
 | Refuted, with a source | B24 | 1 |
-| Accepted and open: the change is planned, not made | B03 to B06, B08 to B21 | 18 |
+| Accepted and open: the change is planned, not made | B03 to B06, B08 to B14, B16 to B21 | 17 |
 
-The author ran only the scenarios of the corrected breaks. For each open break the author takes the runner result of the breaker as true.
+The author ran only the scenarios of the corrected breaks. B15 was corrected after the first answer (`b858b2d5`). For each open break the author takes the runner result of the breaker as true.
 
 To run the tests of this page: `cd docs/design/vm/reference && CARGO_TARGET_DIR=/tmp/519-reference-target cargo test --test round4 --test old_engine_wake`.
 
@@ -33,6 +33,7 @@ To run the tests of this page: `cd docs/design/vm/reference && CARGO_TARGET_DIR=
 | B01 | A patch swap sends a look that plays to another field | A word of a look and of a grab is an `offer`: it carries the number of its field. No place in an array names a field. The patch is before `2-plays.vm` in the program text | `tests/round4.rs`, `b01`: field 0 plays 255, the swap removes field 0 and adds field 1: the frame is `0 0`, both at rest. A `start` that waits in the store goes through a swap that adds a field, and then gives `255 0` |
 | B02 | No command gives a play a new look | Port `plan` (slot, generation, look): its own generation, and not a kept play, as `Plays::takes_plan`. The start, the start order and the number stay | `b02`: A at 50, B at 90, `plan` A 200: the frame stays 90 from B. Release B: 200 from A. A plan for another generation and a plan for a kept play change nothing. The 300 cases of `tests/old_engine_wake.rs` now have `plan` with 2 of 26 commands: 0 differences |
 | B07 | The program does not load with no field | The number of words of a look is a size of the program, 1 or more. It is not the number of fields of the patch | `b07`: a space of 512 channels and no field loads. `set-channel` 300 to 73 gives 73 with the tag `raw`. A `start` with a word for field 0 is refused, reason `field` |
+| B15 | Two Identify offers tear a word | Step 6 of part M: an Identify offer is written only when no field without the mark has one of its channels, and no earlier Identify offer wrote one of them | `tests/round4.rs`, `b15`: the byte field has `56` on the fine channel, then the pair offers `AB CD`: the frame is `00 56`. In the other order: `AB CD` |
 | B22 | The play loses the number of the saved look | `start` has `number`, 0 to 65,535, and the play keeps it | `tests/old_engine_wake.rs` compares it for each slot after each wake: 0 differences |
 | B23 | O4 names the wrong time | The text of O4: a press picks its beat from `sent`. The program was right (`1-time.vm`, `next`) | `semantics.md`, O4 |
 | B25 | T4 is no difference | T4 is removed. `plan` is the port for an edit (B02) | `semantics.md`, part T |
@@ -46,7 +47,7 @@ To run the tests of this page: `cd docs/design/vm/reference && CARGO_TARGET_DIR=
 
 ### Accepted and open
 
-Each row has the planned change. The lead decided the two rows with options on 3 Dec, in the pane of the author: B06 = A and B09 = A. The order of the lead: build each of the 18 changes, and part 2B.
+Each row has the planned change. The lead decided the two rows with options on 3 Dec, in the pane of the author: B06 = A and B09 = A. The order of the lead: build each of the open changes, and part 2B.
 
 | # | Break | Planned change | Part |
 |---|---|---|---|
@@ -61,7 +62,6 @@ Each row has the planned change. The lead decided the two rows with options on 3
 | B12 | Identify does not blink and does not end | The block `desk` keeps the start of each Identify and its end time, and the result computes the offer from `at` (`channel-model.md:482`) | 2D |
 | B13 | Identify under Blackout is taken and shows later | `on identify`: refused when Blackout is on. The port needs a way to refuse with a reason: see B16 | 2D |
 | B14 | Identify cannot probe an address that is not patched | A probe is a swap that adds a field with the mark `identify` and a number from `next`. The desk removes it with a second swap. No new rule in the Mixer | 2D |
-| B15 | Two Identify offers tear a word | Step 6 of part M: an Identify offer is written only when no earlier Identify offer has one of its channels | 2D, `mix.rs` |
 | B16 | A feed list that is not valid counts as applied, and the rest of its bundle runs | A port can have a guard: `(port name T (when a))`, an expression over the value with no cell. The machine checks it at admission, as the type. Reason `guard`. `feeds`, `lock` and `beat` get their checks as guards | 2D, parts P and F |
 | B17 | The beat port has no publication time | `beat` gets `published`. The trace has the value (B21) | 2D |
 | B18 | A port name cannot have `(`, `)` or `;` | A quoted atom in the text form: `"/desk/(solo)"`. The match uses the bytes | 2E, `sexp.rs` |

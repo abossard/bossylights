@@ -293,21 +293,19 @@ pub fn frame(
         let Some(target) = patch.fields.get(number).filter(|target| target.identify) else {
             continue;
         };
-        // A word is whole: when one of its channels cannot be written, none is (B02).
+        // A word is whole: when one of its channels cannot be written, none is (round 3,
+        // B02). A channel that an earlier Identify offer wrote cannot be written again
+        // (round 4, B15).
         if target
             .field
             .channels()
             .iter()
-            .any(|at| unmarked.contains(at))
+            .any(|at| unmarked.contains(at) || identified.contains(at))
         {
             continue;
         }
-        let free: Vec<Channel> = target
-            .field
-            .channels()
-            .into_iter()
-            .filter(|at| !unmarked.contains(at) && identified.insert(*at))
-            .collect();
+        let free: Vec<Channel> = target.field.channels();
+        identified.extend(free.iter().copied());
         let word = match target.field {
             Field::Byte(_) => word >> 8,
             Field::Word { .. } => word,
