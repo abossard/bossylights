@@ -18,11 +18,11 @@ The report of the breaker (GPT 6.2 Astra, on `3697aea8`) has 26 breaks: 7 blocke
 
 | Answer | Breaks | Count |
 |---|---|---|
-| Corrected, with a test that runs | B01 to B03, B05 to B11, B14 to B23, B25, B26 | 22 |
+| Corrected, with a test that runs | B01 to B23, B25, B26 | 25 |
 | Refuted, with a source | B24 | 1 |
-| Accepted and open | B04, B12, and one part of B13 | 3 |
+| Accepted and open | none | 0 |
 
-B15 was corrected after the first answer (`b858b2d5`). The second session corrected 13 more. Each test is a scenario of the author that shows the rule: the author did not run the text of each scenario of the breaker. For each open break the author takes the runner result of the breaker as true.
+B15 was corrected after the first answer (`b858b2d5`). The second session corrected 13 more. The third session corrected B04, B12 and the reason of B13: for these three the test is the scenario of the breaker as it is written. For each other break the test is a scenario of the author that shows the rule: the author did not run the text of the scenario of the breaker.
 
 To run the tests of this page: `cd docs/design/vm/reference && CARGO_TARGET_DIR=/tmp/519-reference-target cargo test --test round4 --test old_engine_wake`.
 
@@ -59,19 +59,32 @@ To run the tests of this page: `cd docs/design/vm/reference && CARGO_TARGET_DIR=
 |---|---|---|
 | B24 | The start order is 65, and today it is 97, after a wake with no command | The number is no output of the engine of today: `playback.rs:133-135` has `#[serde(skip)]` and `ts(skip)` on `order`, and only the Mixer reads it, as an order. Today each settle that moves the Clock keeps 32 orders, also the settle of a frame. So the number of today depends on how many frames ran. A program cannot count frames (part X; L2 (b): an added wake with no entry changes no cell). A test showed it: with two settle steps in `each` the scenario of the break gives 97, and after two wakes with no command the numbers differ again (seed 0, wake 14: 967 and 1,031, with 32 slots). What must be equal is the order between the sources. The compare now checks it: for each play, how many plays have a lower start order. 300 cases, 0 differences. Phase 4 gets one row: the start order is equal as an order, not as a number |
 
-### Accepted and open
+### Corrected in the third session
 
-| # | Break | State | Next |
+| # | Break | Change | Proof |
 |---|---|---|---|
-| B04 | A late beat from outside starts a look and ends it before a frame shows it | The program text has the change: `launch` has `late`, and `on beat` gives `(< sent shown)`. Then the play starts at `wake`. **No test shows it.** The author tried a grid with beats at 200, 700 and 1,200 ms, a look that waits for 1,200 ms, a frame at 1,050 ms, and a late beat that was heard at 820, 900, 960, 1,000 or 1,040 ms: in each case the play still waits. `align` (`1-time.vm:289`) did not put beat 2 on the heard time | Run the scenario of the breaker as it is written: `[VirtualDJ, Tap]`, a request at 700 ms, a frame at 900 ms, a beat heard at 850 ms in the wake of 1,100 ms |
-| B12 | Identify does not blink and does not end | Not built. `channel-model.md` and `who-wins.md` give no blink period and no timeout: T8 has only the word "timeout" | A question for the lead: the source of the two numbers. Then the block `desk` keeps the start and the end of each Identify |
-| B13 | Identify under Blackout is taken and shows later | The state is corrected: under Blackout an item with a word is not taken (`b13`: the frames are 0, also after Blackout is off). **Open: the refusal with the reason `Blackout`.** A guard reads no cell (B16), so it cannot read Blackout | A: a guard can read a shared cell, at the turn of the entry. A held bundle is checked when it arrives, so the rule in the block stays as the second line. B: a statement `refuse` in a block: then a bundle is not whole. Recommended: A |
+| B04 | A late beat from outside starts a look and ends it before a frame shows it | `launch` has `late`, and `on beat` gives `(< sent shown)`: a beat that was heard before the last frame starts its plays at `wake`. The text had this change from the second session. The tries of that session used a late beat near beat 1 of its grid, so the play that waited for beat 2 did not start | `b04_a_late_beat_starts_its_look_in_the_frame_that_takes_it`: the scenario of the breaker. 120 beats a minute, `[VirtualDJ, Tap]`, a look of a quarter of a beat asked for at 700 ms, a frame at 900 ms, a beat heard at 850 ms in the wake of 1,100 ms: the frame is 255. The look ends at 1,225 ms. With `false` for `late` the frame is 0, as the breaker found. `b04_a_beat_in_time_starts_its_look_at_the_heard_time`: a frame at 800 ms and the same beat in the wake of 870 ms: the look starts at 850 ms and ends at 975 ms |
+| B12 | Identify does not blink and does not end | The item `identify` has `on`, `off`, `half` and `lasts`. The block `desk` keeps it with the time of its instant and its end time. The result calls `identify-shown` with the frame time: the side of the half period, and nothing at or after the end. `each` makes the cell idle at the end. Source of the two numbers: `docs/history/screens-slice-1.md`, "about twice a second" and "a probe also ends by itself after 30 seconds". They are values of the item, so the desk gives them and a change of one is no swap | `b12`: the scenario of the breaker, one request and no more commands, over a look at 100. 255 at 1 ns and at 249 ms, 100 at 250 ms, 255 at 500 ms, 100 at 30,000 ms and after it. With an `off` side of 0 and no end: 0 at 250 ms, and it still blinks after 31 s |
+| B13 | Identify under Blackout is taken and shows later | A new statement, `(refuse word)`, in an `on` part (`semantics.md`, part B and part F, "A refusal by the program"). The entry is refused with the word as its reason, and the machine puts each cell back, so the entry is whole. `on identify` refuses with `blackout`. This is not option A and not option B of the second session: see "Why not A or B" | `b13_identify_under_blackout_is_refused_with_its_reason`: the scenario of the breaker gives `0, 0, 0`, one `refused-item` with the reason `blackout` and the value of the item. `b13_a_refuse_statement_puts_the_entry_back`: the machine rule, with the count of a refusal worked by hand |
+
+**Why not A or B for B13.** Both options of the second session have a failing scenario.
+
+| Option | Failing scenario |
+|---|---|
+| A: a guard reads a shared cell at the turn of the entry | 1. A bundle with "Blackout on" and then the request: the guard reads the state before the bundle, so the request passes it. The rule in the block then drops the request with no refusal: B13 again. 2. Blackout is on. A bundle with "Blackout off" and then the request is valid in packet order, and the guard refuses it whole: Blackout stays on |
+| B: a `refuse` statement, and the items before it stay applied | A bundle with "Master 7" and then the request under Blackout: Master is 7 and the bundle is reported as refused. A bundle is not whole (`contract.md`, N5) |
+| **Built:** a `refuse` statement, and the machine puts the entry back | none found. `b13`: "Blackout on, Master 7, the request" is refused whole, Blackout is not on and Master is not 7. "Blackout off, the request" is taken |
+
+The cost: a program with a `refuse` statement needs the old value of each place that an entry wrote. `semantics.md`, part C has the bound (each instant of a port counts two times) and the memory (`undo`). A port that can refuse cannot be the release of a hold, so K4 stays true: "a release that the engine owes is never refused".
 
 ## Not checked
 
-- The text of each scenario of the breaker. Each test of the author shows the rule with a scenario of the same kind.
+- The text of the scenario of each break but B04, B12 and B13. Each test of the author shows the rule with a scenario of the same kind.
 - B08 with the Clock: the stale check of `beat` with a heard time before the beat before it.
-- B04: see the table.
+- B12: the numbers 250 ms and 30 s are from a page in `docs/history/`. `channel-model.md` and `who-wins.md` say "blinks" and give no number. Issue #254 says that Identify "lights steady". The port takes each of the three: this is a question for the lead, and no part of the program waits for the answer.
+- B12: what the desk gives as `off` (a gap, or the dark value of each field), and who removes the field of a probe after its end. Both are choices of the desk (#254).
+- B13: a release that the engine owes, as an item of a bundle that is refused. The reference refuses the bundle and the release stays owed: this was so before round 4 for the reasons `value` and `guard` too.
+- B13: the bound of a wake and the memory `undo` are sentences of part C. The reference computes neither.
 - The compare `tests/old_engine_wake.rs` has no `grabs`, no `beat`, no `feeds`, no `lock` and no `identify` command, and no patch swap.
 - `plan` for a play that lingers changes nothing. No test has this case.
 - `stop-slop` and the read checker were not run on this page.

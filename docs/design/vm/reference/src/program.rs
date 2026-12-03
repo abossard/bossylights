@@ -24,6 +24,26 @@ pub const TRACE_WORDS: [&str; 8] = [
     "refused-swap",
 ];
 
+/// The reasons that the machine gives for a refusal. No `refuse` statement has such a word.
+pub const REASONS: [&str; 13] = [
+    "queue", "full", "port", "field", "value", "guard", "release", "owed", "size", "store",
+    "packet", "from", "held",
+];
+
+/// Each word of a `refuse` statement in these statements.
+fn refuse_words(stmts: &[Sexp], out: &mut Vec<String>) {
+    for stmt in stmts {
+        if let Sexp::List(parts) = stmt {
+            if let [Sexp::Atom(head), Sexp::Atom(word)] = &parts[..]
+                && head == "refuse"
+            {
+                out.push(word.clone());
+            }
+            refuse_words(parts, out);
+        }
+    }
+}
+
 /// The statements of a block before they are checked: `each` (None) or `on` (port, name of its value).
 type Code = Vec<(Option<(String, String)>, Vec<Sexp>)>;
 
@@ -56,6 +76,9 @@ pub struct Program {
     pub each_bound: u128,
     /// The bound of the frame instant: 1, `each` and the result.
     pub frame_bound: u128,
+    /// The ports with an `on` part that has a `refuse` statement: such a port can refuse
+    /// an entry, so no hold can state it as the release that the engine owes.
+    pub refusers: Vec<String>,
     /// The largest size of a port type.
     pub largest_port: u128,
     /// The sum of the sizes of the cell types, and the bound of the work memory of an instant.
@@ -363,6 +386,7 @@ pub fn load(text: &Sexp) -> Res<Program> {
         bound: BTreeMap::new(),
         each_bound: 0,
         frame_bound: 0,
+        refusers: Vec::new(),
         largest_port: 0,
         memory: (0, 0),
     };
@@ -565,6 +589,7 @@ pub fn load(text: &Sexp) -> Res<Program> {
                 ),
                 old: None,
                 block: Some(name.clone()),
+                refuse: on.is_some(),
             };
             if let Some((port, var)) = &on {
                 let t = p.ports.get(port).ok_or_else(|| {
@@ -575,6 +600,18 @@ pub fn load(text: &Sexp) -> Res<Program> {
                 scope.vars.push((var.clone(), t.clone()));
             }
             let bound = check_stmts(&defs, &mut scope, &stmts)?;
+            if let Some((port, _)) = &on {
+                let mut words = Vec::new();
+                refuse_words(&stmts, &mut words);
+                if let Some(word) = words.iter().find(|w| REASONS.contains(&w.as_str())) {
+                    return Err(format!(
+                        "{word} is a reason of the machine, not a reason of a program"
+                    ));
+                }
+                if !words.is_empty() && !p.refusers.contains(port) {
+                    p.refusers.push(port.clone());
+                }
+            }
             match on {
                 None => {
                     p.each_bound = add(&[p.each_bound, bound])?;
@@ -596,6 +633,7 @@ pub fn load(text: &Sexp) -> Res<Program> {
         cells: Some(cells.clone()),
         old: None,
         block: None,
+        refuse: false,
     };
     let (t, bound) = check(&p.defs, &mut scope, &result)?;
     mixer_reads(&t, &numbers(&p.patch), p.space)?;

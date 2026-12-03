@@ -85,7 +85,7 @@ pub fn text_ruled(
   (port release-channel (int 0 channel-last)) (port release-channels (rec))
   (port master (int 0 255)) (port blackout-latch bool)
   (port blackout (rec (connection (int 0 connection-last)) (on bool)))
-  (port identify (arr ids offer))
+  (port identify identify-item)
   {engine_text}
   (type source (variant (silent) (sounds (rec (rank (int 0 2)) (order order) (offers words)))))
   (result (rec
@@ -93,7 +93,7 @@ pub fn text_ruled(
     (raw (build i channels (match (at (cell raw held) i) (none u (tag raw free)) (some h (tag raw held (rec (channel i) (byte (get h byte))))))))
     (master (cell desk master))
     (blackout (or (cell desk latch) (for i connections (any bool false) (or any (match (at (cell desk holders) i) (off u false) (on d true) (lingers d true))))))
-    (identify (cell desk identify)))))",
+    (identify (call identify-shown (cell desk identify) at)))))",
         stay = u8::from(stay),
         time = read("1-time.vm"),
         plays_text = read("2-plays.vm"),

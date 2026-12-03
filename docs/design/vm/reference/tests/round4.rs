@@ -63,6 +63,13 @@ fn start(slot: u64, generation: u64, words: Vec<Value>) -> (String, Value) {
 }
 
 fn give(m: &mut Machine, now: i128, items: Vec<(String, Value)>) -> Vec<(u8, Tag)> {
+    let frame = run(m, now, items);
+    assert_eq!(m.counts.get("refused-item").copied().unwrap_or(0), 0);
+    frame
+}
+
+/// As `give`, for a machine that refused an item before.
+fn run(m: &mut Machine, now: i128, items: Vec<(String, Value)>) -> Vec<(u8, Tag)> {
     let entries = items
         .into_iter()
         .map(|(port, value)| Entry::Item {
@@ -72,9 +79,7 @@ fn give(m: &mut Machine, now: i128, items: Vec<(String, Value)>) -> Vec<(u8, Tag
             owes: None,
         })
         .collect();
-    let frame = m.wake(now, vec![(5, entries)]).unwrap();
-    assert_eq!(m.counts.get("refused-item").copied().unwrap_or(0), 0);
-    frame
+    m.wake(now, vec![(5, entries)]).unwrap()
 }
 
 /// A swap that keeps each cell.
@@ -92,6 +97,34 @@ fn swap(m: &mut Machine, now: i128, to: Program) -> Vec<(u8, Tag)> {
     let frame = m.wake(now, vec![(PROGRAMS, vec![entry])]).unwrap();
     assert_eq!(m.counts.get("refused-swap").copied().unwrap_or(0), 0);
     frame
+}
+
+/// An Identify that does not blink: both sides of the blink are these offers. `off`: the
+/// other side. It stays until an item ends it.
+fn identify(on: Vec<Value>, off: Option<Vec<Value>>) -> (String, Value) {
+    blink(on, off, 250 * MS, None)
+}
+fn blink(
+    on: Vec<Value>,
+    off: Option<Vec<Value>>,
+    half: i128,
+    ends: Option<i128>,
+) -> (String, Value) {
+    let off = off.unwrap_or_else(|| on.clone());
+    let lasts = match ends {
+        None => tagged("stays", rec(&[])),
+        Some(after) => tagged("ends", Value::Int(after)),
+    };
+    let value = rec(&[
+        ("on", Value::Arr(on)),
+        ("off", Value::Arr(off)),
+        ("half", Value::Int(half)),
+        ("lasts", lasts),
+    ]);
+    ("identify".into(), value)
+}
+fn gap() -> Value {
+    tagged("gap", rec(&[]))
 }
 
 const TWO: &str = "(channel 0 0 0) (channel 1 0 0)";
@@ -187,15 +220,15 @@ fn b15_a_second_identify_offer_does_not_take_half_a_word() {
     let patch = format!("{TWO} (field 0 byte 1 {mark}) (field 1 word 0 1 {mark})");
     let sizes = Sizes { ids: 2, ..SIZES };
     let mut m = Machine::start(sized("a", sizes, 2, &patch, 1), 8);
-    let offers = Value::Arr(vec![word(0, 0x5600), word(1, 0xabcd)]);
-    let frame = give(&mut m, 10, vec![("identify".into(), offers)]);
+    let offers = vec![word(0, 0x5600), word(1, 0xabcd)];
+    let frame = give(&mut m, 10, vec![identify(offers, None)]);
     assert_eq!(
         (frame[0], frame[1]),
         ((0, Tag::Rest), (0x56, Tag::Identify))
     );
     // In the other order the word has both channels, and the byte field gets nothing.
-    let offers = Value::Arr(vec![word(1, 0xabcd), word(0, 0x5600)]);
-    let frame = give(&mut m, 20, vec![("identify".into(), offers)]);
+    let offers = vec![word(1, 0xabcd), word(0, 0x5600)];
+    let frame = give(&mut m, 20, vec![identify(offers, None)]);
     assert_eq!((frame[0].0, frame[1].0), (0xab, 0xcd));
 }
 
@@ -477,29 +510,109 @@ fn b10_one_command_changes_some_grabs() {
     assert_eq!((frame[0], frame[1]), ((7, Tag::Source(2)), (9, Tag::Raw)));
 }
 
-/// B13: a request for Identify under Blackout is not taken, and shows nothing later.
+/// B13: a request for Identify under Blackout is refused with the reason `blackout`, and
+/// it shows nothing later. The entry is whole: a bundle that has the request is refused
+/// with it, and a bundle that first ends Blackout is taken.
 #[test]
-fn b13_identify_under_blackout_is_not_taken() {
+fn b13_identify_under_blackout_is_refused_with_its_reason() {
     let patch = format!("{TWO} (field 0 byte 0 fades latest (follows 0 1) identify)");
     let mut m = Machine::start(engine("a", 2, &patch, 1), 8);
-    let ask = |value: u64| {
-        (
-            "identify".to_string(),
-            Value::Arr(vec![word(0, value << 8)]),
-        )
-    };
+    let ask = || identify(vec![word(0, 0xff00)], None);
     let latch = |on: bool| ("blackout-latch".to_string(), Value::Bool(on));
-    let frame = give(&mut m, 10, vec![latch(true), ask(255), latch(false)]);
+    let master = |level: u64| ("master".to_string(), int(level));
+    let entry = |stamp: i128, (port, value): (String, Value)| Entry::Item {
+        stamp,
+        port,
+        value,
+        owes: None,
+    };
+    let bundle = |stamp: i128, items: Vec<(String, Value)>| Entry::Bundle {
+        stamp,
+        tag: None,
+        items,
+    };
+    // The scenario of the breaker: Blackout on, the request, Blackout off. Three items.
+    let items = vec![
+        entry(10, latch(true)),
+        entry(10, ask()),
+        entry(10, latch(false)),
+    ];
+    let frame = m.wake(10, vec![(5, items)]).unwrap();
     assert_eq!(frame[0], (0, Tag::Rest));
-    // With no Blackout the request is taken. Blackout then hides it, and it comes back.
-    assert_eq!(give(&mut m, 20, vec![ask(255)])[0], (255, Tag::Identify));
-    assert_eq!(give(&mut m, 30, vec![latch(true)])[0].0, 0);
-    // An item with no word ends Identify also under Blackout.
-    let end = (
-        "identify".to_string(),
-        Value::Arr(vec![tagged("gap", rec(&[]))]),
+    assert_eq!(m.counts["refused-item"], 1);
+    let refusal = m.trace.iter().find(|r| r.what == "refused-item").unwrap();
+    assert_eq!((refusal.why, &refusal.value), ("blackout", &Some(ask().1)));
+    assert_eq!(m.wake(15, vec![]).unwrap()[0], (0, Tag::Rest));
+    // A bundle with Blackout on, Master 7 and the request: refused whole. Blackout is not
+    // on and Master is not 7: the next request is taken, at full.
+    let whole = bundle(20, vec![latch(true), master(7), ask()]);
+    m.wake(20, vec![(5, vec![whole])]).unwrap();
+    assert_eq!(
+        (m.counts["refused-bundle"], m.trace[0].why),
+        (1, "blackout")
     );
-    assert_eq!(give(&mut m, 40, vec![end, latch(false)])[0], (0, Tag::Rest));
+    assert_eq!(run(&mut m, 30, vec![ask()])[0], (255, Tag::Identify));
+    // Blackout hides an Identify that is active, and it comes back.
+    assert_eq!(run(&mut m, 40, vec![latch(true)])[0].0, 0);
+    assert_eq!(run(&mut m, 50, vec![latch(false)])[0], (255, Tag::Identify));
+    // An item with no word ends Identify also under Blackout.
+    let end = identify(vec![gap()], None);
+    assert_eq!(
+        run(&mut m, 60, vec![latch(true), end, latch(false)])[0],
+        (0, Tag::Rest)
+    );
+    // A bundle that ends Blackout and then asks is taken: the items run in packet order.
+    run(&mut m, 70, vec![latch(true)]);
+    let frame = m
+        .wake(80, vec![(5, vec![bundle(80, vec![latch(false), ask()])])])
+        .unwrap();
+    assert_eq!(frame[0], (255, Tag::Identify));
+    assert_eq!(
+        (m.counts["refused-item"], m.counts["refused-bundle"]),
+        (1, 1)
+    );
+}
+
+/// B12: Identify blinks from the frame time, and a probe ends by itself. The desk gives
+/// the numbers: a half period of 250 ms and an end after 30 s
+/// (`docs/history/screens-slice-1.md`, "about twice a second", "after 30 seconds").
+#[test]
+fn b12_identify_blinks_and_a_probe_ends_by_itself() {
+    let patch = format!("{TWO} (field 0 byte 0 fades latest (follows 0 1) identify)");
+    let mut m = Machine::start(engine("a", 2, &patch, 1), 8);
+    // A look under it: 100.
+    give(&mut m, 0, vec![start(0, 1, vec![word(0, 100 << 8)])]);
+    let on = vec![word(0, 0xff00)];
+    // The scenario of the breaker: one request and no more commands. `off` is a gap.
+    give(
+        &mut m,
+        1,
+        vec![blink(
+            on.clone(),
+            Some(vec![gap()]),
+            250 * MS,
+            Some(30_000 * MS),
+        )],
+    );
+    let mut at = |ms: i128| m.wake(ms * MS + 1, vec![]).unwrap()[0];
+    assert_eq!(at(0), (255, Tag::Identify));
+    assert_eq!(at(249), (255, Tag::Identify));
+    assert_eq!(at(250), (100, Tag::Source(0)));
+    assert_eq!(at(499), (100, Tag::Source(0)));
+    assert_eq!(at(500), (255, Tag::Identify));
+    assert_eq!(at(29_750), (100, Tag::Source(0)));
+    // The last half period would be `on` from 30,000 ms: the end is first.
+    assert_eq!(at(29_999), (100, Tag::Source(0)));
+    assert_eq!(at(30_000), (100, Tag::Source(0)));
+    assert_eq!(at(30_500), (100, Tag::Source(0)));
+    // The same with an `off` side of 0, which shows over the look, and with no end.
+    let dark = Some(vec![word(0, 0)]);
+    give(&mut m, 40_000 * MS, vec![blink(on, dark, 250 * MS, None)]);
+    let mut at = |ms: i128| m.wake((40_000 + ms) * MS, vec![]).unwrap()[0];
+    assert_eq!(at(100), (255, Tag::Identify));
+    assert_eq!(at(250), (0, Tag::Identify));
+    assert_eq!(at(31_000), (255, Tag::Identify));
+    assert_eq!(at(31_250), (0, Tag::Identify));
 }
 
 /// B14: a probe of an address that has no fixture is a field that one swap adds and a
@@ -509,10 +622,7 @@ fn b14_a_probe_is_a_field_that_one_swap_adds_and_one_removes() {
     let mark = "fades latest (follows 0 1) identify";
     let own = format!("{TWO} (field 0 byte 0 {mark})");
     let mut m = Machine::start(engine("a", 2, &own, 1), 8);
-    let ask = |field: u64| {
-        let offers = Value::Arr(vec![word(field, 0xff00)]);
-        ("identify".to_string(), offers)
-    };
+    let ask = |field: u64| identify(vec![word(field, 0xff00)], None);
     // The desk adds the probe field on the free channel 1, with the next number: 1.
     let probe = format!("{own} (field 1 byte 1 {mark})");
     swap(&mut m, 10, engine("b", 2, &probe, 1));
@@ -575,4 +685,122 @@ fn b09_a_change_of_the_rules_shows_in_one_frame() {
     // The same rules again, as a new change: nothing more goes.
     let frame = swap(&mut m, 4_000 * MS, ruled("c", "highest", false, 2));
     assert_eq!((frame[0].0, frame[1].0), (200, 0));
+}
+
+/// A look of a quarter of a beat that plays once, on the next beat, with 255 for field 0.
+fn on_the_beat() -> Value {
+    let look = rec(&[
+        ("measure", int(1_073_741_824)),
+        ("speed", int(1)),
+        ("once", Value::Bool(true)),
+        ("words", Value::Arr(vec![word(0, 0xFFFF)])),
+    ]);
+    rec(&[
+        ("slot", int(0)),
+        ("generation", int(1)),
+        ("number", int(7)),
+        ("rank", int(1)),
+        ("when", int(1)),
+        ("look", look),
+    ])
+}
+/// 120 beats a minute, the feeds VirtualDJ and Tap, and the look asked for at 700 ms: it
+/// waits for beat 2, which the grid has at 1,000 ms.
+fn waits_for_beat_2() -> Machine {
+    let patch = format!("{TWO} (field 0 byte 0 {POLICY})");
+    let mut m = Machine::start(engine("a", 2, &patch, 1), 8);
+    enter(&mut m, 10, 5, 10, "feed", int(120));
+    enter(&mut m, 20, 5, 20, "feeds", feeds([3, 0, 0, 0, 0], 2));
+    let frame = enter(&mut m, 700 * MS, 5, 700 * MS, "start", on_the_beat());
+    assert_eq!(frame[0], (0, Tag::Rest));
+    assert_eq!(m.counts.get("refused-item"), None);
+    m
+}
+
+/// B04, the scenario of the breaker as it is written: a beat that was heard at 850 ms,
+/// before the frame of 900 ms, comes in the wake of 1,100 ms. The look starts at 1,100 ms,
+/// and that frame shows it. It plays its 125 ms from there.
+#[test]
+fn b04_a_late_beat_starts_its_look_in_the_frame_that_takes_it() {
+    let mut m = waits_for_beat_2();
+    assert_eq!(m.wake(900 * MS, vec![]).unwrap()[0], (0, Tag::Rest));
+    let frame = enter(
+        &mut m,
+        1_100 * MS,
+        0,
+        850 * MS,
+        "beat",
+        beat(3, 1_090_000_000),
+    );
+    assert_eq!(m.counts.get("refused-item"), None);
+    assert_eq!(frame[0], (255, Tag::Source(0)));
+    assert_eq!(
+        m.wake(1_224 * MS, vec![]).unwrap()[0],
+        (255, Tag::Source(0))
+    );
+    assert_eq!(m.wake(1_225 * MS, vec![]).unwrap()[0], (0, Tag::Rest));
+}
+
+/// B04, the other side: a beat that was heard after the last frame keeps its time. The
+/// look starts at 850 ms, and it ends at 975 ms.
+#[test]
+fn b04_a_beat_in_time_starts_its_look_at_the_heard_time() {
+    let mut m = waits_for_beat_2();
+    assert_eq!(m.wake(800 * MS, vec![]).unwrap()[0], (0, Tag::Rest));
+    let frame = enter(&mut m, 870 * MS, 0, 850 * MS, "beat", beat(3, 860_000_000));
+    assert_eq!(frame[0], (255, Tag::Source(0)));
+    assert_eq!(m.wake(974 * MS, vec![]).unwrap()[0], (255, Tag::Source(0)));
+    assert_eq!(m.wake(975 * MS, vec![]).unwrap()[0], (0, Tag::Rest));
+}
+
+/// B13, in the machine: a `refuse` statement refuses its entry with its word, and the
+/// entry is whole. Each `set` of the entry is put back, also a `set` of an item before it
+/// in a bundle, and a bundle that was held is refused at its time. A port that can refuse
+/// is no release that the engine owes.
+#[test]
+fn b13_a_refuse_statement_puts_the_entry_back() {
+    let ports = "(port level (int 0 255)) (port lock bool) (port hold (rec)) (port open (rec))";
+    let block = |open: &str| {
+        format!(
+            "{ports} (block k (cell level (int 0 255) 0) (cell locked bool false)
+               (on lock x (set locked x))
+               (on level x (set level x) (if (cell locked) ((refuse locked)) ()))
+               (on open x {open}))"
+        )
+    };
+    let text = desk("p", &block("(set level 1)"), SHOWN)
+        + &desk("q", &block("(refuse never)"), SHOWN)
+        + "(start p)
+        (wake 10 (queue 3 (item 5 level 50))) (frame (0 50))
+        (wake 20 (queue 3 (item 12 lock true) (item 15 level 60))) (frame (0 50))
+        (trace (3 2 lock) (3 3 refused-item locked) (frame)) (order (12 lock) (20 frame))
+        (wake 30 (queue 3 (bundle 25 now (lock false) (level 70) (lock true) (level 80))))
+        (trace (3 4 refused-bundle locked) (frame)) (frame (0 50)) (cell k locked true)
+        (wake 40 (queue 3 (bundle 35 now (lock false) (level 70)))) (frame (0 70))
+        (wake 50 (queue 3 (item 45 lock true) (bundle 46 60 (level 90))))
+        (trace (3 6 lock) (3 7 held) (frame))
+        (wake 70) (trace (3 7 refused-bundle locked) (frame)) (frame (0 70))
+        (count refused-item 1) (count refused-bundle 2)
+        (wake 80 (queue 3 (item 75 hold (rec) (owes level 0))))
+        (trace (3 8 refused-item release) (frame)) (owed 0)
+        (wake 90 (queue 3 (item 85 hold (rec) (owes open (rec))))) (owed 1)
+        (wake 100 (queue 2 (swap 95 1 p q (k level keep) (k locked keep))))
+        (trace (2 1 refused-swap release) (frame)) (reports (1 refused))
+        (refused-part only (block b (cell c bool true) (each (refuse no))))
+        (refused-part machine (port q (rec)) (block b (cell c bool true) (on q x (refuse guard))))";
+    runs(&text);
+    // The count of the refusal of `level 60`. The instant: 1, the value 1, `set` 1 + 1,
+    // `if` 1 with its test 1, `refuse` 1: 7. To put `level` back: 1 + 1. So 9.
+    let program = desk("p", &block("(set level 1)"), SHOWN);
+    let program = program::load(&sexp::parse(&program).unwrap()[0]).unwrap();
+    let mut m = Machine::start(program, 8);
+    run(
+        &mut m,
+        10,
+        vec![
+            ("lock".into(), Value::Bool(true)),
+            ("level".into(), int(60)),
+        ],
+    );
+    assert_eq!((m.trace[1].why, m.trace[1].count, m.now), ("locked", 9, 10));
 }

@@ -69,6 +69,8 @@ pub struct Scope {
     pub old: Option<Cells<Type>>,
     /// The block whose statements are checked: only its cells can be set.
     pub block: Option<String>,
+    /// The statements are an `on` part: only there a `refuse` can be written.
+    pub refuse: bool,
 }
 
 /// What a text can read while it runs.
@@ -82,6 +84,10 @@ pub struct Env {
     pub count: u128,
     /// The most integers that the named values held at one time.
     pub peak: u128,
+    /// The word of the `refuse` statement that ran: no statement runs after it.
+    pub refused: Option<String>,
+    /// The count to put back each place that a `set` wrote: 1 + the size of the old value.
+    pub undo: u128,
 }
 
 impl Env {
@@ -1021,6 +1027,15 @@ pub fn check_stmts(d: &Defs, s: &mut Scope, stmts: &[Sexp]) -> Res<u128> {
                 s.vars.pop();
                 fit(add(&[1, cb?])?.checked_mul(n as u128))?
             }
+            ("refuse", [word]) if s.refuse => {
+                word.atom()?;
+                1
+            }
+            ("refuse", _) => {
+                return Err(format!(
+                    "{stmt}: `refuse` has one word, and it is only in an `on` part"
+                ));
+            }
             _ => return Err(format!("{stmt} is not a statement")),
         };
         cost = add(&[cost, c])?;
@@ -1033,8 +1048,16 @@ pub fn check_stmts(d: &Defs, s: &mut Scope, stmts: &[Sexp]) -> Res<u128> {
 pub fn exec(d: &Defs, env: &mut Env, stmts: &[Sexp]) -> Res<()> {
     let depth = env.vars.len();
     for stmt in stmts {
+        // After a `refuse` no statement runs: the machine puts the cells back.
+        if env.refused.is_some() {
+            break;
+        }
         let (head, rest) = stmt.form()?;
         match (head, rest) {
+            ("refuse", [word]) => {
+                env.count += 1;
+                env.refused = Some(word.atom()?.to_string());
+            }
             ("let", [name, value]) => {
                 let v = eval(d, env, value)?;
                 env.count += 1;
@@ -1071,6 +1094,7 @@ pub fn exec(d: &Defs, env: &mut Env, stmts: &[Sexp]) -> Res<()> {
                         _ => return Err("not a place".into()),
                     };
                 }
+                env.undo += 1 + value_size(slot);
                 *slot = v;
             }
             ("if", [c, branches @ ..]) => {
@@ -1116,6 +1140,9 @@ pub fn exec(d: &Defs, env: &mut Env, stmts: &[Sexp]) -> Res<()> {
                     let out = exec(d, env, body);
                     env.vars.pop();
                     out?;
+                    if env.refused.is_some() {
+                        break;
+                    }
                 }
             }
             _ => return Err(format!("{stmt} is not a statement")),

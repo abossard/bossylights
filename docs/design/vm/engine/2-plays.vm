@@ -269,3 +269,14 @@
     (match (at s i) (none u (at s i)) (some p (tag slot some (with p duty (call duty-event (get p duty) a e)))))))
 (type hold (variant (none) (some (rec (byte (int 0 255)) (duty duty) (gone bool)))))
 (type holder (variant (off) (on duty) (lingers duty)))
+
+; Identify (channel-model.md, "Identify"; who-wins.md: "Identify blinks over it"). The item
+; has the two sides of the blink, one offer for each place: `on` for the first half period
+; and each second one after it, `off` for the others. A gap in `off` shows what is under
+; Identify. `half`: the half period in ns. `lasts`: it stays until an item ends it, or it
+; ends by itself after a time (a probe). The desk gives each number: the engine keeps none.
+(type lasts (variant (stays) (ends (int 1 most))))
+(type identify-item (rec (on (arr ids offer)) (off (arr ids offer)) (half (int 1 most)) (lasts lasts)))
+(type identify-end (variant (open) (until time)))
+(type identify (rec (on (arr ids offer)) (off (arr ids offer)) (half (int 1 most))
+                    (from time) (end identify-end)))

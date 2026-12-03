@@ -454,6 +454,17 @@ struct Times {
     shown: i128,
 }
 
+/// What one instant gives: the cells, the count, the result of a frame instant, and for an
+/// instant that refused its entry: the word of the `refuse` statement.
+struct Ran1 {
+    cells: Cells<Value>,
+    count: u128,
+    result: Option<Value>,
+    refused: Option<String>,
+    /// The count to put back each place that a `set` wrote.
+    undo: u128,
+}
+
 /// The blocks of one instant, on the cells that are given: for each block in the written
 /// order its `each` statements, then its statements for the port of the item. Then the result.
 fn blocks(
@@ -462,7 +473,7 @@ fn blocks(
     times: Times,
     item: Option<(&str, &Value)>,
     result: bool,
-) -> Res<(Cells<Value>, u128, Option<Value>)> {
+) -> Res<Ran1> {
     let mut env = Env {
         cells,
         ..Env::default()
@@ -486,6 +497,10 @@ fn blocks(
             env.name(var, value.clone());
             exec(d, &mut env, stmts)?;
             env.vars.truncate(base);
+            // A `refuse`: no later block runs. The machine puts the cells back.
+            if env.refused.is_some() {
+                break;
+            }
         }
     }
     env.block = None;
@@ -508,7 +523,13 @@ fn blocks(
             env.peak, program.memory.1
         ));
     }
-    Ok((env.cells, env.count, out))
+    Ok(Ran1 {
+        cells: env.cells,
+        count: env.count,
+        result: out,
+        refused: env.refused,
+        undo: env.undo,
+    })
 }
 
 enum Event {
@@ -634,20 +655,30 @@ impl Machine {
         Ok(out)
     }
 
-    /// The instant of one item.
-    fn item(&mut self, times: Times, from: From, port: &str, value: &Value) -> Res<()> {
+    /// The instant of one item. It gives its count with the count to put its cells back,
+    /// and the word of the `refuse` statement that ran: then the trace has no instant.
+    fn item(
+        &mut self,
+        times: Times,
+        from: From,
+        port: &str,
+        value: &Value,
+    ) -> Res<(u128, Option<String>)> {
         (self.now, self.fresh) = (times.at, false);
         let cells = std::mem::take(&mut self.cells);
-        let (cells, count, _) = blocks(&self.program, cells, times, Some((port, value)), false)?;
-        self.cells = cells;
-        let count = count + 1 + value_size(value) + self.guard(port, value).1;
+        let ran = blocks(&self.program, cells, times, Some((port, value)), false)?;
+        self.cells = ran.cells;
+        let count = ran.count + 1 + value_size(value) + self.guard(port, value).1;
         if count > self.program.bound[port] {
             return Err(format!(
                 "LAW: the count {count} of an instant of {port} is more than its bound {}",
                 self.program.bound[port]
             ));
         }
-        let ran = Ran {
+        if ran.refused.is_some() {
+            return Ok((count + ran.undo, ran.refused));
+        }
+        let record = Ran {
             at: times.at,
             sent: times.sent,
             what: port.to_string(),
@@ -656,17 +687,42 @@ impl Machine {
             from,
             value: Some(value.clone()),
         };
-        self.log.push(ran.clone());
-        self.trace.push(ran);
-        Ok(())
+        self.log.push(record.clone());
+        self.trace.push(record);
+        Ok((count + ran.undo, None))
     }
 
     /// The instants of one entry: each item, in packet order, with the same times.
-    fn items(&mut self, times: Times, from: From, items: &[(String, Value)]) -> Res<()> {
+    /// An entry is whole. When a `refuse` statement runs in one of its instants, the
+    /// machine is as it was before the entry: the cells, `now`, and no instant in the
+    /// trace. Then this gives the word of the statement, and `weight` is the count of the
+    /// refusal: the instants that ran, and the work to put each place back.
+    fn items(
+        &mut self,
+        times: Times,
+        from: From,
+        items: &[(String, Value)],
+    ) -> Res<Option<&'static str>> {
+        let before = (!self.program.refusers.is_empty()).then(|| {
+            let marks = (self.now, self.fresh, self.log.len(), self.trace.len());
+            (self.cells.clone(), marks)
+        });
+        let mut total = 0;
         for (port, value) in items {
-            self.item(times, from, port, value)?;
+            let (count, refused) = self.item(times, from, port, value)?;
+            total += count;
+            if let Some(word) = refused {
+                let (cells, marks) = before.ok_or("LAW: a port that cannot refuse refused")?;
+                self.cells = cells;
+                (self.now, self.fresh) = (marks.0, marks.1);
+                self.log.truncate(marks.2);
+                self.trace.truncate(marks.3);
+                self.weight = total;
+                // The reference keeps each reason for the life of the process.
+                return Ok(Some(Box::leak(word.into_boxed_str())));
+            }
         }
-        Ok(())
+        Ok(None)
     }
 
     fn swap(&mut self, times: Times, from: From, swap: Swap) -> Res<()> {
@@ -689,7 +745,14 @@ impl Machine {
         let owed: Option<Vec<Vec<Value>>> = self
             .owed
             .iter()
-            .map(|owed| owed.calls.iter().map(|(p, v)| moved(p, v)).collect())
+            .map(|owed| {
+                let kept = |(p, v): &(String, Value)| {
+                    // A release that the engine owes is never refused (K4): the new
+                    // program has no `refuse` for its port.
+                    moved(p, v).filter(|_| !swap.to.refusers.contains(p))
+                };
+                owed.calls.iter().map(kept).collect()
+            })
             .collect();
         // A refused swap changes nothing: not the cells, and not `now`.
         let why = match (&store, &owed) {
@@ -708,10 +771,11 @@ impl Machine {
         // program that a swap brought, and that ran no instant and made no frame, takes no
         // step: two swaps with nothing between them are the two maps in turn.
         let cells = std::mem::take(&mut self.cells);
-        let (old, each, _) = if self.fresh {
-            (cells, 0, None)
+        let (old, each) = if self.fresh {
+            (cells, 0)
         } else {
-            blocks(&self.program, cells, times, None, false)?
+            let ran = blocks(&self.program, cells, times, None, false)?;
+            (ran.cells, ran.count)
         };
         let types = self.program.cell_types();
         let mut env = Env::default();
@@ -918,7 +982,9 @@ impl Machine {
                         .position(|held| (held.place, held.from.serial) == (place, serial))
                         .ok_or("a due bundle is not in the store")?;
                     let held = self.store.remove(at);
-                    self.items(times, from, &held.items)?;
+                    if let Some(why) = self.items(times, from, &held.items)? {
+                        self.note("refused-bundle", why, times, from);
+                    }
                 }
                 Event::Arrives(queue, Entry::Swap { swap, .. }) if queue != PROGRAMS => {
                     // Not in the program queue: it has no receipt (round 3, B22).
@@ -972,7 +1038,12 @@ impl Machine {
                                 .resolved(&[(port.clone(), value.clone())], false)
                                 .map_err(|_| "release")?;
                             let places = usize::from(came.is_none()) + 1;
-                            if places > free + usize::from(came.is_some()) {
+                            let refuser =
+                                |(port, _): &(String, Value)| self.program.refusers.contains(port);
+                            if calls.iter().any(refuser) {
+                                // A port that can refuse is no release that is owed.
+                                Err("release")
+                            } else if places > free + usize::from(came.is_some()) {
                                 Err("owed")
                             } else {
                                 Ok(items)
@@ -987,6 +1058,11 @@ impl Machine {
                             continue;
                         }
                     };
+                    // A `refuse` statement ran: the item is refused, and it took no place.
+                    if let Some(why) = self.items(times, from, &items)? {
+                        self.note("refused-item", why, times, from);
+                        continue;
+                    }
                     // Its kept place is free again.
                     match came {
                         Some(at) => drop(self.owed.remove(at)),
@@ -1001,7 +1077,6 @@ impl Machine {
                             calls,
                         });
                     }
-                    self.items(times, from, &items)?;
                 }
                 Event::Arrives(queue, Entry::Bundle { tag, items, .. }) => {
                     // The program in force takes each item, or the bundle is refused whole
@@ -1028,7 +1103,9 @@ impl Machine {
                         self.note("unmapped", "", times, from);
                     }
                     let Some(tag) = tag.filter(|tag| *tag > effective) else {
-                        self.items(times, from, &items)?;
+                        if let Some(why) = self.items(times, from, &items)? {
+                            self.note("refused-bundle", why, times, from);
+                        }
                         continue;
                     };
                     // A scheduled bundle has its places from its arrival to its tag: one for
@@ -1062,8 +1139,8 @@ impl Machine {
             wake,
             shown: self.shown,
         };
-        let (_, count, result) = blocks(&self.program, self.cells.clone(), times, None, true)?;
-        let count = count + 1;
+        let ran = blocks(&self.program, self.cells.clone(), times, None, true)?;
+        let (count, result) = (ran.count + 1, ran.result);
         if count > self.program.frame_bound {
             return Err(format!(
                 "LAW: the count {count} of a frame instant is more than its bound {}",

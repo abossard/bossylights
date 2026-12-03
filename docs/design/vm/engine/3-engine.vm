@@ -171,12 +171,25 @@
   (or latch (for i connections (any bool false) (or any (match (at h i) (off u false) (on d true) (lingers d true))))))
 (fn asks ((w (arr ids offer))) bool
   (for i ids (any bool false) (or any (match (at w i) (gap u false) (word v true)))))
+(fn identify-idle () identify
+  (rec (on (build i ids (tag offer gap))) (off (build i ids (tag offer gap))) (half 1)
+       (from 0) (end (tag identify-end open))))
+; What Identify offers at the time `t`: nothing at or after its end. Else the side of the
+; half period that `t` is in. The first half period, from `from`, is `on`.
+(fn identify-shown ((s identify) (t time)) (arr ids offer)
+  (if (match (get s end) (open u false) (until e (<= e t)))
+    (build i ids (tag offer gap))
+    (if (= (mod (div (max 0 (- t (get s from))) (get s half)) 2) 0) (get s on) (get s off))))
 (block desk
   (cell master (int 0 255) 255)
   (cell latch bool false)
   (cell holders (arr connections holder) (build i connections (tag holder off)))
-  (cell identify (arr ids offer) (build i ids (tag offer gap)))
+  (cell identify identify (rec (on (build i ids (tag offer gap))) (off (build i ids (tag offer gap))) (half 1) (from 0) (end (tag identify-end open))))
   (each
+    ; An Identify that reached its end is idle again.
+    (match (get (cell identify) end)
+      (open u)
+      (until e (if (<= e at) ((set identify (call identify-idle))) ())))
     (set holders (build i connections
       (match (at (cell holders) i)
         (off u (tag holder off))
@@ -198,7 +211,13 @@
          (lingers d)
          (on d (set (holders (at (get x connection)))
                  (if (call duty-done d wake) (tag holder off) (tag holder lingers d))))))))
-  ; Under Blackout a new request for Identify is not taken (channel-model.md, "Identify":
-  ; the refusal `Blackout`; round 4, B13). An item with no word ends Identify also then.
+  ; Under Blackout a request for Identify is refused with the reason `blackout`, and its
+  ; entry with it (channel-model.md, "Identify": the refusal `Blackout`; round 4, B13). An
+  ; item with no word ends Identify also then. The blink starts at the time of the instant.
   (on identify x
-    (if (and (call dark (cell latch) (cell holders)) (call asks x)) () ((set identify x)))))
+    (if (and (call dark (cell latch) (cell holders)) (or (call asks (get x on)) (call asks (get x off))))
+      ((refuse blackout))
+      ((set identify (rec (on (get x on)) (off (get x off)) (half (get x half)) (from at)
+         (end (match (get x lasts)
+                (stays u (tag identify-end open))
+                (ends n (tag identify-end until (min most (+ at n))))))))))))
