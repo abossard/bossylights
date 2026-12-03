@@ -484,7 +484,7 @@ fn blocks(
         ("wake", times.wake),
         ("shown", times.shown),
     ] {
-        env.vars.push((name.to_string(), Value::Int(time)));
+        env.hold(name, std::rc::Rc::new(Value::Int(time)), 1);
     }
     let base = env.vars.len();
     let d = &program.defs;
@@ -496,7 +496,7 @@ fn blocks(
         {
             env.name(var, value.clone());
             exec(d, &mut env, stmts)?;
-            env.vars.truncate(base);
+            env.forget_to(base);
             // A `refuse`: no later block runs. The machine puts the cells back.
             if env.refused.is_some() {
                 break;

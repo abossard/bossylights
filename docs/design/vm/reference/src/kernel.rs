@@ -6,6 +6,7 @@
 
 use crate::sexp::{Res, Sexp};
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 /// The field numbers of a patch.
 pub type Numbers = std::sync::Arc<std::collections::BTreeSet<u64>>;
@@ -73,10 +74,20 @@ pub struct Scope {
     pub refuse: bool,
 }
 
+/// A named value. A call shares the value of a name with the function, with no copy, and
+/// the size is kept: so a new name does not walk each value again. Neither changes a count.
+pub struct Named {
+    pub name: String,
+    pub value: Rc<Value>,
+    pub size: u128,
+}
+
 /// What a text can read while it runs.
 #[derive(Default)]
 pub struct Env {
-    pub vars: Vec<(String, Value)>,
+    pub vars: Vec<Named>,
+    /// The integers that the named values hold now: the sum of their sizes.
+    pub live: u128,
     pub cells: Cells<Value>,
     pub old: Cells<Value>,
     pub block: Option<String>,
@@ -93,9 +104,33 @@ pub struct Env {
 impl Env {
     /// Names a value. The names of a text are its work memory: `peak` has the most of it.
     pub fn name(&mut self, name: &str, v: Value) {
-        self.vars.push((name.to_string(), v));
-        let live: u128 = self.vars.iter().map(|(_, v)| value_size(v)).sum();
-        self.peak = self.peak.max(live);
+        let size = value_size(&v);
+        self.share(name, Rc::new(v), size);
+    }
+    fn share(&mut self, name: &str, value: Rc<Value>, size: u128) {
+        self.hold(name, value, size);
+        self.peak = self.peak.max(self.live);
+    }
+    /// Names a value and does not look at the peak: the machine names the four times so.
+    pub fn hold(&mut self, name: &str, value: Rc<Value>, size: u128) {
+        self.vars.push(Named {
+            name: name.to_string(),
+            value,
+            size,
+        });
+        self.live += size;
+    }
+    /// The last name ends.
+    pub fn forget(&mut self) {
+        if let Some(named) = self.vars.pop() {
+            self.live -= named.size;
+        }
+    }
+    /// Each name after the first `depth` names ends.
+    pub fn forget_to(&mut self, depth: usize) {
+        while self.vars.len() > depth {
+            self.forget();
+        }
     }
 }
 
@@ -646,11 +681,91 @@ fn index_of(v: &Value, len: usize) -> Res<usize> {
     Ok(i as usize)
 }
 
+/// Where a read of a part starts: a name, or a cell.
+enum Root {
+    Name(usize),
+    Cell(bool, (String, String)),
+}
+
+/// The way from a name or a cell to one of its parts: `(get ...)` and `(at ...)` forms
+/// only. Nothing when `e` is not such a read: then no count and no index ran. The counts
+/// are the counts of `eval` for the same forms.
+fn route<'e>(
+    d: &Defs,
+    env: &mut Env,
+    e: &'e Sexp,
+    steps: &mut Vec<Result<&'e str, i128>>,
+) -> Res<Option<Root>> {
+    let (head, rest) = match e {
+        Sexp::Atom(word) => {
+            return Ok(env
+                .vars
+                .iter()
+                .rposition(|n| n.name == *word)
+                .map(Root::Name));
+        }
+        Sexp::List(_) => e.form()?,
+    };
+    match (head, rest) {
+        ("get", [of, name]) => {
+            let Some(root) = route(d, env, of, steps)? else {
+                return Ok(None);
+            };
+            env.count += 1;
+            steps.push(Ok(name.atom()?));
+            Ok(Some(root))
+        }
+        ("at", [of, index]) => {
+            let Some(root) = route(d, env, of, steps)? else {
+                return Ok(None);
+            };
+            let i = whole(&eval(d, env, index)?)?;
+            env.count += 1;
+            steps.push(Err(i));
+            Ok(Some(root))
+        }
+        ("cell" | "old", [..]) => {
+            let (old, key) = cell_key(head, rest, env.block.as_deref(), true, true)?;
+            env.count += 1;
+            Ok(Some(Root::Cell(old, key)))
+        }
+        _ => Ok(None),
+    }
+}
+
+/// A part of a named value or of a cell, with a copy of that part only. `eval` of the same
+/// form copies the whole value first: the result and each count are the same.
+fn part(d: &Defs, env: &mut Env, e: &Sexp) -> Res<Option<Value>> {
+    let mut steps = Vec::new();
+    let Some(root) = route(d, env, e, &mut steps)? else {
+        return Ok(None);
+    };
+    let mut v: &Value = match &root {
+        Root::Name(i) => &env.vars[*i].value,
+        Root::Cell(old, key) => (if *old { &env.old } else { &env.cells })
+            .get(key)
+            .ok_or_else(|| format!("there is no cell {e}"))?,
+    };
+    for step in steps {
+        v = match (step, v) {
+            (Ok(name), Value::Rec(fields)) => fields
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, v)| v)
+                .ok_or("no such field")?,
+            (Err(i), Value::Arr(items)) => &items[index_of(&Value::Int(i), items.len())?],
+            (Ok(_), _) => return Err("not a record".into()),
+            (Err(_), _) => return Err("not an array".into()),
+        };
+    }
+    Ok(Some(v.clone()))
+}
+
 /// The value of an expression that `check` accepted. An error here is a defect of the checker.
 pub fn eval(d: &Defs, env: &mut Env, e: &Sexp) -> Res<Value> {
     if let Sexp::Atom(word) = e {
-        if let Some((_, v)) = env.vars.iter().rev().find(|(n, _)| n == word) {
-            return Ok(v.clone());
+        if let Some(named) = env.vars.iter().rev().find(|n| n.name == *word) {
+            return Ok((*named.value).clone());
         }
         return match word.as_str() {
             "true" => Ok(Value::Bool(true)),
@@ -660,13 +775,19 @@ pub fn eval(d: &Defs, env: &mut Env, e: &Sexp) -> Res<Value> {
     }
     let (head, rest) = e.form()?;
     let made = |env: &mut Env, v: &Value| env.count += 1 + value_size(v);
+    if matches!(head, "get" | "at")
+        && rest.len() == 2
+        && let Some(v) = part(d, env, e)?
+    {
+        return Ok(v);
+    }
     match (head, rest) {
         ("let", [name, value, body]) => {
             let v = eval(d, env, value)?;
             env.count += 1;
             env.name(name.atom()?, v);
             let out = eval(d, env, body);
-            env.vars.pop();
+            env.forget();
             out
         }
         ("+" | "-" | "*" | "div" | "mod" | "min" | "max", [a, b]) => {
@@ -712,7 +833,7 @@ pub fn eval(d: &Defs, env: &mut Env, e: &Sexp) -> Res<Value> {
             if number(d, lo)? <= x && x <= number(d, hi)? {
                 env.name(name.atom()?, Value::Int(x));
                 let out = eval(d, env, then);
-                env.vars.pop();
+                env.forget();
                 out
             } else {
                 eval(d, env, other)
@@ -801,7 +922,7 @@ pub fn eval(d: &Defs, env: &mut Env, e: &Sexp) -> Res<Value> {
                 if name.atom()? == tag {
                     env.name(var.atom()?, *payload);
                     let out = eval(d, env, body);
-                    env.vars.pop();
+                    env.forget();
                     return out;
                 }
             }
@@ -821,7 +942,7 @@ pub fn eval(d: &Defs, env: &mut Env, e: &Sexp) -> Res<Value> {
             for i in 0..count_of(d, n)? {
                 env.name(index.atom()?, Value::Int(i as i128));
                 let item = eval(d, env, body);
-                env.vars.pop();
+                env.forget();
                 let item = item?;
                 made(env, &item);
                 items.push(item);
@@ -856,8 +977,8 @@ pub fn eval(d: &Defs, env: &mut Env, e: &Sexp) -> Res<Value> {
                 env.name(index.atom()?, Value::Int(i as i128));
                 env.name(name.atom()?, so_far);
                 let next = eval(d, env, body);
-                env.vars.pop();
-                env.vars.pop();
+                env.forget();
+                env.forget();
                 so_far = next?;
             }
             Ok(so_far)
@@ -866,21 +987,32 @@ pub fn eval(d: &Defs, env: &mut Env, e: &Sexp) -> Res<Value> {
             let f = d.functions.get(name.atom()?).ok_or("no such function")?;
             let mut vars = Vec::new();
             for (arg, (param, _)) in args.iter().zip(&f.params) {
-                vars.push((param.clone(), eval(d, env, arg)?));
+                // A name as an argument: the function reads the same value, with no copy.
+                let named = match arg {
+                    Sexp::Atom(word) => env.vars.iter().rev().find(|n| n.name == *word),
+                    Sexp::List(_) => None,
+                };
+                vars.push(match named {
+                    Some(named) => (param, named.value.clone(), named.size),
+                    None => {
+                        let v = eval(d, env, arg)?;
+                        let size = value_size(&v);
+                        (param, Rc::new(v), size)
+                    }
+                });
             }
             env.count += 1 + f.params.len() as u128;
             // A function sees its own values only: no cell, no value of its caller.
-            let live: u128 = env.vars.iter().map(|(_, v)| value_size(v)).sum();
             let mut inner = Env {
                 count: env.count,
                 ..Env::default()
             };
-            for (name, v) in vars {
-                inner.name(&name, v);
+            for (name, value, size) in vars {
+                inner.share(name, value, size);
             }
             let out = eval(d, &mut inner, &f.body);
             env.count = inner.count;
-            env.peak = env.peak.max(live + inner.peak);
+            env.peak = env.peak.max(env.live + inner.peak);
             out
         }
         ("cell" | "old", [..]) => {
@@ -1110,7 +1242,7 @@ pub fn exec(d: &Defs, env: &mut Env, stmts: &[Sexp]) -> Res<()> {
                 if number(d, lo)? <= x && x <= number(d, hi)? {
                     env.name(name.atom()?, Value::Int(x));
                     let out = exec(d, env, then);
-                    env.vars.pop();
+                    env.forget();
                     out?;
                 } else {
                     exec(d, env, other)?;
@@ -1128,7 +1260,7 @@ pub fn exec(d: &Defs, env: &mut Env, stmts: &[Sexp]) -> Res<()> {
                     if name.atom()? == tag {
                         env.name(var.atom()?, (*payload).clone());
                         let out = exec(d, env, body);
-                        env.vars.pop();
+                        env.forget();
                         out?;
                     }
                 }
@@ -1138,7 +1270,7 @@ pub fn exec(d: &Defs, env: &mut Env, stmts: &[Sexp]) -> Res<()> {
                     env.count += 1;
                     env.name(index.atom()?, Value::Int(i as i128));
                     let out = exec(d, env, body);
-                    env.vars.pop();
+                    env.forget();
                     out?;
                     if env.refused.is_some() {
                         break;
@@ -1148,6 +1280,6 @@ pub fn exec(d: &Defs, env: &mut Env, stmts: &[Sexp]) -> Res<()> {
             _ => return Err(format!("{stmt} is not a statement")),
         }
     }
-    env.vars.truncate(depth);
+    env.forget_to(depth);
     Ok(())
 }

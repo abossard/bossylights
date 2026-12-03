@@ -104,10 +104,10 @@ fn an_accepted_expression_has_a_value_in_its_range_within_its_bound() {
                 };
                 (n.clone(), Value::Int(v.clamp(*lo, *hi)))
             });
-            let mut env = Env {
-                vars: vars.collect(),
-                ..Env::default()
-            };
+            let mut env = Env::default();
+            for (name, v) in vars.collect::<Vec<_>>() {
+                env.name(&name, v);
+            }
             let v = eval(&defs, &mut env, e).unwrap_or_else(|reason| panic!("{text}: {reason}"));
             assert!(fits(&v, &t), "{text}: {v:?} is outside {t:?}");
             assert!(
