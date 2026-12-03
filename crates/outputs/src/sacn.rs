@@ -164,59 +164,83 @@ fn padded(text: &str) -> [u8; NAME] {
     name
 }
 
-/// Where an output's stream is. Every pair: the table in `tests` and `docs/design/outputs-sacn.md`.
-///
-/// ```text
-/// [*] --> Live --terminate--> Terminating{1} --frame--> Terminating{2} --frame--> Terminating{3} --frame--> Ended
-/// ```
+/// Where an output's stream is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stream {
     /// Frames go out as data packets.
     Live,
-    /// The stream ends: the next frame is round `round` of terminated packets.
-    Terminating { round: u8 },
-    /// Silent for good.
-    Ended,
+    /// Ended by `stop`: frames send what the universes still close, then nothing for good.
+    Stopped,
 }
 
-/// What happens to a stream.
+/// Where one universe of the route is. Every pair: the table in `tests` and
+/// `docs/design/outputs-sacn.md`.
+///
+/// ```text
+/// Silent --in frame--> Sent --not in frame--> Closing{2} --> Closing{1} --> Silent
+///                        \--stop--> Closing{3}
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    /// No packet goes out for it.
+    Silent,
+    /// The last data frame held it.
+    Sent,
+    /// It left the stream: `left` rounds of terminated packets still go out (E1.31-2025, 6.2.6).
+    Closing { left: u8 },
+}
+
+/// What happens to a universe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Event {
-    /// A frame is cut into packets.
-    Frame,
+    /// A data frame holds it.
+    InFrame,
+    /// A frame does not hold it: a shorter route, or a frame after `stop`.
+    NotInFrame,
     /// The output is removed or the engine stops.
-    Terminate,
+    Stop,
 }
 
-/// What a frame sends.
+/// What a frame sends for a universe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Sends {
-    /// One data packet per universe of the stream.
+    /// A data packet.
     Data,
-    /// One terminated packet, the start code only, per universe of the last data frame.
+    /// A terminated packet, the start code only.
     Terminated,
     Nothing,
 }
 
-/// The one transition function of a stream: a calculation.
-const fn next(stream: Stream, event: Event) -> (Stream, Sends) {
-    match (stream, event) {
-        (Stream::Live, Event::Frame) => (Stream::Live, Sends::Data),
-        (Stream::Live, Event::Terminate) => (Stream::Terminating { round: 1 }, Sends::Nothing),
-        (Stream::Terminating { round }, Event::Frame) if round < CLOSING => {
-            (Stream::Terminating { round: round + 1 }, Sends::Terminated)
+/// The one transition function of a universe: a calculation.
+const fn next(place: Place, event: Event) -> (Place, Sends) {
+    match (place, event) {
+        (Place::Silent | Place::Sent | Place::Closing { .. }, Event::InFrame) => {
+            (Place::Sent, Sends::Data)
         }
-        (Stream::Terminating { .. }, Event::Frame) => (Stream::Ended, Sends::Terminated),
-        (same @ (Stream::Terminating { .. } | Stream::Ended), Event::Terminate)
-        | (same @ Stream::Ended, Event::Frame) => (same, Sends::Nothing),
+        (Place::Silent, Event::NotInFrame | Event::Stop) => (Place::Silent, Sends::Nothing),
+        (Place::Sent, Event::NotInFrame) => closing(CLOSING),
+        (Place::Sent, Event::Stop) => (Place::Closing { left: CLOSING }, Sends::Nothing),
+        (Place::Closing { left }, Event::NotInFrame) => closing(left),
+        (same @ Place::Closing { .. }, Event::Stop) => (same, Sends::Nothing),
     }
 }
 
-/// The closing frames a stream still sends.
-const fn rounds_left(stream: Stream) -> u8 {
-    match stream {
-        Stream::Terminating { round } => CLOSING + 1 - round,
-        Stream::Live | Stream::Ended => 0,
+/// One round of terminated packets for a universe with `left` rounds: the last one makes it
+/// silent.
+const fn closing(left: u8) -> (Place, Sends) {
+    let place = if left > 1 {
+        Place::Closing { left: left - 1 }
+    } else {
+        Place::Silent
+    };
+    (place, Sends::Terminated)
+}
+
+/// The closing frames a universe still sends.
+const fn rounds_left(place: Place) -> u8 {
+    match place {
+        Place::Closing { left } => left,
+        Place::Silent | Place::Sent => 0,
     }
 }
 
@@ -231,13 +255,12 @@ pub(crate) struct Cut {
     options: u8,
 }
 
-/// sACN's packets: the source, the stream's state, each universe's next sequence and one
-/// packet's buffer. Made at open: a frame allocates nothing.
+/// sACN's packets: the source, the stream's state, each universe's place and next
+/// sequence, and one packet's buffer. Made at open: a frame allocates nothing.
 pub(crate) struct Streams {
     source: Source,
     stream: Stream,
-    /// Universes of the last data frame: the ones a terminate closes.
-    sent: usize,
+    places: [Place; UNIVERSES],
     sequences: [u8; UNIVERSES],
     packet: [u8; HEADER + ADDRESSES],
 }
@@ -250,7 +273,7 @@ impl Protocol for Streams {
         Self {
             source,
             stream: Stream::Live,
-            sent: 0,
+            places: [Place::Silent; UNIVERSES],
             sequences: [0; UNIVERSES],
             packet: [0; HEADER + ADDRESSES],
         }
@@ -268,37 +291,44 @@ impl Protocol for Streams {
     }
 
     fn frame(&mut self, channels: usize) -> impl Iterator<Item = Cut> + use<> {
-        let (stream, sends) = next(self.stream, Event::Frame);
-        self.stream = stream;
-        let (universes, terminated) = match sends {
-            Sends::Data => {
-                self.sent = universes(channels, self.source.first);
-                (self.sent, false)
-            }
-            Sends::Terminated => (self.sent, true),
-            Sends::Nothing => (0, false),
+        let held = match self.stream {
+            Stream::Live => universes(channels, self.source.first),
+            Stream::Stopped => 0,
         };
-        if let Some(slot) = &self.source.announce {
-            slot.set(self.source.first, announced(self.stream, self.sent));
+        let mut sends = [Sends::Nothing; UNIVERSES];
+        for (index, (place, send)) in self.places.iter_mut().zip(&mut sends).enumerate() {
+            let event = if index < held {
+                Event::InFrame
+            } else {
+                Event::NotInFrame
+            };
+            (*place, *send) = next(*place, event);
         }
-        (0..universes).map(move |index| {
-            if terminated {
-                Cut {
+        if let Some(slot) = &self.source.announce {
+            slot.set(self.source.first, announced(&self.places));
+        }
+        // Data packets hold the first universes, so by index they come first.
+        sends
+            .into_iter()
+            .enumerate()
+            .filter_map(move |(index, send)| match send {
+                Sends::Data => {
+                    let from = index * ADDRESSES;
+                    Some(Cut {
+                        index,
+                        from,
+                        slots: (channels - from).min(ADDRESSES),
+                        options: 0,
+                    })
+                }
+                Sends::Terminated => Some(Cut {
                     index,
                     from: 0,
                     slots: 0,
                     options: TERMINATED,
-                }
-            } else {
-                let from = index * ADDRESSES;
-                Cut {
-                    index,
-                    from,
-                    slots: (channels - from).min(ADDRESSES),
-                    options: 0,
-                }
-            }
-        })
+                }),
+                Sends::Nothing => None,
+            })
     }
 
     fn packet(&mut self, cut: Cut, stream: &[u8]) -> Option<&[u8]> {
@@ -320,17 +350,23 @@ impl Protocol for Streams {
     }
 
     fn stop(&mut self) -> u8 {
-        self.stream = next(self.stream, Event::Terminate).0;
-        rounds_left(self.stream)
+        self.stream = Stream::Stopped;
+        let mut most = 0;
+        for place in &mut self.places {
+            *place = next(*place, Event::Stop).0;
+            most = most.max(rounds_left(*place));
+        }
+        most
     }
 }
 
-/// The universes discovery lists for a stream that last sent `sent`: until it ended.
-const fn announced(stream: Stream, sent: usize) -> usize {
-    match stream {
-        Stream::Live | Stream::Terminating { .. } => sent,
-        Stream::Ended => 0,
-    }
+/// The universes discovery lists: from the first up to the last that still sends a packet,
+/// data or terminated.
+fn announced(places: &[Place]) -> usize {
+    places
+        .iter()
+        .rposition(|place| *place != Place::Silent)
+        .map_or(0, |last| last + 1)
 }
 
 /// The universes `channels` channels fill from `first`. Never past 63,999, never more
@@ -595,41 +631,73 @@ mod tests {
     }
 
     #[test]
-    fn every_state_and_event_of_a_stream() {
-        use Event::{Frame, Terminate};
-        use Stream::{Ended, Live, Terminating};
-        let t = |round| Terminating { round };
-        // (stream, event, stream after, what the frame sends, closing frames left)
+    fn every_state_and_event_of_a_universe() {
+        use Event::{InFrame, NotInFrame, Stop};
+        use Place::{Sent, Silent};
+        let c = |left| Place::Closing { left };
+        // (place, event, place after, what the frame sends, closing frames left)
         let cases = [
-            (Live, Frame, Live, Sends::Data, 0),
-            (Live, Terminate, t(1), Sends::Nothing, 3),
-            (t(1), Frame, t(2), Sends::Terminated, 2),
-            (t(1), Terminate, t(1), Sends::Nothing, 3),
-            (t(2), Frame, t(3), Sends::Terminated, 1),
-            (t(2), Terminate, t(2), Sends::Nothing, 2),
-            (t(3), Frame, Ended, Sends::Terminated, 0),
-            (t(3), Terminate, t(3), Sends::Nothing, 1),
-            (Ended, Frame, Ended, Sends::Nothing, 0),
-            (Ended, Terminate, Ended, Sends::Nothing, 0),
+            (Silent, InFrame, Sent, Sends::Data, 0),
+            (Silent, NotInFrame, Silent, Sends::Nothing, 0),
+            (Silent, Stop, Silent, Sends::Nothing, 0),
+            (Sent, InFrame, Sent, Sends::Data, 0),
+            (Sent, NotInFrame, c(2), Sends::Terminated, 2),
+            (Sent, Stop, c(3), Sends::Nothing, 3),
+            (c(3), InFrame, Sent, Sends::Data, 0),
+            (c(3), NotInFrame, c(2), Sends::Terminated, 2),
+            (c(3), Stop, c(3), Sends::Nothing, 3),
+            (c(2), InFrame, Sent, Sends::Data, 0),
+            (c(2), NotInFrame, c(1), Sends::Terminated, 1),
+            (c(2), Stop, c(2), Sends::Nothing, 2),
+            (c(1), InFrame, Sent, Sends::Data, 0),
+            (c(1), NotInFrame, Silent, Sends::Terminated, 0),
+            (c(1), Stop, c(1), Sends::Nothing, 1),
         ];
-        for (stream, event, after, sends, left) in cases {
-            assert_eq!(next(stream, event), (after, sends), "{stream:?} {event:?}");
-            assert_eq!(rounds_left(after), left, "{stream:?} {event:?}");
+        for (place, event, after, sends, left) in cases {
+            assert_eq!(next(place, event), (after, sends), "{place:?} {event:?}");
+            assert_eq!(rounds_left(after), left, "{place:?} {event:?}");
         }
     }
 
     #[test]
-    fn discovery_lists_a_stream_until_it_ended() {
-        // (stream, universes of the last data frame, listed)
+    fn a_stopped_stream_sends_no_data_for_good() {
+        let mut streams = Streams::new(source(1, 1));
+        let options = |streams: &mut Streams, channels| {
+            streams
+                .frame(channels)
+                .map(|cut| cut.options)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(options(&mut streams, 1_024), [0, 0]);
+        // (frame, the options of its packets): 3 closing rounds, then nothing
+        assert_eq!(streams.stop(), 3, "stop");
         let cases = [
-            (Stream::Live, 3, 3),
-            (Stream::Live, 0, 0),
-            (Stream::Terminating { round: 1 }, 3, 3),
-            (Stream::Terminating { round: 3 }, 3, 3),
-            (Stream::Ended, 3, 0),
+            (1, vec![TERMINATED; 2]),
+            (2, vec![TERMINATED; 2]),
+            (3, vec![TERMINATED; 2]),
+            (4, vec![]),
         ];
-        for (stream, sent, expected) in cases {
-            assert_eq!(announced(stream, sent), expected, "{stream:?}");
+        for (frame, expected) in cases {
+            assert_eq!(options(&mut streams, 1_024), expected, "frame {frame}");
+        }
+        assert_eq!(streams.stop(), 0, "stopped again");
+    }
+
+    #[test]
+    fn discovery_lists_each_universe_until_it_closed() {
+        use Place::{Sent, Silent};
+        let c = |left| Place::Closing { left };
+        // (places of the route, listed)
+        let cases = [
+            (vec![Silent, Silent], 0),
+            (vec![Sent, Silent], 1),
+            (vec![Sent, Sent, Sent], 3),
+            (vec![Sent, c(2), c(2)], 3),
+            (vec![c(3), c(3)], 2),
+            (vec![c(1), Silent], 1),
+        ];
+        for (places, expected) in cases {
+            assert_eq!(announced(&places), expected, "{places:?}");
         }
     }
 
