@@ -1739,7 +1739,7 @@ impl Sender {
             .and_then(|delivery| {
                 let next = delivery.control.clone();
                 let brings = if previous.is_some() {
-                    Brings::Reroute(delivery, old == lane::OldDevice::Reused)
+                    Brings::Reroute(delivery, old.reused())
                 } else {
                     Brings::Device(delivery)
                 };

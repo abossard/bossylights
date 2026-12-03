@@ -16,7 +16,7 @@ use std::mem;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 const CID: [u8; 16] = [
     0x6B, 0xA7, 0xB8, 0x10, 0x9D, 0xAD, 0x11, 0xD1, 0x80, 0xB4, 0x00, 0xC0, 0x4F, 0xD4, 0x30, 0xC8,
@@ -82,12 +82,28 @@ fn nothing_more(socket: &UdpSocket) {
     );
 }
 
-/// Two frames of 2 universes, then three rounds of "stream terminated" (E1.31-2025 6.2.6).
-const TWO_FRAMES_THEN_TERMINATED: [(u16, u8, u8, usize); 10] = [
-    (1, 0, 0, 512),
-    (2, 0, 0, 512),
-    (1, 1, 0, 512),
-    (2, 1, 0, 512),
+type Packet = (u16, u8, u8, usize);
+
+/// Two frames of 2 universes.
+const TWO_FRAMES: [[Packet; 2]; 2] = [
+    [(1, 0, 0, 512), (2, 0, 0, 512)],
+    [(1, 1, 0, 512), (2, 1, 0, 512)],
+];
+
+/// Wakes the engine for each of [`TWO_FRAMES`], and reads the packets of a frame before
+/// the next wake: an output thread that sends late passes over an older frame. Returns
+/// the frame time of the last wake.
+fn two_frames(wakes: &Wakes, socket: &UdpSocket) -> Duration {
+    let mut at = Duration::ZERO;
+    for frame in TWO_FRAMES {
+        at = wakes.wake().unwrap();
+        assert_eq!(packets(socket, frame.len()), frame);
+    }
+    at
+}
+
+/// After [`TWO_FRAMES`], three rounds of "stream terminated" (E1.31-2025 6.2.6).
+const THEN_TERMINATED: [Packet; 6] = [
     (1, 2, TERMINATED, 0),
     (2, 2, TERMINATED, 0),
     (1, 3, TERMINATED, 0),
@@ -111,8 +127,7 @@ fn a_removed_output_and_a_stopping_engine_terminate_every_universe() {
             Engine::start_stepped(Universes::new(2).unwrap(), Box::new(sacn_device)).unwrap();
         wakes.hold().unwrap();
         sender.send(set(kind, 2)).unwrap();
-        wakes.wake().unwrap();
-        wakes.wake().unwrap();
+        two_frames(&wakes, &socket);
         let running = match end {
             End::Removed => {
                 sender
@@ -127,8 +142,8 @@ fn a_removed_output_and_a_stopping_engine_terminate_every_universe() {
             }
         };
         assert_eq!(
-            packets(&socket, TWO_FRAMES_THEN_TERMINATED.len()),
-            TWO_FRAMES_THEN_TERMINATED,
+            packets(&socket, THEN_TERMINATED.len()),
+            THEN_TERMINATED,
             "{end:?}"
         );
         drop(running);
@@ -153,8 +168,7 @@ fn a_shorter_reused_route_terminates_only_the_universe_it_leaves() {
     .unwrap();
     wakes.hold().unwrap();
     sender.send(set(kind, 2)).unwrap();
-    wakes.wake().unwrap();
-    let at = wakes.wake().unwrap();
+    let at = two_frames(&wakes, &socket);
     let Begun::Opening(opening) = sender.begin(set(kind, 1), &[]).unwrap() else {
         panic!("the shorter route needs a new lane");
     };
@@ -162,24 +176,17 @@ fn a_shorter_reused_route_terminates_only_the_universe_it_leaves() {
     sender
         .finish(opening.open())
         .expect("the reuse probe came late: the engine opened a second device");
-    for _ in 0..4 {
-        wakes.wake().unwrap();
-    }
     // (universe, sequence, options, slots) of each packet, frame by frame
-    let expected = [
-        (1, 0, 0, 512),
-        (2, 0, 0, 512),
-        (1, 1, 0, 512),
-        (2, 1, 0, 512),
-        (1, 2, 0, 512),
-        (2, 2, TERMINATED, 0),
-        (1, 3, 0, 512),
-        (2, 3, TERMINATED, 0),
-        (1, 4, 0, 512),
-        (2, 4, TERMINATED, 0),
-        (1, 5, 0, 512),
+    let frames: [&[Packet]; 4] = [
+        &[(1, 2, 0, 512), (2, 2, TERMINATED, 0)],
+        &[(1, 3, 0, 512), (2, 3, TERMINATED, 0)],
+        &[(1, 4, 0, 512), (2, 4, TERMINATED, 0)],
+        &[(1, 5, 0, 512)],
     ];
-    assert_eq!(packets(&socket, expected.len()), expected);
+    for frame in frames {
+        wakes.wake().unwrap();
+        assert_eq!(packets(&socket, frame.len()), frame);
+    }
     nothing_more(&socket);
 }
 
@@ -232,8 +239,7 @@ fn another_kind_starts_after_the_old_stream_ended() {
     .unwrap();
     wakes.hold().unwrap();
     sender.send(set(x_kind, 2)).unwrap();
-    wakes.wake().unwrap();
-    wakes.wake().unwrap();
+    two_frames(&wakes, &x);
     let Begun::Opening(opening) = sender.begin(set(y_kind, 2), &[]).unwrap() else {
         panic!("another kind needs a new lane");
     };
@@ -244,10 +250,7 @@ fn another_kind_starts_after_the_old_stream_ended() {
         *log.lock().unwrap(),
         ["first take X", "terminate X done", "first take Y"]
     );
-    assert_eq!(
-        packets(&x, TWO_FRAMES_THEN_TERMINATED.len()),
-        TWO_FRAMES_THEN_TERMINATED
-    );
+    assert_eq!(packets(&x, THEN_TERMINATED.len()), THEN_TERMINATED);
     nothing_more(&x);
 }
 

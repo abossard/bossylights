@@ -89,6 +89,16 @@ pub(super) fn open_action(
     }
 }
 
+/// What a reroute does with the old device after `action`. Only a `fresh` source is
+/// another kind. Stop never reaches a handoff: the opening refuses the lane first.
+pub(super) const fn old_device(action: OpenAction, fresh: bool) -> lane::OldDevice {
+    match (action, fresh) {
+        (OpenAction::Reuse, _) => lane::OldDevice::Reused,
+        (OpenAction::Open, true) => lane::OldDevice::Terminated,
+        (OpenAction::Open | OpenAction::Stop | OpenAction::Wait, _) => lane::OldDevice::Retired,
+    }
+}
+
 /// What came of an [`Opening`]. It brings the `open` back.
 #[must_use = "an opened output holds the one opener: finish it"]
 pub struct Opened {
@@ -256,13 +266,8 @@ impl Opening {
                 OpenAction::Open | OpenAction::Reuse | OpenAction::Stop => break (action, fresh),
             }
         };
-        // Stop never reaches a handoff: the lane below refuses first.
-        let old = match (action, fresh) {
-            (OpenAction::Reuse, _) => lane::OldDevice::Reused,
-            (OpenAction::Open, true) => lane::OldDevice::Terminated,
-            (OpenAction::Open | OpenAction::Stop | OpenAction::Wait, _) => lane::OldDevice::Retired,
-        };
-        let reuse = old == lane::OldDevice::Reused;
+        let old = old_device(action, fresh);
+        let reuse = old.reused();
         // Opening the device and starting the thread may both fail. The accepted
         // lane keeps sending until finish publishes a fully prepared replacement.
         let lane = (|| {

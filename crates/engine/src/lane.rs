@@ -375,6 +375,13 @@ pub(crate) enum OldDevice {
     Terminated,
 }
 
+impl OldDevice {
+    /// The new lane carries the old device's loss, and the tick its counts.
+    pub(crate) const fn reused(self) -> bool {
+        matches!(self, Self::Reused)
+    }
+}
+
 type DeviceBox = Box<dyn Device>;
 
 /// A device that unwound is missing for recovery. Keep both allocations with
@@ -525,7 +532,7 @@ impl Control {
             returned
         };
         let carried = returned.is_some();
-        let reuse = old == OldDevice::Reused;
+        let reuse = old.reused();
         if let Some(device) = returned {
             if reuse {
                 // T8 is the only producer until the new lane is released.
@@ -1463,6 +1470,125 @@ mod tests {
                 );
                 assert_eq!(take(&mut next), Outcome::Accepted);
             }
+        }
+    }
+
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a test log, written by the opener and the output threads"
+    )]
+    type Log = Arc<std::sync::Mutex<Vec<String>>>;
+
+    /// Writes its takes and its terminate to one log. A terminate after T8 released the
+    /// new lane waits for the take of its held frame, so a terminate that comes late shows.
+    struct Logged {
+        name: &'static str,
+        log: Log,
+        cutover: Arc<Machine>,
+    }
+
+    impl Logged {
+        fn write(&self, event: &str) {
+            let entry = format!("{event} {}", self.name);
+            self.log.lock().unwrap().push(entry);
+        }
+
+        fn takes(&self) -> usize {
+            let log = self.log.lock().unwrap();
+            log.iter().filter(|entry| entry.starts_with("take")).count()
+        }
+    }
+
+    impl Device for Logged {
+        fn take(&mut self, _: &[u8]) -> Outcome {
+            self.write("take");
+            Outcome::Accepted
+        }
+
+        fn terminate(&mut self) {
+            let started = Instant::now();
+            while self.cutover.state() == crate::cutover::State::Returned && self.takes() < 2 {
+                assert!(started.elapsed() < Duration::from_secs(10), "no held take"); // guard
+                thread::sleep(Duration::from_millis(1)); // poll: the new lane takes
+            }
+            self.write("terminate");
+        }
+    }
+
+    #[test]
+    fn a_new_kind_takes_its_held_frame_after_the_old_device_terminated() {
+        use OldDevice::{Retired, Reused, Terminated};
+        for (old_device, expected) in [
+            (Reused, &["take old", "take old"][..]),
+            (Retired, &["take old", "take new"]),
+            (Terminated, &["take old", "terminate old", "take new"]),
+        ] {
+            let log = Log::default();
+            let mut old = start(None, None);
+            let cutover = Arc::clone(&old.control.0.shared.cutover);
+            let logged = |name| Logged {
+                name,
+                log: Arc::clone(&log),
+                cutover: Arc::clone(&cutover),
+            };
+            old.control.install(Box::new(logged("old")));
+            assert_eq!(take(&mut old), Outcome::Accepted);
+            old.control.cutover().apply(Event::Begin);
+            let new_device = (old_device != Reused).then(|| Box::new(logged("new")) as DeviceBox);
+            let mut new = start_with(new_device, Some(&old.control));
+            old.control.publish();
+            old.control.cutover().apply(Event::Cutoff);
+            // The new lane holds its frame until T8 releases it.
+            let held = Prefix::default();
+            assert_eq!(
+                new.hand(&levels(1), Duration::ZERO, Duration::ZERO, held),
+                Hand::Handed
+            );
+            assert!(
+                old.control
+                    .finish_handoff(&new.control, old_device)
+                    .is_some()
+            );
+            assert_eq!(wait_back(&mut new, 1).first().unwrap().0, Outcome::Accepted);
+            assert_eq!(*log.lock().unwrap(), expected, "{old_device:?}");
+        }
+    }
+
+    /// Counts the calls of `terminate`, then unwinds in it.
+    struct EndsInPanic(Arc<AtomicUsize>);
+
+    impl Device for EndsInPanic {
+        fn take(&mut self, _: &[u8]) -> Outcome {
+            Outcome::Accepted
+        }
+
+        #[expect(clippy::panic, reason = "this device unwinds in terminate")]
+        fn terminate(&mut self) {
+            self.0.fetch_add(1, Ordering::AcqRel);
+            panic!("terminate unwinds");
+        }
+    }
+
+    #[test]
+    fn a_device_that_unwinds_in_terminate_leaves_the_lanes_working() {
+        // Where terminate runs: T8 of a new kind on the opener, or the removed output.
+        for handoff in [true, false] {
+            let ends = Arc::new(AtomicUsize::new(0));
+            let mut old = start_with(Some(Box::new(EndsInPanic(Arc::clone(&ends)))), None);
+            assert_eq!(take(&mut old), Outcome::Accepted);
+            if handoff {
+                old.control.cutover().apply(Event::Begin);
+                let mut next = start(Some(Outcome::Accepted), Some(&old.control));
+                old.control.publish();
+                assert!(
+                    old.control
+                        .finish_handoff(&next.control, OldDevice::Terminated)
+                        .is_some()
+                );
+                assert_eq!(take(&mut next), Outcome::Accepted);
+            }
+            drop(old);
+            assert_eq!(ends.load(Ordering::Acquire), 1, "handoff {handoff}");
         }
     }
 
