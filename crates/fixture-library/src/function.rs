@@ -5,8 +5,9 @@ use alloc::string::String;
 
 impl Channel {
     /// The declared colour, else preset, else group. A Smoke or Hazer dimmer preset
-    /// controls light only on a plain byte sharing a head with an emitter, or on a
-    /// plain byte in a headless mode with an emitter. On a dimmer pack the Intensity group dims.
+    /// controls light only on a plain byte sharing a head or beam section with an emitter,
+    /// or on a plain byte in a mode with neither and an emitter. On a dimmer pack the
+    /// Intensity group dims.
     #[must_use]
     pub fn role(&self) -> Function {
         let declared = &self.declared;
@@ -44,7 +45,8 @@ impl Channel {
     }
 
     /// On a Smoke or Hazer fixture, a channel with steps or without an emitter beside it
-    /// (in its mode when headless): it runs fog or haze, never light.
+    /// (in its head or beam section, in its mode when it has neither): it runs fog or haze,
+    /// never light.
     #[must_use]
     pub fn runs_fog(&self) -> bool {
         self.declared.dimming == Dimming::Fog
