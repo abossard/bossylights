@@ -43,6 +43,7 @@ fn outcome(run: u64, frame: u64, result: Value) -> (&'static str, Value) {
         ("frame", int(frame * MS)),
         ("t4", int(frame * MS)),
         ("result", result),
+        ("offered", Value::Arr(vec![Value::Bool(frame == 900)])),
     ];
     ("output", tagged("outcome", rec(&parts)))
 }

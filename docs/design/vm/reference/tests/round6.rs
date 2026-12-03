@@ -810,6 +810,7 @@ fn report_of(output: u64, run: u64, number: u64, frame: i128, t4: i128, result: 
         ("frame", int(frame as u64)),
         ("t4", int(t4 as u64)),
         ("result", result),
+        ("offered", Value::Arr(vec![Value::Bool(true)])),
     ];
     tagged("outcome", rec(&parts))
 }
@@ -819,11 +820,8 @@ fn outcome(number: u64, frame: i128, written: i128) -> Vec<(String, Value)> {
     vec![("output".to_string(), report(0, number, frame, result))]
 }
 
-/// B01: a look of two steps: nothing for one sixteenth of a beat (30.24 ms at 124 beats a
-/// minute), then 255. Start and Keep at 100 ms: the play has no word, so Keep lets it go,
-/// and it lingers. The output has a stay of 0. The frames of 100 ms and 125 ms show nothing
-/// of the play: their outcomes carry no press. The frame of 150 ms shows 255, and its
-/// outcome ends the linger. Before the change the frame of 100 ms ended it: no light.
+/// The first row is empty and Keep releases the play before any frame with a word.
+/// It owes nothing. A later part of its loop cannot make it reappear (R7-13).
 #[test]
 fn b01_a_frame_with_no_word_of_the_play_carries_no_press() {
     let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
@@ -847,7 +845,7 @@ fn b01_a_frame_with_no_word_of_the_play_carries_no_press() {
     );
     assert_eq!(
         run(&mut m, 150 * MS, outcome(3, 125, 126))[0],
-        (255, Tag::Source(0))
+        (0, Tag::Rest)
     );
     assert_eq!(
         run(&mut m, 175 * MS, outcome(4, 150, 151))[0],
@@ -855,7 +853,7 @@ fn b01_a_frame_with_no_word_of_the_play_carries_no_press() {
     );
     assert_eq!(
         (m.counted("lingers", None), m.counted("excused", Some(0))),
-        (1, 0)
+        (0, 0)
     );
     // A look with no word at all owes nothing: Keep lets it go, and it does not linger.
     let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
@@ -1441,4 +1439,208 @@ fn r7_14_a_beat_at_removal_uses_the_attachments_before_the_report() {
         vec![("output".into(), tagged("removed", int(0u64)))],
     );
     assert_eq!(m.counted("excused", Some(0)), 1);
+}
+
+fn tap_machine(stay_ms: u64) -> Machine {
+    let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
+    let attached = rec(&[
+        ("output", int(0u64)),
+        ("stay", int(stay_ms * MS as u64)),
+        ("run", int(1u64)),
+    ]);
+    run(
+        &mut m,
+        10,
+        vec![("output".into(), tagged("attached", attached))],
+    );
+    m
+}
+fn let_go() -> (String, Value) {
+    (
+        "release".into(),
+        rec(&[("slot", int(0u64)), ("generation", int(0u64))]),
+    )
+}
+fn manual(look: &Look) -> (String, Value) {
+    with_part(start(0, 0, value(look, TREE)), "rank", int(2u64))
+}
+/// A frame box copies the evidence before the next frame. The report stamp is the write time.
+fn receipt(m: &Machine, frame: i128, write: i128) -> Entry {
+    let Value::Variant(tag, data) = report_of(
+        0,
+        1,
+        m.n,
+        frame * MS,
+        write * MS,
+        tagged("accepted", int((write * MS) as u64)),
+    ) else {
+        unreachable!()
+    };
+    let (_, data) = with_part(
+        (String::new(), *data),
+        "offered",
+        Value::Arr(m.offered.iter().copied().map(Value::Bool).collect()),
+    );
+    Entry::Item {
+        stamp: write * MS,
+        port: "output".into(),
+        value: tagged(&tag, data),
+        owes: None,
+    }
+}
+fn deliver(m: &mut Machine, at: i128, item: Entry) -> Vec<(u8, Tag)> {
+    m.wake(at * MS, vec![(REPORTS, vec![item])]).unwrap()
+}
+#[test]
+fn r7_11_a_delayed_result_keeps_the_offers_of_its_frame() {
+    let mut m = tap_machine(0);
+    let gaps = pair(None, Some(65_535), BEAT / 16, old::Use::default());
+    assert_eq!(
+        run(&mut m, 100 * MS, vec![manual(&gaps)])[0],
+        (0, Tag::Rest)
+    );
+    let gap = receipt(&m, 100, 101);
+    let plan = rec(&[
+        ("slot", int(0u64)),
+        ("generation", int(0u64)),
+        ("look", value(&step(65_535), TREE)),
+    ]);
+    assert_eq!(run(&mut m, 101 * MS, vec![("plan".into(), plan)])[0].0, 255);
+    let lit = receipt(&m, 101, 102);
+    for t in 102..108 {
+        assert_eq!(run(&mut m, t * MS, vec![])[0].0, 255);
+    }
+    run(&mut m, 120 * MS, vec![let_go()]);
+    assert_eq!(deliver(&mut m, 125, gap)[0], (255, Tag::Source(0)));
+    assert_eq!(deliver(&mut m, 130, lit)[0], (0, Tag::Rest));
+}
+#[test]
+fn r7_12_a_released_loop_keeps_the_press_row() {
+    let mut m = tap_machine(50);
+    let pulse = pair(Some(65_535), None, BEAT / 32, old::Use::default());
+    assert_eq!(
+        run(&mut m, 100 * MS, vec![manual(&pulse), let_go()])[0].0,
+        255
+    );
+    let lit = receipt(&m, 100, 101);
+    assert_eq!(deliver(&mut m, 125, lit)[0], (255, Tag::Source(0)));
+    assert_eq!(run(&mut m, 151 * MS, vec![])[0], (0, Tag::Rest));
+}
+#[test]
+fn r7_13_the_first_nonempty_frame_can_be_between_empty_wakes() {
+    let once = old::Use {
+        repeat: old::Repeat::Once,
+        ..old::Use::default()
+    };
+    let mut m = tap_machine(50);
+    let look = pair(None, Some(65_535), BEAT / 32, once);
+    assert_eq!(run(&mut m, 100 * MS, vec![manual(&look)])[0].0, 0);
+    let cells = m.cells.clone();
+    for (t, expected) in [(110, 0), (125, 255)] {
+        assert_eq!(run(&mut m, t * MS, vec![])[0].0, expected);
+        assert_eq!(cells, m.cells);
+    }
+    let lit = receipt(&m, 125, 126);
+    assert_eq!(run(&mut m, 140 * MS, vec![])[0].0, 255);
+    assert_eq!(cells, m.cells);
+    assert_eq!(deliver(&mut m, 150, lit)[0].0, 255);
+    assert_eq!(run(&mut m, 176 * MS, vec![])[0], (0, Tag::Rest));
+}
+#[test]
+fn r7_09_removing_the_last_target_retires_the_tap() {
+    let mut m = tap_machine(50);
+    run(&mut m, 100 * MS, vec![manual(&step(65_535))]);
+    let patch = format!("{TWO} (field 1 byte 1 {FADES}) (next 2)");
+    swap(&mut m, 110 * MS, engine("b", SIZES, &patch), &[]);
+    assert_eq!(run(&mut m, 125 * MS, vec![let_go()])[0], (0, Tag::Rest));
+    let none = tagged("none", rec(&[]));
+    assert_eq!(
+        m.cells[&("sources".into(), "slots".into())],
+        Value::Arr(vec![none; 2])
+    );
+    assert_eq!(m.counted("lingers", None), 0);
+    let small = Sizes {
+        tree: Tree { words: 1, ..TREE },
+        ..SIZES
+    };
+    swap(&mut m, 200 * MS, engine("c", small, &patch), &[DROPS]);
+    assert_eq!(m.reports.last().map(|r| r.2), Some("runs"));
+}
+#[test]
+fn r7_05_a_late_receipt_decides_the_count_at_the_end() {
+    for empty in [false, true] {
+        for (stay, expected) in [(0, 0), (50, 1)] {
+            let mut m = tap_machine(stay);
+            let once = old::Use {
+                repeat: old::Repeat::Once,
+                ..old::Use::default()
+            };
+            run(
+                &mut m,
+                100 * MS,
+                vec![manual(&pair(Some(65_535), Some(0), BEAT / 64, once))],
+            );
+            let lit = receipt(&m, 100, 101);
+            if empty {
+                run(&mut m, 125 * MS, vec![]);
+            }
+            deliver(&mut m, 150, lit);
+            run(&mut m, 160 * MS, vec![("settle".into(), rec(&[]))]);
+            assert_eq!(
+                m.counted("lingers", None),
+                expected,
+                "empty={empty} stay={stay}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_refused_bundle_does_not_consume_the_first_row() {
+    let mut m = tap_machine(50);
+    let look = pair(None, Some(65535), BEAT / 32, old::Use::default());
+    run(&mut m, 100 * MS, vec![manual(&look)]);
+    assert_eq!(run(&mut m, 125 * MS, vec![])[0].0, 255);
+    let latch = ("blackout-latch".into(), Value::Bool(true));
+    let identify = rec(&[
+        (
+            "on",
+            Value::Arr(vec![tagged(
+                "word",
+                rec(&[("field", int(0u64)), ("value", int(65535u64))]),
+            )]),
+        ),
+        ("off", Value::Arr(vec![])),
+        ("half", int(1u64)),
+        ("lasts", tagged("stays", rec(&[]))),
+    ]);
+    let bundle = Entry::Bundle {
+        stamp: 135 * MS,
+        tag: None,
+        items: vec![latch, ("identify".into(), identify)],
+        owes: Default::default(),
+    };
+    m.wake(135 * MS, vec![(5, vec![bundle])]).unwrap();
+    assert_eq!(reason(&m), "blackout");
+    assert_eq!(
+        run(&mut m, 136 * MS, vec![let_go()])[0],
+        (255, Tag::Source(0))
+    );
+}
+
+#[test]
+fn an_old_receipt_still_applies_after_a_swap_to_fewer_slots() {
+    let mut m = tap_machine(0);
+    run(&mut m, 100 * MS, vec![manual(&step(65_535)), let_go()]);
+    let lit = receipt(&m, 100, 101);
+    let smaller = Sizes { plays: 1, ..SIZES };
+    swap(
+        &mut m,
+        105 * MS,
+        engine("small", smaller, &two(FADES)),
+        &[DROPS],
+    );
+    assert_eq!(m.program.name, "small");
+    assert_eq!(deliver(&mut m, 110, lit)[0], (0, Tag::Rest));
+    assert_eq!(refused(&m, "refused-item"), 0);
 }

@@ -40,7 +40,7 @@
 ; one write time are two items: the number and `t4` are different.
 (type native (variant (accepted time) (dropped) (failed) (nobody-listens) (not-called)))
 (type report (rec (output (int 0 output-last)) (run run) (number nth) (frame time) (t4 time)
-                  (result native)))
+                  (result native) (offered (arr plays bool))))
 (type out-event (variant
   (attached (rec (output (int 0 output-last)) (stay time) (run run)))
   (removed (int 0 output-last))
@@ -209,7 +209,7 @@
 ; `number`: the number of the saved look, for the readback of a play (playback.rs `Play`).
 (type play (rec (generation (int 0 4294967295)) (number (int 0 65535)) (rank (int 0 2)) (state play-state)
                 (order order) (start beat-time) (look look)
-                (duty duty) (gone bool)))   ; gone: released (K7). A frame shows it while it lingers
+                (duty duty) (tap-row words) (end-due opt-time) (gone bool)))   ; gone: released (K7). A frame shows it while it lingers
 (type slot (variant (none) (some play)))
 (type slots (arr plays slot))
 (type launches (rec (next order) (end order)))
@@ -218,40 +218,19 @@
 
 (fn elapsed ((k clock) (start beat-time)) moment
   (call between (call beat-at k (get k now)) start))
-; What a linger shows (round 6, B01, B02).
-; A play that lingers after its end shows the row of its press time.
-(fn shown-at ((p play) (e moment)) moment
-  (if (and (get p gone) (call look-finished (get p look) e))
-    (call between (get p start) (get p start))
-    e))
-; A look with no word in each place offers nothing at each time.
+; A row is a value, not a time to sample again after an edit.
+(fn gaps () words (build i look-fields (tag offer gap)))
+(fn press-row ((l look)) words (call look-words l (rec (count 0) (scale factor) (part 0) (divisor 1) (left false))))
+(fn remember ((p play) (row words)) play
+  (if (or (call words-any (get p tap-row)) (call duty-closed (get p duty))) p
+      (with p tap-row row)))
 (fn look-dark ((l look)) bool
   (for i tree-words (dark bool true)
     (and dark (match (at (get (get l tree) words) i) (none u true) (some w false)))))
-; The play offers a word in the frame of the time `t`.
-(fn play-lit ((p play) (k clock) (t time)) bool
-  (match (get p state)
-    (waiting b false)
-    (kept m (call words-any (call look-words (get p look) m)))
-    (playing u
-      (call words-any (call look-words (get p look)
-        (call shown-at p (call between (call beat-at k (clamp 0 tmax t)) (get p start))))))))
-; An outcome is for a play only when the play offered a word in that frame: a frame that
-; shows nothing of the play carries no press, and it loses none.
-(fn play-hears ((p play) (k clock) (e out-event)) bool
+; A receipt brings bits from its own frame. The run and the press boundary still apply.
+(fn play-hears ((i (int 0 play-last)) (e out-event)) bool
   (match e (attached x true) (removed o true) (silent o true)
-           (outcome x (call play-lit p k (get x frame)))))
-; A play that can offer no word any more owes nothing: a hold of its pad gives no light.
-; That is a look with no word, and a play at its end whose row of the press time has none.
-(fn play-void ((p play) (k clock)) bool
-  (or (call look-dark (get p look))
-      (match (get p state)
-        (waiting b false)
-        (kept m false)
-        (playing u
-          (and (call look-finished (get p look) (call elapsed k (get p start)))
-               (not (call words-any (call look-words (get p look)
-                      (call between (get p start) (get p start))))))))))
+           (outcome x (at (get x offered) i))))
 (fn play-duty ((l look) (a attached) (pressed time) (from nth)) duty
   (if (call look-dark l) (call duty-none) (call duty-new a pressed from)))
 (fn after ((a beat-time) (b beat-time)) bool
@@ -303,11 +282,30 @@
             (let started (with (with (with (with p duty (call play-duty (get p look) a pressed from)) state (tag play-state playing))
                            order (if takes (get l next) (get p order)))
                            start (if late (call beat-at k frame) (call beat-at k (clamp 0 tmax (call crossing k (get c beat))))))
-              (rec (slots (put (get r slots) (get c i) (tag slot some started)))
+              (rec (slots (put (get r slots) (get c i) (tag slot some (call remember started (call press-row (get started look))))))
                    (launches (if takes
                                (with l next (min (min most (+ (get l next) 1))
                                                  (max 0 (- (get l end) 1))))
                                l))))))))))))))
+; The play is at its end at the time `t`.
+(fn ended-by ((p play) (k clock) (t (int 0 twice))) bool
+  (call look-finished (get p look) (call between (call beat-at k (clamp 0 tmax t)) (get p start))))
+; A known deadline after the end proves a linger. An unanswered receipt does not. The end is before the time `t` exactly when the play
+; is at its end 1 ns before `t`. This does not read the frame times: a frame with no entry
+; changes no cell, so no cell knows which frame was the first after the end (round 6, B10).
+(fn lingers-at-end ((p play) (k clock)) bool
+  (for i outputs (any bool false)
+    (or any (match (at (get (get p duty) obs) i)
+              (none u false)
+              (owed u false)
+              (carried t (if (<= t (get k now)) (call ended-by p k (max 0 (- t 1))) true))))))
+; Only an unresolved receipt needs an exact end stamp. Bisect the full range of ctime.
+(fn end-stamp ((p play) (k clock)) ctime
+  (get (for i 64 (r (rec (lo ctime) (hi ctime)) (rec (lo 0) (hi (get k now))))
+    (let mid (div (+ (get r lo) (get r hi)) 2)
+      (if (call ended-by p k mid) (with r hi mid) (with r lo (min tmax (+ mid 1)))))) lo))
+(fn awaits ((d duty)) bool
+  (for i outputs (any bool false) (or any (match (at (get d obs) i) (none u false) (owed u true) (carried t false)))))
 ; A play that plays once and reached its end: Manual goes. Show and Autopilot stay with
 ; their last values when the rule says Stay, and when the look gives a word.
 ; A play that goes at its end, and whose press an output still needs, lingers as a released
@@ -324,21 +322,11 @@
             (if (and (not (get p gone)) (call look-finished (get p look) e))
               (if (and (and stay (< (get p rank) 2)) (call words-any (call look-words (get p look) e)))
                 (tag slot some (with p state (tag play-state kept e)))
-                (if (call duty-closed (get p duty)) (tag slot none) (tag slot some (with p gone true))))
+                (if (or (call duty-closed (get p duty)) (not (call words-any (get p tap-row)))) (tag slot none)
+                  (tag slot some (with (with p gone true) end-due
+                    (if (and (call awaits (get p duty)) (not (call lingers-at-end p k)))
+                      (tag opt-time some (call end-stamp p k)) (tag opt-time none))))))
               (at s i)))))))))
-; The play is at its end at the time `t`.
-(fn ended-by ((p play) (k clock) (t (int 0 twice))) bool
-  (call look-finished (get p look) (call between (call beat-at k (clamp 0 tmax t)) (get p start))))
-; A play that ends lingers when an obligation is open at the time of its end: `Owed`, or
-; `Carried` with a time after the end. The end is before the time `t` exactly when the play
-; is at its end 1 ns before `t`. This does not read the frame times: a frame with no entry
-; changes no cell, so no cell knows which frame was the first after the end (round 6, B10).
-(fn lingers-at-end ((p play) (k clock)) bool
-  (for i outputs (any bool false)
-    (or any (match (at (get (get p duty) obs) i)
-              (none u false)
-              (owed u true)
-              (carried t (if (<= t (get k now)) (call ended-by p k (max 0 (- t 1))) true))))))
 ; The plays that `finish` ends in this instant and that linger. As `finish`, case by case.
 (fn plays-ended ((s slots) (k clock) (stay bool)) (int 0 plays)
   (for i plays (n (int 0 plays) 0)
@@ -352,7 +340,7 @@
             (if (and (not (get p gone)) (call look-finished (get p look) e))
               (if (and (and stay (< (get p rank) 2)) (call words-any (call look-words (get p look) e)))
                 0
-                (if (and (call lingers-at-end p k) (not (call play-void p k))) 1 0))
+                (if (and (call lingers-at-end p k) (call words-any (get p tap-row))) 1 0))
               0))))))))))
 ; After a change of the tempo: a play that starts after the settled time starts at the frame time.
 (fn begin-at ((s slots) (k clock) (frame time)) slots
@@ -377,7 +365,7 @@
             (let e (call elapsed k (get p start))
               (if (call words-any (call look-words (get p look) e))
                 (put s i (tag slot some (with p state (tag play-state kept e))))
-                (put s i (if (call duty-closed (get p duty)) (tag slot none) (tag slot some (with p gone true))))))))
+                (put s i (if (or (call duty-closed (get p duty)) (not (call words-any (get p tap-row)))) (tag slot none) (tag slot some (with p gone true))))))))
         s))))
 
 ; A grab (mix.rs `Grab`, with the words that tick.rs keeps for it).
@@ -420,15 +408,15 @@
 (fn let-go ((p play)) slot
   (match (get p state)
     (waiting b (tag slot none))
-    (playing u (if (or (call duty-closed (get p duty)) (call look-dark (get p look)))
+    (playing u (if (or (call duty-closed (get p duty)) (not (call words-any (get p tap-row))))
                  (tag slot none)
                  (tag slot some (with p gone true))))
-    (kept m (if (call duty-closed (get p duty)) (tag slot none) (tag slot some (with p gone true))))))
-(fn sweep ((s slots) (k clock)) slots
+    (kept m (if (or (call duty-closed (get p duty)) (not (call words-any (get p tap-row)))) (tag slot none) (tag slot some (with p gone true))))))
+(fn sweep ((s slots)) slots
   (build i plays
     (match (at s i)
       (none u (at s i))
-      (some p (if (and (get p gone) (or (call duty-closed (get p duty)) (call play-void p k)))
+      (some p (if (and (get p gone) (or (call duty-closed (get p duty)) (not (call words-any (get p tap-row)))))
                 (tag slot none)
                 (at s i))))))
 ; A frame shows a source that was released only while its duty is not done at the frame time.
@@ -436,14 +424,31 @@
   (not (and gone (call duty-done d frame))))
 ; A play hears an outcome only for a frame in which it offered a word. The proof of the
 ; time is of the output, not of the play: each play takes it.
-(fn plays-event ((s slots) (k clock) (a attached) (e out-event)) slots
+; An ordered report resolves the question "was this output still owed at the end?".
+; Inspect the deadline before duty-met can erase it. A report from another run proves nothing.
+(fn end-proved ((p play) (i (int 0 play-last)) (a attached) (e out-event) (stamp time)) bool
+  (match (get p end-due) (none u false) (some end
+    (match (at (get (get p duty) obs) (call event-output e))
+      (none u false) (carried t false)
+      (owed u (match e
+        (attached x (< end stamp)) (removed o (< end stamp)) (silent o (< end stamp))
+        (outcome x (and (call current a x)
+          (match (get x result)
+            (not-called u false)
+            (accepted w (if (and (call play-hears i e) (call carries (get p duty) x))
+              (< end (+ w (match (at a (get x output)) (none v 0) (some l (get l stay)))))
+              (<= end stamp)))
+            (failed u (< end stamp)) (nobody-listens u (< end stamp)) (dropped u (<= end stamp)))))))))))
+(fn ends-proved ((s slots) (a attached) (e out-event) (stamp time)) (int 0 plays)
+  (for i plays (n (int 0 plays) 0) (min plays (+ n (match (at s i) (none u 0)
+    (some p (if (call end-proved p i a e stamp) 1 0)))))))
+(fn plays-event ((s slots) (a attached) (e out-event) (stamp time)) slots
   (build i plays
     (match (at s i)
       (none u (at s i))
-      (some p (tag slot some (with p duty
-                (if (call play-hears p k e)
-                  (call duty-settle (get p duty) a e)
-                  (call duty-met (get p duty) a e))))))))
+      (some p (let d (if (call play-hears i e) (call duty-settle (get p duty) a e) (call duty-met (get p duty) a e))
+        (tag slot some (with (with p duty d) end-due
+          (if (or (not (call awaits d)) (call end-proved p i a e stamp)) (tag opt-time none) (get p end-due)))))))))
 ; The plays that linger in `new` and did not in `old`, and the open obligations of the
 ; plays that this event excuses.
 ; A source lingers when a command releases it and the frame of this wake still shows it: its
@@ -455,11 +460,11 @@
 (fn plays-began ((old slots) (new slots) (frame time)) (int 0 plays)
   (for i plays (n (int 0 plays) 0)
     (min plays (+ n (if (and (call play-lingers (at new i) frame) (not (call play-gone (at old i)))) 1 0)))))
-(fn plays-lost ((s slots) (k clock) (a attached) (e out-event) (stamp time)) (int 0 plays)
+(fn plays-lost ((s slots) (a attached) (e out-event) (stamp time)) (int 0 plays)
   (for i plays (n (int 0 plays) 0)
     (min plays (+ n (match (at s i)
                       (none u 0)
-                      (some p (if (call play-hears p k e) (call duty-lost (get p duty) a e stamp) 0)))))))
+                      (some p (if (call play-hears i e) (call duty-lost (get p duty) a e stamp) 0)))))))
 (fn grab-gone ((g grab)) bool (match g (none u false) (some x (get x gone))))
 (fn grab-lingers ((g grab) (frame time)) bool
   (match g (none u false) (some x (and (get x gone) (not (call duty-done (get x duty) frame))))))

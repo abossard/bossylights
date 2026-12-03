@@ -4,9 +4,9 @@ The breaker (GPT 6.2 Astra) read [semantics.md](../semantics.md) at `fa0a8a23`. 
 
 | Answer | Breaks | Count |
 |---|---|---|
-| Corrected, with a test that runs | R7-01 to R7-04, R7-06, R7-07, R7-14 to R7-16, R7-18 to R7-22 | 14 |
+| Corrected, with a test that runs | R7-01 to R7-07, R7-09, R7-11 to R7-16, R7-18 to R7-22 | 19 |
 | Refuted | none | 0 |
-| True, with a proposed change that is not built | R7-05, R7-08 to R7-13 | 7
+| True, with a proposed change that is not built | R7-08, R7-10 | 2 |
 | Open limit | R7-17 | 1 |
 
 **The round is not complete.** I refute no break. This page first gives the change that I propose for each break, in 5 groups. Three groups change a design that the lead confirmed: the table "For the lead" has them.
@@ -111,3 +111,15 @@ The four boxes belong to the reference adapter. Phase 3 must test the adapters w
 | Show limit | With the same slots and no room to grow, the desk returns `show-play-limit` for the delay report. This is not an excused obligation. |
 
 [Lead decision](https://github.com/abossard/bossylights/issues/519#issuecomment-7385913308): grow at the same cutoff instead of waiting for the stay time. The reference has no product desk or user interface.
+
+## Tap row results
+
+| Break | Test and result |
+|---|---|
+| R7-11 | `r7_11`: frame 2 had a gap. A plan edit then supplied 255 for seven frames. The delayed receipt of frame 2 did not end the tap. The receipt of frame 3 did. |
+| R7-12 | `r7_12`: the released loop still offers 255 at 125 ms, in the gap of the running loop. At its deadline of 151 ms it offers nothing. |
+| R7-13 | `r7_13`: the press row is empty. An empty wake shows 255 at 125 ms. The play ends before the next entry. Its row still gives 255 at 150 ms. No empty wake changed a cell. A separate test refuses a bundle before release. The row survives the refusal. |
+| R7-09 | `r7_09`: the patch removes the only field. Release leaves no occupied slot or linger count. A later swap to less room succeeds. |
+| R7-05 | `r7_05`: the play ends at 115.121 ms. The receipt of the write at 101 ms arrives at 150 ms. With or without an empty wake at 125 ms, zero stay gives count 0; 50 ms gives 1. |
+
+All five tests failed before the changes. The four frame boxes do **not** put a limit of four wakes on a receipt. Each box keeps the offered bits of its frame. The queued receipt keeps those bits until the cutoff takes it. `first-rows` retains the first nonempty row across empty wakes, not just the last frame. Part B specifies its lifetime and part C gives its bound. Neither measure requires a wait on the output thread.

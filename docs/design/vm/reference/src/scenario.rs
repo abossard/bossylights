@@ -174,6 +174,7 @@ fn output(entry: &Sexp, parts: &[Sexp]) -> Res<Value> {
                 ("frame", number(frame)?),
                 ("t4", number(t4)?),
                 ("result", result),
+                ("offered", Value::Arr(vec![])),
             ];
             tag(head, rec(parts))
         }

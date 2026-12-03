@@ -181,20 +181,10 @@ pub fn text_ruled(
         targets,
         size,
     } = tree;
-    let sounds = |p: &str, e: &str| {
-        format!(
-            "(tag source sounds (rec (rank (get {p} rank)) (order (get {p} order)) (offers (call look-offers (call look-words (get {p} look) {e})))))"
-        )
-    };
     let mut sources = String::new();
     for i in 0..plays {
         sources += &format!(
-            "(match (call slot-shown (at (cell sources slots) {i}) wake) (none u (tag source silent)) (some p (match (get p state) (waiting b (tag source silent)) (playing u {}) (kept m {}))))\n",
-            sounds(
-                "p",
-                "(call shown-at p (call elapsed (cell clock c) (get p start)))"
-            ),
-            sounds("p", "m")
+            "(match (call slot-shown (at (cell sources slots) {i}) wake) (none u (tag source silent)) (some p (match (get p state) (waiting b (tag source silent)) (playing u (call sounding p (call elapsed (cell clock c) (get p start)))) (kept m (call sounding p m)))))\n"
         );
     }
     for i in 0..grabs {
@@ -226,8 +216,12 @@ pub fn text_ruled(
   (port master (int 0 255)) (port blackout-latch bool)
   (port blackout (rec (connection (int 0 connection-last)) (on bool)))
   (port identify identify-item)
+  (observe-rows (arr plays words))
   {engine_text}
   (type source (variant (silent) (sounds (rec (rank (int 0 2)) (order order) (offers offers)))))
+  (fn sounding ((p play) (e moment)) source
+    (tag source sounds (rec (rank (get p rank)) (order (get p order))
+      (offers (call look-offers (if (get p gone) (get p tap-row) (call look-words (get p look) e)))))))
   (result (rec
     (sources (arr {sources}))
     (raw (build i raw-places

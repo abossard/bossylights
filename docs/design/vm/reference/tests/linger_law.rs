@@ -54,6 +54,7 @@ enum Outcome {
 /// frame time.
 #[derive(Clone, Copy, Debug)]
 struct Served {
+    offered: [bool; PLAYS],
     run: u64,
     number: u64,
     time: u64,
@@ -162,6 +163,7 @@ impl Duty {
 
 #[derive(Clone, Copy, Debug)]
 struct Play {
+    end_pending: bool,
     generation: u64,
     from: u64,
     once: bool,
@@ -233,11 +235,12 @@ impl Model {
                 play.source.gone = true;
                 let end = play.from + END;
                 let open = |ob: &Ob| match ob {
-                    Ob::Owed => true,
+                    Ob::Owed => false,
                     Ob::Carried(until) => end <= *until,
                     Ob::None | Ob::Excused => false,
                 };
                 let lingers = u64::from(play.source.duty.obs.iter().any(open));
+                play.end_pending = lingers == 0 && play.source.duty.obs.contains(&Ob::Owed);
                 self.lingers += lingers;
                 self.ended += lingers;
             }
@@ -260,6 +263,28 @@ impl Model {
                     Event::Silent(o) | Event::Outcome(o, ..) => o,
                 };
                 let attached = self.attached;
+                // A receipt can arrive after an empty wake showed the end. Use the
+                // fixture's known end (not the frame of this wake). No VM cell is read.
+                for p in self.plays.iter_mut().flatten().filter(|p| p.end_pending) {
+                    let end = p.from + END;
+                    if p.source.duty.obs[o] != Ob::Owed {
+                        continue;
+                    }
+                    let proves = match e {
+                        Event::Outcome(_, f, _) if attached[o].map(|v| v.1) != Some(f.run) => false,
+                        Event::Outcome(_, f, Outcome::Accepted(w))
+                            if f.number >= p.source.duty.from =>
+                        {
+                            w + attached[o].unwrap().0 >= end
+                        }
+                        _ => now >= end,
+                    };
+                    if proves {
+                        p.end_pending = false;
+                        self.lingers += 1;
+                        self.ended += 1;
+                    }
+                }
                 let plays = self.plays.iter_mut().flatten().map(|p| &mut p.source);
                 let rest = self
                     .grabs
@@ -276,6 +301,7 @@ impl Model {
             Command::Start(slot, generation, once, lit) => {
                 self.plays[slot] = Some(Play {
                     generation,
+                    end_pending: false,
                     from: t,
                     once,
                     lit,
@@ -418,6 +444,10 @@ fn item(command: Command) -> (&'static str, Value) {
                     ("frame", int(served.time)),
                     ("t4", int(served.t4)),
                     ("result", result),
+                    (
+                        "offered",
+                        Value::Arr(served.offered.into_iter().map(Value::Bool).collect()),
+                    ),
                 ]),
             )
         }
@@ -539,7 +569,7 @@ impl Rig {
         self.live[o] = Some(self.runs[o]);
         Command::Output(Event::Attached(o, stay, self.runs[o]))
     }
-    fn serve(&mut self, g: &mut Gen, wake: usize, time: u64) {
+    fn serve(&mut self, g: &mut Gen, wake: usize, time: u64, offered: [bool; PLAYS]) {
         for o in 0..OUTPUTS {
             let Some(run) = self.live[o] else { continue };
             if g.below(5) == 0 {
@@ -554,6 +584,7 @@ impl Rig {
                 _ => Outcome::Nobody,
             };
             let served = Served {
+                offered,
                 run,
                 number: wake as u64 + 1,
                 time,
@@ -569,6 +600,7 @@ fn no_box_skips_and_counts_without_reusing_an_unreported_frame() {
     let mut lane = Lane::default();
     for number in 1..=4 {
         let frame = Served {
+            offered: [false; PLAYS],
             run: 1,
             number,
             time: number,
@@ -786,7 +818,7 @@ fn run(seed: u64, wakes: usize) -> [u64; 6] {
             "seed {seed}, wake {wake} at {} ms, after {turns:?}: the first row is the frame of the machine, the second row is the frame of the law",
             t / MS
         );
-        rig.serve(&mut g, wake, t);
+        rig.serve(&mut g, wake, t, m.offered.as_slice().try_into().unwrap());
     }
     assert_eq!(
         count(&m, "lingers")[0],

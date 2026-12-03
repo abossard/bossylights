@@ -82,6 +82,8 @@ pub struct Program {
     pub patch: Patch,
     pub blocks: Vec<Block>,
     pub result: Sexp,
+    /// First nonempty pre-Mixer row per observed source since the last entry.
+    pub observation: Option<Type>,
     /// port -> the bound of the count of one instant of that port.
     pub bound: BTreeMap<String, u128>,
     /// The bound of the `each` statements of all blocks.
@@ -189,7 +191,7 @@ fn patch_types(fields: &Numbers, space: u32) -> (Type, Type) {
 
 /// The shape that the Mixer reads:
 /// `(rec (sources ..) (raw ..) (master ..) (blackout bool) (identify ..))`.
-fn mixer_reads(t: &Type, fields: &Numbers, space: u32) -> Res<()> {
+fn mixer_reads(t: &Type, fields: &Numbers, space: u32) -> Res<(usize, usize)> {
     let bad = || Err("the result does not have the shape that the Mixer reads".to_string());
     let Type::Rec(parts) = t else { return bad() };
     let [
@@ -211,7 +213,7 @@ fn mixer_reads(t: &Type, fields: &Numbers, space: u32) -> Res<()> {
     let [(silent, s0), (sounds, Type::Rec(s1))] = tags.as_slice() else {
         return bad();
     };
-    let [(rank, rt), (order, ot), (offers, Type::Arr(_, offer))] = s1.as_slice() else {
+    let [(rank, rt), (order, ot), (offers, Type::Arr(width, offer))] = s1.as_slice() else {
         return bad();
     };
     // The tag of a channel has two bytes: rest, raw, identify and 65,533 places (B24).
@@ -228,7 +230,7 @@ fn mixer_reads(t: &Type, fields: &Numbers, space: u32) -> Res<()> {
         && within(identify, &offer_shape)
         && within(raw, &raw_shape)
         && within(master, &Type::Int(0, 255));
-    if good { Ok(()) } else { bad() }
+    if good { Ok((*places, *width)) } else { bad() }
 }
 
 fn patch_of(d: &Defs, rest: &[Sexp]) -> Res<Patch> {
@@ -404,6 +406,7 @@ pub fn load(text: &Sexp) -> Res<Program> {
         patch: Patch::default(),
         blocks: Vec::new(),
         result: Sexp::List(Vec::new()),
+        observation: None,
         bound: BTreeMap::new(),
         each_bound: 0,
         frame_bound: 0,
@@ -516,6 +519,14 @@ pub fn load(text: &Sexp) -> Res<Program> {
                     .collect();
                 p.defs.types.insert("raw".into(), raw);
             }
+            ("observe-rows", [ty]) if p.observation.is_none() => {
+                let t = type_of(&p.defs, ty)?;
+                if !matches!(&t, Type::Arr(_, row) if matches!(&**row, Type::Arr(_, o) if Some(&**o) == p.defs.types.get("offer")))
+                {
+                    return Err("observe-rows needs rows of offers".into());
+                }
+                p.observation = Some(t);
+            }
             ("block", [name, parts @ ..]) => {
                 fresh(
                     p.blocks.iter().any(|b| b.name == name.atom().unwrap_or("")),
@@ -598,6 +609,10 @@ pub fn load(text: &Sexp) -> Res<Program> {
         })
         .collect();
     let cells = p.cell_types();
+    let mut inputs = instant_vars();
+    if let Some(t) = &p.observation {
+        inputs.push(("first-rows".into(), t.clone()));
+    }
     for (port, t) in &p.ports {
         let own = size(t)?;
         p.largest_port = p.largest_port.max(own);
@@ -608,7 +623,7 @@ pub fn load(text: &Sexp) -> Res<Program> {
         for (on, stmts) in code {
             let name = p.blocks[at].name.clone();
             let mut scope = Scope {
-                vars: instant_vars(),
+                vars: inputs.clone(),
                 cells: Some(
                     cells
                         .iter()
@@ -687,7 +702,7 @@ pub fn load(text: &Sexp) -> Res<Program> {
     p.place_bound = add(&[2, admit.max(1), admit.max(1), instants])?;
     p.due_bound = add(&[2, instants])?;
     let mut scope = Scope {
-        vars: instant_vars(),
+        vars: inputs.clone(),
         cells: Some(cells.clone()),
         old: None,
         block: None,
@@ -695,8 +710,18 @@ pub fn load(text: &Sexp) -> Res<Program> {
         counts: BTreeMap::new(),
     };
     let (t, bound) = check(&p.defs, &mut scope, &result)?;
-    mixer_reads(&t, &numbers(&p.patch), p.space)?;
-    p.frame_bound = add(&[1, p.each_bound, bound])?;
+    let (sources, width) = mixer_reads(&t, &numbers(&p.patch), p.space)?;
+    let mut observed = 0;
+    if let Some(ty @ Type::Arr(n, row)) = &p.observation {
+        let Type::Arr(w, _) = &**row else {
+            return Err("not an observation row".into());
+        };
+        if *w == 0 || *n > sources || *w > width {
+            return Err("observe-rows needs a nonempty row within the sources".into());
+        }
+        observed = size(ty)?;
+    }
+    p.frame_bound = add(&[1, p.each_bound, bound, observed, observed, observed])?;
     // The memory: the cells, and the work of one instant (`semantics.md`, part C).
     let (mut state, mut largest) = (0u128, p.largest_port);
     for t in cells.values() {
@@ -708,7 +733,7 @@ pub fn load(text: &Sexp) -> Res<Program> {
     let work = most
         .checked_mul(add(&[1, largest.max(most)])?)
         .ok_or("the bound of the memory does not fit 128 bits")?;
-    p.memory = (state, work);
+    p.memory = (add(&[state, observed])?, work);
     p.result = result;
     Ok(p)
 }

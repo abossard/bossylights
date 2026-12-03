@@ -184,6 +184,11 @@ pub struct Machine {
     pub now: i128,
     /// The frame time of the last frame, 0 before the first one.
     pub shown: i128,
+    // A machine input, not a cell. Commit consumes it; refusal keeps it.
+    first_rows: Option<Value>,
+    /// One bit per observed source in the last frame, before the Mixer. The adapter
+    /// copies these bits with the frame and returns that copy with its result.
+    pub offered: Vec<bool>,
     /// The number of wakes so far. No program can read it.
     pub n: u64,
     store: Vec<Held>,
@@ -664,6 +669,7 @@ fn blocks(
     times: Times,
     item: Option<(&str, &Value)>,
     result: bool,
+    first_rows: Option<&Value>,
 ) -> Res<Ran1> {
     let mut env = Env {
         cells,
@@ -677,6 +683,9 @@ fn blocks(
         ("wake-number", times.number),
     ] {
         env.hold(name, std::rc::Rc::new(Value::Int(time)), 1);
+    }
+    if let Some(rows) = first_rows {
+        env.name("first-rows", rows.clone());
     }
     let base = env.vars.len();
     let d = &program.defs;
@@ -735,6 +744,8 @@ impl Machine {
     pub fn start(program: Program, places: usize) -> Machine {
         let cells = program.start();
         Machine {
+            first_rows: program.observation.as_ref().and_then(zero),
+            offered: Vec::new(),
             program,
             cells,
             now: 0,
@@ -931,8 +942,16 @@ impl Machine {
     ) -> Res<(u128, Option<String>, Vec<Counted>)> {
         (self.now, self.fresh) = (times.at, false);
         let cells = std::mem::take(&mut self.cells);
-        let ran = blocks(&self.program, cells, times, Some((port, value)), false)?;
+        let ran = blocks(
+            &self.program,
+            cells,
+            times,
+            Some((port, value)),
+            false,
+            self.first_rows.as_ref(),
+        )?;
         self.cells = ran.cells;
+        self.first_rows = self.program.observation.as_ref().and_then(zero);
         let count = ran.count + 1 + value_size(value) + self.guard(port, value).1;
         if count > self.program.bound[port] {
             return Err(format!(
@@ -972,7 +991,7 @@ impl Machine {
     ) -> Res<Option<&'static str>> {
         let before = (!self.program.refusers.is_empty()).then(|| {
             let marks = (self.now, self.fresh, self.log.len(), self.trace.len());
-            (self.cells.clone(), marks)
+            (self.cells.clone(), self.first_rows.clone(), marks)
         });
         // The counts of an entry are kept when the entry is whole: a refusal drops them.
         let (mut total, mut counted) = (0, Vec::new());
@@ -982,8 +1001,10 @@ impl Machine {
             total += count;
             counted.extend(added);
             if let Some(word) = refused {
-                let (cells, marks) = before.ok_or("LAW: a port that cannot refuse refused")?;
+                let (cells, rows, marks) =
+                    before.ok_or("LAW: a port that cannot refuse refused")?;
                 self.cells = cells;
+                self.first_rows = rows;
                 (self.now, self.fresh) = (marks.0, marks.1);
                 self.log.truncate(marks.2);
                 self.trace.truncate(marks.3);
@@ -1053,7 +1074,14 @@ impl Machine {
         let (old, each, counted) = if self.fresh {
             (self.cells.clone(), 0, Vec::new())
         } else {
-            let ran = blocks(&self.program, self.cells.clone(), times, None, false)?;
+            let ran = blocks(
+                &self.program,
+                self.cells.clone(),
+                times,
+                None,
+                false,
+                self.first_rows.as_ref(),
+            )?;
             (ran.cells, ran.count, ran.counted)
         };
         let types = self.program.cell_types();
@@ -1146,6 +1174,7 @@ impl Machine {
         };
         self.log.push(ran.clone());
         self.trace.push(ran);
+        self.first_rows = swap.to.observation.as_ref().and_then(zero);
         (self.program, self.cells, self.used) = (swap.to, cells, false);
         self.keep(counted);
         (self.token, self.fresh) = (Some((from.serial, swap.token)), true);
@@ -1418,7 +1447,22 @@ impl Machine {
                     let items = match came {
                         Some(at) => Ok(self.owed[at].calls.clone()),
                         None if commands && free == 0 => Err("full"),
-                        None => self.resolved(&[(port, value.clone())], false),
+                        None => {
+                            let mut delivered = value.clone();
+                            if queue == REPORTS
+                                && let Some(Type::Arr(n, _)) = &self.program.observation
+                                && let Value::Variant(tag, inner) = &mut delivered
+                                && tag == "outcome"
+                                && let Value::Rec(parts) = &mut **inner
+                                && let Some((_, Value::Arr(bits))) =
+                                    parts.iter_mut().find(|(k, _)| k == "offered")
+                            {
+                                // Compaction cannot discard a live slot. An older frame
+                                // has no witness for a later press in a reused slot.
+                                bits.truncate(*n);
+                            }
+                            self.resolved(&[(port, delivered)], false)
+                        }
                     };
                     // A hold is taken with its release, or not at all. The release is
                     // matched as an item is: each port that its name matches must take the
@@ -1630,8 +1674,16 @@ impl Machine {
             shown: self.shown,
             number: i128::from(self.n),
         };
-        let ran = blocks(&self.program, self.cells.clone(), times, None, true)?;
-        let (count, result) = (ran.count + 1, ran.result);
+        let ran = blocks(
+            &self.program,
+            self.cells.clone(),
+            times,
+            None,
+            true,
+            self.first_rows.as_ref(),
+        )?;
+        let result = ran.result.ok_or("no result")?;
+        let count = ran.count + 1 + self.observe(&result)?;
         if count > self.program.frame_bound {
             return Err(format!(
                 "LAW: the count {count} of a frame instant is more than its bound {}",
@@ -1671,7 +1723,54 @@ impl Machine {
         }
         // The next wake reads the time of this frame as `shown`. No cell holds it.
         self.shown = wake;
-        self.mix(&result.ok_or("no result")?)
+        self.mix(&result)
+    }
+
+    /// Keep the first row with a word, including zero-valued words and words that
+    /// lose in the Mixer. Empty wakes can supply that row but never change a cell.
+    fn observe(&mut self, result: &Value) -> Res<u128> {
+        let Some(Value::Arr(rows)) = &mut self.first_rows else {
+            return Ok(0);
+        };
+        let Value::Rec(parts) = result else {
+            return Err("no result fields".into());
+        };
+        let Value::Arr(sources) = &parts[0].1 else {
+            return Err("no sources".into());
+        };
+        let has_word = |row: &[Value]| {
+            row.iter()
+                .any(|v| matches!(v, Value::Variant(t, _) if t == "word"))
+        };
+        self.offered.clear();
+        let mut cost = 0;
+        for (row, source) in rows.iter_mut().zip(sources) {
+            let Value::Arr(first) = row else {
+                return Err("no observation row".into());
+            };
+            let Value::Variant(tag, sounds) = source else {
+                return Err("no source tag".into());
+            };
+            let mut lit = false;
+            if tag == "sounds" {
+                let Value::Rec(parts) = &**sounds else {
+                    return Err("no source fields".into());
+                };
+                let Value::Arr(all) = &parts[2].1 else {
+                    return Err("no offers".into());
+                };
+                let offers = &all[..first.len()];
+                lit = has_word(offers);
+                cost += first.len() as u128 * 2;
+                if lit && !has_word(first) {
+                    first.clone_from_slice(offers);
+                    cost += offers.iter().map(value_size).sum::<u128>();
+                }
+            }
+            self.offered.push(lit);
+            cost += 1;
+        }
+        Ok(cost)
     }
 
     /// The one Mixer: the result of the program and the patch give each byte of the space.

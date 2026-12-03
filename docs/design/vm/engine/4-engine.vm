@@ -60,21 +60,24 @@
       ())
     (set seen (get k now))
     (let r (call launch (cell slots) k (cell launches) (cell outputs attached) wake wake-number false true))
+    (let rows (build i plays (match (at (get r slots) i) (none u (tag slot none))
+      (some p (tag slot some (call remember p (at first-rows i)))))))
     (set launches (get r launches))
     ; A play that ends in this instant lingers when an obligation is open at its end time.
-    (count lingers (call plays-ended (get r slots) k (= stay 1)))
+    (count lingers (call plays-ended rows k (= stay 1)))
     ; A source that was released goes when its duty is closed: no report can count a tap
     ; for it any more. The frame time ends no source here: the result hides a source whose
     ; duty is done at the frame time (`shows`; round 6, B08).
-    (set slots (call sweep (call finish (get r slots) k (= stay 1)) k))
+    (set slots (call sweep (call finish rows k (= stay 1))))
     (set grabs (build i grabs
       (match (at (cell grabs) i)
         (none u (tag grab none))
         (some g (if (and (get g gone) (call duty-closed (get g duty))) (tag grab none) (at (cell grabs) i)))))))
   ; `sent` is the time of the event: the stamp that the adapter gave to its report.
   (on output e
-    (count (excused (call event-output e)) (+ (call plays-lost (cell slots) (cell clock c) (cell outputs attached) e sent) (call grabs-lost (cell grabs) (cell outputs attached) e sent)))
-    (set slots (call plays-event (cell slots) (cell clock c) (cell outputs attached) e))
+    (count (excused (call event-output e)) (+ (call plays-lost (cell slots) (cell outputs attached) e sent) (call grabs-lost (cell grabs) (cell outputs attached) e sent)))
+    (count lingers (call ends-proved (cell slots) (cell outputs attached) e sent))
+    (set slots (call plays-event (cell slots) (cell outputs attached) e sent))
     (set grabs (build i grabs
       (match (at (cell grabs) i)
         (none u (tag grab none))
@@ -98,7 +101,8 @@
       (state (match beat (none u (tag play-state playing)) (some b (tag play-state waiting b))))
       (order (cell order)) (start (call beat-at k wake)) (look (get x look))
       (duty (match beat (none u (call play-duty (get x look) (cell outputs attached) wake wake-number)) (some b (call duty-waits wake-number))))
-      (gone false))))
+      (tap-row (if (match beat (none u true) (some b false)) (call press-row (get x look)) (call gaps)))
+      (end-due (tag opt-time none)) (gone false))))
     (set order (min most (+ (cell order) 1)))
     (let r (call launch (cell slots) k (cell launches) (cell outputs attached) wake wake-number false false))
     (set launches (get r launches))

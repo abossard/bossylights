@@ -277,6 +277,7 @@ fn a_look_that_a_beat_starts_is_new_in_the_wake_of_the_beat() {
             ("frame", int(450 * MS)),
             ("t4", int(451 * MS)),
             ("result", tagged("accepted", int(451 * MS))),
+            ("offered", Value::Arr(vec![Value::Bool(number == 6)])),
         ];
         item("output", tagged("outcome", rec(&parts)))
     };

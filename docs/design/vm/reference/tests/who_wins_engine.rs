@@ -572,6 +572,7 @@ fn a_tap_on_a_virtual_dimmer_stays_for_the_stay_time() {
         ("frame", ms(100)),
         ("t4", ms(100)),
         ("result", tagged("accepted", ms(101))),
+        ("offered", Value::Arr(vec![Value::Bool(true)])),
     ];
     assert_eq!(
         desk.at(110, vec![output("outcome", &parts)])[7],
