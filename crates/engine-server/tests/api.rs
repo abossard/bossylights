@@ -1857,19 +1857,22 @@ async fn rest(tcp: &mut TcpStream) -> String {
     }
 }
 
-/// B sends `Stop` and gets `Stopping`, then its connection ends.
+/// B sends `Stop` and gets `Stopping`, then a close frame.
 async fn stop(socket: &mut Socket) {
     send(socket, &json!("Stop")).await;
     assert_eq!(answer(socket).await, "Stopping");
-    tokio::time::timeout(HANG_GUARD, async {
+    let closed = tokio::time::timeout(HANG_GUARD, async {
         while let Some(Ok(message)) = socket.next().await {
             if matches!(message, Message::Close(_)) {
-                return;
+                return true;
             }
         }
-    })
-    .await
-    .expect("hang: B was not closed");
+        false
+    });
+    assert!(
+        closed.await.expect("hang: B was not closed"),
+        "B ended with no close frame"
+    );
 }
 
 /// Plan #591, rows H2 to H7: at a `Stop`, `serve` waits for an HTTP connection that did not
