@@ -1933,22 +1933,53 @@ fn tagged_emitters_pair_and_mix_beside_a_fog_channel() {
 }
 
 /// A brightness never moves fog or haze (#295): those channels keep what the frame has.
+/// A beam section of a headless mode is a head: one without an emitter runs fog (#522).
 #[test]
 fn a_brightness_never_reaches_a_fog_channel() {
+    let beams = br#"<FixtureDefinition><Manufacturer>Test</Manufacturer><Model>Test</Model><Type>Smoke</Type>
+        <Channel Name="Light: Dimmer" Preset="IntensityDimmer"/>
+        <Channel Name="Light: Strobe" Preset="ShutterStrobeSlowFast"/>
+        <Channel Name="Light: Red" Preset="IntensityRed"/>
+        <Channel Name="Fog: Dimmer" Preset="IntensityDimmer"/>
+        <Channel Name="Fog: Strobe" Preset="ShutterStrobeSlowFast"/>
+        <Mode Name="Beams"><Channel Number="0">Light: Dimmer</Channel><Channel Number="1">Light: Strobe</Channel>
+            <Channel Number="2">Light: Red</Channel><Channel Number="3">Fog: Dimmer</Channel>
+            <Channel Number="4">Fog: Strobe</Channel></Mode>
+        </FixtureDefinition>"#;
+    let brightness = |intensity| Light {
+        intensity: Some(intensity),
+        ..Light::DARK
+    };
+    let full_red = Light {
+        colour: Some(Rgb {
+            red: u16::MAX,
+            green: 0,
+            blue: 0,
+        }),
+        ..brightness(u16::MAX)
+    };
     let cases = [
         (
             intensity_mode("Hazer", "Haze", "", false),
-            91 * 257,
+            brightness(91 * 257),
             vec![0],
         ),
-        (mode(SMOKE, "Amount"), 91 * 257, vec![0]),
+        (mode(SMOKE, "Amount"), brightness(91 * 257), vec![0]),
         (
             intensity_mode("Smoke", "Amount of Fog", "", true),
-            u16::MAX,
+            brightness(u16::MAX),
             vec![0, 0],
         ),
+        (
+            fixture_library::parse("beams.qxf", beams)
+                .unwrap()
+                .modes
+                .remove(0),
+            full_red,
+            vec![255, 0, 255, 0, 0],
+        ),
     ];
-    let actual = cases.each_ref().map(|(mode, intensity, _)| {
+    let actual = cases.each_ref().map(|(mode, light, _)| {
         let compiled = rig::compile(
             mode,
             common::at(1),
@@ -1957,12 +1988,8 @@ fn a_brightness_never_reaches_a_fog_channel() {
             common::lights(),
         )
         .unwrap();
-        let light = Light {
-            intensity: Some(*intensity),
-            ..Light::DARK
-        };
         let mut frame = [Levels::ZERO];
-        common::shown(&[light], &compiled, &mut frame);
+        common::shown(&vec![*light; compiled.fields.len()], &compiled, &mut frame);
         frame[0].0[..mode.channels.len()].to_vec()
     });
     assert_eq!(actual, cases.map(|(_, _, expected)| expected));
