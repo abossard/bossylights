@@ -35,14 +35,14 @@ async fn press_41_behind_a_held_output_open_reaches_the_output_while_the_open_wa
     let (release, released) = mpsc::channel::<()>();
     let mut opening = Some(opening);
     let mut opens = 0;
-    // The second open, of output 2, waits until the test releases it.
+    // The second open, of output 2, waits until the test releases it or ends.
     let open: engine::Open = Box::new(move |kind| {
         opens += 1;
         if opens == 2 {
             if let Some(opening) = opening.take() {
                 let _ = opening.send(());
             }
-            let _ = released.recv_timeout(HANG_GUARD);
+            let _ = released.recv();
         }
         outputs::open(kind)
     });
