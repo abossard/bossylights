@@ -1,11 +1,12 @@
 //! The engine API on one WebSocket. What the messages are: `wire::Request` and
-//! `wire::Reply`. This file moves them, and holds four policies of its own:
+//! `wire::Reply`. This file moves them, and holds five policies of its own:
 //!
 //! | Policy | Where |
 //! |---|---|
 //! | revision history: each change keeps its moment until a snapshot passes it, paid in bytes before it: an edit with its plans, a hold press with one revision. One revision stays kept for a release | `Moment`, `REVISION_BYTES`, `Api::history`, `Api::spare`, `Press` |
 //! | an edit prepared on a base another change replaced is prepared again | `PREPARES` |
 //! | an output edit waits for the old route to finish | `CUTOVER_WAIT` |
+//! | an edit turn passes one gate before the front: a press waits for at most one edit turn | `Api::turn`, `Api::edits` |
 //! | health goes to a subscriber at most once per 500 ms of engine time | `HealthPacing` |
 //!
 //! | Route | What |
@@ -213,7 +214,8 @@ struct Api {
     /// The engine front; connections take turns ([`Api::turn`]). Nobody holds it while a
     /// device opens. The tick thread never sees this lock.
     sender: Mutex<Publisher>,
-    /// The gate an edit turn passes before the front: at most one edit turn waits there.
+    /// The gate an edit turn passes before the front: at most one edit turn is past it, in
+    /// progress or queued at the front.
     edits: Mutex<()>,
     /// Under `cfg(test)`, each turn at the front, in the order they were given.
     #[cfg(test)]
@@ -2758,28 +2760,180 @@ mod tests {
         }
     }
 
-    /// Failure list row 5: a press admitted behind an edit turn is in the very next frame.
+    /// Failure list row 5 and row O1 of plans/530.md: a press turn holds the front, edit turns
+    /// a and b queue, then a press. When the holder and a give the front back, one poll
+    /// admits the press, before b, and the press is in the very next frame.
     #[tokio::test]
     async fn a_press_behind_an_edit_turn_is_in_the_very_next_frame() {
         let (mut engine, wakes, api, _front) = desk(1, &[], []);
         let mut context = Context::from_waker(Waker::noop());
-        let held = api.turn(Turn::Edit).await;
+        let held = api.turn(Turn::Press).await;
+        let mut a = Box::pin(api.turn(Turn::Edit));
+        let mut b = Box::pin(api.turn(Turn::Edit));
+        assert!(a.as_mut().poll(&mut context).is_pending(), "a waits");
+        assert!(b.as_mut().poll(&mut context).is_pending(), "b waits");
         let mut credit = None;
         let mut press = Box::pin(api.changing(Turn::Press, &mut credit, |sender| {
             sender.begin_as(Hand::ENGINE, raw(5, 77), &[])
         }));
         assert!(
             press.as_mut().poll(&mut context).is_pending(),
-            "behind the edit turn"
+            "the press waits"
         );
         drop(held);
+        let Poll::Ready(given) = a.as_mut().poll(&mut context) else {
+            panic!("a is next");
+        };
+        drop(given);
         let admitted = press.as_mut().poll(&mut context);
         assert!(
             matches!(admitted, Poll::Ready(Some(Ok(Begun::Queued)))),
-            "the press is admitted"
+            "the press is admitted before b"
         );
         drop(press);
         assert_eq!(next_frame(&mut engine, &wakes, 5), 77);
+    }
+
+    /// Row W of plans/530.md, while a change waits off the front: a press turn and an edit
+    /// turn are each given at once, a press is in the very next frame, and an edit is
+    /// accepted.
+    async fn no_turn_is_held(
+        engine: &mut Engine,
+        wakes: &engine::Wakes,
+        api: &Arc<Api>,
+        case: &str,
+    ) {
+        let mut context = Context::from_waker(Waker::noop());
+        for kind in [Turn::Press, Turn::Edit] {
+            let mut turn = Box::pin(api.turn(kind));
+            assert!(
+                turn.as_mut().poll(&mut context).is_ready(),
+                "{case}: a {kind:?} turn waits"
+            );
+        }
+        let mut credit = None;
+        let mut press = Box::pin(api.changing(Turn::Press, &mut credit, |sender| {
+            sender.begin_as(Hand::ENGINE, raw(5, 77), &[])
+        }));
+        assert!(
+            matches!(
+                press.as_mut().poll(&mut context),
+                Poll::Ready(Some(Ok(Begun::Queued)))
+            ),
+            "{case}: the press is admitted"
+        );
+        drop(press);
+        assert_eq!(next_frame(engine, wakes, 5), 77, "{case}");
+        let group = serde_json::json!({"SetGroup": {"name": "y", "members": []}});
+        let edit = send(api, serde_json::from_value(group).unwrap(), Hand::ENGINE);
+        let edited = tokio::time::timeout(Duration::from_secs(10), edit).await;
+        assert_eq!(
+            edited.expect("hang: the edit waits for a turn"),
+            Ok(Reply::Accepted),
+            "{case}"
+        );
+    }
+
+    /// Row W of plans/530.md: a save that waits for the writer of the show holds no turn.
+    #[tokio::test]
+    async fn a_save_that_waits_for_the_show_writer_holds_no_turn() {
+        let (mut engine, wakes, api, _front) = desk(1, &[], []);
+        // The writer is never run: the save waits for it as for a slow disk.
+        let (saves, _writer) = show::keep(
+            None,
+            None,
+            api.patch.borrow().clone(),
+            api.patch.subscribe(),
+            watch::channel(ShowFile::None).0,
+            watch::channel(false).1,
+        );
+        let api = Arc::new(Api {
+            saves,
+            ..Arc::into_inner(api).unwrap()
+        });
+        let mut save = Box::pin(api.save(Ok(show::Destination::Current)));
+        let mut context = Context::from_waker(Waker::noop());
+        assert!(
+            save.as_mut().poll(&mut context).is_pending(),
+            "the save waits"
+        );
+        no_turn_is_held(&mut engine, &wakes, &api, "a save").await;
+    }
+
+    /// A device that takes every frame. Its first route ends only when the test lets it go.
+    struct Draining {
+        held: Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>,
+    }
+
+    impl engine::Device for Draining {
+        fn take(&mut self, _: &[u8]) -> engine::Outcome {
+            engine::Outcome::Accepted
+        }
+
+        fn finish_route(&mut self) {
+            if let Some((entered, release)) = self.held.take() {
+                let _ = entered.send(());
+                let _ = release.recv();
+            }
+        }
+    }
+
+    /// Row W of plans/530.md: an output edit that waits for a cutover (T12), and the reroute
+    /// before it that waits in `handoff.wait()` for the old route to drain, hold no turn.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_output_edit_that_waits_for_a_cutover_holds_no_turn() {
+        let (entered, draining) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel();
+        let mut held = Some((entered, released));
+        let open: engine::Open = Box::new(move |_| Ok(Box::new(Draining { held: held.take() })));
+        let (mut engine, sender, wakes) =
+            Engine::start_stepped(Universes::new(2).unwrap(), open).unwrap();
+        wakes.hold().unwrap();
+        let (api, _front) = stalled(&mut engine, sender);
+        let route = |first: u16| {
+            serde_json::from_value::<Command>(serde_json::json!({"SetOutput": {
+                "output": 1,
+                "kind": {"Ddp": {"address": "127.0.0.1:9", "color": "Rgb"}},
+                "universes": {"first": first, "count": 1},
+                "rate": null,
+            }}))
+            .unwrap()
+        };
+        assert_eq!(
+            send(&api, route(1), Hand::ENGINE).await,
+            Ok(Reply::Accepted)
+        );
+        let at = wakes.wake().unwrap();
+        let rerouted = tokio::spawn({
+            let api = Arc::clone(&api);
+            async move { send(&api, route(2), Hand::ENGINE).await }
+        });
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while draining.try_recv().is_err() {
+                wakes.wake_at(at).unwrap();
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("hang: the old route does not drain");
+        let output = engine::OutputNumber::try_from(1).unwrap();
+        let pending = api
+            .turn(Turn::Press)
+            .await
+            .publisher
+            .sender
+            .cutover_pending(output);
+        assert!(pending, "the cutover waits for the old route");
+        let mut waiting = Box::pin(send(&api, route(1), Hand::ENGINE));
+        let mut context = Context::from_waker(Waker::noop());
+        assert!(
+            waiting.as_mut().poll(&mut context).is_pending(),
+            "the output edit waits for the cutover"
+        );
+        no_turn_is_held(&mut engine, &wakes, &api, "a cutover").await;
+        drop(waiting);
+        drop(release);
+        assert_eq!(rerouted.await.unwrap(), Ok(Reply::Accepted));
     }
 
     /// The slots of a connection, each with its count: `"working"`, `"later"`, or a reply.
