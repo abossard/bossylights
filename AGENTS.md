@@ -25,6 +25,7 @@ Bossylights: an open-source lighting desk, easy first, deep on request. Rust eng
 - No invalid project state: refuse the command, and a later command that would break it. Never allow and flag.
 - Machine load is normal: never hold, delay or stop work because of it.
 - A map item (issue labelled `map`) becomes buildable as a spec, then `ready-for-agent` tickets naming it as parent.
+- `proof/tried.json` holds the owner's own words only: an entry comes from a `verified_human` answer, by `npm run tried`, alone in its pull request.
 
 ## Git
 

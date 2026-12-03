@@ -5,6 +5,6 @@ import { read } from "./proof-read.mjs";
 import { rulesTable } from "./rules.mjs";
 import { readRules } from "./rules-read.mjs";
 
-const { list, sources } = read();
+const { list, sources, light } = read();
 const { rules, rows } = readRules();
-console.log(tables(table(list, sources.flatMap(({ tests }) => tests), null), rulesTable(rules, rows)));
+console.log(tables(table(list, sources.flatMap(({ tests }) => tests), null, light), rulesTable(rules, rows)));

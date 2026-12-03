@@ -6,6 +6,7 @@
 // A run that did not pass, or that did not bring them, keeps the pictures of the `proof.json` that the folder holds.
 // The texts of the app tests go into `evidence/` of the folder. A page that keeps older pictures keeps their texts.
 // `seen-red.json` of the folder is what the last plant run saw (`plants-run.mjs`): the cells say which tests it proved.
+// `proof/tried.json` of the tree holds the owner's trials on the real light (`tried.mjs`).
 // Exit code 1: the run passed, brought its results, and an app test has no result. Or the results name a text that
 // is not in `test-results`. The page is written before that.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -23,7 +24,7 @@ if (!folder) {
   const { PROOF_OF: of = "", PROOF_SHA: sha = "", PROOF_RESULT: result = "", PROOF_RUN: url = "" } = process.env;
   const brought = process.env.PROOF_BROUGHT === "success";
   const run = { of, sha, result, url };
-  const { list, sources } = read();
+  const { list, sources, light } = read();
   const tests = sources.flatMap((source) => source.tests);
   const { rules, rows } = readRules();
   const json = join(folder, "proof.json");
@@ -46,8 +47,8 @@ if (!folder) {
   const shown = Object.fromEntries(held.map((place) => [place, readFileSync(join(folder, place), "utf8")]));
   const plants = join(folder, "seen-red.json");
   const seen = seenBefore(existsSync(plants) ? readFileSync(plants, "utf8") : null);
-  writeFileSync(join(folder, "README.md"), page(table(list, tests, seen), rulesTable(rules, rows), run, picturesTable(saved, tests, shown), plantsLine(seen, tests)));
-  writeFileSync(json, `${JSON.stringify(data(list, tests, rules, rows, run, saved, seen), null, 2)}\n`);
+  writeFileSync(join(folder, "README.md"), page(table(list, tests, seen, light), rulesTable(rules, rows), run, picturesTable(saved, tests, shown), plantsLine(seen, tests)));
+  writeFileSync(json, `${JSON.stringify(data(list, tests, rules, rows, run, saved, seen, light), null, 2)}\n`);
   const found = [...pictureProblems(run, ran, brought), ...lost].map((problem) => `proof: ${problem}`);
   for (const line of found) console.error(line);
   if (found.length > 0) process.exitCode = 1;

@@ -236,16 +236,44 @@ const counted = (tests) => (tests.length === 0 ? "no test" : `${count(tests)}, n
 // the catalog does, or "none". endToEnd, control: how many tests of that kind name the row.
 export const kindOf = (endToEnd, control) => (endToEnd > 0 ? "end to end" : control > 0 ? "control" : "none");
 
-// The table as Markdown: one line for each row of the list, a column for each level, "never" for the real light.
-// seen: the result of `seenBefore`.
-export function table(list, tests, seen) {
+// What the owner does to fill the column of the real light, and what makes a trial stale. The page and the tab show it.
+export const LIGHT_MEANS =
+  "Real light: tell the lead which row you tried and what you saw. The lead writes your words with `npm run tried`. A trial is stale when a test file of its row changed after it.";
+// What a stale trial asks of the owner.
+export const STALE_MEANS = "The test files of this row are not the same as on that day: try it again";
+
+const trial = (light) => `tried on ${light.date} at ${light.sha.slice(0, 8)}`;
+
+// The cell of the page for the real light of a row. light: one value of `lights` of `tried.mjs`.
+export function lightWords(light) {
+  if (light.state === "tried") return `${trial(light)}: "${escaped(light.words)}"`;
+  if (light.state === "stale") return `stale: ${trial(light)}. ${STALE_MEANS}`;
+  return "never";
+}
+
+// The real light of a row. A row with no key is a fault of the caller, not a state.
+function lightIn(light, row) {
+  if (!Object.hasOwn(light, row.id)) throw new Error(`${row.id}: the caller gave no state of the real light`);
+  return light[row.id];
+}
+
+// The table as Markdown: one line for each row of the list, a column for each level and for the real light.
+// seen: the result of `seenBefore`. light: the result of `lights` of `tried.mjs`.
+export function table(list, tests, seen, light) {
   const of = (row, ...levels) => tests.filter((test) => levels.includes(test.level) && test.rows.includes(row.id));
-  const lines = list.map((row) => `| ${row.id} | ${row.text} | ${named(of(row, "engine"), seen)} | ${named(of(row, "app"), seen)} | ${counted(of(row, "catalog"))} | never |`);
+  const lines = list.map(
+    (row) => `| ${row.id} | ${row.text} | ${named(of(row, "engine"), seen)} | ${named(of(row, "app"), seen)} | ${counted(of(row, "catalog"))} | ${lightWords(lightIn(light, row))} |`,
+  );
   const kinds = list.map((row) => kindOf(of(row, "engine", "app").length, of(row, "catalog").length));
   const how = (kind) => kinds.filter((one) => one === kind).length;
   const proven = list.filter((row) => provenIn(of(row, "engine", "app"), seen).length > 0).length;
+  const inLight = (state) => list.filter((row) => light[row.id].state === state).length;
+  const tried = inLight("tried");
+  const stale = inLight("stale");
   return [
-    `${list.length} rows: ${how("end to end")} with an end-to-end test, ${how("control")} with only a test of the control, ${how("none")} with no test. ${proven} ${proven === 1 ? "row has" : "rows have"} a proven test.`,
+    `${list.length} rows: ${how("end to end")} with an end-to-end test, ${how("control")} with only a test of the control, ${how("none")} with no test. ${proven} ${proven === 1 ? "row has" : "rows have"} a proven test. Real light: ${tried} ${tried === 1 ? "row" : "rows"} tried, ${stale} ${stale === 1 ? "trial is" : "trials are"} stale.`,
+    "",
+    LIGHT_MEANS,
     "",
     "| Row | What the owner gets | Engine: a command to bytes | App: a press in the window | Controls: a control alone, no engine | Real light: the owner tried it |",
     "|---|---|---|---|---|---|",
@@ -311,8 +339,10 @@ export function picturesTable(saved, tests, texts) {
 // ("`main`", or the merge commit of a pull request), the commit, the result of the job `test` and the link of the run.
 // saved: the result of `pictures`. seen: the result of `seenBefore`. plants: the commit and the link of the plant run,
 // or null. proven, notRed: the names of the tests of the row in that state, for each level. A test in neither did
-// not run under the plants as it is today.
-export function data(list, tests, rules, ruleRows, run, saved, seen) {
+// not run under the plants as it is today. light: the result of `lights` of `tried.mjs`. A row has its state as
+// `light`, and the day, the commit and the words of the owner's trial as `tried`, or null for a row never tried.
+export function data(list, tests, rules, ruleRows, run, saved, seen, light) {
+  const trialOf = ({ state, date, sha, words }) => (state === "never" ? null : { date, sha, words });
   const naming = (row, level) => tests.filter((test) => test.level === level && test.rows.includes(row.id));
   const names = (row, level) => naming(row, level).map((test) => test.name);
   const inState = (row, state) => Object.fromEntries(["engine", "app"].map((level) => [level, naming(row, level).filter((test) => stateOf(test, seen) === state).map((test) => test.name)]));
@@ -330,7 +360,8 @@ export function data(list, tests, rules, ruleRows, run, saved, seen) {
       pictures: files(row, "pictures"),
       evidence: files(row, "evidence"),
       catalog: names(row, "catalog").length,
-      light: "never",
+      light: lightIn(light, row).state,
+      tried: trialOf(lightIn(light, row)),
     })),
     rules: rules.flatMap((rule) => ruleRows.filter((row) => row.rule === rule)),
     pictures: saved,

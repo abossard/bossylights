@@ -2,7 +2,7 @@
 // the branch `proof`. Calculations only: `proof-cockpit.mjs` reads the branch and the pictures and writes the file.
 // The cockpit page puts the HTML into its tab and gives each `img[data-pic]` its picture. Each value is escaped here.
 // The page holds the style of the classes: `research/planning/499-part2e/edits.json` is the change that added it.
-import { PROVEN_MEANS, TEXT_LINES, headOf, kindOf, noPicture, pictureCount } from "./proof.mjs";
+import { LIGHT_MEANS, PROVEN_MEANS, STALE_MEANS, TEXT_LINES, headOf, kindOf, noPicture, pictureCount } from "./proof.mjs";
 
 const ENTITIES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const esc = (text) => String(text).replace(/[&<>"']/g, (sign) => ENTITIES[sign]);
@@ -81,8 +81,21 @@ function shots(row, saved, texts, where) {
   return row.app.length > 0 ? '<span class="mute">none</span>' : "";
 }
 
+// The cell of the real light: the lamp of the state, the day and the commit of the owner's trial, and the owner's
+// words. A row of a page of another version, with a word that this file does not know or with no whole trial,
+// shows its word as it is.
+function light(row) {
+  if (row.light === "never") return `<td>${lamp("p-missing")}never</td>`;
+  const trial = row.tried;
+  const whole = [trial?.date, trial?.sha, trial?.words].every((value) => typeof value === "string");
+  const when = whole ? `tried on ${esc(trial.date)} at <code>${esc(trial.sha.slice(0, 8))}</code>` : "";
+  if (whole && row.light === "tried") return `<td>${lamp("p-done")}${when}<br><q>${esc(trial.words)}</q></td>`;
+  if (whole && row.light === "stale") return `<td>${lamp("p-partial")}stale: ${when}. ${STALE_MEANS}</td>`;
+  return `<td>${esc(row.light)}</td>`;
+}
+
 const proofRow = (row, saved, texts, where, plants) =>
-  `<tr class="${CLASS[kind(row)]}"><td class="what"><b>${inline(row.text)}</b><br><span class="mute">${esc(row.id)}</span></td>${["engine", "app"].map((one) => level(row[one], inState(row, "proven")[one], inState(row, "notRed")[one], plants)).join("")}${control(row.catalog)}<td>${esc(row.light)}</td><td class="shots">${shots(row, saved, texts, where)}</td></tr>`;
+  `<tr class="${CLASS[kind(row)]}"><td class="what"><b>${inline(row.text)}</b><br><span class="mute">${esc(row.id)}</span></td>${["engine", "app"].map((one) => level(row[one], inState(row, "proven")[one], inState(row, "notRed")[one], plants)).join("")}${control(row.catalog)}${light(row)}<td class="shots">${shots(row, saved, texts, where)}</td></tr>`;
 
 // One line of the rules table. No lamp is green: a person wrote the planted break into `docs/agents/rules.md`,
 // and no run of CI plants it again.
@@ -123,11 +136,15 @@ export function tab(data, texts, commit) {
       number("With only a test of the control", how("control")),
       number("With no test", how("none")),
       number("With a proven test", data.rows.filter(hasProven).length),
+      number("Tried on the real light", data.rows.filter((row) => row.light === "tried").length),
+      number("Trials that are stale", data.rows.filter((row) => row.light === "stale").length),
       ...(saved ? [number("App tests with a picture", `${saved.tests.filter((test) => test.pictures.length > 0).length} of ${saved.tests.length}`)] : []),
     ].join("")}</dl>`,
     plantRun(data.plants),
     "<h2>Proof table</h2>",
     `<p class="mute">${lamp("p-done")}A plant run proved a test. ${lamp("p-partial")}A test names the row, and no plant run proved one yet. ${lamp("p-missing")}No test, or no plant turned a test red. A click on a picture makes it large.</p>`,
+    `<p class="mute">In the column "Real light": ${lamp("p-done")}You tried the row. ${lamp("p-partial")}Your trial is stale. ${lamp("p-missing")}You never tried it.</p>`,
+    `<p>${inline(LIGHT_MEANS)}</p>`,
     choice("all", "All", data.rows.length, true),
     choice("e2e", "With an end-to-end test", how("end to end"), false),
     choice("control", "Only a test of the control", how("control"), false),

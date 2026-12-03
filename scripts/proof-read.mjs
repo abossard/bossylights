@@ -6,6 +6,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { SCENARIOS_FILE, hashed, helpers, modules } from "./plants.mjs";
 import { CONFIGS, LIST, OUTPUT, RESULTS, levelOf, playwrightTests, results, rows, rustTests, unreadConfigs } from "./proof.mjs";
+import { TRIED, lights, readTried } from "./tried.mjs";
 
 export const SCENARIOS = "crates/engine-server/tests/scenarios";
 
@@ -55,11 +56,17 @@ function withHashes(sources) {
   return sources.map((source) => ({ ...source, tests: hashed(source.tests, texts, shared) }));
 }
 
-// { list, sources: [{ source, tests }], unread: the lines of `unreadConfigs` }. An engine test and an app test have a `hash`.
+// The real light of each row (`lights`): the owner's trials of `TRIED`, with the test files of today.
+function light(list, tests) {
+  const paths = new Set(tests.filter((test) => test.level === "engine" || test.level === "app").map((test) => test.file));
+  const texts = Object.fromEntries([...paths].map((path) => [path, readFileSync(path, "utf8")]));
+  return lights(list, tests, texts, readTried(existsSync(TRIED) ? readFileSync(TRIED, "utf8") : null, list).entries);
+}
+
+// { list, sources: [{ source, tests }], unread: the lines of `unreadConfigs`, light: the result of `lights` }.
+// An engine test and an app test have a `hash`.
 export function read() {
-  return {
-    unread: unreadConfigs(gitFiles("*playwright*.config.ts")),
-    list: rows(readFileSync(LIST, "utf8")),
-    sources: withHashes([{ source: SCENARIOS, tests: scenarioTests() }, ...CONFIGS.map((config) => ({ source: config, tests: listed(config) }))]),
-  };
+  const list = rows(readFileSync(LIST, "utf8"));
+  const sources = withHashes([{ source: SCENARIOS, tests: scenarioTests() }, ...CONFIGS.map((config) => ({ source: config, tests: listed(config) }))]);
+  return { unread: unreadConfigs(gitFiles("*playwright*.config.ts")), list, sources, light: light(list, sources.flatMap((source) => source.tests)) };
 }
