@@ -140,6 +140,7 @@ pub fn plain_look(tree: Tree, measure: u64, speed: u8, once: bool, mut words: Ve
                 ("items", Value::Arr(vec![item; tree.items])),
                 ("root", int(u64::from(measure > 0))),
                 ("words", Value::Arr(words)),
+                ("count", int(size as u64)),
             ]),
         ),
         ("use", plain(speed, once)),

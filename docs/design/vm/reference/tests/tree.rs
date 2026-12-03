@@ -6,7 +6,7 @@
 
 use engine_core as old;
 use std::time::Duration;
-use vm_reference::kernel::{Defs, Env, Value, eval, fits};
+use vm_reference::kernel::{Defs, Env, Value, eval, fits, padded};
 use vm_reference::today::{Sizes, Tree, text};
 use vm_reference::{program, sexp};
 
@@ -85,7 +85,10 @@ fn case(g: &mut Gen) -> Case {
         nodes,
         items,
         root,
-        words: (0..WORDS).map(|_| trees::word(g)).collect(),
+        // A look has its own number of words: in one of two cases less than the room.
+        words: (0..WORDS - g.of(&[0, 0, 7, 19]))
+            .map(|_| trees::word(g))
+            .collect(),
         bindings,
         size: g.of(&[0, 1, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3]),
         fades: (0..SIZE).map(|_| g.below(4) != 0).collect(),
@@ -302,6 +305,9 @@ fn compare(d: &Defs, case: &Case, at: old::Elapsed, e: &Value, seen: &mut Seen) 
     );
     let bound = d.functions["tree-row"].bound;
     let (tree, target) = values(case);
+    // A tree with fewer words than the room: the machine gives each last place no word
+    // (part V), and `count` has the number of the tree.
+    let tree = padded(&tree, &types("tree"));
     assert!(fits(&tree, &types("tree")), "{case:?}");
     assert!(fits(&target, &types("target")), "{case:?}");
     assert!(fits(e, &types("moment")), "{e:?}");

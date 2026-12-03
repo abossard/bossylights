@@ -694,8 +694,24 @@ pub fn machine(configs: &[Config]) -> Machine {
     Machine::start(program_of(configs, false, 0), 8)
 }
 
+/// The sizes of the base test.
+pub const SIZES: Sizes = Sizes {
+    plays: PLAYS,
+    grabs: GRABS,
+    grab: 6,
+    connections: 2,
+    ids: 1,
+    outputs: 2,
+    tree: TREE,
+};
+
 /// The engine program for these fields and these rules.
 pub fn program_of(configs: &[Config], stay: bool, rules: u64) -> program::Program {
+    program_sized(configs, stay, rules, SIZES)
+}
+
+/// The engine program for these fields, these rules and these sizes.
+pub fn program_sized(configs: &[Config], stay: bool, rules: u64, sizes: Sizes) -> program::Program {
     let mut patch = String::new();
     for (k, (&(coarse, fine), c)) in FIELDS.iter().zip(configs).enumerate() {
         let policy = format!(
@@ -716,15 +732,6 @@ pub fn program_of(configs: &[Config], stay: bool, rules: u64) -> program::Progra
             None => patch += &format!("(field {k} byte {coarse} {policy}) "),
         }
     }
-    let sizes = Sizes {
-        plays: PLAYS,
-        grabs: GRABS,
-        grab: 6,
-        connections: 2,
-        ids: 1,
-        outputs: 2,
-        tree: TREE,
-    };
     let engine = std::env::var("ENGINE").unwrap_or("../engine".into());
     let text = vm_reference::today::text_ruled("today", sizes, SPACE, &patch, &engine, stay, rules);
     program::load(&sexp::parse(&text).unwrap()[0]).unwrap()
@@ -851,6 +858,9 @@ fn look(g: &mut Gen) -> Look {
     if matches!(nodes[root], old::Node::Step) {
         usage.repeat = old::Repeat::Loop;
     }
+    // A look has its own number of words: in one of two looks it is less than the room
+    // of the program. A place that reads behind them reads nothing, as today.
+    words.truncate(TREE.words - [0, 0, 5, 13][g.below(4) as usize]);
     Look {
         nodes,
         items,
@@ -984,14 +994,150 @@ pub fn wakes(g: &mut Gen, count: usize) -> Vec<Wake> {
     out
 }
 
+/// What a run adds to the wakes of the base test. Each part is a law of `semantics.md`,
+/// part L, on generated inputs of the engine program (part 2D).
+#[derive(Clone, Copy, Default)]
+pub struct Plan {
+    /// L2 (b): wakes with no entry between the wakes of the case. The engine of today
+    /// does not get them. No entry of a later wake is before an added wake, so none is
+    /// late because of it. A second machine gets the case with no added wake.
+    pub added: bool,
+    /// L5: swaps to a program with one size more. Each one must change nothing.
+    pub grow: bool,
+    /// L8: a change of the rules in two of three wakes, so in many adjacent wakes. The
+    /// engine of today runs its `Rules` commands in turn.
+    pub dense: bool,
+}
+
+/// What a run had.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Had {
+    pub wakes: u64,
+    pub added: u64,
+    pub grown: u64,
+    pub rules: u64,
+    /// The wakes with a swap directly after a wake with a swap.
+    pub adjacent: u64,
+}
+
+/// A change of the program in the program queue.
+enum Change {
+    Rules(bool),
+    Grow(u64),
+}
+
+/// The start value of each cell whose type has a size of the program.
+const STARTS: [(&str, &str, &str); 10] = [
+    (
+        "outputs",
+        "attached",
+        "(build i outputs (tag opt-stay none))",
+    ),
+    ("sources", "slots", "(build i plays (tag slot none))"),
+    ("sources", "grabs", "(build i grabs (tag grab none))"),
+    ("sources", "excused", "(build i outputs 0)"),
+    ("raw", "excused", "(build i outputs 0)"),
+    ("desk", "excused", "(build i outputs 0)"),
+    ("raw", "held", "(build i channels (tag hold none))"),
+    ("raw", "dimmed", "(build i dimmers (tag hold none))"),
+    ("desk", "holders", "(build i connections (tag holder off))"),
+    ("desk", "identify", "(call identify-idle)"),
+];
+
+/// The map of a swap: a cell with the same type is kept. Each other cell is converted
+/// from its start value, so each part of it comes from the map rule (part S).
+fn map(from: &program::Program, to: &program::Program) -> Vec<sexp::Sexp> {
+    let old = from.cell_types();
+    let text: String = to
+        .cell_types()
+        .iter()
+        .map(|(key, t)| {
+            let (block, cell) = key;
+            if old.get(key) == Some(t) {
+                return format!("({block} {cell} keep)");
+            }
+            let start = STARTS.iter().find(|s| (s.0, s.1) == (block, cell));
+            format!("({block} {cell} (convert {}))", start.unwrap().2)
+        })
+        .collect();
+    sexp::parse(&text).unwrap()
+}
+
+/// One size more.
+fn grown(mut sizes: Sizes, which: u64) -> Sizes {
+    match which {
+        0 => sizes.plays += 1,
+        1 => sizes.grabs += 1,
+        2 => sizes.grab += 2,
+        3 => sizes.connections += 1,
+        4 => sizes.ids += 1,
+        5 => sizes.outputs += 1,
+        6 => sizes.tree.nodes += 1,
+        7 => sizes.tree.items += 2,
+        8 => sizes.tree.words += 3,
+        9 => sizes.tree.targets += 1,
+        _ => sizes.tree.size += 1,
+    }
+    sizes
+}
+
+/// A change of the rules in two of three wakes that have none.
+fn dense(h: &mut Gen, list: &mut [Wake]) {
+    let (mut last, mut before) = (0u64, 0u64);
+    for (now, commands) in list.iter_mut() {
+        if let Some(swap) = commands.iter().find(|c| c.0 == 2) {
+            last = last.max(swap.1);
+        } else if h.below(3) < 2 {
+            last = last.max(before + 1 + h.below(*now - before));
+            commands.push((2, last, Cmd::Rules { stay: h.coin() }));
+            commands.sort_by_key(|(queue, stamp, _)| (*stamp, *queue));
+        }
+        before = *now;
+    }
+}
+
 /// Run one case on both engines. The first difference, or none.
 pub fn differs(seed: u64, count: usize) -> Option<String> {
+    differs_with(seed, count, Plan::default()).err()
+}
+
+/// Run one case on both engines, with the parts of the plan. The first difference, or
+/// what the run had.
+pub fn differs_with(seed: u64, count: usize, plan: Plan) -> Result<Had, String> {
     let mut g = Gen(seed);
+    // The plan has its own generator: the case is the case of the base test.
+    let mut h = Gen(seed ^ 0x5DEE_CE66_D1CE_4E5B);
     let configs = configs(&mut g);
     let (mut old, mut program) = (Old::new(&configs), program_of(&configs, false, 0));
     let mut new = Machine::start(program.clone(), 8);
-    let mut rules = 0u64;
-    for (number, (now, commands)) in wakes(&mut g, count).iter().enumerate() {
+    let mut twin = new.clone();
+    let (mut rules, mut stay, mut sizes, mut token) = (0u64, false, SIZES, 0u64);
+    let (mut before, mut swapped) = (0u64, false);
+    let mut had = Had::default();
+    let mut list = wakes(&mut g, count);
+    if plan.dense {
+        dense(&mut h, &mut list);
+    }
+    for (number, (now, commands)) in list.iter().enumerate() {
+        had.wakes += 1;
+        // L2 (b): a wake with no entry, after the last wake and not after an entry of
+        // this wake. It changes no cell and not `now`.
+        let first = commands.iter().map(|c| c.1).min().unwrap_or(*now);
+        let first = first.min(*now - 1);
+        if plan.added && first > before && h.coin() {
+            let at = before + 1 + h.below(first - before);
+            let (cells, was) = (new.cells.clone(), new.now);
+            if let Err(e) = new.wake(i128::from(at), vec![]) {
+                return Err(format!("seed {seed}, added wake at {at}: {e:?}"));
+            }
+            if new.cells != cells || new.now != was {
+                return Err(format!(
+                    "seed {seed}: the added wake at {at} changed a cell"
+                ));
+            }
+            had.added += 1;
+        }
+        before = *now;
         let entries = |queue: u32| {
             commands
                 .iter()
@@ -1008,39 +1154,85 @@ pub fn differs(seed: u64, count: usize) -> Option<String> {
                 .collect::<Vec<_>>()
         };
         // Each change of the rules is one swap to the program with the new rule.
-        let mut swaps = Vec::new();
+        let mut changes: Vec<(u64, Change)> = Vec::new();
         for (_, stamp, command) in commands.iter().filter(|(queue, ..)| *queue == 2) {
             let Cmd::Rules { stay } = command else {
                 unreachable!()
             };
-            rules += 1;
-            let to = program_of(&configs, *stay, rules);
-            let map: String = to
-                .cell_types()
-                .keys()
-                .map(|(block, cell)| format!("({block} {cell} keep)"))
-                .collect();
-            let map = sexp::parse(&map).unwrap();
+            changes.push((*stamp, Change::Rules(*stay)));
+        }
+        // L5: a swap to one size more, before or after the change of the rules.
+        if plan.grow && had.grown < 6 && h.below(4) == 0 {
+            let stamp = changes.first().map_or(*now, |c| c.0);
+            let place = h.below(changes.len() as u64 + 1) as usize;
+            changes.insert(place, (stamp, Change::Grow(h.below(11))));
+        }
+        had.adjacent += u64::from(swapped && !changes.is_empty());
+        swapped = !changes.is_empty();
+        // The time of the machine is not before the time of a swap that it took (S3).
+        let reached = changes.iter().map(|c| c.0).max();
+        let mut swaps = Vec::new();
+        for (stamp, change) in changes {
+            match change {
+                Change::Rules(to) => {
+                    (stay, rules) = (to, rules + 1);
+                    had.rules += 1;
+                }
+                Change::Grow(which) => {
+                    sizes = grown(sizes, which);
+                    had.grown += 1;
+                }
+            }
+            token += 1;
+            let to = program_sized(&configs, stay, rules, sizes);
             let swap =
-                vm_reference::machine::prepare(&program, to.clone(), &map, rules, 8).unwrap();
+                vm_reference::machine::prepare(&program, to.clone(), &map(&program, &to), token, 8)
+                    .unwrap();
             program = to;
             swaps.push(Entry::Swap {
-                stamp: i128::from(*stamp),
+                stamp: i128::from(stamp),
                 swap: Box::new(swap),
             });
         }
         let taken = vec![(4, entries(4)), (3, entries(3)), (2, swaps)];
-        let frame = match new.wake(i128::from(*now), taken) {
-            Ok(frame) => frame,
-            Err(e) => return Some(format!("seed {seed}, wake {number}: {e:?}")),
+        let again = if plan.added {
+            Some(twin.wake(i128::from(*now), taken.clone()))
+        } else {
+            None
         };
+        let mut frame = match new.wake(i128::from(*now), taken) {
+            Ok(frame) => frame,
+            Err(e) => return Err(format!("seed {seed}, wake {number}: {e:?}")),
+        };
+        let same = |again: &Result<Vec<(u8, Tag)>, String>| again.as_ref() == Ok(&frame);
+        if again
+            .is_some_and(|again| !same(&again) || twin.cells != new.cells || twin.now != new.now)
+        {
+            return Err(format!(
+                "seed {seed}, wake {number} at {now}: an added wake changed a later frame or a cell"
+            ));
+        }
         if new.counts.get("refused-swap").copied().unwrap_or(0) != 0 {
-            return Some(format!("seed {seed}, wake {number}: a swap was refused"));
+            return Err(format!("seed {seed}, wake {number}: a swap was refused"));
+        }
+        if reached.is_some_and(|at| new.now < i128::from(at)) {
+            return Err(format!(
+                "seed {seed}, wake {number}: the machine is before its swap"
+            ));
         }
         if new.counts.get("refused-item").copied().unwrap_or(0) != 0 {
-            return Some(format!(
+            return Err(format!(
                 "seed {seed}, wake {number}: an item was refused: {commands:?}"
             ));
+        }
+        // The place of a grab is after the plays: more plays move it.
+        let more = (sizes.plays - PLAYS) as u32;
+        for channel in &mut frame {
+            if let Tag::Source(place) = &mut channel.1
+                && *place >= sizes.plays as u32
+            {
+                *place -= more;
+            }
         }
         let expected = old.wake(*now, commands);
         // A frame changes no cell. The state at the frame time: a copy takes one more item
@@ -1054,8 +1246,8 @@ pub fn differs(seed: u64, count: usize) -> Option<String> {
         };
         copy.wake(i128::from(*now), vec![(3, vec![settle])])
             .unwrap();
-        if frame[..SPACE as usize] != expected[..] || new_slots(&copy) != old.slots() {
-            return Some(format!(
+        if frame[..SPACE as usize] != expected[..] || new_slots(&copy)[..PLAYS] != old.slots()[..] {
+            return Err(format!(
                 "seed {seed}, wake {number} at {now}:\n new {:?} {:?}\n old {:?} {:?}\n commands {commands:?}",
                 &frame[..SPACE as usize],
                 new_slots(&copy),
@@ -1064,7 +1256,7 @@ pub fn differs(seed: u64, count: usize) -> Option<String> {
             ));
         }
     }
-    None
+    Ok(had)
 }
 
 #[test]
@@ -1080,4 +1272,65 @@ fn whole_wakes_give_the_bytes_of_the_engine_of_today() {
         differences.len(),
         differences[0]
     );
+}
+
+/// The cases of a law: `CASES`, or 100.
+fn cases() -> u64 {
+    let given = std::env::var("CASES").ok().and_then(|n| n.parse().ok());
+    given.unwrap_or(100)
+}
+
+/// Each case with this plan. The sum of what the runs had.
+fn law(plan: Plan) -> Had {
+    let mut all = Had::default();
+    for seed in 0..cases() {
+        let had = differs_with(seed, 40, plan).unwrap_or_else(|e| panic!("{e}"));
+        all.wakes += had.wakes;
+        all.added += had.added;
+        all.grown += had.grown;
+        all.rules += had.rules;
+        all.adjacent += had.adjacent;
+    }
+    println!("{all:?}");
+    all
+}
+
+/// L2 (b) on generated inputs of the engine program: a wake with no entry changes no cell,
+/// and each later frame is the frame of the run with no such wake and of the engine of
+/// today.
+#[test]
+fn l2_an_added_wake_changes_no_cell_and_no_later_frame() {
+    let plan = Plan {
+        added: true,
+        ..Plan::default()
+    };
+    let had = law(plan);
+    assert!(had.added * 5 > had.wakes, "{had:?}");
+}
+
+/// L5 on generated inputs: a swap to a program with more room keeps each play, each grab,
+/// each hold, Blackout, Master and the Clock. Each frame is the frame of the engine of
+/// today, which had no swap.
+#[test]
+fn l5_a_swap_keeps_each_play_each_hold_and_the_clock() {
+    let plan = Plan {
+        grow: true,
+        ..Plan::default()
+    };
+    let had = law(plan);
+    assert!(had.grown * 10 > had.wakes, "{had:?}");
+}
+
+/// L8 on generated inputs: swaps in adjacent wakes give the state of the interpreter that
+/// runs them in turn. The engine of today runs each `Rules` command in its turn. Some
+/// swaps to more room are between them, and some added wakes.
+#[test]
+fn l8_swaps_in_adjacent_wakes_run_in_turn() {
+    let plan = Plan {
+        added: true,
+        grow: true,
+        dense: true,
+    };
+    let had = law(plan);
+    assert!(had.adjacent * 3 > had.wakes, "{had:?}");
 }

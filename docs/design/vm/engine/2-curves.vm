@@ -242,8 +242,17 @@
                    (words (int 0 tree-words))))
 (type opt-binding (variant (none) (some binding)))
 (type opt-word (variant (none) (some word)))
+; `count`: the number of the words of this tree. A look has its own number: `tree-words`
+; is only the room of the program, and no rule reads it for a word. So a look gives the
+; same light in a program with more room (semantics.md, L5). Its range does not depend on
+; the room: a look that a swap to less room keeps has its number as before. A port takes
+; only a look whose number is not more than the room (`tree-valid`).
 (type tree (rec (nodes (arr tree-nodes node)) (items (arr tree-items item))
-                (root (int 0 node-last)) (words (arr tree-words opt-word))))
+                (root (int 0 node-last)) (words (arr tree-words opt-word))
+                (count (int 0 most))))
+; The word in place `j`, or nothing at or after the end of the words.
+(fn tree-word ((l tree) (j (int 0 word-last))) opt-word
+  (if (< j (get l count)) (at (get l words) j) (tag opt-word none)))
 ; One target: a binding or nothing for each node, the number of its fields, and the field
 ; of each place. A field is written as an offer: only an offer names a field (S6). Its
 ; value is not read, and a gap is a place with no field. `(fades o)` is the policy of that
@@ -261,14 +270,14 @@
 (fn step-row ((l tree) (t target) (b binding)) row
   (build i tree-size
     (if (< i (get t size))
-      (in j (+ (get b words) i) 0 word-last (at (get l words) j) (tag opt-word none))
+      (in j (+ (get b words) i) 0 word-last (call tree-word l j) (tag opt-word none))
       (tag opt-word none))))
 ; The word of field `i` in swatch `s` of a wave. A swatch that is not whole inside `words`
 ; has no word (wave.rs `set`).
 (fn swatch ((l tree) (t target) (b binding) (s (int 0 254)) (i (int 0 size-last))) opt-word
   (let first (+ (get b words) (* s (get t size)))
-    (if (<= (+ first (get t size)) tree-words)
-      (in j (+ first i) 0 word-last (at (get l words) j) (tag opt-word none))
+    (if (<= (+ first (get t size)) (get l count))
+      (in j (+ first i) 0 word-last (call tree-word l j) (tag opt-word none))
       (tag opt-word none))))
 ; A wave at the phase `p` of a pass of `span` counts (wave.rs `Ramp::sample`): the whole
 ; spans select two swatches, and the rest is the weight between them. A field that does
@@ -499,7 +508,13 @@
 (fn tree-valid ((l tree)) bool
   (let depths (for i tree-nodes (a (arr tree-nodes depth) (build j tree-nodes 0))
                 (put a i (call node-depth l i a)))
-    (for i tree-nodes (ok bool true) (and ok (< (at depths i) 9)))))
+    ; No node is more than 8 deep. The words are in the room. No word is at or after
+    ; `count`: the value of a look has one form.
+    (and (and (for i tree-nodes (ok bool true) (and ok (< (at depths i) 9)))
+              (<= (get l count) tree-words))
+         (for i tree-words (ok bool true)
+           (and ok (or (< i (get l count))
+                       (match (at (get l words) i) (none u true) (some w false))))))))
 ; A place of a target: its index is below its count, and a step has at most 32,767 places.
 (fn target-valid ((l tree) (t target)) bool
   (for i tree-nodes (ok bool true)

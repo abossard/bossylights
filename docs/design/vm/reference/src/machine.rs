@@ -44,6 +44,7 @@ pub struct Owed {
     pub calls: Vec<(String, Value)>,
 }
 
+#[derive(Clone)]
 pub enum How {
     Keep,
     Start,
@@ -51,6 +52,7 @@ pub enum How {
 }
 
 /// A program swap that `prepare` accepted.
+#[derive(Clone)]
 pub struct Swap {
     /// The name that its sender gave to this swap: each report has it.
     pub token: u64,
@@ -63,6 +65,7 @@ pub struct Swap {
     pub work: u128,
 }
 
+#[derive(Clone)]
 pub enum Entry {
     Item {
         stamp: i128,

@@ -358,18 +358,21 @@ pub fn tree_value(
             ])
         })
         .collect();
-    let words = words
+    let words: Vec<Value> = words
         .iter()
         .map(|word| match word {
             Some(w) => tagged("some", int(*w)),
             None => none("none"),
         })
         .collect();
+    // The number of the words of this tree, before the machine adds places with no word.
+    let count = words.len();
     rec(&[
         ("nodes", Value::Arr(nodes)),
         ("items", Value::Arr(items)),
         ("root", int(root as u64)),
         ("words", Value::Arr(words)),
+        ("count", int(count as u64)),
     ])
 }
 
