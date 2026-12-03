@@ -22,7 +22,7 @@ fn engine_with(listen: &str, test_page: Option<&str>) -> Running {
     if let Some(port) = test_page {
         command.env("BOSSYLIGHTS_TEST_PAGE_PORT", port);
     }
-    Running(
+    Running::new(
         command
             .args(["--listen", listen])
             .stdout(Stdio::piped())
@@ -32,26 +32,20 @@ fn engine_with(listen: &str, test_page: Option<&str>) -> Running {
     )
 }
 
-/// A port nobody listens on right now.
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
 /// Waits for the "listening on http://<address>, ..." line, so the engine holds its port.
 /// The address it listens on.
-fn listening(Running(engine): &mut Running) -> String {
+fn listening(running: &mut Running) -> String {
     let mut line = String::new();
-    BufReader::new(engine.stdout.as_mut().unwrap())
+    BufReader::new(running.0.stdout.as_mut().unwrap())
         .read_line(&mut line)
         .unwrap();
     line.split_once("listening on http://")
         .and_then(|(_, rest)| rest.split_once(','))
         .map(|(address, _)| address.to_string())
-        .unwrap_or_else(|| panic!("not listening: {line}"))
+        .unwrap_or_else(|| {
+            let _ = running.0.kill();
+            panic!("not listening: {line}{}", stderr(running))
+        })
 }
 
 /// Sends `Stop` and returns the answer.
@@ -107,21 +101,23 @@ async fn an_engine_on_any_address_but_127_0_0_1_refuses_to_start_and_takes_no_po
         ("192.0.2.1", "not on 192.0.2.1"),
         ("localhost", "not an address: localhost:"),
     ];
+    // An engine holds the port first, so no other process can take it during the test
+    // (#584). A refused engine that took the lock first would end with 1 and
+    // "another engine already runs" (the test above), not with 2 and the address.
+    let mut running = engine("127.0.0.1:0");
+    let listen = listening(&mut running);
+    let port = listen.rsplit_once(':').unwrap().1;
     for (host, why) in cases {
-        let port = free_port();
         let mut refused = engine(&format!("{host}:{port}"));
         let status = exited(&mut refused);
         let reason = stderr(&mut refused);
         assert_eq!(status.code(), Some(2), "{host}: {reason}");
         assert!(reason.contains(why), "{host}: {reason}");
         assert!(reason.contains("usage: "), "{host}: {reason}");
-
-        // It took no lock: an engine on 127.0.0.1 and that port starts.
-        let mut running = engine(&format!("127.0.0.1:{port}"));
-        let listen = listening(&mut running);
-        assert_eq!(stop(&listen).await, serde_json::json!("Stopping"));
-        exited(&mut running);
     }
+    // It took nothing from the engine on the port: it still answers.
+    assert_eq!(stop(&listen).await, serde_json::json!("Stopping"));
+    exited(&mut running);
 }
 
 #[tokio::test]
