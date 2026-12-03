@@ -150,27 +150,37 @@ fn start(
     looks: Looks,
     outputs: &[SavedOutput],
 ) -> Result<Result<(), Unopened>, Stopping> {
-    let refused = |reason| Ok(Err(Unopened::Refused { reason }));
-    let commands: Vec<Command> = outputs.iter().map(SavedOutput::command).collect();
-    if let Err(reason) = sender.check_show(&commands, &patch) {
-        return refused(reason);
+    match begin_and_open(sender, patch, looks, outputs) {
+        Ok(()) => Ok(Ok(())),
+        Err(Unsent::Refused(reason)) => Ok(Err(Unopened::Refused { reason })),
+        Err(Unsent::Stopping) => Err(Stopping),
     }
+}
+
+fn begin_and_open(
+    sender: &mut Sender,
+    patch: Patch,
+    looks: Looks,
+    outputs: &[SavedOutput],
+) -> Result<(), Unsent> {
+    let commands: Vec<Command> = outputs.iter().map(SavedOutput::command).collect();
+    sender.check_show(&commands, &patch)?;
     let mut openings = Vec::with_capacity(commands.len());
     for command in commands {
-        // Dropped, each opening begun before it goes back to the front (T4).
-        match sender.begin(command, &[]) {
-            Ok(Begun::Opening(opening)) => openings.push(opening),
+        // Dropped, each opening begun before a refusal goes back to the front (T4).
+        match sender.begin(command, &[])? {
+            Begun::Opening(opening) => openings.push(opening),
             // a new output always opens: the check found none set before
-            Ok(_) => return refused(Refusal::Stale),
-            Err(reason) => return refused(reason),
+            Begun::Queued
+            | Begun::Patched { .. }
+            | Begun::Started { .. }
+            | Begun::Grabbed { .. } => {
+                return Err(Refusal::Stale.into());
+            }
         }
     }
     let devices: Vec<Opened> = openings.into_iter().map(Opening::open).collect();
-    match sender.open(devices, patch.kept_in(show_file::LIMIT), looks) {
-        Ok(()) => Ok(Ok(())),
-        Err(Unsent::Refused(reason)) => refused(reason),
-        Err(Unsent::Stopping) => Err(Stopping),
-    }
+    sender.open(devices, patch.kept_in(show_file::LIMIT), looks)
 }
 
 /// What the show file keeps: the front's outputs, patch and looks after a change.

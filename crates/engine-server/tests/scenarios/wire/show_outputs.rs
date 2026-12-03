@@ -11,6 +11,8 @@ use outputs::dmx_usb_pro::{DmxUsbPro, MESSAGE};
 use serialport::TTYPort;
 use show_file::SavedOutput;
 use std::io::Read;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -45,6 +47,15 @@ fn with_adapter(find: outputs::dmx_usb_pro::Find) -> Open {
         }
         (OutputKind::DmxUsbPro { .. }, None) => Err(std::io::Error::other("one adapter")),
         (OutputKind::Ddp { .. }, _) => outputs::open(kind),
+    })
+}
+
+/// `open`, counting each call in `opens`.
+fn counted(mut open: Open, opens: &Arc<AtomicUsize>) -> Open {
+    let opens = Arc::clone(opens);
+    Box::new(move |kind| {
+        opens.fetch_add(1, Ordering::Relaxed);
+        open(kind)
     })
 }
 
@@ -95,7 +106,7 @@ fn a_show_opens_its_outputs_whole_or_not_at_all() {
         Option<Refusal>,
         Vec<u8>,
     );
-    let cases: [Case; 11] = [
+    let cases: [Case; 13] = [
         ("O11 no file", None, false, None, vec![]),
         ("R1 no output", Some(vec![]), false, None, vec![]),
         (
@@ -124,6 +135,20 @@ fn a_show_opens_its_outputs_whole_or_not_at_all() {
             Some(vec![]),
             true,
             Some(Refusal::NotStreamed { first: 1, last: 2 }),
+            vec![],
+        ),
+        (
+            "O8 an output that does not stream the strip",
+            Some(vec![output(1, local, Rate::Sixty, 1, 1)]),
+            true,
+            Some(Refusal::NotStreamed { first: 1, last: 2 }),
+            vec![],
+        ),
+        (
+            "O9a count 0",
+            Some(vec![output(1, local, Rate::Sixty, 1, 0)]),
+            false,
+            Some(Refusal::NoSuchUniverse { universes: 4 }),
             vec![],
         ),
         (
@@ -174,8 +199,10 @@ fn a_show_opens_its_outputs_whole_or_not_at_all() {
     ];
     for (row, outputs, strip, refused, after) in cases {
         let (find, _fake) = Fake::new(false);
-        let (_engine, mut sender) =
-            Engine::start_with(Universes::new(4).unwrap(), with_adapter(find)).unwrap();
+        let opens = Arc::new(AtomicUsize::new(0));
+        let open = counted(with_adapter(find), &opens);
+        let (_engine, mut sender) = Engine::start_with(Universes::new(4).unwrap(), open).unwrap();
+        let before = sender.project();
         let mut patch = Patch::clone(&sender.patch());
         if strip {
             patch = patch.update(across, &[]).unwrap().0.unwrap();
@@ -204,6 +231,16 @@ fn a_show_opens_its_outputs_whole_or_not_at_all() {
             Some(_) => 0,
         };
         assert_eq!(sender.sent() - sent, chunk, "{row}");
+        if refused.is_some() {
+            // the whole project as it started: no output left opening
+            assert_eq!(sender.project(), before, "{row}");
+        }
+        // a refusal of the check (step 1) opens no device
+        if let Some(reason) = refused
+            && !matches!(reason, Refusal::CannotOpen { .. })
+        {
+            assert_eq!(opens.load(Ordering::Relaxed), 0, "{row}");
+        }
     }
 }
 

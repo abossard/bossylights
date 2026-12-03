@@ -2057,6 +2057,7 @@ fn a_show_open_that_ends_early_attaches_no_output() {
         if let End::NoRoom = end {
             while sender.send(Command::SetMaster { level: 255 }).is_ok() {}
         }
+        let before = sender.project();
         let mut openings = Vec::new();
         for output in 1..=2 {
             if let (End::AtABegin, 2) = (end, output) {
@@ -2078,18 +2079,20 @@ fn a_show_open_that_ends_early_attaches_no_output() {
             End::NoRoom | End::AtABegin => {}
         }
         let answered = if let End::AtABegin = end {
-            // the show ends at the begin: the opening begun before is dropped (T4)
+            // the show ends at the begin: the opening begun before is dropped (T4), and
+            // the front takes it back at its next begin, which the failed tick refuses
             drop(opened);
+            assert_eq!(
+                sender.begin(set(1), &[]).map(drop),
+                Err(Refusal::TickFailed)
+            );
             refused(Refusal::TickFailed)
         } else {
             sender.open(opened, Patch::clone(&sender.patch()), Looks::new())
         };
         assert_eq!(answered, answer, "{end:?}");
         assert_eq!(sender.sent(), sent, "{end:?}: nothing queued");
-        assert!(
-            sender.project().outputs().iter().all(Option::is_none),
-            "{end:?}: no output"
-        );
+        assert_eq!(sender.project(), before, "{end:?}: no output left opening");
         let started = Instant::now();
         while drops.load(Ordering::Acquire) < devices {
             assert!(started.elapsed() < Duration::from_secs(60), "hang: {end:?}"); // guard
