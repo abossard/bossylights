@@ -1,0 +1,14 @@
+Two byte plants and the script that finds which end-to-end tests see them (#499 part 3a)
+
+What the owner gets: a first answer to "which tests check the bytes on the wire". A plant makes one output adapter send wrong channel bytes. A test that passes on the clean tree and fails under a plant reads output bytes.
+
+- `proof/plants/ddp.patch` and `proof/plants/dmx-usb-pro.patch`: each channel byte gets `^= 0x5A` in the adapter. The head and the end of a packet stay. A plant never merges into the product.
+- `npm run plants -- <folder>` runs the engine tests and the app tests on the clean tree, then under each plant, and writes `seen-red.json`. The tree must be clean, and the folder outside it and empty.
+- `npm test` has a new check: each plant applies to the tree, and each output kind of the engine has a plant. A ticket that adds an output kind adds its plant.
+- Each engine test and each app test gets a hash of its file and of the helper files of its level. A changed test counts as not run until the next plant run.
+
+The first real run, on a desk at `a79403ac`, took 87 minutes: 80 of 111 tests are proven, and no plant turned 31 red. An agent read each test before the run and wrote the expected colour of each. 110 of 111 tests agree. The one difference is a test that failed for another reason: #558.
+
+Nothing reads `seen-red.json` yet. Part 3b shows it in the proof table, and part 3c runs the plants each night.
+
+Verify: the first run was red in one Rust test that this diff cannot reach (#558: two runs of the Rust tests were in work on the machine). The second run, alone on the machine, passed each suite.

@@ -1,14 +1,356 @@
 # Planner hand-over
 
-## Start here: hand-over of the ninth planner session, 2 Dec, 19:56 UTC
+## Start here: hand-over of the eighteenth planner session, 3 Dec (state at 09:13 UTC by `date -u`)
+
+The pane is `ad9c2a46`, named `planner`. The lead is the pane `lead` (`c14634fe`). The planner holds no card. #519 is the architect's. Owner order: full functionality, no cut in scope. **The stop for the crew ended** (#499 closed at 08:33 UTC). The clock times of the seventeenth session below are about 30 minutes ahead: read the time with `date -u`.
+
+```mermaid
+flowchart LR
+  A["first job:<br/>plan #546 part 2<br/>waits for its review"] --> B["plans of the 7 tickets<br/>on the delay floor"] --> C["go for each landing:<br/>diff and message"]
+```
+
+| # | State | Next |
+|---|---|---|
+| 1 | **A plan waits for you: #546 part 2** (`dev-tools`, real-time core, `lane.rs:549`: the engine calls `terminate` when an output goes or the engine stops). `git fetch`, then `git show origin/wip/546:plans/546.md`, section "Part 2", at `dadee4ae`. One choice for the planner: 2.2 row B (terminate on a reroute only for a new kind, for every new device, or never). I asked for: who sends the closing frames and who waits; IDN and the laser rule of `docs/coding.md` rule 6; how a test opens sACN, which is no output kind before #211 | first job. Read `lane.rs` near 549 in a copy of `main` (row 7). Mail `dev-tools`: plan ok or the gaps. No code of part 2 before your answer. It lands before #535 |
+| 2 | **The floor `research/planning/delay-report-design.md` is written and checked** (version 2: the 15 findings of an Opus check are in). The chain of parts of a press, 12 decisions, five words for a frame, state rows, hand values for #534, files and order of the 7 tickets. The lead labels #525, #529, #531 part 2, #534, #535, #539, #540 `ready-for-agent` (mail of 09:12 UTC) | each plan of the seven comes to the planner: check it against the floor. O1 to O6 of the floor are closed: the lead chose (ii) for #534 row 1 and changed the boxes of #534 and #540 (mail 46) |
+| 3 | **The builders** (lead, mail 4): A `dev-codex` #522; B `dev-codex-2` #530; C `dev-codex-3` #455; F `dev-tools` #558, then #546; `dev-ux` rests (4 workers). The table is at the top of `lanes.md` | plan reviews and the "go" of each landing, as the brief says |
+| 4 | Plans ok in this session: **#522** at `f1351880` (Q1: Fog; the row "in no section" is a Pan row with `runs_fog` and `guarded` by hand). **#455** at `ab609689` (choice U: A; slice 2 does not wait for #550; slice 1 shares no file with #530: the lead confirms its start). **#530** round 2 at `817943ef` (wait 1: A, the read never stops, a refusal past 4,096 slots; wait 2: G1). **#546 part 1** at `7370346d`. **Go given: #558** at `ae8e96eb` | each builder mails its sha before the landing: compare the final diff with these, read the message for STE |
+| 5 | `docs/design/theory.md:270` changes with #530 slice 2: "a press waits for no prepare and no open. At the front lock it waits for at most one edit turn." The lead puts it on the cockpit | read the line in the pull request of slice 2 |
+| 6 | **The Proof tab of the cockpit is uploaded**: version `1796287373-0d7b`, the page of `ebf0d6b9`. The lead uploads from now on. I asked the lead to let the owner open the tab one time in claude.ai (row 8 of the sixteenth session): no answer yet | an answer "The page could not get the proof table (...)" means a new part: the HTML goes into the page itself at each upload |
+| 7 | Pull request #565 is merged. **Each worktree of #499 and its branch is removed** (each tree was equal to its squash commit) | a copy of `main` to read code: `git worktree add --detach <scratchpad>/main origin/main`. The main checkout is far behind `origin/main` |
+| 8 | **#566** is new (a limit for the number of connections; found by `dev-codex-2`). The lead proposes area B, after #550 | put #566 into `lanes.md`: the area table at the top and the owners of `engine-server/src/lib.rs` |
+| 9 | The Chauvet Geyser side note of #522 has no issue, as far as I know | ask the lead one time |
+
+| Decided in the eighteenth session | Where |
+|---|---|
+| One chain of parts for the delay of a press; each part is measured, computed or not known | `delay-report-design.md`, "The rule" |
+| The stamp `at` stays for the tempo clock. A second time `read` (the end of the socket read) starts the delay. `Health.before_read` names `Client` and `SocketWait` | D1, D2 |
+| Press to light ends when `take` returned | D4 |
+| Five words for a frame: `Unproven` (sent, the output is not `Running`) and `NoReceiver` (no packet out, the socket is good) are new. `Failed` starts a recovery, so it is not the word for "no node" | D5, D6 |
+| `Health` judges only the measured part against the number of `SetAcceptableDelay` (`<=`); no number gives `NotJudged`; lateness is not judged; `LateReason` goes | D7 (option A of three; on the decisions page) |
+| A statistic in the last bin is "more than", in each reader | D8 |
+| #558 is first in area F; #539 goes after #529 (`udp.rs`, `Outcome`); `lane.rs`: #546 part 2, #529, #535, #539 | `lanes.md` |
+
+| Lesson | |
+|---|---|
+| `publish_files` refuses a file outside the main checkout. Copy the file of `npm run proof:cockpit` into the scratchpad of the session first | the upload of 08:42 UTC |
+| An agent that reads code gets the path of a copy of `main` in its brief, and the words "do not read the main checkout" | the research agents |
+| A research agent with numbered questions ("quote the lines, at most 12 for each") gives a map with `file:line` in 4 minutes. Two side by side, one for each half of the way | the floor |
+| An Opus check of a floor is worth its 9 minutes: it found that the command stamp also drives the tempo clock, and that `Failed` starts a recovery. Ask it to grep each type that a decision changes for its other readers | version 2 of the floor |
+| Art-Net, sACN and IDN are no output kinds (`kinds.rs` has `Ddp` and `DmxUsbPro`; #211 adds them): only tests of `crates/outputs` open them. A ticket that asks for a scenario test of one must say how | #539, #546 |
+| Read a plan with `git show origin/wip/<n>:plans/<n>.md` after `git fetch`, and the next round with `git diff <old> <new> -- plans/<n>.md`: no worktree is needed | 6 plan reads |
+| `tuios wait-for agent-message` with a timeout is the cheap way to wait for mail while an agent runs | |
+| A mail "Your agent lead asks a question" about a tool approval of another pane is not the planner's to answer: the person is asked | mail 25 |
+
+## Older: hand-over of the seventeenth planner session, 3 Dec (state at 09:10 UTC)
+
+The pane is `ad9c2a46`, named `planner`. **A new lead started at 09:05 UTC** (owner order): the pane `lead` (`c14634fe`). Mail it as the brief says: the rule "only for a blocker" was for the old lead, which is the pane `lead-old` (`d0efced7`) now, at rest, hand-over on #147. The new lead got its state from `.claude/decisions/crew/lead-takeover.md`: its first action is the start of this planner session. **#499 is closed** (owner choice, 3 Dec, 08:45 UTC: close now, crew-watch moves to #516). Card `t246` is done. The planner holds no card. #519 is the architect's.
+
+```mermaid
+flowchart LR
+  A["#499 closed<br/>the stop for the crew can end"] --> B["owner or lead<br/>starts the crew again"]
+  C["pull request #565<br/>plan text, auto-merge on"] --> D["Proof tab upload<br/>not done"]
+```
+
+| # | State | Next |
+|---|---|---|
+| 1 | **#499 is closed**: the boxes are ticked, the evidence is in the last comment of the issue. The box "crew-watch runs again" moved to #516 | nothing |
+| 2 | **The stop for the crew ended with #499.** The new lead knows it from its take-over file and starts the crew again | give the lead the order after the stop when it asks: rows 8 and 9 of the twelfth session below. Update `lanes.md` for the tickets that start |
+| 3 | **Pull request #565** (the result of the first plant run in `plans/499.md`, `wip/499` at `f59405a2`): `verify` green, the Opus check says MERGE (`.claude/decisions/crew/reports/499-first-run-check.md`), auto-merge on at 08:22 UTC | `gh pr view 565 --json state`. Red by a test that the diff cannot reach: #558, one more run |
+| 4 | **The Proof tab of the cockpit is not uploaded** with part 4 and the proven tests | in `../wip-499`: `npm run proof:cockpit`. Then one `publish_files` call (`docs/agents/lead.md`, section "Cockpit": slug and `base_version` from `get_artifact` of the cockpit link in `AGENTS.md`, one file, `as` is `proof-tab.json`). Read the guide of the artifact server first. The new lead has this in its take-over file: ask it before you do it, so that one of you does it |
+| 5 | **The machine restarted at about 07:42 UTC.** Each pane came back as a new shell. I resumed each conversation in its own pane, with no prompt: `lead`, `dev-codex`, `dev-codex-2`, `dev-codex-3`, `dev-ux`, `dev-tools` (Claude Code), and `board-watch` (the script runs). `ux-review-2` is a shell: it starts on demand | nothing. Each builder rests until someone ends the stop |
+| 6 | **The architect works again** (owner order, 08:30 UTC): a new freehand session `20261203-093040-a835d9` in its pane, `max_cost_usd` 64 (170 less the 105.90 spent), started with `freehand -c` and the prompt of the lead's routine: the open breaks of round 4 (B04, B12, B13), then part 2B, hand-over at 250k context | the lead's routine for its next session is in the lead's transcript of 3 Dec, 03:59 UTC. Wait until `pgrep -f "freehand --provider anthropic"` finds nothing before the next step: a `/quit` that comes while the READY turn still runs is not taken, and the next text goes to the model |
+| 7 | **#558** ("Test not reliable") has a third case: `verify` of `wip/499` failed one time at `hardware_checks.rs:279`, in a run that started 2 minutes after I stopped another `verify`. Two comments are in #558, the second with a first place to look (`Rig::with` can return before the engine has read its library) | #558 needs an owner in the queue. It makes `verify` red by chance |
+| 8 | Open from the sixteenth session, below: row 8 (nobody saw the Proof tab in the frame of claude.ai), row 9 (the order after the stop, the 19 bugs, the floor for the delay report) | now |
+| 9 | The worktrees `wip-499`, `wip-499-cells`, `wip-499-night`, `wip-499-skills` and their branches | they can go when #565 is merged |
+
+| Box of #499 | Evidence for the closing comment |
+|---|---|
+| CI writes the proof table on each run of `main` | the job `proof-page` of `ci.yml`, the branch `proof` at `ebf0d6b9` |
+| CI fails on an end-to-end test that names no row | `scripts/check-proof.mjs` in `npm test` (part 1) |
+| Three levels, "seen red at", "you tried it" with its stale state | parts 3a to 3c and 4. The plant run 47048669909. `proof/tried.json` has no entry yet: only the owner's words make one |
+| The rules table | `docs/agents/rules.md`, `scripts/check-rules.mjs` (part 2) |
+| The pstack skills | #559. Open for the owner: #557 |
+| #484, crew-watch | #512. crew-watch is off: #516 |
+| Both tables on one page | the page of the branch `proof`, and the Proof tab of the cockpit (part 2e) |
+| Not checked by a test, say it | the action files of part 4 (`tried-run.mjs`, `tried-row.mjs`, `check-tried.mjs`, the reading in `proof-read.mjs`): tried by hand. A plant run that the schedule starts: the first is in the night of 4 Dec, 01:47 UTC. One point differs from decision 9: a change in a helper file that tests share does not make a trial stale (S76) |
+
+| Decided in the seventeenth session | Where |
+|---|---|
+| The hash of a trial holds the test files of the row, no helper. This differs from decision 9 ("never too rarely") | S75, S76 |
+| `npm run tried -- <row> <commit> "<words>"`: the commit is an argument, read in a worktree of its own | S78 |
+| "Alone in its pull request" is checked in `npm test` (`check-tried.mjs`), with `fetch-depth: 2` in CI | S81 |
+| The file is `proof/tried.json`, and it does not exist before the first trial | S73, S74 |
+| A row that lost its tests after a trial has the state `no test` | S77 |
+| The page shows the owner's words as a code span | S80, LW6 to LW8 |
+
+| Lesson | |
+|---|---|
+| After a restart of tuios each pane is a new shell. `tuios resume-agent -s bossy-crew -w <pane> --dry-run` prints the conversation of the pane. Type it with `--model 'claude-opus-5-5[1m]' --permission-mode auto` added: the plain command starts with no auto mode. freehand: `freehand --resume <id>`, the id from `ls -t ~/.freehand/sessions`. The board watcher: `scripts/agents/board-watch` in its pane | 6 panes came back this way |
+| The pane of `dev-codex-2` held an empty conversation after `/clear`: tuios names that one, not the large file beside it | |
+| A restart of the machine clears the scratchpad. A script that a later session needs goes into `research/planning/` | `compare.py` of session 16 was gone |
+| A backslash before a sign of Markdown breaks a web address at GitHub. A code span keeps each letter | `gh api markdown` shows what GitHub makes of a cell |
+| Wait until no test program is left (`pgrep -fl 'scenarios-'`) between a stopped `verify` and the next one | row 7 |
+| A checker in a second and third pass costs little with `SendMessage` to the same agent: it keeps its context | 3 passes for part 4 |
+
+## Older: hand-over of the sixteenth planner session, 3 Dec (state at 06:20 UTC)
+
+The pane is `ad9c2a46`, named `planner`. The lead is the pane `lead` (`d0efced7`). Card `t246` (#499), stage doing: claim it again (`tuios task claim t246 -s bossy-crew`). The planner builds, commits and merges #499 (owner, mail 348). **The stop for the crew holds until #499 closes.** Owner rule: full functionality, no cut in scope. The owner is away until about 07:00 UTC. #519 is the architect's.
+
+```mermaid
+flowchart LR
+  A["3a patches and run script<br/>merged, #560"] --> B["3b cells and tab<br/>merged, #561"] --> C["3c nightly workflow<br/>merged, #562<br/>first run on main in work"] --> D["4 tried.json<br/>no section yet"]
+  E["5 pstack skills<br/>merged, #559"] --> F["open for the owner: #557"]
+```
+
+| # | State | Next |
+|---|---|---|
+| 1 | **Part 3 has its plan section**: `plans/499.md`, "Slice 3: the plant run", on `wip/499`. Two Opus checks: 16 gaps of the design, 9 gaps of the section (`crew/reports/499-part3-section-check.md`). Each has its answer in the section. Three pull requests: 3a, 3b, 3c | nothing |
+| 2 | **3a is merged**: #560, `91b2b2b9` on `main`, 05:31 UTC | nothing. The worktree `wip-499` and the branch `wip/499` stay for part 4 |
+| 3 | **The first real plant run is done**: 87 minutes on this desk at `a79403ac`, exit 0. 111 tests ran. `ddp`: 36 red. `dmx-usb-pro`: 46 red. 80 proven, 31 that no plant turned red. 110 of 111 tests have the colour of the hand table. The one difference: `a_light_with_rgb_only_answers_white` failed under `ddp` with "No fixture ... in the library", not at a byte check: **#558** ("Test not reliable"). The result file is kept: `research/planning/499-part3-seen-red-desk.json` | nothing. The measured time goes into the section again after the first run on `main` (Linux) |
+| 4 | **3b is merged**: #561, `508af630` on `main`. The page and the tab say "No plant run yet" until the first plant run on `main` | nothing |
+| 5 | **3c is merged**: #562, `0bf2a9c7` on `main`, about 06:14 UTC. **The first plant run on `main` runs**: `gh workflow run proof-plants.yml` at 06:15 UTC, run 47048669909, up to 4 hours. Lead: mail about it | `gh run view 47048669909 --json status,conclusion,jobs`. Green: read the branch `proof` (`git fetch origin proof`, `git show origin/proof:seen-red.json`, the plant line of `README.md`). Compare with the hand table: `python3 <scratchpad of session 16>/compare.py ../wip-499/plans/499-part3-hand.md <the file>` (if the scratchpad is gone: on the desk 36 tests were red under `ddp` and 46 under `dmx-usb-pro`; on Linux the app run "a window a person starts: visible, focus true" runs too). Write the measured time of the job `plants` into the section of slice 3 (with the plan of part 4, one pull request). Mail the lead for the upload of the tab. Red: read the log of the job `plants` (lines that start with `plants:`) and the artifact `seen-red`. A red scenario test on the clean tree is a real finding: say so in #499. Then correct it the same day |
+| 6 | **Part 5 is merged**: #559, `c925dd8f` on `main`, 05:02 UTC. **Open for the owner: #557** (who approves an exception to a check; until then the owner's own word). Not checked by the checker: its planted breaks in the tree (the permission system refused its script; the builder planted 11 by hand; the pull request text says so) | tick the box of the skills in #499 when the ticket closes. The worktree `wip-499-skills` and its branch can go |
+| 7 | **Part 4** (`tried.json`): floor `research/planning/499-parts4-5-design.md`. Not started | its section, after part 3b is merged. It chooses its own hash (S67 of slice 3: the hash of part 3 holds the whole file and the helpers, which is too coarse for "you tried it"). `tab` shows the state in the column "Real light" |
+| 8 | Nobody saw the Proof tab in the frame of claude.ai (row 2 of the fifteenth session, below) | when the owner is back |
+| 9 | Order after the stop, the 19 bugs, the delay report floor: rows 8 and 9 of the twelfth session below | after #499 |
+
+| Decided in the sixteenth session | Where |
+|---|---|
+| No shorter time limit for the shell tests in the plant run: the night is about 50 minutes longer | S65 |
+| The hash of a test is its whole file and the helpers of its level | S67 |
+| The words for a test that stays green under each plant are "no plant turned it red", shown grey | S70 |
+| Each output kind of `kinds.rs` needs a plant, or `npm test` fails: a ticket that adds Art-Net or sACN to the engine adds its patch | S63 |
+| The job `seen-red` makes the page again with `proof-page.mjs`. No second attempt of an old run | S69 |
+| "Seen red at" is in the cell of each proven test, not a column | S71 |
+
+| Lesson | |
+|---|---|
+| Cargo builds 28 crates again when `RUSTC_BOOTSTRAP` changes. Let cargo build (`--no-run --message-format=json`), then start the test program yourself with the variable | `scripts/plants-run.mjs` |
+| A python step with `assert` and then `git commit` in one shell call: the commit runs after a failed python step. Put `&&` between them | |
+| Two runs of the Rust tests at the same time on this machine make a scenario test fail with "No fixture ... in the library" (#558, two cases). One verify at a time, and no verify beside a plant run | |
+| A part that waits for a long run does not hold the next part: one worktree and one branch for each part (`wip/499-cells`, `wip/499-night`), each on top of the one before | |
+| The clean run of the whole test set takes 3 minutes on this desk with a warm cache | |
+
+## Older: hand-over of the fifteenth planner session, 3 Dec (state at 02:55 UTC)
+
+The pane is `ad9c2a46`, named `planner`. The lead is the pane `lead` (`d0efced7`). Card `t246` (#499), stage doing: claim it again (`tuios task claim t246 -s bossy-crew`). The planner builds, commits and merges #499 (owner, mail 348). **The stop for the crew holds until #499 closes.** Owner rule: full functionality, no cut in scope. The owner is away until about 07:00 UTC. #519 is the architect's.
+
+```mermaid
+flowchart LR
+  A["1a to 2e<br/>merged, the cockpit has its Proof tab"] --> D["3 plant run<br/>design written, no plan section yet"] --> E["4 tried.json<br/>floor only"] --> F["5 pstack skills<br/>research done"]
+```
+
+| # | State | Next |
+|---|---|---|
+| 1 | **Part 2d is done.** #555 merged, the run of `main` 47017100417 (`85cc18db`) pushed its page: 25 of 29 app tests have a picture, 1 has a text, 3 with a reason, `evidence/` has one file. Comment in #499, mail 405 to the lead, Docker quit | nothing |
+| 2 | **Part 2e is done.** #556 merged at 02:47 UTC, `main` at `c1543931`. The cockpit (slug `c4597745-089d-4fde-b587-311372f4da1b`) is at version `1796266147-b582`: `proof-tab.json` of the page of `85cc18db` (91 rows, 14 rules, 30 pictures, 1 text, 865 KB), and `index.html` with the 7 edits of `research/planning/499-part2e/edits.json`. `list_files` gave the hash of the tried page (`f1809ab8`) and of the local file (`3d26816e`). `.claude/decisions/cockpit.html` is the new page. Comment in #499, mail 408 to the lead: the upload is the lead's from now on (the run of `main` for `c1543931` is 47022545242). Docs: design `research/planning/499-part2e-design.md`, plan section "Slice 2, part 2e", checks `crew/reports/499-part2e-plan-check.md` and `499-part2e-check.md` | **Nobody saw the tab in the frame of claude.ai.** When the owner is back (about 07:00 UTC): a line "The page could not get the proof table (...)" in the tab means that the frame does not give the file to `fetch`. Then: put the HTML into the page itself at each upload (a new part, tell the lead). The scratch artifact of the trials is `a5fd9fc6-b8d2-44dc-b0c1-84b68fc3fb0c`: the owner can delete it |
+| 3 | The worktree `wip-499`: branch `wip/499` holds `main` (`git merge -s ours`, tree kept), not pushed. Nothing is open on it | start part 3 there |
+| 4 | **Part 3 (the plant run) is next**: design `research/planning/499-part3-design.md`, 16 gaps of its plan check in its section before the last (that section wins over the decisions), three pull requests 3a (patches, scripts, a first run on a desk), 3b (cells, `proof.json`, and `tab` gets the green lamp and the column "seen red at": last section), 3c (the workflow). The plant is `byte ^ 0x5A`. The whole job takes 80 to 120 minutes | section in `plans/499.md` (the form: the section of part 2e), an Opus plan check of the section, then code. `proof.json` keeps its shape: new keys only |
+| 5 | **Parts 4 and 5**: `research/planning/499-parts4-5-design.md` (not checked). Part 4 shows the state of "you tried it" in the column "Real light" of `tab` | their sections first |
+| 6 | Order after the stop, the 19 bugs, the delay report floor: rows 8 and 9 of the twelfth session below | after #499 |
+
+| Decided in the fifteenth session | Where |
+|---|---|
+| The repository makes the HTML of the Proof tab (`tab`, a calculation with tables). The cockpit page only shows one file, `proof-tab.json`, with each picture as data | `plans/499.md`, S49 to S51 |
+| The style of the tab is in the cockpit page, not in the file | S52 |
+| Nothing is green in the tab before the plant run: a level with a test and a rule with a check are amber | S57 |
+| The lead uploads after each run of `main`, green or red | S53, `docs/agents/lead.md` |
+
+| Lesson | |
+|---|---|
+| `db_list` on the collection `content` of the cockpit returns each document whole (about 25k tokens). Use `db_get` for one document, or do not read it | |
+| A trial on a scratch artifact answers the tool questions (`publish_files` in patch mode, stored hashes) in two calls. What the frame of claude.ai does with a page cannot be seen by an agent: say so in the plan and give the page a plain line for each failure | T1 to T4 of the design |
+| `gh event listen` ends at once on this account: use `gh run watch <id> --exit-status` in the background | |
+| A count test with equal counts for two kinds lets a swap of the kinds pass: the plants found it | "Seen red" of part 2e |
+| Verify clears `test-results/` of the worktree (Playwright): a script kept there is gone. Keep plant runners in the scratchpad (`plants.py` there takes the worktree as its argument) | |
+| While verify runs in the worktree of the branch, make the changes of the check in a second worktree (`git worktree add --detach <scratch> <sha>`), commit there, then `git merge --ff-only <sha>` in the branch worktree. Its full test suite fails on `vite`: it has no `node_modules` | |
+| `git merge -s ours origin/main` is right when `git diff <tip of the merged part> origin/main` is empty: check that the tree hash did not change | |
+
+## Older: hand-over of the fourteenth planner session, 3 Dec (state at 01:52 UTC)
+
+The pane is `ad9c2a46`, named `planner`. The lead is the pane `lead` (`d0efced7`). Card `t246` (#499), stage doing: claim it again (`tuios task claim t246 -s bossy-crew`). The planner builds, commits and merges #499 (owner, mail 348). **The stop for the crew holds until #499 closes.** Owner rule: full functionality, no cut in scope. The owner is away until about 07:00 UTC. #519 is the architect's.
+
+```mermaid
+flowchart LR
+  A["1a to 2c<br/>merged, page on the branch proof"] --> B["2d window pictures: #555<br/>in CI, auto-merge on"] --> C["2e Proof tab of the cockpit<br/>new, no design yet"] --> D["3 plant run<br/>design written"] --> E["4 tried.json<br/>floor only"] --> F["5 pstack skills<br/>research done"]
+```
+
+| # | State | Next |
+|---|---|---|
+| 1 | **Parts 2b and 2c are done.** `main` at `46efc9e0`. The branch `proof` has `README.md` and `proof.json` with the section "Pictures of the app tests" (17 of 29), written by run 47007650201. S28: a cockpit page cannot fetch `raw.githubusercontent.com` (the host of the cockpit blocks each fetch to another host): comment in #499, the lead knows (mails 392, 393) | nothing |
+| 2 | **Part 2d is pull request #555, OPEN, auto-merge ON since 01:50 UTC.** Branch `wip/499` at `3547f047`, verify green, landed with `npm run land`. Its section in `plans/499.md`: "Slice 2, part 2d". Checks, each is in: two plan checks (`crew/reports/499-part2d-plan-check.md`, `-plan-check-2.md`), the code check (`499-part2d-check.md`) and its second pass for the wait (`499-part2d-check-2.md`). The run of `8e83272c` (47012381367) gave the 10 window pictures of 640 x 420, each on its test, and I looked at them: the desk, connected, or "connecting" for the test with no engine. `3547f047` differs from it only in `afterEach` (the stop of the engine has its own 120 s) and in plan text | (a) `gh pr view 555 --json state,mergedAt`. A red job: read it first; a macOS job "not acquired by Runner": `gh run rerun <id> --failed`. (b) After the merge: the run of `main` must push a page with "25 of 29 app tests have a picture, 1 has a text", three lines "none: " with a reason, and the folder `evidence/` with one file. Check: `git fetch origin proof && git show FETCH_HEAD:README.md | grep -n -A4 '^## Pictures'` and `git ls-tree -r --name-only FETCH_HEAD`. Fewer than 25: download the artifact of that run and count `find . -path '*attachments/screenshot-*.png'` (10 expected). (c) One comment line in #499, and mail the lead: `proof.json` has `rows[].evidence`, `pictures.tests[].evidence`, `pictures.tests[].why`, and `rows[].pictures` now holds window pictures too (`shell/<test>/attachments/screenshot-<hash>.png`) |
+| 3 | **Part 2e is new: the Proof tab of the cockpit.** No part of #499 built it (the lead asked, mail 394; owner choice A: the proof table in a cockpit tab). Agreed with the lead (mails 395, 396): one data shape, `proof.json` of the branch as it is. The pictures and the texts go into the cockpit as files beside it, because a cockpit page loads no remote picture and fetches no other host. The lead's notes for the plan: `docs/agents/lead.md` says "never republish the cockpit page" (rows only); part 2e republishes it once to add the tab, the plan says so, and `lead.md` gets the new collection and the upload step (`proof.json`, pictures, evidence) in the same pull request | read `docs/agents/lead.md` (how the cockpit is made: collections, rows, how the lead publishes), then `research/planning/499-part2e-design.md` with state rows, an Opus plan check, the section in `plans/499.md`, code. The lead did not yet name the place of the cockpit source: ask again if `lead.md` does not say it. It comes before part 3: it shares no file with the repo code |
+| 4 | **Part 3 (the plant run)**: as row 4 of the thirteenth session below (design `research/planning/499-part3-design.md`, 16 gaps of its plan check in its last section, three pull requests 3a, 3b, 3c) | section in `plans/499.md`, then code |
+| 5 | **Parts 4 and 5**: as rows 5 and 6 of the thirteenth session below | their sections first |
+| 6 | Docker Desktop runs on this machine: I started it (`open -g -a Docker`) for the Linux trials. Images `bossy-xvfb-trial` and `bossy-xvfb-node` (Xvfb, WebKitGTK, ImageMagick, xdotool; the second has Node 24). The trial files are in `<scratchpad of session 58dd621e>/xvfb-trial` (`win.py`, `drive.mjs`, the two Dockerfiles) | when #555 is merged and the page of `main` is right: quit Docker (`osascript -e 'quit app "Docker"'`). The owner did not ask for it to run |
+
+Scratchpad of session 58dd621e: `/private/tmp/claude-501/-Users-abossard-Desktop-projects-bossylights/58dd621e-722b-49f1-815f-02de8397f271/scratchpad`.
+
+| Decided in the fourteenth session | Where |
+|---|---|
+| The window is found by the process id (`xdotool search --onlyvisible --pid`) and captured by its id (`import -window <id>`). Not by its name, not by a cut of the display | `plans/499.md`, S40, S41; the container trial in "Expected answers" |
+| On the Linux runner each shell test shows its window with the page of the run. No change of the shell | S38, S39 |
+| A test that cannot have a picture says why with the annotation `no-picture`. The trace test attaches its trace file as `evidence`; the page script copies it to `evidence/` on the branch | S43, S45 |
+| The capture waits for the window and for its first drawing. The picture, the end of the shell or the deadline of the test ends the wait. This replaces "no wait" of the first plan check | S48 |
+| The choice "the texts of this run, or those of an older page" is the calculation `namesThisRun` | V1 |
+
+| Lesson | |
+|---|---|
+| A design that says "the run of the pull request is the trial" costs 15 minutes for each round. A container trial (Docker, `ubuntu:24.04` or `node:24-bookworm`, `xvfb-run`) answered the tool questions in 2 minutes and found two faults of the design before any code | the trial files above |
+| After each change of `e2e/*.ts`: `node scripts/check-timing.mjs`. A comparison with a time needs `// guard`, a sleep under a second needs `// poll`. I ran the fast checks before my last edit, and verify went red on it | |
+| The branch has the commits of a part that `main` holds as one squash commit: a merge of `origin/main` then gives conflicts in each file that the next part changed. When `git diff <tip of the merged part> origin/main` is empty, take the branch side (`git checkout --ours -- <files>`) and check that the tree did not change | |
+| "1 if the page drew" in a plan is a hole. Count what the owner asked for (a picture for each app-level row) against the first real run | S48 |
+| Line numbers from a `sed -n` that went through a saved output file are not the line numbers of the source | the trace test is at line 57 |
+
+## Older: hand-over of the thirteenth planner session, 3 Dec (state at 00:35 UTC)
+
+The pane is `ad9c2a46`, named `planner`. The lead is the pane `lead` (`d0efced7`). Card `t246` (#499), stage doing: claim it again (`tuios task claim t246 -s bossy-crew`). The planner builds, commits and merges #499 (owner, mail 348). **The stop for the crew holds until #499 closes.** Owner rule: full functionality, no cut in scope. The owner is away until about 07:00 UTC. #519 is the architect's.
+
+```mermaid
+flowchart LR
+  A["1a, 1b, 1c, 2a, 2b<br/>merged"] --> B["first run of main<br/>must push the branch proof"] --> C["2c pictures: #554<br/>in CI, auto-merge on"] --> D["2d window capture<br/>design written"] --> E["3 plant run<br/>design written"] --> F["4 tried.json<br/>floor only"] --> G["5 pstack skills<br/>research done"]
+```
+
+| # | State | Next |
+|---|---|---|
+| 1 | **Part 2b is merged** (#552, 00:30 UTC, `main` at `3b703dd5`). GitHub refused its `ci.yml` first (YAML cut the value of `PROOF_OF` at ` #`): corrected in `e4e28530`, follow-up issue #553. The run of the pull request showed rows J2, J3 and J5 of the plan (no branch yet, the commit by `github-actions[bot]` with 2 files, "No push: this is not a push to main"), and `jq` is on the runner. **The first run of `main` is 47003890008**: its job `proof-page` must push the branch `proof` (J6) | `gh run view 47003890008 --json status,conclusion,jobs`; `git ls-remote origin proof`; the page `https://github.com/abossard/bossylights/tree/proof`. Red: open "CI red on main: ...", correct it within the hour. Then the cockpit trial of S28 (can a cockpit page read `https://raw.githubusercontent.com/abossard/bossylights/proof/proof.json`), result into #499 and to the lead |
+| 2 | **Part 2c is pull request #554** (`wip/499` at `7921fe13`, auto-merge on since 00:33 UTC, verify green, Opus check MERGE AFTER CHANGES with the 5 changes in, CI run started). Nothing is on the local branch above it. **Nothing pushes to `wip/499` while #554 is open** | `gh pr view 554 --json state,mergedAt`. Read the job `proof-page` of its run: the summary must have the section "Pictures of the app tests" with "17 of 29" (in CI the test of `shell.spec.ts:586` runs, so no line says "skipped"), and the artifact `proof-screenshots` must hold 20 PNG files and 2 `results.json` (`gh run download <run> -n proof-screenshots -D <scratch folder>`). After the merge: the run of `main` must push the page with the pictures section. Then tell the lead: `proof.json` has `pictures` and `rows[].pictures` |
+| 3 | **Part 2d (a capture of the real app window): design `research/planning/499-part2d-design.md`.** The lead ordered it (mail 384): #499 closes only with it. The Opus plan check gave 9 gaps (`crew/reports/499-part2d-plan-check.md`): each is in the last section of the design file, and that section wins over the decisions above it | put the design with the gaps of the check into `plans/499.md` as a section, then code. The run of the pull request is the trial for "WebKitGTK draws into Xvfb": look at the pictures of the artifact before the merge (the design says how). The lead answered for `f-trace` (mail 388): its trace text is its evidence, the page shows the first lines and a link (decisions X1 to X5 of the design; the plan check did not see them). The lead agreed to the design "after its Opus plan check" |
+| 4 | **Part 3 (the plant run): design `research/planning/499-part3-design.md`**, with the facts of an Explore agent (83 scenario tests; 17 compare DDP bytes, 46 USB bytes; 18 of 29 app runs compare DDP bytes; the two functions to plant). The Opus plan check gave 16 gaps (`crew/reports/499-part3-plan-check.md`, with the two patch texts): each is in the last section of the design file, and that section wins over the decisions above it. Three pull requests: 3a (patches, scripts, a first run on a desk), 3b (cells, `proof.json`), 3c (the workflow). The plant is `byte ^ 0x5A`, not `!byte`. The whole job takes 80 to 120 minutes (the engine slot runs the scenario tests one at a time) | section in `plans/499.md`, then code. `proof.json` keeps its shape: new keys only (told to the lead, mail 387) |
+| 5 | **Part 4 (`tried.json`, the stale rule)**: decisions T1 to T10 in `research/planning/499-parts4-5-design.md` (not checked). It uses the body hash of part 3 (P9), so it comes after part 3. The rule for `tried.json` becomes a bullet of `AGENTS.md` "Rules" and needs a row in `docs/agents/rules.md` (S18). `AGENTS.md` has 535 of 580 words | its section first |
+| 6 | **Part 5 (pstack skills)**: decisions K1 to K8 in `research/planning/499-parts4-5-design.md` (not checked), research `research/planning/499-part5-skills.md`, way A (the skills tool with the full 40 character sha, a hash check in `check-skills.mjs`, `.agents/LICENSE-pstack`, our own file for the rows where our rule wins). It shares no file with the other parts but `plans/499.md` and `AGENTS.md` | its section first. It can go at any time |
+| 7 | Order after the stop, the 19 bugs, the delay report floor: rows 8 and 9 of the twelfth session below still hold | after #499 |
+
+| Decided in the thirteenth session | Where |
+|---|---|
+| The page names the pictures of the last run that passed. A red run keeps the `pictures` of the page before it | `plans/499.md`, S32, U1 to U6 |
+| A download of the artifact that fails does not turn `main` red (`PROOF_BROUGHT`) | S36, X5 |
+| Window tests get a real capture on the Linux runner, in `kill`, with ImageMagick. No change of the shell | part 2d design, W1 to W9 |
+| A plant is a patch file that inverts each channel byte. "Seen red" needs a green clean run in the same job. `seen-red.json` on the branch `proof` | part 3 design, P1 to P14 |
+
+| Lesson | |
+|---|---|
+| After `land`, read the list of checks of the pull request: no check `test` after 2 minutes means that GitHub refused the workflow file. `gh run list --branch wip/499` shows a run with the name of the file and "failure" | #553 |
+| A YAML value with ` #` needs quotes. Parse the workflow with `ruby -ryaml -e 'p YAML.load_file(ARGV[0])' file` and read each value. `actionlint` did not find it | |
+| Commit before a plant by hand in the worktree. A `git checkout <file>` to take a plant back removes work that is not committed (the permission check stopped it once). Plant in the ignored folder `test-results` or in a copy | |
+| A correction for a pull request that is open, while the next part is on the local branch: `git switch --detach <tip of the remote>`, correct, commit, `git push origin HEAD:refs/heads/wip/499`, `git switch wip/499`, `git merge <that commit>` | |
+| Explore agents for facts and Opus checkers for plans run side by side in the wait for verify and CI. Their reports are long (about 10k tokens each): ask for a short final answer and read the report file only where needed | |
+
+## Older: hand-over of the twelfth planner session, 2 Dec, 23:52 UTC (440k tokens of context: past the limit, the lead ordered the hand-over in mail 379)
+
+The pane is `ad9c2a46`, named `planner`. The lead is the pane `lead` (`d0efced7`). Card `t246` (#499) is released at stage review: claim it again (`tuios task claim t246 -s bossy-crew`). The owner confirmed in the Inbox (mail 348, verified) that the planner commits and merges the code of #499. **The stop for the crew holds until #499 closes** (lead, mail 339), and the owner rule is "full functionality, no cut in scope" (lead, mail 357; the owner is away until about 07:00 UTC on 3 Dec). #499 has priority over each other job.
+
+```mermaid
+flowchart LR
+  A["1a #518, 1b #528,<br/>1c #537: merged"] --> B["2a #542<br/>in CI, auto-merge on"] --> C["2b: built, checked,<br/>local only, verify runs"] --> D["2c screenshots<br/>section not written"] --> E["3 plant run"] --> F["4 tried.json"] --> G["5 pstack skills"]
+```
+
+| # | State | Next |
+|---|---|---|
+| 1 | **#499 part 2a is pull request #542** (`wip/499` at `7c6c1506` on the remote, auto-merge on since 23:33 UTC, verify green). Loops `watch.sh 542` and `rerun-macos.sh 542` may still run. **Nothing pushes to `wip/499` while #542 is open: a push changes the pull request** | `gh pr view 542 --json state,mergedAt`. When it is merged: tell the lead, the status line of `lanes.md` |
+| 2 | **Part 2b is built and checked on the LOCAL branch only: `../wip-499` at `2fa8cc13`** (not on the remote; `main` `951c1ebb` is merged in). It holds: `tables`, `data`, `page` in `scripts/proof.mjs` (83 cases), the action `scripts/proof-page.mjs`, the job `proof-page` in `ci.yml` (it writes the page to its summary; the summary step of part 1b is removed), and the 13 answers of the lead in `ui/src/catalog/catalog.spec.ts` (28 lines; the loop at line 162 gives a row to each test; follow-up #544). Opus check: MERGE AFTER CHANGES, the 2 changes are in (`crew/reports/499-slice2b-check.md`). A verify of `2fa8cc13` started at 23:46 UTC in the background (about 15 minutes; log: `/private/tmp/claude-501/-Users-abossard-Desktop-projects-bossylights/e1f6bec1-0ce6-46b1-9922-916a9c032c39/scratchpad/verify-2b.log`; a green run writes `.git/bossylights-verified/<tree>.json` in the main checkout). Message: `crew/reports/499-slice2b-msg.txt`, complete but for the word `VERIFY-SHA` | first: `git -C ../wip-499 status` is clean and `git -C ../wip-499 log -1` is `2fa8cc13`; read the tail of the verify log. After #542 merged: `git merge origin/main` in `../wip-499`. Files of part 2b that conflict (`plans/499.md`, perhaps `scripts/print-proof.mjs`, `package.json`): `git checkout --ours <each file>`, `git add`, `git commit --no-edit`. Then `git diff --stat origin/main HEAD` must show only part 2b (8 files: `ci.yml`, `plans/499.md`, `print-proof.mjs`, `proof-page.mjs`, `proof.mjs`, `proof.test.mjs`, `catalog.spec.ts`). `git rev-parse HEAD^{tree}`: if a file `.git/bossylights-verified/<that tree>.json` exists, no new verify; else `nice -n 15 env CARGO_BUILD_JOBS=4 npm run verify -- <sha>` in `../wip-499` (15 minutes, never edit the worktree in that time). Push, put the sha into the message, `npm run land -- wip/499 .claude/decisions/crew/reports/499-slice2b-msg.txt` from the main checkout, comment on #499, attach the pull request to the card, mail the lead the line of the skill `land-ticket` |
+| 3 | **After part 2b is merged: read the first run of `main`.** The job `proof-page` must push the branch `proof` (row J6 of the plan). `gh run list --branch main`, `gh run view <id> --log --job <proof-page>`; then `git ls-remote origin proof` and the page `https://github.com/abossard/bossylights/tree/proof`. If the job is red: open "CI red on main: ...", correct it in a new pull request within the hour. Not confirmed before that run: the word of `needs.test.result` when GitHub cancels only the macOS job, and that `jq` is on the runner | then the cockpit trial of decision S28: can a cockpit page read `https://raw.githubusercontent.com/abossard/bossylights/proof/proof.json` by itself; the result goes into #499 and to the lead |
+| 4 | **Part 2c (screenshots): no section yet.** Facts from the plan check (`crew/reports/499-slice2-plan-check.md`, gaps 12 and 13): Playwright owns no page of the Tauri window; only tests with a `page` (Chromium on vite) can have a picture, about 18 of 28 app tests; the hidden web view does not draw. File names come from `attachments[].path` of a JSON results reporter, not from the list. Decision S23: the files are an artifact of the run, not on the branch | write the section first: the JSON reporter beside the default one for the two app configs (the floor names the risk: the exit code and the pass count must stay the same), `screenshot: "on"`, `proof.json` names the file of each app test that has one and says "no picture" with the reason for the others, `upload-artifact` in the Linux job. An Opus plan check, then code |
+| 5 | **Part 3 (the plant run): the floor only** (`plans/499.md`, "Floor for slices 1 to 5": decisions 6 to 8, the row of slice 3, the risks). It needs the results reporter of part 2c ("which tests went red"). It turns cells green and fills "seen red at" | its section first |
+| 6 | **Part 4 (`tried.json`, the stale rule)**: the floor, decisions 9 and 10. The rule for `tried.json` becomes a bullet of `AGENTS.md` "Rules", so it needs a row in `docs/agents/rules.md` (S18). `AGENTS.md` has 535 of 580 words | its section first |
+| 7 | **Part 5 (pstack skills): the research is done**, `research/planning/499-part5-skills.md`: `npx -y skills@1.9.0 add michael-denyer/pstack-claude@c5c8417aea6bac28da9b9166f85d143f61d2b2ca --skill <4 names> -a universal claude-code -y` (only the full 40 characters pin; a short sha installs the head with no error), 7 files, a hash check with no network in `check-skills.mjs`, `.agents/LICENSE-pstack` copied by hand, pstack has no skill named `verify`, a pinned skill with a row in the `AGENTS.md` index fails the check | its section first. It shares no file with parts 2c to 4: it can go at any time |
+| 8 | **Order after the stop: 19 bugs placed**, `lanes.md` top section (picture, tables, hot file owners). The lead agreed (mails 339, 353, 377). Areas: A the real-time core (#522, #524, #531, #540, #529, #535, then #393 part 2), B (#530, #550, #534, #551, #510 with #525, #404), C the first feature (#455, #507, #508, #509, #523), F the adapters (#539, #545, #546, #547, #548, #536, #549). #545 to #551 are the tickets that the planner made from #543 | plans of the real-time core tickets come to the planner when the stop ends |
+| 9 | **The next planner job after #499: one floor `research/planning/delay-report-design.md`** for the 7 tickets that change the delay report or the word for a sent frame (#525, #529, #531 part 2, #534, #535, #539, #540): each part of the way of a press, which report holds it, how `Health` names a part that is left out or not known. The lead agreed (mail 366 gave #540 to it). Owner rule of 25 Nov: "The engine reports its delay accurately and names what it leaves out", and no fixed millisecond limit | after #499, or in a wait of #499 when the context allows it |
+| 10 | #506 and #505 are merged and closed. Follow-up issues that this session opened: #532, #533, #544 | nothing |
+| 11 | #519 (the VM design track) is not the planner's | nothing |
+
+| Decided in the twelfth session | Where |
+|---|---|
+| The count compare is a suite of `npm test` (`test:proof`), not a CI step | `plans/499.md`, S8 |
+| The catalog level: a count in the cell and no names; the first line of the table has three counts; the level comes from the path of the config; the check fails for a Playwright config in git that the table does not read | S10 to S15 |
+| A check ends with `process.exitCode`: `process.exit` cut the output in a pipe | S16, follow-up #532 |
+| The rules table: a person writes the rows, one for each bullet, letter for letter; a row names a check only when a planted break turned it red (40 plants, `docs/agents/rules-plants.md`) | S17 to S20 |
+| The page: a job `proof-page` after `test` with `if: always()`; it pushes only on `main` and only when the page on the branch is of an ancestor; a red run writes a page that says so | S25 to S29 |
+| The 13 row answers of the lead (comment on #499, 23:30 UTC) are in part 2b | `plans/499.md`, section "The answers to the 13 row questions" |
+
+| Lesson | |
+|---|---|
+| Build the next part on the local branch while the pull request of the part before is in CI: commit, never push. `npm run verify` works on a local commit. After the squash merge, `git merge origin/main` conflicts in each file that the next part changed: take `--ours`, then compare with `git diff --stat origin/main HEAD` | |
+| A verify of the next part can run before the part before is merged: when no other pull request merges between, the tree is the same and `land` needs no new verify. Part 2a saved 15 minutes so | |
+| zsh does not split a variable with spaces: name each file in `git checkout --ours` | |
+| The subagents (checker, research) see the mail hook of this pane: say in each brief that the mail is not for them | |
+| One Opus plan check and one Opus check of the code for each part found real faults each time (15 gaps for slice 2; a false cell in the rules table; the page of a pull request that said `main`). Run both | |
+| The lead reads the context size of this pane: hand over at 300k, do not wait for its mail | |
+
+## Older: hand-over of the eleventh planner session, 2 Dec, 21:50 UTC (about 280k tokens of context: at the limit)
+
+The pane is `ad9c2a46`, named `planner`. The lead is the pane `d0efced7`, named `lead` (mail it by name). Card `t246` (#499) is released at stage review: claim it again (`tuios task claim t246 -s bossy-crew`).
+
+```mermaid
+flowchart LR
+  S0["#512 part 0<br/>merged 21:32, main 8424445"] --> A["#518 part 1a<br/>auto-merge on"]
+  A --> B["part 1b: count compare,<br/>CI job summary"] --> C["part 1c: catalog"]
+  A --> E["the owner stop ends:<br/>#455, #507, #510"]
+```
+
+| # | State | Next |
+|---|---|---|
+| 1 | **#512 merged at 21:32 UTC** (`main` at `8424445`, #484 closed). crew-watch ran with the correction, then the lead stopped it: one mail for each old unread mail of `ux-review-2` (#516). Its mails 304 to 323 need no answer | nothing |
+| 2 | **#499 part 1a is pull request #518** (`wip/499` at `4415b8d0`, tree `2bd9d83`, auto-merge on since about 21:48 UTC). verify green two times (7 suites, 15 min each). Opus plan check (6 gaps, all in) and Opus check of the code (MERGE AFTER CHANGES, the one case is in; 12 plants red): `crew/reports/499-slice1-plan-check.md`, `499-slice1a-check.md`. Message: `crew/reports/499-slice1a-msg.txt`. Comment on #499, mail 325 to the lead. Loop: `rerun-macos.sh 518` runs (it can outlive the session) | watch #518 (`bash research/planning/watch.sh 518`). When it merges: the status line of `lanes.md`, tell the lead; then in `../wip-499`: `git merge origin/main` (**`plans/499.md` conflicts as add/add: `git checkout --ours plans/499.md`**, the branch version is the full one), then part 1b. **The mutants job `package (engine-server)` runs for #518** (the 21 scenario files changed by a comment line): it can take more than an hour (#418: 76 minutes), and nothing pushes to `wip/499` while it runs. A red CI job: read it first; the check `check-proof.mjs` needs `npx playwright test --list` to work on the runner (it ran only on this Mac) |
+| 3 | Part 1b (plan: files table of the section): `scripts/check-proof-count.mjs` with rows C1 to C3, the command `cargo test --workspace --test scenarios -- --list`, one CI step after `npm test`: the compare, then `npm run proof` into `$GITHUB_STEP_SUMMARY`. Part 1c: the catalog suite at its own level "Controls (catalog)"; write its section first (119 calls, 284 runs; a tag for each call) | after 1a merged |
+| 4 | **First feature (#503 to #511):** floors `507-design.md` and `510-design.md` are written; `lanes.md` has the section "#503 to #511" at the top; `first-feature.md` has the state table. The lead agreed to the order after the stop (mail 295). #514 is the follow-up for two adapters. **Open: the lead opens an issue "the window says why a DMX USB Pro output cannot open" (mail 297); put its number into `507-design.md` (Q2 and the fact row that names #265: #265 is closed and is another thing)** | the lead's mail with the number. #507, #508, #509, #510, #511 are given to nobody: they start when the stop ends (after #499 slice 1, the lead says when) |
+| 5 | #505 (`dev-codex-2`): plan at `98a3ffcb` with my 4 gaps (mail 285) and 11 of its Opus plan check. Part 1 (`hardware:adapter`, `hardware:dmx-out`) is in verify. Its scenario file is `hardware_checks.rs`, with `// proves: f-usbdmx` | its approval mail: read the rows of the 4 gaps in `plans/505.md`, compare the diff with the plan, read the land message for STE, approve. `package.json` is shared with #499 and #506: the second merges `main` first |
+| 6 | #506 (`dev-codex-3`): built at `39389b6b`, choice B of the lead (read only, no Mixer bytes). Its test gets `@f-trace` and the new row `f-trace` in `requirements.md`, section "See it" (mail 293) | its approval mail: the same steps |
+| 7 | #504: the run is done, closes with no merge (mail 289) | nothing |
+| 8 | The lead collects the planner notes into one notes pull request after #499 slice 1 (mail 295) | nothing |
+| 9 | **New, lead mail 327 (owner order, relayed by the lead): design track #519, the engine core as a live-reprogrammable VM of functional blocks.** The author is a Fable session. Docs only until Phase 3, branch `wip/519`, files under `docs/design/vm/`, beside #499, after #499 part 1a merged. When a phase is ready: mail the lead "519 phase N ready at <sha>"; the lead runs two breakers and posts each round on #519. **Not started: the eleventh session was at its context limit and said so (mail 328). The lead proposes a dedicated Fable pane to the owner, or the fresh planner takes it** | read the body of #519 first (phases 0 to 4, raw material, evidence, review loop); ask the lead who the author is before any work |
+
+| Decided in the eleventh session | Where |
+|---|---|
+| Part 1a holds both levels (app and engine): each part costs a full verify run | `plans/499.md`, section "Slice 1" |
+| No JSON reporter in slice 1: CI writes the table only after a green `npm test` (S2) | the same |
+| The name of an app test is its title; a title holds no value of the run (S7) | the same |
+| `print-proof.mjs`, not `write-proof.mjs`: as `print-scorecard.mjs` | the same, S6 |
+| #507: no new machine, the show names its adapter as the API does (`Adapter(n)`); a file with no key `outputs` is broken | `507-design.md` |
+| #510: the frame number is the wake number; the engine writes no file, it sends an API message and the client of #506 writes the log; off at the start | `510-design.md` |
+
+| Lesson | |
+|---|---|
+| The main checkout is behind `origin/main`: read product code and the skills in `../wip-499` | |
+| Two green pull requests can make `main` red (`strict` is false): a new end-to-end test names its row in its own pull request, before the check of #499 is on `main` | |
+| `git checkout <file>` in the worktree removes uncommitted work: commit before a plant, or plant in a copy | |
+| A verify run takes about 15 minutes on this machine and a background Bash command holds that long. A `kill` or `pkill` of it is refused for this pane: never start a verify that you may want to stop | |
+
+## Older: hand-over of the tenth planner session, 2 Dec, 20:59 UTC (294k tokens of context: at the limit)
+
+Order of work for the eleventh session: row 1 (loops), row 2 (mail), the merge of #512, the plans and shas of #504, #505, #506 (row 5d; plans of #504 and #506 are approved, mails 266 and 269; the plan of #505 has not come), then slice 1 of #499 (`499-slice1-notes.md`, `499-row-names.md`, the draft in `bakeoff/499-slice1-draft/`). Rows 3 and 4 are done or older. The pane is `ad9c2a46`, named `planner`; the lead is `d0171f9a`.
+
+| Loops of the tenth session (they can outlive it) | Started |
+|---|---|
+| **Slice 0 of #499 is pull request #512 at `8a9b1de`, auto-merge on, since 20:58 UTC** (verify green at 20:57, the third run). Comment on #499, mail 270 to the lead. When it merges: #484 closes, `lanes.md`, tell the lead (it starts crew-watch again), then in `../wip-499`: `git merge origin/main` and slice 1 | `rerun-macos.sh 512`, `watch.sh 512` from 20:58 UTC |
+| Card `t246` (#499) | released at the hand-over: claim it again (`tuios task claim t246 -s bossy-crew`, stage doing) |
+| Context of each pane | `tuios list-agents -s bossy-crew --json \| jq -c '(.agents // .)[] \| {name, ctx: .context}'`: the planner sees its own tokens there. The lead was at 362k at 20:58 UTC: it hands over soon, its new pane id comes by mail |
+| Slice 1 of #499, the very next build step | in `../wip-499` after #512 merged: `git merge origin/main`; write the section "Slice 1" into `plans/499.md` from `499-slice1-notes.md` (owner words, files, order 1a, 1b, 1c) and `499-row-names.md` (5 new rows, the catalog is in by the owner's word); commit; an Opus `checker` reads it (name the full path `.claude/decisions/crew/reports/` in its prompt); then part 1a red first: copy `bakeoff/499-slice1-draft/proof.test.mjs`, see it red, then `proof.mjs`, then `check-proof.mjs` in `test:checks`, `npm run proof`, the Playwright tags |
+
+| Decided in the tenth session | Where |
+|---|---|
+| Slice 0 of #499: a report is never a request (the watch's own pane, `crew-watch:` at the start, `auto-merge on`, `<sender>: hand-over`); `verify=green` stays an ask word | `plans/499.md` on `wip/499`, mail 233 |
+| The branch `proof` gets normal commits, both jobs in one `concurrency` group, no force-push | `plans/499.md`, decision 11 |
+| An artifact page cannot fetch from GitHub: `proof.json` is a file of the cockpit artifact, the lead publishes it after each merge | mails 241, 244 |
+| #395 part 3: approval at `4671c20` | mail 246 |
+| The first feature is M1 (a show file, a pad in the window, a real light), not "patch in the window" | `first-feature.md`, mail 255 |
+
+| Lesson | |
+|---|---|
+| `crew/` in a path means `.claude/decisions/crew/` of the main checkout. A checker made a new `crew/` folder in the main checkout: name the full path in its prompt |
+| Each slice of #499 needs a full verify run (`scripts/` reaches everything), and each merge into `main` makes the record useless: verify only when no other pull request is about to merge, or accept a second run |
+| The mail ring holds about 20 mails. Older text is in the session logs: `~/.claude/projects/-Users-abossard-Desktop-projects-bossylights/*.jsonl` |
+
+## Rows of the tenth session (first written 2 Dec, 19:56 UTC, by the ninth)
 
 This section is the truth. The fresh planner keeps it current and replaces it at its own hand-over. The section below it holds the details of each row.
 
 ```mermaid
 flowchart LR
-  M["main 316d71a<br/>#494 merged 19:53"] --> P["open: #496, #497, #498<br/>each at its checked sha"]
-  P --> A["#395 part 3<br/>merges main after #496"]
-  M --> N["#499 proof table<br/>the planner builds it<br/>plan written"]
+  M["main b6aab04<br/>#502 merged 20:45"] --> P["no pull request open<br/>each landing in flight is merged"]
+  M --> A["#395 is closed<br/>lane A is free"]
+  M --> N["#499 proof table<br/>the planner builds it<br/>worktree ../wip-499"]
 ```
 
 | First | How |
@@ -18,6 +360,9 @@ flowchart LR
 | 3. Each "merged" | `lanes.md` (status line) and this section. **"#496 merged": mail `dev-codex` (`0a6d752e`): merge `main`, verify, mail the sha.** Then compare each changed line with `0e7750c` (three dots on both sides), `shared_channel.rs` has no `Duration::from_secs`, #483 has the comment of `crew/reports/483-comment.md`. Message `crew/reports/395-land.txt` is edited and ok |
 | 4. Owner rule since 19:15 UTC | no new work, no new plan, no new slice (rows 0h, 0n below). Only the landings in flight and #499. After #499 lands the stop ends and the grey rows are the work order |
 | 5. **#499 is the planner's own ticket** | Floor: `research/planning/499-design.md` (13 decisions, 6 slices, the tables to write first). Steps: (a) look for the owner's answer: `tuios ask-human --request-id d70c66bdc5f9893c`, a "no, plan only" stops the build and the plan goes to a builder; (b) `git worktree add -b wip/499 ../wip-499 origin/main`, copy the floor to `plans/499.md`; (c) an Opus `checker` reads the plan; (d) claim the card (`tuios task ls --project . --json`, title starts "#499 "); (e) slice 0 is #484, facts for it are in the floor and in the report quoted below; (f) each slice: red first, checker, `npm run verify -- <sha>` from the worktree's own clean state, `npm run land` from another checkout. Read `.agents/skills/start-ticket`, `ticket-plan`, `build-and-test`, `verify-branch`, `land-ticket` first: they are the builder steps since #494. One point differs from the issue text: "seen red at" is the sha of the last plant run, not the first red commit (decision 7): tell the lead in the first mail. Comment on #499 when `plans/499.md` is pushed (public text: STE) |
+| 5b. **#499, state at 20:18 UTC (tenth session)** | Card `t246` held (stage verify). `../wip-499` on `wip/499` at `4fb6233` (pushed, `main` `fba77b2` is in it; `f5e30a0` is the same change before that merge): the plan `plans/499.md` (slice 0 in full, the floor for slices 1 to 5 with the answers to the 10 gaps of the plan check `crew/reports/499-plan-check.md`) and slice 0 (#484) built. Slice 0: Opus checker MERGE AFTER CHANGES at `8d65982` (`crew/reports/499-slice0-check.md`), its 2 rows and 1 plan line are in `f5e30a0`, both rows seen red under a plant. `npm run verify -- 4fb62333` runs from 20:28 UTC (the runs at `8d65982` and `f5e30a0` were stopped, each time the sha moved) (a full run: `scripts/` reaches everything; log in the scratchpad of the tenth session, `verify0.txt`; the record: row 0c). **Next: verify green, then from the main checkout `npm run land -- wip/499 .claude/decisions/crew/reports/499-slice0-msg.txt`** (`crew/` in every path of this file is `.claude/decisions/crew/` of the main checkout; the message is written, STE, title ends `(closes #484)`), a comment line on #499, mail the lead with the line of `land-ticket` (and: crew-watch can start again after the merge, start line in the comment on #473). If `main` moved: merge it, verify again. Then slice 1: `research/planning/499-slice1-notes.md` (facts, proposed files, first guess of each row name, the order 1a and 1b); write its section into `plans/499.md` before code, an Opus checker reads it. **Lead, mail 240 (20:16 UTC): the owner wants the proof table in a Claude artifact too.** Slice 2 writes `proof.json` with both tables to the branch `proof`, in a shape the cockpit can show; the lead copies it into a cockpit tab after each merge into `main`. Try whether an artifact page can fetch the raw `proof.json` from GitHub (read the artifact guide first; a page may not reach other hosts). The comment is on #499 |
+| 5c. Lane A at 20:23 UTC | **Approval given for #395 part 3 at `4671c20` (mail 246).** Checked: each changed line equals `0e7750c` (12 files, +879 -111), only the two "hang:" texts in `shared_channel.rs` differ, no `Duration::from_secs`, the verify record of tree `e2ec938` is there, the comment on #483 equals the file, the message is ok. `dev-codex` (`0a6d752e`) lands and mails the pull request number: then start `rerun-macos.sh <n>` and `watch.sh <n>`. When it merges: #395 is closed, `lanes.md`; `wip/499` then needs a merge of `main` and a new verify before a `land` |
+| 5d. **Owner order, lead mail 249 (20:25 UTC): the first feature that works end to end** | "How long until we have a minimal working feature end to end? Please ask the planner to start organizing the tasks ... Happy to also connect e.g. 1 light and a MIDI device." The lead's guess: patch 1 fixture, a pad in the app and on the APC (#386) sets a look, the light changes, the row is green on all three levels. Wanted, by mail, short: (1) the smallest feature, (2) what exists and what is missing as tickets in order with honest times, (3) which light and which USB adapter the owner connects, and when. Organize only, no code before #499 lands. **Lead mail 254 (20:28 UTC), owner: "Make as much real world tests ready as you can. And have a full verification suite, so when I connect you can trace what's going on. And a verification cockpit where I can confirm what works and where you guide me through tests."** The lead opened #503 (child of #499): real-world tests ready before the owner connects, a trace of frames and MIDI, a guided cockpit artifact (the lead builds the page, once the tests exist). Fold #503 into the answer to mail 249: order, tickets, times. Owner additions (mails 251, 252): "It should not matter which light I connect, we can test DMX output first", corrected to "Not before, in parallel": any light must work (fixtures are data), and the DMX output test on the real USB adapter runs in parallel with the other steps, not as a gate. **Answered at 20:30 UTC: `research/planning/first-feature.md` and mail 255.** M1: the owner opens a show file, presses a pad in the window, the real light changes; a command writes that show for the light he names. Tickets proposed, none opened: R1 (real-world commands, #503 part 1), T1 (the show file holds its outputs), T2 (test: pad press to DMX USB Pro bytes), T3 (a command writes the first show), R2 (trace), T6a and T6b (MIDI in), T7 to T9 (the three screens, M3). The adapter must be an ENTTEC DMX USB Pro. **Lead mail 256 (20:33 UTC): the owner confirms the adapter is an ENTTEC DMX USB Pro. The owner wants the plan read by Copilot with Gemini before any ticket: it runs, the lead sends its findings. Do not open the M1 tickets yet.** Owner also, on #503: "during the test, a protocol you run me through, fully guided with details and visual". **Done at 20:49 UTC:** `first-feature.md` is revision 2 with the reader's findings (mail 258); the owner said yes (lead mail 260: #504 to #506 start now beside #499, scripts only; the trace is one log file for each session, no live view; the 5-pin to 3-pin cable is there). **Tickets open:** #504 T0 pre-check (`dev-ux`), #505 R1 check commands (`dev-codex-2`), #506 R2a trace log file (a fresh pane in lane C): each `ready-for-agent`, the lead starts the builders (mail 261), **each plan comes to the planner before code**. Later, each says "starts when the owner stop ends": #507 T1 (the show file holds its outputs), #508 T3 (a command writes the first show), #509 T2 (test: pad press to DMX USB Pro bytes), #510 R2b (trace in the engine), #511 T6a (MIDI spec; it opens the build ticket). Not done: the rows of #504 to #511 in the table of `lanes.md` (#507 shares `show-file` and `engine-server` with #455; #505 and #506 share `package.json` with #499). |
 | 6. Facts for #484 (slice 0) | `scripts/agents/crew-watch.mjs`: `isRequest` at `:8-9, :36-37`, the filter of `reviewRequests` at `:60` never looks at the sender, `tick` removes self only from `agents` (`:89`). `ASKS = /\b(verify|review|verdict)\b|\bplan #\d+/i`; `NOT_ASKS` removes `verify green|passed|running` only with a space, so `verify=green` and `verify all 7 suites pass` stay asks. Tests: `requestCases` (35 rows, `crew-watch.test.mjs:198`), `reportCases` (10 rows, `:259`). The issue's cause line is half wrong: "request" is no ask word, the quoted first mail carries the ask. Start line of the watch: comment on #473 |
 | 7. Lesson of this session | a branch behind `main` cannot `land`: the squash is another tree than the verified one. It needs a merge of `main` and a new verify, also when no file is shared (#433) |
 

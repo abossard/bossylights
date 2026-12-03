@@ -1,0 +1,21 @@
+The proof table says for each test what the plant run saw, and the Proof tab gets its green lamp (#499 part 3b)
+
+What the owner gets: a level of a row is green only when one of its tests failed while an adapter sent wrong bytes. Each proven test names the commit of that run ("seen red at").
+
+| State of a test | Meaning | Shown |
+|---|---|---|
+| proven | it passed first, and then failed under a plant | green, "seen red at <commit>" |
+| no plant turned it red | it passed under each plant: it reads no bytes of an adapter | grey |
+| not run under the plants yet | the test is new, or its file or a helper changed after the run | amber |
+
+- The page of the branch `proof` and the Proof tab read `seen-red.json` of the branch. With no such file they say "No plant run yet: no test is proven."
+- The first line of the table counts the rows with a proven test. The tab has the same number.
+- The page says in plain words what "proven" shows, and what it does not show: not each claim of the row is checked in bytes.
+- `proof.json` keeps its shape. New keys only: `plants`, and `proven` and `notRed` for each row.
+- A file that is not readable gives one plain line, and no test is proven.
+
+Tried with the result of the first real plant run: 20 of 91 rows have a proven test. 80 tests are "seen red", no plant turned 31 red, and 1 did not run (it runs only on CI). The page changed only in the plant line, the first line of the table and 23 rows. 46 planted breaks in the calculations: each of the 3 missing cases is in now.
+
+The branch has no `seen-red.json` before part 3c runs on `main`. Until then each test shows "not run under the plants yet". The lead uploads the tab as before: the cockpit page needs no change.
+
+Left as it is: two tests with one title in one row would show one state in the tab. The list of today has no such pair.

@@ -1,0 +1,19 @@
+The proof table shows what the owner tried on the real light, and when a trial is stale (#499 part 4)
+
+What the owner gets: the column "Real light" says for each row `never`, `tried` with the day, the commit and the owner's own words, or `stale`. A trial is stale when a test file of its row changed after it. Then the row asks the owner again.
+
+- `proof/tried.json` holds one entry for each row that the owner tried. The file does not exist before the first trial.
+- `npm run tried -- <row id> <commit> "<the owner's words>"` writes an entry. It reads the test files of the row at the commit that the owner ran, in a worktree of its own, and puts their hash into the entry. It refuses a row with no end-to-end test, and a file that it cannot read whole.
+- `scripts/check-tried.mjs` is in `npm test`. It fails for an entry that is not whole, for an entry of a row that the list does not hold, and for a commit that changes the file together with another file. The job `test` of CI gets the parent commit for this (`fetch-depth: 2`).
+- A new rule in `AGENTS.md`, with its row in the rules table: the file holds the owner's own words only, from a `verified_human` answer, alone in its pull request.
+- The page and the Proof tab show the state with a lamp, the count of the rows that the owner tried, the count of the stale trials, and one line that tells the owner what to do.
+- A row that lost each end-to-end test after its trial says that it needs a test before a new trial.
+- `docs/agents/lead.md`: what the lead does when the owner says that they tried a row.
+
+One point differs from the plan of 2 Dec ("a trial is never stale too rarely"). The hash holds the test files of the row, not the helper files that the tests of a level share. In the last 150 commits the helpers of the engine tests changed in 17, and the helpers of the app tests in 9: with them in the hash, each trial is stale after one day. Two helpers hold bytes that a test expects (`crates/engine-server/tests/common/mod.rs`, `crates/outputs/tests/common/mod.rs`). A change of these bytes does not make a trial stale. The page tells the owner.
+
+No check can tell that the words are the owner's: each agent uses the owner's GitHub account. The row of the rule says so.
+
+Tried: 40 planted breaks in copies of the scripts, each turned a table case red. The Opus check planted 56 more in three passes: 3 stayed green, and each has its case now. The check and the command ran in a scratch clone for 10 cases. The trial pull request #563 held an entry and one more file: CI refused it on both systems, at `check-tried.mjs`. The page shows the owner's words as code: GitHub showed 11 trial cells letter for letter, with signs of Markdown, a web address and a backtick in them.
+
+Not checked by a test: the three action files (`tried-run.mjs`, `tried-row.mjs`, `check-tried.mjs`) and the reading of the file in `proof-read.mjs`. They ran by hand, in the scratch clone and in the trial pull request.
