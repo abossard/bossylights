@@ -50,16 +50,21 @@ pub fn literal(e: &Sexp) -> Res<Value> {
 
 /// A time tag: a number of the time unit, `now` for "immediately", or `(osc u)` for `u`
 /// units of 2^-32 s after the start: the least time that is not before it.
-fn tag_of(e: &Sexp) -> Res<Option<i128>> {
+/// With the time as it is written, in units of 2^-32 ns: two tags are compared before
+/// the rounding.
+fn tag_of(e: &Sexp) -> Res<Option<(i128, i128)>> {
     match e {
         Sexp::Atom(word) if word == "now" => Ok(None),
-        Sexp::Atom(_) => int(e).map(Some),
+        Sexp::Atom(_) => int(e).map(|ns| Some((ns << 32, ns))),
         Sexp::List(_) => {
             let ("osc", [units]) = e.form()? else {
                 return Err(format!("{e} is not a time tag"));
             };
             let scaled = int(units)? * 1_000_000_000;
-            Ok(Some((scaled + (1i128 << 32) - 1).div_euclid(1i128 << 32)))
+            Ok(Some((
+                scaled,
+                (scaled + (1i128 << 32) - 1).div_euclid(1i128 << 32),
+            )))
         }
     }
 }
@@ -67,13 +72,13 @@ fn tag_of(e: &Sexp) -> Res<Option<i128>> {
 /// One packet as its bundles (`semantics.md`, part F, "A packet"). The messages of a bundle
 /// are one entry. Each bundle in it is an entry of its own, after it, with its own tag.
 /// `None`: a bundle in it has a tag before the tag of the bundle around it.
-fn lower(stamp: i128, tag: Option<i128>, elements: &[Sexp]) -> Res<Option<Vec<Entry>>> {
+fn lower(stamp: i128, tag: Option<(i128, i128)>, elements: &[Sexp]) -> Res<Option<Vec<Entry>>> {
     let (mut items, mut inner) = (Vec::new(), Vec::new());
     for element in elements {
         match element.list()? {
             [head, child, rest @ ..] if head.atom() == Ok("bundle") => {
                 let child = tag_of(child)?;
-                if tag.is_some() && child.is_none_or(|c| Some(c) < tag) {
+                if tag.is_some_and(|tag| child.is_none_or(|c| c.0 < tag.0)) {
                     return Ok(None);
                 }
                 match lower(stamp, child, rest)? {
@@ -85,6 +90,7 @@ fn lower(stamp: i128, tag: Option<i128>, elements: &[Sexp]) -> Res<Option<Vec<En
             _ => return Err(format!("{element} is not (port value) or (bundle tag ...)")),
         }
     }
+    let tag = tag.map(|(_, ns)| ns);
     let mut out = vec![Entry::Bundle { stamp, tag, items }];
     out.extend(inner);
     Ok(Some(out))
@@ -95,6 +101,8 @@ pub fn run(text: &str) -> Res<Vec<String>> {
     let mut machine: Option<Machine> = None;
     let mut frame: Vec<(u8, Tag)> = Vec::new();
     let mut lines = Vec::new();
+    // token -> the bound and the work memory of the last swap that was prepared with it.
+    let mut prepared: BTreeMap<u64, (u128, u128)> = BTreeMap::new();
     let named = |texts: &BTreeMap<String, Sexp>, name: &Sexp| -> Res<Program> {
         load(
             texts
@@ -150,7 +158,7 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                 lines.push(must_fail(
                     &form,
                     word,
-                    prepare(&m.program, named(&texts, to)?, map, 0).map(|_| ()),
+                    prepare(&m.program, named(&texts, to)?, map, 0, m.places).map(|_| ()),
                 )?);
             }
             ("wake", [time, queues @ ..]) => {
@@ -163,10 +171,22 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                     let mut out = Vec::new();
                     for entry in entries {
                         match entry.form()? {
-                            ("item", [stamp, port, e]) => out.push(Entry::Item {
+                            ("item", [stamp, port, e, owes @ ..]) => out.push(Entry::Item {
                                 stamp: int(stamp)?,
                                 port: port.atom()?.to_string(),
                                 value: literal(e)?,
+                                owes: match owes {
+                                    [] => None,
+                                    [owes] => match owes.form()? {
+                                        ("owes", [port, e]) => {
+                                            Some((port.atom()?.to_string(), literal(e)?))
+                                        }
+                                        _ => {
+                                            return Err(format!("{owes} is not (owes port value)"));
+                                        }
+                                    },
+                                    _ => return Err(format!("{entry} is not an item")),
+                                },
                             }),
                             ("bundle", [stamp, tag, elements @ ..]) => {
                                 match lower(int(stamp)?, tag_of(tag)?, elements)? {
@@ -176,14 +196,17 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                                 }
                             }
                             ("swap", [stamp, token, from, to, map @ ..]) => {
+                                let swap = prepare(
+                                    &named(&texts, from)?,
+                                    named(&texts, to)?,
+                                    map,
+                                    int(token)? as u64,
+                                    m.places,
+                                )?;
+                                prepared.insert(swap.token, (swap.bound, swap.work));
                                 out.push(Entry::Swap {
                                     stamp: int(stamp)?,
-                                    swap: Box::new(prepare(
-                                        &named(&texts, from)?,
-                                        named(&texts, to)?,
-                                        map,
-                                        int(token)? as u64,
-                                    )?),
+                                    swap: Box::new(swap),
                                 });
                             }
                             _ => return Err(format!("{entry} is not an entry of a queue")),
@@ -250,16 +273,46 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                     return Err(format!("FALSE: {form}: the wake ran {}", got.join(" ")));
                 }
             }
-            ("reports", reports) => {
+            ("reports" | "receipts", reports) => {
                 let m = machine.as_ref().ok_or("no machine")?;
                 let got: Vec<String> = m
                     .reports
                     .iter()
-                    .map(|(token, word)| format!("({token} {word})"))
+                    .map(|(receipt, token, word)| match head {
+                        "reports" => format!("({token} {word})"),
+                        _ => format!("({receipt} {token} {word})"),
+                    })
                     .collect();
                 let want: Vec<String> = reports.iter().map(Sexp::to_string).collect();
                 if got != want {
                     return Err(format!("FALSE: {form}: the reports are {}", got.join(" ")));
+                }
+            }
+            ("trace", records) => {
+                let m = machine.as_ref().ok_or("no machine")?;
+                let got: Vec<String> = m
+                    .trace
+                    .iter()
+                    .map(|ran| match ran.what.as_str() {
+                        "frame" => "(frame)".to_string(),
+                        what => format!("({} {} {what})", ran.from.queue, ran.from.serial),
+                    })
+                    .collect();
+                let want: Vec<String> = records.iter().map(Sexp::to_string).collect();
+                if got != want {
+                    return Err(format!("FALSE: {form}: the trace is {}", got.join(" ")));
+                }
+            }
+            ("owed", [n]) => {
+                let m = machine.as_ref().ok_or("no machine")?;
+                if m.owed.len() as i128 != int(n)? {
+                    return Err(format!("FALSE: {form}: {} releases are owed", m.owed.len()));
+                }
+            }
+            ("prepared", [token, bound, work]) => {
+                let got = prepared.get(&(int(token)? as u64)).ok_or("no such swap")?;
+                if (got.0 as i128, got.1 as i128) != (int(bound)?, int(work)?) {
+                    return Err(format!("FALSE: {form}: the swap has {got:?}"));
                 }
             }
             ("count", [name, n]) => {

@@ -47,16 +47,17 @@ fn a_swap_against_another_text_of_the_same_name_is_refused() {
         stamp: 5,
         port: "level".into(),
         value: Value::Int(9),
+        owes: None,
     };
     assert_eq!(m.wake(10, vec![(3, vec![item])]).unwrap()[0].0, 9);
     let map = parse("(desk level keep)").unwrap();
-    let swap = prepare(&narrow(), narrow(), &map, 7).unwrap();
+    let swap = prepare(&narrow(), narrow(), &map, 7, 4).unwrap();
     let entry = Entry::Swap {
         stamp: 15,
         swap: Box::new(swap),
     };
     assert_eq!(m.wake(20, vec![(2, vec![entry])]).unwrap()[0].0, 9);
-    assert_eq!(m.reports, vec![(7, "refused")]);
+    assert_eq!(m.reports, vec![(1, 7, "refused")]);
     assert_eq!(m.counts["refused-swap"], 1);
 }
 
@@ -102,6 +103,7 @@ fn a_wake_takes_256_places_of_commands() {
         stamp: 6,
         port: "level".into(),
         value: Value::Int(2),
+        owes: None,
     };
     let more = m.wake(
         10,

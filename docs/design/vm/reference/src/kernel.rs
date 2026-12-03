@@ -16,6 +16,9 @@ pub enum Type {
     /// One of the tags, with the value of that tag.
     Variant(Vec<(String, Type)>),
     Arr(usize, Box<Type>),
+    /// A field of a patch with this number of fields. Only the type `offer` of the patch has
+    /// it: no type text can name it. A swap translates each value of it (`semantics.md`, S6).
+    Field(usize),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,6 +71,17 @@ pub struct Env {
     pub block: Option<String>,
     /// The operations so far.
     pub count: u128,
+    /// The most integers that the named values held at one time.
+    pub peak: u128,
+}
+
+impl Env {
+    /// Names a value. The names of a text are its work memory: `peak` has the most of it.
+    pub fn name(&mut self, name: &str, v: Value) {
+        self.vars.push((name.to_string(), v));
+        let live: u128 = self.vars.iter().map(|(_, v)| value_size(v)).sum();
+        self.peak = self.peak.max(live);
+    }
 }
 
 fn fit<T>(value: Option<T>) -> Res<T> {
@@ -86,7 +100,7 @@ fn floor_div(a: i128, b: i128) -> Option<i128> {
 /// The number of integers that a value of the type holds: its place in memory.
 pub fn size(t: &Type) -> Res<u128> {
     Ok(match t {
-        Type::Int(..) | Type::Bool => 1,
+        Type::Int(..) | Type::Bool | Type::Field(_) => 1,
         Type::Rec(fields) => {
             let mut sum = 0u128;
             for (_, field) in fields {
@@ -110,6 +124,10 @@ pub fn within(a: &Type, b: &Type) -> bool {
     match (a, b) {
         (Type::Int(al, ah), Type::Int(bl, bh)) => bl <= al && ah <= bh,
         (Type::Bool, Type::Bool) => true,
+        (Type::Field(n), Type::Field(m)) => n <= m,
+        // A number that is known at load is a field. A number of the state is not: a swap
+        // could not translate it.
+        (Type::Int(lo, hi), Type::Field(n)) => lo == hi && 0 <= *lo && *lo < *n as i128,
         (Type::Rec(x), Type::Rec(y)) | (Type::Variant(x), Type::Variant(y)) => {
             x.len() == y.len()
                 && x.iter()
@@ -135,6 +153,10 @@ pub fn join(a: &Type, b: &Type) -> Res<Type> {
     match (a, b) {
         (Type::Int(al, ah), Type::Int(bl, bh)) => Ok(Type::Int(*al.min(bl), *ah.max(bh))),
         (Type::Bool, Type::Bool) => Ok(Type::Bool),
+        (Type::Field(n), Type::Field(m)) => Ok(Type::Field(*n.max(m))),
+        (Type::Field(n), other) | (other, Type::Field(n)) if within(other, &Type::Field(*n)) => {
+            Ok(Type::Field(*n))
+        }
         (Type::Rec(x), Type::Rec(y)) => Ok(Type::Rec(each(x, y)?)),
         (Type::Variant(x), Type::Variant(y)) => Ok(Type::Variant(each(x, y)?)),
         (Type::Arr(n, x), Type::Arr(m, y)) if n == m => Ok(Type::Arr(*n, Box::new(join(x, y)?))),
@@ -147,6 +169,7 @@ pub fn fits(v: &Value, t: &Type) -> bool {
     match (v, t) {
         (Value::Int(i), Type::Int(lo, hi)) => lo <= i && i <= hi,
         (Value::Bool(_), Type::Bool) => true,
+        (Value::Int(i), Type::Field(n)) => 0 <= *i && *i < *n as i128,
         (Value::Rec(vs), Type::Rec(ts)) => {
             vs.len() == ts.len()
                 && vs
@@ -284,7 +307,7 @@ pub fn check(d: &Defs, s: &mut Scope, e: &Sexp) -> Res<(Type, u128)> {
         ("let", [name, value, body]) => {
             let (t, c) = check(d, s, value)?;
             let (out, c2) = bind(s, name, t, body)?;
-            Ok((out, add(&[c, c2])?))
+            Ok((out, add(&[1, c, c2])?))
         }
         ("+" | "-" | "*" | "div" | "mod" | "min" | "max", [a, b]) => {
             let ((ta, ca), (tb, cb)) = (check(d, s, a)?, check(d, s, b)?);
@@ -609,7 +632,8 @@ pub fn eval(d: &Defs, env: &mut Env, e: &Sexp) -> Res<Value> {
     match (head, rest) {
         ("let", [name, value, body]) => {
             let v = eval(d, env, value)?;
-            env.vars.push((name.atom()?.to_string(), v));
+            env.count += 1;
+            env.name(name.atom()?, v);
             let out = eval(d, env, body);
             env.vars.pop();
             out
@@ -655,7 +679,7 @@ pub fn eval(d: &Defs, env: &mut Env, e: &Sexp) -> Res<Value> {
             let x = whole(&eval(d, env, a)?)?;
             env.count += 1;
             if number(d, lo)? <= x && x <= number(d, hi)? {
-                env.vars.push((name.atom()?.to_string(), Value::Int(x)));
+                env.name(name.atom()?, Value::Int(x));
                 let out = eval(d, env, then);
                 env.vars.pop();
                 out
@@ -744,7 +768,7 @@ pub fn eval(d: &Defs, env: &mut Env, e: &Sexp) -> Res<Value> {
                     return Err("not an arm".into());
                 };
                 if name.atom()? == tag {
-                    env.vars.push((var.atom()?.to_string(), *payload));
+                    env.name(var.atom()?, *payload);
                     let out = eval(d, env, body);
                     env.vars.pop();
                     return out;
@@ -764,8 +788,7 @@ pub fn eval(d: &Defs, env: &mut Env, e: &Sexp) -> Res<Value> {
         ("build", [index, n, body]) => {
             let mut items = Vec::new();
             for i in 0..count_of(d, n)? {
-                env.vars
-                    .push((index.atom()?.to_string(), Value::Int(i as i128)));
+                env.name(index.atom()?, Value::Int(i as i128));
                 let item = eval(d, env, body);
                 env.vars.pop();
                 let item = item?;
@@ -799,9 +822,8 @@ pub fn eval(d: &Defs, env: &mut Env, e: &Sexp) -> Res<Value> {
             let mut so_far = eval(d, env, start)?;
             for i in 0..count_of(d, n)? {
                 env.count += 1;
-                env.vars
-                    .push((index.atom()?.to_string(), Value::Int(i as i128)));
-                env.vars.push((name.atom()?.to_string(), so_far));
+                env.name(index.atom()?, Value::Int(i as i128));
+                env.name(name.atom()?, so_far);
                 let next = eval(d, env, body);
                 env.vars.pop();
                 env.vars.pop();
@@ -817,13 +839,17 @@ pub fn eval(d: &Defs, env: &mut Env, e: &Sexp) -> Res<Value> {
             }
             env.count += 1;
             // A function sees its own values only: no cell, no value of its caller.
+            let live: u128 = env.vars.iter().map(|(_, v)| value_size(v)).sum();
             let mut inner = Env {
-                vars,
                 count: env.count,
                 ..Env::default()
             };
+            for (name, v) in vars {
+                inner.name(&name, v);
+            }
             let out = eval(d, &mut inner, &f.body);
             env.count = inner.count;
+            env.peak = env.peak.max(live + inner.peak);
             out
         }
         ("cell" | "old", [..]) => {
@@ -900,7 +926,7 @@ pub fn check_stmts(d: &Defs, s: &mut Scope, stmts: &[Sexp]) -> Res<u128> {
             ("let", [name, value]) => {
                 let (t, c) = check(d, s, value)?;
                 s.vars.push((name.atom()?.to_string(), t));
-                c
+                add(&[1, c])?
             }
             ("set", [target, value]) => {
                 let (want, ci) = place(d, s, target)?;
@@ -986,7 +1012,8 @@ pub fn exec(d: &Defs, env: &mut Env, stmts: &[Sexp]) -> Res<()> {
         match (head, rest) {
             ("let", [name, value]) => {
                 let v = eval(d, env, value)?;
-                env.vars.push((name.atom()?.to_string(), v));
+                env.count += 1;
+                env.name(name.atom()?, v);
             }
             ("set", [target, value]) => {
                 // First each index from left to right, then the value, then the write.
@@ -1032,7 +1059,7 @@ pub fn exec(d: &Defs, env: &mut Env, stmts: &[Sexp]) -> Res<()> {
                 env.count += 1;
                 let (then, other) = two_lists(branches)?;
                 if number(d, lo)? <= x && x <= number(d, hi)? {
-                    env.vars.push((name.atom()?.to_string(), Value::Int(x)));
+                    env.name(name.atom()?, Value::Int(x));
                     let out = exec(d, env, then);
                     env.vars.pop();
                     out?;
@@ -1050,7 +1077,7 @@ pub fn exec(d: &Defs, env: &mut Env, stmts: &[Sexp]) -> Res<()> {
                         return Err("not an arm".into());
                     };
                     if name.atom()? == tag {
-                        env.vars.push((var.atom()?.to_string(), (*payload).clone()));
+                        env.name(var.atom()?, (*payload).clone());
                         let out = exec(d, env, body);
                         env.vars.pop();
                         out?;
@@ -1060,8 +1087,7 @@ pub fn exec(d: &Defs, env: &mut Env, stmts: &[Sexp]) -> Res<()> {
             ("for", [index, n, body @ ..]) => {
                 for i in 0..count_of(d, n)? {
                     env.count += 1;
-                    env.vars
-                        .push((index.atom()?.to_string(), Value::Int(i as i128)));
+                    env.name(index.atom()?, Value::Int(i as i128));
                     let out = exec(d, env, body);
                     env.vars.pop();
                     out?;

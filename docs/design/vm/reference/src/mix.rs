@@ -6,7 +6,8 @@
 //! channels, a pair as one value, Identify), `docs/agents/owner-rules.md` (a shared
 //! address is allowed).
 
-use std::collections::BTreeMap;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A place in the one channel space, counted from 0.
 pub type Channel = u32;
@@ -123,11 +124,11 @@ fn byte_for(field: Field, at: Channel, word: u16) -> u8 {
 /// | Step | Rule |
 /// |---|---|
 /// | 1 | each patched channel starts at its rest |
-/// | 2 | each channel goes to the greatest offer among the offers for a field that has this channel: rank, then (a `highest` field) the distance of the offer from dark, then the start order, then the lower place of the source, then the lower place of the offer |
+/// | 2 | each channel goes to the greatest offer for a field that has this channel: the rank; then, in one field, the distance of the offer from dark (a `highest` field), the start order, the lower place of the source, the lower place of the offer; then, between two fields, the same with the distance of the byte of this channel |
 /// | 3 | a raw hold replaces its byte, also with 0, also one byte of a pair |
 /// | 4 | the level of the virtual dimmer k is the byte of the control channel `space + k`, or 255 when that channel is not patched |
-/// | 5 | each field that follows moves toward dark by Master and the virtual dimmers, with one rounding. A jump field moves only when a level is 0. Fields go in the order of their numbers, and a channel moves one time only |
-/// | 6 | Identify writes its words to the fields that the patch marks with `identify`: the lower place stays. A word for another field does nothing |
+/// | 5 | each field that follows moves toward dark by Master and the virtual dimmers, with one rounding, from the bytes after step 4. A jump field moves only when a level is 0. A channel takes the result of the first field that has it, in the order of the field numbers |
+/// | 6 | not under Blackout: Identify writes its words to the fields that the patch marks with `identify`: the lower place stays. A channel that a field without the mark has is not written |
 /// | 7 | Blackout takes each field that follows it to dark |
 pub fn frame(
     patch: &Patch,
@@ -147,43 +148,65 @@ pub fn frame(
         tag.insert(at, Tag::Rest);
     }
 
-    // 2: the key is a total order, so the order in which the offers come does not matter.
-    type Key = (
-        Rank,
-        i64,
-        u64,
-        std::cmp::Reverse<u32>,
-        std::cmp::Reverse<usize>,
-    );
-    let mut best: BTreeMap<Channel, (Key, u8)> = BTreeMap::new();
+    // 2: each stage takes the greatest of a set by a total order, so the order in which the
+    // offers come does not matter.
+    struct Offer {
+        rank: Rank,
+        number: usize,
+        /// The distance from dark of the whole field, and of the byte of this channel.
+        field: i64,
+        byte_far: i64,
+        order: u64,
+        entry: u32,
+        place: usize,
+        byte: u8,
+    }
+    let mut offered: BTreeMap<Channel, Vec<Offer>> = BTreeMap::new();
     for source in sources {
         for (place, &(number, word)) in source.offers.iter().enumerate() {
             let Some(target) = patch.fields.get(number) else {
                 continue;
             };
-            let bright = if target.highest {
-                (taken(target.field, word) - read(&dark, target.field)).abs()
-            } else {
-                0
-            };
-            let key: Key = (
-                source.rank,
-                bright,
-                source.order,
-                std::cmp::Reverse(source.entry),
-                std::cmp::Reverse(place),
-            );
+            let far = (taken(target.field, word) - read(&dark, target.field)).abs();
             for at in target.field.channels() {
                 let byte = byte_for(target.field, at, word);
-                if best.get(&at).is_none_or(|(held, _)| key > *held) {
-                    best.insert(at, (key, byte));
-                }
+                let here = (i64::from(byte) - i64::from(dark.get(&at).copied().unwrap_or(0))).abs();
+                offered.entry(at).or_default().push(Offer {
+                    rank: source.rank,
+                    number,
+                    field: if target.highest { far } else { 0 },
+                    byte_far: if target.highest { here } else { 0 },
+                    order: source.order,
+                    entry: source.entry,
+                    place,
+                    byte,
+                });
             }
         }
     }
-    for (at, (key, byte)) in best {
-        value.insert(at, byte);
-        tag.insert(at, Tag::Source(key.3.0));
+    for (at, offers) in offered {
+        // (a) the rank. (b) in one field: the distance of the field, the start order, the place.
+        let top = offers
+            .iter()
+            .map(|o| o.rank)
+            .max()
+            .unwrap_or(Rank::Autopilot);
+        let mut of_field: BTreeMap<usize, &Offer> = BTreeMap::new();
+        for offer in offers.iter().filter(|o| o.rank == top) {
+            let key = |o: &Offer| (o.field, o.order, Reverse(o.entry), Reverse(o.place));
+            if of_field
+                .get(&offer.number)
+                .is_none_or(|held| key(offer) > key(held))
+            {
+                of_field.insert(offer.number, offer);
+            }
+        }
+        // (c) between two fields of a shared address: the distance of this byte.
+        let key = |o: &&Offer| (o.byte_far, o.order, Reverse(o.entry), Reverse(o.place));
+        if let Some(best) = of_field.into_values().max_by_key(key) {
+            value.insert(at, best.byte);
+            tag.insert(at, Tag::Source(best.entry));
+        }
     }
 
     // 3
@@ -201,14 +224,16 @@ pub fn frame(
         }
     }
 
-    // 5
-    let mut moved: Vec<Channel> = Vec::new();
+    // 5: each field is computed from the bytes as they are now. A channel takes the result
+    // of the first field that has it, also when that field follows nothing.
+    let before = value.clone();
+    let mut moved: BTreeSet<Channel> = BTreeSet::new();
     for target in &patch.fields {
         let free: Vec<Channel> = target
             .field
             .channels()
             .into_iter()
-            .filter(|at| !moved.contains(at))
+            .filter(|at| moved.insert(*at))
             .collect();
         let slots: Vec<usize> = (0..SLOTS)
             .filter(|&slot| slot != BLACKOUT && target.follows[slot])
@@ -216,7 +241,7 @@ pub fn frame(
         if slots.is_empty() || free.is_empty() {
             continue;
         }
-        let (dark, now) = (read(&dark, target.field), read(&value, target.field));
+        let (dark, now) = (read(&dark, target.field), read(&before, target.field));
         let (mut product, mut whole): (i128, i128) = (1, 1);
         for slot in slots {
             product *= i128::from(levels[slot]);
@@ -233,12 +258,17 @@ pub fn frame(
             dark + (distance.signum() * step) as i64
         };
         write(&mut value, target.field, out as u16, &free);
-        moved.extend(free);
     }
 
-    // 6
-    let mut identified: Vec<Channel> = Vec::new();
-    for &(number, word) in identify {
+    // 6: not under Blackout. A channel that a field without the mark has is never written.
+    let unmarked: BTreeSet<Channel> = patch
+        .fields
+        .iter()
+        .filter(|target| !target.identify)
+        .flat_map(|target| target.field.channels())
+        .collect();
+    let mut identified: BTreeSet<Channel> = BTreeSet::new();
+    for &(number, word) in identify.iter().filter(|_| !blackout) {
         let Some(target) = patch.fields.get(number).filter(|target| target.identify) else {
             continue;
         };
@@ -246,7 +276,7 @@ pub fn frame(
             .field
             .channels()
             .into_iter()
-            .filter(|at| !identified.contains(at))
+            .filter(|at| !unmarked.contains(at) && identified.insert(*at))
             .collect();
         let word = match target.field {
             Field::Byte(_) => word >> 8,
@@ -256,7 +286,6 @@ pub fn frame(
         for &at in &free {
             tag.insert(at, Tag::Identify);
         }
-        identified.extend(free);
     }
 
     // 7

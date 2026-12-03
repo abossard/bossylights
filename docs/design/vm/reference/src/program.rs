@@ -12,6 +12,17 @@ use std::collections::BTreeMap;
 /// The greatest time and the greatest wake number: 2^63 - 1.
 pub const MOST: i128 = i64::MAX as i128;
 
+/// What the trace says of an entry that is not an instant of a port. No port has such a name.
+pub const TRACE_WORDS: [&str; 7] = [
+    "frame",
+    "swap",
+    "held",
+    "late",
+    "refused-item",
+    "refused-bundle",
+    "refused-swap",
+];
+
 /// The statements of a block before they are checked: `each` (None) or `on` (port, name of its value).
 type Code = Vec<(Option<(String, String)>, Vec<Sexp>)>;
 
@@ -70,9 +81,9 @@ impl Program {
     }
 }
 
-/// The three times that a block and the result can read.
+/// The four times that a block and the result can read.
 pub fn instant_vars() -> Vec<(String, Type)> {
-    ["at", "sent", "wake"]
+    ["at", "sent", "wake", "shown"]
         .iter()
         .map(|name| (name.to_string(), Type::Int(0, MOST)))
         .collect()
@@ -94,7 +105,7 @@ fn patch_types(fields: usize, space: u32) -> (Type, Type) {
         offer.push((
             "word".into(),
             rec(&[
-                ("field", Type::Int(0, fields as i128 - 1)),
+                ("field", Type::Field(fields)),
                 ("value", Type::Int(0, 65535)),
             ]),
         ));
@@ -104,7 +115,16 @@ fn patch_types(fields: usize, space: u32) -> (Type, Type) {
         (
             "held".into(),
             rec(&[
-                ("channel", Type::Int(0, space as i128 + SLOTS as i128 - 1)),
+                ("channel", Type::Int(0, space as i128 - 1)),
+                ("byte", Type::Int(0, 255)),
+            ]),
+        ),
+        // A hold of the virtual dimmer of a slot. The slot is not a place in the space: a
+        // patch with another space has the same slot.
+        (
+            "dimmed".into(),
+            rec(&[
+                ("slot", Type::Int(2, SLOTS as i128 - 1)),
                 ("byte", Type::Int(0, 255)),
             ]),
         ),
@@ -163,6 +183,14 @@ fn patch_of(d: &Defs, rest: &[Sexp]) -> Res<Patch> {
             Ok(n as u32)
         }
     };
+    if rest
+        .first()
+        .and_then(|first| first.form().ok())
+        .map(|form| form.0)
+        != Some("space")
+    {
+        return Err("the patch has no (space n), or it is not first".into());
+    }
     for item in rest {
         let (head, args) = item.form()?;
         // The channels of the space, and the control channels of the virtual dimmers 2 to 7.
@@ -248,7 +276,10 @@ fn patch_of(d: &Defs, rest: &[Sexp]) -> Res<Patch> {
                         ));
                     }
                 }
-                if fields.insert(num(number, 65535)?, target).is_some() {
+                if fields
+                    .insert(num(number, u32::MAX as i128)?, target)
+                    .is_some()
+                {
                     return Err(format!("the field number of {item} is there twice"));
                 }
             }
@@ -354,8 +385,11 @@ pub fn load(text: &Sexp) -> Res<Program> {
             }
             ("port", [name, t]) => {
                 fresh(p.ports.contains_key(name.atom()?), name)?;
-                if ["at", "sent", "wake"].contains(&name.atom()?) {
+                if ["at", "sent", "wake", "shown"].contains(&name.atom()?) {
                     return Err(format!("{name} is a time of the instant, not a port"));
+                }
+                if TRACE_WORDS.contains(&name.atom()?) {
+                    return Err(format!("{name} is a word of the trace, not a port"));
                 }
                 let t = type_of(&p.defs, t)?;
                 p.ports.insert(name.atom()?.to_string(), t);

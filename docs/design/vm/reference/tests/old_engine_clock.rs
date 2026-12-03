@@ -224,6 +224,7 @@ fn give(machine: &mut Machine, now: u64, queue: u32, stamp: u64, port: &str, val
         stamp: i128::from(stamp),
         port: port.into(),
         value,
+        owes: None,
     };
     machine
         .wake(i128::from(now), vec![(queue, vec![item])])
