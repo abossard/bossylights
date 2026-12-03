@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NOTE, apiVersion, begin, fileName, stamp, step, traceFolder, utcOffset } from "./trace.mjs";
+import { NOTE, begin, fileName, stamp, step, traceFolder, utcOffset } from "./trace.mjs";
 
 const T = "21:03:04.123";
 const at = (frame, text) => `${T} frame=${frame} ${text}`;
@@ -26,49 +26,36 @@ const changed = (edit = () => {}) => {
 };
 const health = (events, missed) => ({ Health: { health: {}, events, missed } });
 
-const checking = begin("127.0.0.1:7744", 16, "+01:00");
-const connecting = { ...checking, name: "connecting" };
-const waiting = { ...checking, name: "waiting" };
+const connecting = begin("127.0.0.1:7744", "+01:00");
+const waiting = { ...connecting, name: "waiting" };
 const tracingFrom = (p) => step(waiting, p, T).state;
 const tracing = tracingFrom(picture((m) => {
   m.state.outputs[12] = running;
   m.project.outputs[12] = ddp;
 }));
-const ended = { ...checking, name: "ended" };
+const ended = { ...connecting, name: "ended" };
 const totals = at(100, "output 13 total accepted=10 dropped=0 failed=0 off_beat=0");
 
-// plans/506.md part 2, the session: [state, event, next state, lines, act]. 35 cells.
+// plans/506.md part 2, the session: [state, event, next state, lines, act]. 24 cells.
 const sessionCases = [
-  ["checking", checking, { version: 16 }, "connecting", [], "open"],
-  ["checking", checking, { version: 15 }, "ended", [at("-", "end engine speaks API 15, this trace 16")], { exit: 1 }],
-  ["checking", checking, "open", "checking", [], null],
-  ["checking", checking, picture(), "checking", [], null],
-  ["checking", checking, changed(), "checking", [], null],
-  ["checking", checking, health([], 0), "checking", [], null],
-  ["checking", checking, "close", "ended", [at("-", "end no engine at 127.0.0.1:7744")], { exit: 1 }],
-  ["checking", checking, "stop", "ended", [at("-", "end stopped")], { exit: 0 }],
-  ["connecting", connecting, { version: 16 }, "connecting", [], null],
   ["connecting", connecting, "open", "waiting", [], "subscribe"],
   ["connecting", connecting, picture(), "connecting", [], null],
   ["connecting", connecting, changed(), "connecting", [], null],
   ["connecting", connecting, health([], 0), "connecting", [], null],
   ["connecting", connecting, "close", "ended", [at("-", "end no engine at 127.0.0.1:7744")], { exit: 1 }],
   ["connecting", connecting, "stop", "ended", [at("-", "end stopped")], { exit: 0 }],
-  ["waiting", waiting, { version: 16 }, "waiting", [], null],
   ["waiting", waiting, "open", "waiting", [], null],
-  ["waiting", waiting, picture(), "tracing", [at(100, "start engine=127.0.0.1:7744 api=16 utc=+01:00"), at(100, "blackout off"), at(100, "latch off holders=0"), at(100, "master 255"), at(100, "show None")], null],
+  ["waiting", waiting, picture(), "tracing", [at(100, "start engine=127.0.0.1:7744 utc=+01:00"), at(100, "blackout off"), at(100, "latch off holders=0"), at(100, "master 255"), at(100, "show None")], null],
   ["waiting", waiting, changed(), "waiting", [], null],
   ["waiting", waiting, health(["OutputLost"].map((event) => ({ output: 13, generation: 1, at_ms: 5, event })), 0), "waiting", [at("-", "health output=13 OutputLost")], null],
   ["waiting", waiting, "close", "ended", [at("-", "end engine closed")], { exit: 1 }],
   ["waiting", waiting, "stop", "ended", [at("-", "end stopped")], { exit: 0 }],
-  ["tracing", tracing, { version: 16 }, "tracing", [], null],
   ["tracing", tracing, "open", "tracing", [], null],
-  ["tracing", tracing, picture(), "tracing", [at(100, "start engine=127.0.0.1:7744 api=16 utc=+01:00"), at(100, "blackout off"), at(100, "latch off holders=0"), at(100, "master 255"), at(100, "show None")], null],
+  ["tracing", tracing, picture(), "tracing", [at(100, "start engine=127.0.0.1:7744 utc=+01:00"), at(100, "blackout off"), at(100, "latch off holders=0"), at(100, "master 255"), at(100, "show None")], null],
   ["tracing", tracing, changed((m) => { m.state.outputs[12] = running; m.project.outputs[12] = ddp; }), "tracing", [], null],
   ["tracing", tracing, health([{ output: 13, generation: 1, at_ms: 5, event: "OutputLost" }], 0), "tracing", [at(100, "health output=13 OutputLost")], null],
   ["tracing", tracing, "close", "ended", [totals, at(100, "end engine closed")], { exit: 1 }],
   ["tracing", tracing, "stop", "ended", [totals, at(100, "end stopped")], { exit: 0 }],
-  ["ended", ended, { version: 16 }, "ended", [], null],
   ["ended", ended, "open", "ended", [], null],
   ["ended", ended, picture(), "ended", [], null],
   ["ended", ended, changed(), "ended", [], null],
@@ -172,7 +159,7 @@ test("row S: a picture lists what is already there", () => {
     m.lights = [{ light: 3, intensity: 1, colour: null }];
   });
   assert.deepEqual(step(waiting, start, T).lines, [
-    "start engine=127.0.0.1:7744 api=16 utc=+01:00",
+    "start engine=127.0.0.1:7744 utc=+01:00",
     "play 0.2 started look=13 rank=Manual state=Playing",
     "blackout off",
     "latch off holders=0",
@@ -218,12 +205,3 @@ for (const [utc, east, time, name, offset] of timeCases) {
   });
 }
 
-// [the text of engine-api.ts, version]
-const versionCases = [
-  ["export const API_VERSION = 16;", 16],
-  ["/** x */\nexport const API_VERSION = 7;\n", 7],
-  ["no version here", null],
-];
-for (const [text, version] of versionCases) {
-  test(`API version of ${JSON.stringify(text)}`, () => assert.equal(apiVersion(text), version));
-}

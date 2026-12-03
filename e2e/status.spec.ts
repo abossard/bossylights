@@ -55,18 +55,23 @@ for (const { name, engine, status } of states) {
   });
 }
 
-test("shows other version for an engine that speaks another API version", { tag: "@r-visible" }, async ({ page }) => {
+// #455: the window asks no version. A server that answers GET /version but has no socket is only disconnected.
+test("shows disconnected for a server that answers /version but has no socket", { tag: "@r-visible" }, async ({ page }) => {
+  let versionAsks = 0;
   const other = createServer((ask, answer) => {
     answer.setHeader("access-control-allow-origin", "*");
-    if (ask.url === "/version") answer.end("0");
-    else answer.writeHead(404).end();
+    if (ask.url === "/version") {
+      versionAsks += 1;
+      answer.end("0");
+    } else answer.writeHead(404).end();
   });
   await new Promise<void>((listening) => other.listen(0, "127.0.0.1", listening));
   try {
     const address = other.address();
     const port = typeof address === "object" && address ? address.port : 0;
     await page.goto(`/?engine=ws://127.0.0.1:${port}/api`);
-    await expect(page.getByTestId("status")).toHaveText("other version");
+    await expect(page.getByTestId("status")).toHaveText("disconnected");
+    expect(versionAsks).toBe(0);
   } finally {
     await new Promise((closed) => other.close(closed));
   }

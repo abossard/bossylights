@@ -17,12 +17,6 @@ export function traceFolder(env, platform, home) {
   return path.join(data, "app.bossylights.desk", "traces");
 }
 
-/** `API_VERSION` in the text of `ui/src/engine-api.ts`, or null. */
-export function apiVersion(text) {
-  const found = /export const API_VERSION = (\d+);/.exec(text);
-  return found ? Number(found[1]) : null;
-}
-
 const two = (n) => String(n).padStart(2, "0");
 const local = (date, east) => new Date(date.getTime() + east * 60_000);
 
@@ -45,7 +39,7 @@ export function utcOffset(east) {
 }
 
 /** The session before the first event. */
-export const begin = (engine, api, utc) => ({ name: "checking", engine, api, utc, last: null });
+export const begin = (engine, utc) => ({ name: "connecting", engine, utc, last: null });
 
 /** A wire value as one word: `Running`, `Reconnecting(failures=2)`, `Ddp(address=…,color=Rgb)`. */
 function word(value) {
@@ -168,8 +162,8 @@ const healthLines = (h) => [
 
 /**
  * One step of the session: the state and an event in, the next state, the lines to write and
- * the act out. An event is `{ version }`, `"open"`, a message of the engine, `"close"` or `"stop"`.
- * The act is `"open"`, `"subscribe"`, `{ exit }` or null.
+ * the act out. An event is `"open"`, a message of the engine, `"close"` or `"stop"`.
+ * The act is `"subscribe"`, `{ exit }` or null.
  */
 export function step(state, event, time) {
   const line = (text) => `${time} frame=${state.last?.frame ?? "-"} ${text}`;
@@ -183,16 +177,11 @@ export function step(state, event, time) {
   if (state.name === "ended") return stay;
   if (event === "stop") return end("stopped", 0);
   if (event === "close") return end(known ? "engine closed" : `no engine at ${state.engine}`, 1);
-  if (event?.version !== undefined) {
-    if (state.name !== "checking") return stay;
-    if (event.version !== state.api) return end(`engine speaks API ${event.version}, this trace ${state.api}`, 1);
-    return { state: { ...state, name: "connecting" }, lines: [], act: "open" };
-  }
   if (event === "open") return state.name === "connecting" ? { state: { ...state, name: "waiting" }, lines: [], act: "subscribe" } : stay;
   if (event?.Picture && known) {
     const last = view(event.Picture, NOTHING);
     const at = (text) => `${time} frame=${last.frame} ${text}`;
-    const lines = [`start engine=${state.engine} api=${state.api} utc=${state.utc}`, ...changes(NOTHING, last, levels(event.Picture.universes), event.Picture.lights)];
+    const lines = [`start engine=${state.engine} utc=${state.utc}`, ...changes(NOTHING, last, levels(event.Picture.universes), event.Picture.lights)];
     return { state: { ...state, name: "tracing", last }, lines: lines.map(at), act: null };
   }
   if (event?.Changed && state.name === "tracing") {
