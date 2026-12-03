@@ -8,7 +8,8 @@ const ENTITIES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "
 const esc = (text) => String(text).replace(/[&<>"']/g, (sign) => ENTITIES[sign]);
 // A text of the repository: the part between two backticks shows as code.
 const inline = (text) => esc(text).replace(/`([^`]+)`/g, "<code>$1</code>");
-const link = (url, text) => (url.startsWith("https://") ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(text)}</a>` : esc(text));
+// text: fixed words of this file.
+const link = (url, text) => (url.startsWith("https://") ? `<a href="${esc(url)}" target="_blank" rel="noopener">${text}</a>` : text);
 const lamp = (kind) => `<span class="lamp ${kind}"></span>`;
 const tests = (count) => `${count} test${count === 1 ? "" : "s"}`;
 // The class of a row for the filter, from the word of `kindOf`.
@@ -28,7 +29,8 @@ function ran({ of, sha, result, url }) {
     : `<p class="bad">${commit} npm test did not pass in ${link(url, "this run")}: ${esc(result)}. The table shows which tests name a row, not that they pass.</p>`;
 }
 
-const number = (label, value) => `<div class="num"><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`;
+// label: fixed words of this file. value: a count.
+const number = (label, value) => `<div class="num"><dt>${label}</dt><dd>${value}</dd></div>`;
 
 // One cell of the levels Engine and App. Until the plant run (#499 part 3) no test is proven, so no lamp is green.
 const level = (names) =>
@@ -36,7 +38,7 @@ const level = (names) =>
     ? `<td class="level">${lamp("p-missing")}no test</td>`
     : `<td class="level">${lamp("p-partial")}${tests(names.length)}, bytes not proven<details><summary>Names</summary><ul>${names.map((name) => `<li>${esc(name)}</li>`).join("")}</ul></details></td>`;
 // A catalog test sends no bytes, and the catalog has hundreds of tests: the cell holds the count only.
-const control = (count) => `<td class="level">${count === 0 ? `${lamp("p-missing")}no test` : `${lamp("p-partial")}${tests(count)}, not proven`}</td>`;
+const control = (count) => `<td class="level">${count === 0 ? `${lamp("p-missing")}no test` : `${lamp("p-partial")}${esc(tests(count))}, not proven`}</td>`;
 
 // The repository of a run, from the link of the run. "" for a link of another form.
 const repoOf = (url) => /^(https:\/\/github\.com\/[^/]+\/[^/]+)\/actions\/runs\/\d+/.exec(url)?.[1] ?? "";
@@ -79,7 +81,7 @@ function without(saved) {
   const none = saved.tests.filter((test) => test.pictures.length === 0 && (test.evidence ?? []).length === 0);
   const lines = none.map((test) => `<tr><td>${esc(test.file)}: ${esc(test.name)}</td><td>${esc(noPicture(test))}</td></tr>`).join("");
   const list = none.length > 0 ? `<div class="scroll"><table><thead><tr><th>App test with no picture</th><th>Why</th></tr></thead><tbody>${lines}</tbody></table></div>` : "";
-  return `${where}<p>${esc(pictureCount(saved))}</p>${list}`;
+  return `${where}<p>${pictureCount(saved)}</p>${list}`;
 }
 
 // The HTML of the tab. data: the content of `proof.json`. texts: { place: text } for each text of the branch.
@@ -91,7 +93,7 @@ export function tab(data, texts, commit) {
   const saved = data.pictures;
   const repo = repoOf(data.url);
   const where = repo && commit ? `${repo}/blob/${commit}` : "";
-  const choice = (id, label, count, checked) => `<input type="radio" name="pf" id="pf-${id}"${checked ? " checked" : ""}><label for="pf-${id}">${esc(label)}<b>${count}</b></label>`;
+  const choice = (id, label, count, checked) => `<input type="radio" name="pf" id="pf-${id}"${checked ? " checked" : ""}><label for="pf-${id}">${label}<b>${count}</b></label>`;
   return [
     '<div class="proof">',
     ran(data),
@@ -122,6 +124,40 @@ export function tab(data, texts, commit) {
     "</div>",
   ].join("\n");
 }
+
+// What the branch gave as `proof.json`: { data }, or { problem } with the line that stops the script.
+// text: the content of the file, or null when the branch has none.
+export function parsed(text) {
+  if (text === null) return { problem: "the branch proof has no proof.json" };
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (error) {
+    return { problem: `proof.json of the branch proof is no JSON: ${error.message}` };
+  }
+  return Array.isArray(data?.rows) && Array.isArray(data?.rules) ? { data } : { problem: "proof.json of the branch proof has no rows or no rules" };
+}
+
+// The texts that the tab shows: each text of a row, once.
+export const places = (data) => [...new Set(data.rows.flatMap((row) => row.evidence ?? []))];
+
+// A line for each text that the branch does not hold. texts: { place: text, or null }.
+export const lostTexts = (texts) =>
+  Object.keys(texts)
+    .filter((place) => texts[place] === null)
+    .map((place) => `proof.json names the text ${place}, and the branch proof does not hold it`);
+
+// What stops the script before the download. A picture must be a path below the folder of the download.
+// Pictures need the run that made them. names: the result of `named`.
+export function pictureProblems(data, names) {
+  const outside = names.filter((name) => name.startsWith("/") || name.split("/").includes(".."));
+  if (outside.length > 0) return outside.map((name) => `proof.json names the picture ${name}, which is no path below the artifact`);
+  const url = data.pictures?.url ?? "";
+  return names.length > 0 && !runOf(url) ? [`proof.json names pictures and no run that made them: "${url}"`] : [];
+}
+
+// A line for each picture that the download does not hold. found: the names that are there.
+export const lostPictures = (names, found) => missing(names, found).map((name) => `proof.json names the picture ${name}, and the artifact does not hold it`);
 
 // The pictures that the file must hold: each picture of a row, once.
 export const named = (data) => [...new Set(data.rows.flatMap((row) => row.pictures))];
