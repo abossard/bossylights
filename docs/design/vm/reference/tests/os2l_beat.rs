@@ -244,3 +244,47 @@ fn the_ends_of_pos() {
     assert_eq!(m.counts.get("refused-item"), Some(&1));
     assert_eq!(bar(&m), int(2));
 }
+
+/// A look for the next beat waits from wake 4. Wake 5 makes a dark frame at 450 ms. A beat
+/// that is heard at 450 ms comes in wake 6, which has the frame time 450 ms too: the look
+/// starts there. So the frame of wake 5 did not carry the press, and its outcome ends no
+/// linger (K7; round 6, B06). The outcome of the frame of wake 6 ends it.
+#[test]
+fn a_look_that_a_beat_starts_is_new_in_the_wake_of_the_beat() {
+    let mut m = desk();
+    let attached = rec(&[("output", int(0)), ("stay", int(0)), ("run", int(1))]);
+    enter(&mut m, 30, 5, 30, "output", tagged("attached", attached));
+    let dark = (0, Tag::Rest);
+    assert_eq!(
+        enter(&mut m, 100 * MS, 5, 100 * MS, "start", start(1))[0],
+        dark
+    );
+    assert_eq!(m.wake(450 * MS, vec![]).unwrap()[0], dark);
+    let lit = (255, Tag::Source(0));
+    let heard = enter(&mut m, 450 * MS, 0, 450 * MS, "beat", beat(3, None));
+    assert_eq!(heard[0], lit);
+    let item = |port: &str, value: Value| Entry::Item {
+        stamp: 0,
+        port: port.into(),
+        value,
+        owes: None,
+    };
+    let outcome = |number: i128| {
+        let parts = [
+            ("output", int(0)),
+            ("run", int(1)),
+            ("number", int(number)),
+            ("frame", int(450 * MS)),
+            ("t4", int(451 * MS)),
+            ("result", tagged("accepted", int(451 * MS))),
+        ];
+        item("output", tagged("outcome", rec(&parts)))
+    };
+    let id = rec(&[("slot", int(0)), ("generation", int(1))]);
+    let entries = vec![item("release", id), outcome(5)];
+    assert_eq!(m.wake(460 * MS, vec![(5, entries)]).unwrap()[0], lit);
+    assert_eq!(
+        m.wake(475 * MS, vec![(5, vec![outcome(6)])]).unwrap()[0],
+        dark
+    );
+}

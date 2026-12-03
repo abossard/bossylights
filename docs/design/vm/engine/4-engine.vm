@@ -3,11 +3,11 @@
 ; result, which the desk makes from the patch: one offer for each word of a look.
 
 (block outputs
-  (shared attached attached (build i outputs (tag opt-stay none)))
+  (shared attached attached (build i outputs (tag opt-link none)))
   (on output e
     (match e
-      (attached x (set (attached (at (get x output))) (tag opt-stay some (get x stay))))
-      (removed o (set (attached (at o)) (tag opt-stay none)))
+      (attached x (set (attached (at (get x output))) (tag opt-link some (rec (stay (get x stay)) (run (get x run))))))
+      (removed o (set (attached (at o)) (tag opt-link none)))
       (silent o)
       (outcome x))))
 
@@ -70,7 +70,7 @@
        (set order (get (cell launches) end)))
       ())
     (set seen (get k now))
-    (let r (call launch (cell slots) k (cell launches) (cell outputs attached) wake false))
+    (let r (call launch (cell slots) k (cell launches) (cell outputs attached) wake wake-number false true))
     (set launches (get r launches))
     (set slots (call sweep (call finish (get r slots) k (= stay 1) wake) k wake))
     (set late (call sweep (cell late) k wake))
@@ -81,7 +81,7 @@
         (some g (if (and (get g gone) (call duty-done (get g duty) wake)) (tag grab none) (at (cell grabs) i)))))))
   (on output e
     (set (excused (at (call event-output e)))
-      (call tally-add (at (cell excused) (call event-output e)) (+ (+ (call plays-lost (cell slots) (cell clock c) e wake) (call plays-lost (cell late) (cell clock c) e wake)) (call grabs-lost (cell grabs) e wake))))
+      (call tally-add (at (cell excused) (call event-output e)) (+ (+ (call plays-lost (cell slots) (cell clock c) (cell outputs attached) e wake) (call plays-lost (cell late) (cell clock c) (cell outputs attached) e wake)) (call grabs-lost (cell grabs) (cell outputs attached) e wake))))
     (set slots (call plays-event (cell slots) (cell clock c) (cell outputs attached) e))
     (set late (call plays-event (cell late) (cell clock c) (cell outputs attached) e))
     (set grabs (build i grabs
@@ -105,10 +105,10 @@
       (generation (get x generation)) (number (get x number)) (rank (get x rank))
       (state (match beat (none u (tag play-state playing)) (some b (tag play-state waiting b))))
       (order (cell order)) (start (call beat-at k wake)) (look (get x look))
-      (duty (match beat (none u (call play-duty (get x look) (cell outputs attached) wake)) (some b (call duty-none))))
+      (duty (match beat (none u (call play-duty (get x look) (cell outputs attached) wake wake-number)) (some b (call duty-waits wake-number))))
       (gone false))))
     (set order (min most (+ (cell order) 1)))
-    (let r (call launch (cell slots) k (cell launches) (cell outputs attached) wake false))
+    (let r (call launch (cell slots) k (cell launches) (cell outputs attached) wake wake-number false false))
     (set launches (get r launches))
     (set slots (get r slots)))
   ; A new look for a play that waits or plays (`Plan` of today, `Plays::takes_plan`): its
@@ -148,27 +148,27 @@
     (set lingers (call tally-add (cell lingers)
       (+ (call plays-began was (cell slots)) (call grabs-began had (cell grabs))))))
   (on tap x
-    (let r (call launch (cell slots) (cell clock c) (cell launches) (cell outputs attached) wake false))
+    (let r (call launch (cell slots) (cell clock c) (cell launches) (cell outputs attached) wake wake-number false false))
     (set launches (get r launches))
     (set slots (call begin-at (get r slots) (cell clock c) wake)))
   (on release-tempo x (set slots (call begin-at (cell slots) (cell clock c) wake)))
   (on feed x (set slots (call begin-at (cell slots) (cell clock c) wake)))
   (on feeds x
-    (let r (call launch (cell slots) (cell clock c) (cell launches) (cell outputs attached) wake false))
+    (let r (call launch (cell slots) (cell clock c) (cell launches) (cell outputs attached) wake wake-number false false))
     (set launches (get r launches))
     (set slots (call begin-at (get r slots) (cell clock c) wake)))
   (on lock x
-    (let r (call launch (cell slots) (cell clock c) (cell launches) (cell outputs attached) wake false))
+    (let r (call launch (cell slots) (cell clock c) (cell launches) (cell outputs attached) wake wake-number false false))
     (set launches (get r launches))
     (set slots (call begin-at (get r slots) (cell clock c) wake)))
   ; A beat that was heard before the last frame is late: its plays start at the frame time
   ; of this wake, and not in a frame that is sent (tempo-feeds.md, 5b, row 7; round 4, B04).
   (on beat x
-    (let r (call launch (cell slots) (cell clock c) (cell launches) (cell outputs attached) wake (< sent shown)))
+    (let r (call launch (cell slots) (cell clock c) (cell launches) (cell outputs attached) wake wake-number (< sent shown) false))
     (set launches (get r launches))
     (set slots (call begin-at (get r slots) (cell clock c) wake)))
   (on grab x
-    (let r (call grab-apply (rec (grabs (cell grabs)) (order (cell order))) x (cell outputs attached) wake))
+    (let r (call grab-apply (rec (grabs (cell grabs)) (order (cell order))) x (cell outputs attached) wake wake-number))
     (set lingers (call tally-add (cell lingers) (call grabs-began (cell grabs) (get r grabs))))
     (set grabs (get r grabs))
     (set order (get r order)))
@@ -180,7 +180,7 @@
              (match (at x i)
                (none u r)
                (some one
-                 (let next (call grab-apply (get r g) one (cell outputs attached) wake)
+                 (let next (call grab-apply (get r g) one (cell outputs attached) wake wake-number)
                    (rec (g next)
                         (n (min batch (+ (get r n) (call grabs-began (get (get r g) grabs) (get next grabs)))))))))))
     (set lingers (call tally-add (cell lingers) (get r n)))
@@ -209,7 +209,7 @@
   (on output e
     (set (excused (at (call event-output e)))
       (call tally-add (at (cell excused) (call event-output e))
-        (+ (call holds-lost (cell held) e wake) (call dimmers-lost (cell dimmed) e wake))))
+        (+ (call holds-lost (cell held) (cell outputs attached) e wake) (call dimmers-lost (cell dimmed) (cell outputs attached) e wake))))
     (set held (build i channels
       (match (at (cell held) i)
         (none u (tag hold none))
@@ -220,7 +220,7 @@
         (some x (tag hold some (with x duty (call duty-event (get x duty) (cell outputs attached) e))))))))
   (on set-channel x
     (set (held (at (get x channel))) (tag hold some (rec (byte (get x byte))
-      (duty (call duty-new (cell outputs attached) wake)) (gone false)))))
+      (duty (call duty-new (cell outputs attached) wake wake-number)) (gone false)))))
   (on release-channel x
     (let was (cell held))
     (set (held (at x)) (call hold-go (at (cell held) x) wake))
@@ -229,7 +229,7 @@
   ; is a raw hold of the control channel of the slot, with the duty of each press.
   (on set-dimmer x
     (set (dimmed (at (- (get x slot) 2))) (tag hold some (rec (byte (get x byte))
-      (duty (call duty-new (cell outputs attached) wake)) (gone false)))))
+      (duty (call duty-new (cell outputs attached) wake wake-number)) (gone false)))))
   (on release-dimmer x
     (let was (cell dimmed))
     (set (dimmed (at (- x 2))) (call hold-go (at (cell dimmed) (- x 2)) wake))
@@ -286,7 +286,7 @@
         (lingers d (if (call duty-done d wake) (tag holder off) (at (cell holders) i)))))))
   (on output e
     (set (excused (at (call event-output e)))
-      (call tally-add (at (cell excused) (call event-output e)) (call holders-lost (cell holders) e wake)))
+      (call tally-add (at (cell excused) (call event-output e)) (call holders-lost (cell holders) (cell outputs attached) e wake)))
     (set holders (build i connections
       (match (at (cell holders) i)
         (off u (tag holder off))
@@ -296,7 +296,7 @@
   (on blackout-latch x (set latch x))
   (on blackout x
     (if (get x on)
-      ((set (holders (at (get x connection))) (tag holder on (call duty-new (cell outputs attached) wake))))
+      ((set (holders (at (get x connection))) (tag holder on (call duty-new (cell outputs attached) wake wake-number))))
       ((match (at (cell holders) (get x connection))
          (off u)
          (lingers d)

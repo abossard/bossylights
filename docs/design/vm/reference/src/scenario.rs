@@ -138,9 +138,9 @@ fn tag_of(e: &Sexp) -> Res<Option<(i128, i128)>> {
     }
 }
 
-/// An item of an output: `(attached stamp output stay)`, `(removed stamp output)`,
-/// `(silent stamp output)`, `(outcome stamp output frame accepted w)`,
-/// `(outcome stamp output frame dropped)` or `(outcome stamp output frame failed)`.
+/// An item of an output: `(attached stamp output stay run)`, `(removed stamp output)`,
+/// `(silent stamp output)`, `(outcome stamp output run number frame t4 accepted w)`, or
+/// the same with `dropped`, `failed` or `nobody-listens` and no `w`.
 fn output(entry: &Sexp, parts: &[Sexp]) -> Res<Value> {
     let number = |e: &Sexp| int(e).map(Value::Int);
     let rec = |parts: Vec<(&str, Value)>| {
@@ -150,25 +150,29 @@ fn output(entry: &Sexp, parts: &[Sexp]) -> Res<Value> {
     let (head, _) = entry.form()?;
     let words: Vec<&str> = parts.iter().map(|e| e.atom().unwrap_or("")).collect();
     Ok(match (head, parts, &words[..]) {
-        ("attached", [o, stay], _) => tag(
+        ("attached", [o, stay, run], _) => tag(
             head,
-            rec(vec![("output", number(o)?), ("stay", number(stay)?)]),
+            rec(vec![
+                ("output", number(o)?),
+                ("stay", number(stay)?),
+                ("run", number(run)?),
+            ]),
         ),
         ("removed" | "silent", [o], _) => tag(head, number(o)?),
-        ("outcome", [o, frame, _, w], [.., "accepted", _]) => {
-            let result = tag("accepted", number(w)?);
+        ("outcome", [o, run, n, frame, t4, rest @ ..], _) => {
+            let result = match (rest, &words[5..]) {
+                ([_, w], ["accepted", _]) => tag("accepted", number(w)?),
+                ([_], [word @ ("dropped" | "failed" | "nobody-listens")]) => {
+                    tag(word, rec(Vec::new()))
+                }
+                _ => return Err(format!("{entry} is not an item of an output")),
+            };
             let parts = vec![
                 ("output", number(o)?),
+                ("run", number(run)?),
+                ("number", number(n)?),
                 ("frame", number(frame)?),
-                ("result", result),
-            ];
-            tag(head, rec(parts))
-        }
-        ("outcome", [o, frame, _], [.., result @ ("dropped" | "failed")]) => {
-            let result = tag(result, rec(Vec::new()));
-            let parts = vec![
-                ("output", number(o)?),
-                ("frame", number(frame)?),
+                ("t4", number(t4)?),
                 ("result", result),
             ];
             tag(head, rec(parts))

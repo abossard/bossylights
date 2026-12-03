@@ -230,7 +230,11 @@ fn b04_a_blackout_hold_that_lingers_refuses_no_command() {
     let patch =
         "(channel 0 0 0) (channel 1 0 0) (field 0 byte 0 fades latest (follows 0 1) identify)";
     let mut m = Machine::start(engine("a", SIZES, patch), 8);
-    let attached = rec(&[("output", int(0u64)), ("stay", int(50 * MS as u64))]);
+    let attached = rec(&[
+        ("output", int(0u64)),
+        ("stay", int(50 * MS as u64)),
+        ("run", int(1u64)),
+    ]);
     run(
         &mut m,
         10,
@@ -266,16 +270,7 @@ fn b04_a_blackout_hold_that_lingers_refuses_no_command() {
     let frame = m.wake(125 * MS, vec![(5, vec![bundle])]).unwrap();
     assert_eq!(refused(&m, "refused-bundle"), 0);
     assert_eq!(frame[0].0, 0);
-    let accepted = rec(&[
-        ("output", int(0u64)),
-        ("frame", int(100 * MS as u64)),
-        ("result", tagged("accepted", int(101 * MS as u64))),
-    ]);
-    let frame = run(
-        &mut m,
-        150 * MS,
-        vec![("output".into(), tagged("outcome", accepted))],
-    );
+    let frame = run(&mut m, 150 * MS, outcome(3, 100, 101));
     assert_eq!(frame[0].0, 0);
     assert_eq!(run(&mut m, 175 * MS, Vec::new())[0], (255, Tag::Identify));
 }
@@ -294,7 +289,11 @@ fn b11_b12_a_group_of_grab_changes_has_one_more_place_and_counts_each_linger() {
         |tag: &str, inside: Value| rec(&[("entry", int(0u64)), ("change", tagged(tag, inside))]);
     let starts = || change("start", Value::Arr(vec![word.clone()]));
     let lingers = |m: &Machine| m.cells[&("sources".to_string(), "lingers".to_string())].clone();
-    let attached = rec(&[("output", int(0u64)), ("stay", int(50 * MS as u64))]);
+    let attached = rec(&[
+        ("output", int(0u64)),
+        ("stay", int(50 * MS as u64)),
+        ("run", int(1u64)),
+    ]);
     for group in [true, false] {
         let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
         run(
@@ -325,7 +324,11 @@ fn b11_b12_a_group_of_grab_changes_has_one_more_place_and_counts_each_linger() {
 #[test]
 fn b07_a_failed_frame_excuses_an_obligation_that_is_carried() {
     let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
-    let attached = rec(&[("output", int(0u64)), ("stay", int(50 * MS as u64))]);
+    let attached = rec(&[
+        ("output", int(0u64)),
+        ("stay", int(50 * MS as u64)),
+        ("run", int(1u64)),
+    ]);
     run(
         &mut m,
         10,
@@ -337,25 +340,28 @@ fn b07_a_failed_frame_excuses_an_obligation_that_is_carried() {
         ("release-channel".to_string(), int(0u64)),
     ];
     assert_eq!(run(&mut m, 100 * MS, tap)[0], (200, Tag::Raw));
-    let outcome = |frame: i128, result: Value| {
-        let parts = [
-            ("output", int(0u64)),
-            ("frame", int((frame * MS) as u64)),
-            ("result", result),
-        ];
-        vec![("output".to_string(), tagged("outcome", rec(&parts)))]
+    let outcome = |number: u64, frame: i128, result: Value| {
+        vec![("output".to_string(), report(0, number, frame, result))]
     };
     let excused = |m: &Machine| m.cells[&("raw".to_string(), "excused".to_string())].clone();
-    let taken = outcome(100, tagged("accepted", int(101 * MS as u64)));
+    let taken = outcome(2, 100, tagged("accepted", int(101 * MS as u64)));
     assert_eq!(run(&mut m, 110 * MS, taken)[0], (200, Tag::Raw));
     assert_eq!(run(&mut m, 125 * MS, Vec::new())[0], (200, Tag::Raw));
     assert_eq!(excused(&m), Value::Arr(vec![int(0u64)]));
-    let frame = run(&mut m, 130 * MS, outcome(125, tagged("failed", rec(&[]))));
+    let frame = run(
+        &mut m,
+        130 * MS,
+        outcome(4, 125, tagged("failed", rec(&[]))),
+    );
     assert_eq!(frame[0], (0, Tag::Rest));
     assert_eq!(excused(&m), Value::Arr(vec![int(1u64)]));
     // A frame that fails after the obligation is met changes nothing.
     let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
-    let attached = rec(&[("output", int(0u64)), ("stay", int(50 * MS as u64))]);
+    let attached = rec(&[
+        ("output", int(0u64)),
+        ("stay", int(50 * MS as u64)),
+        ("run", int(1u64)),
+    ]);
     run(
         &mut m,
         10,
@@ -366,10 +372,14 @@ fn b07_a_failed_frame_excuses_an_obligation_that_is_carried() {
     run(
         &mut m,
         110 * MS,
-        outcome(100, tagged("accepted", int(101 * MS as u64))),
+        outcome(2, 100, tagged("accepted", int(101 * MS as u64))),
     );
     run(&mut m, 151 * MS, Vec::new());
-    let frame = run(&mut m, 160 * MS, outcome(151, tagged("failed", rec(&[]))));
+    let frame = run(
+        &mut m,
+        160 * MS,
+        outcome(4, 151, tagged("failed", rec(&[]))),
+    );
     assert_eq!(frame[0], (200, Tag::Raw));
     assert_eq!(excused(&m), Value::Arr(vec![int(0u64)]));
 }
@@ -380,7 +390,7 @@ const FEWER: [(&str, &str, &str); 9] = [
     (
         "outputs",
         "attached",
-        "(build i outputs (tag opt-stay none))",
+        "(build i outputs (tag opt-link none))",
     ),
     ("sources", "excused", "(build i outputs 0)"),
     ("raw", "excused", "(build i outputs 0)"),
@@ -405,17 +415,17 @@ fn b18_a_closed_obligation_of_a_removed_output_refuses_no_swap() {
     let output = |part: Value| vec![("output".to_string(), part)];
     let begin = || {
         let mut m = Machine::start(engine("a", wide, &two(FADES)), 8);
-        let attached = rec(&[("output", int(1u64)), ("stay", int(0u64))]);
+        let attached = rec(&[
+            ("output", int(1u64)),
+            ("stay", int(0u64)),
+            ("run", int(1u64)),
+        ]);
         run(&mut m, 10, output(tagged("attached", attached)));
         let set = rec(&[("channel", int(0u64)), ("byte", int(200u64))]);
         let frame = run(&mut m, 100 * MS, vec![("set-channel".to_string(), set)]);
         assert_eq!(frame[0], (200, Tag::Raw));
-        let parts = [
-            ("output", int(1u64)),
-            ("frame", int((100 * MS) as u64)),
-            ("result", tagged("accepted", int(101 * MS as u64))),
-        ];
-        run(&mut m, 110 * MS, output(tagged("outcome", rec(&parts))));
+        let taken = report(1, 2, 100, tagged("accepted", int(101 * MS as u64)));
+        run(&mut m, 110 * MS, output(taken));
         m
     };
     let mut m = begin();
@@ -442,7 +452,11 @@ fn b18_a_closed_obligation_of_a_removed_output_refuses_no_swap() {
 #[test]
 fn b05_a_look_that_starts_on_a_beat_counts_its_first_frame() {
     let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
-    let attached = rec(&[("output", int(0u64)), ("stay", int(0u64))]);
+    let attached = rec(&[
+        ("output", int(0u64)),
+        ("stay", int(0u64)),
+        ("run", int(1u64)),
+    ]);
     run(
         &mut m,
         10,
@@ -460,16 +474,10 @@ fn b05_a_look_that_starts_on_a_beat_counts_its_first_frame() {
     assert_eq!(frame[0], (0, Tag::Rest));
     assert_eq!(run(&mut m, 483 * MS, Vec::new())[0], (0, Tag::Rest));
     assert_eq!(run(&mut m, 500 * MS, Vec::new())[0], (255, Tag::Source(0)));
-    let parts = [
-        ("output", int(0u64)),
-        ("frame", int(500 * MS as u64)),
-        ("result", tagged("accepted", int(501 * MS as u64))),
-    ];
+    // The start came in wake 2. The frame of 500 ms is the frame of wake 4.
     let id = rec(&[("slot", int(0u64)), ("generation", int(0u64))]);
-    let items = vec![
-        ("output".to_string(), tagged("outcome", rec(&parts))),
-        ("release".to_string(), id),
-    ];
+    let mut items = outcome(4, 500, 501);
+    items.push(("release".to_string(), id));
     assert_eq!(run(&mut m, 525 * MS, items)[0], (0, Tag::Rest));
     assert_eq!(
         m.cells[&("sources".to_string(), "lingers".to_string())],
@@ -553,14 +561,15 @@ fn b09_a_full_command_queue_refuses_no_report_of_an_output() {
         owes,
     };
     let set = |channel: u64, byte: u64| rec(&[("channel", int(channel)), ("byte", int(byte))]);
-    let attached = |o: u64| tagged("attached", rec(&[("output", int(o)), ("stay", int(0u64))]));
+    let attached = |o: u64| {
+        tagged(
+            "attached",
+            rec(&[("output", int(o)), ("stay", int(0u64)), ("run", int(1u64))]),
+        )
+    };
     let taken = || {
-        let parts = [
-            ("output", int(0u64)),
-            ("frame", int((100 * MS) as u64)),
-            ("result", tagged("accepted", int(101 * MS as u64))),
-        ];
-        item("output", tagged("outcome", rec(&parts)), None)
+        let result = tagged("accepted", int(101 * MS as u64));
+        item("output", report(0, 2, 100, result), None)
     };
     let removed = || item("output", tagged("removed", int(1u64)), None);
     let full = || -> Vec<Entry> {
@@ -656,7 +665,11 @@ fn pad((port, value): (String, Value), number: u64) -> (String, Value) {
 fn b03_a_start_of_another_pad_keeps_a_tap_that_lingers_in_its_slot() {
     let begin = || {
         let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
-        let attached = rec(&[("output", int(0u64)), ("stay", int(50 * MS as u64))]);
+        let attached = rec(&[
+            ("output", int(0u64)),
+            ("stay", int(50 * MS as u64)),
+            ("run", int(1u64)),
+        ]);
         run(
             &mut m,
             10,
@@ -680,13 +693,7 @@ fn b03_a_start_of_another_pad_keeps_a_tap_that_lingers_in_its_slot() {
     // The late plays are sources after the 2 slots and the 1 grab: place 3.
     let frame = run(&mut m, 100 * MS, items);
     assert_eq!(frame, vec![(255, Tag::Source(3)), (255, Tag::Source(0))]);
-    let parts = [
-        ("output", int(0u64)),
-        ("frame", int(100 * MS as u64)),
-        ("result", tagged("accepted", int(101 * MS as u64))),
-    ];
-    let taken = vec![("output".to_string(), tagged("outcome", rec(&parts)))];
-    let frame = run(&mut m, 150 * MS, taken);
+    let frame = run(&mut m, 150 * MS, outcome(2, 100, 101));
     assert_eq!(frame, vec![(255, Tag::Source(3)), (255, Tag::Source(0))]);
     let frame = run(&mut m, 151 * MS, Vec::new());
     assert_eq!(frame, vec![(0, Tag::Rest), (255, Tag::Source(0))]);
@@ -712,7 +719,11 @@ fn b03_a_start_of_another_pad_keeps_a_tap_that_lingers_in_its_slot() {
 #[test]
 fn b03_a_full_list_counts_the_tap_and_a_swap_reads_the_list() {
     let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
-    let attached = rec(&[("output", int(0u64)), ("stay", int(50 * MS as u64))]);
+    let attached = rec(&[
+        ("output", int(0u64)),
+        ("stay", int(50 * MS as u64)),
+        ("run", int(1u64)),
+    ]);
     run(
         &mut m,
         10,
@@ -792,13 +803,27 @@ fn with_part((port, value): (String, Value), name: &str, to: Value) -> (String, 
     (port, Value::Rec(parts))
 }
 
-fn outcome(frame: i128, written: i128) -> Vec<(String, Value)> {
+/// What an adapter says of the frame of the wake `number`, in run 1 of the output. Times in
+/// ms. `t4` is the frame time: no rule of K7 reads it.
+fn report(output: u64, number: u64, frame: i128, result: Value) -> Value {
+    report_of(output, 1, number, frame * MS, frame * MS, result)
+}
+/// The same for each run, with the times in ns.
+fn report_of(output: u64, run: u64, number: u64, frame: i128, t4: i128, result: Value) -> Value {
     let parts = [
-        ("output", int(0u64)),
-        ("frame", int((frame * MS) as u64)),
-        ("result", tagged("accepted", int((written * MS) as u64))),
+        ("output", int(output)),
+        ("run", int(run)),
+        ("number", int(number)),
+        ("frame", int(frame as u64)),
+        ("t4", int(t4 as u64)),
+        ("result", result),
     ];
-    vec![("output".to_string(), tagged("outcome", rec(&parts)))]
+    tagged("outcome", rec(&parts))
+}
+/// Output 0 took the frame of the wake `number`: the device write returned at `written`.
+fn outcome(number: u64, frame: i128, written: i128) -> Vec<(String, Value)> {
+    let result = tagged("accepted", int((written * MS) as u64));
+    vec![("output".to_string(), report(0, number, frame, result))]
 }
 
 /// B01: a look of two steps: nothing for one sixteenth of a beat (30.24 ms at 124 beats a
@@ -809,7 +834,11 @@ fn outcome(frame: i128, written: i128) -> Vec<(String, Value)> {
 #[test]
 fn b01_a_frame_with_no_word_of_the_play_carries_no_press() {
     let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
-    let attached = rec(&[("output", int(0u64)), ("stay", int(0u64))]);
+    let attached = rec(&[
+        ("output", int(0u64)),
+        ("stay", int(0u64)),
+        ("run", int(1u64)),
+    ]);
     run(
         &mut m,
         10,
@@ -819,12 +848,18 @@ fn b01_a_frame_with_no_word_of_the_play_carries_no_press() {
     let id = rec(&[("slot", int(0u64)), ("generation", int(0u64))]);
     let items = vec![start(0, 0, value(&look, TREE)), ("keep".to_string(), id)];
     assert_eq!(run(&mut m, 100 * MS, items)[0], (0, Tag::Rest));
-    assert_eq!(run(&mut m, 125 * MS, outcome(100, 101))[0], (0, Tag::Rest));
     assert_eq!(
-        run(&mut m, 150 * MS, outcome(125, 126))[0],
+        run(&mut m, 125 * MS, outcome(2, 100, 101))[0],
+        (0, Tag::Rest)
+    );
+    assert_eq!(
+        run(&mut m, 150 * MS, outcome(3, 125, 126))[0],
         (255, Tag::Source(0))
     );
-    assert_eq!(run(&mut m, 175 * MS, outcome(150, 151))[0], (0, Tag::Rest));
+    assert_eq!(
+        run(&mut m, 175 * MS, outcome(4, 150, 151))[0],
+        (0, Tag::Rest)
+    );
     let cell = |name: &str| m.cells[&("sources".to_string(), name.to_string())].clone();
     assert_eq!(
         (cell("lingers"), cell("excused")),
@@ -832,7 +867,11 @@ fn b01_a_frame_with_no_word_of_the_play_carries_no_press() {
     );
     // A look with no word at all owes nothing: Keep lets it go, and it does not linger.
     let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
-    let attached = rec(&[("output", int(0u64)), ("stay", int(0u64))]);
+    let attached = rec(&[
+        ("output", int(0u64)),
+        ("stay", int(0u64)),
+        ("run", int(1u64)),
+    ]);
     run(
         &mut m,
         10,
@@ -856,7 +895,11 @@ fn b01_a_frame_with_no_word_of_the_play_carries_no_press() {
 #[test]
 fn b02_a_play_that_lingers_after_its_end_shows_the_row_of_its_press_time() {
     let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
-    let attached = rec(&[("output", int(0u64)), ("stay", int(50 * MS as u64))]);
+    let attached = rec(&[
+        ("output", int(0u64)),
+        ("stay", int(50 * MS as u64)),
+        ("run", int(1u64)),
+    ]);
     run(
         &mut m,
         10,
@@ -873,11 +916,112 @@ fn b02_a_play_that_lingers_after_its_end_shows_the_row_of_its_press_time() {
         (255, Tag::Source(0))
     );
     assert_eq!(
-        run(&mut m, 125 * MS, outcome(100, 101))[0],
+        run(&mut m, 125 * MS, outcome(2, 100, 101))[0],
         (255, Tag::Source(0))
     );
     assert_eq!(run(&mut m, 150 * MS, Vec::new())[0], (255, Tag::Source(0)));
     assert_eq!(run(&mut m, 151 * MS, Vec::new())[0], (0, Tag::Rest));
     let lingers = m.cells[&("sources".to_string(), "lingers".to_string())].clone();
     assert_eq!(lingers, int(1u64));
+}
+
+/// B06: two wakes have the frame time 100 ms. The output serves the first one, which is
+/// dark. The tap comes in the second one. The outcome of the first frame is not the
+/// outcome of a frame with the press: the play lingers until the outcome of the frame of
+/// 125 ms. Before the change the outcome named its frame by the frame time only, and the
+/// outcome of the dark frame ended the linger: no light.
+#[test]
+fn b06_an_outcome_names_its_frame_by_the_number_of_the_wake() {
+    let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
+    let attached = rec(&[
+        ("output", int(0u64)),
+        ("stay", int(0u64)),
+        ("run", int(1u64)),
+    ]);
+    run(
+        &mut m,
+        10,
+        vec![("output".into(), tagged("attached", attached))],
+    );
+    assert_eq!(run(&mut m, 100 * MS, Vec::new())[0], (0, Tag::Rest));
+    let id = rec(&[("slot", int(0u64)), ("generation", int(0u64))]);
+    let tap = vec![
+        start(0, 0, value(&step(65_535), TREE)),
+        ("release".to_string(), id),
+    ];
+    assert_eq!(run(&mut m, 100 * MS, tap)[0], (255, Tag::Source(0)));
+    // Wake 2 made the dark frame, and wake 3 took the tap. Wake 4 makes the frame of 125 ms.
+    assert_eq!(
+        run(&mut m, 125 * MS, outcome(2, 100, 101))[0],
+        (255, Tag::Source(0))
+    );
+    assert_eq!(
+        run(&mut m, 150 * MS, outcome(4, 125, 126))[0],
+        (0, Tag::Rest)
+    );
+    let lingers = m.cells[&("sources".to_string(), "lingers".to_string())].clone();
+    assert_eq!(lingers, int(1u64));
+}
+
+/// B20: the outcome of a frame has the result as the adapter has it, the run of the output,
+/// the number of the frame, the frame time and `t4`.
+#[test]
+fn b20_an_outcome_keeps_what_the_adapter_knows_of_the_frame() {
+    let output = |part: Value| vec![("output".to_string(), part)];
+    let attached = |run: u64| {
+        let parts = [
+            ("output", int(0u64)),
+            ("stay", int(50 * MS as u64)),
+            ("run", int(run)),
+        ];
+        output(tagged("attached", rec(&parts)))
+    };
+    let tap = || {
+        let set = rec(&[("channel", int(0u64)), ("byte", int(200u64))]);
+        vec![
+            ("set-channel".to_string(), set),
+            ("release-channel".to_string(), int(0u64)),
+        ]
+    };
+    let excused = |m: &Machine| m.cells[&("raw".to_string(), "excused".to_string())].clone();
+    // Nobody listens: no node lists the universe (Art-Net), and nothing was sent. No device
+    // got the frame with the press: the obligation is excused at once, and it is counted.
+    let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
+    run(&mut m, 10, attached(1));
+    assert_eq!(run(&mut m, 100 * MS, tap())[0], (200, Tag::Raw));
+    let nobody = report(0, 2, 100, tagged("nobody-listens", rec(&[])));
+    assert_eq!(run(&mut m, 110 * MS, output(nobody))[0], (0, Tag::Rest));
+    assert_eq!(excused(&m), Value::Arr(vec![int(1u64)]));
+    // The output has run 2. An outcome of run 1 is of another device: it carries no press,
+    // and the hold lingers. The outcome of run 2 carries it: the linger ends 50 ms after
+    // the write.
+    let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
+    run(&mut m, 10, attached(1));
+    run(&mut m, 50 * MS, attached(2));
+    assert_eq!(run(&mut m, 100 * MS, tap())[0], (200, Tag::Raw));
+    let taken = |run: u64| {
+        let result = tagged("accepted", int(101 * MS as u64));
+        output(report_of(0, run, 3, 100 * MS, 100 * MS, result))
+    };
+    run(&mut m, 110 * MS, taken(1));
+    assert_eq!(run(&mut m, 200 * MS, Vec::new())[0], (200, Tag::Raw));
+    assert_eq!(run(&mut m, 210 * MS, taken(2))[0], (0, Tag::Rest));
+    assert_eq!(excused(&m), Value::Arr(vec![int(0u64)]));
+    // Two frames that the port thread of a DMX USB Pro wrote at one time, 101 ms: two
+    // different items, and the port takes both.
+    let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
+    run(&mut m, 10, attached(1));
+    run(&mut m, 100 * MS, Vec::new());
+    run(&mut m, 100 * MS, Vec::new());
+    let written = || tagged("accepted", int(101 * MS as u64));
+    let first = report_of(0, 1, 2, 100 * MS, 100_100_000, written());
+    let second = report_of(0, 1, 3, 100 * MS, 100_800_000, written());
+    assert_ne!(first, second);
+    let both = vec![
+        ("output".to_string(), first),
+        ("output".to_string(), second),
+    ];
+    run(&mut m, 125 * MS, both);
+    let taken = m.trace.iter().filter(|r| r.what == "output").count();
+    assert_eq!((taken, refused(&m, "refused-item")), (2, 0));
 }

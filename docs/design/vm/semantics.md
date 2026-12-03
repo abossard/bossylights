@@ -106,7 +106,7 @@ Parts run from left to right. An expression that the check accepts has a value f
 
 A block is checked with the constants, types and functions that are written before it.
 
-A block and the result can read four times. Each is `(int 0 9223372036854775807)`, a number of nanoseconds on the one clock of the engine. No other time can be read, and no number of a wake.
+A block and the result can read four times and the number of the wake. Each time is `(int 0 9223372036854775807)`, a number of nanoseconds on the one clock of the engine. No other time can be read. The number of the wake has the same type.
 
 | Name | Is | Depends on the wake times |
 |---|---|---|
@@ -114,6 +114,7 @@ A block and the result can read four times. Each is `(int 0 9223372036854775807)
 | `at` | the time of the instant: the time of its turn (part F), but not before the instant before it. Time never goes back. `sent` is never after `at` | no |
 | `wake` | the frame time T of the wake that runs this instant | yes: which wake takes an entry is a fact of the output rates. Only the engine program reads it, for the owner rule in O4 |
 | `shown` | the frame time of the last frame that the machine made, 0 before the first one | yes. Only the engine program reads it: an end that a frame showed is settled before a late entry can change it, as the engine of today does before each frame (`engine/src/tick.rs`, `settle`; round 2, B08). The machine keeps it. No cell holds it, and a frame still changes no cell |
+| `wake-number` | the number N of the wake that runs this instant: 1 for the first wake of the machine. It is the frame number (`contract.md`, "The frame number is the wake number") | yes: a wake with no entry has a number too. Only the engine program reads it, for K7: an output names the frame of an outcome by this number, because two wakes can have one frame time (part K; round 6, B06). The machine keeps it. No cell counts frames, and a frame still changes no cell |
 
 | Statement | Rule | Count |
 |---|---|---|
@@ -136,10 +137,10 @@ Statements run in the written order. A read of a cell after a `set` gives the ne
 | Constant | `(const name a)` | an integer expression with no name and no cell |
 | Type | `(type name T)` | |
 | Function | `(fn name ((x T) ...) T body)` | refused when `body` is not within the result type |
-| Port | `(port name T)` `(port name T (when x a))` | where an item can go. `(when x a)` is a **guard**: a truth value from the value `x` of the item alone, with no cell and no time. The machine checks it when the item arrives, as it checks the type: an item with a false guard is refused with the reason `guard`, and its bundle with it (round 4, B16). The count of the guard is in the count of the instant. No port is for the frame: no item starts a frame instant. No port has the name of a time or of a trace word: `at`, `sent`, `wake`, `shown`, `frame`, `swap`, `held`, `late`, `refused-item`, `refused-bundle`, `refused-swap` |
+| Port | `(port name T)` `(port name T (when x a))` | where an item can go. `(when x a)` is a **guard**: a truth value from the value `x` of the item alone, with no cell and no time. The machine checks it when the item arrives, as it checks the type: an item with a false guard is refused with the reason `guard`, and its bundle with it (round 4, B16). The count of the guard is in the count of the instant. No port is for the frame: no item starts a frame instant. No port has the name of a time, of the number of the wake or of a trace word: `at`, `sent`, `wake`, `shown`, `wake-number`, `frame`, `swap`, `held`, `late`, `refused-item`, `refused-bundle`, `refused-swap` |
 | Patch | `(patch (space n) part ...)` | once, `(space n)` first. What the fixture files say (`who-wins.md`). `n` channels, 1 to 524,288 (1,024 universes). A second `(space ...)` is refused (round 3, B20) |
 | Block | `(block name part ...)` | cells first, then `each`, then the `on` parts |
-| Result | `(result a)` | last. An expression over the cells and the four times. Its type must be what the Mixer reads. It can read `shown` too |
+| Result | `(result a)` | last. An expression over the cells, the four times and the number of the wake. Its type must be what the Mixer reads. It can read `shown` too |
 
 **The patch**
 
@@ -185,7 +186,7 @@ Frame N has one byte and one tag (rest, raw, identify, or the place of the sourc
 
 `wake : (machine, time T, the taken entries of each queue) -> (machine', frame N, reports)`
 
-The machine is: the program, the value of each cell, `now` (the time of the last instant of an entry, 0 at start), `shown` (the time of the last frame), the store of held bundles with its number of places, the owed releases (256 places), one serial counter and the last arrival for each queue, the counts, and for the program: the receipt and the token of its swap, whether it made a frame, and whether it ran an instant. An owed release is kept two times: as its hold stated it, and as the patch in force has it (S6).
+The machine is: the program, the value of each cell, `now` (the time of the last instant of an entry, 0 at start), `shown` (the time of the last frame), N (the number of the last wake, 0 at start), the store of held bundles with its number of places, the owed releases (256 places), one serial counter and the last arrival for each queue, the counts, and for the program: the receipt and the token of its swap, whether it made a frame, and whether it ran an instant. An owed release is kept two times: as its hold stated it, and as the patch in force has it (S6).
 
 | Entry | Is | Its stamp |
 |---|---|---|
@@ -316,8 +317,8 @@ Not a matter of room: a tag that the new type does not have, and a number outsid
 | A function that calls itself, also through another function | a part names only what is written before it. A block too |
 | A loop with no constant bound | `for` and `build` take a number that is known at load. There is no other loop |
 | A value of a size that is not known at load | each type has one size. No type names itself |
-| A read of a clock, a file, a device, or chance | no such form. The times are `at`, `sent`, `wake` and `shown`, the same for each block of an instant |
-| A read of the number of a wake, or of how many wakes there were | no such name. A frame instant changes no cell, so a program cannot count frames |
+| A read of a clock, a file, a device, or chance | no such form. The times are `at`, `sent`, `wake` and `shown`, the same for each block of an instant. The number of the wake, `wake-number`, is an input of the wake as its frame time is |
+| A count of the frames that a program keeps | a frame instant changes no cell, so a program cannot count frames. It can read the number of the wake that runs an instant (`wake-number`, part B): the machine counts the wakes, not the program |
 | A loop in the graph without a delay | D1: the read of a later block is the value of the instant before |
 | An integer outside its range, a division by 0, an index outside an array | the type rules of part E |
 | A write to the cell of another block | `set` takes a cell of its own block |
@@ -347,7 +348,7 @@ Not a matter of room: a tag that the new type does not have, and a number outsid
 | # | Law | Checked by |
 |---|---|---|
 | L1 | The same inputs give the same frame | `tests/page.rs` runs each scenario twice. No form reads a clock or chance |
-| L2 | A frame does not depend on the rate of an output, when no entry is late and the program reads neither `wake` nor `shown` | (a) by part F: the due outputs are not an input. (b) an added wake with no entry changes no cell and not `now` (step 6), so each later instant and each later frame is equal: round 1, B02. One limit, from K5: a wake between two swaps makes the middle program a program in use, and the second swap takes its step (S3; round 4, B05). (c) a scheduled bundle gives the same instants on each side of a cutoff, and a queue keeps its arrival from wake to wake: round 1, B11; round 2, B02, B06. `tests/round2.rs` runs 300 generated lists of entries with one cutoff and with many: the same frame, the same cells. `tests/old_engine_wake.rs`, `l2_an_added_wake_changes_no_cell_and_no_later_frame`: 100 generated runs of 40 wakes of the engine program, with 1,749 added wakes. No added wake changes a cell or `now`, and a twin machine with no added wake gives the same frames and the same cells. The condition of the test: an added wake is after the last wake, and not after the stamp of an entry of the next wake, else that entry is late. Exception 1: a late entry (part F, step 5; `contract.md`, N7), counted and in the trace: round 2, B07. Exception 2, by an owner rule (O4): a play that starts "now", and a press that is late for its beat, start at the frame time of the wake that takes the press: `wake`. Exception 3: an end that a frame showed stays an end, as in the engine of today: `shown` (round 2, B08). Only the engine program reads these two names |
+| L2 | A frame does not depend on the rate of an output, when no entry is late and the program reads none of `wake`, `shown` and `wake-number` | (a) by part F: the due outputs are not an input. (b) an added wake with no entry changes no cell and not `now` (step 6), so each later instant and each later frame is equal: round 1, B02. One limit, from K5: a wake between two swaps makes the middle program a program in use, and the second swap takes its step (S3; round 4, B05). A second limit, from K7: the added wake has a number, so each later wake has a higher one. The engine program keeps the number of the wake of a press (`from` of a duty), and only an outcome of an output reads it. So the cells are equal when the wakes are numbered again, and the test compares them so (round 6, B06). (c) a scheduled bundle gives the same instants on each side of a cutoff, and a queue keeps its arrival from wake to wake: round 1, B11; round 2, B02, B06. `tests/round2.rs` runs 300 generated lists of entries with one cutoff and with many: the same frame, the same cells. `tests/old_engine_wake.rs`, `l2_an_added_wake_changes_no_cell_and_no_later_frame`: 100 generated runs of 40 wakes of the engine program, with 1,749 added wakes. No added wake changes a cell or `now`, and a twin machine with no added wake gives the same frames and the same cells. The condition of the test: an added wake is after the last wake, and not after the stamp of an entry of the next wake, else that entry is late. Exception 1: a late entry (part F, step 5; `contract.md`, N7), counted and in the trace: round 2, B07. Exception 2, by an owner rule (O4): a play that starts "now", and a press that is late for its beat, start at the frame time of the wake that takes the press: `wake`. Exception 3: an end that a frame showed stays an end, as in the engine of today: `shown` (round 2, B08). Only the engine program reads these two names |
 | L3 | Each press stays for the stay time of each attached output that is not excused. A release never waits: a source with no open obligation goes in the instant of its release, and each later command sees a lingering source as released | part K. `tests/linger_law.rs`: 300 generated runs against a model outside the program, 18,000 frames, 28 of 28 wrong versions fail. `tests/linger.rs` and example 6: the rows by hand |
 | L4 | A swap obeys K5 | scenario 5: S1, S3. Round 1: B03, B04, B07 |
 | L5 | A swap keeps each play, hold, Blackout, Master and the Clock | by the map rule: the same cell is kept, or converted from its own old value. Scenario 5; round 1, B05. `tests/round5.rs`, `b03`: a play stays when a size of the tree grows, also with a map that gives each slot as empty. `less_room_refuses_a_swap_that_removes_a_word_that_plays` and `..._a_slot_that_plays`: a swap that has no room for a part that plays is refused, so the play stays whole. `tests/old_engine_wake.rs`, `l5_a_swap_keeps_each_play_each_hold_and_the_clock`: 100 generated runs with 598 swaps to a program with more room. Each frame is the frame of the engine of today, which has no swap. The test found one defect: `swatch` read the room of the program to decide if a row is whole, so a swap to more room changed a frame. The tree has `count` now (part 2B) |
@@ -632,7 +633,7 @@ The engine program of today with one output. Channel 1 has a raw hold. Channel 0
 
 The counts at the end: 6 lingers of raw holds, 2 lingers of Blackout holds, 3 excused obligations of output 0.
 
-`(engine name (sizes ...) (tree ...) (space n) patch ...)` is the engine program of today with these sizes and this patch (part T). These are items of the port `output`: `(attached stamp output stay)`, `(removed stamp output)`, `(silent stamp output)` and `(outcome stamp output frame accepted w)`, with `dropped` or `failed` in place of `accepted w`. A number with `ms` is that number of milliseconds.
+`(engine name (sizes ...) (tree ...) (space n) patch ...)` is the engine program of today with these sizes and this patch (part T). These are items of the port `output`: `(attached stamp output stay run)`, `(removed stamp output)`, `(silent stamp output)` and `(outcome stamp output run number frame t4 accepted w)`, with `dropped`, `failed` or `nobody-listens` in place of `accepted w`. `run` is the run of the output, `number` is the number of the wake that made the frame, `frame` is its frame time. A number with `ms` is that number of milliseconds.
 
 ```scenario
 (engine today
@@ -643,13 +644,13 @@ The counts at the end: 6 lingers of raw holds, 2 lingers of Blackout holds, 3 ex
 (start today 8)
 (wake 50ms (queue 3 (item 50ms set-channel (rec (channel 1) (byte 9))) (item 50ms release-channel 1)))
 (frame (1 0 rest))
-(wake 100ms (queue 3 (attached 100ms 0 50ms)))
+(wake 100ms (queue 3 (attached 100ms 0 50ms 1)))
 (wake 200ms (queue 3 (item 200ms set-channel (rec (channel 1) (byte 200))) (item 200ms release-channel 1)))
 (frame (1 200 raw))
 (cell raw lingers 1)
-(wake 225ms (queue 3 (outcome 225ms 0 200ms dropped)))
+(wake 225ms (queue 3 (outcome 225ms 0 1 3 200ms 201ms dropped)))
 (frame (1 200 raw))
-(wake 250ms (queue 3 (outcome 250ms 0 225ms accepted 226ms)))
+(wake 250ms (queue 3 (outcome 250ms 0 1 4 225ms 226ms accepted 226ms)))
 (frame (1 200 raw))
 (wake 275ms)
 (frame (1 200 raw))
@@ -657,17 +658,17 @@ The counts at the end: 6 lingers of raw holds, 2 lingers of Blackout holds, 3 ex
 (frame (1 0 rest))
 (wake 400ms (queue 3 (item 400ms set-channel (rec (channel 1) (byte 7))) (item 400ms release-channel 1)))
 (frame (1 7 raw))
-(wake 425ms (queue 3 (outcome 425ms 0 400ms failed)))
+(wake 425ms (queue 3 (outcome 425ms 0 1 8 400ms 401ms failed)))
 (frame (1 0 rest))
 (cell raw excused (arr 1 0))
 (wake 500ms (queue 3 (item 500ms set-channel (rec (channel 1) (byte 8))) (item 500ms release-channel 1)))
 (frame (1 8 raw))
 (wake 525ms (queue 3 (removed 525ms 0)))
 (frame (1 0 rest))
-(wake 550ms (queue 3 (attached 550ms 0 50ms)))
+(wake 550ms (queue 3 (attached 550ms 0 50ms 2)))
 (wake 600ms (queue 3 (item 600ms set-channel (rec (channel 1) (byte 6))) (item 600ms release-channel 1)))
 (frame (1 6 raw))
-(wake 625ms (queue 3 (outcome 625ms 0 550ms accepted 551ms)))
+(wake 625ms (queue 3 (outcome 625ms 0 2 12 550ms 551ms accepted 551ms)))
 (frame (1 6 raw))
 (wake 650ms (queue 3 (silent 650ms 0)))
 (frame (1 0 rest))
@@ -677,14 +678,14 @@ The counts at the end: 6 lingers of raw holds, 2 lingers of Blackout holds, 3 ex
   (item 700ms release-channel 1)
   (item 700ms set-channel (rec (channel 1) (byte 20)))))
 (frame (1 20 raw))
-(wake 725ms (queue 3 (item 725ms release-channel 1) (outcome 725ms 0 700ms accepted 701ms)))
+(wake 725ms (queue 3 (item 725ms release-channel 1) (outcome 725ms 0 2 16 700ms 701ms accepted 701ms)))
 (frame (1 20 raw))
 (wake 750ms)
 (frame (1 20 raw))
 (wake 751ms)
 (frame (1 0 rest))
 (wake 760ms (queue 3
-  (attached 760ms 0 0)
+  (attached 760ms 0 0 3)
   (item 760ms grab (rec (entry 0) (change (tag start (arr (tag word (rec (field 0) (value 65535))))))))))
 (frame (0 255 1))
 (wake 800ms (queue 3
@@ -694,7 +695,7 @@ The counts at the end: 6 lingers of raw holds, 2 lingers of Blackout holds, 3 ex
 (frame (0 0 1))
 (wake 825ms (queue 3 (item 825ms blackout (rec (connection 0) (on false)))))
 (frame (0 0 1))
-(wake 850ms (queue 3 (outcome 850ms 0 825ms accepted 826ms)))
+(wake 850ms (queue 3 (outcome 850ms 0 3 22 825ms 826ms accepted 826ms)))
 (frame (0 255 1))
 (cell raw lingers 6) (cell desk lingers 2) (cell sources lingers 0)
 (cell raw excused (arr 3 0)) (cell desk excused (arr 0 0)) (cell sources excused (arr 0 0))
@@ -970,17 +971,21 @@ K7 of `contract.md` with Q9 = A: no command waits. A release applies in its inst
 stateDiagram-v2
   [*] --> Owed: press, for each attached output
   Owed --> Owed: a dropped frame
-  Owed --> Carried: an accepted frame at or after the press,<br/>with w(o)
+  Owed --> Carried: an accepted frame with the press,<br/>with w(o)
   Carried --> Met: the frame time is at or after<br/>w(o) + stay(o)
-  Owed --> Excused: failed frame, removed,<br/>another device, silent
+  Owed --> Excused: failed frame, nobody listens,<br/>removed, another device, silent
   Carried --> Excused: removed, another device
 ```
 
 | Thing | Rule | In the text |
 |---|---|---|
-| The items of the outputs | One port, `output`, with four kinds of value: `attached` (output, stay(o)), `removed`, `silent` (no accepted frame for 11 periods), `outcome` (output, the frame time of the frame, and `accepted` with w(o), `dropped` or `failed`). The adapters send them in the report queue (part F; round 6, B09) | `3-plays.vm`, `out-event`; `4-engine.vm`, block `outputs` |
-| A press | The sources with a release: a play that starts to play, a grab `start`, `set-channel`, `set-dimmer`, `blackout` on. The source gets a `duty`: `pressed`, which is `wake`, the frame time of the wake that takes the press, and one obligation for each output that is attached at this time | `duty-new` |
-| An outcome | For an `Owed` obligation, and a frame time that is not before `pressed`: `accepted` makes it `Carried` with the time w(o) + stay(o). `failed` makes it `Excused`. `dropped` changes nothing. A frame from before the press does not carry it | `duty-event` |
+| The items of the outputs | One port, `output`, with four kinds of value: `attached` (output, stay(o), and the number of the run that starts), `removed`, `silent` (no accepted frame for 11 periods), `outcome`. The adapters send them in the report queue (part F; round 6, B09) | `out-event` |
+| An outcome | What the adapter knows of one frame, with nothing left out: the output, the run, the number of the frame, its frame time, `t4`, and the result as the adapter has it: `accepted` with w(o), `dropped`, `failed` or `nobody-listens`. The number of the frame is the number of the wake that made it: two wakes can have one frame time, and then only the number says which frame it is (round 6, B06). `t4` is the time when the adapter had the result: t4 for a frame that `take` got, and the time of the decision for a frame that `take` did not get. So two frames of one output with one write time are two different items (round 6, B20). The trace has the item as it came | `report`, `native` |
+| A run | From one `attached` of an output to the next. The adapter gives the number. An outcome of another run than the run that the output has now is of another device: it changes no obligation | `current` |
+| What K7 reads of an outcome | `accepted` with w(o), `dropped`, `failed`. `nobody-listens` reads as `failed`: no node lists the universe (Art-Net), nothing was sent, and no device got the frame with the press. So the obligation is `Excused` at once and counted, and no source lingers for an output that nobody hears. The item keeps the word `nobody-listens`: for the device it is no failure (`contract.md`, the row of Art-Net) | `heard` |
+| A press | The sources with a release: a play that starts to play, a grab `start`, `set-channel`, `set-dimmer`, `blackout` on. The source gets a `duty`: `from`, which is `wake-number`, the number of the wake that takes the press; `pressed`, which is `wake`, its frame time; and one obligation for each output that is attached at this time | `duty-new` |
+| A frame with the press | Its number is `from` or more, and its frame time is `pressed` or more. For a press of a command the first part says it all. For a play that starts on a beat see the table of round 6 | `carries` |
+| An outcome and an obligation | For an `Owed` obligation and a frame with the press: `accepted` makes it `Carried` with the time w(o) + stay(o). `failed` makes it `Excused`. `dropped` changes nothing. A frame from before the press does not carry it, also when it has the frame time of the press | `duty-event` |
 | Done | Each obligation is none, or `Carried` with a time at or before `wake`. An obligation that is `Excused` is none: the event that excuses it counts it (round 6, B18) | `duty-done` |
 | A release | `release`, `release-all`, `rules` for a play; `free` and `release-all` for a grab; the three releases of a raw hold; `blackout` off. Done: the source goes at once, as today. Not done: it **lingers**. It is released for each command (`keep`, `release`, `offers` do nothing to it), and it offers its values as before | `let-go`, `hold-go`, `holder` |
 | The end of a linger | In the first instant, and so in the first frame, in which the duty is done. `wake` is the frame time: the length of a linger depends on the outputs, and L2 names that | `sweep`, and the `each` of each block |
@@ -1011,7 +1016,7 @@ stateDiagram-v2
 | Rule | | Break |
 |---|---|---|
 | A Blackout hold that lingers is released | The handler of `identify` reads `held-dark`: the latch, or a connection that did not release its hold. The Mixer reads `dark`: that, or a hold that lingers | B04 |
-| The press of a play that starts on a beat | `pressed` is the time of the crossing, and not the frame time of the next instant. A frame with no entry shows the play and changes no cell: its outcome counts. A play that starts late for its beat has `wake`, as before | B05 |
+| The press of a play that starts on a beat | `pressed` is the time of the crossing, and not the frame time of the next instant. A frame with no entry shows the play and changes no cell: its outcome counts. So for a play that the `each` of an instant starts, `from` is the number of the wake that took its `start`: each frame from that wake, with a frame time at or after the crossing, showed the play. A play that a command of this instant starts is new in this wake, and `from` is `wake-number`: a `start` whose beat is reached, and a `tap`, `feeds`, `lock` or `beat` that moves the grid. No frame before this wake showed it, also when the crossing is before this wake (`tests/os2l_beat.rs`). A play that starts late for its beat has `wake`, as before | B05, B06 |
 | A frame with the press that fails | It excuses an obligation that is `Carried` and not met at the time of that frame, and the count has it. A frame that fails after the obligation is met changes nothing | B07 |
 | A group of grab changes | Each change of the group counts its own linger, as the same changes do as items | B11 |
 | An obligation that is `Excused` | Its place in the duty is none after its event, and the event counts it. No rule reads it after that. So a removed output keeps no part of a duty, and a swap to fewer outputs has room for a hold that is live. A `Carried` obligation of an attached output stays: a later frame that fails can excuse it | B18 |
@@ -1019,8 +1024,10 @@ stateDiagram-v2
 | A `start` into a slot with a play that lingers | A slot is storage, and a tap is of a pad. When the play that lingers has another `number`, it goes to the list `late` of the block `sources`, which has `plays` places. It keeps its rank, its order, its look and its duty, and the Mixer reads it as a source after the slots and the grabs. No command names it. It goes in the first instant in which its duty is done. A `start` of the same `number` ends the linger at once, as K7 says. When the list is full, the play goes, and each open obligation is counted for its output in `excused` | B03 |
 | The reports of the outputs | They come in the report queue, which has 64 places in a wake and takes no place of a command. A report that finds the 64 places full is dropped and counted: `dropped-report`. The tests of part K before round 6 send the reports in a command queue; the port and the program are the same | B09 |
 | The times of example 6 | An adapter gives `silent` after 11 periods of its output. The example does not count periods: its `silent` item is an input | B21 |
+| The frame of an outcome | An outcome names its frame by the run of the output and the number of the wake. Before, it had the frame time only: with two wakes of one frame time, the outcome of the first, dark frame ended the linger of a tap in the second. New name of the instant: `wake-number` (part B). The duty keeps `from` | B06 |
+| What an outcome keeps | The run, the number, the frame time, `t4` and the result of the adapter, with `nobody-listens`. K7 reads a smaller event (`heard`) | B20 |
 
-The page of the round has the 6 breaks that are open: [rounds/phase-1-round-6.md](rounds/phase-1-round-6.md).
+The page of the round has the 4 breaks that are open: [rounds/phase-1-round-6.md](rounds/phase-1-round-6.md).
 
 ## Not in parts 2A to 2D
 

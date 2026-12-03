@@ -5,6 +5,7 @@
 //! each channel, and the state of each play slot. Evidence for #519, Phase 1, part 2A.
 
 use engine_core as old;
+use std::collections::BTreeMap;
 use std::time::Duration;
 use vm_reference::kernel::Value;
 use vm_reference::machine::{Entry, Machine};
@@ -1031,7 +1032,7 @@ const STARTS: [(&str, &str, &str); 11] = [
     (
         "outputs",
         "attached",
-        "(build i outputs (tag opt-stay none))",
+        "(build i outputs (tag opt-link none))",
     ),
     ("sources", "slots", "(build i plays (tag slot none))"),
     ("sources", "late", "(build i plays (tag slot none))"),
@@ -1104,6 +1105,27 @@ pub fn differs(seed: u64, count: usize) -> Option<String> {
 
 /// Run one case on both engines, with the parts of the plan. The first difference, or
 /// what the run had.
+/// The value with each number of a wake that it keeps (`from` of a duty, K7) as the twin
+/// machine counts the wakes. An added wake gives each later wake a higher number: that is
+/// the one thing that it changes, and no frame reads it without an outcome of an output.
+fn renumbered(value: &Value, numbers: &BTreeMap<i128, i128>) -> Value {
+    let again = |v: &Value| renumbered(v, numbers);
+    match value {
+        Value::Rec(parts) => {
+            let names: Vec<&str> = parts.iter().map(|p| p.0.as_str()).collect();
+            let duty = names == ["pressed", "from", "obs"];
+            let part = |(name, v): &(String, Value)| match v {
+                Value::Int(n) if duty && name == "from" => (name.clone(), Value::Int(numbers[n])),
+                _ => (name.clone(), again(v)),
+            };
+            Value::Rec(parts.iter().map(part).collect())
+        }
+        Value::Variant(tag, inner) => Value::Variant(tag.clone(), Box::new(again(inner))),
+        Value::Arr(parts) => Value::Arr(parts.iter().map(again).collect()),
+        other => other.clone(),
+    }
+}
+
 pub fn differs_with(seed: u64, count: usize, plan: Plan) -> Result<Had, String> {
     let mut g = Gen(seed);
     // The plan has its own generator: the case is the case of the base test.
@@ -1112,6 +1134,8 @@ pub fn differs_with(seed: u64, count: usize, plan: Plan) -> Result<Had, String> 
     let (mut old, mut program) = (Old::new(&configs), program_of(&configs, false, 0));
     let mut new = Machine::start(program.clone(), 8);
     let mut twin = new.clone();
+    // The number of each wake of `new` in `twin`, which has no added wake. 0: no wake.
+    let mut numbers = BTreeMap::from([(0, 0)]);
     let (mut rules, mut stay, mut sizes, mut token) = (0u64, false, SIZES, 0u64);
     let (mut before, mut swapped) = (0u64, false);
     let mut had = Had::default();
@@ -1206,8 +1230,13 @@ pub fn differs_with(seed: u64, count: usize, plan: Plan) -> Result<Had, String> 
             Err(e) => return Err(format!("seed {seed}, wake {number}: {e:?}")),
         };
         let same = |again: &Result<Vec<(u8, Tag)>, String>| again.as_ref() == Ok(&frame);
-        if again
-            .is_some_and(|again| !same(&again) || twin.cells != new.cells || twin.now != new.now)
+        numbers.insert(i128::from(new.n), i128::from(twin.n));
+        let cells = || {
+            let cell =
+                |(name, v): (&(String, String), &Value)| (name.clone(), renumbered(v, &numbers));
+            new.cells.iter().map(cell).collect()
+        };
+        if again.is_some_and(|again| !same(&again) || twin.cells != cells() || twin.now != new.now)
         {
             return Err(format!(
                 "seed {seed}, wake {number} at {now}: an added wake changed a later frame or a cell"

@@ -588,6 +588,8 @@ struct Times {
     sent: i128,
     wake: i128,
     shown: i128,
+    /// The number N of the wake: an output names a frame by it (K7; round 6, B06).
+    number: i128,
 }
 
 /// What one instant gives: the cells, the count, the result of a frame instant, and for an
@@ -619,6 +621,7 @@ fn blocks(
         ("sent", times.sent),
         ("wake", times.wake),
         ("shown", times.shown),
+        ("wake-number", times.number),
     ] {
         env.hold(name, std::rc::Rc::new(Value::Int(time)), 1);
     }
@@ -1123,6 +1126,7 @@ impl Machine {
                 sent,
                 wake,
                 shown: self.shown,
+                number: i128::from(self.n),
             };
             // An entry with a turn before the last turn is late: a cutoff took it after a
             // later turn ran (N7; round 3, B05, B06). It is not held back.
@@ -1319,6 +1323,7 @@ impl Machine {
             sent: at,
             wake,
             shown: self.shown,
+            number: i128::from(self.n),
         };
         let ran = blocks(&self.program, self.cells.clone(), times, None, true)?;
         let (count, result) = (ran.count + 1, ran.result);

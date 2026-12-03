@@ -4,11 +4,11 @@ Part 2C is "a tap gives light" (K7): part K of [semantics.md](../semantics.md), 
 
 | Answer | Breaks | Count |
 |---|---|---|
-| Corrected in the program or in the reference, with a test that runs | B01, B02, B03, B04, B05, B07, B09, B11, B12, B13, B18, B19 | 12 |
+| Corrected in the program or in the reference, with a test that runs | B01, B02, B03, B04, B05, B06, B07, B09, B11, B12, B13, B18, B19, B20 | 14 |
 | Corrected before the round, by part 2D. With a test that runs | B14 | 1 |
 | Corrected in the tests or on the page | B16, B21 | 2 |
 | Refuted | none | 0 |
-| Accepted and open, each with a proposed change | B06, B08, B10, B15, B17, B20 | 6 |
+| Accepted and open, each with a proposed change | B08, B10, B15, B17 | 4 |
 
 | Blockers | |
 |---|---|
@@ -37,27 +37,27 @@ To run the tests of this page: `cd docs/design/vm/reference && CARGO_TARGET_DIR=
 | B18 | major | An excused obligation is `none` in the duty: its event counts it, and no function reads it after that. The type `ob` has no `excused`. So a closed obligation of a removed output is the zero of its type, and the swap has room (R4). Not the change that I proposed first: a `Carried` obligation of an attached output stays, because a later frame that fails can excuse it (B07). `3-plays.vm`, `excuse` | `b18_...`: a raw hold of 200, output 1 takes its frame and is removed, no count moves. The swap from 2 outputs to 1 runs, the byte stays 200, and a release ends the hold. With output 1 attached, the same swap is refused: `outputs attached 1`. The program before the change fails with `raw held 0 some duty obs 1` |
 | B19 | major | A swap cuts each last place of a held item that the new port does not have, when that place is the zero of its type. It is the inverse of the pad, and the rule of a cell (R4). The same rule is for an owed release. `kernel.rs`, `trimmed`; `machine.rs`, `moved`. Not the change that the report proposes: the machine does not keep the item as the sender wrote it. By part V the item of 1 place and the item with the zero in place 2 are one value for the wide port, so the cut loses nothing. An item that comes in with more places than its port is refused, as before | `b19_...`: a held item of 1 place, a swap to 2 places and back to the same first program: the two swaps run, and the item runs at its time: 255. An item with `true` in place 2 refuses the swap with `held`. The machine before the change refuses the swap back |
 | B16 | major | A sender gives no place that the look does not have. The machine gives the zero of the type to each missing place (round 5, B05). The encoder of the tests gave Normal speed to places that the look did not use: that was the defect | `b16_...`: a look of one step, and a swap from 2 items to 1: it runs, and the byte stays 255 |
+| B06 | major | One design with B20. A new name of the instant, `wake-number`: the number of the wake, which is the frame number (`semantics.md`, part B). An outcome names its frame by the run of the output and that number. The duty keeps `from`, the number of the first wake whose frame can carry the press: a frame carries the press when its number is `from` or more and its frame time is `pressed` or more. A play that a command starts is new in its wake. A play that the `each` of an instant starts on its beat has the wake of its `start`: the frames with no entry showed it. An outcome of another run than the run that the output has now changes nothing. `3-plays.vm`: `nth`, `run`, `link`, `duty`, `carries`, `current`, `duty-waits`, `launch`. `machine.rs`, `Times`. L2 names `wake-number`, and it has a new limit: an added wake with no entry gives each later wake a higher number, so the `from` of a later duty is higher. `tests/old_engine_wake.rs` compares the cells with the wakes numbered again | `b06_...`: two wakes at 100 ms, the first dark, the tap in the second. The outcome of the first frame ends no linger; the outcome of the frame of 125 ms ends it. Before the change: no light. `tests/os2l_beat.rs`, `a_look_that_a_beat_starts_...`: a beat in a wake with the frame time of the dark wake before it. `tests/linger_law.rs`: one wake in 8 has the frame time of the wake before it; 2 mutants (no number, no run) fail |
+| B20 | major | The item `outcome` is a `report`: the output, the run, the number of the frame, the frame time, `t4`, and the result as the adapter has it: `accepted` with w(o), `dropped`, `failed`, `nobody-listens`. K7 reads the smaller event `heard`. Decision in it, for the lead to confirm: `nobody-listens` reads as `failed`. No device got the frame, so the obligation is excused at once and counted, and no source lingers 11 periods for an output that nobody hears. `contract.md`: the row of Art-Net, K7, P4, and conditions 1 of the two lists | `b20_...`: nobody listens: the linger ends and `excused` is 1. An outcome of run 1 for an output in run 2 carries no press. Two frames with the write time 101 ms are two items, and the port takes both |
 | B21 | minor | Example 6 and `tests/linger.rs` use the frame of 550 ms with a write at 551 ms. The page says that the example does not count the 11 periods of `silent` | `cargo test --test page --test linger` |
 
 One wrong version of R7 passes: R7 for each number, also outside a variant. No test shows that a number outside a variant is for the `convert` to decide.
 
 ## Open
 
-Each row has the change that I propose. None is built. The lead confirmed the three rows with "decision" on 3 Dec (comment on #519): B01 with B02, B17, and B06 with B20. R7 for B13 is confirmed too, and B18, B19, the 64 places of B09 and "the same pad is the same number" of B03.
+Each row has the change that I propose. None is built. The lead confirmed three designs on 3 Dec (comment on #519): B01 with B02, B17, and B06 with B20. B06 and B20 are built now (the table above). R7 for B13 is confirmed too, and B18, B19, the 64 places of B09 and "the same pad is the same number" of B03.
 
 | Break | Severity | What is true | The change that I propose |
 |---|---|---|---|
-| B06 | major | Two wakes can have one time. An outcome names its frame by the frame time only | One design with B20: the outcome names the frame by the run of the output and the number of the frame. The duty keeps the number of the frame of the press |
 | B08 | major | The `each` of an instant ends a linger at the frame time of the wake. A `removed` item with an earlier stamp comes after it, and it is not counted | The handler of `output` settles the event at its own time before the linger ends. The `each` statements must not end a linger in the instant of an `output` item |
 | B10 | major | `lingers` counts a linger only when an instant sees it. The report counted 2,964 starts in the 300 seeds, and the test 2,951 | The first instant after the end of a play counts the linger from the end time and the duty, also when the duty is met then. `tests/linger_law.rs` must count the same |
 | B15 | major | The swap is refused for a word in a place that goes, also when no field reads that word. The refusal is safe: nothing is lost. But the edit is valid | The room check reads which words the targets can offer after S6, for the type `look` only. That needs a rule of the program in the check: a decision on where that rule is written |
 | B17 | major | A count of excuses for an output that is gone refuses a swap to fewer outputs | Decision. The counts leave the cells: a statement `(count name n)` adds to the counts of the machine, which no swap removes |
-| B20 | major | The `outcome` item has no `nobody-listens`, no `t4` and no run. Two frames with one write time give one item | With B06: the item has the native outcome, the run, the number of the frame, `t4` and the write time. The duty reads the smaller K7 event. `contract.md` rows 98, 279, 356 |
 
 | Note of the breaker | Answer |
 |---|---|
 | 2,964 linger starts, not 2,951. 773 of the 8,060 pairs are plays with no word, which the frame does not show | True. With B10 |
-| The generator repeats 1,676 results of one output and frame, and 911 of them change the status | True. The generator must give one result for each frame that an output served, and vary the wake that takes it. After B07 a repeat with `failed` excuses a `Carried` obligation, so the repeats are not harmless |
+| The generator repeats 1,676 results of one output and frame, and 911 of them change the status | True, and corrected with B06. The rig of the test gives one result for each frame that an output served: 4 frames of 5 for an output with a device. The next wake takes most results, and some come up to 3 wakes later, also after the output has another run. 300 seeds: 18,000 frames, 3,362 lingers, 6,952 excused obligations, 0 differences |
 
 ## Not checked
 

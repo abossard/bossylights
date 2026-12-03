@@ -553,7 +553,10 @@ fn a_tap_on_a_virtual_dimmer_stays_for_the_stay_time() {
     let mut desk = Desk::new(false);
     let output = |kind: &str, parts: &[(&str, Value)]| ("output", tagged(kind, rec(parts)));
     let ms = |n: u64| int(n * 1_000_000);
-    let attached = output("attached", &[("output", int(0)), ("stay", ms(50))]);
+    let attached = output(
+        "attached",
+        &[("output", int(0)), ("stay", ms(50)), ("run", int(1))],
+    );
     let group = start(0, SHOW, look(vec![byte(GROUP, 200)]));
     assert_eq!(desk.at(10, vec![attached, group])[7], (200, play(0)));
     // The tap: a hold and its release in one wake. The level 0 shows.
@@ -562,9 +565,13 @@ fn a_tap_on_a_virtual_dimmer_stays_for_the_stay_time() {
     let lingers = &desk.0.cells[&("raw".to_string(), "lingers".to_string())];
     assert_eq!(*lingers, int(1));
     // The output took the frame of 100 ms at 101 ms: the hold stays until 151 ms.
+    // The tap came in wake 2.
     let parts = [
         ("output", int(0)),
+        ("run", int(1)),
+        ("number", int(2)),
         ("frame", ms(100)),
+        ("t4", ms(100)),
         ("result", tagged("accepted", ms(101))),
     ];
     assert_eq!(

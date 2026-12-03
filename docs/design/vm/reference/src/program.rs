@@ -109,9 +109,11 @@ impl Program {
     }
 }
 
-/// The four times that a block and the result can read.
+/// What a block and the result can read of the instant: four times, and the number of the
+/// wake.
+pub const INSTANT: [&str; 5] = ["at", "sent", "wake", "shown", "wake-number"];
 pub fn instant_vars() -> Vec<(String, Type)> {
-    ["at", "sent", "wake", "shown"]
+    INSTANT
         .iter()
         .map(|name| (name.to_string(), Type::Int(0, MOST)))
         .collect()
@@ -449,8 +451,8 @@ pub fn load(text: &Sexp) -> Res<Program> {
             }
             ("port", [name, t] | [name, t, _]) => {
                 fresh(p.ports.contains_key(name.atom()?), name)?;
-                if ["at", "sent", "wake", "shown"].contains(&name.atom()?) {
-                    return Err(format!("{name} is a time of the instant, not a port"));
+                if INSTANT.contains(&name.atom()?) {
+                    return Err(format!("{name} is a name of the instant, not a port"));
                 }
                 if TRACE_WORDS.contains(&name.atom()?) {
                     return Err(format!("{name} is a word of the trace, not a port"));

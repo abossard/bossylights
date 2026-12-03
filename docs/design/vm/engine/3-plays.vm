@@ -12,23 +12,59 @@
 ; attached output: owed, then carried until the time w(o) + stay(o). Excused: none.
 (const output-last (- outputs 1))
 (const twice (* 2 most))
-(type opt-stay (variant (none) (some time)))
-(type attached (arr outputs opt-stay))
+; A run of an output: from one `attached` to the next. The adapter gives its number, and each
+; outcome names its run: an outcome of another run is of another device.
+(type run (int 0 most))
+; The number of a wake, which is the number of its frame (`wake-number`). Two wakes can
+; have one frame time. So an output names a frame by this number (round 6, B06).
+(type nth (int 0 most))
+(type link (rec (stay time) (run run)))
+(type opt-link (variant (none) (some link)))
+(type attached (arr outputs opt-link))
 ; An excused obligation is `none`: its event counts it (`duty-lost`), and no function reads
 ; it after that. So a closed obligation of a removed output is the zero of its type, and a
 ; swap to fewer outputs has room for it (round 6, B18).
 (type ob (variant (none) (owed) (carried (int 0 twice))))
-(type duty (rec (pressed time) (obs (arr outputs ob))))
+; `from` and `pressed`: the first wake whose frame can carry the press, and the time from
+; which a frame shows it. A frame carries the press when its number is `from` or more and
+; its frame time is `pressed` or more (`carries`).
+(type duty (rec (pressed time) (from nth) (obs (arr outputs ob))))
+; What K7 reads of the result of a frame. `accepted` has w(o), the time when the device
+; write of the frame returned.
 (type outcome (variant (accepted time) (dropped) (failed)))
+; What the adapter says of one frame, with nothing left out (round 6, B20; contract.md, R4,
+; P4 and the row of Art-Net). `result`: as the adapter has it. `nobody-listens`: no node
+; lists the universe, so nothing was sent, and that is no failure of the device.
+; `t4`: the time when the adapter had the result: t4 for a frame that `take` got, and the
+; time of the decision for a frame that `take` did not get. Two frames of one output with
+; one write time are two items: the number and `t4` are different.
+(type native (variant (accepted time) (dropped) (failed) (nobody-listens)))
+(type report (rec (output (int 0 output-last)) (run run) (number nth) (frame time) (t4 time)
+                  (result native)))
 (type out-event (variant
-  (attached (rec (output (int 0 output-last)) (stay time)))
+  (attached (rec (output (int 0 output-last)) (stay time) (run run)))
   (removed (int 0 output-last))
   (silent (int 0 output-last))
-  (outcome (rec (output (int 0 output-last)) (frame time) (result outcome)))))
-(fn duty-none () duty (rec (pressed 0) (obs (build i outputs (tag ob none)))))
-; `pressed`: the frame time of the wake that takes the press. That frame carries it.
-(fn duty-new ((a attached) (pressed time)) duty
-  (rec (pressed pressed)
+  (outcome report)))
+; The K7 event of a result. Nobody listens: no device got the frame with the press, as when
+; the frame fails. So the obligation is excused at once, and the tap is counted for the output.
+(fn heard ((n native)) outcome
+  (match n
+    (accepted w (tag outcome accepted w))
+    (dropped u (tag outcome dropped))
+    (failed u (tag outcome failed))
+    (nobody-listens u (tag outcome failed))))
+; The outcome is of the run that the output has now.
+(fn current ((a attached) (x report)) bool
+  (match (at a (get x output)) (none u false) (some l (= (get l run) (get x run)))))
+(fn carries ((d duty) (x report)) bool
+  (and (<= (get d from) (get x number)) (<= (get d pressed) (get x frame))))
+(fn duty-none () duty (rec (pressed 0) (from 0) (obs (build i outputs (tag ob none)))))
+; A play that waits for its beat: no obligation yet. `from`: the wake that took its start.
+(fn duty-waits ((from nth)) duty (with (call duty-none) from from))
+; A press in the wake `from` at the frame time `pressed`. That frame carries it.
+(fn duty-new ((a attached) (pressed time) (from nth)) duty
+  (rec (pressed pressed) (from from)
        (obs (build i outputs (match (at a i) (none u (tag ob none)) (some s (tag ob owed)))))))
 (fn excuse ((d duty) (o (int 0 output-last)) (also-carried bool)) duty
   (match (at (get d obs) o)
@@ -41,23 +77,26 @@
     (removed o (call excuse d o true))
     (silent o (call excuse d o false))
     (outcome x
-      (match (at (get d obs) (get x output))
-        (none u d)
-        ; A frame with the press that fails, before the obligation is met, excuses it
-        ; (K7: "when a frame of o with the press fails"; round 6, B07).
-        (carried t
-          (if (and (<= (get d pressed) (get x frame)) (< (get x frame) t))
-            (match (get x result) (dropped u d) (accepted w d) (failed u (call excuse d (get x output) true)))
-            d))
-        (owed u
-          (if (< (get x frame) (get d pressed))
-            d                                         ; a frame from before the press
-            (match (get x result)
-              (dropped u d)
-              (failed u (call excuse d (get x output) true))
-              (accepted w
-                (with d obs (put (get d obs) (get x output)
-                  (tag ob carried (+ w (match (at a (get x output)) (none v 0) (some s s))))))))))))))
+      (if (call current a x)
+        (match (at (get d obs) (get x output))
+          (none u d)
+          ; A frame with the press that fails, before the obligation is met, excuses it
+          ; (K7: "when a frame of o with the press fails"; round 6, B07).
+          (carried t
+            (if (and (call carries d x) (< (get x frame) t))
+              (match (call heard (get x result))
+                (dropped u d) (accepted w d) (failed u (call excuse d (get x output) true)))
+              d))
+          (owed u
+            (if (call carries d x)
+              (match (call heard (get x result))
+                (dropped u d)
+                (failed u (call excuse d (get x output) true))
+                (accepted w
+                  (with d obs (put (get d obs) (get x output)
+                    (tag ob carried (+ w (match (at a (get x output)) (none v 0) (some l (get l stay)))))))))
+              d)))                                    ; a frame from before the press
+        d))))                                         ; a frame of another run of the output
 ; Each obligation is met at the frame time `frame`, or excused.
 (fn duty-done ((d duty) (frame time)) bool
   (for i outputs (ok bool true)
@@ -71,22 +110,24 @@
 (fn ob-open ((o ob) (frame time)) bool
   (match o (none u false) (owed u true) (carried t (< frame t))))
 ; 1 when this event excuses an open obligation of the duty. As `duty-event`, case by case.
-(fn duty-lost ((d duty) (e out-event) (frame time)) (int 0 1)
+(fn duty-lost ((d duty) (a attached) (e out-event) (frame time)) (int 0 1)
   (match e
     (attached x (if (call ob-open (at (get d obs) (get x output)) frame) 1 0))
     (removed o (if (call ob-open (at (get d obs) o) frame) 1 0))
     (silent o (match (at (get d obs) o) (none u 0) (carried t 0) (owed u 1)))
     (outcome x
-      (match (at (get d obs) (get x output))
-        (none u 0)
-        (carried t
-          (if (and (<= (get d pressed) (get x frame)) (< (get x frame) t))
-            (match (get x result) (dropped u 0) (accepted w 0) (failed u 1))
-            0))
-        (owed u
-          (if (< (get x frame) (get d pressed))
-            0
-            (match (get x result) (dropped u 0) (accepted w 0) (failed u 1))))))))
+      (if (call current a x)
+        (match (at (get d obs) (get x output))
+          (none u 0)
+          (carried t
+            (if (and (call carries d x) (< (get x frame) t))
+              (match (call heard (get x result)) (dropped u 0) (accepted w 0) (failed u 1))
+              0))
+          (owed u
+            (if (call carries d x)
+              (match (call heard (get x result)) (dropped u 0) (accepted w 0) (failed u 1))
+              0)))
+        0))))
 (fn event-output ((e out-event)) (int 0 output-last)
   (match e (attached x (get x output)) (removed o o) (silent o o) (outcome x (get x output))))
 
@@ -177,8 +218,8 @@
           (and (call look-finished (get p look) (call elapsed k (get p start)))
                (not (call words-any (call look-words (get p look)
                       (call between (get p start) (get p start))))))))))
-(fn play-duty ((l look) (a attached) (pressed time)) duty
-  (if (call look-dark l) (call duty-none) (call duty-new a pressed)))
+(fn play-duty ((l look) (a attached) (pressed time) (from nth)) duty
+  (if (call look-dark l) (call duty-none) (call duty-new a pressed from)))
 (fn after ((a beat-time) (b beat-time)) bool
   (let p (* (get (get a count) part) (get b span))
   (let q (* (get (get b count) part) (get a span))
@@ -206,7 +247,12 @@
 ; Each waiting play whose beat the Clock reached starts at the crossing of that beat.
 ; `late`: the beat that moved the Clock was heard before the last frame. Then the play starts
 ; at the frame time, not at the crossing.
-(fn launch ((s0 slots) (k clock) (l0 launches) (a attached) (frame time) (late bool)) launched
+; `number`: the number of this wake. `seen`: the launch is in the `each` of an instant, before its
+; command. Only then a frame before this wake can show the play: a frame with no entry
+; launches it too, on a copy of the cells. Each such frame has the number of the wake that
+; took the start, or a later one. A launch after a command of this instant is new in this
+; wake: its first frame is the frame of this wake.
+(fn launch ((s0 slots) (k clock) (l0 launches) (a attached) (frame time) (number nth) (late bool) (seen bool)) launched
   (for n plays (r launched (rec (slots s0) (launches l0)))
     (match (call due (get r slots) k)
       (none u r)
@@ -219,14 +265,15 @@
             ; The press is at the crossing: each frame from there shows the play, also a frame
             ; with no entry, which changes no cell. So the outcome of that frame counts (round 6, B05).
             (let pressed (if late frame (min frame (clamp 0 tmax (call crossing k (get c beat)))))
-            (let started (with (with (with (with p duty (call play-duty (get p look) a pressed)) state (tag play-state playing))
+            (let from (if seen (get (get p duty) from) number)
+            (let started (with (with (with (with p duty (call play-duty (get p look) a pressed from)) state (tag play-state playing))
                            order (if takes (get l next) (get p order)))
                            start (if late (call beat-at k frame) (call beat-at k (clamp 0 tmax (call crossing k (get c beat))))))
               (rec (slots (put (get r slots) (get c i) (tag slot some started)))
                    (launches (if takes
                                (with l next (min (min most (+ (get l next) 1))
                                                  (max 0 (- (get l end) 1))))
-                               l)))))))))))))
+                               l))))))))))))))
 ; A play that plays once and reached its end: Manual goes. Show and Autopilot stay with
 ; their last values when the rule says Stay, and when the look gives a word.
 ; A play that goes at its end, and whose press an output still needs, lingers as a released
@@ -283,13 +330,13 @@
 ; The changes of one command so far, and the lingers that began in it (round 6, B11).
 (type grab-run (rec (g grabbed) (n (int 0 batch))))
 ; One change of a grab (mix.rs `Grabs::change`). `start` takes the next start order.
-(fn grab-apply ((r grabbed) (x grab-one) (a attached) (frame time)) grabbed
+(fn grab-apply ((r grabbed) (x grab-one) (a attached) (frame time) (n nth)) grabbed
   (let i (get x entry)
   (let now (at (get r grabs) i)
     (match (get x change)
       (start w
         (rec (grabs (put (get r grabs) i (tag grab some (rec (order (get r order)) (kept false) (words w)
-                      (duty (call duty-new a frame)) (gone false)))))
+                      (duty (call duty-new a frame n)) (gone false)))))
              (order (min most (+ (get r order) 1)))))
       (offers w
         (match now
@@ -349,27 +396,27 @@
 (fn plays-began ((old slots) (new slots)) (int 0 plays)
   (for i plays (n (int 0 plays) 0)
     (min plays (+ n (if (and (call play-gone (at new i)) (not (call play-gone (at old i)))) 1 0)))))
-(fn plays-lost ((s slots) (k clock) (e out-event) (frame time)) (int 0 plays)
+(fn plays-lost ((s slots) (k clock) (a attached) (e out-event) (frame time)) (int 0 plays)
   (for i plays (n (int 0 plays) 0)
     (min plays (+ n (match (at s i)
                       (none u 0)
-                      (some p (if (call play-hears p k e) (call duty-lost (get p duty) e frame) 0)))))))
+                      (some p (if (call play-hears p k e) (call duty-lost (get p duty) a e frame) 0)))))))
 (fn grab-gone ((g grab)) bool (match g (none u false) (some x (get x gone))))
 (fn grabs-began ((old (arr grabs grab)) (new (arr grabs grab))) (int 0 grabs)
   (for i grabs (n (int 0 grabs) 0)
     (min grabs (+ n (if (and (call grab-gone (at new i)) (not (call grab-gone (at old i)))) 1 0)))))
-(fn grabs-lost ((s (arr grabs grab)) (e out-event) (frame time)) (int 0 grabs)
+(fn grabs-lost ((s (arr grabs grab)) (a attached) (e out-event) (frame time)) (int 0 grabs)
   (for i grabs (n (int 0 grabs) 0)
-    (min grabs (+ n (match (at s i) (none u 0) (some g (call duty-lost (get g duty) e frame)))))))
+    (min grabs (+ n (match (at s i) (none u 0) (some g (call duty-lost (get g duty) a e frame)))))))
 (type hold (variant (none) (some (rec (byte (int 0 255)) (duty duty) (gone bool)))))
 (type holder (variant (off) (on duty) (lingers duty)))
 (fn hold-gone ((h hold)) bool (match h (none u false) (some x (get x gone))))
 (fn holds-began ((old (arr channels hold)) (new (arr channels hold))) (int 0 channels)
   (for i channels (n (int 0 channels) 0)
     (min channels (+ n (if (and (call hold-gone (at new i)) (not (call hold-gone (at old i)))) 1 0)))))
-(fn holds-lost ((s (arr channels hold)) (e out-event) (frame time)) (int 0 channels)
+(fn holds-lost ((s (arr channels hold)) (a attached) (e out-event) (frame time)) (int 0 channels)
   (for i channels (n (int 0 channels) 0)
-    (min channels (+ n (match (at s i) (none u 0) (some x (call duty-lost (get x duty) e frame)))))))
+    (min channels (+ n (match (at s i) (none u 0) (some x (call duty-lost (get x duty) a e frame)))))))
 ; The holds of the virtual dimmers. Place 0 to 5 is the modifier slot 2 to 7: a slot is
 ; the same dimmer in each patch, with each space (semantics.md, part P, `raw`).
 (const dimmers 6)
@@ -378,12 +425,12 @@
 (fn dimmers-began ((old (arr dimmers hold)) (new (arr dimmers hold))) (int 0 dimmers)
   (for i dimmers (n (int 0 dimmers) 0)
     (min dimmers (+ n (if (and (call hold-gone (at new i)) (not (call hold-gone (at old i)))) 1 0)))))
-(fn dimmers-lost ((s (arr dimmers hold)) (e out-event) (frame time)) (int 0 dimmers)
+(fn dimmers-lost ((s (arr dimmers hold)) (a attached) (e out-event) (frame time)) (int 0 dimmers)
   (for i dimmers (n (int 0 dimmers) 0)
-    (min dimmers (+ n (match (at s i) (none u 0) (some x (call duty-lost (get x duty) e frame)))))))
-(fn holders-lost ((s (arr connections holder)) (e out-event) (frame time)) (int 0 connections)
+    (min dimmers (+ n (match (at s i) (none u 0) (some x (call duty-lost (get x duty) a e frame)))))))
+(fn holders-lost ((s (arr connections holder)) (a attached) (e out-event) (frame time)) (int 0 connections)
   (for i connections (n (int 0 connections) 0)
-    (min connections (+ n (match (at s i) (off u 0) (on d (call duty-lost d e frame)) (lingers d (call duty-lost d e frame)))))))
+    (min connections (+ n (match (at s i) (off u 0) (on d (call duty-lost d a e frame)) (lingers d (call duty-lost d a e frame)))))))
 
 ; Identify (channel-model.md, "Identify"; who-wins.md: "Identify blinks over it"). The item
 ; has the two sides of the blink, one offer for each place: `on` for the first half period

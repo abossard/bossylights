@@ -23,27 +23,48 @@ fn tagged(tag: &str, value: Value) -> Value {
     Value::Variant(tag.into(), Box::new(value))
 }
 const MS: u64 = 1_000_000;
-fn attach(stay: u64) -> (&'static str, Value) {
-    (
-        "output",
-        tagged(
-            "attached",
-            rec(&[("output", int(0)), ("stay", int(stay * MS))]),
-        ),
-    )
+/// The output has a device: run `run` of the output starts.
+fn attach(stay: u64, run: u64) -> (&'static str, Value) {
+    let parts = [
+        ("output", int(0)),
+        ("stay", int(stay * MS)),
+        ("run", int(run)),
+    ];
+    ("output", tagged("attached", rec(&parts)))
 }
-fn outcome(frame: u64, result: Value) -> (&'static str, Value) {
-    (
-        "output",
-        tagged(
-            "outcome",
-            rec(&[
-                ("output", int(0)),
-                ("frame", int(frame * MS)),
-                ("result", result),
-            ]),
-        ),
-    )
+/// The outcome of the frame with the frame time `frame`, in the run `run` of the output.
+/// Each row of the table is one wake. So the loop that runs the table gives the number of
+/// the frame: the number of the wake with that frame time.
+fn outcome(run: u64, frame: u64, result: Value) -> (&'static str, Value) {
+    let parts = [
+        ("output", int(0)),
+        ("run", int(run)),
+        ("number", int(0)),
+        ("frame", int(frame * MS)),
+        ("t4", int(frame * MS)),
+        ("result", result),
+    ];
+    ("output", tagged("outcome", rec(&parts)))
+}
+/// The item with the number of its frame: the row of the table with its frame time.
+fn numbered(value: Value, times: &[u64]) -> Value {
+    let Value::Variant(tag, inner) = &value else {
+        return value;
+    };
+    let (true, Value::Rec(parts)) = (tag == "outcome", &**inner) else {
+        return value;
+    };
+    let frame = &parts.iter().find(|p| p.0 == "frame").unwrap().1;
+    let row = times.iter().position(|t| int(t * MS) == *frame).unwrap();
+    let parts = parts.iter().cloned().map(|(name, v)| {
+        let v = if name == "number" {
+            int(row as u64 + 1)
+        } else {
+            v
+        };
+        (name, v)
+    });
+    tagged("outcome", Value::Rec(parts.collect()))
 }
 fn accepted(w: u64) -> Value {
     tagged("accepted", int(w * MS))
@@ -140,7 +161,7 @@ fn a_tap_stays_for_the_stay_time_of_each_attached_output() {
         ),
         (
             100,
-            vec![attach(50)],
+            vec![attach(50, 1)],
             rest,
             rest,
             "an output with a stay time of 50 ms",
@@ -154,14 +175,14 @@ fn a_tap_stays_for_the_stay_time_of_each_attached_output() {
         ),
         (
             225,
-            vec![outcome(200, tagged("dropped", unit()))],
+            vec![outcome(1, 200, tagged("dropped", unit()))],
             rest,
             raw(200),
             "a dropped frame leaves it Owed",
         ),
         (
             250,
-            vec![outcome(225, accepted(226))],
+            vec![outcome(1, 225, accepted(226))],
             rest,
             raw(200),
             "Carried until 226 + 50 ms",
@@ -177,7 +198,7 @@ fn a_tap_stays_for_the_stay_time_of_each_attached_output() {
         (400, vec![set(7), release()], rest, raw(7), "a tap"),
         (
             425,
-            vec![outcome(400, tagged("failed", unit()))],
+            vec![outcome(1, 400, tagged("failed", unit()))],
             rest,
             rest,
             "a failed frame with the press: Excused",
@@ -190,11 +211,11 @@ fn a_tap_stays_for_the_stay_time_of_each_attached_output() {
             rest,
             "the output is removed: Excused",
         ),
-        (550, vec![attach(50)], rest, rest, "attached again"),
+        (550, vec![attach(50, 2)], rest, rest, "attached again"),
         (600, vec![set(6), release()], rest, raw(6), "a tap"),
         (
             625,
-            vec![outcome(550, accepted(551))],
+            vec![outcome(2, 550, accepted(551))],
             rest,
             raw(6),
             "a frame from before the press does not carry it",
@@ -215,14 +236,14 @@ fn a_tap_stays_for_the_stay_time_of_each_attached_output() {
         ),
         (
             725,
-            vec![release(), outcome(700, accepted(701))],
+            vec![release(), outcome(2, 700, accepted(701))],
             rest,
             raw(20),
             "released, Carried until 751",
         ),
         (
             760,
-            vec![attach(0), grab.clone()],
+            vec![attach(0, 3), grab.clone()],
             lit,
             rest,
             "Met. Another device with stay 0, and a grab at full",
@@ -243,21 +264,21 @@ fn a_tap_stays_for_the_stay_time_of_each_attached_output() {
         ),
         (
             850,
-            vec![outcome(825, accepted(826))],
+            vec![outcome(3, 825, accepted(826))],
             lit,
             rest,
             "stay 0: Met in the wake that takes the outcome",
         ),
         (
             900,
-            vec![attach(50), free, start],
+            vec![attach(50, 4), free, start],
             (255, Tag::Source(0)),
             rest,
             "another device. The grab goes at once. A play that plays once, for 30.24 ms",
         ),
         (
             940,
-            vec![outcome(900, accepted(905))],
+            vec![outcome(4, 900, accepted(905))],
             (255, Tag::Source(0)),
             rest,
             "the play ended at 930.24 ms: it lingers, Carried until 955",
@@ -271,13 +292,14 @@ fn a_tap_stays_for_the_stay_time_of_each_attached_output() {
         ),
         (955, vec![], rest, rest, "Met: the play goes"),
     ];
+    let times: Vec<u64> = table.iter().map(|row| row.0).collect();
     for (time, items, zero, one, row) in table {
         let entries = items
             .into_iter()
             .map(|(port, value)| Entry::Item {
                 stamp: i128::from(time * MS),
                 port: port.into(),
-                value,
+                value: numbered(value, &times),
                 owes: None,
             })
             .collect();

@@ -43,13 +43,24 @@ enum Outcome {
     Accepted(u64),
     Dropped,
     Failed,
+    /// No node lists the universe: nothing was sent.
+    Nobody,
+}
+/// A frame that an output served: the run of the output, the number of the wake, and the
+/// frame time.
+#[derive(Clone, Copy, Debug)]
+struct Served {
+    run: u64,
+    number: u64,
+    time: u64,
 }
 #[derive(Clone, Copy, Debug)]
 enum Event {
-    Attached(usize, u64),
+    /// The output, its stay time, and the number of the run that starts.
+    Attached(usize, u64, u64),
     Removed(usize),
     Silent(usize),
-    Outcome(usize, u64, Outcome),
+    Outcome(usize, Served, Outcome),
 }
 #[derive(Clone, Copy, Debug)]
 enum Change {
@@ -76,13 +87,17 @@ enum Command {
 /// The obligations of one press (K7): one for each output that was attached at the press.
 #[derive(Clone, Copy, Debug)]
 struct Duty {
-    pressed: u64,
+    /// The number of the wake that took the press. Its frame carries the press, and each
+    /// later frame while the source sounds.
+    from: u64,
     obs: [Ob; OUTPUTS],
 }
+/// The stay time and the run of each output that has a device.
+type Attached = [Option<(u64, u64)>; OUTPUTS];
 impl Duty {
-    fn new(attached: &[Option<u64>; OUTPUTS], pressed: u64) -> Duty {
-        let obs = attached.map(|stay| if stay.is_some() { Ob::Owed } else { Ob::None });
-        Duty { pressed, obs }
+    fn new(attached: &Attached, from: u64) -> Duty {
+        let obs = attached.map(|link| if link.is_some() { Ob::Owed } else { Ob::None });
+        Duty { from, obs }
     }
     /// The press still needs the output `o` at the frame time `t`: `Owed`, or `Carried`
     /// and not `Met`.
@@ -98,9 +113,13 @@ impl Duty {
     }
     /// One item of an output. True: it excused an obligation that was open: a tap that
     /// the output did not get.
-    fn event(&mut self, attached: &[Option<u64>; OUTPUTS], e: Event, t: u64) -> bool {
+    fn event(&mut self, attached: &Attached, e: Event, t: u64) -> bool {
         match e {
-            Event::Attached(o, _) | Event::Removed(o) => {
+            // An outcome of another run of the output is of another device.
+            Event::Outcome(o, served, _) if attached[o].map(|link| link.1) != Some(served.run) => {
+                false
+            }
+            Event::Attached(o, ..) | Event::Removed(o) => {
                 let lost = self.open(o, t);
                 if self.obs[o] != Ob::None {
                     self.obs[o] = Ob::Excused;
@@ -112,24 +131,25 @@ impl Duty {
                 true
             }
             // K7: a frame with the press that fails before the obligation is met excuses it.
-            Event::Outcome(o, frame, Outcome::Failed)
-                if frame >= self.pressed
-                    && matches!(self.obs[o], Ob::Carried(until) if frame < until) =>
+            // The same when nobody listens: no device got that frame.
+            Event::Outcome(o, served, Outcome::Failed | Outcome::Nobody)
+                if served.number >= self.from
+                    && matches!(self.obs[o], Ob::Carried(until) if served.time < until) =>
             {
                 self.obs[o] = Ob::Excused;
                 true
             }
-            Event::Outcome(o, frame, result)
-                if self.obs[o] == Ob::Owed && frame >= self.pressed =>
+            Event::Outcome(o, served, result)
+                if self.obs[o] == Ob::Owed && served.number >= self.from =>
             {
                 match result {
                     Outcome::Dropped => false,
-                    Outcome::Failed => {
+                    Outcome::Failed | Outcome::Nobody => {
                         self.obs[o] = Ob::Excused;
                         true
                     }
                     Outcome::Accepted(w) => {
-                        self.obs[o] = Ob::Carried(w + attached[o].unwrap_or(0));
+                        self.obs[o] = Ob::Carried(w + attached[o].map_or(0, |link| link.0));
                         false
                     }
                 }
@@ -159,7 +179,9 @@ struct Source {
 }
 #[derive(Clone, Default)]
 struct Model {
-    attached: [Option<u64>; OUTPUTS],
+    /// The number of the wake that runs.
+    wake: u64,
+    attached: Attached,
     plays: [Option<Play>; PLAYS],
     grabs: [Option<Source>; GRABS],
     holds: [Option<Source>; HOLDS],
@@ -183,9 +205,9 @@ fn let_go(place: &mut Option<Source>, t: u64, lingers: &mut u64) {
 }
 
 impl Model {
-    fn press(&self, t: u64, byte: u8) -> Source {
+    fn press(&self, byte: u8) -> Source {
         Source {
-            duty: Duty::new(&self.attached, t),
+            duty: Duty::new(&self.attached, self.wake),
             gone: false,
             byte,
         }
@@ -219,8 +241,8 @@ impl Model {
         match command {
             Command::Output(e) => {
                 let o = match e {
-                    Event::Attached(o, stay) => {
-                        self.attached[o] = Some(stay);
+                    Event::Attached(o, stay, run) => {
+                        self.attached[o] = Some((stay, run));
                         o
                     }
                     Event::Removed(o) => {
@@ -251,10 +273,10 @@ impl Model {
                     // A look with no word owes nothing: a hold of its pad gives no light
                     // (round 6, B01).
                     source: if lit {
-                        self.press(t, 255)
+                        self.press(255)
                     } else {
                         Source {
-                            duty: Duty::new(&[None; OUTPUTS], t),
+                            duty: Duty::new(&[None; OUTPUTS], self.wake),
                             gone: false,
                             byte: 255,
                         }
@@ -282,12 +304,12 @@ impl Model {
                     let_go(hold, t, &mut self.lingers);
                 }
             }
-            Command::Grab(entry, Change::Start) => self.grabs[entry] = Some(self.press(t, 255)),
+            Command::Grab(entry, Change::Start) => self.grabs[entry] = Some(self.press(255)),
             Command::Grab(_, Change::Offers | Change::Keep) => {}
             Command::Grab(entry, Change::Free) => {
                 let_go(&mut self.grabs[entry], t, &mut self.lingers)
             }
-            Command::Set(channel, byte) => self.holds[channel] = Some(self.press(t, byte)),
+            Command::Set(channel, byte) => self.holds[channel] = Some(self.press(byte)),
             Command::ReleaseChannel(channel) => {
                 let_go(&mut self.holds[channel], t, &mut self.lingers)
             }
@@ -296,9 +318,7 @@ impl Model {
                     let_go(hold, t, &mut self.lingers);
                 }
             }
-            Command::Blackout(connection, true) => {
-                self.holders[connection] = Some(self.press(t, 0))
-            }
+            Command::Blackout(connection, true) => self.holders[connection] = Some(self.press(0)),
             Command::Blackout(connection, false) => {
                 let_go(&mut self.holders[connection], t, &mut self.lingers);
             }
@@ -361,23 +381,31 @@ fn out(tag: &str, value: Value) -> (&'static str, Value) {
 fn item(command: Command) -> (&'static str, Value) {
     let output = |o: usize| int(o as u64);
     match command {
-        Command::Output(Event::Attached(o, stay)) => out(
+        Command::Output(Event::Attached(o, stay, run)) => out(
             "attached",
-            rec(&[("output", output(o)), ("stay", int(stay))]),
+            rec(&[
+                ("output", output(o)),
+                ("stay", int(stay)),
+                ("run", int(run)),
+            ]),
         ),
         Command::Output(Event::Removed(o)) => out("removed", output(o)),
         Command::Output(Event::Silent(o)) => out("silent", output(o)),
-        Command::Output(Event::Outcome(o, frame, result)) => {
+        Command::Output(Event::Outcome(o, served, result)) => {
             let result = match result {
                 Outcome::Accepted(w) => tagged("accepted", int(w)),
                 Outcome::Dropped => tagged("dropped", rec(&[])),
                 Outcome::Failed => tagged("failed", rec(&[])),
+                Outcome::Nobody => tagged("nobody-listens", rec(&[])),
             };
             out(
                 "outcome",
                 rec(&[
                     ("output", output(o)),
-                    ("frame", int(frame)),
+                    ("run", int(served.run)),
+                    ("number", int(served.number)),
+                    ("frame", int(served.time)),
+                    ("t4", int(served.time)),
                     ("result", result),
                 ]),
             )
@@ -442,54 +470,111 @@ fn item(command: Command) -> (&'static str, Value) {
     }
 }
 
-/// The items of one wake. `frames`: the frame times so far, for the outcomes.
-fn commands(g: &mut Gen, frames: &[u64], generations: &mut [u64; PLAYS]) -> Vec<Command> {
+/// What the outputs of the test rig do, outside the engine. An output with a device serves
+/// most frames: for each frame that it served it gives one result, and a later wake takes it.
+#[derive(Default)]
+struct Rig {
+    /// The run of each output that has a device, and the last run number that it used.
+    live: [Option<u64>; OUTPUTS],
+    runs: [u64; OUTPUTS],
+    /// The results that no wake took yet: the wake that takes it, the output, the event.
+    owed: Vec<(usize, Event)>,
+}
+impl Rig {
+    fn attach(&mut self, o: usize, stay: u64) -> Command {
+        self.runs[o] += 1;
+        self.live[o] = Some(self.runs[o]);
+        Command::Output(Event::Attached(o, stay, self.runs[o]))
+    }
+    /// After the frame of the wake `wake`, which has the number `wake + 1`: each output that
+    /// has a device serves it 4 times of 5. An output that is not due serves no frame.
+    fn serve(&mut self, g: &mut Gen, wake: usize, time: u64) {
+        for o in 0..OUTPUTS {
+            let Some(run) = self.live[o] else { continue };
+            if g.below(5) == 0 {
+                continue;
+            }
+            let result = match g.below(10) {
+                0..=5 => Outcome::Accepted(time + g.below(6) * MS),
+                6..=7 => Outcome::Dropped,
+                8 => Outcome::Failed,
+                _ => Outcome::Nobody,
+            };
+            let served = Served {
+                run,
+                number: wake as u64 + 1,
+                time,
+            };
+            // Most results come in the next wake, some come up to 3 wakes later.
+            let late = if g.below(4) == 0 {
+                g.below(4) as usize
+            } else {
+                0
+            };
+            self.owed
+                .push((wake + 1 + late, Event::Outcome(o, served, result)));
+        }
+    }
+    /// The results that the wake `wake` takes.
+    fn taken(&mut self, wake: usize) -> Vec<Command> {
+        let due = |entry: &(usize, Event)| entry.0 <= wake;
+        let list = self
+            .owed
+            .iter()
+            .filter(|e| due(e))
+            .map(|e| Command::Output(e.1));
+        let list = list.collect();
+        self.owed.retain(|e| !due(e));
+        list
+    }
+}
+
+/// The items of one wake: the commands of the desk and the changes of the outputs, and
+/// between them the results that this wake takes.
+fn commands(
+    g: &mut Gen,
+    rig: &mut Rig,
+    wake: usize,
+    generations: &mut [u64; PLAYS],
+) -> Vec<Command> {
     let mut list = Vec::new();
     for _ in 0..g.below(5) {
         let o = g.below(OUTPUTS as u64) as usize;
         let slot = g.below(2) as usize;
-        let pick = g.below(100);
+        let pick = g.below(72);
         list.push(match pick {
-            0..=3 => Command::Output(Event::Attached(o, g.of(&[0, 25, 50, 59]) * MS)),
-            4..=5 => Command::Output(Event::Removed(o)),
-            6..=7 => Command::Output(Event::Silent(o)),
-            8..=39 => {
-                // The outcome of a frame: most times of the last one, some times of an older one.
-                let back = if g.below(4) == 0 {
-                    g.below(4) as usize
-                } else {
-                    0
-                };
-                let Some(&frame) = frames.iter().rev().nth(back) else {
-                    continue;
-                };
-                let result = match g.below(10) {
-                    0..=5 => Outcome::Accepted(frame + g.below(6) * MS),
-                    6..=7 => Outcome::Dropped,
-                    _ => Outcome::Failed,
-                };
-                Command::Output(Event::Outcome(o, frame, result))
+            0..=3 => rig.attach(o, g.of(&[0, 25, 50, 59]) * MS),
+            4..=5 => {
+                rig.live[o] = None;
+                Command::Output(Event::Removed(o))
             }
-            40..=51 => {
+            6..=7 => Command::Output(Event::Silent(o)),
+            // No command.
+            8..=11 => continue,
+            12..=23 => {
                 generations[slot] += 1;
                 Command::Start(slot, generations[slot], g.coin(), g.below(6) > 0)
             }
-            52..=54 => Command::Keep(slot, generations[slot]),
+            24..=26 => Command::Keep(slot, generations[slot]),
             // One release in ten has an old generation: it changes nothing.
-            55..=64 => Command::Release(
+            27..=36 => Command::Release(
                 slot,
                 generations[slot].saturating_sub(u64::from(g.below(10) == 0)),
             ),
-            65..=66 => Command::ReleaseAll,
-            67..=73 => Command::Grab(slot, Change::Start),
-            74..=75 => Command::Grab(slot, g.of(&[Change::Offers, Change::Keep])),
-            76..=81 => Command::Grab(slot, Change::Free),
-            82..=87 => Command::Set(slot, 1 + g.byte() % 255),
-            88..=92 => Command::ReleaseChannel(slot),
-            93 => Command::ReleaseChannels,
-            94..=96 => Command::Blackout(slot, true),
+            37..=38 => Command::ReleaseAll,
+            39..=45 => Command::Grab(slot, Change::Start),
+            46..=47 => Command::Grab(slot, g.of(&[Change::Offers, Change::Keep])),
+            48..=53 => Command::Grab(slot, Change::Free),
+            54..=59 => Command::Set(slot, 1 + g.byte() % 255),
+            60..=64 => Command::ReleaseChannel(slot),
+            65 => Command::ReleaseChannels,
+            66..=68 => Command::Blackout(slot, true),
             _ => Command::Blackout(slot, false),
         });
+    }
+    for result in rig.taken(wake) {
+        let place = g.below(list.len() as u64 + 1) as usize;
+        list.insert(place, result);
     }
     list
 }
@@ -535,15 +620,20 @@ fn count(m: &Machine, cell: &str) -> Vec<u64> {
 fn run(seed: u64, wakes: usize) -> (u64, u64, u64, u64) {
     let mut g = Gen(seed);
     let (mut m, mut model) = (machine(), Model::default());
-    let (mut t, mut frames, mut generations) = (0, Vec::new(), [0; PLAYS]);
+    let (mut t, mut rig, mut generations) = (0, Rig::default(), [0; PLAYS]);
     for wake in 0..wakes {
-        t += (1 + g.below(40)) * MS;
-        let mut list = commands(&mut g, &frames, &mut generations);
+        // One wake in 8 has the frame time of the wake before it.
+        t += if g.below(8) == 0 {
+            0
+        } else {
+            (1 + g.below(40)) * MS
+        };
+        let mut list = commands(&mut g, &mut rig, wake, &mut generations);
         if wake == 0 {
             // The witness, and most times an output with a stay time of 50 ms.
             list.insert(0, Command::Start(WITNESS, 1, false, true));
             if g.below(10) < 7 {
-                list.insert(0, Command::Output(Event::Attached(0, 50 * MS)));
+                list.insert(0, rig.attach(0, 50 * MS));
             }
         }
         let entries = list.iter().map(|&command| {
@@ -561,6 +651,7 @@ fn run(seed: u64, wakes: usize) -> (u64, u64, u64, u64) {
             None,
             "seed {seed}, wake {wake}"
         );
+        model.wake = wake as u64 + 1;
         for &command in &list {
             model.apply(command, t);
         }
@@ -571,7 +662,7 @@ fn run(seed: u64, wakes: usize) -> (u64, u64, u64, u64) {
             "seed {seed}, wake {wake} at {} ms, after {list:?}: the first row is the frame of the machine, the second row is the frame of the law",
             t / MS
         );
-        frames.push(t);
+        rig.serve(&mut g, wake, t);
     }
     assert_eq!(
         count(&m, "lingers")[0],
