@@ -1,0 +1,399 @@
+diff --git a/crates/engine-server/src/exp590.rs b/crates/engine-server/src/exp590.rs
+new file mode 100644
+index 00000000..8fde2340
+--- /dev/null
++++ b/crates/engine-server/src/exp590.rs
+@@ -0,0 +1,193 @@
++//! Experiment #590: does a device get `terminate` after a failed tick? Not for landing.
++
++#![allow(clippy::unwrap_used, clippy::print_stdout, clippy::print_stderr)]
++
++use super::exp590_hook::{CALLED, DROP_START, DROPPED};
++use super::serve;
++use engine::{Command, Device, Engine, Outcome, OutputKind, OutputNumber, RunNumbers, Universes};
++use std::cell::RefCell;
++use std::sync::atomic::{AtomicUsize, Ordering};
++use std::sync::{Arc, Mutex};
++use std::thread;
++use std::time::{Duration, Instant};
++use tokio::net::TcpListener;
++
++const RUNS: usize = 25;
++const GUARD: Duration = Duration::from_secs(20);
++
++#[derive(Default)]
++struct Seen {
++    takes: AtomicUsize,
++    terminates: AtomicUsize,
++    terminated: Mutex<Option<Instant>>,
++    dropped: Mutex<Option<Instant>>,
++    thread_ended: Mutex<Option<Instant>>,
++}
++
++/// Records the end of the output thread: a thread-local value drops when its thread ends.
++struct ThreadEnd(Arc<Seen>);
++
++impl Drop for ThreadEnd {
++    fn drop(&mut self) {
++        *self.0.thread_ended.lock().unwrap() = Some(Instant::now());
++    }
++}
++
++thread_local! {
++    static END: RefCell<Option<ThreadEnd>> = const { RefCell::new(None) };
++}
++
++struct Probe(Arc<Seen>);
++
++impl Device for Probe {
++    fn take(&mut self, _stream: &[u8]) -> Outcome {
++        END.with(|end| {
++            let mut end = end.borrow_mut();
++            if end.is_none() {
++                *end = Some(ThreadEnd(Arc::clone(&self.0)));
++            }
++        });
++        self.0.takes.fetch_add(1, Ordering::SeqCst);
++        Outcome::Accepted
++    }
++
++    fn terminate(&mut self) {
++        self.0.terminates.fetch_add(1, Ordering::SeqCst);
++        self.0.terminated.lock().unwrap().get_or_insert(Instant::now());
++    }
++}
++
++impl Drop for Probe {
++    fn drop(&mut self) {
++        *self.0.dropped.lock().unwrap() = Some(Instant::now());
++    }
++}
++
++fn started(seen: &Arc<Seen>) -> (Engine, engine::Sender, engine::Wakes) {
++    let opened = Arc::clone(seen);
++    let open: engine::Open =
++        Box::new(move |_| Ok(Box::new(Probe(Arc::clone(&opened))) as Box<dyn Device>));
++    let (engine, mut sender, wakes) =
++        Engine::start_stepped(Universes::new(1).unwrap(), open).unwrap();
++    sender
++        .send(Command::SetOutput {
++            output: OutputNumber::try_from(1).unwrap(),
++            kind: OutputKind::Ddp {
++                address: "127.0.0.1:4048".parse().unwrap(),
++                color: engine::Color::Rgb,
++            },
++            universes: RunNumbers { first: 1, count: 1 },
++            rate: None,
++        })
++        .unwrap();
++    let until = Instant::now() + GUARD;
++    while seen.takes.load(Ordering::SeqCst) < 3 {
++        assert!(Instant::now() < until, "hang: the device took no frame");
++        thread::sleep(Duration::from_millis(1));
++    }
++    (engine, sender, wakes)
++}
++
++fn ms(from: Instant, to: Option<Instant>) -> String {
++    to.map_or("-".to_owned(), |to| {
++        if to >= from {
++            format!("{:.3}", (to - from).as_secs_f64() * 1e3)
++        } else {
++            format!("-{:.3}", (from - to).as_secs_f64() * 1e3)
++        }
++    })
++}
++
++fn at(slot: &Mutex<Option<Instant>>) -> Option<Instant> {
++    *slot.lock().unwrap()
++}
++
++/// Sleeps until `from + after`, then reads the count of `terminate` calls.
++fn count_at(seen: &Seen, from: Instant, after: Duration) -> usize {
++    let until = from + after;
++    let now = Instant::now();
++    if until > now {
++        thread::sleep(until - now);
++    }
++    seen.terminates.load(Ordering::SeqCst)
++}
++
++/// Q1, Q2: an engine with one output that sends, served by `serve`; then the tick fails.
++#[tokio::test]
++async fn exp590_through_serve() {
++    println!(
++        "run | n@return | n@+10ms | n@+100ms | n@+1s | fail->called | called->return | fail->thread_end | called->drop_start | called->terminate | called->device_drop | called->drop_end"
++    );
++    for run in 0..RUNS {
++        for slot in [&CALLED, &DROP_START, &DROPPED] {
++            *slot.lock().unwrap() = None;
++        }
++        let seen = Arc::new(Seen::default());
++        let (engine, sender, wakes) = started(&seen);
++        let status = engine.tick_status();
++        let failer = thread::spawn(move || {
++            thread::sleep(Duration::from_millis(200));
++            wakes.fail_tick();
++            while !status.failed() {
++                std::hint::spin_loop();
++            }
++            (Instant::now(), wakes)
++        });
++        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
++        let result = serve(listener, engine, sender, None, None).await;
++        let returned = Instant::now();
++        let at_return = seen.terminates.load(Ordering::SeqCst);
++        assert!(result.is_err(), "serve returned Ok");
++        let n10 = count_at(&seen, returned, Duration::from_millis(10));
++        let n100 = count_at(&seen, returned, Duration::from_millis(100));
++        let n1000 = count_at(&seen, returned, Duration::from_secs(1));
++        let (failed, _wakes) = failer.join().unwrap();
++        let until = Instant::now() + GUARD;
++        while at(&DROPPED).is_none() {
++            assert!(Instant::now() < until, "hang: the drop did not end");
++            thread::sleep(Duration::from_millis(1));
++        }
++        let called = at(&CALLED).unwrap();
++        println!(
++            "{run} | {at_return} | {n10} | {n100} | {n1000} | {} | {} | {} | {} | {} | {} | {}",
++            ms(failed, Some(called)),
++            ms(called, Some(returned)),
++            ms(failed, at(&seen.thread_ended)),
++            ms(called, at(&DROP_START)),
++            ms(called, at(&seen.terminated)),
++            ms(called, at(&seen.dropped)),
++            ms(called, at(&DROPPED)),
++        );
++    }
++}
++
++/// Q1: the tick fails and nobody drops the engine for 1 s. Then the engine drops here.
++#[test]
++fn exp590_without_a_drop() {
++    println!(
++        "run | n@+1s | fail->thread_end | device dropped in 1 s | n after drop | drop of engine (ms)"
++    );
++    for run in 0..RUNS {
++        let seen = Arc::new(Seen::default());
++        let (engine, _sender, wakes) = started(&seen);
++        let status = engine.tick_status();
++        wakes.fail_tick();
++        let until = Instant::now() + GUARD;
++        while !status.failed() {
++            assert!(Instant::now() < until, "hang: the tick did not fail");
++            std::hint::spin_loop();
++        }
++        let failed = Instant::now();
++        let n1000 = count_at(&seen, failed, Duration::from_secs(1));
++        let dropped_early = at(&seen.dropped).is_some();
++        let before = Instant::now();
++        drop(engine);
++        let drop_ms = (Instant::now() - before).as_secs_f64() * 1e3;
++        println!(
++            "{run} | {n1000} | {} | {dropped_early} | {} | {drop_ms:.3}",
++            ms(failed, at(&seen.thread_ended)),
++            seen.terminates.load(Ordering::SeqCst),
++        );
++        drop(wakes);
++    }
++}
+diff --git a/crates/engine-server/src/lib.rs b/crates/engine-server/src/lib.rs
+index 3b04437e..dc1234ce 100644
+--- a/crates/engine-server/src/lib.rs
++++ b/crates/engine-server/src/lib.rs
+@@ -192,10 +192,38 @@ pub async fn serve(
+ /// engine and its front to the blocking pool so the executable can report the failure
+ /// and exit. A normal Stop still returns the engine for its final report and joins.
+ fn failed_engine(engine: Engine, front: impl Send + 'static) -> io::Error {
+-    drop(tokio::task::spawn_blocking(move || drop((front, engine))));
++    exp590_hook::mark(&exp590_hook::CALLED, "failed_engine called");
++    drop(tokio::task::spawn_blocking(move || {
++        exp590_hook::mark(&exp590_hook::DROP_START, "drop start");
++        drop((front, engine));
++        exp590_hook::mark(&exp590_hook::DROPPED, "drop end");
++    }));
+     io::Error::other(engine::TickFailed)
+ }
+ 
++/// Experiment #590 only: when `failed_engine` runs and when its drop ends.
++#[doc(hidden)]
++pub mod exp590_hook {
++    use std::sync::Mutex;
++    use std::time::{Instant, SystemTime, UNIX_EPOCH};
++
++    pub static CALLED: Mutex<Option<Instant>> = Mutex::new(None);
++    pub static DROP_START: Mutex<Option<Instant>> = Mutex::new(None);
++    pub static DROPPED: Mutex<Option<Instant>> = Mutex::new(None);
++
++    /// Microseconds of the wall clock, one time base for all lines of a process.
++    pub fn micros() -> u128 {
++        SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_micros()
++    }
++
++    pub fn mark(slot: &Mutex<Option<Instant>>, name: &str) {
++        *slot.lock().unwrap() = Some(Instant::now());
++        if std::env::var_os("EXP590").is_some() {
++            eprintln!("exp590 {name} {}", micros());
++        }
++    }
++}
++
+ /// The API state table in docs/engine.md. A failure supersedes a clean Stop.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+ enum ServerLife {
+@@ -1402,6 +1430,9 @@ fn json(reply: &Reply) -> Option<String> {
+     serde_json::to_string(reply).ok()
+ }
+ 
++#[cfg(test)]
++mod exp590;
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/engine-server/src/main.rs b/crates/engine-server/src/main.rs
+index 7f2e0fe7..e352d9b2 100644
+--- a/crates/engine-server/src/main.rs
++++ b/crates/engine-server/src/main.rs
+@@ -191,6 +191,10 @@ fn settings(args: &[String]) -> Result<Settings, String> {
+ #[path = "../tests/process/tick_failure.rs"]
+ mod tick_failure;
+ 
++#[cfg(test)]
++#[path = "../tests/process/exp590.rs"]
++mod exp590;
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/engine-server/tests/process/exp590.rs b/crates/engine-server/tests/process/exp590.rs
+new file mode 100644
+index 00000000..479856ac
+--- /dev/null
++++ b/crates/engine-server/tests/process/exp590.rs
+@@ -0,0 +1,125 @@
++//! Experiment #590 at the process level: the real `run` of `main.rs` and its `exit(1)`.
++//! The child prints a line from the device's `terminate` and drop. Not for landing.
++
++use engine::{Command, Device, Engine, Outcome, OutputKind, OutputNumber, RunNumbers, Universes};
++use engine_server::exp590_hook::micros;
++use std::io::{self, Read};
++use std::process::{Command as Process, Stdio};
++use std::sync::Arc;
++use std::sync::atomic::{AtomicUsize, Ordering};
++use std::thread;
++use std::time::Duration;
++
++const CHILD: &str = "BOSSYLIGHTS_EXP590_CHILD";
++const RUNS: usize = 25;
++
++struct Loud(Arc<AtomicUsize>);
++
++impl Device for Loud {
++    fn take(&mut self, _stream: &[u8]) -> Outcome {
++        self.0.fetch_add(1, Ordering::SeqCst);
++        Outcome::Accepted
++    }
++
++    fn terminate(&mut self) {
++        eprintln!("exp590 terminate {}", micros());
++    }
++}
++
++impl Drop for Loud {
++    fn drop(&mut self) {
++        eprintln!("exp590 device drop {}", micros());
++    }
++}
++
++fn probing(universes: Universes) -> io::Result<(Engine, engine::Sender)> {
++    let takes = Arc::new(AtomicUsize::new(0));
++    let opened = Arc::clone(&takes);
++    let open: engine::Open =
++        Box::new(move |_| Ok(Box::new(Loud(Arc::clone(&opened))) as Box<dyn Device>));
++    let (engine, mut sender, wakes) = Engine::start_stepped(universes, open)?;
++    sender
++        .send(Command::SetOutput {
++            output: OutputNumber::try_from(1).unwrap(),
++            kind: OutputKind::Ddp {
++                address: "127.0.0.1:4048".parse().unwrap(),
++                color: engine::Color::Rgb,
++            },
++            universes: RunNumbers { first: 1, count: 1 },
++            rate: None,
++        })
++        .map_err(|unsent| io::Error::other(format!("{unsent:?}")))?;
++    let life = engine.tick_status();
++    thread::spawn(move || {
++        while takes.load(Ordering::SeqCst) < 3 {
++            thread::sleep(Duration::from_millis(1));
++        }
++        thread::sleep(Duration::from_millis(300)); // let serve start
++        wakes.fail_tick();
++        while !life.failed() {
++            std::hint::spin_loop();
++        }
++        eprintln!("exp590 tick failed {}", micros());
++        loop {
++            thread::park(); // keep the stepped clock
++        }
++    });
++    Ok((engine, sender))
++}
++
++#[test]
++fn exp590_process_exit_after_a_failed_tick() {
++    if std::env::var_os(CHILD).is_some() {
++        let settings = super::settings(&["--listen".into(), "127.0.0.1:0".into()]).unwrap();
++        tokio::runtime::Builder::new_current_thread()
++            .enable_all()
++            .build()
++            .unwrap()
++            .block_on(super::run(settings, probing));
++        eprintln!("exp590 run returned");
++        return;
++    }
++    let test = thread::current().name().unwrap().to_owned();
++    println!("run | exit | lines after 'tick failed' (time in us after it)");
++    for run in 0..RUNS {
++        let mut child = Process::new(std::env::current_exe().unwrap())
++            .args(["--exact", &test, "--nocapture"])
++            .env(CHILD, "1")
++            .env("EXP590", "1")
++            .stdin(Stdio::null())
++            .stdout(Stdio::null())
++            .stderr(Stdio::piped())
++            .spawn()
++            .unwrap();
++        let mut text = String::new();
++        child.stderr.take().unwrap().read_to_string(&mut text).unwrap();
++        let status = child.wait().unwrap();
++        if let Some(folder) = std::env::var_os("EXP590_RAW") {
++            std::fs::write(std::path::Path::new(&folder).join(format!("child-{run}.txt")), &text)
++                .unwrap();
++        }
++        let mut failed = None;
++        let mut steps = Vec::new();
++        for line in text.lines() {
++            let Some(rest) = line.strip_prefix("exp590 ") else {
++                if line.starts_with("bossylights-engine:") {
++                    steps.push(format!("[{line}]"));
++                }
++                continue;
++            };
++            let Some((name, Ok(time))) = rest
++                .rsplit_once(' ')
++                .map(|(name, time)| (name, time.parse::<u128>()))
++            else {
++                steps.push(format!("torn line {rest:?}"));
++                continue;
++            };
++            match failed {
++                None if name == "tick failed" => failed = Some(time),
++                None => {}
++                Some(failed) => steps.push(format!("{name} +{}", time - failed)),
++            }
++        }
++        println!("{run} | {:?} | {}", status.code(), steps.join(", "));
++    }
++}

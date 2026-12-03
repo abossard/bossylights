@@ -27,7 +27,7 @@ flowchart LR
 | The opener of `Engine::start_with` gets the kind only, not the output number | `engine/src/front/opening.rs:9` |
 | The most outputs: 16 | `engine-core/src/model/output.rs:7` |
 
-From memory of E1.31, and the repository has no text of the standard (the checker searched): the builder confirms each in the document. 6.7.2: a receiver discards a packet whose sequence is 0 to 19 behind the last of that source and universe (`outputs-sacn.md:64` has this row, from the ETC receiver). 5.6: the CID names the source component and stays for its life. 6.2.2: the source name is for a person, to identify the source.
+Checked against E1.31-2025 on 3 Dec, 14:10 UTC (the owner gave the PDF; decision D128: clause numbers and our own words, no text of the standard). 6.7.2: a receiver discards a packet whose sequence is 0 to 19 behind the last one. The clause names the packet type and the universe; that the count is for each source comes from 3.5 (`outputs-sacn.md:64` has this row, from the ETC receiver). 5.6: the CID names the source component. That it stays for the life of the component is a "should", and a part that is made at run time may get a new CID: this supports option B. 6.2.2: the source name is for a person, to identify the source.
 
 ## Options
 
@@ -46,7 +46,7 @@ B is the only option that is sound in the adapter today. One row stays open with
 
 | Point | Row | Source |
 |---|---|---|
-| The CID of an output | a calculation from the CID of the `Discovery` and the output number. The same input gives the same CID. Two outputs never have one CID. No new dependency: the plan says how. A floor: the output number in one of the bytes 9 to 15, which hold no version bit (byte 6, high half) and no variant bit (byte 8, top 2 bits) | E1.31 5.6, RFC 9562 (it replaces RFC 4122: 4.1.1 variant, 4.1.3 version) |
+| The CID of an output | a calculation from the CID of the `Discovery` and the output number. The same input gives the same CID. Two outputs never have one CID. No new dependency: the plan says how. A floor: the output number in one of the bytes 9 to 15, which hold no version bit (byte 6, high half) and no variant bit (byte 8, top 2 bits) | E1.31-2025 5.6, which cites RFC 4122. RFC 9562 replaces RFC 4122 and keeps the variant and version bits (4.1.1, 4.1.3) |
 | Where the engine's CID comes from, and that it stays after a restart | not in #547: no code makes one today. #211 | |
 | The source name | `Bossylights <output>` stays, in the data packets and in the list of that output | 6.2.2 |
 | Sequence | one counter for each universe of the output, as today | 6.7.2 |

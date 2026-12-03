@@ -1,0 +1,35 @@
+port 59106 pid 60892 limit: 60892       12 lsof lines
+15:09:18 rest: numeric fds, lsof lines = (8, 11) cpu 1.7   0:00.02
+15:09:18 before flood: SaveShowAs Accepted
+15:09:18 before flood: SetOutput DDP 1 Accepted
+15:09:18 before flood: SetOutput DmxUsbPro adapter 9 as 2 Accepted
+15:09:18 after client and outputs: fds (10, 13)
+15:09:23 raw 240: engine numeric fds 250
+15:09:23 raw 250: engine numeric fds 256
+15:09:23 engine reached 256 fds after 250 raw connections
+15:09:29 after flood: raw connections open 270 fds (256, 259)
+15:09:29 netstat listen queue: []
+15:09:39 CPU over 10 s: 12.8 % (ps now: 13.0   0:02.71)
+15:09:39 full: SaveShowAs {'SaveFailed': {'why': 'CannotWrite'}}
+15:09:39 full: SetOutput DDP 3 Accepted
+15:09:39 full: SetOutput DmxUsbPro adapter 9 as 4 Accepted
+15:09:39 full: Query show field Kept
+15:09:47 full: new client: WebSocket failed after 8.37 s: ConnectionResetError(54, 'Connection reset by peer')
+15:09:48 closed 1 raw connection(s); fds (256, 259)
+15:09:48 after closing 1 raw: WebSocket failed after 0.00 s: ConnectionResetError(54, 'Connection reset by peer')
+15:09:50 closed 5 raw connection(s); fds (251, 254)
+15:09:50 after closing 5 raw: WebSocket connected (HTTP/1.1 101 Switching Protocols) after 0.00 s
+15:09:50 new client Query ok: True
+15:10:20 after 30 s idle: 24 of 264 raw connections closed by the engine; fds (252, 255)
+15:10:20 process alive check, Query from desk: True
+15:10:22 all raw closed: fds (12, 15)
+15:10:22 after release: SaveShowAs Accepted
+15:10:22 after release: SetOutput DDP 3 Accepted
+15:10:22 after release: new client: WebSocket connected (HTTP/1.1 101 Switching Protocols) after 0.00 s
+15:10:22 Stop: Stopping
+engine still running after Stop: no
+total 16
+drwx------@  4 abossard  wheel  128 Dec  3 15:10 .
+drwxr-xr-x@ 14 abossard  wheel  448 Dec  3 14:32 ..
+-rw-r--r--@  1 abossard  wheel  121 Dec  3 15:10 after.bossylights
+-rw-r--r--@  1 abossard  wheel  121 Dec  3 15:09 before.bossylights

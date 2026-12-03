@@ -85,7 +85,7 @@ The Opus check ran it on macOS loopback (axum 0.8.9, the limits of M2, a tokio-t
 | one frame of 16 MiB (the send of the client failed in each run) | 100 | 0 |
 | close 1013 directly after the upgrade, the client sends `"Subscribe"` at once | 100 | 0 |
 
-So on macOS the reason arrived each time. Linux (the CI) and Windows were not measured. A client that stops at its failed send never reads the close frame: that is the client's choice.
+So on macOS the reason arrived each time. The builder of #550 ran the same program on the CI runner (`ubuntu-latest`, 100 runs for each case, run 47110988206): the close code came in 800 of 800. Windows was not measured. A client that stops at its failed send never reads the close frame: that is the client's choice.
 
 | Option | The reason arrives | Cost |
 |---|---|---|
@@ -156,7 +156,7 @@ Each test is on the stepped engine or reads replies only: no test asserts a time
 |---|---|---|---|
 | T1 | a text of exactly 1,048,576 bytes: `"Query"` and spaces. One time in one frame, one time in two frames | a `Picture` each time; the connection stays | kills a limit that is 1 too small |
 | T2 | a text of 1,048,577 bytes in two frames: 1,048,576 bytes, then 1 byte | the next thing that the client reads is the close frame: 1009, the reason with `1048576`. No reply comes before it | the engine read each byte, so no reset |
-| T3 | `SaveShowAs` with 131,072 times `\u0001` and both keys escaped (786,528 bytes) | a `SaveFailed` reply, not a close; a `Query` after it is answered | the largest valid command passes the limit. The plan names the `why` from one run |
+| T3 | `SaveShowAs` with an absolute path of 131,072 bytes: `/`, 131,059 times `\u0001`, `.bossylights`, each character escaped, and both keys escaped (786,528 bytes) | a `SaveFailed` reply with `CannotWrite` (the name is longer than 255 bytes: `show.rs:291, 296`), not a close; a `Query` after it is answered | the largest valid command passes both limits. A path that is not absolute gets `InvalidPath` before the size matters (found by the check of the plan of #550) |
 | T4 | one frame whose header says 1,048,577 bytes, with its payload | the stream ends, no reply. The test accepts the close frame or a reset | the reset problem: it asserts only what is always true |
 | T5 | one frame header that says 1,048,577 bytes, no payload (a raw TCP client), or Binary in two frames as T2 | close 1009 | the frame limit (M2), with no reset |
 | T6 | Editing (an open is held, as the tests of #530 hold one), then T2 | close 1009; the held edit finishes; the next edit of that connection never starts (the picture of another connection shows it) | M4 |
@@ -218,7 +218,7 @@ Edges: no new crate. `tungstenite` 0.29.0 is MIT or Apache-2.0 and is in `Cargo.
 | The largest count of the end-to-end run | an estimate of the agent (about 12). The plan measures it |
 | 1013 and the WHATWG rule | from memory, see above |
 | A client that reads no replies keeps its place for good | as today for its memory (`docs/engine.md:174`). With option a it cannot lock the window out |
-| The reset problem on Linux and Windows, and in the web view of the app | not measured. The plan runs the program of the check one time on the CI runner |
+| The reset problem on Windows, and in the web view of the app | not measured. macOS and the Linux CI runner lost no close frame (1,200 runs) |
 
 ## Findings of the Opus check (3 Dec, all in)
 

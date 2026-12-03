@@ -81,7 +81,7 @@ Never a 0 that was not measured. Never a number from an assumption with the word
 
 | Word | Bytes | Counts a press | Status | Cutover and recovery | Count in the window |
 |---|---|---|---|---|---|
-| `Accepted` | each packet that has a receiver went out, and at least one has. The output is `Running` | yes | to `Running` (`Connecting` from `NotFound`) | `AdapterAvailable` | `frames_handed` less the others |
+| `Accepted` | each packet that has a receiver went out, and at least one has. The output is `Running`. Also a frame of sACN that needs no packet, because no byte changed since the last packet (#536, `536-design.md`, D7): the receiver has these bytes | yes | to `Running` (`Connecting` from `NotFound`) | `AdapterAvailable` | `frames_handed` less the others |
 | `Unproven` (new) | as `Accepted`, but the output is `Proving` or `Reopening` | yes | no change | nothing | `unproven` (new) |
 | `NoReceiver` (new) | none: no receiver is known | no | as `Failed` moves it, so a lost node shows as `Reconnecting` | nothing | `no_receiver` (new) |
 | `Dropped` | none: the device was busy | no | no change | as today | `dropped` |
