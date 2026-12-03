@@ -25,12 +25,26 @@ export function recordRefusal({ branch, tree, tipTree, record }) {
 }
 
 /**
+ * Why the approval does not cover what land would push, or null (#609, #610). approval: what `npm run approve` wrote
+ * for `tree`, or null. report: the text of the approval's check report now, or null. message: messageHash of the
+ * land message that land got.
+ */
+export function approvalRefusal({ branch, tree, approval, report, message }) {
+  if (approval === null) return `no approval for the tree of ${branch}: the planner runs npm run approve -- ${branch} <sha> <message-file>`;
+  if (approval.tree !== tree) return `the approval names another tree than ${branch}`;
+  if (approval.branch !== branch) return `the approval is for ${approval.branch}, not ${branch}`;
+  if (report === null || report.trim() === "") return `the check report ${approval.report} of the approval is missing or empty`;
+  if (approval.message !== message) return "the land message differs from the approved one: approve again";
+  return null;
+}
+
+/**
  * Why `branch` may not land, or null. Facts, all read before anything is written:
  * remoteTip, localTip (null when absent), here (this checkout's folder), worktree (the branch's folder or null),
- * dirty, conflict, empty (the merge leaves origin/main's tree as it is), what recordRefusal reads.
+ * dirty, conflict, empty (the merge leaves origin/main's tree as it is), what recordRefusal and approvalRefusal read.
  * CI and mutants on the pull request are GitHub's to require (#383), not land's.
  */
-export function refusal({ branch, remoteTip, localTip, here, worktree, dirty, conflict, empty, tree, tipTree, record }) {
+export function refusal({ branch, remoteTip, localTip, here, worktree, dirty, conflict, empty, tree, tipTree, record, approval, report, message }) {
   const folder = branch.replaceAll("/", "-");
   if (remoteTip === null) return `origin has no ${branch}: push it, the review reads the pushed branch`;
   if (localTip !== null && localTip !== remoteTip) return `local ${branch} differs from origin: push it or drop the local commits`;
@@ -39,7 +53,7 @@ export function refusal({ branch, remoteTip, localTip, here, worktree, dirty, co
   if (dirty) return `the worktree of ${branch} has uncommitted changes`;
   if (conflict) return `${branch} does not merge cleanly onto origin/main: rebase it`;
   if (empty) return `${branch} changes nothing on origin/main: landed already, or no change`;
-  return recordRefusal({ branch, tree, tipTree, record });
+  return recordRefusal({ branch, tree, tipTree, record }) ?? approvalRefusal({ branch, tree, approval, report, message });
 }
 
 /** The pull request's title and body from the landing message: its first line, and the rest. */

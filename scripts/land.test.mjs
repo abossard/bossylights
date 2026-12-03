@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseArgs, prMessage, prSteps, recordRefusal, refusal, worktreeOf } from "./land.mjs";
+import { approvalRefusal, parseArgs, prMessage, prSteps, recordRefusal, refusal, worktreeOf } from "./land.mjs";
 
 // [argv, parsed or null]
 const argCases = [
@@ -59,10 +59,31 @@ for (const [name, facts, refused] of recordCases) {
   });
 }
 
+const hash = "a".repeat(64);
+const approval = { tree, commit: "c".repeat(40), branch: "wip/x", approver: "planner", report: "/p/crew/reports/x-check.md", message: hash };
+const approved = { branch: "wip/x", tree, approval, report: "MERGE\n", message: hash };
+// [name, approval facts that differ from an approved branch (#609, #610), refusal pattern or null]
+const approvalCases = [
+  ["approved: its tree, its branch, its report, its message", {}, null],
+  ["no approval of the tree", { approval: null }, /no approval for the tree of wip\/x: .*npm run approve/],
+  ["an approval of another tree under this tree's name", { approval: { ...approval, tree: "8".repeat(40) } }, /the approval names another tree than wip\/x/],
+  ["an approval of another branch", { approval: { ...approval, branch: "wip/y" } }, /the approval is for wip\/y, not wip\/x/],
+  ["the report of the approval is gone", { report: null }, /check report .*x-check\.md.* missing or empty/],
+  ["the report of the approval is empty", { report: " \n" }, /check report .*x-check\.md.* missing or empty/],
+  ["the land message differs from the approved one", { message: "b".repeat(64) }, /the land message differs from the approved one/],
+];
+for (const [name, facts, refused] of approvalCases) {
+  test(`land approval: ${name}`, () => {
+    const why = approvalRefusal({ ...approved, ...facts });
+    if (refused) assert.match(why, refused);
+    else assert.equal(why, null);
+  });
+}
+
 const tip = "c".repeat(40);
 const ready = {
   branch: "wip/x", remoteTip: tip, localTip: tip, empty: false, here: "/p/bossylights",
-  worktree: "/p/wip-x", dirty: false, conflict: false, ...same,
+  worktree: "/p/wip-x", dirty: false, conflict: false, ...same, ...approved,
 };
 // [name, facts that differ from a branch ready to land, refusal pattern or null]
 const branchCases = [
@@ -77,6 +98,8 @@ const branchCases = [
   ["uncommitted changes", { dirty: true }, /uncommitted/],
   ["conflict with main", { conflict: true }, /rebase/],
   ["not verified", { record: null }, /no passed/],
+  ["not verified, not approved: verify first", { record: null, approval: null }, /no passed/],
+  ["verified, not approved", { approval: null }, /no approval/],
 ];
 for (const [name, facts, refused] of branchCases) {
   test(`land: ${name}`, () => {

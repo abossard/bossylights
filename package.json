@@ -32,7 +32,8 @@
     "test-reach": "node scripts/test-reach-run.mjs",
     "verify": "node scripts/verify-run.mjs",
     "land": "node scripts/land-run.mjs",
-    "skills:update": "npx -y skills@1.9.0 update -p -y"
+    "skills:update": "npx -y skills@1.9.0 update -p -y",
+    "approve": "node scripts/approve-run.mjs"
   },
   "dependencies": {
     "solid-js": "1.9.18"

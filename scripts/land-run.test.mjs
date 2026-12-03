@@ -5,6 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { approvalPath, messageHash } from "./approve.mjs";
 import { recordPath } from "./verify.mjs";
 
 const script = join(import.meta.dirname, "land-run.mjs");
@@ -65,6 +66,15 @@ function world() {
       mkdirSync(join(path, ".."), { recursive: true });
       writeFileSync(path, JSON.stringify({ tree, commit: tip, base, suites: ["test:checks"], left: [] }));
     },
+    // what npm run approve writes for tree; report: the text of the check report, or null for no file
+    approve: (tree, report) => {
+      const path = approvalPath(join(main, ".git"), tree);
+      const reportFile = join(root, "x-check.md");
+      if (report !== null) writeFileSync(reportFile, report);
+      mkdirSync(join(path, ".."), { recursive: true });
+      const message = messageHash(readFileSync(join(root, "message")));
+      writeFileSync(path, JSON.stringify({ tree, commit: tip, branch: "wip/x", approver: "planner", report: reportFile, message }));
+    },
     // land from the worktree other: neither the branch's own nor the main checkout
     land: () => {
       const child = spawn(process.execPath, [script, "wip/x", join(root, "message")], { cwd: other, env, stdio: "pipe" });
@@ -78,19 +88,28 @@ function world() {
   };
 }
 
-// [the tree verify recorded, lands]
+// [name, the tree verify recorded: squash or tip, the tree approved: squash, tip or null, the check report or null,
+//  the land message after the approval or null, refusal pattern or null (lands)]. Only the rows that read a file:
+//  the other refusals are rows of land.test.mjs.
 const landCases = [
-  ["the squash onto the moved main", true],
-  ["the branch alone", false],
+  ["recorded and approved is the squash onto the moved main", "squash", "squash", "MERGE\n", null, null],
+  ["recorded is the branch alone", "tip", "squash", "MERGE\n", null, /another tree than wip\/x/],
+  ["no approval (#609)", "squash", null, "MERGE\n", null, /no approval for the tree of wip\/x/],
+  ["an approval of the branch alone (#609)", "squash", "tip", "MERGE\n", null, /no approval for the tree of wip\/x/],
+  ["the check report of the approval is gone (#610)", "squash", "squash", null, null, /check report .* missing or empty/],
+  ["the land message changed after the approval (#609)", "squash", "squash", "MERGE\n", "#335 another text\n", /land message differs/],
 ];
 // A hang limit, not a speed check: under a load average of 60 one row took more than 60 s (#605).
 const HANG_MS = 600_000;
-for (const [recorded, lands] of landCases) {
-  test(`land run: recorded is ${recorded}: ${lands ? "a pull request with auto-merge, main untouched, no check run again" : "refused, no pull request"}`, { timeout: HANG_MS }, async (t) => {
+for (const [name, recorded, approved, report, edited, refused] of landCases) {
+  test(`land run: ${name}: ${refused ? "refused, no pull request" : "a pull request with auto-merge, main untouched, no check run again"}`, { timeout: HANG_MS }, async (t) => {
     const w = world();
     try {
       assert.notEqual(w.squash, w.tipTree);
-      w.record(lands ? w.squash : w.tipTree);
+      const trees = { squash: w.squash, tip: w.tipTree };
+      w.record(trees[recorded]);
+      if (approved) w.approve(trees[approved], report);
+      if (edited) writeFileSync(join(w.root, "message"), edited);
       const landing = w.land();
       t.signal.addEventListener("abort", () => landing.child.kill());
       const ran = await landing.ended;
@@ -98,13 +117,13 @@ for (const [recorded, lands] of landCases) {
       assert.equal(existsSync(w.env.FAKE_NPM), false, "land ran npm");
       assert.equal(w.originMain(), w.base, "land pushed to main");
       const asked = w.gh().map((args) => args.slice(0, 2).join(" "));
-      if (lands) {
+      if (!refused) {
         assert.equal(ran.status, 0, out);
         assert.deepEqual(asked, ["pr list", "pr create", "pr merge", "pr view"]);
         assert.match(out, /pull request #9, auto-merge on/);
       } else {
         assert.equal(ran.status, 1, out);
-        assert.match(out, /another tree than wip\/x/);
+        assert.match(out, refused);
         assert.deepEqual(asked, []);
       }
     } finally {

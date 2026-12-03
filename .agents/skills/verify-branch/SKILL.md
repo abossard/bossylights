@@ -21,7 +21,7 @@ description: Use when the code of a Bossylights ticket or slice is done - "the c
 | Scripts, docs | an Opus checker (subagent `checker`) | the planner's approval |
 | Both in one ticket | each part by its row | the planner's approval |
 
-The checker writes its report to `crew/reports/<N>-check.md`.
+The checker writes its report to `crew/reports/<N>-check.md`, `<N>` as in `wip/<N>`, with a line `Verdict: <word>`. `npm run approve` refuses without it (#610). The evidence comment of the issue links it.
 
 | Trap | |
 |---|---|

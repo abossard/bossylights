@@ -1,10 +1,12 @@
 // `npm run land -- <wip/branch> <message-file>`: a reviewed WIP branch goes to GitHub as a pull request onto main
 // with auto-merge on: one squashed commit, the message as its text (#383). GitHub merges it once the required checks
 // (CI, mutants of the diff) are green; land does not wait. Reads every fact first (land.mjs decides), then writes.
-// It runs no check: it hands over only a tree that `npm run verify` passed and recorded.
+// It runs no check: it hands over only a tree that `npm run verify` passed and recorded, and that `npm run approve`
+// approved with this message and a check report (#609, #610).
 // After the merge the next slice starts from origin/main: `git -C ../wip-<ticket> merge origin/main`.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { approvalPath, messageHash } from "./approve.mjs";
 import { parseArgs, prMessage, prSteps, refusal, worktreeOf } from "./land.mjs";
 import { recordPath } from "./verify.mjs";
 
@@ -16,6 +18,7 @@ const out = (command, ...args) => {
   return r.stdout.trim();
 };
 const git = (...args) => out("git", ...args);
+const json = (path) => (path && existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null);
 const tipOf = (ref) => run("git", ["rev-parse", "--verify", "-q", `${ref}^{commit}`]).stdout.trim() || null;
 
 let args;
@@ -27,7 +30,8 @@ try {
 }
 const { branch, messageFile } = args;
 try {
-  const message = readFileSync(messageFile, "utf8");
+  const bytes = readFileSync(messageFile);
+  const message = bytes.toString("utf8");
   git("fetch", "--no-tags", "--prune", "origin", "+refs/heads/main:refs/remotes/origin/main", `+refs/heads/wip/*:refs/remotes/origin/wip/*`);
   const base = git("rev-parse", "refs/remotes/origin/main");
   const remoteTip = tipOf(`refs/remotes/origin/${branch}`);
@@ -35,7 +39,8 @@ try {
   const merge = remoteTip && run("git", ["merge-tree", "--write-tree", base, remoteTip]);
   if (merge && merge.status > 1) throw new Error(`git merge-tree: ${merge.stderr.trim()}`);
   const tree = merge?.status === 0 ? merge.stdout.split("\n")[0] : null;
-  const recorded = tree && recordPath(git("rev-parse", "--path-format=absolute", "--git-common-dir"), tree);
+  const commonDir = git("rev-parse", "--path-format=absolute", "--git-common-dir");
+  const approval = json(tree && approvalPath(commonDir, tree));
   const why = refusal({
     branch,
     remoteTip,
@@ -47,7 +52,10 @@ try {
     empty: tree !== null && tree === git("rev-parse", `${base}^{tree}`),
     tree,
     tipTree: remoteTip && git("rev-parse", `${remoteTip}^{tree}`),
-    record: recorded && existsSync(recorded) ? JSON.parse(readFileSync(recorded, "utf8")) : null,
+    record: json(tree && recordPath(commonDir, tree)),
+    approval,
+    report: approval && existsSync(approval.report) ? readFileSync(approval.report, "utf8") : null,
+    message: messageHash(bytes),
   });
   if (why) throw new Error(why);
 
