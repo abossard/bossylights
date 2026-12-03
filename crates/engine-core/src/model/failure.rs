@@ -135,4 +135,13 @@ pub enum Refusal {
     GrabFull {
         most: u32,
     },
+    /// At most `most` edits and saves of one connection wait for their replies. Send it
+    /// again after a reply.
+    TooManyEdits {
+        most: u16,
+    },
+    /// At most `most` replies of one connection wait. Send it again after a reply.
+    TooManyWaiting {
+        most: u16,
+    },
 }
