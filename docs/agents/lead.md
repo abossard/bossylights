@@ -52,7 +52,7 @@ tuios wait-for agent-state --select 'session:bossy-crew' --until needs_input,err
 | an agent chose without asking | append to `content/decisions`. Not owner answers |
 | a run of `main` ended, green or red | the Proof tab (#499). After each merge, in the main checkout and in the background: `run=$(gh run list --workflow ci.yml --branch main --event push --limit 1 --json databaseId --jq '.[0].databaseId'); gh run watch "$run"; git pull; npm run proof:cockpit`. Then one `publish_files` call: `slug` and `base_version` from `get_artifact`, one file, `as` is `proof-tab.json`, `path` is the path that the script prints. Exit code 1: no upload, mail the planner the lines |
 | the plant run of the night ended green (`gh run list --workflow proof-plants.yml --limit 1`) | the Proof tab again, with the same command and the same call: the branch `proof` has the page with the proven tests |
-| the owner says that they tried a row on the real light (a `verified_human` answer) | `proof/tried.json`, in a worktree at the commit that the owner ran: `npm run tried -- <row id> "<the owner's words, letter for letter>"`, once for each row. The file goes alone into its pull request, and the message quotes the answer. The column "Real light" of the Proof tab shows it after the merge |
+| the owner says that they tried a row on the real light (a `verified_human` answer) | `proof/tried.json`, on a new branch from `origin/main`: `npm run tried -- <row id> <the commit that the owner ran> "<the owner's words, letter for letter>"`, once for each row. The file goes alone into its pull request, and the message quotes the answer. The column "Real light" of the Proof tab shows it after the merge |
 
 ## Decisions page
 

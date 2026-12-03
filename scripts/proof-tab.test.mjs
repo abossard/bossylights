@@ -296,7 +296,7 @@ for (const [name, more, cell] of lightCases) {
 test("tab: the lamps of the real light and what the owner does, between the lamps of the tests and the filter", () => {
   assert.deepEqual(body(proof()).slice(5, 7), [
     `<p class="mute">In the column "Real light": ${GREEN}You tried the row. ${AMBER}Your trial is stale. ${HOLLOW}You never tried it.</p>`,
-    "<p>Real light: tell the lead which row you tried and what you saw. The lead writes your words with <code>npm run tried</code>. A trial is stale when a test file of its row changed after it.</p>",
+    "<p>Real light: tell the lead which row you tried and what you saw. The lead writes your words with <code>npm run tried</code>. A trial is stale when a test file of its row changed after it. A change in a helper file that tests share does not make it stale.</p>",
   ]);
 });
 

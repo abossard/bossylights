@@ -19,8 +19,9 @@ function git(...args) {
   return run.status === 0 ? run.stdout.trim() : null;
 }
 
-// The test files and the hash of a row at a commit: { files, hash }. The scripts of this checkout read a
-// worktree of the commit, with the packages of this checkout.
+// The test files and the hash of a row at a commit: { files, hash }, or { problem } when the scripts of today
+// cannot read the tests of that commit. The scripts of this checkout read a worktree of the commit, with the
+// packages of this checkout.
 function rowAt(id, sha) {
   const folder = mkdtempSync(join(tmpdir(), "tried-"));
   const tree = join(folder, "tree");
@@ -29,8 +30,8 @@ function rowAt(id, sha) {
     symlinkSync(resolve("node_modules"), join(tree, "node_modules"));
     const run = spawnSync(process.execPath, [fileURLToPath(new URL("./tried-row.mjs", import.meta.url)), id], { cwd: tree, encoding: "utf8" });
     if (run.error) throw run.error;
-    if (run.status !== 0) throw new Error(`the tree of ${sha} gave no tests: ${run.stderr.trim()}`);
-    return JSON.parse(run.stdout);
+    const error = run.stderr.split("\n").find((line) => line.startsWith("Error: ")) ?? run.stderr.trim();
+    return run.status === 0 ? JSON.parse(run.stdout) : { problem: `the scripts of today cannot read the tests of ${sha.slice(0, 8)}. ${error}` };
   } finally {
     git("worktree", "remove", "--force", tree);
     rmSync(folder, { recursive: true, force: true });
@@ -54,8 +55,8 @@ if (!id || !commit || words === undefined || more.length > 0) {
   if (refused.length > 0) stop(refused);
   else if (sha === null) stop([`${commit} is no commit of this repository`]);
   else {
-    const { files, hash } = rowAt(id, sha);
-    const none = noTest(id, files, sha);
+    const { files, hash, problem } = rowAt(id, sha);
+    const none = problem ? [problem] : noTest(id, files, sha);
     if (none.length > 0) stop(none);
     else {
       mkdirSync(dirname(TRIED), { recursive: true });

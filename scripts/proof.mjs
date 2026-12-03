@@ -238,7 +238,7 @@ export const kindOf = (endToEnd, control) => (endToEnd > 0 ? "end to end" : cont
 
 // What the owner does to fill the column of the real light, and what makes a trial stale. The page and the tab show it.
 export const LIGHT_MEANS =
-  "Real light: tell the lead which row you tried and what you saw. The lead writes your words with `npm run tried`. A trial is stale when a test file of its row changed after it.";
+  "Real light: tell the lead which row you tried and what you saw. The lead writes your words with `npm run tried`. A trial is stale when a test file of its row changed after it. A change in a helper file that tests share does not make it stale.";
 // What a stale trial asks of the owner.
 export const STALE_MEANS = "The test files of this row are not the same as on that day: try it again";
 // Why a trial of a row that lost each end-to-end test is old, and why the owner cannot try the row again yet.
