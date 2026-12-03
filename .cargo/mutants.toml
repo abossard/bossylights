@@ -54,10 +54,6 @@ exclude_re = [
   # (plans/398.md, table D). on_reopen, the decision, has its unit table.
   'shell/src/main\.rs:\d+:\d+: replace raise with \(\)',
   'shell/src/main\.rs:\d+:\d+: replace == with != in main',
-  # Killed by `a_connection_joins_only_equal_ready_replies_in_a_row`: it fails at once. The socket
-  # loop then never awaits (`deliver` of no reply returns at once), so the socket tests of the
-  # same binary never end and the run can only time out (#530).
-  'engine-server/src/lib\.rs:\d+:\d+: replace Waiting::next -> Option<\(Option<String>, NonZeroU64\)> with Some\(\(None, 1\.try_into\(\)\.unwrap\(\)\)\)',
   # The text of a serde error is dropped: `broken` keeps only its line and column (#507).
   'show-file/src/lib\.rs:\d+:\d+: replace .* for NoEntry>::expecting -> core::fmt::Result with Ok\(Default::default\(\)\)',
   'show-file/src/lib\.rs:\d+:\d+: replace .* for Entries>::expecting -> core::fmt::Result with Ok\(Default::default\(\)\)',
