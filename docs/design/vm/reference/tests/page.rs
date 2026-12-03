@@ -32,6 +32,12 @@ fn each_scenario_of_round_2_is_true() {
     each_scenario_is_true("../rounds/phase-1-round-2.md", 25);
 }
 
+/// The answers of round 3, and the rule that round 2 left open (B10).
+#[test]
+fn each_scenario_of_round_3_is_true() {
+    each_scenario_is_true("../rounds/phase-1-round-3.md", 1);
+}
+
 /// A scenario that states a wrong byte is found: the runner does not accept each text.
 #[test]
 fn a_false_statement_is_found() {

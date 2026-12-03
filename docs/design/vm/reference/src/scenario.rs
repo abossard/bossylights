@@ -290,16 +290,26 @@ pub fn run(text: &str) -> Res<Vec<String>> {
             }
             ("trace", records) => {
                 let m = machine.as_ref().ok_or("no machine")?;
-                let got: Vec<String> = m
-                    .trace
-                    .iter()
-                    .map(|ran| match ran.what.as_str() {
-                        "frame" => "(frame)".to_string(),
-                        what => format!("({} {} {what})", ran.from.queue, ran.from.serial),
-                    })
-                    .collect();
+                // A record of a refusal can be written with its reason: (queue serial word why).
+                let show = |ran: &crate::machine::Ran, why: bool| match ran.what.as_str() {
+                    "frame" => "(frame)".to_string(),
+                    what if why && !ran.why.is_empty() => {
+                        format!(
+                            "({} {} {what} {})",
+                            ran.from.queue, ran.from.serial, ran.why
+                        )
+                    }
+                    what => format!("({} {} {what})", ran.from.queue, ran.from.serial),
+                };
+                let got: Vec<String> = m.trace.iter().map(|ran| show(ran, true)).collect();
+                let short: Vec<String> = m.trace.iter().map(|ran| show(ran, false)).collect();
                 let want: Vec<String> = records.iter().map(Sexp::to_string).collect();
-                if got != want {
+                let equal = want.len() == got.len()
+                    && want
+                        .iter()
+                        .zip(got.iter().zip(&short))
+                        .all(|(want, (long, short))| want == long || want == short);
+                if !equal {
                     return Err(format!("FALSE: {form}: the trace is {}", got.join(" ")));
                 }
             }

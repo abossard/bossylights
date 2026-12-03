@@ -8,6 +8,8 @@ Round 2 of Phase 1 had one breaker: GPT 6.2 Astra, on commit `09f64acf`, part 1 
 | Corrected: the page and the runner changed, and the runner agrees | 26 |
 | Refuted | 0 |
 
+The work before round 3 changed the answer and the scenario of B10 on this page ([phase-1-round-3.md](phase-1-round-3.md), "B10 of round 2"): the field map is gone, and a field number is the identity of the field.
+
 Report: `crew/reports/519-p1-r2-astra.md`. I counted 26 rows against the verdict. Each of the 26 cases failed on `a604e7d3` as the report says, before the change.
 
 To run each scenario of this page:
@@ -24,7 +26,7 @@ To run each scenario of this page:
 | The times | `sent`, `at`, `wake` | and `shown`, the time of the last frame | B08 |
 | L2 | for each input | when no entry is late; a late entry is counted | B07 |
 | An owed release | not in the machine | kept with its hold; a swap cannot refuse it | B03 |
-| The map of a swap | `convert` had to name the old cell | a value that fits stays; a field map; no step of a program that was not used | B09, B10, B12 |
+| The map of a swap | `convert` had to name the old cell | a value that fits stays; a field number that is the same field in each patch (changed before round 3: no field map); no step of a program that was not used | B09, B10, B12 |
 | A swap | a token; no work bound of its own | a receipt and a token; its own bound and work memory | B20, B22 |
 | The patch types | a field was an integer; a raw hold had an index to `n` + 7 | a field type; a channel of the space or the slot of a dimmer; numbers to 2³² − 1 | B10, B11, B13, B18 |
 | The Mixer | one key for each offer; fields in turn; Identify for each marked field | three stages; from the bytes after step 4; not on a shared channel without the mark, not under Blackout | B14 to B17 |
@@ -47,10 +49,10 @@ Not a break, from the notes of the report: `contract.md` said that Q9 and Q10 we
 | B07 | major | Corrected | L2 has its condition: no entry is late. An entry is **late** when a cutoff takes it after an instant with a later time ran. That is the case of N7: two queues, two cutoffs. No press waits for another producer. Each late entry is counted and is in the trace | L2; part F, step 5. One cutoff: 12, `late` 0. Two cutoffs: 9, `late` 1, `(4 1 late)` |
 | B08 | blocker | Corrected | A program can read `shown`: the frame time of the last frame. The engine program uses it to settle an end that a frame showed, as `settle` of the engine of today does before each frame (`engine/src/tick.rs`). The machine keeps it; no cell holds it; a frame still changes no cell. L2 names it with `wake` | Part B; S3; L2. With the frame at 15, the play has ended before the late swap: 0. Without that frame the swap extends it: 255 |
 | B09 | major | Corrected | The same cell with a type that is not within the new type: a value that fits the new type stays. The `convert` gives the value only for a value that does not fit. The check of the text for `(old ...)` is gone: it proved nothing | Part S, the map table. Master 73 stays 73 with the converter of the breaker. Master 200 goes to 100 |
-| B10 | major | Corrected | A field number is a value of a type of its own. Only `offer` has it, and only a number that is known at load is within it: a number from a cell is refused. A swap has a field map, `(fields (old new) (old gone))`. The machine translates each kept cell, each `(old ...)`, each held item and each owed release. An offer for a field that is gone becomes a gap | Parts V, P, S6. The program of the breaker is refused at load. With the map, the cell names field 0 and the frame stays `0 255 0`. A patch with fewer fields and no map is refused |
+| B10 | major | Corrected | A field number is a value of a type of its own. Only `offer` has it, and only a number that is known at load is within it: a number from a cell is refused. **Changed before round 3:** a field number is the identity of the field. The same number is the same field in each patch, a swap has no field map, and `next` keeps a removed number from a second use. An offer for a field that is gone becomes a gap | Parts V, P, S6. The program of the breaker is refused at load. The patch of the breaker moves field 1 to channel 2, and the cell follows its field: `0 0 255`. A patch that wants the fixture of channel 1 to stay keeps its number. A patch with fewer fields and a lower `next` is refused |
 | B11 | blocker | Corrected | A raw hold names a channel of the space, or the slot of a virtual dimmer: `(dimmed (rec (slot k) (byte b)))`. The slot is a place only inside one patch | Part P. A hold of channel 3 in a space of 1 is refused at load. The hold of slot 2 gives 50 before and after the space grows, and channel 3 stays 0 |
 | B12 | major | Corrected | A program that a swap brought takes no step before the next swap, when it ran no instant and made no frame. So two swaps with nothing between them are the two maps in turn (`contract.md`, stop condition 3). A program that made a frame takes its step | S3, L7. One wake: `x` is 0, `(1 replaced) (2 runs)`. Two wakes: `x` is 1 |
-| B13 | blocker | Corrected | A field number goes to 4,294,967,295. The Mixer does step 5 with a set, not with a list | Part P. `tests/round2.rs`, `the_last_field_at_the_owner_size`: 524,288 fields, the offer for field 524,287 gives the last byte |
+| B13 | blocker | Corrected | A field number goes to 4,294,967,295 (before round 3: to 9,223,372,036,854,775,806, because a number is not used again). The Mixer does step 5 with a set, not with a list | Part P. `tests/round2.rs`, `the_last_field_at_the_owner_size`: 524,288 fields, the offer for field 524,287 gives the last byte |
 | B14 | blocker | Corrected | Identify writes a channel only when each field that has the channel has the mark | Part M, step 6. Dimmer and haze on one channel: 0, tag rest. Both marked: 255 |
 | B15 | major | Corrected | Under Blackout, Identify writes nothing (`channel-model.md`: "Blackout always does" hide it). A field that does not follow Blackout keeps its own byte | Part M, step 6. 255 with the tag identify, then Blackout: 7, tag rest |
 | B16 | major | Corrected | Each field is computed from the bytes after step 4. A channel takes the result of the first field that has it, also when that field follows nothing | Part M, step 5. First field independent: 200. The word 0x0200 at 128 of 255: `1 1` |
@@ -264,13 +266,17 @@ New words of a scenario: `(owes port value)` at the end of an item; `(trace (que
   (type s (variant (silent) (sounds (rec (rank (int 0 2)) (order (int 0 9)) (offers (arr 1 offer))))))
   (block k (cell o offer (tag offer gap)))
   (result (rec (sources (arr (tag s sounds (rec (rank 2) (order 1) (offers (arr (cell k o))))))) (raw (arr (tag raw free))) (master 255) (blackout false) (identify (arr (tag offer gap))))))
+(program d (patch (space 3) (next 2) (channel 0 0 0) (field 0 byte 0 fades latest (follows)))
+  (type s (variant (silent) (sounds (rec (rank (int 0 2)) (order (int 0 9)) (offers (arr 1 offer))))))
+  (block k (cell o offer (tag offer gap)))
+  (result (rec (sources (arr (tag s sounds (rec (rank 2) (order 1) (offers (arr (cell k o))))))) (raw (arr (tag raw free))) (master 255) (blackout false) (identify (arr (tag offer gap))))))
 (start a) (wake 1) (frame (0 0 rest) (1 255 0) (2 0 rest))
-(prepare-refused fields c (k o keep))
-(wake 2 (queue 2 (swap 2 1 a b (fields (0 gone) (1 0)) (k o keep))))
-(cell k o (tag word (rec (field 0) (value 65280))))
-(frame (0 0 rest) (1 255 0) (2 0 rest))
+(prepare-refused next c (k o keep))
+(wake 2 (queue 2 (swap 2 1 a b (k o keep))))
+(cell k o (tag word (rec (field 1) (value 65280))))
+(frame (0 0 rest) (1 0 rest) (2 255 0))
 (start a) (wake 1)
-(wake 2 (queue 2 (swap 2 2 a c (fields (1 gone)) (k o keep))))
+(wake 2 (queue 2 (swap 2 2 a d (k o keep))))
 (cell k o (tag gap)) (frame (0 0 rest) (1 0 rest))
 ```
 
@@ -535,4 +541,4 @@ The reference has 19 tests, and all pass. The Mixer still gives the bytes of `en
 - No wrong version of the Mixer was run against the new scenarios of B14 to B18.
 - The measured memory of the named values (B19) has no case that reaches the limit: the bound is far above each scenario.
 - B03: the machine knows an owed release only when the item states it. Which commands of the engine program owe a release is part 2.
-- B10: a field number in an item comes from outside. The adapter must use the numbers of the patch in force; the page has no rule yet for an item that was made for the patch before a swap and arrives after it.
+- B10: a field number in an item comes from outside. The page had no rule for an item that was made for the patch before a swap and arrives after it. **Closed before round 3:** [phase-1-round-3.md](phase-1-round-3.md), "B10 of round 2".

@@ -1,6 +1,6 @@
 # The semantics of the engine core (#519, Phase 1)
 
-Status: Phase 1, part 1 of 2, after breaker round 2 ([rounds/phase-1-round-1.md](rounds/phase-1-round-1.md): 34 breaks; [rounds/phase-1-round-2.md](rounds/phase-1-round-2.md): 26 breaks, each corrected here). This part gives the language, the machine and the swap. Part 2 gives the engine of today as a program: the Clock, the plays with `Lingering` (K7), the curves, and each row of `who-wins.md`. The list is at the end.
+Status: Phase 1, part 1 of 2, after breaker round 2 ([rounds/phase-1-round-1.md](rounds/phase-1-round-1.md): 34 breaks; [rounds/phase-1-round-2.md](rounds/phase-1-round-2.md): 26 breaks, each corrected here). Before round 3: a field number is the identity of a field ([rounds/phase-1-round-3.md](rounds/phase-1-round-3.md), "B10 of round 2"). This part gives the language, the machine and the swap. Part 2 gives the engine of today as a program: the Clock, the plays with `Lingering` (K7), the curves, and each row of `who-wins.md`. The list is at the end.
 
 The executable form of this page is [reference/](reference/). Each block below that starts with `scenario` is run from this page by `reference/tests/page.rs`. To run them, or a scenario of your own:
 
@@ -51,7 +51,7 @@ Each one is a target for the breakers. Sources: [sources.md](sources.md), "Earli
 | Record | `(rec (name T) ...)` | one value for each name, in the written order. `(rec)` has one value | the sum of its parts |
 | Variant | `(variant (tag T) ...)` | one of the tags, with a value of the type of that tag. `(tag)` is short for `(tag (rec))` | 1 + the largest part |
 | Array | `(arr n T)` | `n` values of `T`. `n` is 1 or more and is known at load | `n` × the size of `T` |
-| Field | no text: only the type `offer` of the patch has it (part P) | the number of a field of the patch. Only a number that is known at load is within it: a number from a cell or a port is not. No form reads it as an integer. A swap translates it (S6) | 1 |
+| Field | no text: only the type `offer` of the patch has it (part P) | a field number of the patch. Only a number that is known at load is within it: an integer of a cell or of a port is not. No form reads it as an integer. A number is the same field in each patch of a machine: a swap changes no number (S6). An offer that comes on a port has a field number from outside: the machine checks it when the item arrives (part F) | 1 |
 
 Type `A` is **within** type `B` when each value of `A` is a value of `B`: an integer range inside the other, the same names, tags and lengths, and each part within its part. The **join** of two types is the smallest type that both are within. Two types of different shape have no join.
 
@@ -141,12 +141,13 @@ Statements run in the written order. A read of a cell after a `set` gives the ne
 |---|---|---|
 | Channel | `(channel at rest dark)` | the byte when nobody offers, and the byte where a modifier at 0 takes it. Refused when `at` is patched twice |
 | Control channel | `(channel n+k rest dark)`, `k` = 2 to 7 | the level of the virtual dimmer `k`. It is mixed as each channel, and it is never in a frame (`channel-model.md`, "control channels"). Not patched: the level is 255. `n` and `n` + 1 are no channels: Master and Blackout are not channels |
-| Field | `(field k byte at policy)` `(field k word coarse fine policy)` | `k` is the number of the field, written. The numbers go from 0 with no gap, each one time, in any order of the text. The greatest number is 4,294,967,295. So the number of a field does not change when the text is put in another order. Each channel of a field must be patched |
+| Field | `(field k byte at policy)` `(field k word coarse fine policy)` | `k` is the number of the field, written: 0 to 9,223,372,036,854,775,806, each one time, in any order of the text. The number is the identity of the field, not a place: a patch can have only the numbers 0 and 7. The same number is the same field in each patch of a machine, on these channels or on others, and no number names two fields (S6). Where the Mixer needs an order of fields (part M, step 5), the lower number is first. Each channel of a field must be patched |
+| Next | `(next h)` | at most once. `h` is 0 to 9,223,372,036,854,775,807, and it is more than each field number of this patch. Not written: the greatest field number + 1, or 0 with no field. A field that a later patch brings gets `h` or more (S6) |
 | Policy | `fades\|jumps latest\|highest (follows slot ...) [identify]` | of the field: a pair has one policy for both halves. `follows`: the modifier slots, 0 Master, 1 Blackout, 2 to 7 the virtual dimmers. A field of a control channel follows nothing: refused. `identify`: Identify can write this field. The fixture files give it to brightness and colour only |
 
 A channel can be in two fields. That is a shared address, which the owner allows and the desk shows as a clash (`docs/agents/owner-rules.md:20`). Part M says who wins there.
 
-The patch defines two types. `offer` is `(variant (gap) (word (rec (field F) (value (int 0 65535)))))`, where `F` is the field type of this patch (part V); with no field it has only `gap`. `raw` is `(variant (free) (held (rec (channel (int 0 n-1)) (byte (int 0 255)))) (dimmed (rec (slot (int 2 7)) (byte (int 0 255)))))`: a hold names a channel of the space, or the slot of a virtual dimmer. A slot is a place only inside one patch, so a kept hold names the same dimmer in a patch with another space (round 2, B11).
+The patch defines two types. `offer` is `(variant (gap) (word (rec (field F) (value (int 0 65535)))))`, where `F` is the field type of this patch (part V). With no field, `F` has no value, so each offer is a `gap`. `raw` is `(variant (free) (held (rec (channel (int 0 n-1)) (byte (int 0 255)))) (dimmed (rec (slot (int 2 7)) (byte (int 0 255)))))`: a hold names a channel of the space, or the slot of a virtual dimmer. A slot is a place only inside one patch, so a kept hold names the same dimmer in a patch with another space (round 2, B11).
 
 **What the Mixer reads:** `(rec (sources (arr S source)) (raw (arr R raw)) (master (int 0 255)) (blackout bool) (identify (arr I offer)))`, where `source` is `(variant (silent) (sounds (rec (rank (int 0 2)) (order (int 0 9223372036854775807)) (offers (arr K offer)))))`. `S`, `R`, `I` and `K` are the choice of the program. Each part can be a type within the part that is written here. Rank 0 is Autopilot, 1 is Show, 2 is Manual. Blackout is on or off: no other value can be written.
 
@@ -178,7 +179,7 @@ Frame N has one byte and one tag (rest, raw, identify, or the place of the sourc
 
 `wake : (machine, time T, the taken entries of each queue) -> (machine', frame N, reports)`
 
-The machine is: the program, the value of each cell, `now` (the time of the last instant of an entry, 0 at start), `shown` (the time of the last frame), the store of held bundles with its number of places, the owed releases (256 places), one serial counter and the last arrival for each queue, the counts, and for the program: the receipt and the token of its swap, whether it made a frame, and whether it ran an instant.
+The machine is: the program, the value of each cell, `now` (the time of the last instant of an entry, 0 at start), `shown` (the time of the last frame), the store of held bundles with its number of places, the owed releases (256 places), one serial counter and the last arrival for each queue, the counts, and for the program: the receipt and the token of its swap, whether it made a frame, and whether it ran an instant. An owed release is kept two times: as its hold stated it, and as the patch in force has it (S6).
 
 | Entry | Is | Its stamp |
 |---|---|---|
@@ -216,9 +217,26 @@ One wake takes at most 256 places of commands, 8 beats, 2 readings and 2 swaps (
 
 **A pattern.** The name of an item can be an OSC address pattern (`?`, `*`, `[a-z]`, `[!a]`, `{one,two}`; `?` and `*` do not go over a `/`). The machine matches it against the names of the ports of the program in force, when the item arrives. Each port that it matches gets the value, as one instant each, in the byte order of the port names: OSC 1.0 calls each matched method and gives no order, so this is the order of the desk. The message is whole: when no port matches, or one matched port refuses the value, it is refused and counted (round 2, B23).
 
-**An owed release.** An item can state the release that the adapter sends when its hold ends (`contract.md`, K4: "A release that the engine owes is never refused"). The item is taken only when the program takes the release too, and when one of the 256 places is free. The machine keeps the release, with its queue, until an equal item of that queue comes. A swap cannot refuse it (S2; round 2, B03).
+**An owed release.** An item can state the release that the adapter sends when its hold ends (`contract.md`, K4: "A release that the engine owes is never refused"). The item is taken only when the program takes the release too, and when one of the 256 places is free. The machine keeps the release, with its queue, until an equal item of that queue comes. A swap cannot refuse it (S2; round 2, B03). "Equal" is equal to the release as the hold stated it: the adapter sends what it promised. When a swap removed a field that the release names, the release is not refused: it runs with a gap for that offer (S6), and its place is free again.
 
-**The trace** of a wake has one record for each instant, each refused entry, each held bundle and each late entry, in the order of the turns. Each record has the queue, the serial, the stamp as it came, the tag, `sent`, `at`, the word (a port, `swap`, `frame`, `held`, `late`, `refused-item`, `refused-bundle`, `refused-swap`) and the count. So two runs that refuse the bundles of two inputs have two traces (round 2, B21).
+**A field number from outside.** The value of an item can have an offer, and so a field number that an adapter or a caller wrote. The machine reads the number against the patch in force at the turn of the item. No entry says for which patch it was made, and none needs to say it.
+
+| The patch in force | The item |
+|---|---|
+| has the number | the offer is for that field, also when a swap gave the field other channels |
+| does not have the number | refused with the reason `field`, and counted. A bundle or a pattern message that has such an item is refused whole |
+
+The offer never goes to another field: a number names one field for the life of a machine (S6). So an item that was made for the patch before a swap, and that arrives after it, reaches its own field or nothing (round 2, B10, "Not checked"; the lead, 3 Dec, from `AGENTS.md`: refuse the command). The same holds for an item that was made for a patch that is prepared and not yet in force. An owed release is the one exception to the refusal, see above.
+
+**The reason.** Each refusal has one reason: a word in its trace record. The first row that is true gives it.
+
+| Refused | Reason |
+|---|---|
+| An item | `queue`: it is in the program queue. `port`: no port has its name or matches its pattern. `field`: the value names a field number that the patch in force does not have, and but for that it is a value of the type of the port. `value`: each other value that is not of the type. `release`: the program does not take the release that the item states. `owed`: none of the 256 places is free |
+| A bundle | `queue`. `size`: more than 256 items. `port`, `field`, `value`: the reason of its first item, in packet order, that the program refuses. `store`: the store does not have its places |
+| A swap | `queue`: it is not in the program queue. `from`: the text of the program of the machine is not `from`. `held`: the new program refuses an item of a held bundle. `release`: it refuses an owed release |
+
+**The trace** of a wake has one record for each instant, each refused entry, each held bundle and each late entry, in the order of the turns. Each record has the queue, the serial, the stamp as it came, the tag, `sent`, `at`, the word (a port, `swap`, `frame`, `held`, `late`, `refused-item`, `refused-bundle`, `refused-swap`), the reason of a refusal, and the count. So two runs that refuse the bundles of two inputs have two traces (round 2, B21).
 
 So frame N is a function of the program, the cells, T, and the entries. Which outputs are due does not enter it: each output that is served in wake N gets parts of this one frame. A scheduled bundle gives the same instants when its tag is before the cutoff and when it is after it: the store is not a second rule. The program gets two more kinds of item on its ports: the outcomes of the outputs with w(o), and the attached outputs with stay(o) (D9, part 2).
 
@@ -241,11 +259,11 @@ A swap is prepared off the tick, against the text of the program that it replace
 | # | Rule at the tick |
 |---|---|
 | S1 | A swap is an entry of the program queue in the order of the wake (step 4). Each instant before it runs the old program. Each instant after it runs the new one |
-| S2 | The swap is refused, counted and reported, and nothing changes, when: the text of the program of the machine is not `from`; or the new program refuses an item of a held bundle; or it refuses an owed release. The store is the store at the turn of the swap. So what the machine accepted stays whole |
+| S2 | The swap is refused, counted and reported, and nothing changes, when: the text of the program of the machine is not `from`; or the new program refuses an item of a held bundle; or it refuses an owed release. Each of the two is read as the new patch has it (S6): a field that is gone makes a gap, not a refusal. The store is the store at the turn of the swap. So what the machine accepted stays whole |
 | S3 | Else, at the time of the swap as for each entry (step 5): the `each` statements of each block of the **old** program run. So the old state is the state at this time: a play that ended before the swap has ended. Not so for an old program that a swap brought and that ran no instant and made no frame: it takes no step, and two swaps with nothing between them are the two maps in turn (`contract.md`, stop condition 3 of Phase 1; round 2, B12). Then each entry of the map reads the cells of the old program. Then the machine has the new program and the new cells |
 | S4 | Each swap has a **receipt**: its serial in the program queue, which the publish call returns to its sender. Reports, each with the receipt and the token of a swap: `refused` (S2); `runs`, in the wake in which the new program makes its first frame; `replaced`, when a later swap replaces a program that made no frame (K5: replaced before use). "No use" means no frame. An instant between the two swaps runs in the middle program, and the second map reads what it did |
 | S5 | The count of a swap is 1, plus the count of the `each` statements, plus 1 for each held bundle and 1 + the size of each of its items, plus 1 + the size of each owed release, plus, for each cell, 1 + the size of the value, plus the count of each `convert`. Its bound uses the sizes of the types, the places of the store and the 256 owed releases. The preparation gives the bound and the work memory of the swap (part C), off the tick, before the swap is published (round 2, B20). Phase 2 can give `keep` a smaller count |
-| S6 | A change of the patch is a swap. The same number is the same field in both texts, but for the numbers that the map states: `(fields (old new) (old gone) ...)`. A number of the old patch that the new patch does not have must be in it. The machine translates each field number of the state: in each kept cell, in each `(old b c)`, in each held item and in each owed release. An offer for a field that is gone becomes a gap. No integer of the state is a field number: the field type takes only a number that is known at load (round 2, B10) |
+| S6 | A change of the patch is a swap. **The same number is the same field** in both texts. A swap has no field map and changes no field number. The new patch can give a field other channels, another kind and another policy: each play and each hold follows its field, as today (`rig/src/table.rs`: "every playing look and grab follows its fixture"). **No number names two fields.** The preparation refuses a new patch when its `next` is less than `next` of `from`, and when it has a field number that is less than `next` of `from` and that `from` does not have. So a number that a patch of this machine removed does not come back: a field that comes back gets a new number. The preparation gives the numbers, off the tick: it keeps the number of each field that stays, and it takes the number of each new field from `next`. A show file needs no field number. The numbers do not end: with 524,288 new fields in each of 1,000 swaps a second they last more than 500 years. A field that the new patch does not have is **gone**. Each offer of the state for a field that is gone becomes a gap: in each kept cell, in each `(old b c)`, in each held item and in each owed release. For the map rule, the field type of `from` counts as the field type of the new patch. No integer of the state is a field number: the field type takes only a number that is known at load (round 2, B10; round 3, "B10 of round 2") |
 
 So frame N−1 is whole from one program, and frame N is whole from the newest program before the cutoff: the frame instant is the last instant of a wake.
 
@@ -267,6 +285,7 @@ So frame N−1 is whole from one program, and frame N is whole from the newest p
 | A level of a virtual dimmer that the Mixer did not mix | the level is the byte of a control channel after steps 1 to 3. The result has no part for it |
 | Identify on a channel that is not brightness or colour | step 6 of part M writes only a field with the mark of the patch, and no channel that a field without the mark has |
 | A number of the state that names a field | the field type (part V) |
+| A field number that names another field after a swap | S6: a swap changes no number, and `next` does not go down |
 | A Blackout that is not on or off | `blackout` is `bool` |
 | Memory that grows | the cells have fixed types. A name lives to the end of its list |
 
@@ -295,6 +314,7 @@ So frame N−1 is whole from one program, and frame N is whole from the newest p
 | L9 | Each program ends within its cost bound | the machine of the reference stops with `LAW` when the count of an instant or of a swap is more than its bound. `tests/sound.rs` |
 | L10 | Memory after the load is constant | the machine of the reference stops with `LAW` when a cell has a value outside its type, after each instant, and when the named values of an instant or of a swap hold more integers than `work`. Part C gives the number |
 | L11 | The order of offers does not matter | step 2 of part M is one total order. `tests/who_wins.rs` runs each row in both orders. Round 1: B24, B25 |
+| L12 | A field number names one field for the life of a machine. An item reaches the field of its number, or it is refused | S6 and part F, "A field number from outside". `tests/round3.rs`: 300 generated chains of patch swaps, some with a wrong patch. After each swap an item comes for each number that a patch had: its byte is on the channel of its own fixture, or the item is refused with the reason `field` |
 
 ## Examples
 
@@ -455,7 +475,7 @@ Each `refused-part` line puts its parts into the smallest program, which is acce
 (refused-part port (block a (cell c (int 0 9) 0) (on frame x (set c 1))))
 (refused-part each (type t (variant (x) (y))) (fn f ((v t)) (int 0 9) (match v (x u 1))))
 (refused Mixer (program bytes (patch (space 1)) (block a (cell c (int 0 255) 0)) (result (arr (cell a c)))))
-(refused gap (program p (patch (space 2) (channel 0 0 0) (channel 1 0 0) (field 1 byte 0 fades latest (follows)) (field 2 byte 1 fades latest (follows)))))
+(refused next (program p (patch (space 2) (next 2) (channel 0 0 0) (channel 1 0 0) (field 1 byte 0 fades latest (follows)) (field 2 byte 1 fades latest (follows)))))
 (refused control (program p (patch (space 2) (channel 4 255 0) (field 0 byte 4 fades latest (follows 0)))))
 (refused Master (program p (patch (space 2) (channel 2 255 0))))
 (refused policy (program p (patch (space 2) (channel 0 0 0) (field 0 byte 0))))

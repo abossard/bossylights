@@ -7,6 +7,14 @@
 use crate::sexp::{Res, Sexp};
 use std::collections::BTreeMap;
 
+/// The field numbers of a patch.
+pub type Numbers = std::sync::Arc<std::collections::BTreeSet<u64>>;
+
+/// The number is a field number of the set.
+fn has(numbers: &Numbers, i: i128) -> bool {
+    u64::try_from(i).is_ok_and(|i| numbers.contains(&i))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Type {
     /// Each integer from the first to the second number, both in it.
@@ -16,9 +24,10 @@ pub enum Type {
     /// One of the tags, with the value of that tag.
     Variant(Vec<(String, Type)>),
     Arr(usize, Box<Type>),
-    /// A field of a patch with this number of fields. Only the type `offer` of the patch has
-    /// it: no type text can name it. A swap translates each value of it (`semantics.md`, S6).
-    Field(usize),
+    /// A field of a patch: one of its field numbers. Only the type `offer` of the patch has
+    /// it: no type text can name it. A number is the same field in each patch of a machine
+    /// (`semantics.md`, S6).
+    Field(Numbers),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -124,10 +133,10 @@ pub fn within(a: &Type, b: &Type) -> bool {
     match (a, b) {
         (Type::Int(al, ah), Type::Int(bl, bh)) => bl <= al && ah <= bh,
         (Type::Bool, Type::Bool) => true,
-        (Type::Field(n), Type::Field(m)) => n <= m,
-        // A number that is known at load is a field. A number of the state is not: a swap
-        // could not translate it.
-        (Type::Int(lo, hi), Type::Field(n)) => lo == hi && 0 <= *lo && *lo < *n as i128,
+        (Type::Field(n), Type::Field(m)) => std::sync::Arc::ptr_eq(n, m) || n.is_subset(m),
+        // A number that is known at load is a field. A number of the state is not: no check
+        // could say that the patch has it.
+        (Type::Int(lo, hi), Type::Field(n)) => lo == hi && has(n, *lo),
         (Type::Rec(x), Type::Rec(y)) | (Type::Variant(x), Type::Variant(y)) => {
             x.len() == y.len()
                 && x.iter()
@@ -153,9 +162,17 @@ pub fn join(a: &Type, b: &Type) -> Res<Type> {
     match (a, b) {
         (Type::Int(al, ah), Type::Int(bl, bh)) => Ok(Type::Int(*al.min(bl), *ah.max(bh))),
         (Type::Bool, Type::Bool) => Ok(Type::Bool),
-        (Type::Field(n), Type::Field(m)) => Ok(Type::Field(*n.max(m))),
-        (Type::Field(n), other) | (other, Type::Field(n)) if within(other, &Type::Field(*n)) => {
-            Ok(Type::Field(*n))
+        (Type::Field(n), Type::Field(m)) if within(a, b) || within(b, a) => {
+            Ok(Type::Field(if n.len() < m.len() {
+                m.clone()
+            } else {
+                n.clone()
+            }))
+        }
+        (Type::Field(n), other) | (other, Type::Field(n))
+            if within(other, &Type::Field(n.clone())) =>
+        {
+            Ok(Type::Field(n.clone()))
         }
         (Type::Rec(x), Type::Rec(y)) => Ok(Type::Rec(each(x, y)?)),
         (Type::Variant(x), Type::Variant(y)) => Ok(Type::Variant(each(x, y)?)),
@@ -166,21 +183,29 @@ pub fn join(a: &Type, b: &Type) -> Res<Type> {
 
 /// The value has the shape of the type and each integer is in its range.
 pub fn fits(v: &Value, t: &Type) -> bool {
+    fits_as(v, t, false)
+}
+
+/// As `fits`. With `any`, each number that can be a field number counts as a field of the
+/// patch: so a value that fits only with `any` names a field that the patch does not have.
+pub fn fits_as(v: &Value, t: &Type, any: bool) -> bool {
     match (v, t) {
         (Value::Int(i), Type::Int(lo, hi)) => lo <= i && i <= hi,
         (Value::Bool(_), Type::Bool) => true,
-        (Value::Int(i), Type::Field(n)) => 0 <= *i && *i < *n as i128,
+        (Value::Int(i), Type::Field(n)) => has(n, *i) || (any && 0 <= *i && *i < i64::MAX as i128),
         (Value::Rec(vs), Type::Rec(ts)) => {
             vs.len() == ts.len()
                 && vs
                     .iter()
                     .zip(ts)
-                    .all(|((vn, v), (tn, t))| vn == tn && fits(v, t))
+                    .all(|((vn, v), (tn, t))| vn == tn && fits_as(v, t, any))
         }
         (Value::Variant(name, v), Type::Variant(tags)) => {
-            tags.iter().any(|(n, t)| n == name && fits(v, t))
+            tags.iter().any(|(n, t)| n == name && fits_as(v, t, any))
         }
-        (Value::Arr(vs), Type::Arr(n, t)) => vs.len() == *n && vs.iter().all(|v| fits(v, t)),
+        (Value::Arr(vs), Type::Arr(n, t)) => {
+            vs.len() == *n && vs.iter().all(|v| fits_as(v, t, any))
+        }
         _ => false,
     }
 }

@@ -2,8 +2,8 @@
 //! (`semantics.md`, part P). `load` checks the whole text, or refuses it with a reason.
 
 use crate::kernel::{
-    Cells, Defs, Env, Function, Scope, Type, Value, add, check, check_stmts, eval, size, type_of,
-    within,
+    Cells, Defs, Env, Function, Numbers, Scope, Type, Value, add, check, check_stmts, eval, size,
+    type_of, within,
 };
 use crate::mix::{Config, Field, Patch, SLOTS, Target};
 use crate::sexp::{Res, Sexp};
@@ -98,18 +98,24 @@ fn rec(fields: &[(&str, Type)]) -> Type {
     )
 }
 
-/// The types `offer` and `raw` of a patch with `fields` fields and `space` channels.
-fn patch_types(fields: usize, space: u32) -> (Type, Type) {
-    let mut offer = vec![("gap".to_string(), crate::kernel::unit())];
-    if fields > 0 {
-        offer.push((
+/// The field numbers of a patch, as the field type has them.
+pub fn numbers(patch: &Patch) -> Numbers {
+    Numbers::new(patch.numbers.iter().copied().collect())
+}
+
+/// The types `offer` and `raw` of a patch with these field numbers and `space` channels.
+fn patch_types(fields: &Numbers, space: u32) -> (Type, Type) {
+    // A patch with no field has the same shape: its field type has no value.
+    let offer = vec![
+        ("gap".to_string(), crate::kernel::unit()),
+        (
             "word".into(),
             rec(&[
-                ("field", Type::Field(fields)),
+                ("field", Type::Field(fields.clone())),
                 ("value", Type::Int(0, 65535)),
             ]),
-        ));
-    }
+        ),
+    ];
     let raw = vec![
         ("free".to_string(), crate::kernel::unit()),
         (
@@ -134,7 +140,7 @@ fn patch_types(fields: usize, space: u32) -> (Type, Type) {
 
 /// The shape that the Mixer reads:
 /// `(rec (sources ..) (raw ..) (master ..) (blackout bool) (identify ..))`.
-fn mixer_reads(t: &Type, fields: usize, space: u32) -> Res<()> {
+fn mixer_reads(t: &Type, fields: &Numbers, space: u32) -> Res<()> {
     let bad = || Err("the result does not have the shape that the Mixer reads".to_string());
     let Type::Rec(parts) = t else { return bad() };
     let [
@@ -174,7 +180,8 @@ fn mixer_reads(t: &Type, fields: usize, space: u32) -> Res<()> {
 
 fn patch_of(d: &Defs, rest: &[Sexp]) -> Res<Patch> {
     let mut patch = Patch::default();
-    let mut fields: BTreeMap<u32, Target> = BTreeMap::new();
+    let mut fields: BTreeMap<u64, Target> = BTreeMap::new();
+    let mut next: Option<u64> = None;
     let num = |e: &Sexp, most: i128| -> Res<u32> {
         let n = crate::kernel::number(d, e)?;
         if n < 0 || n > most {
@@ -205,6 +212,15 @@ fn patch_of(d: &Defs, rest: &[Sexp]) -> Res<Patch> {
         };
         match (head, args) {
             ("space", [n]) if patch.space == 0 => patch.space = num(n, 524_288)?,
+            ("next", [h]) if next.is_none() => {
+                let h = crate::kernel::number(d, h)?;
+                next = Some(
+                    u64::try_from(h)
+                        .ok()
+                        .filter(|h| i128::from(*h) <= MOST)
+                        .ok_or_else(|| format!("next: {h} is outside 0 to {MOST}"))?,
+                );
+            }
             ("channel", [at, rest_byte, dark]) => {
                 let config = Config {
                     rest: num(rest_byte, 255)? as u8,
@@ -276,10 +292,12 @@ fn patch_of(d: &Defs, rest: &[Sexp]) -> Res<Patch> {
                         ));
                     }
                 }
-                if fields
-                    .insert(num(number, u32::MAX as i128)?, target)
-                    .is_some()
-                {
+                let k = crate::kernel::number(d, number)?;
+                let k = u64::try_from(k)
+                    .ok()
+                    .filter(|k| i128::from(*k) < MOST)
+                    .ok_or_else(|| format!("the field number {k} is outside 0 to {}", MOST - 1))?;
+                if fields.insert(k, target).is_some() {
                     return Err(format!("the field number of {item} is there twice"));
                 }
             }
@@ -289,12 +307,17 @@ fn patch_of(d: &Defs, rest: &[Sexp]) -> Res<Patch> {
     if patch.space == 0 {
         return Err("the patch has no (space n), or it is not first".into());
     }
-    for (place, (number, target)) in fields.into_iter().enumerate() {
-        if place as u32 != number {
-            return Err(format!(
-                "the patch has no field {place}: the numbers go from 0 with no gap"
-            ));
-        }
+    // Not written: `next` is the greatest field number + 1.
+    let least = fields.keys().next_back().map_or(0, |k| k + 1);
+    patch.next = next.unwrap_or(least);
+    if patch.next < least {
+        return Err(format!(
+            "next: the patch has the field number {}, so next must be more than it",
+            least - 1
+        ));
+    }
+    for (number, target) in fields {
+        patch.numbers.push(number);
         patch.fields.push(target);
     }
     Ok(patch)
@@ -398,7 +421,7 @@ pub fn load(text: &Sexp) -> Res<Program> {
                 p.patch = patch_of(&p.defs, rest)?;
                 p.space = p.patch.space;
                 // The patch defines the two types that name its fields and its channels.
-                let (offer, raw) = patch_types(p.patch.fields.len(), p.space);
+                let (offer, raw) = patch_types(&numbers(&p.patch), p.space);
                 if p.defs.types.contains_key("offer") || p.defs.types.contains_key("raw") {
                     return Err(
                         "offer and raw are the types of the patch: they are defined twice".into(),
@@ -541,7 +564,7 @@ pub fn load(text: &Sexp) -> Res<Program> {
         block: None,
     };
     let (t, bound) = check(&p.defs, &mut scope, &result)?;
-    mixer_reads(&t, p.patch.fields.len(), p.space)?;
+    mixer_reads(&t, &numbers(&p.patch), p.space)?;
     p.frame_bound = add(&[1, p.each_bound, bound])?;
     // The memory: the cells, and the work of one instant (`semantics.md`, part C).
     let (mut state, mut largest) = (0u128, p.largest_port);

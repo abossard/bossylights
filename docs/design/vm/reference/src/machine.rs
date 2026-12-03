@@ -4,10 +4,11 @@
 //! most the work memory.
 
 use crate::kernel::{
-    Cells, Env, Scope, Type, Value, check, eval, exec, fits, size, value_size, within,
+    Cells, Env, Numbers, Scope, Type, Value, check, eval, exec, fits, fits_as, size, value_size,
+    within,
 };
 use crate::mix::{self, Rank, Source, Tag};
-use crate::program::{MOST, Program};
+use crate::program::{MOST, Program, numbers};
 use crate::sexp::{Res, Sexp};
 use std::collections::BTreeMap;
 
@@ -42,8 +43,6 @@ pub struct Swap {
     pub from: String,
     pub to: Program,
     pub map: Vec<(Key, How)>,
-    /// For each field number of the old patch: its number in the new patch, or None: gone.
-    pub fields: Vec<Option<usize>>,
     /// The bound of the count of the swap, and of its work memory. Both are known off the tick.
     pub bound: u128,
     pub work: u128,
@@ -97,6 +96,8 @@ pub struct Ran {
     pub sent: i128,
     /// The port, or a word of `program::TRACE_WORDS`.
     pub what: String,
+    /// Why an entry was refused: one word. Empty for each other record.
+    pub why: &'static str,
     pub count: u128,
     pub from: From,
 }
@@ -115,8 +116,9 @@ pub struct Machine {
     serial: BTreeMap<u32, u64>,
     /// The arrival of the last entry of each queue: it stays from wake to wake.
     floor: BTreeMap<u32, i128>,
-    /// The releases that the engine owes: (queue, port, value).
-    pub owed: Vec<(u32, String, Value)>,
+    /// The releases that the engine owes: (queue, port, the value as the hold stated it, the
+    /// value as the patch in force has it). The first value names the release when it comes.
+    pub owed: Vec<(u32, String, Value, Value)>,
     /// The program made a frame.
     used: bool,
     /// The program came by a swap, and ran no instant and made no frame since.
@@ -186,29 +188,30 @@ pub fn matches(pattern: &[u8], name: &[u8]) -> bool {
     }
 }
 
-/// The type with the field numbers of a patch of `fields` fields.
-fn renumbered(t: &Type, fields: usize) -> Type {
+/// The type with the field type of the new patch: a number is the same field in both.
+fn repatched(t: &Type, fields: &Numbers) -> Type {
     let each = |parts: &[(String, Type)]| {
         parts
             .iter()
-            .map(|(name, t)| (name.clone(), renumbered(t, fields)))
+            .map(|(name, t)| (name.clone(), repatched(t, fields)))
             .collect()
     };
     match t {
-        Type::Field(_) => Type::Field(fields),
+        Type::Field(_) => Type::Field(fields.clone()),
         Type::Rec(parts) => Type::Rec(each(parts)),
         Type::Variant(tags) => Type::Variant(each(tags)),
-        Type::Arr(n, item) => Type::Arr(*n, Box::new(renumbered(item, fields))),
+        Type::Arr(n, item) => Type::Arr(*n, Box::new(repatched(item, fields))),
         other => other.clone(),
     }
 }
 
-/// The value with each field number as the new patch has it. None: a field in it is gone.
+/// The value as the new patch has it. No number changes. None: a field in it is gone.
 /// An offer for a field that is gone is a gap, and only an offer has a field.
-fn translated(v: &Value, t: &Type, fields: &[Option<usize>]) -> Option<Value> {
+fn translated(v: &Value, t: &Type, fields: &Numbers) -> Option<Value> {
     Some(match (v, t) {
-        (Value::Int(old), Type::Field(_)) => {
-            Value::Int((*fields.get(usize::try_from(*old).ok()?)?)? as i128)
+        (Value::Int(number), Type::Field(_)) => {
+            let has = u64::try_from(*number).is_ok_and(|k| fields.contains(&k));
+            has.then_some(Value::Int(*number))?
         }
         (Value::Rec(parts), Type::Rec(types)) => Value::Rec(
             parts
@@ -244,47 +247,32 @@ fn translated(v: &Value, t: &Type, fields: &[Option<usize>]) -> Option<Value> {
 /// Off the tick: an error changes nothing.
 pub fn prepare(old: &Program, to: Program, map: &[Sexp], token: u64, places: usize) -> Res<Swap> {
     let add = crate::kernel::add;
-    let (had, have) = (old.patch.fields.len(), to.patch.fields.len());
-    // The same number is the same field, but for the numbers that the map states.
-    let mut fields: Vec<Option<usize>> = (0..had).map(|k| Some(k).filter(|k| *k < have)).collect();
-    let mut stated: Vec<usize> = Vec::new();
-    for entry in map
-        .iter()
-        .filter(|e| e.form().is_ok_and(|f| f.0 == "fields"))
-    {
-        for pair in &entry.list()?[1..] {
-            let [from, new] = pair.list()? else {
-                return Err(format!(
-                    "fields: expected (old new) or (old gone), found {pair}"
-                ));
-            };
-            let from = from.atom()?.parse::<usize>().ok().filter(|k| *k < had);
-            let from = from.ok_or_else(|| format!("fields: the old patch has no field {pair}"))?;
-            if stated.contains(&from) {
-                return Err(format!("fields: the old field {from} is there twice"));
-            }
-            stated.push(from);
-            fields[from] = match new.atom()? {
-                "gone" => None,
-                new => Some(
-                    new.parse::<usize>()
-                        .ok()
-                        .filter(|k| *k < have)
-                        .ok_or_else(|| format!("fields: the new patch has no field {pair}"))?,
-                ),
-            };
-        }
-    }
-    if let Some(lost) = (have..had).find(|k| !stated.contains(k)) {
+    // A number is the same field in both patches, and no number names two fields in the
+    // life of a machine: a number that the new patch brings is `next` of the old patch or more.
+    if to.patch.next < old.patch.next {
         return Err(format!(
-            "fields: the new patch has no field {lost}: the map must give its new number, or gone"
+            "next: the new patch has next {}, less than next {} of the patch that it replaces",
+            to.patch.next, old.patch.next
         ));
     }
-    // The map reads the old cells with their fields as the new patch numbers them.
+    if let Some(used) = to
+        .patch
+        .numbers
+        .iter()
+        .find(|k| **k < old.patch.next && old.patch.numbers.binary_search(k).is_err())
+    {
+        return Err(format!(
+            "next: the field number {used} of the new patch is less than next {} of the old patch, and the old patch does not have it: a number is never used again",
+            old.patch.next
+        ));
+    }
+    let fields = numbers(&to.patch);
+    // The map reads the old cells as the new patch has them: an offer for a field that is
+    // gone is a gap.
     let old_cells: Cells<Type> = old
         .cell_types()
         .into_iter()
-        .map(|(key, t)| (key, renumbered(&t, have)))
+        .map(|(key, t)| (key, repatched(&t, &fields)))
         .collect();
     let new_cells = to.cell_types();
     let mut out: Vec<(Key, How)> = Vec::new();
@@ -297,10 +285,7 @@ pub fn prepare(old: &Program, to: Program, map: &[Sexp], token: u64, places: usi
             .ok_or("a bound does not fit 128 bits")?,
         MOST_OWED as u128 * add(&[1, old.largest_port])?,
     ])?;
-    for entry in map
-        .iter()
-        .filter(|e| !e.form().is_ok_and(|f| f.0 == "fields"))
-    {
+    for entry in map {
         let [block, cell, how] = entry.list()? else {
             return Err(format!("expected (block cell how), found {entry}"));
         };
@@ -373,7 +358,6 @@ pub fn prepare(old: &Program, to: Program, map: &[Sexp], token: u64, places: usi
         from: old.id.clone(),
         to,
         map: out,
-        fields,
         bound,
         work,
     })
@@ -480,26 +464,34 @@ impl Machine {
     }
 
     /// A count and a record in the trace, for an entry that is not an instant.
-    fn note(&mut self, name: &'static str, times: Times, from: From) {
+    fn note(&mut self, name: &'static str, why: &'static str, times: Times, from: From) {
         self.add(name);
         self.trace.push(Ran {
             at: times.at,
             sent: times.sent,
             what: name.to_string(),
+            why,
             count: 0,
             from,
         });
     }
 
-    fn accepts(&self, port: &str, value: &Value) -> bool {
-        self.program.ports.get(port).is_some_and(|t| fits(value, t))
+    /// Why the program in force does not take this value at this port. `field`: the value
+    /// names a field that the patch in force does not have, and no other part of it is wrong.
+    fn refuses(&self, port: &str, value: &Value) -> Option<&'static str> {
+        match self.program.ports.get(port) {
+            None => Some("port"),
+            Some(t) if fits(value, t) => None,
+            Some(t) if fits_as(value, t, true) => Some("field"),
+            Some(_) => Some("value"),
+        }
     }
 
     /// The items as the ports that take them. A name with `*`, `?`, `[` or `{` is an OSC
     /// address pattern: each port that it matches gets the value, in the byte order of the
-    /// names. None: a name matches no port, or one port does not take its value. So a
-    /// message and a bundle are whole.
-    fn resolved(&self, items: &[(String, Value)]) -> Option<Vec<(String, Value)>> {
+    /// names. An error is the reason: a name matches no port, or one port does not take its
+    /// value. So a message and a bundle are whole.
+    fn resolved(&self, items: &[(String, Value)]) -> Result<Vec<(String, Value)>, &'static str> {
         let mut out = Vec::new();
         for (name, value) in items {
             let ports: Vec<&String> = if name.contains(['*', '?', '[', '{']) {
@@ -512,12 +504,15 @@ impl Machine {
                     .filter(|port| *port == name)
                     .collect()
             };
-            if ports.is_empty() || !ports.iter().all(|port| self.accepts(port, value)) {
-                return None;
+            if ports.is_empty() {
+                return Err("port");
+            }
+            if let Some(why) = ports.iter().find_map(|port| self.refuses(port, value)) {
+                return Err(why);
             }
             out.extend(ports.into_iter().map(|port| (port.clone(), value.clone())));
         }
-        Some(out)
+        Ok(out)
     }
 
     /// The instant of one item.
@@ -537,6 +532,7 @@ impl Machine {
             at: times.at,
             sent: times.sent,
             what: port.to_string(),
+            why: "",
             count,
             from,
         };
@@ -549,7 +545,7 @@ impl Machine {
     fn items(&mut self, times: Times, from: From, items: &[(String, Value)]) -> Res<()> {
         if times.at > times.sent {
             // A cutoff took it after an instant of a later time ran (N7). It is not held back.
-            self.note("late", times, from);
+            self.note("late", "", times, from);
         }
         for (port, value) in items {
             self.item(times, from, port, value)?;
@@ -559,9 +555,10 @@ impl Machine {
 
     fn swap(&mut self, times: Times, from: From, swap: Swap) -> Res<()> {
         // What the machine accepted stays whole in the new program: each item of a held
-        // bundle and each owed release, with its fields as the new patch numbers them.
+        // bundle and each owed release, with a gap for each field that is gone.
+        let fields = numbers(&swap.to.patch);
         let moved = |port: &String, value: &Value| -> Option<Value> {
-            let value = translated(value, self.program.ports.get(port)?, &swap.fields)?;
+            let value = translated(value, self.program.ports.get(port)?, &fields)?;
             swap.to
                 .ports
                 .get(port)
@@ -573,15 +570,21 @@ impl Machine {
             .iter()
             .map(|held| held.items.iter().map(|(p, v)| moved(p, v)).collect())
             .collect();
-        let owed: Option<Vec<Value>> = self.owed.iter().map(|(_, p, v)| moved(p, v)).collect();
+        let owed: Option<Vec<Value>> = self.owed.iter().map(|(_, p, _, v)| moved(p, v)).collect();
         // A refused swap changes nothing: not the cells, and not `now`.
-        let (Some(store), Some(owed), true) = (store, owed, swap.from == self.program.id) else {
-            self.note("refused-swap", times, from);
+        let why = match (&store, &owed) {
+            _ if swap.from != self.program.id => "from",
+            (None, _) => "held",
+            (_, None) => "release",
+            _ => "",
+        };
+        let (Some(store), Some(owed), "") = (store, owed, why) else {
+            self.note("refused-swap", why, times, from);
             self.reports.push((from.serial, swap.token, "refused"));
             return Ok(());
         };
         if times.at > times.sent {
-            self.note("late", times, from);
+            self.note("late", "", times, from);
         }
         self.now = times.at;
         // The old program goes to the time of the swap. Then the map reads its cells. A
@@ -596,7 +599,7 @@ impl Machine {
         let types = self.program.cell_types();
         let mut env = Env::default();
         for (key, v) in old {
-            let v = translated(&v, &types[&key], &swap.fields).ok_or("a field outside an offer")?;
+            let v = translated(&v, &types[&key], &fields).ok_or("a field outside an offer")?;
             env.old.insert(key, v);
         }
         env.count = 1 + each;
@@ -609,7 +612,7 @@ impl Machine {
         }
         for (one, new) in self.owed.iter_mut().zip(owed) {
             env.count += 1 + value_size(&new);
-            one.2 = new;
+            one.3 = new;
         }
         let wanted = swap.to.cell_types();
         let mut cells = swap.to.start();
@@ -643,6 +646,7 @@ impl Machine {
             at: times.at,
             sent: times.sent,
             what: "swap".into(),
+            why: "",
             count: env.count,
             from,
         };
@@ -732,17 +736,20 @@ impl Machine {
                     self.items(times, from, &held.items)?;
                 }
                 Event::Arrives(queue, Entry::Swap { swap, .. }) if queue != PROGRAMS => {
-                    self.note("refused-swap", times, from);
+                    self.note("refused-swap", "queue", times, from);
                     self.reports.push((from.serial, swap.token, "refused"));
                 }
                 Event::Arrives(_, Entry::Swap { swap, .. }) => self.swap(times, from, *swap)?,
                 Event::Arrives(queue, Entry::Item { .. }) if queue == PROGRAMS => {
-                    self.note("refused-item", times, from)
+                    self.note("refused-item", "queue", times, from)
                 }
-                Event::Arrives(queue, Entry::Bundle { ref items, .. })
-                    if queue == PROGRAMS || items.len() > MOST_COMMANDS =>
+                Event::Arrives(queue, Entry::Bundle { .. }) if queue == PROGRAMS => {
+                    self.note("refused-bundle", "queue", times, from)
+                }
+                Event::Arrives(_, Entry::Bundle { ref items, .. })
+                    if items.len() > MOST_COMMANDS =>
                 {
-                    self.note("refused-bundle", times, from)
+                    self.note("refused-bundle", "size", times, from)
                 }
                 Event::Arrives(
                     queue,
@@ -750,35 +757,50 @@ impl Machine {
                         port, value, owes, ..
                     },
                 ) => {
-                    let items = self.resolved(&[(port, value)]);
-                    // A hold is taken with its release, or not at all.
-                    let release = owes.as_ref().is_none_or(|(port, value)| {
-                        self.accepts(port, value) && self.owed.len() < MOST_OWED
-                    });
-                    let (Some(items), true) = (items, release) else {
-                        self.note("refused-item", times, from);
-                        continue;
+                    // The release that the engine owed is named by the value that its hold
+                    // stated. It is never refused (K4): it runs as the patch in force has
+                    // it, with a gap for each field that is gone.
+                    let came = self
+                        .owed
+                        .iter()
+                        .position(|(q, p, stated, _)| (*q, p, stated) == (queue, &port, &value));
+                    let items = match came {
+                        Some(at) => Ok(vec![(port, self.owed[at].3.clone())]),
+                        None => self.resolved(&[(port, value)]),
                     };
-                    // The release that the engine owed came: its kept place is free again.
-                    if let [(port, value)] = items.as_slice()
-                        && let Some(at) = self
-                            .owed
-                            .iter()
-                            .position(|(q, p, v)| (*q, p, v) == (queue, port, value))
-                    {
+                    // A hold is taken with its release, or not at all.
+                    let items = items.and_then(|items| match &owes {
+                        Some((port, value)) if self.refuses(port, value).is_some() => {
+                            Err("release")
+                        }
+                        Some(_) if self.owed.len() >= MOST_OWED => Err("owed"),
+                        _ => Ok(items),
+                    });
+                    let items = match items {
+                        Ok(items) => items,
+                        Err(why) => {
+                            self.note("refused-item", why, times, from);
+                            continue;
+                        }
+                    };
+                    // Its kept place is free again.
+                    if let Some(at) = came {
                         self.owed.remove(at);
                     }
                     if let Some((port, value)) = owes {
-                        self.owed.push((queue, port, value));
+                        self.owed.push((queue, port, value.clone(), value));
                     }
                     self.items(times, from, &items)?;
                 }
                 Event::Arrives(_, Entry::Bundle { tag, items, .. }) => {
                     // The program in force takes each item, or the bundle is refused whole
                     // now: a bundle that is not accepted takes no place of the store.
-                    let Some(items) = self.resolved(&items) else {
-                        self.note("refused-bundle", times, from);
-                        continue;
+                    let items = match self.resolved(&items) {
+                        Ok(items) => items,
+                        Err(why) => {
+                            self.note("refused-bundle", why, times, from);
+                            continue;
+                        }
                     };
                     let Some(tag) = tag.filter(|tag| *tag > effective) else {
                         self.items(times, from, &items)?;
@@ -793,10 +815,10 @@ impl Machine {
                         .map(|held| held.items.len().max(1))
                         .sum();
                     if used + items.len().max(1) > self.places {
-                        self.note("refused-bundle", times, from);
+                        self.note("refused-bundle", "store", times, from);
                         continue;
                     }
-                    self.note("held", times, from);
+                    self.note("held", "", times, from);
                     if tag <= time {
                         events.insert((tag, place, serial), (from, Event::Due));
                     }
@@ -829,6 +851,7 @@ impl Machine {
             at,
             sent: at,
             what: "frame".into(),
+            why: "",
             count,
             from: From::default(),
         };
@@ -873,7 +896,9 @@ impl Machine {
                 Err(bad())
             }
         };
-        // The words of a list of offers, in the order of the list.
+        // The words of a list of offers, in the order of the list. The Mixer names a field
+        // by its place in the order of the numbers.
+        let numbers = &self.program.patch.numbers;
         let words = |offers: Value| -> Res<Vec<(usize, u16)>> {
             let mut out = Vec::new();
             for offer in list(offers)? {
@@ -881,8 +906,9 @@ impl Machine {
                     return Err(bad());
                 };
                 if tag == "word" {
+                    let number = u64::try_from(int(part(&word, "field")?)?).map_err(|_| bad())?;
                     out.push((
-                        int(part(&word, "field")?)? as usize,
+                        numbers.binary_search(&number).map_err(|_| bad())?,
                         int(part(&word, "value")?)? as u16,
                     ));
                 }

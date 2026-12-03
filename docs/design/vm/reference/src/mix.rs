@@ -89,8 +89,13 @@ pub enum Tag {
 pub struct Patch {
     pub space: Channel,
     pub channels: BTreeMap<Channel, Config>,
-    /// The fields by their number.
+    /// The fields in the order of their numbers. The Mixer names a field by its place here.
     pub fields: Vec<Target>,
+    /// The number of each field of `fields`, in rising order. A number is the same field in
+    /// each patch of a machine (`semantics.md`, S6).
+    pub numbers: Vec<u64>,
+    /// More than each field number of this patch and of each patch before it.
+    pub next: u64,
 }
 
 /// The value of a field as one number: a byte, or the word of a pair.
