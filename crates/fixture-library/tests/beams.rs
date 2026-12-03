@@ -6,6 +6,20 @@ const HERO: &[u8] = include_bytes!(
     "../../../research/rig-viz/fixtures/Varytec/Varytec-Hero-Spot-Wash-140-2in1-RGBW+W.qxf"
 );
 
+/// A Smoke mode that names its beams: a light beam, a fog beam with no emitter, and a pan
+/// in no beam (#522).
+const FOG_BEAM: &[u8] = br#"<FixtureDefinition><Manufacturer>Test</Manufacturer><Model>M</Model><Type>Smoke</Type>
+    <Channel Name="Light: Dimmer" Preset="IntensityDimmer"/>
+    <Channel Name="Light: Strobe" Preset="ShutterStrobeSlowFast"/>
+    <Channel Name="Light: Red" Preset="IntensityRed"/>
+    <Channel Name="Fog: Dimmer" Preset="IntensityDimmer"/>
+    <Channel Name="Fog: Strobe" Preset="ShutterStrobeSlowFast"/>
+    <Channel Name="Pan" Preset="PositionPan"/>
+    <Mode Name="M"><Channel Number="0">Light: Dimmer</Channel><Channel Number="1">Light: Strobe</Channel>
+        <Channel Number="2">Light: Red</Channel><Channel Number="3">Fog: Dimmer</Channel>
+        <Channel Number="4">Fog: Strobe</Channel><Channel Number="5">Pan</Channel></Mode>
+    </FixtureDefinition>"#;
+
 const TWO_BEAMS: [&str; 4] = [
     "North: Level",
     "north : Gate",
@@ -220,10 +234,16 @@ fn a_saved_mode_opens_only_with_the_beams_its_channels_declare() {
     let [north, north_gate, ..] = TWO_BEAMS;
     let with_head = "<Head><Channel>1</Channel><Channel>2</Channel></Head>";
     let keep: Edit = |_| {};
-    let cases: [(&str, Mode, Edit, bool); 7] = [
+    let cases: [(&str, Mode, Edit, bool); 8] = [
         (
             "pixels, no beams",
             sections(&TWO_BEAMS, with_head),
+            keep,
+            true,
+        ),
+        (
+            "a fog beam: the fog rule comes from the beams",
+            parse("fog.qxf", FOG_BEAM).unwrap().modes.remove(0),
             keep,
             true,
         ),
@@ -286,4 +306,28 @@ fn a_saved_membership_must_agree_with_the_pinned_channels() {
     mode.pixels = vec![vec![1, 2]];
     assert_eq!(mode.heads(), [vec![1, 2]]);
     assert!(!mode.valid_beams());
+}
+
+/// The fog rule reads the beam sections (#522): a section with no emitter runs fog, and so
+/// does a channel in no section, as a channel in no cell.
+#[test]
+fn a_beam_section_without_an_emitter_runs_fog() {
+    let mode = parse("fog.qxf", FOG_BEAM).unwrap().modes.remove(0);
+    let fog: Vec<_> = mode
+        .channels
+        .iter()
+        .map(|c| (c.name.as_str(), c.runs_fog(), c.guarded()))
+        .collect();
+    assert_eq!(
+        fog,
+        [
+            ("Light: Dimmer", false, false),
+            ("Light: Strobe", false, true),
+            ("Light: Red", false, false),
+            ("Fog: Dimmer", true, true),
+            ("Fog: Strobe", true, true),
+            ("Pan", true, true),
+        ]
+    );
+    assert_eq!(saved(&mode)["beams"], json!([[0, 1, 2], [3, 4]]));
 }

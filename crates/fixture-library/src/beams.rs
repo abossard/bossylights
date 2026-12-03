@@ -2,6 +2,7 @@
 //! starts at a qualified dimmer and contains its own qualified shutter. A conflicting
 //! name or link leaves the mode with its original ownership.
 
+use crate::model::Dimming;
 use crate::{Byte, Channel, Function};
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
@@ -18,7 +19,7 @@ pub(crate) fn sections(channels: &[Channel]) -> Option<Vec<Vec<u16>>> {
     let mut names = BTreeSet::new();
     let mut owners = Vec::new();
     for (index, channel) in channels.iter().enumerate() {
-        let role = channel.role();
+        let role = declared_role(channel);
         if !optical(&role) {
             owners.push(None);
             continue;
@@ -78,6 +79,16 @@ pub(crate) fn sections(channels: &[Channel]) -> Option<Vec<Vec<u16>>> {
         }
     }
     Some(sections.into_iter().map(|s| s.channels).collect())
+}
+
+/// The role before the fog rule: the reader sets that rule from the sections (#522), so a
+/// saved mode that holds it gives the same sections.
+fn declared_role(channel: &Channel) -> Function {
+    let mut declared = channel.clone();
+    if declared.declared.dimming == Dimming::Fog {
+        declared.declared.dimming = Dimming::Preset;
+    }
+    declared.role()
 }
 
 fn optical(role: &Function) -> bool {
