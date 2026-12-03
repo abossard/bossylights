@@ -132,8 +132,8 @@ The reference has 21 tests, and all pass. `cargo clippy` has 0 findings. The Mix
 
 | Fact | Where it goes |
 |---|---|
-| A bundle that the machine held before the swap is not refused: the offer for the field that is gone is a gap. The guidance of the lead names an item that arrives. This is the S6 rule of round 2, kept | the lead can change it: the other choice refuses the swap while such a bundle is held |
-| The engine owes a release, and a swap removed a field that the release names: the release is not refused, because K4 says "never refused". It runs with a gap | the lead can change it |
+| A bundle that the machine held before the swap is not refused: the offer for the field that is gone is a gap. The guidance of the lead names an item that arrives. This is the S6 rule of round 2, kept | **decided** (the lead, 3 Dec): as written. The bundle runs with a gap for the field that is gone |
+| The engine owes a release, and a swap removed a field that the release names: the release is not refused, because K4 says "never refused". It runs with a gap | **decided** (the lead, 3 Dec, D150): as written. A release is never refused |
 | The type `offer` has the tag `word` also in a patch with no field. So the reason is `field` there too, and a swap from a patch with no field can keep a cell of an offer. No stated count changed | part P |
 | At a shared address, step 5 of the Mixer takes the field with the lower number first. A field that comes back has a higher number. The engine of today has one policy for each channel, so no byte of a patch of today depends on that order | part M, step 5 |
 | Each item that arrives needs a check of its field numbers: one read for each number, in a table from a number to a place | Phase 2. The count of an instant does not have it |
