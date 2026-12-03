@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { executable, hashed, helpers, kinds, modules, plantProblems, report, rustResults, seenRed } from "./plants.mjs";
+import { executable, folderProblems, hashed, helpers, kinds, modules, plantProblems, report, rustResults, seenRed } from "./plants.mjs";
 
 const PIXELS = "crates/engine-server/tests/scenarios/wire/pixels.rs";
 
@@ -106,6 +106,7 @@ const kindCases = [
     ["ddp", "dmx-usb-pro"],
   ],
   ["a kind with no field, and a kind with a value in brackets", "pub enum OutputKind {\n    ArtNet,\n    Idn(SocketAddrV4),\n}\n", ["art-net", "idn"]],
+  ["a kind with its values on lines of their own", "pub enum OutputKind {\n    Idn(\n        SocketAddrV4,\n        Color,\n    ),\n}\n", ["idn"]],
   ["no such enum", "pub enum Color {\n    Rgb,\n}\n", /no enum OutputKind/],
 ];
 for (const [name, text, result] of kindCases) {
@@ -126,8 +127,8 @@ for (const [name, found, files, lines] of plantCases) {
 const T = { file: "a.rs", level: "engine", name: "one", hash: "h" };
 const SEEN = { file: "a.rs", name: "one", hash: "h" };
 // A second test that each plant turns red: the case is then about the first test only.
-const OTHER_TEST = { file: "b.rs", level: "engine", name: "two", hash: "g" };
-const OTHER_SEEN = { file: "b.rs", name: "two", hash: "g", plants: ["A", "B"] };
+const OTHER_TEST = { file: "e2e/b.spec.ts", level: "app", name: "two", hash: "g" };
+const OTHER_SEEN = { file: "e2e/b.spec.ts", name: "two", hash: "g", plants: ["A", "B"] };
 const result = (test, status) => (status === null ? [] : [{ file: test.file, name: test.name, status }]);
 const NOT_WHOLE_A = "the run under the plant A is not whole: a.rs: one has no result";
 
@@ -179,6 +180,24 @@ const cleanCases = [
 ];
 for (const [name, clean, problems] of cleanCases) {
   test(`seenRed, with no plant yet: ${name}`, () => assert.deepEqual(seenRed([T], result(T, clean), []).problems, problems));
+}
+
+// [case, the path of the folder from the tree, the names in the folder, the first words of the problem]
+const folderCases = [
+  ["a new folder beside the tree", "../out", [], null],
+  ["a folder far outside the tree", "../../../tmp/out", [], null],
+  ["the folder above the tree", "..", [], null],
+  ["a folder in the tree", "out", [], "the folder is in the tree"],
+  ["the tree", "", [], "the folder is in the tree"],
+  ["a folder in the tree with dots at the start of its name", "..out", [], "the folder is in the tree"],
+  ["a folder with the files of an older run", "../out", ["seen-red.json"], "the folder is not empty"],
+];
+for (const [name, fromTree, held, words] of folderCases) {
+  test(`folderProblems: ${name}`, () => {
+    const found = folderProblems(fromTree, held);
+    assert.equal(found.length, words === null ? 0 : 1);
+    if (words !== null) assert.ok(found[0].startsWith(words));
+  });
 }
 
 test("report: the red tests of each plant, then the two counts", () => {

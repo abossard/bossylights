@@ -2,14 +2,16 @@
 // tests on the clean tree, then again under each plant of `proof/plants/`, and writes `<folder>/seen-red.json`:
 // which tests an adapter with wrong bytes turned red. The folder also gets the raw output of each run.
 // `sha` in the file is the commit of the tree, `url` is the value of `PLANTS_RUN` (the link of the run of CI), or "".
-// The tree must be clean, and the folder outside it: the commit in the file is then the tree that ran. Each patch is taken back when its run
-// ends, also by an error. A run that is killed leaves the plant in the tree: the next start refuses the tree, and
-// `git checkout -- crates/outputs` removes it. Start it in a worktree of its own, never in one where `verify` runs.
+// The tree must be clean. The folder must be outside the tree, and empty or new. The commit in the file is then the
+// tree that ran. Each patch is taken back when its run ends, also by an error.
+// A run that is killed leaves the plant in the tree. The next start refuses the tree, and
+// `git checkout -- crates/outputs` removes the plant.
+// Start the run in a worktree of its own, never in one where `verify` runs.
 // Exit code 1: the clean run is red, a run is not whole, or a plant turned no test red. Then no file is written.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
-import { PLANTS, SCENARIOS_FILE, executable, modules, report, rustResults, seenRed } from "./plants.mjs";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { PLANTS, SCENARIOS_FILE, executable, folderProblems, modules, report, rustResults, seenRed } from "./plants.mjs";
 import { OUTPUT, RESULTS } from "./proof.mjs";
 import { read, readResults } from "./proof-read.mjs";
 
@@ -50,14 +52,24 @@ function suites(into) {
   return [...engine, ...readResults()];
 }
 
-// The results of the test set under one patch. The patch is taken back at each end.
-function under(patch, into) {
+// The results of the test set under one plant. The patch is taken back at each end. An error names the plant.
+function under(plant, into) {
+  const patch = join(PLANTS, `${plant}.patch`);
+  const errors = [];
+  let results = null;
   git("apply", patch);
   try {
-    return suites(into);
-  } finally {
-    git("apply", "-R", patch);
+    results = suites(into);
+  } catch (error) {
+    errors.push(error.message);
   }
+  try {
+    git("apply", "-R", patch);
+  } catch (error) {
+    errors.push(error.message);
+  }
+  if (errors.length > 0) throw new Error(`under the plant ${plant}: ${errors.join(". Also: ")}`);
+  return results;
 }
 
 function run(folder) {
@@ -72,31 +84,34 @@ function run(folder) {
   const clean = suites(join(folder, "clean"));
   const red = seenRed(tests, clean, []).problems;
   if (red.length > 0) return red;
-  const planted = plants.map((plant) => ({ plant, results: under(join(PLANTS, `${plant}.patch`), join(folder, plant)) }));
+  const planted = plants.map((plant) => ({ plant, results: under(plant, join(folder, plant)) }));
   const seen = seenRed(tests, clean, planted);
   if (seen.problems.length > 0) return seen.problems;
+  const changed = git("status", "--porcelain").trim();
+  if (changed) return [`the tree has changes after the run: ${changed}`];
   writeFileSync(join(folder, "seen-red.json"), `${JSON.stringify({ sha, url: process.env.PLANTS_RUN ?? "", plants, tests: seen.tests }, null, 2)}\n`);
   for (const line of report(plants, seen.tests)) console.log(line);
   return [];
+}
+
+// What stops the run before it starts, then the problems of the run.
+function checked(folder) {
+  const refused = folderProblems(relative(process.cwd(), folder).split(sep).join("/"), existsSync(folder) ? readdirSync(folder) : []);
+  if (refused.length > 0) return refused;
+  if (git("status", "--porcelain").trim()) return ["the tree has changes. The plant run needs a clean tree."];
+  try {
+    return run(folder);
+  } catch (error) {
+    return [error.message];
+  }
 }
 
 const folder = process.argv[2];
 if (!folder) {
   console.error("usage: npm run plants -- <folder>");
   process.exitCode = 2;
-} else if (!relative(process.cwd(), resolve(folder)).startsWith("..")) {
-  console.error("plants: the folder is in the tree. The plant run needs a folder outside it: the tree must stay clean.");
-  process.exitCode = 1;
-} else if (git("status", "--porcelain").trim()) {
-  console.error("plants: the tree has changes. The plant run needs a clean tree.");
-  process.exitCode = 1;
 } else {
-  let problems;
-  try {
-    problems = run(resolve(folder));
-  } catch (error) {
-    problems = [error.message];
-  }
+  const problems = checked(resolve(folder));
   for (const problem of problems) console.error(`plants: ${problem}`);
   process.exitCode = problems.length === 0 ? 0 : 1;
 }
