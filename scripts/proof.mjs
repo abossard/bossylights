@@ -188,7 +188,7 @@ function pictureCell({ status, pictures: files }) {
 // The section of the page about the pictures, as Markdown: where the files are, how many tests have one, and a line
 // for each app test. saved: the result of `pictures`. tests: the tests of the list, for the rows that a test names today.
 export function picturesTable(saved, tests) {
-  if (!saved) return "No run passed and saved pictures.";
+  if (!saved) return "This page has no pictures: no run that passed brought them here.";
   const where = saved.url
     ? `Pictures of ${saved.of} at \`${saved.sha.slice(0, 8)}\`. The files are in the artifact \`${saved.artifact}\` of [the run that made them](${saved.url}).`
     : `Pictures of a local tree. The files are in \`${OUTPUT}/\`.`;

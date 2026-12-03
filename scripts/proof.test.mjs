@@ -311,6 +311,11 @@ const resultCases = [
   ],
   ["a describe inside a file", { suites: [{ specs: [], suites: [{ specs: [ran("inner", ended("passed"))] }] }] }, [seen("inner", "passed")]],
   ["a skipped test", { suites: [{ specs: [ran("tap", ended("skipped"))] }] }, [seen("tap", "skipped")]],
+  [
+    "a test that opened a page and then skipped itself keeps its picture",
+    { suites: [{ specs: [ran("tap", ended("skipped", shot(`${OUT}/live-press-tap/test-finished-1.png`)))] }] },
+    [seen("tap", "skipped", ["live-press-tap/test-finished-1.png"])],
+  ],
   ["a test that did not start has no result", { suites: [{ specs: [ran("tap")] }] }, []],
   ["the shell config: a folder below the output folder", { suites: [{ specs: [ran("save", ended("passed", shot(`${OUT}/shell/shell-save/test-finished-1.png`)))] }] }, [seen("save", "passed", ["shell/shell-save/test-finished-1.png"])]],
   ["a run that ended before its tests", { errors: [{ message: "Timed out waiting 60000ms from config.webServer." }], suites: [] }, []],
@@ -391,7 +396,22 @@ const LINES = [
 ];
 // [case, the pictures, the tests of the list, the lines]
 const pictureTableCases = [
-  ["no pictures", null, LISTED, ["No run passed and saved pictures."]],
+  ["no pictures", null, LISTED, ["This page has no pictures: no run that passed brought them here."]],
+  [
+    "one name in two files: each line has the rows of its file",
+    { ...SAVED, tests: [SEEN[0], { ...seen("tap", "passed", ["press-tap/test-finished-1.png"]), file: "e2e/press.spec.ts" }] },
+    [app("tap", ["f-panic"]), { ...app("tap", ["f-ddp"]), file: "e2e/press.spec.ts" }],
+    [
+      "Pictures of `main` at `60f02244`. The files are in the artifact `proof-screenshots` of [the run that made them](https://github.com/o/r/actions/runs/7).",
+      "",
+      "2 of 2 app tests have a picture of the page at the end of the test. A picture shows the page in Chromium. No picture shows the app window: Playwright cannot see it.",
+      "",
+      "| App test | Rows | Picture |",
+      "|---|---|---|",
+      `| ${SPEC}: tap | f-panic | \`tap/test-finished-1.png\` |`,
+      "| e2e/press.spec.ts: tap | f-ddp | `press-tap/test-finished-1.png` |",
+    ],
+  ],
   [
     "the pictures of a run",
     SAVED,
@@ -400,13 +420,13 @@ const pictureTableCases = [
   ],
   ["a local tree", { ...SAVED, of: "", sha: "", url: "", artifact: "" }, LISTED, ["Pictures of a local tree. The files are in `test-results/`.", ...HEAD, ...LINES]],
   [
-    "a skipped test, a test with no result, a name with a bar, a test that the list does not hold today",
-    { ...SAVED, tests: [seen("tap", "skipped"), seen("hold", null), seen("a | b", "passed", ["a-b/test-finished-1.png"]), seen("gone", "passed", ["gone/test-finished-1.png"])] },
+    "a skipped test, a test with no result, a name with a bar, a test that the list does not hold today, a failed test with no picture",
+    { ...SAVED, tests: [seen("tap", "skipped"), seen("hold", null), seen("a | b", "passed", ["a-b/test-finished-1.png"]), seen("gone", "passed", ["gone/test-finished-1.png"]), seen("window", "failed")] },
     [...LISTED, app("a | b", ["f-ddp"])],
     [
       "Pictures of `main` at `60f02244`. The files are in the artifact `proof-screenshots` of [the run that made them](https://github.com/o/r/actions/runs/7).",
       "",
-      "2 of 4 app tests have a picture of the page at the end of the test. A picture shows the page in Chromium. No picture shows the app window: Playwright cannot see it.",
+      "2 of 5 app tests have a picture of the page at the end of the test. A picture shows the page in Chromium. No picture shows the app window: Playwright cannot see it.",
       "",
       "| App test | Rows | Picture |",
       "|---|---|---|",
@@ -414,6 +434,7 @@ const pictureTableCases = [
       `| ${SPEC}: hold | f-panic, f-ddp | none: no result in this run |`,
       `| ${SPEC}: a \\| b | f-ddp | \`a-b/test-finished-1.png\` |`,
       `| ${SPEC}: gone |  | \`gone/test-finished-1.png\` |`,
+      `| ${SPEC}: window | f-ddp | none: the run gave no picture |`,
     ],
   ],
 ];
