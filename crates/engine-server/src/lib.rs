@@ -1,5 +1,5 @@
 //! The engine API on one WebSocket. What the messages are: `wire::Request` and
-//! `wire::Reply`. This file moves them, and holds six policies of its own:
+//! `wire::Reply`. This file moves them, and holds seven policies of its own:
 //!
 //! | Policy | Where |
 //! |---|---|
@@ -8,6 +8,7 @@
 //! | an output edit waits for the old route to finish | `CUTOVER_WAIT` |
 //! | an edit turn passes one gate before the front: a press waits for at most one edit turn | `Api::turn`, `Api::edits` |
 //! | health goes to a subscriber at most once per 500 ms of engine time | `HealthPacing` |
+//! | at most 64 connections are open; the last place is kept for an app window | `PLACES`, `place`, `Place` |
 //! | at a `Stop`, `serve` waits at most 1 s for the HTTP connections that did not upgrade; after a failed tick it does not wait | `end` |
 //!
 //! | Route | What |
@@ -18,8 +19,8 @@
 //!
 //! The engine listens on `127.0.0.1` only: no other machine reaches it.
 //! The plain routes allow any origin, so a web page can read them: they change nothing.
-//! The WebSocket commands the lights, so only the pages in `ORIGINS` may open it, and
-//! clients that are no web page (they send no `Origin`). Any other page gets 403.
+//! The WebSocket commands the lights, so only the pages in `WINDOWS` and `UI` may open it,
+//! and clients that are no web page (they send no `Origin`). Any other page gets 403.
 
 #![forbid(unsafe_code)]
 
@@ -50,7 +51,7 @@ use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::num::{NonZeroU16, NonZeroU64};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::task::Poll;
 use std::time::{Duration, Instant};
@@ -177,6 +178,7 @@ async fn run(
         tick: engine.tick_status(),
         life,
         connections: watch::channel(()).0,
+        places: AtomicU16::new(0),
         pictures,
         shelf,
         test_page: test_page(),
@@ -250,7 +252,8 @@ impl ServerLife {
 }
 
 struct Api {
-    /// The port of the end-to-end tests' page, allowed besides `ORIGINS` (debug builds).
+    /// The port of the end-to-end tests' page, allowed besides `WINDOWS` and `UI` (debug
+    /// builds).
     test_page: Option<NonZeroU16>,
     /// The engine front; connections take turns ([`Api::turn`]). Nobody holds it while a
     /// device opens. The tick thread never sees this lock.
@@ -277,8 +280,11 @@ struct Api {
     /// The tick's own failure flag, read before admission and before answering a client.
     tick: TickStatus,
     life: watch::Sender<ServerLife>,
-    /// One receiver per upgrade, held until its socket finishes or the handshake fails.
+    /// One receiver per place ([`Place`]), held until its socket finishes or the handshake
+    /// fails.
     connections: watch::Sender<()>,
+    /// The connections that hold a place ([`PLACES`]).
+    places: AtomicU16,
     /// The newest frame and its output health, shared by every connection.
     pictures: watch::Receiver<Arc<Picture>>,
     /// The fixture library, once it is read.
@@ -469,18 +475,20 @@ async fn read(
     }
 }
 
-/// The web pages that may open the API, and why. A browser always sends the page's
-/// origin; the shell, tests and scripts send none.
-/// A debug build also lets the end-to-end tests' page in ([`test_page`]).
-const ORIGINS: [&str; 3] = [
-    "tauri://localhost",      // the app window on macOS and Linux
-    "http://tauri.localhost", // the app window on Windows
-    "http://127.0.0.1:5174",  // the UI in a browser, `npm run ui`
+/// The app window may open the API, and it holds the kept place ([`place`]). A browser
+/// always sends the page's origin; the shell, tests and scripts send none. A debug build
+/// also lets the end-to-end tests' page in ([`test_page`]).
+const WINDOWS: [&str; 2] = [
+    "tauri://localhost",      // macOS and Linux
+    "http://tauri.localhost", // Windows
 ];
+
+/// The UI in a browser, `npm run ui`, may open the API too.
+const UI: &str = "http://127.0.0.1:5174";
 
 /// The end-to-end tests' page: `http://127.0.0.1:<port>`, the port in
 /// `BOSSYLIGHTS_TEST_PAGE_PORT` (`e2e/ports.ts`). A debug build only: a release build never
-/// reads it, and lets only `ORIGINS` in.
+/// reads it, and lets only `WINDOWS` and `UI` in.
 fn test_page() -> Option<NonZeroU16> {
     #[cfg(debug_assertions)]
     return std::env::var("BOSSYLIGHTS_TEST_PAGE_PORT")
@@ -504,7 +512,7 @@ fn page_port(text: &str) -> Option<NonZeroU16> {
 }
 
 /// Whether a request with these `Origin` headers may open the API: none (no web page), or
-/// exactly one of `ORIGINS` or the test page. A calculation.
+/// exactly one of `WINDOWS`, `UI` or the test page. A calculation.
 fn admitted<'a>(
     origins: impl IntoIterator<Item = &'a HeaderValue>,
     test_page: Option<NonZeroU16>,
@@ -513,11 +521,54 @@ fn admitted<'a>(
     match (origins.next(), origins.next()) {
         (None, _) => true,
         (Some(origin), None) => {
-            ORIGINS.iter().any(|allowed| origin == allowed)
+            WINDOWS.iter().any(|window| origin == window)
+                || origin == UI
                 || test_page
                     .is_some_and(|port| origin == format!("http://127.0.0.1:{port}").as_str())
         }
         (Some(_), Some(_)) => false,
+    }
+}
+
+/// Whether a request with these `Origin` headers comes from an app window: exactly one
+/// `Origin`, one of `WINDOWS`. A calculation.
+fn window<'a>(origins: impl IntoIterator<Item = &'a HeaderValue>) -> bool {
+    let mut origins = origins.into_iter();
+    match (origins.next(), origins.next()) {
+        (Some(origin), None) => WINDOWS.iter().any(|window| origin == window),
+        (None, _) | (Some(_), Some(_)) => false,
+    }
+}
+
+/// The most connections open at once (#566). The last place is kept for an app window, so
+/// a window can open even when other clients took the rest.
+const PLACES: u16 = 64;
+
+/// Whether a client gets a place while `open` connections are open: a window while one
+/// place is free, another client while two are. A calculation.
+const fn place(open: u16, window: bool) -> bool {
+    if window {
+        open < PLACES
+    } else {
+        open < PLACES - 1
+    }
+}
+
+/// The reason of the close for a client that gets no place, with code 1013, "Try Again
+/// Later" (IANA). A close frame holds 125 bytes, and the code takes 2 (RFC 6455 section 5.5).
+const FULL: &str = "at most 64 connections";
+const _: () = assert!(FULL.len() <= 123);
+
+/// The place of one connection in [`PLACES`]. Its task holds it: however the task ends, the
+/// place goes back. `serve` waits for each place ([`Api::connections`]).
+struct Place {
+    api: Arc<Api>,
+    _connection: watch::Receiver<()>,
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.api.places.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
@@ -545,13 +596,21 @@ async fn connect(
     if !admitted(headers.get_all(ORIGIN), api.test_page) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let connection = api.connections.subscribe();
     let socket = socket
         .max_message_size(MOST_MESSAGE)
         .max_frame_size(MOST_MESSAGE);
+    let Some(place) = api.take_place(window(headers.get_all(ORIGIN))) else {
+        return socket.on_upgrade(|mut socket| async move {
+            let full = CloseFrame {
+                code: close_code::AGAIN,
+                reason: Utf8Bytes::from_static(FULL),
+            };
+            close_once(&mut socket, full).await;
+        });
+    };
     socket.on_upgrade(move |socket| async move {
         talk(socket, api).await;
-        drop(connection);
+        drop(place);
     })
 }
 
@@ -1441,6 +1500,20 @@ impl Api {
         !self.tick_failed() && !self.life.borrow().ending()
     }
 
+    /// A place for one connection, if [`place`] gives one. The check and the take are one
+    /// step: two clients cannot both take the last place.
+    fn take_place(self: &Arc<Self>, window: bool) -> Option<Place> {
+        let taken = self
+            .places
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |open| {
+                place(open, window).then(|| open + 1)
+            });
+        taken.ok().map(|_| Place {
+            api: Arc::clone(self),
+            _connection: self.connections.subscribe(),
+        })
+    }
+
     /// Changes the front with `change`, and tells the reader the front as `change` left
     /// it, before another change: each moment is one the engine was in, paid by
     /// `credit` until a snapshot passes it. A press that changes what the grabs hold is a
@@ -1843,6 +1916,45 @@ mod tests {
                 .map(|o| HeaderValue::from_static(o))
                 .collect();
             assert_eq!(admitted(&headers, port), expected, "{origins:?} {port:?}");
+        }
+    }
+
+    /// Plan #566, the window check (planner point 1): only the one `Origin` of an app
+    /// window holds the kept place.
+    #[test]
+    fn only_an_app_window_is_a_window() {
+        // (Origin headers, a window)
+        let cases: [(&[&str], _); 5] = [
+            (&[], false), // the shell, tests, scripts
+            (&["http://127.0.0.1:5174"], false),
+            (&["http://127.0.0.1:5299"], false), // the end-to-end tests' page
+            (&["tauri://localhost"], true),
+            (&["http://tauri.localhost"], true),
+        ];
+        for (origins, expected) in cases {
+            let headers: Vec<_> = origins
+                .iter()
+                .map(|o| HeaderValue::from_static(o))
+                .collect();
+            assert_eq!(window(&headers), expected, "{origins:?}");
+        }
+    }
+
+    /// Plan #566, row N1 (rows A1 to A5, A8): the last place is kept for an app window.
+    #[test]
+    fn a_place_is_given_by_the_count_and_the_kind_of_client() {
+        // (open, a window, a place)
+        let cases = [
+            (0, false, true),
+            (62, false, true),
+            (63, false, false),
+            (63, true, true),
+            (64, true, false),
+            (64, false, false),
+            (65, true, false),
+        ];
+        for (open, window, expected) in cases {
+            assert_eq!(place(open, window), expected, "{open} {window}");
         }
     }
 
@@ -2303,6 +2415,7 @@ mod tests {
             tick: engine.tick_status(),
             life: watch::channel(ServerLife::Running).0,
             connections: watch::channel(()).0,
+            places: AtomicU16::new(0),
             pictures: watch::channel(Arc::new(picture)).1,
             shelf: shelf.clone(),
         };

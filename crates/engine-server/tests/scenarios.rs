@@ -14,6 +14,8 @@ mod a_device_that_ends_terminates;
 mod blackout_on_the_wire;
 #[path = "scenarios/wire/channels_won_one_by_one.rs"]
 mod channels_won_one_by_one;
+#[path = "scenarios/wire/connection_limit.rs"]
+mod connection_limit;
 #[path = "scenarios/reroute/cutover.rs"]
 mod cutover;
 #[path = "scenarios/wire/dmx_usb_pro.rs"]

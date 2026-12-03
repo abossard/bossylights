@@ -80,7 +80,7 @@ The server starts in Running. Stop moves it to Stopping. A failed tick moves eit
 
 | Headless API | Admission and health | Connected clients | Exit |
 |---|---|---|---|
-| Tick running | Commands enter the queue. Health returns 200 | Replies arrive in order | Keeps serving |
+| Tick running | Commands enter the queue. Health returns 200. A client past the limit of places gets close 1013 (API, places) | Replies arrive in order | Keeps serving |
 | Stop while running | Close admission and listener. Wait at most 1 s for HTTP connections that did not upgrade: a client that sent part of a request holds the end no longer | Send existing replies and Stopping | Save and report, exit 0 |
 | Tick unwinds | Refuse commands at the queue. Health and new upgrades return 503 while reachable. No wait for HTTP connections that did not upgrade | Close sockets, discard pending replies and pictures | Exit 1 with the tick failure |
 | Stop after the unwind | Refuse Stop | Close the socket before a Stopping reply | Exit 1 |
@@ -123,7 +123,22 @@ Version 17. `GET /version` returns the API version. `GET /health` returns `ok` w
 | the page of an end-to-end run, `http://127.0.0.1:<port>`, the port in `BOSSYLIGHTS_TEST_PAGE_PORT` (`e2e/ports.ts`) | the tests, one page per run. A debug build only: a release engine never reads it |
 | any other web page, or more than one `Origin` | refused with 403 before the WebSocket opens: a page must not stop or steer the lights. `/health` and `/version` stay open, they change nothing |
 
-The engine listens on `127.0.0.1` only (owner decision on #368): `--listen` with any other address, `::1` and `0.0.0.0` too, ends the process with the usage line and exit 2, before it takes the port. Other programs on the same computer may connect, with no key. The list is `ORIGINS` in `crates/engine-server/src/lib.rs`.
+The engine listens on `127.0.0.1` only (owner decision on #368): `--listen` with any other address, `::1` and `0.0.0.0` too, ends the process with the usage line and exit 2, before it takes the port. Other programs on the same computer may connect, with no key. The lists are `WINDOWS` and `UI` in `crates/engine-server/src/lib.rs`.
+
+At most 64 connections on `/api` are open at one time (`PLACES`, #566). Each connection holds a place from its upgrade to its end. The last place is kept for an app window: a client whose one `Origin` is `tauri://localhost` or `http://tauri.localhost`. Every other client that may open `/api` is "another client".
+
+| Open | Who asks | Result |
+|---|---|---|
+| fewer than 63 | any client | a place |
+| 63 | an app window | a place: the last one |
+| 63 | another client | close 1013 |
+| 64 | any client | close 1013 |
+| any | a web page that may not open `/api` | 403. It takes no place |
+| any | any client, while the engine does not run | 503. It takes no place |
+| 64 | a connection ends: the client closes or goes, or close 1009 | its place is free for the next client |
+| any | the engine stops, or the tick fails | each connection ends. The engine server ends when every place is back |
+
+A client with no place gets the upgrade, then one try of a close frame: code 1013 ("Try Again Later", IANA) and the reason `at most 64 connections`. A page can read them as `code` and `reason` of its `CloseEvent` when the close frame arrives. A client that sent bytes that the engine did not read can get a TCP reset in place of the close frame: a page then sees 1006. The app window sends `Subscribe` when its socket opens (`ui/src/engine.ts`), so it can get that reset. Nobody measured this in a browser (#587). A page cannot read the HTTP status of a refused upgrade (WHATWG WebSockets). That connection gets no hand and no worker. The count starts at the upgrade request of `/api`: a TCP connection that sends no request, or asks only `/health` or `/version`, holds no place (#588). The app window that finds no place shows `disconnected` and tries again each second.
 
 | Request or delivery | Engine answers |
 |---|---|
