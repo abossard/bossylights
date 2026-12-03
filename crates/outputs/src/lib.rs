@@ -60,8 +60,13 @@ pub trait Device: Send {
 
     /// Ends the output's stream for good: a protocol that tells its receivers so sends it
     /// now (sACN: three rounds of "stream terminated", and nothing after). Others do nothing.
-    /// Called off the output thread, with exclusive access after the last `take`, when the
-    /// output is removed or the engine stops; never on a reroute.
+    /// Called off the output thread, with exclusive access after the last `take` and after
+    /// `finish_route`: when the output is removed, when the engine stops, and when a reroute
+    /// to another kind replaces the device, before the new device sends. Not on a reroute
+    /// that keeps the device or opens one of the same kind. A second call sends nothing.
+    /// Not called on a device that unwound or that a reopen replaced. A device that does not
+    /// reconnect itself gets no call when its output is removed while its reopened device
+    /// waits: the reopened one gets it, and it sent nothing.
     fn terminate(&mut self) {}
 
     /// Takes the route's bytes in order, without waiting or allocating. A busy device drops the frame.
