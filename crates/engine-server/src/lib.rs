@@ -2953,13 +2953,14 @@ mod tests {
 
     /// The socket table in docs/engine.md (#530): equal ready replies in a row share a slot.
     /// An edit or a read between them keeps them apart; the reply of an edit fills the
-    /// oldest edit. The slots go out in order until one waits for the worker.
+    /// oldest edit. The slots go out in order until one waits for the worker; it stays, with the
+    /// slots behind it.
     #[test]
     fn a_connection_joins_only_equal_ready_replies_in_a_row() {
         let ready = |reply: &str| Slot::ready(Some(reply.to_owned()));
         let query = || Slot::Later(Later::Query);
         // (the slots pushed in order, an edit's reply then, the slots, the edits on the worker,
-        // the replies that go out before the first edit)
+        // the replies that go out before the first edit, the slots left then)
         let cases = [
             (
                 vec![ready("a"), ready("a")],
@@ -2967,6 +2968,7 @@ mod tests {
                 vec!["a x2"],
                 0,
                 vec!["a x2"],
+                vec![],
             ),
             (
                 vec![ready("a"), ready("b"), ready("a")],
@@ -2974,6 +2976,7 @@ mod tests {
                 vec!["a x1", "b x1", "a x1"],
                 0,
                 vec!["a x1", "b x1", "a x1"],
+                vec![],
             ),
             (
                 vec![ready("a"), Slot::Working, ready("a")],
@@ -2981,6 +2984,7 @@ mod tests {
                 vec!["a x1", "working", "a x1"],
                 1,
                 vec!["a x1"],
+                vec!["working", "a x1"],
             ),
             (
                 vec![ready("a"), query(), ready("a")],
@@ -2988,6 +2992,7 @@ mod tests {
                 vec!["a x1", "later", "a x1"],
                 0,
                 vec!["a x1", "read x1", "a x1"],
+                vec![],
             ),
             (
                 vec![Slot::Working, Slot::Working],
@@ -2995,6 +3000,7 @@ mod tests {
                 vec!["working", "working"],
                 2,
                 vec![],
+                vec!["working", "working"],
             ),
             (
                 vec![Slot::ready(None), Slot::ready(None)],
@@ -3002,6 +3008,7 @@ mod tests {
                 vec!["none x2"],
                 0,
                 vec!["none x2"],
+                vec![],
             ),
             (
                 vec![Slot::Working, ready("a"), Slot::Working],
@@ -3009,9 +3016,10 @@ mod tests {
                 vec!["b x1", "a x1", "working"],
                 1,
                 vec!["b x1", "a x1"],
+                vec!["working"],
             ),
         ];
-        for (pushed, answered, slots, edits, sent) in cases {
+        for (pushed, answered, slots, edits, sent, left) in cases {
             let mut waiting = Waiting::new();
             for slot in pushed {
                 waiting.push(slot);
@@ -3031,6 +3039,7 @@ mod tests {
                 .map(|(reply, times)| format!("{} x{times}", reply.as_deref().unwrap_or("none")))
                 .collect();
             assert_eq!(given, sent, "{slots:?}");
+            assert_eq!(shape(&waiting), left, "{slots:?}: the slots left");
         }
     }
 
