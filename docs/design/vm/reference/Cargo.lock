@@ -10,6 +10,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "old-clock"
+version = "0.0.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -79,4 +86,5 @@ name = "vm-reference"
 version = "0.0.0"
 dependencies = [
  "engine-core",
+ "old-clock",
 ]

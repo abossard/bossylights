@@ -1,0 +1,19 @@
+# The Clock of the engine of today as an oracle with its whole surface (#519, Phase 1).
+# `engine-core` does not export the feed list, the lock and the heard beat (they wait for
+# #242). This crate reads the same source file. It copies nothing and changes nothing.
+[package]
+name = "old-clock"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+[lib]
+path = "lib.rs"
+
+[features]
+# Named in the source file. Never on here.
+ts = []
+
+[dependencies]
+serde = { version = "1.0.229", default-features = false, features = ["derive"] }

@@ -1,0 +1,339 @@
+; The Clock of the engine of today (crates/engine-core/src/clock.rs) as functions of the
+; kernel language. One function for each function of that file, with the same name where
+; the language permits it. A time is a number of nanoseconds since the engine started.
+; Part 1 of the engine program. The parts are put together in the order of their numbers.
+
+(const one 4294967296)                       ; one beat in Q32
+(const u64max 18446744073709551615)
+(const most 9223372036854775807)             ; the last time of the machine
+(const tmax 9223372038854775808)             ; most + 2 s + 1 ns: a lapse after the last time
+(const never 18446744073709551615999999999)  ; Duration::MAX in ns: a beat that is not reached
+(const spanmax 4000000000000)
+(const ratemax 4294967296000)                ; one x 1000
+(const spanlast 3999999999999)                ; spanmax - 1
+(const big 1298074214633706907132624082305024) ; 2^110: more than each number of parts
+(const wide 1329227995784915872903807060280344576) ; 2^120: a sum of numbers of parts
+(const half 2147483648)                      ; half a beat in Q32
+(const beat-last 4294967298)                 ; the last beat that is asked for: 2^32 + 2
+(const bounce 200000000)
+(const lapse-after 2000000000)
+
+(type time (int 0 most))
+(type ctime (int 0 tmax))
+(type far (int 0 never))
+(type u64 (int 0 u64max))
+(type beat (int 0 4294967296))
+(type parts (int 0 big))
+(type sum (int 0 wide))
+(type asked (int 0 beat-last))
+(type tempo (rec (span (int 1 spanmax)) (beats (int 1 1000))))
+(type count (rec (whole u64) (part (int 0 spanlast))))
+(type beat-time (rec (count count) (span (int 1 spanmax))))
+(type origin (rec (from ctime) (elapsed count) (grid count) (tempo tempo)))
+(type dating (variant (current) (lapsed origin)))
+(type tempo-source (variant (feed) (one-tap time) (tapped time)))
+(type anchor (variant (none) (some beat)))
+(type lock (variant (none) (some tempo)))
+(type driver (variant (none) (some (int 0 4))))
+(type feeds (rec (slots (arr 5 (int 0 4))) (len (int 1 5))))
+(type clock (rec
+  (now ctime) (sent time) (origin origin) (dating dating) (changed ctime)
+  (feed (int 30 300)) (feeds feeds) (locks (arr 5 lock)) (anchor anchor) (source tempo-source)))
+(type opt-clock (variant (none) (some clock)))
+(type opt-time (variant (none) (some ctime)))
+(type opt-beat (variant (none) (some beat)))
+(type pace (rec (pace (int 0 3)) (parts parts)))
+
+; Tempo
+(fn bpm-tempo ((bpm (int 30 300))) tempo (rec (span 60000000000) (beats bpm)))
+(fn same ((a tempo) (b tempo)) bool
+  (= (* (get a span) (get b beats)) (* (get b span) (get a beats))))
+(fn rate ((t tempo)) (int one ratemax) (* one (get t beats)))
+(fn travel ((t tempo) (ns ctime)) parts (* ns (call rate t)))
+
+; Count
+(fn count-whole ((whole u64)) count (rec (whole whole) (part 0)))
+(fn count-beat ((b asked)) count (call count-whole (min u64max (* b one))))
+(fn count-parts ((c count) (t tempo)) parts (+ (* (get c whole) (get t span)) (get c part)))
+(fn count-advance ((c count) (p sum) (t tempo)) count
+  (let total (+ p (get c part))
+    (rec (whole (min u64max (+ (get c whole) (div total (get t span)))))
+         (part (mod total (get t span))))))
+(fn count-le ((a count) (b count)) bool
+  (or (< (get a whole) (get b whole))
+      (and (= (get a whole) (get b whole)) (<= (get a part) (get b part)))))
+(fn count-same ((a count) (b count)) bool
+  (and (= (get a whole) (get b whole)) (= (get a part) (get b part))))
+; The fraction of a Q32 count in the parts of the new tempo, rounded up. A full part is the next count.
+(fn count-at-tempo ((c count) (from tempo) (to tempo)) count
+  (let up (div (+ (* (get c part) (get to span)) (- (get from span) 1)) (get from span))
+    (if (< up (get to span))
+      (rec (whole (get c whole)) (part (clamp 0 spanlast up)))
+      (call count-whole (min u64max (+ (get c whole) 1))))))
+
+; Origin
+(fn elapsed-after ((o origin) (p parts)) beat-time
+  (rec (count (call count-advance (get o elapsed) p (get o tempo))) (span (get (get o tempo) span))))
+(fn distance-to ((o origin) (b asked)) parts
+  (max 0 (- (call count-parts (call count-beat b) (get o tempo))
+            (call count-parts (get o grid) (get o tempo)))))
+(fn origin-crossing ((o origin) (b asked)) far
+  (+ (get o from)
+     (min u64max (div (+ (call distance-to o b) (- (call rate (get o tempo)) 1)) (call rate (get o tempo))))))
+
+; Clock: the grid
+(fn waits-for-beat ((c clock) (b asked)) bool
+  (match (get c anchor) (none u false) (some a (<= (+ a 2) b))))
+(fn grid-crossing ((c clock) (b asked)) far
+  (if (call waits-for-beat c b) never (call origin-crossing (get c origin) b)))
+; The pace (0 Free, 1 Heard, 2 Slowing, 3 Stopped) and the distance of both counts at t.
+(fn advance ((c clock) (t ctime)) pace
+  (let o (get c origin)
+  (let since (max 0 (- t (get o from)))
+  (let full (call travel (get o tempo) since)
+    (match (get c anchor)
+      (none u (rec (pace 0) (parts full)))
+      (some a
+        (let on-time (call distance-to o (+ a 1))
+          (if (< full on-time)
+            (rec (pace 1) (parts full))
+            (let moved (if (= since (div (+ on-time (- (call rate (get o tempo)) 1)) (call rate (get o tempo))))
+                         full
+                         (+ on-time (div (max 0 (- full on-time)) 2)))
+            (let remaining (call distance-to o (+ a 2))
+              (if (<= remaining moved)
+                (rec (pace 3) (parts remaining))
+                (rec (pace 2) (parts (clamp 0 big moved))))))))))))))
+(fn position-at ((c clock) (t ctime)) count
+  (let o (get c origin)
+  (let g (call count-advance (get o grid) (get (call advance c t) parts) (get o tempo))
+  (let below (div (get g whole) one)
+  (let on (call count-beat below)
+    (if (and (call count-le (get o grid) on) (= (call grid-crossing c below) t)) on g))))))
+(fn grid ((c clock)) u64 (get (call position-at c (get c now)) whole))
+
+; Who drives
+(fn lapse ((s tempo-source) (by far)) opt-time
+  (match s
+    (feed u (tag opt-time none))
+    (tapped a (tag opt-time none))
+    (one-tap a (if (< lapse-after (max 0 (- by a)))
+                 (tag opt-time some (+ a (+ lapse-after 1)))
+                 (tag opt-time none)))))
+(fn source-now ((c clock)) tempo-source
+  (match (call lapse (get c source) (get c now))
+    (none u (get c source))
+    (some t (tag tempo-source feed))))
+(fn is-feed ((s tempo-source)) bool (match s (feed u true) (one-tap a false) (tapped a false)))
+(fn is-tapped ((s tempo-source)) bool (match s (feed u false) (one-tap a false) (tapped a true)))
+(fn locked ((c clock) (f (int 0 4))) lock
+  (if (= f 0) (tag lock some (call bpm-tempo (get c feed))) (at (get c locks) f)))
+(fn driving ((c clock)) driver
+  (for i 5 (found driver (tag driver none))
+    (match found
+      (some f found)
+      (none u (if (< i (get (get c feeds) len))
+                (let f (at (get (get c feeds) slots) i)
+                  (match (call locked c f) (none v found) (some t (tag driver some f))))
+                found)))))
+(fn at-full-tempo ((c clock)) bool
+  (match (get c anchor) (none u true) (some a (<= (get c now) (call grid-crossing c (+ a 1))))))
+; Take both counts at the instant of the change, with their parts.
+(fn rebase ((c clock) (t tempo)) clock
+  (let o (get c origin)
+  (let fresh (rec
+      (from (get c now))
+      (elapsed (call count-at-tempo
+                 (get (call elapsed-after o (get (call advance c (get c now)) parts)) count) (get o tempo) t))
+      (grid (call count-at-tempo (call position-at c (get c now)) (get o tempo) t))
+      (tempo t))
+    (with (with (with c origin fresh) dating (tag dating current)) changed (get c now)))))
+(fn at-tempo ((c clock) (t tempo)) clock
+  (if (call same (get (get c origin) tempo) t) c (call rebase c t)))
+; A release or a change of driver (tempo-feeds.md, 4a).
+(fn follow ((c0 clock)) clock
+  (let c (with c0 changed (get c0 now))
+    (if (not (call is-feed (call source-now c)))
+      c
+      (let d (call driving c)
+      (let t (match d (none u (get (get c origin) tempo))
+                      (some f (match (call locked c f) (none u (get (get c origin) tempo)) (some t t))))
+        (if (match d (none u false) (some f (= f 0)))
+          (with (if (call at-full-tempo c) (call at-tempo c t) (call rebase c t)) anchor (tag anchor none))
+          (with (call at-tempo c t) anchor
+            (match (get c anchor)
+              (some a (get c anchor))
+              (none u (tag anchor some (div (call grid c) one)))))))))))
+; Follow the driver at the lapse of one tap, also when the frame goes past it.
+(fn lapse-between ((c clock) (since ctime) (by far)) opt-clock
+  (match (call lapse (get c source) by)
+    (none u (tag opt-clock none))
+    (some l
+      (if (<= l since)
+        (tag opt-clock none)
+        (let released (call follow (with c now (max l (get (get c origin) from))))
+          (tag opt-clock some
+            (if (< (get (get c origin) from) (get (get released origin) from))
+              (with released dating (tag dating lapsed (get c origin)))
+              released)))))))
+(fn settle ((c clock) (t time)) clock
+  (let now (max (get c now) t)
+  (let base (match (call lapse-between c (get c now) now) (none u c) (some r r))
+    (with (with base now now) sent t))))
+(fn beat-at ((c clock) (t ctime)) beat-time
+  (let before (match (get c dating)
+                (current u (tag opt-clock none))
+                (lapsed tapped (if (< t (get (get c origin) from))
+                                 (tag opt-clock some (with c origin tapped))
+                                 (tag opt-clock none))))
+    (match before
+      (some k (let o (get k origin)
+                (call elapsed-after o (call travel (get o tempo) (max 0 (- t (get o from)))))))
+      (none u (let r (match (call lapse-between c (get c now) t) (none v c) (some r r))
+                (call elapsed-after (get r origin) (get (call advance r t) parts)))))))
+(fn first-beat ((c clock) (t ctime)) beat
+  (let p (call position-at c t)
+    (if (and (= (get p part) 0) (= (mod (get p whole) one) 0))
+      (div (get p whole) one)
+      (+ (div (get p whole) one) 1))))
+; The beat that a start waits for: 0 at once, 1 the next beat, 2 the next bar.
+(fn next ((c clock) (when (int 0 2))) opt-beat
+  (let b (call first-beat c (get c sent))
+    (if (= when 0) (tag opt-beat none)
+      (if (= when 1) (tag opt-beat some b)
+        (tag opt-beat some (* (div (+ b 3) 4) 4))))))
+(fn crossing ((c clock) (b asked)) far
+  (let x (call grid-crossing c b)
+  (let tapped (match (get c dating)
+                (current u (tag opt-time none))
+                (lapsed o (if (= x (get (get c origin) from))
+                            (tag opt-time some (clamp 0 tmax (min (call origin-crossing o b) x)))
+                            (tag opt-time none))))
+    (match tapped
+      (some t t)
+      (none u (match (call lapse-between c (get c now) x)
+                (none v x)
+                (some released (call grid-crossing released b))))))))
+(fn reached ((c clock) (b asked)) bool
+  (and (not (call waits-for-beat c b)) (<= (call crossing c b) (get c now))))
+
+; The commands
+(fn tap ((c clock)) clock
+  (let sent (get c sent)
+  (let keep (get (get c origin) tempo)
+  (let last (match (get c source) (feed u (tag opt-time none)) (one-tap a (tag opt-time some a)) (tapped a (tag opt-time some a)))
+  (let gap (match last (none u lapse-after) (some a (max 0 (- sent a))))
+    (if (match last (none u false) (some a (< gap bounce)))
+      c
+      (let source (match last
+                    (none u (tag tempo-source one-tap sent))
+                    (some a (if (or (<= gap lapse-after) (call is-tapped (get c source)))
+                              (tag tempo-source tapped sent)
+                              (tag tempo-source one-tap sent))))
+      (let tempo (match last
+                   (none u keep)
+                   (some a (in g gap bounce lapse-after (rec (span g) (beats 1)) keep)))
+      (let b (call first-beat c (get c now))
+      (let based (call rebase c tempo)
+      (let k (with (with (with based anchor (tag anchor none)) source source)
+                   origin (with (get based origin) grid (call count-beat b)))
+        (match (call lapse-between k sent (get c now)) (none u k) (some r r)))))))))))))
+(fn release ((c clock)) clock
+  (let released (with c source (tag tempo-source feed))
+    (if (call is-feed (call source-now c)) released (call follow released))))
+(fn set-feed ((c0 clock) (bpm (int 30 300))) clock
+  (let c (with c0 feed bpm)
+    (if (and (match (call driving c) (none u false) (some f (= f 0)))
+             (not (call is-tapped (call source-now c0))))
+      (call at-tempo c (call bpm-tempo bpm))
+      c)))
+
+; The pace of the grid now: 0 Free, 1 Heard, 2 Slowing, 3 Stopped.
+(fn pace ((c clock)) (int 0 3) (get (call advance c (get c now)) pace))
+
+; The feed list (tempo-feeds.md, 4a). A feed is 0 Tap, 1 Audio, 2 MIDI clock, 3 VirtualDJ,
+; 4 Timecode. A list is valid when no feed is there two times and Tap, if there, is last.
+(fn feeds-same ((a feeds) (b feeds)) bool
+  (and (= (get a len) (get b len))
+       (for i 5 (ok bool true) (and ok (= (at (get a slots) i) (at (get b slots) i))))))
+(fn feeds-clean ((f feeds)) feeds
+  (with f slots (build i 5 (if (< i (get f len)) (at (get f slots) i) 0))))
+(fn feeds-valid ((f feeds)) bool
+  (for i 5 (ok bool true)
+    (and ok
+      (or (not (< i (get f len)))
+        (and (or (not (= (at (get f slots) i) 0)) (= (+ i 1) (get f len)))
+             (for j 5 (free bool true)
+               (and free (or (not (< j i))
+                             (not (= (at (get f slots) j) (at (get f slots) i)))))))))))
+(fn set-feeds ((c clock) (f feeds)) clock
+  (if (call feeds-same f (get c feeds))
+    (call release c)
+    (call follow (with (with c feeds f) source (tag tempo-source feed)))))
+
+; A lock of a feed, and a heard beat (tempo-feeds.md, 4d and 5b).
+(fn tempo-valid ((t tempo)) bool
+  (and (<= (* 100000000 (get t beats)) (get t span)) (<= (get t span) (* 4000000000 (get t beats)))))
+(fn record-lock ((c clock) (f (int 0 4)) (t lock)) clock
+  (if (= f 0) c (with c locks (put (get c locks) f t))))
+(fn driver-same ((a driver) (b driver)) bool
+  (match a
+    (none u (match b (none v true) (some g false)))
+    (some f (match b (none v false) (some g (= f g))))))
+(fn follow-lock ((c clock) (previous driver)) clock
+  (if (call driver-same (call driving c) previous) c (call follow c)))
+(fn lock ((c clock) (f (int 0 4)) (t lock)) clock
+  (call follow-lock (call record-lock c f t) (call driving c)))
+(fn count-min ((a count) (b count)) count (if (call count-le a b) a b))
+; Put the grid on the heard beat. None: the beat is behind a beat that the grid reached.
+(fn align ((c clock) (heard time) (t tempo)) opt-clock
+  (let o (get c origin)
+  (let hg (call position-at c heard)
+  (let beat (+ (div (get hg whole) one) (if (<= half (mod (get hg whole) one)) 1 0))
+  (let on-crossing (and (= (call crossing c beat) heard)
+                   (and (call count-same hg (call count-beat beat))
+                   (and (call same (get o tempo) t)
+                        (not (call waits-for-beat c beat)))))
+    (if (and on-crossing (and (call at-full-tempo c) (<= (get c now) (call crossing c (+ beat 1)))))
+      (tag opt-clock some (with (with c anchor (tag anchor some beat)) changed (get c now)))
+      (let grid-at-beat
+             (if on-crossing
+               (call count-at-tempo
+                 (call count-advance (get o grid) (get (call advance c heard) parts) (get o tempo))
+                 (get o tempo) t)
+               (call count-beat beat))
+      (let since (max 0 (- (get c now) heard))
+      (let candidate (call count-advance grid-at-beat (call travel t since) t)
+      (let old (call position-at c (get c now))
+      (let whole (div (get old whole) one)
+      (let reached (match (get c anchor) (none u whole) (some a (min whole (+ a 1))))
+        (if (< (min (div (get candidate whole) one) (+ beat 1)) reached)
+          (tag opt-clock none)
+          (let scaled (* (get old part) (get t span))
+          (let down (div scaled (get (get o tempo) span))
+          (let up (div (+ scaled (- (get (get o tempo) span) 1)) (get (get o tempo) span))
+          (let whole-parts (call count-parts (call count-whole (get old whole)) t)
+          (let half-parts (call count-parts (call count-whole half) t)
+          (let lo (max 0 (- (+ whole-parts up) half-parts))
+          (let hi (+ (+ whole-parts down) half-parts)
+          (let parts (max lo (min hi (call count-parts candidate t)))
+          (let grid (call count-advance (call count-whole 0) parts t)
+          (let based (call rebase c t)
+            (tag opt-clock some
+              (with (with based anchor (tag anchor some beat))
+                    origin (with (get based origin) grid
+                             (call count-min grid (call count-beat (+ beat 2)))))))))))))))))))))))))))))
+(fn beat ((c clock) (f (int 0 4)) (heard time) (t tempo)) clock
+  ; The settled time of a kept Clock is a time of the machine: the clamp changes no value.
+  (let old (call settle c (clamp 0 most (max (get c now) heard)))
+  (let locked (call record-lock old f (tag lock some t))
+  (let aligned
+         (if (and (not (= f 0))
+             (and (call is-feed (call source-now old))
+             (and (match (call driving locked) (none u false) (some g (= g f)))
+                  (<= (get old changed) heard))))
+           (call align locked heard t)
+           (tag opt-clock none))
+    (match aligned
+      (some a a)
+      (none u (call follow-lock locked (call driving old))))))))

@@ -72,8 +72,8 @@ To run each scenario of this page:
 
 | # | Point |
 |---|---|
-| 1 | B01 shows a fact of the engine of today: a press that reaches the tick after a later frame time picks its beat from the settled Clock, not from its sent time (`clock.rs:501-506`). Part 2 can give the bytes of today, or it can use `sent`. Not both |
-| 2 | Open point O4 of the page: a play that starts "now" starts at the frame time of the wake. That is the one place where the engine of today depends on the wake times |
+| 1 | B01 shows a fact of the engine of today: a press that reaches the tick after a later frame time picks its beat from the settled Clock, not from its sent time (`clock.rs:501-506`). Part 2 can give the bytes of today, or it can use `sent`. Not both. **Answer of the lead (3 Dec):** not a defect. Owner rule of 22 Nov: a late beat press starts when the engine sees it. Part 2 gives the bytes of today |
+| 2 | Open point O4 of the page: a play that starts "now" starts at the frame time of the wake. That is the one place where the engine of today depends on the wake times. **Answer of the lead (3 Dec):** `wake`, by the same owner rule. L2 states the exception |
 
 ## The scenarios
 

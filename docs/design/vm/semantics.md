@@ -106,7 +106,7 @@ A block and the result can read three times. Each is `(int 0 9223372036854775807
 |---|---|---|
 | `sent` | the effective time of the entry (part F): when the command was sent, when the beat was heard, the time of the tag | no |
 | `at` | the time of the instant: `sent`, but not before the instant before it. Time never goes back | no |
-| `wake` | the frame time T of the wake that runs this instant | yes: which wake takes an entry is a fact of the output rates (open point O4) |
+| `wake` | the frame time T of the wake that runs this instant | yes: which wake takes an entry is a fact of the output rates. Only the engine program reads it, for the owner rule in O4 |
 
 | Statement | Rule | Count |
 |---|---|---|
@@ -217,7 +217,7 @@ So frame N is a function of the program, the cells, T, and the entries. Which ou
 | Limit, stated | |
 |---|---|
 | Admission is in the order of the arrivals of one wake | an entry of a later wake with an earlier stamp is admitted later. So when the store is full, which of two bundles from two inputs is refused can depend on the cutoffs. Each refusal is counted and in the trace |
-| `wake` | see part B and open point O4 |
+| `wake` | see part B and O4 |
 
 ## S. A swap
 
@@ -275,7 +275,7 @@ So frame N−1 is whole from one program, and frame N is whole from the newest p
 | # | Law | Checked by |
 |---|---|---|
 | L1 | The same inputs give the same frame | `tests/page.rs` runs each scenario twice. No form reads a clock or chance |
-| L2 | A frame does not depend on the rate of an output | (a) by part F: the due outputs are not an input. (b) an added wake with no entry changes no cell and not `now` (step 6), so each later instant and each later frame is equal: round 1, B02. (c) a scheduled bundle gives the same instants on each side of a cutoff: round 1, B11. Limits: the two rows at the end of part F. Generated wakes: **part 2**, with the Clock |
+| L2 | A frame does not depend on the rate of an output | (a) by part F: the due outputs are not an input. (b) an added wake with no entry changes no cell and not `now` (step 6), so each later instant and each later frame is equal: round 1, B02. (c) a scheduled bundle gives the same instants on each side of a cutoff: round 1, B11. Limits: the two rows at the end of part F. One exception, by an owner rule (O4): a play that starts "now", and a press that is late for its beat, start at the frame time of the wake that takes the press. `wake` is the only name that carries this, and only the engine program reads it. Generated wakes: **part 2**, with the Clock |
 | L3 | Each press stays for the stay time of each attached output. A release never waits | **part 2** (D9) |
 | L4 | A swap obeys K5 | scenario 5: S1, S3. Round 1: B03, B04, B07 |
 | L5 | A swap keeps each play, hold, Blackout, Master and the Clock | by the map rule: the same cell is kept, or converted from its own old value. Scenario 5; round 1, B05. For the cells of the engine program: **part 2** |
@@ -544,4 +544,4 @@ The last 6 lines are maps that the preparation refuses, against v2: a `keep` of 
 | O1 | **Closed** (the lead, 3 Dec): at equal times the command goes before the beat, as `docs/design/tempo-feeds.md`, 5c and the owner rule "A press goes first". `contract.md`, N5 has the new order, and step 4 of part F uses the place of the queue. The engine of today has one queue and no beat on the tick, so no byte of Phase 4 depends on this |
 | O2 | The count of `keep` is the size of the cell (S5). At 1,024 universes that can be more than a wake has. Phase 2 must give a design in which a kept cell stays in its place |
 | O3 | A function has one type for each parameter. A function for two ranges is written twice. If part 2 shows that this is a burden, the answer is a type parameter, not a wider integer |
-| O4 | `wake` is the only name that depends on the wake times. The engine of today needs it: a play that starts "now" starts at the frame time of the wake, not at the time of its command (`engine-core/src/lib.rs`, `Start`; `playback.rs`, `start`). So the same press gives another start when another output makes a wake earlier. To give the bytes of today, part 2 reads `wake` there. To obey L2 in full, the start must be `sent`: then the bytes of a fade differ from today by less than one frame time. This is a choice for the lead |
+| O4 | **Closed** (the lead, 3 Dec): `wake`. Owner rule of 22 Nov: a late beat press starts when the engine sees it. So a play that starts "now" starts at the frame time of the wake that takes its command, as the engine of today (`engine-core/src/lib.rs`, `Start`; `playback.rs`, `start`). A press that reaches the tick after a later frame picks its beat from the settled Clock (`clock.rs`, `next` and `reached`): the engine program reads `at` there, not `sent`. L2 has this as its one exception. `sent` stays a name of the language: the trace needs it, and a program that must not depend on the wake times reads it |

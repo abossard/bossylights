@@ -221,6 +221,7 @@ No code of these goes into the product, whatever its licence (`AGENTS.md`: Apach
 | TLA+ and TLC | a model of the swap and the queues | MIT |
 | HdrHistogram | a histogram that does not allocate when it records | CC0; the Rust crate: Apache-2.0 or MIT, from the repository data |
 | Perfetto | the trace viewer. It opens its own protobuf format and Chrome JSON | Apache-2.0 |
+| `serde` 1.0.229 | a dependency of `reference/oracle` only: the Clock source file of `engine-core` names it. The same version that `engine-core` has. Not new in the lock file | MIT or Apache-2.0, from `Cargo.toml` of the crate, read on 3 Dec |
 
 ## Sources added in round 3
 
