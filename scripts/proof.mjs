@@ -195,10 +195,39 @@ export function countProblems(source, scanned, listed) {
   return [[`${source}: ${scan}`, ...parts.map(([what, names]) => `${what}: ${names.join(", ")}.`)].join(" ")];
 }
 
-// One cell of a level. Until the plant run (#499 slice 3) no test is proven, so no cell is green.
+// What the last plant run saw (`plants.mjs`): { sha, url, plants, tests }, null when the page has no such file, or
+// { problem } for a file that is not readable. text: the content of `seen-red.json` on the page, or null.
+export function seenBefore(text) {
+  if (text === null) return null;
+  try {
+    const seen = JSON.parse(text);
+    if (typeof seen?.sha === "string" && typeof seen.url === "string" && Array.isArray(seen.tests)) return seen;
+  } catch {
+    // The same answer as for a file of another shape.
+  }
+  return { problem: "`seen-red.json` of the branch is not readable: no test is proven." };
+}
+
+// What the plant run says about a test: "proven" (it passed on the clean tree and failed under a plant), "not red"
+// (it passed under each plant), or "not run" (the run does not hold the test as it is today). seen: the result of
+// `seenBefore`.
+export function stateOf(test, seen) {
+  const found = (seen?.tests ?? []).find((one) => sameTest(test)(one) && one.hash === test.hash);
+  if (!found) return "not run";
+  return found.plants.length > 0 ? "proven" : "not red";
+}
+
+// The words of a state in a cell.
+export const stateWords = (state, seen) => (state === "proven" ? `seen red at ${seen.sha.slice(0, 8)}` : state === "not red" ? "no plant turned it red" : "not run under the plants yet");
+
+// One cell of a level: each test with what the plant run says about it.
 const count = (tests) => `${tests.length} test${tests.length === 1 ? "" : "s"}`;
 const escaped = (text) => text.replaceAll("|", "\\|");
-const named = (tests) => (tests.length === 0 ? "no test" : `${count(tests)}, bytes not proven: ${tests.map((test) => escaped(test.name)).join("; ")}`);
+const provenIn = (tests, seen) => tests.filter((test) => stateOf(test, seen) === "proven");
+const named = (tests, seen) =>
+  tests.length === 0
+    ? "no test"
+    : `${count(tests)}, ${provenIn(tests, seen).length} proven: ${tests.map((test) => `${escaped(test.name)} (${stateWords(stateOf(test, seen), seen)})`).join("; ")}`;
 // A catalog test sends no bytes, and the catalog has hundreds of tests: the cell holds the count only.
 const counted = (tests) => (tests.length === 0 ? "no test" : `${count(tests)}, not proven`);
 
@@ -207,13 +236,15 @@ const counted = (tests) => (tests.length === 0 ? "no test" : `${count(tests)}, n
 export const kindOf = (endToEnd, control) => (endToEnd > 0 ? "end to end" : control > 0 ? "control" : "none");
 
 // The table as Markdown: one line for each row of the list, a column for each level, "never" for the real light.
-export function table(list, tests) {
+// seen: the result of `seenBefore`.
+export function table(list, tests, seen) {
   const of = (row, ...levels) => tests.filter((test) => levels.includes(test.level) && test.rows.includes(row.id));
-  const lines = list.map((row) => `| ${row.id} | ${row.text} | ${named(of(row, "engine"))} | ${named(of(row, "app"))} | ${counted(of(row, "catalog"))} | never |`);
+  const lines = list.map((row) => `| ${row.id} | ${row.text} | ${named(of(row, "engine"), seen)} | ${named(of(row, "app"), seen)} | ${counted(of(row, "catalog"))} | never |`);
   const kinds = list.map((row) => kindOf(of(row, "engine", "app").length, of(row, "catalog").length));
   const how = (kind) => kinds.filter((one) => one === kind).length;
+  const proven = list.filter((row) => provenIn(of(row, "engine", "app"), seen).length > 0).length;
   return [
-    `${list.length} rows: ${how("end to end")} with an end-to-end test, ${how("control")} with only a test of the control, ${how("none")} with no test.`,
+    `${list.length} rows: ${how("end to end")} with an end-to-end test, ${how("control")} with only a test of the control, ${how("none")} with no test. ${proven} ${proven === 1 ? "row has" : "rows have"} a proven test.`,
     "",
     "| Row | What the owner gets | Engine: a command to bytes | App: a press in the window | Controls: a control alone, no engine | Real light: the owner tried it |",
     "|---|---|---|---|---|---|",
@@ -277,18 +308,24 @@ export function picturesTable(saved, tests, texts) {
 // What `proof.json` holds: the run, each row of the list with its tests and the pictures and texts of its app tests, the rows of
 // the rules table in the order of `AGENTS.md`, and the pictures. run: { of, sha, result, url }: what the commit is
 // ("`main`", or the merge commit of a pull request), the commit, the result of the job `test` and the link of the run.
-// saved: the result of `pictures`.
-export function data(list, tests, rules, ruleRows, run, saved) {
+// saved: the result of `pictures`. seen: the result of `seenBefore`. plants: the commit and the link of the plant run,
+// or null. proven, notRed: the names of the tests of the row in that state, for each level. A test in neither did
+// not run under the plants as it is today.
+export function data(list, tests, rules, ruleRows, run, saved, seen) {
   const naming = (row, level) => tests.filter((test) => test.level === level && test.rows.includes(row.id));
   const names = (row, level) => naming(row, level).map((test) => test.name);
+  const inState = (row, state) => Object.fromEntries(["engine", "app"].map((level) => [level, naming(row, level).filter((test) => stateOf(test, seen) === state).map((test) => test.name)]));
   const files = (row, kind) => naming(row, "app").flatMap((test) => saved?.tests.find(sameTest(test))?.[kind] ?? []);
   return {
     ...run,
+    plants: seen && !seen.problem ? { sha: seen.sha, url: seen.url } : null,
     rows: list.map((row) => ({
       id: row.id,
       text: row.text,
       engine: names(row, "engine"),
       app: names(row, "app"),
+      proven: inState(row, "proven"),
+      notRed: inState(row, "not red"),
       pictures: files(row, "pictures"),
       evidence: files(row, "evidence"),
       catalog: names(row, "catalog").length,
@@ -308,6 +345,20 @@ function ran({ of, sha, result, url }) {
     : `${commit} **\`npm test\` did not pass in [this run](${url}): ${result}.** The table shows which tests name a row, not that they pass.`;
 }
 
-// The page for the owner, as Markdown: what the run says, the two tables, then the text of `picturesTable`.
-export const page = (proofTable, rulesTable, run, picturesText) =>
-  ["# Bossylights: what works, with proof", "", ran(run), "", "## Proof table", "", tables(proofTable, rulesTable), "", "## Pictures of the app tests", "", picturesText, ""].join("\n");
+// What "proven" shows, and what it does not show.
+export const PROVEN_MEANS =
+  "A proven test passed on the clean tree and failed when an adapter sent wrong bytes: the test reads output bytes. That does not show that each claim of its row is compared in bytes.";
+
+// The line of the page about the plant run. seen: the result of `seenBefore`. tests: the tests of the list.
+export function plantsLine(seen, tests) {
+  if (!seen) return "No plant run yet: no test is proven.";
+  if (seen.problem) return seen.problem;
+  const red = provenIn(tests, seen).length;
+  const where = seen.url ? `[the plant run](${seen.url})` : "the plant run";
+  return `Byte plants: ${where} at \`${seen.sha.slice(0, 8)}\` turned ${red} ${red === 1 ? "test" : "tests"} of this page red. ${PROVEN_MEANS}`;
+}
+
+// The page for the owner, as Markdown: what the run says, the line of `plantsLine`, the two tables, then the text
+// of `picturesTable`.
+export const page = (proofTable, rulesTable, run, picturesText, plantsText) =>
+  ["# Bossylights: what works, with proof", "", ran(run), "", plantsText, "", "## Proof table", "", tables(proofTable, rulesTable), "", "## Pictures of the app tests", "", picturesText, ""].join("\n");
