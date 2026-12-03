@@ -38,7 +38,7 @@ flowchart LR
 
 ## The example show
 
-This block is the design of #199, not the bytes the engine writes today. Today's file has 5 keys in this order: `patch`, `groups`, `looks`, `rules`, `modes` (`crates/show-file/src/lib.rs`, `frame`).
+This block is the design of #199, not the bytes the engine writes today. Today's file has 6 keys in this order: `patch`, `groups`, `looks`, `rules`, `modes`, `outputs` (`crates/show-file/src/lib.rs`, `frame`). Today an entry of `outputs` has the shape of `SetOutput`: `universes` `{ "first": 1, "count": 1 }` in place of `route`, and `rate` as the text `"30"`, `"44"` or `"60"`. Until #507 part 2 the engine writes `[]` and does not open a file with an entry.
 
 ```json
 {
@@ -154,11 +154,13 @@ This block is the design of #199, not the bytes the engine writes today. Today's
 | `id` | 1 to 16 | today's output numbers |
 | `kind` | `{ "DmxUsbPro": { "adapter": n } }` (1 is the first adapter by USB serial) or `{ "Ddp": { "address": "ip:port", "color": "Rgb" or "Rgbw" } }` (D17, s1-output-fields) | Adapters |
 | `rate` | 30, 44 or 60 frames a second | Adapters |
-| `route` | spans `{ universe, address, count }`, in stream order | Adapters, route spans |
+| `route` | spans `{ universe, address, count }`, in stream order | Adapters, route spans (#199) |
+| `universes` | today, in place of `route`: `{ first, count }`, whole universes | `SetOutput` (#507) |
 
 - USB: one span, at most 512. DDP: up to 1,024 spans, 65,536 channels. The joined stream is a whole number of pixels for `color`.
 - Two outputs may share channels (mirroring). A span over another output's patched use is refused `ChannelsTaken`.
 - Later kinds (Art-Net, sACN) add their own `kind` entry.
+- One entry for each `id`. A second entry of one `id` is a broken file.
 
 ### `modes`
 

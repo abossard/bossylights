@@ -62,4 +62,7 @@ exclude_re = [
   # routes tests of engine-server see (`cargo mutants --package engine --test-package
   # engine-server -- --test routes`, caught, #572).
   'engine/src/front/opening\.rs:\d+:\d+: replace recover with \(\)',
+  # The text of a serde error is dropped: `broken` keeps only its line and column (#507).
+  'show-file/src/lib\.rs:\d+:\d+: replace .* for NoEntry>::expecting -> core::fmt::Result with Ok\(Default::default\(\)\)',
+  'show-file/src/lib\.rs:\d+:\d+: replace .* for Entries>::expecting -> core::fmt::Result with Ok\(Default::default\(\)\)',
 ]
