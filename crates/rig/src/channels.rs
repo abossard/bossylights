@@ -27,8 +27,8 @@
 //!
 //! - [Roles](Channel::role) resolve fixture declarations and evidenced channel names. An old channel with no declarations starts independent.
 //! - A declared colour is an emitter. On Smoke and Hazer fixtures an uncoloured dimmer
-//!   preset controls light when it is plain and shares a head with an emitter, or is
-//!   plain in a headless mode with an emitter. Otherwise it controls fog.
+//!   preset controls light when it is plain and shares a head or beam section with an
+//!   emitter, or is plain in a mode with neither and an emitter. Otherwise it controls fog.
 //! - A coarse dimmer carries the emitters in every head that lists it. A dimmer listed in
 //!   no head carries the other emitters, including emitters listed in no head.
 //! - A falling dimmer's dark word is the first Closed byte with a low byte of 0, or the
