@@ -1,5 +1,6 @@
 // Calculations for `npm run land` (skill `land-ticket`): no files, no processes.
 import { verdictOf } from "./approve.mjs";
+import { reachOf } from "./verify.mjs";
 
 /** Arguments: <wip/branch> <message-file>. Throws the usage text otherwise. */
 export function parseArgs(argv) {
@@ -15,14 +16,43 @@ export function worktreeOf(porcelain, branch) {
   return entry?.match(/^worktree (.+)$/m)?.[1] ?? null;
 }
 
+/** engine-server and each crate it depends on: test:e2e runs `cargo run -p engine-server` (playwright.config.ts). */
+function e2eCrates(crates) {
+  const runs = new Set(["engine-server"]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const c of crates) if (runs.has(c.name)) for (const d of c.deps) if (!runs.has(d)) grew = runs.add(d);
+  }
+  return runs;
+}
+
+/** What main's reach shares with the reach of the branch's verify, as words, or null (#616). crates: the tip's list. */
+function shared(main, tip, crates) {
+  if (!main.everything && main.crates.length === 0 && !main.ui) return null;
+  if (main.everything) return `main changed ${main.everything}, which reaches everything`;
+  if (tip.everything) return `the verify reached everything (${tip.everything})`;
+  const crate = main.crates.find((c) => tip.crates.includes(c));
+  if (crate) return `main and the branch both reach ${crate}`;
+  const e2e = e2eCrates(crates);
+  const engine = (reach) => reach.crates.some((c) => e2e.has(c));
+  if ((main.ui && (tip.ui || engine(tip))) || (tip.ui && engine(main))) return "main and the branch both reach the UI or the engine that test:e2e runs";
+  return null;
+}
+
 /**
- * Why the passed check does not cover what land would push, or null. tree: the tree of the squash onto origin/main,
- * tipTree: the tree of the branch alone, record: what `npm run verify` recorded for `tree`, or null.
+ * Which tree the passed verify covers (#616): { tree, trusted, why }. why: the refusal, else null. tree: the tree of the
+ * squash onto origin/main, tipTree: of the branch alone, record and tipRecord: what `npm run verify` recorded for them,
+ * mainFiles: what main changed since the branch last took it in. The tip record is trusted when main's reach over the
+ * tip's crate list shares nothing with the tip's reach (owner choice A3). A record from before #616 has no reach.
  */
-export function recordRefusal({ branch, tree, tipTree, record }) {
-  if (record?.tree === tree && record.suites?.length > 0) return null;
-  if (tree !== tipTree) return `${branch} squashed onto origin/main is another tree than ${branch}: merge origin/main into it, push, verify again`;
-  return `no passed "npm run verify -- <commit>" for the tree of ${branch}: verify its tip, then land`;
+export function coveredTree({ branch, tree, tipTree, record, tipRecord = null, mainFiles = [] }) {
+  if (record?.tree === tree && record.suites?.length > 0) return { tree, trusted: false, why: null };
+  if (tree === tipTree) return { tree: null, trusted: false, why: `no passed "npm run verify -- <commit>" for the tree of ${branch}: verify its tip, then land` };
+  const again = `${branch} squashed onto origin/main is another tree than ${branch}: merge origin/main into it, push, verify again`;
+  if (!(tipRecord?.tree === tipTree && tipRecord.suites?.length > 0 && tipRecord.reach && tipRecord.crates)) return { tree: null, trusted: false, why: again };
+  const both = shared(reachOf(mainFiles, tipRecord.crates), tipRecord.reach, tipRecord.crates);
+  if (both) return { tree: null, trusted: false, why: `${again} (${both})` };
+  return { tree: tipTree, trusted: true, why: null };
 }
 
 /**
@@ -42,10 +72,11 @@ export function approvalRefusal({ branch, tree, approval, report, message }) {
 /**
  * Why `branch` may not land, or null. Facts, all read before anything is written:
  * remoteTip, localTip (null when absent), here (this checkout's folder), worktree (the branch's folder or null),
- * dirty, conflict, empty (the merge leaves origin/main's tree as it is), what recordRefusal and approvalRefusal read.
+ * dirty, conflict, empty (the merge leaves origin/main's tree as it is), what coveredTree reads, and approval, report,
+ * message for approvalRefusal: the approval of the tree that coveredTree gives.
  * CI and mutants on the pull request are GitHub's to require (#383), not land's.
  */
-export function refusal({ branch, remoteTip, localTip, here, worktree, dirty, conflict, empty, tree, tipTree, record, approval, report, message }) {
+export function refusal({ branch, remoteTip, localTip, here, worktree, dirty, conflict, empty, tree, tipTree, record, tipRecord, mainFiles, approval, report, message }) {
   const folder = branch.replaceAll("/", "-");
   if (remoteTip === null) return `origin has no ${branch}: push it, the review reads the pushed branch`;
   if (localTip !== null && localTip !== remoteTip) return `local ${branch} differs from origin: push it or drop the local commits`;
@@ -54,7 +85,8 @@ export function refusal({ branch, remoteTip, localTip, here, worktree, dirty, co
   if (dirty) return `the worktree of ${branch} has uncommitted changes`;
   if (conflict) return `${branch} does not merge cleanly onto origin/main: rebase it`;
   if (empty) return `${branch} changes nothing on origin/main: landed already, or no change`;
-  return recordRefusal({ branch, tree, tipTree, record }) ?? approvalRefusal({ branch, tree, approval, report, message });
+  const covered = coveredTree({ branch, tree, tipTree, record, tipRecord, mainFiles });
+  return covered.why ?? approvalRefusal({ branch, tree: covered.tree, approval, report, message });
 }
 
 /** The pull request's title and body from the landing message: its first line, and the rest. */

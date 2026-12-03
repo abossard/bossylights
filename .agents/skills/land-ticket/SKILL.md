@@ -25,7 +25,7 @@ tuios send-agent-message -s bossy-crew -w lead --from "$TUIOS_PANE_ID" 'w-250: p
 
 | You see | Do |
 |---|---|
-| `land`: "squashed onto origin/main is another tree" | `main` moved. Merge `origin/main` into the branch, push, verify again, ask for the approval of the new sha, then land |
+| `land`: "squashed onto origin/main is another tree" | `main` moved, and its change reaches what your verify ran, or your record is older than #616. Merge `origin/main` into the branch, push, verify again, ask for the approval of the new sha, then land. When main changed only what your verify did not reach, land trusts your record and the approval of your sha |
 | `land`: "no approval" or "the land message differs" | ask the planner for `npm run approve` of this sha with this message. Never approve your own branch |
 | GitHub | required: CI and `Mutants of a diff`. A newer push stops the older runs |
 | A missed mutant fails the pull request | kill it with a test, or pin it with the reason (`#[mutants::skip]`, `.cargo/mutants.toml`). Push, verify, land again |

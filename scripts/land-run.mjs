@@ -7,7 +7,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { approvalPath, messageHash } from "./approve.mjs";
-import { parseArgs, prMessage, prSteps, refusal, worktreeOf } from "./land.mjs";
+import { coveredTree, parseArgs, prMessage, prSteps, refusal, worktreeOf } from "./land.mjs";
 import { recordPath } from "./verify.mjs";
 
 const run = (command, args) => spawnSync(command, args, { encoding: "utf8", maxBuffer: 1 << 26 });
@@ -40,8 +40,21 @@ try {
   if (merge && merge.status > 1) throw new Error(`git merge-tree: ${merge.stderr.trim()}`);
   const tree = merge?.status === 0 ? merge.stdout.split("\n")[0] : null;
   const commonDir = git("rev-parse", "--path-format=absolute", "--git-common-dir");
-  const approval = json(tree && approvalPath(commonDir, tree));
+  const tipTree = remoteTip && git("rev-parse", `${remoteTip}^{tree}`);
+  // what main changed since the branch last took it in (#616); a move gives both paths
+  const since = remoteTip && git("merge-base", base, remoteTip);
+  const covers = {
+    branch,
+    tree,
+    tipTree,
+    record: json(tree && recordPath(commonDir, tree)),
+    tipRecord: json(tipTree && recordPath(commonDir, tipTree)),
+    mainFiles: since ? git("diff", "--name-only", "--no-renames", since, base).split("\n").filter(Boolean) : [],
+  };
+  const covered = coveredTree(covers);
+  const approval = json(covered.tree && approvalPath(commonDir, covered.tree));
   const why = refusal({
+    ...covers,
     branch,
     remoteTip,
     localTip: tipOf(`refs/heads/${branch}`),
@@ -50,14 +63,12 @@ try {
     dirty: worktree !== null && git("-C", worktree, "status", "--porcelain") !== "",
     conflict: merge?.status === 1,
     empty: tree !== null && tree === git("rev-parse", `${base}^{tree}`),
-    tree,
-    tipTree: remoteTip && git("rev-parse", `${remoteTip}^{tree}`),
-    record: json(tree && recordPath(commonDir, tree)),
     approval,
     report: approval && existsSync(approval.report) ? readFileSync(approval.report, "utf8") : null,
     message: messageHash(bytes),
   });
   if (why) throw new Error(why);
+  if (covered.trusted) console.log(`land: main changed only what the verify of ${branch} did not reach: its record is trusted (#616)`);
 
   const open = JSON.parse(out("gh", "pr", "list", "--head", branch, "--base", "main", "--state", "open", "--json", "number"));
   const { title, body } = prMessage(message);

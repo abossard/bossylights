@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { approvalPath, messageHash } from "./approve.mjs";
 import { recordPath } from "./verify.mjs";
@@ -20,8 +20,8 @@ if (args[1] === "view") console.log(JSON.stringify({ number: 9, url: "https://gi
 process.exit(1);`,
 };
 
-/** origin, its main checkout, wip-x on wip/x (one commit, pushed), main moved past it, and the worktree other. */
-function world() {
+/** origin, its main checkout, wip-x on wip/x (one commit, pushed), main moved past it by mainFile, and the worktree other. */
+function world(mainFile = "moved") {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "land-run-")));
   const bin = join(root, "bin");
   mkdirSync(bin);
@@ -37,6 +37,7 @@ function world() {
     return r.stdout.trim();
   };
   const commit = (cwd, file) => {
+    mkdirSync(dirname(join(cwd, file)), { recursive: true });
     writeFileSync(join(cwd, file), `${file}\n`);
     git(cwd, "add", ".");
     git(cwd, "commit", "-q", "-m", file);
@@ -51,7 +52,7 @@ function world() {
   git(main, "worktree", "add", "-q", "-b", "wip/x", wip, "origin/main");
   commit(wip, "slice");
   git(wip, "push", "-q", "origin", "wip/x");
-  commit(main, "moved");
+  commit(main, mainFile);
   git(main, "push", "-q", "origin", "main");
   git(main, "worktree", "add", "-q", "--detach", other, "main");
   writeFileSync(join(root, "message"), "#335 a slice\n");
@@ -61,10 +62,12 @@ function world() {
     root, env, git, base,
     squash: git(main, "merge-tree", "--write-tree", base, tip),
     tipTree: git(wip, "rev-parse", "HEAD^{tree}"),
-    record: (tree) => {
+    // reach: what the branch's verify reached (#616), with the workspace of one crate a; null: a record from before #616
+    record: (tree, reach = null) => {
       const path = recordPath(join(main, ".git"), tree); // the git folder every worktree shares, where verify writes it
       mkdirSync(join(path, ".."), { recursive: true });
-      writeFileSync(path, JSON.stringify({ tree, commit: tip, base, suites: ["test:checks"], left: [] }));
+      const covers = reach ? { reach, crates: [{ name: "a", dir: "crates/a", deps: [], reads: [] }] } : {};
+      writeFileSync(path, JSON.stringify({ tree, commit: tip, base, suites: ["test:checks"], left: [], ...covers }));
     },
     // what npm run approve writes for tree; report: the text of the check report, or null for no file
     approve: (tree, report) => {
@@ -93,6 +96,8 @@ function world() {
 //  the other refusals are rows of land.test.mjs.
 const landCases = [
   ["recorded and approved is the squash onto the moved main", "squash", "squash", "Verdict: MERGE\n", null, null],
+  ["T3 (#616): the tip is recorded and approved, main changed only a doc: trusted", "tip", "tip", "Verdict: MERGE\n", null, null, "docs/moved.md"],
+  ["T4 (#616): the tip is recorded and approved, main changed the crate the branch verified", "tip", "tip", "Verdict: MERGE\n", null, /both reach a/, "crates/a/src/moved.rs"],
   ["recorded is the branch alone", "tip", "squash", "Verdict: MERGE\n", null, /another tree than wip\/x/],
   ["no approval (#609)", "squash", null, "Verdict: MERGE\n", null, /no approval for the tree of wip\/x/],
   ["an approval of the branch alone (#609)", "squash", "tip", "Verdict: MERGE\n", null, /no approval for the tree of wip\/x/],
@@ -101,13 +106,13 @@ const landCases = [
 ];
 // A hang limit, not a speed check: under a load average of 60 one row took more than 60 s (#605).
 const HANG_MS = 600_000;
-for (const [name, recorded, approved, report, edited, refused] of landCases) {
+for (const [name, recorded, approved, report, edited, refused, mainFile] of landCases) {
   test(`land run: ${name}: ${refused ? "refused, no pull request" : "a pull request with auto-merge, main untouched, no check run again"}`, { timeout: HANG_MS }, async (t) => {
-    const w = world();
+    const w = world(mainFile);
     try {
       assert.notEqual(w.squash, w.tipTree);
       const trees = { squash: w.squash, tip: w.tipTree };
-      w.record(trees[recorded]);
+      w.record(trees[recorded], mainFile ? { everything: null, crates: ["a"], ui: false } : null);
       if (approved) w.approve(trees[approved], report);
       if (edited) writeFileSync(join(w.root, "message"), edited);
       const landing = w.land();
@@ -121,6 +126,7 @@ for (const [name, recorded, approved, report, edited, refused] of landCases) {
         assert.equal(ran.status, 0, out);
         assert.deepEqual(asked, ["pr list", "pr create", "pr merge", "pr view"]);
         assert.match(out, /pull request #9, auto-merge on/);
+        if (mainFile) assert.match(out, /its record is trusted \(#616\)/);
       } else {
         assert.equal(ran.status, 1, out);
         assert.match(out, refused);
