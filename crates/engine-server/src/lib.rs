@@ -2577,8 +2577,13 @@ mod tests {
             if history == "in step" {
                 pass(&mut engine, &wakes, &mut front, &case);
             }
+            let grabs = api.sender.lock().await.sender.grabs_revision();
             let answer = send(&api, press, Hand::ENGINE).await.map(|_| ());
             assert_eq!(answer, reply, "{case}");
+            if reply.is_err() {
+                let after = api.sender.lock().await.sender.grabs_revision();
+                assert_eq!(after, grabs, "{case}: a refused press changes no grab");
+            }
             assert_eq!(free(&api), left, "{case}: history");
             let made = waiting(&mut front);
             assert_eq!(made.len(), kept, "{case}: moment");

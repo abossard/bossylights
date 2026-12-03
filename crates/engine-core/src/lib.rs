@@ -425,8 +425,8 @@ pub enum Command {
     /// `ReleaseProperty` of the colour.
     ReleaseColour { target: Target },
     /// Grab a property of a light, or of every light of a fixture or a group, at Manual:
-    /// answered `Grabbed` with its grab, the latest start. It holds until its end
-    /// (`EndGrab`) or a release.
+    /// answered `Grabbed` with its grab, the latest start. It holds until a release; its
+    /// end (`EndGrab`) keeps its value.
     SetProperty { target: Target, value: Value },
     /// A new value for a grab where it still holds: it keeps its start, so what started
     /// after it still wins. An ended or replaced grab is a harmless no-op.
