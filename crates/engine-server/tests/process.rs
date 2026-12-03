@@ -102,7 +102,7 @@ async fn an_engine_on_any_address_but_127_0_0_1_refuses_to_start_and_takes_no_po
         ("localhost", "not an address: localhost:"),
     ];
     // An engine holds the port first, so no other process can take it during the test
-    // (#584). A refused engine that looked at the lock or the port would end with 1 and
+    // (#584). A refused engine that took the lock first would end with 1 and
     // "another engine already runs" (the test above), not with 2 and the address.
     let mut running = engine("127.0.0.1:0");
     let listen = listening(&mut running);
