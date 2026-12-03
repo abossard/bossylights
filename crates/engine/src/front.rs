@@ -535,7 +535,7 @@ impl Base {
                 },
             ) => {
                 let limits = outputs::limits(kind);
-                limits.check(universes, rate)?;
+                limits.check(universes, Some(rate))?;
                 self.routed.check_edit(
                     &self.patch,
                     &self.project,
@@ -607,13 +607,13 @@ impl Base {
             }
             Some(ProjectEffect::Keep {
                 output,
-                kind,
+                kind: _,
                 universes,
                 rate,
             }) => Change::Send(EngineCommand::Attach {
                 output,
                 universes,
-                rate: rate.unwrap_or(outputs::default_rate(kind)),
+                rate,
             }),
             Some(
                 ProjectEffect::Open {
@@ -632,7 +632,7 @@ impl Base {
                 output,
                 kind,
                 universes,
-                rate: rate.unwrap_or(outputs::default_rate(kind)),
+                rate,
             },
         };
         Ok(Prepared {
