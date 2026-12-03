@@ -168,18 +168,29 @@
     (some x (if (call duty-done (get x duty) frame) (tag hold none) (tag hold some (with x gone true))))))
 (block raw
   (cell held (arr channels hold) (build i channels (tag hold none)))
+  ; A hold of the level of a virtual dimmer: place 0 to 5 is the slot 2 to 7.
+  (cell dimmed (arr dimmers hold) (build i dimmers (tag hold none)))
   (cell lingers tally 0)
   (cell excused tallies (build i outputs 0))
   (each
     (set held (build i channels
       (match (at (cell held) i)
         (none u (tag hold none))
-        (some x (if (and (get x gone) (call duty-done (get x duty) wake)) (tag hold none) (at (cell held) i)))))))
+        (some x (if (and (get x gone) (call duty-done (get x duty) wake)) (tag hold none) (at (cell held) i))))))
+    (set dimmed (build i dimmers
+      (match (at (cell dimmed) i)
+        (none u (tag hold none))
+        (some x (if (and (get x gone) (call duty-done (get x duty) wake)) (tag hold none) (at (cell dimmed) i)))))))
   (on output e
     (set (excused (at (call event-output e)))
-      (call tally-add (at (cell excused) (call event-output e)) (call holds-lost (cell held) e wake)))
+      (call tally-add (at (cell excused) (call event-output e))
+        (+ (call holds-lost (cell held) e wake) (call dimmers-lost (cell dimmed) e wake))))
     (set held (build i channels
       (match (at (cell held) i)
+        (none u (tag hold none))
+        (some x (tag hold some (with x duty (call duty-event (get x duty) (cell outputs attached) e)))))))
+    (set dimmed (build i dimmers
+      (match (at (cell dimmed) i)
         (none u (tag hold none))
         (some x (tag hold some (with x duty (call duty-event (get x duty) (cell outputs attached) e))))))))
   (on set-channel x
@@ -189,14 +200,30 @@
     (let was (cell held))
     (set (held (at x)) (call hold-go (at (cell held) x) wake))
     (set lingers (call tally-add (cell lingers) (call holds-began was (cell held)))))
+  ; `SetVirtualDimmer` (channel-model.md, T5): a hand on the level of a virtual dimmer. It
+  ; is a raw hold of the control channel of the slot, with the duty of each press.
+  (on set-dimmer x
+    (set (dimmed (at (- (get x slot) 2))) (tag hold some (rec (byte (get x byte))
+      (duty (call duty-new (cell outputs attached) wake)) (gone false)))))
+  (on release-dimmer x
+    (let was (cell dimmed))
+    (set (dimmed (at (- x 2))) (call hold-go (at (cell dimmed) (- x 2)) wake))
+    (set lingers (call tally-add (cell lingers) (call dimmers-began was (cell dimmed)))))
+  ; Each hold of the block goes, also a hold of a virtual dimmer.
   (on release-channels x
     (let was (cell held))
+    (let had (cell dimmed))
     (set held (build i channels (call hold-go (at (cell held) i) wake)))
-    (set lingers (call tally-add (cell lingers) (call holds-began was (cell held)))))
+    (set dimmed (build i dimmers (call hold-go (at (cell dimmed) i) wake)))
+    (set lingers (call tally-add (cell lingers)
+      (+ (call holds-began was (cell held)) (call dimmers-began had (cell dimmed))))))
   (on release-all x
     (let was (cell held))
+    (let had (cell dimmed))
     (set held (build i channels (call hold-go (at (cell held) i) wake)))
-    (set lingers (call tally-add (cell lingers) (call holds-began was (cell held))))))
+    (set dimmed (build i dimmers (call hold-go (at (cell dimmed) i) wake)))
+    (set lingers (call tally-add (cell lingers)
+      (+ (call holds-began was (cell held)) (call dimmers-began had (cell dimmed)))))))
 
 (fn dark ((latch bool) (h (arr connections holder))) bool
   (or latch (for i connections (any bool false) (or any (match (at h i) (off u false) (on d true) (lingers d true))))))

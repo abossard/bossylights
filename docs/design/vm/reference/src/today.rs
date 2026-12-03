@@ -215,6 +215,7 @@ pub fn text_ruled(
   (port grab grab-one) (port grabs (arr batch grab-item))
   (port set-channel (rec (channel (int 0 channel-last)) (byte (int 0 255))))
   (port release-channel (int 0 channel-last)) (port release-channels (rec))
+  (port set-dimmer (rec (slot (int 2 7)) (byte (int 0 255)))) (port release-dimmer (int 2 7))
   (port master (int 0 255)) (port blackout-latch bool)
   (port blackout (rec (connection (int 0 connection-last)) (on bool)))
   (port identify identify-item)
@@ -222,9 +223,14 @@ pub fn text_ruled(
   (type source (variant (silent) (sounds (rec (rank (int 0 2)) (order order) (offers offers)))))
   (result (rec
     (sources (arr {sources}))
-    (raw (build i channels (match (at (cell raw held) i) (none u (tag raw free)) (some h (tag raw held (rec (channel i) (byte (get h byte))))))))
+    (raw (build i raw-places
+      (in c i 0 channel-last
+        (match (at (cell raw held) c) (none u (tag raw free)) (some h (tag raw held (rec (channel c) (byte (get h byte))))))
+        (in d (- i channels) 0 dimmer-last
+          (match (at (cell raw dimmed) d) (none u (tag raw free)) (some h (tag raw dimmed (rec (slot (+ d 2)) (byte (get h byte))))))
+          (tag raw free)))))
     (master (cell desk master))
-    (blackout (or (cell desk latch) (for i connections (any bool false) (or any (match (at (cell desk holders) i) (off u false) (on d true) (lingers d true))))))
+    (blackout (call dark (cell desk latch) (cell desk holders)))
     (identify (call identify-shown (cell desk identify) at)))))",
         stay = u8::from(stay),
         time = read("1-time.vm"),

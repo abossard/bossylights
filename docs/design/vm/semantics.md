@@ -630,7 +630,7 @@ The engine program of today with one output. Channel 1 has a raw hold. Channel 0
 
 The counts at the end: 6 lingers of raw holds, 2 lingers of Blackout holds, 3 excused obligations of output 0.
 
-`(engine name (sizes ...) (tree ...) (space n) patch ...)` is the engine program of today with these sizes and this patch (part T). `(attached stamp output stay)`, `(removed stamp output)`, `(silent stamp output)` and `(outcome stamp output frame accepted w)`, with `dropped` or `failed` in place of `accepted w`, are items of the port `output`. A number with `ms` is that number of milliseconds.
+`(engine name (sizes ...) (tree ...) (space n) patch ...)` is the engine program of today with these sizes and this patch (part T). These are items of the port `output`: `(attached stamp output stay)`, `(removed stamp output)`, `(silent stamp output)` and `(outcome stamp output frame accepted w)`, with `dropped` or `failed` in place of `accepted w`. A number with `ms` is that number of milliseconds.
 
 ```scenario
 (engine today
