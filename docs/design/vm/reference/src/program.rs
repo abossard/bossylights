@@ -698,6 +698,14 @@ pub fn load(text: &Sexp) -> Res<Program> {
     }
     if !p.refusers.is_empty() {
         instants = add(&[instants, instants])?;
+        // D150: an owed pattern can call every non-refusing port after rollback.
+        // Count its record, its instant and its saved values. Charge both kinds of
+        // place: a newly admitted bundle can also become due within this wake.
+        for (port, bound) in &p.bound {
+            if !p.refusers.contains(port) {
+                instants = add(&[instants, 1, *bound, *bound])?;
+            }
+        }
     }
     p.place_bound = add(&[2, admit.max(1), admit.max(1), instants])?;
     p.due_bound = add(&[2, instants])?;

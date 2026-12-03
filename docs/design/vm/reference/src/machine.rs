@@ -819,17 +819,20 @@ impl Machine {
         });
     }
 
+    /// Match the message as the hold stated it, not as a later patch translates it.
+    fn take_owed(&mut self, queue: u32, message: &Message) -> Option<Owed> {
+        let at = self.owed.iter().position(|owed| {
+            (owed.queue, &owed.port, &owed.stated) == (queue, &message.port, &message.value)
+        })?;
+        Some(self.owed.remove(at))
+    }
+
     /// A bundle ran. In the order of its messages: a hold has its owed release from now,
     /// and a message that is equal to an owed release of its queue is that release: its
-    /// kept place is free again. A bundle that is refused changes no owed release.
+    /// kept place is free again.
     fn settle(&mut self, queue: u32, said: Vec<Message>) {
         for message in said {
-            let equal = |owed: &Owed| {
-                (owed.queue, &owed.port, &owed.stated) == (queue, &message.port, &message.value)
-            };
-            if let Some(at) = self.owed.iter().position(equal) {
-                self.owed.remove(at);
-            }
+            self.take_owed(queue, &message);
             self.owed.extend(message.holds);
         }
     }
@@ -1406,7 +1409,19 @@ impl Machine {
                         .iter()
                         .zip(held.origins.iter().map(|&i| &held.said[i].value));
                     match self.items(times, from, calls)? {
-                        Some(why) => self.note("refused-bundle", why, times, from),
+                        Some(why) => {
+                            self.note("refused-bundle", why, times, from);
+                            // D150: after rollback, only obligations still owed at the tag run.
+                            for message in held.said {
+                                if let Some(owed) = self.take_owed(held.queue, &message) {
+                                    let calls =
+                                        owed.calls.iter().map(|call| (call, &message.value));
+                                    if self.items(times, from, calls)?.is_some() {
+                                        return Err("LAW: an owed release refused".into());
+                                    }
+                                }
+                            }
+                        }
                         None => self.settle(held.queue, held.said),
                     }
                 }

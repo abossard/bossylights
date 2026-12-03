@@ -139,6 +139,10 @@ The old rule prepared the edit against a shrink that failed. Its frame stayed at
 
 ## Separate decision on held releases
 
-[Lead, D150](https://github.com/abossard/bossylights/issues/519#issuecomment-7384042009): a release in a held bundle must run at its tag even if another item refuses the bundle. The current `Event::Due` branch rolls the bundle back and settles only a successful bundle. This is not one of the 22 breaks.
+[Lead, D150](https://github.com/abossard/bossylights/issues/519#issuecomment-7384042009): a release in a held bundle must run at its tag even if another item refuses the bundle. This decision is separate from the 22 breaks. Round 8 reviews `e266950d`, before this correction.
 
-Proposed correction: after rollback, run only the releases that match outstanding holds, at the tag and in message order. Remove each matched obligation once. Do not install holds from the refused bundle. Budget the extra release instants in part C. Test a bundle with an owed release, an item that refuses, and an unrelated hold. The expected frame releases the first hold and keeps the unrelated one. This correction is not built or counted above.
+| D150 check | Result |
+|---|---|
+| At tag 50 | The machine rolls back the bundle and records its refusal. It runs the two owed releases in message order. It skips a duplicate and installs no new hold. The unrelated hold stays active. |
+| Directed test (`part_2e::d150_a_refused_held_bundle_runs_only_its_owed_releases_at_the_tag`) | Before the change, channel 0 stayed at 200. After the change, the frame is `0 180`. A planted version that stopped after the first owed release gave 9 instead of 0. |
+| Work bound (part C) | The bound includes the release calls after rollback, even when admission and the tag fall in the same wake. |

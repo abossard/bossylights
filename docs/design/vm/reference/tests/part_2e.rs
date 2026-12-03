@@ -67,7 +67,7 @@ fn b08_a_bundle_with_a_hold_is_taken_with_its_release_or_not_at_all() {
     );
 }
 
-/// A bundle that a `refuse` statement refuses changes nothing: the release in it did not
+/// An immediate bundle that a `refuse` statement refuses changes nothing: the release in it did not
 /// run, so the engine still owes it. The adapter sends it at the end of the hold.
 #[test]
 fn b08_a_refused_bundle_keeps_the_owed_release() {
@@ -132,7 +132,7 @@ fn b08_a_hold_in_a_scheduled_bundle_is_owed_from_its_tag() {
 }
 
 /// A release in a scheduled bundle is the owed release when the bundle runs, not before:
-/// a bundle can be refused at its tag, and then the engine still owes the release.
+/// neither admission nor the wait for the tag consumes the obligation.
 #[test]
 fn b08_a_release_in_a_scheduled_bundle_is_taken_when_the_bundle_runs() {
     scenario(
@@ -151,13 +151,37 @@ fn b08_a_release_in_a_scheduled_bundle_is_taken_when_the_bundle_runs() {
          (wake 60)
          (frame (0 0 0)) (owed 0) (count refused-bundle 0)",
     );
-    // The bundle is refused at its tag: the hold stays, with its release.
-    scenario(
-        "(wake 10 (queue 3 (item 5 level 200 (owes level 0))))
-         (wake 20 (queue 3 (bundle 15 50 (level 0) (never (rec)))))
-         (wake 60)
-         (trace (3 2 refused-bundle no) (frame)) (frame (0 200 0)) (owed 1)",
-    );
+}
+
+/// D150: both sides of the refusing item contain an owed release. One hold starts
+/// after admission. A duplicate message has no second obligation, and the release
+/// of the other channel belongs to queue 4, not to the bundle.
+#[test]
+fn d150_a_refused_held_bundle_runs_only_its_owed_releases_at_the_tag() {
+    let text = "(program pair
+        (port left (int 0 255)) (port right (int 0 255)) (port never (rec))
+        (patch (space 2) (channel 0 0 0) (channel 1 0 0))
+        (type s (variant (silent) (sounds (rec (rank (int 0 2)) (order (int 0 9)) (offers (arr 1 offer))))))
+        (block k (cell a (int 0 255) 0) (cell b (int 0 255) 0)
+          (on left x (set a x)) (on right x (set b x)) (on never x (refuse no)))
+        (result (rec (sources (arr (tag s silent)))
+          (raw (arr (tag raw held (rec (channel 0) (byte (cell k a))))
+                    (tag raw held (rec (channel 1) (byte (cell k b))))))
+          (master 255) (blackout false) (identify (arr (tag offer gap))))))
+      (start pair 6)
+      (wake 10 (queue 3 (item 5 left 200 (owes left 9)))
+               (queue 4 (item 5 right 180 (owes right 0))))
+      (wake 20 (queue 3 (bundle 15 50 (right 7 (owes right 0)) (left 9) (never (rec))
+                                      (left 0) (left 9) (right 0))))
+      (trace (3 2 held) (frame)) (owed 2)
+      (wake 40 (queue 3 (item 35 left 200 (owes left 0))))
+      (frame (0 200 raw) (1 180 raw)) (owed 3)
+      (wake 60)
+      (frame (0 0 raw) (1 180 raw)) (owed 1)
+      (trace (3 2 refused-bundle no) (3 2 left) (3 2 left) (frame))
+      (order (50 left) (50 left) (60 frame))
+      (wake 70 (queue 4 (item 65 right 0))) (frame (0 0 raw) (1 0 raw)) (owed 0)";
+    run(text).unwrap();
 }
 
 /// A swap cannot refuse the release of a hold that waits in a held bundle: in the program
@@ -276,9 +300,10 @@ fn b16_the_trace_has_t1_and_the_tag_as_it_was_written() {
 /// refusal, and the count of the wake has them. Both are within the bound of a wake.
 ///
 /// The numbers, worked by hand. The check of a message: `level` 1 + 1, `off` 1, `never` 1:
-/// 4. The instants: 4 + 3 + 2, two times because `never` can refuse: 18. One place:
-/// 2 + 4 + 4 + 18 = 28. One place of the store: 2 + 18 = 20. The bound of a wake with a
-/// store of 4 places: 28 x 330 + 20 x 4 + 3 x 256 + 1 + 65 = 10,154.
+/// 4. The instants: 4 + 3 + 2, two times because `never` can refuse: 18. After rollback,
+/// `level` and `off` can run as releases: (1 + 2 x 4) + (1 + 2 x 3) = 16. One queue
+/// place: 2 + 4 + 4 + 18 + 16 = 44. One store place: 2 + 18 + 16 = 36. With 4 store
+/// places the wake bound is 44 x 330 + 36 x 4 + 3 x 256 + 1 + 65 = 15,498.
 /// The empty wake: the frame instant 53 and its record: 54.
 /// 256 refusals: each has the count 2 (1, and the 1 integer that the check read) and its
 /// record: 768 + 54 = 822.
@@ -291,7 +316,7 @@ fn b16_the_trace_has_t1_and_the_tag_as_it_was_written() {
 fn b18_the_count_of_a_wake_has_each_refusal_and_each_record() {
     scenario(&format!(
         "(bound level 4) (bound off 3) (bound never 2) (bound frame 65)
-         (wake-bound 10154)
+         (wake-bound 15498)
          (wake 10) (counted frame 53) (spent 54)
          (wake 20 (queue 3 {}))
          (counted frame 53) (count refused-item 256) (spent 822)
