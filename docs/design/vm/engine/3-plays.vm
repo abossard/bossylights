@@ -56,6 +56,31 @@
 (fn duty-done ((d duty) (frame time)) bool
   (for i outputs (ok bool true)
     (and ok (match (at (get d obs) i) (none u true) (excused u true) (owed u false) (carried t (<= t frame))))))
+; The counts of K7 (contract.md, "Counts"): the lingers, and for each output the excused
+; obligations, which are the taps that the output did not get. A count stops at `most`.
+(type tally (int 0 most))
+(type tallies (arr outputs tally))
+(fn tally-add ((n tally) (k (int 0 most))) tally (min most (+ n k)))
+; An obligation that the press still needs at the frame time: owed, or carried and not met.
+(fn ob-open ((o ob) (frame time)) bool
+  (match o (none u false) (excused u false) (owed u true) (carried t (< frame t))))
+; 1 when this event excuses an open obligation of the duty. As `duty-event`, case by case.
+(fn duty-lost ((d duty) (e out-event) (frame time)) (int 0 1)
+  (match e
+    (attached x (if (call ob-open (at (get d obs) (get x output)) frame) 1 0))
+    (removed o (if (call ob-open (at (get d obs) o) frame) 1 0))
+    (silent o (match (at (get d obs) o) (none u 0) (excused u 0) (carried t 0) (owed u 1)))
+    (outcome x
+      (match (at (get d obs) (get x output))
+        (none u 0)
+        (excused u 0)
+        (carried t 0)
+        (owed u
+          (if (< (get x frame) (get d pressed))
+            0
+            (match (get x result) (dropped u 0) (accepted w 0) (failed u 1))))))))
+(fn event-output ((e out-event)) (int 0 output-last)
+  (match e (attached x (get x output)) (removed o o) (silent o o) (outcome x (get x output))))
 
 ; A look as a play has it: the tree, how its root is used, and its targets (2-curves.vm).
 ; A target names the field of each of its places, and a word of a grab is an offer: each
@@ -157,7 +182,9 @@
                                l))))))))))))
 ; A play that plays once and reached its end: Manual goes. Show and Autopilot stay with
 ; their last values when the rule says Stay, and when the look gives a word.
-(fn finish ((s slots) (k clock) (stay bool)) slots
+; A play that goes at its end, and whose press an output still needs, lingers as a released
+; play does (K7; the lead, 3 Dec): a tap of a short look gives light.
+(fn finish ((s slots) (k clock) (stay bool) (frame time)) slots
   (build i plays
     (match (at s i)
       (none u (at s i))
@@ -169,7 +196,7 @@
             (if (and (not (get p gone)) (call look-finished (get p look) e))
               (if (and (and stay (< (get p rank) 2)) (call words-any (call look-words (get p look) e)))
                 (tag slot some (with p state (tag play-state kept e)))
-                (tag slot none))
+                (if (call duty-done (get p duty) frame) (tag slot none) (tag slot some (with p gone true))))
               (at s i)))))))))
 ; After a change of the tempo: a play that starts after the settled time starts at the frame time.
 (fn begin-at ((s slots) (k clock) (frame time)) slots
@@ -181,7 +208,8 @@
                   (tag slot some (with p start (call beat-at k frame)))
                   (at s i)))))))
 ; The Keep command (tick.rs `stop`): a play that plays stays with the values of this time.
-(fn keep ((s slots) (k clock) (i (int 0 play-last)) (generation (int 0 4294967295))) slots
+; A play with no word at this time goes: at once, or it lingers (K7).
+(fn keep ((s slots) (k clock) (i (int 0 play-last)) (generation (int 0 4294967295)) (frame time)) slots
   (match (at s i)
     (none u s)
     (some p
@@ -193,7 +221,7 @@
             (let e (call elapsed k (get p start))
               (if (call words-any (call look-words (get p look) e))
                 (put s i (tag slot some (with p state (tag play-state kept e))))
-                (put s i (tag slot none))))))
+                (put s i (if (call duty-done (get p duty) frame) (tag slot none) (tag slot some (with p gone true))))))))
         s))))
 
 ; A grab (mix.rs `Grab`, with the words that tick.rs keeps for it).
@@ -241,8 +269,34 @@
 (fn plays-event ((s slots) (a attached) (e out-event)) slots
   (build i plays
     (match (at s i) (none u (at s i)) (some p (tag slot some (with p duty (call duty-event (get p duty) a e)))))))
+; The plays that linger in `new` and did not in `old`, and the open obligations of the
+; plays that this event excuses.
+(fn play-gone ((s slot)) bool (match s (none u false) (some p (get p gone))))
+(fn plays-began ((old slots) (new slots)) (int 0 plays)
+  (for i plays (n (int 0 plays) 0)
+    (min plays (+ n (if (and (call play-gone (at new i)) (not (call play-gone (at old i)))) 1 0)))))
+(fn plays-lost ((s slots) (e out-event) (frame time)) (int 0 plays)
+  (for i plays (n (int 0 plays) 0)
+    (min plays (+ n (match (at s i) (none u 0) (some p (call duty-lost (get p duty) e frame)))))))
+(fn grab-gone ((g grab)) bool (match g (none u false) (some x (get x gone))))
+(fn grabs-began ((old (arr grabs grab)) (new (arr grabs grab))) (int 0 grabs)
+  (for i grabs (n (int 0 grabs) 0)
+    (min grabs (+ n (if (and (call grab-gone (at new i)) (not (call grab-gone (at old i)))) 1 0)))))
+(fn grabs-lost ((s (arr grabs grab)) (e out-event) (frame time)) (int 0 grabs)
+  (for i grabs (n (int 0 grabs) 0)
+    (min grabs (+ n (match (at s i) (none u 0) (some g (call duty-lost (get g duty) e frame)))))))
 (type hold (variant (none) (some (rec (byte (int 0 255)) (duty duty) (gone bool)))))
 (type holder (variant (off) (on duty) (lingers duty)))
+(fn hold-gone ((h hold)) bool (match h (none u false) (some x (get x gone))))
+(fn holds-began ((old (arr channels hold)) (new (arr channels hold))) (int 0 channels)
+  (for i channels (n (int 0 channels) 0)
+    (min channels (+ n (if (and (call hold-gone (at new i)) (not (call hold-gone (at old i)))) 1 0)))))
+(fn holds-lost ((s (arr channels hold)) (e out-event) (frame time)) (int 0 channels)
+  (for i channels (n (int 0 channels) 0)
+    (min channels (+ n (match (at s i) (none u 0) (some x (call duty-lost (get x duty) e frame)))))))
+(fn holders-lost ((s (arr connections holder)) (e out-event) (frame time)) (int 0 connections)
+  (for i connections (n (int 0 connections) 0)
+    (min connections (+ n (match (at s i) (off u 0) (on d (call duty-lost d e frame)) (lingers d (call duty-lost d e frame)))))))
 
 ; Identify (channel-model.md, "Identify"; who-wins.md: "Identify blinks over it"). The item
 ; has the two sides of the blink, one offer for each place: `on` for the first half period

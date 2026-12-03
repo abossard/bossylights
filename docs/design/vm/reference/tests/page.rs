@@ -17,7 +17,7 @@ fn each_scenario_is_true(path: &str, least: usize) {
 
 #[test]
 fn each_scenario_of_the_page_is_true() {
-    each_scenario_is_true("../semantics.md", 5);
+    each_scenario_is_true("../semantics.md", 6);
 }
 
 /// The answers to the breaks of round 1: one scenario for each break that the runner shows.

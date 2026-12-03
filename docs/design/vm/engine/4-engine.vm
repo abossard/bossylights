@@ -34,12 +34,16 @@
   (cell order order (+ 1 plays))
   (cell launches launches (rec (next 1) (end (+ 1 plays))))
   (cell seen ctime 0)
+  ; The counts of K7 for the plays and the grabs.
+  (cell lingers tally 0)
+  (cell excused tallies (build i outputs 0))
   ; `rules` of the program text is the count of the rule changes of the desk. A program
   ; with a new count lets each kept play go that the new rule does not keep, in its first
   ; instant (`Rules` of today, tick.rs `unkept`; round 4, B09).
   (cell ruled (int 0 most) rules)
   (each
     (let k (cell clock settled))
+    (let was (cell slots))
     (if (= (cell ruled) rules)
       ()
       ((set slots (build i plays
@@ -57,12 +61,15 @@
     (set seen (get k now))
     (let r (call launch (cell slots) k (cell launches) (cell outputs attached) wake false))
     (set launches (get r launches))
-    (set slots (call sweep (call finish (get r slots) k (= stay 1)) wake))
+    (set slots (call sweep (call finish (get r slots) k (= stay 1) wake) wake))
+    (set lingers (call tally-add (cell lingers) (call plays-began was (cell slots))))
     (set grabs (build i grabs
       (match (at (cell grabs) i)
         (none u (tag grab none))
         (some g (if (and (get g gone) (call duty-done (get g duty) wake)) (tag grab none) (at (cell grabs) i)))))))
   (on output e
+    (set (excused (at (call event-output e)))
+      (call tally-add (at (cell excused) (call event-output e)) (+ (call plays-lost (cell slots) e wake) (call grabs-lost (cell grabs) e wake))))
     (set slots (call plays-event (cell slots) (cell outputs attached) e))
     (set grabs (build i grabs
       (match (at (cell grabs) i)
@@ -94,14 +101,21 @@
                    (waiting b (set (slots (at (get x slot))) (tag slot some (with p look (get x look)))))
                    (playing u (set (slots (at (get x slot))) (tag slot some (with p look (get x look)))))))
                 ()))))
-  (on keep x (set slots (call keep (cell slots) (cell clock c) (get x slot) (get x generation))))
+  (on keep x
+    (let was (cell slots))
+    (set slots (call keep (cell slots) (cell clock c) (get x slot) (get x generation) wake))
+    (set lingers (call tally-add (cell lingers) (call plays-began was (cell slots)))))
   (on release x
     (match (at (cell slots) (get x slot))
       (none u)
       (some p (if (and (= (get p generation) (get x generation)) (not (get p gone)))
-                ((set (slots (at (get x slot))) (call let-go p wake)))
+                ((let was (cell slots))
+                 (set (slots (at (get x slot))) (call let-go p wake))
+                 (set lingers (call tally-add (cell lingers) (call plays-began was (cell slots)))))
                 ()))))
   (on release-all x
+    (let was (cell slots))
+    (let had (cell grabs))
     (set grabs (build i grabs
       (match (at (cell grabs) i)
         (none u (tag grab none))
@@ -109,7 +123,9 @@
     (set slots (build i plays
       (match (at (cell slots) i)
         (none u (tag slot none))
-        (some p (if (and (= (get p rank) 2) (not (get p gone))) (call let-go p wake) (at (cell slots) i)))))))
+        (some p (if (and (= (get p rank) 2) (not (get p gone))) (call let-go p wake) (at (cell slots) i))))))
+    (set lingers (call tally-add (cell lingers)
+      (+ (call plays-began was (cell slots)) (call grabs-began had (cell grabs))))))
   (on tap x
     (let r (call launch (cell slots) (cell clock c) (cell launches) (cell outputs attached) wake false))
     (set launches (get r launches))
@@ -132,6 +148,7 @@
     (set slots (call begin-at (get r slots) (cell clock c) wake)))
   (on grab x
     (let r (call grab-apply (rec (grabs (cell grabs)) (order (cell order))) x (cell outputs attached) wake))
+    (set lingers (call tally-add (cell lingers) (call grabs-began (cell grabs) (get r grabs))))
     (set grabs (get r grabs))
     (set order (get r order)))
   ; Some changes of grabs as one command, in the order of the list (`Grabs` of today,
@@ -141,6 +158,7 @@
              (match (at x i)
                (none u r)
                (some one (call grab-apply r one (cell outputs attached) wake)))))
+    (set lingers (call tally-add (cell lingers) (call grabs-began (cell grabs) (get r grabs))))
     (set grabs (get r grabs))
     (set order (get r order))))
 
@@ -150,12 +168,16 @@
     (some x (if (call duty-done (get x duty) frame) (tag hold none) (tag hold some (with x gone true))))))
 (block raw
   (cell held (arr channels hold) (build i channels (tag hold none)))
+  (cell lingers tally 0)
+  (cell excused tallies (build i outputs 0))
   (each
     (set held (build i channels
       (match (at (cell held) i)
         (none u (tag hold none))
         (some x (if (and (get x gone) (call duty-done (get x duty) wake)) (tag hold none) (at (cell held) i)))))))
   (on output e
+    (set (excused (at (call event-output e)))
+      (call tally-add (at (cell excused) (call event-output e)) (call holds-lost (cell held) e wake)))
     (set held (build i channels
       (match (at (cell held) i)
         (none u (tag hold none))
@@ -163,9 +185,18 @@
   (on set-channel x
     (set (held (at (get x channel))) (tag hold some (rec (byte (get x byte))
       (duty (call duty-new (cell outputs attached) wake)) (gone false)))))
-  (on release-channel x (set (held (at x)) (call hold-go (at (cell held) x) wake)))
-  (on release-channels x (set held (build i channels (call hold-go (at (cell held) i) wake))))
-  (on release-all x (set held (build i channels (call hold-go (at (cell held) i) wake)))))
+  (on release-channel x
+    (let was (cell held))
+    (set (held (at x)) (call hold-go (at (cell held) x) wake))
+    (set lingers (call tally-add (cell lingers) (call holds-began was (cell held)))))
+  (on release-channels x
+    (let was (cell held))
+    (set held (build i channels (call hold-go (at (cell held) i) wake)))
+    (set lingers (call tally-add (cell lingers) (call holds-began was (cell held)))))
+  (on release-all x
+    (let was (cell held))
+    (set held (build i channels (call hold-go (at (cell held) i) wake)))
+    (set lingers (call tally-add (cell lingers) (call holds-began was (cell held))))))
 
 (fn dark ((latch bool) (h (arr connections holder))) bool
   (or latch (for i connections (any bool false) (or any (match (at h i) (off u false) (on d true) (lingers d true))))))
@@ -184,6 +215,8 @@
   (cell master (int 0 255) 255)
   (cell latch bool false)
   (cell holders (arr connections holder) (build i connections (tag holder off)))
+  (cell lingers tally 0)
+  (cell excused tallies (build i outputs 0))
   (cell identify identify (rec (on (build i ids (tag offer gap))) (off (build i ids (tag offer gap))) (half 1) (from 0) (end (tag identify-end open))))
   (each
     ; An Identify that reached its end is idle again.
@@ -196,6 +229,8 @@
         (on d (at (cell holders) i))
         (lingers d (if (call duty-done d wake) (tag holder off) (at (cell holders) i)))))))
   (on output e
+    (set (excused (at (call event-output e)))
+      (call tally-add (at (cell excused) (call event-output e)) (call holders-lost (cell holders) e wake)))
     (set holders (build i connections
       (match (at (cell holders) i)
         (off u (tag holder off))
@@ -209,8 +244,10 @@
       ((match (at (cell holders) (get x connection))
          (off u)
          (lingers d)
-         (on d (set (holders (at (get x connection)))
-                 (if (call duty-done d wake) (tag holder off) (tag holder lingers d))))))))
+         (on d (if (call duty-done d wake)
+                 ((set (holders (at (get x connection))) (tag holder off)))
+                 ((set (holders (at (get x connection))) (tag holder lingers d))
+                  (set lingers (call tally-add (cell lingers) 1)))))))))
   ; Under Blackout a request for Identify is refused with the reason `blackout`, and its
   ; entry with it (channel-model.md, "Identify": the refusal `Blackout`; round 4, B13). An
   ; item with no word ends Identify also then. The blink starts at the time of the instant.

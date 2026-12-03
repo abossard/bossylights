@@ -1,11 +1,11 @@
 //! K7, a tap gives light (`contract.md`, K7; Q9 = A): the rows of `Lingering` in the engine
 //! program (`../engine/3-plays.vm`, `duty`; `4-engine.vm`), as one table of wakes. Part 2C
-//! of Phase 1, not complete: L3 on generated inputs is not written.
+//! of Phase 1. `linger_law.rs` has L3 on generated inputs.
 
 use vm_reference::kernel::Value;
 use vm_reference::machine::{Entry, Machine};
 use vm_reference::mix::Tag;
-use vm_reference::today::{Sizes, Tree, text};
+use vm_reference::today::{Sizes, Tree, plain_look, text};
 use vm_reference::{program, sexp};
 
 fn int(n: u64) -> Value {
@@ -102,6 +102,26 @@ fn a_tap_stays_for_the_stay_time_of_each_attached_output() {
                         rec(&[("field", int(0)), ("value", int(65535))]),
                     )]),
                 ),
+            ),
+        ]),
+    );
+    let free = (
+        "grab",
+        rec(&[("entry", int(0)), ("change", tagged("free", unit()))]),
+    );
+    // One step of 1/16 beat that plays once: 60 s / 124 / 16 = 30.24 ms.
+    let word = tagged("word", rec(&[("field", int(0)), ("value", int(65535))]));
+    let start = (
+        "start",
+        rec(&[
+            ("slot", int(0)),
+            ("generation", int(0)),
+            ("number", int(1)),
+            ("rank", int(2)),
+            ("when", int(0)),
+            (
+                "look",
+                plain_look(Tree::one(1), 1 << 28, 1, true, vec![word]),
             ),
         ]),
     );
@@ -228,6 +248,28 @@ fn a_tap_stays_for_the_stay_time_of_each_attached_output() {
             rest,
             "stay 0: Met in the wake that takes the outcome",
         ),
+        (
+            900,
+            vec![attach(50), free, start],
+            (255, Tag::Source(0)),
+            rest,
+            "another device. The grab goes at once. A play that plays once, for 30.24 ms",
+        ),
+        (
+            940,
+            vec![outcome(900, accepted(905))],
+            (255, Tag::Source(0)),
+            rest,
+            "the play ended at 930.24 ms: it lingers, Carried until 955",
+        ),
+        (
+            954,
+            vec![],
+            (255, Tag::Source(0)),
+            rest,
+            "954 is before 955",
+        ),
+        (955, vec![], rest, rest, "Met: the play goes"),
     ];
     for (time, items, zero, one, row) in table {
         let entries = items
@@ -249,4 +291,19 @@ fn a_tap_stays_for_the_stay_time_of_each_attached_output() {
         );
         assert_eq!((frame[0], frame[1]), (zero, one), "at {time} ms: {row}");
     }
+    // The counts of K7, by hand. Lingers: the taps at 200, 400, 500, 600, 700 and the
+    // release at 725 (raw holds); Blackout off at 800 and at 825; the play that ended, in
+    // the instant at 940. Excused, output 0: the failed frame at 425, `removed` at 525 and
+    // `silent` at 650. Not counted: a new press that takes the place (700, 800), and the
+    // grab at 900, whose obligation was met before the other device came.
+    let cell =
+        |block: &str, name: &str| machine.cells[&(block.to_string(), name.to_string())].clone();
+    let lingers = ["raw", "desk", "sources"].map(|block| cell(block, "lingers"));
+    assert_eq!(lingers, [int(6), int(2), int(1)]);
+    let excused = ["raw", "desk", "sources"].map(|block| cell(block, "excused"));
+    let none = Value::Arr(vec![int(0), int(0)]);
+    assert_eq!(
+        excused,
+        [Value::Arr(vec![int(3), int(0)]), none.clone(), none]
+    );
 }

@@ -8,10 +8,79 @@ use crate::program::{Program, load};
 use crate::sexp::{Res, Sexp, parse};
 use std::collections::BTreeMap;
 
+/// A number. With `ms` after it: that number of milliseconds, as nanoseconds.
 fn int(e: &Sexp) -> Res<i128> {
-    e.atom()?
-        .parse::<i128>()
-        .map_err(|_| format!("{e} is not a number"))
+    let word = e.atom()?;
+    let (digits, unit) = match word.strip_suffix("ms") {
+        Some(digits) => (digits, 1_000_000),
+        None => (word, 1),
+    };
+    let number = digits.parse::<i128>();
+    let number = number.map_err(|_| format!("{e} is not a number"))?;
+    number
+        .checked_mul(unit)
+        .ok_or_else(|| format!("{e} does not fit 128 bits"))
+}
+
+/// The numbers of `(word (name n) ...)`, in the order of `names`.
+fn sizes<const N: usize>(e: &Sexp, word: &str, names: [&str; N]) -> Res<[usize; N]> {
+    let (head, parts) = e.form()?;
+    if head != word || parts.len() != N {
+        return Err(format!("{e} is not ({word} ({}) ...)", names.join(" n) (")));
+    }
+    let mut out = [0; N];
+    for ((part, name), out) in parts.iter().zip(names).zip(&mut out) {
+        let (head, [n]) = part.form()? else {
+            return Err(format!("{part} is not ({name} n)"));
+        };
+        if head != name {
+            return Err(format!("{part} is not ({name} n)"));
+        }
+        *out = int(n)? as usize;
+    }
+    Ok(out)
+}
+
+/// The engine program of today (`today::text`) as a program of a scenario:
+/// `(engine name (sizes (plays n) (grabs n) (grab n) (connections n) (ids n) (outputs n))
+/// (tree (nodes n) (items n) (words n) (targets n) (size n)) (space n) patch ...)`.
+/// The files are in `../engine`, or in the directory that `ENGINE` names.
+fn engine(parts: &[Sexp]) -> Res<Sexp> {
+    use crate::today::{Sizes, Tree, text};
+    let [name, all, tree, space, patch @ ..] = parts else {
+        return Err("an engine is (engine name (sizes ...) (tree ...) (space n) patch ...)".into());
+    };
+    let [plays, grabs, grab, connections, ids, outputs] = sizes(
+        all,
+        "sizes",
+        ["plays", "grabs", "grab", "connections", "ids", "outputs"],
+    )?;
+    let [nodes, items, words, targets, size] =
+        sizes(tree, "tree", ["nodes", "items", "words", "targets", "size"])?;
+    let ("space", [space]) = space.form()? else {
+        return Err(format!("{space} is not (space n)"));
+    };
+    let space = int(space)? as usize;
+    let tree = Tree {
+        nodes,
+        items,
+        words,
+        targets,
+        size,
+    };
+    let sizes = Sizes {
+        plays,
+        grabs,
+        grab,
+        connections,
+        ids,
+        outputs,
+        tree,
+    };
+    let patch: Vec<String> = patch.iter().map(Sexp::to_string).collect();
+    let files = std::env::var("ENGINE").unwrap_or("../engine".into());
+    let text = text(name.atom()?, sizes, space as u32, &patch.join(" "), &files);
+    Ok(parse(&text)?.remove(0))
 }
 
 /// The value of an item, written whole: a number, `true`, `false`, `(rec (name value) ...)`,
@@ -69,6 +138,45 @@ fn tag_of(e: &Sexp) -> Res<Option<(i128, i128)>> {
     }
 }
 
+/// An item of an output: `(attached stamp output stay)`, `(removed stamp output)`,
+/// `(silent stamp output)`, `(outcome stamp output frame accepted w)`,
+/// `(outcome stamp output frame dropped)` or `(outcome stamp output frame failed)`.
+fn output(entry: &Sexp, parts: &[Sexp]) -> Res<Value> {
+    let number = |e: &Sexp| int(e).map(Value::Int);
+    let rec = |parts: Vec<(&str, Value)>| {
+        Value::Rec(parts.into_iter().map(|(n, v)| (n.to_string(), v)).collect())
+    };
+    let tag = |name: &str, v: Value| Value::Variant(name.to_string(), Box::new(v));
+    let (head, _) = entry.form()?;
+    let words: Vec<&str> = parts.iter().map(|e| e.atom().unwrap_or("")).collect();
+    Ok(match (head, parts, &words[..]) {
+        ("attached", [o, stay], _) => tag(
+            head,
+            rec(vec![("output", number(o)?), ("stay", number(stay)?)]),
+        ),
+        ("removed" | "silent", [o], _) => tag(head, number(o)?),
+        ("outcome", [o, frame, _, w], [.., "accepted", _]) => {
+            let result = tag("accepted", number(w)?);
+            let parts = vec![
+                ("output", number(o)?),
+                ("frame", number(frame)?),
+                ("result", result),
+            ];
+            tag(head, rec(parts))
+        }
+        ("outcome", [o, frame, _], [.., result @ ("dropped" | "failed")]) => {
+            let result = tag(result, rec(Vec::new()));
+            let parts = vec![
+                ("output", number(o)?),
+                ("frame", number(frame)?),
+                ("result", result),
+            ];
+            tag(head, rec(parts))
+        }
+        _ => return Err(format!("{entry} is not an item of an output")),
+    })
+}
+
 /// One packet as its bundles (`semantics.md`, part F, "A packet"). The messages of a bundle
 /// are one entry. Each bundle in it is an entry of its own, after it, with its own tag.
 /// `None`: a bundle in it has a tag before the tag of the bundle around it.
@@ -116,6 +224,11 @@ pub fn run(text: &str) -> Res<Vec<String>> {
         Err(reason) => Err(format!("REFUSED FOR ANOTHER REASON ({reason}): {what}")),
     };
     for form in parse(text)? {
+        // The engine of today is a program as each other one, from its files.
+        let form = match form.form()? {
+            ("engine", parts) => engine(parts)?,
+            _ => form,
+        };
         let (head, rest) = form.form()?;
         match (head, rest) {
             ("program", [name, ..]) => {
@@ -210,6 +323,15 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                                 out.push(Entry::Swap {
                                     stamp: int(stamp)?,
                                     swap: Box::new(swap),
+                                });
+                            }
+                            // The items of an output (K7), as items of the port `output`.
+                            ("attached" | "removed" | "silent" | "outcome", [stamp, rest @ ..]) => {
+                                out.push(Entry::Item {
+                                    stamp: int(stamp)?,
+                                    port: "output".into(),
+                                    value: output(entry, rest)?,
+                                    owes: None,
                                 });
                             }
                             _ => return Err(format!("{entry} is not an entry of a queue")),
