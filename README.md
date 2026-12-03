@@ -1,8 +1,8 @@
 # Bossylights: what works, with proof
 
-`main` at `3510582b`. **`npm test` did not pass in [this run](https://github.com/abossard/bossylights/actions/runs/47092321061): failure.** The table shows which tests name a row, not that they pass.
+`main` at `5b643893`. Each test in the proof table passed in [this run](https://github.com/abossard/bossylights/actions/runs/47107672577).
 
-80 tests of this page are proven, by [the plant run](https://github.com/abossard/bossylights/actions/runs/47048669909) at `0bf2a9c7`. A proven test passed first, and then failed when an adapter sent wrong bytes on purpose. So the test reads the bytes on the wire. It does not show that each claim of its row is checked in bytes.
+67 tests of this page are proven, by [the plant run](https://github.com/abossard/bossylights/actions/runs/47048669909) at `0bf2a9c7`. A proven test passed first, and then failed when an adapter sent wrong bytes on purpose. So the test reads the bytes on the wire. It does not show that each claim of its row is checked in bytes.
 
 ## Proof table
 
@@ -42,7 +42,7 @@ Real light: tell the lead which row you tried and what you saw. The lead writes 
 | f-remap | Move a show to another rig. | no test | no test | no test | never |
 | f-fixeditor | Fixture editor. | no test | no test | no test | never |
 | f-rdm | RDM discovery. QLC+ has the plumbing in Art-Net and DMX USB but no v5 screen. | no test | no test | no test | never |
-| f-usbdmx | USB DMX: Enttec Open, Pro and Pro Mk2, DMXKing UltraPro, Eurolite Pro, DMX4ALL, Vince, NanoDMX, generic FTDI. No driver install. | 21 tests, 14 proven: unplugged_it_reconnects_and_runs_again_by_itself (no plant turned it red); an_adapter_plugged_in_after_its_output_was_set_is_not_found_then_runs (no plant turned it red); a_dmx_usb_pro_output_is_set_again_replaced_and_moved_through_send (seen red at 0bf2a9c7); a_removed_dmx_usb_pro_output_frees_its_port_without_another_command (no plant turned it red); usb_dmx_refuses_a_rate_above_44 (no plant turned it red); an_output_set_again_counts_what_its_new_widget_answered (no plant turned it red); adapter_found_names_the_usb_id_and_the_answer_of_the_widget (no plant turned it red); dmx_out_sends_each_channel_at_0_and_counts_the_frames (seen red at 0bf2a9c7); a_light_with_a_dimmer_only_answers (seen red at 0bf2a9c7); a_light_whose_shutter_is_closed_at_0_answers_with_its_shutter_at_rest (seen red at 0bf2a9c7); a_light_with_a_16_bit_dimmer_answers_with_both_bytes (seen red at 0bf2a9c7); a_light_with_rgb_only_answers_white (seen red at 0bf2a9c7); a_light_with_a_dimmer_and_rgb_answers_white (seen red at 0bf2a9c7); a_light_with_four_cells_answers_with_each_cell (seen red at 0bf2a9c7); a_light_answers_in_the_universe_of_output_1 (seen red at 0bf2a9c7); a_fog_machine_with_fog_in_the_intensity_group_is_refused (seen red at 0bf2a9c7); a_fog_machine_with_a_fog_dimmer_preset_is_refused (seen red at 0bf2a9c7); a_light_is_not_patched_while_blackout_is_on (no plant turned it red); a_fixture_an_earlier_check_left_is_removed_first (seen red at 0bf2a9c7); blackout_while_the_light_is_on_ends_the_check (seen red at 0bf2a9c7); ctrl_c_while_the_light_is_on_makes_it_dark (seen red at 0bf2a9c7) | no test | no test | never |
+| f-usbdmx | USB DMX: Enttec Open, Pro and Pro Mk2, DMXKing UltraPro, Eurolite Pro, DMX4ALL, Vince, NanoDMX, generic FTDI. No driver install. | 21 tests, 1 proven: unplugged_it_reconnects_and_runs_again_by_itself (no plant turned it red); an_adapter_plugged_in_after_its_output_was_set_is_not_found_then_runs (no plant turned it red); a_dmx_usb_pro_output_is_set_again_replaced_and_moved_through_send (seen red at 0bf2a9c7); a_removed_dmx_usb_pro_output_frees_its_port_without_another_command (no plant turned it red); usb_dmx_refuses_a_rate_above_44 (no plant turned it red); an_output_set_again_counts_what_its_new_widget_answered (no plant turned it red); adapter_found_names_the_usb_id_and_the_answer_of_the_widget (not run under the plants yet); dmx_out_sends_each_channel_at_0_and_counts_the_frames (not run under the plants yet); a_light_with_a_dimmer_only_answers (not run under the plants yet); a_light_whose_shutter_is_closed_at_0_answers_with_its_shutter_at_rest (not run under the plants yet); a_light_with_a_16_bit_dimmer_answers_with_both_bytes (not run under the plants yet); a_light_with_rgb_only_answers_white (not run under the plants yet); a_light_with_a_dimmer_and_rgb_answers_white (not run under the plants yet); a_light_with_four_cells_answers_with_each_cell (not run under the plants yet); a_light_answers_in_the_universe_of_output_1 (not run under the plants yet); a_fog_machine_with_fog_in_the_intensity_group_is_refused (not run under the plants yet); a_fog_machine_with_a_fog_dimmer_preset_is_refused (not run under the plants yet); a_light_is_not_patched_while_blackout_is_on (not run under the plants yet); a_fixture_an_earlier_check_left_is_removed_first (not run under the plants yet); blackout_while_the_light_is_on_ends_the_check (not run under the plants yet); ctrl_c_while_the_light_is_on_makes_it_dark (not run under the plants yet) | no test | no test | never |
 | f-artnet | Art-Net and sACN, in and out. | no test | no test | no test | never |
 | f-ddp | DDP pixel output with offsets. | 2 tests, 2 proven: the_last_pixel_an_rgb_output_sends_is_patched_and_lit_one_channel_over_is_refused (seen red at 0bf2a9c7); a_strip_of_300_rgbw_pixels_on_universes_1_to_3_pixel_171_green_sends_0_255_0_0 (seen red at 0bf2a9c7) | 2 tests, 2 proven: channel 1 set through the API goes out as DDP and the page says where the output sends (seen red at 0bf2a9c7); channel 2 set through the API goes out as DDP and the page says where the output sends (seen red at 0bf2a9c7) | no test | never |
 | f-health | Output health: the desk says when an output is lost, late or back, with the numbers (lateness, press to light, drops). | 18 tests, 15 proven: the_new_run_shows_how_late_its_held_frames_were (no plant turned it red); t9_counts_its_own_outputs_old_frames_before_any_other (no plant turned it red); the_old_runs_counters_end_at_the_last_snapshot_before_t9 (seen red at 0bf2a9c7); a_failure_returned_before_reroute_is_kept_on_the_same_adapter (seen red at 0bf2a9c7); health_reports_a_usb_return_even_if_the_reader_missed_the_rerouted_outage (seen red at 0bf2a9c7); frames_2_ms_late_warn_once_at_the_second_bad_window_then_recover_once_on_time (seen red at 0bf2a9c7); a_row_names_what_follows_its_handoff_for_its_kind_and_patched_slots (seen red at 0bf2a9c7); a_widget_that_answers_has_its_own_break_mark_and_rate_in_its_row (seen red at 0bf2a9c7); a_row_of_a_device_brought_by_a_test_names_its_one_part_not_known (no plant turned it red); a_press_1_ms_before_a_deadline_served_2_ms_after_is_in_the_first_eligible_frame_and_its_window (seen red at 0bf2a9c7); a_device_that_fails_then_takes_frames_is_lost_once_then_back_once (seen red at 0bf2a9c7); a_query_keeps_pending_events_and_health_waits_500_ms_of_engine_time (seen red at 0bf2a9c7); first_health_waits_after_a_subscribe_picture_with_an_old_snapshot (seen red at 0bf2a9c7); an_unchanged_health_revision_is_not_resent_while_frames_keep_arriving (seen red at 0bf2a9c7); a_loss_at_the_last_grid_time_resets_the_timing_state (seen red at 0bf2a9c7); an_unavailable_repeat_cannot_confirm_lateness_on_the_wire (seen red at 0bf2a9c7); a_return_after_the_grid_does_not_warn_at_the_unavailable_endpoint (seen red at 0bf2a9c7); a_fresh_engine_has_no_health_and_a_slow_socket_counts_what_it_missed_and_stays_open (seen red at 0bf2a9c7) | no test | 1 test, not proven | never |
@@ -130,7 +130,7 @@ A person writes each row. A script checks that the rule is in `AGENTS.md` letter
 
 ## Pictures of the app tests
 
-Pictures of `main` at `efa9b317`. The files are in the artifact `proof-screenshots` of [the run that made them](https://github.com/abossard/bossylights/actions/runs/47084425687).
+Pictures of `main` at `5b643893`. The files are in the artifact `proof-screenshots` of [the run that made them](https://github.com/abossard/bossylights/actions/runs/47107672577).
 
 25 of 29 app tests have a picture, 1 has a text. A picture shows the page in Chromium at the end of the test, or the app window on the Linux runner before the test stops the app.
 
@@ -140,7 +140,7 @@ Pictures of `main` at `efa9b317`. The files are in the artifact `proof-screensho
 | e2e/live-press.spec.ts: one Enter press or a held Enter toggles focused Blackout exactly once | f-panic | `live-press-one-Enter-press-ab460-cused-Blackout-exactly-once/test-finished-1.png` |
 | e2e/live-press.spec.ts: Blackout releases each held input once when the window reports blur | f-panic | `live-press-Blackout-releas-0d4aa-hen-the-window-reports-blur/test-finished-1.png` |
 | e2e/live-press.spec.ts: Blackout releases each held input once when the window reports hidden | f-panic | `live-press-Blackout-releas-a39b7-n-the-window-reports-hidden/test-finished-1.png` |
-| e2e/live-press.spec.ts: Space, the pointer and another desk each keep Blackout dark until their own release | f-panic | `live-press-Space-the-point-67504-ark-until-their-own-release/test-finished-2.png`<br/>`live-press-Space-the-point-67504-ark-until-their-own-release/test-finished-1.png` |
+| e2e/live-press.spec.ts: Space, the pointer and another desk each keep Blackout dark until their own release | f-panic | `live-press-Space-the-point-67504-ark-until-their-own-release/test-finished-1.png`<br/>`live-press-Space-the-point-67504-ark-until-their-own-release/test-finished-2.png` |
 | e2e/live-press.spec.ts: a saved pad follows the engine through held Enter, cancelled flashes and reconnect | r-first60 | `live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-2.png`<br/>`live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-1.png` |
 | e2e/live-press.spec.ts: a refused press is shown, and a health push cannot take the next flash's Started reply | r-first60 | `live-press-a-refused-press-1ab1b--next-flash-s-Started-reply/test-finished-1.png` |
 | e2e/live-press.spec.ts: #432 an off Blackout and an off pad keep the focus, say why and send nothing | r-why | `live-press--432-an-off-Bla-b82f3-us-say-why-and-send-nothing/test-finished-1.png` |
@@ -153,39 +153,39 @@ Pictures of `main` at `efa9b317`. The files are in the artifact `proof-screensho
 | e2e/status.spec.ts: the app loads Archivo from its own files, nothing from off the machine | r-offline | `status-the-app-loads-Archi-ef3f8-othing-from-off-the-machine/test-finished-1.png` |
 | e2e/status.spec.ts: the app loads Big Shoulders Display from its own files, nothing from off the machine | r-offline | `status-the-app-loads-Big-S-3c1f5-othing-from-off-the-machine/test-finished-1.png` |
 | e2e/trace.spec.ts: the trace writes a pad press, Blackout and an output that goes away, in this order | f-trace | text: [evidence/e2e-trace.spec.ts-the-trace-writes-a-pad-press-blackout-and-an-output-that-goes-away-in-this-order.txt](evidence/e2e-trace.spec.ts-the-trace-writes-a-pad-press-blackout-and-an-output-that-goes-away-in-this-order.txt) |
-| e2e/shell.spec.ts: save trouble and recovery follow the running show in both windows | f-project | `shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-1.png`<br/>`shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-2.png` |
-| e2e/shell.spec.ts: kill the shell: the engine keeps sending, a new shell adopts it and the frame count goes on | r-outlive | `shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-8b239fadadac221dedf7952beea24428663cc858.png`<br/>`shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-ffca0ff9bb23005c663ec7744949ae89a3bdfcb3.png` |
-| e2e/shell.spec.ts: the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show | f-project | `shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-129356b9392e6c816793d3400f36493b021af0a7.png`<br/>`shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-0117de80384c5a59e22eadb54919682e2f717b41.png` |
+| e2e/shell.spec.ts: save trouble and recovery follow the running show in both windows | f-project | `shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-2.png`<br/>`shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-1.png` |
+| e2e/shell.spec.ts: kill the shell: the engine keeps sending, a new shell adopts it and the frame count goes on | r-outlive | `shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-6bec99a0bc9b956a908f0b81a7bfb2a42e286054.png`<br/>`shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-ebdf87e5a9aaf71644e063e8fd100650bc823eba.png` |
+| e2e/shell.spec.ts: the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show | f-project | `shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-8162e8050f51021626a75a76f96765fb5896a735.png`<br/>`shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-14697bf7fe24837ba880d51f073ae1d3e7453961.png` |
 | e2e/shell.spec.ts: close the window: the engine started by the shell keeps sending its DDP bytes | r-outlive | none: the test closes the window |
 | e2e/shell.spec.ts: close the window: the engine adopted keeps sending its DDP bytes | r-outlive | none: the test closes the window |
-| e2e/shell.spec.ts: the window shows the engine on the test port | f-shell | `shell/shell-the-window-shows-the-engine-on-the-test-port/attachments/screenshot-861be5087cf8653cce8bc06e29af1044123a8ec1.png` |
-| e2e/shell.spec.ts: a second shell for the same engine opens no window and stops nothing | f-shell | `shell/shell-a-second-shell-for-t-2e020-no-window-and-stops-nothing/attachments/screenshot-e0ef7e7c91fa4915ecfeaf2bd5bf5af335dd470c.png` |
-| e2e/shell.spec.ts: another engine version on the port: the shell says so and starts its engine once the port is free | f-shell | `shell/shell-another-engine-versi-51056-ngine-once-the-port-is-free/attachments/screenshot-6bd4ddcf74e6ee931099b7b3ba393e1f44e814e9.png` |
-| e2e/shell.spec.ts: something that is not Bossylights on the port: the shell says so and starts its engine once the port is free | f-shell | `shell/shell-something-that-is-no-837ce-ngine-once-the-port-is-free/attachments/screenshot-cbf50d9c0b31d479696db7741ab2b2c97b64abdc.png` |
-| e2e/shell.spec.ts: an engine of its own that ends at start: the shell does not say the window talks to it | f-shell | `shell/shell-an-engine-of-its-own-f2321--say-the-window-talks-to-it/attachments/screenshot-ae27e82f8b9164d0abeba0a3c46e073e88f5f941.png` |
+| e2e/shell.spec.ts: the window shows the engine on the test port | f-shell | `shell/shell-the-window-shows-the-engine-on-the-test-port/attachments/screenshot-c8dafa0e5b0894fd1f299d667f2128c6442bb41e.png` |
+| e2e/shell.spec.ts: a second shell for the same engine opens no window and stops nothing | f-shell | `shell/shell-a-second-shell-for-t-2e020-no-window-and-stops-nothing/attachments/screenshot-fd5233b625b199677b440656c96b20b8ea27e17d.png` |
+| e2e/shell.spec.ts: another engine version on the port: the shell says so and starts its engine once the port is free | f-shell | `shell/shell-another-engine-versi-51056-ngine-once-the-port-is-free/attachments/screenshot-449f9a2433003771565a6bf5c7c991d791aa64dc.png` |
+| e2e/shell.spec.ts: something that is not Bossylights on the port: the shell says so and starts its engine once the port is free | f-shell | `shell/shell-something-that-is-no-837ce-ngine-once-the-port-is-free/attachments/screenshot-439314cebb31c0e136dd3e434430cac74af30eb7.png` |
+| e2e/shell.spec.ts: an engine of its own that ends at start: the shell does not say the window talks to it | f-shell | `shell/shell-an-engine-of-its-own-f2321--say-the-window-talks-to-it/attachments/screenshot-84fbf02f99a860dae84e9497c987f6799eb312c7.png` |
 | e2e/shell.spec.ts: a window the tests start: hidden, focus false | f-shell | none: the window of this test is hidden |
-| e2e/shell.spec.ts: a window a person starts: visible, focus true | f-shell | `shell/shell-a-window-a-person-starts-visible-focus-true/attachments/screenshot-ad25fa91ea142038b190a866d47cc9415b5359d7.png` |
+| e2e/shell.spec.ts: a window a person starts: visible, focus true | f-shell | `shell/shell-a-window-a-person-starts-visible-focus-true/attachments/screenshot-000a4f60809292a146a520f2329e94105d0b5ef7.png` |
 
 ### Text of e2e/trace.spec.ts: the trace writes a pad press, Blackout and an output that goes away, in this order
 
 The first lines of [evidence/e2e-trace.spec.ts-the-trace-writes-a-pad-press-blackout-and-an-output-that-goes-away-in-this-order.txt](evidence/e2e-trace.spec.ts-the-trace-writes-a-pad-press-blackout-and-an-output-that-goes-away-in-this-order.txt):
 
 ```text
-10:25:02.458 frame=- note this trace is a client of the engine. It sees changes of state, not the commands or refusals of other clients, not each frame (about 11 ms merge). No Mixer bytes: they come with #510
-10:25:02.493 frame=263 start engine=127.0.0.1:36345 api=16 utc=+00:00
-10:25:02.493 frame=263 blackout off
-10:25:02.493 frame=263 latch off holders=0
-10:25:02.493 frame=263 master 255
-10:25:02.493 frame=263 patch 1 added name="Pixel" at=u2/1
-10:25:02.493 frame=263 patch 2 added name="Hazer" at=u2/5
-10:25:02.493 frame=263 show None
-10:25:02.493 frame=263 output 14 added kind=Ddp(address=127.0.0.1:40988,color=Rgb) universes=2+1
-10:25:02.493 frame=263 output 14 status=Running rate=30 accepted=18 dropped=0 failed=0
-10:25:02.493 frame=263 held u2 1=200 4=93
-10:25:02.555 frame=265 patch 3 added name="Trace pixel" at=u4/1
-10:25:02.555 frame=265 look 13 saved name="Trace red"
-10:25:02.555 frame=265 output 13 added kind=Ddp(address=127.0.0.1:35413,color=Rgb) universes=4+1
-10:25:02.555 frame=265 output 13 status=NotFound rate=30 accepted=0 dropped=0 failed=0
+12:48:33.709 frame=- note this trace is a client of the engine. It sees changes of state, not the commands or refusals of other clients, not each frame (about 11 ms merge). No Mixer bytes: they come with #510
+12:48:33.750 frame=172 start engine=127.0.0.1:45513 api=16 utc=+00:00
+12:48:33.750 frame=172 blackout on
+12:48:33.750 frame=172 latch on holders=0
+12:48:33.750 frame=172 master 255
+12:48:33.750 frame=172 patch 1 added name="Pixel" at=u2/1
+12:48:33.750 frame=172 patch 2 added name="Hazer" at=u2/5
+12:48:33.750 frame=172 show None
+12:48:33.750 frame=172 output 14 added kind=Ddp(address=127.0.0.1:36989,color=Rgb) universes=2+1
+12:48:33.750 frame=172 output 14 status=Running rate=30 accepted=14 dropped=0 failed=0
+12:48:33.750 frame=172 held u2 1=200 4=92
+12:48:33.789 frame=173 blackout off
+12:48:33.789 frame=173 latch off holders=0
+12:48:33.823 frame=175 patch 3 added name="Trace pixel" at=u4/1
+12:48:33.823 frame=175 look 13 saved name="Trace red"
 ```
 
-24 more lines are in the file.
+26 more lines are in the file.
