@@ -1,0 +1,107 @@
+name: Proof plants
+
+# Each night: which end-to-end tests go red when an output adapter sends wrong bytes? (#499 part 3)
+# The proof table shows a test as proven only when this run saw it red. A red run of this workflow is not a red run of `main`: no commit failed.
+on:
+  schedule:
+    - cron: "47 1 * * *"
+  workflow_dispatch:
+
+# Only the job seen-red writes: it has its own permission.
+permissions:
+  contents: read
+
+jobs:
+  # The long job: the test set on the clean tree, then under each plant of proof/plants. No concurrency group:
+  # it must not hold the page of a merge.
+  plants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: rustup toolchain install  # the pin in rust-toolchain.toml
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: v1-rust
+          cache-on-failure: true  # a red night must not make the next night build from nothing
+      - name: System libraries for Tauri
+        run: |
+          sudo apt-get update
+          # As the job test of ci.yml: no recommends (#256), xdotool and imagemagick for the pictures of the shell tests.
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev xdotool imagemagick
+      - run: npm ci
+      - name: System libraries for Chromium
+        run: npx playwright install-deps chromium
+      - name: The plant run (with a display, for the shell's window)
+        env:
+          PLANTS_RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: xvfb-run -a npm run plants -- "$RUNNER_TEMP/plants"
+      # This step saves the raw output of each run, and seen-red.json when the run is whole. It also runs after a red run and after the time limit.
+      - name: Save what the run saw
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: seen-red
+          path: ${{ runner.temp }}/plants
+          if-no-files-found: ignore
+          overwrite: true  # a second attempt of this job saves its own files: with no overwrite the step fails on the name
+
+  # The short job: seen-red.json goes to the branch proof, and the page is made again with it. It shares the group
+  # of the job proof-page of ci.yml: one writer of the branch at a time. Only a run on main writes.
+  seen-red:
+    needs: plants
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: proof-page-main
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # the branch proof, and the commit that its page names
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/download-artifact@v8
+        with:
+          name: seen-red
+          path: ${{ runner.temp }}/plants
+      - name: A worktree of the branch proof, outside the checkout
+        run: |
+          page="$RUNNER_TEMP/proof-page"
+          if git rev-parse -q --verify refs/remotes/origin/proof >/dev/null; then
+            git worktree add -B proof "$page" refs/remotes/origin/proof
+          else
+            echo "No branch proof yet: this run makes its first commit."
+            git worktree add --detach "$page"
+            git -C "$page" switch --orphan proof
+          fi
+      - name: The file, the page again, the commit and the push
+        run: |
+          page="$RUNNER_TEMP/proof-page"
+          cp "$RUNNER_TEMP/plants/seen-red.json" "$page/seen-red.json"
+          # The page names a commit of main. The tests and the scripts of that commit make the page again: only the proof cells change.
+          of=$(jq -r '.sha // empty' "$page/proof.json" 2>/dev/null || true)
+          if [ -n "$of" ] && git cat-file -e "$of^{commit}" 2>/dev/null; then
+            git checkout -q --detach "$of"
+            npm ci
+            PROOF_OF=$(jq -r '.of' "$page/proof.json") PROOF_SHA="$of" PROOF_RESULT=$(jq -r '.result' "$page/proof.json") PROOF_RUN=$(jq -r '.url' "$page/proof.json") \
+              node scripts/proof-page.mjs "$page"
+          else
+            echo "The branch has no page of a commit that this clone holds: the commit holds seen-red.json only."
+          fi
+          git -C "$page" add -A
+          if git -C "$page" diff --cached --quiet; then
+            echo "Nothing changed: no commit."
+            exit 0
+          fi
+          git -C "$page" -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Plant run of ${GITHUB_SHA::8}"
+          git -C "$page" show --stat --format='%an: %s' HEAD
+          git -C "$page" push origin proof
