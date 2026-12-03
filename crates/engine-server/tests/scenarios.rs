@@ -52,6 +52,8 @@ mod shared_channel;
 mod stop_during_switches;
 #[path = "scenarios/wire/streams.rs"]
 mod streams;
+#[path = "scenarios/reroute/two_outputs_open_side_by_side.rs"]
+mod two_outputs_open_side_by_side;
 #[path = "scenarios/wire/waves_on_the_wire.rs"]
 mod waves_on_the_wire;
 #[path = "scenarios/wire/who_wins_on_the_wire.rs"]

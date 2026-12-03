@@ -1981,3 +1981,13 @@ fn a_failed_tick_refuses_single_and_batch_publications() {
     assert_eq!(sender.sent(), first);
     assert!(!changed);
 }
+
+#[cfg(feature = "test-support")]
+#[expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::disallowed_types,
+    reason = "a test that cannot set itself up fails; the device calls rendezvous with the test"
+)]
+mod beside;
