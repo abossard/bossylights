@@ -65,3 +65,4 @@ futures-util = { version = "0.3.34", default-features = false, features = ["sink
 tokio-tungstenite = "0.29.0"
 tokio = { version = "1.54.1", features = ["rt-multi-thread"] } # one test runs on threads
 nix = { version = "0.26.4", default-features = false, features = ["net", "uio"] } # delay_agreement reads the system's receive stamp
+sacn = "0.11.1" # MIT OR Apache-2.0: the sACN receiver of the outputs tests decodes the engine's packets
