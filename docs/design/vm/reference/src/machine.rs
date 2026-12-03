@@ -70,6 +70,25 @@ pub struct Swap {
     pub work: u128,
 }
 
+/// When the final result was available to its producer and when it entered the queue.
+/// A replay can have the result without a record of its publication time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OutputTimes {
+    pub produced: i128,
+    pub published: Option<i128>,
+}
+
+/// A report taken by the last cutoff. `None` means `NotKnown`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OutputDelay {
+    pub serial: u64,
+    pub event: i128,
+    pub times: OutputTimes,
+    pub cutoff: i128,
+    pub producer_wait: Option<i128>,
+    pub queue_wait: Option<i128>,
+}
+
 #[derive(Clone)]
 pub enum Entry {
     Item {
@@ -106,8 +125,79 @@ pub enum Entry {
     Told {
         t1: Option<i128>,
         written: Option<u128>,
+        output_times: Option<OutputTimes>,
         entry: Box<Entry>,
     },
+}
+
+/// A result cannot exist before `take` returns or before the device write completes.
+/// Keep both times in the original value. Control events keep their own event stamp.
+fn report_produced(stamp: i128, value: &Value) -> i128 {
+    let Value::Variant(tag, data) = value else {
+        return stamp;
+    };
+    let ("outcome", Value::Rec(fields)) = (tag.as_str(), data.as_ref()) else {
+        return stamp;
+    };
+    let field = |name| {
+        fields
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value)
+    };
+    let mut produced = stamp;
+    if let Some(Value::Int(t4)) = field("t4")
+        && (0..=MOST).contains(t4)
+    {
+        produced = produced.max(*t4);
+    }
+    if let Some(Value::Variant(result, time)) = field("result")
+        && result == "accepted"
+        && let Value::Int(write) = time.as_ref()
+        && (0..=MOST).contains(write)
+    {
+        produced = produced.max(*write);
+    }
+    produced
+}
+
+impl Entry {
+    /// First time a cutoff can take this entry. Timing metadata does not change its turn.
+    fn report_ready_at(&self) -> Res<i128> {
+        let (entry, times) = match self {
+            Self::Told {
+                entry,
+                output_times,
+                ..
+            } => (entry.as_ref(), *output_times),
+            entry => (entry, None),
+        };
+        let (earliest, is_output) = match entry {
+            Self::Item {
+                stamp,
+                port,
+                value,
+                owes: None,
+            } if port == "output" => (report_produced(*stamp, value), true),
+            Self::Item { stamp, .. }
+            | Self::Bundle { stamp, .. }
+            | Self::Swap { stamp, .. }
+            | Self::Refused { stamp, .. } => (*stamp, false),
+            Self::Told { .. } => return Err("INPUT: an entry is told two times".into()),
+        };
+        let Some(times) = times else {
+            return Ok(earliest);
+        };
+        let ready = times.published.unwrap_or(times.produced);
+        if !is_output
+            || times.produced < earliest
+            || !(0..=MOST).contains(&times.produced)
+            || !(times.produced..=MOST).contains(&ready)
+        {
+            return Err("INPUT: invalid times of an output report".into());
+        }
+        Ok(ready)
+    }
 }
 
 /// Where an entry came from: the trace has it for each record of the entry.
@@ -122,6 +212,7 @@ pub struct From {
     /// What the adapter told with the entry. The machine reads neither.
     pub t1: Option<i128>,
     pub written: Option<u128>,
+    pub output_times: Option<OutputTimes>,
 }
 
 /// A scheduled bundle that the machine accepted: each item is the name of a port and a
@@ -783,6 +874,29 @@ impl Machine {
             .unwrap_or(0)
     }
 
+    /// Time spent making each report available and waiting for the cutoff to take it.
+    pub fn output_delays(&self) -> impl Iterator<Item = OutputDelay> + '_ {
+        self.log.iter().filter_map(|ran| {
+            if ran.from.queue != REPORTS || ran.what != "output" {
+                return None;
+            }
+            let event = ran.from.stamp;
+            let value = ran.value.as_ref()?;
+            let times = ran.from.output_times.unwrap_or_else(|| OutputTimes {
+                produced: report_produced(event, value),
+                published: None,
+            });
+            Some(OutputDelay {
+                serial: ran.from.serial,
+                event,
+                times,
+                cutoff: self.shown,
+                producer_wait: times.published.map(|published| published - times.produced),
+                queue_wait: times.published.map(|published| self.shown - published),
+            })
+        })
+    }
+
     /// Keeps what the `count` statements of an entry, or of the step of a swap, added.
     /// A count stops at 2^64 - 1.
     fn keep(&mut self, counted: Vec<Counted>) {
@@ -1196,6 +1310,21 @@ impl Machine {
     /// Wake N: the entries that the cutoff took, by queue, then the frame for `time`.
     /// `INPUT`: the entries are more than one wake takes. The machine did not change.
     pub fn wake(&mut self, time: i128, mut taken: Vec<(u32, Vec<Entry>)>) -> Res<Vec<(u8, Tag)>> {
+        for (queue, entries) in &taken {
+            for entry in entries {
+                if *queue == REPORTS {
+                    entry.report_ready_at()?;
+                } else if matches!(
+                    entry,
+                    Entry::Told {
+                        output_times: Some(_),
+                        ..
+                    }
+                ) {
+                    return Err("INPUT: output times outside the report queue".into());
+                }
+            }
+        }
         // The wake takes each swap of the program queue: the 2 places are free again.
         let waiting: Vec<Entry> = std::mem::take(&mut self.waiting)
             .into_iter()
@@ -1219,18 +1348,7 @@ impl Machine {
             let Some(next) = self.pending_reports.front() else {
                 break;
             };
-            let next = match next {
-                Entry::Told { entry, .. } => entry.as_ref(),
-                e => e,
-            };
-            let stamp = match next {
-                Entry::Item { stamp, .. }
-                | Entry::Bundle { stamp, .. }
-                | Entry::Swap { stamp, .. }
-                | Entry::Refused { stamp, .. } => *stamp,
-                Entry::Told { .. } => return Err("INPUT: an entry is told two times".into()),
-            };
-            if stamp > time {
+            if next.report_ready_at()? > time {
                 break;
             }
             reports.extend(self.pending_reports.pop_front());
@@ -1240,7 +1358,7 @@ impl Machine {
         }
         taken.sort_by_key(|(queue, _)| place(*queue));
         // What an adapter told with an entry goes to the records of that entry.
-        let mut told: BTreeMap<(usize, usize), (Option<i128>, Option<u128>)> = BTreeMap::new();
+        let mut told = BTreeMap::new();
         for (listed, (_, entries)) in taken.iter_mut().enumerate() {
             for (i, entry) in entries.iter_mut().enumerate() {
                 let whole = std::mem::replace(
@@ -1251,8 +1369,13 @@ impl Machine {
                     },
                 );
                 *entry = match whole {
-                    Entry::Told { t1, written, entry } => {
-                        told.insert((listed, i), (t1, written));
+                    Entry::Told {
+                        t1,
+                        written,
+                        output_times,
+                        entry,
+                    } => {
+                        told.insert((listed, i), (t1, written, output_times));
                         *entry
                     }
                     other => other,
@@ -1325,7 +1448,8 @@ impl Machine {
                     Entry::Item { stamp, .. } | Entry::Swap { stamp, .. } => (*stamp, None),
                     Entry::Told { .. } => return Err("INPUT: an entry is told two times".into()),
                 };
-                let (t1, written) = told.get(&(listed, i)).copied().unwrap_or_default();
+                let (t1, written, output_times) =
+                    told.get(&(listed, i)).copied().unwrap_or_default();
                 // The arrival: not less than the arrival before it in its queue, in each wake.
                 let floor = self.floor.entry(queue).or_insert(stamp);
                 *floor = (*floor).max(stamp);
@@ -1336,6 +1460,7 @@ impl Machine {
                     tag,
                     t1,
                     written,
+                    output_times,
                 };
                 events.insert(
                     (*floor, place(queue), *serial),

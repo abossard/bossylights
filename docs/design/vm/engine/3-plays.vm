@@ -35,9 +35,9 @@
 ; What the adapter says of one frame, with nothing left out (round 6, B20; contract.md, R4,
 ; P4 and the row of Art-Net). `result`: as the adapter has it. `nobody-listens`: no node
 ; lists the universe, so nothing was sent, and that is no failure of the device.
-; `t4`: the time when the adapter had the result: t4 for a frame that `take` got, and the
-; time of the decision for a frame that `take` did not get. Two frames of one output with
-; one write time are two items: the number and `t4` are different.
+; `t4`: the return from `take`, or the decision time if the adapter did not call `take`.
+; A USB result is available only after the write completes. Two frames of one output with
+; one write time are two items: the run and frame number identify them.
 (type native (variant (accepted time) (dropped) (failed) (nobody-listens) (not-called)))
 (type report (rec (output (int 0 output-last)) (run run) (number nth) (frame time) (t4 time)
                   (result native) (offered (arr plays bool))))
@@ -105,9 +105,9 @@
                     (tag ob carried (+ w (match (at a (get x output)) (none v 0) (some l (get l stay)))))))))
               d)))                                    ; a frame from before the press
         d))))                                         ; a frame of another run of the output
-; Each obligation is met at the frame time `frame`, or excused: the frame of that time does
-; not show the source after its release (K7: `Met` "in the first wake whose frame time is at
-; or after w(o) + stay(o)").
+; A released source stops showing when all its obligations are met or excused. A carried
+; obligation is met at or after its device deadline. The cutoff has already taken the
+; acceptance that made it carried.
 (fn duty-done ((d duty) (frame time)) bool
   (for i outputs (ok bool true)
     (and ok (match (at (get d obs) i) (none u true) (owed u false) (carried t (<= t frame))))))

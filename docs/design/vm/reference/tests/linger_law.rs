@@ -11,7 +11,7 @@
 //! time of its wake: an output that goes is settled at the stamp of its item (round 6, B08).
 
 use vm_reference::kernel::Value;
-use vm_reference::machine::{Entry, Machine};
+use vm_reference::machine::{Entry, Machine, OutputTimes};
 use vm_reference::mix::Tag;
 use vm_reference::today::{Sizes, Tree, plain_look, text};
 use vm_reference::{program, sexp};
@@ -46,7 +46,7 @@ enum Ob {
 enum Outcome {
     Accepted(u64),
     Dropped,
-    Failed,
+    Failed(u64),
     /// No node lists the universe: nothing was sent.
     Nobody,
 }
@@ -67,6 +67,16 @@ enum Event {
     Removed(usize),
     Silent(usize, u64),
     Outcome(usize, Served, Outcome),
+}
+impl Event {
+    fn produced(self, stamp: u64) -> u64 {
+        match self {
+            Event::Outcome(_, frame, Outcome::Accepted(done) | Outcome::Failed(done)) => {
+                stamp.max(frame.t4).max(done)
+            }
+            _ => stamp,
+        }
+    }
 }
 #[derive(Clone, Copy, Debug)]
 enum Change {
@@ -135,7 +145,7 @@ impl Duty {
             }
             // K7: a frame with the press that fails before the obligation is met excuses it.
             // The same when nobody listens: no device got that frame.
-            Event::Outcome(o, served, Outcome::Failed | Outcome::Nobody)
+            Event::Outcome(o, served, Outcome::Failed(_) | Outcome::Nobody)
                 if served.number >= self.from
                     && matches!(self.obs[o], Ob::Carried(until) if served.time < until) =>
             {
@@ -147,7 +157,7 @@ impl Duty {
             {
                 match result {
                     Outcome::Dropped => false,
-                    Outcome::Failed | Outcome::Nobody => {
+                    Outcome::Failed(_) | Outcome::Nobody => {
                         self.obs[o] = Ob::Excused;
                         true
                     }
@@ -435,7 +445,7 @@ fn item(command: Command) -> (&'static str, Value) {
             let result = match result {
                 Outcome::Accepted(w) => tagged("accepted", int(w)),
                 Outcome::Dropped => tagged("dropped", rec(&[])),
-                Outcome::Failed => tagged("failed", rec(&[])),
+                Outcome::Failed(_) => tagged("failed", rec(&[])),
                 Outcome::Nobody => tagged("nobody-listens", rec(&[])),
             };
             out(
@@ -550,7 +560,7 @@ impl Lane {
     }
     fn publish(&mut self, now: u64, mut put: impl FnMut(u64, Event) -> bool) {
         while let Some((stamp, e)) = self.frames[0] {
-            if stamp > now || !put(stamp, e) {
+            if e.produced(stamp) > now || !put(stamp, e) {
                 return;
             }
             self.frames.rotate_left(1);
@@ -583,7 +593,7 @@ impl Rig {
             let result = match g.below(10) {
                 0..=5 => Outcome::Accepted(t4),
                 6..=7 => Outcome::Dropped,
-                8 => Outcome::Failed,
+                8 => Outcome::Failed(t4),
                 _ => Outcome::Nobody,
             };
             let served = Served {
@@ -790,11 +800,23 @@ fn run(seed: u64, wakes: usize) -> [u64; 6] {
                 .filter(|row| row.1 == q)
                 .map(|&(stamp, _, command)| {
                     let (port, value) = item(command);
-                    Entry::Item {
+                    let entry = Entry::Item {
                         stamp: i128::from(stamp),
                         port: port.into(),
                         value,
                         owes: None,
+                    };
+                    match command {
+                        Command::Output(event) => Entry::Told {
+                            t1: None,
+                            written: None,
+                            output_times: Some(OutputTimes {
+                                produced: i128::from(event.produced(stamp)),
+                                published: Some(i128::from(t)),
+                            }),
+                            entry: Box::new(entry),
+                        },
+                        _ => entry,
                     }
                 })
                 .collect()

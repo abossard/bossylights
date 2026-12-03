@@ -2,7 +2,7 @@
 //! one line for each frame, or the first statement of the scenario that is false.
 
 use crate::kernel::Value;
-use crate::machine::{Entry, Machine, REPORTS, prepare};
+use crate::machine::{Entry, Machine, OutputTimes, REPORTS, prepare};
 use crate::mix::Tag;
 use crate::program::{Program, load};
 use crate::sexp::{Res, Sexp, parse};
@@ -186,6 +186,18 @@ fn output(entry: &Sexp, parts: &[Sexp]) -> Res<Value> {
     })
 }
 
+fn output_item(entry: &Sexp) -> Res<Entry> {
+    let (_, [stamp, rest @ ..]) = entry.form()? else {
+        return Err(format!("{entry} is not an item of an output"));
+    };
+    Ok(Entry::Item {
+        stamp: int(stamp)?,
+        port: "output".into(),
+        value: output(entry, rest)?,
+        owes: None,
+    })
+}
+
 /// One packet as its bundles (`semantics.md`, part F, "A packet"). The messages of a bundle
 /// are one entry. Each bundle in it is an entry of its own, after it, with its own tag.
 /// `None`: a bundle in it has a tag before the tag of the bundle around it.
@@ -202,12 +214,19 @@ fn told(entry: Entry, t1: Option<i128>, written: Option<u128>) -> Entry {
         Entry::Told {
             t1: first,
             written: second,
+            output_times,
             entry,
-        } => told(*entry, t1.or(first), written.or(second)),
+        } => Entry::Told {
+            t1: t1.or(first),
+            written: written.or(second),
+            output_times,
+            entry,
+        },
         entry if t1.is_none() && written.is_none() => entry,
         entry => Entry::Told {
             t1,
             written,
+            output_times: None,
             entry: Box::new(entry),
         },
     }
@@ -412,12 +431,22 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                                 });
                             }
                             // The items of an output (K7), as items of the port `output`.
-                            ("attached" | "removed" | "silent" | "outcome", [stamp, rest @ ..]) => {
-                                out.push(Entry::Item {
-                                    stamp: int(stamp)?,
-                                    port: "output".into(),
-                                    value: output(entry, rest)?,
-                                    owes: None,
+                            ("attached" | "removed" | "silent" | "outcome", _) => {
+                                out.push(output_item(entry)?);
+                            }
+                            ("reported", [produced, published, output]) => {
+                                let published = match published.atom()? {
+                                    "NotKnown" => None,
+                                    _ => Some(int(published)?),
+                                };
+                                out.push(Entry::Told {
+                                    t1: None,
+                                    written: None,
+                                    output_times: Some(OutputTimes {
+                                        produced: int(produced)?,
+                                        published,
+                                    }),
+                                    entry: Box::new(output_item(output)?),
                                 });
                             }
                             _ => return Err(format!("{entry} is not an entry of a queue")),
@@ -507,6 +536,37 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                 let want: Vec<String> = reports.iter().map(Sexp::to_string).collect();
                 if got != want {
                     return Err(format!("FALSE: {form}: the reports are {}", got.join(" ")));
+                }
+            }
+            ("output-delays", rows) => {
+                let m = machine.as_ref().ok_or("no machine")?;
+                let got: Vec<_> = m
+                    .output_delays()
+                    .map(|report| {
+                        vec![
+                            Some(report.event),
+                            Some(report.times.produced),
+                            report.times.published,
+                            Some(report.cutoff),
+                            report.producer_wait,
+                            report.queue_wait,
+                        ]
+                    })
+                    .collect();
+                let want = rows
+                    .iter()
+                    .map(|row| {
+                        row.list()?
+                            .iter()
+                            .map(|stamp| match stamp.atom()? {
+                                "NotKnown" => Ok(None),
+                                _ => int(stamp).map(Some),
+                            })
+                            .collect::<Res<Vec<_>>>()
+                    })
+                    .collect::<Res<Vec<_>>>()?;
+                if got != want {
+                    return Err(format!("FALSE: {form}: the output delays are {got:?}"));
                 }
             }
             ("trace", records) => {
