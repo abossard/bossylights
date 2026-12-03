@@ -70,6 +70,17 @@ pub struct Machine {
     pub log: Vec<(i128, String, u128)>,
 }
 
+/// The place of a queue in the order of a wake at equal effective times: the command
+/// queues (2 and up) by their number, then the beat queue (0), then the reading queue (1).
+/// So a command goes before a beat (`contract.md`, N5; O1).
+fn place(queue: u32) -> u64 {
+    if queue >= 2 {
+        u64::from(queue)
+    } else {
+        u64::from(u32::MAX) + 1 + u64::from(queue)
+    }
+}
+
 /// Checks a swap against the program that it replaces. Off the tick: an error changes nothing.
 pub fn prepare(old: &Program, to: Program, map: &[Sexp]) -> Res<Swap> {
     let (old_cells, new_cells) = (old.cell_types(), to.cell_types());
@@ -242,8 +253,8 @@ impl Machine {
     pub fn wake(&mut self, time: i128, taken: Vec<(u32, Vec<Entry>)>) -> Res<Vec<(u8, Tag)>> {
         self.n += 1;
         self.log.clear();
-        // (effective time, queue, serial) -> the entry
-        let mut due: BTreeMap<(i128, u32, u64), Entry> = BTreeMap::new();
+        // (effective time, place of the queue, serial) -> the entry
+        let mut due: BTreeMap<(i128, u64, u64), Entry> = BTreeMap::new();
         for (queue, entries) in taken {
             let mut floor = i128::MIN;
             for entry in entries {
@@ -272,7 +283,7 @@ impl Machine {
                 }
                 let effective = stamp.max(tag.unwrap_or(stamp));
                 floor = floor.max(effective);
-                due.insert((floor, queue, serial), entry);
+                due.insert((floor, place(queue), serial), entry);
             }
         }
         let (ready, wait): (Vec<Held>, Vec<Held>) = std::mem::take(&mut self.store)
@@ -281,7 +292,7 @@ impl Machine {
         self.store = wait;
         for held in ready {
             due.insert(
-                (held.tag, held.queue, held.serial),
+                (held.tag, place(held.queue), held.serial),
                 Entry::Bundle {
                     stamp: held.tag,
                     tag: None,

@@ -147,7 +147,7 @@ Frame N has one byte and one tag (rest, raw, or the place of the source) for eac
 
 `wake : (machine, time T, the taken entries of each queue) -> (machine', frame N)`
 
-The machine is: the program, the value of each cell, `now` (the time of the last instant, 0 at start), N, the store of held bundles with its number of places, one serial counter for each queue, and the counts. An entry is an item `(stamp, port, value)`, a bundle `(stamp, tag, items)` or a swap `(stamp, the swap)`. The stamp is the clock value that the adapter read before the queue (`contract.md`, N5). Each queue has a number: 0 is the beat queue, 1 is the reading queue of the Clock, 2 and up are the command queues by the number of their input.
+The machine is: the program, the value of each cell, `now` (the time of the last instant, 0 at start), N, the store of held bundles with its number of places, one serial counter for each queue, and the counts. An entry is an item `(stamp, port, value)`, a bundle `(stamp, tag, items)` or a swap `(stamp, the swap)`. The stamp is the clock value that the adapter read before the queue (`contract.md`, N5). Each queue has a number: 0 is the beat queue, 1 is the reading queue of the Clock, 2 and up are the command queues by the number of their input. Each queue has a **place** for step 6: the command queues come first, by their number, then the beat queue, then the reading queue. So at equal times a command goes before a beat (O1: `contract.md`, N5; `tempo-feeds.md`, 5c).
 
 | Step | Rule |
 |---|---|
@@ -155,8 +155,8 @@ The machine is: the program, the value of each cell, `now` (the time of the last
 | 2 | Each entry gets the next serial of its queue, in queue order |
 | 3 | A bundle with a tag time greater than T goes to the store. When the store is full, the bundle is refused whole and counted (N8) |
 | 4 | Each other entry gets an **effective time**. A bundle with a tag time: the greater of its stamp and its tag. Each other entry: its stamp. Then, in queue order, each effective time is raised to the effective time of the entry before it in its queue in this wake. So the order of a queue stays |
-| 5 | Each held bundle with a tag time of T or less leaves the store. Its effective time is its tag, and it keeps its queue number and its serial |
-| 6 | All these entries are put in one order: effective time, then queue number, then serial |
+| 5 | Each held bundle with a tag time of T or less leaves the store. Its effective time is its tag, and it keeps its queue and its serial |
+| 6 | All these entries are put in one order: effective time, then the place of the queue, then serial |
 | 7 | For each entry in that order: an item is one instant; a bundle is one instant for each of its items, in packet order, all at one time; a swap is part S. The time of an instant is the greater of the effective time and `now`. Then `now` is that time |
 | 8 | The frame instant: its time is the greater of T and `now`. Its port is `frame` |
 | 9 | The result is evaluated in the frame instant, after the blocks. The Mixer makes frame N from it and from the patch |
@@ -321,6 +321,7 @@ The store has 1 place. The cell `last` keeps the last value that a port got.
 | | queue 2: bundle, stamp 650, tag 900 | 900 | the tag is not after T, so it applies now, at its tag |
 | | queue 2: item, stamp 660 | 900 | raised to the bundle before it in its queue |
 | | queue 3: item, stamp 900 | 900 | after queue 2: the queue number |
+| | queue 0: item, stamp 900 | 900 | a beat. After each command of the same time (O1) |
 | | queue 3: bundle, tag 5000 | held | |
 | | queue 3: bundle, tag 6000 | refused | the store is full |
 | 2, 5000 | queue 2: items, stamps 4000 and 5000 | 4000, 5000 | |
@@ -338,11 +339,11 @@ The store has 1 place. The cell `last` keeps the last value that a port got.
   (result (rec (sources (arr (tag source silent))) (raw (arr (tag raw free))) (levels (build i 8 255)))))
 (start log 1)
 (wake 1000
-  (queue 0 (item 700 b 1))
+  (queue 0 (item 700 b 1) (item 900 b 6))
   (queue 2 (item 600 a 1) (bundle 650 900 (a 2) (b 2)) (item 660 a 3))
   (queue 3 (item 900 a 4) (bundle 950 5000 (a 5)) (bundle 960 6000 (a 6))))
-(order (600 a) (700 b) (900 a) (900 b) (900 a) (900 a) (1000 frame))
-(cell seen last 4)
+(order (600 a) (700 b) (900 a) (900 b) (900 a) (900 a) (900 b) (1000 frame))
+(cell seen last 6)
 (count held 1) (count refused-bundle 1)
 (wake 5000 (queue 2 (item 4000 a 7) (item 5000 a 8)))
 (order (4000 a) (5000 a) (5000 a) (5000 frame))
@@ -452,6 +453,6 @@ Three programs with one block, `desk`. `v1`: the byte is `level`. `v2`: one more
 
 | # | Point |
 |---|---|
-| O1 | `contract.md`, N5 says that beats go first at equal times. `docs/design/tempo-feeds.md`, 5c says "on a tie the command first". This page follows N5: queue 0 is the beat queue. One of the two pages must change |
+| O1 | **Closed** (the lead, 3 Dec): at equal times the command goes before the beat, as `docs/design/tempo-feeds.md`, 5c and the owner rule "A press goes first". `contract.md`, N5 has the new order, and step 6 of part F uses the place of the queue. The engine of today has one queue and no beat on the tick, so no byte of Phase 4 depends on this |
 | O2 | The count of `keep` is the size of the cell (S5). At 1,024 universes that can be more than a wake has. Phase 2 must give a design in which a kept cell stays in its place |
 | O3 | A function has one type for each parameter. A function for two ranges is written twice. If part 2 shows that this is a burden, the answer is a type parameter, not a wider integer |
