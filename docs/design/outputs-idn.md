@@ -166,7 +166,7 @@ stateDiagram-v2
 
 ### The channel machine
 
-As sACN's stream. `terminate` is called off the output thread when the output is removed or the engine stops; it sends the closing frame itself.
+As sACN's stream. `terminate` is called off the output thread when the output is removed, when the engine stops, or when a reroute to another kind replaces the device; it sends the closing frame itself.
 
 ```mermaid
 stateDiagram-v2
