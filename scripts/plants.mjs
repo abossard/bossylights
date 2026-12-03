@@ -70,8 +70,9 @@ export const helpers = (modules, scanned, appFiles) => ({
   app: [...Object.keys(RESULTS), ...appFiles.filter((file) => !file.endsWith(".spec.ts"))].sort(),
 });
 
-// Each engine test and each app test with its `hash`: sha256 of its file and of the helpers of its level, each as
-// its path, a line end, its text and a zero byte. texts: { path: text }. A test of another level gets no hash.
+// Each engine test and each app test gets its `hash`. The hash is the sha256 of the file of the test and of the
+// helpers of its level. Each file goes in as its path, a line end, its text and a zero byte. texts: { path: text }.
+// A test of another level gets no hash.
 export function hashed(tests, texts, helpers) {
   const part = (path) => {
     if (!Object.hasOwn(texts, path)) throw new Error(`${path}: the hash of a test needs this file`);
@@ -99,12 +100,13 @@ export const plantProblems = (kinds, files) => [
 
 const RED = ["failed", "timedOut"];
 
-// What the plant run saw: { tests: [{ file, name, hash, plants }], problems }. tests: the tests of the list with
-// their hashes. clean: the results of the run on the clean tree. planted: [{ plant, results }], one for each plant.
-// A result is { file, name, status }. tests holds each engine test and app test that passed on the clean tree and
-// has a result under each plant: plants names the plants that turned it red, and is empty for a test that no plant
-// turned red. A problem stops the run: a test that is red or has no result on the clean tree, a test with no result
-// under a plant, and a plant under which no test failed.
+// What the plant run saw: { tests: [{ file, name, hash, plants }], problems }.
+// tests (in): the tests of the list with their hashes. clean: the results of the run on the clean tree.
+// planted: [{ plant, results }], one for each plant. A result is { file, name, status }.
+// tests (out): each engine test and app test that passed on the clean tree and has a result under each plant.
+// plants names the plants that turned the test red. It is empty for a test that no plant turned red.
+// A problem stops the run. These are problems: a test that is red or has no result on the clean tree, a test with
+// no result under a plant, and a plant under which no test failed.
 export function seenRed(tests, clean, planted) {
   const statusIn = (results, test) => results.find(sameTest(test))?.status ?? null;
   const set = tests.filter((test) => test.level === "engine" || test.level === "app");
@@ -125,6 +127,14 @@ export function seenRed(tests, clean, planted) {
     return plants.length > 0 || runs.every(({ status }) => status === "passed") ? [{ file: test.file, name: test.name, hash: test.hash, plants }] : [];
   });
   return { tests: seen, problems: [...red, ...holes, ...idle] };
+}
+
+// What stops the run before it starts: a folder for the output that is in the tree, or that holds files.
+// A file in the tree makes the tree not clean. A file of an older run must not read as a result of this run.
+// fromTree: the path of the folder from the top of the tree, with `/` between its parts. held: the names in the folder.
+export function folderProblems(fromTree, held) {
+  if (fromTree !== ".." && !fromTree.startsWith("../")) return ["the folder is in the tree. The plant run needs a folder outside it: the tree must stay clean."];
+  return held.length > 0 ? ["the folder is not empty. The plant run needs an empty folder, or a new one."] : [];
 }
 
 // What the run prints at its end: for each plant its red tests, then the two counts. plants: the names of the plants.
