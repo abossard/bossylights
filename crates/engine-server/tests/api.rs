@@ -1301,6 +1301,31 @@ async fn refused_too_many(count: u64) {
     .expect("hang: the requests were not read");
 }
 
+/// Sends presses on `other` until the engine stopped: `Stopping`, or the close of `other`.
+async fn until_stopped(other: &mut Socket) {
+    tokio::time::timeout(HANG_GUARD, async {
+        loop {
+            if other
+                .send(Message::text(set(1, 1, 5).to_string()))
+                .await
+                .is_err()
+            {
+                return;
+            }
+            loop {
+                match other.next().await {
+                    Some(Ok(Message::Text(text))) if text.as_str() == r#""Stopping""# => return,
+                    Some(Ok(Message::Text(text))) if text.as_str() == r#""Accepted""# => break,
+                    Some(Ok(Message::Close(_)) | Err(_)) | None => return,
+                    Some(Ok(_)) => {}
+                }
+            }
+        }
+    })
+    .await
+    .expect("hang: the Stop was not read");
+}
+
 /// The rest of `desk` holds no reply: only pictures and health, then the close.
 async fn closes(desk: &mut Socket) {
     tokio::time::timeout(HANG_GUARD, async {
@@ -1475,7 +1500,8 @@ async fn past_4096_slots_each_request_is_refused_in_one_slot() {
 }
 
 /// The socket table in docs/engine.md (#530): the engine stops while requests wait. Each
-/// gets its reply in order, a slot of equal replies that many times, then the close.
+/// gets its reply in order, a slot of equal replies that many times, then the close. In
+/// Slots full the `Stop` comes from the full connection: it is taken, not refused.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stop_drains_each_waiting_reply_in_order_then_closes() {
     for behind in [Behind::Editing, Behind::EditsFull, Behind::SlotsFull] {
@@ -1490,8 +1516,14 @@ async fn a_stop_drains_each_waiting_reply_in_order_then_closes() {
         } else {
             until_level(&mut other, 3, 55).await;
         }
-        send(&mut other, &json!("Stop")).await;
-        assert_eq!(answer(&mut other).await, "Stopping", "{behind:?}");
+        let full = matches!(behind, Behind::SlotsFull);
+        if full {
+            send(&mut desk, &json!("Stop")).await;
+            until_stopped(&mut other).await;
+        } else {
+            send(&mut other, &json!("Stop")).await;
+            assert_eq!(answer(&mut other).await, "Stopping", "{behind:?}");
+        }
 
         release.send(()).unwrap();
         assert_eq!(
@@ -1500,12 +1532,20 @@ async fn a_stop_drains_each_waiting_reply_in_order_then_closes() {
             "{behind:?}: the attach"
         );
         behind.replies(&mut desk, 0, &json!("Stopping")).await;
-        let last = if matches!(behind, Behind::SlotsFull) {
-            too_many_waiting()
+        if full {
+            assert_eq!(
+                answer(&mut desk).await,
+                too_many_waiting(),
+                "the last press"
+            );
+            assert_eq!(answer(&mut desk).await, "Stopping", "the Stop of desk");
         } else {
-            json!("Accepted")
-        };
-        assert_eq!(answer(&mut desk).await, last, "{behind:?}: the last press");
+            assert_eq!(
+                answer(&mut desk).await,
+                "Accepted",
+                "{behind:?}: the last press"
+            );
+        }
         closes(&mut desk).await;
         served.await.unwrap().unwrap();
     }
@@ -1598,28 +1638,7 @@ async fn a_stop_behind_5000_equal_replies_is_read_at_once() {
         send(&mut desk, &equal()).await;
     }
     send(&mut desk, &json!("Stop")).await;
-    // presses on `other` until the engine stops: `Stopping`, or the close of `other`
-    tokio::time::timeout(HANG_GUARD, async {
-        loop {
-            if other
-                .send(Message::text(set(1, 1, 5).to_string()))
-                .await
-                .is_err()
-            {
-                return;
-            }
-            loop {
-                match other.next().await {
-                    Some(Ok(Message::Text(text))) if text.as_str() == r#""Stopping""# => return,
-                    Some(Ok(Message::Text(text))) if text.as_str() == r#""Accepted""# => break,
-                    Some(Ok(Message::Close(_)) | Err(_)) | None => return,
-                    Some(Ok(_)) => {}
-                }
-            }
-        }
-    })
-    .await
-    .expect("hang: the Stop was not read");
+    until_stopped(&mut other).await;
 
     release.send(()).unwrap();
     assert_eq!(answer(&mut desk).await, "Stopping", "the attach");
