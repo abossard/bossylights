@@ -348,21 +348,17 @@ fn mode<'a>(
         }
         pixels.push(numbers.into_iter().map(|(_, number)| number).collect());
     }
-    if *kind == Kind::Dimmer {
-        for channel in &mut channels {
-            channel.declared.dimming = Dimming::DimmerPack;
-        }
-    }
+    set_dimming(kind, &mut channels, &pixels);
     let beams = if pixels.is_empty() {
         crate::beams::sections(&channels).unwrap_or_default()
     } else {
         Vec::new()
     };
-    set_fog(
-        kind,
-        &mut channels,
-        if pixels.is_empty() { &beams } else { &pixels },
-    );
+    // The sections come from the rule for the whole mode. Then each section is a head of
+    // the fog rule, which only adds fog (#522).
+    if !beams.is_empty() {
+        set_dimming(kind, &mut channels, &beams);
+    }
     // A layout must have a place for every head. The mode's own may have spare places,
     // the last ones (Acme Ginamp "126 Channel": 46 heads in 10 x 5). The fixture's must fit
     // exactly: one with spare places is the grid of a mode with more heads (Beam Ball
@@ -402,10 +398,15 @@ fn mode<'a>(
     Ok((mode, warnings))
 }
 
-/// On fog fixtures a plain dimmer controls light when its head declares an emitter. The
-/// heads are the pixels, else the beam sections (#522). A mode with neither supplies the
-/// emitter declaration for all its channels.
-fn set_fog(kind: &Kind, channels: &mut [Channel], heads: &[Vec<u16>]) {
+/// On fog fixtures a plain dimmer controls light when its head declares an emitter.
+/// A headless mode supplies the emitter declaration for all its channels.
+fn set_dimming(kind: &Kind, channels: &mut [Channel], heads: &[Vec<u16>]) {
+    if *kind == Kind::Dimmer {
+        for channel in channels {
+            channel.declared.dimming = Dimming::DimmerPack;
+        }
+        return;
+    }
     if !matches!(kind, Kind::Smoke | Kind::Hazer) {
         return;
     }

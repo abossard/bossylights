@@ -6,19 +6,49 @@ const HERO: &[u8] = include_bytes!(
     "../../../research/rig-viz/fixtures/Varytec/Varytec-Hero-Spot-Wash-140-2in1-RGBW+W.qxf"
 );
 
-/// A Smoke mode that names its beams: a light beam, a fog beam with no emitter, and a pan
-/// in no beam (#522).
-const FOG_BEAM: &[u8] = br#"<FixtureDefinition><Manufacturer>Test</Manufacturer><Model>M</Model><Type>Smoke</Type>
-    <Channel Name="Light: Dimmer" Preset="IntensityDimmer"/>
-    <Channel Name="Light: Strobe" Preset="ShutterStrobeSlowFast"/>
-    <Channel Name="Light: Red" Preset="IntensityRed"/>
-    <Channel Name="Fog: Dimmer" Preset="IntensityDimmer"/>
-    <Channel Name="Fog: Strobe" Preset="ShutterStrobeSlowFast"/>
-    <Channel Name="Pan" Preset="PositionPan"/>
-    <Mode Name="M"><Channel Number="0">Light: Dimmer</Channel><Channel Number="1">Light: Strobe</Channel>
-        <Channel Number="2">Light: Red</Channel><Channel Number="3">Fog: Dimmer</Channel>
-        <Channel Number="4">Fog: Strobe</Channel><Channel Number="5">Pan</Channel></Mode>
-    </FixtureDefinition>"#;
+/// The issue's Smoke mode (#522): a light beam, a fog beam with no emitter, and channels in
+/// no beam.
+const FOG_BEAM: [&str; 7] = [
+    "Light: Dimmer",
+    "Light: Strobe",
+    "Light: Red",
+    "Fog: Dimmer",
+    "Fog: Strobe",
+    "Fog: Amount",
+    "Pan",
+];
+
+/// A Smoke mode of these channels, in this order.
+fn smoke(order: &[&str]) -> Mode {
+    let definitions = r#"
+      <Channel Name="Light: Dimmer" Preset="IntensityDimmer"/>
+      <Channel Name="Light: Strobe" Preset="ShutterStrobeSlowFast"/>
+      <Channel Name="Light: Red" Preset="IntensityRed"/>
+      <Channel Name="Fog: Dimmer" Preset="IntensityDimmer"/>
+      <Channel Name="Fog: Strobe" Preset="ShutterStrobeSlowFast"/>
+      <Channel Name="Fog: Amount"><Group Byte="0">Intensity</Group></Channel>
+      <Channel Name="Pan" Preset="PositionPan"/>
+      <Channel Name="Pump" Preset="IntensityDimmer">
+          <Capability Min="0" Max="5">Off</Capability><Capability Min="6" Max="255">Fog</Capability>
+      </Channel>
+      <Channel Name="A: Dimmer" Preset="IntensityDimmer"/>
+      <Channel Name="A: Strobe" Preset="ShutterStrobeSlowFast"/>
+      <Channel Name="A: Red" Preset="IntensityRed"/>
+      <Channel Name="B: Dimmer" Preset="IntensityDimmer"/>
+      <Channel Name="B: Strobe" Preset="ShutterStrobeSlowFast"/>
+      <Channel Name="B: Green" Preset="IntensityGreen"/>
+    "#;
+    let entries: String = order
+        .iter()
+        .enumerate()
+        .map(|(i, name)| format!(r#"<Channel Number="{i}">{name}</Channel>"#))
+        .collect();
+    let xml = format!(
+        r#"<FixtureDefinition><Manufacturer>Example</Manufacturer><Model>M</Model><Type>Smoke</Type>
+        {definitions}<Mode Name="M">{entries}</Mode></FixtureDefinition>"#
+    );
+    parse("smoke.qxf", xml.as_bytes()).unwrap().modes.remove(0)
+}
 
 const TWO_BEAMS: [&str; 4] = [
     "North: Level",
@@ -243,7 +273,7 @@ fn a_saved_mode_opens_only_with_the_beams_its_channels_declare() {
         ),
         (
             "a fog beam: the fog rule comes from the beams",
-            parse("fog.qxf", FOG_BEAM).unwrap().modes.remove(0),
+            smoke(&FOG_BEAM),
             keep,
             true,
         ),
@@ -309,25 +339,69 @@ fn a_saved_membership_must_agree_with_the_pinned_channels() {
 }
 
 /// The fog rule reads the beam sections (#522): a section with no emitter runs fog, and so
-/// does a channel in no section, as a channel in no cell.
+/// does a channel in no section, as a channel in no cell. The sections are those of the
+/// rule for the whole mode: a pump with steps is no dimmer of a section, and a mode with no
+/// emitter has no sections.
 #[test]
 fn a_beam_section_without_an_emitter_runs_fog() {
-    let mode = parse("fog.qxf", FOG_BEAM).unwrap().modes.remove(0);
-    let fog: Vec<_> = mode
-        .channels
-        .iter()
-        .map(|c| (c.name.as_str(), c.runs_fog(), c.guarded()))
-        .collect();
-    assert_eq!(
-        fog,
-        [
-            ("Light: Dimmer", false, false),
-            ("Light: Strobe", false, true),
-            ("Light: Red", false, false),
-            ("Fog: Dimmer", true, true),
-            ("Fog: Strobe", true, true),
-            ("Pan", true, true),
-        ]
-    );
-    assert_eq!(saved(&mode)["beams"], json!([[0, 1, 2], [3, 4]]));
+    // (channels, each channel's (runs fog, guarded), the beams)
+    let cases: [(&[&str], &[(bool, bool)], Value); 3] = [
+        (
+            &FOG_BEAM,
+            &[
+                (false, false),
+                (false, true),
+                (false, false),
+                (true, true),
+                (true, true),
+                (true, true),
+                (true, true),
+            ],
+            json!([[0, 1, 2], [3, 4]]),
+        ),
+        (
+            &[
+                "Pump",
+                "A: Dimmer",
+                "A: Strobe",
+                "A: Red",
+                "B: Dimmer",
+                "B: Strobe",
+                "B: Green",
+            ],
+            &[
+                (true, true),
+                (false, false),
+                (false, true),
+                (false, false),
+                (false, false),
+                (false, true),
+                (false, false),
+            ],
+            json!([[1, 2, 3], [4, 5, 6]]),
+        ),
+        (
+            &[
+                "Light: Dimmer",
+                "Light: Strobe",
+                "Fog: Dimmer",
+                "Fog: Strobe",
+            ],
+            &[(true, true); 4],
+            Value::Null,
+        ),
+    ];
+    for (order, fog, beams) in cases {
+        let mode = smoke(order);
+        let actual: Vec<_> = mode
+            .channels
+            .iter()
+            .map(|c| (c.runs_fog(), c.guarded()))
+            .collect();
+        assert_eq!(
+            (actual.as_slice(), saved(&mode)["beams"].clone()),
+            (fog, beams),
+            "{order:?}"
+        );
+    }
 }
