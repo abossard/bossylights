@@ -684,6 +684,7 @@ pub fn machine(configs: &[Config]) -> Machine {
         grabs: GRABS,
         connections: 2,
         ids: 1,
+        outputs: 2,
     };
     let fields: Vec<u64> = (0..FIELDS.len() as u64).collect();
     let engine = std::env::var("ENGINE").unwrap_or("../engine".into());

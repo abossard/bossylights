@@ -9,6 +9,7 @@ pub struct Sizes {
     pub grabs: usize,
     pub connections: usize,
     pub ids: usize,
+    pub outputs: usize,
 }
 
 /// `patch`: the parts of the patch after `(space n)`. `fields`: the field number of each
@@ -27,6 +28,7 @@ pub fn text(
         grabs,
         connections,
         ids,
+        outputs,
     } = sizes;
     let n = fields.len();
     let offers: String = fields
@@ -57,12 +59,11 @@ pub fn text(
     format!(
         "(program {name}
   (const plays {plays}) (const grabs {grabs}) (const fields {n}) (const connections {connections})
-  (const ids {ids}) (const channels {space}) (const channel-last (- channels 1)) (const connection-last (- connections 1))
+  (const ids {ids}) (const outputs {outputs}) (const channels {space}) (const channel-last (- channels 1)) (const connection-last (- connections 1))
   {time}
   {plays_text}
-  (type opt-byte (variant (none) (some (int 0 255))))
   (type id (rec (slot (int 0 play-last)) (generation (int 0 4294967295))))
-  (port settle (rec)) (port tap (rec)) (port release-tempo (rec)) (port feed (int 30 300)) (port feeds feeds)
+  (port settle (rec)) (port output out-event) (port tap (rec)) (port release-tempo (rec)) (port feed (int 30 300)) (port feeds feeds)
   (port lock (rec (f (int 0 4)) (t lock))) (port beat (rec (f (int 0 4)) (t tempo)))
   (port start (rec (slot (int 0 play-last)) (generation (int 0 4294967295)) (rank (int 0 2)) (when (int 0 2)) (look look)))
   (port keep id) (port release id) (port release-all (rec)) (port rules (rec (stay bool)))
@@ -78,9 +79,9 @@ pub fn text(
   (fn offers-of ((w words)) (arr {n} offer) (arr {offers}))
   (result (rec
     (sources (arr {sources}))
-    (raw (build i channels (match (at (cell raw held) i) (none u (tag raw free)) (some b (tag raw held (rec (channel i) (byte b)))))))
+    (raw (build i channels (match (at (cell raw held) i) (none u (tag raw free)) (some h (tag raw held (rec (channel i) (byte (get h byte))))))))
     (master (cell desk master))
-    (blackout (or (cell desk latch) (for i connections (any bool false) (or any (at (cell desk holders) i)))))
+    (blackout (or (cell desk latch) (for i connections (any bool false) (or any (match (at (cell desk holders) i) (off u false) (on d true) (lingers d true))))))
     (identify (cell desk identify)))))",
         time = read("1-time.vm"),
         plays_text = read("2-plays.vm"),

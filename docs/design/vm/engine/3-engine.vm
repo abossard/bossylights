@@ -2,6 +2,15 @@
 ; the sizes, 1-time.vm, 2-plays.vm, the ports and the patch. The text after it is the
 ; result, which the desk makes from the patch: one offer for each word of a look.
 
+(block outputs
+  (shared attached attached (build i outputs (tag opt-stay none)))
+  (on output e
+    (match e
+      (attached x (set (attached (at (get x output))) (tag opt-stay some (get x stay))))
+      (removed o (set (attached (at o)) (tag opt-stay none)))
+      (silent o)
+      (outcome x))))
+
 (block clock
   ; `settled`: the Clock at the time of this instant, before its command. `c`: after it.
   (shared settled clock (rec (now 0) (sent 0) (origin (rec (from 0) (elapsed (rec (whole 0) (part 0))) (grid (rec (whole 0) (part 0))) (tempo (rec (span 60000000000) (beats 124))))) (dating (tag dating current)) (changed 0) (feed 124) (feeds (rec (slots (arr 0 0 0 0 0)) (len 1))) (locks (build i 5 (tag lock none))) (anchor (tag anchor none)) (source (tag tempo-source feed))))
@@ -38,9 +47,19 @@
        (set order (get (cell launches) end)))
       ())
     (set seen (get k now))
-    (let r (call launch (cell slots) k (cell launches)))
+    (let r (call launch (cell slots) k (cell launches) (cell outputs attached) wake))
     (set launches (get r launches))
-    (set slots (call finish (get r slots) k (cell stay))))
+    (set slots (call sweep (call finish (get r slots) k (cell stay)) wake))
+    (set grabs (build i grabs
+      (match (at (cell grabs) i)
+        (none u (tag grab none))
+        (some g (if (and (get g gone) (call duty-done (get g duty) wake)) (tag grab none) (at (cell grabs) i)))))))
+  (on output e
+    (set slots (call plays-event (cell slots) (cell outputs attached) e))
+    (set grabs (build i grabs
+      (match (at (cell grabs) i)
+        (none u (tag grab none))
+        (some g (tag grab some (with g duty (call duty-event (get g duty) (cell outputs attached) e))))))))
   (on start x
     (let k (cell clock c))
     (let beat (match (call next k (get x when))
@@ -49,24 +68,29 @@
     (set (slots (at (get x slot))) (tag slot some (rec
       (generation (get x generation)) (rank (get x rank))
       (state (match beat (none u (tag play-state playing)) (some b (tag play-state waiting b))))
-      (order (cell order)) (start (call beat-at k wake)) (look (get x look)))))
+      (order (cell order)) (start (call beat-at k wake)) (look (get x look))
+      (duty (match beat (none u (call duty-new (cell outputs attached) wake)) (some b (call duty-none))))
+      (gone false))))
     (set order (min most (+ (cell order) 1)))
-    (let r (call launch (cell slots) k (cell launches)))
+    (let r (call launch (cell slots) k (cell launches) (cell outputs attached) wake))
     (set launches (get r launches))
     (set slots (get r slots)))
   (on keep x (set slots (call keep (cell slots) (cell clock c) (get x slot) (get x generation))))
   (on release x
     (match (at (cell slots) (get x slot))
       (none u)
-      (some p (if (= (get p generation) (get x generation))
-                ((set (slots (at (get x slot))) (tag slot none)))
+      (some p (if (and (= (get p generation) (get x generation)) (not (get p gone)))
+                ((set (slots (at (get x slot))) (call let-go p wake)))
                 ()))))
   (on release-all x
-    (set grabs (build i grabs (tag grab none)))
+    (set grabs (build i grabs
+      (match (at (cell grabs) i)
+        (none u (tag grab none))
+        (some g (if (call duty-done (get g duty) wake) (tag grab none) (tag grab some (with g gone true)))))))
     (set slots (build i plays
       (match (at (cell slots) i)
         (none u (tag slot none))
-        (some p (if (= (get p rank) 2) (tag slot none) (at (cell slots) i)))))))
+        (some p (if (and (= (get p rank) 2) (not (get p gone))) (call let-go p wake) (at (cell slots) i)))))))
   (on rules x
     (set stay (get x stay))
     (set slots (build i plays
@@ -75,53 +99,94 @@
         (some p (match (get p state)
           (waiting b (at (cell slots) i))
           (playing u (at (cell slots) i))
-          (kept m (if (and (get x stay) (< (get p rank) 2)) (at (cell slots) i) (tag slot none)))))))))
+          (kept m (if (or (get p gone) (and (get x stay) (< (get p rank) 2))) (at (cell slots) i) (call let-go p wake)))))))))
   (on tap x
-    (let r (call launch (cell slots) (cell clock c) (cell launches)))
+    (let r (call launch (cell slots) (cell clock c) (cell launches) (cell outputs attached) wake))
     (set launches (get r launches))
     (set slots (call begin-at (get r slots) (cell clock c) wake)))
   (on release-tempo x (set slots (call begin-at (cell slots) (cell clock c) wake)))
   (on feed x (set slots (call begin-at (cell slots) (cell clock c) wake)))
   (on feeds x
-    (let r (call launch (cell slots) (cell clock c) (cell launches)))
+    (let r (call launch (cell slots) (cell clock c) (cell launches) (cell outputs attached) wake))
     (set launches (get r launches))
     (set slots (call begin-at (get r slots) (cell clock c) wake)))
   (on lock x
-    (let r (call launch (cell slots) (cell clock c) (cell launches)))
+    (let r (call launch (cell slots) (cell clock c) (cell launches) (cell outputs attached) wake))
     (set launches (get r launches))
     (set slots (call begin-at (get r slots) (cell clock c) wake)))
   (on beat x
-    (let r (call launch (cell slots) (cell clock c) (cell launches)))
+    (let r (call launch (cell slots) (cell clock c) (cell launches) (cell outputs attached) wake))
     (set launches (get r launches))
     (set slots (call begin-at (get r slots) (cell clock c) wake)))
   (on grab x
     (match (get x change)
       (start w
-        (set (grabs (at (get x entry))) (tag grab some (rec (order (cell order)) (kept false) (words w))))
+        (set (grabs (at (get x entry))) (tag grab some (rec (order (cell order)) (kept false) (words w)
+          (duty (call duty-new (cell outputs attached) wake)) (gone false))))
         (set order (min most (+ (cell order) 1))))
       (offers w
         (match (at (cell grabs) (get x entry))
           (none u)
-          (some g (set (grabs (at (get x entry))) (tag grab some (with g words w))))))
+          (some g (if (get g gone) () ((set (grabs (at (get x entry))) (tag grab some (with g words w))))))))
       (keep u
         (match (at (cell grabs) (get x entry))
           (none v)
-          (some g (set (grabs (at (get x entry))) (tag grab some (with g kept true))))))
-      (free u (set (grabs (at (get x entry))) (tag grab none))))))
+          (some g (if (get g gone) () ((set (grabs (at (get x entry))) (tag grab some (with g kept true))))))))
+      (free u
+        (match (at (cell grabs) (get x entry))
+          (none v)
+          (some g (if (call duty-done (get g duty) wake)
+                    ((set (grabs (at (get x entry))) (tag grab none)))
+                    ((set (grabs (at (get x entry))) (tag grab some (with g gone true)))))))))))
 
+(fn hold-go ((h hold) (frame time)) hold
+  (match h
+    (none u h)
+    (some x (if (call duty-done (get x duty) frame) (tag hold none) (tag hold some (with x gone true))))))
 (block raw
-  (cell held (arr channels opt-byte) (build i channels (tag opt-byte none)))
-  (on set-channel x (set (held (at (get x channel))) (tag opt-byte some (get x byte))))
-  (on release-channel x (set (held (at x)) (tag opt-byte none)))
-  (on release-channels x (set held (build i channels (tag opt-byte none))))
-  (on release-all x (set held (build i channels (tag opt-byte none)))))
+  (cell held (arr channels hold) (build i channels (tag hold none)))
+  (each
+    (set held (build i channels
+      (match (at (cell held) i)
+        (none u (tag hold none))
+        (some x (if (and (get x gone) (call duty-done (get x duty) wake)) (tag hold none) (at (cell held) i)))))))
+  (on output e
+    (set held (build i channels
+      (match (at (cell held) i)
+        (none u (tag hold none))
+        (some x (tag hold some (with x duty (call duty-event (get x duty) (cell outputs attached) e))))))))
+  (on set-channel x
+    (set (held (at (get x channel))) (tag hold some (rec (byte (get x byte))
+      (duty (call duty-new (cell outputs attached) wake)) (gone false)))))
+  (on release-channel x (set (held (at x)) (call hold-go (at (cell held) x) wake)))
+  (on release-channels x (set held (build i channels (call hold-go (at (cell held) i) wake))))
+  (on release-all x (set held (build i channels (call hold-go (at (cell held) i) wake)))))
 
 (block desk
   (cell master (int 0 255) 255)
   (cell latch bool false)
-  (cell holders (arr connections bool) (build i connections false))
+  (cell holders (arr connections holder) (build i connections (tag holder off)))
   (cell identify (arr ids offer) (build i ids (tag offer gap)))
+  (each
+    (set holders (build i connections
+      (match (at (cell holders) i)
+        (off u (tag holder off))
+        (on d (at (cell holders) i))
+        (lingers d (if (call duty-done d wake) (tag holder off) (at (cell holders) i)))))))
+  (on output e
+    (set holders (build i connections
+      (match (at (cell holders) i)
+        (off u (tag holder off))
+        (on d (tag holder on (call duty-event d (cell outputs attached) e)))
+        (lingers d (tag holder lingers (call duty-event d (cell outputs attached) e)))))))
   (on master x (set master x))
   (on blackout-latch x (set latch x))
-  (on blackout x (set (holders (at (get x connection))) (get x on)))
+  (on blackout x
+    (if (get x on)
+      ((set (holders (at (get x connection))) (tag holder on (call duty-new (cell outputs attached) wake))))
+      ((match (at (cell holders) (get x connection))
+         (off u)
+         (lingers d)
+         (on d (set (holders (at (get x connection)))
+                 (if (call duty-done d wake) (tag holder off) (tag holder lingers d))))))))
   (on identify x (set identify x)))

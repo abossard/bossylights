@@ -59,6 +59,55 @@
         (with (with m part (clamp 0 spanlast (- part (* carry (get m divisor)))))
               count (clamp 0 count-max (+ (* 2 (get m count)) carry))))))))
 
+; K7, a tap gives light (contract.md, K7; Q9 = A). A press makes one obligation for each
+; attached output: owed, then carried until the time w(o) + stay(o), or excused.
+(const output-last (- outputs 1))
+(const twice (* 2 most))
+(type opt-stay (variant (none) (some time)))
+(type attached (arr outputs opt-stay))
+(type ob (variant (none) (owed) (carried (int 0 twice)) (excused)))
+(type duty (rec (pressed time) (obs (arr outputs ob))))
+(type outcome (variant (accepted time) (dropped) (failed)))
+(type out-event (variant
+  (attached (rec (output (int 0 output-last)) (stay time)))
+  (removed (int 0 output-last))
+  (silent (int 0 output-last))
+  (outcome (rec (output (int 0 output-last)) (frame time) (result outcome)))))
+(fn duty-none () duty (rec (pressed 0) (obs (build i outputs (tag ob none)))))
+; `pressed`: the frame time of the wake that takes the press. That frame carries it.
+(fn duty-new ((a attached) (pressed time)) duty
+  (rec (pressed pressed)
+       (obs (build i outputs (match (at a i) (none u (tag ob none)) (some s (tag ob owed)))))))
+(fn excuse ((d duty) (o (int 0 output-last)) (also-carried bool)) duty
+  (match (at (get d obs) o)
+    (none u d)
+    (excused u d)
+    (owed u (with d obs (put (get d obs) o (tag ob excused))))
+    (carried t (if also-carried (with d obs (put (get d obs) o (tag ob excused))) d))))
+(fn duty-event ((d duty) (a attached) (e out-event)) duty
+  (match e
+    (attached x (call excuse d (get x output) true))   ; the output has another device now
+    (removed o (call excuse d o true))
+    (silent o (call excuse d o false))
+    (outcome x
+      (match (at (get d obs) (get x output))
+        (none u d)
+        (excused u d)
+        (carried t d)
+        (owed u
+          (if (< (get x frame) (get d pressed))
+            d                                         ; a frame from before the press
+            (match (get x result)
+              (dropped u d)
+              (failed u (call excuse d (get x output) true))
+              (accepted w
+                (with d obs (put (get d obs) (get x output)
+                  (tag ob carried (+ w (match (at a (get x output)) (none v 0) (some s s))))))))))))))
+; Each obligation is met at the frame time `frame`, or excused.
+(fn duty-done ((d duty) (frame time)) bool
+  (for i outputs (ok bool true)
+    (and ok (match (at (get d obs) i) (none u true) (excused u true) (owed u false) (carried t (<= t frame))))))
+
 ; A look as a play has it. `measure` 0: a step, which never ends. Else its length in Q32
 ; beats. 3-curves.vm gives the tree of a look (part 2B); here a look has one item.
 (type opt-word (variant (none) (some (int 0 65535))))
@@ -74,7 +123,8 @@
 ; A play (playback.rs `Play`, with the plan and the frozen time that tick.rs keeps).
 (type play-state (variant (waiting asked) (playing) (kept moment)))
 (type play (rec (generation (int 0 4294967295)) (rank (int 0 2)) (state play-state)
-                (order order) (start beat-time) (look look)))
+                (order order) (start beat-time) (look look)
+                (duty duty) (gone bool)))   ; gone: released, and it lingers (K7)
 (type slot (variant (none) (some play)))
 (type slots (arr plays slot))
 (type launches (rec (next order) (end order)))
@@ -108,7 +158,7 @@
                           mine b))))
             b)))))))
 ; Each waiting play whose beat the Clock reached starts at the crossing of that beat.
-(fn launch ((s0 slots) (k clock) (l0 launches)) launched
+(fn launch ((s0 slots) (k clock) (l0 launches) (a attached) (frame time)) launched
   (for n plays (r launched (rec (slots s0) (launches l0)))
     (match (call due (get r slots) k)
       (none u r)
@@ -118,7 +168,7 @@
           (some p
             (let l (get r launches)
             (let takes (< (get p order) (get l end))
-            (let started (with (with (with p state (tag play-state playing))
+            (let started (with (with (with (with p duty (call duty-new a frame)) state (tag play-state playing))
                            order (if takes (get l next) (get p order)))
                            start (call beat-at k (clamp 0 tmax (call crossing k (get c beat)))))
               (rec (slots (put (get r slots) (get c i) (tag slot some started)))
@@ -137,7 +187,7 @@
         (kept m (at s i))
         (playing u
           (let e (call elapsed k (get p start))
-            (if (call look-finished (get p look) e)
+            (if (and (not (get p gone)) (call look-finished (get p look) e))
               (if (and (and stay (< (get p rank) 2)) (call words-any (call look-words (get p look) e)))
                 (tag slot some (with p state (tag play-state kept e)))
                 (tag slot none))
@@ -156,7 +206,7 @@
   (match (at s i)
     (none u s)
     (some p
-      (if (= (get p generation) generation)
+      (if (and (= (get p generation) generation) (not (get p gone)))
         (match (get p state)
           (kept m s)
           (waiting b (put s i (tag slot none)))
@@ -168,4 +218,22 @@
         s))))
 
 ; A grab (mix.rs `Grab`, with the words that tick.rs keeps for it).
-(type grab (variant (none) (some (rec (order order) (kept bool) (words words)))))
+(type grab (variant (none) (some (rec (order order) (kept bool) (words words) (duty duty) (gone bool)))))
+
+; A release (K7): the source goes at once when each obligation is done. Else it lingers:
+; it is released for each command, and it still offers its values.
+(fn let-go ((p play) (frame time)) slot
+  (match (get p state)
+    (waiting b (tag slot none))
+    (playing u (if (call duty-done (get p duty) frame) (tag slot none) (tag slot some (with p gone true))))
+    (kept m (if (call duty-done (get p duty) frame) (tag slot none) (tag slot some (with p gone true))))))
+(fn sweep ((s slots) (frame time)) slots
+  (build i plays
+    (match (at s i)
+      (none u (at s i))
+      (some p (if (and (get p gone) (call duty-done (get p duty) frame)) (tag slot none) (at s i))))))
+(fn plays-event ((s slots) (a attached) (e out-event)) slots
+  (build i plays
+    (match (at s i) (none u (at s i)) (some p (tag slot some (with p duty (call duty-event (get p duty) a e)))))))
+(type hold (variant (none) (some (rec (byte (int 0 255)) (duty duty) (gone bool)))))
+(type holder (variant (off) (on duty) (lingers duty)))

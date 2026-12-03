@@ -649,13 +649,48 @@ The program of a show is these texts in this order: sizes, `1-time.vm`, `2-plays
 
 **Evidence.** `tests/old_engine_wake.rs` runs generated wakes on the program and on the engine of today (`engine_core::update`, `engine_core::frame`, `Program::finished`, `Program::sample`, with the steps of `tick.rs` between them): 300 cases of 40 wakes, each with 0 to 4 commands from two input queues, late commands, exact beat times, a patch with bytes and pairs. After each wake: the byte and the source tag of 10 channels, and the state of each play slot. **0 differences.** 13 wrong versions of the program: 11 fail. Not found: the borrow in `between` (a difference of one part of a count at a tempo change), and the launch in `tap` (the next instant does the same launch with the same order).
 
+## K. A tap gives light: `Lingering` (part 2C, not complete)
+
+K7 of `contract.md` with Q9 = A: no command waits. A release applies in its instant, and the source that was released stays in the one Mixer until each attached output had its stay time, or is excused.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Owed: press, for each attached output
+  Owed --> Owed: a dropped frame
+  Owed --> Carried: an accepted frame at or after the press,<br/>with w(o)
+  Carried --> Met: the frame time is at or after<br/>w(o) + stay(o)
+  Owed --> Excused: failed frame, removed,<br/>another device, silent
+  Carried --> Excused: removed, another device
+```
+
+| Thing | Rule | In the text |
+|---|---|---|
+| The items of the outputs | One port, `output`, with four kinds of value: `attached` (output, stay(o)), `removed`, `silent` (no accepted frame for 11 periods), `outcome` (output, the frame time of the frame, and `accepted` with w(o), `dropped` or `failed`). The adapters send them as commands of their own input queue (part F) | `2-plays.vm`, `out-event`; `3-engine.vm`, block `outputs` |
+| A press | The sources with a release: a play that starts to play, a grab `start`, `set-channel`, `blackout` on. The source gets a `duty`: `pressed`, which is `wake`, the frame time of the wake that takes the press, and one obligation for each output that is attached at this time | `duty-new` |
+| An outcome | For an `Owed` obligation, and a frame time that is not before `pressed`: `accepted` makes it `Carried` with the time w(o) + stay(o). `failed` makes it `Excused`. `dropped` changes nothing. A frame from before the press does not carry it | `duty-event` |
+| Done | Each obligation is none, `Excused`, or `Carried` with a time at or before `wake` | `duty-done` |
+| A release | `release`, `release-all`, `rules` for a play; `free` and `release-all` for a grab; the three releases of a raw hold; `blackout` off. Done: the source goes at once, as today. Not done: it **lingers**. It is released for each command (`keep`, `release`, `offers` do nothing to it), and it offers its values as before | `let-go`, `hold-go`, `holder` |
+| The end of a linger | In the first instant, and so in the first frame, in which the duty is done. `wake` is the frame time: the length of a linger depends on the outputs, and L2 names that | `sweep`, and the `each` of each block |
+| A new press of the same source | It takes the place: the linger ends at once, and the new press shows | `start`, `grab` `start`, `set-channel`, `blackout` on |
+| A play that waits for its beat | It has no duty before it plays. A release before its beat: it goes, and no frame showed it | `let-go` |
+| No output is attached | No obligation: each release is at once. So the compare of part T against the engine of today holds with this text | `tests/old_engine_wake.rs` |
+
+**Evidence so far.** `tests/linger.rs`: 21 wakes in one table, each with the frame bytes worked by hand: no output, a tap, a dropped frame, `Carried`, 1 ms before the time, `Met`, a failed frame, a removed output, a frame from before the press, `silent`, a new press, Blackout on, off, on in one wake, a Blackout hold that lingers. 4 of 4 wrong versions of the rules fail.
+
+| Open in part 2C | |
+|---|---|
+| L3 on generated inputs | a generator of outputs, outcomes and taps, and the law as a check from outside the program |
+| The counts of K7 | lingers, and excused obligations as taps that an output did not get (`contract.md`, "Counts") |
+| A play that plays once and ends before its stay time | its end is not a release: today it goes at its end. A choice for the lead: it lingers as a released play does (recommended: a tap of a short look gives light), or it goes as today |
+| A scenario word for the outcomes, so that the page runs a K7 scenario | `scenario.rs` |
+
 ## Not in part 2A
 
 
 | Part | Gives | For |
 |---|---|---|
 | 2B | The tree of a look: sequence, wave, spread, speed, transition, with the left limit. A compare against `Program::sample`. A look that starts on a beat is in part 2A | stop condition 4 |
-| 2C | The state table of each source with `Lingering`, the outcomes of the outputs as items, and the obligation of each attached output (K7, Q9 = A, Q10 = A). L3 | Round 1, B26 |
+| 2C | Part K has the rules and a table test. Open: L3 on generated inputs, the counts, a play that ends before its stay time (the list in part K) | Round 1, B26 |
 | 2D | Each row of `who-wins.md` as a scenario of the engine program. L2 (b), L5 and L8 on generated inputs of the engine program. A `dimmed` hold. `pos`, `change`, `bpm` and `strength` of an OS2L beat (`contract.md`, N7) | stop conditions 3 and 4 |
 | 2E | The decisions of round 3 in the machine: B08 (a hold in a bundle states `owes`), B16 (t1 and the written tag in the trace), B18 (the bound of a refusal), B21 (2 waiting swaps). `contract.md`: K4, K5, N5 | the lead, 3 Dec: each is option A |
 
