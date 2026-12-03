@@ -15,6 +15,8 @@
   ; `settled`: the Clock at the time of this instant, before its command. `c`: after it.
   (shared settled clock (rec (now 0) (sent 0) (origin (rec (from 0) (elapsed (rec (whole 0) (part 0))) (grid (rec (whole 0) (part 0))) (tempo (rec (span 60000000000) (beats 124))))) (dating (tag dating current)) (changed 0) (feed 124) (feeds (rec (slots (arr 0 0 0 0 0)) (len 1))) (locks (build i 5 (tag lock none))) (anchor (tag anchor none)) (source (tag tempo-source feed))))
   (shared c clock (rec (now 0) (sent 0) (origin (rec (from 0) (elapsed (rec (whole 0) (part 0))) (grid (rec (whole 0) (part 0))) (tempo (rec (span 60000000000) (beats 124))))) (dating (tag dating current)) (changed 0) (feed 124) (feeds (rec (slots (arr 0 0 0 0 0)) (len 1))) (locks (build i 5 (tag lock none))) (anchor (tag anchor none)) (source (tag tempo-source feed))))
+  ; The first beat of a bar: beat `b` when `b + bar` is a multiple of 4 (an OS2L `pos`).
+  (shared bar bar 0)
   (each
     ; The frame before this instant settled the Clock to its time, on a copy (part F,
     ; step 6). So the Clock first goes to `shown`, then to the time of this instant.
@@ -26,7 +28,14 @@
   ; The guard of each of these three ports checked the value before this instant (B16).
   (on feeds x (set c (call set-feeds (cell c) (call feeds-clean x))))
   (on lock x (set c (call lock (cell c) (get x f) (get x t))))
-  (on beat x (set c (call beat (cell c) (get x f) sent (get x t)))))
+  ; A beat that puts the grid on its heard time, and that has a `pos`, sets the bar too.
+  ; A beat that does not move the grid has no beat of the grid: the bar stays.
+  (on beat x
+    (let h (call beat-heard (cell c) (get x f) sent (get x t)))
+    (set c (get h clock))
+    (set bar (match (get x pos)
+      (none u (cell bar))
+      (some p (match (get h beat) (none u (cell bar)) (some b (call bar-of p b))))))))
 
 (block sources
   (cell slots slots (build i plays (tag slot none)))
@@ -77,7 +86,7 @@
         (some g (tag grab some (with g duty (call duty-event (get g duty) (cell outputs attached) e))))))))
   (on start x
     (let k (cell clock c))
-    (let beat (match (call next k (get x when))
+    (let beat (match (call next-at k (get x when) (cell clock bar))
                 (none u (tag opt-beat none))
                 (some b (if (call reached k b) (tag opt-beat none) (tag opt-beat some b)))))
     (set (slots (at (get x slot))) (tag slot some (rec

@@ -42,6 +42,15 @@
 (type opt-clock (variant (none) (some clock)))
 (type opt-time (variant (none) (some ctime)))
 (type opt-beat (variant (none) (some beat)))
+; The parts of an OS2L beat that are not its tempo (`contract.md`, N7). `pos`: the beat
+; number of the sender; a multiple of 4 is the first beat of a bar. `strength`: thousandths
+; of one percent of the strongest beat of the song.
+(type opt-pos (variant (none) (some (int -9223372036854775807 9223372036854775807))))
+(type opt-strength (variant (none) (some (int 0 most))))
+; The Clock after a beat, and the beat of the grid that it put on the heard time, if any.
+(type heard (rec (clock clock) (beat anchor)))
+; Beat `b` is the first of a bar when `b + bar` is a multiple of 4.
+(type bar (int 0 3))
 (type pace (rec (pace (int 0 3)) (parts parts)))
 
 ; Tempo
@@ -197,11 +206,14 @@
       (div (get p whole) one)
       (+ (div (get p whole) one) 1))))
 ; The beat that a start waits for: 0 at once, 1 the next beat, 2 the next bar.
-(fn next ((c clock) (when (int 0 2))) opt-beat
+(fn next-at ((c clock) (when (int 0 2)) (bar bar)) opt-beat
   (let b (call first-beat c (get c sent))
     (if (= when 0) (tag opt-beat none)
       (if (= when 1) (tag opt-beat some b)
-        (tag opt-beat some (* (div (+ b 3) 4) 4))))))
+        ; The last beat of the type, 2^32, stands for a bar after it. With `bar` 0 the
+        ; value is that of today: (b + 3) div 4 x 4.
+        (tag opt-beat some (min 4294967296 (+ b (mod (- 4 (mod (+ b bar) 4)) 4))))))))
+(fn next ((c clock) (when (int 0 2))) opt-beat (call next-at c when 0))
 (fn crossing ((c clock) (b asked)) far
   (let x (call grid-crossing c b)
   (let tapped (match (get c dating)
@@ -323,7 +335,7 @@
               (with (with based anchor (tag anchor some beat))
                     origin (with (get based origin) grid
                              (call count-min grid (call count-beat (+ beat 2)))))))))))))))))))))))))))))
-(fn beat ((c clock) (f (int 0 4)) (heard time) (t tempo)) clock
+(fn beat-heard ((c clock) (f (int 0 4)) (heard time) (t tempo)) heard
   ; The settled time of a kept Clock is a time of the machine: the clamp changes no value.
   (let old (call settle c (clamp 0 most (max (get c now) heard)))
   (let locked (call record-lock old f (tag lock some t))
@@ -335,5 +347,10 @@
            (call align locked heard t)
            (tag opt-clock none))
     (match aligned
-      (some a a)
-      (none u (call follow-lock locked (call driving old))))))))
+      (some a (rec (clock a) (beat (get a anchor))))
+      (none u (rec (clock (call follow-lock locked (call driving old))) (beat (tag anchor none)))))))))
+(fn beat ((c clock) (f (int 0 4)) (heard time) (t tempo)) clock
+  (get (call beat-heard c f heard t) clock))
+; The bar of a beat of the sender: beat `b` of the grid has the number `p` of the sender.
+(fn bar-of ((p (int -9223372036854775807 9223372036854775807)) (b beat)) bar
+  (mod (- p b) 4))

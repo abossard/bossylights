@@ -22,6 +22,9 @@ fn rec(parts: &[(&str, Value)]) -> Value {
 fn tagged(tag: &str, value: Value) -> Value {
     Value::Variant(tag.into(), Box::new(value))
 }
+fn none() -> Value {
+    tagged("none", rec(&[]))
+}
 fn word(field: u64, value: u64) -> Value {
     tagged("word", rec(&[("field", int(field)), ("value", int(value))]))
 }
@@ -436,6 +439,9 @@ fn beat(feed: u64, published: u64) -> Value {
         ("f", int(feed)),
         ("published", int(published)),
         ("t", tempo),
+        ("change", Value::Bool(false)),
+        ("pos", none()),
+        ("strength", none()),
     ])
 }
 const MS: i128 = 1_000_000;
@@ -475,7 +481,14 @@ fn b16_b17_the_clock_ports_have_guards_and_a_beat_has_its_publication_time() {
     );
     // A tempo of 4 beats in 0.1 s is outside 15 to 600 beats a minute.
     let fast = rec(&[("span", int(100_000_000)), ("beats", int(4))]);
-    let value = rec(&[("f", int(1)), ("published", int(0)), ("t", fast)]);
+    let value = rec(&[
+        ("f", int(1)),
+        ("published", int(0)),
+        ("t", fast),
+        ("change", Value::Bool(false)),
+        ("pos", none()),
+        ("strength", none()),
+    ]);
     enter(&mut m, 3_000 * MS, 0, 2_900 * MS, "beat", value);
     assert_eq!((m.counts["refused-item"], m.trace[0].why), (1, "guard"));
 }

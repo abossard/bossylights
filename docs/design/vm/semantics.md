@@ -345,16 +345,16 @@ Not a matter of room: a tag that the new type does not have, and a number outsid
 | # | Law | Checked by |
 |---|---|---|
 | L1 | The same inputs give the same frame | `tests/page.rs` runs each scenario twice. No form reads a clock or chance |
-| L2 | A frame does not depend on the rate of an output, when no entry is late and the program reads neither `wake` nor `shown` | (a) by part F: the due outputs are not an input. (b) an added wake with no entry changes no cell and not `now` (step 6), so each later instant and each later frame is equal: round 1, B02. One limit, from K5: a wake between two swaps makes the middle program a program in use, and the second swap takes its step (S3; round 4, B05). (c) a scheduled bundle gives the same instants on each side of a cutoff, and a queue keeps its arrival from wake to wake: round 1, B11; round 2, B02, B06. `tests/round2.rs` runs 300 generated lists of entries with one cutoff and with many: the same frame, the same cells. Exception 1: a late entry (part F, step 5; `contract.md`, N7), counted and in the trace: round 2, B07. Exception 2, by an owner rule (O4): a play that starts "now", and a press that is late for its beat, start at the frame time of the wake that takes the press: `wake`. Exception 3: an end that a frame showed stays an end, as in the engine of today: `shown` (round 2, B08). Only the engine program reads these two names |
+| L2 | A frame does not depend on the rate of an output, when no entry is late and the program reads neither `wake` nor `shown` | (a) by part F: the due outputs are not an input. (b) an added wake with no entry changes no cell and not `now` (step 6), so each later instant and each later frame is equal: round 1, B02. One limit, from K5: a wake between two swaps makes the middle program a program in use, and the second swap takes its step (S3; round 4, B05). (c) a scheduled bundle gives the same instants on each side of a cutoff, and a queue keeps its arrival from wake to wake: round 1, B11; round 2, B02, B06. `tests/round2.rs` runs 300 generated lists of entries with one cutoff and with many: the same frame, the same cells. `tests/old_engine_wake.rs`, `l2_an_added_wake_changes_no_cell_and_no_later_frame`: 100 generated runs of 40 wakes of the engine program, with 1,749 added wakes. No added wake changes a cell or `now`, and a twin machine with no added wake gives the same frames and the same cells. The condition of the test: an added wake is after the last wake, and not after the stamp of an entry of the next wake, else that entry is late. Exception 1: a late entry (part F, step 5; `contract.md`, N7), counted and in the trace: round 2, B07. Exception 2, by an owner rule (O4): a play that starts "now", and a press that is late for its beat, start at the frame time of the wake that takes the press: `wake`. Exception 3: an end that a frame showed stays an end, as in the engine of today: `shown` (round 2, B08). Only the engine program reads these two names |
 | L3 | Each press stays for the stay time of each attached output that is not excused. A release never waits: a source with no open obligation goes in the instant of its release, and each later command sees a lingering source as released | part K. `tests/linger_law.rs`: 300 generated runs against a model outside the program, 18,000 frames, 28 of 28 wrong versions fail. `tests/linger.rs` and example 6: the rows by hand |
 | L4 | A swap obeys K5 | scenario 5: S1, S3. Round 1: B03, B04, B07 |
-| L5 | A swap keeps each play, hold, Blackout, Master and the Clock | by the map rule: the same cell is kept, or converted from its own old value. Scenario 5; round 1, B05. `tests/round5.rs`, `b03`: a play stays when a size of the tree grows, also with a map that gives each slot as empty. `less_room_refuses_a_swap_that_removes_a_word_that_plays` and `..._a_slot_that_plays`: a swap that has no room for a part that plays is refused, so the play stays whole. For the cells of the engine program on generated inputs: **part 2D** |
+| L5 | A swap keeps each play, hold, Blackout, Master and the Clock | by the map rule: the same cell is kept, or converted from its own old value. Scenario 5; round 1, B05. `tests/round5.rs`, `b03`: a play stays when a size of the tree grows, also with a map that gives each slot as empty. `less_room_refuses_a_swap_that_removes_a_word_that_plays` and `..._a_slot_that_plays`: a swap that has no room for a part that plays is refused, so the play stays whole. `tests/old_engine_wake.rs`, `l5_a_swap_keeps_each_play_each_hold_and_the_clock`: 100 generated runs with 598 swaps to a program with more room. Each frame is the frame of the engine of today, which has no swap. The test found one defect: `swatch` read the room of the program to decide if a row is whole, so a swap to more room changed a frame. The tree has `count` now (part 2B) |
 | L6 | A refused swap leaves the state as it was | scenario 5: at preparation and at the tick (S2). `tests/round5.rs`, `less_room_refuses_a_swap_that_removes_a_part_of_a_record`: the `each` statements of the check for room change no cell |
 | L7 | Replaced before use: the state is the result of each map in turn, and of each instant between them in the middle program. With no instant between them the middle program takes no step (S3). The middle program makes no frame | scenario 5: two swaps and an item between them in one wake (S4). Round 2, B12 |
-| L8 | Two swaps in two wakes give the state of the interpreter that runs them in turn | by S1 to S3: there is no other rule. Generated swaps: **part 2** |
+| L8 | Two swaps in two wakes give the state of the interpreter that runs them in turn | by S1 to S3: there is no other rule. `tests/old_engine_wake.rs`, `l8_swaps_in_adjacent_wakes_run_in_turn`: 100 generated runs with 595 swaps to more room and 2,788 swaps of the rules. 2,157 wakes have a swap directly after a wake with a swap. Each frame is the frame of the engine of today, which takes each change in turn |
 | L9 | Each program ends within its cost bound | the machine of the reference stops with `LAW` when the count of an instant or of a swap is more than its bound. `tests/sound.rs` |
 | L10 | Memory after the load is constant | the machine of the reference stops with `LAW` when a cell has a value outside its type, after each instant, and when the named values of an instant or of a swap hold more integers than `work`. Part C gives the number |
-| L11 | The order of offers does not matter | step 2 of part M is one total order. `tests/who_wins.rs` runs each row in both orders. Round 1: B24, B25 |
+| L11 | The order of offers does not matter | step 2 of part M is one total order. `tests/who_wins.rs` runs each row in both orders. Round 1: B24, B25. `tests/who_wins_engine.rs` runs each row of `who-wins.md` on the engine program (part 2D) |
 | L12 | A field number names one field for the life of a machine. An item reaches the field of its number, or it is refused | S6 and part F, "A field number from outside". `tests/round3.rs`: 300 generated chains of patch swaps, some with a wrong patch. After each swap an item comes for each number that a patch had: its byte is on the channel of its own fixture, or the item is refused with the reason `field` |
 | L13 | An entry that the program refuses leaves each cell and `now` as they were | part F, "A refusal by the program". `tests/round4.rs`, `b13_a_refuse_statement_puts_the_entry_back`: an item, a bundle with a `set` of an earlier item, and a held bundle at its time. The count of one refusal is worked by hand: 9 |
 
@@ -737,11 +737,12 @@ The program of a show is these texts in this order: sizes, `1-time.vm`, patch, `
 | `grab` | entry, and `start` words, `offers` words, `keep` or `free` | `Grab` with `GrabChange`, and the words that come with it |
 | `grabs` | a list of `batch` places, each with nothing or with one entry and its change | `Grabs` with some changes, as a release of a group: one command, applied in the order of the list (`tick.rs:699-715`; round 4, B10). `batch` is the number of grabs: one command can change each grab one time |
 | `set-channel`, `release-channel`, `release-channels` | channel, byte | `SetChannel`, `ReleaseChannel`, `ReleaseChannels` |
+| `set-dimmer`, `release-dimmer` | the slot of a virtual dimmer, 2 to 7, and the byte. Slot 0 is Master and slot 1 is Blackout: they have their own ports | designed, not built (`who-wins.md`, step 4). A hold of a hand on a virtual dimmer, as `set-channel` is for a channel |
 | `master` | 0 to 255 | `Master` |
 | `blackout-latch` | on or off | `Blackout`, the part `latched` |
 | `blackout` | connection, on or off | `Blackout`, the part `holders`: the program keeps who holds, not a count |
 | `tap`, `release-tempo`, `feed` | | `Tap`, `ReleaseTempo`, `Feed` |
-| `feeds`, `lock`, `beat` | `beat`: the feed, the time at which it was published, the tempo. The time at which it was heard is `sent` (round 4, B17) | designed, not built (`tempo-feeds.md`, 4a, 4d, 5b). `oracle/` has the Clock of today with these parts. Each of the three has a guard (part P): a feed list that has one feed two times, and a tempo outside 15 to 600 beats a minute, are refused when they arrive, and the bundle with them (round 4, B16) |
+| `feeds`, `lock`, `beat` | `beat`: the feed, the time at which it was published, the tempo, and `change`, `pos` and `strength` of OS2L ("The parts of an OS2L beat", below). The time at which it was heard is `sent` (round 4, B17) | designed, not built (`tempo-feeds.md`, 4a, 4d, 5b). `oracle/` has the Clock of today with these parts. Each of the three has a guard (part P): a feed list that has one feed two times, and a tempo outside 15 to 600 beats a minute, are refused when they arrive, and the bundle with them (round 4, B16) |
 | `identify` | `on` and `off`: one offer for each place, the two sides of the blink. `half`: the half period. `lasts`: it stays until an item ends it, or it ends after a time | designed, not built (`channel-model.md`). Step 6 of part M decides what it can write. The block `desk` keeps the item and the time of its instant. The result gives the Mixer the side of the frame time: `on` in the first half period and in each second one after it, `off` in the others, and nothing at or after the end (round 4, B12). A gap in `off` shows what is under Identify, a word in `off` shows over it, and an item with `off` equal to `on` does not blink. The engine program has no number of Identify. The desk gives them: a half period of 250 ms, and for a probe an end after 30 s (`docs/history/screens-slice-1.md`: "about twice a second", "a probe also ends by itself after 30 seconds"). Under Blackout a request with a word is refused with the reason `blackout`, and its bundle with it (B13; part F, "A refusal by the program"). An item with no word ends Identify, also under Blackout. A probe of an address with no fixture is a field with the mark `identify` that one swap adds, with a number from `next`, and that a second swap removes (B14) |
 | `settle` | | none. An item with no statement: the state goes to its time |
 
@@ -749,9 +750,9 @@ The program of a show is these texts in this order: sizes, `1-time.vm`, patch, `
 
 | Block | Cells | Rule |
 |---|---|---|
-| `clock` | `settled`, `c`: both shared | `each`: the Clock goes to `shown`, then to `sent` (`settle` two times). So an end that a frame showed is settled before an entry can change it (part B, `shown`). `settled` is the Clock before the command of the instant, `c` after it |
+| `clock` | `settled`, `c`, `bar`: each one shared | `each`: the Clock goes to `shown`, then to `sent` (`settle` two times). So an end that a frame showed is settled before an entry can change it (part B, `shown`). `settled` is the Clock before the command of the instant, `c` after it. `bar` gives the first beat of a bar |
 | `sources` | `slots` (the plays), `grabs`, `order`, `launches`, `seen`, `ruled` | see the next table. Plays and grabs are in one block: they take their start order from one counter |
-| `raw` | `held`: a byte or nothing for each channel | a hold stays until its release, `release-channels` or `release-all` |
+| `raw` | `held`: a byte or nothing for each channel. `dimmed`: a byte or nothing for each of the 6 virtual dimmers | a hold stays until its release, `release-channels` or `release-all`. The two free a `dimmed` hold too: a choice for the lead |
 | `desk` | `master`, `latch`, `holders`, `identify` | Blackout is on when the latch is on or one connection holds it. `identify` has the item, the time of its instant and its end time. `each` makes it idle at its end. A frame reads the blink from its own time, so no cell changes for a blink |
 
 | When | The block `sources` does | Engine of today |
@@ -779,7 +780,6 @@ The program of a show is these texts in this order: sizes, `1-time.vm`, patch, `
 | `Rules`, the part `brightness` (Latest or Highest for each dimmer) | the policy of each field in the patch. A change is a swap | D5: who wins is decided only in the Mixer, from the patch |
 | `Tick`, `Attach`, `RemoveOutput`, `Handed`, `Sent` | the machine and its outputs | part F: which outputs are due does not enter a frame. Part 2C gives their outcomes to the program for K7 |
 | `Fields`, `Grabs`, `Plan` | the item that brings the data | no command of the program brings a thing that comes later |
-| Virtual dimmers | the patch and step 4 of part M; a `dimmed` hold has no port yet | designed, not built. Part 2D |
 
 **Differences to the engine of today.** Each one is for the list of Phase 4.
 
@@ -800,6 +800,50 @@ The program of a show is these texts in this order: sizes, `1-time.vm`, patch, `
 | T13 | K7, a tap gives light (part K). With an attached output a source can stay after its release, after the end of a play that plays once, and after a `keep` for a play with no word: it lingers until each output had its stay time. Today each one goes at once. With no attached output the program does as today | a change that the lead approved before the run (`contract.md`, Phase 4, stop condition 3; the end of a play: 3 Dec). `tests/linger_law.rs` |
 
 **Evidence.** `tests/old_engine_wake.rs` runs generated wakes on the program and on the engine of today (`engine_core::update`, `engine_core::frame`, `Program::finished`, `Program::sample`, with the steps of `tick.rs` between them): 300 cases of 40 wakes, each with 0 to 4 commands from two input queues, late commands, exact beat times, a patch with bytes and pairs. Two of three looks are generated trees with two targets (part 2B): trees that the ports take, and a field is named only where a row can have a word (round 5, B04, B10). After each wake: the byte and the source tag of 10 channels, and for each play slot its state, the number of its look and the place of its start order among the plays. The commands have `plan` too (round 4). A `Rules` command is a swap to the program with the new rule (B09). **0 differences.** 13 wrong versions of the program: 11 fail. Not found: the borrow in `between` (a difference of one part of a count at a tempo change), and the launch in `tap` (the next instant does the same launch with the same order).
+
+### The rows of `who-wins.md` on the engine program (part 2D)
+
+| Evidence | Number |
+|---|---|
+| `tests/who_wins_engine.rs`: one test for each row of `who-wins.md`, on the engine program, with each byte written by hand | 15 tests |
+| Wrong versions of the Mixer, of the engine program and of the plays that these tests refuse | 22 of 22 |
+| The rig | 8 channels, 8 fields: a dimmer with Identify, a shutter, pan in 16 bits, a reverse dimmer, a colour wheel that jumps, two dimmers that follow virtual dimmers, a control channel |
+
+| Row | What the engine program gives |
+|---|---|
+| "First in breaks an equal instant" | Two plays never have one order: the block `sources` gives each start its own number. The test has one play with two offers for one field: the first stays |
+| "One writer per channel" | A program that writes one channel two times is refused at its load. Two fields can read one channel (a shared address, `owner-rules.md`): the rank decides first |
+
+### The parts of an OS2L beat (part 2D)
+
+| Part of the message | In the item | What reads it |
+|---|---|---|
+| `bpm` | `t`, the tempo. The adapter gives the span of 1 beat: 60 s / `bpm`, as the nearest whole nanosecond | the Clock: the tempo of each heard beat (`tempo-feeds.md`, 5b) |
+| `pos` | `pos`: a number of 64 bits with a sign, or nothing | the block `clock`: the first beat of a bar |
+| `change` | `change`: true or false | no rule. The Clock finds each change from the tempo and the heard time of a beat. So a sender with a wrong flag gets the same grid |
+| `strength` | `strength`: thousandths of one percent, or nothing | no rule. A sound value moves a channel only when a look or a hand sets it (`AGENTS.md`) |
+
+The trace has each part: it has the value of each item as it came.
+
+**The bar.** OS2L: "pos modulo 4 is 0 on 4:4 measure boundaries" (os2l.org, "Messages format").
+
+| Rule | |
+|---|---|
+| The cell | `clock` has `bar`, 0 to 3. It starts at 0. Beat `b` of the grid is the first of a bar when `b + bar` is a multiple of 4 |
+| A beat sets it | The beat has a `pos` `p`, and it puts the grid on its heard time as beat `b` (`align` gives a Clock). Then `bar` is (`p` − `b`) mod 4 |
+| A beat keeps it | The beat has no `pos`. Or its feed does not drive the Clock. Or it is behind a beat that the grid reached |
+| A start reads it | `when` 2 waits for the first beat that starts a bar, at or after the next beat: `next-at` |
+| A look that waits | It keeps its beat ("pressed is pressed"). A new `bar` is for a later start |
+| With `bar` 0 | Each number is the number of today: the first beat of a bar is a multiple of 4 |
+| The last beat | 2³² is the last beat of the type. A bar that starts after it waits for 2³² |
+
+| Evidence | Number |
+|---|---|
+| `tests/os2l_beat.rs`: each frame time by hand from 120 beats a minute | 7 tests |
+| Wrong versions of `bar-of`, `next-at`, `beat-heard` and of the two handlers | 9 of 9 fail |
+| The engine of today | It has no beat of a feed (`tempo-feeds.md` is designed, not built). So these rules have no compare |
+
+One fact that the tests showed. After a heard beat the grid goes one beat at the tempo. Then it goes slower until the next beat comes: with one beat at 850 ms, the grid reached beat 3 at 1,350 ms and did not reach beat 4 before 2,475 ms. So each test sends one beat for each beat of the grid.
 
 ### The tree of a look (part 2B)
 
@@ -826,7 +870,7 @@ flowchart TB
 
 | Type | Parts | Today |
 |---|---|---|
-| `tree` | `nodes`, `items`, `root`, and `words`: a value or nothing for each place | `Program` |
+| `tree` | `nodes`, `items`, `root`, `words`: a value or nothing for each place, and `count`: the number of its words | `Program` |
 | `node` | `step`. `wave`: the period in beats, the number of swatches. `seq`: the first item, the count of items, the measure in Q32 beats | `Node` |
 | `item` | the child, the end in the pass, the use, the transition in percent | `Item` |
 | `use` | the speed (Half, Normal, Double), once or a loop, the spread in percent | `Use` |
@@ -858,6 +902,8 @@ The words name no field. So many targets can read the same words, as the compile
 | The end | A tree that plays once ends when its time is not before the measure of the root. That time is at the speed of the root, with no spread. A step never ends | `tree-finished` |
 
 **What the ports take.** `start` and `plan` have the guard `look-valid`. The machine checks it when the item arrives, and a swap checks it for each start that waits in the store (S2). A refused item changes nothing: the play of a refused `plan` keeps its look. The compiler of today makes no tree that the guard refuses.
+
+**The count of the words.** A row of a wave is whole when it ends at or before `count`. The guard wants a `count` that is not above the room for words, and no word at or after `count`. The room of the program is not in the rule. So a swap to a program with more room changes no frame (L5 found a defect here, part 2D).
 
 | Rule of `look-valid` | Why | The compiler and the front of today |
 |---|---|---|
@@ -931,14 +977,14 @@ stateDiagram-v2
 | Thing | Rule | In the text |
 |---|---|---|
 | The items of the outputs | One port, `output`, with four kinds of value: `attached` (output, stay(o)), `removed`, `silent` (no accepted frame for 11 periods), `outcome` (output, the frame time of the frame, and `accepted` with w(o), `dropped` or `failed`). The adapters send them as commands of their own input queue (part F) | `3-plays.vm`, `out-event`; `4-engine.vm`, block `outputs` |
-| A press | The sources with a release: a play that starts to play, a grab `start`, `set-channel`, `blackout` on. The source gets a `duty`: `pressed`, which is `wake`, the frame time of the wake that takes the press, and one obligation for each output that is attached at this time | `duty-new` |
+| A press | The sources with a release: a play that starts to play, a grab `start`, `set-channel`, `set-dimmer`, `blackout` on. The source gets a `duty`: `pressed`, which is `wake`, the frame time of the wake that takes the press, and one obligation for each output that is attached at this time | `duty-new` |
 | An outcome | For an `Owed` obligation, and a frame time that is not before `pressed`: `accepted` makes it `Carried` with the time w(o) + stay(o). `failed` makes it `Excused`. `dropped` changes nothing. A frame from before the press does not carry it | `duty-event` |
 | Done | Each obligation is none, `Excused`, or `Carried` with a time at or before `wake` | `duty-done` |
 | A release | `release`, `release-all`, `rules` for a play; `free` and `release-all` for a grab; the three releases of a raw hold; `blackout` off. Done: the source goes at once, as today. Not done: it **lingers**. It is released for each command (`keep`, `release`, `offers` do nothing to it), and it offers its values as before | `let-go`, `hold-go`, `holder` |
 | The end of a linger | In the first instant, and so in the first frame, in which the duty is done. `wake` is the frame time: the length of a linger depends on the outputs, and L2 names that | `sweep`, and the `each` of each block |
 | The end of a play | A play that plays once and goes at its end: its end is as a release. With each obligation done it goes at once, as today. Else it lingers and offers the values of its end (decision of the lead, 3 Dec: a tap of a short look gives light). A play that the rule keeps at its end does not go, so it does not linger | `finish` |
 | `keep` for a play with no word | Such a play goes, as today. With an obligation that is not done it lingers | `keep` |
-| A new press of the same source | It takes the place: the linger ends at once, and the new press shows | `start`, `grab` `start`, `set-channel`, `blackout` on |
+| A new press of the same source | It takes the place: the linger ends at once, and the new press shows | `start`, `grab` `start`, `set-channel`, `set-dimmer`, `blackout` on |
 | A play that waits for its beat | It has no duty before it plays. A release before its beat: it goes, and no frame showed it | `let-go` |
 | No output is attached | No obligation: each release is at once. So the compare of part T against the engine of today holds with this text | `tests/old_engine_wake.rs` |
 
@@ -958,12 +1004,11 @@ stateDiagram-v2
 | A linger that no instant saw | A frame changes no cell (D4). A play that ends and lingers only in frames, with no instant before its duty is done, is in each of these frames, and `lingers` does not count it. With an attached output each frame gives an outcome, which is an instant |
 | The generated inputs | Each time is a whole millisecond. A play starts at once: no play waits for a beat. The tempo is the default tempo. No swap is in a run |
 
-## Not in parts 2A to 2C
+## Not in parts 2A to 2D
 
 
 | Part | Gives | For |
 |---|---|---|
-| 2D | Each row of `who-wins.md` as a scenario of the engine program. L2 (b), L5 and L8 on generated inputs of the engine program. A `dimmed` hold. `pos`, `change`, `bpm` and `strength` of an OS2L beat (`contract.md`, N7) | stop conditions 3 and 4 |
 | 2E | The decisions of round 3 in the machine: B08 (a hold in a bundle states `owes`), B16 (t1 and the written tag in the trace), B18 (the bound of a refusal), B21 (2 waiting swaps). `contract.md`: K4, K5, N5 | the lead, 3 Dec: each is option A |
 
 ## Open points

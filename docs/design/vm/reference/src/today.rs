@@ -209,7 +209,7 @@ pub fn text_ruled(
   (type id (rec (slot (int 0 play-last)) (generation (int 0 4294967295))))
   (port settle (rec)) (port output out-event) (port tap (rec)) (port release-tempo (rec)) (port feed (int 30 300)) (port feeds feeds (when x (call feeds-valid x)))
   (port lock (rec (f (int 0 4)) (t lock)) (when x (match (get x t) (none u true) (some t (call tempo-valid t)))))
-  (port beat (rec (f (int 0 4)) (published time) (t tempo)) (when x (call tempo-valid (get x t))))
+  (port beat (rec (f (int 0 4)) (published time) (t tempo) (change bool) (pos opt-pos) (strength opt-strength)) (when x (call tempo-valid (get x t))))
   (port start (rec (slot (int 0 play-last)) (generation (int 0 4294967295)) (number (int 0 65535)) (rank (int 0 2)) (when (int 0 2)) (look look)) (when x (call look-valid (get x look))))
   (port plan (rec (slot (int 0 play-last)) (generation (int 0 4294967295)) (look look)) (when x (call look-valid (get x look))))
   (port keep id) (port release id) (port release-all (rec))
