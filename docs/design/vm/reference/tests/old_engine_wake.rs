@@ -627,12 +627,16 @@ fn words(words: &[Option<u16>]) -> Value {
 }
 
 fn look_value(look: &Look) -> Value {
-    rec(&[
-        ("measure", int(look.measure)),
-        ("speed", int(look.speed)),
-        ("once", Value::Bool(look.once)),
-        ("words", words(&look.words)),
-    ])
+    let Value::Arr(words) = words(&look.words) else {
+        panic!()
+    };
+    vm_reference::today::plain_look(
+        Tree::one(FIELDS.len()),
+        look.measure,
+        look.speed,
+        look.once,
+        words,
+    )
 }
 
 /// The item of the engine program for a command of today.
@@ -748,16 +752,7 @@ pub fn program_of(configs: &[Config], stay: bool, rules: u64) -> program::Progra
         tree: Tree::one(FIELDS.len()),
     };
     let engine = std::env::var("ENGINE").unwrap_or("../engine".into());
-    let text = vm_reference::today::text_ruled(
-        "today",
-        sizes,
-        SPACE,
-        &patch,
-        FIELDS.len(),
-        &engine,
-        stay,
-        rules,
-    );
+    let text = vm_reference::today::text_ruled("today", sizes, SPACE, &patch, &engine, stay, rules);
     program::load(&sexp::parse(&text).unwrap()[0]).unwrap()
 }
 

@@ -36,7 +36,7 @@ fn defs() -> Defs {
         patch += &format!("(channel {k} 0 0) (field {k} byte {k} fades latest (follows)) ");
     }
     let engine = std::env::var("ENGINE").unwrap_or("../engine".into());
-    let text = text("a", sizes, FIELDS as u32, &patch, 1, &engine);
+    let text = text("a", sizes, FIELDS as u32, &patch, &engine);
     program::load(&sexp::parse(&text).unwrap()[0]).unwrap().defs
 }
 

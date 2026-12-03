@@ -1,8 +1,8 @@
 ; The plays and the grabs of the engine of today (crates/engine-core/src/playback.rs,
 ; mix.rs `Grabs`, lib.rs `update`; crates/engine/src/tick.rs `settle`, `stop`, `frame`) as
 ; functions of the kernel language. Part 3 of the engine program, after 2-curves.vm.
-; The text before this part gives the sizes: plays (32 today), grabs (992), fields (the
-; words of one look or grab, 1 or more, also with no field in the patch), connections, ids.
+; The text before this part gives the sizes: plays (32 today), grabs (992), the sizes of a
+; tree, connections, ids.
 ; The patch is before this part too: a word is an `offer`.
 
 (type order (int 0 most))
@@ -57,16 +57,17 @@
   (for i outputs (ok bool true)
     (and ok (match (at (get d obs) i) (none u true) (excused u true) (owed u false) (carried t (<= t frame))))))
 
-; A look as a play has it. `measure` 0: a step, which never ends. Else its length in Q32
-; beats. 2-curves.vm gives the tree of a look (part 2B); here a look has one item.
+; A look as a play has it: the tree, how its root is used, and its targets (2-curves.vm).
 ; A word of a look or of a grab is an offer: it carries the number of its field (S6). So a
 ; swap of the patch sends no word to another field: a field that is gone makes a gap.
+; `fields` is tree-targets x tree-size: the words of a look are one row for each target,
+; the rows one after the other. A grab has the same number of words.
 (type words (arr fields offer))
-(type look (rec (measure (int 0 pow60)) (speed (int 0 2)) (once bool) (words words)))
-(fn look-finished ((l look) (e moment)) bool
-  (and (and (< 0 (get l measure)) (get l once))
-       (not (call before-count (call at-speed e (get l speed)) (* (get l measure) (get e scale))))))
-(fn look-words ((l look) (e moment)) words (get l words))
+(type look (rec (tree tree) (use use) (targets (arr tree-targets target))))
+(fn look-finished ((l look) (e moment)) bool (call tree-finished (get l tree) (get l use) e))
+(fn look-words ((l look) (e moment)) words
+  (let rows (build t tree-targets (call tree-row (get l tree) (at (get l targets) t) (get l use) e))
+    (build i fields (at (at rows (div i tree-size)) (mod i tree-size)))))
 (fn words-any ((w words)) bool
   (for i fields (any bool false) (or any (match (at w i) (gap u false) (word v true)))))
 

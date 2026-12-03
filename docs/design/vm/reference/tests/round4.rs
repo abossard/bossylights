@@ -5,7 +5,7 @@ use vm_reference::kernel::Value;
 use vm_reference::machine::{Entry, Machine, PROGRAMS, prepare};
 use vm_reference::mix::Tag;
 use vm_reference::program::Program;
-use vm_reference::today::{Sizes, Tree, text};
+use vm_reference::today::{Sizes, Tree, plain_look, text};
 use vm_reference::{program, sexp};
 
 fn int(n: u64) -> Value {
@@ -40,18 +40,17 @@ fn engine(name: &str, space: u32, patch: &str, words: usize) -> Program {
 }
 
 fn sized(name: &str, sizes: Sizes, space: u32, patch: &str, words: usize) -> Program {
-    let text = text(name, sizes, space, patch, words, "../engine");
+    let sizes = Sizes {
+        tree: Tree::one(words),
+        ..sizes
+    };
+    let text = text(name, sizes, space, patch, "../engine");
     program::load(&sexp::parse(&text).unwrap()[0]).unwrap()
 }
 
 /// A look of one step with these words, as a `start` item for a slot.
 fn start(slot: u64, generation: u64, words: Vec<Value>) -> (String, Value) {
-    let look = rec(&[
-        ("measure", int(0)),
-        ("speed", int(1)),
-        ("once", Value::Bool(false)),
-        ("words", Value::Arr(words)),
-    ]);
+    let look = plain_look(Tree::one(words.len()), 0, 1, false, words);
     let value = rec(&[
         ("slot", int(slot)),
         ("generation", int(generation)),
@@ -652,7 +651,7 @@ fn b09_a_change_of_the_rules_shows_in_one_frame() {
         let patch =
             format!("{TWO} (field 0 byte 0 fades {policy} (follows)) (field 1 byte 1 {POLICY})");
         let text =
-            vm_reference::today::text_ruled(name, sizes, 2, &patch, 1, "../engine", stay, rules);
+            vm_reference::today::text_ruled(name, sizes, 2, &patch, "../engine", stay, rules);
         program::load(&sexp::parse(&text).unwrap()[0]).unwrap()
     };
     let mut m = Machine::start(ruled("a", "latest", true, 0), 8);
@@ -666,12 +665,7 @@ fn b09_a_change_of_the_rules_shows_in_one_frame() {
     give(&mut m, 10 * MS, vec![grab(0, 200)]);
     give(&mut m, 20 * MS, vec![grab(1, 20)]);
     // A Show look of a quarter of a beat that plays once: it ends, and Stay keeps its 77.
-    let look = rec(&[
-        ("measure", int(1 << 30)),
-        ("speed", int(1)),
-        ("once", Value::Bool(true)),
-        ("words", Value::Arr(vec![word(1, 77 << 8)])),
-    ]);
+    let look = plain_look(Tree::one(1), 1 << 30, 1, true, vec![word(1, 77 << 8)]);
     let (port, Value::Rec(mut parts)) = start(0, 1, vec![]) else {
         panic!()
     };
@@ -690,12 +684,7 @@ fn b09_a_change_of_the_rules_shows_in_one_frame() {
 
 /// A look of a quarter of a beat that plays once, on the next beat, with 255 for field 0.
 fn on_the_beat() -> Value {
-    let look = rec(&[
-        ("measure", int(1_073_741_824)),
-        ("speed", int(1)),
-        ("once", Value::Bool(true)),
-        ("words", Value::Arr(vec![word(0, 0xFFFF)])),
-    ]);
+    let look = plain_look(Tree::one(1), 1_073_741_824, 1, true, vec![word(0, 0xFFFF)]);
     rec(&[
         ("slot", int(0)),
         ("generation", int(1)),

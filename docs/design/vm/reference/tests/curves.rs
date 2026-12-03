@@ -14,7 +14,7 @@ fn defs() -> Defs {
         outputs: 1,
         tree: Tree::one(1),
     };
-    let text = text("a", sizes, 1, "(channel 0 0 0)", 1, "../engine");
+    let text = text("a", sizes, 1, "(channel 0 0 0)", "../engine");
     program::load(&sexp::parse(&text).unwrap()[0]).unwrap().defs
 }
 

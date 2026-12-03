@@ -1,6 +1,8 @@
 //! The text of the engine program of today for one patch: the sizes, `engine/1-time.vm`,
-//! the patch, `engine/3-plays.vm`, the ports, `engine/4-engine.vm` and the result. The
-//! desk makes this text from the show. `semantics.md`, part T.
+//! the patch, `engine/2-curves.vm`, `engine/3-plays.vm`, the ports, `engine/4-engine.vm`
+//! and the result. The desk makes this text from the show. `semantics.md`, part T.
+
+use crate::kernel::Value;
 
 /// How many of each thing the program has room for. Today: 32 plays, 992 grabs.
 #[derive(Clone, Copy, Debug)]
@@ -37,18 +39,87 @@ impl Tree {
     }
 }
 
-/// `patch`: the parts of the patch after `(space n)`. `words`: how many words one look or
-/// one grab can have, 1 or more. A word carries the number of its field, so the program
-/// text does not depend on the fields of the patch (round 4, B01, B07).
-pub fn text(
-    name: &str,
-    sizes: Sizes,
-    space: u32,
-    patch: &str,
-    words: usize,
-    engine: &str,
-) -> String {
-    text_ruled(name, sizes, space, patch, words, engine, false, 0)
+/// `patch`: the parts of the patch after `(space n)`. One look or one grab has
+/// `targets` x `size` words of the tree sizes, 1 or more. A word carries the number of its
+/// field, so the program text does not depend on the fields of the patch (round 4, B01, B07).
+pub fn text(name: &str, sizes: Sizes, space: u32, patch: &str, engine: &str) -> String {
+    text_ruled(name, sizes, space, patch, engine, false, 0)
+}
+
+/// A look of one target with these words: a step when `measure` is 0, else a sequence of
+/// one step with that length in Q32 beats. `speed`: 0 Half, 1 Normal, 2 Double.
+pub fn plain_look(tree: Tree, measure: u64, speed: u8, once: bool, mut words: Vec<Value>) -> Value {
+    let rec = |parts: &[(&str, Value)]| {
+        Value::Rec(
+            parts
+                .iter()
+                .map(|(n, v)| (n.to_string(), v.clone()))
+                .collect(),
+        )
+    };
+    let tag = |name: &str, v: Value| Value::Variant(name.into(), Box::new(v));
+    let int = |n: u64| Value::Int(n.into());
+    let plain = |speed: u8, once: bool| {
+        rec(&[
+            ("speed", int(speed.into())),
+            ("once", Value::Bool(once)),
+            ("spread", int(0)),
+        ])
+    };
+    let size = words.len();
+    assert!(tree.nodes >= 2 && size <= tree.size && size <= tree.words);
+    let step = tag("step", rec(&[]));
+    let mut nodes = vec![step.clone(); tree.nodes];
+    if measure > 0 {
+        let seq = [
+            ("first", int(0)),
+            ("count", int(1)),
+            ("measure", int(measure)),
+        ];
+        nodes[0] = tag("seq", rec(&seq));
+    }
+    let item = rec(&[
+        ("child", int(1)),
+        ("end", int(measure)),
+        ("use", plain(1, false)),
+        ("transition", int(0)),
+    ]);
+    words.resize(tree.words, tag("gap", rec(&[])));
+    let first = tag(
+        "some",
+        rec(&[("index", int(0)), ("count", int(1)), ("words", int(0))]),
+    );
+    let target = |size: usize, bound: usize| {
+        let bindings = (0..tree.nodes)
+            .map(|node| {
+                if node < bound {
+                    first.clone()
+                } else {
+                    tag("none", rec(&[]))
+                }
+            })
+            .collect();
+        rec(&[
+            ("bindings", Value::Arr(bindings)),
+            ("size", int(size as u64)),
+            ("fades", Value::Arr(vec![Value::Bool(false); tree.size])),
+        ])
+    };
+    let mut targets = vec![target(size, 2)];
+    targets.resize(tree.targets, target(0, 0));
+    rec(&[
+        (
+            "tree",
+            rec(&[
+                ("nodes", Value::Arr(nodes)),
+                ("items", Value::Arr(vec![item; tree.items])),
+                ("root", int(0)),
+                ("words", Value::Arr(words)),
+            ]),
+        ),
+        ("use", plain(speed, once)),
+        ("targets", Value::Arr(targets)),
+    ])
 }
 
 /// `stay`: the rule for a Show or Autopilot play that ends, Stay or Reveal. `rules`: the
@@ -60,7 +131,6 @@ pub fn text_ruled(
     sizes: Sizes,
     space: u32,
     patch: &str,
-    words: usize,
     engine: &str,
     stay: bool,
     rules: u64,
@@ -101,8 +171,9 @@ pub fn text_ruled(
     }
     format!(
         "(program {name}
-  (const plays {plays}) (const grabs {grabs}) (const fields {words}) (const connections {connections})
+  (const plays {plays}) (const grabs {grabs}) (const connections {connections})
   (const tree-nodes {nodes}) (const tree-items {items}) (const tree-words {tree_words}) (const tree-targets {targets}) (const tree-size {size})
+  (const fields (* tree-targets tree-size))
   (const stay {stay}) (const rules {rules}) (const ids {ids}) (const outputs {outputs}) (const channels {space}) (const channel-last (- channels 1)) (const connection-last (- connections 1))
   {time}
   (patch (space {space}) {patch})
