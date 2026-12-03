@@ -909,11 +909,16 @@ fn a_file_one_byte_over_the_most_is_not_read() {
     };
     // (case, the outputs of the file)
     for (case, outputs) in [("no output", vec![]), ("two outputs", vec![ddp(1), ddp(2)])] {
-        let write = |extra| show_file::write(&par_with_a_longer_name(extra), &Looks::new(), &outputs);
+        let write =
+            |extra| show_file::write(&par_with_a_longer_name(extra), &Looks::new(), &outputs);
         let short = write(0).unwrap().len();
         let at_most = write(most - short).unwrap();
         assert_eq!(at_most.len(), most, "{case}");
-        assert_eq!(write(most - short + 1), None, "{case}: one byte over is not written");
+        assert_eq!(
+            write(most - short + 1),
+            None,
+            "{case}: one byte over is not written"
+        );
         assert!(read(&at_most, &empty()).is_ok(), "{case}");
         let over = at_most.replacen("\"name\": \"Red", "\"name\": \"Redx", 1);
         assert_eq!(over.len(), most + 1, "{case}");
