@@ -1157,6 +1157,9 @@ type Wakes = Vec<(u64, Vec<u8>)>;
 /// Runs the schedule like the output thread does, on time: wake, hand every due
 /// output a frame. Returns, per wake, the time in ms and the outputs served.
 fn run(mut state: State, until_ms: u64, mut at: impl FnMut(u64) -> Vec<EngineCommand>) -> Wakes {
+    // The longest case runs about 17 s with at most three outputs. Bound the
+    // simulated steps so a broken deadline fails instead of keeping the test alive.
+    const MAX_WAKES: usize = 4096;
     let mut wakes = vec![];
     let mut universes = [Levels::ZERO];
     loop {
@@ -1165,6 +1168,10 @@ fn run(mut state: State, until_ms: u64, mut at: impl FnMut(u64) -> Vec<EngineCom
         if ms > until_ms {
             return wakes;
         }
+        assert!(
+            wakes.len() < MAX_WAKES,
+            "schedule did not pass {until_ms} ms in {MAX_WAKES} wakes (next wake: {now:?})"
+        );
         state = update(
             state,
             &mut universes,
