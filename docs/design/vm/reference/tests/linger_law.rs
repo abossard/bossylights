@@ -111,6 +111,14 @@ impl Duty {
                 self.obs[o] = Ob::Excused;
                 true
             }
+            // K7: a frame with the press that fails before the obligation is met excuses it.
+            Event::Outcome(o, frame, Outcome::Failed)
+                if frame >= self.pressed
+                    && matches!(self.obs[o], Ob::Carried(until) if frame < until) =>
+            {
+                self.obs[o] = Ob::Excused;
+                true
+            }
             Event::Outcome(o, frame, result)
                 if self.obs[o] == Ob::Owed && frame >= self.pressed =>
             {

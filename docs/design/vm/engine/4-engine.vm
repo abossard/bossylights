@@ -163,13 +163,17 @@
   ; Some changes of grabs as one command, in the order of the list (`Grabs` of today,
   ; tick.rs:699-715; round 4, B10).
   (on grabs x
-    (let r (for i batch (r grabbed (rec (grabs (cell grabs)) (order (cell order))))
+    ; Each change counts its own linger, as the same changes do as items (round 6, B11).
+    (let r (for i batch (r grab-run (rec (g (rec (grabs (cell grabs)) (order (cell order)))) (n 0)))
              (match (at x i)
                (none u r)
-               (some one (call grab-apply r one (cell outputs attached) wake)))))
-    (set lingers (call tally-add (cell lingers) (call grabs-began (cell grabs) (get r grabs))))
-    (set grabs (get r grabs))
-    (set order (get r order))))
+               (some one
+                 (let next (call grab-apply (get r g) one (cell outputs attached) wake)
+                   (rec (g next)
+                        (n (min batch (+ (get r n) (call grabs-began (get (get r g) grabs) (get next grabs)))))))))))
+    (set lingers (call tally-add (cell lingers) (get r n)))
+    (set grabs (get (get r g) grabs))
+    (set order (get (get r g) order))))
 
 (fn hold-go ((h hold) (frame time)) hold
   (match h

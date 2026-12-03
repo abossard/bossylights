@@ -42,7 +42,12 @@
       (match (at (get d obs) (get x output))
         (none u d)
         (excused u d)
-        (carried t d)
+        ; A frame with the press that fails, before the obligation is met, excuses it
+        ; (K7: "when a frame of o with the press fails"; round 6, B07).
+        (carried t
+          (if (and (<= (get d pressed) (get x frame)) (< (get x frame) t))
+            (match (get x result) (dropped u d) (accepted w d) (failed u (call excuse d (get x output) true)))
+            d))
         (owed u
           (if (< (get x frame) (get d pressed))
             d                                         ; a frame from before the press
@@ -74,7 +79,10 @@
       (match (at (get d obs) (get x output))
         (none u 0)
         (excused u 0)
-        (carried t 0)
+        (carried t
+          (if (and (<= (get d pressed) (get x frame)) (< (get x frame) t))
+            (match (get x result) (dropped u 0) (accepted w 0) (failed u 1))
+            0))
         (owed u
           (if (< (get x frame) (get d pressed))
             0
@@ -229,8 +237,12 @@
 (type grab-change (variant (start held-words) (offers held-words) (keep) (free)))
 (type grab-one (rec (entry (int 0 grab-last)) (change grab-change)))
 (type grab-item (variant (none) (some grab-one)))
-(const batch grabs)                            ; one command can change each grab one time
+; One command can free each grab and start one: the desk of today frees each grab of one
+; target and starts the grab of their group in one command (grabs.rs; round 6, B12).
+(const batch (+ grabs 1))
 (type grabbed (rec (grabs (arr grabs grab)) (order order)))
+; The changes of one command so far, and the lingers that began in it (round 6, B11).
+(type grab-run (rec (g grabbed) (n (int 0 batch))))
 ; One change of a grab (mix.rs `Grabs::change`). `start` takes the next start order.
 (fn grab-apply ((r grabbed) (x grab-one) (a attached) (frame time)) grabbed
   (let i (get x entry)

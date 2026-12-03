@@ -618,7 +618,7 @@ The engine program of today with one output. Channel 1 has a raw hold. Channel 0
 | 400, 425 | a tap. The frame of 400 failed | 1 | 7, then 0 | `Excused`: count 1 |
 | 500, 525 | a tap. The output is removed | 1 | 8, then 0 | `Excused`: count 2 |
 | 550 | attached again | | | |
-| 600, 625 | a tap. The frame of 575 was accepted | 1 | 6, 6 | a frame from before the press does not carry it |
+| 600, 625 | a tap. The frame of 550 was accepted | 1 | 6, 6 | a frame from before the press does not carry it |
 | 650 | the output is silent | 1 | 0 | `Excused`: count 3 |
 | 700 | press 10, release, press 20 | 1 | 20 | a new press ends the linger at once |
 | 725 | release. The frame of 700 was accepted, w = 701 | 1 | 20 | `Carried` until 751 |
@@ -665,7 +665,7 @@ The counts at the end: 6 lingers of raw holds, 2 lingers of Blackout holds, 3 ex
 (wake 550ms (queue 3 (attached 550ms 0 50ms)))
 (wake 600ms (queue 3 (item 600ms set-channel (rec (channel 1) (byte 6))) (item 600ms release-channel 1)))
 (frame (1 6 raw))
-(wake 625ms (queue 3 (outcome 625ms 0 575ms accepted 560ms)))
+(wake 625ms (queue 3 (outcome 625ms 0 550ms accepted 551ms)))
 (frame (1 6 raw))
 (wake 650ms (queue 3 (silent 650ms 0)))
 (frame (1 0 rest))

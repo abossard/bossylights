@@ -277,3 +277,97 @@ fn b04_a_blackout_hold_that_lingers_refuses_no_command() {
     assert_eq!(frame[0].0, 0);
     assert_eq!(run(&mut m, 175 * MS, Vec::new())[0], (255, Tag::Identify));
 }
+
+/// B12: the desk of today frees the grabs of one target and starts the grab of their
+/// group in one command. With room for one grab that is 2 changes, and the port takes them.
+/// B11: the output owes the frame of the first grab, so the free starts a linger, and the
+/// start ends it. The count has it, as it has it for the same two changes as two items.
+#[test]
+fn b11_b12_a_group_of_grab_changes_has_one_more_place_and_counts_each_linger() {
+    let word = tagged(
+        "word",
+        rec(&[("field", int(0u64)), ("value", int(65_535u64))]),
+    );
+    let change =
+        |tag: &str, inside: Value| rec(&[("entry", int(0u64)), ("change", tagged(tag, inside))]);
+    let starts = || change("start", Value::Arr(vec![word.clone()]));
+    let lingers = |m: &Machine| m.cells[&("sources".to_string(), "lingers".to_string())].clone();
+    let attached = rec(&[("output", int(0u64)), ("stay", int(50 * MS as u64))]);
+    for group in [true, false] {
+        let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
+        run(
+            &mut m,
+            10,
+            vec![("output".into(), tagged("attached", attached.clone()))],
+        );
+        let frame = run(&mut m, 20, vec![("grab".into(), starts())]);
+        assert_eq!(frame[0], (255, Tag::Source(2)));
+        assert_eq!(lingers(&m), int(0u64));
+        let free = change("free", rec(&[]));
+        let items = if group {
+            let list = vec![tagged("some", free), tagged("some", starts())];
+            vec![("grabs".to_string(), Value::Arr(list))]
+        } else {
+            vec![("grab".to_string(), free), ("grab".to_string(), starts())]
+        };
+        let frame = run(&mut m, 30, items);
+        assert_eq!(refused(&m, "refused-item"), 0);
+        assert_eq!(frame[0], (255, Tag::Source(2)));
+        assert_eq!(lingers(&m), int(1u64));
+    }
+}
+
+/// B07: a tap of a raw channel at 100 ms. The output takes its frame at 101 ms, with a stay
+/// of 50 ms: the hold lingers until 151 ms. The frame of 125 ms has the press, and it fails.
+/// K7: the obligation is excused and counted, and the linger ends.
+#[test]
+fn b07_a_failed_frame_excuses_an_obligation_that_is_carried() {
+    let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
+    let attached = rec(&[("output", int(0u64)), ("stay", int(50 * MS as u64))]);
+    run(
+        &mut m,
+        10,
+        vec![("output".into(), tagged("attached", attached))],
+    );
+    let set = rec(&[("channel", int(0u64)), ("byte", int(200u64))]);
+    let tap = vec![
+        ("set-channel".to_string(), set),
+        ("release-channel".to_string(), int(0u64)),
+    ];
+    assert_eq!(run(&mut m, 100 * MS, tap)[0], (200, Tag::Raw));
+    let outcome = |frame: i128, result: Value| {
+        let parts = [
+            ("output", int(0u64)),
+            ("frame", int((frame * MS) as u64)),
+            ("result", result),
+        ];
+        vec![("output".to_string(), tagged("outcome", rec(&parts)))]
+    };
+    let excused = |m: &Machine| m.cells[&("raw".to_string(), "excused".to_string())].clone();
+    let taken = outcome(100, tagged("accepted", int(101 * MS as u64)));
+    assert_eq!(run(&mut m, 110 * MS, taken)[0], (200, Tag::Raw));
+    assert_eq!(run(&mut m, 125 * MS, Vec::new())[0], (200, Tag::Raw));
+    assert_eq!(excused(&m), Value::Arr(vec![int(0u64)]));
+    let frame = run(&mut m, 130 * MS, outcome(125, tagged("failed", rec(&[]))));
+    assert_eq!(frame[0], (0, Tag::Rest));
+    assert_eq!(excused(&m), Value::Arr(vec![int(1u64)]));
+    // A frame that fails after the obligation is met changes nothing.
+    let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
+    let attached = rec(&[("output", int(0u64)), ("stay", int(50 * MS as u64))]);
+    run(
+        &mut m,
+        10,
+        vec![("output".into(), tagged("attached", attached))],
+    );
+    let set = rec(&[("channel", int(0u64)), ("byte", int(200u64))]);
+    run(&mut m, 100 * MS, vec![("set-channel".to_string(), set)]);
+    run(
+        &mut m,
+        110 * MS,
+        outcome(100, tagged("accepted", int(101 * MS as u64))),
+    );
+    run(&mut m, 151 * MS, Vec::new());
+    let frame = run(&mut m, 160 * MS, outcome(151, tagged("failed", rec(&[]))));
+    assert_eq!(frame[0], (200, Tag::Raw));
+    assert_eq!(excused(&m), Value::Arr(vec![int(0u64)]));
+}

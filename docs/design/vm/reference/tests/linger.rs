@@ -194,7 +194,7 @@ fn a_tap_stays_for_the_stay_time_of_each_attached_output() {
         (600, vec![set(6), release()], rest, raw(6), "a tap"),
         (
             625,
-            vec![outcome(575, accepted(560))],
+            vec![outcome(550, accepted(551))],
             rest,
             raw(6),
             "a frame from before the press does not carry it",
