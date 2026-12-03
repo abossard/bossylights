@@ -6,6 +6,8 @@ import {
   countProblems,
   data,
   firstLines,
+  headOf,
+  kindOf,
   levelOf,
   listedTests,
   namesThisRun,
@@ -24,6 +26,28 @@ import {
   tables,
   unreadConfigs,
 } from "./proof.mjs";
+
+// [case, tests end to end, tests of the control, kind]
+const kindCases = [
+  ["an engine test or an app test", 1, 0, "end to end"],
+  ["end-to-end tests and tests of the control", 2, 3, "end to end"],
+  ["only tests of the control", 0, 3, "control"],
+  ["no test", 0, 0, "none"],
+];
+for (const [name, endToEnd, control, kind] of kindCases) {
+  test(`kindOf: ${name}`, () => assert.equal(kindOf(endToEnd, control), kind));
+}
+
+// [case, text, count, head, more]
+const headCases = [
+  ["a text longer than the count", "a\nb\nc\n", 2, ["a", "b"], 1],
+  ["a text shorter than the count", "a\n", 15, ["a"], 0],
+  ["no line break at the end", "a\nb", 2, ["a", "b"], 0],
+  ["an empty text", "", 2, [], 0],
+];
+for (const [name, text, count, head, more] of headCases) {
+  test(`headOf: ${name}`, () => assert.deepEqual(headOf(text, count), { head, more }));
+}
 
 // [case, text, rows] (the shapes of docs/plan/requirements.md)
 const rowCases = [

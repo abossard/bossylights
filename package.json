@@ -25,6 +25,7 @@
     "test:scorecard": "CI=true node scripts/print-scorecard.mjs",
     "scorecard": "node scripts/print-scorecard.mjs",
     "proof": "node scripts/print-proof.mjs",
+    "proof:cockpit": "node scripts/proof-cockpit.mjs",
     "mutants": "node scripts/mutants.mjs",
     "test-reach": "node scripts/test-reach-run.mjs",
     "verify": "node scripts/verify-run.mjs",
