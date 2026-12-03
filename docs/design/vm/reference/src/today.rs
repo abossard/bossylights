@@ -23,6 +23,23 @@ pub fn text(
     words: usize,
     engine: &str,
 ) -> String {
+    text_ruled(name, sizes, space, patch, words, engine, false, 0)
+}
+
+/// `stay`: the rule for a Show or Autopilot play that ends, Stay or Reveal. `rules`: the
+/// count of the rule changes of the desk. Both are constants of the text, as the policy of
+/// each field is in the patch: a change of the rules is one swap (round 4, B09).
+#[allow(clippy::too_many_arguments)]
+pub fn text_ruled(
+    name: &str,
+    sizes: Sizes,
+    space: u32,
+    patch: &str,
+    words: usize,
+    engine: &str,
+    stay: bool,
+    rules: u64,
+) -> String {
     let read = |file: &str| std::fs::read_to_string(format!("{engine}/{file}")).unwrap();
     let Sizes {
         plays,
@@ -52,7 +69,7 @@ pub fn text(
     format!(
         "(program {name}
   (const plays {plays}) (const grabs {grabs}) (const fields {words}) (const connections {connections})
-  (const ids {ids}) (const outputs {outputs}) (const channels {space}) (const channel-last (- channels 1)) (const connection-last (- connections 1))
+  (const stay {stay}) (const rules {rules}) (const ids {ids}) (const outputs {outputs}) (const channels {space}) (const channel-last (- channels 1)) (const connection-last (- connections 1))
   {time}
   (patch (space {space}) {patch})
   {plays_text}
@@ -62,7 +79,7 @@ pub fn text(
   (port beat (rec (f (int 0 4)) (published time) (t tempo)) (when x (call tempo-valid (get x t))))
   (port start (rec (slot (int 0 play-last)) (generation (int 0 4294967295)) (number (int 0 65535)) (rank (int 0 2)) (when (int 0 2)) (look look)))
   (port plan (rec (slot (int 0 play-last)) (generation (int 0 4294967295)) (look look)))
-  (port keep id) (port release id) (port release-all (rec)) (port rules (rec (stay bool)))
+  (port keep id) (port release id) (port release-all (rec))
   (port grab grab-one) (port grabs (arr batch grab-item))
   (port set-channel (rec (channel (int 0 channel-last)) (byte (int 0 255))))
   (port release-channel (int 0 channel-last)) (port release-channels (rec))
@@ -77,6 +94,7 @@ pub fn text(
     (master (cell desk master))
     (blackout (or (cell desk latch) (for i connections (any bool false) (or any (match (at (cell desk holders) i) (off u false) (on d true) (lingers d true))))))
     (identify (cell desk identify)))))",
+        stay = u8::from(stay),
         time = read("1-time.vm"),
         plays_text = read("2-plays.vm"),
         engine_text = read("3-engine.vm"),

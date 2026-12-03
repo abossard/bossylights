@@ -34,9 +34,22 @@
   (cell order order (+ 1 plays))
   (cell launches launches (rec (next 1) (end (+ 1 plays))))
   (cell seen ctime 0)
-  (cell stay bool false)
+  ; `rules` of the program text is the count of the rule changes of the desk. A program
+  ; with a new count lets each kept play go that the new rule does not keep, in its first
+  ; instant (`Rules` of today, tick.rs `unkept`; round 4, B09).
+  (cell ruled (int 0 most) rules)
   (each
     (let k (cell clock settled))
+    (if (= (cell ruled) rules)
+      ()
+      ((set slots (build i plays
+         (match (at (cell slots) i)
+           (none u (tag slot none))
+           (some p (match (get p state)
+             (waiting b (at (cell slots) i))
+             (playing u (at (cell slots) i))
+             (kept m (if (or (get p gone) (and (= stay 1) (< (get p rank) 2))) (at (cell slots) i) (call let-go p wake))))))))
+       (set ruled rules)))
     (if (< (cell seen) (get k now))
       ((set launches (call reserve (cell order)))
        (set order (get (cell launches) end)))
@@ -44,7 +57,7 @@
     (set seen (get k now))
     (let r (call launch (cell slots) k (cell launches) (cell outputs attached) wake false))
     (set launches (get r launches))
-    (set slots (call sweep (call finish (get r slots) k (cell stay)) wake))
+    (set slots (call sweep (call finish (get r slots) k (= stay 1)) wake))
     (set grabs (build i grabs
       (match (at (cell grabs) i)
         (none u (tag grab none))
@@ -97,15 +110,6 @@
       (match (at (cell slots) i)
         (none u (tag slot none))
         (some p (if (and (= (get p rank) 2) (not (get p gone))) (call let-go p wake) (at (cell slots) i)))))))
-  (on rules x
-    (set stay (get x stay))
-    (set slots (build i plays
-      (match (at (cell slots) i)
-        (none u (tag slot none))
-        (some p (match (get p state)
-          (waiting b (at (cell slots) i))
-          (playing u (at (cell slots) i))
-          (kept m (if (or (get p gone) (and (get x stay) (< (get p rank) 2))) (at (cell slots) i) (call let-go p wake)))))))))
   (on tap x
     (let r (call launch (cell slots) (cell clock c) (cell launches) (cell outputs attached) wake false))
     (set launches (get r launches))

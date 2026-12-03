@@ -1,6 +1,6 @@
 # The semantics of the engine core (#519, Phase 1)
 
-Status: Phase 1, part 1 of 2, after breaker round 2 ([rounds/phase-1-round-1.md](rounds/phase-1-round-1.md): 34 breaks; [rounds/phase-1-round-2.md](rounds/phase-1-round-2.md): 26 breaks, each corrected here). Round 3 ([rounds/phase-1-round-3.md](rounds/phase-1-round-3.md)): 24 breaks. A field number is the identity of a field ([rounds/phase-1-round-3.md](rounds/phase-1-round-3.md), "B10 of round 2"). Part 1 gives the language, the machine and the swap. Part 2 gives the engine of today as a program. Part 2A is here (part T): the plays, the grabs, the holds, Blackout, Master, Identify and the Clock, with 0 differences against the engine of today on 300 generated cases. Parts 2B to 2E are in the list at the end. Round 4 ([rounds/phase-1-round-4.md](rounds/phase-1-round-4.md)): 26 breaks of part 2A, 21 corrected, 1 refuted, 4 open (B04, B09, B12, and the reason of the refusal of B13).
+Status: Phase 1, part 1 of 2, after breaker round 2 ([rounds/phase-1-round-1.md](rounds/phase-1-round-1.md): 34 breaks; [rounds/phase-1-round-2.md](rounds/phase-1-round-2.md): 26 breaks, each corrected here). Round 3 ([rounds/phase-1-round-3.md](rounds/phase-1-round-3.md)): 24 breaks. A field number is the identity of a field ([rounds/phase-1-round-3.md](rounds/phase-1-round-3.md), "B10 of round 2"). Part 1 gives the language, the machine and the swap. Part 2 gives the engine of today as a program. Part 2A is here (part T): the plays, the grabs, the holds, Blackout, Master, Identify and the Clock, with 0 differences against the engine of today on 300 generated cases. Parts 2B to 2E are in the list at the end. Round 4 ([rounds/phase-1-round-4.md](rounds/phase-1-round-4.md)): 26 breaks of part 2A, 22 corrected, 1 refuted, 3 open (B04, B12, and the reason of the refusal of B13).
 
 The executable form of this page is [reference/](reference/). Each block below that starts with `scenario` is run from this page by `reference/tests/page.rs`. To run them, or a scenario of your own:
 
@@ -593,7 +593,7 @@ The program of a show is these texts in this order: sizes, `1-time.vm`, patch, `
 | `plan` | slot, generation, the look | `Plan`: a new look for a play that waits or plays, after an edit (`tick.rs:635-643`; round 4, B02) |
 | `keep`, `release` | slot, generation | `Keep` (`tick.rs`, `stop`), `Release` |
 | `release-all` | | `ReleaseAll` |
-| `rules` | `stay` | `Rules`, the part `other_end` |
+| no port: a swap | the constants `stay` and `rules` of the program text | `Rules`. `stay` is the part `other_end`. `rules` is the count of the rule changes of the desk. The part `brightness` is the policy of each field in the patch. So a change of the rules is one swap, and no frame has one half of it (round 4, B09) |
 | `grab` | entry, and `start` words, `offers` words, `keep` or `free` | `Grab` with `GrabChange`, and the words that come with it |
 | `grabs` | a list of `batch` places, each with nothing or with one entry and its change | `Grabs` with some changes, as a release of a group: one command, applied in the order of the list (`tick.rs:699-715`; round 4, B10). `batch` is the number of grabs: one command can change each grab one time |
 | `set-channel`, `release-channel`, `release-channels` | channel, byte | `SetChannel`, `ReleaseChannel`, `ReleaseChannels` |
@@ -610,7 +610,7 @@ The program of a show is these texts in this order: sizes, `1-time.vm`, patch, `
 | Block | Cells | Rule |
 |---|---|---|
 | `clock` | `settled`, `c`: both shared | `each`: the Clock goes to `shown`, then to `sent` (`settle` two times). So an end that a frame showed is settled before an entry can change it (part B, `shown`). `settled` is the Clock before the command of the instant, `c` after it |
-| `sources` | `slots` (the plays), `grabs`, `order`, `launches`, `seen`, `stay` | see the next table. Plays and grabs are in one block: they take their start order from one counter |
+| `sources` | `slots` (the plays), `grabs`, `order`, `launches`, `seen`, `ruled` | see the next table. Plays and grabs are in one block: they take their start order from one counter |
 | `raw` | `held`: a byte or nothing for each channel | a hold stays until its release, `release-channels` or `release-all` |
 | `desk` | `master`, `latch`, `holders`, `identify` | Blackout is on when the latch is on or one connection holds it |
 
@@ -622,7 +622,7 @@ The program of a show is these texts in this order: sizes, `1-time.vm`, patch, `
 | `keep` | Its own generation only. `waiting`: the play goes. `playing`: `kept` with the time of now, or gone when the look gives no word | `tick.rs`, `stop` |
 | `release` | Its own generation only: the slot is free | `Plays::release` |
 | `release-all` | Each Manual play and each grab goes. The block `raw` frees each hold | `ReleaseAll` |
-| `rules` | `stay` changes. A kept play goes when it is Manual, or when `stay` is off | `unkept` |
+| The first instant of a program with a new count `rules` | A kept play goes when it is Manual, or when `stay` is off. Then the cell `ruled` has the count. The old program went to the time of the swap with its own rule (S3) | `unkept` |
 | `tap` | A launch with `c`. Then each play whose start is after the settled time starts at `wake` | `launch`, `retempo` |
 | `release-tempo`, `feed` | Only the second step of `tap` | `retempo` |
 | `feeds`, `lock`, `beat` | As `tap`: they can move the grid. A `beat` that was heard before the last frame (`sent` is before `shown`) starts its plays at `wake`, not at the crossing (`tempo-feeds.md`, 5b, row 7). No test shows this yet: round 4, B04 is open | designed |
@@ -649,8 +649,9 @@ The program of a show is these texts in this order: sizes, `1-time.vm`, patch, `
 | T2 | A frame changes no cell (D4). The end of a play that a frame showed becomes state in the next instant, which settles to `shown` first. So the kept time of a play is the time of that instant, not of the frame. The bytes are equal: a look that ended gives its last values at each later time | none in a frame |
 | T3 | The start order stops at 2⁶³ − 1, not at 2⁶⁴ − 1 | the Mixer reads an order of that range (part P). Not reached: one new order each nanosecond lasts 292 years |
 | T4 | Removed (round 4, B25). Today a `Start` brings its plan in one queue entry, and the tick has the plan before the frame. The item `start` is the same | no difference |
+| T5 | Two changes of the rules in one wake with no command between them. The program of the first change is replaced before use (K5), and it takes no step. So a kept play that only the first rule lets go stays. Today each `Rules` command applies | a difference in a frame. `tests/old_engine_wake.rs` found it with two rule changes in a wake (seed 115, wake 32) and now makes at most one |
 
-**Evidence.** `tests/old_engine_wake.rs` runs generated wakes on the program and on the engine of today (`engine_core::update`, `engine_core::frame`, `Program::finished`, `Program::sample`, with the steps of `tick.rs` between them): 300 cases of 40 wakes, each with 0 to 4 commands from two input queues, late commands, exact beat times, a patch with bytes and pairs. After each wake: the byte and the source tag of 10 channels, and for each play slot its state, the number of its look and the place of its start order among the plays. The commands have `plan` too (round 4). **0 differences.** 13 wrong versions of the program: 11 fail. Not found: the borrow in `between` (a difference of one part of a count at a tempo change), and the launch in `tap` (the next instant does the same launch with the same order).
+**Evidence.** `tests/old_engine_wake.rs` runs generated wakes on the program and on the engine of today (`engine_core::update`, `engine_core::frame`, `Program::finished`, `Program::sample`, with the steps of `tick.rs` between them): 300 cases of 40 wakes, each with 0 to 4 commands from two input queues, late commands, exact beat times, a patch with bytes and pairs. After each wake: the byte and the source tag of 10 channels, and for each play slot its state, the number of its look and the place of its start order among the plays. The commands have `plan` too (round 4). A `Rules` command is a swap to the program with the new rule (B09). **0 differences.** 13 wrong versions of the program: 11 fail. Not found: the borrow in `between` (a difference of one part of a count at a tempo change), and the launch in `tap` (the next instant does the same launch with the same order).
 
 ## K. A tap gives light: `Lingering` (part 2C, not complete)
 

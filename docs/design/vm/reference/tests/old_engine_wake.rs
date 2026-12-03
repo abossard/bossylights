@@ -9,7 +9,7 @@ use std::time::Duration;
 use vm_reference::kernel::Value;
 use vm_reference::machine::{Entry, Machine};
 use vm_reference::mix::Tag;
-use vm_reference::today::{Sizes, text};
+use vm_reference::today::Sizes;
 use vm_reference::{program, sexp};
 
 pub struct Gen(pub u64);
@@ -714,6 +714,11 @@ pub fn item(command: &Cmd) -> (&'static str, Value) {
 
 /// The engine program of today for the patch of the test.
 pub fn machine(configs: &[Config]) -> Machine {
+    Machine::start(program_of(configs, false, 0), 8)
+}
+
+/// The engine program for these fields and these rules.
+pub fn program_of(configs: &[Config], stay: bool, rules: u64) -> program::Program {
     let mut patch = String::new();
     for (k, (&(coarse, fine), c)) in FIELDS.iter().zip(configs).enumerate() {
         let policy = format!(
@@ -742,8 +747,17 @@ pub fn machine(configs: &[Config]) -> Machine {
         outputs: 2,
     };
     let engine = std::env::var("ENGINE").unwrap_or("../engine".into());
-    let text = text("today", sizes, SPACE, &patch, FIELDS.len(), &engine);
-    Machine::start(program::load(&sexp::parse(&text).unwrap()[0]).unwrap(), 8)
+    let text = vm_reference::today::text_ruled(
+        "today",
+        sizes,
+        SPACE,
+        &patch,
+        FIELDS.len(),
+        &engine,
+        stay,
+        rules,
+    );
+    program::load(&sexp::parse(&text).unwrap()[0]).unwrap()
 }
 
 pub fn new_slots(machine: &Machine) -> Vec<String> {
@@ -883,7 +897,7 @@ pub type Wake = (u64, Vec<(u32, u64, Cmd)>);
 /// before the stamp before it, as a producer has it (part F, step 1).
 pub fn wakes(g: &mut Gen, count: usize) -> Vec<Wake> {
     let mut generations = [0u32; PLAYS];
-    let (mut now, mut out, mut last) = (0u64, Vec::new(), [0u64; 2]);
+    let (mut now, mut out, mut last) = (0u64, Vec::new(), [0u64; 3]);
     for _ in 0..count {
         let before = now;
         now += match g.below(8) {
@@ -895,6 +909,7 @@ pub fn wakes(g: &mut Gen, count: usize) -> Vec<Wake> {
             5 => 250_000_000,
             _ => 1 + g.below(700_000_000),
         };
+        let mut swaps = 0;
         let mut commands: Vec<(u32, u64, Cmd)> = (0..g.below(5))
             .map(|_| {
                 let queue = g.below(2) as usize;
@@ -903,8 +918,23 @@ pub fn wakes(g: &mut Gen, count: usize) -> Vec<Wake> {
                     1 => now,
                     _ => before + 1 + g.below(now - before),
                 };
+                let mut command = command(g, &mut generations);
+                // A change of the rules is a swap, in the program queue (round 4, B09).
+                // One for each wake: of two rule changes with no instant between them, the
+                // first one is replaced before use and takes no step (`semantics.md`, T5).
+                let rules = matches!(command, Cmd::Rules { .. });
+                if rules && swaps == 1 {
+                    command = Cmd::ReleaseAll;
+                }
+                let queue = if rules && swaps < 1 {
+                    swaps += 1;
+                    2
+                } else {
+                    queue
+                };
                 last[queue] = last[queue].max(stamp);
-                (3 + queue as u32, last[queue], command(g, &mut generations))
+                let number = if queue == 2 { 2 } else { 3 + queue as u32 };
+                (number, last[queue], command)
             })
             .collect();
         commands.sort_by_key(|(queue, stamp, _)| (*stamp, *queue));
@@ -917,7 +947,9 @@ pub fn wakes(g: &mut Gen, count: usize) -> Vec<Wake> {
 pub fn differs(seed: u64, count: usize) -> Option<String> {
     let mut g = Gen(seed);
     let configs = configs(&mut g);
-    let (mut old, mut new) = (Old::new(&configs), machine(&configs));
+    let (mut old, mut program) = (Old::new(&configs), program_of(&configs, false, 0));
+    let mut new = Machine::start(program.clone(), 8);
+    let mut rules = 0u64;
     for (number, (now, commands)) in wakes(&mut g, count).iter().enumerate() {
         let entries = |queue: u32| {
             commands
@@ -934,10 +966,36 @@ pub fn differs(seed: u64, count: usize) -> Option<String> {
                 })
                 .collect::<Vec<_>>()
         };
-        let frame = match new.wake(i128::from(*now), vec![(4, entries(4)), (3, entries(3))]) {
+        // Each change of the rules is one swap to the program with the new rule.
+        let mut swaps = Vec::new();
+        for (_, stamp, command) in commands.iter().filter(|(queue, ..)| *queue == 2) {
+            let Cmd::Rules { stay } = command else {
+                unreachable!()
+            };
+            rules += 1;
+            let to = program_of(&configs, *stay, rules);
+            let map: String = to
+                .cell_types()
+                .keys()
+                .map(|(block, cell)| format!("({block} {cell} keep)"))
+                .collect();
+            let map = sexp::parse(&map).unwrap();
+            let swap =
+                vm_reference::machine::prepare(&program, to.clone(), &map, rules, 8).unwrap();
+            program = to;
+            swaps.push(Entry::Swap {
+                stamp: i128::from(*stamp),
+                swap: Box::new(swap),
+            });
+        }
+        let taken = vec![(4, entries(4)), (3, entries(3)), (2, swaps)];
+        let frame = match new.wake(i128::from(*now), taken) {
             Ok(frame) => frame,
             Err(e) => return Some(format!("seed {seed}, wake {number}: {e:?}")),
         };
+        if new.counts.get("refused-swap").copied().unwrap_or(0) != 0 {
+            return Some(format!("seed {seed}, wake {number}: a swap was refused"));
+        }
         if new.counts.get("refused-item").copied().unwrap_or(0) != 0 {
             return Some(format!(
                 "seed {seed}, wake {number}: an item was refused: {commands:?}"

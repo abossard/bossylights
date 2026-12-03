@@ -531,3 +531,48 @@ fn b14_a_probe_is_a_field_that_one_swap_adds_and_one_removes() {
     m.wake(40, vec![(5, vec![item])]).unwrap();
     assert_eq!(m.trace[0].why, "field");
 }
+
+/// B09: a change of the rules is one swap. Latest and Stay become Highest and Reveal in one
+/// frame: no frame has one half of the change.
+#[test]
+fn b09_a_change_of_the_rules_shows_in_one_frame() {
+    let sizes = Sizes { grabs: 2, ..SIZES };
+    let ruled = |name: &str, policy: &str, stay: bool, rules: u64| {
+        let patch =
+            format!("{TWO} (field 0 byte 0 fades {policy} (follows)) (field 1 byte 1 {POLICY})");
+        let text =
+            vm_reference::today::text_ruled(name, sizes, 2, &patch, 1, "../engine", stay, rules);
+        program::load(&sexp::parse(&text).unwrap()[0]).unwrap()
+    };
+    let mut m = Machine::start(ruled("a", "latest", true, 0), 8);
+    let grab = |entry: u64, value: u64| {
+        let change = tagged("start", Value::Arr(vec![word(0, value << 8)]));
+        (
+            "grab".to_string(),
+            rec(&[("entry", int(entry)), ("change", change)]),
+        )
+    };
+    give(&mut m, 10 * MS, vec![grab(0, 200)]);
+    give(&mut m, 20 * MS, vec![grab(1, 20)]);
+    // A Show look of a quarter of a beat that plays once: it ends, and Stay keeps its 77.
+    let look = rec(&[
+        ("measure", int(1 << 30)),
+        ("speed", int(1)),
+        ("once", Value::Bool(true)),
+        ("words", Value::Arr(vec![word(1, 77 << 8)])),
+    ]);
+    let (port, Value::Rec(mut parts)) = start(0, 1, vec![]) else {
+        panic!()
+    };
+    parts.retain(|(name, _)| name != "look");
+    parts.push(("look".into(), look));
+    give(&mut m, 30 * MS, vec![(port, Value::Rec(parts))]);
+    let frame = m.wake(2_000 * MS, vec![]).unwrap();
+    assert_eq!((frame[0].0, frame[1].0), (20, 77));
+    // One swap: the field is `highest`, the rule is Reveal, and the count of the rules is 1.
+    let frame = swap(&mut m, 3_000 * MS, ruled("b", "highest", false, 1));
+    assert_eq!((frame[0].0, frame[1]), (200, (0, Tag::Rest)));
+    // The same rules again, as a new change: nothing more goes.
+    let frame = swap(&mut m, 4_000 * MS, ruled("c", "highest", false, 2));
+    assert_eq!((frame[0].0, frame[1].0), (200, 0));
+}
