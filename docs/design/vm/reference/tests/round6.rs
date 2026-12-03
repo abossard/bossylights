@@ -129,27 +129,15 @@ fn swap(
     to: Program,
     converts: &[(&str, &str, &str)],
 ) -> Vec<(u8, Tag)> {
-    // The list of the late plays has the type of the slots: it is kept when its values
-    // fit the new type, and else it starts empty.
-    let map = |late: &str| -> String {
-        let entry = |(block, cell): &(String, String)| {
-            let found = converts.iter().find(|c| (c.0, c.1) == (block, cell));
-            match found {
-                Some(c) => format!("({block} {cell} (convert {}))", c.2),
-                None if (block.as_str(), cell.as_str()) == ("sources", "late") => {
-                    format!("({block} {cell} {late})")
-                }
-                None => format!("({block} {cell} keep)"),
-            }
-        };
-        to.cell_types().keys().map(entry).collect()
+    let entry = |(block, cell): &(String, String)| match converts
+        .iter()
+        .find(|c| (c.0, c.1) == (block, cell))
+    {
+        Some(c) => format!("({block} {cell} (convert {}))", c.2),
+        None => format!("({block} {cell} keep)"),
     };
-    let empty = "(convert (build i plays (tag slot none)))";
-    let ready = |late: &str| {
-        let map = sexp::parse(&map(late)).unwrap();
-        prepare(&m.program, to.clone(), &map, 1, m.places)
-    };
-    let swap = ready("keep").or_else(|_| ready(empty)).unwrap();
+    let map: String = to.cell_types().keys().map(entry).collect();
+    let swap = prepare(&m.program, to, &sexp::parse(&map).unwrap(), 1, m.places).unwrap();
     let entry = Entry::Swap {
         stamp: now,
         swap: Box::new(swap),
@@ -667,113 +655,102 @@ fn pad((port, value): (String, Value), number: u64) -> (String, Value) {
     (port, Value::Rec(parts))
 }
 
-/// B03: before one cutoff, pad 7 starts in slot 0 with 255 for channel 0 and is released.
-/// Pad 8 starts in the same slot, with 255 for channel 1. The output has a stay of 50 ms.
-/// The tap of pad 7 is not lost: its play goes to the list `late`, and the frame is
-/// 255, 255. It ends at 151 ms. A new press of the same pad ends its linger at once (K7).
+/// A released play keeps its slot. Only a new press of its pad may end it.
 #[test]
-fn b03_a_start_of_another_pad_keeps_a_tap_that_lingers_in_its_slot() {
-    let begin = || {
-        let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
-        let attached = rec(&[
-            ("output", int(0u64)),
-            ("stay", int(50 * MS as u64)),
-            ("run", int(1u64)),
-        ]);
-        run(
-            &mut m,
-            10,
-            vec![("output".into(), tagged("attached", attached))],
-        );
-        m
-    };
-    let id = || rec(&[("slot", int(0u64)), ("generation", int(0u64))]);
-    let late = |m: &Machine| m.cells[&("sources".to_string(), "late".to_string())].clone();
-    let empty = Value::Arr(vec![tagged("none", rec(&[])), tagged("none", rec(&[]))]);
-    let other = Look {
-        fields: vec![Some(1)],
-        ..step(65_535)
-    };
-    let mut m = begin();
-    let items = vec![
-        start(0, 0, value(&step(65_535), TREE)),
-        ("release".to_string(), id()),
-        pad(start(0, 1, value(&other, TREE)), 8),
-    ];
-    // The late plays are sources after the 2 slots and the 1 grab: place 3.
-    let frame = run(&mut m, 100 * MS, items);
-    assert_eq!(frame, vec![(255, Tag::Source(3)), (255, Tag::Source(0))]);
-    let frame = run(&mut m, 150 * MS, outcome(2, 100, 101));
-    assert_eq!(frame, vec![(255, Tag::Source(3)), (255, Tag::Source(0))]);
-    let frame = run(&mut m, 151 * MS, Vec::new());
-    assert_eq!(frame, vec![(0, Tag::Rest), (255, Tag::Source(0))]);
-    // A wake with no entry changes no cell (L2). The play stays in the list, and no frame
-    // shows it, until the output proves the time of its obligation: the result of a frame
-    // at or after 151 ms that `take` got (B08). The next instant sweeps the list.
-    let frame = run(&mut m, 160 * MS, vec![("master".to_string(), int(255u64))]);
-    assert_eq!(frame, vec![(0, Tag::Rest), (255, Tag::Source(0))]);
-    assert_ne!(late(&m), empty);
-    run(&mut m, 170 * MS, outcome(5, 160, 161));
-    run(&mut m, 175 * MS, vec![("master".to_string(), int(255u64))]);
-    assert_eq!(late(&m), empty);
-    // The same pad again: the new press shows, and no play goes to the list.
-    let mut m = begin();
-    let items = vec![
-        start(0, 0, value(&step(65_535), TREE)),
-        ("release".to_string(), id()),
-        start(0, 1, value(&step(32_896), TREE)),
-    ];
-    let frame = run(&mut m, 100 * MS, items);
-    assert_eq!(frame[0], (128, Tag::Source(0)));
-    assert_eq!(late(&m), empty);
-}
-
-/// B03, the list is full: 2 places. Four pads start in slot 0 before one cutoff, and each
-/// but the last is released. Pads 7 and 8 go to the list. Pad 9 finds it full: it goes,
-/// and its open obligation is counted for output 0. Then a swap to targets of one place:
-/// the play of pad 7 in the list has a target of size 2, so the swap is refused (R7).
-#[test]
-fn b03_a_full_list_counts_the_tap_and_a_swap_reads_the_list() {
+fn r7_15_a_new_press_ends_only_the_linger_of_its_own_pad() {
     let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
-    let attached = rec(&[
+    let link = rec(&[
         ("output", int(0u64)),
-        ("stay", int(50 * MS as u64)),
+        ("stay", int(0u64)),
         ("run", int(1u64)),
     ]);
-    run(
-        &mut m,
-        10,
-        vec![("output".into(), tagged("attached", attached))],
+    run(&mut m, 0, vec![("output".into(), tagged("attached", link))]);
+    let id = rec(&[("slot", int(0u64)), ("generation", int(0u64))]);
+    let other = Look {
+        fields: vec![Some(1)],
+        ..step(65535)
+    };
+    let items = vec![
+        start(0, 0, value(&step(65535), TREE)),
+        ("release".into(), id),
+        pad(start(0, 1, value(&other, TREE)), 8),
+    ];
+    let frame = run(&mut m, 1, items);
+    assert_eq!(
+        (frame[0], frame[1], reason(&m)),
+        ((255, Tag::Source(0)), (0, Tag::Rest), "slot")
     );
-    let wide = Look {
-        fields: vec![Some(0), None],
-        ..step(65_535)
-    };
-    let id = |generation: u64| rec(&[("slot", int(0u64)), ("generation", int(generation))]);
-    let mut items = Vec::new();
-    for (generation, number) in [(0u64, 7u64), (1, 8), (2, 9)] {
-        let look = if number == 7 { &wide } else { &step(65_535) };
-        items.push(pad(start(0, generation, value(look, TREE)), number));
-        items.push(("release".to_string(), id(generation)));
+    let frame = run(&mut m, 2, vec![start(1, 1, value(&other, TREE))]);
+    assert_eq!(frame, [(0, Tag::Rest), (255, Tag::Source(1))]);
+    assert_eq!(m.counted("excused", Some(0)), 0);
+}
+
+/// Both slots owe a zero-stay output its first frame. Waiting for the stay time
+/// cannot help: no frame has been accepted. Growth and start have one cutoff.
+#[test]
+fn r7_16_all_slots_owed_start_in_the_growth_frame_or_name_the_show_limit() {
+    use vm_reference::today::{DeskPlace, place_press};
+    let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
+    let link = rec(&[
+        ("output", int(0u64)),
+        ("stay", int(0u64)),
+        ("run", int(1u64)),
+    ]);
+    run(&mut m, 0, vec![("output".into(), tagged("attached", link))]);
+    let mut taps = vec![];
+    for i in 0..2u64 {
+        taps.push(pad(start(i, 0, value(&step(65535), TREE)), 7 + i));
+        taps.push((
+            "release".into(),
+            rec(&[("slot", int(i)), ("generation", int(0u64))]),
+        ));
     }
-    items.push(pad(start(0, 3, value(&step(32_896), TREE)), 10));
-    let frame = run(&mut m, 100 * MS, items);
-    // The newest source wins the channel: pad 10 in slot 0.
-    assert_eq!(frame[0], (128, Tag::Source(0)));
-    let cell =
-        |m: &Machine, name: &str| m.cells[&("sources".to_string(), name.to_string())].clone();
-    let Value::Arr(late) = cell(&m, "late") else {
-        panic!("the list is an array");
+    run(&mut m, 1, taps);
+    let held = &m.cells[&("sources".into(), "slots".into())];
+    assert_eq!(place_press(held, 8, 2), DeskPlace::Use(1));
+    assert_eq!(
+        place_press(held, 9, 2),
+        DeskPlace::Refused("show-play-limit")
+    );
+    let DeskPlace::Grow(slot) = place_press(held, 9, 3) else {
+        panic!("the desk must grow")
     };
-    let none = tagged("none", rec(&[]));
-    assert!(late.iter().all(|place| *place != none));
-    assert_eq!(m.counted("excused", Some(0)), 1);
-    assert_eq!(m.counted("lingers", None), 3);
-    let tree = Tree { size: 1, ..TREE };
-    let small = engine("b", Sizes { tree, ..SIZES }, &two(FADES));
-    swap(&mut m, 110 * MS, small, &[DROPS]);
-    assert_eq!((refused(&m, "refused-swap"), reason(&m)), (1, "room"));
-    assert_eq!(part(&m), "sources late 0 some look targets 0 size");
+    let to = engine(
+        "b",
+        Sizes {
+            plays: slot + 1,
+            ..SIZES
+        },
+        &two(FADES),
+    );
+    let map: String = to
+        .cell_types()
+        .keys()
+        .map(|(b, c)| {
+            if c == "slots" {
+                format!("({b} {c} (convert (build i plays (tag slot none))))")
+            } else {
+                format!("({b} {c} keep)")
+            }
+        })
+        .collect();
+    let prepared = prepare(&m.program, to, &sexp::parse(&map).unwrap(), 1, m.places).unwrap();
+    assert!(m.publish(2, prepared).is_some());
+    let other = Look {
+        fields: vec![Some(1)],
+        ..step(65535)
+    };
+    let frame = run(
+        &mut m,
+        2,
+        vec![pad(start(slot as u64, 1, value(&other, TREE)), 9)],
+    );
+    assert_eq!(frame, [(255, Tag::Source(1)), (255, Tag::Source(2))]);
+    assert_eq!(
+        m.log.iter().map(|r| r.what.as_str()).collect::<Vec<_>>(),
+        ["swap", "start", "frame"]
+    );
+    assert_eq!(m.counted("excused", Some(0)), 0);
 }
 
 const BEAT: u64 = 1 << 32;

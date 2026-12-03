@@ -202,17 +202,6 @@ pub fn text_ruled(
             "(match (call grab-shown (at (cell sources grabs) {i}) wake) (none u (tag source silent)) (some g (tag source sounds (rec (rank 2) (order (get g order)) (offers (call grab-offers (get g words)))))))\n"
         );
     }
-    // The plays that linger out of their slot (round 6, B03), after each other source.
-    for i in 0..plays {
-        sources += &format!(
-            "(match (call slot-shown (at (cell sources late) {i}) wake) (none u (tag source silent)) (some p (match (get p state) (waiting b (tag source silent)) (playing u {}) (kept m {}))))\n",
-            sounds(
-                "p",
-                "(call shown-at p (call elapsed (cell clock c) (get p start)))"
-            ),
-            sounds("p", "m")
-        );
-    }
     format!(
         "(program {name}
   (const plays {plays}) (const grabs {grabs}) (const connections {connections})
@@ -256,4 +245,46 @@ pub fn text_ruled(
         plays_text = read("3-plays.vm"),
         engine_text = read("4-engine.vm"),
     )
+}
+
+/// The desk's decision before it publishes a press. Grow names the new slot;
+/// the prepared swap and the start have the same cutoff. Refused supplies the
+/// reason for the desk's delay report. No frame or result of a device is needed.
+#[derive(Debug, PartialEq, Eq)]
+pub enum DeskPlace {
+    Use(usize),
+    Grow(usize),
+    Refused(&'static str),
+}
+
+/// Read the VM's slots, not a second list of plays. Prefer a released play of
+/// the same pad; keep every other occupied slot until the VM releases it.
+pub fn place_press(slots: &Value, pad: u16, limit: usize) -> DeskPlace {
+    let Value::Arr(all) = slots else {
+        return DeskPlace::Refused("slots");
+    };
+    let mut free = None;
+    for (i, s) in all.iter().enumerate() {
+        let Value::Variant(tag, value) = s else {
+            return DeskPlace::Refused("slots");
+        };
+        if tag == "none" {
+            free.get_or_insert(i);
+            continue;
+        }
+        let Value::Rec(parts) = value.as_ref() else {
+            return DeskPlace::Refused("slots");
+        };
+        let field = |key| parts.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+        if field("gone") == Some(&Value::Bool(true))
+            && field("number") == Some(&Value::Int(i128::from(pad)))
+        {
+            return DeskPlace::Use(i);
+        }
+    }
+    match free {
+        Some(i) => DeskPlace::Use(i),
+        None if all.len() < limit => DeskPlace::Grow(all.len()),
+        None => DeskPlace::Refused("show-play-limit"),
+    }
 }

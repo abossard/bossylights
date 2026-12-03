@@ -4,9 +4,9 @@ The breaker (GPT 6.2 Astra) read [semantics.md](../semantics.md) at `fa0a8a23`. 
 
 | Answer | Breaks | Count |
 |---|---|---|
-| Corrected, with a test that runs | R7-01 to R7-04, R7-06, R7-07, R7-14, R7-18 to R7-22 | 12 |
+| Corrected, with a test that runs | R7-01 to R7-04, R7-06, R7-07, R7-14 to R7-16, R7-18 to R7-22 | 14 |
 | Refuted | none | 0 |
-| True, with a proposed change that is not built | R7-05, R7-08 to R7-13, R7-15, R7-16 | 9
+| True, with a proposed change that is not built | R7-05, R7-08 to R7-13 | 7
 | Open limit | R7-17 | 1 |
 
 **The round is not complete.** I refute no break. This page first gives the change that I propose for each break, in 5 groups. Three groups change a design that the lead confirmed: the table "For the lead" has them.
@@ -101,3 +101,13 @@ flowchart LR
 | Art-Net | R7-17 remains open. Option A reports by output for now. B and C remain options; no decision excludes a universe. See “Open”. |
 
 The four boxes belong to the reference adapter. Phase 3 must test the adapters with actual devices. This reference test does not measure a device or a thread deadline.
+
+## Slot results
+
+| Case | Result |
+|---|---|
+| Wrong slot | `round6::r7_15`: another pad cannot displace a released play. A press of the same pad in another slot ends the old play. |
+| All slots owe an output | `round6::r7_16`: both plays owe a UDP output its first frame. Its stay time is zero. The desk prepares growth. The trace contains `swap`, `start`, `frame` at one cutoff. Both channels show their expected bytes. |
+| Show limit | With the same slots and no room to grow, the desk returns `show-play-limit` for the delay report. This is not an excused obligation. |
+
+[Lead decision](https://github.com/abossard/bossylights/issues/519#issuecomment-7385913308): grow at the same cutoff instead of waiting for the stay time. The reference has no product desk or user interface.

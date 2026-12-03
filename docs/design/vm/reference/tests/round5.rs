@@ -137,27 +137,15 @@ fn swap(
     to: Program,
     converts: &[(&str, &str, &str)],
 ) -> Vec<(u8, Tag)> {
-    // The list of the late plays has the type of the slots: it is kept when its values
-    // fit the new type, and else it starts empty.
-    let map = |late: &str| -> String {
-        let entry = |(block, cell): &(String, String)| {
-            let found = converts.iter().find(|c| (c.0, c.1) == (block, cell));
-            match found {
-                Some(c) => format!("({block} {cell} (convert {}))", c.2),
-                None if (block.as_str(), cell.as_str()) == ("sources", "late") => {
-                    format!("({block} {cell} {late})")
-                }
-                None => format!("({block} {cell} keep)"),
-            }
-        };
-        to.cell_types().keys().map(entry).collect()
+    let entry = |(block, cell): &(String, String)| match converts
+        .iter()
+        .find(|c| (c.0, c.1) == (block, cell))
+    {
+        Some(c) => format!("({block} {cell} (convert {}))", c.2),
+        None => format!("({block} {cell} keep)"),
     };
-    let empty = "(convert (build i plays (tag slot none)))";
-    let ready = |late: &str| {
-        let map = sexp::parse(&map(late)).unwrap();
-        prepare(&m.program, to.clone(), &map, 1, m.places)
-    };
-    let swap = ready("keep").or_else(|_| ready(empty)).unwrap();
+    let map: String = to.cell_types().keys().map(entry).collect();
+    let swap = prepare(&m.program, to, &sexp::parse(&map).unwrap(), 1, m.places).unwrap();
     let entry = Entry::Swap {
         stamp: now,
         swap: Box::new(swap),

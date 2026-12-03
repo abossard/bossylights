@@ -30,8 +30,6 @@
 
 (block sources
   (cell slots slots (build i plays (tag slot none)))
-  ; The plays that linger, and whose slot has a play of another pad now (round 6, B03).
-  (cell late slots (build i plays (tag slot none)))
   (cell grabs (arr grabs grab) (build i grabs (tag grab none)))
   (cell order order (+ 1 plays))
   (cell launches launches (rec (next 1) (end (+ 1 plays))))
@@ -69,16 +67,14 @@
     ; for it any more. The frame time ends no source here: the result hides a source whose
     ; duty is done at the frame time (`shows`; round 6, B08).
     (set slots (call sweep (call finish (get r slots) k (= stay 1)) k))
-    (set late (call sweep (cell late) k))
     (set grabs (build i grabs
       (match (at (cell grabs) i)
         (none u (tag grab none))
         (some g (if (and (get g gone) (call duty-closed (get g duty))) (tag grab none) (at (cell grabs) i)))))))
   ; `sent` is the time of the event: the stamp that the adapter gave to its report.
   (on output e
-    (count (excused (call event-output e)) (+ (+ (call plays-lost (cell slots) (cell clock c) (cell outputs attached) e sent) (call plays-lost (cell late) (cell clock c) (cell outputs attached) e sent)) (call grabs-lost (cell grabs) (cell outputs attached) e sent)))
+    (count (excused (call event-output e)) (+ (call plays-lost (cell slots) (cell clock c) (cell outputs attached) e sent) (call grabs-lost (cell grabs) (cell outputs attached) e sent)))
     (set slots (call plays-event (cell slots) (cell clock c) (cell outputs attached) e))
-    (set late (call plays-event (cell late) (cell clock c) (cell outputs attached) e))
     (set grabs (build i grabs
       (match (at (cell grabs) i)
         (none u (tag grab none))
@@ -88,14 +84,15 @@
     (let beat (match (call next-at k (get x when) (cell clock bar))
                 (none u (tag opt-beat none))
                 (some b (if (call reached k b) (tag opt-beat none) (tag opt-beat some b)))))
-    ; A play of another pad that lingers in this slot keeps its tap: it goes to `late`.
     (match (at (cell slots) (get x slot))
       (none u)
       (some p (if (and (get p gone) (not (= (get p number) (get x number))))
-                ((if (call late-full (cell late))
-                   ((for o outputs (count (excused o) (if (call ob-open (at (get (get p duty) obs) o) wake) 1 0))))
-                   ((set late (call park (cell late) p)))))
-                ())))
+                ((refuse slot)) ())))
+    ; A new press of the same pad ends its linger in any slot, never another pad's.
+    (for i plays (match (at (cell slots) i)
+      (none u)
+      (some p (if (and (get p gone) (= (get p number) (get x number)))
+                ((set (slots (at i)) (tag slot none))) ()))))
     (set (slots (at (get x slot))) (tag slot some (rec
       (generation (get x generation)) (number (get x number)) (rank (get x rank))
       (state (match beat (none u (tag play-state playing)) (some b (tag play-state waiting b))))

@@ -430,7 +430,7 @@ fn item(command: Command) -> (&'static str, Value) {
             let value = rec(&[
                 ("slot", int(slot as u64)),
                 ("generation", int(generation)),
-                ("number", int(1u64)),
+                ("number", int(slot as u64)),
                 ("rank", int(rank)),
                 ("when", int(0u64)),
                 ("look", look),

@@ -444,20 +444,6 @@
                 (if (call play-hears p k e)
                   (call duty-settle (get p duty) a e)
                   (call duty-met (get p duty) a e))))))))
-; A play that lingers when another pad starts in its slot goes to the list `late`: the slot
-; is storage, and the tap is of the pad (round 6, B03). The Mixer reads both lists.
-(fn late-full ((l slots)) bool
-  (for i plays (full bool true) (and full (match (at l i) (none u false) (some p true)))))
-(fn park ((l slots) (p play)) slots
-  (get (for i plays (r (rec (l slots) (done bool)) (rec (l l) (done false)))
-         (if (get r done)
-           r
-           (match (at (get r l) i)
-             (some q r)
-             (none u (rec (l (put (get r l) i (tag slot some p))) (done true))))))
-       l))
-; When the list is full, the play goes, and each open obligation is a tap that its output
-; did not get: the handler of `start` counts it.
 ; The plays that linger in `new` and did not in `old`, and the open obligations of the
 ; plays that this event excuses.
 ; A source lingers when a command releases it and the frame of this wake still shows it: its
