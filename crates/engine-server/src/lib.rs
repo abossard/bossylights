@@ -50,6 +50,7 @@ use std::num::{NonZeroU16, NonZeroU64};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
+use std::task::Poll;
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio::sync::{Mutex, MutexGuard, OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
@@ -805,8 +806,17 @@ fn closing(error: axum::Error) -> Option<CloseFrame> {
 /// Sends `frame` with one try, so that a client that reads nothing holds nothing; the
 /// connection then ends (#550).
 async fn close_once(socket: &mut WebSocket, frame: CloseFrame) {
-    let mut send = std::pin::pin!(socket.send(Message::Close(Some(frame))));
-    let _ = poll_fn(|context| std::task::Poll::Ready(send.as_mut().poll(context))).await;
+    let _ = once(socket.send(Message::Close(Some(frame)))).await;
+}
+
+/// Polls `future` one time, then drops it: its output if it was ready then. It never waits.
+async fn once<F: Future>(future: F) -> Option<F::Output> {
+    let mut future = std::pin::pin!(future);
+    poll_fn(|context| match future.as_mut().poll(context) {
+        Poll::Ready(output) => Poll::Ready(Some(output)),
+        Poll::Pending => Poll::Ready(None),
+    })
+    .await
 }
 
 /// A connection's hand. However the connection ends (closed, failed, the server stops,
@@ -1676,6 +1686,37 @@ fn json(reply: &Reply) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The one try of plan #550 (row R4, M6): `once` gives the output of a future that is
+    /// ready at its first poll, and `None` for every other, after that one poll.
+    #[test]
+    fn once_polls_its_future_one_time() {
+        let mut polls = 0;
+        let second = poll_fn(move |context| {
+            polls += 1;
+            if polls == 1 {
+                context.waker().wake_by_ref();
+                Poll::Pending
+            } else {
+                Poll::Ready(2)
+            }
+        });
+        type Polled = std::pin::Pin<Box<dyn Future<Output = u8>>>;
+        let cases: [(&str, Polled, Option<u8>); 3] = [
+            ("ready", Box::pin(std::future::ready(1)), Some(1)),
+            ("never ready", Box::pin(std::future::pending()), None),
+            ("ready at its second poll", Box::pin(second), None),
+        ];
+        let mut context = Context::from_waker(Waker::noop());
+        for (case, future, expected) in cases {
+            let mut once = std::pin::pin!(once(future));
+            assert_eq!(
+                once.as_mut().poll(&mut context),
+                Poll::Ready(expected),
+                "{case}"
+            );
+        }
+    }
 
     /// Rows R4 to R7 of plan #550: only a message or a frame above the limit gets a close
     /// frame, 1009 with its reason.

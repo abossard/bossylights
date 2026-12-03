@@ -1659,32 +1659,29 @@ async fn a_connection_that_ends_leaves_its_running_edit_and_drops_the_rest() {
 }
 
 /// Table T in plan #550, T-a: the engine stops while a message above 1 MiB comes on a
-/// connection whose edit is held. Its first frame comes before the stop, its last frame
-/// after: the drain reads nothing, so the message never closes the connection for size.
+/// connection whose edit is held. The engine read its first frame: the Pong of a Ping
+/// after it came. Its last frame never comes. The drain answers the waiting request, then
+/// closes with no code: never 1009.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_stop_before_a_message_above_1_mib_ends_with_no_close_for_size() {
+async fn a_stop_while_a_message_above_1_mib_comes_drains_with_no_close_for_size() {
     let (address, served, opened, release) = held_open().await;
     let (mut desk, mut other) = (open(address).await, open(address).await);
     let _udp = attach_held(&mut desk, opened).await;
-    let [first, last] = two_frames(too_big(), Data::Text);
+    let [first, _] = two_frames(too_big(), Data::Text);
     desk.send(first).await.unwrap();
+    // a control frame may come between the frames of a message (RFC 6455 section 5.4)
+    desk.send(Message::Ping(vec![5].into())).await.unwrap();
+    let pong = tokio::time::timeout(HANG_GUARD, desk.next()).await;
+    let pong = pong.expect("hang: no Pong came").unwrap().unwrap();
+    assert_eq!(pong, Message::Pong(vec![5].into()));
     send(&mut other, &json!("Stop")).await;
     assert_eq!(answer(&mut other).await, "Stopping");
-    let _ = desk.send(last).await;
 
     release.send(()).unwrap();
-    // replies and a close, or a reset: never the close for size
-    tokio::time::timeout(HANG_GUARD, async {
-        loop {
-            match desk.next().await {
-                Some(Ok(Message::Close(Some(frame)))) => assert_ne!(u16::from(frame.code), 1009),
-                Some(Ok(_)) => {}
-                Some(Err(_)) | None => return,
-            }
-        }
-    })
-    .await
-    .expect("hang: the connection did not end");
+    assert_eq!(answer(&mut desk).await, "Stopping", "the attach");
+    let close = tokio::time::timeout(HANG_GUARD, desk.next()).await;
+    let close = close.expect("hang: no close came").unwrap().unwrap();
+    assert_eq!(close, Message::Close(None));
     served.await.unwrap().unwrap();
 }
 
