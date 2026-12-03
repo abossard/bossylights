@@ -1,8 +1,8 @@
 {
   "of": "`main`",
-  "sha": "f8e13325e8468225ec5c4aa441a5064805bd1426",
-  "result": "success",
-  "url": "https://github.com/abossard/bossylights/actions/runs/47174559267",
+  "sha": "a205d43d07a0c131ebc10a9150dd6baf622a32f5",
+  "result": "abandoned",
+  "url": "https://github.com/abossard/bossylights/actions/runs/47178781671",
   "plants": {
     "sha": "0bf2a9c7b418efaded66850df88672db2e304734",
     "url": "https://github.com/abossard/bossylights/actions/runs/47048669909"
@@ -690,6 +690,7 @@
       "id": "f-usbdmx",
       "text": "USB DMX: Enttec Open, Pro and Pro Mk2, DMXKing UltraPro, Eurolite Pro, DMX4ALL, Vince, NanoDMX, generic FTDI. No driver install.",
       "engine": [
+        "two_outputs_open_one_adapter_side_by_side",
         "unplugged_it_reconnects_and_runs_again_by_itself",
         "an_adapter_plugged_in_after_its_output_was_set_is_not_found_then_runs",
         "a_dmx_usb_pro_output_is_set_again_replaced_and_moved_through_send",
@@ -836,9 +837,10 @@
         "a_stopped_engine_begins_no_switch",
         "finishing_an_open_after_stop_does_not_accept_or_queue_the_route",
         "a_stop_after_the_switch_is_queued_still_answers_stopping",
-        "abandoning_an_opening_does_not_hold_the_only_opener_forever",
+        "abandoning_an_opening_gives_back_its_place_and_its_slot",
         "abandoning_an_opened_restart_puts_the_output_back",
         "a_stop_before_open_opens_no_device",
+        "two_outputs_open_side_by_side",
         "press_41_behind_a_held_output_open_reaches_the_output_while_the_open_waits"
       ],
       "app": [],
