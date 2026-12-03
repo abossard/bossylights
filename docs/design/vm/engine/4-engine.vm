@@ -87,6 +87,7 @@
     (let beat (match (call next-at k (get x when) (cell clock bar))
                 (none u (tag opt-beat none))
                 (some b (if (call reached k b) (tag opt-beat none) (tag opt-beat some b)))))
+    (let origin (match beat (none u (call press-origin (get x look))) (some b (tag tap-origin press))))
     (match (at (cell slots) (get x slot))
       (none u)
       (some p (if (and (get p gone) (not (= (get p number) (get x number))))
@@ -100,7 +101,8 @@
       (generation (get x generation)) (number (get x number)) (rank (get x rank))
       (state (match beat (none u (tag play-state playing)) (some b (tag play-state waiting b))))
       (order (cell order)) (start (call beat-at k wake)) (look (get x look))
-      (duty (match beat (none u (call play-duty (get x look) (cell outputs attached) at wake-number)) (some b (call duty-waits wake-number))))
+      (duty (match beat (none u (call play-duty origin (cell outputs attached) at wake-number)) (some b (call duty-waits wake-number))))
+      (tap-origin origin)
       (tap-row (if (match beat (none u true) (some b false)) (call press-row (get x look)) (call gaps)))
       (end-due (tag opt-time none)) (gone false))))
     (set order (min most (+ (cell order) 1)))
@@ -108,7 +110,7 @@
     (set launches (get r launches))
     (set slots (get r slots)))
   ; A new look for a play that waits or plays (`Plan` of today, `Plays::takes_plan`): its
-  ; own generation only. The start, the order and the duty stay. A kept play takes none.
+  ; own generation only. The start and order stay. A kept play takes none.
   (on plan x
     (match (at (cell slots) (get x slot))
       (none u)
@@ -116,7 +118,8 @@
                 ((match (get p state)
                    (kept m)
                    (waiting b (set (slots (at (get x slot))) (tag slot some (with p look (get x look)))))
-                   (playing u (set (slots (at (get x slot))) (tag slot some (with p look (get x look)))))))
+                   (playing u (set (slots (at (get x slot)))
+                     (tag slot some (call edit-play p (get x look) (cell outputs attached) at wake-number))))))
                 ()))))
   (on keep x
     (let was (cell slots))

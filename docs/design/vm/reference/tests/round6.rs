@@ -1777,6 +1777,6 @@ fn r7_10_reserved_words_change_the_work_of_one_receipt() {
     let (one, wide) = (measure(1), measure(16));
     assert!(wide.0 > one.0 && wide.1 > one.1);
     // Exact counts in this reference, not milliseconds or a production work budget.
-    assert_eq!((one.2, one.3), (1696, 979203));
-    assert_eq!((wide.2, wide.3), (1861, 980133));
+    assert_eq!((one.2, one.3), (1712, 979309));
+    assert_eq!((wide.2, wide.3), (1877, 980269));
 }

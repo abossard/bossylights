@@ -211,10 +211,13 @@
 
 ; A play (playback.rs `Play`, with the plan and the frozen time that tick.rs keeps).
 (type play-state (variant (waiting asked) (playing) (kept moment)))
+; An empty start can begin a duty at its first edit to a look with words (R8-02).
+; Keep this origin after the duty closes so another edit cannot begin it again.
+(type tap-origin (variant (press) (empty) (edit)))
 ; `number`: the number of the saved look, for the readback of a play (playback.rs `Play`).
 (type play (rec (generation (int 0 4294967295)) (number (int 0 65535)) (rank (int 0 2)) (state play-state)
                 (order order) (start beat-time) (look look)
-                (duty duty) (tap-row words) (end-due opt-time) (gone bool)))   ; gone: released (K7). A frame shows it while it lingers
+                (duty duty) (tap-origin tap-origin) (tap-row words) (end-due opt-time) (gone bool)))   ; gone: released (K7). A frame shows it while it lingers
 (type slot (variant (none) (some play)))
 (type slots (arr plays slot))
 (type launches (rec (next order) (end order)))
@@ -227,17 +230,28 @@
 (fn gaps () words (build i look-fields (tag offer gap)))
 (fn press-row ((l look)) words (call look-words l (rec (count 0) (scale factor) (part 0) (divisor 1) (left false))))
 (fn remember ((p play) (row words)) play
-  (if (or (call words-any (get p tap-row)) (call duty-closed (get p duty))) p
+  (if (or (call words-any (get p tap-row))
+          (match (get p tap-origin) (press u (call duty-closed (get p duty))) (empty u true) (edit u false))) p
       (with p tap-row row)))
 (fn look-dark ((l look)) bool
   (for i tree-words (dark bool true)
     (and dark (match (at (get (get l tree) words) i) (none u true) (some w false)))))
+(fn press-origin ((l look)) tap-origin
+  (if (call look-dark l) (tag tap-origin empty) (tag tap-origin press)))
 ; A receipt brings bits from its own frame. The run and the press boundary still apply.
 (fn play-hears ((i (int 0 play-last)) (e out-event)) bool
   (match e (attached x true) (removed o true) (silent o true)
            (outcome x (at (get x offered) i))))
-(fn play-duty ((l look) (a attached) (pressed time) (from nth)) duty
-  (if (call look-dark l) (call duty-none) (call duty-new a pressed from)))
+(fn play-duty ((origin tap-origin) (a attached) (pressed time) (from nth)) duty
+  (match origin (press u (call duty-new a pressed from)) (empty u (call duty-none)) (edit u (call duty-new a pressed from))))
+; The edit keeps the play's time and order. Its tap row comes from an actual frame.
+(fn edit-play ((p play) (l look) (a attached) (frame time) (number nth)) play
+  (let edited (with p look l)
+    (match (get p tap-origin)
+      (press u edited)
+      (edit u edited)
+      (empty u (if (call look-dark l) edited
+        (with (with edited tap-origin (tag tap-origin edit)) duty (call duty-new a frame number)))))))
 (fn after ((a beat-time) (b beat-time)) bool
   (let p (* (get (get a count) part) (get b span))
   (let q (* (get (get b count) part) (get a span))
@@ -284,14 +298,15 @@
             ; with no entry, which changes no cell. So the outcome of that frame counts (round 6, B05).
             (let pressed (if late frame (min frame (clamp 0 tmax (call crossing k (get c beat)))))
             (let from (if seen (get (get p duty) from) number)
-            (let started (with (with (with (with p duty (call play-duty (get p look) a pressed from)) state (tag play-state playing))
+            (let origin (call press-origin (get p look))
+            (let started (with (with (with (with (with p tap-origin origin) duty (call play-duty origin a pressed from)) state (tag play-state playing))
                            order (if takes (get l next) (get p order)))
                            start (if late (call beat-at k frame) (call beat-at k (clamp 0 tmax (call crossing k (get c beat))))))
               (rec (slots (put (get r slots) (get c i) (tag slot some (call remember started (call press-row (get started look))))))
                    (launches (if takes
                                (with l next (min (min most (+ (get l next) 1))
                                                  (max 0 (- (get l end) 1))))
-                               l))))))))))))))
+                               l)))))))))))))))
 ; The play is at its end at the time `t`.
 (fn ended-by ((p play) (k clock) (t (int 0 twice))) bool
   (call look-finished (get p look) (call between (call beat-at k (clamp 0 tmax t)) (get p start))))
@@ -469,7 +484,11 @@
   (for i plays (n (int 0 plays) 0)
     (min plays (+ n (match (at s i)
                       (none u 0)
-                      (some p (if (call play-hears i e) (call duty-lost (get p duty) a e stamp) 0)))))))
+                      ; An edit that has not offered a word can lose no tap.
+                      (some p (if (and (call play-hears i e)
+                                       (match (get p tap-origin) (press u true) (empty u false)
+                                         (edit u (call words-any (get p tap-row)))))
+                                  (call duty-lost (get p duty) a e stamp) 0)))))))
 (fn grab-gone ((g grab)) bool (match g (none u false) (some x (get x gone))))
 (fn grab-lingers ((g grab) (frame time)) bool
   (match g (none u false) (some x (and (get x gone) (not (call duty-done (get x duty) frame))))))
