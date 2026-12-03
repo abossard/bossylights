@@ -425,14 +425,14 @@ pub enum Command {
     /// `ReleaseProperty` of the colour.
     ReleaseColour { target: Target },
     /// Grab a property of a light, or of every light of a fixture or a group, at Manual:
-    /// answered `Grabbed` with its grab, the latest start. It holds until its end
-    /// (`EndGrab`) or a release.
+    /// answered `Grabbed` with its grab, the latest start. It holds until a release; its
+    /// end (`EndGrab`) keeps its value.
     SetProperty { target: Target, value: Value },
     /// A new value for a grab where it still holds: it keeps its start, so what started
     /// after it still wins. An ended or replaced grab is a harmless no-op.
     UpdateGrab { grab: GrabId, value: Value },
-    /// End a grab under the Manual end rule ([`MixRules`]): kept until released, or let
-    /// go. An ended or replaced grab is a harmless no-op.
+    /// End a grab: its value is kept until a release (#416). An ended or replaced grab
+    /// is a harmless no-op.
     EndGrab { grab: GrabId },
     /// Let every direct hold of `property` go on the lights `target` names: each shows
     /// what plays underneath, else the definition's default. Manual plays stay.
@@ -517,7 +517,7 @@ pub enum Command {
 /// |---|---|
 /// | `Edit` | changes what the show file keeps: prepared off the front |
 /// | `Output` | sets up an output, may wait for a device. Not in the show file |
-/// | `Hold` | a hand takes something: one revision of history |
+/// | `Hold` | a hand takes something, or keeps what it took (`EndGrab`): one revision of history |
 /// | `Release` | a hand lets go |
 /// | `Free` | the rest of the performance: keeps no history |
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -552,9 +552,9 @@ impl Command {
             Self::SetIntensity { .. }
             | Self::SetColour { .. }
             | Self::SetProperty { .. }
-            | Self::UpdateGrab { .. } => Kind::Hold,
-            Self::EndGrab { .. }
-            | Self::ReleaseIntensity { .. }
+            | Self::UpdateGrab { .. }
+            | Self::EndGrab { .. } => Kind::Hold,
+            Self::ReleaseIntensity { .. }
             | Self::ReleaseColour { .. }
             | Self::ReleaseProperty { .. }
             | Self::ReleaseAll => Kind::Release,

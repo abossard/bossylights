@@ -189,34 +189,49 @@ fn a_stop_after_the_switch_is_queued_still_answers_stopping() {
     assert!(!handoff.wait(), "T13: the waiting writer gets Stopping");
 }
 
+/// output-cutover T4: a replacement let go before `open` gives back its reserved place
+/// of the command queue, and the project slot is as before.
 // proves: f-reroute
 #[test]
-fn abandoning_an_opening_does_not_hold_the_only_opener_forever() {
+fn abandoning_an_opening_gives_back_its_place_and_its_slot() {
     use engine::{Begun, Color, OutputKind};
     use std::net::{Ipv4Addr, SocketAddrV4};
 
     let (_engine, mut sender, wakes) =
         Engine::start_stepped(Universes::ONE, Box::new(|_| Ok(Box::new(Output)))).unwrap();
     wakes.hold().unwrap();
-    let set = |number| Command::SetOutput {
-        output: OutputNumber::try_from(number).unwrap(),
+    let output = OutputNumber::try_from(1).unwrap();
+    let set = |color| Command::SetOutput {
+        output,
         kind: OutputKind::Ddp {
             address: SocketAddrV4::new(Ipv4Addr::LOCALHOST, 4048),
-            color: Color::Rgbw,
+            color,
         },
         universes: RunNumbers { first: 1, count: 1 },
         rate: None,
     };
+    sender.send(set(Color::Rgbw)).unwrap();
+    wakes.wake().unwrap();
+    let prior = sender.project().output(output);
 
-    let Begun::Opening(cancelled) = sender.begin(set(1), &[]).unwrap() else {
-        panic!("the new output needs an opener");
+    let Begun::Opening(cancelled) = sender.begin(set(Color::Rgb), &[]).unwrap() else {
+        panic!("another kind needs a new lane");
     };
     drop(cancelled);
-    assert_eq!(sender.send(set(2)), Ok(()));
+    wakes.wake().unwrap();
+    // The first edit takes the abandoned one back: then each place is free again.
+    let mut taken = 0;
+    while sender.send(Command::SetMaster { level: 255 }).is_ok() {
+        taken += 1;
+    }
+    assert_eq!(
+        (sender.project().output(output), taken),
+        (prior, engine::QUEUE)
+    );
 }
 
 /// output-cutover T4, "opening abandoned": an opened lane let go before `finish` gives
-/// the opener back, the old lane serves on, the project is as before.
+/// its place back, the old lane serves on, the project is as before.
 // proves: f-reroute
 #[test]
 fn abandoning_an_opened_restart_puts_the_output_back() {
@@ -257,7 +272,7 @@ fn abandoning_an_opened_restart_puts_the_output_back() {
         ),
         (false, prior)
     );
-    // And the opener is there again: the same restart goes through.
+    // And the output is free again: the same restart goes through.
     let Begun::Opening(again) = sender.begin(set(2), &[]).unwrap() else {
         panic!("the larger route needs a new lane");
     };

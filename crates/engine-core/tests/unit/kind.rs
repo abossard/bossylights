@@ -74,7 +74,7 @@ fn each_command_has_the_kind_the_docs_give_it() {
             json!({"UpdateGrab": {"grab": grab, "value": intensity}}),
             Kind::Hold,
         ),
-        (json!({"EndGrab": {"grab": grab}}), Kind::Release),
+        (json!({"EndGrab": {"grab": grab}}), Kind::Hold),
         (
             json!({"ReleaseIntensity": {"target": fixture}}),
             Kind::Release,
