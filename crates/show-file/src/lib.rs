@@ -363,9 +363,9 @@ pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks, Vec<SavedOutput>
         .ok_or(too_big)
 }
 
-/// Where the list of outputs of `text` stops after its first entry: the engine of #507
-/// part 1 does not start the outputs of a file yet, so a file with an output is broken
-/// there. Part 2 removes it.
+/// Just after the first entry of the outputs of `text`: the engine of #507 part 1 does not
+/// start the outputs of a file yet, so a file with an output is broken there. Part 2
+/// removes it.
 pub fn at_the_first_output(text: &str) -> Unopened {
     struct NoEntry;
     impl<'de> Visitor<'de> for NoEntry {
@@ -502,8 +502,9 @@ struct File {
     outputs: Vec<SavedOutput>,
 }
 
-/// The outputs of a file, each number once. A second entry of one number breaks the file
-/// where the list ends: serde names a check of the whole list there.
+/// The outputs of a file, each number once. A second entry of one number breaks the file:
+/// serde names a check of the whole list just after the entry that follows it, or where
+/// the list ends.
 fn one_entry_each<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<SavedOutput>, D::Error> {
     struct Entries;
     impl<'de> Visitor<'de> for Entries {

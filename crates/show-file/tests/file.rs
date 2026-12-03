@@ -893,17 +893,32 @@ fn a_look_the_patch_refuses_is_not_read() {
 
 #[test]
 fn a_file_one_byte_over_the_most_is_not_read() {
+    use engine_core::{Color, OutputKind, OutputNumber, Rate, RunNumbers};
     let most = show_file::MOST_BYTES;
     let too_big = Err(Unopened::TooBig {
         most: u32::try_from(most).unwrap(),
     });
-    let short = write(&par_with_a_longer_name(0)).unwrap().len();
-    let at_most = write(&par_with_a_longer_name(most - short)).unwrap();
-    assert_eq!(at_most.len(), most);
-    assert!(read(&at_most, &empty()).is_ok());
-    let over = at_most.replacen("\"name\": \"Red", "\"name\": \"Redx", 1);
-    assert_eq!(over.len(), most + 1);
-    assert_eq!(read(&over, &empty()), too_big);
+    let ddp = |id| show_file::SavedOutput {
+        id: OutputNumber::try_from(id).unwrap(),
+        kind: OutputKind::Ddp {
+            address: "10.0.0.5:4048".parse().unwrap(),
+            color: Color::Rgbw,
+        },
+        rate: Rate::Sixty,
+        universes: RunNumbers { first: 1, count: 1 },
+    };
+    // (case, the outputs of the file)
+    for (case, outputs) in [("no output", vec![]), ("two outputs", vec![ddp(1), ddp(2)])] {
+        let write = |extra| show_file::write(&par_with_a_longer_name(extra), &Looks::new(), &outputs);
+        let short = write(0).unwrap().len();
+        let at_most = write(most - short).unwrap();
+        assert_eq!(at_most.len(), most, "{case}");
+        assert_eq!(write(most - short + 1), None, "{case}: one byte over is not written");
+        assert!(read(&at_most, &empty()).is_ok(), "{case}");
+        let over = at_most.replacen("\"name\": \"Red", "\"name\": \"Redx", 1);
+        assert_eq!(over.len(), most + 1, "{case}");
+        assert_eq!(read(&over, &empty()), too_big, "{case}");
+    }
 }
 
 #[test]
@@ -1012,7 +1027,7 @@ fn a_file_keeps_its_outputs_each_number_once() {
             ],
             broken(first),
         ),
-        // serde names a check of the whole list where the list ends
+        // serde names a check of the whole list just after the entry after the second one
         (
             "R5 one number twice",
             vec![ddp, twice.as_str()],
@@ -1077,6 +1092,8 @@ fn a_file_without_one_of_its_keys_is_broken() {
         let end = start + file[start..].find('\n').unwrap() + 1;
         let mut without = file.clone();
         without.replace_range(start..end, "");
+        // the last key: the key before it loses its comma, so only the key is missing
+        let without = without.replace(",\n}", "\n}");
         let last = u32::try_from(without.trim_end().lines().count()).unwrap();
         assert_eq!(
             read(&without, &empty()),

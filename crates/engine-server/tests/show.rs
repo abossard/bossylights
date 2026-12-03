@@ -328,7 +328,7 @@ async fn a_file_the_engine_cannot_open_is_left_alone_and_the_picture_says_why() 
     // #507 part 1: the engine does not start an output of a file yet
     let ddp = r#"{"id":1,"kind":{"Ddp":{"address":"127.0.0.1:4048","color":"Rgb"}},"rate":"60","universes":{"first":1,"count":1}}"#;
     let with_output = empty.replace(r#""outputs":[]"#, &format!(r#""outputs":[{ddp}]"#));
-    // broken at the `]` after the first entry: serde names a check of the list there
+    // broken just after the first entry: serde names a check of the list there
     let list_ends = with_output.find(ddp).unwrap() + ddp.len() + 1;
     // (case, the file, why)
     let cases = [
