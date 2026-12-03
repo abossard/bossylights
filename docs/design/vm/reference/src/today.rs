@@ -186,7 +186,7 @@ pub fn text_ruled(
     let mut sources = String::new();
     for i in 0..plays {
         sources += &format!(
-            "(match (at (cell sources slots) {i}) (none u (tag source silent)) (some p (match (get p state) (waiting b (tag source silent)) (playing u {}) (kept m {}))))\n",
+            "(match (call slot-shown (at (cell sources slots) {i}) wake) (none u (tag source silent)) (some p (match (get p state) (waiting b (tag source silent)) (playing u {}) (kept m {}))))\n",
             sounds(
                 "p",
                 "(call shown-at p (call elapsed (cell clock c) (get p start)))"
@@ -196,13 +196,13 @@ pub fn text_ruled(
     }
     for i in 0..grabs {
         sources += &format!(
-            "(match (at (cell sources grabs) {i}) (none u (tag source silent)) (some g (tag source sounds (rec (rank 2) (order (get g order)) (offers (call grab-offers (get g words)))))))\n"
+            "(match (call grab-shown (at (cell sources grabs) {i}) wake) (none u (tag source silent)) (some g (tag source sounds (rec (rank 2) (order (get g order)) (offers (call grab-offers (get g words)))))))\n"
         );
     }
     // The plays that linger out of their slot (round 6, B03), after each other source.
     for i in 0..plays {
         sources += &format!(
-            "(match (at (cell sources late) {i}) (none u (tag source silent)) (some p (match (get p state) (waiting b (tag source silent)) (playing u {}) (kept m {}))))\n",
+            "(match (call slot-shown (at (cell sources late) {i}) wake) (none u (tag source silent)) (some p (match (get p state) (waiting b (tag source silent)) (playing u {}) (kept m {}))))\n",
             sounds(
                 "p",
                 "(call shown-at p (call elapsed (cell clock c) (get p start)))"
@@ -240,12 +240,12 @@ pub fn text_ruled(
     (sources (arr {sources}))
     (raw (build i raw-places
       (in c i 0 channel-last
-        (match (at (cell raw held) c) (none u (tag raw free)) (some h (tag raw held (rec (channel c) (byte (get h byte))))))
+        (match (call hold-shown (at (cell raw held) c) wake) (none u (tag raw free)) (some h (tag raw held (rec (channel c) (byte (get h byte))))))
         (in d (- i channels) 0 dimmer-last
-          (match (at (cell raw dimmed) d) (none u (tag raw free)) (some h (tag raw dimmed (rec (slot (+ d 2)) (byte (get h byte))))))
+          (match (call hold-shown (at (cell raw dimmed) d) wake) (none u (tag raw free)) (some h (tag raw dimmed (rec (slot (+ d 2)) (byte (get h byte))))))
           (tag raw free)))))
     (master (cell desk master))
-    (blackout (call dark (cell desk latch) (cell desk holders)))
+    (blackout (call dark (cell desk latch) (cell desk holders) wake))
     (identify (call identify-shown (cell desk identify) at)))))",
         stay = u8::from(stay),
         time = read("1-time.vm"),

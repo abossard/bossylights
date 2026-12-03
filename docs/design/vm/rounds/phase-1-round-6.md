@@ -4,18 +4,18 @@ Part 2C is "a tap gives light" (K7): part K of [semantics.md](../semantics.md), 
 
 | Answer | Breaks | Count |
 |---|---|---|
-| Corrected in the program or in the reference, with a test that runs | B01, B02, B03, B04, B05, B06, B07, B09, B11, B12, B13, B17, B18, B19, B20 | 15 |
+| Corrected in the program or in the reference, with a test that runs | B01, B02, B03, B04, B05, B06, B07, B08, B09, B10, B11, B12, B13, B17, B18, B19, B20 | 17 |
 | Corrected before the round, by part 2D. With a test that runs | B14 | 1 |
 | Corrected in the tests or on the page | B16, B21 | 2 |
 | Refuted | none | 0 |
-| Accepted and open, each with a proposed change | B08, B10, B15 | 3 |
+| Accepted and open, with a proposed change | B15 | 1 |
 
 | Blockers | |
 |---|---|
 | Corrected | B01, B02, B03, B04, B09, B13, B14 |
 | Open | none |
 
-**The round is not complete.** Each open break is true: I refute none of them. The 3 notes of the breaker are open too (the last table).
+**The round is not complete.** The open break is true: I do not refute it. B08 and B10 have one design, which the lead did not confirm yet: the section "B08 and B10" below.
 
 To run the tests of this page: `cd docs/design/vm/reference && CARGO_TARGET_DIR=/tmp/519-reference-target cargo test --test round6 --test linger --test linger_law`.
 
@@ -40,24 +40,54 @@ To run the tests of this page: `cd docs/design/vm/reference && CARGO_TARGET_DIR=
 | B16 | major | A sender gives no place that the look does not have. The machine gives the zero of the type to each missing place (round 5, B05). The encoder of the tests gave Normal speed to places that the look did not use: that was the defect | `b16_...`: a look of one step, and a swap from 2 items to 1: it runs, and the byte stays 255 |
 | B06 | major | One design with B20. A new name of the instant, `wake-number`: the number of the wake, which is the frame number (`semantics.md`, part B). An outcome names its frame by the run of the output and that number. The duty keeps `from`, the number of the first wake whose frame can carry the press: a frame carries the press when its number is `from` or more and its frame time is `pressed` or more. A play that a command starts is new in its wake. A play that the `each` of an instant starts on its beat has the wake of its `start`: the frames with no entry showed it. An outcome of another run than the run that the output has now changes nothing. `3-plays.vm`: `nth`, `run`, `link`, `duty`, `carries`, `current`, `duty-waits`, `launch`. `machine.rs`, `Times`. L2 names `wake-number`, and it has a new limit: an added wake with no entry gives each later wake a higher number, so the `from` of a later duty is higher. `tests/old_engine_wake.rs` compares the cells with the wakes numbered again | `b06_...`: two wakes at 100 ms, the first dark, the tap in the second. The outcome of the first frame ends no linger; the outcome of the frame of 125 ms ends it. Before the change: no light. `tests/os2l_beat.rs`, `a_look_that_a_beat_starts_...`: a beat in a wake with the frame time of the dark wake before it. `tests/linger_law.rs`: one wake in 8 has the frame time of the wake before it; 2 mutants (no number, no run) fail |
 | B20 | major | The item `outcome` is a `report`: the output, the run, the number of the frame, the frame time, `t4`, and the result as the adapter has it: `accepted` with w(o), `dropped`, `failed`, `nobody-listens`. K7 reads the smaller event `heard`. Decision in it, for the lead to confirm: `nobody-listens` reads as `failed`. No device got the frame, so the obligation is excused at once and counted, and no source lingers 11 periods for an output that nobody hears. `contract.md`: the row of Art-Net, K7, P4, and conditions 1 of the two lists | `b20_...`: nobody listens: the linger ends and `excused` is 1. An outcome of run 1 for an output in run 2 carries no press. Two frames with the write time 101 ms are two items, and the port takes both |
+| B08 | major | A source that is released stays in its cell until its duty is **closed**: each obligation is none. No `each` statement and no release ends a source at the frame time. The result hides a released source whose duty is done at the frame time, so each frame is as before. `removed` and `attached` read `sent`, the stamp of the report, and not `wake`. A `Carried` obligation becomes none, with no count, when the output proves its time: the result of a frame at or after that time which `take` got | `b08_...`: a hold with the time 151 ms; the device goes at 130 ms; the wake of 160 ms takes the report, in 3 orders with the release: the count is 1. The device goes at 155 ms: 0. A `dropped` result and a result of another run prove nothing: a frame of 125 ms that fails after them is counted |
+| B10 | major | A play that ends is counted as a linger when an obligation is `Owed`, or `Carried` with a time after the first nanosecond at which the play is at its end. The rule reads no frame time. The model of `tests/linger_law.rs` is a plain K7 observer now: it keeps each press until a new press of the same source, and it does not do what the program does at each instant | `b10_...`: the scenario of the report: the count is 1. A stay of 0: 0. An obligation with the time of the end to the nanosecond: 0. With 1 ns more: 1 |
 | B21 | minor | Example 6 and `tests/linger.rs` use the frame of 550 ms with a write at 551 ms. The page says that the example does not count the 11 periods of `silent` | `cargo test --test page --test linger` |
 
 One wrong version of R7 passes: R7 for each number, also outside a variant. No test shows that a number outside a variant is for the `convert` to decide.
 
+## B08 and B10: one design, for the lead to confirm
+
+One time, `wake`, gave two answers before: "does this frame show the source" and "did the device get its stay time". Now they are apart.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Held: press
+  Held --> Lingers: release, duty not done<br/>at the frame time
+  Held --> Kept: release, duty done<br/>at the frame time
+  Lingers --> Kept: a frame time at or after<br/>the time of each obligation
+  Kept --> [*]: duty closed
+  Held --> [*]: release, duty closed
+```
+
+| State | A frame shows it | A report can count a tap |
+|---|---|---|
+| Held | yes | yes |
+| Lingers | yes | yes |
+| Kept (in its cell only) | no | yes |
+| Gone | no | no |
+
+| Decision | Why | Cost |
+|---|---|---|
+| A released source stays in its cell until its duty is closed | A wake can take a report after the frame time of an obligation. With a sweep at a time, a `removed` report or a failed frame that a later wake takes finds no source | A released source is in its cell for 1 or 2 wakes more. A swap that makes its place go is refused for room in that time |
+| **New rule for each adapter:** an output gives the results of the frames that `take` got in the order of the frames | Only then a result for a frame at or after w(o) + stay(o) proves that no older frame can fail. `dropped` proves nothing: P4 lets the adapter report a frame that `take` did not get before an older frame fails | One rule in `contract.md`, K7. The port thread of each output has that order today |
+| `removed` and `attached` read the stamp of the report | The stamp is the time of the event. The frame time of the wake that takes the report is later | A report of an output must have the time of its event as its stamp (part F) |
+| `lingers` for a play that ends reads the end time, not the frame times | A frame changes no cell (D4, L2). So no cell knows which frame was the first after the end | The count has a play that ends before its tap had its stay time, also when no frame is between the end and that time: no frame showed that linger |
+
+I chose this in place of the change that I proposed before ("the `each` statements must not end a linger in the instant of an `output` item"). That change is not sufficient: a command with an earlier stamp in the same wake runs `each` too, and a report that a later wake takes finds no source.
+
 ## Open
 
-Each row has the change that I propose. None is built. The lead confirmed three designs on 3 Dec (comment on #519): B01 with B02, B17, and B06 with B20. B06, B20 and B17 are built now (the table above). R7 for B13 is confirmed too, and B18, B19, the 64 places of B09 and "the same pad is the same number" of B03.
+The row has the change that I propose. It is not built. The lead confirmed three designs on 3 Dec (comment on #519): B01 with B02, B17, and B06 with B20. They are built (the table above). R7 for B13 is confirmed too, and B18, B19, the 64 places of B09 and "the same pad is the same number" of B03.
 
 | Break | Severity | What is true | The change that I propose |
 |---|---|---|---|
-| B08 | major | The `each` of an instant ends a linger at the frame time of the wake. A `removed` item with an earlier stamp comes after it, and it is not counted | The handler of `output` settles the event at its own time before the linger ends. The `each` statements must not end a linger in the instant of an `output` item |
-| B10 | major | `lingers` counts a linger only when an instant sees it. The report counted 2,964 starts in the 300 seeds, and the test 2,951 | The first instant after the end of a play counts the linger from the end time and the duty, also when the duty is met then. `tests/linger_law.rs` must count the same |
 | B15 | major | The swap is refused for a word in a place that goes, also when no field reads that word. The refusal is safe: nothing is lost. But the edit is valid | The room check reads which words the targets can offer after S6, for the type `look` only. That needs a rule of the program in the check: a decision on where that rule is written |
 
 | Note of the breaker | Answer |
 |---|---|
-| 2,964 linger starts, not 2,951. 773 of the 8,060 pairs are plays with no word, which the frame does not show | True. With B10 |
-| The generator repeats 1,676 results of one output and frame, and 911 of them change the status | True, and corrected with B06. The rig of the test gives one result for each frame that an output served: 4 frames of 5 for an output with a device. The next wake takes most results, and some come up to 3 wakes later, also after the output has another run. 300 seeds: 18,000 frames, 3,362 lingers, 6,952 excused obligations, 0 differences |
+| 2,964 linger starts, not 2,951. 773 of the 8,060 pairs are plays with no word, which the frame does not show | True, and corrected with B10. The count has a new rule for a play that ends, and the generator has stamps now, so the number is new: 3,321 lingers in the 300 seeds, 650 of them plays that reached their end. The model and the program count the same in each seed |
+| The generator repeats 1,676 results of one output and frame, and 911 of them change the status | True, and corrected with B06. The rig of the test gives one result for each frame that an output served: 4 frames of 5 for an output with a device. The next wake takes most results, and some come up to 3 wakes later, also after the output has another run. 300 seeds, with the numbers after B08 and B10: 18,000 frames, 3,321 lingers, 6,779 excused obligations, 0 differences |
 
 ## Not checked
 
@@ -67,6 +97,8 @@ Each row has the change that I propose. None is built. The lead confirmed three 
 | B05 | One tempo, one beat. No test has a change of the tempo between the crossing and the next instant |
 | B01 | **For the lead.** A tap in a gap of a look that loops lingers until the look gives a word: the light of the tap comes later, at most one loop later. That follows from the decision; a hold of the pad for the time of the tap gives no light. `beat-at` knows one tempo before the tempo in force: an outcome of a frame from before two changes of the tempo samples a wrong time. A look whose words no row offers has words, so it is not dark: after its release it lingers with no end. I did not check that `look-valid` refuses such a look. Each outcome samples the look of each play: the bound of the port `output` is larger. Wrong versions: only the program before the change. The 28 wrong versions of `tests/linger_law.rs` did not run again |
 | B02 | A play that Stay keeps at its end is not released: it shows its end row, also when that row is 0. No test has a start on a beat |
+| B08 | A new press of a source that was released takes its place, and the place of each obligation that is not closed: a report that comes later counts no tap for the old press. When the list `late` is full, the play goes, and only an obligation that is open at the frame time is counted. No test has a `removed` report with a stamp after a later report of the same output: one adapter gives its reports in order. No test has an output that gives no result after the time: the source stays in its cell until `removed` |
+| B10 | `ended-by` reads `beat-at` for a time before the time of the Clock: it knows one tempo before the tempo in force, as `play-lit` does. One look in the directed test, one tempo. The generated plays have one step |
 | B03 | "The same pad" is the same `number` of a `start`: my reading of "the same source" in K7, not confirmed. `tests/linger_law.rs` passes with no change: I did not check that its generator starts another pad in a slot whose play lingers. A swap map needs an entry for the new cell |
 | B09 | The lead confirmed 64 places: 16 outputs have 4 places each. A dropped `removed` report leaves a tap of that output until the next report of the output: the adapter must give the state of its output again, and no rule says that yet. The machine does not stop a command input that names the port `output`: the adapter of that input must not have the address. The tests of part K before this round send the reports in a command queue. No scenario on the page uses `(queue reports ...)` |
 | B18 | One swap, with a raw hold. A play, a grab and a Blackout hold use the same function `excuse`: no swap test for them. A count of excuses for the output that goes refuses no swap now (B17) |

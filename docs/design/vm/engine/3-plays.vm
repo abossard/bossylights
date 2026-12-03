@@ -57,6 +57,8 @@
 ; The outcome is of the run that the output has now.
 (fn current ((a attached) (x report)) bool
   (match (at a (get x output)) (none u false) (some l (= (get l run) (get x run)))))
+(fn event-output ((e out-event)) (int 0 output-last)
+  (match e (attached x (get x output)) (removed o o) (silent o o) (outcome x (get x output))))
 (fn carries ((d duty) (x report)) bool
   (and (<= (get d from) (get x number)) (<= (get d pressed) (get x frame))))
 (fn duty-none () duty (rec (pressed 0) (from 0) (obs (build i outputs (tag ob none)))))
@@ -97,21 +99,57 @@
                     (tag ob carried (+ w (match (at a (get x output)) (none v 0) (some l (get l stay)))))))))
               d)))                                    ; a frame from before the press
         d))))                                         ; a frame of another run of the output
-; Each obligation is met at the frame time `frame`, or excused.
+; Each obligation is met at the frame time `frame`, or excused: the frame of that time does
+; not show the source after its release (K7: `Met` "in the first wake whose frame time is at
+; or after w(o) + stay(o)").
 (fn duty-done ((d duty) (frame time)) bool
   (for i outputs (ok bool true)
     (and ok (match (at (get d obs) i) (none u true) (owed u false) (carried t (<= t frame))))))
+; No report of an output can change the duty or count a tap for it: each obligation is none.
+; A source that was released stays in its cell until then, also when no frame shows it: a
+; report with an earlier time can come in a later wake (round 6, B08).
+(fn duty-closed ((d duty)) bool
+  (for i outputs (ok bool true)
+    (and ok (match (at (get d obs) i) (none u true) (owed u false) (carried t false)))))
+; The output proves that the time of a `Carried` obligation is behind it: an outcome of the
+; run that the output has now, for a frame at or after that time, which `take` got
+; (`accepted`, `failed`, `nobody-listens`). An output gives the results of the frames that
+; `take` got in the order of the frames: so no frame from before that time can fail later,
+; and the device was there. `dropped` proves nothing: a frame that `take` did not get can be
+; reported before an older frame fails. `silent` proves nothing: a write that hangs makes
+; the output silent, and it can fail later. Then the obligation is none, and nothing is
+; counted: the output had the tap for its stay time.
+(fn duty-met ((d duty) (a attached) (e out-event)) duty
+  (match e
+    (attached x d)
+    (removed p d)
+    (silent p d)
+    (outcome x
+      (match (at (get d obs) (get x output))
+        (none u d)
+        (owed u d)
+        (carried t
+          (if (and (and (call current a x) (<= t (get x frame)))
+                   (match (get x result) (accepted w true) (dropped u false) (failed u true) (nobody-listens u true)))
+            (with d obs (put (get d obs) (get x output) (tag ob none)))
+            d))))))
+; One report for one duty: the event, then the proof of the time.
+(fn duty-settle ((d duty) (a attached) (e out-event)) duty
+  (call duty-met (call duty-event d a e) a e))
 ; The counts of K7 (contract.md, "Counts"): `lingers`, and `excused` for each output: the
 ; obligations that are excused, which are the taps that the output did not get. They are
 ; counts of the machine: a `count` statement adds to them, and no cell has them (round 6, B17).
-; An obligation that the press still needs at the frame time: owed, or carried and not met.
-(fn ob-open ((o ob) (frame time)) bool
-  (match o (none u false) (owed u true) (carried t (< frame t))))
+; An obligation that the press still needs at the time `t`: owed, or carried and not met.
+(fn ob-open ((o ob) (t time)) bool
+  (match o (none u false) (owed u true) (carried c (< t c))))
 ; 1 when this event excuses an open obligation of the duty. As `duty-event`, case by case.
-(fn duty-lost ((d duty) (a attached) (e out-event) (frame time)) (int 0 1)
+; `stamp`: the time of the event (`sent`), not the frame time of the wake that takes it. A
+; device that left before the time of a `Carried` obligation did not have the tap for its
+; stay time, also when the wake that takes the report is after that time (round 6, B08).
+(fn duty-lost ((d duty) (a attached) (e out-event) (stamp time)) (int 0 1)
   (match e
-    (attached x (if (call ob-open (at (get d obs) (get x output)) frame) 1 0))
-    (removed o (if (call ob-open (at (get d obs) o) frame) 1 0))
+    (attached x (if (call ob-open (at (get d obs) (get x output)) stamp) 1 0))
+    (removed o (if (call ob-open (at (get d obs) o) stamp) 1 0))
     (silent o (match (at (get d obs) o) (none u 0) (carried t 0) (owed u 1)))
     (outcome x
       (if (call current a x)
@@ -126,8 +164,6 @@
               (match (call heard (get x result)) (dropped u 0) (accepted w 0) (failed u 1))
               0)))
         0))))
-(fn event-output ((e out-event)) (int 0 output-last)
-  (match e (attached x (get x output)) (removed o o) (silent o o) (outcome x (get x output))))
 
 ; A look as a play has it: the tree, how its root is used, and its targets (2-curves.vm).
 ; A target names the field of each of its places, and a word of a grab is an offer: each
@@ -173,7 +209,7 @@
 ; `number`: the number of the saved look, for the readback of a play (playback.rs `Play`).
 (type play (rec (generation (int 0 4294967295)) (number (int 0 65535)) (rank (int 0 2)) (state play-state)
                 (order order) (start beat-time) (look look)
-                (duty duty) (gone bool)))   ; gone: released, and it lingers (K7)
+                (duty duty) (gone bool)))   ; gone: released (K7). A frame shows it while it lingers
 (type slot (variant (none) (some play)))
 (type slots (arr plays slot))
 (type launches (rec (next order) (end order)))
@@ -276,7 +312,7 @@
 ; their last values when the rule says Stay, and when the look gives a word.
 ; A play that goes at its end, and whose press an output still needs, lingers as a released
 ; play does (K7; the lead, 3 Dec): a tap of a short look gives light.
-(fn finish ((s slots) (k clock) (stay bool) (frame time)) slots
+(fn finish ((s slots) (k clock) (stay bool)) slots
   (build i plays
     (match (at s i)
       (none u (at s i))
@@ -288,8 +324,36 @@
             (if (and (not (get p gone)) (call look-finished (get p look) e))
               (if (and (and stay (< (get p rank) 2)) (call words-any (call look-words (get p look) e)))
                 (tag slot some (with p state (tag play-state kept e)))
-                (if (call duty-done (get p duty) frame) (tag slot none) (tag slot some (with p gone true))))
+                (if (call duty-closed (get p duty)) (tag slot none) (tag slot some (with p gone true))))
               (at s i)))))))))
+; The play is at its end at the time `t`.
+(fn ended-by ((p play) (k clock) (t (int 0 twice))) bool
+  (call look-finished (get p look) (call between (call beat-at k (clamp 0 tmax t)) (get p start))))
+; A play that ends lingers when an obligation is open at the time of its end: `Owed`, or
+; `Carried` with a time after the end. The end is before the time `t` exactly when the play
+; is at its end 1 ns before `t`. This does not read the frame times: a frame with no entry
+; changes no cell, so no cell knows which frame was the first after the end (round 6, B10).
+(fn lingers-at-end ((p play) (k clock)) bool
+  (for i outputs (any bool false)
+    (or any (match (at (get (get p duty) obs) i)
+              (none u false)
+              (owed u true)
+              (carried t (if (<= t (get k now)) (call ended-by p k (max 0 (- t 1))) true))))))
+; The plays that `finish` ends in this instant and that linger. As `finish`, case by case.
+(fn plays-ended ((s slots) (k clock) (stay bool)) (int 0 plays)
+  (for i plays (n (int 0 plays) 0)
+    (min plays (+ n (match (at s i)
+      (none u 0)
+      (some p (match (get p state)
+        (waiting b 0)
+        (kept m 0)
+        (playing u
+          (let e (call elapsed k (get p start))
+            (if (and (not (get p gone)) (call look-finished (get p look) e))
+              (if (and (and stay (< (get p rank) 2)) (call words-any (call look-words (get p look) e)))
+                0
+                (if (and (call lingers-at-end p k) (not (call play-void p k))) 1 0))
+              0))))))))))
 ; After a change of the tempo: a play that starts after the settled time starts at the frame time.
 (fn begin-at ((s slots) (k clock) (frame time)) slots
   (let settled (call beat-at k (get k now))
@@ -301,7 +365,7 @@
                   (at s i)))))))
 ; The Keep command (tick.rs `stop`): a play that plays stays with the values of this time.
 ; A play with no word at this time goes: at once, or it lingers (K7).
-(fn keep ((s slots) (k clock) (i (int 0 play-last)) (generation (int 0 4294967295)) (frame time)) slots
+(fn keep ((s slots) (k clock) (i (int 0 play-last)) (generation (int 0 4294967295))) slots
   (match (at s i)
     (none u s)
     (some p
@@ -313,7 +377,7 @@
             (let e (call elapsed k (get p start))
               (if (call words-any (call look-words (get p look) e))
                 (put s i (tag slot some (with p state (tag play-state kept e))))
-                (put s i (if (call duty-done (get p duty) frame) (tag slot none) (tag slot some (with p gone true))))))))
+                (put s i (if (call duty-closed (get p duty)) (tag slot none) (tag slot some (with p gone true))))))))
         s))))
 
 ; A grab (mix.rs `Grab`, with the words that tick.rs keeps for it).
@@ -348,31 +412,38 @@
         (match now
           (none v r)
           (some g (with r grabs (put (get r grabs) i
-                    (if (call duty-done (get g duty) frame) (tag grab none) (tag grab some (with g gone true))))))))))))
+                    (if (call duty-closed (get g duty)) (tag grab none) (tag grab some (with g gone true))))))))))))
 
-; A release (K7): the source goes at once when each obligation is done. Else it lingers:
-; it is released for each command, and it still offers its values.
-(fn let-go ((p play) (frame time)) slot
+; A release (K7): the source is released for each command from this instant. It is `gone`,
+; and it stays in its cell until its duty is closed. A frame shows it while its duty is not
+; done at the frame time: then it lingers, and it still offers its values (`shows`).
+(fn let-go ((p play)) slot
   (match (get p state)
     (waiting b (tag slot none))
-    (playing u (if (or (call duty-done (get p duty) frame) (call look-dark (get p look)))
+    (playing u (if (or (call duty-closed (get p duty)) (call look-dark (get p look)))
                  (tag slot none)
                  (tag slot some (with p gone true))))
-    (kept m (if (call duty-done (get p duty) frame) (tag slot none) (tag slot some (with p gone true))))))
-(fn sweep ((s slots) (k clock) (frame time)) slots
+    (kept m (if (call duty-closed (get p duty)) (tag slot none) (tag slot some (with p gone true))))))
+(fn sweep ((s slots) (k clock)) slots
   (build i plays
     (match (at s i)
       (none u (at s i))
-      (some p (if (and (get p gone) (or (call duty-done (get p duty) frame) (call play-void p k)))
+      (some p (if (and (get p gone) (or (call duty-closed (get p duty)) (call play-void p k)))
                 (tag slot none)
                 (at s i))))))
+; A frame shows a source that was released only while its duty is not done at the frame time.
+(fn shows ((gone bool) (d duty) (frame time)) bool
+  (not (and gone (call duty-done d frame))))
+; A play hears an outcome only for a frame in which it offered a word. The proof of the
+; time is of the output, not of the play: each play takes it.
 (fn plays-event ((s slots) (k clock) (a attached) (e out-event)) slots
   (build i plays
     (match (at s i)
       (none u (at s i))
-      (some p (if (call play-hears p k e)
-                (tag slot some (with p duty (call duty-event (get p duty) a e)))
-                (at s i))))))
+      (some p (tag slot some (with p duty
+                (if (call play-hears p k e)
+                  (call duty-settle (get p duty) a e)
+                  (call duty-met (get p duty) a e))))))))
 ; A play that lingers when another pad starts in its slot goes to the list `late`: the slot
 ; is storage, and the tap is of the pad (round 6, B03). The Mixer reads both lists.
 (fn late-full ((l slots)) bool
@@ -389,45 +460,61 @@
 ; did not get: the handler of `start` counts it.
 ; The plays that linger in `new` and did not in `old`, and the open obligations of the
 ; plays that this event excuses.
+; A source lingers when a command releases it and the frame of this wake still shows it: its
+; duty is not done at the frame time `frame`. A source that is `gone` with a duty that is
+; done there is in its cell for the counts only.
 (fn play-gone ((s slot)) bool (match s (none u false) (some p (get p gone))))
-(fn plays-began ((old slots) (new slots)) (int 0 plays)
+(fn play-lingers ((s slot) (frame time)) bool
+  (match s (none u false) (some p (and (get p gone) (not (call duty-done (get p duty) frame))))))
+(fn plays-began ((old slots) (new slots) (frame time)) (int 0 plays)
   (for i plays (n (int 0 plays) 0)
-    (min plays (+ n (if (and (call play-gone (at new i)) (not (call play-gone (at old i)))) 1 0)))))
-(fn plays-lost ((s slots) (k clock) (a attached) (e out-event) (frame time)) (int 0 plays)
+    (min plays (+ n (if (and (call play-lingers (at new i) frame) (not (call play-gone (at old i)))) 1 0)))))
+(fn plays-lost ((s slots) (k clock) (a attached) (e out-event) (stamp time)) (int 0 plays)
   (for i plays (n (int 0 plays) 0)
     (min plays (+ n (match (at s i)
                       (none u 0)
-                      (some p (if (call play-hears p k e) (call duty-lost (get p duty) a e frame) 0)))))))
+                      (some p (if (call play-hears p k e) (call duty-lost (get p duty) a e stamp) 0)))))))
 (fn grab-gone ((g grab)) bool (match g (none u false) (some x (get x gone))))
-(fn grabs-began ((old (arr grabs grab)) (new (arr grabs grab))) (int 0 grabs)
+(fn grab-lingers ((g grab) (frame time)) bool
+  (match g (none u false) (some x (and (get x gone) (not (call duty-done (get x duty) frame))))))
+(fn grabs-began ((old (arr grabs grab)) (new (arr grabs grab)) (frame time)) (int 0 grabs)
   (for i grabs (n (int 0 grabs) 0)
-    (min grabs (+ n (if (and (call grab-gone (at new i)) (not (call grab-gone (at old i)))) 1 0)))))
-(fn grabs-lost ((s (arr grabs grab)) (a attached) (e out-event) (frame time)) (int 0 grabs)
+    (min grabs (+ n (if (and (call grab-lingers (at new i) frame) (not (call grab-gone (at old i)))) 1 0)))))
+(fn grabs-lost ((s (arr grabs grab)) (a attached) (e out-event) (stamp time)) (int 0 grabs)
   (for i grabs (n (int 0 grabs) 0)
-    (min grabs (+ n (match (at s i) (none u 0) (some g (call duty-lost (get g duty) a e frame)))))))
+    (min grabs (+ n (match (at s i) (none u 0) (some g (call duty-lost (get g duty) a e stamp)))))))
 (type hold (variant (none) (some (rec (byte (int 0 255)) (duty duty) (gone bool)))))
 (type holder (variant (off) (on duty) (lingers duty)))
 (fn hold-gone ((h hold)) bool (match h (none u false) (some x (get x gone))))
-(fn holds-began ((old (arr channels hold)) (new (arr channels hold))) (int 0 channels)
+(fn hold-lingers ((h hold) (frame time)) bool
+  (match h (none u false) (some x (and (get x gone) (not (call duty-done (get x duty) frame))))))
+(fn holds-began ((old (arr channels hold)) (new (arr channels hold)) (frame time)) (int 0 channels)
   (for i channels (n (int 0 channels) 0)
-    (min channels (+ n (if (and (call hold-gone (at new i)) (not (call hold-gone (at old i)))) 1 0)))))
-(fn holds-lost ((s (arr channels hold)) (a attached) (e out-event) (frame time)) (int 0 channels)
+    (min channels (+ n (if (and (call hold-lingers (at new i) frame) (not (call hold-gone (at old i)))) 1 0)))))
+(fn holds-lost ((s (arr channels hold)) (a attached) (e out-event) (stamp time)) (int 0 channels)
   (for i channels (n (int 0 channels) 0)
-    (min channels (+ n (match (at s i) (none u 0) (some x (call duty-lost (get x duty) a e frame)))))))
+    (min channels (+ n (match (at s i) (none u 0) (some x (call duty-lost (get x duty) a e stamp)))))))
 ; The holds of the virtual dimmers. Place 0 to 5 is the modifier slot 2 to 7: a slot is
 ; the same dimmer in each patch, with each space (semantics.md, part P, `raw`).
 (const dimmers 6)
 (const dimmer-last 5)
 (const raw-places (+ channels dimmers))
-(fn dimmers-began ((old (arr dimmers hold)) (new (arr dimmers hold))) (int 0 dimmers)
+(fn dimmers-began ((old (arr dimmers hold)) (new (arr dimmers hold)) (frame time)) (int 0 dimmers)
   (for i dimmers (n (int 0 dimmers) 0)
-    (min dimmers (+ n (if (and (call hold-gone (at new i)) (not (call hold-gone (at old i)))) 1 0)))))
-(fn dimmers-lost ((s (arr dimmers hold)) (a attached) (e out-event) (frame time)) (int 0 dimmers)
+    (min dimmers (+ n (if (and (call hold-lingers (at new i) frame) (not (call hold-gone (at old i)))) 1 0)))))
+(fn dimmers-lost ((s (arr dimmers hold)) (a attached) (e out-event) (stamp time)) (int 0 dimmers)
   (for i dimmers (n (int 0 dimmers) 0)
-    (min dimmers (+ n (match (at s i) (none u 0) (some x (call duty-lost (get x duty) a e frame)))))))
-(fn holders-lost ((s (arr connections holder)) (a attached) (e out-event) (frame time)) (int 0 connections)
+    (min dimmers (+ n (match (at s i) (none u 0) (some x (call duty-lost (get x duty) a e stamp)))))))
+(fn holders-lost ((s (arr connections holder)) (a attached) (e out-event) (stamp time)) (int 0 connections)
   (for i connections (n (int 0 connections) 0)
-    (min connections (+ n (match (at s i) (off u 0) (on d (call duty-lost d a e frame)) (lingers d (call duty-lost d a e frame)))))))
+    (min connections (+ n (match (at s i) (off u 0) (on d (call duty-lost d a e stamp)) (lingers d (call duty-lost d a e stamp)))))))
+; What the result reads of a play, a grab and a raw hold: none when no frame shows it.
+(fn slot-shown ((s slot) (frame time)) slot
+  (match s (none u s) (some p (if (call shows (get p gone) (get p duty) frame) s (tag slot none)))))
+(fn grab-shown ((g grab) (frame time)) grab
+  (match g (none u g) (some x (if (call shows (get x gone) (get x duty) frame) g (tag grab none)))))
+(fn hold-shown ((h hold) (frame time)) hold
+  (match h (none u h) (some x (if (call shows (get x gone) (get x duty) frame) h (tag hold none)))))
 
 ; Identify (channel-model.md, "Identify"; who-wins.md: "Identify blinks over it"). The item
 ; has the two sides of the blink, one offer for each place: `on` for the first half period

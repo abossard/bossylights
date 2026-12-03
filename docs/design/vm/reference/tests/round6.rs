@@ -33,7 +33,9 @@ const FADES: &str = "fades latest (follows)";
 const MS: i128 = 1_000_000;
 
 fn engine(name: &str, sizes: Sizes, patch: &str) -> Program {
-    let text = text(name, sizes, 2, patch, "../engine");
+    // `ENGINE`: the folder of a wrong version of the engine text, which must fail.
+    let folder = std::env::var("ENGINE").unwrap_or("../engine".into());
+    let text = text(name, sizes, 2, patch, &folder);
     program::load(&sexp::parse(&text).unwrap()[0]).unwrap()
 }
 fn two(policy: &str) -> String {
@@ -691,8 +693,14 @@ fn b03_a_start_of_another_pad_keeps_a_tap_that_lingers_in_its_slot() {
     assert_eq!(frame, vec![(255, Tag::Source(3)), (255, Tag::Source(0))]);
     let frame = run(&mut m, 151 * MS, Vec::new());
     assert_eq!(frame, vec![(0, Tag::Rest), (255, Tag::Source(0))]);
-    // A wake with no entry changes no cell (L2). The next instant sweeps the list.
-    run(&mut m, 160 * MS, vec![("release".to_string(), id())]);
+    // A wake with no entry changes no cell (L2). The play stays in the list, and no frame
+    // shows it, until the output proves the time of its obligation: the result of a frame
+    // at or after 151 ms that `take` got (B08). The next instant sweeps the list.
+    let frame = run(&mut m, 160 * MS, vec![("master".to_string(), int(255u64))]);
+    assert_eq!(frame, vec![(0, Tag::Rest), (255, Tag::Source(0))]);
+    assert_ne!(late(&m), empty);
+    run(&mut m, 170 * MS, outcome(5, 160, 161));
+    run(&mut m, 175 * MS, vec![("master".to_string(), int(255u64))]);
     assert_eq!(late(&m), empty);
     // The same pad again: the new press shows, and no play goes to the list.
     let mut m = begin();
@@ -1150,4 +1158,164 @@ fn b17_a_count_is_kept_when_the_cells_of_its_instant_are_kept() {
         (m.trace[1].why, m.trace[1].count, m.now),
         ("locked", 15, 10)
     );
+}
+
+/// The wake at `now` takes each item with its own stamp. The times are in ms.
+fn stamped(m: &mut Machine, now: i128, items: Vec<(i128, (String, Value))>) -> Vec<(u8, Tag)> {
+    let entries = items
+        .into_iter()
+        .map(|(stamp, (port, value))| Entry::Item {
+            stamp: stamp * MS,
+            port,
+            value,
+            owes: None,
+        })
+        .collect();
+    m.wake(now * MS, vec![(5, entries)]).unwrap()
+}
+
+/// B08: a raw hold of 200 at 100 ms. The output has a stay of 50 ms, and it took the frame
+/// of 100 ms at 101 ms: the obligation is `Carried` to 151 ms. The device goes at 130 ms: it
+/// did not have the tap for its stay time. The wake of 160 ms takes that report. Before the
+/// change the hold went at the frame time 160 ms, before the report, and the count was 0.
+#[test]
+fn b08_an_output_that_goes_is_settled_at_the_time_of_its_report() {
+    let tap = || {
+        let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
+        let attached = rec(&[
+            ("output", int(0u64)),
+            ("stay", int(50 * MS as u64)),
+            ("run", int(1u64)),
+        ]);
+        run(
+            &mut m,
+            10,
+            vec![("output".into(), tagged("attached", attached))],
+        );
+        let set = rec(&[("channel", int(0u64)), ("byte", int(200u64))]);
+        run(&mut m, 100 * MS, vec![("set-channel".to_string(), set)]);
+        run(&mut m, 110 * MS, outcome(2, 100, 101));
+        m
+    };
+    let release = || ("release-channel".to_string(), int(0u64));
+    let removed = || ("output".to_string(), tagged("removed", int(0u64)));
+    let counts = |m: &Machine| (m.counted("lingers", None), m.counted("excused", Some(0)));
+    let held = |m: &Machine| {
+        let Value::Arr(holds) = &m.cells[&("raw".to_string(), "held".to_string())] else {
+            panic!("the holds are a list");
+        };
+        holds[0] != tagged("none", rec(&[]))
+    };
+    let rest = (0, Tag::Rest);
+    // The release is in the frame of 125 ms: the hold lingers. The device goes at 130 ms.
+    let mut m = tap();
+    assert_eq!(run(&mut m, 125 * MS, vec![release()])[0], (200, Tag::Raw));
+    assert_eq!(stamped(&mut m, 160, vec![(130, removed())])[0], rest);
+    assert_eq!(counts(&m), (1, 1));
+    // The release and the report come in the wake of 160 ms. No frame shows the hold after
+    // its release: no linger. The tap is counted for the output.
+    let mut m = tap();
+    let frame = stamped(&mut m, 160, vec![(125, release()), (130, removed())]);
+    assert_eq!((frame[0], counts(&m)), (rest, (0, 1)));
+    // The report comes one wake after a command with a later stamp. The hold is in its
+    // cell until then, and no frame shows it.
+    let mut m = tap();
+    assert_eq!(stamped(&mut m, 160, vec![(155, release())])[0], rest);
+    assert!(held(&m));
+    stamped(&mut m, 175, vec![(130, removed())]);
+    assert_eq!(counts(&m), (0, 1));
+    run(&mut m, 180 * MS, vec![("master".to_string(), int(255u64))]);
+    assert!(!held(&m));
+    // The device goes at 155 ms, after the time of the obligation: it had the tap.
+    let mut m = tap();
+    stamped(&mut m, 160, vec![(125, release()), (155, removed())]);
+    assert_eq!(counts(&m), (0, 0));
+    // What proves the time 151 ms. Not a frame that `take` did not get: the frame of 125 ms
+    // can still fail, and then the tap is counted. Not a result of another run.
+    let dropped = |number: u64, frame: i128| {
+        vec![(
+            "output".to_string(),
+            report(0, number, frame, tagged("dropped", rec(&[]))),
+        )]
+    };
+    let mut m = tap();
+    run(&mut m, 125 * MS, vec![release()]);
+    run(&mut m, 160 * MS, Vec::new());
+    run(&mut m, 170 * MS, dropped(5, 160));
+    let other = report_of(
+        0,
+        2,
+        5,
+        160 * MS,
+        161 * MS,
+        tagged("accepted", int(161 * MS as u64)),
+    );
+    run(&mut m, 172 * MS, vec![("output".to_string(), other)]);
+    run(&mut m, 174 * MS, vec![("master".to_string(), int(255u64))]);
+    assert!(held(&m));
+    let failed = report(0, 4, 125, tagged("failed", rec(&[])));
+    run(&mut m, 180 * MS, vec![("output".to_string(), failed)]);
+    assert_eq!(counts(&m), (1, 1));
+    // The result of a frame at or after 151 ms that `take` got: the hold leaves its cell
+    // in the next instant, and nothing is counted.
+    let mut m = tap();
+    run(&mut m, 125 * MS, vec![release()]);
+    run(&mut m, 160 * MS, Vec::new());
+    run(&mut m, 170 * MS, outcome(5, 160, 161));
+    assert!(held(&m));
+    run(&mut m, 174 * MS, vec![("master".to_string(), int(255u64))]);
+    assert!(!held(&m));
+    assert_eq!(counts(&m), (1, 0));
+}
+
+/// B10: a look of two steps that plays once. It starts at 100 ms and ends at 115.12 ms. The
+/// output has a stay of 50 ms. The wake of 125 ms takes the result of the frame of 100 ms,
+/// with the stamp 110 ms: the play is not at its end in that instant. The frame of 125 ms
+/// shows the play after its end, and changes no cell. The next instant is at 175 ms, after
+/// the time 151 ms of the obligation. Before the change the play went there and the count
+/// was 0. The count does not read the frame times: a play that ends lingers when an
+/// obligation is open at the first nanosecond of its end.
+#[test]
+fn b10_a_play_that_ends_between_two_instants_is_counted() {
+    let play = |stay: u64| {
+        let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
+        let attached = rec(&[
+            ("output", int(0u64)),
+            ("stay", int(stay)),
+            ("run", int(1u64)),
+        ]);
+        run(
+            &mut m,
+            10,
+            vec![("output".into(), tagged("attached", attached))],
+        );
+        let once = old::Use {
+            repeat: old::Repeat::Once,
+            ..old::Use::default()
+        };
+        let look = pair(Some(65_535), Some(0), BEAT / 64, once);
+        let manual = with_part(start(0, 0, value(&look, TREE)), "rank", int(2u64));
+        run(&mut m, 100 * MS, vec![manual]);
+        let taken = outcome(2, 100, 101).remove(0);
+        let frame = stamped(&mut m, 125, vec![(110, taken)]);
+        (m, frame[0])
+    };
+    let lingers = |m: &Machine| m.counted("lingers", None);
+    let (mut m, frame) = play(50 * MS as u64);
+    assert_eq!((frame, lingers(&m)), ((255, Tag::Source(0)), 0));
+    let frame = run(&mut m, 175 * MS, outcome(3, 125, 126));
+    assert_eq!((frame[0], lingers(&m)), ((0, Tag::Rest), 1));
+    // A stay of 0: the obligation is met at 101 ms, before the end. No linger.
+    let (mut m, frame) = play(0);
+    assert_eq!(frame, (0, Tag::Rest));
+    run(&mut m, 175 * MS, outcome(3, 125, 126));
+    assert_eq!(lingers(&m), 0);
+    // The end is at 115,120,967.74 ns: the first nanosecond of the end is 115,120,968.
+    // An obligation with that time is met at the end. With 1 ns more it is open.
+    let (mut m, _) = play(14_120_968);
+    run(&mut m, 175 * MS, outcome(3, 125, 126));
+    assert_eq!(lingers(&m), 0);
+    let (mut m, _) = play(14_120_969);
+    run(&mut m, 175 * MS, outcome(3, 125, 126));
+    assert_eq!(lingers(&m), 1);
 }

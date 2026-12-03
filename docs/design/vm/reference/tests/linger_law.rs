@@ -5,6 +5,10 @@
 //! program and no cell of it. For each press it keeps one obligation for each output, as K7
 //! writes them. Then it states for each frame which sources sound. The frame of the machine
 //! must be that frame, byte by byte and tag by tag. The two counts of K7 must be equal too.
+//!
+//! The model keeps the press of a source until a new press of that source: it has no rule
+//! for when a press can be forgotten. An item has its own stamp, at or before the frame
+//! time of its wake: an output that goes is settled at the stamp of its item (round 6, B08).
 
 use vm_reference::kernel::Value;
 use vm_reference::machine::{Entry, Machine};
@@ -99,8 +103,8 @@ impl Duty {
         let obs = attached.map(|link| if link.is_some() { Ob::Owed } else { Ob::None });
         Duty { from, obs }
     }
-    /// The press still needs the output `o` at the frame time `t`: `Owed`, or `Carried`
-    /// and not `Met`.
+    /// The press still needs the output `o` at the time `t`: `Owed`, or `Carried` and
+    /// not `Met`.
     fn open(&self, o: usize, t: u64) -> bool {
         match self.obs[o] {
             Ob::Owed => true,
@@ -111,8 +115,8 @@ impl Duty {
     fn done(&self, t: u64) -> bool {
         (0..OUTPUTS).all(|o| !self.open(o, t))
     }
-    /// One item of an output. True: it excused an obligation that was open: a tap that
-    /// the output did not get.
+    /// One item of an output with the stamp `t`: the time of its event. True: it excused
+    /// an obligation that was open: a tap that the output did not get.
     fn event(&mut self, attached: &Attached, e: Event, t: u64) -> bool {
         match e {
             // An outcome of another run of the output is of another device.
@@ -191,17 +195,26 @@ struct Model {
     excused: [u64; OUTPUTS],
     /// Frames that showed a source after its release, for the report of the test.
     lingered: u64,
+    /// Taps that an output lost at the stamp of its item, and that the frame time of the
+    /// wake does not show as lost: the time of the obligation is between the two.
+    by_stamp: u64,
+    /// Plays that reached their end and lingered.
+    ended: u64,
 }
 
-/// A release: the source goes at once when no output needs its press. Else it lingers.
+/// A release in a wake with the frame time `t`. The source lingers when an output still
+/// needs its press at that time: the frame shows it.
 fn let_go(place: &mut Option<Source>, t: u64, lingers: &mut u64) {
     let Some(source) = place else { return };
-    if source.duty.done(t) {
-        *place = None;
-    } else if !source.gone {
+    if !source.gone {
         source.gone = true;
-        *lingers += 1;
+        *lingers += u64::from(!source.duty.done(t));
     }
+}
+/// A frame of the time `t` shows the source: before its release, and after it as long as an
+/// output needs the press.
+fn shown(source: &Source, t: u64) -> bool {
+    !(source.gone && source.duty.done(t))
 }
 
 impl Model {
@@ -212,32 +225,30 @@ impl Model {
             byte,
         }
     }
-    /// What each instant does first: a play that reached its end goes or lingers, and a
-    /// linger ends when no output needs the press.
-    fn each(&mut self, t: u64) {
-        for place in &mut self.plays {
-            let Some(play) = place else { continue };
-            let ended = play.once && !play.kept && !play.source.gone && t - play.from >= END;
-            if ended && !play.source.duty.done(t) {
+    /// A play that reached its end at the time `now` is released. It lingers when an output
+    /// needs its press at the time of its end. The end is in the millisecond before
+    /// `from + END`: so it is before the time of a `Carried` obligation exactly when that
+    /// time is `from + END` or later.
+    fn ends(&mut self, now: u64) {
+        for play in self.plays.iter_mut().flatten() {
+            let ended = play.once && !play.kept && !play.source.gone;
+            if ended && now.saturating_sub(play.from) >= END {
                 play.source.gone = true;
-                self.lingers += 1;
-            } else if ended || (play.source.gone && play.source.duty.done(t)) {
-                *place = None;
-            }
-        }
-        let all = self
-            .grabs
-            .iter_mut()
-            .chain(&mut self.holds)
-            .chain(&mut self.holders);
-        for place in all {
-            if place.is_some_and(|s| s.gone && s.duty.done(t)) {
-                *place = None;
+                let end = play.from + END;
+                let open = |ob: &Ob| match ob {
+                    Ob::Owed => true,
+                    Ob::Carried(until) => end <= *until,
+                    Ob::None | Ob::Excused => false,
+                };
+                let lingers = u64::from(play.source.duty.obs.iter().any(open));
+                self.lingers += lingers;
+                self.ended += lingers;
             }
         }
     }
-    fn apply(&mut self, command: Command, t: u64) {
-        self.each(t);
+    /// One item with the stamp `now`, in a wake with the frame time `t`.
+    fn apply(&mut self, command: Command, now: u64, t: u64) {
+        self.ends(now);
         match command {
             Command::Output(e) => {
                 let o = match e {
@@ -259,7 +270,10 @@ impl Model {
                     .chain(&mut self.holds)
                     .chain(&mut self.holders);
                 for source in plays.chain(rest.flatten()) {
-                    self.excused[o] += u64::from(source.duty.event(&attached, e, t));
+                    let goes = matches!(e, Event::Attached(..) | Event::Removed(_));
+                    self.by_stamp +=
+                        u64::from(goes && source.duty.open(o, now) && !source.duty.open(o, t));
+                    self.excused[o] += u64::from(source.duty.event(&attached, e, now));
                 }
             }
             Command::Start(slot, generation, once, lit) => {
@@ -331,18 +345,18 @@ impl Model {
         if generation.is_some_and(|g| g != play.generation) || play.source.gone {
             return;
         }
-        let mut source = Some(play.source);
-        let_go(&mut source, t, &mut self.lingers);
-        match source {
-            Some(source) => play.source = source,
-            None => self.plays[slot] = None,
-        }
+        play.source.gone = true;
+        self.lingers += u64::from(!play.source.duty.done(t));
     }
     /// The frame for the time `t`, by the law: a source sounds from its press to its
     /// release, and after its release as long as an output needs the press.
     fn frame(&mut self, t: u64) -> Vec<(u8, Tag)> {
         let mut at = self.clone();
-        at.each(t);
+        at.ends(t);
+        let seen = |s: Option<Source>| s.filter(|s| shown(s, t));
+        at.plays = at.plays.map(|p| p.filter(|p| shown(&p.source, t)));
+        (at.grabs, at.holds, at.holders) =
+            (at.grabs.map(seen), at.holds.map(seen), at.holders.map(seen));
         let dark = at.holders.iter().any(Option::is_some);
         let rest = (0, Tag::Rest);
         let plays = at
@@ -479,6 +493,9 @@ struct Rig {
     runs: [u64; OUTPUTS],
     /// The results that no wake took yet: the wake that takes it, the output, the event.
     owed: Vec<(usize, Event)>,
+    /// The wake that takes the last result of a frame that `take` got, for each output.
+    /// An output gives these results in the order of the frames.
+    ready: [usize; OUTPUTS],
 }
 impl Rig {
     fn attach(&mut self, o: usize, stay: u64) -> Command {
@@ -511,8 +528,12 @@ impl Rig {
             } else {
                 0
             };
-            self.owed
-                .push((wake + 1 + late, Event::Outcome(o, served, result)));
+            let mut due = wake + 1 + late;
+            if !matches!(result, Outcome::Dropped) {
+                due = due.max(self.ready[o]);
+                self.ready[o] = due;
+            }
+            self.owed.push((due, Event::Outcome(o, served, result)));
         }
     }
     /// The results that the wake `wake` takes.
@@ -572,9 +593,12 @@ fn commands(
             _ => Command::Blackout(slot, false),
         });
     }
+    // The results keep their order.
+    let mut floor = 0;
     for result in rig.taken(wake) {
-        let place = g.below(list.len() as u64 + 1) as usize;
+        let place = floor + g.below((list.len() - floor) as u64 + 1) as usize;
         list.insert(place, result);
+        floor = place + 1;
     }
     list
 }
@@ -607,13 +631,14 @@ fn count(m: &Machine, name: &str) -> Vec<u64> {
         .collect()
 }
 
-/// One generated run: (frames, frames that showed a source after its release, lingers,
-/// excused obligations).
-fn run(seed: u64, wakes: usize) -> (u64, u64, u64, u64) {
+/// One generated run: frames, sources in a frame after their release, lingers, excused
+/// obligations, taps lost by the stamp only, plays that ended and lingered.
+fn run(seed: u64, wakes: usize) -> [u64; 6] {
     let mut g = Gen(seed);
     let (mut m, mut model) = (machine(), Model::default());
     let (mut t, mut rig, mut generations) = (0, Rig::default(), [0; PLAYS]);
     for wake in 0..wakes {
+        let before = t;
         // One wake in 8 has the frame time of the wake before it.
         t += if g.below(8) == 0 {
             0
@@ -628,10 +653,20 @@ fn run(seed: u64, wakes: usize) -> (u64, u64, u64, u64) {
                 list.insert(0, rig.attach(0, 50 * MS));
             }
         }
-        let entries = list.iter().map(|&command| {
+        // One wake in two: each item has its own stamp, from the frame time of the wake
+        // before to the frame time of this wake, in the order of the queue.
+        let mut stamps = vec![t; list.len()];
+        if g.coin() {
+            stamps = stamps
+                .iter()
+                .map(|_| before + g.below((t - before) / MS + 1) * MS)
+                .collect();
+            stamps.sort_unstable();
+        }
+        let entries = list.iter().zip(&stamps).map(|(&command, &stamp)| {
             let (port, value) = item(command);
             Entry::Item {
-                stamp: i128::from(t),
+                stamp: i128::from(stamp),
                 port: port.into(),
                 value,
                 owes: None,
@@ -644,8 +679,8 @@ fn run(seed: u64, wakes: usize) -> (u64, u64, u64, u64) {
             "seed {seed}, wake {wake}"
         );
         model.wake = wake as u64 + 1;
-        for &command in &list {
-            model.apply(command, t);
+        for (&command, &stamp) in list.iter().zip(&stamps) {
+            model.apply(command, stamp, t);
         }
         let law = model.frame(t);
         assert_eq!(
@@ -663,21 +698,30 @@ fn run(seed: u64, wakes: usize) -> (u64, u64, u64, u64) {
     );
     assert_eq!(count(&m, "excused"), model.excused, "seed {seed}: excused");
     let excused = model.excused.iter().sum();
-    (wakes as u64, model.lingered, model.lingers, excused)
+    [
+        wakes as u64,
+        model.lingered,
+        model.lingers,
+        excused,
+        model.by_stamp,
+        model.ended,
+    ]
 }
 
 #[test]
 fn each_press_stays_and_no_release_waits() {
     let cases: u64 = std::env::var("CASES").map_or(300, |n| n.parse().unwrap());
-    let mut sum = (0, 0, 0, 0);
+    let mut sum = [0; 6];
     for seed in 1..=cases {
         let one = run(seed, 60);
-        sum = (sum.0 + one.0, sum.1 + one.1, sum.2 + one.2, sum.3 + one.3);
+        sum = std::array::from_fn(|i| sum[i] + one[i]);
     }
     println!(
-        "{} frames, {} sources in a frame after their release, {} lingers, {} excused obligations",
-        sum.0, sum.1, sum.2, sum.3
+        "{} frames, {} sources in a frame after their release, {} lingers, {} excused obligations, {} of them lost by the stamp only, {} plays that ended and lingered",
+        sum[0], sum[1], sum[2], sum[3], sum[4], sum[5]
     );
-    // The inputs reach the law: sources linger, and outputs excuse.
-    assert!(sum.1 * 20 > sum.0 && sum.2 * 20 > sum.0 && sum.3 * 50 > sum.0);
+    // The inputs reach the law: sources linger, outputs excuse, an output goes between the
+    // time of an obligation and the frame time, and a play lingers after its end.
+    assert!(sum[1] * 20 > sum[0] && sum[2] * 20 > sum[0] && sum[3] * 50 > sum[0]);
+    assert!(cases < 300 || (sum[4] >= 20 && sum[5] >= 20));
 }
