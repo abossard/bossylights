@@ -11,6 +11,8 @@ Round 1 of Phase 1 had one breaker: GPT 6.2 Astra, on commit `84a5ec9d`, part 1 
 
 Report: `crew/reports/519-p1-r1-astra.md`. I counted 34 rows against the verdict.
 
+Round 2 changed 4 scenario lines of this page ([phase-1-round-2.md](phase-1-round-2.md)): B18 has the numbers 1197930, 1094 and 1082, because `let` counts 1 (round 2, B19). B20 holds the virtual dimmer with `dimmed` and its slot (B11). B21 has the tag `raw` under Blackout, because Identify writes nothing there (B15).
+
 To run each scenario of this page:
 
 `cd docs/design/vm/reference && CARGO_TARGET_DIR=/tmp/519-reference-target cargo run --example run -- ../rounds/phase-1-round-1.md`
@@ -50,7 +52,7 @@ To run each scenario of this page:
 | B15 | major | Corrected | The stamp of a beat is its heard time. The published time is a part of its value | Part F, the entry table (`tempo-feeds.md`, 5c). Scenario B15: `(2760 beat) (2765 a)` |
 | B16 | blocker | Corrected | `div` and `mod` are computed with no step outside 128 bits. The check refuses a `div` whose range does not fit | Part E. Scenario B16: `mod` of the least and of the greatest integer by 3 and by −3; the quotient of the least integer by 3 |
 | B17 | major | Corrected | Each sum of bounds is a checked sum. A program with a bound that does not fit 128 bits is refused | Part E, first paragraph. Scenario B17: three blocks, each with a bound of about 1.27 × 10^38: `a range or a bound does not fit 128 bits` |
-| B18 | major | Corrected | The memory is `cells` and `work`. `work` is at most B × (1 + Z): each form makes or reads at most one value. The runner prints both for each program | Part C. Scenario B18: the program with a local array of 512 integers has `(memory 2 1195742)` and the frame bound 1093. The number is safe and large: Phase 2 gives a smaller one |
+| B18 | major | Corrected | The memory is `cells` and `work`. `work` is at most B × (1 + Z): each form makes or reads at most one value. The runner prints both for each program | Part C. Scenario B18: the program with a local array of 512 integers has `(memory 2 1197930)` and the frame bound 1094. The number is safe and large: Phase 2 gives a smaller one |
 | B19 | major | Corrected | The bound of a port is 1 + the size of its type + the blocks. An instant counts 1 + the size of its value | Part C. Scenario B19: `(bound p 2) (counted p 2)`, and 3 for a record of 2 parts. Each count on the page is worked again |
 | B20 | major | Corrected | The control channels `n` + 2 to `n` + 7 are in the channel space of the Mixer. A source or a raw hold wins them as each channel. The result has no levels: `master` and `blackout` only | Part P, part M steps 2 to 4 (`channel-model.md`). Scenario B20: rest 255 gives 200; Show 128 gives 100; Manual 64 wins: 50; a raw hold 255: 200. A patch of 524,288 channels with the control channel 524,290 loads |
 | B21 | major | Corrected | Identify is a part of the result and step 6 of the Mixer: after Master and the virtual dimmers, before Blackout. The patch marks the fields that Identify can write | Part M step 6 (`channel-model.md:154`). Scenario B21: Master 0 gives 255 with the tag identify; Blackout gives 0; a field without the mark stays |
@@ -363,11 +365,11 @@ The store has 1 place. Both bundles arrive at 5: queue 3 has the place before qu
     (each (let v (build i 512 i)) (set a (clamp 0 255 (at v 14)))))
   (result (rec (sources (arr (tag source sounds (rec (rank 2) (order 1) (offers (arr (tag offer word (rec (field 0) (value (* 256 (cell k a))))))))))) (raw (arr (tag raw free))) (master 255) (blackout false) (identify (arr (tag offer gap))))))
 (start local)
-(memory 2 1195742)
-(bound frame 1093)
+(memory 2 1197930)
+(bound frame 1094)
 (wake 10)
 (frame (0 14 0))
-(counted frame 1081)
+(counted frame 1082)
 ```
 
 ### B19
@@ -413,7 +415,7 @@ The space has 4 channels, so channel 6 is the control channel of the virtual dim
     (channel 0 0 0) (field 0 byte 0 fades latest (follows 0 1 2))
     (channel 6 255 0) (field 1 byte 6 fades latest (follows)))
   (type source (variant (silent) (sounds (rec (rank (int 0 2)) (order (int 0 9)) (offers (arr 1 offer))))))
-  (result (rec (sources (arr (tag source sounds (rec (rank 2) (order 1) (offers (arr (tag offer word (rec (field 0) (value 51200))))))) (tag source sounds (rec (rank 1) (order 9) (offers (arr (tag offer word (rec (field 1) (value 32768))))))) (tag source sounds (rec (rank 2) (order 1) (offers (arr (tag offer word (rec (field 1) (value 16384))))))))) (raw (arr (tag raw held (rec (channel 6) (byte 255))))) (master 255) (blackout false) (identify (arr (tag offer gap))))))
+  (result (rec (sources (arr (tag source sounds (rec (rank 2) (order 1) (offers (arr (tag offer word (rec (field 0) (value 51200))))))) (tag source sounds (rec (rank 1) (order 9) (offers (arr (tag offer word (rec (field 1) (value 32768))))))) (tag source sounds (rec (rank 2) (order 1) (offers (arr (tag offer word (rec (field 1) (value 16384))))))))) (raw (arr (tag raw dimmed (rec (slot 2) (byte 255))))) (master 255) (blackout false) (identify (arr (tag offer gap))))))
 (start rests) (wake 1) (frame (0 200 0))
 (start show) (wake 1) (frame (0 100 0))
 (start manual) (wake 1) (frame (0 50 0))
@@ -449,7 +451,7 @@ The space has 4 channels, so channel 6 is the control channel of the virtual dim
   (result (rec (sources (arr (tag source sounds (rec (rank 2) (order 1) (offers (arr (tag offer word (rec (field 0) (value 65280)))))))))
     (raw (arr (tag raw held (rec (channel 0) (byte 255))))) (master 0) (blackout false) (identify (arr (tag offer word (rec (field 0) (value 65280))) (tag offer word (rec (field 1) (value 65280))))))))
 (start blink) (wake 1) (frame (0 255 identify) (1 0 rest))
-(start dark) (wake 1) (frame (0 0 identify) (1 0 rest))
+(start dark) (wake 1) (frame (0 0 raw) (1 0 rest))
 (start unmarked) (wake 1) (frame (0 0 raw) (1 0 rest))
 ```
 

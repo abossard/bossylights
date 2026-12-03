@@ -26,6 +26,12 @@ fn each_scenario_of_round_1_is_true() {
     each_scenario_is_true("../rounds/phase-1-round-1.md", 25);
 }
 
+/// The answers to the breaks of round 2.
+#[test]
+fn each_scenario_of_round_2_is_true() {
+    each_scenario_is_true("../rounds/phase-1-round-2.md", 25);
+}
+
 /// A scenario that states a wrong byte is found: the runner does not accept each text.
 #[test]
 fn a_false_statement_is_found() {
