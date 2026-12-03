@@ -42,14 +42,9 @@ function handle(event) {
   }
 }
 
-/** Opens the socket. A host that drops packets is `close` after 10 s, not after the system's TCP limit. */
 function open() {
-  const deadline = setTimeout(() => feed("close"), 10_000);
   socket = new WebSocket(`ws://${engine}/api`);
-  socket.onopen = () => {
-    clearTimeout(deadline);
-    feed("open");
-  };
+  socket.onopen = () => feed("open");
   socket.onmessage = (message) => feed(JSON.parse(String(message.data)));
   socket.onclose = () => feed("close");
   socket.onerror = () => feed("close");
@@ -58,4 +53,6 @@ function open() {
 process.on("SIGINT", () => feed("stop"));
 process.on("SIGTERM", () => feed("stop"));
 
+// A host that drops packets ends the trace after 10 s, not after the system's TCP limit.
+setTimeout(() => feed("deadline"), 10_000);
 open();

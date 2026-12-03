@@ -162,7 +162,8 @@ const healthLines = (h) => [
 
 /**
  * One step of the session: the state and an event in, the next state, the lines to write and
- * the act out. An event is `"open"`, a message of the engine, `"close"` or `"stop"`.
+ * the act out. An event is `"open"`, a message of the engine, `"close"`, `"deadline"` (10 s after the
+ * start) or `"stop"`.
  * The act is `"subscribe"`, `{ exit }` or null.
  */
 export function step(state, event, time) {
@@ -177,6 +178,7 @@ export function step(state, event, time) {
   if (state.name === "ended") return stay;
   if (event === "stop") return end("stopped", 0);
   if (event === "close") return end(known ? "engine closed" : `no engine at ${state.engine}`, 1);
+  if (event === "deadline") return state.name === "connecting" ? end(`no engine at ${state.engine}`, 1) : stay;
   if (event === "open") return state.name === "connecting" ? { state: { ...state, name: "waiting" }, lines: [], act: "subscribe" } : stay;
   if (event?.Picture && known) {
     const last = view(event.Picture, NOTHING);

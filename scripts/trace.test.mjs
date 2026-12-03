@@ -36,7 +36,7 @@ const tracing = tracingFrom(picture((m) => {
 const ended = { ...connecting, name: "ended" };
 const totals = at(100, "output 13 total accepted=10 dropped=0 failed=0 off_beat=0");
 
-// plans/506.md part 2, the session: [state, event, next state, lines, act]. 24 cells.
+// plans/506.md part 2, the session: [state, event, next state, lines, act]. 28 cells.
 const sessionCases = [
   ["connecting", connecting, "open", "waiting", [], "subscribe"],
   ["connecting", connecting, picture(), "connecting", [], null],
@@ -44,24 +44,28 @@ const sessionCases = [
   ["connecting", connecting, health([], 0), "connecting", [], null],
   ["connecting", connecting, "close", "ended", [at("-", "end no engine at 127.0.0.1:7744")], { exit: 1 }],
   ["connecting", connecting, "stop", "ended", [at("-", "end stopped")], { exit: 0 }],
+  ["connecting", connecting, "deadline", "ended", [at("-", "end no engine at 127.0.0.1:7744")], { exit: 1 }],
   ["waiting", waiting, "open", "waiting", [], null],
   ["waiting", waiting, picture(), "tracing", [at(100, "start engine=127.0.0.1:7744 utc=+01:00"), at(100, "blackout off"), at(100, "latch off holders=0"), at(100, "master 255"), at(100, "show None")], null],
   ["waiting", waiting, changed(), "waiting", [], null],
   ["waiting", waiting, health(["OutputLost"].map((event) => ({ output: 13, generation: 1, at_ms: 5, event })), 0), "waiting", [at("-", "health output=13 OutputLost")], null],
   ["waiting", waiting, "close", "ended", [at("-", "end engine closed")], { exit: 1 }],
   ["waiting", waiting, "stop", "ended", [at("-", "end stopped")], { exit: 0 }],
+  ["waiting", waiting, "deadline", "waiting", [], null],
   ["tracing", tracing, "open", "tracing", [], null],
   ["tracing", tracing, picture(), "tracing", [at(100, "start engine=127.0.0.1:7744 utc=+01:00"), at(100, "blackout off"), at(100, "latch off holders=0"), at(100, "master 255"), at(100, "show None")], null],
   ["tracing", tracing, changed((m) => { m.state.outputs[12] = running; m.project.outputs[12] = ddp; }), "tracing", [], null],
   ["tracing", tracing, health([{ output: 13, generation: 1, at_ms: 5, event: "OutputLost" }], 0), "tracing", [at(100, "health output=13 OutputLost")], null],
   ["tracing", tracing, "close", "ended", [totals, at(100, "end engine closed")], { exit: 1 }],
   ["tracing", tracing, "stop", "ended", [totals, at(100, "end stopped")], { exit: 0 }],
+  ["tracing", tracing, "deadline", "tracing", [], null],
   ["ended", ended, "open", "ended", [], null],
   ["ended", ended, picture(), "ended", [], null],
   ["ended", ended, changed(), "ended", [], null],
   ["ended", ended, health([], 3), "ended", [], null],
   ["ended", ended, "close", "ended", [], null],
   ["ended", ended, "stop", "ended", [], null],
+  ["ended", ended, "deadline", "ended", [], null],
 ];
 for (const [name, from, event, next, lines, act] of sessionCases) {
   test(`${name}, ${JSON.stringify(event).slice(0, 40)}: to ${next}`, () => {
