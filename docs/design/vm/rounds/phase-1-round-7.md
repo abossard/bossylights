@@ -1,0 +1,85 @@
+# Phase 1, round 7: part K after round 6 (#519)
+
+The breaker (GPT 6.2 Astra) read [semantics.md](../semantics.md) at `fa0a8a23`. The report has 22 breaks: 8 blockers, 12 major, 2 minor.
+
+| Answer | Breaks | Count |
+|---|---|---|
+| Corrected, with a test that runs | none yet | 0 |
+| Refuted | none | 0 |
+| True, with a proposed change that is not built | each of the 22 | 22 |
+
+**The round is not complete.** I refute no break. This page first gives the change that I propose for each break, in 5 groups. Three groups change a design that the lead confirmed: the table "For the lead" has them.
+
+```mermaid
+flowchart LR
+  A["A. The reports of an output<br/>R7-01 02 03 04 06 07 14 17"] --> K["Part K"]
+  B["B. What a play owes<br/>R7-05 09 11 12 13"] --> K
+  C["C. A slot with a play that lingers<br/>R7-15 16"] --> K
+  D["D. The rule R8 of the desk<br/>R7-08 10"] --> S["Part S"]
+  E["E. The machine<br/>R7-18 19 20 21 22"] --> F["Parts B, F, S"]
+```
+
+## For the lead
+
+| # | Point | Changes | Why |
+|---|---|---|---|
+| 1 | **No report of an output is dropped.** A frame box is free again only when its result is in the report queue. An adapter starts a new run only when the report of the end of the old run is in the queue. A wake takes 64 reports and leaves the others in the queue | The decision on B09 of round 6: "a report that finds the 64 places full is dropped and counted" | R7-01: a dropped failure, and then a later result in the order, closed the duty with no count. A dropped `removed` left the byte at 200 with no end |
+| 2 | The reports of one output are in the order of their events. The result of each frame of a run comes before the report that the run ended | It adds to the adapter rule of round 6 (the order of the results) | R7-02: a `removed` report before the result of an accepted frame counted a tap that the device got |
+| 3 | `silent` closes each obligation of its output. Open at the stamp of the report: excused and counted. Not open: none | Round 6: `silent` changed only an `Owed` obligation | R7-07, R7-06: K7 says "no frame for 11 periods" excuses. So a released source stays at most 11 periods, not "1 or 2 wakes" |
+| 4 | **A play that is released, or that ended, shows one row that does not change: its tap row.** The tap row is the row of the press time when that row has a word. Else it is the row of the first frame that showed a word of the play. A play with no such frame owes nothing | Round 6, B01 and B02: a play that lingers ran on, and after its end it showed the row of its press time | R7-12: a loop that runs on can be dark in each frame. R7-13: an empty first row lost a bright second row. R7-11: the program sampled an old frame again with the new look and the new tempo |
+| 5 | **The list `late` goes.** A slot whose play lingers is not free: the desk gives a `start` of another pad another slot. A `start` of another pad into such a slot is refused with the reason `slot`. A `start` of the same pad takes the place | Round 6, B03: the list `late` with `plays` places | R7-16: a full list excused a healthy output. R7-15: a new press of the pad did not end the play in the list. With the rule, no tap is lost and no list can be full |
+| 6 | R8, second rule for the desk: a swap for less room is never the base of another swap. The desk prepares the next swap after the report of that one. An edit of the user waits at most 1 wake | It adds to R8 | R7-08: an edit that was prepared on a swap for less room was refused with `from` when that swap had no room |
+| 7 | Art-Net with a listener for some universes of an output only: K7 knows an output, not a universe. I propose a limit on the page, and no change | New | R7-17. A count for each universe needs the universe of each tap: the table "Open" has the options |
+
+## A. The reports of an output
+
+| Break | Severity | True? | The change that I propose |
+|---|---|---|---|
+| R7-01 | blocker | True | Point 1. The reference keeps the reports over 64 for the next wake. The count `dropped-report` goes |
+| R7-02 | major | True | Point 2: a rule for each adapter. The test rig keeps that order, and a directed test has the case |
+| R7-03 | major | True | The result of a frame gets one more word: `not-called`, for a frame that `take` did not get. `dropped` is then a result of `take`. A result of `take` proves the time of an obligation. `not-called` proves nothing |
+| R7-04 | major | True | The test rig gives each result the stamp `t4`, and a wake takes a result only when its time is at or after that stamp. The reports go in the report queue. Example 6 gets the right stamps |
+| R7-06 | major | True | Point 3. A `dropped` result of `take` proves the time too (R7-03). The page says "at most 11 periods" |
+| R7-07 | blocker | True | Point 3 |
+| R7-14 | major | True | The block `outputs` goes after the other blocks in the text. So their `each` statements read the attachments of the instant before (D1), and a play that starts on a beat gets the attachments from before the report |
+| R7-17 | major | True | Point 7: see "Open" |
+
+## B. What a play owes
+
+| Break | Severity | True? | The change that I propose |
+|---|---|---|---|
+| R7-11 | blocker | True | Point 4. No function samples an old frame again. Each instant reads only the last frame, with the Clock as that frame had it (a new shared cell `showed`), and keeps the numbers of the last 4 frames that showed a word of the play. A frame after the release shows the tap row, so it has a word |
+| R7-12 | blocker | True | Point 4: the tap row does not change, so each frame after the release has the light |
+| R7-13 | blocker | True | Point 4: the tap row is the row of the frame that showed the word, also when the first row is empty |
+| R7-09 | major | True | A play that is released goes when the row that it shows has no word: a patch that removed each of its fields leaves nothing to show |
+| R7-05 | major | True | The count of a play that ends waits for the output: an `Owed` obligation counts only when a report of that output with a stamp at or after the end time came. A new shared cell has the stamp of the last report of each output |
+
+## C. A slot with a play that lingers
+
+| Break | Severity | True? | The change that I propose |
+|---|---|---|---|
+| R7-15 | blocker | True | Point 5. A `start` also ends each released play of the same pad in each other slot |
+| R7-16 | blocker | True | Point 5: no list, so no full list. The refusal `slot` is the answer of `AGENTS.md`: refuse the command, never lose a state |
+
+## D. The rule R8 of the desk
+
+| Break | Severity | True? | The change that I propose |
+|---|---|---|---|
+| R7-08 | blocker | True | Point 6 |
+| R7-10 | minor | True | The page said "memory only". It is memory and work: the count of an instant that reads the larger value. The numbers of the report go on the page: 2,513 and 2,723 for one receipt |
+
+## E. The machine
+
+| Break | Severity | True? | The change that I propose |
+|---|---|---|---|
+| R7-18 | major | True | A place of a held item that goes is tested against the zero of its old type. A new place gets the zero of its new type |
+| R7-19 | major | True | The index of a count is refused at load when its type has a number that is more than 2⁶⁴ − 1 |
+| R7-20 | major | True | The report queue takes only items of the port `output`. Each other item there is refused with `queue` |
+| R7-21 | major | True | A record has the value of the item as it came, also for a shorter array and after a swap. The value that runs is apart |
+| R7-22 | minor | True | The shared encoder of the tests gives no item to a place that the look does not use. The B16 test of round 6 runs with that encoder |
+
+## Open
+
+| Break | Options | Recommended |
+|---|---|---|
+| R7-17 | A: a limit on the page. One result for one frame of an output: `nobody-listens` only when no universe of the output has a listener. A tap for a universe with no listener is then `Carried`. The trace has each `send` (P4). B: one K7 output for each universe of an Art-Net output: up to 128 for one output, and each tap still owes each of them. C: the result has one part for each universe, and the Mixer says which universes a source wrote to: a new output of the Mixer | **A** for Phase 1. C is the full answer, and it is a change of the Mixer: Phase 2 |
