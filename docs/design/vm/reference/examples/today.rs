@@ -6,6 +6,7 @@ fn main() {
     let sizes = Sizes {
         plays: 4,
         grabs: 2,
+        grab: 2,
         connections: 2,
         ids: 2,
         outputs: 2,

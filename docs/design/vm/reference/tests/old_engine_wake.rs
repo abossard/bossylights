@@ -583,20 +583,23 @@ fn words(words: &[Option<u16>]) -> Value {
     )
 }
 
-fn look_value(look: &Look, fades: &[bool]) -> Value {
+fn look_value(look: &Look) -> Value {
     let mut first = 0;
     let targets = TARGETS
         .iter()
         .zip(&look.bindings)
         .map(|((size, _), bindings)| {
-            // The fades of the fields of this target, then `false` up to the size of a row.
-            let mut row = fades[first..first + size].to_vec();
-            row.resize(TREE.size, false);
+            // A place names its field only when a node that the root reaches can give it a
+            // word: a look does not depend on a field that it never sets (round 5, B04).
+            let (nodes, items) = (&look.nodes, &look.items);
+            let used = trees::used(nodes, items, look.root, &look.words, bindings, *size);
             first += size;
             let fields: Vec<Option<u64>> = (0..TREE.size)
-                .map(|place| (place < *size).then_some((first - size + place) as u64))
+                .map(|place| {
+                    (place < *size && used[place]).then_some((first - size + place) as u64)
+                })
                 .collect();
-            trees::target_value(bindings, *size, &row, &fields)
+            trees::target_value(bindings, *size, &fields)
         })
         .collect();
     rec(&[
@@ -610,7 +613,7 @@ fn look_value(look: &Look, fades: &[bool]) -> Value {
 }
 
 /// The item of the engine program for a command of today.
-pub fn item(command: &Cmd, fades: &[bool]) -> (&'static str, Value) {
+pub fn item(command: &Cmd) -> (&'static str, Value) {
     let id = |slot: usize, generation: u32| {
         rec(&[("slot", int(slot as u64)), ("generation", int(generation))])
     };
@@ -630,7 +633,7 @@ pub fn item(command: &Cmd, fades: &[bool]) -> (&'static str, Value) {
                 ("number", int(number)),
                 ("rank", int(rank)),
                 ("when", int(when)),
-                ("look", look_value(&look, fades)),
+                ("look", look_value(&look)),
             ]),
         ),
         Cmd::Plan {
@@ -642,7 +645,7 @@ pub fn item(command: &Cmd, fades: &[bool]) -> (&'static str, Value) {
             rec(&[
                 ("slot", int(slot as u64)),
                 ("generation", int(generation)),
-                ("look", look_value(&look, fades)),
+                ("look", look_value(&look)),
             ]),
         ),
         Cmd::Keep { slot, generation } => ("keep", id(slot, generation)),
@@ -716,6 +719,7 @@ pub fn program_of(configs: &[Config], stay: bool, rules: u64) -> program::Progra
     let sizes = Sizes {
         plays: PLAYS,
         grabs: GRABS,
+        grab: 6,
         connections: 2,
         ids: 1,
         outputs: 2,
@@ -784,23 +788,25 @@ fn look(g: &mut Gen) -> Look {
             5 => 1,
             _ => g.below(4 << 32),
         };
+        // A child is a node before its sequence (`tree-valid`).
         let mut nodes = vec![old::Node::Step; TREE.nodes];
         if measure > 0 {
-            nodes[0] = old::Node::Sequence {
+            nodes[1] = old::Node::Sequence {
                 first: 0,
                 count: 1,
                 measure,
             };
         }
         let item = old::Item {
-            child: 1,
+            child: 0,
             end: measure,
             settings: plain,
             transition: 0,
         };
         let usage = old::Use {
             speed: speeds[g.below(3) as usize],
-            repeat: if g.below(3) != 0 {
+            // A step does not play once: the front of today refuses it (round 5, B09).
+            repeat: if measure > 0 && g.below(3) != 0 {
                 old::Repeat::Once
             } else {
                 old::Repeat::Loop
@@ -818,13 +824,13 @@ fn look(g: &mut Gen) -> Look {
         return Look {
             nodes,
             items: vec![item; TREE.items],
-            root: 0,
+            root: usize::from(measure > 0),
             words,
             bindings: [bound(TARGETS[0].1), bound(TARGETS[1].1)],
             usage,
         };
     }
-    let (nodes, items) = trees::nodes(g, TREE.nodes, TREE.items);
+    let (nodes, items) = trees::valid_nodes(g, TREE.nodes, TREE.items);
     let root = trees::root(g, &nodes);
     for place in &mut words {
         *place = if silent { None } else { word(g) };
@@ -833,21 +839,25 @@ fn look(g: &mut Gen) -> Look {
     // tree: two targets can read the same words, as the compiler of today lets them.
     let bindings = TARGETS.map(|_| {
         (0..TREE.nodes)
-            .map(|_| {
+            .map(|node| {
                 (g.below(16) != 0).then(|| {
-                    let (index, count) = trees::place(g);
+                    let (index, count) = trees::valid_place(g, &nodes[node]);
                     (index, count, g.below(TREE.words as u64 + 1) as u32)
                 })
             })
             .collect()
     });
+    let mut usage = trees::usage(g);
+    if matches!(nodes[root], old::Node::Step) {
+        usage.repeat = old::Repeat::Loop;
+    }
     Look {
         nodes,
         items,
         root,
         words,
         bindings,
-        usage: trees::usage(g),
+        usage,
     }
 }
 
@@ -979,7 +989,6 @@ pub fn differs(seed: u64, count: usize) -> Option<String> {
     let mut g = Gen(seed);
     let configs = configs(&mut g);
     let (mut old, mut program) = (Old::new(&configs), program_of(&configs, false, 0));
-    let fades: Vec<bool> = configs.iter().map(|c| c.fades).collect();
     let mut new = Machine::start(program.clone(), 8);
     let mut rules = 0u64;
     for (number, (now, commands)) in wakes(&mut g, count).iter().enumerate() {
@@ -988,7 +997,7 @@ pub fn differs(seed: u64, count: usize) -> Option<String> {
                 .iter()
                 .filter(|(q, _, _)| *q == queue)
                 .map(|(_, stamp, command)| {
-                    let (port, value) = item(command, &fades);
+                    let (port, value) = item(command);
                     Entry::Item {
                         stamp: i128::from(*stamp),
                         port: port.into(),

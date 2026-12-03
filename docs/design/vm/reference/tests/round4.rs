@@ -29,6 +29,7 @@ fn word(field: u64, value: u64) -> Value {
 const SIZES: Sizes = Sizes {
     plays: 2,
     grabs: 1,
+    grab: 1,
     connections: 1,
     ids: 1,
     outputs: 1,
@@ -42,6 +43,7 @@ fn engine(name: &str, space: u32, patch: &str, words: usize) -> Program {
 fn sized(name: &str, sizes: Sizes, space: u32, patch: &str, words: usize) -> Program {
     let sizes = Sizes {
         tree: Tree::one(words),
+        grab: words,
         ..sizes
     };
     let text = text(name, sizes, space, patch, "../engine");

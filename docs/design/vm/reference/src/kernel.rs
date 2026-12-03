@@ -60,6 +60,8 @@ pub struct Defs {
     pub consts: BTreeMap<String, i128>,
     pub types: BTreeMap<String, Type>,
     pub functions: BTreeMap<String, Function>,
+    /// The fields of the patch that fade, by their numbers. The form `fades` reads it.
+    pub fades: std::collections::BTreeSet<i128>,
 }
 
 /// What a text can name while it is checked.
@@ -248,6 +250,55 @@ pub fn fits_as(v: &Value, t: &Type, any: bool) -> bool {
             vs.len() == *n && vs.iter().all(|v| fits_as(v, t, any))
         }
         _ => false,
+    }
+}
+
+/// The zero of a type (`semantics.md`, part V): 0, or the bound that is nearest to 0; false;
+/// the zero of each part; the first tag with the zero of its payload. None: the type has a
+/// part with no value, as the field type.
+pub fn zero(t: &Type) -> Option<Value> {
+    Some(match t {
+        Type::Int(lo, hi) => Value::Int(0.clamp(*lo, *hi)),
+        Type::Bool => Value::Bool(false),
+        Type::Field(_) => return None,
+        Type::Rec(parts) => Value::Rec(
+            parts
+                .iter()
+                .map(|(name, t)| Some((name.clone(), zero(t)?)))
+                .collect::<Option<_>>()?,
+        ),
+        Type::Variant(tags) => {
+            let (name, t) = tags.first()?;
+            Value::Variant(name.clone(), Box::new(zero(t)?))
+        }
+        Type::Arr(n, t) => Value::Arr(vec![zero(t)?; *n]),
+    })
+}
+
+/// The value with the zero in each place that an array of it does not have: a shorter array
+/// is the array of the type with nothing in its last places (part V).
+pub fn padded(v: &Value, t: &Type) -> Value {
+    match (v, t) {
+        (Value::Rec(vs), Type::Rec(ts)) if vs.len() == ts.len() => Value::Rec(
+            vs.iter()
+                .zip(ts)
+                .map(|((name, v), (_, t))| (name.clone(), padded(v, t)))
+                .collect(),
+        ),
+        (Value::Variant(name, payload), Type::Variant(tags)) => {
+            match tags.iter().find(|(n, _)| n == name) {
+                Some((_, t)) => Value::Variant(name.clone(), Box::new(padded(payload, t))),
+                None => v.clone(),
+            }
+        }
+        (Value::Arr(vs), Type::Arr(n, t)) => {
+            let mut out: Vec<Value> = vs.iter().map(|v| padded(v, t)).collect();
+            if let (true, Some(zero)) = (out.len() < *n, zero(t)) {
+                out.resize(*n, zero);
+            }
+            Value::Arr(out)
+        }
+        _ => v.clone(),
     }
 }
 
@@ -447,6 +498,14 @@ pub fn check(d: &Defs, s: &mut Scope, e: &Sexp) -> Res<(Type, u128)> {
             let (ta, ca) = check(d, s, a)?;
             if ta != Type::Bool {
                 return Err(format!("{e} needs a truth value"));
+            }
+            Ok((Type::Bool, add(&[1, ca])?))
+        }
+        // The policy of the field of an offer, from the patch of this program.
+        ("fades", [a]) => {
+            let (ta, ca) = check(d, s, a)?;
+            if !d.types.get("offer").is_some_and(|offer| within(&ta, offer)) {
+                return Err(format!("{e} needs an offer"));
             }
             Ok((Type::Bool, add(&[1, ca])?))
         }
@@ -857,6 +916,20 @@ pub fn eval(d: &Defs, env: &mut Env, e: &Sexp) -> Res<Value> {
             let x = truth(&eval(d, env, a)?)?;
             env.count += 1;
             Ok(Value::Bool(!x))
+        }
+        ("fades", [a]) => {
+            let offer = eval(d, env, a)?;
+            env.count += 1;
+            let field = match &offer {
+                Value::Variant(tag, word) if tag == "word" => match &**word {
+                    Value::Rec(parts) => parts.iter().find(|(name, _)| name == "field"),
+                    _ => None,
+                },
+                _ => None,
+            };
+            Ok(Value::Bool(
+                matches!(field, Some((_, Value::Int(k))) if d.fades.contains(k)),
+            ))
         }
         ("if", [c, then, other]) => {
             let c = truth(&eval(d, env, c)?)?;

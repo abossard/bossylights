@@ -154,9 +154,128 @@ pub fn nodes(
     (nodes, items)
 }
 
+/// The nodes and the items of a tree that the ports take (`tree-valid`), as the compiler of
+/// today makes them: a child is a node before its sequence, a sequence has 1 or more items,
+/// each item is longer than 0, and the measure is the last end. The last node is a
+/// sequence when the tree has room for one.
+pub fn valid_nodes(
+    g: &mut Gen,
+    count_nodes: usize,
+    count_items: usize,
+) -> (Vec<old::Node>, Vec<old::Item>) {
+    let plain = old::Item {
+        child: 0,
+        end: 0,
+        settings: old::Use::default(),
+        transition: 0,
+    };
+    let (mut nodes, mut items): (Vec<old::Node>, Vec<old::Item>) = (Vec::new(), Vec::new());
+    for at in 0..count_nodes {
+        let room = count_items - items.len();
+        let kind = match (at, room) {
+            (0, _) | (_, 0) => g.below(6),
+            _ if at + 1 == count_nodes => 9,
+            _ => g.below(10),
+        };
+        nodes.push(match kind {
+            0..=3 => old::Node::Step,
+            4..=5 => old::Node::Wave {
+                period: g.of(&[1, 1, 1, 2, 4, 255]),
+                swatches: g.of(&[1, 2, 2, 3, 4, 255]),
+            },
+            _ => {
+                let first = items.len();
+                let count = (g.of(&[1, 2, 2, 3, 3, 3, 4]) as usize).min(room);
+                let mut end = 0;
+                for _ in 0..count {
+                    let child = g.below(at as u64) as usize;
+                    let pass = match nodes[child] {
+                        old::Node::Sequence { measure, .. } if measure <= 1 << 40 => Some(measure),
+                        old::Node::Wave { period, .. } => Some(u64::from(period) << 32),
+                        _ => None,
+                    };
+                    let width = match pass {
+                        Some(pass) if g.below(2) == 0 => pass * g.of(&[1, 1, 2, 3]),
+                        _ => width(g),
+                    };
+                    end += width.clamp(1, 1 << 44);
+                    items.push(old::Item {
+                        child,
+                        end,
+                        settings: usage(g),
+                        transition: g.of(&[0, 0, 1, 25, 50, 100, 100]),
+                    });
+                }
+                old::Node::Sequence {
+                    first,
+                    count,
+                    measure: end,
+                }
+            }
+        });
+    }
+    items.resize(count_items, plain);
+    (nodes, items)
+}
+
+/// A place that the ports take (`target-valid`): the index below the count. A step has at
+/// most 32,767 places. A wave has the columns of its layout: up to 65,535.
+pub fn valid_place(g: &mut Gen, node: &old::Node) -> (u16, u16) {
+    let count: u16 = match node {
+        old::Node::Step => g.of(&[1, 1, 2, 3, 3, 5, 12, 100, 32_767]),
+        _ => g.of(&[1, 1, 2, 3, 3, 5, 12, 100, 32_767, 32_768, 65_535]),
+    };
+    let index = match g.below(5) {
+        0 => 0,
+        _ => g.below(u64::from(count)) as u16,
+    };
+    (index, count)
+}
+
+/// For each place of a row of `size` fields: a node that the root reaches can give it a
+/// word. The desk names a field only for such a place (round 5, B04).
+pub fn used(
+    nodes: &[old::Node],
+    items: &[old::Item],
+    root: usize,
+    words: &[Option<u16>],
+    bindings: &[Option<(u16, u16, u32)>],
+    size: usize,
+) -> Vec<bool> {
+    let mut reached = vec![false; nodes.len()];
+    let mut next = vec![root];
+    while let Some(node) = next.pop() {
+        if std::mem::replace(&mut reached[node], true) {
+            continue;
+        }
+        if let old::Node::Sequence { first, count, .. } = nodes[node] {
+            next.extend(items.iter().skip(first).take(count).map(|item| item.child));
+        }
+    }
+    let has = |at: usize| words.get(at).copied().flatten().is_some();
+    (0..size)
+        .map(|place| {
+            (0..nodes.len()).any(|node| {
+                let Some((_, _, start)) = bindings[node].filter(|_| reached[node]) else {
+                    return false;
+                };
+                let start = start as usize;
+                match nodes[node] {
+                    old::Node::Step => has(start + place),
+                    old::Node::Wave { swatches, .. } => (0..usize::from(swatches)).any(|s| {
+                        let first = start + s * size;
+                        first + size <= words.len() && has(first + place)
+                    }),
+                    old::Node::Sequence { .. } => false,
+                }
+            })
+        })
+        .collect()
+}
+
 /// A place of an ordered target: (index, count), the index below the count.
 pub fn place(g: &mut Gen) -> (u16, u16) {
-    let count: u16 = g.of(&[0, 1, 2, 3, 3, 5, 12, 100, 32_767]);
+    let count: u16 = g.of(&[0, 1, 2, 3, 3, 5, 12, 100, 32_767, 32_768, 65_535]);
     let index = match (count, g.below(5)) {
         (0, _) | (_, 0) => 0,
         _ => g.below(u64::from(count)) as u16,
@@ -255,11 +374,11 @@ pub fn tree_value(
 }
 
 /// One target as a value: for each node nothing, or (index, count, words). `fields`: the
-/// field number of each place of a row, or nothing for a place with no field.
+/// field number of each place of a row, or nothing for a place with no field. The patch
+/// says if a field fades.
 pub fn target_value(
     bindings: &[Option<(u16, u16, u32)>],
     size: usize,
-    fades: &[bool],
     fields: &[Option<u64>],
 ) -> Value {
     let fields = fields
@@ -286,10 +405,6 @@ pub fn target_value(
     rec(&[
         ("bindings", Value::Arr(bindings)),
         ("size", int(size as u64)),
-        (
-            "fades",
-            Value::Arr(fades.iter().map(|f| Value::Bool(*f)).collect()),
-        ),
         ("fields", Value::Arr(fields)),
     ])
 }

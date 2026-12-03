@@ -78,6 +78,7 @@ fn a_tap_stays_for_the_stay_time_of_each_attached_output() {
     let sizes = Sizes {
         plays: 1,
         grabs: 1,
+        grab: 1,
         connections: 1,
         ids: 1,
         outputs: 2,

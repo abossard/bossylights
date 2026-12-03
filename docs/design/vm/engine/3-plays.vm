@@ -61,18 +61,40 @@
 ; A target names the field of each of its places, and a word of a grab is an offer: each
 ; carries the number of its field (S6). So a swap of the patch sends no word to another
 ; field: a field that is gone makes a gap.
-; `fields` is tree-targets x tree-size: the words of a look are one row for each target,
-; the rows one after the other. A grab has the same number of words.
-(type words (arr fields offer))
+; The words of a look are one row for each target, the rows one after the other:
+; tree-targets x tree-size. A grab has its own size, `grab-fields`: the desk gives it from
+; the rig, not from the saved looks (round 5, B08). The Mixer reads one size for each
+; source: the larger one, with a gap in each place that a source does not have.
+(const look-fields (* tree-targets tree-size))
+(const look-last (- look-fields 1))
+(const grab-last-field (- grab-fields 1))
+(const fields (max look-fields grab-fields))
+(type words (arr look-fields offer))
+(type held-words (arr grab-fields offer))
+(type offers (arr fields offer))
+(fn look-offers ((w words)) offers
+  (build i fields (in j i 0 look-last (at w j) (tag offer gap))))
+(fn grab-offers ((w held-words)) offers
+  (build i fields (in j i 0 grab-last-field (at w j) (tag offer gap))))
 (type look (rec (tree tree) (use use) (targets (arr tree-targets target))))
+; What the ports `start` and `plan` take: a tree and targets as the compiler of today makes
+; them (2-curves.vm), and no step as the root of a look that plays once: a step never
+; ends (front.rs: `InvalidTiming`).
+(fn look-valid ((l look)) bool
+  (and (and (call tree-valid (get l tree))
+            (for t tree-targets (ok bool true)
+              (and ok (call target-valid (get l tree) (at (get l targets) t)))))
+       (not (and (get (get l use) once)
+                 (match (at (get (get l tree) nodes) (get (get l tree) root))
+                   (step s true) (wave w false) (seq q false))))))
 (fn look-finished ((l look) (e moment)) bool (call tree-finished (get l tree) (get l use) e))
 (fn look-words ((l look) (e moment)) words
   (let rows (build t tree-targets
               (call row-offers (at (get l targets) t)
                     (call tree-row (get l tree) (at (get l targets) t) (get l use) e)))
-    (build i fields (at (at rows (div i tree-size)) (mod i tree-size)))))
+    (build i look-fields (at (at rows (div i tree-size)) (mod i tree-size)))))
 (fn words-any ((w words)) bool
-  (for i fields (any bool false) (or any (match (at w i) (gap u false) (word v true)))))
+  (for i look-fields (any bool false) (or any (match (at w i) (gap u false) (word v true)))))
 
 ; A play (playback.rs `Play`, with the plan and the frozen time that tick.rs keeps).
 (type play-state (variant (waiting asked) (playing) (kept moment)))
@@ -175,8 +197,8 @@
         s))))
 
 ; A grab (mix.rs `Grab`, with the words that tick.rs keeps for it).
-(type grab (variant (none) (some (rec (order order) (kept bool) (words words) (duty duty) (gone bool)))))
-(type grab-change (variant (start words) (offers words) (keep) (free)))
+(type grab (variant (none) (some (rec (order order) (kept bool) (words held-words) (duty duty) (gone bool)))))
+(type grab-change (variant (start held-words) (offers held-words) (keep) (free)))
 (type grab-one (rec (entry (int 0 grab-last)) (change grab-change)))
 (type grab-item (variant (none) (some grab-one)))
 (const batch grabs)                            ; one command can change each grab one time

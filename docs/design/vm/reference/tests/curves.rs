@@ -9,6 +9,7 @@ fn defs() -> Defs {
     let sizes = Sizes {
         plays: 1,
         grabs: 1,
+        grab: 1,
         connections: 1,
         ids: 1,
         outputs: 1,

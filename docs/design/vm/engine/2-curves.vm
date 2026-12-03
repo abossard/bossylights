@@ -39,11 +39,14 @@
 ; with a spread can multiply the divisor by its count, up to 2^112 (evaluate.rs `shifted`).
 ; A moment is within it: the time since the start of a play and a kept time are a `local`.
 (const pow112 5192296858534827628530496329220096)       ; 2^112: the cap of a divisor
+(const pow111 (div pow112 2))
 (const part-most (- pow112 1))
 (const pow60 1152921504606846976)             ; 2^60: the longest measure and the last end, in Q32
 (const item-most 17592186044416)              ; 2^44: the longest item (4,096 beats), in Q32
-(const ordered-most 32767)                    ; the most places of an ordered target
+(const ordered-most 32767)                    ; the most places of a step with a delay
 (const ordered-last 32766)
+(const stride-most 65535)                     ; the index and the count of a binding: 16 bits,
+(const stride-last 65534)                     ; as today. A wave has the columns of its layout
 (const edge-most (* pow60 scale-max))         ; the count of the last edge
 (const local-most (+ (+ count-max edge-most) 1))
 (const width-most (* item-most scale-max))    ; the count of the longest item
@@ -55,7 +58,9 @@
   (or (< (get m count) edge)
       (and (get m left) (and (= (get m count) edge) (= (get m part) 0)))))
 ; 0 Half, 1 Normal, 2 Double. No clamp changes a value: a part is less than its divisor,
-; and a time of the tree is not after the last edge.
+; and a time of the tree is not after the last edge. Half speed rounds down, as today: the
+; part is (the rest of count / 2 x divisor + part) / 2 with no remainder, so it can lose
+; less than 1 / divisor of one count. A count of 1 with no part gives 0, not a half.
 (fn at-speed ((m local) (speed (int 0 2))) local
   (if (= speed 1) m
     (if (= speed 0)
@@ -71,8 +76,8 @@
 ; (span / 100) x spread x index / lights, and its remainder. The product is up to 2^131, so
 ; it is divided in two limbs of 2^60. For index < lights the quotient is not more than the
 ; span, and no clamp changes a value.
-(type offset (rec (q edge) (r (int 0 ordered-last))))
-(fn offset ((span edge) (spread (int 1 100)) (index (int 0 ordered-most)) (lights (int 1 ordered-most))) offset
+(type offset (rec (q edge) (r (int 0 stride-last))))
+(fn offset ((span edge) (spread (int 1 100)) (index (int 0 stride-most)) (lights (int 1 stride-most))) offset
   (let a (* (div span 100) spread)
   (let x1 (* (div a pow60) index)
   (let q1 (clamp 0 scale-max (div x1 lights))
@@ -82,41 +87,47 @@
 ; The time with the offset of a place. Nothing: a divisor above 2^112, as today. Also
 ; nothing: an index that is not below the count. The compiler of today makes no such place
 ; (looks/src/sequence.rs: index % count), and today the offset is then more than the span.
+; The divisor is read as at most 2^111: a remainder needs 2 or more places, so a larger
+; divisor times the count is above 2^112, which is nothing.
 (type shifted (variant (none) (some local)))
-(fn shifted ((m local) (span edge) (spread (int 0 100)) (index (int 0 ordered-most))
-             (lights (int 0 ordered-most))) shifted
+(fn shifted ((m local) (span edge) (spread (int 0 100)) (index (int 0 stride-most))
+             (lights (int 0 stride-most))) shifted
   (if (or (or (= spread 0) (= index 0)) (= lights 0))
     (tag shifted some m)
     (in s spread 1 100
-      (in n lights 1 ordered-most
+      (in n lights 1 stride-most
         (if (< index n)
           (let o (call offset span s index n)
           (let count (clamp 0 local-most (+ (get m count) (get o q)))
             (if (= (get o r) 0)
               (tag shifted some (with m count count))
-              (in d (* (get m divisor) n) 1 pow112
-                (let part (+ (clamp 0 pow112 (* (get m part) n))
-                             (clamp 0 pow112 (* (get o r) (get m divisor))))
-                (let carry (if (< part d) 0 1)
-                  (tag shifted some
-                    (rec (count (clamp 0 local-most (+ count carry))) (scale (get m scale))
-                         (part (clamp 0 part-most (- part (* carry d)))) (divisor d)
-                         (left (get m left))))))
+              (in dv (get m divisor) 1 pow111
+                (in d (* dv n) 1 pow112
+                  (let part (+ (clamp 0 pow112 (* (clamp 0 pow111 (get m part)) n))
+                               (clamp 0 pow112 (* (get o r) dv)))
+                  (let carry (if (< part d) 0 1)
+                    (tag shifted some
+                      (rec (count (clamp 0 local-most (+ count carry))) (scale (get m scale))
+                           (part (clamp 0 part-most (- part (* carry d)))) (divisor d)
+                           (left (get m left))))))
+                  (tag shifted none))
                 (tag shifted none)))))
           (tag shifted none))
         (tag shifted none))
       (tag shifted none))))
 ; The delay of a step at its entry: the offset of its place in the width of its item, as a
 ; count and a part of one count. It is its own record: its divisor is the count of a
-; binding, so a compare with a local stays under 2^127.
+; binding, so a compare with a local stays under 2^127. For that, a step with a delay has
+; at most 32,767 places: the ports refuse a look with more (`tree-valid`), and here such a
+; step has no delay. A compiled plan of today has at most 8,192 lights.
 (type delay (rec (count (int 0 width-most)) (part (int 0 ordered-last)) (divisor (int 1 ordered-most))))
-(fn delay-of ((width (int 0 width-most)) (spread (int 0 100)) (index (int 0 ordered-most))
-              (lights (int 0 ordered-most))) delay
+(fn delay-of ((width (int 0 width-most)) (spread (int 0 100)) (index (int 0 stride-most))
+              (lights (int 0 stride-most))) delay
   (in s spread 1 100
     (in n lights 1 ordered-most
       (if (and (< 0 index) (< index n))
         (let o (call offset width s index n)
-          (rec (count (clamp 0 width-most (get o q))) (part (get o r))
+          (rec (count (clamp 0 width-most (get o q))) (part (clamp 0 ordered-last (get o r)))
                (divisor (if (= (get o r) 0) 1 n))))
         (rec (count 0) (part 0) (divisor 1)))
       (rec (count 0) (part 0) (divisor 1)))
@@ -146,9 +157,13 @@
       (rec (q (clamp 0 65535 (+ (* 4 (get s q)) (div x b))))
            (r (mod x b)))))))
 ; The value between `from` and `to` at count / span of the way, plus part / divisor of one
-; count: rounded to the nearest, a half up. At a rising tie a left limit rounds down.
-; For count < span and part < divisor. Today: from x (span - count) + to x count + span / 2,
-; with the part, then one division. Here the same number with no product of a word and a span.
+; count. For count < span and part < divisor. The number of today, with each division
+; rounded down: (from x (span - count) + to x count + span / 2 + f) / span. Rising:
+; f = part x (to - from) / divisor, and 1 less at a left limit when that has no remainder.
+; Falling: f = - (part x (from - to) / divisor, rounded up). That is the nearest value, a
+; half up, but for a value that is less than 3 / (2 x span) from a half: it can go down
+; (span / 2 of an odd span, and the rounded f). Here: the same number with no product of
+; a word and a span.
 (fn interpolate ((from word) (to word) (count weight) (part (int 0 pow112)) (divisor (int 1 pow112))
                  (left bool) (span (int 1 weight-most))) word
   (let delta (abs (- to from))
@@ -203,7 +218,9 @@
 ; before this part gives its sizes: tree-nodes, tree-items, tree-words, tree-targets and
 ; tree-size, the most fields of one target. A word of a tree is a value or nothing, and
 ; many targets can read the same words, as today. The target names the field of each of
-; its places. A place past the end of `words` is nothing, as today.
+; its places. A place past the end of `words` is nothing, as today. A binding can start
+; at the end of `words`: the binding of a sequence reads no word, and the compiler of today
+; gives it the place after the last word.
 (const node-last (- tree-nodes 1))
 (const item-last (- tree-items 1))
 (const word-last (- tree-words 1))
@@ -221,18 +238,20 @@
 ; item, in percent, in which the item before it fades into it.
 (type item (rec (child (int 0 node-last)) (end (int 0 pow60)) (use use) (transition (int 0 100))))
 ; The place of a target in a node: its index of `count` places, and where its words start.
-(type binding (rec (index (int 0 ordered-most)) (count (int 0 ordered-most))
+(type binding (rec (index (int 0 stride-most)) (count (int 0 stride-most))
                    (words (int 0 tree-words))))
 (type opt-binding (variant (none) (some binding)))
 (type opt-word (variant (none) (some word)))
 (type tree (rec (nodes (arr tree-nodes node)) (items (arr tree-items item))
                 (root (int 0 node-last)) (words (arr tree-words opt-word))))
-; One target: a binding or nothing for each node, the number of its fields, which of them
-; fade (the others cut at entry: wheels, gobos), and the field of each place. A field is
-; written as an offer: only an offer names a field (S6). Its value is not read, and a gap
-; is a place with no field.
+; One target: a binding or nothing for each node, the number of its fields, and the field
+; of each place. A field is written as an offer: only an offer names a field (S6). Its
+; value is not read, and a gap is a place with no field. `(fades o)` is the policy of that
+; field in the patch of this program: a field that does not fade cuts at entry (wheels,
+; gobos). So a play follows the policy in force, as today (rig/src/table.rs), and a place
+; with no field does not fade.
 (type target (rec (bindings (arr tree-nodes opt-binding)) (size (int 0 tree-size))
-                  (fades (arr tree-size bool)) (fields (arr tree-size offer))))
+                  (fields (arr tree-size offer))))
 (type row (arr tree-size opt-word))
 (type child (rec (node (int 0 node-last)) (time local) (use use)))
 (type opt-child (variant (none) (some child)))
@@ -253,7 +272,9 @@
       (tag opt-word none))))
 ; A wave at the phase `p` of a pass of `span` counts (wave.rs `Ramp::sample`): the whole
 ; spans select two swatches, and the rest is the weight between them. A field that does
-; not fade shows the first of the two.
+; not fade shows the first of the two. A left limit selects the same two swatches as the
+; time itself: at the end of a pass that is the first swatch, with no weight. So a wave
+; that plays once holds its first swatch after its end, on each field, as today.
 (fn wave-row ((l tree) (t target) (b binding) (p local) (span (int 1 wave-most)) (n (int 1 255))) row
   (let fraction (* (get p part) n)
   (let count (+ (* (clamp 0 wave-most (get p count)) n)
@@ -269,7 +290,7 @@
             (none u z)
             (some x (match z
               (none u a)
-              (some y (if (at (get t fades) i)
+              (some y (if (fades (at (get t fields) i))
                         (tag opt-word some
                           (call interpolate x y (mod count span) part
                                 (get p divisor) (get p left) span))
@@ -281,7 +302,7 @@
   (build i tree-size
     (match (at to i)
       (none u (at to i))
-      (some b (if (at (get t fades) i)
+      (some b (if (fades (at (get t fields) i))
                 (match (at from i)
                   (none u (at to i))
                   (some a (tag opt-word some
@@ -448,3 +469,44 @@
          (step s false)
          (wave w (not (call before-count (call at-speed e (get u speed)) (* (* (get w period) one) (get e scale)))))
          (seq q (not (call before-count (call at-speed e (get u speed)) (* (get q measure) (get e scale))))))))
+
+; What the ports `start` and `plan` take (3-plays.vm `look-valid`): the compiler of today
+; makes no other tree, and for no other tree does each rule above hold as today.
+; The depth of node `i`, from the depths of the nodes before it: 1 for a step and a wave,
+; 1 more than its deepest child for a sequence, 9 for a node that is not valid. A sequence
+; has 1 or more items inside `items`. Each child is a node before the sequence, so no
+; node is under itself. Each item is longer than 0 and not longer than 2^44, so the ends
+; go up. The measure is the last end.
+(type depth (int 0 9))
+(fn node-depth ((l tree) (i (int 0 node-last)) (below (arr tree-nodes depth))) depth
+  (match (at (get l nodes) i)
+    (step s 1)
+    (wave w (if (and (< 0 (get w period)) (< 0 (get w swatches))) 1 9))
+    (seq q
+      (let end (+ (get q first) (get q count))
+        (if (and (< 0 (get q count)) (<= end tree-items))
+          (for k tree-items (d depth 1)
+            (if (and (<= (get q first) k) (< k end))
+              (let x (at (get l items) k)
+              (let start (if (= k (get q first)) 0 (in h (- k 1) 0 item-last (get (at (get l items) h) end) 0))
+              (let width (- (get x end) start)
+                (if (and (and (and (< (get x child) i) (< 0 width)) (<= width item-most))
+                         (or (< (+ k 1) end) (= (get x end) (get q measure))))
+                  (max d (min 9 (+ 1 (at below (get x child)))))
+                  9))))
+              d))
+          9)))))
+(fn tree-valid ((l tree)) bool
+  (let depths (for i tree-nodes (a (arr tree-nodes depth) (build j tree-nodes 0))
+                (put a i (call node-depth l i a)))
+    (for i tree-nodes (ok bool true) (and ok (< (at depths i) 9)))))
+; A place of a target: its index is below its count, and a step has at most 32,767 places.
+(fn target-valid ((l tree) (t target)) bool
+  (for i tree-nodes (ok bool true)
+    (and ok (match (at (get t bindings) i)
+      (none u true)
+      (some b (and (< (get b index) (get b count))
+                   (match (at (get l nodes) i)
+                     (step s (<= (get b count) ordered-most))
+                     (wave w true)
+                     (seq q true))))))))

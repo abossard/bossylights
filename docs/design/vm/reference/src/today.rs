@@ -9,6 +9,8 @@ use crate::kernel::Value;
 pub struct Sizes {
     pub plays: usize,
     pub grabs: usize,
+    /// The words of one grab: the most fields that one grab of the rig holds.
+    pub grab: usize,
     pub connections: usize,
     pub ids: usize,
     pub outputs: usize,
@@ -39,9 +41,10 @@ impl Tree {
     }
 }
 
-/// `patch`: the parts of the patch after `(space n)`. One look or one grab has
-/// `targets` x `size` words of the tree sizes, 1 or more. A word carries the number of its
-/// field, so the program text does not depend on the fields of the patch (round 4, B01, B07).
+/// `patch`: the parts of the patch after `(space n)`. One look has `targets` x `size`
+/// words of the tree sizes, and one grab has `grab` words: each 1 or more. A word carries
+/// the number of its field, so the program text does not depend on the fields of the patch
+/// (round 4, B01, B07).
 pub fn text(name: &str, sizes: Sizes, space: u32, patch: &str, engine: &str) -> String {
     text_ruled(name, sizes, space, patch, engine, false, 0)
 }
@@ -97,10 +100,11 @@ pub fn plain_look(tree: Tree, measure: u64, speed: u8, once: bool, mut words: Ve
             ("count", int(1)),
             ("measure", int(measure)),
         ];
-        nodes[0] = tag("seq", rec(&seq));
+        // A child is a node before its sequence (`tree-valid`).
+        nodes[1] = tag("seq", rec(&seq));
     }
     let item = rec(&[
-        ("child", int(1)),
+        ("child", int(0)),
         ("end", int(measure)),
         ("use", plain(1, false)),
         ("transition", int(0)),
@@ -123,7 +127,6 @@ pub fn plain_look(tree: Tree, measure: u64, speed: u8, once: bool, mut words: Ve
         rec(&[
             ("bindings", Value::Arr(bindings)),
             ("size", int(size as u64)),
-            ("fades", Value::Arr(vec![Value::Bool(false); tree.size])),
             ("fields", Value::Arr(fields)),
         ])
     };
@@ -135,7 +138,7 @@ pub fn plain_look(tree: Tree, measure: u64, speed: u8, once: bool, mut words: Ve
             rec(&[
                 ("nodes", Value::Arr(nodes)),
                 ("items", Value::Arr(vec![item; tree.items])),
-                ("root", int(0)),
+                ("root", int(u64::from(measure > 0))),
                 ("words", Value::Arr(words)),
             ]),
         ),
@@ -161,6 +164,7 @@ pub fn text_ruled(
     let Sizes {
         plays,
         grabs,
+        grab,
         connections,
         ids,
         outputs,
@@ -175,7 +179,7 @@ pub fn text_ruled(
     } = tree;
     let sounds = |p: &str, e: &str| {
         format!(
-            "(tag source sounds (rec (rank (get {p} rank)) (order (get {p} order)) (offers (call look-words (get {p} look) {e}))))"
+            "(tag source sounds (rec (rank (get {p} rank)) (order (get {p} order)) (offers (call look-offers (call look-words (get {p} look) {e})))))"
         )
     };
     let mut sources = String::new();
@@ -188,14 +192,14 @@ pub fn text_ruled(
     }
     for i in 0..grabs {
         sources += &format!(
-            "(match (at (cell sources grabs) {i}) (none u (tag source silent)) (some g (tag source sounds (rec (rank 2) (order (get g order)) (offers (get g words))))))\n"
+            "(match (at (cell sources grabs) {i}) (none u (tag source silent)) (some g (tag source sounds (rec (rank 2) (order (get g order)) (offers (call grab-offers (get g words)))))))\n"
         );
     }
     format!(
         "(program {name}
   (const plays {plays}) (const grabs {grabs}) (const connections {connections})
   (const tree-nodes {nodes}) (const tree-items {items}) (const tree-words {tree_words}) (const tree-targets {targets}) (const tree-size {size})
-  (const fields (* tree-targets tree-size))
+  (const grab-fields {grab})
   (const stay {stay}) (const rules {rules}) (const ids {ids}) (const outputs {outputs}) (const channels {space}) (const channel-last (- channels 1)) (const connection-last (- connections 1))
   {time}
   (patch (space {space}) {patch})
@@ -205,8 +209,8 @@ pub fn text_ruled(
   (port settle (rec)) (port output out-event) (port tap (rec)) (port release-tempo (rec)) (port feed (int 30 300)) (port feeds feeds (when x (call feeds-valid x)))
   (port lock (rec (f (int 0 4)) (t lock)) (when x (match (get x t) (none u true) (some t (call tempo-valid t)))))
   (port beat (rec (f (int 0 4)) (published time) (t tempo)) (when x (call tempo-valid (get x t))))
-  (port start (rec (slot (int 0 play-last)) (generation (int 0 4294967295)) (number (int 0 65535)) (rank (int 0 2)) (when (int 0 2)) (look look)))
-  (port plan (rec (slot (int 0 play-last)) (generation (int 0 4294967295)) (look look)))
+  (port start (rec (slot (int 0 play-last)) (generation (int 0 4294967295)) (number (int 0 65535)) (rank (int 0 2)) (when (int 0 2)) (look look)) (when x (call look-valid (get x look))))
+  (port plan (rec (slot (int 0 play-last)) (generation (int 0 4294967295)) (look look)) (when x (call look-valid (get x look))))
   (port keep id) (port release id) (port release-all (rec))
   (port grab grab-one) (port grabs (arr batch grab-item))
   (port set-channel (rec (channel (int 0 channel-last)) (byte (int 0 255))))
@@ -215,7 +219,7 @@ pub fn text_ruled(
   (port blackout (rec (connection (int 0 connection-last)) (on bool)))
   (port identify identify-item)
   {engine_text}
-  (type source (variant (silent) (sounds (rec (rank (int 0 2)) (order order) (offers words)))))
+  (type source (variant (silent) (sounds (rec (rank (int 0 2)) (order order) (offers offers)))))
   (result (rec
     (sources (arr {sources}))
     (raw (build i channels (match (at (cell raw held) i) (none u (tag raw free)) (some h (tag raw held (rec (channel i) (byte (get h byte))))))))

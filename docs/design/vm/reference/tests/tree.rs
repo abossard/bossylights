@@ -17,12 +17,15 @@ const NODES: usize = 6;
 const ITEMS: usize = 10;
 const WORDS: usize = 40;
 const SIZE: usize = 3;
-const FIELDS: usize = 5;
+const FIELDS: usize = 8;
+/// The fields 0 to 4 fade. The fields from this number jump: one for each place of a row.
+const JUMPS: usize = 5;
 
 fn defs() -> Defs {
     let sizes = Sizes {
         plays: 1,
         grabs: 1,
+        grab: 1,
         connections: 1,
         ids: 1,
         outputs: 1,
@@ -36,7 +39,8 @@ fn defs() -> Defs {
     };
     let mut patch = String::new();
     for k in 0..FIELDS {
-        patch += &format!("(channel {k} 0 0) (field {k} byte {k} fades latest (follows)) ");
+        let policy = if k < JUMPS { "fades" } else { "jumps" };
+        patch += &format!("(channel {k} 0 0) (field {k} byte {k} {policy} latest (follows)) ");
     }
     let engine = std::env::var("ENGINE").unwrap_or("../engine".into());
     let text = text("a", sizes, FIELDS as u32, &patch, &engine);
@@ -60,9 +64,14 @@ struct Case {
 fn case(g: &mut Gen) -> Case {
     let (nodes, items) = trees::nodes(g, NODES, ITEMS);
     let bindings = (0..NODES)
-        .map(|_| {
+        .map(|node| {
             (g.below(16) != 0).then(|| {
-                let (index, count) = trees::place(g);
+                let (mut index, mut count) = trees::place(g);
+                // A step has at most 32,767 places (`target-valid`). A wave and a
+                // sequence have each count of 16 bits (round 5, B01).
+                if matches!(nodes[node], old::Node::Step) && count > 32_767 {
+                    (index, count) = (index % 32_767, 32_767);
+                }
                 let words = match g.below(6) {
                     0 => (WORDS - g.below(8) as usize) as u32, // near and at the end
                     _ => g.below(WORDS as u64 - 8) as u32,
@@ -110,12 +119,15 @@ fn edges(case: &Case) -> (Vec<u64>, u64) {
     }
 }
 
-/// The tree and the target as values of the engine program. Place k of a row is field k.
+/// The tree and the target as values of the engine program. Place k of a row is field k
+/// when the place fades, and the field JUMPS + k when it does not: the patch has the policy.
 fn values(case: &Case) -> (Value, Value) {
-    let fields: Vec<Option<u64>> = (0..SIZE as u64).map(Some).collect();
+    let fields: Vec<Option<u64>> = (0..SIZE)
+        .map(|k| Some((if case.fades[k] { k } else { JUMPS + k }) as u64))
+        .collect();
     (
         trees::tree_value(&case.nodes, &case.items, case.root, &case.words),
-        trees::target_value(&case.bindings, case.size, &case.fades, &fields),
+        trees::target_value(&case.bindings, case.size, &fields),
     )
 }
 
@@ -354,7 +366,8 @@ fn a_tree_gives_the_words_of_the_engine_of_today() {
     }
     let bound = |name: &str| d.functions[name].bound;
     println!(
-        "{seen:?}, the bounds: enter {}, visit-1 {}, visit-2 {}, tree-row {}",
+        "{seen:?}, the bounds: look-valid {}, enter {}, visit-1 {}, visit-2 {}, tree-row {}",
+        bound("look-valid"),
         bound("enter"),
         bound("visit-1"),
         bound("visit-2"),
@@ -535,10 +548,7 @@ fn a_place_of_a_target_is_a_field() {
     for (fields, quarters, want) in table {
         let mut env = Env::default();
         env.name("l", tree.clone());
-        env.name(
-            "t",
-            trees::target_value(&bindings, 3, &[true; SIZE], &fields),
-        );
+        env.name("t", trees::target_value(&bindings, 3, &fields));
         env.name("u", use_value(old::Use::default()));
         env.name("e", whole(quarters * (BEAT / 4)).1);
         let call = sexp::parse("(call row-offers t (call tree-row l t u e))")
@@ -626,5 +636,75 @@ fn a_tree_outside_the_limits_shows_nothing() {
         let call = sexp::parse("(call tree-row l t u e)").unwrap().remove(0);
         let got = row(&eval(&d, &mut env, &call).unwrap(), 1);
         assert_eq!(got, [shows.then_some(77)], "{end} {place:?} {spread}");
+    }
+}
+
+/// Round 5, B11: a wave of one beat that plays once, in an item of two beats. At its end it
+/// holds its first swatch, on a field that jumps and on a field that fades, as today: the
+/// left limit of the end selects the same two swatches as the end itself.
+#[test]
+fn a_wave_that_played_once_holds_its_first_swatch() {
+    let d = defs();
+    let once = old::Use {
+        repeat: old::Repeat::Once,
+        ..old::Use::default()
+    };
+    let mut items = vec![
+        old::Item {
+            child: 1,
+            end: 2 * BEAT,
+            settings: once,
+            transition: 0,
+        };
+        ITEMS
+    ];
+    items.truncate(ITEMS);
+    let mut nodes = vec![old::Node::Step; NODES];
+    nodes[0] = old::Node::Sequence {
+        first: 0,
+        count: 1,
+        measure: 2 * BEAT,
+    };
+    nodes[1] = old::Node::Wave {
+        period: 1,
+        swatches: 2,
+    };
+    let mut words = vec![None; WORDS];
+    (words[0], words[1]) = (Some(0), Some(65_535));
+    let mut bindings = vec![None; NODES];
+    (bindings[0], bindings[1]) = (Some((0, 1, 2)), Some((0, 1, 0)));
+    // (does the field fade, the count of the time, the word)
+    let table = [
+        (false, BEAT / 2 - 1, 0),
+        (false, BEAT / 2, 65_535),
+        (false, BEAT - 1, 65_535),
+        (false, BEAT, 0),
+        (false, BEAT + BEAT / 2, 0),
+        (true, BEAT / 2, 65_535),
+        (true, BEAT - 1, 0),
+        (true, BEAT, 0),
+    ];
+    for (fades, count, want) in table {
+        let case = Case {
+            nodes: nodes.clone(),
+            items: items.clone(),
+            root: 0,
+            words: words.clone(),
+            bindings: bindings.clone(),
+            size: 1,
+            fades: vec![fades; SIZE],
+            usage: old::Use::default(),
+        };
+        let (at, e) = whole(count);
+        assert_eq!(today(&case, at).0, [Some(want)], "today: {fades} {count}");
+        let (tree, target) = values(&case);
+        let mut env = Env::default();
+        env.name("l", tree);
+        env.name("t", target);
+        env.name("u", use_value(case.usage));
+        env.name("e", e);
+        let call = sexp::parse("(call tree-row l t u e)").unwrap().remove(0);
+        let got = row(&eval(&d, &mut env, &call).unwrap(), 1);
+        assert_eq!(got, [Some(want)], "{fades} {count}");
     }
 }

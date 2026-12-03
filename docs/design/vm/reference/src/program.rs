@@ -485,6 +485,11 @@ pub fn load(text: &Sexp) -> Res<Program> {
                     );
                 }
                 p.defs.types.insert("offer".into(), offer);
+                let fading = p.patch.numbers.iter().zip(&p.patch.fields);
+                p.defs.fades = fading
+                    .filter(|(_, target)| target.fades)
+                    .map(|(number, _)| i128::from(*number))
+                    .collect();
                 p.defs.types.insert("raw".into(), raw);
             }
             ("block", [name, parts @ ..]) => {

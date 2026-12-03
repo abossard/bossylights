@@ -4,8 +4,8 @@
 //! most the work memory.
 
 use crate::kernel::{
-    Cells, Env, Numbers, Scope, Type, Value, check, eval, exec, fits, fits_as, size, value_size,
-    within,
+    Cells, Env, Numbers, Scope, Type, Value, check, eval, exec, fits, fits_as, padded, size,
+    value_size, within, zero,
 };
 use crate::mix::{self, Rank, Source, Tag};
 use crate::program::{MOST, Program, numbers};
@@ -285,6 +285,41 @@ fn translated(v: &Value, t: &Type, fields: &Numbers) -> Option<Value> {
     })
 }
 
+/// The old value in the new type with no value of a `convert` for it: each part stays by
+/// its name or its index, a variant keeps its tag, and a place that the old value does not
+/// have gets the zero of its type. None: a part does not fit, or a type has no zero.
+fn carried(old: &Value, t: &Type) -> Option<Value> {
+    if fits(old, t) {
+        return Some(old.clone());
+    }
+    Some(match (old, t) {
+        (Value::Rec(o), Type::Rec(ts)) => Value::Rec(
+            ts.iter()
+                .map(|(name, t)| {
+                    let v = match o.iter().find(|(old, _)| old == name) {
+                        Some((_, o)) => carried(o, t)?,
+                        None => zero(t)?,
+                    };
+                    Some((name.clone(), v))
+                })
+                .collect::<Option<_>>()?,
+        ),
+        (Value::Arr(o), Type::Arr(n, t)) => Value::Arr(
+            (0..*n)
+                .map(|i| match o.get(i) {
+                    Some(o) => carried(o, t),
+                    None => zero(t),
+                })
+                .collect::<Option<_>>()?,
+        ),
+        (Value::Variant(name, o), Type::Variant(tags)) => {
+            let t = &tags.iter().find(|(n, _)| n == name)?.1;
+            Value::Variant(name.clone(), Box::new(carried(o, t)?))
+        }
+        _ => return None,
+    })
+}
+
 /// The value of a converted cell: each part of a record or of an array whose old value fits
 /// its new type stays (round 3, B09). `new` is the value of the `convert`.
 fn kept(old: &Value, new: Value, t: &Type) -> Value {
@@ -314,8 +349,36 @@ fn kept(old: &Value, new: Value, t: &Type) -> Value {
                 })
                 .collect(),
         ),
+        // A variant keeps its tag when the new type has it (round 5, B03). With the same tag
+        // in the `convert`, the rule goes on inside. With another tag there, the old value
+        // stays when it can be carried with no value of the `convert`.
+        (Value::Variant(name, o), new, Type::Variant(tags)) => {
+            let Some((_, t)) = tags.iter().find(|(n, _)| n == name) else {
+                return new;
+            };
+            match new {
+                Value::Variant(tag, n) if tag == *name => {
+                    Value::Variant(tag, Box::new(kept(o, *n, t)))
+                }
+                new => match carried(o, t) {
+                    Some(o) => Value::Variant(name.clone(), Box::new(o)),
+                    None => new,
+                },
+            }
+        }
         (_, new, _) => new,
     }
+}
+
+/// The guard of a port of `program` for this value, and its count.
+fn guard_in(program: &Program, port: &str, value: &Value) -> (bool, u128) {
+    let Some((var, e, _)) = program.guards.get(port) else {
+        return (true, 0);
+    };
+    let mut env = Env::default();
+    env.name(var, value.clone());
+    let truth = eval(&program.defs, &mut env, e);
+    (truth == Ok(Value::Bool(true)), env.count)
 }
 
 /// Checks a swap against the program that it replaces, for a store of `places` places.
@@ -354,8 +417,15 @@ pub fn prepare(old: &Program, to: Program, map: &[Sexp], token: u64, places: usi
     // The swap, `each` of the old program, each held bundle and item, each owed release.
     // A held message and an owed release can call each port that the program has: a pattern
     // can match them all (round 4, B03, B19).
+    // The value of a held item is checked against the new port: its size there, and the
+    // guard of that port (round 5, B05, B10).
+    let guard = to.guards.values().map(|(_, _, bound)| *bound).max();
     let calls = (old.ports.len().max(1) as u128)
-        .checked_mul(add(&[1, old.largest_port])?)
+        .checked_mul(add(&[
+            1,
+            old.largest_port.max(to.largest_port),
+            guard.unwrap_or(0),
+        ])?)
         .ok_or("a bound does not fit 128 bits")?;
     let mut bound = add(&[
         1,
@@ -608,13 +678,7 @@ impl Machine {
     /// The guard of a port for this value, and its count. A port with no guard takes each
     /// value of its type.
     fn guard(&self, port: &str, value: &Value) -> (bool, u128) {
-        let Some((var, e, _)) = self.program.guards.get(port) else {
-            return (true, 0);
-        };
-        let mut env = Env::default();
-        env.name(var, value.clone());
-        let truth = eval(&self.program.defs, &mut env, e);
-        (truth == Ok(Value::Bool(true)), env.count)
+        guard_in(&self.program, port, value)
     }
 
     /// The items as the ports that take them. A name with `*`, `?`, `[` or `{` is an OSC
@@ -647,10 +711,14 @@ impl Machine {
             if ports.is_empty() {
                 return Err("port");
             }
-            if let Some(why) = ports.iter().find_map(|port| self.refuses(port, value)) {
-                return Err(why);
+            // A shorter array is the array of the port with nothing in its last places.
+            for port in ports {
+                let value = padded(value, &self.program.ports[port]);
+                if let Some(why) = self.refuses(port, &value) {
+                    return Err(why);
+                }
+                out.push((port.clone(), value));
             }
-            out.extend(ports.into_iter().map(|port| (port.clone(), value.clone())));
         }
         Ok(out)
     }
@@ -731,11 +799,10 @@ impl Machine {
         let fields = numbers(&swap.to.patch);
         let moved = |port: &String, value: &Value| -> Option<Value> {
             let value = translated(value, self.program.ports.get(port)?, &fields)?;
-            swap.to
-                .ports
-                .get(port)
-                .is_some_and(|t| fits(&value, t))
-                .then_some(value)
+            let value = padded(&value, swap.to.ports.get(port)?);
+            let takes = fits(&value, &swap.to.ports[port]);
+            // The guard of the new port is a part of its check.
+            (takes && guard_in(&swap.to, port, &value).0).then_some(value)
         };
         let store: Option<Vec<Vec<Value>>> = self
             .store
@@ -787,13 +854,13 @@ impl Machine {
         for (held, new) in self.store.iter_mut().zip(store) {
             env.count += 1;
             for (item, new) in held.items.iter_mut().zip(new) {
-                env.count += 1 + value_size(&new);
+                env.count += 1 + value_size(&new) + guard_in(&swap.to, &item.0, &new).1;
                 item.1 = new;
             }
         }
         for (one, new) in self.owed.iter_mut().zip(owed) {
             for (call, new) in one.calls.iter_mut().zip(new) {
-                env.count += 1 + value_size(&new);
+                env.count += 1 + value_size(&new) + guard_in(&swap.to, &call.0, &new).1;
                 call.1 = new;
             }
         }
