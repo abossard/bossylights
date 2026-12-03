@@ -3279,10 +3279,7 @@ mod tests {
                 serde_json::json!({"UpdateGrab": {"grab": grab, "value": intensity}}),
                 Press::Holds,
             ),
-            (
-                serde_json::json!({"EndGrab": {"grab": grab}}),
-                Press::Releases,
-            ),
+            (serde_json::json!({"EndGrab": {"grab": grab}}), Press::Holds),
             (
                 serde_json::json!({"ReleaseIntensity": {"target": fixture}}),
                 Press::Releases,
@@ -3331,6 +3328,85 @@ mod tests {
         for (wire, pays) in cases {
             let command: Command = serde_json::from_value(wire.clone()).unwrap();
             assert_eq!(Press::of(&command), pays, "{wire}");
+        }
+    }
+
+    /// Letting go of a fader keeps its value (#416), so `EndGrab` pays as a hold: with
+    /// history full it is refused, and the spare stays for a release (#524).
+    #[tokio::test]
+    async fn an_ended_grab_leaves_the_spare_for_release_all() {
+        let fixture = Target::Fixture { fixture: 1 };
+        let red = engine_core::Value::Colour(engine_core::Rgb {
+            red: u16::MAX,
+            green: 0,
+            blue: 0,
+        });
+        let (mut engine, wakes, api, mut front) = desk(1, &[], [two_pixels()]);
+        let grabbed = Command::SetProperty {
+            target: fixture,
+            value: red,
+        };
+        let Ok(Reply::Grabbed { grab }) = send(&api, grabbed, Hand::ENGINE).await else {
+            panic!("a grab");
+        };
+        wakes.wake().unwrap();
+        for at in 1..PAID_MOMENTS {
+            let at = u16::try_from(at).unwrap();
+            assert!(
+                send(&api, hold(fixture, u16::MAX - at), Hand::ENGINE)
+                    .await
+                    .is_ok(),
+                "press {at}"
+            );
+            wakes.wake().unwrap();
+        }
+        let filled = waiting(&mut front);
+        front.kept.extend(filled);
+        assert_eq!(free(&api), REVISION, "only the release's spare is left");
+        // In order: (history, press, reply, bytes free after it, moments kept, red of pixel 1
+        // in the next frame). The grab is live, then `ReleaseAll` lets it go.
+        let steps = [
+            (
+                "behind, full",
+                Command::EndGrab { grab },
+                Err(Refusal::WorkLimit),
+                REVISION,
+                0,
+                255,
+            ),
+            ("behind, full", Command::ReleaseAll, Ok(()), 0, 1, 0),
+            (
+                "behind, full, spare used",
+                Command::EndGrab { grab },
+                Err(Refusal::WorkLimit),
+                0,
+                0,
+                0,
+            ),
+            // an ended grab: nothing changes, no moment, its credit comes back
+            ("in step", Command::EndGrab { grab }, Ok(()), ALL, 0, 0),
+        ];
+        for (history, press, reply, left, kept, byte) in steps {
+            let case = format!("{history}, {press:?}");
+            if history == "in step" {
+                pass(&mut engine, &wakes, &mut front, &case);
+            }
+            let grabs = api.sender.lock().await.sender.grabs_revision();
+            let answer = send(&api, press, Hand::ENGINE).await.map(|_| ());
+            assert_eq!(answer, reply, "{case}");
+            if reply.is_err() {
+                let after = api.sender.lock().await.sender.grabs_revision();
+                assert_eq!(after, grabs, "{case}: a refused press changes no grab");
+            }
+            assert_eq!(free(&api), left, "{case}: history");
+            let made = waiting(&mut front);
+            assert_eq!(made.len(), kept, "{case}: moment");
+            front.kept.extend(made);
+            assert_eq!(
+                next_frame(&mut engine, &wakes, 1),
+                byte,
+                "{case}: next frame"
+            );
         }
     }
 
