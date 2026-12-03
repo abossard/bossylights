@@ -128,11 +128,17 @@ function startShell(address = ADDRESS, env: Record<string, string | undefined> =
   return { process: child, said: () => text };
 }
 
-/** Ends a program that still runs. A shell with a window on the runner's display gets its picture first. */
+/** Ends a program that still runs. A shell with a window on the runner's display gets its picture first, unless the deadline has passed.
+ * The exit is listened for before the picture: a program that ends by itself in that time still ends the wait. */
 async function kill(child: ChildProcess) {
   if (child.exitCode !== null || child.signalCode !== null) return;
-  if (shown.has(child)) await inTime("the picture of the window", windowPicture(test.info(), child.pid!)).catch((fault) => pictureFaults.push(fault));
   const exited = new Promise((done) => child.once("exit", done));
+  if (shown.has(child) && Date.now() < deadline.at) {
+    const capture = new AbortController();
+    await inTime("the picture of the window", windowPicture(test.info(), child.pid!, capture.signal))
+      .catch((fault) => pictureFaults.push(fault))
+      .finally(() => capture.abort()); // at the deadline the tools stop, and no picture comes after the test
+  }
   child.kill("SIGKILL");
   await exited;
 }
@@ -168,6 +174,7 @@ test.beforeAll(() => {
 
 test.beforeEach(() => {
   deadline = { at: Date.now() + HANG_MS, hang: "a hang" };
+  pictureFaults.length = 0; // an `afterEach` that failed before it took them leaves none for this test
 });
 
 // However the test ended, also at its deadline: no window, no engine on the test port and no data folder are left.

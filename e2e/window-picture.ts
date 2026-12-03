@@ -9,10 +9,10 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 
-/** The first visible window of the process, or nothing: `xdotool` ends with 1 and no text when it finds none.
+/** The first visible window of the process, or nothing: `xdotool` ends with 1 and no text when it finds none (with a text, as for no display, it failed).
  * By the process and not by the title: GTK keeps a second, hidden window with the name of the program. */
-async function windowOf(pid: number): Promise<string | undefined> {
-  const found = await run("xdotool", ["search", "--onlyvisible", "--pid", String(pid)]).catch((fault: { code?: unknown; stderr?: string }) => {
+async function windowOf(pid: number, signal: AbortSignal): Promise<string | undefined> {
+  const found = await run("xdotool", ["search", "--onlyvisible", "--pid", String(pid)], { signal }).catch((fault: { code?: unknown; stderr?: string }) => {
     if (fault.code === 1 && !fault.stderr) return { stdout: "" };
     throw fault;
   });
@@ -21,16 +21,18 @@ async function windowOf(pid: number): Promise<string | undefined> {
 
 /** Attaches a picture of the window of the process `pid` to the test, as a screenshot of its results file.
  * No window on the display, or a window with one colour (its page did not draw yet): no picture, and no failure.
- * A tool that is not there or fails: the error of the tool. No limit of its own: the caller races it against its deadline. */
-export async function windowPicture(testInfo: TestInfo, pid: number) {
-  const window = await windowOf(pid);
+ * A tool that is not there or fails: the error of the tool. No limit of its own: the caller races it against its deadline
+ * and stops it with `signal`. After that it starts no tool and attaches nothing. */
+export async function windowPicture(testInfo: TestInfo, pid: number, signal: AbortSignal) {
+  const window = await windowOf(pid, signal);
   if (!window) return;
   // `attach` copies the file into the output folder of the test: a file made there would be in the artifact twice.
   const folder = await mkdtemp(join(tmpdir(), "bossylights-window-"));
   try {
     const file = join(folder, "window.png");
-    await run("import", ["-window", window, file]);
-    const colours = Number((await run("identify", ["-format", "%k", file])).stdout);
+    await run("import", ["-window", window, file], { signal });
+    const colours = Number((await run("identify", ["-format", "%k", file], { signal })).stdout);
+    signal.throwIfAborted();
     if (colours > 1) await testInfo.attach("screenshot", { path: file, contentType: "image/png" });
   } finally {
     await rm(folder, { recursive: true, force: true });

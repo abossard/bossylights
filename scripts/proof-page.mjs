@@ -5,7 +5,8 @@
 // `PROOF_BROUGHT` is `success` when CI brought the results files of the app tests into `test-results`.
 // A run that did not pass, or that did not bring them, keeps the pictures of the `proof.json` that the folder holds.
 // The texts of the app tests go into `evidence/` of the folder. A page that keeps older pictures keeps their texts.
-// Exit code 1: the run passed, brought its results, and an app test has no result. The page is written before that.
+// Exit code 1: the run passed, brought its results, and an app test has no result. Or the results name a text that
+// is not in `test-results`. The page is written before that.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { appTests, copies, data, onPage, page, pictureProblems, pictures, picturesBefore, picturesTable, table } from "./proof.mjs";
@@ -29,11 +30,15 @@ if (!folder) {
   const placed = onPage(ran);
   const saved = pictures(run, placed, picturesBefore(existsSync(json) ? readFileSync(json, "utf8") : null), brought);
   const texts = join(folder, "evidence");
+  const lost = [];
   // `pictures` gives back the tests of this run, or the pictures of an older page.
   if (saved?.tests === placed) {
     rmSync(texts, { recursive: true, force: true });
     mkdirSync(texts, { recursive: true });
-    for (const { from, to } of copies(ran, placed)) copyFileSync(from, join(folder, to));
+    for (const { from, to } of copies(ran, placed)) {
+      if (existsSync(from)) copyFileSync(from, join(folder, to));
+      else lost.push(`${from}: the results name this text, and it is not there`);
+    }
   } else {
     mkdirSync(folder, { recursive: true });
   }
@@ -41,7 +46,7 @@ if (!folder) {
   const shown = Object.fromEntries(held.map((place) => [place, readFileSync(join(folder, place), "utf8")]));
   writeFileSync(join(folder, "README.md"), page(table(list, tests), rulesTable(rules, rows), run, picturesTable(saved, tests, shown)));
   writeFileSync(json, `${JSON.stringify(data(list, tests, rules, rows, run, saved), null, 2)}\n`);
-  const found = pictureProblems(run, ran, brought).map((problem) => `proof: ${problem}`);
+  const found = [...pictureProblems(run, ran, brought), ...lost].map((problem) => `proof: ${problem}`);
   for (const line of found) console.error(line);
   if (found.length > 0) process.exitCode = 1;
 }
