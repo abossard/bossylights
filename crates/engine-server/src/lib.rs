@@ -44,7 +44,7 @@ use library::Shelf;
 use std::collections::VecDeque;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::num::NonZeroU16;
+use std::num::{NonZeroU16, NonZeroU64};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
@@ -501,23 +501,116 @@ async fn connect(
     })
 }
 
-/// How many requests of one connection may wait for their replies. Past it the
-/// connection is read no further until a reply goes out.
-const WAITING: usize = 32;
+/// How many edits and saves of one connection may be on its worker, the running one
+/// included. The next one is refused `TooManyEdits`.
+const EDITS: u16 = 32;
+
+/// How many slots of one connection may wait. Past it every request is refused
+/// `TooManyWaiting`, and these refusals share one slot: the read never stops.
+const SLOTS: u16 = 4096;
 
 /// A request of one connection whose reply has not gone out. Replies go out in the
 /// order of their requests.
 #[expect(
     clippy::large_enum_variant,
-    reason = "a search or a fixture keeps its texts in place: at most `WAITING` slots a connection"
+    reason = "a search or a fixture keeps its texts in place: at most `SLOTS` and three slots a connection"
 )]
 enum Slot {
-    Ready(Option<String>),
+    /// A reply that goes out `times` times: equal ready replies in a row share a slot.
+    Ready {
+        reply: Option<String>,
+        times: NonZeroU64,
+    },
     /// A `Send` on the connection's worker. Its reply comes in order on the worker's
     /// results.
     Working,
     /// A request answered when its turn comes, from the newest picture or the library.
     Later(Later),
+}
+
+impl Slot {
+    /// One reply, ready now.
+    const fn ready(reply: Option<String>) -> Self {
+        Self::Ready {
+            reply,
+            times: NonZeroU64::MIN,
+        }
+    }
+}
+
+/// The slots of one connection, in request order (the socket table in docs/engine.md).
+struct Waiting {
+    slots: VecDeque<Slot>,
+    /// The `Slot::Working` in `slots`: this connection's edits and saves on its worker.
+    edits: u16,
+}
+
+impl Waiting {
+    const fn new() -> Self {
+        Self {
+            slots: VecDeque::new(),
+            edits: 0,
+        }
+    }
+
+    /// Whether a request read now is refused `TooManyWaiting`.
+    fn full(&self) -> bool {
+        self.slots.len() >= usize::from(SLOTS)
+    }
+
+    /// Whether one more edit or save may go to the worker.
+    const fn room_for_an_edit(&self) -> bool {
+        self.edits < EDITS
+    }
+
+    /// Puts `slot` last. A ready reply equal to the ready reply last joins its slot.
+    fn push(&mut self, slot: Slot) {
+        if let (
+            Some(Slot::Ready {
+                reply: last,
+                times: all,
+            }),
+            Slot::Ready { reply, times },
+        ) = (self.slots.back_mut(), &slot)
+            && last == reply
+            && let Some(sum) = all.checked_add(times.get())
+        {
+            *all = sum;
+            return;
+        }
+        if matches!(slot, Slot::Working) {
+            self.edits += 1;
+        }
+        self.slots.push_back(slot);
+    }
+
+    /// The reply of the oldest edit or save on the worker.
+    fn answered(&mut self, reply: Option<String>) {
+        if let Some(slot) = self
+            .slots
+            .iter_mut()
+            .find(|slot| matches!(slot, Slot::Working))
+        {
+            *slot = Slot::ready(reply);
+            self.edits -= 1;
+        }
+    }
+
+    /// The reply of the first slot and how many times it goes out, unless that slot waits
+    /// for the worker. `answer` answers a request answered when its turn comes.
+    fn next(
+        &mut self,
+        answer: impl FnOnce(Later) -> Option<String>,
+    ) -> Option<(Option<String>, NonZeroU64)> {
+        match self.slots.pop_front()? {
+            Slot::Ready { reply, times } => Some((reply, times)),
+            Slot::Later(later) => Some((answer(later), NonZeroU64::MIN)),
+            Slot::Working => {
+                self.slots.push_front(Slot::Working);
+                None
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -556,18 +649,12 @@ async fn serve_socket(mut socket: WebSocket, api: Arc<Api>) {
     let mut subscription: Option<Subscription> = None;
     let mut stopped = api.life.subscribe();
     let (jobs, mut results) = worker(Arc::clone(&api), hand);
-    let mut waiting: VecDeque<Slot> = VecDeque::with_capacity(WAITING);
+    let mut waiting = Waiting::new();
     loop {
-        while let Some(slot) = waiting.pop_front() {
-            let reply = match slot {
-                Slot::Ready(reply) => reply,
-                Slot::Later(later) => answer(&api, later, &mut pictures, &mut subscription),
-                Slot::Working => {
-                    waiting.push_front(Slot::Working);
-                    break;
-                }
-            };
-            if !deliver(&api, &mut socket, reply, &mut subscription).await {
+        while let Some((reply, times)) =
+            waiting.next(|later| answer(&api, later, &mut pictures, &mut subscription))
+        {
+            if !deliver_times(&api, &mut socket, reply, times, &mut subscription).await {
                 return; // client gone
             }
         }
@@ -584,35 +671,37 @@ async fn serve_socket(mut socket: WebSocket, api: Arc<Api>) {
         tokio::select! {
             () = async { let _ = stopped.wait_for(|life| *life != ServerLife::Running).await; } => {
                 // Every request read gets its reply, then the connection closes.
-                while let Some(slot) = waiting.pop_front() {
-                    let reply = match slot {
-                        Slot::Ready(reply) => reply,
-                        Slot::Later(later) => answer(&api, later, &mut pictures, &mut subscription),
-                        Slot::Working => results.recv().await.flatten(),
+                while let Some(slot) = waiting.slots.pop_front() {
+                    let (reply, times) = match slot {
+                        Slot::Ready { reply, times } => (reply, times),
+                        Slot::Later(later) => (
+                            answer(&api, later, &mut pictures, &mut subscription),
+                            NonZeroU64::MIN,
+                        ),
+                        Slot::Working => (results.recv().await.flatten(), NonZeroU64::MIN),
                     };
-                    if !deliver(&api, &mut socket, reply, &mut subscription).await {
+                    if !deliver_times(&api, &mut socket, reply, times, &mut subscription).await {
                         return;
                     }
                 }
                 let _ = socket.send(Message::Close(None)).await;
                 return;
             }
-            message = socket.recv(), if waiting.len() < WAITING => match message {
+            message = socket.recv() => match message {
+                // `Stop` is taken while the engine runs: one slot more, then the drain.
+                Some(Ok(Message::Text(text))) if waiting.full() && !(api.running() && stops(&text)) => {
+                    waiting.push(too_many_waiting());
+                }
                 Some(Ok(Message::Text(text))) => {
-                    let slot = take(&api, &text, &jobs, hand).await;
-                    waiting.push_back(slot);
+                    let slot = take(&api, &text, &jobs, hand, waiting.room_for_an_edit()).await;
+                    waiting.push(slot);
                 }
-                Some(Ok(Message::Binary(_))) => {
-                    waiting.push_back(Slot::Ready(json(&Reply::Refused { reason: Refusal::NotACommand })));
-                }
+                Some(Ok(Message::Binary(_))) if waiting.full() => waiting.push(too_many_waiting()),
+                Some(Ok(Message::Binary(_))) => waiting.push(refused(Refusal::NotACommand)),
                 Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
                 Some(Ok(Message::Close(_)) | Err(_)) | None => return,
             },
-            Some(reply) = results.recv() => {
-                if let Some(slot) = waiting.iter_mut().find(|slot| matches!(slot, Slot::Working)) {
-                    *slot = Slot::Ready(reply);
-                }
-            }
+            Some(reply) = results.recv() => waiting.answered(reply),
             Ok(()) = async {
                 tokio::select! {
                     result = pictures.changed() => result,
@@ -645,6 +734,22 @@ impl Drop for Holding {
             runtime.spawn(async move { api.let_go(hand).await });
         }
     }
+}
+
+/// Sends `reply` `times` times, if any. `false` once the client is gone.
+async fn deliver_times(
+    api: &Api,
+    socket: &mut WebSocket,
+    reply: Option<String>,
+    times: NonZeroU64,
+    subscription: &mut Option<Subscription>,
+) -> bool {
+    for _ in 0..times.get() {
+        if !deliver(api, socket, reply.clone(), subscription).await {
+            return false;
+        }
+    }
+    true
 }
 
 /// Sends `reply`, if any. `false` once the client is gone.
@@ -681,35 +786,73 @@ enum Job {
     Save(Result<show::Destination, SaveFailure>),
 }
 
-fn queue(jobs: &mpsc::UnboundedSender<Job>, job: Job) -> Slot {
+/// `job` on the worker, behind what is there; refused while `EDITS` wait there already.
+fn queue(jobs: &mpsc::UnboundedSender<Job>, job: Job, room: bool) -> Slot {
+    if !room {
+        return refused(Refusal::TooManyEdits { most: EDITS });
+    }
     match jobs.send(job) {
         Ok(()) => Slot::Working,
-        Err(_) => Slot::Ready(json(&Reply::Stopping)),
+        Err(_) => Slot::ready(json(&Reply::Stopping)),
     }
+}
+
+fn refused(reason: Refusal) -> Slot {
+    Slot::ready(json(&Reply::Refused { reason }))
+}
+
+/// Under `test-support`, how many requests this process refused `TooManyWaiting`.
+#[cfg(feature = "test-support")]
+static TOO_MANY_WAITING: AtomicU64 = AtomicU64::new(0);
+
+/// Under `test-support`: how many requests this process refused `TooManyWaiting`. A test
+/// waits on it to know that a connection read them, instead of on time.
+#[cfg(feature = "test-support")]
+pub fn refused_too_many_waiting() -> u64 {
+    TOO_MANY_WAITING.load(Ordering::Relaxed)
+}
+
+/// The slot of a request read while `SLOTS` wait.
+fn too_many_waiting() -> Slot {
+    #[cfg(feature = "test-support")]
+    TOO_MANY_WAITING.fetch_add(1, Ordering::Relaxed);
+    refused(Refusal::TooManyWaiting { most: SLOTS })
+}
+
+/// Whether `text` is the request `Stop`.
+fn stops(text: &str) -> bool {
+    matches!(serde_json::from_str::<Request>(text), Ok(Request::Stop))
 }
 
 /// The slot of one request of a connection. A press is admitted here, at once, even
 /// behind a pending edit of this connection; every edit goes to the worker, behind what
-/// is there. Replies keep the order of the requests. `Stop` stops the engine at once.
-async fn take(api: &Arc<Api>, text: &str, jobs: &mpsc::UnboundedSender<Job>, hand: Hand) -> Slot {
+/// is there, unless `room` is false: then it is refused. Replies keep the order of the
+/// requests. `Stop` stops the engine at once.
+async fn take(
+    api: &Arc<Api>,
+    text: &str,
+    jobs: &mpsc::UnboundedSender<Job>,
+    hand: Hand,
+    room: bool,
+) -> Slot {
     if api.tick_failed() {
-        return Slot::Ready(None);
+        return Slot::ready(None);
     }
     let Ok(request) = serde_json::from_str::<Request>(text) else {
-        return Slot::Ready(json(&Reply::Refused {
-            reason: Refusal::NotACommand,
-        }));
+        return refused(Refusal::NotACommand);
     };
     match request {
         Request::Send { command } if !is_edit(&command) => {
-            Slot::Ready(json(&replied(send(api, command, hand).await)))
+            Slot::ready(json(&replied(send(api, command, hand).await)))
         }
-        Request::Send { command } => queue(jobs, Job::Edit(command)),
-        Request::RetrySave => queue(jobs, Job::Save(Ok(show::Destination::Current))),
-        Request::SaveShowAs { path } => queue(jobs, Job::Save(show::Destination::try_from(path))),
+        Request::Send { command } => queue(jobs, Job::Edit(command), room),
+        Request::RetrySave => queue(jobs, Job::Save(Ok(show::Destination::Current)), room),
+        Request::SaveShowAs { path } => {
+            queue(jobs, Job::Save(show::Destination::try_from(path)), room)
+        }
         Request::Stop => {
             api.stopping().await;
-            Slot::Ready(json(&Reply::Stopping))
+            Slot::ready(json(&Reply::Stopping))
         }
         Request::Query => Slot::Later(Later::Query),
         Request::Subscribe => Slot::Later(Later::Subscribe),
@@ -2357,8 +2500,102 @@ mod tests {
         assert_eq!(holders(&mut engine), 0, "let go");
     }
 
+    /// The slots of a connection, each with its count: `"working"`, `"later"`, or a reply.
+    fn shape(waiting: &Waiting) -> Vec<String> {
+        waiting
+            .slots
+            .iter()
+            .map(|slot| match slot {
+                Slot::Ready { reply, times } => {
+                    format!("{} x{times}", reply.as_deref().unwrap_or("none"))
+                }
+                Slot::Working => "working".to_owned(),
+                Slot::Later(_) => "later".to_owned(),
+            })
+            .collect()
+    }
+
+    /// The socket table in docs/engine.md (#530): equal ready replies in a row share a slot.
+    /// An edit or a read between them keeps them apart; the reply of an edit fills the
+    /// oldest edit. The slots go out in order until one waits for the worker.
+    #[test]
+    fn a_connection_joins_only_equal_ready_replies_in_a_row() {
+        let ready = |reply: &str| Slot::ready(Some(reply.to_owned()));
+        let query = || Slot::Later(Later::Query);
+        // (the slots pushed in order, an edit's reply then, the slots, the edits on the worker,
+        // the replies that go out before the first edit)
+        let cases = [
+            (
+                vec![ready("a"), ready("a")],
+                None,
+                vec!["a x2"],
+                0,
+                vec!["a x2"],
+            ),
+            (
+                vec![ready("a"), ready("b"), ready("a")],
+                None,
+                vec!["a x1", "b x1", "a x1"],
+                0,
+                vec!["a x1", "b x1", "a x1"],
+            ),
+            (
+                vec![ready("a"), Slot::Working, ready("a")],
+                None,
+                vec!["a x1", "working", "a x1"],
+                1,
+                vec!["a x1"],
+            ),
+            (
+                vec![ready("a"), query(), ready("a")],
+                None,
+                vec!["a x1", "later", "a x1"],
+                0,
+                vec!["a x1", "read x1", "a x1"],
+            ),
+            (
+                vec![Slot::Working, Slot::Working],
+                None,
+                vec!["working", "working"],
+                2,
+                vec![],
+            ),
+            (
+                vec![Slot::ready(None), Slot::ready(None)],
+                None,
+                vec!["none x2"],
+                0,
+                vec!["none x2"],
+            ),
+            (
+                vec![Slot::Working, ready("a"), Slot::Working],
+                Some("b"),
+                vec!["b x1", "a x1", "working"],
+                1,
+                vec!["b x1", "a x1"],
+            ),
+        ];
+        for (pushed, answered, slots, edits, sent) in cases {
+            let mut waiting = Waiting::new();
+            for slot in pushed {
+                waiting.push(slot);
+            }
+            if let Some(reply) = answered {
+                waiting.answered(Some(reply.to_owned()));
+            }
+            assert_eq!(shape(&waiting), slots, "{slots:?}");
+            assert_eq!(waiting.edits, edits, "{slots:?}");
+            // One more than the slots: a `next` that never ends gives one too many.
+            let given: Vec<_> = std::iter::from_fn(|| waiting.next(|_| Some("read".to_owned())))
+                .take(slots.len() + 1)
+                .map(|(reply, times)| format!("{} x{times}", reply.as_deref().unwrap_or("none")))
+                .collect();
+            assert_eq!(given, sent, "{slots:?}");
+        }
+    }
+
     /// The socket table in docs/engine.md: a press is answered where it is read, an edit
-    /// goes to the connection's worker.
+    /// goes to the connection's worker, or is refused while `EDITS` are there.
     #[tokio::test]
     async fn a_press_is_answered_at_once_and_an_edit_goes_to_the_worker() {
         let (_engine, _wakes, api, _front) = desk(1, &[], []);
@@ -2366,28 +2603,33 @@ mod tests {
         let edit = Command::RemoveGroup {
             name: Text::new("front").unwrap(),
         };
-        // (request, its reply now, what the worker gets)
+        let press = serde_json::json!({"Send": {"command": {"SetMaster": {"level": 128}}}});
+        let remove = serde_json::json!({"Send": {"command": {"RemoveGroup": {"name": "front"}}}});
+        let accepted = Some(serde_json::json!("Accepted"));
+        let too_many =
+            Some(serde_json::json!({"Refused": {"reason": {"TooManyEdits": {"most": 32}}}}));
+        // (request, room for an edit, its reply now, what the worker gets)
         let cases = [
-            (
-                serde_json::json!({"Send": {"command": {"SetMaster": {"level": 128}}}}),
-                Some(serde_json::json!("Accepted")),
-                None,
-            ),
-            (
-                serde_json::json!({"Send": {"command": {"RemoveGroup": {"name": "front"}}}}),
-                None,
-                Some(Job::Edit(edit)),
-            ),
+            (&press, true, &accepted, None),
+            (&press, false, &accepted, None),
+            (&remove, true, &None, Some(Job::Edit(edit))),
+            (&remove, false, &too_many, None),
+            (&serde_json::json!("RetrySave"), false, &too_many, None),
         ];
-        for (request, now, job) in cases {
-            let slot = take(&api, &request.to_string(), &jobs, Hand::ENGINE).await;
+        for (request, room, now, job) in cases {
+            let slot = take(&api, &request.to_string(), &jobs, Hand::ENGINE, room).await;
             let replied = match slot {
-                Slot::Ready(Some(reply)) => Some(serde_json::from_str::<Value>(&reply).unwrap()),
+                Slot::Ready {
+                    reply: Some(reply),
+                    times,
+                } if times == NonZeroU64::MIN => {
+                    Some(serde_json::from_str::<Value>(&reply).unwrap())
+                }
                 Slot::Working => None,
-                Slot::Ready(None) | Slot::Later(_) => panic!("{request}: no reply"),
+                Slot::Ready { .. } | Slot::Later(_) => panic!("{request}: no reply"),
             };
-            assert_eq!(replied, now, "{request}");
-            assert_eq!(worker.try_recv().ok(), job, "{request}");
+            assert_eq!(&replied, now, "{request} with room {room}");
+            assert_eq!(worker.try_recv().ok(), job, "{request} with room {room}");
         }
     }
 
@@ -2412,7 +2654,7 @@ mod tests {
         for (name, request) in &requests {
             assert!(
                 matches!(
-                    take(&api, request, &waiting, Hand::ENGINE).await,
+                    take(&api, request, &waiting, Hand::ENGINE, true).await,
                     Slot::Working
                 ),
                 "{name}"
@@ -2431,9 +2673,9 @@ mod tests {
 
         // Checking even a bad destination must respect Stop if the request is read after it.
         for (name, request) in requests {
-            let reply = match take(&api, &request, &jobs, Hand::ENGINE).await {
+            let reply = match take(&api, &request, &jobs, Hand::ENGINE, true).await {
                 Slot::Working => answers.recv().await.unwrap(),
-                Slot::Ready(reply) => reply,
+                Slot::Ready { reply, .. } => reply,
                 Slot::Later(_) => panic!("save deferred to a picture"),
             };
             assert_eq!(reply.as_deref(), Some(r#""Stopping""#), "{name} after Stop");
