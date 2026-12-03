@@ -693,6 +693,9 @@ mod tests {
             (vec![Sent, Silent], 1),
             (vec![Sent, Sent, Sent], 3),
             (vec![Sent, c(2), c(2)], 3),
+            // 3 universes, then 1: after round 2, and after round 3
+            (vec![Sent, c(1), c(1)], 3),
+            (vec![Sent, Silent, Silent], 1),
             (vec![c(3), c(3)], 2),
             (vec![c(1), Silent], 1),
         ];
