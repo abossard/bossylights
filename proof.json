@@ -1,8 +1,9 @@
 {
   "of": "`main`",
-  "sha": "91b2b2b903872c2fbf755a1167bc76d82473d6b2",
+  "sha": "508af630e5fe626d59fd76c52388d47200617091",
   "result": "success",
-  "url": "https://github.com/abossard/bossylights/actions/runs/47043240719",
+  "url": "https://github.com/abossard/bossylights/actions/runs/47045757166",
+  "plants": null,
   "rows": [
     {
       "id": "r-first60",
@@ -12,6 +13,14 @@
         "a saved pad follows the engine through held Enter, cancelled flashes and reconnect",
         "a refused press is shown, and a health push cannot take the next flash's Started reply"
       ],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [
         "live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-1.png",
         "live-press-a-saved-pad-fol-a7dc7-elled-flashes-and-reconnect/test-finished-2.png",
@@ -30,6 +39,14 @@
         "shows disconnected for an address with no engine",
         "shows other version for an engine that speaks another API version"
       ],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [
         "status-shows-connected-for-the-test-engine/test-finished-1.png",
         "status-shows-disconnected-for-an-address-with-no-engine/test-finished-1.png",
@@ -44,6 +61,14 @@
       "text": "Simple by default, expert on request",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -54,6 +79,14 @@
       "text": "Plain words",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 1,
@@ -64,6 +97,14 @@
       "text": "Never remember a number",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 4,
@@ -74,6 +115,14 @@
       "text": "Output never glitches",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -86,6 +135,14 @@
         "a_client_reads_back_what_a_light_holds_after_each_set_and_release"
       ],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -96,6 +153,14 @@
       "text": "Every feature has an end-to-end test",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -106,6 +171,14 @@
       "text": "Fully open source",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -116,6 +189,14 @@
       "text": "macOS first, others possible",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -126,6 +207,14 @@
       "text": "Signed Mac build on every commit",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -136,6 +225,14 @@
       "text": "Laser safety defaults",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -150,9 +247,17 @@
         "close the window: the engine started by the shell keeps sending its DDP bytes",
         "close the window: the engine adopted keeps sending its DDP bytes"
       ],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [
-        "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-f96e9825db85c87851713bb5fb8b811308116e7f.png",
-        "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-e254ec2086559aca1247683096331ced4b46161b.png"
+        "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-0b8f1b8a3c962759073366f531c81e514d72db22.png",
+        "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-55710fc04540cb675aebffb9a8e230265e6f8d25.png"
       ],
       "evidence": [],
       "catalog": 0,
@@ -166,6 +271,14 @@
         "the app loads Archivo from its own files, nothing from off the machine",
         "the app loads Big Shoulders Display from its own files, nothing from off the machine"
       ],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [
         "status-the-app-loads-Archi-ef3f8-othing-from-off-the-machine/test-finished-1.png",
         "status-the-app-loads-Big-S-3c1f5-othing-from-off-the-machine/test-finished-1.png"
@@ -179,6 +292,14 @@
       "text": "You see and rate each control in the catalog before a screen uses it",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 23,
@@ -191,6 +312,14 @@
       "app": [
         "#432 an off Blackout and an off pad keep the focus, say why and send nothing"
       ],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [
         "live-press--432-an-off-Bla-b82f3-us-say-why-and-send-nothing/test-finished-1.png"
       ],
@@ -203,6 +332,14 @@
       "text": "You can use every control with the keyboard alone or with a finger",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 38,
@@ -213,6 +350,14 @@
       "text": "Nothing jumps and nothing is cut",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 39,
@@ -227,6 +372,14 @@
         "each_gobo_wheel_wins_on_its_own"
       ],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -242,11 +395,19 @@
         "save trouble and recovery follow the running show in both windows",
         "the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show"
       ],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [
         "shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-1.png",
         "shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-2.png",
-        "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-9b7ade7b8de166115da03a3dd4018bbe5a02b9aa.png",
-        "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-3f7c8fc5a8ab623f88dda7d83766a0922105583a.png"
+        "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-ae431160139bf737cd40dd462c3cc3a3c55d2192.png",
+        "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-a9892ad9a4862ecdbeb28bac123366d33d64f3ef.png"
       ],
       "evidence": [],
       "catalog": 2,
@@ -257,6 +418,14 @@
       "text": "Undo for everything. QLC+ v5 has it in parts (Tardis), with gaps in the Virtual Console editor.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 5,
@@ -267,6 +436,14 @@
       "text": "Import QLC+ workspaces: patch, functions, Virtual Console. Later (map #88); the first show is hand-written in the Bossylights format.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -285,13 +462,21 @@
         "a window the tests start: hidden, focus false",
         "a window a person starts: visible, focus true"
       ],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [
-        "shell/shell-the-window-shows-the-engine-on-the-test-port/attachments/screenshot-2554fc396ce4c0161d7cfa38e2a7143036755eb8.png",
-        "shell/shell-a-second-shell-for-t-2e020-no-window-and-stops-nothing/attachments/screenshot-ef3804bf200207ae52b87a4d021a033ee4f8f1f5.png",
-        "shell/shell-another-engine-versi-51056-ngine-once-the-port-is-free/attachments/screenshot-b9f957da9b6e512fb7623f61610ddd799c1c03b4.png",
-        "shell/shell-something-that-is-no-837ce-ngine-once-the-port-is-free/attachments/screenshot-5af9ccbece089be6b00d074f428aae09e2513484.png",
-        "shell/shell-an-engine-of-its-own-f2321--say-the-window-talks-to-it/attachments/screenshot-96cc8a0b655d07b4241d48650a67441aee5ad820.png",
-        "shell/shell-a-window-a-person-starts-visible-focus-true/attachments/screenshot-4dc914425f7336b8b49702ee097d1a88f85870e6.png"
+        "shell/shell-the-window-shows-the-engine-on-the-test-port/attachments/screenshot-ef3db737d109427e59b3acf1e596ff6c8932e8a3.png",
+        "shell/shell-a-second-shell-for-t-2e020-no-window-and-stops-nothing/attachments/screenshot-eed332e5795d92b680269432542325094ed71f43.png",
+        "shell/shell-another-engine-versi-51056-ngine-once-the-port-is-free/attachments/screenshot-36badba6c214d8897644d1cb33a517d20baaf52e.png",
+        "shell/shell-something-that-is-no-837ce-ngine-once-the-port-is-free/attachments/screenshot-54e16f1eadae841abcc6de56d01bcb943777b053.png",
+        "shell/shell-an-engine-of-its-own-f2321--say-the-window-talks-to-it/attachments/screenshot-65d7ac90b1dcdc60e56262f426882a5f913df4b9.png",
+        "shell/shell-a-window-a-person-starts-visible-focus-true/attachments/screenshot-90bcfbecff0aba7cfda832b981ad1b5613a38a77.png"
       ],
       "evidence": [],
       "catalog": 8,
@@ -307,6 +492,14 @@
         "a_master_dimmer_beside_head_dimmers_rests_open"
       ],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -320,6 +513,14 @@
         "a_patch_and_the_outputs_never_leave_a_fixture_over_universes_no_output_streams"
       ],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 11,
@@ -330,6 +531,14 @@
       "text": "Guided patch: free address proposal, DIP switch or display value, flash to confirm. QLC+ has a Stage Wizard as a starting point.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -340,6 +549,14 @@
       "text": "Groups and the rig map. Fixtures and heads on a grid, used by effects and selection.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -350,6 +567,14 @@
       "text": "Move a show to another rig.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -360,6 +585,14 @@
       "text": "Fixture editor.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -370,6 +603,14 @@
       "text": "RDM discovery. QLC+ has the plumbing in Art-Net and DMX USB but no v5 screen.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -402,6 +643,14 @@
         "ctrl_c_while_the_light_is_on_makes_it_dark"
       ],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -412,6 +661,14 @@
       "text": "Art-Net and sACN, in and out.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -428,6 +685,14 @@
         "channel 1 set through the API goes out as DDP and the page says where the output sends",
         "channel 2 set through the API goes out as DDP and the page says where the output sends"
       ],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [
         "status-channel-1-set-throu-b4594-says-where-the-output-sends/test-finished-1.png",
         "status-channel-2-set-throu-58606-says-where-the-output-sends/test-finished-1.png"
@@ -460,6 +725,14 @@
         "a_fresh_engine_has_no_health_and_a_slow_socket_counts_what_it_missed_and_stays_open"
       ],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 1,
@@ -487,6 +760,14 @@
         "a_stop_before_open_opens_no_device"
       ],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -499,6 +780,14 @@
         "a_grab_holds_until_its_end_or_release_on_dmx"
       ],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -511,6 +800,14 @@
         "group_reorder_and_palette_edits_reach_a_wave_and_a_playing_sequence"
       ],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -524,6 +821,14 @@
         "a_gobo_cuts_to_its_slot_and_a_colour_not_on_the_wheel_is_refused"
       ],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 1,
@@ -539,6 +844,14 @@
         "one_beat_wave_rounds_both_channels_up_at_an_exact_midpoint"
       ],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -549,6 +862,14 @@
       "text": "Pixel matrix effects. QLC+ ships 61 scripts.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -559,6 +880,14 @@
       "text": "Audio-reactive color scripts: the 72 HUE Matrix scripts ported from LedFx.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -569,6 +898,14 @@
       "text": "Looks generated per fixture type. Grows out of the fixture page engine.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -579,6 +916,14 @@
       "text": "Tracking cue lists with per-fixture timing.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -589,6 +934,14 @@
       "text": "One tempo: tap, audio beat, MIDI clock, OS2L, Art-Net, sACN, OSC beat hooks, DJ software.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 4,
@@ -601,6 +954,14 @@
         "a_once_sequence_keeps_the_left_limit_of_its_fade_into_a_wave"
       ],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 3,
@@ -611,6 +972,14 @@
       "text": "Cue lists: go, back, crossfade.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -621,6 +990,14 @@
       "text": "Collections.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -636,6 +1013,14 @@
         "rank_stop_and_release_decide_each_light_on_dmx"
       ],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 1,
@@ -646,6 +1031,14 @@
       "text": "Launch on the beat or bar.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -656,6 +1049,14 @@
       "text": "Live speed and fade control with presets and multipliers.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 1,
@@ -666,6 +1067,14 @@
       "text": "Build your own surface: pages, frames, solo frames, collapse, enable.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -676,6 +1085,14 @@
       "text": "Widgets",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 10,
@@ -686,6 +1103,14 @@
       "text": "Comfortable editing: outline, grid layout, arrange, snap, multi-select, smooth trackpad.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -696,6 +1121,14 @@
       "text": "Surface generated from the rig. The page planner.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -706,6 +1139,14 @@
       "text": "Show mode that locks the surface.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -716,6 +1157,14 @@
       "text": "Flow Console.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -726,6 +1175,14 @@
       "text": "MIDI in with learn, auto-connect.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 16,
@@ -736,6 +1193,14 @@
       "text": "Pads mirror the screen: color, flash, pulse, beat LED.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -746,6 +1211,14 @@
       "text": "Controller pages: a controller switches between pages, each with its own mapping and its own pad colours (owner, 2026-11-19).",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -756,6 +1229,14 @@
       "text": "Controller profiles. QLC+ ships 41, including Launchpad, Launchpad MK2, Mini MK3, Pro, APC20, APC40, APC mini and mk2.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -766,6 +1247,14 @@
       "text": "OSC in and out with feedback, published over OSCQuery.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 2,
@@ -776,6 +1265,14 @@
       "text": "Tablet and phone remote.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -786,6 +1283,14 @@
       "text": "Keyboard, HID, gamepads.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 1,
@@ -796,6 +1301,14 @@
       "text": "Audio in: BPM, beat phase, band levels. Audio profiles from the fork. Levels over OSC from Synesthesia or Magic.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -806,6 +1319,14 @@
       "text": "Song analysis: beat grid, the five section labels, drops, energy, confidence. Must not exhaust memory (the EDMFormer run crashed the Mac).",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -816,6 +1337,14 @@
       "text": "VirtualDJ link: OS2L with Bonjour, VDJ Bridge telemetry, OSC. Looks follow the play position literally.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 5,
@@ -826,6 +1355,14 @@
       "text": "Show timeline with waveform, tracks, audio.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 4,
@@ -836,6 +1373,14 @@
       "text": "Record what you busk into command tracks.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 14,
@@ -846,6 +1391,14 @@
       "text": "Follow MIDI timecode, LTC, Art-Net timecode, DJ deck position.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -856,6 +1409,14 @@
       "text": "Song Director: one block per analysed section.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 1,
@@ -866,6 +1427,14 @@
       "text": "DJ set shows: a recorded set with one nested show per song.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -876,6 +1445,14 @@
       "text": "DJ Perform: one show per song, decks mixed by weight.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -886,6 +1463,14 @@
       "text": "Autopilot that yields when you grab a control.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -896,6 +1481,14 @@
       "text": "Beat-synced fallback when nothing is programmed.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -906,6 +1499,14 @@
       "text": "Ableton Link.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -916,6 +1517,14 @@
       "text": "Audio and video playback.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -926,6 +1535,14 @@
       "text": "2D rig view with live output.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -936,6 +1553,14 @@
       "text": "Preview-only mode.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -946,6 +1571,14 @@
       "text": "DMX monitor and channel tester (Simple Desk).",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 2,
@@ -958,6 +1591,14 @@
       "app": [
         "the trace writes a pad press, Blackout and an output that goes away, in this order"
       ],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [
         "evidence/e2e-trace.spec.ts-the-trace-writes-a-pad-press-blackout-and-an-output-that-goes-away-in-this-order.txt"
@@ -970,6 +1611,14 @@
       "text": "3D preview with beams.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -980,6 +1629,14 @@
       "text": "Opens on an example setup of the owner's rig: real fixtures, a real show file in the Bossylights format, real looks, nothing playing. Nothing is a demo or a mock.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -990,6 +1647,14 @@
       "text": "Connect your lights, then LIVE. Lights follow the app at once. The LIVE switch starts the night: DJ link, recording, autopilot, lock. There is no preview mode.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 9,
@@ -1010,6 +1675,14 @@
         "Space, the pointer and another desk each keep Blackout dark until their own release",
         "a cancelled touch on Blackout or a pad is no press: nothing latches"
       ],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [
         "live-press-a-tapped-Blacko-34f46-ing-after-a-cancelled-press/test-finished-1.png",
         "live-press-one-Enter-press-ab460-cused-Blackout-exactly-once/test-finished-1.png",
@@ -1028,6 +1701,14 @@
       "text": "Identify the laser and its inputs.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -1038,6 +1719,14 @@
       "text": "Laser as a DMX fixture.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -1048,6 +1737,14 @@
       "text": "DAC output: Helios, Ether Dream, IDN, LaserCube.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -1058,6 +1755,14 @@
       "text": "Shapes and ILD frames as looks, one zone with keystone per projector.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -1068,6 +1773,14 @@
       "text": "MCP server. The fork registers 105 tools and 3 prompts: query and patch, functions, shows, I/O, channels, stage, live control, Virtual Console, workspace, palettes, input profiles, timing diagnostics.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -1078,6 +1791,14 @@
       "text": "Checks and repairs as tested commands.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -1088,6 +1809,14 @@
       "text": "Scripting and plugins.",
       "engine": [],
       "app": [],
+      "proven": {
+        "engine": [],
+        "app": []
+      },
+      "notRed": {
+        "engine": [],
+        "app": []
+      },
       "pictures": [],
       "evidence": [],
       "catalog": 0,
@@ -1217,8 +1946,8 @@
   ],
   "pictures": {
     "of": "`main`",
-    "sha": "91b2b2b903872c2fbf755a1167bc76d82473d6b2",
-    "url": "https://github.com/abossard/bossylights/actions/runs/47043240719",
+    "sha": "508af630e5fe626d59fd76c52388d47200617091",
+    "url": "https://github.com/abossard/bossylights/actions/runs/47045757166",
     "artifact": "proof-screenshots",
     "tests": [
       {
@@ -1409,8 +2138,8 @@
         "name": "kill the shell: the engine keeps sending, a new shell adopts it and the frame count goes on",
         "status": "passed",
         "pictures": [
-          "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-f96e9825db85c87851713bb5fb8b811308116e7f.png",
-          "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-e254ec2086559aca1247683096331ced4b46161b.png"
+          "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-0b8f1b8a3c962759073366f531c81e514d72db22.png",
+          "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-55710fc04540cb675aebffb9a8e230265e6f8d25.png"
         ],
         "evidence": [],
         "why": ""
@@ -1420,8 +2149,8 @@
         "name": "the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show",
         "status": "passed",
         "pictures": [
-          "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-9b7ade7b8de166115da03a3dd4018bbe5a02b9aa.png",
-          "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-3f7c8fc5a8ab623f88dda7d83766a0922105583a.png"
+          "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-ae431160139bf737cd40dd462c3cc3a3c55d2192.png",
+          "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-a9892ad9a4862ecdbeb28bac123366d33d64f3ef.png"
         ],
         "evidence": [],
         "why": ""
@@ -1447,7 +2176,7 @@
         "name": "the window shows the engine on the test port",
         "status": "passed",
         "pictures": [
-          "shell/shell-the-window-shows-the-engine-on-the-test-port/attachments/screenshot-2554fc396ce4c0161d7cfa38e2a7143036755eb8.png"
+          "shell/shell-the-window-shows-the-engine-on-the-test-port/attachments/screenshot-ef3db737d109427e59b3acf1e596ff6c8932e8a3.png"
         ],
         "evidence": [],
         "why": ""
@@ -1457,7 +2186,7 @@
         "name": "a second shell for the same engine opens no window and stops nothing",
         "status": "passed",
         "pictures": [
-          "shell/shell-a-second-shell-for-t-2e020-no-window-and-stops-nothing/attachments/screenshot-ef3804bf200207ae52b87a4d021a033ee4f8f1f5.png"
+          "shell/shell-a-second-shell-for-t-2e020-no-window-and-stops-nothing/attachments/screenshot-eed332e5795d92b680269432542325094ed71f43.png"
         ],
         "evidence": [],
         "why": ""
@@ -1467,7 +2196,7 @@
         "name": "another engine version on the port: the shell says so and starts its engine once the port is free",
         "status": "passed",
         "pictures": [
-          "shell/shell-another-engine-versi-51056-ngine-once-the-port-is-free/attachments/screenshot-b9f957da9b6e512fb7623f61610ddd799c1c03b4.png"
+          "shell/shell-another-engine-versi-51056-ngine-once-the-port-is-free/attachments/screenshot-36badba6c214d8897644d1cb33a517d20baaf52e.png"
         ],
         "evidence": [],
         "why": ""
@@ -1477,7 +2206,7 @@
         "name": "something that is not Bossylights on the port: the shell says so and starts its engine once the port is free",
         "status": "passed",
         "pictures": [
-          "shell/shell-something-that-is-no-837ce-ngine-once-the-port-is-free/attachments/screenshot-5af9ccbece089be6b00d074f428aae09e2513484.png"
+          "shell/shell-something-that-is-no-837ce-ngine-once-the-port-is-free/attachments/screenshot-54e16f1eadae841abcc6de56d01bcb943777b053.png"
         ],
         "evidence": [],
         "why": ""
@@ -1487,7 +2216,7 @@
         "name": "an engine of its own that ends at start: the shell does not say the window talks to it",
         "status": "passed",
         "pictures": [
-          "shell/shell-an-engine-of-its-own-f2321--say-the-window-talks-to-it/attachments/screenshot-96cc8a0b655d07b4241d48650a67441aee5ad820.png"
+          "shell/shell-an-engine-of-its-own-f2321--say-the-window-talks-to-it/attachments/screenshot-65d7ac90b1dcdc60e56262f426882a5f913df4b9.png"
         ],
         "evidence": [],
         "why": ""
@@ -1505,7 +2234,7 @@
         "name": "a window a person starts: visible, focus true",
         "status": "passed",
         "pictures": [
-          "shell/shell-a-window-a-person-starts-visible-focus-true/attachments/screenshot-4dc914425f7336b8b49702ee097d1a88f85870e6.png"
+          "shell/shell-a-window-a-person-starts-visible-focus-true/attachments/screenshot-90bcfbecff0aba7cfda832b981ad1b5613a38a77.png"
         ],
         "evidence": [],
         "why": ""
