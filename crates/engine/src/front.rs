@@ -119,9 +119,7 @@ fn require_tick(life: &EngineLife) -> Result<(), Refusal> {
 
 impl CommandQueue {
     fn slots(&self) -> usize {
-        self.fifo
-            .slots()
-            .saturating_sub(self.reserved + self.held)
+        self.fifo.slots().saturating_sub(self.reserved + self.held)
     }
 
     fn write_chunk_uninit(

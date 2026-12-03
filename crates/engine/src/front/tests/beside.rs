@@ -403,7 +403,9 @@ fn an_opening_beside_another_keeps_its_own_place() {
 /// Rows S14a and S14b: each replacement of the 16 outputs has a place.
 #[test]
 fn sixteen_replacements_each_keep_a_place() {
-    let outputs: Vec<_> = (1..=16).map(|output| (output, running_kind(output))).collect();
+    let outputs: Vec<_> = (1..=16)
+        .map(|output| (output, running_kind(output)))
+        .collect();
     // (case, replacements admitted before the queue fills)
     for (case, admitted) in [("S14a", 15), ("S14b", 16)] {
         let (_engine, mut sender, wakes, calls) = running(&outputs);

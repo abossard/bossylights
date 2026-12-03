@@ -940,11 +940,11 @@ async fn only_the_app_and_the_dev_ui_may_open_the_api() {
 // Threads of its own: if an open blocked the server, the test still runs and fails.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_device_that_opens_slowly_stalls_no_other_client_and_the_project_shows_its_kind() {
-    // The device of output 1 opens only once the test says so.
+    // Each device call opens only once the test says so.
     let (opening, opened) = std::sync::mpsc::channel::<()>();
     let (release, released) = std::sync::mpsc::channel::<()>();
     let slow_open: engine::Open = Box::new(move |kind| {
-        opening.send(()).unwrap();
+        let _ = opening.send(());
         // Never longer than 5 s: a server that waits for it still ends the test.
         let _ = released.recv_timeout(Duration::from_secs(5));
         outputs::open(kind)
@@ -954,24 +954,27 @@ async fn a_device_that_opens_slowly_stalls_no_other_client_and_the_project_shows
     let address = listener.local_addr().unwrap();
     tokio::spawn(engine_server::serve(listener, engine, sender, None, None));
     let (mut slow, mut other) = (open(address).await, open(address).await);
+    let mut beside = open(address).await;
     let (_udp, add) = receiver().await;
+    let (_udp_2, add_2) = receiver().await;
 
     send(&mut slow, &add).await;
     tokio::task::spawn_blocking(move || opened.recv().unwrap())
         .await
         .unwrap();
-    // While output 1 opens: (request of another client, its answer)
+    // While output 1 opens, output 2 is not refused: its device opens after it.
     let add_2 = json!({"Send": {"command": {"SetOutput": {
         "output": 2,
-        "kind": add["Send"]["command"]["SetOutput"]["kind"],
+        "kind": add_2["Send"]["command"]["SetOutput"]["kind"],
         "universes": {"first": 1, "count": 1},
         "rate": null,
     }}}});
+    send(&mut beside, &add_2).await;
+    // While output 1 opens: (request of another client, its answer)
     let remove_1 = json!({"Send": {"command": {"RemoveOutput": {"output": 1}}}});
     let refused = |reason: &str| json!({"Refused": {"reason": reason}});
     let cases = [
         (set(1, 1, 9), json!("Accepted")),
-        (add_2, refused("Opening")),
         (remove_1, refused("Opening")),
     ];
     for (request, expected) in cases {
@@ -984,6 +987,8 @@ async fn a_device_that_opens_slowly_stalls_no_other_client_and_the_project_shows
 
     release.send(()).unwrap();
     assert_eq!(answer(&mut slow).await, json!("Accepted"));
+    release.send(()).unwrap();
+    assert_eq!(answer(&mut beside).await, json!("Accepted"), "output 2");
     // The project is in each frame's picture: the next frame shows the kind.
     let kind = &add["Send"]["command"]["SetOutput"]["kind"];
     let universes = &add["Send"]["command"]["SetOutput"]["universes"];
