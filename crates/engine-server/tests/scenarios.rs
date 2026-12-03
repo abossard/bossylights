@@ -26,6 +26,8 @@ mod health_on_the_wire;
 mod held_lights;
 #[path = "scenarios/wire/last_pixel.rs"]
 mod last_pixel;
+#[path = "scenarios/wire/message_size.rs"]
+mod message_size;
 #[path = "scenarios/wire/mover_step_on_the_wire.rs"]
 mod mover_step_on_the_wire;
 #[path = "scenarios/wire/pixels.rs"]
