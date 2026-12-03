@@ -495,6 +495,19 @@ async fn connect(
         return StatusCode::FORBIDDEN.into_response();
     }
     let connection = api.connections.subscribe();
+    // Throwaway (#566 plan): the count of open connections at each connect.
+    if let Ok(path) = std::env::var("BOSSY_566_COUNT") {
+        use std::io::Write;
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = writeln!(
+                file,
+                "{} {:p} {}",
+                std::process::id(),
+                Arc::as_ptr(&api),
+                api.connections.receiver_count()
+            );
+        }
+    }
     socket.on_upgrade(move |socket| async move {
         talk(socket, api).await;
         drop(connection);

@@ -1,0 +1,13 @@
+# Throwaway (#566 plan): the file descriptors of 64 connections in the test process, on the
+# CI runner. The next commit removes it; it never goes to main.
+name: probe 566
+on:
+  push:
+    branches: [wip/566]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: ulimit -n && nproc
+      - run: cargo test -p engine-server --features test-support --test api fd_probe_566 -- --nocapture
