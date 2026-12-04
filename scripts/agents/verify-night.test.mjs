@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
-import { ddpRow, rowMismatch, transition } from "./night-journey.mjs";
+import { ddpRow, inspectPress, rowMismatch, transition } from "./night-journey.mjs";
 
 // 3waylabs DDP field table: version 1 + PUSH, seq 3, RGBW/8, display 1,
 // offset 0, length 512. One RGBW blue pixel followed by zeroes.
@@ -54,6 +54,20 @@ for (const [name, old, next, frames, want] of [
   const compare = () => transition(frames, 10, old, next);
   if (want instanceof RegExp) assert.throws(compare, want);
   else assert.deepEqual(compare(), want);
+});
+
+for (const [name, before, next, frames, expired, expected] of [
+  ["wire stays dark", false, true, [frame(9, dark), frame(11, dark)], true, /channel 3: expected 255, got 0/],
+  ["wire stays lit", true, false, [frame(9, blue), frame(11, blue)], true, /channel 3: expected 0, got 255/],
+  ["wire may still change", false, true, [frame(9, dark), frame(11, dark)], false, null],
+  ["witness stops before press", false, true, [frame(9, dark)], true, { name: "NoEvidence" }],
+  ["no baseline before press", false, true, [frame(11, dark)], true, { name: "NoEvidence" }],
+  ["transition with both witnesses", false, true, [frame(9, dark), frame(11, blue)], true, { latencyMs: 1, oldFrames: 0 }],
+]) test(`press evidence: ${name}`, () => {
+  const inspect = () => inspectPress(frames, 10, before, next, expired);
+  if (expected instanceof RegExp) assert.throws(inspect, (error) => error.name === "Error" && expected.test(error.message));
+  else if (expected?.name) assert.throws(inspect, expected);
+  else assert.deepEqual(inspect(), expected);
 });
 
 test("the separate receiver keeps the bytes and clocks from a real datagram", { timeout: 5000 }, async () => {

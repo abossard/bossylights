@@ -50,7 +50,7 @@ The output covers one universe, as requested in the setup. Unpatched addresses 3
 | You need | Where to look |
 |---|---|
 | Prepared show and run identity | `run.json` and `row-1.bossylights`. Confirm the commit and the configured repeat count. |
-| Each press and packet range | `attempts.jsonl` and the corresponding lines of `ddp.jsonl`. The packet indices in an attempt start at zero. |
+| Each press and packet range | `attempts.jsonl` and the corresponding lines of `ddp.jsonl`. The packet indices in an attempt start at zero. If valid packets span the press but stay at the wrong value, the row fails and names the first mismatched channel. |
 | Counts | `summary.json`. A `noEvidence` attempt is not a pass. The command exits nonzero if any planned row has no pass. |
 | Screens | One PNG per transition at each width in the first attempt, plus any failure PNGs. Look at them. The present kit does not compare them with an approved screenshot. |
 | Timing | The count, median, 95th percentile and maximum are for observed byte changes only. They are not limits or proof of the next scheduler frame. |

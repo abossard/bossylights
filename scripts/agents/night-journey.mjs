@@ -75,17 +75,31 @@ export const WIDTHS = [
   { width: 390, height: 844, hasTouch: true },
 ];
 
-class NoEvidence extends Error {}
+class NoEvidence extends Error {
+  name = "NoEvidence";
+}
+
+/** Read the wire evidence for one press. Missing packets are not a wrong wire state. */
+export function inspectPress(frames, inputMs, before, next, expired) {
+  const entered = BigInt(inputMs) * 1_000_000n;
+  const prior = frames.findLast((f) => BigInt(f.unixNs) < entered);
+  if (prior && rowMismatch(prior.row, before)) throw new Error("The wire did not have the previous state before the press");
+  const change = transition(frames, inputMs, before, next);
+  if (prior && change) return change;
+  if (!expired) return null;
+  const after = frames.findLast((f) => BigInt(f.unixNs) >= entered);
+  if (prior && after) {
+    const { channel, expected, got } = rowMismatch(after.row, next);
+    throw new Error(`The wire still had the wrong value after the press. Row 1 channel ${channel}: expected ${expected}, got ${got}`);
+  }
+  throw new NoEvidence("No usable before and after packets for this press");
+}
 
 async function sample(witness, start, before, inputMs, next) {
-  const deadline = Date.now() + 10_000; // hang guard, not a performance limit
+  const deadline = performance.now() + 10_000; // hang guard, not a performance limit
   for (;;) {
-    const frames = witness.slice(start);
-    const prior = frames.filter((f) => BigInt(f.unixNs) < BigInt(inputMs) * 1_000_000n).at(-1);
-    if (prior && rowMismatch(prior.row, before)) throw new Error("The wire did not have the previous state before the press");
-    const change = transition(frames, inputMs, before, next);
-    if (prior && change) return change;
-    if (Date.now() >= deadline) throw new NoEvidence("No usable before and after packets for this press");
+    const change = inspectPress(witness.slice(start), inputMs, before, next, performance.now() >= deadline);
+    if (change) return change;
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
 }
@@ -159,6 +173,8 @@ export async function runNight({ address, ui, artifacts, repeats, witness, reset
               error = cause;
               result.status = cause instanceof NoEvidence ? "no evidence" : "fail";
               result.reason = cause.message;
+              const end = witness.count() - 1;
+              if (result.fromPacket !== undefined && end >= result.fromPacket) result.throughPacket = end;
               await page.screenshot({ path: join(artifacts, `${name}-failure.png`), timeout: 5000 }).then(
                 () => { result.screenshot = `${name}-failure.png`; },
                 () => {},
