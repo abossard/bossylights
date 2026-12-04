@@ -13,10 +13,11 @@
 //! one universe, are one run: a strip of 170 pixels is one row.
 
 use crate::library::function;
-use engine_core::ChannelNumbers;
+use engine_core::{Brightness, ChannelNumbers, LightNumber, Lights, Refusal, Target};
 use fixture_library::{
     Channel, Does as FileDoes, Function, Mode, Pace as FilePace, Range, Turn as FileTurn,
 };
+use rig::Patch;
 use rig::channels::{self, Config, Field, Follows, Lowered, Shape, Slot, Ties as RigTies};
 use std::collections::{BTreeMap, BTreeSet};
 use wire::{
@@ -33,6 +34,28 @@ struct Info<'a> {
     config: Config,
     cell: Option<u16>,
     pair: Option<u32>,
+}
+
+/// Lower the requested fixture for a Controls reply. Use the same compiled dimmer
+/// fields that the Mixer uses, and the brightness setting from the same frame as `patch`.
+pub(crate) fn lowered_fixture(
+    patch: &Patch,
+    fixture: u16,
+    brightness: Brightness,
+) -> Result<(&Mode, Lowered), Refusal> {
+    let (mode, lowered) = patch.lowered(fixture)?;
+    let ties = match brightness {
+        Brightness::Latest => return Ok((mode, lowered)),
+        Brightness::Highest => RigTies::Highest,
+    };
+    let dimmers = patch
+        .runs(Target::Fixture { fixture })?
+        .into_iter()
+        .flat_map(|run| run.first().index()..run.first().index() + run.count())
+        .filter_map(|index| LightNumber::new(index, Lights::MOST))
+        .filter_map(|light| patch.fields(light))
+        .flat_map(rig::LightFields::dimmers);
+    Ok((mode, lowered.with_dimmer_ties(dimmers, ties)))
 }
 
 /// The cells of `mode` lowered as `lowered`: the fixture's own first, then each cell in

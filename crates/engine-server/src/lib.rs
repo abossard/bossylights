@@ -1185,14 +1185,23 @@ fn answer(
         Later::Failures => api.shelf.borrow().failures(),
         Later::Controls { fixture } => {
             let now = Arc::clone(&pictures.borrow());
-            fixture_controls(&now.patch, fixture)
+            fixture_controls(
+                &now.patch,
+                fixture,
+                now.snapshot.performance().rules.brightness,
+            )
         }
     }
 }
 
-/// The answer to `Controls`: from the patch of the newest picture, lowered again here.
-fn fixture_controls(patch: &engine::Patch, fixture: u16) -> Option<String> {
-    let cells = patch.lowered(fixture).and_then(|(mode, lowered)| {
+/// The answer to `Controls`: the patch and brightness rule of the same picture.
+fn fixture_controls(
+    patch: &engine::Patch,
+    fixture: u16,
+    brightness: engine_core::Brightness,
+) -> Option<String> {
+    let lowered = controls::lowered_fixture(patch, fixture, brightness);
+    let cells = lowered.and_then(|(mode, lowered)| {
         let roles: Vec<_> = mode
             .channels
             .iter()
