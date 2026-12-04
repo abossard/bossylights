@@ -100,7 +100,12 @@ impl DmxPosition {
                 outcome: outcome @ (Outcome::Dropped | Outcome::Failed),
                 ..
             } => TakeEvidence::Declined(outcome),
-            _ => TakeEvidence::Unknown,
+            TakeState::NotSeen
+            | TakeState::InFlight
+            | TakeState::Returned {
+                outcome: Outcome::Accepted,
+                slots_1_to_6: None,
+            } => TakeEvidence::Unknown,
         }
     }
 }
