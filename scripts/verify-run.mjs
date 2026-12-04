@@ -58,7 +58,7 @@ try {
     if (install.status !== 0) throw new Error(`npm ci failed: ${install.stderr.split("\n").find(Boolean)}`);
     writeFileSync(stamp, lock);
   }
-  const files = git("diff", "--name-only", base, commit).stdout.split("\n").filter(Boolean);
+  const files = git("diff", "--name-only", "--no-renames", base, commit).stdout.split("\n").filter(Boolean); // a move gives both paths
   const metadata = run("cargo", ["metadata", "-q", "--format-version", "1", "--no-deps", "--locked"], dir, { env });
   if (metadata.status !== 0) throw new Error(`cargo metadata failed: ${metadata.stderr.split("\n").find(Boolean)}`);
   const reads = crateReads(dir);
@@ -84,7 +84,7 @@ try {
   console.log(testSummary(commit.slice(0, 7), results));
   console.log(`left to CI: ${plan.left.join("; ") || "nothing"}`);
 
-  passed = recordOf({ commit, tree, base, results, left: plan.left });
+  passed = recordOf({ commit, tree, base, results, left: plan.left, reach, crates });
 } catch (error) {
   console.error(`verify: ${error.message}`);
   failed = true;
