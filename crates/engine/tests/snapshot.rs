@@ -3,7 +3,9 @@
 
 mod mock;
 
-use engine::{ChannelNumbers, Command, Engine, OutputNumber, Rate, RunNumbers, Universes};
+use engine::{
+    ChannelLevel, ChannelNumbers, Command, Engine, OutputNumber, Rate, RunNumbers, Universes,
+};
 
 fn set(value: u8) -> Command {
     Command::SetChannel {
@@ -98,6 +100,45 @@ fn a_reader_that_stops_reading_holds_up_no_frame() {
         let heard = mock::attach(&mut sender, Universes::ONE, 1, run, Rate::Sixty);
         for _ in 0..5 {
             heard.two_more_frames();
+        }
+    }
+}
+
+#[test]
+fn a_raw_hold_mask_is_independent_of_the_mixed_channel_byte() {
+    // (plan row, configured universes, held address, held value)
+    let rows = [("S1", 1, 1, 0), ("S2", 64, 512, 97)];
+    for (row, universe, address, value) in rows {
+        let (mut engine, mut sender) = Engine::start(Universes::new(universe).unwrap()).unwrap();
+        let channel = ChannelNumbers { universe, address };
+        let mut before = engine.fresh().unwrap().clone();
+        for (command, held, level) in [
+            (Command::SetChannel { channel, value }, true, value),
+            (Command::ReleaseChannel { channel }, false, 0),
+        ] {
+            assert_eq!(sender.send(command), Ok(()), "{row}: {command:?}");
+            let after = engine.fresh().unwrap();
+            let u = usize::from(universe - 1);
+            let a = usize::from(address - 1);
+            assert_eq!(after.universes().len(), u + 1, "{row}");
+            assert_eq!(after.holds()[u].has(a), held, "{row}: {command:?}");
+            assert_eq!(after.universes()[u].0[a], level, "{row}: {command:?}");
+            assert_eq!(after.sent(universe, address), level, "{row}: {command:?}");
+            assert_eq!(
+                after.sent(universe + 1, address),
+                0,
+                "{row}: outside the engine"
+            );
+            let expected = (value != 0).then_some(ChannelLevel {
+                universe,
+                address,
+                value: level,
+            });
+            assert!(
+                after.channel_changes_since(&before).eq(expected),
+                "{row}: {command:?}"
+            );
+            before = after.clone();
         }
     }
 }

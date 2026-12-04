@@ -36,6 +36,8 @@ mod last_pixel;
 mod message_size;
 #[path = "scenarios/wire/mover_step_on_the_wire.rs"]
 mod mover_step_on_the_wire;
+#[path = "scenarios/wire/picture_output.rs"]
+mod picture_output;
 #[path = "scenarios/wire/pixels.rs"]
 mod pixels;
 #[path = "scenarios/wire/press_behind_an_edit.rs"]
