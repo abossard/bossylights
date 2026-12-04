@@ -209,9 +209,9 @@ impl From<health::HealthEvent> for HealthEvent {
 
 #[cfg(test)]
 mod tests {
-    use super::{LatenessWindow, PressWindow};
+    use super::{LateReason as WireReason, LatenessWindow, OutputHealthState, PressWindow};
     use core::time::Duration;
-    use engine_core::health::MetricWindow;
+    use engine_core::health::{HealthState, LateReason, MetricWindow};
 
     #[test]
     fn metric_times_are_whole_microseconds_saturated_to_u32() {
@@ -258,6 +258,54 @@ mod tests {
                     samples: 20
                 }
             );
+        }
+    }
+
+    #[test]
+    fn output_health_state_controls_the_row() {
+        // (core state, row state; an absent output has no row)
+        for (state, row) in [
+            (HealthState::Absent, None),
+            (HealthState::Measuring, Some(OutputHealthState::Measuring)),
+            (HealthState::Healthy, Some(OutputHealthState::Healthy)),
+            (
+                HealthState::Late(LateReason::HandoffLateness),
+                Some(OutputHealthState::Late {
+                    reason: WireReason::HandoffLateness,
+                }),
+            ),
+            (
+                HealthState::Late(LateReason::PressToLight),
+                Some(OutputHealthState::Late {
+                    reason: WireReason::PressToLight,
+                }),
+            ),
+            (
+                HealthState::Late(LateReason::Both),
+                Some(OutputHealthState::Late {
+                    reason: WireReason::Both,
+                }),
+            ),
+            (
+                HealthState::Recovering(LateReason::HandoffLateness),
+                Some(OutputHealthState::Recovering {
+                    reason: WireReason::HandoffLateness,
+                }),
+            ),
+            (
+                HealthState::Recovering(LateReason::PressToLight),
+                Some(OutputHealthState::Recovering {
+                    reason: WireReason::PressToLight,
+                }),
+            ),
+            (
+                HealthState::Recovering(LateReason::Both),
+                Some(OutputHealthState::Recovering {
+                    reason: WireReason::Both,
+                }),
+            ),
+        ] {
+            assert_eq!(OutputHealthState::of(state), row, "{state:?}");
         }
     }
 }
