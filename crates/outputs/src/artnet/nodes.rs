@@ -119,16 +119,16 @@ impl Nodes {
             .collect()
     }
 
-    /// Where each Port-Address goes: every Seen node that lists it, at `port`. Sorted, once
-    /// each.
+    /// Where each Port-Address goes: every Seen node that lists it as an input or an output,
+    /// at `port`. Sorted, once each.
     pub(crate) fn subscribers(&self, port: u16) -> Vec<Subscriber> {
         let mut subscribers: Vec<_> = self
             .table
             .values()
             .filter(|(_, state)| matches!(state, State::Seen { .. }))
             .flat_map(|(reply, _)| {
-                reply.outputs.iter().map(|output| Subscriber {
-                    port_address: output.get(),
+                reply.subscriptions().map(|address| Subscriber {
+                    port_address: address.get(),
                     to: SocketAddrV4::new(reply.ip, port),
                 })
             })
@@ -191,6 +191,7 @@ mod tests {
             bind_index,
             short_name: format!("node {}", ip[3]),
             long_name: String::new(),
+            inputs: vec![],
             outputs: outputs
                 .iter()
                 .map(|n| PortAddress::new(*n).unwrap())
@@ -326,5 +327,129 @@ mod tests {
         assert_eq!(list.len(), 1);
         assert_eq!(list.first().unwrap().long_name, "renamed");
         assert_eq!(list.first().unwrap().short_name, "node 9");
+    }
+
+    #[test]
+    fn a_reply_separates_output_ports_from_artdmx_destinations() {
+        use crate::artnet::poll::{Heard, read};
+        // Bytes every reply shares: id and OpPollReply, IP 192.0.2.9 and port 6454, Net 12
+        // and Sub-Net 3, BindIndex 1 and Status2.
+        let shared: [(usize, &[u8]); 4] = [
+            (
+                0,
+                &[0x41, 0x72, 0x74, 0x2D, 0x4E, 0x65, 0x74, 0x00, 0x00, 0x21],
+            ),
+            (10, &[0xC0, 0x00, 0x02, 0x09, 0x36, 0x19]),
+            (18, &[0x12, 0x03]),
+            (211, &[0x01, 0x08]),
+        ];
+        let mut base = [0_u8; 239];
+        for (at, bytes) in shared {
+            base.get_mut(at..at + bytes.len())
+                .unwrap()
+                .copy_from_slice(bytes);
+        }
+        // (case, NumPorts, then PortTypes, GoodInput, GoodOutputA, SwIn and SwOut, output
+        // ports in port order, Port-Addresses that go to the node once), worked by hand
+        type Row = (
+            &'static str,
+            [u8; 2],
+            [[u8; 4]; 5],
+            &'static [u16],
+            &'static [u16],
+        );
+        let cases: [Row; 4] = [
+            (
+                "input only",
+                [0x00, 0x01],
+                [
+                    [0x40, 0x00, 0x00, 0x00],
+                    [0x00, 0x00, 0x00, 0x00],
+                    [0x00, 0x00, 0x00, 0x00],
+                    [0xF0, 0x00, 0x00, 0x00],
+                    [0x0D, 0x00, 0x00, 0x00],
+                ],
+                &[],
+                &[0x1230],
+            ),
+            (
+                "output only",
+                [0x00, 0x01],
+                [
+                    [0x80, 0x00, 0x00, 0x00],
+                    [0x00, 0x00, 0x00, 0x00],
+                    [0x00, 0x00, 0x00, 0x00],
+                    [0x0E, 0x00, 0x00, 0x00],
+                    [0x0B, 0x00, 0x00, 0x00],
+                ],
+                &[0x123B],
+                &[0x123B],
+            ),
+            (
+                "both",
+                [0x00, 0x03],
+                [
+                    [0xC0, 0xC0, 0x80, 0x00],
+                    [0x80, 0x09, 0x00, 0x00],
+                    [0x80, 0x01, 0x00, 0x00],
+                    [0x0A, 0x0C, 0x0E, 0x00],
+                    [0x0A, 0x0B, 0x0B, 0x00],
+                ],
+                &[0x123A, 0x123B, 0x123B],
+                &[0x123A, 0x123B, 0x123C],
+            ),
+            (
+                "neither",
+                [0x00, 0x00],
+                [
+                    [0x05, 0x00, 0x00, 0x00],
+                    [0x80, 0x00, 0x00, 0x00],
+                    [0x80, 0x00, 0x00, 0x00],
+                    [0x0A, 0x00, 0x00, 0x00],
+                    [0x0B, 0x00, 0x00, 0x00],
+                ],
+                &[],
+                &[],
+            ),
+        ];
+        let to = SocketAddrV4::new(Ipv4Addr::new(192, 0, 2, 9), 6454);
+        for (case, num_ports, ports, outputs, destinations) in cases {
+            let mut packet = base;
+            packet
+                .get_mut(172..194)
+                .unwrap()
+                .copy_from_slice(&[num_ports.as_slice(), ports.as_flattened()].concat());
+            let reply = match read(&packet) {
+                Heard::Reply(reply) => Some(reply),
+                Heard::Poll | Heard::Nothing => None,
+            };
+            let mut nodes = Nodes::default();
+            nodes.heard(reply.unwrap(), Instant::now());
+            let listed: Vec<Vec<u16>> = nodes
+                .list()
+                .iter()
+                .map(|node| node.outputs.iter().copied().map(PortAddress::get).collect())
+                .collect();
+            assert_eq!(listed, [outputs], "{case}: output ports");
+            let subscribers = nodes.subscribers(6454);
+            for port_address in 0x1230..=0x123F {
+                let found: Vec<_> = subscribers
+                    .iter()
+                    .filter(|subscriber| subscriber.port_address == port_address)
+                    .map(|subscriber| subscriber.to)
+                    .collect();
+                let expected = if destinations.contains(&port_address) {
+                    vec![to]
+                } else {
+                    vec![]
+                };
+                assert_eq!(found, expected, "{case}: {port_address:04X}");
+            }
+            assert_eq!(
+                subscribers.len(),
+                destinations.len(),
+                "{case}: destinations"
+            );
+        }
     }
 }

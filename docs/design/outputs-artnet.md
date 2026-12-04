@@ -6,7 +6,7 @@ Status: ArtDmx built in `crates/outputs/src/artnet.rs` (#289). Discovery (ArtPol
 flowchart LR
   F[("Frame")] --> R["Route<br/>spans joined"] --> C["Cut into universes<br/>512 slots each"] --> D["ArtDmx per universe<br/>unicast, UDP 6454"] --> N["Node<br/>DMX512 out"]
   P["ArtPoll every 2.5 to 3 s"] -.-> N
-  N -. "ArtPollReply:<br/>which Port-Addresses it outputs" .-> D
+  N -. "ArtPollReply:<br/>which Port-Addresses<br/>it inputs and outputs" .-> D
 ```
 
 ## Source
@@ -24,7 +24,7 @@ Every packet starts with the 8 bytes `Art-Net` and a zero, then a 16-bit opcode,
 | Opcode | Packet | We |
 |---|---|---|
 | `0x2000` | ArtPoll: who is there | send every 2.5 to 3 s, and answer |
-| `0x2100` | ArtPollReply: who I am, which Port-Addresses I output | read; send one for ourselves |
+| `0x2100` | ArtPollReply: who I am, which Port-Addresses I input and output | read; send one for ourselves |
 | `0x5000` | ArtDmx: one universe of DMX | send |
 | `0x5200` | ArtSync: show the universes sent so far, all at once | not in v1 |
 
@@ -65,14 +65,34 @@ Every packet starts with the 8 bytes `Art-Net` and a zero, then a 16-bit opcode,
 | 10 to 13 | IP | where to send its ArtDmx |
 | 18, 19 | NetSwitch, SubSwitch | Port-Address bits 14 to 8 and 7 to 4 |
 | 26, 44 | short name (18), long name (64) | what to show in the list |
-| 172 to 173 | NumPorts | 0 to 4 ports in this reply |
-| 174 to 177 | PortTypes | bit 7: this port outputs DMX from Art-Net |
+| 172 to 173 | NumPorts | The larger of the input and output counts, 0 to 4. The decoder uses PortTypes instead |
+| 174 to 177 | PortTypes | bit 7: this port outputs DMX from Art-Net. Bit 6: this port inputs DMX onto Art-Net |
+| 178 to 181 | GoodInput | status of each input port. Not read |
+| 182 to 185 | GoodOutputA | status of each output port. Not read |
+| 186 to 189 | SwIn | Port-Address bits 3 to 0 of each input port |
 | 190 to 193 | SwOut | Port-Address bits 3 to 0 of each output port |
 | 200 | Style | 0 node, 1 controller |
 | 211 | BindIndex | page of a node with more than 4 ports, same IP |
+| 213 to 216 | GoodOutputB | more status of each output port. Not read |
 | 226 to 227 | RefreshRate | most ArtDmx a second it takes. 0 to 44 means 44 |
 
-A port's Port-Address: `(Net & 0x7F) << 8 | (Sub-Net & 0x0F) << 4 | (SwOut[i] & 0x0F)`. A node is keyed by IP and BindIndex (0 or 1: the root). Receivers take 207 bytes or more, an ArtPoll 14 bytes or more; missing fields are 0 (p. 17, 36).
+A port's Port-Address: `(Net & 0x7F) << 8 | (Sub-Net & 0x0F) << 4 | (Sw[i] & 0x0F)`. `Sw` is `SwIn` for an input and `SwOut` for an output. A node is keyed by IP and BindIndex (0 or 1: the root). Receivers take 207 bytes or more, an ArtPoll 14 bytes or more; missing fields are 0 (p. 17, 25 to 33).
+
+### Output ports and subscriptions (p. 28 to 29, 63)
+
+| Port `i`, PortTypes | Address read | Output port in `nodes()` | ArtDmx for that address |
+|---|---|---|---|
+| bit 6 only, input | `SwIn[i]` | no | yes |
+| bit 7 only, output | `SwOut[i]` | yes, one per port | yes |
+| bits 6 and 7 | both. They can differ | the `SwOut[i]` address only | yes, for each address |
+| neither | none | no | no |
+
+- A node subscribes to each Port-Address that it lists in either direction (Unicast Subscription, p. 63).
+- For one universe, ArtDmx goes once to each IP with a Seen subscription. More ports or BindIndex replies at that IP do not repeat the send.
+- `nodes()` keeps one output entry per output port, also when two ports share an address.
+- `SwIn` adds no output entry. If the port also has bit 7 set, its output entry comes from `SwOut`.
+- Status is not a subscription gate. `GoodInput`, `GoodOutputA` and `GoodOutputB` tell data, disable and protocol status (p. 28 to 29, 31 to 32). The spec takes membership from the listed addresses only (p. 63).
+- A full Port-Address of 0 is deprecated and ignored. A zero low nibble is valid when Net or Sub-Net is nonzero.
 
 ### Our ArtPoll: 22 bytes (p. 18 to 19)
 
@@ -86,7 +106,7 @@ A port's Port-Address: `(Net & 0x7F) << 8 | (Sub-Net & 0x0F) << 4 | (SwOut[i] & 
 | 18 to 19 | ESTA code, **high first** | `7F F0` (prototype range, until the owner's code) |
 | 20 to 21 | OEM code, high first | `00 FF` (OemUnknown, until the owner's code) |
 
-### Our ArtPollReply: 239 bytes, every other byte 0 (p. 36 to 44)
+### Our ArtPollReply: 239 bytes, every other byte 0 (p. 25 to 33)
 
 | Byte | Field | Ours |
 |---|---|---|
@@ -108,7 +128,7 @@ A port's Port-Address: `(Net & 0x7F) << 8 | (Sub-Net & 0x0F) << 4 | (SwOut[i] & 
 | ArtPoll, 14 bytes or more, version 14 or more | answer with our reply, unicast to the poller's IP |
 | ArtPoll in targeted mode (flags bit 5) | stay quiet: we have no port in any range (p. 17) |
 | ArtPoll under version 14 | ignore (p. 18) |
-| ArtPollReply, 207 bytes or more | the node's output ports: each port whose PortTypes bit 7 is set (NumPorts may be ignored, p. 39). Port-Address 0 takes nothing |
+| ArtPollReply, 207 bytes or more | the node's output ports: each port whose PortTypes bit 7 is set. Its subscriptions: the inputs (bit 6) and the outputs (bit 7). NumPorts may be ignored (p. 28 to 29). Port-Address 0 takes nothing |
 | anything else | ignore |
 
 ## Discovery
@@ -128,7 +148,7 @@ stateDiagram-v2
 | One per engine | one socket on 6454 (`SO_REUSEADDR`, `SO_REUSEPORT`, broadcast). Two of ours would split the replies |
 | Poll | every 2.5 s, to the directed broadcast of each interface that is up (`broadcasts()`) |
 | Answer | every poll, ours too: a controller replies to its own poll (p. 16). So the list shows Bossylights itself |
-| ArtDmx | each universe to every Seen node that lists its Port-Address, from the output's own socket. Nobody lists it: nothing sent, the output still runs. `nodes()` shows who takes what; #211 shows "no node takes universe n" |
+| ArtDmx | each universe to every Seen node that lists its Port-Address as an input or an output, from the output's own socket. Nobody lists it: nothing sent, the output still runs. `nodes()` lists output ports, not every subscription |
 | Port taken | another program holds 6454 without sharing it: discovery does not start, the output sends to the typed address only |
 | Output thread | reads a snapshot of (Port-Address, node) made on the discovery thread; the old one goes back to be freed there |
 
@@ -145,7 +165,7 @@ stateDiagram-v2
 | Rule | Value | Page |
 |---|---|---|
 | Transport | UDP only, port 6454 both ways | 10, 12 |
-| ArtDmx | **unicast only**, to nodes that list that Port-Address in their reply. Nobody listed: send nothing. Broadcast never | 62 to 63 |
+| ArtDmx | **unicast only**, to nodes that list that Port-Address in their reply, as an input or an output. Nobody listed: send nothing. Broadcast never | 62 to 63 |
 | ArtPoll | directed broadcast to 2.255.255.255 and 10.255.255.255 (or the subnet in use); 255.255.255.255 should not be used | 10, 15 to 16 |
 | ArtPollReply | unicast; everyone answers a poll, controllers too | 16, 25 |
 | Poll interval | 2.5 to 3 s. No reply within 3 s: the node is gone | 16 |

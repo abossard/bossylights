@@ -17,6 +17,8 @@ const POLL_SHORTEST: usize = 14;
 const REPLY_SHORTEST: usize = 207;
 /// ArtPoll flags, bit 5: reply only if a port is in the range.
 const TARGETED: u8 = 0x20;
+/// PortTypes, bit 6: this port inputs DMX onto the network.
+const INPUTS: u8 = 0x40;
 /// PortTypes, bit 7: this port outputs DMX from the network.
 const OUTPUTS: u8 = 0x80;
 /// Style: a lighting console.
@@ -42,6 +44,7 @@ const AT_SHORT_NAME: usize = 26;
 const AT_LONG_NAME: usize = 44;
 const AT_NODE_REPORT: usize = 108;
 const AT_PORT_TYPES: usize = 174;
+const AT_SW_IN: usize = 186;
 const AT_SW_OUT: usize = 190;
 const AT_STYLE: usize = 200;
 const AT_BIND_INDEX: usize = 211;
@@ -90,8 +93,18 @@ pub(crate) struct Reply {
     pub bind_index: u8,
     pub short_name: String,
     pub long_name: String,
+    /// The Port-Addresses its ports input onto the network, in port order.
+    pub inputs: Vec<PortAddress>,
     /// The Port-Addresses its ports output, in port order.
     pub outputs: Vec<PortAddress>,
+}
+
+impl Reply {
+    /// Every Port-Address the node subscribes to: its inputs, then its outputs. One can
+    /// come more than once.
+    pub(crate) fn subscriptions(&self) -> impl Iterator<Item = PortAddress> + '_ {
+        self.inputs.iter().chain(&self.outputs).copied()
+    }
 }
 
 /// What a packet from the network says.
@@ -141,20 +154,27 @@ fn read_reply(packet: &[u8]) -> Option<Reply> {
     let net = u16::from(packet.get(AT_NET)? & 0x7F) << 8;
     let sub = u16::from(packet.get(AT_SUB)? & 0x0F) << 4;
     let types = packet.get(AT_PORT_TYPES..AT_PORT_TYPES + 4)?;
+    let sw_in = packet.get(AT_SW_IN..AT_SW_IN + 4)?;
     let sw_out = packet.get(AT_SW_OUT..AT_SW_OUT + 4)?;
-    let outputs = types
-        .iter()
-        .zip(sw_out)
-        .filter(|(kind, _)| *kind & OUTPUTS != 0)
-        .filter_map(|(_, universe)| PortAddress::new(net + sub + u16::from(universe & 0x0F)))
-        .collect();
     Some(Reply {
         ip: Ipv4Addr::from(ip),
         bind_index: packet.get(AT_BIND_INDEX).copied().unwrap_or(0).max(1),
         short_name: name(packet.get(AT_SHORT_NAME..AT_LONG_NAME)?),
         long_name: name(packet.get(AT_LONG_NAME..AT_NODE_REPORT)?),
-        outputs,
+        inputs: addresses(net + sub, types, INPUTS, sw_in),
+        outputs: addresses(net + sub, types, OUTPUTS, sw_out),
     })
+}
+
+/// The Port-Address of each port whose PortTypes has the `direction` bit, in port order:
+/// Net and Sub-Net, then bits 3 to 0 of that port's switch. Port-Address 0 is left out.
+fn addresses(net_sub: u16, types: &[u8], direction: u8, switches: &[u8]) -> Vec<PortAddress> {
+    types
+        .iter()
+        .zip(switches)
+        .filter(|(kind, _)| *kind & direction != 0)
+        .filter_map(|(_, switch)| PortAddress::new(net_sub + u16::from(switch & 0x0F)))
+        .collect()
 }
 
 /// A fixed field holding a name up to its first 0.
@@ -356,10 +376,22 @@ mod tests {
                 bind_index,
                 short_name: short_name.into(),
                 long_name: long_name.into(),
+                inputs: vec![],
                 outputs: vec![],
             });
             assert_eq!(heard, expected, "{len} {fields:?}");
         }
+    }
+
+    #[test]
+    fn a_reply_excludes_the_full_zero_port_address() {
+        // 207 bytes, Net and Sub-Net 0, port 0 both ways: SwIn and SwOut give address 0000
+        let fields: [(usize, &[u8]); 3] = [(174, &[0xC0]), (186, &[0xF0]), (190, &[0xF0])];
+        let found = match read(&a_reply(207, &fields)) {
+            Heard::Reply(reply) => Some((reply.subscriptions().collect::<Vec<_>>(), reply.outputs)),
+            Heard::Poll | Heard::Nothing => None,
+        };
+        assert_eq!(found, Some((vec![], vec![])));
     }
 
     #[test]
@@ -385,6 +417,7 @@ mod tests {
             bind_index: 1,
             short_name: "Bossylights".into(),
             long_name: "Bossylights".into(),
+            inputs: vec![],
             outputs: vec![],
         });
         assert_eq!(read(&reply(ip)), expected);
