@@ -4,8 +4,8 @@
 //! most the work memory.
 
 use crate::kernel::{
-    Cells, Counted, Env, Numbers, Scope, Type, Value, check, eval, exec, fits, fits_as, padded,
-    size, trimmed, value_size, within, zero,
+    Cells, Counted, Env, Numbers, Scope, Type, Value, add, check, eval, exec, fits, fits_as,
+    padded, size, trimmed, value_size, within, zero,
 };
 use crate::mix::{self, Rank, Source, Tag};
 use crate::output_reports::Queue;
@@ -407,8 +407,6 @@ pub struct Machine {
     pub spent: u128,
     /// The check of each entry that was taken, and the old values that an instant kept.
     checked: u128,
-    /// The bounds of the swaps of this wake: a swap brings its own bound.
-    swaps: u128,
     /// The last wake: each instant, in order.
     pub log: Vec<Ran>,
     /// The last wake: each instant, each refusal, each held bundle and each late entry.
@@ -416,6 +414,52 @@ pub struct Machine {
     output_trace: Option<OutputTraceBuffer>,
     /// The last wake: (receipt, token of a swap, `refused`, `replaced` or `runs`).
     pub reports: Vec<(u64, u64, &'static str)>,
+}
+
+// A wake may use the input handlers of one program, the held calls of a second,
+// and the frame of a third. No whole-program total bounds all three terms.
+#[derive(Default)]
+struct WakeCosts {
+    place: u128,
+    due: u128,
+    frame: u128,
+    swaps: u128,
+}
+
+impl WakeCosts {
+    fn include(&mut self, program: &Program) {
+        self.place = self.place.max(program.place_bound);
+        self.due = self.due.max(program.due_bound);
+        self.frame = self.frame.max(program.frame_bound);
+    }
+
+    fn swap(&mut self, swap: &Swap, alternative: Option<&Swap>) -> Res<()> {
+        self.include(&swap.to);
+        let mut bound = swap.bound;
+        if let Some(other) = alternative {
+            self.include(&other.to);
+            bound = bound.max(other.bound);
+        }
+        self.swaps = add(&[self.swaps, bound, 2])?;
+        Ok(())
+    }
+
+    fn total(&self, store: usize, trace: u128) -> Res<u128> {
+        let places = (MOST_COMMANDS + MOST_REPORTS + MOST_BEATS + MOST_READINGS) as u128;
+        add(&[
+            self.place
+                .checked_mul(places)
+                .ok_or("wake input bound overflows")?,
+            self.due
+                .checked_mul(store as u128)
+                .ok_or("wake store bound overflows")?,
+            self.frame,
+            3 * MOST_REFUSED as u128,
+            1,
+            trace,
+            self.swaps,
+        ])
+    }
 }
 
 /// A command queue: the queue of one input. Its entries take the 256 places of commands.
@@ -997,7 +1041,6 @@ impl Machine {
             pending_reports: Queue::default(),
             spent: 0,
             checked: 0,
-            swaps: 0,
             log: Vec::new(),
             trace: Vec::new(),
             output_trace: None,
@@ -1366,21 +1409,48 @@ impl Machine {
         }))
     }
 
-    /// The bound of the count of a wake, but for its swaps (part C): each place of each
-    /// queue, each place of the store, each of the 256 refused packets with its 3 records
-    /// at most, and the frame instant with its record.
+    /// The single-program bound with no swaps (part C).
     pub fn wake_bound(&self) -> u128 {
-        let places = (MOST_COMMANDS + MOST_REPORTS + MOST_BEATS + MOST_READINGS) as u128;
-        let program = self.program.place_bound * places
-            + self.program.due_bound * self.places as u128
-            + 3 * MOST_REFUSED as u128
-            + 1
-            + self.program.frame_bound;
-        program.saturating_add(
-            self.output_trace
-                .as_ref()
-                .map_or(0, OutputTraceBuffer::bound),
-        )
+        let mut costs = WakeCosts::default();
+        costs.include(&self.program);
+        costs
+            .total(self.places, self.trace_bound())
+            .unwrap_or(u128::MAX)
+    }
+
+    fn trace_bound(&self) -> u128 {
+        self.output_trace
+            .as_ref()
+            .map_or(0, OutputTraceBuffer::bound)
+    }
+
+    /// Bound this cutoff before taking its first entry. Include each program the
+    /// cutoff could install, whether its swap ultimately runs or is refused.
+    pub fn cutoff_bound(&self, taken: &[(u32, Vec<Entry>)]) -> Res<u128> {
+        let mut costs = WakeCosts::default();
+        costs.include(&self.program);
+        for (_, swap) in &self.waiting {
+            costs.swap(swap, None)?;
+        }
+        if let Some(growth) = &self.growth {
+            let request = &growth.request;
+            costs.swap(
+                &request.unchanged,
+                request.after_shrink.as_ref().map(|(_, _, swap)| swap),
+            )?;
+        }
+        for (_, entries) in taken.iter().filter(|(queue, _)| *queue == PROGRAMS) {
+            for entry in entries {
+                let entry = match entry {
+                    Entry::Told { entry, .. } => entry.as_ref(),
+                    other => other,
+                };
+                if let Entry::Swap { swap, .. } = entry {
+                    costs.swap(swap, None)?;
+                }
+            }
+        }
+        costs.total(self.places, self.trace_bound())
     }
 
     /// The count of the check of these calls: for each port, 1, the size of the value and
@@ -1552,7 +1622,6 @@ impl Machine {
         swap: Swap,
         presses: &BTreeMap<(u32, u64), Vec<Claim>>,
     ) -> Res<()> {
-        self.swaps += swap.bound + 2;
         // What the machine accepted stays whole in the new program: each item of a held
         // bundle and each owed release, with a gap for each field that is gone.
         let fields = numbers(&swap.to.patch);
@@ -1795,6 +1864,7 @@ impl Machine {
         {
             return Err("INPUT: the press publications do not belong to this cutoff".into());
         }
+        let cutoff_bound = self.cutoff_bound(&taken)?;
         // Replay batches use the same places as published adapter reports.
         for (_, entries) in taken.iter_mut().filter(|(queue, _)| *queue == REPORTS) {
             for entry in entries.drain(..) {
@@ -1892,7 +1962,7 @@ impl Machine {
             }
         }
         self.n += 1;
-        (self.checked, self.swaps) = (0, 0);
+        self.checked = 0;
         self.log.clear();
         self.trace.clear();
         self.reports.clear();
@@ -2076,18 +2146,15 @@ impl Machine {
                         .is_some_and(|(receipt, _)| *receipt == from.serial)
                     {
                         let (_, (receipt, token, smaller)) = growth.take().ok_or("growth")?;
-                        let bound = swap.bound.max(smaller.bound);
                         if self.token == Some((receipt, token)) && self.program.id == smaller.from {
                             swap = Box::new(smaller);
                         } else if self.program.id != swap.from
                             || !self.reports.contains(&(receipt, token, "refused"))
                         {
-                            self.swaps += bound + 2;
                             self.note("refused-swap", "from", times, from);
                             self.reports.push((from.serial, swap.token, "refused"));
                             continue;
                         }
-                        self.swaps += bound - swap.bound;
                     }
                     self.swap(times, from, *swap, &press_claims)?;
                 }
@@ -2466,11 +2533,10 @@ impl Machine {
         self.lose_trace(lost);
         let records: u128 = self.trace.iter().map(|ran| 1 + ran.count).sum();
         self.spent = records + self.checked + trace_work;
-        if self.spent > self.wake_bound().saturating_add(self.swaps) {
+        if self.spent > cutoff_bound {
             return Err(format!(
                 "LAW: the count {} of a wake is more than its bound {}",
-                self.spent,
-                self.wake_bound().saturating_add(self.swaps)
+                self.spent, cutoff_bound
             ));
         }
         // The next wake reads the time of this frame as `shown`. No cell holds it.

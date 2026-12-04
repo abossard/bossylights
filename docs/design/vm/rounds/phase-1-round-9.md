@@ -68,3 +68,11 @@ For R9-04, do not implement the proposal by sorting the program queue and renumb
 | Skip count only on `OutputLane` | Finish the already approved reporting path with R9-01/02. Read each producer’s cumulative count in the reference delay report and scenario checks. A skip is not a missing K7 result or a `trace-lost` event. |
 
 **Stop for the lead.** No round 9 fix has been built or tested by this page.
+
+## Build results after approval
+
+The [lead confirmed the decisions](https://github.com/abossard/bossylights/issues/519#issuecomment-7397860454).
+
+| Finding | Directed evidence |
+|---|---|
+| R9-07 | Before the change, a busy wake spent 26,322 against a bound of 18,846. The cutoff now uses separate maxima for queue places, store places and the frame. Both swap paths keep all 100 calls. A held call between a refused swap and a shrink also runs. |
