@@ -181,6 +181,27 @@ test('A1 compacts a proposal without changing snapshots, and retains archived by
   assert.deepEqual([...second.files].sort(), ['HANDOVER.md', 'archive/HANDOVER.md', 'archive/lanes.md', 'lanes.md']);
 });
 
+const issueLink = (number) => `[issue work](https://github.com/abossard/bossylights/issues/${number})`;
+const pullLink = (number) => `[pull request](https://github.com/abossard/bossylights/pull/${number})`;
+for (const [name, block, keep, ticketStates] of [
+  ['an open issue link mixed with a closed number', `#612 is closed. Continue the ${issueLink(614)}.`, true, states],
+  ['an open PR link mixed with a closed number', `#612 is closed. Continue the ${pullLink(651)}.`, true,
+    [...states, { number: 651, state: 'OPEN' }]],
+  ['an unknown issue link mixed with a closed number', `Review #612 with the ${issueLink(8090)}.`, true, states],
+  ['a closed issue and a merged PR link', `The ${issueLink(612)} is in the ${pullLink(650)}.`, false, states],
+  ['a closed Mermaid edge label with pipes', '```mermaid\nflowchart LR\nA["#612"] -->|after| B["#650"]\n```', false, states],
+]) {
+  test(`A1 handles ${name}`, (t) => {
+    const box = sandbox(t);
+    const lanes = noTickets + block + '\n';
+    const p = proposal(box, { lanes, ticketStates });
+    accepted(box.run(p.args));
+    assert.equal(read(p.path, 'lanes.md'), keep ? lanes : noTickets);
+    if (keep) assert.ok(!existsSync(join(p.path, 'archive/lanes.md')));
+    else assert.ok(read(p.path, 'archive/lanes.md').endsWith(lanes));
+  });
+}
+
 test('A1 publishes no empty archive for an unchanged input without prior history', (t) => {
   const box = sandbox(t);
   const p = proposal(box, { hand: latest, lanes: noTickets });

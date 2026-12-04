@@ -145,8 +145,11 @@ function splitHistory(text) {
 
 function trimLanes(text, states) {
   function closedOnly(content) {
-    const refs = [...content.matchAll(/(?<![\w/#])#([1-9]\d*)\b/g)];
-    return refs.length > 0 && refs.every((match) => ['CLOSED', 'MERGED'].includes(states.get(Number(match[1]))));
+    const refs = [...content.matchAll(/https?:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:issues|pull)\/([1-9]\d*)\b|(?<![\w/#])#([1-9]\d*)\b/gi)];
+    return refs.length > 0 && refs.every(([, repository, linked, bare]) => {
+      if (repository && repository.toLowerCase() !== 'abossard/bossylights') return false;
+      return ['CLOSED', 'MERGED'].includes(states.get(Number(linked ?? bare)));
+    });
   }
   let result = '';
   for (const block of blocks(text)) {
@@ -158,8 +161,10 @@ function trimLanes(text, states) {
         const retained = rows.filter((row) => !closedOnly(row.content));
         if (retained.length) result += header.raw + separator.raw + retained.map((row) => row.raw).join('');
       }
-    } else if (block.kind === 'fence' || block.kind === 'text') {
-      if (block.kind === 'fence' && !block.closed) throw new Error('The lane map has an unclosed fence.');
+    } else if (block.kind === 'fence') {
+      if (!block.closed) throw new Error('The lane map has an unclosed fence.');
+      if (!closedOnly(block.raw)) result += block.raw;
+    } else if (block.kind === 'text') {
       if (block.rows.some((row) => cells(row.content)) || !closedOnly(block.raw)) result += block.raw;
     } else {
       result += block.raw;
