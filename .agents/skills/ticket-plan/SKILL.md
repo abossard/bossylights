@@ -11,11 +11,13 @@ The plan is `plans/<N>.md` in your worktree, committed. Tables, in this order. P
 |---|---|---|
 | 1 | **Slices** | the first table. One row per pull request: dark or on, what it proves |
 | 2 | **State rows** | state machines are written before code. Every state against every event, one cell each. A cell written "as X" is its own row. No "and so on" |
-| 3 | **Expected answers** | each names its source outside the code: a maker's chart with the page, QLC+, a hand table, saved real output. Never "what the code returns today" |
+| 3 | **Expected answers** | each names its source outside the code: a hand table, fixture file, manual with a page, standard, catalog row, or the owner's words. Never "what the code returns today" |
 | 4 | **Files** | every file the slice changes, and the hot files from `research/planning/lanes.md` it touches |
 | 5 | **Edges** | a new crate, ui file or dependency: the line for `scripts/layers.mjs`, written before the code |
 | 6 | **Bytes** | the end-to-end test and the DMX bytes it expects |
 | 7 | **Row list** | at the end: every row and cell of part 2 beside its test case |
+
+Use [Repowise](../use-repowise/SKILL.md) to find callers and prior decisions. Check module edges against the source at your ticket commit and `scripts/layers.mjs`.
 
 ## Slices
 

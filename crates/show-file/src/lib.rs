@@ -49,7 +49,7 @@
 //!
 //! A file is at most [`MOST_BYTES`] long: one over it is not read, and neither is one
 //! whose patch and looks would be written back over it. A patch kept in a file ([`LIMIT`])
-//! reserves [`LOOKS_ROOM`] for steps and settings. Longer sequence rows share the
+//! reserves [`LOOKS_ROOM`] for steps and settings and [`OUTPUTS_ROOM`] for the outputs. Longer sequence rows share the
 //! remaining space with the patch. Edits on either side keep the next save in bounds.
 
 #![no_std]
@@ -70,8 +70,8 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
 use engine_core::{
-    ChannelNumbers, LOOKS, Member, Members, MixRules, OutputKind, OutputNumber, PatchCommand, Rate,
-    Refusal, RunNumbers, SavedLook, Sequence, Text, Unopened,
+    ChannelNumbers, Command, LOOKS, MAX_OUTPUTS, Member, Members, MixRules, OutputKind,
+    OutputNumber, PatchCommand, Rate, Refusal, RunNumbers, SavedLook, Sequence, Text, Unopened,
 };
 use fixture_library::Mode;
 use looks::{Looks, Unrestored};
@@ -99,7 +99,7 @@ pub const MOST_BYTES: usize = 64 * 1024 * 1024;
 /// fixture is patched ([`encode`]), and kept with the fixture. The save after the change
 /// joins the same parts into the text.
 pub const LIMIT: Limit = Limit {
-    most: MOST_BYTES - LOOKS_ROOM,
+    most: MOST_BYTES - LOOKS_ROOM - OUTPUTS_ROOM,
     fits,
     encode,
 };
@@ -117,6 +117,13 @@ pub const RULES_MOST: usize = 128;
 
 /// The space guaranteed for every step row, line separators and settings.
 pub const LOOKS_ROOM: usize = LOOKS * (STEP_MOST + 6) + RULES_MOST;
+
+/// The longest line of an output: DDP to `255.255.255.255:65535`, RGBW, 64 universes.
+pub const OUTPUT_MOST: usize = 128;
+
+/// The space guaranteed for the outputs: each output number with the longest line, and
+/// the separators. So a change of the outputs never takes the file over its most bytes.
+pub const OUTPUTS_ROOM: usize = MAX_OUTPUTS * (OUTPUT_MOST + 6) + 10;
 
 fn fits(patch: &Patch, looks: &mut dyn Iterator<Item = &SavedLook>) -> bool {
     let Some(room) = parts(patch).and_then(|parts| LIMIT.most.checked_sub(parts.len())) else {
@@ -363,37 +370,6 @@ pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks, Vec<SavedOutput>
         .ok_or(too_big)
 }
 
-/// Just after the first entry of the outputs of `text`: the engine of #507 part 1 does not
-/// start the outputs of a file yet, so a file with an output is broken there. Part 2
-/// removes it.
-pub fn at_the_first_output(text: &str) -> Unopened {
-    struct NoEntry;
-    impl<'de> Visitor<'de> for NoEntry {
-        type Value = NoEntry;
-        fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-            f.write_str("no output yet")
-        }
-        fn visit_seq<A: SeqAccess<'de>>(self, mut rows: A) -> Result<NoEntry, A::Error> {
-            match rows.next_element::<IgnoredAny>()? {
-                Some(_) => Err(serde::de::Error::custom("no output yet")),
-                None => Ok(NoEntry),
-            }
-        }
-    }
-    impl<'de> Deserialize<'de> for NoEntry {
-        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-            d.deserialize_seq(NoEntry)
-        }
-    }
-    #[derive(Deserialize)]
-    struct Outputs {
-        #[serde(rename = "outputs")]
-        _outputs: NoEntry,
-    }
-    serde_json::from_str::<Outputs>(text)
-        .map_or_else(broken, |_| Unopened::Broken { line: 1, column: 1 })
-}
-
 /// An output as the file keeps it: the shape of `SetOutput`, with its rate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -402,6 +378,18 @@ pub struct SavedOutput {
     pub kind: OutputKind,
     pub rate: Rate,
     pub universes: RunNumbers,
+}
+
+impl SavedOutput {
+    /// The command that sets this output as the file keeps it.
+    pub const fn command(&self) -> Command {
+        Command::SetOutput {
+            output: self.id,
+            kind: self.kind,
+            universes: self.universes,
+            rate: Some(self.rate),
+        }
+    }
 }
 
 #[derive(Serialize)]

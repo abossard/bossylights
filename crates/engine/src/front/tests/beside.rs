@@ -108,7 +108,7 @@ fn commit(sender: &mut Sender, opened: Opened) -> Result<Option<Handoff>, Unsent
 
 /// Fills the command queue: only the reserved places stay free.
 fn fill(sender: &mut Sender) {
-    while sender.send(Command::SetMaster { level: 255 }).is_ok() {}
+    fill_command_queue(sender);
 }
 
 /// An edit that changes nothing: the front takes back the dropped openings first.

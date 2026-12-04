@@ -430,11 +430,11 @@ stateDiagram-v2
 | | |
 |---|---|
 | Start | `npm run engine -- --show <file>`: the patch and the groups, opened at start, saved after every change and on `Stop`. Or `--show-locator <file>`: the show is the file the locator names (below). One of the two, once |
-| Holds | each fixture by number with its mode whole (opens without the library), its first light, the groups in order. Not the outputs yet |
+| Holds | each fixture by number with its mode whole (opens without the library), its first light, the groups in order. Each output the engine opened: number, kind, run and rate (no rate in the command: the kind's). A test's own device is not kept. While an output switches, the file keeps what it switches from; the open that settles it saves |
 | Autosave | One writer syncs the bytes in a sibling file and replaces the active show. Edits during a write get saved next. Stop flushes the final admitted edit |
 | Save as | The desktop asks the system for a new filename. Browser clients enter the full path on the engine computer. The new file ends in `.bossylights`. An existing file stays untouched |
 | Recovery | The window shows trouble for `None`, `LeftAlone` and `NotSaved`. Every state offers Save as. `NotSaved` also offers Retry save without another edit |
-| Opening | The show pins the fixture metadata it uses. A file in another shape is `Broken`. It applies the same checks as the commands. A file that fails one is left alone: empty patch, never written. Nothing half opens: the patch, the looks and the Mixer's settings go to the tick in one chunk (2 places of the queue) or not at all, and only onto a front as it starts (no fixture, the default Mixer settings; else `Stale`). Every row: the table below. Format: `crates/show-file` |
+| Opening | The show pins the fixture metadata it uses. A file in another shape is `Broken`. It applies the same checks as the commands. A file that fails one is left alone: empty patch, never written. Nothing half opens: the outputs, the patch, the looks and the Mixer's settings go to the tick in one chunk (2 places of the queue and one for each output) or not at all, so the first frame of each output has the patch, and only onto a front as it starts (no fixture, the default Mixer settings; else `Stale`). Every row: the table below. Format: `crates/show-file` |
 | State | Query and subscribers see each new save status independently of the lighting tick. `show` in `Picture` and `Changed`: `None`, `Kept`, `NotSaved`, `LeftAlone { why }`: `CannotRead`, `Broken { line, column }`, `Taken { fixture }`, `LookTaken { look }`, `Refused { reason }`, `TooBig { most }` |
 
 ### Show locator
@@ -456,7 +456,7 @@ stateDiagram-v2
 | Save as `p`, L cannot be written (read-only, not a file, `L.saving` taken) | `p` removed: the Save as did not happen | as before | `SaveFailed(CannotWrite)` |
 | Save as `p` fails | not written | not tried | `SaveFailed(why)` |
 
-The open, all or nothing (`show::open`, `Sender::open`). Every `LeftAlone` row leaves the patch, the looks and the Mixer's settings as they start; only `Kept` writes to the queue.
+The open, all or nothing (`show::open`, `Sender::check_show`, `Sender::open`). Every `LeftAlone` row leaves the outputs, the patch, the looks and the Mixer's settings as they start; only `Kept` writes to the queue. The outputs open in four steps: the whole show is checked on a copy of the project, each output begins as `SetOutput`, each device opens, then one chunk attaches them with the patch. A device that does not open is freed off the tick and sent no frame. No adapter is no refusal: the output is `NotFound` and runs once the adapter is there.
 
 | State | Event | Next | Patch, looks, settings after |
 |---|---|---|---|
@@ -465,23 +465,25 @@ The open, all or nothing (`show::open`, `Sender::open`). Every `LeftAlone` row l
 | Reading | over the most bytes, broken (including a head past its channels or saved beam sections that disagree with their pinned mode), taken, refused by a check | `LeftAlone(why)` | as they start |
 | Reading | read | Opening (the file's patch and looks) | |
 | Opening | front not as it starts: a fixture patched, or Mixer settings other than the defaults | `LeftAlone(Refused(Stale))` | unchanged |
+| Opening | an output refused as `SetOutput` refuses it (`NoSuchUniverse`, `TooManyUniverses`, `TooFast`) | `LeftAlone(Refused(reason))` | as they start |
+| Opening | a device that cannot open (`CannotOpen`), or the tick failed (`TickFailed`) | `LeftAlone(Refused(reason))` | as they start |
 | Opening | patch refused as a change of the patch (`NotStreamed`, …) | `LeftAlone(Refused(reason))` | as they start |
 | Opening | a look names nothing in the patch | `LeftAlone(Refused(LookInUse))` | as they start |
-| Opening | fewer than 2 queue places free | `LeftAlone(Refused(QueueFull))` | as they start |
-| Opening | all pass | `Kept` | the file's, in one chunk of 2 places |
+| Opening | fewer than 2 queue places free, and one for each output | `LeftAlone(Refused(QueueFull))` | as they start |
+| Opening | all pass | `Kept` | the file's, in one chunk of 2 places and one for each output |
 
 ## An output in the project
 
-The front's project holds each output as one machine (`Setup` in `engine-core/src/project.rs`), walked by `an_output_in_the_project_follows_its_table`. Settled states: Empty, Kind (a device the engine opened), Attached (a test's device, its whole run), Routed (a test's device with its own route). Switching states: Opening and Restarting, each keeping `was`, the settled state the wire still shows.
+The front's project holds each output as one machine (`Setup` in `engine-core/src/project.rs`), walked by `an_output_in_the_project_follows_its_table`. Settled states: Empty, Kind (a device the engine opened, with its rate; the show file keeps it), Attached (a test's device, its whole run), Routed (a test's device with its own route). Switching states: Opening and Restarting, each keeping `was`, the settled state the wire still shows.
 
 | State \ event | SetOutput, same kind and run | SetOutput, same kind, new run | SetOutput, other kind | RemoveOutput | Opened | OpenFailed | Attached | Routed | Restore |
 |---|---|---|---|---|---|---|---|---|---|
 | Empty | Opening, open | Opening, open | Opening, open | Empty, send the removal | same | same | Attached | Routed | refused `Stale` |
-| Kind | Kind, keep the lane | Restarting, restart | Opening, open | Empty, send the removal | same | same | Attached | Routed | back to before |
+| Kind | Kind, keep the lane, the new rate | Restarting, restart | Opening, open | Empty, send the removal | same | same | Attached | Routed | back to before |
 | Attached | Opening, open | Opening, open | Opening, open | Empty, send the removal | same | same | Attached (new run) | Routed | back to before |
 | Routed | Opening, open | Opening, open | Opening, open | Empty, send the removal | same | same | Attached | Routed (new bounds) | back to before |
-| Opening | refused `Opening` | refused `Opening` | refused `Opening` | refused `Opening` | Kind, the new run | `was` | refused `Opening` | refused `Opening` | back to before |
-| Restarting | refused `Opening` | refused `Opening` | refused `Opening` | refused `Opening` | Kind, the new run | `was` | refused `Opening` | refused `Opening` | back to before |
+| Opening | refused `Opening` | refused `Opening` | refused `Opening` | refused `Opening` | Kind, the new run and rate | `was` | refused `Opening` | refused `Opening` | back to before |
+| Restarting | refused `Opening` | refused `Opening` | refused `Opening` | refused `Opening` | Kind, the new run and rate | `was` | refused `Opening` | refused `Opening` | back to before |
 
 | Query | Answer |
 |---|---|

@@ -17,6 +17,8 @@ A worker and the lead write one at 30% context, and a worker writes one at the e
 | Pitfalls | what cost time, what not to try again |
 | Not checked | what you believe but did not check |
 
+If a [Repowise](../use-repowise/SKILL.md) result helps the next builder, name the query, the indexed commit and the path that you checked at the ticket commit.
+
 ## A worker
 
 1. Push the branch.

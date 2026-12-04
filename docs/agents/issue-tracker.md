@@ -25,4 +25,4 @@ Each role uses the label of the same name: `bug`, `enhancement`, `needs-triage`,
 
 ## Domain docs
 
-Single context: `GLOSSARY.md` at the root, ADRs in `docs/adr/` once one exists. Use the glossary's words. Say so when your output contradicts an ADR.
+Use the words in the [glossary](../../GLOSSARY.md). Read the relevant [design documents](../design/). Name any design decision that your output contradicts.

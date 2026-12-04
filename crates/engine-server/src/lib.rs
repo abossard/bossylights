@@ -136,7 +136,16 @@ async fn run(
     });
     let opened = match &show {
         None => ShowFile::None,
-        Some(Ok(path)) => show::open(path, &mut sender),
+        Some(Ok(path)) => match show::open(path, &mut sender) {
+            Ok(opened) => opened,
+            // Nothing stops the outputs before the API serves (plan #507, row O13).
+            Err(show::Stopping) => {
+                drop(tokio::task::spawn_blocking(move || drop((sender, engine))));
+                return Err(io::Error::other(
+                    "the outputs stopped while the show opened",
+                ));
+            }
+        },
         Some(Err(why)) => ShowFile::LeftAlone { why: *why },
     };
     if !opened.saves() {

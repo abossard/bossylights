@@ -1157,6 +1157,9 @@ type Wakes = Vec<(u64, Vec<u8>)>;
 /// Runs the schedule like the output thread does, on time: wake, hand every due
 /// output a frame. Returns, per wake, the time in ms and the outputs served.
 fn run(mut state: State, until_ms: u64, mut at: impl FnMut(u64) -> Vec<EngineCommand>) -> Wakes {
+    // The longest case runs about 17 s with at most three outputs. Bound the
+    // simulated steps so a broken deadline fails instead of keeping the test alive.
+    const MAX_WAKES: usize = 4096;
     let mut wakes = vec![];
     let mut universes = [Levels::ZERO];
     loop {
@@ -1165,6 +1168,10 @@ fn run(mut state: State, until_ms: u64, mut at: impl FnMut(u64) -> Vec<EngineCom
         if ms > until_ms {
             return wakes;
         }
+        assert!(
+            wakes.len() < MAX_WAKES,
+            "schedule did not pass {until_ms} ms in {MAX_WAKES} wakes (next wake: {now:?})"
+        );
         state = update(
             state,
             &mut universes,
@@ -1317,7 +1324,7 @@ fn after_the_last_output_is_removed_the_engine_wakes_within_one_beat() {
 }
 
 #[test]
-fn after_a_long_stall_each_output_starts_over_from_now() {
+fn after_a_long_stall_each_output_skips_to_its_next_grid_point() {
     let mut universes = [Levels::ZERO];
     let mut state = State::new(Priority::RealTime);
     state = update(
@@ -1352,31 +1359,91 @@ fn after_a_long_stall_each_output_starts_over_from_now() {
         };
         state = update(state, &mut universes, &mut [], &mut no_grabs(), handed);
     }
-    assert_eq!(state.next_wake(), now + Rate::Sixty.period());
+    // both were due at 0: 61 x 16,666,666 ns and 31 x 33,333,333 ns
+    assert_eq!(state.next_wake(), Duration::from_nanos(1_016_666_626));
     let thirty = state.outputs[1].unwrap();
-    assert_eq!(thirty.due, now + Rate::Thirty.period());
+    assert_eq!(thirty.due, Duration::from_nanos(1_033_333_323));
 }
 
 #[test]
 fn next_frame_catches_up_when_late_and_resyncs_after_a_stall() {
-    let period = Duration::from_millis(10);
-    let due = Duration::from_secs(5);
-    // (frames late, when the next frame is due)
+    let ms = Duration::from_millis;
+    let period = ms(10);
+    let due = ms(5_000);
+    // (due, now, period, when the next frame is due)
     let cases = [
-        (0, due + period),              // on time
-        (3, due + period),              // oversleep: make it up at once
-        (MAX_BEHIND, due + period),     // still catching up
-        (MAX_BEHIND + 1, due + period), // the last frame it still makes up
-        (20, due + period * 21),        // machine slept: start over from now
+        (due, due, period, ms(5_010)),       // on time
+        (due, ms(5_030), period, ms(5_010)), // a late wake: made up at once
+        (due, ms(5_100), period, ms(5_010)), // still made up
+        (due, ms(5_110), period, ms(5_010)), // the limit: the last frame it makes up
+        (due, ms(5_110) + Duration::from_nanos(1), period, ms(5_120)), // the first start-over: the next grid point
+        (due, ms(5_115), period, ms(5_120)),
+        (due, ms(5_200), period, ms(5_210)), // on a grid point: the next one
+        (due, ms(5_205), period, ms(5_210)),
+        (due, ms(3_605_007), period, ms(3_605_010)), // the machine slept an hour
+        (Duration::MAX, Duration::MAX, period, Duration::MAX),
+        (due, Duration::MAX, period, Duration::MAX), // no overflow
+        (due, ms(5_205), Duration::ZERO, ms(5_205)), // no period: now
+        (ms(5_003), ms(5_208), period, ms(5_213)),   // a due off the whole periods
     ];
-    for (late, expected) in cases {
-        let now = due + period * late;
-        assert_eq!(next_frame(due, now, period), expected, "{late} frames late");
+    for (due, now, period, expected) in cases {
+        assert_eq!(
+            next_frame(due, now, period),
+            expected,
+            "due {due:?}, now {now:?}, period {period:?}"
+        );
     }
-    assert_eq!(
-        next_frame(Duration::MAX, Duration::MAX, period),
-        Duration::MAX
-    );
+}
+
+#[test]
+fn two_outputs_of_one_rate_stay_on_one_grid_after_a_stall() {
+    let p = Rate::Sixty.period();
+    let ns = Duration::from_nanos;
+    // both due at 0, each handed with its own clock read:
+    // (read 1, read 2, due of output 1, of output 2, of a third output set after)
+    let cases = [
+        (p * 41 / 2, p * 41 / 2 + ns(5_000), p * 21, p * 21, p * 21), // both start over
+        (
+            p * 21 - ns(2_000),
+            p * 21 + ns(2_000),
+            p * 21,
+            p * 22,
+            p * 21,
+        ), // a grid point between
+        (p * 11 - ns(1_000), p * 11 + ns(1_000), p, p * 12, p),       // the stall ends between
+    ];
+    for (read_1, read_2, due_1, due_2, due_3) in cases {
+        let mut universes = [Levels::ZERO];
+        let mut state = State::new(Priority::RealTime);
+        for command in [
+            set_output(1, Rate::Sixty),
+            set_output(2, Rate::Sixty),
+            EngineCommand::Tick { now: read_1 },
+            EngineCommand::Handed {
+                output: output(1),
+                at: read_1,
+            },
+            EngineCommand::Handed {
+                output: output(2),
+                at: read_2,
+            },
+            set_output(3, Rate::Sixty),
+        ] {
+            state = update(state, &mut universes, &mut [], &mut no_grabs(), command);
+        }
+        let dues: Vec<_> = state.outputs.iter().flatten().map(|o| o.due).collect();
+        assert_eq!(dues, [due_1, due_2, due_3], "reads {read_1:?}, {read_2:?}");
+    }
+}
+
+#[test]
+fn the_beat_keeps_its_grid_after_a_stall() {
+    let mut universes = [Levels::ZERO];
+    // no output: the first beat is due at BEAT, the machine slept 20.5 beats past it
+    let now = BEAT + BEAT * 41 / 2;
+    let tick = EngineCommand::Tick { now };
+    let state = update(CALM, &mut universes, &mut [], &mut no_grabs(), tick);
+    assert_eq!(state.beat, BEAT * 22);
 }
 
 #[test]
