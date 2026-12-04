@@ -73,7 +73,7 @@ mod ranges;
 
 use crate::capabilities::Wheels;
 use crate::heads;
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -92,6 +92,26 @@ pub struct Lowered {
     /// Bytes and words first, in channel order, then per head (the fixture's own first):
     /// position, colour, hue/saturation components, slots.
     pub compounds: Vec<Compound>,
+}
+
+impl Lowered {
+    /// Set the reply's ties label on both bytes of each compiled dimmer field.
+    #[must_use]
+    pub fn with_dimmer_ties(mut self, dimmers: impl Iterator<Item = Field>, ties: Ties) -> Self {
+        let dimmers: BTreeSet<_> = dimmers
+            .flat_map(|field| match field {
+                Field::Byte(at) => [Some(at), None],
+                Field::Word(pair) => [Some(pair.coarse), Some(pair.fine)],
+            })
+            .flatten()
+            .collect();
+        for config in &mut self.channels {
+            if dimmers.contains(&config.at) {
+                config.ties = ties;
+            }
+        }
+        self
+    }
 }
 
 /// The config of one channel.
