@@ -190,8 +190,8 @@ export function Live(props: { control: Control; look: Look; act: (act: Act) => v
       return <XY kind={c.kit === "XY.colour" ? "colour" : "position"} label={l().label} across={l().value} up={l().value2} held={l().on} {...off()} onChange={(value, value2) => props.act({ is: "set", value, value2 })} />;
     case "Picker.tabs":
       return <Picker kind="tabs" label={c.name} options={tabs()} picked={l().picked} {...off()} onPick={pick} />;
-    case "Picker.segments":
-      return <Picker kind="segments" label={c.name} options={options()} picked={l().picked} {...some("size", oneOrNone(r.props.size, ["small"]))} {...some("fires", oneOrNone(r.props.fires, ["down"]))} {...off()} onPick={pick} />;
+    case "Picker.choices":
+      return <Picker kind="choices" label={c.name} options={options()} picked={l().picked} {...some("size", oneOrNone(r.props.size, ["small"]))} {...some("fires", oneOrNone(r.props.fires, ["down"]))} {...off()} onPick={pick} />;
     case "Picker.pictures":
       return <Picker kind="pictures" label={c.name} options={pictures()} picked={l().picked} {...off()} onPick={pick} />;
     case "Picker.cards":
@@ -231,10 +231,10 @@ export function Live(props: { control: Control; look: Look; act: (act: Act) => v
       );
     case "Item.tile":
       return <Item kind="tile" title={l().label} {...some("sub", l().sub)} standing={standing()} onPress={press} />;
-    case "Item.cell":
+    case "Item.channel":
       return (
         <Item
-          kind="cell"
+          kind="channel"
           title={l().label}
           sub="17"
           marks={[{ kind: "value", label: String(l().value) }]}

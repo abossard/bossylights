@@ -67,7 +67,7 @@ export const COMMANDS = {
   SetWidgetWords: command("The words of a label or a frame", "page, widget, words"),
   SetCueList: command("The looks of a cue list and their order", "list, looks"),
   AddWidget: command("A widget on a page, at the first free place", "page, kind"),
-  PlaceWidget: command("Move or resize a widget, in whole cells", "page, widget, x, y, w, h"),
+  PlaceWidget: command("Move or resize a widget, in whole grid squares", "page, widget, x, y, w, h"),
   RemoveWidget: command("Take a widget off a page", "page, widget"),
   PutOnConsole: command("A look gets the next free pad of the Main page", "look"),
 

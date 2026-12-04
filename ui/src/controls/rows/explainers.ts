@@ -70,7 +70,7 @@ export const EXPLAINERS: Control[] = [
     name: "Pick a walk",
     part: "Three walks",
     from: ["how/Screen/walk"],
-    kit: "Picker.segments",
+    kit: "Picker.choices",
     does: "Picks one of three walks: press a pad, record and replay, the autopilot yields",
     gestures: choice("Opens that walk at its first step"),
     first: { verdict: "keep", why: "It changes only which walk shows" },

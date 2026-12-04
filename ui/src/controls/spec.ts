@@ -20,10 +20,10 @@ export const PRIMITIVES = {
   Pad: [],
   Fader: ["percent", "byte"],
   XY: ["position", "colour"],
-  Picker: ["tabs", "segments", "cards", "pictures", "list"],
+  Picker: ["tabs", "choices", "cards", "pictures", "list"],
   Field: ["text", "search", "steps"],
   Status: ["lamp", "pill", "flag", "value"],
-  Item: ["row", "tile", "cell", "entry", "chip", "strip"],
+  Item: ["row", "tile", "channel", "entry", "chip", "strip"],
   Block: ["bar", "frame"],
   Handle: ["edge", "corner"],
   Preview: ["matrix"],
@@ -171,7 +171,7 @@ export const liveToggle = (on: string, offDoes: string): Gestures => ({
   press: `${on}. Pressed again: ${offDoes}. Fires on the way down`,
 });
 
-/** One choice out of a few, all visible: tabs, segments, pictures. */
+/** One choice out of a few, all visible: tabs, choices, pictures. */
 export const choice = (does: string): Gestures => ({
   press: `${does}. Fires on the way up`,
   hold: "Nothing more",

@@ -42,7 +42,7 @@ const INSIDE: Partial<Record<Kit, readonly string[]>> = {
   "Fader.byte": ["Status.value"],
   "Field.steps": ["Button.action", "Status.value", "Button.action"],
   "Item.row": ["Status.pill"],
-  "Item.cell": ["Status.value"],
+  "Item.channel": ["Status.value"],
   "Item.chip": ["Button.action"],
   "Item.strip": ["Status.flag", "Status.pill"],
 };
@@ -63,7 +63,7 @@ export function recipe(control: Control): Recipe {
   const props: Record<string, string> = { ...FIXED[control.id] };
   if ((primitive === "Button" || primitive === "Picker") && control.gestures.press.includes("on the way down")) props.fires = "down";
   if (primitive === "Button" && isHeld(control.id)) props.held = "short press and hold";
-  if (control.kit === "Picker.segments" && control.gestures.touch.includes("30 px")) props.size = "small";
+  if (control.kit === "Picker.choices" && control.gestures.touch.includes("30 px")) props.size = "small";
   if (primitive === "Button" && linesOf(control).length) props.holds = `${linesOf(control).length} lines`;
   const lamp = control.id === "menubar.item" ? ["Status.lamp"] : [];
   return { primitive, kind: kindOf(control.kit), colour: usual(control).colour, props, inside: [...(INSIDE[control.kit] ?? []), ...lamp] };

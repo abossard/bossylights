@@ -290,6 +290,37 @@ test("a rating and a comment stay, show in the index and come out in the export"
   await expect(page.locator("[data-export]")).toHaveValue(/\| Pad \| `kit:Pad` \| Kit \| 5 of 5 \|/);
 });
 
+test("#434 saved browser reviews keep the same keys after an edit", { tag: "@r-catalog" }, async ({ page }) => {
+  const key = "bossylights.catalog.reviews.v1";
+  const saved = [
+    { id: "kit:Item", route: "kit/Item", name: "Item", where: "Kit", rating: 2, comment: "Item review" },
+    { id: "kit:Picker", route: "kit/Picker", name: "Picker", where: "Kit", rating: 3, comment: "Picker review" },
+    { id: "dmx.channel", route: "dmx.channel", name: "Channel", where: "DMX", rating: 4, comment: "Channel review" },
+  ];
+  const initial = Object.fromEntries(saved.map(({ id, rating, comment }) => [id, { rating, comment }]));
+  const updated: typeof initial = { ...initial, "kit:Item": { ...initial["kit:Item"], rating: 5 } };
+  expect(await (await page.request.get("/reviews.json")).json()).toEqual({});
+  await page.goto("/#/");
+  await page.evaluate(([name, value]) => localStorage.setItem(name, JSON.stringify(value)), [key, initial] as const);
+  await page.reload();
+  for (const { route, rating, comment } of saved) {
+    await page.goto(`/#/${route}`);
+    await expect(page.getByRole("button", { name: `${rating} of 5` })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByLabel("What works, what does not?")).toHaveValue(comment);
+  }
+  await page.goto("/#/kit/Item");
+  await page.getByRole("button", { name: "5 of 5" }).click();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "5 of 5" })).toHaveAttribute("aria-pressed", "true");
+  const stored: unknown = JSON.parse((await page.evaluate((name) => localStorage.getItem(name), key)) ?? "{}");
+  expect(stored).toEqual(updated);
+  await page.goto("/#/");
+  const exported = await page.locator("[data-export]").inputValue();
+  for (const { id, name, where, comment } of saved) {
+    expect(exported).toContain(`| ${name} | \`${id}\` | ${where} | ${updated[id].rating} of 5 | ${comment} |`);
+  }
+});
+
 // ---- the review of the catalog (#188): each row a check, red before its fix
 
 const away = [
@@ -1261,6 +1292,44 @@ test("#191 N a field left with its own value between spaces shows it without the
 // ---- #435: a fader moves by drag, wheel and touch. A tap does not jump
 
 const specimen = (page: Page, says: string) => page.locator("[data-specimen]").filter({ has: page.locator("figcaption").getByText(says, { exact: true }) });
+
+const renamedKinds = [
+  ["Item", "channel", "cell", ".k-item", [["width", "72px"], ["height", "56px"]]],
+  ["Picker", "choices", "segments", ".k-pick", [["border-top-style", "solid"], ["border-top-width", "2px"]]],
+] as const;
+for (const [part, kind, old, selector, styles] of renamedKinds) {
+  test(`#434 ${part} shows ${kind} with its existing style`, { tag: ["@r-catalog", "@r-words"] }, async ({ page }) => {
+    await page.goto(`/#/kit/${part}`);
+    const tags = page.locator(".c-page-head .c-tag");
+    await expect(tags.getByText(kind, { exact: true })).toBeVisible();
+    await expect(tags.getByText(old, { exact: true })).toHaveCount(0);
+    await expect(page.locator(`${selector}[data-kind="${old}"]`)).toHaveCount(0);
+    const example = specimen(page, kind).locator(`${selector}[data-kind="${kind}"]`);
+    await expect(example).toBeVisible();
+    for (const [property, value] of styles) await expect(example).toHaveCSS(property, value);
+    if (part === "Picker") {
+      await expect(example.getByRole("radio", { name: "half" })).toHaveCSS("padding-left", "14px");
+      await expect(example.getByRole("radio", { name: "half" })).toHaveCSS("background-color", "rgb(244, 239, 230)");
+    }
+  });
+}
+
+test("#434 pressing a DMX channel selects it on release and sends nothing", { tag: "@r-catalog" }, async ({ page }) => {
+  await page.goto("/#/dmx.channel");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Channel");
+  const control = frame(page, "alone").getByRole("button", { name: /^Channel 17,/ });
+  const output = sent(page, "alone");
+  await expect(control).toHaveAttribute("data-kind", "channel");
+  await expect(control).toHaveAttribute("data-standing", "plain");
+  await expect(output).toHaveText("Sends nothing: it changes the selected channel");
+  await control.hover();
+  await page.mouse.down();
+  await expect(control).toHaveAttribute("data-standing", "plain");
+  await expect(output).toHaveText("Sends nothing: it changes the selected channel");
+  await page.mouse.up();
+  await expect(control).toHaveAttribute("data-standing", "picked");
+  await expect(output).toHaveText("Sends nothing: it changes the selected channel");
+});
 const faderOf = (page: Page, says: string) => specimen(page, says).getByRole("slider");
 /** Every scroll offset on the page: the window's and each scrolled box's. */
 const scrolled = (page: Page) => page.evaluate(() => [window.scrollY, ...[...document.querySelectorAll("*")].map((e) => e.scrollTop)].join(","));
@@ -1406,7 +1475,7 @@ for (const [id, where, why, line] of offSteps) {
 // [kind, the option that is off, the line under the group]
 const offOptions = [
   ["tabs", "In/Out", "In/Out: Engine not connected"],
-  ["segments", "double", "double: Only with a tempo"],
+  ["choices", "double", "double: Only with a tempo"],
 ] as const;
 for (const [kind, name, line] of offOptions) {
   test(`#429 ${kind} with one option off say why once, under the group`, { tag: "@r-why" }, async ({ page }) => {
@@ -1417,6 +1486,18 @@ for (const [kind, name, line] of offOptions) {
     const bottom = Math.max(...(await wrap.locator(".k-pick-opt").evaluateAll((options) => options.map((o) => o.getBoundingClientRect().bottom))));
     const top = await wrap.locator(".k-reason").evaluate((r) => r.getBoundingClientRect().top);
     expect(top, "the line stands under the options").toBeGreaterThanOrEqual(bottom);
+    if (kind === "choices") {
+      const group = wrap.locator('.k-pick[data-kind="choices"]');
+      const normal = group.getByRole("radio", { name: "normal" });
+      await normal.click();
+      await expect(normal).toHaveAttribute("aria-checked", "true");
+      const off = group.getByRole("radio", { name });
+      await expect(off).toHaveAttribute("aria-disabled", "true");
+      await off.click({ force: true });
+      await expect(normal).toHaveAttribute("aria-checked", "true");
+      await expect(off).toHaveAttribute("aria-checked", "false");
+      await expect(wrap.locator(".k-reason:visible")).toHaveText([line]);
+    }
   });
 }
 
@@ -1543,7 +1624,7 @@ for (const [state, colour, fill, word] of djLamps) {
 
 test("#431 the Picker page speaks of Latest and Highest", { tag: "@r-words" }, async ({ page }) => {
   await page.goto("/#/kit/Picker");
-  await expect(specimen(page, "segments, small").getByRole("radio")).toHaveText(["Latest", "Highest"]);
+  await expect(specimen(page, "choices, small").getByRole("radio")).toHaveText(["Latest", "Highest"]);
 });
 
 test("#431 an action button can carry a solid lamp in its colour", { tag: "@r-visible" }, async ({ page }) => {
@@ -1602,7 +1683,7 @@ const offSpecimens = [
   ["Fader", "off, with the reason", "Engine not connected"],
   ["XY", "off, with the reason", "No moving lights"],
   ["XY", "colour, off", "This light has a colour wheel"],
-  ["Picker", "segments, off", "No song plays"],
+  ["Picker", "choices, off", "No song plays"],
   ["Picker", "tabs, off", "Engine not connected"],
   ["Picker", "list, off", "Engine not connected"],
   ["Picker", "off", "This light has no gobos"],
@@ -1737,7 +1818,7 @@ test("#432 the action after off tabs keeps its Tab stop, says why and does nothi
 
 test("#432 an off option of a choice that plays picks nothing on the way down", { tag: "@r-why" }, async ({ page }) => {
   await page.goto("/#/kit/Picker");
-  const stage = specimen(page, "segments that play, one option off").locator(".c-stage");
+  const stage = specimen(page, "choices that play, one option off").locator(".c-stage");
   const double = stage.getByRole("radio", { name: "double" });
   await double.scrollIntoViewIfNeeded();
   const box = await double.boundingBox();

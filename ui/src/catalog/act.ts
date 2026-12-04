@@ -178,7 +178,7 @@ function machineAct(control: Control, look: Look, use: Use, events: readonly str
 }
 
 /** A press on these picks the thing: it stays marked. */
-const PICKS = new Set<Control["kit"]>(["Item.row", "Item.tile", "Item.cell", "Block.bar"]);
+const PICKS = new Set<Control["kit"]>(["Item.row", "Item.tile", "Item.channel", "Block.bar"]);
 
 /** A press picks it: it sends nothing of its own, or what it sends is for a drag. */
 const picks = (control: Control) => PICKS.has(control.kit) && (control.sends.length === 0 || USES[control.id]?.machine === "drag");

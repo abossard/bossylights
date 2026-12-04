@@ -26,10 +26,10 @@ flowchart LR
 | **Pad** | Play a look | one | 3 | – |
 | **Fader** | Set one value | percent, byte | 14 | – |
 | **XY** | Set two values at once | position, colour | 3 | – |
-| **Picker** | Choose one of a few | tabs, segments, cards, pictures, list | 44 | – |
+| **Picker** | Choose one of a few | tabs, choices, cards, pictures, list | 44 | – |
 | **Field** | Give a value in words or in steps | text, search, steps | 25 | – |
 | **Status** | Read a state. Never pressed: no control is one, many carry one | lamp, pill, flag, value | – | 37 |
-| **Item** | A thing where it lives: pick it, open it, take it out | row, tile, cell, entry, chip, strip | 19 | – |
+| **Item** | A thing where it lives: pick it, open it, take it out | row, tile, channel, entry, chip, strip | 19 | – |
 | **Block** | A thing placed in time or on a grid: arrange it | bar, frame | 5 | – |
 | **Handle** | The edge of a thing: only dragged | edge, corner | 4 | – |
 | **Preview** | See it before it plays. Never pressed: no control is one, an option of a picker can carry one | matrix | – | – |
@@ -223,7 +223,7 @@ Fixed props are the ones that never change for the control. Its words, its state
 | Console pages | `console.pages` | Console | plain |  |  |
 | Universe tabs | `dmx.universe` | DMX | plain |  |  |
 
-### Picker, segments (17)
+### Picker, choices (17)
 
 | Control | Name | Where | Colour | Fixed props | Carries |
 | --- | --- | --- | --- | --- | --- |
@@ -346,11 +346,11 @@ Fixed props are the ones that never change for the control. Its words, its state
 | Connection box | `looks.connection` | Looks | plain |  |  |
 | Module on the map | `modules.node` | Modules | plain |  |  |
 
-### Item, cell (1)
+### Item, channel (1)
 
 | Control | Name | Where | Colour | Fixed props | Carries |
 | --- | --- | --- | --- | --- | --- |
-| Channel cell | `dmx.channel` | DMX | plain |  | Status.value |
+| Channel | `dmx.channel` | DMX | plain |  | Status.value |
 
 ### Item, entry (3)
 

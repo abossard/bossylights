@@ -14,7 +14,7 @@ import { Status, type StatusProps } from "./Status.tsx";
  * | chip  | a thing in a place, with a cross to take it out | a look on a section, a group on a look   |
  * | strip | a full line of statuses                       | the Now strip                              |
  */
-export type ItemKind = "row" | "tile" | "cell" | "entry" | "chip" | "strip";
+export type ItemKind = "row" | "tile" | "channel" | "entry" | "chip" | "strip";
 
 export interface ItemProps extends Pressable {
   kind: ItemKind;

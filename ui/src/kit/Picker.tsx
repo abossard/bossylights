@@ -30,7 +30,7 @@ export function Disc(props: { colours: readonly string[] }) {
  *
  * Tabs that do not fit in a line scroll sideways, the picked one stays in view. `after` puts one action behind them.
  */
-export type PickerKind = "tabs" | "segments" | "cards" | "pictures" | "list";
+export type PickerKind = "tabs" | "choices" | "cards" | "pictures" | "list";
 
 export interface PickerProps extends Pressable {
   kind: PickerKind;
@@ -78,7 +78,7 @@ function Group(props: Inner) {
   const reason = createUniqueId();
   // Tabs and segments have no room in an option: why one is off stands once under the group, with its name.
   // A picker that is off says only its own reason.
-  const lineOf = (o: PickOption) => (props.off === undefined && (props.kind === "tabs" || props.kind === "segments") && o.off ? `${o.name}: ${o.off}` : undefined);
+  const lineOf = (o: PickOption) => (props.off === undefined && (props.kind === "tabs" || props.kind === "choices") && o.off ? `${o.name}: ${o.off}` : undefined);
   const names = () => props.options.map((o) => o.name);
   const stop = () => stopOf(names(), props.open, props.picked);
   const isOpen = (o: PickOption) => props.open.includes(o.name);

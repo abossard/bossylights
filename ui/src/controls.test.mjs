@@ -35,6 +35,7 @@ const faultCases = [
   ["a reason too long to show", [row({ in: { lock: off("x".repeat(41)) } })], {}, ["a"], ['x.y: the reason in "Lock on" does not fit under a label (41 letters)']],
   ["neither a command nor a state of the screen", [row({ sends: [], kind: "view", gestures: button("Does") })], {}, ["a"], ["x.y: sends no command and names no state of the screen"]],
   ["a control that plays and keeps a state of its own", [row({ ui: "who wins" })], {}, ["a"], ["x.y: plays or sets, and keeps a state of the screen (who wins). It sends a command, the engine decides"]],
+  ["choices that play fire on the way down", [row({ kit: "Picker.choices", gestures: button("Picks the speed") })], {}, ["a"], ["x.y: plays, and fires on the way up"]],
   ["a control that plays and fires on the way up", [row({ gestures: button("Does") })], {}, ["a"], ["x.y: plays, and fires on the way up"]],
   ["an editor button that fires on the way down", [row({ kind: "edit" })], {}, ["a"], ["x.y: does not play, and fires on the way down"]],
   ["a removed control is not held to the rule", [row({ gestures: button("Does"), first: { verdict: "remove", why: "w" } })], {}, ["a"], []],

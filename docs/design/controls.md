@@ -21,7 +21,7 @@ flowchart LR
 | `ui/src/controls/commands.ts` | the commands |
 | `ui/src/controls/machines.ts` | the state machines |
 | `ui/src/controls/findings.ts` | contradictions and missing controls |
-| `ui/src/controls.test.mjs` | no empty cell, every element has a row, every command is sent, every state is reached |
+| `ui/src/controls.test.mjs` | every situation has an answer, every element has a row, every command is sent, every state is reached |
 | `ui/src/kit/` | the primitives the controls are drawn with, named by what they are for: props in, a gesture out, no engine. Which one draws which control: `docs/design/kit.md` |
 | `ui/src/catalog/` | the catalog: the primitives first, then one page per control with a live frame per situation and state, the command as it fires, rating and comment |
 
@@ -32,8 +32,8 @@ flowchart LR
 | A column is one fact | Each situation is the usual state plus one fact. The usual state: LIVE off, engine connected, lights patched, nothing held, no song, autopilot off, every output running |
 | A control is checked where it exists | 'Release' on one look is checked with a look held. A control is 'not there' only when the fact of the column removes it |
 | Four kinds | **play** plays the lights, now, by hand. **edit** changes the show file. **setting** changes how the engine behaves. **view** changes only what the screen shows |
-| A row says only where it differs | Each kind has a usual answer per situation, in the next table. A row states the cells that differ |
-| Off means: with its reason | A control that is off shows the reason under its label. The reason is the text of the cell, 40 letters at most |
+| A row says only where it differs | Each kind has a usual answer per situation, in the next table. A row states the answers that differ |
+| Off means: with its reason | A control that is off shows the reason under its label. The reason is the text of the answer, 40 letters at most |
 | Marks | ● the usual answer of its kind. ◆ works, with its own answer. ○ off, with the reason. – not there |
 
 ## The situations
@@ -241,7 +241,7 @@ The union of what the controls send: the first list of engine commands. A propos
 | `SetWidgetWords` | The words of a label or a frame | page, widget, words |  | `console.widget.words` |
 | `SetCueList` | The looks of a cue list and their order | list, looks |  | `console.cue.add` `console.cue.move` `console.cue.take-out` |
 | `AddWidget` | A widget on a page, at the first free place | page, kind |  | `console.drawer.add` |
-| `PlaceWidget` | Move or resize a widget, in whole cells | page, widget, x, y, w, h |  | `console.widget.frame` `console.widget.resize` |
+| `PlaceWidget` | Move or resize a widget, in whole grid squares | page, widget, x, y, w, h |  | `console.widget.frame` `console.widget.resize` |
 | `RemoveWidget` | Take a widget off a page | page, widget |  | `console.widget.frame` `console.widget.remove` |
 | `PutOnConsole` | A look gets the next free pad of the Main page | look |  | `looks.put-on-console` |
 | `PlayFrom` | Play the show of a song from a section, without the deck | song, section |  | `songs.play-from` |
@@ -846,7 +846,7 @@ stateDiagram-v2
 | Open a show file | ● | ○ | ○ | ○ | ● | ○ | ○ | ● | ● | ◆ | ● | ● | ● | – |
 | Save as | ● | ◆ | ● | ● | ● | ● | ○ | ● | ● | ◆ | ● | ● | ● | – |
 
-### Top bar: where a cell is not the usual of its kind
+### Top bar: where the answer differs from the usual for its kind
 
 | Control | Situation |  | What happens, or the reason shown |
 | --- | --- | --- | --- |
@@ -1091,7 +1091,7 @@ stateDiagram-v2
 | Cue earlier or later | – | – | – | – | – | – | – | – | ◆ | – | – | – | – | – |
 | Take a cue out | – | – | – | – | – | – | – | – | ◆ | – | – | – | – | – |
 
-### Console: where a cell is not the usual of its kind
+### Console: where the answer differs from the usual for its kind
 
 | Control | Situation |  | What happens, or the reason shown |
 | --- | --- | --- | --- |
@@ -1204,7 +1204,7 @@ stateDiagram-v2
 | Widget resize handle | Something held | not there | It appears with Edit surface |
 | Widget resize handle | Engine not connected | not there | It appears with Edit surface |
 | Widget resize handle | Nothing patched | not there | It appears with Edit surface |
-| Widget resize handle | Edit surface | works | Resizes the widget, only into free cells |
+| Widget resize handle | Edit surface | works | Resizes the widget, only into free grid squares |
 | Widget resize handle | Learn mode | not there | It appears with Edit surface |
 | Widget resize handle | A song plays | not there | It appears with Edit surface |
 | Widget resize handle | No song plays | not there | It appears with Edit surface |
@@ -1374,8 +1374,8 @@ stateDiagram-v2
 | Go | Steps forward. Fires on the way down | Nothing more: it fired on the way down | Two presses | Nothing. Sliding off does not take it back | Tab to it, then Enter or Space | As a press. 44 px or more |
 | Back | Steps back. Fires on the way down | Nothing more: it fired on the way down | Two presses | Nothing. Sliding off does not take it back | Tab to it, then Enter or Space | As a press. 44 px or more |
 | Speed | Sets that speed. Fires on the way down | Nothing more | As one press: the choice is already made | Nothing. Sliding to another option picks nothing | Tab to the group, arrows move and pick | As a press. 44 px |
-| Widget edit frame | Puts the keyboard on the widget | Nothing more. A drag needs 8 px of movement, not a wait | Two presses | Moves the widget by whole cells. Escape puts it back | Arrows move it, Shift and arrows resize it, Delete removes it | As press and drag. 44 px |
-| Widget resize handle | Nothing | Nothing more. A drag needs 8 px of movement, not a wait | Two presses | Resizes by whole cells. Escape puts it back | On the widget: Shift and arrows | As press and drag. 44 px |
+| Widget edit frame | Puts the keyboard on the widget | Nothing more. A drag needs 8 px of movement, not a wait | Two presses | Moves the widget by whole grid squares. Escape puts it back | Arrows move it, Shift and arrows resize it, Delete removes it | As press and drag. 44 px |
+| Widget resize handle | Nothing | Nothing more. A drag needs 8 px of movement, not a wait | Two presses | Resizes by whole grid squares. Escape puts it back | On the widget: Shift and arrows | As press and drag. 44 px |
 | Remove widget | Removes the widget. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | On the widget: Delete. On the button: Enter | As a press. 44 px |
 | Add a widget | Adds that widget at the first free place. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Name of the page | Puts the cursor in the field | Selects a word, as the system does | Selects a word | Selects text | Type the name. Enter saves, Escape puts the old text back | Opens the on-screen keyboard. 44 px high |
@@ -1408,7 +1408,7 @@ stateDiagram-v2
 | Movers position | The crosshair follows the finger at once. Pan and tilt beside the title are the values the engine reports | Two faders or knobs, one for pan and one for tilt | no. Playing is not a change to the show file. Its opposite is at hand: stop, Release | yes. A button or a value: one mapping | **keep**. It says what it is and what a press does |
 | Go | Pressed look on the way down, before the engine answers. Its state when the engine reports it, in the same screen frame | The mapped control shows the same state | no. Playing is not a change to the show file. Its opposite is at hand: stop, Release | yes. A button or a value: one mapping | **keep**. It stays as the widget. The cue list itself is not designed yet (#70) |
 | Back | Pressed look on the way down, before the engine answers. Its state when the engine reports it, in the same screen frame | The mapped control shows the same state | no. Playing is not a change to the show file. Its opposite is at hand: stop, Release | yes. A button or a value: one mapping | **change**. Off with no reason before the first Go. It says 'Not started' |
-| Speed | The chosen segment fills when the engine reports it. The line under it says the tempo that results | Three pads, the chosen one lit | no. Playing is not a change to the show file. Its opposite is at hand: stop, Release | yes. A button or a value: one mapping | **change**. In the mockup it changes nothing but its own label. It needs the SetSpeed command |
+| Speed | The selected option fills when the engine reports it. The line under it says the tempo that results | Three pads, the chosen one lit | no. Playing is not a change to the show file. Its opposite is at hand: stop, Release | yes. A button or a value: one mapping | **change**. In the mockup it changes nothing but its own label. It needs the SetSpeed command |
 | Widget edit frame | The change shows when the engine reports it, in the same screen frame | None | yes. One step in Undo | no. Arranging is done on screen, not from a controller | **keep**. It says what it is and what a press does |
 | Widget resize handle | The change shows when the engine reports it, in the same screen frame | None | yes. One step in Undo | no. Arranging is done on screen, not from a controller | **keep**. It says what it is and what a press does |
 | Remove widget | The change shows when the engine reports it, in the same screen frame | None | yes. One step in Undo | no. It is there only while editing | **keep**. It says what it is and what a press does |
@@ -1471,7 +1471,7 @@ stateDiagram-v2
 | Remove look from section | ● | ● | ● | ● | ● | ● | ○ | – | ● | ● | ● | ● | ● | – |
 | Add look to section | ● | ● | ● | ● | ● | ● | ○ | – | ● | ◆ | ● | ● | ● | – |
 
-### Songs: where a cell is not the usual of its kind
+### Songs: where the answer differs from the usual for its kind
 
 | Control | Situation |  | What happens, or the reason shown |
 | --- | --- | --- | --- |
@@ -1715,7 +1715,7 @@ stateDiagram-v2
 | Colour wheel | ● | ● | ● | ● | ● | ● | ● | – | ● | ◆ | ● | ● | ● | – |
 | Add this colour | ● | ● | ● | ● | ● | ◆ | ○ | – | ● | ● | ● | ● | ● | – |
 
-### Looks: where a cell is not the usual of its kind
+### Looks: where the answer differs from the usual for its kind
 
 | Control | Situation |  | What happens, or the reason shown |
 | --- | --- | --- | --- |
@@ -2031,7 +2031,7 @@ stateDiagram-v2
 | Add lights | `patch.add-lights` | Opens the guided add in the Details column, in place. A flow that was left says 'Continue adding (step 2 of 4)' | nothing: the Add lights flow, open or not | view |
 | Add a pixel panel | `patch.add-panel` | Shows the pixel panel form in the Details column, or puts the details back | nothing: what the Details column shows | view |
 | Pixel run in the grid | `patch.grid.panel` | Selects the pixel panel that owns these addresses. Its details show at the right | nothing: the selected panel | view |
-| Light in the grid | `patch.grid.light` | Selects a light, and gives it another address by dragging its run of cells | `SetAddress` | edit |
+| Light in the grid | `patch.grid.light` | Selects a light, and gives it another address by dragging its run of slots | `SetAddress` | edit |
 | Order grip | `patch.fixtures.order` | Drags a light up or down inside its group | `ReorderFixture` | edit |
 | Light in the list | `patch.fixtures.light` | Selects a light and shows its universe in the grid. The row says name, model, mode and, small, its addresses | nothing: the selected light | view |
 | Move earlier or later | `patch.fixtures.move` | Moves a light one place inside its group. The order is what 'left to right' means | `ReorderFixture` | edit |
@@ -2109,7 +2109,7 @@ stateDiagram-v2
 | Change panel | ● | ● | ● | ● | ● | ● | ● | – | ● | ◆ | ● | ● | ● | – |
 | Remove panel | ● | ◆ | ● | ● | ● | ● | ○ | – | ● | ◆ | ● | ● | ● | – |
 
-### Patch: where a cell is not the usual of its kind
+### Patch: where the answer differs from the usual for its kind
 
 | Control | Situation |  | What happens, or the reason shown |
 | --- | --- | --- | --- |
@@ -2238,7 +2238,7 @@ stateDiagram-v2
 | Add lights | Opens the flow. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Add a pixel panel | Shows the form. Pressed again: the details are back. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Pixel run in the grid | Selects the panel. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
-| Light in the grid | Selects the light. Its details show at the right | Nothing more. A drag needs 8 px of movement, not a wait | Two presses | Moves it cell by cell to another address. A clash turns the shared cells red while you drag. Escape puts it back | Left and right move it by one address, up and down by a row of 32 | As press and drag. 44 px |
+| Light in the grid | Selects the light. Its details show at the right | Nothing more. A drag needs 8 px of movement, not a wait | Two presses | Moves it one slot at a time to another address. A clash turns the shared slots red while you drag. Escape puts it back | Left and right move it by one address, up and down by a row of 32 | As press and drag. 44 px |
 | Order grip | Selects the light | Nothing more. A drag needs 8 px of movement, not a wait | Two presses | Moves it one place per row height. Escape puts it back | None: the two arrows beside it do it | As press and drag. 44 px |
 | Light in the list | Selects the light. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Move earlier or later | Moves the light one place. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
@@ -2325,7 +2325,7 @@ stateDiagram-v2
 | Universe tabs | `dmx.universe` | Shows the 512 channels of that universe. A tab whose output has trouble carries a mark | nothing: the universe shown | view |
 | Patched only | `dmx.filter.patched` | Hides the channels no light uses | nothing: the filter | view |
 | Changing | `dmx.filter.changing` | Shows only the channels whose value is changing, and the ones held by hand | nothing: the filter | view |
-| Channel cell | `dmx.channel` | Selects a channel: its fader, and who decides it, show at the right. The cell says address, name, value | nothing: the selected channel | view |
+| Channel | `dmx.channel` | Selects a channel: its fader, and who decides it, show at the right. The control shows the address, name and value | nothing: the selected channel | view |
 | Channel fader | `dmx.channel.fader` | Sets the selected channel from 0 to 255. Moving it holds the channel by hand | `SetChannel` | play |
 | Zero | `dmx.channel.zero` | Holds the selected channel at 0, by hand | `SetChannel` | play |
 | Full | `dmx.channel.full` | Holds the selected channel at 255, by hand | `SetChannel` | play |
@@ -2344,7 +2344,7 @@ stateDiagram-v2
 | Universe tabs | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ◆ | – |
 | Patched only | ● | ● | ● | ● | ● | ● | ● | ◆ | ● | ● | ● | ● | ● | – |
 | Changing | ● | ● | ● | ● | ● | ● | ● | ◆ | ● | ● | ● | ● | ● | – |
-| Channel cell | ● | ● | ● | ● | ● | ◆ | ● | ● | ● | ◆ | ● | ● | ● | – |
+| Channel | ● | ● | ● | ● | ● | ◆ | ● | ● | ● | ◆ | ● | ● | ● | – |
 | Channel fader | ● | ● | ● | ◆ | ◆ | ◆ | ○ | ◆ | ● | ● | ● | ● | ○ | – |
 | Zero | ● | ● | ● | ◆ | ◆ | ◆ | ○ | ◆ | ● | ● | ● | ● | ○ | – |
 | Full | ● | ● | ● | ◆ | ◆ | ◆ | ○ | ◆ | ● | ● | ● | ● | ○ | – |
@@ -2356,15 +2356,15 @@ stateDiagram-v2
 | Brightness among equals | ● | ◆ | ● | ● | ● | ◆ | ○ | ● | ● | ● | ● | ● | ● | – |
 | When a look ends | ● | ◆ | ● | ● | ● | ◆ | ○ | ● | ● | ● | ● | ● | ● | – |
 
-### DMX: where a cell is not the usual of its kind
+### DMX: where the answer differs from the usual for its kind
 
 | Control | Situation |  | What happens, or the reason shown |
 | --- | --- | --- | --- |
 | Universe tabs | An output lost | works | Works. The tab of the lost output is marked, and a banner over its channels says what is wrong |
 | Patched only | Nothing patched | works | Works. Nothing is patched, so the grid says so |
 | Changing | Nothing patched | works | Works. 'Nothing is changing right now' |
-| Channel cell | Something held | works | Works. A channel held by hand is pink |
-| Channel cell | Learn mode | works | Not picked: finding a channel is done on screen. It works as usual and Learn keeps waiting |
+| Channel | Something held | works | Works. A channel held by hand is pink |
+| Channel | Learn mode | works | Not picked: finding a channel is done on screen. It works as usual and Learn keeps waiting |
 | Channel fader | Recording on | works | Works. Raw channels are not recorded |
 | Channel fader | Autopilot on | works | Works. A channel held by hand beats the autopilot and the show |
 | Channel fader | Something held | works | Works. The channel joins what you hold: 'Release all' on the Console gives it back too |
@@ -2412,7 +2412,7 @@ stateDiagram-v2
 | Universe tabs | Shows that universe. Fires on the way up | Nothing more | As one press: the choice is already made | Nothing. Sliding to another option picks nothing | Tab to the group, arrows move and pick | As a press. 44 px |
 | Patched only | Hides unpatched channels. Pressed again: all 512 show. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Changing | Shows only changing channels. Pressed again: all show. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
-| Channel cell | Selects the channel. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
+| Channel | Selects the channel. Fires on the way up | Nothing more | Two presses | Sliding off before lifting cancels the press | Tab to it, then Enter or Space | As a press. 44 px |
 | Channel fader | Nothing: a tap does not move it | Nothing | Nothing: a tap does not move it | the channel moves by the distance, from where it was, also when the finger leaves the track. With the focus on it, the wheel or a two-finger scroll moves it one step per notch | Arrows change it by 1, with Shift by 10. Page up and down by 10, Home and End to the ends | As a drag. The page does not scroll under it. The track is 44 px wide |
 | Zero | Sets the channel to 0. Fires on the way down | Nothing more: it fired on the way down | Two presses | Nothing. Sliding off does not take it back | Tab to it, then Enter or Space | As a press. 44 px or more |
 | Full | Sets the channel to 255. Fires on the way down | Nothing more: it fired on the way down | Two presses | Nothing. Sliding off does not take it back | Tab to it, then Enter or Space | As a press. 44 px or more |
@@ -2431,8 +2431,8 @@ stateDiagram-v2
 | Universe tabs | At once: the screen owns this state | None | no. Nothing in the show file changes | yes. A button or a value: one mapping | **keep**. It says what it is and what a press does |
 | Patched only | At once: the screen owns this state | None | no. Nothing in the show file changes | yes. A button or a value: one mapping | **keep**. It says what it is and what a press does |
 | Changing | At once: the screen owns this state | None | no. Nothing in the show file changes | yes. A button or a value: one mapping | **keep**. It says what it is and what a press does |
-| Channel cell | At once: the screen owns this state | None | no. Nothing in the show file changes | no. Finding a channel is done on screen | **keep**. It says what it is and what a press does |
-| Channel fader | The thumb follows the finger at once. The value, the cell and the 'Held by hand' list follow when the engine reports it. Held by hand, the thumb is pink | A motor fader follows. A plain fader takes over when it crosses the value | no. Playing is not a change to the show file. Its opposite is at hand: stop, Release | yes. A button or a value: one mapping | **keep**. It says what it is and what a press does |
+| Channel | At once: the screen owns this state | None | no. Nothing in the show file changes | no. Finding a channel is done on screen | **keep**. It says what it is and what a press does |
+| Channel fader | The thumb follows the finger at once. When the engine reports the value, the channel control shows it and the list under 'Held by hand' updates. Held by hand, the thumb is pink | A motor fader follows. A plain fader takes over when it crosses the value | no. Playing is not a change to the show file. Its opposite is at hand: stop, Release | yes. A button or a value: one mapping | **keep**. It says what it is and what a press does |
 | Zero | Pressed look on the way down, before the engine answers. Its state when the engine reports it, in the same screen frame | The mapped control shows the same state | no. Playing is not a change to the show file. Its opposite is at hand: stop, Release | yes. A button or a value: one mapping | **keep**. It says what it is and what a press does |
 | Full | Pressed look on the way down, before the engine answers. Its state when the engine reports it, in the same screen frame | The mapped control shows the same state | no. Playing is not a change to the show file. Its opposite is at hand: stop, Release | yes. A button or a value: one mapping | **keep**. It says what it is and what a press does |
 | Release the channel | Pressed look on the way down, before the engine answers. Its state when the engine reports it, in the same screen frame | The mapped control shows the same state | no. Playing is not a change to the show file. Its opposite is at hand: stop, Release | yes. A button or a value: one mapping | **keep**. It says what it is and what a press does |
@@ -2495,7 +2495,7 @@ stateDiagram-v2
 | OSC on or off | ● | ● | ● | ● | ● | ● | ○ | ● | ● | ◆ | ● | ● | ● | – |
 | OSC port | ● | ● | ● | ● | ● | ● | ○ | ● | ● | ◆ | ● | ● | ● | – |
 
-### In/Out: where a cell is not the usual of its kind
+### In/Out: where the answer differs from the usual for its kind
 
 | Control | Situation |  | What happens, or the reason shown |
 | --- | --- | --- | --- |
@@ -2642,7 +2642,7 @@ stateDiagram-v2
 | Pick a walk | ● | ● | ● | ● | ● | ● | ● | ● | ● | ◆ | ● | ● | ● | – |
 | Walk: Next, Again | ● | ● | ● | ● | ● | ● | ● | ● | ● | ◆ | ● | ● | ● | – |
 
-### How it works: where a cell is not the usual of its kind
+### How it works: where the answer differs from the usual for its kind
 
 | Control | Situation |  | What happens, or the reason shown |
 | --- | --- | --- | --- |
@@ -2696,7 +2696,7 @@ stateDiagram-v2
 | Trace a press | ● | ● | ● | ● | ● | ● | ● | ● | ● | ◆ | ● | ● | ● | – |
 | Screen that uses a module | ● | ● | ● | ● | ● | ● | ● | ● | ● | ◆ | ● | ● | ● | – |
 
-### Modules: where a cell is not the usual of its kind
+### Modules: where the answer differs from the usual for its kind
 
 | Control | Situation |  | What happens, or the reason shown |
 | --- | --- | --- | --- |
@@ -2738,7 +2738,7 @@ stateDiagram-v2
 | Open window | ◆ | ◆ | ● | ● | ● | ● | ◆ | ● | ● | ◆ | ● | ● | ● | ◆ |
 | Stop engine | ◆ | ○ | ○ | ○ | ◆ | ◆ | ○ | ● | ● | ◆ | ● | ● | ● | ◆ |
 
-### Menu bar: where a cell is not the usual of its kind
+### Menu bar: where the answer differs from the usual for its kind
 
 | Control | Situation |  | What happens, or the reason shown |
 | --- | --- | --- | --- |

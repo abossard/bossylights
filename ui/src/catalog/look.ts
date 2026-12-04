@@ -32,7 +32,7 @@ export interface Look {
   options: readonly string[];
   /** The option that is picked, or the text in a field. */
   picked: string;
-  /** A named look of its component: the pad's state, the bar's, the cell's, the lamp. Empty: the plain one. */
+  /** A named look of its component: the pad's state, the bar's, the channel's, the lamp's. Empty: the plain one. */
   variant: string;
   /** The state of its machine. Empty: it has none. */
   at: string;
@@ -51,8 +51,8 @@ const PLAIN: Look = { label: "", sub: "", colour: "plain", on: false, off: "", o
 /** The usual look of a control: nothing special is true. */
 export function usual(control: Control): Look {
   const sample = SAMPLES[control.id] ?? {};
-  // A group of segments whose states are its options needs no sample.
-  const options = sample.options ?? (control.kit === "Picker.segments" ? control.states : []);
+  // A group of choices whose states are its options needs no sample.
+  const options = sample.options ?? (control.kit === "Picker.choices" ? control.states : []);
   const use = USES[control.id];
   const at = use ? (use.at ?? MACHINES[use.machine].start) : "";
   return { ...PLAIN, label: control.name, options, picked: options[0] ?? "", ...sample, at };

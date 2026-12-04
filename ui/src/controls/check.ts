@@ -23,7 +23,7 @@ export function rowFaults(controls: readonly Control[]): string[] {
     if ((c.kind === "play" || c.kind === "setting") && c.ui) faults.push(`${c.id}: plays or sets, and keeps a state of the screen (${c.ui}). It sends a command, the engine decides`);
     // Decision 20: what plays fires on the way down, everything else on the way up. The menu bar item is drawn by the system.
     const down = c.gestures.press.includes("on the way down");
-    const pressed = /^(Button|Picker\.(tabs|segments|cards))/.test(c.kit);
+    const pressed = /^(Button|Picker\.(tabs|choices|cards))/.test(c.kit);
     if (pressed && c.first.verdict !== "remove" && c.screen !== "Menu bar" && down !== (c.kind === "play")) {
       faults.push(`${c.id}: ${c.kind === "play" ? "plays, and fires on the way up" : "does not play, and fires on the way down"}`);
     }

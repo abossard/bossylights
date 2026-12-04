@@ -280,10 +280,10 @@ Decks are numbered 1 and 2. Their states are Playing, Cued and Stopped. The deck
 
 44 px high, square, hover brightens the border, pressed darkens the fill. Focus: 3 px paper outline, 2 px off the control. It wins over every other mark: picked and lifted are drawn inside the control, Learn on its stage.
 
-### Tabs, Segmented, Fader, XY pad
+### Tabs, Choices, Fader, XY pad
 
 - Tabs: display face, selected is a paper slab with ink text.
-- Segmented: one outlined group, the chosen option filled.
+- Choices: one outlined group, the chosen option filled.
 - Fader: 44 px track, paper thumb with ink edge, value above in 22 px display, label below.
 - XY pad: paper crosshair and square dot on a quiet grid.
 
@@ -330,7 +330,7 @@ One row: when, an arrow, pick one from, an arrow, fit, remove. Three selects, 44
 
 ### Universe grid (Patch)
 
-512 cells, 32 per row. A fixture is a flat run of cells with its name plate, coloured by its group (never pink, cyan or marigold). A clash is a red bar over the shared cells. Drag a run to give it another address.
+512 slots, 32 per row. A fixture is a flat run of slots with its name plate, coloured by its group (never pink, cyan or marigold). A clash is a red bar over the shared slots. Drag a run to give it another address.
 
 ### Region
 
