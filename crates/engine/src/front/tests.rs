@@ -2236,11 +2236,7 @@ fn a_show_open_returns_the_slot_of_a_replacement_after_stop() {
     sender.send(set(engine_core::TEST_STREAM_KIND)).unwrap();
     wakes.wake().unwrap();
     let slots = sender.commands.slots();
-    let other = OutputKind::Ddp {
-        address: "127.0.0.1:50000".parse().unwrap(),
-        color: Color::Rgb,
-    };
-    let Ok(Begun::Opening(opening)) = sender.begin(set(other), &[]) else {
+    let Ok(Begun::Opening(opening)) = sender.begin(set(engine_core::TEST_KIND), &[]) else {
         panic!("a different output opens");
     };
     assert_eq!(sender.commands.slots(), slots - 1, "one slot reserved");
