@@ -8,6 +8,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { ddpRow, ROUTE, runNight, WIDTHS } from "./night-journey.mjs";
+import { timingByWidth } from "./night-timing.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -162,10 +163,8 @@ async function held(sha, artifacts, repeats, target) {
     const fail = records.filter((row) => row.status === "fail").length;
     return { width, id, planned: repeats, pass, fail, noEvidence: repeats - pass - fail, passRate: pass / repeats };
   }));
-  const samples = rows.flatMap(({ status, timing }) => status === "pass" && timing?.latencyMs != null ? [timing.latencyMs] : []).sort((a, b) => a - b);
-  const percentile = (p) => samples.length ? samples[Math.ceil(samples.length * p) - 1] : null;
   write("summary.json", { profile: "row-1-blue-v1", productCommit: sha, kitCommit: sha, fatal, results,
-    timingMs: { count: samples.length, ambiguous: rows.filter((row) => row.timingAmbiguous).length, p50: percentile(0.5), p95: percentile(0.95), max: samples.at(-1) ?? null },
+    timingMs: timingByWidth(rows, WIDTHS.map(({ width }) => width)),
     visualReview: "not performed", hardware: "not performed", wholeNight: "not tested" });
   console.table(results);
   if (fatal) console.error(fatal);
