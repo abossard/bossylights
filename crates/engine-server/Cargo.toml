@@ -50,8 +50,9 @@ tokio = { version = "1.54.1", features = ["rt", "macros", "net", "time", "sync"]
 tungstenite = { version = "0.29.0", default-features = false } # the error of a read on axum's WebSocket: a message above the limit (#550)
 
 [features]
-# Hooks for this crate's own tests: a prepare that panics on a named group, and
-# which looks' edits reached the blocking pool.
+# Hooks for this crate's own tests: a prepare that panics on a named group,
+# which looks' edits reached the blocking pool, and `serve_waiting` with another
+# limit for the HTTP connections at a Stop (#591).
 test-support = []
 
 [dev-dependencies]
@@ -63,6 +64,6 @@ rtrb = "0.4.1"
 serialport = { version = "4.10.1", default-features = false } # a fake serial port in tests
 futures-util = { version = "0.3.34", default-features = false, features = ["sink"] }
 tokio-tungstenite = "0.29.0"
-tokio = { version = "1.54.1", features = ["rt-multi-thread"] } # one test runs on threads
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "test-util"] } # one test runs on threads; the table of `end.rs` pauses the clock
 nix = { version = "0.26.4", default-features = false, features = ["net", "uio"] } # delay_agreement reads the system's receive stamp
 sacn = "0.11.1" # MIT OR Apache-2.0: the sACN receiver of the outputs tests decodes the engine's packets
