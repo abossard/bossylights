@@ -367,8 +367,18 @@ fn r8_06_growth_runs_at_the_press_cutoff_with_either_shrink_result() {
         let pressed = item(10, start(1, 2, 8, Rank::Show, look(1)));
         assert_eq!(
             m.publish_presses(3, pressed, 2, |need| {
-                let unchanged = swap(&before, engine("grown-unchanged", need, wide), 8);
-                let compacted = swap(&smaller, engine("grown-smaller", need, TREE), 8);
+                let unchanged = vm_reference::today::prepare_growth(
+                    &before,
+                    engine("grown-unchanged", need, wide),
+                    8,
+                    8,
+                )?;
+                let compacted = vm_reference::today::prepare_growth(
+                    &smaller,
+                    engine("grown-smaller", need, TREE),
+                    8,
+                    8,
+                )?;
                 let work = unchanged.work + compacted.work;
                 let request = pending.growth(unchanged, compacted)?;
                 assert_eq!(request.work(), work);
@@ -478,5 +488,55 @@ fn r8_06_a_program_edit_cannot_publish_as_press_growth() {
             "growth"
         );
         assert_eq!(intensities(wake(&mut m, 10, vec![])), [255, 0]);
+    }
+}
+
+#[test]
+fn r9_11_press_growth_cannot_copy_an_active_play_or_enlarge_other_cells() {
+    for edit in ["convert", "connections", "spare"] {
+        let before = engine("before", 1, TREE);
+        let mut m = Machine::start(before.clone(), 8);
+        wake(
+            &mut m,
+            5,
+            vec![item(5, start(0, 1, 7, Rank::Show, look(0)))],
+        );
+        let pressed = item(10, start(1, 2, 8, Rank::Show, look(1)));
+        let result = m.publish_presses(3, pressed, 4, |need| {
+            let bigger = engine("growth", need + usize::from(edit == "spare"), TREE);
+            let plain = swap(&before, bigger.clone(), 8);
+            let to = if edit == "connections" {
+                let source = bigger
+                    .id
+                    .replace("(const connections 1)", "(const connections 2)");
+                program::load(&sexp::parse(&source)?[0])?
+            } else {
+                bigger
+            };
+            let map: Vec<_> = plain
+                .map
+                .iter()
+                .map(|((block, cell), how)| {
+                    let init = match (edit, cell.as_str(), how) {
+                        ("connections", "holders", _) => {
+                            "(convert (build i connections (tag holder on (call duty-none))))"
+                                .into()
+                        }
+                        ("convert", "slots", _) => {
+                            "(convert (build i plays (at (old sources slots) 0)))".into()
+                        }
+                        (_, _, vm_reference::machine::How::Keep) => "keep".into(),
+                        (_, _, vm_reference::machine::How::Convert(e)) => format!("(convert {e})"),
+                        _ => unreachable!(),
+                    };
+                    format!("({block} {cell} {init})")
+                })
+                .collect();
+            let proposal = prepare(&before, to, &sexp::parse(&map.join(" "))?, 8, 8)?;
+            Ok(proposal.into())
+        });
+        assert_eq!(result.unwrap_err(), "growth", "{edit}");
+        assert_eq!(intensities(wake(&mut m, 10, vec![])), [255, 0]);
+        assert!(m.reports.is_empty());
     }
 }

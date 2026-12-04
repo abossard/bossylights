@@ -1388,9 +1388,7 @@ impl Machine {
             }
             _ => false,
         };
-        if !ready
-            || !only_grows(&self.program, &request.unchanged)
-            || !(need..=limit).contains(&room)
+        if !ready || !only_grows(&self.program, &request.unchanged) || room != need || room > limit
         {
             return Err("growth".into());
         }

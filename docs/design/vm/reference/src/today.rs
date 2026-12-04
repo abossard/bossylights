@@ -3,7 +3,7 @@
 //! and the result. The desk makes this text from the show. `semantics.md`, part T.
 
 use crate::kernel::{Value, add};
-use crate::machine::{Entry, Machine, Swap};
+use crate::machine::{Entry, How, Machine, Swap};
 use crate::program::Program;
 use crate::sexp::{self, Res, Sexp};
 
@@ -446,8 +446,52 @@ pub(crate) fn only_grows(base: &Program, swap: &Swap) -> bool {
         && old.fields == new.fields
         && old.numbers == new.numbers
         && old.next == new.next
-        && CAPACITIES.iter().all(|name| matches!((base.defs.consts.get(*name), next.defs.consts.get(*name)), (Some(a), Some(b)) if a <= b))
+        && CAPACITIES.iter().all(|name| matches!((base.defs.consts.get(*name), next.defs.consts.get(*name)), (Some(a), Some(b)) if if *name == "plays" { a < b } else { a == b }))
+        && neutral_extension(base, swap)
         && capacity_independent_text(base).is_some_and(|text| Some(text) == capacity_independent_text(next))
+}
+
+/// Prepare the preserving map on the desk. The only new places are empty play slots.
+/// Admission checks the requested number against the actual tickets at publication.
+pub fn prepare_growth(
+    base: &Program,
+    target: Program,
+    token: u64,
+    store_places: usize,
+) -> Res<Swap> {
+    let map = target
+        .cell_types()
+        .keys()
+        .map(|(block, cell)| {
+            let how = if block == "sources" && cell == "slots" {
+                "(convert (build i plays (tag slot none)))"
+            } else {
+                "keep"
+            };
+            format!("({block} {cell} {how})")
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let swap = crate::machine::prepare(base, target, &sexp::parse(&map)?, token, store_places)?;
+    if only_grows(base, &swap) {
+        Ok(swap)
+    } else {
+        Err("growth".into())
+    }
+}
+
+// `kept` supplies every old part by index. Only the added slots may read
+// a conversion result. Require the desk's neutral initializer, not user code.
+fn neutral_extension(base: &Program, swap: &Swap) -> bool {
+    let old = base.cell_types();
+    let wanted = swap.to.cell_types();
+    swap.map.len() == wanted.len() && swap.map.iter().all(|(key, how)| {
+        if key.0 == "sources" && key.1 == "slots" {
+            matches!(how, How::Convert(expr) if expr.to_string() == "(build i plays (tag slot none))")
+        } else {
+            matches!(how, How::Keep) && old.get(key).zip(wanted.get(key)).is_some_and(|(a,b)| crate::kernel::within(a,b))
+        }
+    })
 }
 
 impl From<Swap> for PressGrowth {
