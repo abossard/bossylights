@@ -77,3 +77,11 @@ The [lead confirmed the decisions](https://github.com/abossard/bossylights/issue
 |---|---|
 | R9-07 | Before the change, a busy wake spent 26,322 against a bound of 18,846. The cutoff now uses separate maxima for queue places, store places and the frame. Both swap paths keep all 100 calls. A held call between a refused swap and a shrink also runs. |
 | R9-09 | A refused bundle used to report `unmapped` as well as its refusal. Program, store and slot refusals now keep the original message only in the refusal. A held admission reports it once even if the bundle later refuses at its tag. |
+| R9-08 | A stored word with no target field starts no duty. Removing the output before a later step offers its first word counts no loss. A mapped zero does count as an offer. |
+| R9-01/02 | With a USB handoff at 201 ms and a write at 301, the frame at 255 still shows the tap. It clears at 351. Four failed frames separate five silence observations without losing the end report. |
+| R9-12 | After routing grows, the cutoff at 100 takes output 2. Output 1 waits for 120. A separate producer key also works without an engine size constant. |
+| R9-11 | A valid conversion that copies an active play into the new slot now refuses with `growth`. An extra connection and an unrequested third slot also refuse. Both neutral alternatives work. |
+| R9-03/04/05 | A two-word claim prevents a one-word shrink; a one-word claim survives it. An earlier press takes its growth turn without changing either receipt. Future and immediate starts of one source share a slot and retain separate generations. |
+| R9-06 | Refusal at 49, 50 or 51 with tag 50 leaves no owed release after the tag. A full store does not advance the release. An earlier valid release settles it once. |
+| R9-13 | The loader tests each machine word against part F and rejects each colliding program. The engine's occupied-target result remains `slot`. |
+| R9-10 | At 256 inputs, longer addresses cost more to copy and excess records show missing detail. Neither a nested invalid value nor a full detail budget suppresses an owed release. Delay evidence remains readable without the input detail. |

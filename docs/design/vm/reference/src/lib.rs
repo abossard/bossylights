@@ -2,6 +2,7 @@
 //! `docs/design/vm/semantics.md`. It is written from the design pages, not from the code
 //! of the engine. Speed does not matter here: each rule is one function.
 
+mod input_detail;
 pub mod kernel;
 pub mod machine;
 pub mod mix;

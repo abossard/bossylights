@@ -325,6 +325,51 @@ pub fn padded(v: &Value, t: &Type) -> Value {
     }
 }
 
+/// Decode only the shape accepted by this port. A mismatched subtree is never
+/// cloned or walked. Only an output receipt may carry surplus old witness bits.
+pub fn input_padded(value: &Value, ty: &Type, old_receipt: bool) -> Option<Value> {
+    fn read(v: &Value, t: &Type, receipt: bool, outcome: bool, bits: bool) -> Option<Value> {
+        Some(match (v, t) {
+            (Value::Int(n), Type::Int(..) | Type::Field(_)) => Value::Int(*n),
+            (Value::Bool(b), Type::Bool) => Value::Bool(*b),
+            (Value::Variant(k, v), Type::Variant(tags)) => {
+                let (_, t) = tags.iter().find(|(key, _)| key == k)?;
+                Value::Variant(
+                    k.clone(),
+                    Box::new(read(v, t, false, receipt && k == "outcome", false)?),
+                )
+            }
+            (Value::Rec(vs), Type::Rec(ts)) if vs.len() == ts.len() => Value::Rec(
+                vs.iter()
+                    .zip(ts)
+                    .map(|((k, v), (name, t))| {
+                        if k != name {
+                            return None;
+                        }
+                        Some((
+                            k.clone(),
+                            read(v, t, false, false, outcome && k == "offered")?,
+                        ))
+                    })
+                    .collect::<Option<_>>()?,
+            ),
+            (Value::Arr(vs), Type::Arr(n, t)) if bits || vs.len() <= *n => {
+                let mut result: Vec<_> = vs
+                    .iter()
+                    .take(*n)
+                    .map(|v| read(v, t, false, false, false))
+                    .collect::<Option<_>>()?;
+                if result.len() < *n {
+                    result.resize(*n, zero(t)?);
+                }
+                Value::Arr(result)
+            }
+            _ => return None,
+        })
+    }
+    read(value, ty, old_receipt, false, false)
+}
+
 /// The inverse of `padded`, for an item that the machine holds across a swap: a longer array
 /// is cut to the array of the type when each of its last places is the zero of the type.
 /// A place that goes must be empty, as for a cell (part S, R4). Else the value stays as it

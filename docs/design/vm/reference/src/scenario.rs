@@ -739,6 +739,7 @@ pub fn run_with_delays(
                             let value = ran.value.as_ref().ok_or("trace message has no value")?;
                             got.push(row(index.map(|i| i as i128), address, value));
                         }
+                        Some(InputTrace::Missing { .. }) => {}
                         Some(InputTrace::Bundle(messages)) => {
                             got.extend(
                                 messages.iter().enumerate().map(|(i, (address, value))| {

@@ -68,7 +68,13 @@ fn r8_11_trace_counts_an_oversize_address_without_losing_the_refusal() {
             .unwrap();
         assert_eq!(m.trace[0].what, "refused-item");
         assert_eq!(m.trace[0].why, "port");
-        assert_eq!(m.trace[0].input.is_some(), extra == 0);
+        assert_eq!(
+            matches!(
+                m.trace[0].input,
+                Some(vm_reference::machine::InputTrace::Message { .. })
+            ),
+            extra == 0
+        );
         assert_eq!(
             m.counts.get("trace-lost").copied().unwrap_or_default(),
             extra as u64
@@ -509,11 +515,128 @@ fn r9_09_a_refused_bundle_reports_an_unmatched_message_only_in_its_refusal() {
     ))
     .unwrap();
     let start = play(1);
-    let other = play(2).replace("(number 7)","(number 8)");
+    let other = play(2).replace("(number 7)", "(number 8)");
     scenario::run(&format!(
         "{ENGINE} (start desk 4)
         (wake 5 (queue 3 (bundle 5 100 (unknown* 7) (start {start}) (start {other}))))
         (trace (3 1 refused-bundle slot) (frame)) (count unmapped 0)"
     ))
     .unwrap();
+}
+
+#[test]
+fn r9_10_charge_original_detail_and_bound_copy_work_across_one_cutoff() {
+    let run = |n: usize| {
+        let mut m = Machine::start(program::load(&sexp::parse(MASK).unwrap()[0]).unwrap(), 1);
+        let p = "x".repeat(n);
+        m.wake(1, vec![(3, (0..256).map(|_| item(1, &p, "7")).collect())])
+            .unwrap();
+        let refused = m.trace.iter().filter(|r| r.what == "refused-item").count();
+        assert_eq!(refused, 256);
+        (m.spent, m.counts.get("trace-lost").copied().unwrap_or(0))
+    };
+    let small = run(1);
+    let big = run(MOST_INPUT_ADDRESS_BYTES);
+    assert!(big.0 > small.0);
+    assert_eq!(small.1, 0);
+    assert!(big.1 > 0);
+}
+
+#[test]
+fn r9_10_missing_detail_never_replaces_the_command_or_its_owed_release() {
+    use vm_reference::kernel::Value;
+    use vm_reference::machine::InputTrace;
+    let mut m = Machine::start(program::load(&sexp::parse(MASK).unwrap()[0]).unwrap(), 1);
+    let mut hold = item(1, "mask", "200");
+    let Entry::Item { owes, .. } = &mut hold else {
+        unreachable!()
+    };
+    *owes = Some(("mask".into(), Value::Int(0)));
+    m.wake(1, vec![(3, vec![hold])]).unwrap();
+    let mut invalid = Value::Int(2);
+    for _ in 0..100 {
+        invalid = Value::Arr(vec![invalid]);
+    }
+    let packet = Entry::Bundle {
+        stamp: 2,
+        tag: Some(3),
+        owes: Default::default(),
+        items: vec![("mask".into(), invalid), ("mask".into(), Value::Int(0))],
+    };
+    assert_eq!(m.wake(2, vec![(3, vec![packet])]).unwrap()[0].0, 200);
+    assert!(matches!(m.trace[0].input, Some(InputTrace::Missing { .. })));
+    assert!(m.trace[0].value.is_none());
+    assert_eq!(m.wake(3, vec![]).unwrap()[0].0, 0);
+    assert!(m.owed.is_empty());
+    assert_eq!(m.counts.get("trace-lost"), Some(&1));
+    m.prepare_input_detail(0);
+    let bound = m.input_detail_bound();
+    m.wake(
+        4,
+        vec![(
+            3,
+            vec![Entry::Bundle {
+                stamp: 4,
+                tag: Some(5),
+                owes: Default::default(),
+                items: vec![("mask".into(), Value::Int(7))],
+            }],
+        )],
+    )
+    .unwrap();
+    assert_eq!(m.wake(5, vec![]).unwrap()[0].0, 7);
+    assert!(matches!(
+        m.trace[0].input,
+        Some(InputTrace::Missing { index: Some(0) })
+    ));
+    assert_eq!(m.counts.get("trace-lost"), Some(&2));
+    assert_eq!(m.input_detail_bound(), bound);
+}
+
+#[test]
+fn losing_input_detail_does_not_hide_the_output_delay() {
+    let mut m = Machine::start(
+        program::load(&sexp::parse(&MASK.replace("mask", "output")).unwrap()[0]).unwrap(),
+        1,
+    );
+    m.prepare_input_detail(0);
+    m.wake(10, vec![(REPORTS, vec![item(7, "output", "42")])])
+        .unwrap();
+    let delay = m.output_delays().next().unwrap();
+    assert_eq!(
+        (delay.event, delay.times.produced, delay.cutoff),
+        (7, 7, 10)
+    );
+}
+
+#[test]
+fn a_held_call_keeps_its_prepared_detail_after_other_cutoffs_fill_the_trace() {
+    use vm_reference::kernel::Value;
+    use vm_reference::machine::InputTrace;
+    let mut m = Machine::start(program::load(&sexp::parse(MASK).unwrap()[0]).unwrap(), 2);
+    let packet = Entry::Bundle {
+        stamp: 1,
+        tag: Some(50),
+        owes: Default::default(),
+        items: vec![("m*".into(), Value::Int(77))],
+    };
+    m.wake(1, vec![(3, vec![packet])]).unwrap();
+    for stamp in 2..5 {
+        let long = "x".repeat(MOST_INPUT_ADDRESS_BYTES);
+        m.wake(
+            stamp,
+            vec![(3, vec![item(stamp, &long, "7"), item(stamp, &long, "7")])],
+        )
+        .unwrap();
+    }
+    assert_eq!(m.wake(50, vec![]).unwrap()[0].0, 77);
+    assert_eq!(
+        m.trace[0].input,
+        Some(InputTrace::Message {
+            address: "m*".into(),
+            index: Some(0)
+        })
+    );
+    assert_eq!(m.trace[0].value, Some(Value::Int(77)));
+    assert_eq!(m.counts.get("trace-lost"), Some(&3));
 }

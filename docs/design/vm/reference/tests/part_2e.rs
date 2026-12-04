@@ -303,6 +303,8 @@ fn b16_the_trace_has_t1_and_the_tag_as_it_was_written() {
 /// `level` and `off` can run as releases: (1 + 2 x 4) + (1 + 2 x 3) = 16. One queue
 /// place: 2 + 4 + 4 + 18 + 16 = 44. One store place: 2 + 18 + 16 = 36. With 4 store
 /// places the wake bound is 44 x 330 + 36 x 4 + 3 x 256 + 1 + 65 = 15,498.
+/// P4 adds 73,984 admission units and 147,968 trace units. The nonempty wakes use 4,864, 56
+/// and 72 units respectively, including tentative copies before rollback.
 /// The empty wake: the frame instant 53 and its record: 54.
 /// 256 refusals: each has the count 2 (1, and the 1 integer that the check read) and its
 /// record: 768 + 54 = 822.
@@ -315,14 +317,14 @@ fn b16_the_trace_has_t1_and_the_tag_as_it_was_written() {
 fn b18_the_count_of_a_wake_has_each_refusal_and_each_record() {
     scenario(&format!(
         "(bound level 4) (bound off 3) (bound never 2) (bound frame 65)
-         (wake-bound 15498)
+         (wake-bound 237450)
          (wake 10) (counted frame 53) (spent 54)
          (wake 20 (queue 3 {}))
-         (counted frame 53) (count refused-item 256) (spent 822)
+         (counted frame 53) (count refused-item 256) (spent 5686)
          (wake 30 (queue 3 (item 25 nothing 7) (item 26 level 300) (item 27 level 9)))
-         (refusals (3 257 2) (3 258 2)) (spent 69)
+         (refusals (3 257 2) (3 258 2)) (spent 125)
          (wake 40 (queue 3 (bundle 35 now (level 1) (level 2) (never (rec)))))
-         (refusals (3 260 14)) (spent 74) (frame (0 9 0))",
+         (refusals (3 260 14)) (spent 146) (frame (0 9 0))",
         "(item 15 nothing 7)".repeat(256)
     ));
 }

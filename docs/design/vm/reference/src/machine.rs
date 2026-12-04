@@ -3,6 +3,7 @@
 //! is at most its bound, each cell has a value of its type, and the named values are at
 //! most the work memory.
 
+use crate::input_detail::{COPY_UNITS, Detail, PACKET_UNITS};
 use crate::kernel::{
     Cells, Counted, Env, Numbers, Scope, Type, Value, add, check, eval, exec, fits, fits_as,
     padded, size, trimmed, value_size, within, zero,
@@ -291,6 +292,14 @@ struct Message {
     holds: Option<Owed>,
 }
 
+fn into_messages(items: Vec<(String, Value)>, holds: Vec<Option<Owed>>) -> Vec<Message> {
+    items
+        .into_iter()
+        .zip(holds)
+        .map(|((port, value), holds)| Message { port, value, holds })
+        .collect()
+}
+
 impl Held {
     /// The holds of the bundle: each one keeps the place of its release.
     fn holds(&self) -> usize {
@@ -319,6 +328,8 @@ pub struct Ran {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InputTrace {
+    /// The original did not fit. The enclosing record still identifies the entry.
+    Missing { index: Option<usize> },
     /// Each resolved call retains the address and, in a bundle, the original message index.
     Message {
         address: String,
@@ -384,6 +395,9 @@ pub struct Machine {
     /// The last wake: each instant, each refusal, each held bundle and each late entry.
     pub trace: Vec<Ran>,
     output_trace: Option<OutputTraceBuffer>,
+    details: BTreeMap<(u32, u64), Detail>,
+    copy_limit: usize,
+    copy_work: usize,
     /// The last wake: (receipt, token of a swap, `refused`, `replaced` or `runs`).
     pub reports: Vec<(u64, u64, &'static str)>,
 }
@@ -903,22 +917,6 @@ struct Ran1 {
     counted: Vec<Counted>,
 }
 
-#[derive(Clone, Copy)]
-struct Original<'a> {
-    address: &'a str,
-    value: &'a Value,
-    index: Option<usize>,
-}
-
-impl Original<'_> {
-    fn trace_address(self) -> Option<InputTrace> {
-        (self.address.len() <= MOST_INPUT_ADDRESS_BYTES).then(|| InputTrace::Message {
-            address: self.address.to_string(),
-            index: self.index,
-        })
-    }
-}
-
 /// The blocks of one instant, on the cells that are given: for each block in the written
 /// order its `each` statements, then its statements for the port of the item. Then the result.
 fn blocks(
@@ -1035,6 +1033,9 @@ impl Machine {
             log: Vec::new(),
             trace: Vec::new(),
             output_trace: None,
+            details: Default::default(),
+            copy_limit: COPY_UNITS,
+            copy_work: 0,
             reports: Vec::new(),
         }
     }
@@ -1054,11 +1055,7 @@ impl Machine {
                 return None;
             }
             let event = ran.from.stamp;
-            let value = ran.value.as_ref()?;
-            let times = ran.from.output_times.unwrap_or_else(|| OutputTimes {
-                produced: report_produced(event, value),
-                published: None,
-            });
+            let times = ran.from.output_times?;
             Some(OutputDelay {
                 serial: ran.from.serial,
                 event,
@@ -1115,67 +1112,88 @@ impl Machine {
         self.note_input(name, why, times, from, None, None);
     }
 
+    /// Set the number of copy units reserved for a cutoff. No command uses these places.
+    pub fn prepare_input_detail(&mut self, units: usize) {
+        self.copy_limit = units.min(COPY_UNITS);
+    }
+
+    /// Live input detail in units (one name byte, value node or header). Includes
+    /// the admitted inputs, store, future release markers and both visible trace views.
+    pub fn input_detail_bound(&self) -> u128 {
+        (self.places as u128
+            + (MOST_COMMANDS + MOST_REPORTS + MOST_BEATS + MOST_READINGS + MOST_OWED) as u128)
+            * PACKET_UNITS as u128
+            + self.copy_limit as u128
+    }
+
+    fn reserve_detail(
+        &mut self,
+        from: From,
+        index: Option<usize>,
+        whole: bool,
+        copies: usize,
+    ) -> bool {
+        let units = self
+            .details
+            .get(&(from.queue, from.serial))
+            .and_then(|d| d.units(index, whole));
+        if let Some(n) = units.and_then(|n| n.checked_mul(copies))
+            && n <= self.copy_limit - self.copy_work
+        {
+            self.copy_work += n;
+            true
+        } else {
+            false
+        }
+    }
+    fn message_detail(
+        &mut self,
+        from: From,
+        o: Option<usize>,
+        copies: usize,
+    ) -> (Option<Value>, Option<InputTrace>) {
+        if self.reserve_detail(from, o, false, copies) {
+            let (address, value) = &self.details[&(from.queue, from.serial)].packet[o.unwrap_or(0)];
+            (
+                Some(value.clone()),
+                Some(InputTrace::Message {
+                    address: address.clone(),
+                    index: o,
+                }),
+            )
+        } else {
+            (None, Some(InputTrace::Missing { index: o }))
+        }
+    }
+
     fn note_message(
         &mut self,
         name: &'static str,
         why: &'static str,
         times: Times,
         from: From,
-        original: Original<'_>,
+        original: Option<usize>,
     ) {
-        let input = original.trace_address();
-        self.lose_trace(u64::from(input.is_none()));
-        self.note_input(name, why, times, from, Some(original.value.clone()), input);
+        let (value, input) = self.message_detail(from, original, 1);
+        self.note_input(name, why, times, from, value, input);
     }
 
     /// Commit the unmatched messages only once the whole bundle is accepted.
     /// Part F lists these records before the successful calls from this packet.
-    fn commit_unmapped(
-        &mut self,
-        indices: &[usize],
-        items: &[(String, Value)],
-        times: Times,
-        from: From,
-        first: usize,
-    ) {
+    fn commit_unmapped(&mut self, indices: &[usize], times: Times, from: From, first: usize) {
         for &i in indices {
-            let (address, value) = &items[i];
-            self.note_message(
-                "unmapped",
-                "",
-                times,
-                from,
-                Original {
-                    address,
-                    value,
-                    index: Some(i),
-                },
-            );
+            self.note_message("unmapped", "", times, from, Some(i));
         }
         self.trace[first..].rotate_right(indices.len());
     }
 
-    fn note_bundle<'a>(
-        &mut self,
-        why: &'static str,
-        times: Times,
-        from: From,
-        messages: impl ExactSizeIterator<Item = (&'a String, &'a Value)> + Clone,
-    ) {
-        let fits = messages.len() <= MOST_COMMANDS
-            && messages
-                .clone()
-                .try_fold(MOST_INPUT_ADDRESS_BYTES, |left, (address, _)| {
-                    left.checked_sub(address.len())
-                })
-                .is_some();
-        let input = if fits {
+    fn note_bundle(&mut self, why: &'static str, times: Times, from: From) {
+        let input = if self.reserve_detail(from, None, true, 1) {
             Some(InputTrace::Bundle(
-                messages.map(|(p, v)| (p.clone(), v.clone())).collect(),
+                self.details[&(from.queue, from.serial)].packet.clone(),
             ))
         } else {
-            self.lose_trace(1);
-            None
+            Some(InputTrace::Missing { index: None })
         };
         self.note_input("refused-bundle", why, times, from, None, input);
     }
@@ -1226,11 +1244,7 @@ impl Machine {
     }
 
     fn run_owed(&mut self, owed: Owed, times: Times, from: From, index: usize) -> Res<()> {
-        let original = Original {
-            address: &owed.port,
-            value: &owed.stated,
-            index: Some(index),
-        };
+        let original = Some(index);
         if self
             .items(times, from, owed.calls.iter().map(|c| (c, original)))?
             .is_some()
@@ -1490,6 +1504,8 @@ impl Machine {
         self.output_trace
             .as_ref()
             .map_or(0, OutputTraceBuffer::bound)
+            + self.copy_limit as u128
+            + PACKET_UNITS as u128
     }
 
     /// Bound this cutoff before taking its first entry. Include each program the
@@ -1561,13 +1577,15 @@ impl Machine {
     // when a compaction ran; field numbers are still checked at the actual turn.
     fn resolve_published(
         &self,
-        items: &[(String, Value)],
+        name: &str,
+        value: &Value,
+        allow_old_report: bool,
         bundle: bool,
         start_type: Option<&Type>,
         assignments: &[(Claim, usize)],
     ) -> Result<Vec<(String, Value)>, &'static str> {
         let mut out = Vec::new();
-        for (name, value) in items {
+        {
             let ports: Vec<&String> = if name.contains(['*', '?', '[', '{']) || name.contains("//")
             {
                 let hit = |port: &&String| matches(name.as_bytes(), port.as_bytes());
@@ -1576,13 +1594,13 @@ impl Machine {
                 self.program
                     .ports
                     .keys()
-                    .filter(|port| *port == name)
+                    .filter(|port| port.as_str() == name)
                     .collect()
             };
             // In a bundle, a message that no port matches calls nothing: OSC 1.0 runs the
             // other messages (round 3, B14). The trace has it as `unmapped`.
             if ports.is_empty() && bundle {
-                continue;
+                return Ok(out);
             }
             if ports.is_empty() {
                 return Err("port");
@@ -1608,7 +1626,12 @@ impl Machine {
                 } else {
                     None
                 };
-                let value = padded(resized.as_ref().unwrap_or(value), ty);
+                let value = crate::kernel::input_padded(
+                    resized.as_ref().unwrap_or(value),
+                    ty,
+                    allow_old_report && port == "output",
+                )
+                .ok_or("value")?;
                 if let Some(why) = self.refuses(port, &value) {
                     return Err(why);
                 }
@@ -1626,7 +1649,7 @@ impl Machine {
         from: From,
         port: &str,
         value: &Value,
-        original: Original<'_>,
+        original: Option<usize>,
     ) -> Res<(u128, Option<String>, Vec<Counted>)> {
         (self.now, self.fresh) = (times.at, false);
         let cells = std::mem::take(&mut self.cells);
@@ -1650,6 +1673,7 @@ impl Machine {
         if ran.refused.is_some() {
             return Ok((count + ran.undo, ran.refused, Vec::new()));
         }
+        let (value, input) = self.message_detail(from, original, 2);
         let record = Ran {
             at: times.at,
             sent: times.sent,
@@ -1657,8 +1681,8 @@ impl Machine {
             why: "",
             count,
             from,
-            value: Some(original.value.clone()),
-            input: original.trace_address(),
+            value,
+            input,
             part: String::new(),
         };
         self.log.push(record.clone());
@@ -1676,18 +1700,17 @@ impl Machine {
         &mut self,
         times: Times,
         from: From,
-        items: impl Iterator<Item = (&'a (String, Value), Original<'a>)>,
+        items: impl Iterator<Item = (&'a (String, Value), Option<usize>)>,
     ) -> Res<Option<&'static str>> {
         let before = (!self.program.refusers.is_empty()).then(|| {
             let marks = (self.now, self.fresh, self.log.len(), self.trace.len());
             (self.cells.clone(), self.first_rows.clone(), marks)
         });
         // The counts of an entry are kept when the entry is whole: a refusal drops them.
-        let (mut total, mut counted, mut trace_lost) = (0, Vec::new(), 0);
+        let (mut total, mut counted) = (0, Vec::new());
         let checked = self.checked;
         for ((port, value), original) in items {
             let (count, refused, added) = self.item(times, from, port, value, original)?;
-            trace_lost += u64::from(original.address.len() > MOST_INPUT_ADDRESS_BYTES);
             total += count;
             counted.extend(added);
             if let Some(word) = refused {
@@ -1714,7 +1737,6 @@ impl Machine {
             }
         }
         self.keep(counted);
-        self.lose_trace(trace_lost);
         Ok(None)
     }
 
@@ -2166,6 +2188,8 @@ impl Machine {
         }
         self.n += 1;
         self.checked = 0;
+        self.copy_work = 0;
+        let mut staged = 0usize;
         self.log.clear();
         self.trace.clear();
         self.reports.clear();
@@ -2244,6 +2268,15 @@ impl Machine {
                 } else {
                     *floor
                 };
+                let output_times = output_times.or_else(|| match &entry {
+                    Entry::Item { port, value, .. } if queue == REPORTS && port == "output" => {
+                        Some(OutputTimes {
+                            produced: report_produced(stamp, value),
+                            published: None,
+                        })
+                    }
+                    _ => None,
+                });
                 let from = From {
                     queue,
                     serial: *serial,
@@ -2253,6 +2286,22 @@ impl Machine {
                     written,
                     output_times,
                 };
+                // Admission measures the original once, before any call or swap runs.
+                let detail = match &entry {
+                    Entry::Item { port, value, .. } => Some(Detail::prepare(
+                        std::iter::once((port.as_str(), value)),
+                        PACKET_UNITS - staged,
+                    )),
+                    Entry::Bundle { items, .. } => Some(Detail::prepare(
+                        items.iter().map(|(p, v)| (p.as_str(), v)),
+                        PACKET_UNITS - staged,
+                    )),
+                    _ => None,
+                };
+                if let Some((d, units)) = detail {
+                    staged += units;
+                    self.details.insert((queue, *serial), d);
+                }
                 events.insert(
                     (effective, place(queue), *serial),
                     (from, Event::Arrives(queue, entry)),
@@ -2316,11 +2365,25 @@ impl Machine {
             } else {
                 self.turn = (effective, place);
             }
-            let sized = |v: &Value| 1 + value_size(v).min(self.program.largest_port);
+            let measured = self
+                .details
+                .get(&(from.queue, from.serial))
+                .is_some_and(|d| d.units(None, true).is_some());
+            let sized = |v: &Value| {
+                1 + if measured {
+                    value_size(v).min(self.program.largest_port)
+                } else {
+                    self.program.largest_port
+                }
+            };
             self.weight = match &event {
                 Event::Arrives(_, Entry::Item { value, .. }) => sized(value),
                 Event::Arrives(_, Entry::Bundle { items, .. }) => {
-                    1 + items.iter().map(|(_, v)| sized(v)).sum::<u128>()
+                    1 + items
+                        .iter()
+                        .take(MOST_COMMANDS)
+                        .map(|(_, v)| sized(v))
+                        .sum::<u128>()
                 }
                 _ => 1,
             };
@@ -2359,22 +2422,10 @@ impl Machine {
                         .position(|held| (held.place, held.from.serial) == (place, serial))
                         .ok_or("a due bundle is not in the store")?;
                     let held = self.store.remove(at);
-                    let calls = held
-                        .items
-                        .iter()
-                        .zip(held.origins.iter().map(|&i| Original {
-                            address: &held.said[i].port,
-                            value: &held.said[i].value,
-                            index: Some(i),
-                        }));
+                    let calls = held.items.iter().zip(held.origins.iter().map(|&i| Some(i)));
                     match self.items(times, from, calls)? {
                         Some(why) => {
-                            self.note_bundle(
-                                why,
-                                times,
-                                from,
-                                held.said.iter().map(|m| (&m.port, &m.value)),
-                            );
+                            self.note_bundle(why, times, from);
                             self.refused_releases(
                                 held.said.iter().map(|m| (&m.port, &m.value)),
                                 times,
@@ -2398,7 +2449,7 @@ impl Machine {
                     {
                         let (_, (receipt, token, smaller)) = growth.take().ok_or("growth")?;
                         if self.token == Some((receipt, token)) && self.program.id == smaller.from {
-                            swap = Box::new(smaller);
+                            *swap = smaller;
                         } else if self.program.id != swap.from
                             || !self.reports.contains(&(receipt, token, "refused"))
                         {
@@ -2409,47 +2460,29 @@ impl Machine {
                     }
                     self.swap(times, from, *swap, &press_claims, &payloads)?;
                 }
-                Event::Arrives(
-                    queue,
-                    Entry::Item {
-                        ref port,
-                        ref value,
-                        ..
-                    },
-                ) if queue == PROGRAMS => {
-                    let original = Original {
-                        address: port,
-                        value,
-                        index: None,
-                    };
+                Event::Arrives(queue, Entry::Item { .. }) if queue == PROGRAMS => {
+                    let original = None;
                     self.note_message("refused-item", "queue", times, from, original)
                 }
-                Event::Arrives(queue, Entry::Bundle { ref items, .. })
+                Event::Arrives(queue, Entry::Bundle { .. })
                     if queue == PROGRAMS || queue == REPORTS =>
                 {
-                    self.note_bundle("queue", times, from, items.iter().map(|(p, v)| (p, v)))
+                    self.note_bundle("queue", times, from)
                 }
                 // A report states no hold: the report queue keeps no place for a release.
                 Event::Arrives(
                     queue,
                     Entry::Item {
-                        ref port,
-                        ref value,
-                        ref owes,
-                        ..
+                        ref port, ref owes, ..
                     },
                 ) if queue == REPORTS && (port != "output" || owes.is_some()) => {
-                    let original = Original {
-                        address: port,
-                        value,
-                        index: None,
-                    };
+                    let original = None;
                     self.note_message("refused-item", "queue", times, from, original)
                 }
                 Event::Arrives(_, Entry::Bundle { ref items, .. })
                     if items.len() > MOST_COMMANDS =>
                 {
-                    self.note_bundle("size", times, from, items.iter().map(|(p, v)| (p, v)));
+                    self.note_bundle("size", times, from);
                     self.refused_releases(
                         items.iter().map(|(p, v)| (p, v)),
                         times,
@@ -2464,11 +2497,7 @@ impl Machine {
                         port, value, owes, ..
                     },
                 ) => {
-                    let original = Original {
-                        address: &port,
-                        value: &value,
-                        index: None,
-                    };
+                    let original = None;
                     // The release that the engine owed is named by the value that its hold
                     // stated. It is never refused (K4): it runs as the patch in force has
                     // it, with a gap for each field that is gone.
@@ -2481,27 +2510,14 @@ impl Machine {
                     let items = match came {
                         Some(at) => Ok(self.owed[at].calls.clone()),
                         None if commands && free == 0 => Err("full"),
-                        None => {
-                            let mut delivered = value.clone();
-                            if queue == REPORTS
-                                && let Some(Type::Arr(n, _)) = &self.program.observation
-                                && let Value::Variant(tag, inner) = &mut delivered
-                                && tag == "outcome"
-                                && let Value::Rec(parts) = &mut **inner
-                                && let Some((_, Value::Arr(bits))) =
-                                    parts.iter_mut().find(|(k, _)| k == "offered")
-                            {
-                                // Compaction cannot discard a live slot. An older frame
-                                // has no witness for a later press in a reused slot.
-                                bits.truncate(*n);
-                            }
-                            self.resolve_published(
-                                &[(port.clone(), delivered)],
-                                false,
-                                claimed_shape,
-                                &assignments,
-                            )
-                        }
+                        None => self.resolve_published(
+                            &port,
+                            &value,
+                            queue == REPORTS,
+                            false,
+                            claimed_shape,
+                            &assignments,
+                        ),
                     };
                     // A hold is taken with its release, or not at all. The release is
                     // matched as an item is: each port that its name matches must take the
@@ -2510,12 +2526,7 @@ impl Machine {
                     let items = items.and_then(|items| match &owes {
                         Some((port, value)) => {
                             calls = self
-                                .resolve_published(
-                                    &[(port.clone(), value.clone())],
-                                    false,
-                                    None,
-                                    &assignments,
-                                )
+                                .resolve_published(port, value, false, false, None, &assignments)
                                 .map_err(|_| "release")?;
                             let places = usize::from(came.is_none()) + 1;
                             let refuser =
@@ -2604,7 +2615,7 @@ impl Machine {
                     let messages = if items.is_empty() { 1 } else { new };
                     let originals = || items.iter().map(|(p, v)| (p, v));
                     if commands(queue) && messages > free {
-                        self.note_bundle("full", times, from, originals());
+                        self.note_bundle("full", times, from);
                         self.refused_releases(originals(), times, from, effective, &mut events)?;
                         continue;
                     }
@@ -2621,7 +2632,9 @@ impl Machine {
                         match at {
                             Some(at) => calls.extend(self.owed[*at].calls.clone()),
                             None => match self.resolve_published(
-                                std::slice::from_ref(item),
+                                &item.0,
+                                &item.1,
+                                false,
                                 true,
                                 claimed_shape,
                                 &assignments,
@@ -2637,40 +2650,44 @@ impl Machine {
                     // bundle: the release is checked as the release of an item is, and
                     // each hold needs one more free place (round 3, B08).
                     let mut said = Vec::new();
-                    for (at, (port, value)) in items.iter().enumerate() {
+                    for at in 0..items.len() {
                         let holds = match owes.get(&at) {
                             None => None,
                             Some((name, stated)) => {
-                                let pair = [(name.clone(), stated.clone())];
                                 let calls = self
-                                    .resolve_published(&pair, false, None, &assignments)
+                                    .resolve_published(
+                                        name,
+                                        stated,
+                                        false,
+                                        false,
+                                        None,
+                                        &assignments,
+                                    )
                                     .unwrap_or_default();
                                 let refuser = |(port, _): &(String, Value)| {
                                     self.program.refusers.contains(port)
                                 };
                                 if calls.is_empty() || calls.iter().any(refuser) {
                                     why = why.or(Some("release"));
+                                    None
+                                } else {
+                                    Some(Owed {
+                                        due: None,
+                                        queue,
+                                        port: name.clone(),
+                                        stated: stated.clone(),
+                                        calls,
+                                    })
                                 }
-                                Some(Owed {
-                                    due: None,
-                                    queue,
-                                    port: name.clone(),
-                                    stated: stated.clone(),
-                                    calls,
-                                })
                             }
                         };
-                        said.push(Message {
-                            port: port.clone(),
-                            value: value.clone(),
-                            holds,
-                        });
+                        said.push(holds);
                     }
                     if why.is_none() && commands(queue) && messages + owes.len() > free {
                         why = Some("owed");
                     }
                     if let Some(why) = why {
-                        self.note_bundle(why, times, from, originals());
+                        self.note_bundle(why, times, from);
                         self.refused_releases(originals(), times, from, effective, &mut events)?;
                         continue;
                     }
@@ -2682,7 +2699,7 @@ impl Machine {
                             .chain(press_claims.values().flatten())
                             .any(|other| claim.conflicts(*other))
                     }) {
-                        self.note_bundle("slot", times, from, originals());
+                        self.note_bundle("slot", times, from);
                         self.refused_releases(originals(), times, from, effective, &mut events)?;
                         continue;
                     }
@@ -2691,7 +2708,9 @@ impl Machine {
                     for (item, at) in items.iter().zip(&came) {
                         if at.is_none() {
                             let calls = self.resolve_published(
-                                std::slice::from_ref(item),
+                                &item.0,
+                                &item.1,
+                                false,
                                 true,
                                 claimed_shape,
                                 &assignments,
@@ -2699,7 +2718,7 @@ impl Machine {
                             self.checked += self.check(&calls.unwrap_or_default());
                         }
                     }
-                    let releases = said.iter().filter_map(|m| m.holds.as_ref());
+                    let releases = said.iter().flatten();
                     let releases: u128 = releases.map(|owed| self.check(&owed.calls)).sum();
                     self.checked += releases;
                     let Some(tag) = tag.filter(|tag| *tag > effective) else {
@@ -2707,14 +2726,10 @@ impl Machine {
                         match self.items(
                             times,
                             from,
-                            calls.iter().zip(origins.iter().map(|&i| Original {
-                                address: &items[i].0,
-                                value: &items[i].1,
-                                index: Some(i),
-                            })),
+                            calls.iter().zip(origins.iter().map(|&i| Some(i))),
                         )? {
                             Some(why) => {
-                                self.note_bundle(why, times, from, originals());
+                                self.note_bundle(why, times, from);
                                 self.refused_releases(
                                     originals(),
                                     times,
@@ -2724,8 +2739,8 @@ impl Machine {
                                 )?;
                             }
                             None => {
-                                self.commit_unmapped(&unmapped, &items, times, from, first);
-                                self.settle(queue, said);
+                                self.commit_unmapped(&unmapped, times, from, first);
+                                self.settle(queue, into_messages(items, said));
                             }
                         }
                         continue;
@@ -2737,7 +2752,7 @@ impl Machine {
                     let places = items.len().max(1);
                     let used: usize = self.store.iter().map(|held| held.places).sum();
                     if used + places > self.places {
-                        self.note_bundle("store", times, from, originals());
+                        self.note_bundle("store", times, from);
                         self.refused_releases(originals(), times, from, effective, &mut events)?;
                         continue;
                     }
@@ -2747,11 +2762,11 @@ impl Machine {
                                 || claims[..i].iter().any(|other| claim.conflicts(*other))
                         })
                     {
-                        self.note_bundle("slot", times, from, originals());
+                        self.note_bundle("slot", times, from);
                         self.refused_releases(originals(), times, from, effective, &mut events)?;
                         continue;
                     }
-                    self.commit_unmapped(&unmapped, &items, times, from, self.trace.len());
+                    self.commit_unmapped(&unmapped, times, from, self.trace.len());
                     self.note("held", "", times, from);
                     if tag <= time {
                         events.insert((tag, place, serial), (from, Event::Due));
@@ -2764,7 +2779,7 @@ impl Machine {
                         origins,
                         places,
                         queue,
-                        said,
+                        said: into_messages(items, said),
                         claims,
                     });
                 }
@@ -2824,7 +2839,27 @@ impl Machine {
             .map_or((0, 0), |trace| trace.write(self.n));
         self.lose_trace(lost);
         let records: u128 = self.trace.iter().map(|ran| 1 + ran.count).sum();
-        self.spent = records + self.checked + trace_work;
+        let mut lost = 0;
+        for r in &self.trace {
+            if matches!(r.input, Some(InputTrace::Missing { .. }))
+                && let Some(d) = self.details.get_mut(&(r.from.queue, r.from.serial))
+                && !d.reported_loss
+            {
+                d.reported_loss = true;
+                lost += 1;
+            }
+        }
+        self.lose_trace(lost);
+        self.details.retain(|key, _| {
+            self.store
+                .iter()
+                .any(|h| *key == (h.from.queue, h.from.serial))
+                || self
+                    .owed
+                    .iter()
+                    .any(|o| o.due.is_some_and(|(_, f, _)| *key == (f.queue, f.serial)))
+        });
+        self.spent = records + self.checked + trace_work + (staged + self.copy_work) as u128;
         if self.spent > cutoff_bound {
             return Err(format!(
                 "LAW: the count {} of a wake is more than its bound {}",
