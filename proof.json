@@ -1,8 +1,8 @@
 {
   "of": "`main`",
-  "sha": "b6bdccad645a4b7ad556f06bd5a46a182dfe1e7a",
+  "sha": "e28e9feda2b9eb2594ba614e36253026ec39e06c",
   "result": "success",
-  "url": "https://github.com/abossard/bossylights/actions/runs/47261935244",
+  "url": "https://github.com/abossard/bossylights/actions/runs/47265568202",
   "plants": {
     "sha": "0bf2a9c7b418efaded66850df88672db2e304734",
     "url": "https://github.com/abossard/bossylights/actions/runs/47048669909"
@@ -273,8 +273,8 @@
         "app": []
       },
       "pictures": [
-        "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-e72c1dd5b9e3f38cfb6e7500f7aaf480c8e35d2b.png",
-        "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-cdf761c41ea3783fb73baa251bfd45770f50bb4c.png"
+        "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-d79655d4e04580e2c8e3b7dbe3a3d3a9a3cfda6e.png",
+        "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-8c203fb1a156c2734bba4f9f12b987d381391eca.png"
       ],
       "evidence": [],
       "catalog": 0,
@@ -446,11 +446,11 @@
         "app": []
       },
       "pictures": [
-        "shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-1.png",
         "shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-2.png",
-        "shell/shell-the-app-opens-a-show-4cb9a-the-patch-with-no-SetOutput/attachments/screenshot-49563c0c15ce06059dc119215e71882ea3fffe07.png",
-        "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-88c4b506d84e619fd53020a196a140dd7410f64b.png",
-        "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-4cf86d1a184629ecd6872e469efaa1ae05cb64cf.png"
+        "shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-1.png",
+        "shell/shell-the-app-opens-a-show-4cb9a-the-patch-with-no-SetOutput/attachments/screenshot-f185330b5dca8d924eb3982daf7aa0d49c601b96.png",
+        "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-ca567935aca1ab12a0a6855b17fc1aa78cfb12dc.png",
+        "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-3f4cc9cab304d5b6f49bb823e15a112cf440d199.png"
       ],
       "evidence": [],
       "catalog": 2,
@@ -517,12 +517,12 @@
         "app": []
       },
       "pictures": [
-        "shell/shell-the-window-shows-the-engine-on-the-test-port/attachments/screenshot-e6ba212ed8595749fe2444a40fe6007eb6410cab.png",
-        "shell/shell-a-second-shell-for-t-2e020-no-window-and-stops-nothing/attachments/screenshot-502bc1207376d4045fcc536f066f4e2bfe29b5c2.png",
-        "shell/shell-another-engine-versi-51056-ngine-once-the-port-is-free/attachments/screenshot-373512a1e7d13e52d137011febe274d10cb49566.png",
-        "shell/shell-something-that-is-no-837ce-ngine-once-the-port-is-free/attachments/screenshot-30a850dfcf7ee7a9dfd8a805a1e9a3d2f95eecbf.png",
-        "shell/shell-an-engine-of-its-own-f2321--say-the-window-talks-to-it/attachments/screenshot-bb49964c0262420781fafcaec2060fc950cfa40b.png",
-        "shell/shell-a-window-a-person-starts-visible-focus-true/attachments/screenshot-9257ef95d10037f23b2eea4c39dee248a4db23ea.png"
+        "shell/shell-the-window-shows-the-engine-on-the-test-port/attachments/screenshot-e60ff206ee99df7d594968fe1ab874d393fd8201.png",
+        "shell/shell-a-second-shell-for-t-2e020-no-window-and-stops-nothing/attachments/screenshot-ca5b32ec8d848f62bd7ee7e01780ff79d3c143bc.png",
+        "shell/shell-another-engine-versi-51056-ngine-once-the-port-is-free/attachments/screenshot-116b4485a3d271328881288bd29e619855a4b781.png",
+        "shell/shell-something-that-is-no-837ce-ngine-once-the-port-is-free/attachments/screenshot-7d656b9c5190ae8f15d698d27e6e0ab80af86b33.png",
+        "shell/shell-an-engine-of-its-own-f2321--say-the-window-talks-to-it/attachments/screenshot-911aadb74a99a486702d23dfb43fc1d9e4ced493.png",
+        "shell/shell-a-window-a-person-starts-visible-focus-true/attachments/screenshot-46a9041f228b5b0d5889db2c3276eb7b583a50c2.png"
       ],
       "evidence": [],
       "catalog": 8,
@@ -2084,8 +2084,8 @@
   ],
   "pictures": {
     "of": "`main`",
-    "sha": "b6bdccad645a4b7ad556f06bd5a46a182dfe1e7a",
-    "url": "https://github.com/abossard/bossylights/actions/runs/47261935244",
+    "sha": "e28e9feda2b9eb2594ba614e36253026ec39e06c",
+    "url": "https://github.com/abossard/bossylights/actions/runs/47265568202",
     "artifact": "proof-screenshots",
     "tests": [
       {
@@ -2283,8 +2283,8 @@
         "name": "save trouble and recovery follow the running show in both windows",
         "status": "passed",
         "pictures": [
-          "shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-1.png",
-          "shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-2.png"
+          "shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-2.png",
+          "shell/shell-save-trouble-and-rec-2433a-unning-show-in-both-windows/test-finished-1.png"
         ],
         "evidence": [],
         "why": ""
@@ -2294,8 +2294,8 @@
         "name": "kill the shell: the engine keeps sending, a new shell adopts it and the frame count goes on",
         "status": "passed",
         "pictures": [
-          "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-e72c1dd5b9e3f38cfb6e7500f7aaf480c8e35d2b.png",
-          "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-cdf761c41ea3783fb73baa251bfd45770f50bb4c.png"
+          "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-d79655d4e04580e2c8e3b7dbe3a3d3a9a3cfda6e.png",
+          "shell/shell-kill-the-shell-the-e-fbcf6-and-the-frame-count-goes-on/attachments/screenshot-8c203fb1a156c2734bba4f9f12b987d381391eca.png"
         ],
         "evidence": [],
         "why": ""
@@ -2305,7 +2305,7 @@
         "name": "the app opens a show file with a DDP output: its packets carry the patch with no SetOutput",
         "status": "passed",
         "pictures": [
-          "shell/shell-the-app-opens-a-show-4cb9a-the-patch-with-no-SetOutput/attachments/screenshot-49563c0c15ce06059dc119215e71882ea3fffe07.png"
+          "shell/shell-the-app-opens-a-show-4cb9a-the-patch-with-no-SetOutput/attachments/screenshot-f185330b5dca8d924eb3982daf7aa0d49c601b96.png"
         ],
         "evidence": [],
         "why": ""
@@ -2315,8 +2315,8 @@
         "name": "the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show",
         "status": "passed",
         "pictures": [
-          "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-88c4b506d84e619fd53020a196a140dd7410f64b.png",
-          "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-4cf86d1a184629ecd6872e469efaa1ae05cb64cf.png"
+          "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-ca567935aca1ab12a0a6855b17fc1aa78cfb12dc.png",
+          "shell/shell-the-engine-the-shell-131e3-iverse-5-and-keeps-the-show/attachments/screenshot-3f4cc9cab304d5b6f49bb823e15a112cf440d199.png"
         ],
         "evidence": [],
         "why": ""
@@ -2342,7 +2342,7 @@
         "name": "the window shows the engine on the test port",
         "status": "passed",
         "pictures": [
-          "shell/shell-the-window-shows-the-engine-on-the-test-port/attachments/screenshot-e6ba212ed8595749fe2444a40fe6007eb6410cab.png"
+          "shell/shell-the-window-shows-the-engine-on-the-test-port/attachments/screenshot-e60ff206ee99df7d594968fe1ab874d393fd8201.png"
         ],
         "evidence": [],
         "why": ""
@@ -2352,7 +2352,7 @@
         "name": "a second shell for the same engine opens no window and stops nothing",
         "status": "passed",
         "pictures": [
-          "shell/shell-a-second-shell-for-t-2e020-no-window-and-stops-nothing/attachments/screenshot-502bc1207376d4045fcc536f066f4e2bfe29b5c2.png"
+          "shell/shell-a-second-shell-for-t-2e020-no-window-and-stops-nothing/attachments/screenshot-ca5b32ec8d848f62bd7ee7e01780ff79d3c143bc.png"
         ],
         "evidence": [],
         "why": ""
@@ -2362,7 +2362,7 @@
         "name": "another engine version on the port: the shell says so and starts its engine once the port is free",
         "status": "passed",
         "pictures": [
-          "shell/shell-another-engine-versi-51056-ngine-once-the-port-is-free/attachments/screenshot-373512a1e7d13e52d137011febe274d10cb49566.png"
+          "shell/shell-another-engine-versi-51056-ngine-once-the-port-is-free/attachments/screenshot-116b4485a3d271328881288bd29e619855a4b781.png"
         ],
         "evidence": [],
         "why": ""
@@ -2372,7 +2372,7 @@
         "name": "something that is not Bossylights on the port: the shell says so and starts its engine once the port is free",
         "status": "passed",
         "pictures": [
-          "shell/shell-something-that-is-no-837ce-ngine-once-the-port-is-free/attachments/screenshot-30a850dfcf7ee7a9dfd8a805a1e9a3d2f95eecbf.png"
+          "shell/shell-something-that-is-no-837ce-ngine-once-the-port-is-free/attachments/screenshot-7d656b9c5190ae8f15d698d27e6e0ab80af86b33.png"
         ],
         "evidence": [],
         "why": ""
@@ -2382,7 +2382,7 @@
         "name": "an engine of its own that ends at start: the shell does not say the window talks to it",
         "status": "passed",
         "pictures": [
-          "shell/shell-an-engine-of-its-own-f2321--say-the-window-talks-to-it/attachments/screenshot-bb49964c0262420781fafcaec2060fc950cfa40b.png"
+          "shell/shell-an-engine-of-its-own-f2321--say-the-window-talks-to-it/attachments/screenshot-911aadb74a99a486702d23dfb43fc1d9e4ced493.png"
         ],
         "evidence": [],
         "why": ""
@@ -2400,7 +2400,7 @@
         "name": "a window a person starts: visible, focus true",
         "status": "passed",
         "pictures": [
-          "shell/shell-a-window-a-person-starts-visible-focus-true/attachments/screenshot-9257ef95d10037f23b2eea4c39dee248a4db23ea.png"
+          "shell/shell-a-window-a-person-starts-visible-focus-true/attachments/screenshot-46a9041f228b5b0d5889db2c3276eb7b583a50c2.png"
         ],
         "evidence": [],
         "why": ""
