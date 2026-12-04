@@ -3,7 +3,7 @@
 // It stops, closes and kills nothing: Ctrl+C ends it and the one tuios call it may have running.
 import { spawnSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
-import { emptyMemory, tick } from "./crew-watch.mjs";
+import { emptyMemory, isFreehandPane, tick } from "./crew-watch.mjs";
 
 const EVERY_MS = 120_000;
 const dry = process.argv.includes("--dry");
@@ -12,6 +12,9 @@ const self = process.env.TUIOS_PANE_ID ?? "";
 const lead = process.env.CREW_LEAD ?? "lead";
 const planner = process.env.CREW_PLANNER ?? "planner";
 const reviewers = (process.env.CREW_REVIEWERS ?? "planner,ux-review,ux-review-2").split(",");
+
+const freehandPanes = (process.env.CREW_FREEHAND_PANES ?? "planner,architect,dev-codex,dev-codex-2,dev-codex-3,dev-tools,dev-ux")
+  .split(",").map((name) => name.trim()).filter(Boolean);
 
 const tuios = (...args) => {
   const r = spawnSync("tuios", args, { encoding: "utf8", maxBuffer: 1 << 26 });
@@ -23,20 +26,33 @@ const agentsNow = () => json("list-agents", "-s", session).agents;
 
 function readFacts() {
   const agents = agentsNow();
+  if (freehandPanes.length) {
+    const known = new Set(agents.map((a) => a.window_id));
+    const all = json("list-agents", "-s", session, "--all").agents;
+    agents.push(...all.filter((a) => a.window_id !== self && isFreehandPane(a, freehandPanes) && !known.has(a.window_id)));
+  }
   const screens = {};
   const logs = {};
   for (const a of agents) {
-    if (a.harness_id === "claude-code" && (a.state === "idle" || a.state === "done"))
+    if (a.window_id === self) continue;
+    if (isFreehandPane(a, freehandPanes)) {
+      try {
+        screens[a.window_id] = tuios("capture-pane", "-s", session, "-w", a.window_id, "--ansi", "--trim");
+      } catch (error) {
+        console.log(`${stamp()} Freehand screen for ${a.name} unavailable: ${error.message.split("\n")[0]}`);
+      }
+    } else if (a.harness_id === "claude-code" && (a.state === "idle" || a.state === "done"))
       screens[a.window_id] = tuios("capture-pane", "-s", session, "-w", a.window_id, "--ansi", "--trim");
     logs[a.window_id] = json("agent-log", "-s", session, "-w", a.window_id).entries ?? [];
   }
   const mail = json("read-agent-messages", "-s", session, "--peek", "--limit", "500").messages ?? [];
-  return { session, self, lead, planner, reviewers, agents, screens, mail, logs };
+  return { session, self, lead, planner, reviewers, freehandPanes, agents, screens, mail, logs };
 }
 
 // A pane is typed into only if it is still at rest and not in focus now.
 const stillTypable = (pane) =>
-  agentsNow().some((a) => a.window_id === pane && (a.state === "idle" || a.state === "done") && !a.focused);
+  agentsNow().some((a) => a.window_id === pane && a.harness_id === "claude-code" && !a.focused &&
+    (a.state === "idle" || a.state === "done"));
 const from = self ? ["--from", self] : [];
 
 function perform(effect) {
