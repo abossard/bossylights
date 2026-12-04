@@ -8,14 +8,16 @@ fn grid_output(number: u8, kind: OutputKind, first: u16, rate: Rate) -> Command 
 }
 
 fn grid_hands(wakes: &mut Wakes, number: u8) -> Vec<Duration> {
-    wakes
-        .events()
-        .into_iter()
-        .filter_map(|event| match event {
-            Event::Handed { output: id, due, .. } if id == output(number) => Some(due),
-            _ => None,
-        })
-        .collect()
+    grid_due(&wakes.events(), number).collect()
+}
+
+fn grid_due(events: &[Event], number: u8) -> impl Iterator<Item = Duration> + '_ {
+    events.iter().filter_map(move |event| match *event {
+        Event::Handed {
+            output: id, due, ..
+        } if id == output(number) => Some(due),
+        _ => None,
+    })
 }
 
 /// W3: the first frame of the added output joins the new grid even in a late wake.
@@ -31,7 +33,9 @@ fn an_output_added_during_a_switch_to_its_rate_joins_the_switching_grid() {
     wakes.wake().unwrap();
     assert_eq!(packet(&first, 0x41, 0x0B, 0, 510).2[0], 11);
 
-    let Begun::Opening(switch) = sender.begin(grid_output(1, kind, 2, Rate::Sixty), &[]).unwrap()
+    let Begun::Opening(switch) = sender
+        .begin(grid_output(1, kind, 2, Rate::Sixty), &[])
+        .unwrap()
     else {
         panic!("a shifted run needs a new lane");
     };
@@ -39,7 +43,9 @@ fn an_output_added_during_a_switch_to_its_rate_joins_the_switching_grid() {
     let handoff = sender.publish_output(switch.open()).unwrap().unwrap();
     assert_eq!(wakes.wake().unwrap(), Duration::from_nanos(89_393_938));
 
-    let Begun::Opening(open) = sender.begin(grid_output(2, added, 3, Rate::Sixty), &[]).unwrap()
+    let Begun::Opening(open) = sender
+        .begin(grid_output(2, added, 3, Rate::Sixty), &[])
+        .unwrap()
     else {
         panic!("a new output needs a device");
     };
@@ -48,7 +54,8 @@ fn an_output_added_during_a_switch_to_its_rate_joins_the_switching_grid() {
     engine.latest();
 
     wakes.wake_at(Duration::from_nanos(109_060_604)).unwrap();
-    let handed = grid_hands(&mut wakes, 2);
+    let events = wakes.events();
+    let handed: Vec<_> = grid_due(&events, 2).collect();
     assert_eq!(packet(&second, 0x41, 0x0B, 0, 510).2[0], 13);
     let visible = engine.latest().output(output(1)).unwrap();
     assert_eq!(visible.universes.first(), 1, "old run until T9");
@@ -56,6 +63,11 @@ fn an_output_added_during_a_switch_to_its_rate_joins_the_switching_grid() {
     assert!(handoff.wait(), "T8");
     wakes.wake().unwrap();
     assert_eq!(handed, [Duration::from_nanos(106_060_604)], "W3");
+    assert_eq!(
+        handed,
+        grid_due(&events, 1).collect::<Vec<_>>(),
+        "W3: one grid"
+    );
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,31 +107,139 @@ fn an_output_set_during_a_switch_goes_out_on_the_served_grid() {
     use Rate::{FortyFour, Sixty, Thirty};
     let mut rows = Vec::new();
     for (name, switch, settled, second_at_sixty, edits, event_times, due) in [
-        ("N", (Thirty, FortyFour), false, false, &[Add, Keep, Move][..], [168_181_816, 145_454_544], None),
-        ("S", (Thirty, FortyFour), true, false, &[Add, Keep, Move], [133_333_332; 2], Some(133_333_332)),
-        ("P", (Thirty, Sixty), false, false, &[Keep, Move], [149_999_998; 2], Some(149_999_998)),
-        ("S+P", (Thirty, Sixty), true, false, &[Add, Keep, Move], [149_999_998; 2], Some(149_999_998)),
-        ("K", (Sixty, Sixty), false, false, &[Add, Keep, Move], [149_999_998; 2], Some(149_999_998)),
-        ("L", (Sixty, Thirty), false, false, &[Add, Keep, Move], [199_999_999, 200_000_000], None),
-        ("S+L", (Sixty, Thirty), true, false, &[Add, Keep, Move], [149_999_998; 2], Some(149_999_998)),
-        ("K0", (Sixty, Sixty), false, true, &[Keep], [149_999_998; 2], Some(149_999_998)),
-        ("SL0", (Sixty, Thirty), false, true, &[Keep], [149_999_998; 2], Some(149_999_998)),
+        (
+            "N",
+            (Thirty, FortyFour),
+            false,
+            false,
+            &[Add, Keep, Move][..],
+            [168_181_816, 145_454_544],
+            None,
+        ),
+        (
+            "S",
+            (Thirty, FortyFour),
+            true,
+            false,
+            &[Add, Keep, Move],
+            [133_333_332; 2],
+            Some(133_333_332),
+        ),
+        (
+            "P",
+            (Thirty, Sixty),
+            false,
+            false,
+            &[Keep, Move],
+            [149_999_998; 2],
+            Some(149_999_998),
+        ),
+        (
+            "S+P",
+            (Thirty, Sixty),
+            true,
+            false,
+            &[Add, Keep, Move],
+            [149_999_998; 2],
+            Some(149_999_998),
+        ),
+        (
+            "K",
+            (Sixty, Sixty),
+            false,
+            false,
+            &[Add, Keep, Move],
+            [149_999_998; 2],
+            Some(149_999_998),
+        ),
+        (
+            "L",
+            (Sixty, Thirty),
+            false,
+            false,
+            &[Add, Keep, Move],
+            [199_999_999, 200_000_000],
+            None,
+        ),
+        (
+            "S+L",
+            (Sixty, Thirty),
+            true,
+            false,
+            &[Add, Keep, Move],
+            [149_999_998; 2],
+            Some(149_999_998),
+        ),
+        (
+            "K0",
+            (Sixty, Sixty),
+            false,
+            true,
+            &[Keep],
+            [149_999_998; 2],
+            Some(149_999_998),
+        ),
+        (
+            "SL0",
+            (Sixty, Thirty),
+            false,
+            true,
+            &[Keep],
+            [149_999_998; 2],
+            Some(149_999_998),
+        ),
     ] {
         for &edit in edits {
             let event_at = event_times[usize::from(edit != Add)];
-            rows.push(GridRow { name, switch, settled, second_at_sixty, edit, order: OnTime, event_at, first_due: due.unwrap_or(event_at) });
+            rows.push(GridRow {
+                name,
+                switch,
+                settled,
+                second_at_sixty,
+                edit,
+                order: OnTime,
+                event_at,
+                first_due: due.unwrap_or(event_at),
+            });
         }
     }
     assert_eq!(rows.len(), 22);
     for (name, switch, order, event_at, first_due) in [
         ("W1-P", (Thirty, Sixty), Together, 100_000_000, 100_000_000),
-        ("W1-L", (Sixty, Thirty), TogetherLate, 103_000_000, 103_000_000),
-        ("W4-P", (Thirty, Sixty), AtVisibility, 136_333_332, 133_333_332),
-        ("W4-L", (Sixty, Thirty), AtVisibility, 169_666_667, 169_666_667),
+        (
+            "W1-L",
+            (Sixty, Thirty),
+            TogetherLate,
+            103_000_000,
+            103_000_000,
+        ),
+        (
+            "W4-P",
+            (Thirty, Sixty),
+            AtVisibility,
+            136_333_332,
+            133_333_332,
+        ),
+        (
+            "W4-L",
+            (Sixty, Thirty),
+            AtVisibility,
+            169_666_667,
+            169_666_667,
+        ),
         ("W5", (Thirty, Sixty), TwoSwitches, 154_999_998, 149_999_998),
         ("W6", (Thirty, Sixty), Stalls, 458_333_319, 116_666_666),
     ] {
-        rows.push(GridRow { name, switch, settled: false, second_at_sixty: false, edit: Keep, order, event_at, first_due });
+        rows.push(GridRow {
+            name,
+            switch,
+            settled: false,
+            second_at_sixty: false,
+            edit: Keep,
+            order,
+            event_at,
+            first_due,
+        });
     }
     let failures: Vec<_> = rows.into_iter().filter_map(check_grid_row).collect();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
@@ -167,7 +287,11 @@ fn check_grid_row(row: GridRow) -> Option<String> {
         sender.send(grid_output(4, four, 1, Thirty)).unwrap();
     }
     let ns = Duration::from_nanos;
-    let start_at = if old == Sixty || row.settled { 66_666_668 } else { 33_333_334 };
+    let start_at = if old == Sixty || row.settled {
+        66_666_668
+    } else {
+        33_333_334
+    };
     wakes.wake_at(ns(start_at)).unwrap();
     grid_drain(&mut wakes, &second);
     let switch = grid_open(&mut sender, grid_output(1, one, 2, new));
@@ -199,7 +323,9 @@ fn check_grid_row(row: GridRow) -> Option<String> {
             wakes.wake_at(ns(136_333_332)).unwrap();
             let events = wakes.events();
             let fourth_due = events.iter().find_map(|event| match *event {
-                Event::Handed { output: id, due, .. } if id == output(4) => Some(due),
+                Event::Handed {
+                    output: id, due, ..
+                } if id == output(4) => Some(due),
                 _ => None,
             });
             for event in events {
@@ -243,21 +369,39 @@ fn check_grid_row(row: GridRow) -> Option<String> {
     };
     let visible = engine.latest().output(output(1)).unwrap();
     if row.order != AtVisibility {
-        assert_eq!(visible.universes.first(), 1, "{} {:?}: old run until T9", row.name, row.edit);
-        assert!(visible.runs_at(old), "{} {:?}: old rate until T9", row.name, row.edit);
+        assert_eq!(
+            visible.universes.first(),
+            1,
+            "{} {:?}: old run until T9",
+            row.name,
+            row.edit
+        );
+        assert!(
+            visible.runs_at(old),
+            "{} {:?}: old rate until T9",
+            row.name,
+            row.edit
+        );
     }
-    let mut dues = grid_hands(&mut wakes, 2);
+    let mut hands = wakes.events();
     if row.order == Stalls {
         wakes.wake_at(ns(808_333_305)).unwrap();
-        dues.extend(grid_hands(&mut wakes, 2));
+        hands.extend(wakes.events());
     }
     for _ in 0..8 {
         wakes.wake().unwrap();
-        dues.extend(grid_hands(&mut wakes, 2));
-        if dues.len() >= 3 {
-            break;
-        }
+        hands.extend(wakes.events());
     }
+    let dues: Vec<_> = grid_due(&hands, 2).collect();
+    let peer = match row.name {
+        "S" | "S+L" | "S+P" => Some(3),
+        "P" | "K" | "K0" | "W1-P" | "W4-P" | "W5" | "W6" => Some(1),
+        _ => None,
+    };
+    let on_peer_grid = peer.is_none_or(|number| {
+        let peer_dues: Vec<_> = grid_due(&hands, number).collect();
+        dues.iter().all(|due| peer_dues.contains(due))
+    });
     let (fourth, fourth_due) = fourth.unzip();
     for handoff in [held, second_handoff, fourth].into_iter().flatten() {
         assert!(handoff.wait(), "T8");
@@ -267,9 +411,31 @@ fn check_grid_row(row: GridRow) -> Option<String> {
     } else {
         [0, 1, 2].map(|offset| ns(row.first_due + 16_666_666 * offset))
     };
+    engine.latest();
     wakes.wake().unwrap(); // T9: the shifted output can send to its receiver.
-    grid_packet(&second, match row.edit { Add => 13, Keep => 15, Move => 14 });
+    let visible = engine.latest().output(output(1)).unwrap();
+    assert_eq!(
+        visible.universes.first(),
+        2,
+        "{} {:?}: new run at T9",
+        row.name,
+        row.edit
+    );
+    assert!(
+        visible.runs_at(new),
+        "{} {:?}: new rate at T9",
+        row.name,
+        row.edit
+    );
+    grid_packet(
+        &second,
+        match row.edit {
+            Add => 13,
+            Keep => 15,
+            Move => 14,
+        },
+    );
     let right_fourth = row.order != TwoSwitches || fourth_due == Some(Some(ns(133_333_332)));
-    (actual_at != ns(row.event_at) || dues.get(..3) != Some(&expected[..]) || !right_fourth)
-        .then(|| format!("{} {:?}: wake {actual_at:?} (expected {:?}), first dues {:?} (expected {expected:?}), output 4 due {fourth_due:?}", row.name, row.edit, ns(row.event_at), dues.get(..3).unwrap_or(&dues)))
+    (actual_at != ns(row.event_at) || dues.get(..3) != Some(&expected[..]) || !right_fourth || !on_peer_grid)
+        .then(|| format!("{} {:?}: wake {actual_at:?} (expected {:?}), first dues {:?} (expected {expected:?}), output 4 due {fourth_due:?}, on peer grid {on_peer_grid}", row.name, row.edit, ns(row.event_at), dues.get(..3).unwrap_or(&dues)))
 }

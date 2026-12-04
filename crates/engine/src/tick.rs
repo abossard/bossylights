@@ -94,10 +94,23 @@ impl Ticker {
     }
 
     fn update(&mut self, command: EngineCommand) {
+        let input = if matches!(command, EngineCommand::Attach { .. }) {
+            self.served()
+        } else {
+            self.state
+        };
         let count = usize::from(self.universes.count());
         let held = self.held.get_mut(..count).unwrap_or_default();
         let holds = self.holds.get_mut(..count).unwrap_or_default();
-        self.state = update(self.state, held, holds, &mut self.grabs, command);
+        let updated = update(input, held, holds, &mut self.grabs, command);
+        if let EngineCommand::Attach { output, .. } = command {
+            // The other outputs keep their visible schedules until T9.
+            if let Some(schedule) = updated.attached_output(output) {
+                self.state = self.state.with_output_schedule(output, schedule);
+            }
+        } else {
+            self.state = updated;
+        }
     }
 
     fn sent(
@@ -650,8 +663,8 @@ impl Ticker {
                     rate,
                 } = command
                     && let Some(Some(old)) = self.devices.get(output.slot())
+                    && let Some(schedule) = self.served().rerouted_output(output, universes, rate)
                     && let Some(place) = self.switching.get_mut(output.slot())
-                    && let Some(schedule) = self.state.rerouted_output(output, universes, rate)
                 {
                     old.publish_cutoff();
                     if !old.cutoff() {
@@ -731,18 +744,25 @@ impl Ticker {
         self.attached(output.slot());
     }
 
-    /// While a transfer drains, the held lane's rate owns the scheduler.
-    fn scheduled(&self) -> State {
-        let mut scheduled = self.state;
-        if !self.shared.life.get().sends() {
-            return scheduled.without_output_schedules();
-        }
+    /// The held lane owns the grid from T6 to T9. Each edit reads this view,
+    /// including queued edits that reach their cutoff after sends stop.
+    fn served(&self) -> State {
+        let mut served = self.state;
         for (slot, switch) in self.switching.iter().enumerate() {
             if let (Some(number), Some(switch)) = (OutputNumber::from_slot(slot), switch) {
-                scheduled = scheduled.with_output_schedule(number, switch.schedule);
+                served = served.with_output_schedule(number, switch.schedule);
             }
         }
-        scheduled
+        served
+    }
+
+    /// Only schedules that may send contribute to the next wake and its due frames.
+    fn scheduled(&self) -> State {
+        if self.shared.life.get().sends() {
+            self.served()
+        } else {
+            self.state.without_output_schedules()
+        }
     }
 
     /// T9. back() has counted the old boxes. Finish their press prefix before

@@ -1366,9 +1366,11 @@ fn output_edits_during_a_cutover() {
     let first = sender.publish_output(switch.open()).unwrap().unwrap();
     wakes.wake().unwrap(); // T6
 
-    let add = open(&mut sender, set(2, 4049, 1, Rate::Thirty));
+    let add = open(&mut sender, set(2, 4049, 1, Rate::Sixty));
     sender.finish(add.open()).unwrap();
     check_wake("E1: attach a device during a switch");
+    sender.send(set(2, 4049, 1, Rate::Thirty)).unwrap();
+    wakes.wake().unwrap();
     sender.send(set(2, 4049, 1, Rate::Sixty)).unwrap();
     check_wake("E2: change the rate without a new device during a switch");
     let shift = open(&mut sender, set(2, 4049, 2, Rate::Sixty));
