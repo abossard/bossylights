@@ -135,6 +135,6 @@ The current OSC driver loads, plays, pauses and unloads one deck in a run. E own
 | B. Show both decks | #52 | A and approved deck view | V1–V3 in the real UI at both supported widths. No Follows or DJ link control until D. |
 | C. Save the song-to-show association | #96 | This spec and the owner decision on durable identity | Save, rename, move, duplicate titles, refusal, reopen, stale generation and section lookup through the public product path. |
 | D. Follow the selected deck | #52 and the deck part of #95 | A, B, C, and the loss policy and UI gate | V4–V8 with the real engine, approved Follows and DJ link controls, and independent bytes. Include the existing next-frame and no-allocation checks. |
-| E. Check VirtualDJ to output | #632 | D | Repeat the complete V1–V8 journey. The exact commit, real tracks, screenshots, ordered bytes and test controls are in the report. |
+| E. Check VirtualDJ to output | #632 | This spec for verifier actions; D for the complete run | Repeat the complete V1–V8 journey. The exact commit, real tracks, screenshots, ordered bytes and test controls are in the report. |
 
 The D ticket names the remaining timecode work under #95 without treating it as implemented. The VirtualDJ tempo feed belongs to #45. Parts A to D do not add it or select it. The C ticket does not close the rest of #96. Each build plan lists its own complete state table, real expected observations, file owners and the repeatable check before product code starts.
