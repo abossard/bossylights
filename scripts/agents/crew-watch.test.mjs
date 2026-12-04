@@ -404,3 +404,57 @@ for (const [name, terminal] of [
 ]) test(`Freehand terminal API error: no alert when ${name}`, () => {
   assert.deepEqual(run({}, fhFacts(freehand({ unread: 0 }), fhBox(terminal))).effects, []);
 });
+
+// Old requests named in #516, with a fresh request and two negative controls.
+const FRESH = mail(23, "wk", "pl", "review #516", 10);
+const OLD_REVIEW_MAIL = [
+  mail(20, "wk", "rv", "dev-ux plan #433: plans/433.md", -265),
+  mail(21, "wk", "rv", "review #454", -260),
+  mail(22, "wk", "pl", "review #504", -240),
+  FRESH,
+  mail(24, "other", "rv", "review #395", -250),
+  mail(25, "rv", "other", "reviewed #395", -240),
+  mail(26, "watch", "pl", "verify #507", -230),
+];
+const startupSummary = { kind: "mail", to: "lead", text: "crew-watch: 3 old review requests for 2 panes at startup. These requests will not be repeated." };
+const blockedSummary = (name, pane, count = 1) => ({
+  kind: "mail", to: "lead", text: `crew-watch: ${name} (${pane}) waits for input with ${count} unanswered review request${count === 1 ? "" : "s"}.`,
+});
+const reviewTick = (memory, mails, minute, { pl = "needs_input", rv = "needs_input" } = {}) =>
+  tick(memory, facts([{ ...reviewer, state: rv }, { ...plannerPane, state: pl }, worker], { mail: mails }), minute * MIN);
+
+test("startup report: two blocked panes and old requests send one summary total, with no replay", () => {
+  const first = reviewTick(emptyMemory(), OLD_REVIEW_MAIL, 15);
+  assert.deepEqual(first.effects, [startupSummary]);
+  assert.deepEqual(first.memory.reported, ["mail:20", "mail:21", "mail:22"]);
+  assert.deepEqual(Object.keys(first.memory.pending), ["mail:23"]);
+  assert.deepEqual(reviewTick(first.memory, OLD_REVIEW_MAIL, 24).effects, []);
+  assert.deepEqual(reviewTick(first.memory, OLD_REVIEW_MAIL, 25).effects, [blockedSummary("planner", "pl")]);
+});
+
+test("startup report: only fresh, answered or watcher mail sends nothing on startup", () => {
+  assert.deepEqual(reviewTick(emptyMemory(), OLD_REVIEW_MAIL.slice(3), 15).effects, []);
+});
+
+test("blocked reviewer: group multiple requests and hold later requests during the same wait", () => {
+  const a = mail(30, "wk", "rv", "review #530", 1);
+  const b = mail(31, "other", "rv", "verify #531", 2);
+  const c = mail(32, "wk", "rv", "review #532", 3);
+  const letters = [a, b, c];
+  const first = reviewTick({ ...emptyMemory(), started: true }, letters, 17);
+  assert.deepEqual(first.effects, [blockedSummary("ux-review", "rv", 2)]);
+  const later = reviewTick(first.memory, letters, 18);
+  assert.deepEqual(later.effects, []);
+  assert.deepEqual(Object.keys(later.memory.pending), ["mail:32"]);
+});
+
+for (const [name, later, expected] of [
+  ["only reported request ids", mail(40, "wk", "pl", "plan #516", 15), []],
+  ["one eligible unreported id", mail(41, "wk", "pl", "plan #516", 11), [blockedSummary("planner", "pl")]],
+]) test(`blocked reviewer: a new wait with ${name}`, () => {
+  const letters = [...OLD_REVIEW_MAIL.filter((m) => m.id !== FRESH.id), later];
+  const first = reviewTick(emptyMemory(), letters, 16);
+  const left = reviewTick(first.memory, letters, 25, { pl: "working" });
+  assert.deepEqual(left.effects, []);
+  assert.deepEqual(reviewTick(left.memory, letters, 26).effects, expected);
+});
