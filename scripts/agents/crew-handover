@@ -1,0 +1,131 @@
+#!/usr/bin/env node
+import { createHash } from 'node:crypto';
+import {
+  closeSync, constants, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync,
+  realpathSync, renameSync, rmdirSync, rmSync, writeFileSync,
+} from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { byteLimit, compactPlanning, sectionFindings, ticketStates } from './crew-handover.mjs';
+
+const usage = `Usage: crew-handover <pane> --handover <file>
+   Or: crew-handover <pane> --handover <file> --compact <source-planning-dir> --ticket-states <json> --output <new-dir>
+The command does not start, rename or close a pane. Compaction writes <new-dir>/proposal without editing the source.
+The ticket states are a JSON array of objects with number and state (OPEN, CLOSED or MERGED) for issues and pull requests.`;
+
+function parse([pane, ...args]) {
+  if (!pane || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(pane) || args.length % 2 !== 0) throw new Error(usage);
+  const options = {};
+  for (let i = 0; i < args.length; i += 2) {
+    const [key, value] = args.slice(i, i + 2);
+    if (!['--handover', '--compact', '--ticket-states', '--output'].includes(key) || key in options || !value || value.startsWith('--')) {
+      throw new Error(usage);
+    }
+    options[key] = value;
+  }
+  if (!options['--handover'] || ![1, 4].includes(Object.keys(options).length)) throw new Error(usage);
+  return { pane, ...options };
+}
+
+function read(path, name, { optional = false, max } = {}) {
+  let fd;
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) throw new Error('Expected a regular file.');
+    if (max !== undefined && stat.size >= max) throw new Error(`Keep it under ${max} bytes.`);
+    const bytes = readFileSync(fd);
+    if (max !== undefined && bytes.length >= max) throw new Error(`Keep it under ${max} bytes.`);
+    return bytes;
+  } catch (error) {
+    if (optional && error.code === 'ENOENT') return undefined;
+    throw new Error(`Cannot read ${name}: ${error.message}`);
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+function decode(bytes, name) {
+  if (bytes === undefined) return undefined;
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw new Error(`${name} is not valid UTF-8.`);
+  }
+}
+
+const paths = ['HANDOVER.md', 'lanes.md', 'archive/HANDOVER.md', 'archive/lanes.md'];
+const hash = (bytes) => bytes === undefined ? null : createHash('sha256').update(bytes).digest('hex');
+
+function snapshot(source) {
+  const archive = lstatSync(join(source, 'archive'), { throwIfNoEntry: false });
+  if (archive && !archive.isDirectory()) throw new Error('The source archive must be a directory, not a link.');
+  return Object.fromEntries(paths.map((file, index) => [file, read(join(source, file), file, { optional: index > 1 })]));
+}
+
+function outputPath(input, source) {
+  const path = resolve(input);
+  const output = join(realpathSync(dirname(path)), basename(path));
+  const fromSource = relative(source, output);
+  if (!fromSource || (!isAbsolute(fromSource) && fromSource !== '..' && !fromSource.startsWith(`..${sep}`))) {
+    throw new Error('Put the output directory outside the source directory.');
+  }
+  return output;
+}
+
+function compact(sourcePath, statesPath, requestedOutput) {
+  const source = realpathSync(sourcePath);
+  const output = outputPath(requestedOutput, source);
+  const before = snapshot(source);
+  const sources = Object.fromEntries(paths.map((file) => [file, hash(before[file])]));
+  const states = ticketStates(JSON.parse(decode(read(statesPath, 'ticket states'), 'Ticket states')));
+  const proposed = compactPlanning({
+    handover: decode(before['HANDOVER.md'], 'HANDOVER.md'),
+    lanes: decode(before['lanes.md'], 'lanes.md'),
+    olderHandovers: decode(before['archive/HANDOVER.md'], 'archive/HANDOVER.md'),
+    olderLanes: decode(before['archive/lanes.md'], 'archive/lanes.md'),
+    lanesHash: sources['lanes.md'],
+  }, states);
+  const files = paths.filter((file) => proposed[file] !== undefined);
+  try {
+    mkdirSync(output, { mode: 0o700 });
+  } catch (error) {
+    if (error.code === 'EEXIST') throw new Error('The output directory already exists. Choose a new directory.');
+    throw error;
+  }
+  let stage;
+  try {
+    stage = mkdtempSync(join(output, '.staging-'));
+    if (files.some((file) => file.startsWith('archive/'))) mkdirSync(join(stage, 'archive'));
+    for (const file of files) writeFileSync(join(stage, file), proposed[file], { flag: 'wx' });
+    writeFileSync(join(stage, 'source-hashes.json'), JSON.stringify({ sources, files }, null, 2) + '\n', { flag: 'wx' });
+    const after = snapshot(source);
+    const changed = paths.filter((file) => sources[file] !== hash(after[file]));
+    if (changed.length) throw new Error(`The source changed during compaction: ${changed.join(', ')}. Run again from a new snapshot.`);
+    const published = join(output, 'proposal');
+    renameSync(stage, published);
+    return published;
+  } catch (error) {
+    if (stage) rmSync(stage, { recursive: true, force: true });
+    try { rmdirSync(output); } catch { /* Never remove unexpected files from the output directory. */ }
+    throw error;
+  }
+}
+
+try {
+  const args = process.argv.slice(2);
+  if (args.length === 1 && args[0] === '--help') {
+    console.log(usage);
+  } else {
+    const options = parse(args);
+    const note = decode(read(options['--handover'], 'hand-over', { max: byteLimit }), 'The hand-over');
+    const problems = sectionFindings(note);
+    if (problems.length) throw new Error(problems.join('\n'));
+    const proposal = options['--compact'] === undefined ? undefined :
+      compact(options['--compact'], options['--ticket-states'], options['--output']);
+    console.log(`Valid hand-over for ${options.pane}.`);
+    if (proposal) console.log(`Proposal: ${proposal}`);
+  }
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+}
