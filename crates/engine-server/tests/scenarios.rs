@@ -56,6 +56,8 @@ mod show_outputs;
 mod stop_during_switches;
 #[path = "scenarios/wire/streams.rs"]
 mod streams;
+#[path = "scenarios/reroute/two_outputs_on_one_universe.rs"]
+mod two_outputs_on_one_universe;
 #[path = "scenarios/reroute/two_outputs_open_side_by_side.rs"]
 mod two_outputs_open_side_by_side;
 #[path = "scenarios/wire/waves_on_the_wire.rs"]

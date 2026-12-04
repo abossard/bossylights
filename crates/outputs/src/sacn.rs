@@ -3,7 +3,7 @@
 //! to the output's first universe and on, each universe with its own sequence. Multicast to
 //! each universe's group by default, unicast to one receiver as the other choice. When the
 //! output ends, [`Device::terminate`] tells the receivers so. One [`Discovery`] per engine
-//! tells the network which universes its multicast outputs send.
+//! gives each output its own CID and lists the universes of each multicast output.
 //!
 //! | Byte | Data packet field |
 //! |---|---|

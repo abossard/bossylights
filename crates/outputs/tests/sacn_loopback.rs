@@ -10,8 +10,9 @@
 mod receiver;
 
 use engine_core::OutputNumber;
-use outputs::sacn::{self, Destination, Universe};
+use outputs::sacn::{self, Destination, Discovery, Universe};
 use outputs::{Device, Outcome, Rate};
+use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -124,6 +125,76 @@ fn every_packet_arrives_as_the_spec_says() {
         }
         nothing_more(&receiver);
     }
+}
+
+#[test]
+fn two_outputs_on_one_universe_lose_no_packet() {
+    let (receiver, address) = receiver_at(Ipv4Addr::LOCALHOST);
+    let (_lists, list_address) = receiver_at(Ipv4Addr::LOCALHOST);
+    let discovery = Discovery::start(CID, list_address).unwrap();
+    let mut outputs = [1, 2].map(|output| {
+        discovery
+            .open(
+                Destination::Unicast(address),
+                Universe::new(1).unwrap(),
+                OutputNumber::try_from(output).unwrap(),
+            )
+            .unwrap()
+    });
+    let expected_cids = [
+        [
+            0x6B, 0xA7, 0xB8, 0x10, 0x9D, 0xAD, 0x11, 0xD1, 0x80, 0xB4, 0x00, 0xC0, 0x4F, 0xD4,
+            0x30, 0xC9,
+        ],
+        [
+            0x6B, 0xA7, 0xB8, 0x10, 0x9D, 0xAD, 0x11, 0xD1, 0x80, 0xB4, 0x00, 0xC0, 0x4F, 0xD4,
+            0x30, 0xCA,
+        ],
+    ];
+    let mut last = HashMap::new();
+    let mut discarded = 0;
+    let mut seen_cids = Vec::new();
+    for sequence in 0..20 {
+        let frame: Vec<u8> = (0..512)
+            .map(|slot| ((slot + usize::from(sequence)) % 251) as u8)
+            .collect();
+        for (index, output) in outputs.iter_mut().enumerate() {
+            assert_eq!(output.take(&frame), Outcome::Accepted);
+            let data = next(&receiver);
+            assert_eq!(data.name, format!("Bossylights {}", index + 1));
+            assert_eq!(
+                (data.universe, data.sequence, data.options),
+                (1, sequence, 0)
+            );
+            assert_eq!(data.slots, frame);
+            let accepted = last.entry((data.cid, data.universe)).or_insert_with(|| {
+                // One step before the first packet so that it is always accepted.
+                data.sequence.wrapping_sub(1)
+            });
+            // E1.31-2025 6.7.2: reject a repeat or a packet up to 19 behind.
+            if (-19..=0).contains(&(data.sequence.wrapping_sub(*accepted) as i8)) {
+                discarded += 1;
+            } else {
+                *accepted = data.sequence;
+            }
+            seen_cids.push(data.cid);
+        }
+    }
+    assert_eq!(discarded, 0, "packets discarded by the 6.7.2 receiver");
+    assert_eq!(seen_cids, expected_cids.repeat(20));
+
+    for (mut output, cid) in outputs.into_iter().zip(expected_cids) {
+        output.terminate();
+        for sequence in 20..23 {
+            let data = next(&receiver);
+            assert_eq!(
+                (data.cid, data.universe, data.sequence, data.options),
+                (cid, 1, sequence, 0x40)
+            );
+            assert!(data.slots.is_empty());
+        }
+    }
+    nothing_more(&receiver);
 }
 
 #[test]

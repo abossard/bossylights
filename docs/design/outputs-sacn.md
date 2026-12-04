@@ -69,7 +69,7 @@ All numbers big endian. "Flags and length" is `0x7` in the top 4 bits, then the 
 | Priority | a higher priority wins. Equal priority: ETC merges highest level wins (❔ whether the standard says so) | ETC docs |
 | Preview bit | for visualisers, not for live output | ETC quotes the standard |
 | Discovery | every 10 s, to universe 64,214: pages of up to 512 universes, sorted (❔ whether every source must) | ETC source |
-| CID | a 16-byte UUID (❔ RFC 4122, ❔ the same for the device's life) | ETC |
+| CID | a 16-byte UUID that identifies the source component. It should stay the same for the life of that component | E1.31-2025, 5.6 |
 
 Sync packet (49 bytes, root vector `0x00000008`, vector `0x00000001`, sequence, sync address) is in the ETC sources above. ETC leaves sync sending unfinished.
 
@@ -101,14 +101,16 @@ Read from ETC's `pdu.c` and `source_state.c` (pinned commit above). Bytes 0 to 1
 
 ## The discovery sender
 
-One `Discovery` per engine (`sacn/discovery.rs`). Each multicast output it opened stores what it sends in its own place of a table of 16 atomics, every frame: its first universe and how many: up to the last universe that still sends a packet, data or terminated (a stopped output with no rounds left stores none). A dropped output clears its place. The output thread only stores; the discovery thread reads the table, sorts, removes repeats, pages and sends.
+One `Discovery` per engine (`sacn/discovery.rs`). Each multicast output it opened stores what it sends in its own place of a table of 16 atomics, every frame: its first universe and how many: up to the last universe that still sends a packet, data or terminated (a stopped output with no rounds left stores none). A dropped output clears its place. The output thread only stores. The discovery thread reads the table and gives each place its own sender. Each sender lists only its output's universes, in ascending order, with the CID and name from that output's data packets.
 
 | state \ tick | before `until` | due, list empty | due, list has universes |
 |---|---|---|---|
 | Due | (always due) | Due, nothing sent | Waiting{now + 10 s}, pages sent |
 | Waiting{until} | Waiting{until} | Due, nothing sent | Waiting{now + 10 s}, pages sent |
 
-Due looks every 100 ms. Known limit: when a reroute opens a new device for an output, the old one's drop clears the place until the new one's next frame; a list sent in that gap misses the output for 10 s. Gone when an sACN device moves with its output (#211, the reroute row of the plan).
+The thread sleeps until the next send or, while a place is empty and Due, looks again in 100 ms. An unused place can keep that 100 ms wake for the life of the engine.
+
+Known limit: when a reroute opens a new device, the old device can clear the place until the new device sends its next frame. If the list is due in that gap, the sender skips the list and sends it after that next frame. If it is not due, the schedule does not change. The gap does not affect another output's list.
 
 ## What we will send
 
@@ -122,13 +124,13 @@ Due looks every 100 ms. Known limit: when a reroute opens a new device for an ou
 | Rate | 44, or lower. Every frame is sent, so unchanged data repeats at the rate | ✅ far inside 2.5 s |
 | Priority | 100 | ✅ default |
 | Source name | `Bossylights` and the output's number | ✅ |
-| CID | one UUID per engine, kept | see the plan |
+| CID | one stable UUID per output number. XOR the engine CID's last byte with the output number (1 to 16). The UUID variant and version stay the same. How the engine gets and keeps its CID is part of #211 | ✅ one CID per source (E1.31-2025, 5.6) |
 | Sequence start | 0, then +1, 255 wraps to 0 | ✅ as the `sacn` crate |
 | Stop | 3 rounds of terminated packets, start code only, per universe of the last frame, back to back; a universe that already closes sends only its rounds left (E1.31-2025, 6.2.6). Best effort: a busy socket drops the rest of a round | ✅ as the `sacn` crate |
 | Reroute | the device moves with its output, its counters carry on. A universe that a shorter route leaves gets 3 rounds of terminated packets, one with each of the next 3 frames, then nothing (E1.31-2025, 6.2.6; without them a receiver holds the last look 2.5 s, 6.7.1). A longer route sends it data again (#546) | ✅ |
 | End | the engine calls `terminate` when the output is removed, when the engine stops, and when a reroute to another kind replaces the device, before the new device sends. Not on a reroute that keeps the device: its frames close the universes it leaves (row Reroute). Not on a reroute that opens a device of the same kind after a late probe: then the universes that a shorter route leaves get no rounds, and a receiver holds the last look 2.5 s (6.7.1). Not after a failed tick or a signal that ends the process. Not for a device that the engine reopens: sACN reconnects itself, so the engine does not reopen it; a device that does not reconnect itself gets no terminate when its output is removed while its reopened device waits (#546) | ✅ |
 | Multicast interface | the one of the default route, TTL 1 (one network). A lighting network without a gateway has no route, so multicast cannot leave there. Choosing the interface: the wiring ticket | ❔ needed on most desks |
-| Discovery | one stream per engine, name `Bossylights`, the engine's CID: the universes its multicast outputs send, sorted, each once. First as soon as one is sent, then every 10 s. Unicast outputs are not listed | ✅ as ETC (❔ required) |
+| Discovery | one list per multicast output, with its CID, name `Bossylights <output>`, and universes. First when that output sends, then every 10 s. Unicast outputs are not listed until #548 | One list per source, as in ETC and E1.31-2025, section 8 |
 | Sync, preview | not sent | optional |
 
 ## The universe machine
