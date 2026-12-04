@@ -81,3 +81,46 @@ fn r9_07_the_cutoff_uses_separate_maxima_for_queue_store_and_frame() {
     m.wake(3, vec![]).unwrap();
     assert!(m.spent <= expected);
 }
+
+#[test]
+fn r9_13_program_words_do_not_hide_machine_refusals_or_counts() {
+    let load = |part: String| {
+        program::load(
+            &sexp::parse(&program_text(
+                "words",
+                &format!("(port input bool) (block desk (on input x {part}))"),
+            ))
+            .unwrap()[0],
+        )
+    };
+    let page = include_str!("../../semantics.md");
+    let reasons = page
+        .split_once("**The reason.**")
+        .unwrap()
+        .1
+        .split_once("**The trace**")
+        .unwrap()
+        .0;
+    let counts = page
+        .split_once("**The counts** of the machine itself")
+        .unwrap()
+        .1
+        .split_once("A `count` statement")
+        .unwrap()
+        .0;
+    for word in ["room", "claimed", "slot"] {
+        assert!(program::REASONS.contains(&word));
+    }
+    for word in ["trace-lost", "refused-publish"] {
+        assert!(program::COUNTS.contains(&word));
+    }
+    for word in program::REASONS {
+        assert!(reasons.contains(&format!("`{word}`")), "{word}");
+        assert!(load(format!("(refuse {word})")).is_err());
+    }
+    for word in program::COUNTS {
+        assert!(counts.contains(&format!("`{word}`")), "{word}");
+        assert!(load(format!("(count {word} 1)")).is_err());
+    }
+    assert!(load("(count my-count 1) (refuse my-reason)".into()).is_ok());
+}

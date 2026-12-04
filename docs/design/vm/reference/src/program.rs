@@ -25,13 +25,13 @@ pub const TRACE_WORDS: [&str; 8] = [
 ];
 
 /// The reasons that the machine gives for a refusal. No `refuse` statement has such a word.
-pub const REASONS: [&str; 13] = [
+pub const REASONS: [&str; 16] = [
     "queue", "full", "port", "field", "value", "guard", "release", "owed", "size", "store",
-    "packet", "from", "held",
+    "packet", "from", "held", "slot", "claimed", "room",
 ];
 
 /// The counts of the machine. No `count` statement has such a name.
-pub const COUNTS: [&str; 8] = [
+pub const COUNTS: [&str; 10] = [
     "refused-item",
     "refused-bundle",
     "refused-swap",
@@ -40,6 +40,8 @@ pub const COUNTS: [&str; 8] = [
     "late",
     "unmapped",
     "dropped-packet",
+    "trace-lost",
+    "refused-publish",
 ];
 
 /// Each word of a `refuse` statement in these statements.

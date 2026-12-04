@@ -1702,7 +1702,15 @@ impl Machine {
                 self.checked = checked;
                 self.weight = total;
                 // The reference keeps each reason for the life of the process.
-                return Ok(Some(Box::leak(word.into_boxed_str())));
+                let reason = if word == "occupied-play-slot"
+                    && port == "start"
+                    && slots(&self.cells).is_some()
+                {
+                    "slot"
+                } else {
+                    Box::leak(word.into_boxed_str())
+                };
+                return Ok(Some(reason));
             }
         }
         self.keep(counted);

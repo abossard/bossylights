@@ -91,7 +91,7 @@
     (match (at (cell slots) (get x slot))
       (none u)
       (some p (if (not (and (= (get p number) (get x number)) (= (get p rank) (get x rank))))
-                ((refuse slot)) ())))
+                ((refuse occupied-play-slot)) ())))
     ; A new press of the same pad replaces its prior generation in any slot, never another pad's.
     (for i plays (match (at (cell slots) i)
       (none u)
