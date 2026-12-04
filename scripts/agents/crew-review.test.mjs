@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -12,18 +12,22 @@ import json, os, subprocess, sys, time
 from pathlib import Path
 args = sys.argv[1:]
 scenario = os.environ['SCENARIO']
+worktrees = subprocess.check_output(['git','-C',os.environ['FIXTURE_REPO'],'worktree','list','--porcelain'],text=True)
+tree = next(line[9:] for line in worktrees.splitlines() if line.startswith('worktree ') and '/.crew-verifier-' in line)
+assert os.path.isdir(tree) and '-C' in args and args[args.index('-C')+1] == os.getcwd()
+assert subprocess.run(['git','rev-parse','--show-toplevel'],capture_output=True).returncode != 0
 with open(os.environ['CALLS'], 'a') as calls:
-    calls.write(json.dumps(dict(args=args, cwd=os.getcwd(), sha=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()))+'\n')
-if scenario == 'hold':
+    calls.write(json.dumps(dict(args=args, cwd=os.getcwd(), tree=tree, sha=subprocess.check_output(['git','-C',tree,'rev-parse','HEAD'],text=True).strip()))+'\n')
+if scenario in ('hold', 'Copilot timeout'):
     Path(os.environ['READY']).touch()
     while not Path(os.environ['RELEASE']).exists():
         time.sleep(.02)
 if scenario == 'dirty':
-    Path('private.txt').write_text('preserve this')
+    (Path(tree) / 'private.txt').write_text('preserve this')
 if scenario == 'ignored file':
-    Path('private.ignore').write_text('preserve this')
+    (Path(tree) / 'private.ignore').write_text('preserve this')
 if scenario == 'child holds directory':
-    child = subprocess.Popen(['sleep','60'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    child = subprocess.Popen(['sleep','60'], cwd=tree, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     Path(os.environ['READY']).write_text(str(child.pid))
 if scenario == 'Copilot error':
     sys.exit(18)
@@ -41,13 +45,15 @@ if '--additional-mcp-config' in args:
     assert set(names) == {'run_case','list_evidence','open_evidence'}
     assert tool('run_case', id='undeclared')['isError']
     assert tool('open_evidence', path='../secret.txt')['isError']
-    assert tool('open_evidence', path=os.path.abspath('secret.txt'))['isError']
+    assert tool('open_evidence', path=str(Path(tree) / 'secret.txt'))['isError']
     if scenario != 'missing case':
         for name in (['browser'] if scenario in ('use','missing capture','unseen screenshot') else ['refuse','accept']):
             result = tool('run_case',id=name)
             assert not result.get('isError'), result
             assert tool('run_case',id=name)['isError'], 'duplicate run allowed'
+        assert tool('open_evidence', path='accept/source-link.txt')['isError']
         evidence = tool('list_evidence')['content'][0]['text']
+        assert 'source-link.txt' not in evidence
         for name in json.loads(evidence):
             if (scenario == 'unseen screenshot' and name.endswith('.png')) or (scenario == 'missing capture' and name.endswith('.jsonl')):
                 continue
@@ -76,10 +82,15 @@ if kind == 'accept':
     state.mkdir(exist_ok=True)
     marker = state / 'visible.txt'
     marker.write_text('Pad active\n' if not marker.exists() else 'Pad off\n')
+    (state / 'source-link.txt').symlink_to(pathlib.Path.cwd() / 'secret.txt')
     print('accepted good input')
 elif kind == 'refuse':
     print('refused bad input')
     sys.exit(2)
+elif kind == 'hang':
+    import time
+    print('case entered', flush=True)
+    time.sleep(60)
 elif kind == 'browser':
     path = pathlib.Path(sys.argv[2])
     path.mkdir()
@@ -101,7 +112,7 @@ function fixture(t, scenario) {
   const calls = join(dir, "calls.jsonl");
   const ready = join(dir, "ready");
   const release = join(dir, "release");
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, SCENARIO: scenario, CALLS: calls, READY: ready, RELEASE: release };
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, SCENARIO: scenario, FIXTURE_REPO: repo, CALLS: calls, READY: ready, RELEASE: release };
   t.after(() => {
     if (scenario === "child holds directory") {
       try { process.kill(Number(readFileSync(ready, "utf8"))); } catch (error) { if (!["ENOENT", "ESRCH"].includes(error.code)) throw error; }
@@ -169,6 +180,7 @@ for (const mode of ["design", "crew", "use"]) {
     assert.equal(extra, undefined);
     assert.equal(call.sha, f.sha);
     assert.notEqual(call.cwd, f.repo);
+    assert.notEqual(call.cwd, call.tree);
     for (const [flag, expected] of [["--model", "gemini-4-neon"], ["--context", "long_context"], ["--reasoning-effort", "xhigh"]]) {
       assert.equal(call.args[call.args.indexOf(flag) + 1], expected);
     }
@@ -191,6 +203,8 @@ for (const [label, mode, expected] of [
   ["missing commit", "design", /commit/i],
   ["invalid crew case", "crew", /good and bad/],
   ["missing design", "design", /document/i],
+  ["design source path", "design", /design document/i],
+  ["design traversal", "design", /design document/i],
   ["missing use kit", "use", /verify-night/i],
   ["use needs a brief for another issue", "use", /write the review brief/i],
   ["cap", "design", /3 registered worktrees/],
@@ -200,6 +214,8 @@ for (const [label, mode, expected] of [
     f.design();
     if (label === "invalid crew case") f.manifest("crew", { cases: f.crewCases().slice(0, 1) });
     if (label === "missing design") f.manifest("design", { document: "docs/missing.md" });
+    if (label === "design source path") f.manifest("design", { document: "secret.txt" });
+    if (label === "design traversal") f.manifest("design", { document: "docs/../outside.md" });
     if (label === "cap") { f.addTree("writer"); f.addTree("verifier"); }
     const result = f.run(mode, label === "missing commit" ? "f".repeat(40) : f.sha, label === "missing use kit" ? "632" : "631");
     assert.notEqual(result.status, 0);
@@ -211,6 +227,8 @@ for (const [label, mode, expected] of [
 
 for (const [label, mode, expected] of [
   ["Copilot error", "design", /Copilot.*18/i],
+  ["Copilot timeout", "design", /Copilot.*timed out/i],
+  ["case timeout", "crew", /Case refuse exit timed out/i],
   ["duplicate verdict", "design", /one Verdict/i],
   ["missing case", "crew", /not run/i],
   ["unexpected case exit", "crew", /exit 2.*expected 3/i],
@@ -223,9 +241,15 @@ for (const [label, mode, expected] of [
   test(label, (t) => {
     const f = fixture(t, label);
     f.design();
-    if (mode === "crew") f.manifest("crew", { cases: f.crewCases(label === "unexpected case exit" ? 3 : 2) });
+    if (mode === "crew") {
+      const cases = f.crewCases(label === "unexpected case exit" ? 3 : 2);
+      if (label === "case timeout") cases[1].argv[2] = "hang";
+      f.manifest("crew", { cases });
+    }
     if (mode === "use") f.use();
-    const result = f.run(mode);
+    const env = label === "case timeout" ? { CREW_REVIEW_CASE_TIMEOUT_SECONDS: "1" }
+      : label === "Copilot timeout" ? { CREW_REVIEW_COPILOT_TIMEOUT_SECONDS: "5" } : {};
+    const result = f.run(mode, f.sha, "631", env);
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, expected);
     assert.equal(f.log().length, 1);
@@ -316,4 +340,20 @@ test("interrupted review archives a previous MERGE", async (t) => {
   }).join("\n");
   assert.match(archived, new RegExp(f.sha));
   assert.match(archived, /^Verdict: MERGE$/m);
+});
+
+
+test("preserve unexpected files before releasing a verifier", (t) => {
+  const f = fixture(t, "dirty");
+  f.design();
+  assert.equal(f.run("design").status, 1);
+  assert.equal(f.run("design", f.sha, "631", { SCENARIO: "design" }).status, 75);
+  const [{ tree }] = f.log();
+  const saved = join(f.repo, ".claude/decisions/crew/private.txt");
+  renameSync(join(tree, "private.txt"), saved);
+  execFileSync("git", ["worktree", "remove", tree], { cwd: f.repo });
+  assert.equal(readFileSync(saved, "utf8"), "preserve this");
+  const result = f.run("design", f.sha, "631", { SCENARIO: "design" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(f.trees().length, 1);
 });

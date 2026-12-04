@@ -17,6 +17,8 @@ SCRIPT = str(Path(__file__).resolve())
 MODES = ("use", "crew", "design")
 VERDICTS = ("MERGE", "MERGE AFTER CHANGES", "DO NOT MERGE")
 CAPACITY = 3
+CASE_TIMEOUT = 20 * 60
+COPILOT_TIMEOUT = 30 * 60
 SERVER = "review-evidence"
 TEXT_LIMIT = 16_000
 IMAGE_LIMIT = 5_000_000
@@ -30,6 +32,32 @@ class Refused(Exception):
 
 class Queued(Refused):
     """The caller can retry once the verifier role is available."""
+
+
+def timeout_from_env(name, default):
+    raw = os.environ.get(name, str(default))
+    if not re.fullmatch(r"[1-9][0-9]{0,4}", raw) or int(raw) > 8 * 3600:
+        raise Refused(f"{name} must be between 1 and 28800 seconds.")
+    return int(raw)
+
+
+def wait_group(argv, timeout, **options):
+    """End only the process group that this call started on timeout or interrupt."""
+    with subprocess.Popen(argv, start_new_session=True, **options) as child:
+        try:
+            return child.wait(timeout=timeout)
+        except BaseException:
+            try:
+                os.killpg(child.pid, signal.SIGTERM)
+                try:
+                    child.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    pass
+                os.killpg(child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            child.wait()
+            raise
 
 
 def git(*args, cwd=None):
@@ -87,6 +115,9 @@ def request(crew, issue, mode):
     if mode == "design":
         if set(data) != {"brief", "document"} or not isinstance(data["document"], str):
             raise Refused("Name one committed design document and give the brief.")
+        doc = Path(data["document"])
+        if doc.is_absolute() or not doc.parts or ".." in doc.parts or doc.suffix != ".md" or doc.parts[0] not in ("docs", "research", "plans"):
+            raise Refused("Select a Markdown design document under docs, research, or plans.")
         return data
     allowed = {"brief", "cases"} if mode == "crew" else {"brief", "cases", "capture", "shots"}
     cases = data.get("cases")
@@ -232,7 +263,7 @@ Review brief:
     return prompt
 
 
-def run_copilot(tree, run, mode, prompt):
+def run_copilot(run, mode, prompt):
     args = ["copilot", "--model", "gemini-4-neon", "--reasoning-effort", "xhigh", "--context", "long_context",
             "--disable-builtin-mcps", "--no-custom-instructions", "--no-ask-user", "--disallow-temp-dir",
             "--sync-session=off", "--silent", "--no-color", "--no-auto-update"]
@@ -243,12 +274,18 @@ def run_copilot(tree, run, mode, prompt):
                   "args": [SCRIPT, "--evidence-server", str(run)], "tools": ["run_case", "list_evidence", "open_evidence"]}}}
         args += ["--additional-mcp-config", json.dumps(config), f"--available-tools={SERVER}", f"--allow-tool={SERVER}"]
     args += ["-p", prompt]
-    with (run / "copilot.txt").open("wb") as output, (run / "copilot.stderr").open("wb") as stderr:
+    limit = timeout_from_env("CREW_REVIEW_COPILOT_TIMEOUT_SECONDS", COPILOT_TIMEOUT)
+    with tempfile.TemporaryDirectory(prefix="bl-review-model-") as room, (run / "copilot.txt").open("wb") as output, (run / "copilot.stderr").open("wb") as stderr:
         env = {**os.environ, "COPILOT_ALLOW_ALL": "false", "COPILOT_ASSISTED_APPROVAL": "false",
                "COPILOT_PLUGIN_DIR_ONLY": "true", "COPILOT_AUTO_UPDATE": "false", "USE_TGREP": "false"}
-        result = subprocess.run(args, cwd=tree, env=env, stdin=subprocess.DEVNULL, stdout=output, stderr=stderr)
-    if result.returncode:
-        raise Refused(f"Copilot exited with status {result.returncode}. See {run / 'copilot.stderr'}.")
+        room = str(Path(room).resolve())
+        try:
+            code = wait_group([*args, "-C", room], limit, cwd=room, env=env, stdin=subprocess.DEVNULL,
+                              stdout=output, stderr=stderr)
+        except subprocess.TimeoutExpired as error:
+            raise Refused(f"Copilot timed out. See {run / 'copilot.stderr'}.") from error
+    if code:
+        raise Refused(f"Copilot exited with status {code}. See {run / 'copilot.stderr'}.")
     return verdict_of(read_text(run / "copilot.txt", 100_000))
 
 
@@ -288,6 +325,8 @@ def review(main, crew, issue, mode, sha, data):
     registered, dependencies = False, None
     verdict, body, errors, rows, kept = "DO NOT MERGE", "", [], [], None
     try:
+        (run / "workspace.json").write_text(json.dumps({"pid": os.getpid(), "tree": str(tree), "commit": sha,
+                                                       "main": str(main)}), encoding="utf8")
         if report.is_file():
             shutil.copyfile(report, run / "previous-report.md")
         write_report(report, run, mode, sha, issue, verdict, body, ["Review in progress. No verdict yet."], rows, kept)
@@ -315,12 +354,17 @@ def review(main, crew, issue, mode, sha, data):
         if mode != "design":
             (run / "request.json").write_text(json.dumps({"tree": str(tree), "sha": sha, "cases": data["cases"],
                                                             "cargoTarget": str(crew / "verifier-target")}), encoding="utf8")
-        verdict, body = run_copilot(tree, run, mode, prompt)
+        verdict, body = run_copilot(run, mode, prompt)
         if mode != "design":
             errors, rows = result_errors(data, mode, run)
     except (Refused, OSError, ValueError, KeyboardInterrupt) as error:
         errors.append(str(error) or "Review interrupted.")
     finally:
+        try:
+            registered = registered or tree in paths(main)
+        except Refused as error:
+            errors.append(f"Could not check registration of {tree}: {error}")
+            registered = True
         if registered:
             problem = retire(main, tree, sha, dependencies)
             if problem:
@@ -383,11 +427,22 @@ def case_result(run, config, evidence, name):
         raise Refused("This case already ran. Read its evidence instead.")
     substitutions = {"{sha}": config["sha"], "{caseDir}": str(evidence / name)}
     argv = [substitutions.get(arg, arg) for arg in case["argv"]]
-    env = {**os.environ, "CARGO_TARGET_DIR": config["cargoTarget"], "CARGO_BUILD_JOBS": "4"}
+    excluded = {"GH_TOKEN", "GITHUB_TOKEN", "COPILOT_GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"}
+    env = {key: value for key, value in os.environ.items() if key not in excluded}
+    env.update(CARGO_TARGET_DIR=config["cargoTarget"], CARGO_BUILD_JOBS="4", GIT_TERMINAL_PROMPT="0")
+    limit = timeout_from_env("CREW_REVIEW_CASE_TIMEOUT_SECONDS", CASE_TIMEOUT)
     with stdout_path.open("xb") as stdout, stderr_path.open("xb") as stderr:
-        result = subprocess.run(argv, cwd=config["tree"], env=env, stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr)
-    append_event(run, case=name, exit=result.returncode)
-    return text_content(json.dumps({"case": name, "exit": result.returncode, "stdout": stdout_path.name,
+        try:
+            code = wait_group(argv, limit, cwd=config["tree"], env=env, stdin=subprocess.DEVNULL,
+                              stdout=stdout, stderr=stderr)
+        except subprocess.TimeoutExpired:
+            code = "timed out"
+            stderr.write(b"Case timed out. No retry was started.\n")
+        except OSError as error:
+            code = "not started"
+            stderr.write((str(error) + "\n").encode())
+    append_event(run, case=name, exit=code)
+    return text_content(json.dumps({"case": name, "exit": code, "stdout": stdout_path.name,
                                     "stderr": stderr_path.name}))
 
 
