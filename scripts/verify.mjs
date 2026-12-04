@@ -194,9 +194,9 @@ export function mutantsVerdict(report, inheritedMisses = 0) {
  * Only a run where every suite passed records. Mutants are the pull request's check (#383), not the record's.
  * results: [{ suite, ok }], left: what the run left to CI.
  */
-export function recordOf({ commit, tree, base, results, left }) {
+export function recordOf({ commit, tree, base, results, left, reach, crates }) {
   if (results.length === 0 || results.some((r) => !r.ok)) return { record: null, why: "a suite failed" };
-  return { record: { tree, commit, base, suites: results.map((r) => r.suite), left }, why: null };
+  return { record: { tree, commit, base, suites: results.map((r) => r.suite), left, reach, crates }, why: null };
 }
 
 /**
