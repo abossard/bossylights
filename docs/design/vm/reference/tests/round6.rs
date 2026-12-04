@@ -822,6 +822,33 @@ fn outcome(number: u64, frame: i128, written: i128) -> Vec<(String, Value)> {
     vec![("output".to_string(), report(0, number, frame, result))]
 }
 
+#[test]
+fn removing_the_output_before_the_first_offered_step_counts_no_lost_tap() {
+    let mut m = Machine::start(engine("a", SIZES, &two(FADES)), 8);
+    let attached = rec(&[("output", int(0)), ("stay", int(0)), ("run", int(1))]);
+    run(
+        &mut m,
+        10,
+        vec![("output".into(), tagged("attached", attached))],
+    );
+    let look = pair(None, Some(65535), BEAT / 16, old::Use::default());
+    run(&mut m, 100 * MS, vec![start(0, 0, value(&look, TREE))]);
+    run(
+        &mut m,
+        101 * MS,
+        vec![("output".into(), tagged("removed", int(0)))],
+    );
+    let id = rec(&[("slot", int(0)), ("generation", int(0))]);
+    assert_eq!(
+        run(&mut m, 102 * MS, vec![("release".into(), id)])[0],
+        (0, Tag::Rest)
+    );
+    assert_eq!(
+        (m.counted("excused", Some(0)), m.counted("lingers", None)),
+        (0, 0)
+    );
+}
+
 /// The first row is empty and Keep releases the play before any frame with a word.
 /// It owes nothing. A later part of its loop cannot make it reappear (R7-13).
 #[test]
@@ -1794,8 +1821,8 @@ fn r7_10_reserved_words_change_the_work_of_one_receipt() {
     };
     let (one, wide) = (measure(1), measure(16));
     assert!(wide.0 > one.0 && wide.1 > one.1);
-    // Silence evidence increases the output handler bound. The accepted receipt
-    // still runs the same number of operations at each width.
-    assert_eq!((one.2, one.3), (1712, 979438));
-    assert_eq!((wide.2, wide.3), (1877, 980398));
+    // Eligibility and silence evidence contribute to the bound. The receipt
+    // checks the offered row at each width.
+    assert_eq!((one.2, one.3), (1715, 979548));
+    assert_eq!((wide.2, wide.3), (1880, 981618));
 }

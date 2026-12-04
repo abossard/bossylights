@@ -242,3 +242,36 @@ fn r8_02_an_older_frame_at_the_edit_time_cannot_serve_the_edited_play() {
     assert_eq!(frame(&mut m, 120, vec![release(120, 2)], vec![old]), 255);
     assert_eq!(frame(&mut m, 125, vec![], vec![edited]), 0);
 }
+
+#[test]
+fn r9_08_stored_words_with_no_target_field_owe_no_output() {
+    let mut m = machine();
+    frame(&mut m, 90, vec![], vec![attach(90, 0)]);
+    let mut press = start(100, 1, Some(255));
+    let Entry::Item { value, .. } = &mut press else {
+        unreachable!()
+    };
+    fn field<'a>(v: &'a mut Value, name: &str) -> &'a mut Value {
+        let Value::Rec(fields) = v else {
+            panic!("expected record")
+        };
+        &mut fields.iter_mut().find(|(key, _)| key == name).unwrap().1
+    }
+    let Value::Arr(targets) = field(field(value, "look"), "targets") else {
+        unreachable!()
+    };
+    let Value::Arr(fields) = field(&mut targets[0], "fields") else {
+        unreachable!()
+    };
+    fields[0] = none("gap");
+    assert_eq!(frame(&mut m, 100, vec![press], vec![]), 0);
+    assert_eq!(m.offered, [false]);
+    assert_eq!(m.counts.get("refused-item"), None);
+    frame(&mut m, 110, vec![], vec![remove(110, 0)]);
+    assert_eq!(m.counted("excused", Some(0)), 0);
+    frame(&mut m, 111, vec![], vec![attach(111, 1)]);
+    assert_eq!(frame(&mut m, 112, vec![edit(112, 1, Some(0))], vec![]), 0);
+    assert_eq!(m.offered, [true]);
+    frame(&mut m, 113, vec![], vec![remove(113, 1)]);
+    assert_eq!(m.counted("excused", Some(1)), 1);
+}

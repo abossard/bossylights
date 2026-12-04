@@ -238,11 +238,34 @@
 (fn press-row ((l look)) words (call look-words l (rec (count 0) (scale factor) (part 0) (divisor 1) (left false))))
 (fn remember ((p play) (row words)) play
   (if (or (call words-any (get p tap-row))
-          (match (get p tap-origin) (press u (call duty-closed (get p duty))) (empty u true) (edit u false))) p
+          (call duty-closed (get p duty))) p
       (with p tap-row row)))
+; For one target, propagate reachable offers from children to parents. The loader
+; checks that every child comes before its parent. A gap is not a mapped zero.
+(fn target-can-offer ((l tree) (t target)) bool
+  (let nodes (for i tree-nodes (a (arr tree-nodes bool) (build j tree-nodes false))
+    (put a i (match (at (get t bindings) i)
+      (none u false)
+      (some b (match (at (get l nodes) i)
+        (seq q (for k tree-items (any bool false)
+          (or any (and (and (<= (get q first) k) (< k (+ (get q first) (get q count))))
+                       (at a (get (at (get l items) k) child))))))
+        (step u (let row (call step-row l t b) (for j tree-size (any bool false)
+          (or any (and (match (at (get t fields) j) (gap u false) (word w true))
+                       (match (at row j) (none u false) (some w true)))))))
+        (wave w (let width (max 1 (get t size))
+          (for j tree-words (any bool false)
+            (let offset (max 0 (- j (get b words)))
+            (let sw (div offset width)
+              (or any (and (and (<= (get b words) j) (< sw (get w swatches)))
+                      (and (<= (+ (get b words) (* (+ sw 1) width)) (get l count))
+                        (and (match (at (get t fields) (clamp 0 size-last (mod offset width)))
+                                    (gap u false) (word v true))
+                             (and (< 0 (get t size)) (match (call tree-word l j) (none u false) (some v true)))))))))))))))))
+    (at nodes (get l root))))
 (fn look-dark ((l look)) bool
-  (for i tree-words (dark bool true)
-    (and dark (match (at (get (get l tree) words) i) (none u true) (some w false)))))
+  (for i tree-targets (dark bool true)
+    (and dark (not (call target-can-offer (get l tree) (at (get l targets) i))))))
 (fn press-origin ((l look)) tap-origin
   (if (call look-dark l) (tag tap-origin empty) (tag tap-origin press)))
 ; A receipt brings bits from its own frame. The run and the press boundary still apply.
@@ -493,10 +516,9 @@
   (for i plays (n (int 0 plays) 0)
     (min plays (+ n (match (at s i)
                       (none u 0)
-                      ; An edit that has not offered a word can lose no tap.
+                      ; No origin loses a tap before its first offered word.
                       (some p (if (and (call play-hears i e)
-                                       (match (get p tap-origin) (press u true) (empty u false)
-                                         (edit u (call words-any (get p tap-row)))))
+                                       (call words-any (get p tap-row)))
                                   (call duty-lost (get p duty) a e stamp) 0)))))))
 (fn grab-gone ((g grab)) bool (match g (none u false) (some x (get x gone))))
 (fn grab-lingers ((g grab) (frame time)) bool
