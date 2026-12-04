@@ -5,13 +5,15 @@ export const REVIEW_WAIT_MS = 15 * 60_000;
 export const CONTEXT_LIMIT_PERCENT = 30;
 const WINDOW_TOKENS = 1_000_000;
 const AT_REST = new Set(["idle", "done"]);
+const FREEHAND_AT_REST = new Set(["none", ...AT_REST]);
+const FREEHAND_IDLE = "› Ask anything · / commands · @ files";
 const NAMES_TICKET = /#\d+|wip\/\d+|plans\/\d+/;
 const ASKS = /\b(verify|review|verdict)\b|\bplan #\d+/i;
 const RULE_LINE = /^─{10,}$/;
 // eslint-disable-next-line no-control-regex
 const COLOUR = /\x1b\[[0-9;]*m/g;
 
-export const emptyMemory = () => ({ started: false, woken: {}, waiting: {}, focused: {}, drafts: {}, persons: {}, pending: {}, reported: [], contextReported: [] });
+export const emptyMemory = () => ({ started: false, freehand: {}, woken: {}, waiting: {}, focused: {}, drafts: {}, persons: {}, pending: {}, reported: [], contextReported: [] });
 
 const plain = (line) => line.replace(COLOUR, "").trimEnd();
 const short = (id) => id.slice(0, 8);
@@ -28,6 +30,51 @@ export function draftOf(screen) {
   const first = lines[top + 1].replace(/^.*?❯ ?/, "");
   if (first.startsWith("\x1b[")) return null;
   return [first, ...lines.slice(top + 2, end)].map(plain).join(" ").replace(/\s+/g, " ").trim();
+}
+
+/** Freehand can have no harness id in tuios. Use only the explicitly named panes. */
+export const isFreehandPane = (agent, names) =>
+  names.includes(agent.name) && (!agent.harness_id || agent.harness_id === "freehand");
+
+function freehandScreen(screen) {
+  const lines = (screen ?? "").split("\n").map(plain);
+  while (lines.at(-1) === "") lines.pop();
+  const lower = lines.findLastIndex((line) => RULE_LINE.test(line));
+  const upper = lower < 0 ? -1 : lines.findLastIndex((line, i) => i < lower && RULE_LINE.test(line));
+  const footer = lines.at(-1) ?? "";
+  const box = upper >= 0 && lower === lines.length - 2;
+  const history = box ? lines.slice(0, upper) : lines;
+  const turn = history.findLastIndex((line) => /^ › \S/.test(line));
+  const active = history.slice(turn + 1).some((line) => /^ ● (?:Running|Thinking)….*esc to interrupt/.test(line));
+  const idle = box && lower === upper + 2 && lines[upper + 1] === FREEHAND_IDLE && !active &&
+    /^\s+.*\? for shortcuts(?:\s|$)/.test(footer);
+  if (turn < 0) return { idle };
+  const last = history.findLast((line) => line !== "");
+  if (/^ ╰─ ✓ (?:Worked for |Done$)/.test(last)) return { idle, recovered: true };
+  const providerError = /^ ╰─ error: (?:[a-z\d.:-]+ answered HTTP [45]\d\d: |could not reach the service: )/i.test(last);
+  return { idle, error: providerError ? `${history[turn]}\n${last}` : null };
+}
+
+function freehandReports(agent, screen, prior, lead, effects) {
+  const view = freehandScreen(screen);
+  const label = `${agent.name} (${short(agent.window_id)})`;
+  const sessionId = agent.agent_session_id || null;
+  const old = prior?.sessionId === sessionId ? prior : {};
+  let error = view.recovered ? null : old.error ?? null;
+  if (view.error && view.error !== error) {
+    effects.push({ kind: "mail", to: lead, text: `crew-watch: the last Freehand turn in ${label} ended on an API error.` });
+    error = view.error;
+  }
+  const unread = agent.unread > 0;
+  const eligible = unread && view.idle && FREEHAND_AT_REST.has(agent.state) && agent.ready && !agent.focused &&
+    !agent.draft_held && !agent.queued && !agent.needs_you && !agent.blocked_by && !agent.subagents;
+  let reported = unread && !!old.reported;
+  if (eligible && old.eligible && !reported) {
+    const count = agent.unread;
+    effects.push({ kind: "mail", to: lead, text: `crew-watch: ${label} is at rest with ${count} unread message${count === 1 ? "" : "s"}.` });
+    reported = true;
+  }
+  return { sessionId, error, eligible: !!eligible, reported };
 }
 
 // Requests to the reviewer panes (names or ids) that name a ticket and ask (verify, review, verdict, plan #N):
@@ -87,9 +134,10 @@ const wakeLine = (session, agent) =>
 // One pass. facts: { session, self, lead, planner, reviewers, agents, screens, mail, logs }.
 // Effects: { kind: "queue", pane, text } | { kind: "mail", to, text }. The watch never sends a draft.
 export function tick(memory, facts, now) {
-  const { session, self, lead, planner, screens } = facts;
+  const { session, self, lead, planner, screens, freehandPanes = [] } = facts;
   const agents = facts.agents.filter((a) => a.window_id !== self);
   const effects = [];
+  const freehand = {};
   const woken = {};
   const waiting = {};
   const focused = {};
@@ -98,6 +146,10 @@ export function tick(memory, facts, now) {
 
   for (const a of agents) {
     const id = a.window_id;
+    if (isFreehandPane(a, freehandPanes)) {
+      freehand[id] = freehandReports(a, screens[id], memory.freehand[id], lead, effects);
+      continue;
+    }
     const atRest = AT_REST.has(a.state);
     const typable = atRest && !a.focused;
     if (a.unread > 0) woken[id] = memory.woken[id] ?? 0;
@@ -164,7 +216,7 @@ export function tick(memory, facts, now) {
   }
 
   return {
-    memory: { started: true, woken, waiting, focused, drafts, persons, pending, reported: [...reported], contextReported: [...contextReported] },
+    memory: { started: true, freehand, woken, waiting, focused, drafts, persons, pending, reported: [...reported], contextReported: [...contextReported] },
     effects,
   };
 }

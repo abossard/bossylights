@@ -340,3 +340,67 @@ for (const [name, context, contextReported, texts] of contextCases) {
     assert.deepEqual(out.effects, texts.map((text) => ({ kind: "mail", to: "lead", text })));
   });
 }
+
+// Composer and terminal turn footers recorded in the Freehand loopback fixtures (#516).
+const FH_IDLE = "› Ask anything · / commands · @ files";
+const FH_BUSY = "› Write to the model; it reads this before its next step";
+const fhBox = (turn = [], prompt = FH_IDLE, footer = "  fixture · xhigh   ? for shortcuts") =>
+  [...turn, "", RULE, prompt, RULE, footer].join("\n");
+const refusal = [" › Run the local refusal fixture", " │", " ╰─ error: 127.0.0.1 answered HTTP 400: watcher fixture refusal."];
+const success = [" › Run the local success fixture", " │", " ├─ Fixture recovered.", " │", " ╰─ ✓ Worked for 0s"];
+const freehand = (over = {}) => agent("fh", { harness_id: "", state: "none", ready: true, unread: 2, ...over });
+const fhFacts = (a, screen = fhBox(), names = ["fh"]) => facts([a], { freehandPanes: names, screens: { [a.window_id]: screen } });
+const unreadNote = { kind: "mail", to: "lead", text: "crew-watch: fh (fh) is at rest with 2 unread messages." };
+const errorNote = { kind: "mail", to: "lead", text: "crew-watch: the last Freehand turn in fh (fh) ended on an API error." };
+const scans = (first, second = first) => run(run({}, first).memory, second);
+
+for (const [name, a, screen, names, expected] of [
+  ["an empty idle composer", freehand(), fhBox(), ["fh"], [unreadNote]],
+  ["a named Freehand harness", freehand({ harness_id: "freehand" }), fhBox(), ["fh"], [unreadNote]],
+  ["a pane not on the list", freehand(), fhBox(), [], []],
+  ["another harness", freehand({ harness_id: "copilot" }), fhBox(), ["fh"], []],
+  ["the watcher's own pane", freehand({ window_id: "watch" }), fhBox(), ["fh"], []],
+  ["busy composer with misleading ready state", freehand(), fhBox([" ● Running…  2h · esc to interrupt"], FH_BUSY), ["fh"], []],
+  ["active turn drawn above an idle-looking box", freehand(), fhBox([" ● Thinking…  20s · esc to interrupt"]), ["fh"], []],
+  ["idle text printed in a shell", freehand(), `${FH_IDLE}\n$`, ["fh"], []],
+  ["a printed idle box before an active composer", freehand(), `${fhBox()}\n${fhBox([], FH_BUSY)}`, ["fh"], []],
+  ["a modal overlay", freehand(), `${fhBox()}\nDo you trust the files in this folder?\n↑↓ move · enter select · esc cancel`, ["fh"], []],
+  ["draft text in the box", freehand(), fhBox([], "› do not send this"), ["fh"], []],
+  ...Object.entries({ state: "needs_input", ready: false, focused: true, queued: 1, draft_held: true, needs_you: true,
+    blocked_by: "approval", subagents: 1 }).map(([field, value]) => [field, freehand({ [field]: value }), fhBox(), ["fh"], []]),
+]) test(`Freehand unread: ${name}`, () => assert.deepEqual(scans(fhFacts(a, screen, names)).effects, expected));
+
+function scanTimeline(timeline) {
+  let memory = emptyMemory();
+  return timeline.map((f) => {
+    const out = tick(memory, f, 0);
+    memory = out.memory;
+    return out.effects;
+  });
+}
+
+test("Freehand unread: one report per backlog, with two consecutive eligible scans", () => {
+  const idle = fhFacts(freehand());
+  const busy = fhFacts(freehand(), fhBox([], FH_BUSY));
+  const zero = fhFacts(freehand({ unread: 0 }));
+  const more = fhFacts(freehand({ unread: 3 }));
+  assert.deepEqual(scanTimeline([idle, busy, idle, idle, more, busy, idle, zero, idle, idle]),
+    [[], [], [], [unreadNote], [], [], [], [], [], [unreadNote]]);
+});
+
+test("Freehand terminal API error: separate from mail and composer readiness", () => {
+  const errored = fhFacts(freehand({ unread: 0, state: "needs_input", ready: false }), refusal.join("\n"));
+  const unknown = fhFacts(freehand({ unread: 0 }), "");
+  const newer = fhFacts(freehand({ unread: 0 }), fhBox([...refusal, ...success]));
+  assert.deepEqual(scanTimeline([errored, errored, unknown, errored, newer, errored]), [[errorNote], [], [], [], [], [errorNote]]);
+});
+
+for (const [name, terminal] of [
+  ["the newest turn succeeded", [...refusal, ...success]],
+  ["a newer turn is still starting", [...refusal, " › New turn", " │"]],
+  ["the error appears in command output", [" › Run a command", " ├─ ╰─ error: host answered HTTP 400: old text"]],
+  ["the turn heading is out of view", refusal.slice(1)],
+  ["the failure is not from the provider", [" › Run a command", " │", " ╰─ error: local file not found"]],
+]) test(`Freehand terminal API error: no alert when ${name}`, () => {
+  assert.deepEqual(run({}, fhFacts(freehand({ unread: 0 }), fhBox(terminal))).effects, []);
+});
