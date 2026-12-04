@@ -540,3 +540,207 @@ fn r9_11_press_growth_cannot_copy_an_active_play_or_enlarge_other_cells() {
         assert!(m.reports.is_empty());
     }
 }
+
+#[test]
+fn r9_03_a_shrink_checks_the_value_of_each_published_start() {
+    let wide = Tree { words: 2, ..TREE };
+    for second in [false, true] {
+        for shrink_first in [false, true] {
+            for future in [false, true] {
+                let base = engine("wide", 2, wide);
+                let small = engine("small", 2, TREE);
+                let mut m = Machine::start(base.clone(), 8);
+                wake(
+                    &mut m,
+                    1,
+                    vec![item(1, start(0, 1, 7, Rank::Show, look(0)))],
+                );
+                let mut next = plain_look(wide, 0, 1, false, vec![word(1)]);
+                if second {
+                    let Value::Rec(parts) = &mut next else {
+                        unreachable!()
+                    };
+                    let Value::Rec(tree) = &mut parts[0].1 else {
+                        unreachable!()
+                    };
+                    let Value::Arr(words) = &mut tree[3].1 else {
+                        unreachable!()
+                    };
+                    words[1] = words[0].clone();
+                    tree[4].1 = int(2);
+                }
+                let press = start(1, 2, 8, Rank::Show, next);
+                let entry = if future {
+                    held(10, 50, vec![press])
+                } else {
+                    item(10, press)
+                };
+                if shrink_first {
+                    m.publish(10 * MS, swap(&base, small.clone(), 7)).unwrap();
+                }
+                assert_eq!(publish(&mut m, entry, 2), [1]);
+                if !shrink_first {
+                    m.publish(10 * MS, swap(&base, small, 7)).unwrap();
+                }
+                let result = wake(&mut m, 10, vec![]);
+                assert_eq!(m.reports, [(1, 7, if second { "refused" } else { "runs" })]);
+                if second {
+                    assert!(m.trace.iter().any(|r| r.why == "claimed"));
+                }
+                assert_eq!(
+                    intensities(if future {
+                        wake(&mut m, 50, vec![])
+                    } else {
+                        result
+                    }),
+                    [255, 255]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn r9_04_growth_keeps_receipts_and_can_take_the_earlier_turn() {
+    use vm_reference::today::PressGrowth;
+    for (edit_first, earlier, stale) in [
+        (true, true, false),
+        (false, true, false),
+        (true, false, false),
+        (true, false, true),
+    ] {
+        let before = engine("before", 1, TREE);
+        let mut m = Machine::start(before.clone(), 8);
+        wake(
+            &mut m,
+            5,
+            vec![item(5, start(0, 1, 7, Rank::Show, look(0)))],
+        );
+        let changed = program::load(
+            &sexp::parse(&before.id.replace("(const rules 0)", "(const rules 1)")).unwrap()[0],
+        )
+        .unwrap();
+        assert_ne!(before.id, changed.id);
+        let stale_base = engine("other", 1, TREE);
+        let edit = swap(
+            if stale { &stale_base } else { &before },
+            changed.clone(),
+            7,
+        );
+        let stamp = if earlier { 9 } else { 10 };
+        if edit_first {
+            assert_eq!(m.publish(10 * MS, edit.clone()), Some(1));
+        }
+        let press = item(stamp, start(1, 2, 8, Rank::Show, look(1)));
+        m.publish_presses(3, press, 2, |need| {
+            let bigger = engine("grown", need, TREE);
+            let unchanged = swap(&before, bigger.clone(), 8);
+            if earlier {
+                Ok(unchanged.into())
+            } else {
+                let candidate = program::load(
+                    &sexp::parse(&bigger.id.replace("(const rules 0)", "(const rules 1)"))?[0],
+                )?;
+                PressGrowth::after(1, 7, unchanged, swap(&changed, candidate, 8))
+            }
+        })
+        .unwrap();
+        if !edit_first {
+            assert_eq!(m.publish(10 * MS, edit.clone()), Some(2));
+        }
+        assert!(m.publish(11 * MS, edit).is_none());
+        assert_eq!(intensities(wake(&mut m, 11, vec![])), [255, 255]);
+        assert_eq!(
+            m.log.iter().find(|r| r.what == "start").unwrap().at,
+            stamp * MS
+        );
+        let edit_id = if edit_first { 1 } else { 2 };
+        assert!(m.reports.contains(&(
+            edit_id,
+            7,
+            if earlier || stale {
+                "refused"
+            } else {
+                "replaced"
+            }
+        )));
+        assert!(m.reports.contains(&(3 - edit_id, 8, "runs")));
+        if earlier || stale {
+            assert!(
+                m.trace
+                    .iter()
+                    .any(|r| r.what == "refused-swap" && r.why == "from")
+            );
+        }
+    }
+}
+
+#[test]
+fn r9_05_same_source_claims_one_slot_until_the_last_ticket_runs() {
+    for future in [false, true] {
+        let mut m = Machine::start(engine("desk", 1, TREE), 8);
+        let first = start(0, 11, 7, Rank::Show, look(0));
+        let a = if future {
+            held(10, 100, vec![first])
+        } else {
+            item(10, first)
+        };
+        assert_eq!(publish(&mut m, a, 1), [0]);
+        if future {
+            wake(&mut m, 10, vec![]);
+        }
+        let b = item(20, start(0, 12, 7, Rank::Show, look(1)));
+        assert_eq!(publish(&mut m, b, 1), [0]);
+        assert_eq!(intensities(wake(&mut m, 20, vec![])), [0, 255]);
+        assert_eq!(
+            intensities(wake(&mut m, 21, vec![item(21, release(0, 11))])),
+            [0, 255]
+        );
+        assert_eq!(
+            intensities(wake(&mut m, 22, vec![item(22, release(0, 12))])),
+            [0, 0]
+        );
+        if future {
+            assert_eq!(
+                m.publish_presses(
+                    3,
+                    item(30, start(0, 13, 7, Rank::Manual, look(0))),
+                    1,
+                    |_| panic!()
+                )
+                .unwrap_err(),
+                "show-play-limit"
+            );
+            assert_eq!(intensities(wake(&mut m, 100, vec![])), [255, 0]);
+        }
+    }
+}
+
+#[test]
+fn r9_05_resolve_a_paired_pattern_before_changing_its_slot() {
+    let p = engine("audit", 2, TREE);
+    let source=p.id.replace("(port keep id)","(port observe-id id) (block audit (on observe-id x (count audit-slot (get x slot)))) (port keep id)");
+    let mut m = Machine::start(program::load(&sexp::parse(&source).unwrap()[0]).unwrap(), 8);
+    wake(
+        &mut m,
+        1,
+        vec![item(1, start(0, 1, 7, Rank::Show, look(0)))],
+    );
+    let mut b = start(0, 2, 8, Rank::Show, look(1));
+    b.0 = "star?".into();
+    let mut r = release(0, 2);
+    r.0 = "{release,observe-id}".into();
+    assert_eq!(publish(&mut m, held(5, 10, vec![b, r.clone()]), 2), [1]);
+    wake(&mut m, 5, vec![]);
+    assert_eq!(intensities(wake(&mut m, 10, vec![])), [255, 0]);
+    assert_eq!(m.counted("audit-slot", None), 0);
+    let log = m.log.iter().find(|r| r.what == "observe-id").unwrap();
+    assert_eq!(
+        log.input,
+        Some(InputTrace::Message {
+            address: r.0,
+            index: Some(1)
+        })
+    );
+    assert_eq!(log.value, Some(r.1));
+}

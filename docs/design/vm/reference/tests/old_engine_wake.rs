@@ -1004,6 +1004,24 @@ pub fn wakes(g: &mut Gen, count: usize) -> Vec<Wake> {
                 ..
             } = &command
             {
+                // One source owns one place. The old engine accepts the raw slot
+                // number, so give both engines the same legal replacement stream.
+                for (i, owner) in owners.iter_mut().enumerate() {
+                    if i != *slot
+                        && let Some((old, source)) = *owner
+                        && source == (*number, *rank)
+                    {
+                        legal.push((
+                            queue,
+                            stamp,
+                            Cmd::Release {
+                                slot: i,
+                                generation: old,
+                            },
+                        ));
+                        *owner = None;
+                    }
+                }
                 if let Some((old, source)) = owners[*slot]
                     && source != (*number, *rank)
                 {

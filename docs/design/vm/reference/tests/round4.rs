@@ -59,7 +59,7 @@ fn start(slot: u64, generation: u64, words: Vec<Value>) -> (String, Value) {
     let value = rec(&[
         ("slot", int(slot)),
         ("generation", int(generation)),
-        ("number", int(7)),
+        ("number", int(7 + slot)),
         ("rank", int(1)),
         ("when", int(0)),
         ("look", look),

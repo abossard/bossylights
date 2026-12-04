@@ -92,10 +92,10 @@
       (none u)
       (some p (if (not (and (= (get p number) (get x number)) (= (get p rank) (get x rank))))
                 ((refuse slot)) ())))
-    ; A new press of the same pad ends its linger in any slot, never another pad's.
+    ; A new press of the same pad replaces its prior generation in any slot, never another pad's.
     (for i plays (match (at (cell slots) i)
       (none u)
-      (some p (if (and (get p gone) (and (= (get p number) (get x number)) (= (get p rank) (get x rank))))
+      (some p (if (and (= (get p number) (get x number)) (= (get p rank) (get x rank)))
                 ((set (slots (at i)) (tag slot none))) ()))))
     (set (slots (at (get x slot))) (tag slot some (rec
       (generation (get x generation)) (number (get x number)) (rank (get x rank))

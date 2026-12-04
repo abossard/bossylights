@@ -98,7 +98,7 @@ fn play(generation: u32) -> String {
 #[test]
 fn r8_11_slot_refusals_keep_the_original_messages() {
     let first = play(1);
-    let second = play(2);
+    let second = play(2).replace("(number 7)", "(number 8)");
     scenario::run(&format!(
         "{ENGINE}
         (start desk)
@@ -509,9 +509,10 @@ fn r9_09_a_refused_bundle_reports_an_unmatched_message_only_in_its_refusal() {
     ))
     .unwrap();
     let start = play(1);
+    let other = play(2).replace("(number 7)","(number 8)");
     scenario::run(&format!(
         "{ENGINE} (start desk 4)
-        (wake 5 (queue 3 (bundle 5 100 (unknown* 7) (start {start}) (start {start}))))
+        (wake 5 (queue 3 (bundle 5 100 (unknown* 7) (start {start}) (start {other}))))
         (trace (3 1 refused-bundle slot) (frame)) (count unmapped 0)"
     ))
     .unwrap();

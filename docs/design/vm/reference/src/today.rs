@@ -272,7 +272,7 @@ fn source(value: &Value) -> Option<(u16, u8)> {
     Some((number_of_look, rank))
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Claim {
     pub slot: usize,
     pub source: (u16, u8),
@@ -297,9 +297,15 @@ impl Claim {
     }
 
     pub fn is_for(self, port: &str, value: &Value) -> bool {
-        matches!(port, "release" | "keep" | "plan")
+        ["release", "keep", "plan"]
+            .iter()
+            .any(|name| crate::machine::matches(port.as_bytes(), name.as_bytes()))
             && number(value, "slot") == Some(self.slot as i128)
             && number(value, "generation") == Some(self.generation.into())
+    }
+
+    pub fn conflicts(self, other: Self) -> bool {
+        (self.slot == other.slot) != (self.source == other.source)
     }
 
     pub fn fits(self, slots: &Value) -> bool {
@@ -321,6 +327,15 @@ pub(crate) fn choose_slot(
     let Value::Arr(all) = slots else {
         return DeskPlace::Refused("slots");
     };
+    if let Some(ticket) = claimed.iter().find(|c| c.source == pad) {
+        return if ticket.slot >= limit {
+            DeskPlace::Refused("show-play-limit")
+        } else if ticket.slot < all.len() {
+            DeskPlace::Use(ticket.slot)
+        } else {
+            DeskPlace::Grow(ticket.slot)
+        };
+    }
     let mut free = None;
     for (i, s) in all.iter().enumerate().take(limit) {
         if claimed.iter().any(|claim| claim.slot == i) {
@@ -355,6 +370,18 @@ pub struct PressGrowth {
 }
 
 impl PressGrowth {
+    /// The two bases of one preceding ordinary edit. Publication checks its receipt,
+    /// token and both maps. A caller cannot use a third place or rebase the edit.
+    pub fn after(receipt: u64, token: u64, unchanged: Swap, installed: Swap) -> Res<Self> {
+        if unchanged.token != installed.token {
+            return Err("growth".into());
+        }
+        Ok(Self {
+            work: add(&[unchanged.work, installed.work])?,
+            unchanged,
+            after_shrink: Some((receipt, token, installed)),
+        })
+    }
     /// The sum of the work memory reserved for the prepared alternatives.
     pub fn work(&self) -> u128 {
         self.work
@@ -562,11 +589,7 @@ impl<'a> LessRoom<'a> {
         {
             return Err("from".into());
         }
-        Ok(PressGrowth {
-            work: add(&[unchanged.work, smaller.work])?,
-            unchanged,
-            after_shrink: Some((self.receipt, self.token, smaller)),
-        })
+        PressGrowth::after(self.receipt, self.token, unchanged, smaller)
     }
 }
 
@@ -624,4 +647,10 @@ pub(crate) fn link_change(report: &Entry) -> Option<bool> {
         "removed" => Some(false),
         _ => None,
     }
+}
+
+pub(crate) fn shrinks(base: &Program, to: &Program) -> bool {
+    CAPACITIES.iter().any(
+        |k| matches!((base.defs.consts.get(*k),to.defs.consts.get(*k)),(Some(a),Some(b)) if b<a),
+    )
 }
