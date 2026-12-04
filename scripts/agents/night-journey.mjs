@@ -175,7 +175,7 @@ export async function runNight({ address, ui, artifacts, repeats, witness, reset
               result.reason = cause.message;
               const end = witness.count() - 1;
               if (result.fromPacket !== undefined && end >= result.fromPacket) result.throughPacket = end;
-              await page.screenshot({ path: join(artifacts, `${name}-failure.png`), timeout: 5000 }).then(
+              await page.screenshot({ path: join(artifacts, `${name}-failure.png`), animations: "disabled", timeout: 5000 }).then(
                 () => { result.screenshot = `${name}-failure.png`; },
                 () => {},
               );
