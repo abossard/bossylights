@@ -10,6 +10,7 @@ import {
   broken,
   dimmed,
   dmxOutStep,
+  durationsFor,
   frameStep,
   leftOver,
   leftOverReply,
@@ -27,12 +28,13 @@ import {
   widget,
 } from "./hardware.mjs";
 
-const { values: options, positionals } = parseArgs({
+const cli = {
   allowPositionals: true,
+  tokens: true,
   options: {
     engine: { type: "string", default: "127.0.0.1:7744" },
     // A hang guard for what must come: the adapter, its answer, a frame.
-    wait: { type: "string", default: "20" },
+    wait: { type: "string" },
     seconds: { type: "string" },
     maker: { type: "string" },
     model: { type: "string" },
@@ -40,10 +42,27 @@ const { values: options, positionals } = parseArgs({
     address: { type: "string" },
     help: { type: "boolean", default: false },
   },
-});
+};
+
+function readArguments() {
+  let parsed;
+  let error;
+  try {
+    parsed = parseArgs(cli);
+  } catch (failure) {
+    if (failure.code !== "ERR_PARSE_ARGS_INVALID_OPTION_VALUE") throw failure;
+    // Strict parsing may reject a missing duration value before it can return the option token.
+    parsed = parseArgs({ ...cli, strict: false });
+    error = failure;
+  }
+  const [name] = parsed.positionals;
+  const durations = durationsFor(name, parsed.tokens);
+  if (error && !durations.invalid) throw error;
+  return { name, options: parsed.values, durations };
+}
 
 /** One connection to the engine: replies in the order of the requests, and the picture kept up to date. */
-function connect(address) {
+function connect(address, wait) {
   return new Promise((ready, fail) => {
     const socket = new WebSocket(`ws://${address}/api`);
     const replies = [];
@@ -72,7 +91,7 @@ function connect(address) {
             const seen = engine.picture === null ? "wait" : look(engine.picture);
             if (seen !== "wait") finish(seen);
           };
-          const guard = guarded ? setTimeout(() => finish("guard"), Number(options.wait) * 1000) : undefined;
+          const guard = guarded ? setTimeout(() => finish("guard"), wait * 1000) : undefined;
           const finish = (value) => {
             clearTimeout(guard);
             watchers.delete(check);
@@ -155,7 +174,7 @@ async function adapter(engine) {
   console.log(adapterReport(universe, answer.text));
 }
 
-async function dmxOut(engine) {
+async function dmxOut(engine, { seconds, wait }) {
   const plan = outputPlan(engine.picture.project);
   if (plan.refusal) stop(plan.refusal);
   const refusal = notEmpty(engine.picture, plan.universe);
@@ -164,7 +183,6 @@ async function dmxOut(engine) {
   const before = engine.picture.state.outputs[0].counters;
   const counters = () => engine.picture.state.outputs[0]?.counters ?? before;
   console.log(`Output 1 sends universe ${universe}, each channel 0. The DMX light on the adapter blinks.`);
-  const seconds = Number(options.seconds ?? 10);
   // The hang guard runs once the seconds passed, so that any number of seconds can pass first.
   let phase = "counting";
   let guard;
@@ -174,7 +192,7 @@ async function dmxOut(engine) {
   };
   const timer = setTimeout(() => {
     next("passed")();
-    guard = setTimeout(next("hung"), Number(options.wait) * 1000);
+    guard = setTimeout(next("hung"), wait * 1000);
   }, seconds * 1000);
   const seen = await engine.until((picture) => dmxOutStep(before, counters(), status(picture), phase), false);
   clearTimeout(timer);
@@ -184,10 +202,10 @@ async function dmxOut(engine) {
   console.log(`${seen.text} in ${seconds} s`);
 }
 
-async function light(engine) {
+async function light(engine, options) {
   const missing = ["maker", "model", "mode", "address"].filter((option) => options[option] === undefined);
   if (missing.length > 0) stop(`Give ${missing.map((option) => `--${option}`).join(", ")}.\n\n${HELP.light}`);
-  const { maker, model, mode } = options;
+  const { maker, model, mode, seconds } = options;
   const blocked = dimmed(engine.picture.state);
   if (blocked) stop(blocked);
   const output = outputPlan(engine.picture.project);
@@ -219,7 +237,6 @@ async function light(engine) {
     events.push(event);
     wake();
   };
-  const seconds = Number(options.seconds ?? 5);
   const perform = (effects, fixture) => {
     for (const effect of effects) {
       if (effect.send) void engine.send(effect.send).then((answer) => post(answerEvent(effect.as, answer)));
@@ -268,18 +285,19 @@ async function light(engine) {
 
 const COMMANDS = { adapter, "dmx-out": dmxOut, light };
 
-const [name] = positionals;
+const { name, options, durations } = readArguments();
 const run = COMMANDS[name];
-if (!run || options.help) {
-  console.log(run ? HELP[name] : Object.values(HELP).join("\n\n"));
-  process.exitCode = run || options.help ? 0 : 1;
+if (durations.invalid || !run || options.help) {
+  if (durations.invalid) console.error(`--${durations.invalid} needs a finite number of seconds, zero or more.`);
+  console.log(Object.hasOwn(HELP, name) ? HELP[name] : Object.values(HELP).join("\n\n"));
+  process.exitCode = durations.invalid || (!run && !options.help) ? 1 : 0;
 } else {
   let engine = null;
   try {
-    engine = await connect(options.engine);
+    engine = await connect(options.engine, durations.wait);
     const why = startStep(await engine.until(() => "ready"));
     if (why) stop(why);
-    await run(engine);
+    await run(engine, { ...options, ...durations });
   } catch (error) {
     if (!(error instanceof Stop) && engine !== null) throw error;
     console.error(error.message);

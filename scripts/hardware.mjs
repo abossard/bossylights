@@ -37,6 +37,21 @@ A fixture with no intensity and no colour channel (a hazer) is refused. Blackout
 The engine needs the fixture library: npm run engine -- --fixtures fixtures/qlcplus`,
 };
 
+/** Validated seconds and wait, or the name of the first invalid duration option. */
+export function durationsFor(command, tokens) {
+  const durations = { seconds: command === "dmx-out" ? 10 : command === "light" ? 5 : undefined, wait: 20 };
+  for (const { kind, name, value, inlineValue } of tokens) {
+    if (kind !== "option" || (name !== "seconds" && name !== "wait")) continue;
+    if (value === undefined || value.trim() === "" || (!inlineValue && value.length > 1 && value.startsWith("-"))) {
+      return { invalid: name };
+    }
+    const seconds = Number(value);
+    if (!Number.isFinite(seconds) || seconds < 0) return { invalid: name };
+    durations[name] = seconds === 0 ? 0 : seconds;
+  }
+  return durations;
+}
+
 /** How the owner starts the engine with the fixture library of the repository. */
 export const START = "npm run engine -- --fixtures fixtures/qlcplus";
 

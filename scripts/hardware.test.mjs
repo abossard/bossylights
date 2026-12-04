@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   NAME,
   SET_OUTPUT,
@@ -8,6 +10,7 @@ import {
   broken,
   dimmed,
   dmxOutStep,
+  durationsFor,
   frameStep,
   holds,
   leftOver,
@@ -25,6 +28,132 @@ import {
   waitStep,
   widget,
 } from "./hardware.mjs";
+
+// Duration inputs and results from plans/520.md. Each child has an invalid URL even without the preload.
+const commands = ["adapter", "dmx-out", "light"];
+const flags = ["seconds", "wait"];
+const durationValues = [
+  ["0", 0], ["-0", 0], ["0.25", 0.25], ["1", 1], [" 0.25 ", 0.25],
+  ["1e-3", 0.001], ["0x10", 16], ["1e308", 1e308],
+];
+const invalidDurations = ["-1", "-0.25", "NaN", "Infinity", "-Infinity", "1e309", "", " \t ", "abc", "1s"];
+const entry = fileURLToPath(new URL("./hardware-run.mjs", import.meta.url));
+const preload = `data:text/javascript,${encodeURIComponent(`
+  import { writeSync } from "node:fs";
+  globalThis.WebSocket = class {
+    constructor() {
+      writeSync(2, "CONNECTION_ATTEMPT\\n");
+      process.exit(97);
+    }
+  };
+`)}`;
+
+function probe(command, args, sentinel = true) {
+  const result = spawnSync(process.execPath, [
+    ...(sentinel ? ["--import", preload] : []), entry, ...(command ? [command] : []), "--engine=[", ...args,
+  ], { encoding: "utf8", env: { ...process.env, NODE_OPTIONS: "" }, timeout: 30_000 });
+  assert.ifError(result.error);
+  assert.equal(result.signal, null);
+  return result;
+}
+
+function assertHelp({ status, stdout, stderr }, code, command, flag) {
+  const detail = `stdout:\n${stdout}\nstderr:\n${stderr}`;
+  assert.equal(status, code, detail);
+  assert.doesNotMatch(stderr, /CONNECTION_ATTEMPT/);
+  const usages = [...stdout.matchAll(/^npm run hardware:([a-z-]+)/gm)].map((match) => match[1]);
+  assert.deepEqual(usages, command ? [command] : commands, detail);
+  if (flag) assert.match(stderr, new RegExp(`--${flag}.*finite number.*zero or more`));
+  else assert.equal(stderr, "");
+}
+
+function assertAttempt(command, args) {
+  const { status, stdout, stderr } = probe(command, args);
+  assert.equal(status, 97, stdout + stderr);
+  assert.equal(stderr, "CONNECTION_ATTEMPT\n");
+  assert.equal(stdout, "");
+}
+
+test("duration CLI: the invalid address also stops a probe without the preload", () => {
+  const { status, stdout, stderr } = probe("adapter", [], false);
+  assert.equal(status, 1);
+  assert.equal(stdout, "");
+  assert.match(stderr, /invalid url/i);
+  assert.doesNotMatch(stderr, /CONNECTION_ATTEMPT/);
+});
+
+for (const command of commands) {
+  test(`duration CLI: ${command} with defaults reaches the sentinel`, () => assertAttempt(command, []));
+  test(`duration CLI: ${command} with --help does not connect`, () => assertHelp(probe(command, ["--help"]), 0, command));
+  for (const flag of flags) {
+    for (const [text] of durationValues) {
+      test(`duration CLI: ${command} accepts --${flag}=${JSON.stringify(text)}`, () =>
+        assertAttempt(command, [`--${flag}=${text}`]));
+    }
+    const badArgs = [
+      ...invalidDurations.map((text) => [`--${flag}=${text}`]),
+      ...["-1", "-0.25", ""].map((text) => [`--${flag}`, text]),
+      [`--${flag}`], [`--${flag}`, "--help"],
+      [`--${flag}=abc`, `--${flag}=0`], [`--${flag}=0`, `--${flag}=abc`],
+      [`--${flag}=abc`, "--help"],
+    ];
+    for (const args of badArgs) {
+      test(`duration CLI: ${command} refuses ${JSON.stringify(args)}`, () =>
+        assertHelp(probe(command, args), 1, command, flag));
+    }
+    test(`duration CLI: ${command} accepts two valid --${flag} values`, () =>
+      assertAttempt(command, [`--${flag}`, "0", `--${flag}`, "0.25"]));
+  }
+}
+
+const noCommandCases = [
+  [["--help"], 0, undefined], [["--wait=0", "--help"], 0, undefined],
+  [[], 1, undefined], [["--wait=0"], 1, undefined],
+  [["--wait=abc"], 1, "wait"], [["--wait=abc", "--help"], 1, "wait"],
+];
+for (const [args, status, flag] of noCommandCases) {
+  test(`duration CLI: no command, ${JSON.stringify(args)}`, () => assertHelp(probe(null, args), status, null, flag));
+}
+
+const durationToken = (name, value, inlineValue = true) => ({ kind: "option", name, value, inlineValue });
+const defaultDurations = [
+  ["adapter", { seconds: undefined, wait: 20 }],
+  ["dmx-out", { seconds: 10, wait: 20 }],
+  ["light", { seconds: 5, wait: 20 }],
+];
+for (const [command, expected] of defaultDurations) {
+  test(`duration values: ${command} defaults`, () => assert.deepEqual(durationsFor(command, []), expected));
+}
+
+for (const flag of flags) {
+  for (const [text, value] of durationValues) {
+    test(`duration values: --${flag}=${JSON.stringify(text)}`, () =>
+      assert.deepEqual(durationsFor("dmx-out", [durationToken(flag, text)]), { seconds: 10, wait: 20, [flag]: value }));
+  }
+  for (const text of invalidDurations) {
+    test(`duration values: refuse --${flag}=${JSON.stringify(text)}`, () =>
+      assert.deepEqual(durationsFor("dmx-out", [durationToken(flag, text)]), { invalid: flag }));
+  }
+  const badSplits = [undefined, "-1", "-0.25", "--help", ""];
+  for (const value of badSplits) {
+    test(`duration values: refuse split --${flag} ${JSON.stringify(value)}`, () =>
+      assert.deepEqual(durationsFor("dmx-out", [durationToken(flag, value, false)]), { invalid: flag }));
+  }
+  const repeated = [
+    [["abc", "0"], { invalid: flag }],
+    [["0", "abc"], { invalid: flag }],
+    [["0", "0.25"], { seconds: 10, wait: 20, [flag]: 0.25 }],
+  ];
+  for (const [values, expected] of repeated) {
+    test(`duration values: repeated --${flag} ${JSON.stringify(values)}`, () =>
+      assert.deepEqual(durationsFor("dmx-out", values.map((value) => durationToken(flag, value))), expected));
+  }
+}
+
+test("duration values: both flags set independently", () => {
+  const tokens = [durationToken("seconds", "0.25"), durationToken("wait", "0", false)];
+  assert.deepEqual(durationsFor("light", tokens), { seconds: 0.25, wait: 0 });
+});
 
 test("no engine: the owner starts it with the fixture library", () =>
   assert.equal(
