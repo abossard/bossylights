@@ -876,10 +876,7 @@ mod workload {
             );
             wakes.hold().unwrap();
             let bursts = burst_schedule(Duration::from_secs(5));
-            for (burst, levels) in bursts[..2]
-                .iter()
-                .zip([[0, 242, 107, 66], [0, 242, 194, 66]])
-            {
+            for (burst, levels) in bursts[..2].iter().zip([[242, 107, 66], [242, 194, 66]]) {
                 let before = sender.sent();
                 let previous = sender.looks();
                 let performance = burst.prepare(&sender).unwrap().admit(&mut sender).unwrap();
@@ -907,7 +904,13 @@ mod workload {
                 wakes.wake().unwrap();
                 let applied = engine.latest();
                 assert_eq!(applied.applied(), before + 256);
-                assert_eq!(applied.universes()[0].0[..4], levels);
+                // Slot 1 has no raw hold, so its final byte can come from the Wave.
+                let holds = &applied.holds()[0];
+                assert_eq!(
+                    [0, 1, 2, 3].map(|slot| holds.has(slot)),
+                    [false, true, true, true]
+                );
+                assert_eq!(applied.universes()[0].0[1..4], levels);
             }
         }
 

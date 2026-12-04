@@ -114,6 +114,7 @@ async fn receive_changes(
     .unwrap_or_else(|_| panic!("hang: {row}: subscription did not get marker {marker}"));
 }
 
+// proves: f-engine, r-headless
 #[tokio::test(flavor = "multi_thread")]
 async fn query_and_subscribe_report_the_same_mixed_bytes_as_ddp() {
     let fixtures = fixtures();
