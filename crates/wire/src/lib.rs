@@ -124,8 +124,8 @@ pub enum Reply<'a> {
     Failed,
     /// The command was not taken. Nothing changed.
     Refused { reason: Refusal },
-    /// The state, the project, the held levels of every universe and the held parts of
-    /// every light.
+    /// The state, the project, the mixed channel levels, and the held parts of every light.
+    /// `universes` has the Mixer’s final bytes at this wake, after Master and Blackout.
     Picture {
         state: State,
         project: Project,
@@ -149,8 +149,8 @@ pub enum Reply<'a> {
         events: &'a [OutputHealthEvent],
         missed: u32,
     },
-    /// A new frame: the state, and the channels and the lights whose held values changed
-    /// since the last message.
+    /// A new frame: the state, changed channel levels, and changed holds.
+    /// `channels` has the final bytes that differ from the last frame sent to this subscriber.
     Changed {
         state: State,
         project: Project,
