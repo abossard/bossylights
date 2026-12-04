@@ -39,6 +39,10 @@ impl<T, const N: usize> Queue<T, N> {
         Ok(())
     }
 
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &T> {
+        (0..self.len).filter_map(|i| self.entries[(self.head + i) % N].as_ref())
+    }
+
     fn at(&mut self, offset: usize) -> &mut Option<T> {
         &mut self.entries[(self.head + offset) % N]
     }

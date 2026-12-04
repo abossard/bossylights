@@ -192,39 +192,6 @@ fn silence_evidence(value: &Value) -> Option<(i128, i128)> {
 }
 
 impl Entry {
-    // All real outputs share 64 places but each producer orders its own records.
-    // A malformed or generic report cannot create a new output ordering lane.
-    fn report_lane(&self, outputs: i128) -> Option<i128> {
-        let entry = if let Self::Told { entry, .. } = self {
-            entry.as_ref()
-        } else {
-            self
-        };
-        let Self::Item {
-            port,
-            value: Value::Variant(tag, data),
-            owes: None,
-            ..
-        } = entry
-        else {
-            return None;
-        };
-        if port != "output" {
-            return None;
-        }
-        let output = match (tag.as_str(), data.as_ref()) {
-            ("removed", Value::Int(output)) => *output,
-            ("attached" | "outcome" | "silent", Value::Rec(fields)) => {
-                fields.iter().find_map(|(name, value)| match value {
-                    Value::Int(output) if name == "output" => Some(*output),
-                    _ => None,
-                })?
-            }
-            _ => return None,
-        };
-        (0..outputs).contains(&output).then_some(output)
-    }
-
     /// First time a cutoff can take this entry. Timing metadata does not change its turn.
     fn report_ready_at(&self) -> Res<i128> {
         let (entry, times) = match self {
@@ -401,7 +368,9 @@ pub struct Machine {
     presses: Vec<PublishedPresses>,
     growth: Option<PublishedGrowth>,
     // Reports from the adapters that no cutoff took yet (outside the real-time core).
-    pending_reports: Queue<Entry, MOST_REPORTS>,
+    pending_reports: Queue<(Option<i128>, Entry), MOST_REPORTS>,
+    adapter_outputs: usize,
+    open_producers: std::collections::BTreeSet<i128>,
     /// The count of the last wake: 1 and its count for each record of the trace, and the
     /// work that has no record of its own (part C; round 3, B18).
     pub spent: u128,
@@ -1039,6 +1008,8 @@ impl Machine {
             presses: Vec::new(),
             growth: None,
             pending_reports: Queue::default(),
+            adapter_outputs: 0,
+            open_producers: Default::default(),
             spent: 0,
             checked: 0,
             log: Vec::new(),
@@ -1818,16 +1789,52 @@ impl Machine {
         Ok(())
     }
 
-    /// Publish a report to the shared queue. Leave it with its producer when full.
+    // The adapter binds a producer before publication. A replay can also describe
+    // swaps and reports together; reserve the possible routes before binding them.
+    fn output_places(&self) -> i128 {
+        let places = crate::today::output_places;
+        let mut n = places(&self.program).max(self.adapter_outputs as i128);
+        for (_, swap) in &self.waiting {
+            n = n.max(places(&swap.to));
+        }
+        if let Some(g) = &self.growth {
+            n = n.max(places(&g.request.unchanged.to));
+            if let Some((_, _, alt)) = &g.request.after_shrink {
+                n = n.max(places(&alt.to));
+            }
+        }
+        n
+    }
+
+    /// Prepare independent producer lanes for a program that has no engine shape.
+    pub fn prepare_outputs(&mut self, count: usize) {
+        self.adapter_outputs = count;
+    }
+
+    pub fn publish_from(&mut self, producer: usize, report: impl FnOnce() -> Entry) -> bool {
+        if producer as i128 >= self.output_places()
+            && !self.open_producers.contains(&(producer as i128))
+        {
+            return false;
+        }
+        self.enqueue_report(Some(producer as i128), report)
+    }
+
+    fn enqueue_report(&mut self, lane: Option<i128>, report: impl FnOnce() -> Entry) -> bool {
+        if self.pending_report_count() == MOST_REPORTS {
+            return false;
+        }
+        let report = report();
+        report.report_ready_at().is_ok() && self.pending_reports.push((lane, report)).is_ok()
+    }
+
     pub fn publish_report(&mut self, report: impl FnOnce() -> Entry) -> bool {
         if self.pending_report_count() == MOST_REPORTS {
             return false;
         }
         let report = report();
-        if report.report_ready_at().is_err() {
-            return false;
-        }
-        self.pending_reports.push(report).is_ok()
+        let lane = crate::today::producer(&report, self.output_places());
+        self.enqueue_report(lane, || report)
     }
 
     pub fn pending_report_count(&self) -> usize {
@@ -1892,10 +1899,27 @@ impl Machine {
             return Err("INPUT: the press publications do not belong to this cutoff".into());
         }
         let cutoff_bound = self.cutoff_bound(&taken)?;
+        let outputs = taken
+            .iter()
+            .filter(|(q, _)| *q == PROGRAMS)
+            .flat_map(|(_, v)| v)
+            .fold(self.output_places(), |n, e| {
+                let e = if let Entry::Told { entry, .. } = e {
+                    entry
+                } else {
+                    e
+                };
+                if let Entry::Swap { swap, .. } = e {
+                    n.max(crate::today::output_places(&swap.to))
+                } else {
+                    n
+                }
+            });
         // Replay batches use the same places as published adapter reports.
         for (_, entries) in taken.iter_mut().filter(|(queue, _)| *queue == REPORTS) {
             for entry in entries.drain(..) {
-                if self.pending_reports.push(entry).is_err() {
+                let lane = crate::today::producer(&entry, outputs);
+                if self.pending_reports.push((lane, entry)).is_err() {
                     return Err("LAW: a checked report has no place in its queue".into());
                 }
             }
@@ -1936,23 +1960,18 @@ impl Machine {
             taken.insert(0, (PROGRAMS, waiting));
         }
         let mut reports = Vec::new();
-        let outputs = self
-            .program
-            .defs
-            .consts
-            .get("outputs")
-            .copied()
-            .unwrap_or(0);
+        let mut ended = std::collections::BTreeSet::new();
+        let mut lanes = Vec::new();
         let mut blocked = std::collections::BTreeSet::new();
         // Examine each occupied place once. Keep a producer's later reports behind
         // its first unfinished one, but take ready reports from other producers.
         for _ in 0..self.pending_reports.len() {
-            let next = self.pending_reports.pop().expect("occupied report place");
-            let lane = next.report_lane(outputs);
+            let (lane, next) = self.pending_reports.pop().expect("occupied report place");
             if blocked.contains(&lane) || next.report_ready_at()? > time {
                 blocked.insert(lane);
-                assert!(self.pending_reports.push(next).is_ok());
+                assert!(self.pending_reports.push((lane, next)).is_ok());
             } else {
+                lanes.push(lane);
                 reports.push(next);
             }
         }
@@ -2045,11 +2064,22 @@ impl Machine {
                     turn = through;
                 }
                 // An arrival cannot pass an earlier entry in its queue.
-                let lane = if queue == REPORTS {
-                    entry.report_lane(outputs)
-                } else {
-                    None
-                };
+                let lane = if queue == REPORTS { lanes[i] } else { None };
+                if let Some(o) = lane {
+                    match crate::today::link_change(&entry) {
+                        Some(true) => {
+                            self.open_producers.insert(o);
+                            ended.remove(&o);
+                        }
+                        Some(false) => {
+                            self.open_producers.remove(&o);
+                            ended.insert(o);
+                        }
+                        None => {
+                            ended.remove(&o);
+                        }
+                    }
+                }
                 let floor = self.floor.entry((queue, lane)).or_insert(turn);
                 *floor = (*floor).max(turn);
                 let from = From {
@@ -2562,6 +2592,17 @@ impl Machine {
                 self.spent, cutoff_bound
             ));
         }
+        // A prepared but refused route leaves no permanent floor. Retain an old
+        // route until every record already bound to it (including its end) drains.
+        let places = self.output_places();
+        self.floor.retain(|(q, lane), _| {
+            *q != REPORTS
+                || lane.is_none_or(|o| {
+                    (o < places && !ended.contains(&o))
+                        || self.open_producers.contains(&o)
+                        || self.pending_reports.iter().any(|(l, _)| *l == Some(o))
+                })
+        });
         // The next wake reads the time of this frame as `shown`. No cell holds it.
         self.shown = wake;
         self.mix(&result)

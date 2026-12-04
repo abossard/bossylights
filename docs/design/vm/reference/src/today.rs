@@ -3,7 +3,7 @@
 //! and the result. The desk makes this text from the show. `semantics.md`, part T.
 
 use crate::kernel::{Value, add};
-use crate::machine::{Machine, Swap};
+use crate::machine::{Entry, Machine, Swap};
 use crate::program::Program;
 use crate::sexp::{self, Res, Sexp};
 
@@ -523,5 +523,61 @@ impl<'a> LessRoom<'a> {
             unchanged,
             after_shrink: Some((self.receipt, self.token, smaller)),
         })
+    }
+}
+
+// All real outputs share 64 places but each producer orders its own records.
+// A malformed or generic report cannot create a new output ordering lane.
+pub(crate) fn producer(entry: &Entry, outputs: i128) -> Option<i128> {
+    let entry = if let Entry::Told { entry, .. } = entry {
+        entry.as_ref()
+    } else {
+        entry
+    };
+    let Entry::Item {
+        port,
+        value: Value::Variant(tag, data),
+        owes: None,
+        ..
+    } = entry
+    else {
+        return None;
+    };
+    if port != "output" {
+        return None;
+    }
+    let output = match (tag.as_str(), data.as_ref()) {
+        ("removed", Value::Int(output)) => *output,
+        ("attached" | "outcome" | "silent", Value::Rec(fields)) => {
+            fields.iter().find_map(|(name, value)| match value {
+                Value::Int(output) if name == "output" => Some(*output),
+                _ => None,
+            })?
+        }
+        _ => return None,
+    };
+    (0..outputs).contains(&output).then_some(output)
+}
+
+pub(crate) fn output_places(p: &Program) -> i128 {
+    p.defs.consts.get("outputs").copied().unwrap_or(0)
+}
+
+pub(crate) fn link_change(report: &Entry) -> Option<bool> {
+    let Entry::Item {
+        port,
+        value: Value::Variant(tag, _),
+        ..
+    } = report
+    else {
+        return None;
+    };
+    if port != "output" {
+        return None;
+    }
+    match tag.as_str() {
+        "attached" => Some(true),
+        "removed" => Some(false),
+        _ => None,
     }
 }
