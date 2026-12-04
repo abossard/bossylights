@@ -395,15 +395,22 @@ fn a_beam_section_without_an_emitter_runs_fog() {
     ];
     for (order, fog, beams) in cases {
         let mode = smoke(order);
-        let actual: Vec<_> = mode
-            .channels
-            .iter()
-            .map(|c| (c.runs_fog(), c.guarded()))
-            .collect();
-        assert_eq!(
-            (actual.as_slice(), saved(&mode)["beams"].clone()),
-            (fog, beams),
-            "{order:?}"
-        );
+        let reopened: Mode = serde_json::from_value(saved(&mode)).unwrap();
+        assert_eq!(mode, reopened, "{order:?}");
+        for (source, mode) in [("saved", reopened), ("QXF", mode)] {
+            mode.check().unwrap();
+            assert!(mode.valid_beams(), "{source} beam layout: {order:?}");
+            assert!(mode.pixels.is_empty(), "{source}: {order:?}");
+            let actual: Vec<_> = mode
+                .channels
+                .iter()
+                .map(|c| (c.runs_fog(), c.guarded()))
+                .collect();
+            assert_eq!(
+                (actual.as_slice(), &saved(&mode)["beams"]),
+                (fog, &beams),
+                "{source}: {order:?}"
+            );
+        }
     }
 }

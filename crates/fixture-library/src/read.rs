@@ -1,5 +1,6 @@
 //! Bytes of a QLC+ `.qxf` file to a `Fixture`. All of the XML walking lives here.
 
+use crate::beams::{has_emitter, needs_fog_dimming};
 use crate::capability::{self, Said};
 use crate::error::Error;
 use crate::function::{colour_of, direction_of};
@@ -410,15 +411,10 @@ fn set_dimming(kind: &Kind, channels: &mut [Channel], heads: &[Vec<u16>]) {
     if !matches!(kind, Kind::Smoke | Kind::Hazer) {
         return;
     }
-    let emits = |channel: &Channel| channel.declared.emitter_colour().is_some();
-    let headless_emits = heads.is_empty() && channels.iter().any(emits);
+    let headless_emits = heads.is_empty() && has_emitter(channels.iter());
     let mut shares_emitter = alloc::vec![headless_emits; channels.len()];
     for head in heads {
-        if head
-            .iter()
-            .filter_map(|&n| channels.get(usize::from(n)))
-            .any(emits)
-        {
+        if has_emitter(head.iter().filter_map(|&n| channels.get(usize::from(n)))) {
             for &n in head {
                 if let Some(shares) = shares_emitter.get_mut(usize::from(n)) {
                     *shares = true;
@@ -427,7 +423,7 @@ fn set_dimming(kind: &Kind, channels: &mut [Channel], heads: &[Vec<u16>]) {
         }
     }
     for (channel, shares) in channels.iter_mut().zip(shares_emitter) {
-        if !shares || !channel.is_plain() {
+        if needs_fog_dimming(channel, shares) {
             channel.declared.dimming = Dimming::Fog;
         }
     }

@@ -5,7 +5,7 @@
 //! fixture's type) and checks every pair and every follows byte against it.
 mod common;
 
-use engine_core::Universes;
+use engine_core::{Levels, Light as LookLight, Rgb, Universes};
 use fixture_library::{Byte, Channel, Does, Function, Kind, Mode, parse};
 use rig::channels::{Field, Follows, Lowered, Shape, lower};
 use rig::writer::{Part, Place, Scale, Take, Writer};
@@ -1194,6 +1194,55 @@ fn a_fog_pump_never_follows_master_or_blackout() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The hand chart of #522: an emitter in the Light section does not dim the Fog section.
+#[test]
+fn a_named_fog_beam_does_not_share_the_light_emitter() {
+    let (kind, mode) = inline(
+        r#"<FixtureDefinition><Manufacturer>Test</Manufacturer><Model>Light and fog</Model><Type>Smoke</Type>
+        <Channel Name="Light: Dimmer" Preset="IntensityDimmer"/>
+        <Channel Name="Light: Strobe" Preset="ShutterStrobeSlowFast"/>
+        <Channel Name="Light: Red" Preset="IntensityRed"/>
+        <Channel Name="Fog: Dimmer" Preset="IntensityDimmer"/>
+        <Channel Name="Fog: Strobe" Preset="ShutterStrobeSlowFast"/>
+        <Mode Name="Beams">
+            <Channel Number="0">Light: Dimmer</Channel><Channel Number="1">Light: Strobe</Channel>
+            <Channel Number="2">Light: Red</Channel><Channel Number="3">Fog: Dimmer</Channel>
+            <Channel Number="4">Fog: Strobe</Channel>
+        </Mode></FixtureDefinition>"#,
+    );
+    assert!(mode.pixels.is_empty());
+    assert_eq!(mode.beams, [vec![0, 1, 2], vec![3, 4]]);
+    let lowered = lower(&mode, 0, 5).unwrap();
+    let follows: Vec<_> = lowered.channels.iter().map(|c| c.follows.bits()).collect();
+    assert_eq!(follows, [3, 0, 0, 0, 0]);
+    let wrong = check_mode("inline.qxf", &mode, &kind, &lowered);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+
+    let compiled = compile(
+        &mode,
+        common::at(1),
+        common::light(0),
+        Universes::ONE,
+        common::lights(),
+    )
+    .unwrap();
+    assert_eq!(compiled.fields.len(), 2);
+    for (brightness, expected) in [(64, [64, 0, 255, 0, 0]), (255, [255, 0, 255, 0, 0])] {
+        let look = LookLight {
+            intensity: Some(brightness * 257),
+            colour: Some(Rgb {
+                red: u16::MAX,
+                green: 0,
+                blue: 0,
+            }),
+            ..LookLight::DARK
+        };
+        let mut frame = [Levels::ZERO];
+        common::shown(&[look; 2], &compiled, &mut frame);
+        assert_eq!(frame[0].0[..5], expected, "brightness {brightness}");
+    }
 }
 
 #[test]
