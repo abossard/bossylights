@@ -17,6 +17,8 @@ The plan is `plans/<N>.md` in your worktree, committed. Tables, in this order. P
 | 6 | **Bytes** | the end-to-end test and the DMX bytes it expects |
 | 7 | **Row list** | at the end: every row and cell of part 2 beside its test case |
 
+Use [Repowise](../use-repowise/SKILL.md) to find callers and prior decisions. Check module edges against the source at your ticket commit and `scripts/layers.mjs`.
+
 ## Slices
 
 | Rule | How |

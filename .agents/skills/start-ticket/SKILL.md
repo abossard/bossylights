@@ -17,4 +17,6 @@ description: Use when you begin a Bossylights ticket - you got an issue number, 
 
 `scripts/agents/board-watch` keeps cards, issues and `board:<stage>` labels in step. No card, no work.
 
+Before a broad source search, use [Repowise](../use-repowise/SKILL.md) to find the code that owns the behavior. Check the cited path at your ticket commit.
+
 Next: a change of behaviour or of a module edge goes to `ticket-plan`. A test, CI or doc fix goes to `build-and-test`.
