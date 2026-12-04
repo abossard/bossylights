@@ -10,13 +10,14 @@ use serde_json::Value;
 use serialport::{SerialPort, TTYPort};
 use std::io::{Read, Write};
 use std::net::SocketAddr;
+use std::os::fd::AsRawFd;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
+use tokio::net::{TcpSocket, TcpStream};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::http::header::ORIGIN;
@@ -146,21 +147,139 @@ pub fn open(heard: Option<Heard>, stop: Arc<AtomicBool>) -> Open {
             let find = first
                 .take()
                 .unwrap_or_else(|| find(heard.clone(), Arc::clone(&stop)));
-            let device = DmxUsbPro::open(find)?;
-            let started = Instant::now();
-            while device.reading().settings().is_none() {
-                let hung = started.elapsed() > HANG_GUARD; // guard
-                if hung {
-                    let hang = "hang: the fake widget never answered";
-                    eprintln!("{hang}"); // the engine refuses the open and drops this text
-                    return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, hang));
-                }
-                thread::sleep(Duration::from_millis(1)); // poll
-            }
-            Ok(Box::new(device) as Box<dyn Device>)
+            ready_usb(find)
         }
         OutputKind::Ddp { .. } | OutputKind::DmxUsbPro { .. } => outputs::open(kind),
     })
+}
+
+fn ready_usb(find: Find) -> std::io::Result<Box<dyn Device>> {
+    let device = DmxUsbPro::open(find)?;
+    let started = Instant::now();
+    while device.reading().settings().is_none() {
+        let hung = started.elapsed() > HANG_GUARD; // guard
+        if hung {
+            let hang = "hang: the fake widget never answered";
+            eprintln!("{hang}"); // the engine refuses the open and drops this text
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, hang));
+        }
+        thread::sleep(Duration::from_millis(1)); // poll
+    }
+    Ok(Box::new(device))
+}
+
+/// A fake widget opened by its name, in exclusive mode. Keeps its master open for a
+/// second opener and stops the reader even if the test panics.
+pub struct ExclusiveDmx {
+    pub port: String,
+    pub heard: Heard,
+    stop: Arc<AtomicBool>,
+}
+
+impl ExclusiveDmx {
+    pub fn new() -> (Open, Self) {
+        let (mut end, port) = TTYPort::pair().unwrap();
+        let path = port.name().unwrap();
+        drop(port);
+        end.set_timeout(Duration::from_millis(20)).unwrap();
+        let fake = Self {
+            port: path.clone(),
+            heard: Heard::default(),
+            stop: Arc::default(),
+        };
+        let (heard, stop) = (Arc::clone(&fake.heard), Arc::clone(&fake.stop));
+        thread::spawn(move || listen(end, Some(heard), stop, Some(DEFAULTS)));
+        let open: Open = Box::new(move |kind| match kind {
+            OutputKind::DmxUsbPro {
+                adapter: Adapter::FIRST,
+            } => {
+                let path = path.clone();
+                ready_usb(Box::new(move || {
+                    let port = serialport::new(&path, 0).open_native()?;
+                    never_wait(&port)?;
+                    Ok(port)
+                }))
+            }
+            OutputKind::Ddp { .. } | OutputKind::DmxUsbPro { .. } => outputs::open(kind),
+        });
+        (open, fake)
+    }
+}
+
+impl Drop for ExclusiveDmx {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+/// A receive window that cannot take one complete large reply. Set it before and
+/// after connecting because macOS may resize it during the handshake.
+pub const SMALL_BUFFER: usize = 4096;
+
+pub async fn connect_unread(address: SocketAddr) -> Socket {
+    use nix::sys::socket::{getsockopt, setsockopt, sockopt::RcvBuf};
+    let socket = TcpSocket::new_v4().unwrap();
+    setsockopt(socket.as_raw_fd(), RcvBuf, &SMALL_BUFFER).unwrap();
+    let tcp = tokio::time::timeout(HANG_GUARD, socket.connect(address))
+        .await
+        .expect("hang: TCP connect")
+        .unwrap();
+    setsockopt(tcp.as_raw_fd(), RcvBuf, &SMALL_BUFFER).unwrap();
+    assert!(getsockopt(tcp.as_raw_fd(), RcvBuf).unwrap() <= SMALL_BUFFER * 2);
+    let upgrade =
+        tokio_tungstenite::client_async(format!("ws://{address}/api"), MaybeTlsStream::Plain(tcp));
+    tokio::time::timeout(HANG_GUARD, upgrade)
+        .await
+        .expect("hang: no upgrade")
+        .unwrap()
+        .0
+}
+
+fn plain(socket: &mut Socket) -> &mut TcpStream {
+    let MaybeTlsStream::Plain(tcp) = socket.get_mut() else {
+        unreachable!("loopback has no TLS")
+    };
+    tcp
+}
+
+/// Wait for a final text frame to start, without freeing space for its payload.
+pub async fn reply_started(socket: &mut Socket) {
+    let mut byte = [0];
+    let size = tokio::time::timeout(HANG_GUARD, plain(socket).peek(&mut byte))
+        .await
+        .expect("hang: no reply started")
+        .unwrap();
+    assert_eq!((size, byte), (1, [0x81]));
+}
+
+/// Consume the bytes of an already cut reply, then expect the TCP connection to end.
+pub async fn reply_cut(socket: &mut Socket) -> usize {
+    let tcp = plain(socket);
+    tokio::time::timeout(HANG_GUARD, async {
+        let mut bytes = [0; 8192];
+        let mut read = 0;
+        loop {
+            match tcp.read(&mut bytes).await {
+                Ok(0) => return read,
+                Ok(size) => read += size,
+                Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => return read,
+                Err(error) => panic!("read after a cut: {error}"),
+            }
+        }
+    })
+    .await
+    .expect("hang: the unread socket did not end")
+}
+
+/// A drained, unsubscribed client gets the actual Stop close frame, not only EOF.
+pub async fn stop_close(socket: &mut Socket) {
+    let message = tokio::time::timeout(HANG_GUARD, socket.next())
+        .await
+        .expect("hang: no close frame");
+    assert!(
+        matches!(message, Some(Ok(Message::Close(None)))),
+        "not a Stop close: {message:?}"
+    );
 }
 
 /// Serves `engine` on a free port, the fixture library read from `fixtures`.
@@ -330,4 +449,46 @@ pub fn header(opcode: u8, length: u64) -> Vec<u8> {
 /// The rest of a [`raw`] client, read as a client reads it.
 pub async fn read_raw(tcp: TcpStream) -> Socket {
     WebSocketStream::from_raw_socket(MaybeTlsStream::Plain(tcp), Role::Client, None).await
+}
+
+pub const LARGE_SHOW_GROUPS: usize = 640;
+const FIXTURES: usize = 512;
+pub const LARGE_REPLY: usize = 8 * 1024 * 1024;
+
+/// A normal show whose single `Query` reply cannot fit in the stock TCP buffers. Every
+/// group names all 512 single-channel dimmers. Universe 1 and fixture 1 stay free.
+pub fn seed_large_show(path: &std::path::Path) {
+    use serde_json::json;
+    use std::io::BufWriter;
+    let key = "Generic / Dimmer / 1";
+    let patch: Vec<_> = (1..=FIXTURES)
+        .map(|i| {
+            json!({"fixture": i + 1, "name": format!("Dimmer {i}"), "mode": key,
+            "at": {"universe": 2, "address": i}, "first": i + 1})
+        })
+        .collect();
+    let members: Vec<_> = (1..=FIXTURES)
+        .map(|i| json!({"Fixture": {"fixture": i + 1}}))
+        .collect();
+    let members = serde_json::to_string(&members).unwrap();
+    let mut file = BufWriter::new(std::fs::File::create(path).unwrap());
+    let mut show = json!({"patch": patch, "looks": [],
+        "rules": {"brightness": "Latest", "other_end": "Reveal"},
+        "modes": {key: {"maker": "Generic", "model": "Dimmer", "mode": {
+            "name": "1", "channels": [{"name": "Dimmer", "declared": {"preset": "IntensityDimmer"},
+                "byte": "Coarse", "default": 0, "direction": null, "ranges": []}],
+            "pixels": [], "layout": null, "degrees": null,
+        }}}, "outputs": [],
+    })
+    .to_string();
+    assert_eq!(show.pop(), Some('}'));
+    write!(file, "{show},\"groups\":[").unwrap();
+    for i in 1..=LARGE_SHOW_GROUPS {
+        if i != 1 {
+            write!(file, ",").unwrap();
+        }
+        write!(file, "{{\"name\":\"Group {i}\",\"members\":{members}}}").unwrap();
+    }
+    write!(file, "]}}").unwrap();
+    file.flush().unwrap();
 }
