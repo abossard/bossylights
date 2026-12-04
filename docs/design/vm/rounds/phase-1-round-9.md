@@ -76,3 +76,4 @@ The [lead confirmed the decisions](https://github.com/abossard/bossylights/issue
 | Finding | Directed evidence |
 |---|---|
 | R9-07 | Before the change, a busy wake spent 26,322 against a bound of 18,846. The cutoff now uses separate maxima for queue places, store places and the frame. Both swap paths keep all 100 calls. A held call between a refused swap and a shrink also runs. |
+| R9-09 | A refused bundle used to report `unmapped` as well as its refusal. Program, store and slot refusals now keep the original message only in the refusal. A held admission reports it once even if the bundle later refuses at its tag. |

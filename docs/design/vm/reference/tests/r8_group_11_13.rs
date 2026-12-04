@@ -483,3 +483,36 @@ fn r8_12_staging_obeys_the_prepared_route_and_send_limits() {
     assert!(m.pop_output_trace().is_none());
     assert_eq!(m.counts.get("trace-lost"), Some(&2));
 }
+
+#[test]
+fn r9_09_a_refused_bundle_reports_an_unmatched_message_only_in_its_refusal() {
+    let desk = MASK
+        .replace("(port mask", "(port never (rec)) (port mask")
+        .replace("(on mask", "(on never u (refuse no)) (on mask");
+    scenario::run(&format!("{desk} (start dimmer 1)
+        (wake 5 (queue 3 (bundle 5 now (unknown* 5) (mask 8) (never (rec)))))
+        (trace (3 1 refused-bundle no) (frame)) (count unmapped 0) (frame (0 0 0))
+        (input-trace (3 1 refused-bundle 0 unknown* 5) (3 1 refused-bundle 1 mask 8) (3 1 refused-bundle 2 never (rec)))
+        (wake 6 (queue 3 (bundle 6 50 (mask 9))))
+        (wake 7 (queue 3 (bundle 7 50 (unknown* 7) (mask 1))))
+        (trace (3 3 refused-bundle store) (frame)) (count unmapped 0)
+        (wake 50)
+        (wake 60 (queue 3 (bundle 60 now (unknown* 5) (mask 11))))
+        (trace (3 4 unmapped) (3 4 mask) (frame)) (count unmapped 1)")).unwrap();
+    // Give the held entry two store places. A refusal at the tag does not undo
+    // the earlier admission or emit its unmatched input a second time.
+    scenario::run(&format!(
+        "{desk} (start dimmer 2)
+        (wake 5 (queue 3 (bundle 5 80 (unknown* 6) (never (rec)))))
+        (trace (3 1 unmapped) (3 1 held) (frame)) (count unmapped 1)
+        (wake 80) (trace (3 1 refused-bundle no) (frame)) (count unmapped 1)"
+    ))
+    .unwrap();
+    let start = play(1);
+    scenario::run(&format!(
+        "{ENGINE} (start desk 4)
+        (wake 5 (queue 3 (bundle 5 100 (unknown* 7) (start {start}) (start {start}))))
+        (trace (3 1 refused-bundle slot) (frame)) (count unmapped 0)"
+    ))
+    .unwrap();
+}

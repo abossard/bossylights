@@ -1137,6 +1137,33 @@ impl Machine {
         self.note_input(name, why, times, from, Some(original.value.clone()), input);
     }
 
+    /// Commit the unmatched messages only once the whole bundle is accepted.
+    /// Part F lists these records before the successful calls from this packet.
+    fn commit_unmapped(
+        &mut self,
+        indices: &[usize],
+        items: &[(String, Value)],
+        times: Times,
+        from: From,
+        first: usize,
+    ) {
+        for &i in indices {
+            let (address, value) = &items[i];
+            self.note_message(
+                "unmapped",
+                "",
+                times,
+                from,
+                Original {
+                    address,
+                    value,
+                    index: Some(i),
+                },
+            );
+        }
+        self.trace[first..].rotate_right(indices.len());
+    }
+
     fn note_bundle<'a>(
         &mut self,
         why: &'static str,
@@ -2406,15 +2433,6 @@ impl Machine {
                         self.note_bundle("slot", times, from, originals());
                         continue;
                     }
-                    for i in unmapped {
-                        let (address, value) = &items[i];
-                        let original = Original {
-                            address,
-                            value,
-                            index: Some(i),
-                        };
-                        self.note_message("unmapped", "", times, from, original);
-                    }
                     // The check of each message that is no owed release, and of the
                     // release of each hold.
                     for (item, at) in items.iter().zip(&came) {
@@ -2427,6 +2445,7 @@ impl Machine {
                     let releases: u128 = releases.map(|owed| self.check(&owed.calls)).sum();
                     self.checked += releases;
                     let Some(tag) = tag.filter(|tag| *tag > effective) else {
+                        let first = self.trace.len();
                         match self.items(
                             times,
                             from,
@@ -2437,7 +2456,10 @@ impl Machine {
                             })),
                         )? {
                             Some(why) => self.note_bundle(why, times, from, originals()),
-                            None => self.settle(queue, said),
+                            None => {
+                                self.commit_unmapped(&unmapped, &items, times, from, first);
+                                self.settle(queue, said);
+                            }
                         }
                         continue;
                     };
@@ -2460,6 +2482,7 @@ impl Machine {
                         self.note_bundle("slot", times, from, originals());
                         continue;
                     }
+                    self.commit_unmapped(&unmapped, &items, times, from, self.trace.len());
                     self.note("held", "", times, from);
                     if tag <= time {
                         events.insert((tag, place, serial), (from, Event::Due));
