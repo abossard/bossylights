@@ -1574,3 +1574,34 @@ fn percentile_is_the_upper_edge_of_its_bucket_and_never_past_the_worst() {
         );
     }
 }
+
+#[test]
+fn a_reroute_joins_the_phase_of_its_rate() {
+    // At 5 ms the 60 Hz output, if there is one, already sent its frame at 0.
+    let now = Duration::from_millis(5);
+    for (row, settled, expected_ns) in [("N", false, 5_000_000), ("S", true, 16_666_666)] {
+        let mut state = State::new(Priority::RealTime);
+        let mut universes = [Levels::ZERO];
+        let mut advance = |command| {
+            state = update(state, &mut universes, &mut [], &mut no_grabs(), command);
+        };
+        advance(set_output(1, Rate::Thirty));
+        if settled {
+            advance(set_output(2, Rate::Sixty));
+            advance(EngineCommand::Handed {
+                output: output(2),
+                at: Duration::ZERO,
+            });
+        }
+        advance(EngineCommand::Tick { now });
+        let run = RunNumbers { first: 1, count: 1 }
+            .check(Universes::ONE)
+            .unwrap();
+        let schedule = state.rerouted_output(output(1), run, Rate::Sixty).unwrap();
+        assert_eq!(
+            schedule.deadline(),
+            Duration::from_nanos(expected_ns),
+            "{row}"
+        );
+    }
+}
