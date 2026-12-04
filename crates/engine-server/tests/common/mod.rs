@@ -36,16 +36,143 @@ pub type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 /// Every complete message the fake adapter got, in order: its 512 channels.
 pub type Heard = Arc<Mutex<Vec<[u8; 512]>>>;
 
+/// A complete DMX message and the pseudo-terminal reader that received it.
+#[derive(Clone, Copy)]
+pub struct DmxRead {
+    pub opening: usize,
+    pub port: usize,
+    pub ordinal: usize,
+    pub at: Instant,
+    pub channels: [u8; 512],
+}
+
+#[derive(Default)]
+struct DmxOpening {
+    succeeded: Option<bool>,
+    ports: Vec<usize>,
+}
+
+#[derive(Default)]
+struct DmxLog {
+    openings: Vec<DmxOpening>,
+    ports: usize,
+    frames: Vec<DmxRead>,
+}
+
+#[derive(Clone, Copy)]
+pub struct DmxCheckpoint {
+    openings: usize,
+    settled: bool,
+}
+
+pub struct DmxWindow {
+    pub openings: usize,
+    pub port: Option<usize>,
+    pub count: usize,
+    pub frames: [Option<DmxRead>; 3],
+}
+
+/// A capture list for a test that needs to tell old and new adapter openings apart.
+#[derive(Clone, Default)]
+pub struct DmxWire(Arc<Mutex<DmxLog>>);
+
+impl DmxWire {
+    pub fn checkpoint(&self) -> DmxCheckpoint {
+        let log = self.0.lock().unwrap();
+        DmxCheckpoint {
+            openings: log.openings.len(),
+            settled: log.openings.iter().all(|open| open.succeeded.is_some()),
+        }
+    }
+
+    /// Identify the one successful factory call between the two observations.
+    pub fn opened_since(&self, before: DmxCheckpoint) -> Option<usize> {
+        let log = self.0.lock().unwrap();
+        let openings = log.openings.len();
+        (before.settled
+            && openings == before.openings + 1
+            && log.openings.last()?.succeeded == Some(true))
+        .then_some(openings)
+    }
+
+    pub fn count(&self) -> usize {
+        self.0.lock().unwrap().frames.len()
+    }
+
+    pub fn frame(&self, index: usize) -> Option<DmxRead> {
+        self.0.lock().unwrap().frames.get(index).copied()
+    }
+
+    /// Copy the evidence so that a report or panic cannot poison the reader's lock.
+    pub fn window(&self, index: usize, active: Option<usize>) -> DmxWindow {
+        let log = self.0.lock().unwrap();
+        let frames = [index.checked_sub(1), Some(index), index.checked_add(1)]
+            .map(|i| i.and_then(|i| log.frames.get(i).copied()));
+        let port = active
+            .and_then(|id| id.checked_sub(1))
+            .and_then(|i| log.openings.get(i))
+            .and_then(|open| match open.ports.as_slice() {
+                [port] => Some(*port),
+                _ => None,
+            });
+        DmxWindow {
+            openings: log.openings.len(),
+            port,
+            count: log.frames.len(),
+            frames,
+        }
+    }
+}
+
+enum Capture {
+    Channels(Heard),
+    Traced {
+        wire: DmxWire,
+        opening: usize,
+        port: usize,
+        ordinal: usize,
+    },
+}
+
+impl Capture {
+    fn record(&mut self, channels: [u8; 512]) {
+        match self {
+            Self::Channels(heard) => heard.lock().unwrap().push(channels),
+            Self::Traced {
+                wire,
+                opening,
+                port,
+                ordinal,
+            } => {
+                *ordinal += 1;
+                let at = Instant::now();
+                wire.0.lock().unwrap().frames.push(DmxRead {
+                    opening: *opening,
+                    port: *port,
+                    ordinal: *ordinal,
+                    at,
+                    channels,
+                });
+            }
+        }
+    }
+}
+
 /// Label 3, "get widget parameters", no user memory (API p.3), as the port thread asks it
 /// at each new port.
 const ASKED: [u8; 7] = [0x7E, 3, 2, 0, 0, 0, 0xE7];
 
 /// Reads the test's end of the fake port and keeps the channels of every full message.
-/// With no `heard`, nobody reads it once the widget answered: the port fills up and stays
+/// With no capture, nobody reads it once the widget answered: the port fills up and stays
 /// full. A widget that `answers` break, mark and rate answers each label 3 request with
 /// them.
-fn listen(mut end: TTYPort, heard: Option<Heard>, stop: Arc<AtomicBool>, answers: Option<[u8; 3]>) {
-    if heard.is_none()
+fn listen(
+    mut end: TTYPort,
+    mut capture: Option<Capture>,
+    stop: Arc<AtomicBool>,
+    answers: Option<[u8; 3]>,
+) {
+    if capture.is_none()
         && let Some(settings) = answers
     {
         answer_first_ask(&mut end, &stop, settings);
@@ -53,7 +180,7 @@ fn listen(mut end: TTYPort, heard: Option<Heard>, stop: Arc<AtomicBool>, answers
     let mut bytes = Vec::new();
     let mut chunk = [0; MESSAGE];
     while !stop.load(Ordering::Relaxed) {
-        let Some(heard) = &heard else {
+        let Some(capture) = &mut capture else {
             thread::sleep(Duration::from_millis(20)); // poll
             continue;
         };
@@ -74,10 +201,7 @@ fn listen(mut end: TTYPort, heard: Option<Heard>, stop: Arc<AtomicBool>, answers
                 break;
             }
             if bytes[..5] == [0x7E, 6, 0x01, 0x02, 0] && bytes[MESSAGE - 1] == 0xE7 {
-                heard
-                    .lock()
-                    .unwrap()
-                    .push(bytes[5..5 + 512].try_into().unwrap());
+                capture.record(bytes[5..5 + 512].try_into().unwrap());
                 bytes.drain(..MESSAGE);
             } else {
                 bytes.drain(..1);
@@ -123,13 +247,25 @@ pub fn find_answering(
     stop: Arc<AtomicBool>,
     answers: Option<[u8; 3]>,
 ) -> Find {
-    let mut first = Some(TTYPort::pair());
+    find_reading(TTYPort::pair(), stop, answers, move || {
+        heard.clone().map(Capture::Channels)
+    })
+}
+
+fn find_reading(
+    first: serialport::Result<(TTYPort, TTYPort)>,
+    stop: Arc<AtomicBool>,
+    answers: Option<[u8; 3]>,
+    capture: impl Fn() -> Option<Capture> + Clone + Send + 'static,
+) -> Find {
+    let mut first = Some(first);
     Box::new(move || {
         let (mut end, port) = first.take().unwrap_or_else(TTYPort::pair)?;
         never_wait(&port)?;
         end.set_timeout(Duration::from_millis(20))?;
-        let (heard, stop) = (heard.clone(), Arc::clone(&stop));
-        thread::spawn(move || listen(end, heard, stop, answers));
+        let (capture, stop) = (capture.clone(), Arc::clone(&stop));
+        // The fake receiver assigns the port ID before it answers the widget request.
+        thread::spawn(move || listen(end, capture(), stop, answers));
         Ok(port)
     })
 }
@@ -140,15 +276,57 @@ pub fn find_answering(
 /// until then `take` drops every frame (#293), and these tests count each frame.
 pub fn open(heard: Option<Heard>, stop: Arc<AtomicBool>) -> Open {
     let mut first = Some(find(heard.clone(), Arc::clone(&stop)));
+    with_first_adapter(move || {
+        let find = first
+            .take()
+            .unwrap_or_else(|| find(heard.clone(), Arc::clone(&stop)));
+        ready_usb(find)
+    })
+}
+
+/// The same adapter and reader as `open`, with an ID for each factory call and port.
+pub fn open_traced(wire: DmxWire, stop: Arc<AtomicBool>) -> Open {
+    let mut first = Some(TTYPort::pair());
+    with_first_adapter(move || {
+        let opening = {
+            let mut log = wire.0.lock().unwrap();
+            log.openings.push(DmxOpening::default());
+            log.openings.len()
+        };
+        let reader = wire.clone();
+        let find = find_reading(
+            first.take().unwrap_or_else(TTYPort::pair),
+            Arc::clone(&stop),
+            Some(DEFAULTS),
+            move || {
+                let port = {
+                    let mut log = reader.0.lock().unwrap();
+                    log.ports += 1;
+                    let port = log.ports;
+                    log.openings[opening - 1].ports.push(port);
+                    port
+                };
+                Some(Capture::Traced {
+                    wire: reader.clone(),
+                    opening,
+                    port,
+                    ordinal: 0,
+                })
+            },
+        );
+        let result = ready_usb(find);
+        wire.0.lock().unwrap().openings[opening - 1].succeeded = Some(result.is_ok());
+        result
+    })
+}
+
+fn with_first_adapter(
+    mut open: impl FnMut() -> std::io::Result<Box<dyn Device>> + Send + 'static,
+) -> Open {
     Box::new(move |kind| match kind {
         OutputKind::DmxUsbPro {
             adapter: Adapter::FIRST,
-        } => {
-            let find = first
-                .take()
-                .unwrap_or_else(|| find(heard.clone(), Arc::clone(&stop)));
-            ready_usb(find)
-        }
+        } => open(),
         OutputKind::Ddp { .. } | OutputKind::DmxUsbPro { .. } => outputs::open(kind),
     })
 }
@@ -188,7 +366,7 @@ impl ExclusiveDmx {
             stop: Arc::default(),
         };
         let (heard, stop) = (Arc::clone(&fake.heard), Arc::clone(&fake.stop));
-        thread::spawn(move || listen(end, Some(heard), stop, Some(DEFAULTS)));
+        thread::spawn(move || listen(end, Some(Capture::Channels(heard)), stop, Some(DEFAULTS)));
         let open: Open = Box::new(move |kind| match kind {
             OutputKind::DmxUsbPro {
                 adapter: Adapter::FIRST,

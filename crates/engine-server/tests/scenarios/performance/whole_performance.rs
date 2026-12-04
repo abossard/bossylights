@@ -3,7 +3,7 @@
 
 use crate::wire_common as common;
 
-use common::{HANG_GUARD, Heard, Socket, answer, command, connect, open, send};
+use common::{DmxRead, DmxWire, HANG_GUARD, Socket, answer, command, connect, open_traced, send};
 use engine::{Engine, Event, Outcome, Universes, Wakes};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -38,24 +38,41 @@ fn rules() -> Value {
     json!({"brightness":"Latest", "other_end":"Reveal"})
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    Night,
+    Replay,
+}
+
 struct Desk {
     client: Socket,
     served: JoinHandle<std::io::Result<Engine>>,
     stop: Arc<AtomicBool>,
     wakes: Wakes,
-    heard: Heard,
+    phase: Phase,
+    commands: Vec<(Value, Instant, Instant, Value)>,
+    dmx: DmxWire,
+    startup: common::DmxCheckpoint,
+    removed_opening: Option<usize>,
+    active_opening: Option<usize>,
+    reset_index: usize,
     dmx_index: usize,
+    dmx_handoffs: Vec<(Duration, Option<Outcome>)>,
+    unmatched_outcomes: Vec<Duration>,
+    prefix_agrees: bool,
+    last_ddp: Option<(Duration, [u8; 6])>,
     udp: UdpSocket,
     next: [Duration; 2],
     launch: Duration,
 }
 
 impl Desk {
-    async fn new(show: &Path) -> Self {
-        let heard = Heard::default();
+    async fn new(show: &Path, phase: Phase) -> Self {
+        let dmx = DmxWire::default();
+        let before = dmx.checkpoint();
         let stop = Arc::new(AtomicBool::new(false));
         let (engine, sender, wakes) =
-            Engine::start_stepped(Universes::ONE, open(Some(heard.clone()), stop.clone())).unwrap();
+            Engine::start_stepped(Universes::ONE, open_traced(dmx.clone(), stop.clone())).unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let served = tokio::spawn(engine_server::serve(
@@ -73,20 +90,34 @@ impl Desk {
             served,
             stop,
             wakes,
-            heard,
+            phase,
+            commands: Vec::new(),
+            dmx,
+            startup: before,
+            removed_opening: None,
+            active_opening: None,
+            reset_index: 0,
             dmx_index: 0,
+            dmx_handoffs: Vec::new(),
+            unmatched_outcomes: Vec::new(),
+            prefix_agrees: true,
+            last_ddp: None,
             udp: UdpSocket::bind("127.0.0.1:0").await.unwrap(),
             next: [Duration::MAX; 2],
             launch,
         }
     }
 
+    async fn issue(&mut self, cmd: Value) -> Value {
+        let sent = Instant::now();
+        let reply = command(&mut self.client, cmd.clone()).await;
+        self.commands
+            .push((cmd, sent, Instant::now(), reply.clone()));
+        reply
+    }
+
     async fn accepted(&mut self, cmd: Value) {
-        assert_eq!(
-            command(&mut self.client, cmd.clone()).await,
-            json!("Accepted"),
-            "{cmd}"
-        );
+        assert_eq!(self.issue(cmd.clone()).await, json!("Accepted"), "{cmd}");
     }
 
     async fn picture(&mut self) -> Value {
@@ -96,10 +127,7 @@ impl Desk {
 
     async fn author(&mut self) {
         let patch = json!({"PatchStrip":{"name":"row","pixels":2,"color":"Rgb","at":{"universe":1,"address":1}}});
-        assert_eq!(
-            command(&mut self.client, patch).await,
-            json!({"Patched":{"fixture":1}})
-        );
+        assert_eq!(self.issue(patch).await, json!({"Patched":{"fixture":1}}));
         self.accepted(json!({"SetGroup":{"name":"row","members":[fixture()]}}))
             .await;
         self.accepted(json!({"PutStep":{"look":1,"name":"swatches","step":{
@@ -170,12 +198,14 @@ impl Desk {
         );
         // the night's DDP address: each desk listens on a new socket
         assert!(outputs[1]["Kind"]["kind"]["Ddp"].is_object(), "{outputs}");
+        self.removed_opening = self.dmx.opened_since(self.startup);
         for output in [1, 2] {
             self.accepted(json!({"RemoveOutput":{"output":output}}))
                 .await;
         }
         drop(self.wakes.events());
-        self.dmx_index = self.heard.lock().unwrap().len();
+        self.reset_index = self.dmx.count();
+        self.dmx_index = self.reset_index;
     }
 
     // DMX is due exactly on the once end. DDP is due 8 ms later, once the Wave has
@@ -194,13 +224,69 @@ impl Desk {
             ),
         ];
         for (slot, (kind, rate, at)) in kinds.into_iter().enumerate() {
+            let opening = (slot == 0).then(|| self.dmx.checkpoint());
             self.accepted(json!({"SetOutput":{"output":slot+1,"kind":kind,
                 "universes":{"first":1,"count":1},"rate":rate}}))
                 .await;
+            if let Some(before) = opening {
+                self.active_opening = self.dmx.opened_since(before);
+            }
             self.next[slot] = at;
             assert_eq!(block_in_place(|| self.wakes.wake_at(at)).unwrap(), at);
             self.check(at, [BLACK; 2]).await;
         }
+    }
+
+    fn dmx_report(&self, at: Duration, selected: Option<DmxRead>, expected: &[u8]) -> String {
+        let window = self.dmx.window(self.dmx_index, self.active_opening);
+        let position = DmxPosition {
+            phase: self.phase,
+            removed: self.removed_opening,
+            reset_index: self.reset_index,
+            active: self.active_opening.filter(|id| *id == window.openings),
+            active_port: window.port,
+            index: self.dmx_index,
+            ordinal: self.dmx_handoffs.len(),
+            prefix_agrees: self.prefix_agrees && self.unmatched_outcomes.is_empty(),
+        };
+        let attribution = position.identify(selected.map(|f| (f.opening, f.port, f.ordinal)));
+        let describe = |f: DmxRead| {
+            (
+                f.opening,
+                f.port,
+                f.ordinal,
+                f.at,
+                <[u8; 6]>::try_from(&f.channels[..6]).unwrap(),
+            )
+        };
+        let [previous, at_index, next] = window.frames.map(|frame| frame.map(describe));
+        let commands = &self.commands[self.commands.len().saturating_sub(6)..];
+        format!(
+            "DMX at {at:?}: phase={:?} attribution={attribution:?}\n\
+             index={} count={} reset_index={} removed_opening={:?} active_opening={:?} \
+             active_port={:?} factory_calls={} expected_ordinal={} prefix_agrees={}\n\
+             wake={} DMX (due, outcome)={:?} unmatched_outcomes={:?}\n\
+             expected={expected:?} selected={:?}\n\
+             captures (opening, port, ordinal, receive_time, slots_1_to_6): \
+             previous={previous:?} at_index={at_index:?} next={next:?}\n\
+             latest DDP (due, bytes)={:?}\n\
+             recent commands (command, send_time, reply_time, reply)={commands:?}",
+            self.phase,
+            self.dmx_index,
+            window.count,
+            self.reset_index,
+            self.removed_opening,
+            self.active_opening,
+            window.port,
+            window.openings,
+            position.ordinal,
+            position.prefix_agrees,
+            self.wakes.woke(),
+            self.dmx_handoffs.last(),
+            self.unmatched_outcomes,
+            selected.map(describe),
+            self.last_ddp,
+        )
     }
 
     // Compare the handoffs against both deadlines, and read the next complete wire frame
@@ -216,8 +302,28 @@ impl Desk {
                 } => {
                     assert_eq!((due, stamp), (self.next[output.slot()], at));
                     assert!(!std::mem::replace(&mut handed[output.slot()], true));
+                    if output.slot() == 0 {
+                        self.dmx_handoffs.push((due, None));
+                    }
                 }
-                Event::Came { outcome, .. } => assert_eq!(outcome, Outcome::Accepted),
+                Event::Came {
+                    output,
+                    outcome,
+                    due,
+                } => {
+                    assert_eq!(outcome, Outcome::Accepted);
+                    if output.slot() == 0 {
+                        if let Some((_, seen)) = self
+                            .dmx_handoffs
+                            .iter_mut()
+                            .find(|(t, seen)| *t == due && seen.is_none())
+                        {
+                            *seen = Some(outcome);
+                        } else {
+                            self.unmatched_outcomes.push(due);
+                        }
+                    }
+                }
                 Event::Counted { .. } => {}
             }
         }
@@ -236,14 +342,22 @@ impl Desk {
         if handed[0] {
             let waited = Instant::now();
             loop {
-                if let Some(frame) = self.heard.lock().unwrap().get(self.dmx_index) {
-                    assert_eq!(&frame[..6], &bytes, "DMX at {at:?}");
+                if let Some(frame) = self.dmx.frame(self.dmx_index) {
+                    assert_eq!(
+                        &frame.channels[..6],
+                        &bytes,
+                        "{}",
+                        self.dmx_report(at, Some(frame), &bytes),
+                    );
+                    self.prefix_agrees &= Some(frame.opening) == self.active_opening
+                        && frame.ordinal == self.dmx_handoffs.len();
                     self.dmx_index += 1;
                     break;
                 }
                 assert!(
                     waited.elapsed() < HANG_GUARD, // guard
-                    "hang: no DMX at {at:?}"
+                    "hang: no DMX\n{}",
+                    self.dmx_report(at, None, &bytes),
                 );
                 tokio::time::sleep(Duration::from_millis(1)).await; // poll
             }
@@ -259,6 +373,7 @@ impl Desk {
             assert_eq!(packet[0] & 1, 1);
             assert_eq!(packet[2..10], [0x0b, 1, 0, 0, 0, 0, 1, 254]);
             assert_eq!(&packet[10..16], &bytes, "DDP at {at:?}");
+            self.last_ddp = Some((self.next[1] - PERIOD[1], packet[10..16].try_into().unwrap()));
         }
     }
 
@@ -278,11 +393,11 @@ impl Desk {
     async fn perform(&mut self, wave: Value, sequence: Value) {
         self.attach().await;
         let full = json!({"SetIntensity":{"target":fixture(),"intensity":65535}});
-        assert!(command(&mut self.client, full).await["Grabbed"]["grab"].is_object());
+        assert!(self.issue(full).await["Grabbed"]["grab"].is_object());
         self.wakes.set_time(self.launch);
         for (look, rank, repeat) in [(wave, "Autopilot", "Loop"), (sequence, "Show", "Once")] {
             let start = json!({"StartLook":{"look":look,"rank":rank,"use":{"repeat":repeat}}});
-            assert!(command(&mut self.client, start).await["Started"]["play"].is_object());
+            assert!(self.issue(start).await["Started"]["play"].is_object());
         }
         block_in_place(|| self.wakes.wake_at(self.launch)).unwrap();
         self.check(self.launch, [GREEN; 2]).await;
@@ -295,7 +410,7 @@ impl Desk {
         self.wakes.set_time(grab_at);
         let red =
             json!({"SetProperty":{"target":{"Light":{"light":1}},"value":{"Colour":wide(RED)}}});
-        let reply = command(&mut self.client, red).await;
+        let reply = self.issue(red).await;
         let grab = &reply["Grabbed"]["grab"];
         assert!(grab.is_object(), "{reply}");
 
@@ -361,7 +476,7 @@ impl Desk {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_night_and_its_replay_reach_each_outputs_first_due_frame() {
     let file = std::env::temp_dir().join(format!("bossylights-night-{}.json", std::process::id()));
-    let mut desk = Desk::new(&file).await;
+    let mut desk = Desk::new(&file, Phase::Night).await;
     desk.author().await;
     // Stop with the tapped clock, an Autopilot play and full intensity still live.
     for before in [1500, 1000] {
@@ -374,7 +489,7 @@ async fn the_night_and_its_replay_reach_each_outputs_first_due_frame() {
     desk.leave_live().await;
     desk.close().await;
 
-    let mut reopened = Desk::new(&file).await;
+    let mut reopened = Desk::new(&file, Phase::Replay).await;
     let (wave, sequence) = reopened.discover().await;
     reopened.remove_the_shown_outputs().await;
     reopened
@@ -383,4 +498,139 @@ async fn the_night_and_its_replay_reach_each_outputs_first_due_frame() {
     reopened.perform(wave, sequence).await;
     reopened.close().await;
     std::fs::remove_file(file).unwrap();
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Attribution {
+    RemovedOpening,
+    ActiveOrdinal,
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct DmxPosition {
+    phase: Phase,
+    removed: Option<usize>,
+    reset_index: usize,
+    active: Option<usize>,
+    active_port: Option<usize>,
+    index: usize,
+    ordinal: usize,
+    prefix_agrees: bool,
+}
+
+impl DmxPosition {
+    fn identify(self, selected: Option<(usize, usize, usize)>) -> Attribution {
+        let (Some(active), Some(active_port), Some((opening, port, ordinal))) =
+            (self.active, self.active_port, selected)
+        else {
+            return Attribution::Unknown;
+        };
+        match (self.phase, self.removed) {
+            (Phase::Night, None) if active == 1 => {}
+            (Phase::Replay, Some(old))
+                if old.checked_add(1) == Some(active) && self.index >= self.reset_index =>
+            {
+                if opening == old {
+                    return Attribution::RemovedOpening;
+                }
+            }
+            _ => return Attribution::Unknown,
+        }
+        if self.prefix_agrees && opening == active && port == active_port && ordinal == self.ordinal
+        {
+            Attribution::ActiveOrdinal
+        } else {
+            Attribution::Unknown
+        }
+    }
+}
+
+#[test]
+fn dmx_attribution_requires_opening_and_ordinal_evidence() {
+    use Attribution::{ActiveOrdinal, RemovedOpening, Unknown};
+    let replay = DmxPosition {
+        phase: Phase::Replay,
+        removed: Some(1),
+        reset_index: 4,
+        active: Some(2),
+        active_port: Some(2),
+        index: 7,
+        ordinal: 4,
+        prefix_agrees: true,
+    };
+    for (case, position, selected, expected) in [
+        ("removed", replay, Some((1, 1, 5)), RemovedOpening),
+        ("active", replay, Some((2, 2, 4)), ActiveOrdinal),
+        ("ordinal", replay, Some((2, 2, 3)), Unknown),
+        ("port", replay, Some((2, 3, 4)), Unknown),
+        ("missing", replay, None, Unknown),
+        (
+            "unknown opening",
+            DmxPosition {
+                active: None,
+                ..replay
+            },
+            Some((1, 1, 5)),
+            Unknown,
+        ),
+        (
+            "unknown port",
+            DmxPosition {
+                active_port: None,
+                ..replay
+            },
+            Some((2, 2, 4)),
+            Unknown,
+        ),
+        (
+            "unmatched prefix",
+            DmxPosition {
+                prefix_agrees: false,
+                ..replay
+            },
+            Some((2, 2, 4)),
+            Unknown,
+        ),
+        (
+            "before reset",
+            DmxPosition { index: 3, ..replay },
+            Some((1, 1, 4)),
+            Unknown,
+        ),
+        (
+            "ambiguous removal",
+            DmxPosition {
+                removed: None,
+                ..replay
+            },
+            Some((2, 2, 4)),
+            Unknown,
+        ),
+        (
+            "reversed openings",
+            DmxPosition {
+                removed: Some(3),
+                ..replay
+            },
+            Some((2, 2, 4)),
+            Unknown,
+        ),
+        (
+            "night",
+            DmxPosition {
+                phase: Phase::Night,
+                removed: None,
+                reset_index: 0,
+                active: Some(1),
+                active_port: Some(1),
+                index: 3,
+                ..replay
+            },
+            Some((1, 1, 4)),
+            ActiveOrdinal,
+        ),
+    ] {
+        assert_eq!(position.identify(selected), expected, "{case}");
+    }
 }
