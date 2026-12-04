@@ -1,6 +1,6 @@
 # How the work is run
 
-A crew in tuios session `bossy-crew`. The lead runs the queue (issue #147, [lead.md](lead.md)), each worker builds and lands one ticket, the planner gates each road step and calls the landing order. A brief may set up its pane differently (lane builders, a verifier pane): the brief wins for that pane.
+A crew in tuios session `bossy-crew`. The lead runs the queue (issue #147, [lead.md](lead.md)), each worker builds one ticket at a time, the planner gates each road step and calls the landing order. A brief may set up its pane differently (lane builders, a verifier pane): the brief wins for that pane.
 
 `crew/` = `.claude/decisions/crew/` in the main checkout: not in git, shared by all panes. Briefs, `reports/`, `STATUS-*.md` (a plan is `plans/<N>.md` in the repo: `ticket-plan`); old files in `archive/`.
 
@@ -8,7 +8,7 @@ A crew in tuios session `bossy-crew`. The lead runs the queue (issue #147, [lead
 |---|---|---|
 | Planner | `planner` | the routine loop, fixing its own findings |
 | Lead | `lead` | product code, product decisions |
-| Worker | `w-<ticket>` or its brief's name | a second ticket, a product decision, a rule change |
+| Worker | `w-<ticket>` or its brief's name | two active build assignments, a product decision, a rule change |
 | Checker | subagent `checker` | edits, commits |
 
 Models: [owner-rules.md](owner-rules.md). Real-time core = `engine-core`, `engine`, `rt-thread`, `rig`.
@@ -47,6 +47,20 @@ Link to Git paths in shared docs and tracked briefs. The [crew docs test](../../
 ## Hand-over (worker and lead)
 
 The skill [hand-over](../../.agents/skills/hand-over/SKILL.md).
+
+### An approved change can wait without its builder
+
+| Who | Action |
+|---|---|
+| Builder | Push the approved commit. Send the lead the issue, branch, commit, tree, verify record, independent verdict, planner approval and merge message. |
+| Lead | Check that the checkout is clean and both branch tips equal the approved commit. Confirm that the evidence exists for that tree. |
+| Lead | Record the change in the merge queue on #147. Name the person responsible for merging it and handling failed checks. Acknowledge the transfer. |
+| Builder | After acknowledgement, release the old card. Do not mark an unmerged ticket done. Leave the approved branch and its remote unchanged. |
+| Lead | Assign one independent ticket and name its files. A CI run or an occupied merge slot does not stop a new build. |
+
+End the old session before reusing its checkout. Check for processes that still use the folder. Start the next assignment on its own named branch from current `origin/main`. Do not move a live checkout or detach it to bypass a check.
+
+If a tip moved, the checkout is dirty or evidence is missing, stop the transfer. Name who will correct it. At the merge slot, run the normal checks against current `main`. If the verify record no longer covers the change, return it for verification and approval. Only one change merges at a time.
 
 ## Rules and the owner
 

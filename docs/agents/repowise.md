@@ -9,3 +9,14 @@
 | Hand over or finish | For a useful result, name the indexed SHA, the ticket SHA and the source that you checked. Keep the one main-checkout index; do not copy or remove it with a ticket worktree. |
 
 The local setup has no model or embedder. A result marked `no-llm-provider` is normal. If there is no usable result, use Git and the source and continue the ticket. Do not treat index availability as a merge gate.
+
+## Give each builder a repository question
+
+| Step | What the builder does |
+|---|---|
+| Brief | The lead names a question that affects this ticket. For example: which tests exercise the USB adapter when there is no port? |
+| Plan | Use `search_codebase` to locate the owner. Use `get_context` on the path for callers or tests. Follow `get_why` only if an earlier decision matters. |
+| Before an edit to shared code | Check the named callers and possible branch overlap against Git. Ask the planner about a collision before editing shared files. |
+| Hand-over | Record the useful query, indexed commit, ticket commit, and one path you confirmed. Say what it changed in the plan, or what the index could not answer. |
+
+Do not require a count of searches. Stop when the question is answered. If the index is stale, check the path at the ticket commit. If the index is unavailable, continue with Git. Do not give code-index results to an independent functional checker.

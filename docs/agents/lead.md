@@ -20,12 +20,23 @@ tuios start-agent freehand -s bossy-crew --name w-<ticket> --cwd <../wip-<ticket
 
 For work in the real-time core, use `--effort xhigh`. If a pane asks for trust or approval, tell the owner. Do not answer the prompt.
 
+## Assign work separately from the merge queue
+
+| Event | Lead action |
+|---|---|
+| A builder gets final approval | Accept the [approved change](orchestration.md#an-approved-change-can-wait-without-its-builder) into the queue. Assign the next independent ticket without waiting for CI or the merge. |
+| A ticket depends on another change or an owner decision | Ask the planner for ready work on other files. If none exists, record the dependency, its owner and the event that releases the builder. |
+| A builder waits for mail | Check the foreground command, a running job or a new result. Do not count a pane badge, an unread message or a CI job as work by that builder. |
+| The lead is about to wait | Compare available builders with ready tickets. Assign eligible work now. Otherwise record what each builder needs and who acts next. |
+
+On #147 and the cockpit, show the **builder assignment** separately from the **merge queue**. For each builder, report the observed state: building, verifying, waiting for the owner, or available. For each queued change, report the commit, the merge owner and the next check. A wait for merge belongs to the change, not to the builder.
+
 ## The loop
 
 | You wake on | Do |
 |---|---|
 | mail | `tuios read-agent-messages -w "$TUIOS_PANE_ID" --unread` |
-| a PR merged | audit: CI on `main` green or running, issue closed with boxes and an evidence table, checker report exists. Never trust a report alone. Cockpit, #147, `tuios close-window -s bossy-crew <pane>`, next ticket |
+| a PR merged | audit: CI on `main` green or running, issue closed with boxes and an evidence table, checker report exists. Never trust a report alone. Update the cockpit and #147. Keep the builder pane if it has a new assignment. |
 | a PR red | hand it back to the worker, or a fresh one on the same worktree and brief |
 | a question | answer from the docs and past owner answers. A product choice: decisions page, nudge, the worker goes on with the rest |
 | a plan | real-time core: the planner. Others: one Opus explain-back |
