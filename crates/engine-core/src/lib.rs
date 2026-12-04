@@ -507,7 +507,7 @@ pub enum Command {
 /// | Kind | Means |
 /// |---|---|
 /// | `Edit` | changes what the show file keeps: prepared off the front |
-/// | `Output` | sets up an output, may wait for a device. Not in the show file |
+/// | `Output` | sets up an output, may wait for a device. The show file keeps it once it is open |
 /// | `Hold` | a hand takes something, or keeps what it took (`EndGrab`): one revision of history |
 /// | `Release` | a hand lets go |
 /// | `Free` | the rest of the performance: keeps no history |

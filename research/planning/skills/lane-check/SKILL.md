@@ -5,6 +5,8 @@ description: Find which open branches of Bossylights change the same files, and 
 
 # Who touches the same files
 
+Use [Repowise](../../../../.agents/skills/use-repowise/SKILL.md) to find possible overlap. The branch diffs and a trial merge decide the order.
+
 ```sh
 git fetch -q origin
 for n in $(gh issue list --state open --limit 300 --json number | jq -r '.[].number'); do

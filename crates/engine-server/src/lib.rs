@@ -1,5 +1,5 @@
 //! The engine API on one WebSocket. What the messages are: `wire::Request` and
-//! `wire::Reply`. This file moves them, and holds seven policies of its own:
+//! `wire::Reply`. This file moves them, and holds these policies:
 //!
 //! | Policy | Where |
 //! |---|---|
@@ -10,6 +10,7 @@
 //! | health goes to a subscriber at most once per 500 ms of engine time | `HealthPacing` |
 //! | at most 64 connections are open; the last place is kept for an app window | `PLACES`, `place`, `Place` |
 //! | at a `Stop`, `serve` waits at most 1 s for the HTTP connections that did not upgrade; after a failed tick it does not wait | `end` |
+//! | at a `Stop`, each WebSocket reply has its own 1 s wait, and close gets one try | `end`, `drain` |
 //!
 //! | Route | What |
 //! |---|---|
@@ -85,31 +86,44 @@ pub async fn serve(
     fixtures: Option<PathBuf>,
     show: Option<show::Source>,
 ) -> io::Result<Engine> {
-    run(listener, engine, sender, fixtures, show, end::HTTP_WAIT).await
+    run(
+        listener,
+        engine,
+        sender,
+        fixtures,
+        show,
+        end::HTTP_WAIT,
+        end::REPLY_WAIT,
+    )
+    .await
 }
 
-/// Under `test-support`: [`serve`], with `http_wait` in place of [`end::HTTP_WAIT`] (#591). A
-/// test that expects no cut gives a limit far above its hang guard, so the verdict holds at
-/// any load.
+/// Under `test-support`: [`serve`], with a test listener and adjustable Stop waits. A
+/// test that expects no cut gives a limit far above its hang guard.
 #[cfg(feature = "test-support")]
 pub async fn serve_waiting(
-    listener: TcpListener,
+    listener: impl axum::serve::Listener<Addr = SocketAddr>,
     engine: Engine,
     sender: Sender,
     fixtures: Option<PathBuf>,
     show: Option<show::Source>,
     http_wait: Duration,
+    reply_wait: Duration,
 ) -> io::Result<Engine> {
-    run(listener, engine, sender, fixtures, show, http_wait).await
+    run(
+        listener, engine, sender, fixtures, show, http_wait, reply_wait,
+    )
+    .await
 }
 
 async fn run(
-    listener: TcpListener,
+    listener: impl axum::serve::Listener<Addr = SocketAddr>,
     mut engine: Engine,
     mut sender: Sender,
     fixtures: Option<PathBuf>,
     show: Option<show::Source>,
     http_wait: Duration,
+    reply_wait: Duration,
 ) -> io::Result<Engine> {
     local_only(listener.local_addr()?)
         .map_err(|problem| io::Error::new(io::ErrorKind::InvalidInput, problem))?;
@@ -122,7 +136,16 @@ async fn run(
     });
     let opened = match &show {
         None => ShowFile::None,
-        Some(Ok(path)) => show::open(path, &mut sender),
+        Some(Ok(path)) => match show::open(path, &mut sender) {
+            Ok(opened) => opened,
+            // Nothing stops the outputs before the API serves (plan #507, row O13).
+            Err(show::Stopping) => {
+                drop(tokio::task::spawn_blocking(move || drop((sender, engine))));
+                return Err(io::Error::other(
+                    "the outputs stopped while the show opened",
+                ));
+            }
+        },
         Some(Err(why)) => ShowFile::LeftAlone { why: *why },
     };
     if !opened.saves() {
@@ -177,6 +200,7 @@ async fn run(
         spare,
         tick: engine.tick_status(),
         life,
+        reply_wait,
         connections: watch::channel(()).0,
         places: AtomicU16::new(0),
         pictures,
@@ -280,6 +304,8 @@ struct Api {
     /// The tick's own failure flag, read before admission and before answering a client.
     tick: TickStatus,
     life: watch::Sender<ServerLife>,
+    /// Separate wait for each WebSocket reply once the server stops.
+    reply_wait: Duration,
     /// One receiver per place ([`Place`]), held until its socket finishes or the handshake
     /// fails.
     connections: watch::Sender<()>,
@@ -605,7 +631,7 @@ async fn connect(
                 code: close_code::AGAIN,
                 reason: Utf8Bytes::from_static(FULL),
             };
-            close_once(&mut socket, full).await;
+            close_once(&mut socket, Some(full)).await;
         });
     };
     socket.on_upgrade(move |socket| async move {
@@ -814,7 +840,7 @@ async fn serve_socket(mut socket: WebSocket, api: Arc<Api>) {
             waiting.next(|later| answer(&api, later, &mut pictures, &mut subscription))
         {
             if !deliver_times(&api, &mut socket, reply, times, &mut subscription).await {
-                return; // client gone
+                return; // this socket cannot finish its replies
             }
         }
         let health = subscription.as_mut().and_then(|sub| {
@@ -829,19 +855,7 @@ async fn serve_socket(mut socket: WebSocket, api: Arc<Api>) {
         }
         tokio::select! {
             () = async { let _ = stopped.wait_for(|life| life.ending()).await; } => {
-                // Every request read gets its reply, then the connection closes.
-                loop {
-                    match waiting.next(|later| answer(&api, later, &mut pictures, &mut subscription)) {
-                        Next::Reply(reply, times) => {
-                            if !deliver_times(&api, &mut socket, reply, times, &mut subscription).await {
-                                return;
-                            }
-                        }
-                        Next::Edit => waiting.answered(results.recv().await.flatten()),
-                        Next::Empty => break,
-                    }
-                }
-                let _ = socket.send(Message::Close(None)).await;
+                drain(&api, &mut socket, waiting, results, pictures, subscription).await;
                 return;
             }
             message = socket.recv() => match message {
@@ -866,7 +880,7 @@ async fn serve_socket(mut socket: WebSocket, api: Arc<Api>) {
                 Some(Ok(Message::Close(_))) | None => return,
                 Some(Err(error)) => {
                     if let Some(frame) = closing(error) {
-                        close_once(&mut socket, frame).await;
+                        close_once(&mut socket, Some(frame)).await;
                     }
                     return;
                 }
@@ -889,6 +903,42 @@ async fn serve_socket(mut socket: WebSocket, api: Arc<Api>) {
     }
 }
 
+/// After Stop, finish the replies of the requests already read, in order.
+async fn drain(
+    api: &Api,
+    socket: &mut impl SocketWrite,
+    mut waiting: Waiting,
+    mut results: mpsc::UnboundedReceiver<Option<String>>,
+    mut pictures: watch::Receiver<Arc<Picture>>,
+    mut subscription: Option<Subscription>,
+) {
+    loop {
+        match waiting.next(|later| answer(api, later, &mut pictures, &mut subscription)) {
+            Next::Reply(reply, times) => {
+                if !deliver_times(api, socket, reply, times, &mut subscription).await {
+                    return;
+                }
+            }
+            Next::Edit => waiting.answered(results.recv().await.flatten()),
+            Next::Empty => {
+                close_once(socket, None).await;
+                return;
+            }
+        }
+    }
+}
+
+/// The write side of a socket. A controlled writer tests the drain with a paused clock.
+trait SocketWrite {
+    fn write(&mut self, message: Message) -> impl Future<Output = bool> + Send;
+}
+
+impl SocketWrite for WebSocket {
+    async fn write(&mut self, message: Message) -> bool {
+        self.send(message).await.is_ok()
+    }
+}
+
 /// The close frame of a read that failed (rows R4 to R7 of plan #550): code 1009 and its
 /// reason for a message or a frame above [`MOST_MESSAGE`], none for any other error. A
 /// calculation.
@@ -901,10 +951,9 @@ fn closing(error: axum::Error) -> Option<CloseFrame> {
     })
 }
 
-/// Sends `frame` with one try, so that a client that reads nothing holds nothing; the
-/// connection then ends (#550).
-async fn close_once(socket: &mut WebSocket, frame: CloseFrame) {
-    let _ = once(socket.send(Message::Close(Some(frame)))).await;
+/// Tries a close frame once, then lets the connection end (#550, #589).
+async fn close_once(socket: &mut impl SocketWrite, frame: Option<CloseFrame>) {
+    let _ = once(socket.write(Message::Close(frame))).await;
 }
 
 /// Polls `future` one time, then drops it: its output if it was ready then. It never waits.
@@ -934,10 +983,10 @@ impl Drop for Holding {
     }
 }
 
-/// Sends `reply` `times` times, if any. `false` once the client is gone.
+/// Sends `reply` `times` times, if any. `false` once a write fails or is cut.
 async fn deliver_times(
     api: &Api,
-    socket: &mut WebSocket,
+    socket: &mut impl SocketWrite,
     reply: Option<String>,
     times: NonZeroU64,
     subscription: &mut Option<Subscription>,
@@ -950,10 +999,10 @@ async fn deliver_times(
     true
 }
 
-/// Sends `reply`, if any. `false` once the client is gone.
+/// Sends `reply`, if any. `false` once a write fails or is cut.
 async fn deliver(
     api: &Api,
-    socket: &mut WebSocket,
+    socket: &mut impl SocketWrite,
     reply: Option<String>,
     subscription: &mut Option<Subscription>,
 ) -> bool {
@@ -963,7 +1012,13 @@ async fn deliver(
     let Some(reply) = reply else {
         return true;
     };
-    if socket.send(Message::text(reply)).await.is_err() {
+    if !end::sent(
+        socket.write(Message::text(reply)),
+        &api.life,
+        api.reply_wait,
+    )
+    .await
+    {
         return false;
     }
     if let Some(sub) = subscription {
@@ -1830,6 +1885,98 @@ mod tests {
         }
     }
 
+    /// W6/W11 and S2/S7, plan #589. The real drain sends a repeated reply twice, then
+    /// makes one try at a close that would need a second poll.
+    #[tokio::test(start_paused = true)]
+    async fn each_reply_in_the_drain_gets_its_own_wait_and_close_gets_one_poll() {
+        struct Writer {
+            sent: Vec<String>,
+            delay: Duration,
+            close_polls: usize,
+        }
+        impl SocketWrite for Writer {
+            async fn write(&mut self, message: Message) -> bool {
+                match message {
+                    Message::Text(text) => {
+                        tokio::time::sleep(self.delay).await;
+                        self.sent.push(text.to_string());
+                        true
+                    }
+                    Message::Close(None) => {
+                        poll_fn(|context| {
+                            self.close_polls += 1;
+                            if self.close_polls == 1 {
+                                context.waker().wake_by_ref();
+                                Poll::Pending
+                            } else {
+                                Poll::Ready(true)
+                            }
+                        })
+                        .await
+                    }
+                    other @ (Message::Binary(_)
+                    | Message::Ping(_)
+                    | Message::Pong(_)
+                    | Message::Close(Some(_))) => panic!("unexpected frame: {other:?}"),
+                }
+            }
+        }
+        let (mut engine, sender) = Engine::start(Universes::ONE).unwrap();
+        let (api, _front) = stalled(&mut engine, sender);
+        api.life.send_replace(ServerLife::Stopping);
+        let mut waiting = Waiting::new();
+        for _ in 0..2 {
+            waiting.push(Slot::ready(Some("reply".to_string())));
+        }
+        let (_worker, results) = mpsc::unbounded_channel();
+        let delay = Duration::from_millis(750);
+        let mut socket = Writer {
+            sent: Vec::new(),
+            delay,
+            close_polls: 0,
+        };
+        {
+            let mut drained = std::pin::pin!(drain(
+                &api,
+                &mut socket,
+                waiting,
+                results,
+                api.pictures.clone(),
+                None
+            ));
+            let mut context = Context::from_waker(Waker::noop());
+            assert_eq!(
+                drained.as_mut().poll(&mut context),
+                Poll::Pending,
+                "first write"
+            );
+            tokio::time::advance(delay).await;
+            tokio::task::yield_now().await;
+            assert_eq!(
+                drained.as_mut().poll(&mut context),
+                Poll::Pending,
+                "next write"
+            );
+            let part = Duration::from_millis(300);
+            tokio::time::advance(part).await;
+            tokio::task::yield_now().await;
+            assert_eq!(
+                drained.as_mut().poll(&mut context),
+                Poll::Pending,
+                "second write continues after the first cutoff"
+            );
+            tokio::time::advance(delay - part).await;
+            tokio::task::yield_now().await;
+            assert_eq!(
+                drained.as_mut().poll(&mut context),
+                Poll::Ready(()),
+                "one try of close"
+            );
+        }
+        assert_eq!(socket.sent, ["reply", "reply"]);
+        assert_eq!(socket.close_polls, 1);
+    }
+
     /// Rows R4 to R7 of plan #550: only a message or a frame above the limit gets a close
     /// frame, 1009 with its reason.
     #[test]
@@ -2414,6 +2561,7 @@ mod tests {
             show,
             tick: engine.tick_status(),
             life: watch::channel(ServerLife::Running).0,
+            reply_wait: end::REPLY_WAIT,
             connections: watch::channel(()).0,
             places: AtomicU16::new(0),
             pictures: watch::channel(Arc::new(picture)).1,

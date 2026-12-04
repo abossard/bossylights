@@ -50,6 +50,8 @@ mod reroute_keeps_reported_failures;
 mod reroute_usb_health;
 #[path = "scenarios/wire/shared_channel.rs"]
 mod shared_channel;
+#[path = "scenarios/wire/show_outputs.rs"]
+mod show_outputs;
 #[path = "scenarios/reroute/stop_during_switches.rs"]
 mod stop_during_switches;
 #[path = "scenarios/wire/streams.rs"]

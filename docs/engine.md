@@ -76,12 +76,12 @@ stateDiagram-v2
 | Ended | ends | no | refused | (no engine to ask) |
 | TickFailed | gone | no | refused | `Err(TickFailed)`: the server exits non-zero |
 
-The server starts in Running. Stop moves it to Stopping. A failed tick moves either state to TickFailed, which is final. The server observes the tick until its WebSocket connections and show keeper finish. It waits for an HTTP connection that did not upgrade at most 1 s after a Stop, and not at all after a failed tick (`HTTP_WAIT`, #591). Such a connection then lives on until its client closes or the process ends; a request that ends on it gets 503 from `/health` and `/api`.
+The server starts in Running. Stop moves it to Stopping. A failed tick moves either state to TickFailed, which is final. The server observes the tick until its WebSocket connections and show keeper finish. At Stop, each WebSocket send has its own wait of 1 s (`REPLY_WAIT`, #589). A failed tick cuts the socket wait. It waits for an HTTP connection that did not upgrade at most 1 s after a Stop, and not at all after a failed tick (`HTTP_WAIT`, #591). Such a connection then lives on until its client closes or the process ends; a request that ends on it gets 503 from `/health` and `/api`.
 
 | Headless API | Admission and health | Connected clients | Exit |
 |---|---|---|---|
 | Tick running | Commands enter the queue. Health returns 200. A client past the limit of places gets close 1013 (API, places) | Replies arrive in order | Keeps serving |
-| Stop while running | Close admission and listener. Wait at most 1 s for HTTP connections that did not upgrade: a client that sent part of a request holds the end no longer | Send existing replies and Stopping | Save and report, exit 0 |
+| Stop while running | Close admission and listener. Wait at most 1 s for HTTP connections that did not upgrade: a client that sent part of a request holds the end no longer | Send existing replies and `Stopping`. Drop a socket that cannot finish one send within its wait | Save and report, exit 0 |
 | Tick unwinds | Refuse commands at the queue. Health and new upgrades return 503 while reachable. No wait for HTTP connections that did not upgrade | Close sockets, discard pending replies and pictures | Exit 1 with the tick failure |
 | Stop after the unwind | Refuse Stop | Close the socket before a Stopping reply | Exit 1 |
 | Tick unwinds while Stop drains | Admission stays closed | Cancel the drain, including any parked device open | Exit 1 |
@@ -183,13 +183,13 @@ The connection reads every request at once; it never stops reading because a rep
 | `Stop` | stops the engine, `Stopping` | stops the engine at once; `Stopping` in its turn | as Editing | while the engine runs: as Editing. Else refused `TooManyWaiting` in its turn |
 | the edit is answered | | its reply and every ready reply behind it go out; the next edit starts, or Idle | as Editing; then Editing (31 at most) | as Editing; then Editing, Idle, or Slots full while 4,096 slots still wait |
 | A picture, show-file change or health update is due | Sent | Sent | Sent | Sent |
-| the engine stops | close | every waiting request is answered in order (an edit `Stopping`), then close | as Editing | as Editing |
+| the engine stops | try a close frame once, then drop the socket | answer waiting requests in order (an edit `Stopping`), then try a close frame once. Drop the socket if a send runs out of time | as Editing | as Editing |
 | the client closes | end | end; the running edit finishes alone, its reply dropped; edits not started are dropped | as Editing | as Editing |
 | a message or a frame above 1 MiB | close 1009, end | close 1009, end; the running edit finishes alone, its reply dropped; edits not started are dropped | as Editing | as Editing |
 
 A message or a frame has at most 1 MiB, 1,048,576 bytes (`MOST_MESSAGE`, #550). The largest valid command is a `SaveShowAs` with the longest path and each character escaped: 786,528 bytes. One parse of it takes about 1 ms (release build, Apple M1 Max). The engine reads at most 1 MiB of one frame: when the header of a frame says more, it reads none of its payload. It adds up the frames of one message and stops after the frame that passes 1 MiB: it reads at most 2 MiB of one message. Then it tries one time to send a close frame with code 1009 ("Message Too Big", RFC 6455) and the reason `a message above 1048576 bytes`, then ends the connection. A page gets them as `code` and `reason` of its `CloseEvent`. The close frame came in each run on macOS and on Linux (plan #550). A client that sent bytes that the engine did not read can get a TCP reset in place of the close frame.
 
-The refusals of Slots full share one slot. With the `Stopping` of one `Stop` and a refusal slot before and after it, at most 4,099 slots wait on a connection. A client that reads no replies makes its own socket wait: nothing is read while a reply is sent.
+The refusals of Slots full share one slot. With the `Stopping` of one `Stop` and a refusal slot before and after it, at most 4,099 slots wait on a connection. A client that reads no replies makes its own socket wait: nothing is read while a reply is sent. While the engine runs, a reply has no time limit. At Stop, a pending send has 1 s from when it sees Stop. Each new send has 1 s of its own. If its wait ends before it can finish, the socket drops without a close frame and loses its pending replies. The same limit applies under load. A slow reader that makes room for each send in time can take more than 1 s to read the full queue.
 
 The front (`Api::turn`): every change of the engine takes a turn there, one at a time, first in, first out. A press turn is a press, `Stop`, a new hand or a let-go. An edit turn is the base read or the admission of an edit, the publish of an opened device, or a save; it passes one gate before the front. No turn waits for a file, a device or a sleep: an edit is prepared, a device opened and a show written with the front and the gate given back. So a press waits for the turn in progress, for the press turns queued before it (of every connection), and for at most one edit turn in total, in progress or queued before it.
 
@@ -430,11 +430,11 @@ stateDiagram-v2
 | | |
 |---|---|
 | Start | `npm run engine -- --show <file>`: the patch and the groups, opened at start, saved after every change and on `Stop`. Or `--show-locator <file>`: the show is the file the locator names (below). One of the two, once |
-| Holds | each fixture by number with its mode whole (opens without the library), its first light, the groups in order. Not the outputs yet |
+| Holds | each fixture by number with its mode whole (opens without the library), its first light, the groups in order. Each output the engine opened: number, kind, run and rate (no rate in the command: the kind's). A test's own device is not kept. While an output switches, the file keeps what it switches from; the open that settles it saves |
 | Autosave | One writer syncs the bytes in a sibling file and replaces the active show. Edits during a write get saved next. Stop flushes the final admitted edit |
 | Save as | The desktop asks the system for a new filename. Browser clients enter the full path on the engine computer. The new file ends in `.bossylights`. An existing file stays untouched |
 | Recovery | The window shows trouble for `None`, `LeftAlone` and `NotSaved`. Every state offers Save as. `NotSaved` also offers Retry save without another edit |
-| Opening | The show pins the fixture metadata it uses. A file in another shape is `Broken`. It applies the same checks as the commands. A file that fails one is left alone: empty patch, never written. Nothing half opens: the patch, the looks and the Mixer's settings go to the tick in one chunk (2 places of the queue) or not at all, and only onto a front as it starts (no fixture, the default Mixer settings; else `Stale`). Every row: the table below. Format: `crates/show-file` |
+| Opening | The show pins the fixture metadata it uses. A file in another shape is `Broken`. It applies the same checks as the commands. A file that fails one is left alone: empty patch, never written. Nothing half opens: the outputs, the patch, the looks and the Mixer's settings go to the tick in one chunk (2 places of the queue and one for each output) or not at all, so the first frame of each output has the patch, and only onto a front as it starts (no fixture, the default Mixer settings; else `Stale`). Every row: the table below. Format: `crates/show-file` |
 | State | Query and subscribers see each new save status independently of the lighting tick. `show` in `Picture` and `Changed`: `None`, `Kept`, `NotSaved`, `LeftAlone { why }`: `CannotRead`, `Broken { line, column }`, `Taken { fixture }`, `LookTaken { look }`, `Refused { reason }`, `TooBig { most }` |
 
 ### Show locator
@@ -456,7 +456,7 @@ stateDiagram-v2
 | Save as `p`, L cannot be written (read-only, not a file, `L.saving` taken) | `p` removed: the Save as did not happen | as before | `SaveFailed(CannotWrite)` |
 | Save as `p` fails | not written | not tried | `SaveFailed(why)` |
 
-The open, all or nothing (`show::open`, `Sender::open`). Every `LeftAlone` row leaves the patch, the looks and the Mixer's settings as they start; only `Kept` writes to the queue.
+The open, all or nothing (`show::open`, `Sender::check_show`, `Sender::open`). Every `LeftAlone` row leaves the outputs, the patch, the looks and the Mixer's settings as they start; only `Kept` writes to the queue. The outputs open in four steps: the whole show is checked on a copy of the project, each output begins as `SetOutput`, each device opens, then one chunk attaches them with the patch. A device that does not open is freed off the tick and sent no frame. No adapter is no refusal: the output is `NotFound` and runs once the adapter is there.
 
 | State | Event | Next | Patch, looks, settings after |
 |---|---|---|---|
@@ -465,23 +465,25 @@ The open, all or nothing (`show::open`, `Sender::open`). Every `LeftAlone` row l
 | Reading | over the most bytes, broken (including a head past its channels or saved beam sections that disagree with their pinned mode), taken, refused by a check | `LeftAlone(why)` | as they start |
 | Reading | read | Opening (the file's patch and looks) | |
 | Opening | front not as it starts: a fixture patched, or Mixer settings other than the defaults | `LeftAlone(Refused(Stale))` | unchanged |
+| Opening | an output refused as `SetOutput` refuses it (`NoSuchUniverse`, `TooManyUniverses`, `TooFast`) | `LeftAlone(Refused(reason))` | as they start |
+| Opening | a device that cannot open (`CannotOpen`), or the tick failed (`TickFailed`) | `LeftAlone(Refused(reason))` | as they start |
 | Opening | patch refused as a change of the patch (`NotStreamed`, …) | `LeftAlone(Refused(reason))` | as they start |
 | Opening | a look names nothing in the patch | `LeftAlone(Refused(LookInUse))` | as they start |
-| Opening | fewer than 2 queue places free | `LeftAlone(Refused(QueueFull))` | as they start |
-| Opening | all pass | `Kept` | the file's, in one chunk of 2 places |
+| Opening | fewer than 2 queue places free, and one for each output | `LeftAlone(Refused(QueueFull))` | as they start |
+| Opening | all pass | `Kept` | the file's, in one chunk of 2 places and one for each output |
 
 ## An output in the project
 
-The front's project holds each output as one machine (`Setup` in `engine-core/src/project.rs`), walked by `an_output_in_the_project_follows_its_table`. Settled states: Empty, Kind (a device the engine opened), Attached (a test's device, its whole run), Routed (a test's device with its own route). Switching states: Opening and Restarting, each keeping `was`, the settled state the wire still shows.
+The front's project holds each output as one machine (`Setup` in `engine-core/src/project.rs`), walked by `an_output_in_the_project_follows_its_table`. Settled states: Empty, Kind (a device the engine opened, with its rate; the show file keeps it), Attached (a test's device, its whole run), Routed (a test's device with its own route). Switching states: Opening and Restarting, each keeping `was`, the settled state the wire still shows.
 
 | State \ event | SetOutput, same kind and run | SetOutput, same kind, new run | SetOutput, other kind | RemoveOutput | Opened | OpenFailed | Attached | Routed | Restore |
 |---|---|---|---|---|---|---|---|---|---|
 | Empty | Opening, open | Opening, open | Opening, open | Empty, send the removal | same | same | Attached | Routed | refused `Stale` |
-| Kind | Kind, keep the lane | Restarting, restart | Opening, open | Empty, send the removal | same | same | Attached | Routed | back to before |
+| Kind | Kind, keep the lane, the new rate | Restarting, restart | Opening, open | Empty, send the removal | same | same | Attached | Routed | back to before |
 | Attached | Opening, open | Opening, open | Opening, open | Empty, send the removal | same | same | Attached (new run) | Routed | back to before |
 | Routed | Opening, open | Opening, open | Opening, open | Empty, send the removal | same | same | Attached | Routed (new bounds) | back to before |
-| Opening | refused `Opening` | refused `Opening` | refused `Opening` | refused `Opening` | Kind, the new run | `was` | refused `Opening` | refused `Opening` | back to before |
-| Restarting | refused `Opening` | refused `Opening` | refused `Opening` | refused `Opening` | Kind, the new run | `was` | refused `Opening` | refused `Opening` | back to before |
+| Opening | refused `Opening` | refused `Opening` | refused `Opening` | refused `Opening` | Kind, the new run and rate | `was` | refused `Opening` | refused `Opening` | back to before |
+| Restarting | refused `Opening` | refused `Opening` | refused `Opening` | refused `Opening` | Kind, the new run and rate | `was` | refused `Opening` | refused `Opening` | back to before |
 
 | Query | Answer |
 |---|---|

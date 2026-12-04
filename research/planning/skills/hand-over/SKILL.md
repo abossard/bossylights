@@ -21,7 +21,7 @@ Then:
 
 1. Push the branch. The hand-over names a commit that exists on the remote.
 2. `tuios task release "$id"` (hand-over) or `tuios task done "$id"` (finished).
-3. Mail the lead one line: `tuios send-agent-message -s bossy-crew -w d0171f9a --from "$TUIOS_PANE_ID" '<you>: hand-over #<N>, <where>'`.
+3. Mail the lead one line: `tuios send-agent-message -s bossy-crew -w lead --from "$TUIOS_PANE_ID" '<you>: hand-over #<N>, <where>'`.
 4. Stop. A chat answer reaches nobody.
 
 The one who takes over reads the hand-over, the brief, the plan and `git diff origin/main...HEAD --stat`. First act: `git log -1` is the commit of the hand-over and `npm test` gives what it says. If not: mail the lead before any work.
