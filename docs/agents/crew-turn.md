@@ -3,7 +3,7 @@
 | Requirement | What to do |
 |---|---|
 | Exact place | Run in the named tuios pane, from the Freehand session's working directory. |
-| Exact session | Pass the full ID from `freehand sessions list`. Do not use a prefix or the most recent session. |
+| Exact session | Pass the full ID that the launcher or an explicit hand-over bound to this pane. A shared working directory is not ownership. |
 | One prompt | Pass it on standard input. The command does not read tuios mail or send terminal input. |
 | Result | Expect `working`, then `done` or `errored`. Read the private result before deciding what to do next. |
 
@@ -12,6 +12,8 @@ scripts/agents/crew-turn "$FULL_FREEHAND_SESSION_ID" < "$PRIVATE_PROMPT_FILE"
 ```
 
 The command starts one new turn in the existing session. It does not start a new worker, change checkout, replace a pane, or wait for unread mail. Use only an idle pane with no queued input. Do not run the wrapper inside an active Freehand conversation.
+
+The command does not create or change a pane's session binding. The launcher may bind the full session ID after it starts that session in this pane. To use a different session, stop the old owner and complete an explicit hand-over before the launcher binds the new ID. Inspect `tuios get-agent-state --json` for both `harness_id: freehand` and the exact `agent_session_id`. An unbound or differently bound pane cannot submit a prompt through this command.
 
 | Private record under `.state/crew-turns/` in the Freehand session | Contents |
 |---|---|

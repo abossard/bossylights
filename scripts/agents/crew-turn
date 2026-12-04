@@ -55,8 +55,22 @@ def pane_call(target, verb, **params):
     return daemon_reply(["call", verb, json.dumps({**target, **params})])
 
 
-def report(target, sid, state, prior):
-    reply = pane_call(target, "set-agent-state", harness="freehand", agent_session_id=sid,
+def check_binding(target, sid):
+    current = pane_call(target, "get-agent-state")
+    if current.get("harness_id") != "freehand" or current.get("agent_session_id") != sid:
+        raise Refused("This Freehand session is not bound to this pane. The launcher or an explicit hand-over must bind it first.")
+    return current
+
+
+def check_rest(target, sid):
+    current = check_binding(target, sid)
+    if current.get("state") not in REST or current.get("queued") != 0 or current.get("blocked_by"):
+        raise Refused("The pane is not at rest with no queued input.")
+
+
+def report(target, state, prior):
+    # State reports keep the existing session binding. They cannot assign a session.
+    reply = pane_call(target, "set-agent-state", harness="freehand",
                       state=state, message=OPERATOR_MESSAGE[state], if_state=",".join(prior))
     if reply.get("applied") is False:
         raise StateRejected(f"Tuios refused {state}; its current pane state was not changed by this report.")
@@ -189,7 +203,7 @@ def turn(directory, turn_dir, target, prompt):
     # An interrupted or unconfirmed dispatch must not look like the previous successful run.
     write_dict(latest, receipt)
     try:
-        report(target, sid, "working", REST)
+        report(target, "working", REST)
     except StateRejected:
         write_dict(run / "result.json", {**receipt, "state": "refused", "reported": False})
         if previous is None:
@@ -199,6 +213,7 @@ def turn(directory, turn_dir, target, prompt):
         raise
     state, error, status = "errored", None, None
     try:
+        check_binding(target, sid)
         status, progress = run_child(directory, run, prompt, progress)
         state = "done"
     except (Refused, OSError, ValueError, KeyboardInterrupt) as failure:
@@ -210,7 +225,8 @@ def turn(directory, turn_dir, target, prompt):
     write_dict(run / "progress.json", progress)
     write_dict(run / "result.json", receipt)
     write_dict(latest, receipt)
-    report(target, sid, state, ("working",))
+    check_binding(target, sid)
+    report(target, state, ("working",))
     receipt = {**receipt, "reported": True}
     write_dict(run / "result.json", receipt)
     write_dict(latest, receipt)
@@ -226,6 +242,7 @@ def main(args):
     os.umask(0o077)
     target = owned_pane()
     directory = session_path(args[0])
+    check_binding(target, directory.name)
     state = directory / ".state"
     if state.resolve() != state or not state.is_dir():
         raise Refused("Cannot identify the Freehand state directory.")
@@ -246,12 +263,11 @@ def main(args):
         with native.open("rb") as stream:
             lock(stream, "Freehand is busy with a turn for this session.")
         # Freehand acquires this same native lock before submitting the new message.
-        current = pane_call(target, "get-agent-state")
-        if current.get("state") not in REST or current.get("queued") != 0 or current.get("blocked_by"):
-            raise Refused("The pane is not at rest with no queued input.")
+        check_rest(target, directory.name)
         prompt = sys.stdin.buffer.read(PROMPT_LIMIT + 1)
         if not prompt.strip() or len(prompt) > PROMPT_LIMIT:
             raise Refused("Give a nonempty prompt of no more than 256000 bytes on stdin.")
+        check_rest(target, directory.name)
         return turn(directory, turns, target, prompt)
 
 

@@ -23,7 +23,8 @@ else:
     assert data['session'] == 'test' and data['window'] == window
     state = pathlib.Path(os.environ['PANE_STATE']).read_text()
     if verb == 'get-agent-state':
-        reply = dict(success=True, state=state, queued=0, ready=True)
+        reply = dict(success=True, state=state, queued=0, ready=True, harness_id='freehand',
+                     agent_session_id=None if scenario == 'unbound' else os.environ['PANE_BOUND'])
     else:
         assert verb == 'set-agent-state'
         with record.open('a') as stream:
@@ -69,6 +70,8 @@ if scenario == 'duplicate result':
 sys.exit(1 if scenario in ('api error','nonzero') else 0)
 `;
 
+const otherId = "20261204-100001-abc456";
+
 function fixture(t, scenario) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "crew-turn-")));
   t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -91,7 +94,15 @@ function fixture(t, scenario) {
   writeFileSync(join(state, "session.lock"), "");
   writeFileSync(paneState, scenario === "needs input" ? "needs_input" : "none");
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, FREEHAND_HOME: home, TUIOS_SESSION: "test", TUIOS_PANE_ID: pane,
-    SCENARIO: scenario, RECORD: record, CALLS: calls, READY: ready, RELEASE: release, FIXTURE_ID: id, PANE_STATE: paneState };
+    SCENARIO: scenario, RECORD: record, CALLS: calls, READY: ready, RELEASE: release, FIXTURE_ID: id, PANE_STATE: paneState,
+    PANE_BOUND: id };
+  const addSession = (sid) => {
+    const path = join(home, "sessions", sid);
+    mkdirSync(join(path, ".state"), { recursive: true });
+    writeFileSync(join(path, "session.json"), JSON.stringify({ id: sid, cwd: work }));
+    writeFileSync(join(path, "config.json"), JSON.stringify({ workdir: work }));
+    writeFileSync(join(path, ".state/session.lock"), "");
+  };
   const execute = ({ prompt = "Read this prompt", sessionId = id, cwd = work } = {}) => {
     const result = spawnSync(run, [sessionId], { cwd, env, input: prompt, encoding: "utf8", timeout: 10_000 });
     if (result.error) throw result.error;
@@ -105,7 +116,7 @@ function fixture(t, scenario) {
   const prompts = () => readLines(calls);
   const runs = () => readdirSync(join(state, "crew-turns")).filter((name) => name.startsWith("turn-"));
   const phase = (name) => JSON.parse(readFileSync(join(state, "crew-turns", name, "progress.json"), "utf8"));
-  return { home, state, work, env, execute, reports, prompts, runs, phase, ready, release };
+  return { home, state, work, env, execute, reports, prompts, runs, phase, ready, release, addSession };
 }
 
 test("two turns in the same pane and session", (t) => {
@@ -118,7 +129,7 @@ test("two turns in the same pane and session", (t) => {
   const reports = f.reports();
   assert.deepEqual(reports.map((report) => report.state), ["working", "done", "working", "done"]);
   assert.deepEqual(reports.map((report) => report.if_state), ["none,idle,done", "working", "none,idle,done", "working"]);
-  assert(reports.every((report) => report.agent_session_id === id && report.harness === "freehand"));
+  assert(reports.every((report) => !Object.hasOwn(report, "agent_session_id") && report.harness === "freehand"));
   assert.doesNotMatch(JSON.stringify(reports), /private|new turn|second turn/);
   assert.equal(f.runs().length, 2);
   const result = f.phase(f.runs()[0]);
@@ -254,4 +265,35 @@ test("interrupt records error and stops only the child", async (t) => {
   assert.deepEqual(f.reports().map((report) => report.state), ["working", "errored"]);
   assert.equal(f.execute().status, 1);
   assert.equal(f.prompts().length, 1);
+});
+
+
+test("a second session in the same directory cannot take the pane", async (t) => {
+  const f = fixture(t, "good");
+  f.addSession(otherId);
+  const child = spawn(run, [otherId], { cwd: f.work, env: { ...f.env, FIXTURE_ID: otherId }, stdio: ["pipe", "ignore", "pipe"] });
+  const finished = new Promise((resolve, reject) => { child.on("error", reject); child.on("close", resolve); });
+  let stderr = "";
+  child.stderr.on("data", (value) => { stderr += value; });
+  // Leave stdin open. A refusal that tries to read the prompt would hang here.
+  child.stdin.on("error", () => {});
+  const guard = setTimeout(() => child.kill(), 10_000);
+  try {
+    assert.equal(await finished, 1);
+    assert.match(stderr, /bound to this pane/i);
+    assert.deepEqual(f.reports(), []);
+    assert.deepEqual(f.prompts(), []);
+  } finally {
+    clearTimeout(guard);
+    child.stdin.destroy();
+  }
+});
+
+test("an unbound pane does not authorize first use", (t) => {
+  const f = fixture(t, "unbound");
+  const result = f.execute();
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /bound to this pane/i);
+  assert.deepEqual(f.reports(), []);
+  assert.deepEqual(f.prompts(), []);
 });
