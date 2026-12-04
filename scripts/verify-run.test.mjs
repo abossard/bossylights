@@ -18,8 +18,8 @@ if (command === "ci") fs.mkdirSync("node_modules", { recursive: true });
 else process.exit(Number(process.env.FAKE_GATE ? fs.readFileSync(process.env.FAKE_GATE, "utf8") : process.env.FAKE_SUITE));`,
 };
 
-/** origin, its main checkout and the worktree wip-x on wip/x, two commits past main. */
-function world() {
+/** origin, its main checkout and the worktree wip-x on wip/x, two commits past main. moves: the branch edits docs/a.md and moves tool.mjs to docs/. */
+function world({ moves = false } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "verify-run-")));
   const bin = join(root, "bin");
   mkdirSync(bin);
@@ -41,14 +41,21 @@ function world() {
   writeFileSync(join(main, "package.json"), JSON.stringify({ scripts: { test: "npm run test:checks" } }));
   writeFileSync(join(main, "package-lock.json"), "{}");
   writeFileSync(join(main, ".gitignore"), "node_modules\n");
+  if (moves) writeFileSync(join(main, "tool.mjs"), "tool\n");
   git(main, "add", ".");
   git(main, "commit", "-q", "-m", "main");
   git(main, "push", "-q", "origin", "main");
   git(main, "worktree", "add", "-q", "-b", "wip/x", wip, "origin/main");
+  const own = moves ? "docs/a.md" : "a.mjs";
+  mkdirSync(join(wip, "docs"), { recursive: true });
   for (const line of ["a", "b"]) {
-    writeFileSync(join(wip, "a.mjs"), `${line}\n`, { flag: "a" });
+    writeFileSync(join(wip, own), `${line}\n`, { flag: "a" });
     git(wip, "add", ".");
     git(wip, "commit", "-q", "-m", line);
+  }
+  if (moves) {
+    git(wip, "mv", "tool.mjs", "docs/tool.mjs");
+    git(wip, "commit", "-q", "-m", "move");
   }
   const commit = git(wip, "rev-parse", "HEAD");
   const tree = git(wip, "rev-parse", "HEAD^{tree}");
@@ -112,6 +119,17 @@ test("verify run: the record names where the branch left main", async () => {
     const ran = await w.verify();
     assert.equal(ran.status, 0, ran.out);
     assert.equal(JSON.parse(readFileSync(w.record, "utf8")).base, w.fork);
+  } finally {
+    rmSync(w.root, { recursive: true, force: true });
+  }
+});
+
+test("verify run: a moved file reaches with its old path too (#616)", async () => {
+  const w = world({ moves: true });
+  try {
+    const ran = await w.verify();
+    assert.equal(ran.status, 0, ran.out);
+    assert.equal(JSON.parse(readFileSync(w.record, "utf8")).reach.everything, "tool.mjs");
   } finally {
     rmSync(w.root, { recursive: true, force: true });
   }
