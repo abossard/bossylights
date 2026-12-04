@@ -68,6 +68,7 @@ fn tap(stamp: u64) -> Vec<Entry> {
 }
 
 struct Served {
+    offered: Vec<bool>,
     number: u64,
     frame: u64,
     result: Value,
@@ -96,7 +97,10 @@ fn publish_output(m: &mut Machine, lane: &mut OutputLane<Served>, now: u64) {
                         ("frame", int(result.frame)),
                         ("t4", int(*stamp)),
                         ("result", result.result.clone()),
-                        ("offered", Value::Arr(Vec::new())),
+                        (
+                            "offered",
+                            Value::Arr(result.offered.iter().copied().map(Value::Bool).collect()),
+                        ),
                     ]),
                 ),
                 OutputReport::Silent {
@@ -260,6 +264,7 @@ fn r8_07_silence_survives_a_full_queue_and_closes_the_tap_without_removal() {
             produced: (100 + number) * MS,
             accepted: None,
             result: Served {
+                offered: m.offered.clone(),
                 number,
                 frame: 100 * MS,
                 result: tagged("dropped", rec(&[])),
@@ -447,6 +452,7 @@ fn silence_keeps_the_first_stamp_when_counting_a_carried_tap() {
         produced: 3 * MS,
         accepted: Some(3 * MS),
         result: Served {
+            offered: m.offered.clone(),
             number: 2,
             frame: 2 * MS,
             result: tagged("accepted", int(3 * MS)),
@@ -583,24 +589,25 @@ fn lane_keeps_usb_acceptance_and_failure_until_write_completion() {
     for accepted in [true, false] {
         let mut m = tap_machine();
         let mut lane = OutputLane::default();
-        assert!(lane.open(90 * MS, 1, 50 * MS, 23 * MS));
+        assert!(lane.open(0, 1, 50 * MS, MS * 1000 / 44));
         publish_output(&mut m, &mut lane, 90 * MS);
         m.wake(i128::from(90 * MS), Vec::new()).unwrap();
         assert_eq!(
-            m.wake(i128::from(100 * MS), vec![(3, tap(100 * MS))])
+            m.wake(i128::from(200 * MS), vec![(3, tap(200 * MS))])
                 .unwrap()[0],
             (200, Tag::Raw)
         );
 
-        let handoff = 101 * MS;
-        let completion = 120 * MS;
+        let handoff = 201 * MS;
+        let completion = 301 * MS;
         assert!(lane.offer_frame(|| Taken {
             stamp: handoff,
             produced: completion,
             accepted: accepted.then_some(completion),
             result: Served {
+                offered: m.offered.clone(),
                 number: 2,
-                frame: 100 * MS,
+                frame: 200 * MS,
                 result: if accepted {
                     tagged("accepted", int(completion))
                 } else {
@@ -608,9 +615,10 @@ fn lane_keeps_usb_acceptance_and_failure_until_write_completion() {
                 },
             },
         }));
-        for now in [105 * MS, 119 * MS] {
+        lane.observe_silence(251 * MS);
+        for now in [251 * MS, 255 * MS] {
             publish_output(&mut m, &mut lane, now);
-            assert_eq!((lane.pending_count(), m.pending_report_count()), (1, 0));
+            assert_eq!(m.pending_report_count(), 0);
             assert_eq!(
                 m.wake(i128::from(now), Vec::new()).unwrap()[0],
                 (200, Tag::Raw)
@@ -620,7 +628,7 @@ fn lane_keeps_usb_acceptance_and_failure_until_write_completion() {
         }
 
         publish_output(&mut m, &mut lane, completion);
-        assert_eq!((lane.pending_count(), m.pending_report_count()), (0, 1));
+        assert_eq!(lane.pending_count(), 0);
         let expected = if accepted {
             (200, Tag::Raw)
         } else {
@@ -632,9 +640,8 @@ fn lane_keeps_usb_acceptance_and_failure_until_write_completion() {
         );
         assert_eq!(m.counted("excused", Some(0)), u64::from(!accepted));
         let reports: Vec<_> = m.output_delays().collect();
-        let [delay] = reports.as_slice() else {
-            panic!("expected one USB result");
-        };
+        let delay = &reports[0];
+        assert_eq!(reports.len(), if accepted { 1 } else { 2 });
         assert_eq!(delay.event, i128::from(handoff));
         assert_eq!(
             delay.times,
@@ -644,18 +651,18 @@ fn lane_keeps_usb_acceptance_and_failure_until_write_completion() {
             }
         );
         assert_eq!(
-            m.wake(i128::from(169 * MS), Vec::new()).unwrap()[0],
+            m.wake(i128::from(350 * MS), Vec::new()).unwrap()[0],
             expected
         );
         assert_eq!(
-            m.wake(i128::from(170 * MS), Vec::new()).unwrap()[0],
+            m.wake(i128::from(351 * MS), Vec::new()).unwrap()[0],
             (0, Tag::Rest)
         );
     }
 }
 
 #[test]
-fn usb_handoff_does_not_end_silence_before_the_write() {
+fn an_unresolved_usb_write_is_not_evidence_of_silence() {
     let mut lane = OutputLane::default();
     assert!(lane.open(0, 1, 0, 1));
     lane.publish(0, |_| true);
@@ -672,13 +679,118 @@ fn usb_handoff_does_not_end_silence_before_the_write() {
         reports.push((report.stamp(), report.produced()));
         true
     });
-    assert_eq!(reports, [(11, 11)]);
-    assert_eq!(lane.pending_count(), 1);
+    assert!(reports.is_empty());
     lane.observe_silence(25);
     lane.observe_silence(26);
     lane.publish(26, |report| {
         reports.push((report.stamp(), report.produced()));
         true
     });
-    assert_eq!(reports, [(11, 11), (5, 15), (26, 26)]);
+    assert_eq!(reports, [(5, 15), (26, 26)]);
+}
+
+#[test]
+fn each_failure_separates_two_observations_even_when_publication_stops() {
+    let mut lane = OutputLane::default();
+    assert!(lane.open(0, 1, 0, 10));
+    lane.observe_silence(110);
+    for i in 0..4 {
+        let stamp = 116 + i * 120;
+        assert!(lane.offer_frame(|| Taken {
+            stamp,
+            produced: stamp,
+            accepted: None,
+            result: ()
+        }));
+        lane.observe_silence(stamp + 109);
+    }
+    assert!(!lane.offer_frame(|| panic!("no fifth box")));
+    let outputs = [OutputLane::default(), lane];
+    let delays = vm_reference::output_reports::delay_reports(&outputs);
+    vm_reference::scenario::run_with_delays("(skipped-frames 0 0) (skipped-frames 1 1)", &delays)
+        .unwrap();
+    let [_, mut lane] = outputs;
+    lane.finish(600);
+    let mut order = Vec::new();
+    lane.publish(600, |event| {
+        order.push((event.stamp(), event.produced()));
+        true
+    });
+    assert_eq!(
+        order,
+        [
+            (0, 0),
+            (110, 110),
+            (116, 116),
+            (110, 225),
+            (236, 236),
+            (110, 345),
+            (356, 356),
+            (110, 465),
+            (476, 476),
+            (110, 585),
+            (600, 600)
+        ]
+    );
+}
+
+#[test]
+fn a_failure_before_a_natural_end_settles_the_duty_before_the_next_silence() {
+    let mut m = engine_machine(
+        "once",
+        "(channel 0 0 0) (field 0 byte 0 fades latest (follows))",
+    );
+    let mut lane = OutputLane::default();
+    assert!(lane.open(0, 1, 0, 10 * MS));
+    publish_output(&mut m, &mut lane, 0);
+    m.wake(0, vec![]).unwrap();
+    lane.observe_silence(110 * MS);
+    let word = tagged("word", rec(&[("field", int(0)), ("value", int(65535))]));
+    let start = item(
+        115 * MS,
+        "start",
+        rec(&[
+            ("slot", int(0)),
+            ("generation", int(1)),
+            ("number", int(7)),
+            ("rank", int(2)),
+            ("when", int(0)),
+            (
+                "look",
+                today::plain_look(today::Tree::one(1), 1 << 25, 1, true, vec![word]),
+            ),
+        ]),
+    );
+    assert_eq!(
+        m.wake(i128::from(115 * MS), vec![(3, vec![start])])
+            .unwrap()[0]
+            .0,
+        255
+    );
+    assert!(lane.offer_frame(|| Taken {
+        stamp: 116 * MS,
+        produced: 116 * MS,
+        accepted: None,
+        result: Served {
+            offered: m.offered.clone(),
+            number: 2,
+            frame: 115 * MS,
+            result: tagged("failed", rec(&[]))
+        }
+    }));
+    lane.observe_silence(225 * MS);
+    publish_output(&mut m, &mut lane, 225 * MS);
+    let cmd = item(150 * MS, "master", int(255));
+    assert_eq!(
+        m.wake(i128::from(225 * MS), vec![(3, vec![cmd])]).unwrap()[0].0,
+        0
+    );
+    let stamps: Vec<_> = m
+        .log
+        .iter()
+        .filter(|r| r.what == "master" || r.what == "output")
+        .map(|r| r.from.stamp / MS as i128)
+        .collect();
+    assert_eq!(stamps, [110, 116, 150, 110]);
+    assert_eq!(m.counted("lingers", None), 0);
 }

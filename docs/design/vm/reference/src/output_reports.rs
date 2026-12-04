@@ -31,25 +31,23 @@ impl<T, const N: usize> Queue<T, N> {
     }
 
     pub(crate) fn push(&mut self, value: T) -> Result<(), T> {
-        self.insert(self.len, value)
-    }
-
-    fn insert(&mut self, offset: usize, value: T) -> Result<(), T> {
         if self.len == N {
             return Err(value);
         }
-        for i in (offset..self.len).rev() {
-            let from = (self.head + i) % N;
-            let to = (from + 1) % N;
-            self.entries[to] = self.entries[from].take();
-        }
-        self.entries[(self.head + offset) % N] = Some(value);
+        self.entries[(self.head + self.len) % N] = Some(value);
         self.len += 1;
         Ok(())
     }
 
-    fn iter(&self) -> impl Iterator<Item = &T> {
-        (0..self.len).filter_map(|offset| self.entries[(self.head + offset) % N].as_ref())
+    fn at(&mut self, offset: usize) -> &mut Option<T> {
+        &mut self.entries[(self.head + offset) % N]
+    }
+
+    fn close_gap(&mut self, offset: usize) {
+        for i in offset + 1..self.len {
+            *self.at(i - 1) = self.at(i).take();
+        }
+        self.len -= 1;
     }
 
     pub(crate) fn pop(&mut self) -> Option<T> {
@@ -80,6 +78,7 @@ pub enum OutputReport<F> {
         since: u64,
         through: u64,
         eligible: u64,
+        produced: u64,
     },
     Removed {
         stamp: u64,
@@ -102,7 +101,7 @@ impl<F> OutputReport<F> {
     pub fn produced(&self) -> u64 {
         match *self {
             Self::Frame { produced, .. } => produced,
-            Self::Silent { through, .. } => through,
+            Self::Silent { produced, .. } => produced,
             _ => self.stamp(),
         }
     }
@@ -125,15 +124,29 @@ pub struct DelayReport {
     pub skipped_frames: u64,
 }
 
+/// Read cumulative counts directly from the prepared producers, in output order.
+/// The report reader, not the output thread, owns this snapshot.
+pub fn delay_reports<F>(outputs: &[OutputLane<F>]) -> Vec<DelayReport> {
+    outputs.iter().map(OutputLane::delay_report).collect()
+}
+
+enum Pending<F> {
+    Ready(OutputReport<F>),
+    Write(u64, Taken<F>),
+    // Consecutive observations after the same unresolved write use one place.
+    Observation { first: u64, through: u64 },
+}
+
 struct Silence {
     since: u64,
-    published: Option<u64>,
+    eligible: u64,
 }
 
 struct Run {
     number: u64,
     threshold: u64,
     last_accepted: u64,
+    confirmed_at: u64,
     last: u64,
     silence: Option<Silence>,
 }
@@ -141,9 +154,10 @@ struct Run {
 /// Four frame boxes, one start, one end, and five places for silence.
 /// The lane has a single owner. Only publication frees a pending record.
 pub struct OutputLane<F> {
-    pending: Queue<OutputReport<F>, LANE_PLACES>,
+    pending: Queue<Pending<F>, LANE_PLACES>,
     run: Option<Run>,
     frames: usize,
+    closing: bool,
     silences: usize,
     delay: DelayReport,
 }
@@ -154,6 +168,7 @@ impl<F> Default for OutputLane<F> {
             pending: Queue::default(),
             run: None,
             frames: 0,
+            closing: false,
             silences: 0,
             delay: DelayReport::default(),
         }
@@ -185,18 +200,19 @@ impl<F> OutputLane<F> {
             number,
             threshold,
             last_accepted: stamp,
+            confirmed_at: stamp,
             last: stamp,
             silence: None,
         });
-        self.keep(OutputReport::Attached {
+        self.keep(Pending::Ready(OutputReport::Attached {
             stamp,
             run: number,
             stay,
-        });
+        }));
         true
     }
 
-    fn keep(&mut self, report: OutputReport<F>) {
+    fn keep(&mut self, report: Pending<F>) {
         assert!(
             self.pending.push(report).is_ok(),
             "a reserved report must fit"
@@ -208,122 +224,171 @@ impl<F> OutputLane<F> {
         let Some(run) = &mut self.run else {
             return false;
         };
+        if self.closing {
+            return false;
+        }
         if self.frames == FRAME_BOXES || self.silences == SILENCE_PLACES {
             self.delay.skipped_frames = self.delay.skipped_frames.saturating_add(1);
             return false;
         }
-        let Taken {
-            stamp,
-            produced,
-            accepted,
-            result,
-        } = take();
-        assert!(run.last <= stamp);
-        assert!(stamp <= produced);
-        assert!(accepted.is_none_or(|write| (stamp..=produced).contains(&write)));
-        run.last = stamp;
+        let frame = take();
+        assert!(run.last <= frame.stamp && frame.stamp <= frame.produced);
+        assert!(
+            frame
+                .accepted
+                .is_none_or(|t| (frame.stamp..=frame.produced).contains(&t))
+        );
+        run.last = frame.stamp;
         let number = run.number;
         self.frames += 1;
-        self.keep(OutputReport::Frame {
-            stamp,
-            produced,
-            accepted,
-            run: number,
-            result,
-        });
+        self.keep(Pending::Write(number, frame));
         true
     }
 
-    /// Observe silence up to the time at which the adapter can rule out recovery.
-    /// Keep the first stamp and update the same record while it waits. A tap born
-    /// after that first stamp needs its own eleven periods.
     pub fn observe_silence(&mut self, stamp: u64) {
-        self.advance_recovery(stamp);
+        if self.closing {
+            return;
+        }
+        self.resolve(stamp);
         let Some(run) = &mut self.run else { return };
         assert!(run.last <= stamp);
         run.last = stamp;
-        if stamp.saturating_sub(run.last_accepted) < run.threshold {
+        if stamp - run.last_accepted < run.threshold {
             return;
         }
-        let silence = run.silence.get_or_insert(Silence {
-            since: stamp,
-            published: None,
-        });
-        let since = silence.since;
-        let number = run.number;
-        let eligible = since.max(stamp.saturating_sub(run.threshold));
-        let report = OutputReport::Silent {
-            run: number,
-            since,
-            through: stamp,
-            eligible,
-        };
-        if let Some(pending) = self.pending.entries.iter_mut().flatten().find(
-            |event| matches!(event, OutputReport::Silent { since: start, .. } if *start == since),
-        ) {
-            *pending = report;
-        } else if silence.published.is_none_or(|last| eligible > last) {
-            // If a write is still in progress, this evidence precedes its recovery.
-            let offset = self
-                .pending
-                .iter()
-                .position(|event| {
-                    matches!(event, OutputReport::Frame { accepted: Some(write), .. } if *write > stamp)
-                })
-                .unwrap_or(self.pending.len());
-            self.silences += 1;
-            assert!(
-                self.pending.insert(offset, report).is_ok(),
-                "a reserved report must fit"
-            );
+        if let Some(last) = self.pending.len().checked_sub(1) {
+            match self.pending.at(last) {
+                Some(Pending::Observation { through, .. }) => {
+                    *through = stamp;
+                    return;
+                }
+                Some(Pending::Ready(OutputReport::Silent {
+                    through,
+                    eligible,
+                    produced,
+                    since,
+                    ..
+                })) => {
+                    *through = stamp;
+                    *produced = stamp.max(run.confirmed_at);
+                    *eligible = (*since).max(stamp - run.threshold);
+                    run.silence = Some(Silence {
+                        since: *since,
+                        eligible: *eligible,
+                    });
+                    return;
+                }
+                _ => (),
+            }
         }
+        self.silences += 1;
+        self.keep(Pending::Observation {
+            first: stamp,
+            through: stamp,
+        });
+        self.resolve(stamp);
     }
 
-    fn advance_recovery(&mut self, now: u64) {
+    // Resolve in event order, also when publication is blocked. Never inspect
+    // the result of a frame before the producer knows it. An observation behind
+    // a successful write can prove silence only in the new interval.
+    fn resolve(&mut self, now: u64) {
         let Some(run) = &mut self.run else { return };
-        let completed = self.pending.iter().filter_map(|event| match event {
-            OutputReport::Frame { accepted, .. } => accepted.filter(|write| *write <= now),
-            _ => None,
-        });
-        if let Some(write) = completed.max()
-            && write > run.last_accepted
-        {
-            run.last_accepted = write;
-            run.silence = None;
+        let mut i = 0;
+        while i < self.pending.len() {
+            match self.pending.at(i) {
+                Some(Pending::Write(_, f)) if f.produced > now => break,
+                Some(Pending::Ready(_)) => {
+                    i += 1;
+                    continue;
+                }
+                _ => (),
+            }
+            let report = match self.pending.at(i).take().expect("occupied place") {
+                Pending::Write(number, frame) => {
+                    run.confirmed_at = run.confirmed_at.max(frame.produced);
+                    if let Some(t) = frame.accepted {
+                        run.last_accepted = run.last_accepted.max(t);
+                        run.silence = None;
+                    }
+                    Some(OutputReport::Frame {
+                        stamp: frame.stamp,
+                        produced: frame.produced,
+                        accepted: frame.accepted,
+                        run: number,
+                        result: frame.result,
+                    })
+                }
+                Pending::Observation { first, through } => {
+                    let mut report = None;
+                    if through.saturating_sub(run.last_accepted) >= run.threshold {
+                        let since = run.silence.as_ref().map_or_else(
+                            || {
+                                if first.saturating_sub(run.last_accepted) >= run.threshold {
+                                    first
+                                } else {
+                                    through
+                                }
+                            },
+                            |s| s.since,
+                        );
+                        let eligible = since.max(through - run.threshold);
+                        if run.silence.as_ref().is_none_or(|s| s.eligible < eligible) {
+                            run.silence = Some(Silence { since, eligible });
+                            report = Some(OutputReport::Silent {
+                                run: run.number,
+                                since,
+                                through,
+                                eligible,
+                                produced: through.max(run.confirmed_at),
+                            });
+                        }
+                    }
+                    if report.is_none() {
+                        self.silences -= 1;
+                    }
+                    report
+                }
+                Pending::Ready(_) => unreachable!(),
+            };
+            if let Some(report) = report {
+                *self.pending.at(i) = Some(Pending::Ready(report));
+                i += 1;
+            } else {
+                self.pending.close_gap(i);
+            }
         }
     }
 
     /// Use the end place reserved at open. The next run waits for this end to publish.
     pub fn finish(&mut self, stamp: u64) {
-        if let Some(run) = self.run.take() {
+        if self.closing {
+            return;
+        }
+        if let Some(run) = &self.run {
             assert!(run.last <= stamp);
-            self.keep(OutputReport::Removed {
+            self.closing = true;
+            self.keep(Pending::Ready(OutputReport::Removed {
                 stamp,
                 run: run.number,
-            });
+            }));
         }
     }
 
-    /// Retain the first record and each record after it if the queue is full.
     pub fn publish(&mut self, now: u64, mut put: impl FnMut(&OutputReport<F>) -> bool) {
-        self.advance_recovery(now);
-        while let Some(report) = self.pending.front() {
+        self.resolve(now);
+        while let Some(Pending::Ready(report)) = self.pending.front() {
             if report.produced() > now || !put(report) {
                 break;
             }
             match self.pending.pop() {
-                Some(OutputReport::Frame { .. }) => self.frames -= 1,
-                Some(OutputReport::Silent {
-                    since, eligible, ..
-                }) => {
-                    self.silences -= 1;
-                    if let Some(silence) = self.run.as_mut().and_then(|run| run.silence.as_mut())
-                        && silence.since == since
-                    {
-                        silence.published = Some(eligible);
-                    }
+                Some(Pending::Ready(OutputReport::Frame { .. })) => self.frames -= 1,
+                Some(Pending::Ready(OutputReport::Silent { .. })) => self.silences -= 1,
+                Some(Pending::Ready(OutputReport::Removed { .. })) => {
+                    self.closing = false;
+                    self.run = None;
                 }
-                _ => {}
+                _ => (),
             }
         }
     }

@@ -358,6 +358,14 @@ fn lower(
 }
 
 pub fn run(text: &str) -> Res<Vec<String>> {
+    run_with_delays(text, &[])
+}
+
+/// Check cumulative producer counts independently of the last cutoff's K7 records.
+pub fn run_with_delays(
+    text: &str,
+    outputs: &[crate::output_reports::DelayReport],
+) -> Res<Vec<String>> {
     let mut texts: BTreeMap<String, Sexp> = BTreeMap::new();
     let mut machine: Option<Machine> = None;
     let mut frame: Vec<(u8, Tag)> = Vec::new();
@@ -632,6 +640,16 @@ pub fn run(text: &str) -> Res<Vec<String>> {
                 let want: Vec<String> = reports.iter().map(Sexp::to_string).collect();
                 if got != want {
                     return Err(format!("FALSE: {form}: the reports are {}", got.join(" ")));
+                }
+            }
+            ("skipped-frames", [id, count]) => {
+                let id = usize::try_from(int(id)?).map_err(|_| "invalid output")?;
+                let got = outputs
+                    .get(id)
+                    .ok_or("no delay report for this output")?
+                    .skipped_frames;
+                if i128::from(got) != int(count)? {
+                    return Err(format!("FALSE: {form}: {got} skipped frames"));
                 }
             }
             ("output-delays", rows) => {
