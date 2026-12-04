@@ -121,6 +121,7 @@ fn green_byte(picture: &engine::Snapshot, light: u16) -> u8 {
 fn main() {
     output_health();
     output_cutover();
+    output_edits_during_a_cutover();
     let universes = Universes::new(UNIVERSES).expect("4 universes");
     let (mut engine, mut sender) = Engine::start(universes).expect("the tick thread starts");
     let run = RunNumbers { first: 1, count: 1 };
@@ -1321,4 +1322,63 @@ fn every_grab_let_go() {
         "letting the grabs go allocated or freed on the tick"
     );
     wakes.run();
+}
+
+/// C4: apply each kind of output edit while another output has a held schedule.
+fn output_edits_during_a_cutover() {
+    struct Sink;
+    impl engine::Device for Sink {
+        fn take(&mut self, _: &[u8]) -> engine::Outcome {
+            engine::Outcome::Accepted
+        }
+    }
+    let (engine, mut sender, wakes) =
+        Engine::start_stepped(Universes::new(2).unwrap(), Box::new(|_| Ok(Box::new(Sink))))
+            .unwrap();
+    wakes.hold().unwrap();
+    let set = |number, kind, first, rate| Command::SetOutput {
+        output: OutputNumber::try_from(number).unwrap(),
+        kind,
+        universes: RunNumbers { first, count: 1 },
+        rate: Some(rate),
+    };
+    let open = |sender: &mut Sender, command| {
+        let Begun::Opening(opening) = sender.begin(command, &[]).unwrap() else {
+            panic!("an added or shifted run needs a lane");
+        };
+        opening
+    };
+    let check_wake = |row| {
+        engine.stall_reclamation(true);
+        let counts = || (counting::allocations(), counting::tick_frees());
+        let before = counts();
+        wakes.wake().unwrap();
+        assert_eq!(counts(), before, "{row}");
+        engine.stall_reclamation(false);
+    };
+    let first_kind = engine_core::TEST_STREAM_KIND;
+    let second_kind = engine_core::TEST_KIND;
+    sender.send(set(1, first_kind, 1, Rate::Thirty)).unwrap();
+    wakes.wake().unwrap();
+    let switch = open(&mut sender, set(1, first_kind, 2, Rate::FortyFour));
+    wakes.wake().unwrap();
+    let first = sender.publish_output(switch.open()).unwrap().unwrap();
+    wakes.wake().unwrap(); // T6
+
+    let add = open(&mut sender, set(2, second_kind, 1, Rate::FortyFour));
+    sender.finish(add.open()).unwrap();
+    check_wake("E1: attach a device during a switch");
+    sender.send(set(2, second_kind, 1, Rate::Thirty)).unwrap();
+    wakes.wake().unwrap();
+    sender
+        .send(set(2, second_kind, 1, Rate::FortyFour))
+        .unwrap();
+    check_wake("E2: change the rate without a new device during a switch");
+    let shift = open(&mut sender, set(2, second_kind, 2, Rate::FortyFour));
+    let second = sender.publish_output(shift.open()).unwrap().unwrap();
+    check_wake("E3: apply T6 of the second output during a switch");
+
+    assert!(first.wait());
+    assert!(second.wait());
+    wakes.wake().unwrap(); // T9
 }

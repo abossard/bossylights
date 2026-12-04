@@ -62,6 +62,8 @@ stateDiagram-v2
 
 Tests walk every pair of state and event (`crates/engine/src/cutover.rs`), one row each, parameterized where rows share a shape. A row that cannot happen says why in its test.
 
+From T6 to T9, a new schedule for another output uses the schedule of the held lane if it runs at that rate.
+
 ## Held new lane
 
 Between T6 and T8 the tick writes the new lane's due frames into two buffers, and the opener seals the newest at T8. One atomic word says which frame the lane keeps (`Held` in `crates/engine/src/lane.rs`, one transition function, tests walk every pair).

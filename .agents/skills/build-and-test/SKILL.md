@@ -7,6 +7,8 @@ description: Use when you write or change Bossylights product code or tests - "a
 
 Read `docs/coding.md` first.
 
+Use [Repowise](../use-repowise/SKILL.md) to find affected callers and candidate tests. Check the results on your branch. Run the tests that the ticket requires.
+
 1. **Red first.** Write the tests before the code, and see them fail.
 2. **Table tests.** Each state table is one table test: a case per row and per cell. A cell "as X" is its own case. Tests are parametrized, as in the files beside them.
 3. **End to end.** Every feature has an end-to-end test that checks the DMX output. A press is in the very next frame: the test reads the bytes of the next frame, not "soon".
