@@ -1,11 +1,11 @@
 // `npm run land -- <wip/branch> <message-file>`: a reviewed WIP branch goes to GitHub as a pull request onto main
 // with auto-merge on: one squashed commit, the message as its text (#383). GitHub merges it once the required checks
 // (CI, mutants of the diff) are green; land does not wait. Reads every fact first (land.mjs decides), then writes.
-// It runs no check: it hands over only a tree that `npm run verify` passed and recorded.
+// It runs no check. The verify must cover the squash tree or the tip after a clean, disjoint change on main (#616).
 // After the merge the next slice starts from origin/main: `git -C ../wip-<ticket> merge origin/main`.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { parseArgs, prMessage, prSteps, refusal, worktreeOf } from "./land.mjs";
+import { landingOf, parseArgs, prMessage, prSteps, worktreeOf } from "./land.mjs";
 import { recordPath } from "./verify.mjs";
 
 const run = (command, args) => spawnSync(command, args, { encoding: "utf8", maxBuffer: 1 << 26 });
@@ -35,8 +35,15 @@ try {
   const merge = remoteTip && run("git", ["merge-tree", "--write-tree", base, remoteTip]);
   if (merge && merge.status > 1) throw new Error(`git merge-tree: ${merge.stderr.trim()}`);
   const tree = merge?.status === 0 ? merge.stdout.split("\n")[0] : null;
-  const recorded = tree && recordPath(git("rev-parse", "--path-format=absolute", "--git-common-dir"), tree);
-  const why = refusal({
+  const commonDir = git("rev-parse", "--path-format=absolute", "--git-common-dir");
+  const readRecord = (hash) => {
+    const path = hash && recordPath(commonDir, hash);
+    return path && existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
+  };
+  const tipTree = remoteTip && git("rev-parse", `${remoteTip}^{tree}`);
+  const tipRecord = tree !== null && tree !== tipTree ? readRecord(tipTree) : null;
+  const since = tipRecord ? git("merge-base", base, remoteTip) : null;
+  const { why, trusted } = landingOf({
     branch,
     remoteTip,
     localTip: tipOf(`refs/heads/${branch}`),
@@ -46,10 +53,14 @@ try {
     conflict: merge?.status === 1,
     empty: tree !== null && tree === git("rev-parse", `${base}^{tree}`),
     tree,
-    tipTree: remoteTip && git("rev-parse", `${remoteTip}^{tree}`),
-    record: recorded && existsSync(recorded) ? JSON.parse(readFileSync(recorded, "utf8")) : null,
+    tipTree,
+    record: readRecord(tree),
+    tipRecord,
+    // A moved file can affect tests at both its paths.
+    mainFiles: since ? git("diff", "--name-only", "--no-renames", since, base).split("\n").filter(Boolean) : [],
   });
   if (why) throw new Error(why);
+  if (trusted) console.log(`land: main changed only what the verify of ${branch} did not reach: its record is trusted (#616)`);
 
   const open = JSON.parse(out("gh", "pr", "list", "--head", branch, "--base", "main", "--state", "open", "--json", "number"));
   const { title, body } = prMessage(message);
