@@ -325,18 +325,8 @@ async fn a_file_the_engine_cannot_open_is_left_alone_and_the_picture_says_why() 
     let past = format!(
         r#"{{"patch":[{{"fixture":1,"name":"PAR","mode":"m","at":{{"universe":9,"address":1}},"first":1}}],"groups":[],"looks":[],{rules},"modes":{{"m":{{"maker":"Generic","model":"Generic RGB","mode":{mode}}}}},"outputs":[]}}"#
     );
-    // #507 part 1: the engine does not start an output of a file yet
-    let ddp = r#"{"id":1,"kind":{"Ddp":{"address":"127.0.0.1:4048","color":"Rgb"}},"rate":"60","universes":{"first":1,"count":1}}"#;
-    let with_output = empty.replace(r#""outputs":[]"#, &format!(r#""outputs":[{ddp}]"#));
-    // broken just after the first entry: serde names a check of the list there
-    let list_ends = with_output.find(ddp).unwrap() + ddp.len() + 1;
     // (case, the file, why)
     let cases = [
-        (
-            "an_output",
-            with_output,
-            json!({"Broken": {"line": 1, "column": list_ends}}),
-        ),
         (
             "broken",
             "not a show file".to_string(),
@@ -697,7 +687,7 @@ async fn a_change_that_would_take_the_file_over_the_most_is_refused_and_the_file
     // holds. Reuse these exact boundary bytes; this front has no file or file budget.
     let (desk, mut sender) = engine::Engine::start(engine::Universes::new(1).unwrap()).unwrap();
     let (patch, looks, _) = show_file::read(&saved, &sender.patch()).unwrap();
-    sender.open(patch, looks).unwrap();
+    sender.open(Vec::new(), patch, looks).unwrap();
     drop(saved);
     let address = common::serve(desk, sender, None).await;
     let mut socket = common::connect(address).await;
@@ -741,7 +731,7 @@ fn red_step(look: u16, name: &str) -> Value {
 
 #[test]
 fn patch_and_sequence_edits_share_the_bytes_above_the_step_reserve() {
-    use engine_core::{LOOKS, SavedLook, Sequence};
+    use engine_core::{SavedLook, Sequence};
     let (first, mut sender) = engine::Engine::start(engine::Universes::new(1).unwrap()).unwrap();
     let empty = sender.patch();
     let library = [fixture_library::parse("Generic-Generic-RGB.qxf", GENERIC_RGB).unwrap()];
@@ -756,7 +746,8 @@ fn patch_and_sequence_edits_share_the_bytes_above_the_step_reserve() {
     };
     let saved: SavedLook = serde_json::from_value(sequence("loop")).unwrap();
     let excess = serde_json::to_string(&saved).unwrap().len() - 2048;
-    let above_reserve = show_file::MOST_BYTES - LOOKS * (2048 + 6) - 128;
+    // the bytes above the reserves of the steps and the outputs
+    let above_reserve = show_file::LIMIT.most;
     let padded = short.replacen(
         r#""name": "Red"#,
         &format!(
@@ -770,7 +761,11 @@ fn patch_and_sequence_edits_share_the_bytes_above_the_step_reserve() {
     // an open takes a front as it starts
     let (_opened, mut sender) = engine::Engine::start(engine::Universes::new(1).unwrap()).unwrap();
     sender
-        .open(patch.kept_in(show_file::LIMIT), engine::Looks::new())
+        .open(
+            Vec::new(),
+            patch.kept_in(show_file::LIMIT),
+            engine::Looks::new(),
+        )
         .unwrap();
     let full = Err(engine_core::Refusal::ShowFileFull {
         most: show_file::LIMIT.most as u32,
@@ -872,18 +867,30 @@ async fn mix_rules_must_fit_before_the_next_frame_or_save() {
             Box::new(outputs::open),
         )
         .unwrap();
-        assert_eq!(open(&file, &mut sender), ShowFile::Kept);
+        assert_eq!(open(&file, &mut sender), Ok(ShowFile::Kept));
         let original = Kept::of(&sender);
         wakes.hold().unwrap();
 
         let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        let set = json!({"SetOutput": {
-            "output": 1, "kind": {"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}},
-            "universes": {"first": 1, "count": 1}, "rate": null,
-        }});
+        // a test's own device: the show file does not keep it (#507, row W10)
+        let kind = engine::OutputKind::Ddp {
+            address: udp.local_addr().unwrap().to_string().parse().unwrap(),
+            color: engine::Color::Rgb,
+        };
+        let run = engine::RunNumbers { first: 1, count: 1 }
+            .check(engine::Universes::ONE)
+            .unwrap();
+        sender
+            .attach(
+                engine::OutputNumber::try_from(1).unwrap(),
+                outputs::open(kind).unwrap(),
+                run,
+                engine::Rate::Sixty,
+            )
+            .unwrap();
         let start = json!({"StartLook": {"look": 1, "rank": "Manual"}});
         let dark = json!({"SetIntensity": {"target": {"Fixture": {"fixture": 1}}, "intensity": 0}});
-        for command in [set, start, dark] {
+        for command in [start, dark] {
             sender
                 .send(serde_json::from_value(command).unwrap())
                 .unwrap();
@@ -1076,7 +1083,7 @@ fn a_show_open_is_atomic_if_admission_runs_out_of_room() {
                     })
                     .unwrap();
             }
-            let result = engine_server::show::open(&path, &mut sender);
+            let result = engine_server::show::open(&path, &mut sender).unwrap();
             std::fs::remove_file(&path).unwrap();
             (result, sender.patch().fixtures().len())
         })
@@ -1235,7 +1242,7 @@ fn a_show_opens_whole_or_not_at_all() {
         for _ in 0..taken {
             sender.send(Command::SetMaster { level: 255 }).unwrap();
         }
-        let opened = engine_server::show::open(&path, &mut sender);
+        let opened = engine_server::show::open(&path, &mut sender).unwrap();
         if path.is_dir() {
             std::fs::remove_dir(&path).unwrap();
         } else if path.exists() {

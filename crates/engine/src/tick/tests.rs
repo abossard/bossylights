@@ -375,7 +375,7 @@ mod health {
             }
         }
 
-        let rate = outputs::default_rate(engine_core::TEST_KIND);
+        let rate = engine_core::TEST_KIND.default_rate();
         let set_output = |rate| Command::SetOutput {
             output: 1.try_into().unwrap(),
             kind: engine_core::TEST_KIND,
@@ -698,7 +698,7 @@ mod health {
     #[test]
     fn same_device_reconfigure_preserves_existing_return_accounting() {
         let number = OutputNumber::try_from(1).unwrap();
-        let rate = outputs::default_rate(engine_core::TEST_KIND);
+        let rate = engine_core::TEST_KIND.default_rate();
         let set_output = |rate| Command::SetOutput {
             output: number,
             kind: engine_core::TEST_KIND,

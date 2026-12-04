@@ -158,6 +158,26 @@ impl Desk {
         (wave["look"].clone(), sequence["look"].clone())
     }
 
+    // The show file brought both outputs back (#507). They run from the open, so their
+    // frames are not on the night's deadlines: take them out, and forget what they
+    // handed and what the adapter heard, before `attach` sets each again at its deadline.
+    async fn remove_the_shown_outputs(&mut self) {
+        let picture = self.picture().await;
+        let outputs = &picture["project"]["outputs"];
+        assert_eq!(
+            outputs[0]["Kind"]["kind"],
+            json!({"DmxUsbPro":{"adapter":1}})
+        );
+        // the night's DDP address: each desk listens on a new socket
+        assert!(outputs[1]["Kind"]["kind"]["Ddp"].is_object(), "{outputs}");
+        for output in [1, 2] {
+            self.accepted(json!({"RemoveOutput":{"output":output}}))
+                .await;
+        }
+        drop(self.wakes.events());
+        self.dmx_index = self.heard.lock().unwrap().len();
+    }
+
     // DMX is due exactly on the once end. DDP is due 8 ms later, once the Wave has
     // moved again. Set both phases by attaching at their preceding deadlines.
     async fn attach(&mut self) {
@@ -356,6 +376,7 @@ async fn the_night_and_its_replay_reach_each_outputs_first_due_frame() {
 
     let mut reopened = Desk::new(&file).await;
     let (wave, sequence) = reopened.discover().await;
+    reopened.remove_the_shown_outputs().await;
     reopened
         .accepted(json!({"SetInternalTempo":{"bpm":120}}))
         .await;
