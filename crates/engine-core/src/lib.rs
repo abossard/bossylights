@@ -425,14 +425,14 @@ pub enum Command {
     /// `ReleaseProperty` of the colour.
     ReleaseColour { target: Target },
     /// Grab a property of a light, or of every light of a fixture or a group, at Manual:
-    /// answered `Grabbed` with its grab, the latest start. It holds until its end
-    /// (`EndGrab`) or a release.
+    /// answered `Grabbed` with its grab, the latest start. It holds until a release; its
+    /// end (`EndGrab`) keeps its value.
     SetProperty { target: Target, value: Value },
     /// A new value for a grab where it still holds: it keeps its start, so what started
     /// after it still wins. An ended or replaced grab is a harmless no-op.
     UpdateGrab { grab: GrabId, value: Value },
-    /// End a grab under the Manual end rule ([`MixRules`]): kept until released, or let
-    /// go. An ended or replaced grab is a harmless no-op.
+    /// End a grab: its value is kept until a release (#416). An ended or replaced grab
+    /// is a harmless no-op.
     EndGrab { grab: GrabId },
     /// Let every direct hold of `property` go on the lights `target` names: each shows
     /// what plays underneath, else the definition's default. Manual plays stay.
@@ -517,7 +517,7 @@ pub enum Command {
 /// |---|---|
 /// | `Edit` | changes what the show file keeps: prepared off the front |
 /// | `Output` | sets up an output, may wait for a device. Not in the show file |
-/// | `Hold` | a hand takes something: one revision of history |
+/// | `Hold` | a hand takes something, or keeps what it took (`EndGrab`): one revision of history |
 /// | `Release` | a hand lets go |
 /// | `Free` | the rest of the performance: keeps no history |
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -552,9 +552,9 @@ impl Command {
             Self::SetIntensity { .. }
             | Self::SetColour { .. }
             | Self::SetProperty { .. }
-            | Self::UpdateGrab { .. } => Kind::Hold,
-            Self::EndGrab { .. }
-            | Self::ReleaseIntensity { .. }
+            | Self::UpdateGrab { .. }
+            | Self::EndGrab { .. } => Kind::Hold,
+            Self::ReleaseIntensity { .. }
             | Self::ReleaseColour { .. }
             | Self::ReleaseProperty { .. }
             | Self::ReleaseAll => Kind::Release,
@@ -932,15 +932,22 @@ fn modifiers(state: &State) -> [u8; MODIFIERS] {
 const MAX_BEHIND: u32 = 10;
 
 /// When the frame after `due` is due. A late frame is made up at once, so the rate
-/// holds when the OS oversleeps. Far behind (the machine slept), it starts over from now.
+/// holds when the OS oversleeps. Far behind (the machine slept), it skips whole periods
+/// to the first frame of its grid after `now`: outputs of one rate stay on one grid.
 /// All times are since the engine started.
 pub fn next_frame(due: Duration, now: Duration, period: Duration) -> Duration {
     let next = due.saturating_add(period);
-    if now > next.saturating_add(period.saturating_mul(MAX_BEHIND)) {
-        now.saturating_add(period)
-    } else {
-        next
+    if now <= next.saturating_add(period.saturating_mul(MAX_BEHIND)) {
+        return next;
     }
+    // how far `now` is past its grid point; with no period, nothing
+    let past = now
+        .saturating_sub(due)
+        .as_nanos()
+        .checked_rem(period.as_nanos())
+        .unwrap_or(0);
+    // `past` is less than one period, so `from_nanos_u128` cannot panic
+    now.saturating_add(period.saturating_sub(Duration::from_nanos_u128(past)))
 }
 
 /// With no output set, the engine still wakes 44 times a second, so the state stays alive.

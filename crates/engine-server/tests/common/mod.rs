@@ -15,7 +15,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
+use tokio_tungstenite::tungstenite::http::header::ORIGIN;
+use tokio_tungstenite::tungstenite::protocol::Role;
+use tokio_tungstenite::tungstenite::protocol::frame::Frame;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::{Data, OpCode};
 use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
@@ -167,16 +174,30 @@ pub async fn serve(engine: Engine, sender: Sender, fixtures: Option<PathBuf>) ->
 }
 
 pub async fn connect(address: SocketAddr) -> Socket {
-    let (socket, _) = tokio_tungstenite::connect_async(format!("ws://{address}/api"))
-        .await
-        .unwrap();
+    let upgrade = tokio_tungstenite::connect_async(format!("ws://{address}/api"));
+    let answer = tokio::time::timeout(HANG_GUARD, upgrade).await;
+    let (socket, _) = answer.expect("hang: no answer to the upgrade").unwrap();
     socket
 }
 
+/// A client on `/api` that sends one `Origin`, as a web page does: its socket, or the HTTP
+/// status that refused the upgrade.
+pub async fn connect_as(address: SocketAddr, origin: &str) -> Result<Socket, u16> {
+    let mut request = format!("ws://{address}/api").into_client_request().unwrap();
+    let origin = HeaderValue::from_str(origin).unwrap();
+    request.headers_mut().insert(ORIGIN, origin);
+    let answer = tokio::time::timeout(HANG_GUARD, tokio_tungstenite::connect_async(request)).await;
+    match answer.expect("hang: no answer to the upgrade") {
+        Ok((socket, _)) => Ok(socket),
+        Err(Error::Http(response)) => Err(response.status().as_u16()),
+        Err(error) => panic!("no answer to the upgrade: {error}"),
+    }
+}
+
 pub async fn send(socket: &mut Socket, request: &Value) {
-    socket
-        .send(Message::text(request.to_string()))
+    tokio::time::timeout(HANG_GUARD, socket.send(Message::text(request.to_string())))
         .await
+        .expect("hang: the engine read nothing")
         .unwrap();
 }
 
@@ -203,4 +224,110 @@ pub async fn command(socket: &mut Socket, command: Value) -> Value {
 /// Whether `reply` took the command: `Accepted`, or `Grabbed` for a set.
 pub fn taken(reply: &Value) -> bool {
     reply == "Accepted" || reply["Grabbed"]["grab"].is_object()
+}
+
+/// The most bytes of one message or frame on `/api` (#550).
+pub const MOST_MESSAGE: usize = 1_048_576;
+
+/// The close of a connection that sent a message or a frame above [`MOST_MESSAGE`]: code
+/// 1009, "Message Too Big" (RFC 6455 section 7.4.1), and the reason.
+pub fn closed_for_size() -> (u16, String) {
+    (1009, "a message above 1048576 bytes".to_owned())
+}
+
+/// The JSON of `value`, padded with spaces to `size` bytes.
+pub fn padded(value: &Value, size: usize) -> Vec<u8> {
+    let mut bytes = value.to_string().into_bytes();
+    assert!(bytes.len() <= size);
+    bytes.resize(size, b' ');
+    bytes
+}
+
+/// A press of universe 1, address 3 to 99, padded to one byte above [`MOST_MESSAGE`]. Nothing
+/// of it may be parsed: 1/3 stays 0.
+pub fn too_big() -> Vec<u8> {
+    let press = serde_json::json!({"Send": {"command": {"SetChannel": {
+        "channel": {"universe": 1, "address": 3},
+        "value": 99,
+    }}}});
+    padded(&press, MOST_MESSAGE + 1)
+}
+
+/// `bytes` as one message of `kind` in two frames: all bytes but the last, then the last.
+pub fn two_frames(mut bytes: Vec<u8>, kind: Data) -> [Message; 2] {
+    let last = bytes.split_off(bytes.len() - 1);
+    [
+        Message::Frame(Frame::message(bytes, OpCode::Data(kind), false)),
+        Message::Frame(Frame::message(last, OpCode::Data(Data::Continue), true)),
+    ]
+}
+
+/// The next message of `socket`, a close frame: its code and reason.
+pub async fn closed(
+    socket: &mut (impl Stream<Item = Result<Message, Error>> + Unpin),
+) -> (u16, String) {
+    let message = tokio::time::timeout(HANG_GUARD, socket.next())
+        .await
+        .expect("hang: nothing came");
+    match message {
+        Some(Ok(Message::Close(Some(frame)))) => (u16::from(frame.code), frame.reason.to_string()),
+        other => panic!("not a close frame with a code: {other:?}"),
+    }
+}
+
+/// The upgrade request of `/api`, with one `Origin` or none.
+pub fn upgrade(address: SocketAddr, origin: Option<&str>) -> String {
+    let origin = origin.map(|origin| format!("Origin: {origin}\r\n"));
+    format!(
+        "GET /api HTTP/1.1\r\nHost: {address}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n{}\r\n",
+        origin.unwrap_or_default()
+    )
+}
+
+/// A client on `/api` that sent the upgrade request itself: it then sends frames that the
+/// library does not send, each masked (RFC 6455 section 5.3).
+pub async fn raw(address: SocketAddr) -> TcpStream {
+    let mut tcp = TcpStream::connect(address).await.unwrap();
+    tcp.write_all(upgrade(address, None).as_bytes())
+        .await
+        .unwrap();
+    // the answer ends with an empty line, and the engine sends nothing before a request
+    let mut answer = Vec::new();
+    while !answer.ends_with(b"\r\n\r\n") {
+        let byte = tokio::time::timeout(HANG_GUARD, tcp.read_u8())
+            .await
+            .expect("hang: no upgrade came");
+        answer.push(byte.unwrap());
+    }
+    assert!(
+        answer.starts_with(b"HTTP/1.1 101"),
+        "{}",
+        String::from_utf8_lossy(&answer)
+    );
+    tcp
+}
+
+/// The header of a final frame from a client: `opcode`, a payload of `length` bytes, the
+/// mask bit set, the mask 0 (RFC 6455 section 5.2): the payload goes as it is.
+pub fn header(opcode: u8, length: u64) -> Vec<u8> {
+    let mut header = vec![0x80 | opcode];
+    match length {
+        0..=125 => header.push(0x80 | u8::try_from(length).unwrap()),
+        126..=0xFFFF => {
+            header.push(0x80 | 126);
+            header.extend(u16::try_from(length).unwrap().to_be_bytes());
+        }
+        _ => {
+            header.push(0x80 | 127);
+            header.extend(length.to_be_bytes());
+        }
+    }
+    header.extend([0; 4]);
+    header
+}
+
+/// The rest of a [`raw`] client, read as a client reads it.
+pub async fn read_raw(tcp: TcpStream) -> Socket {
+    WebSocketStream::from_raw_socket(MaybeTlsStream::Plain(tcp), Role::Client, None).await
 }

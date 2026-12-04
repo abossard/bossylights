@@ -13,10 +13,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
-struct Drain {
-    device: Box<dyn Device>,
-    live: Arc<AtomicUsize>,
-    gate: Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>,
+/// A device whose return at the cutover waits at its gate until the test lets it go.
+pub(crate) struct Drain {
+    pub(crate) device: Box<dyn Device>,
+    pub(crate) live: Arc<AtomicUsize>,
+    pub(crate) gate: Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>,
 }
 
 impl Drop for Drain {

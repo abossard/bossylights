@@ -1,6 +1,6 @@
 #[cfg(feature = "test-support")]
 use super::opening::waits;
-use super::opening::{OpenAction, open_action};
+use super::opening::{OpenAction, old_device, open_action};
 use super::*;
 #[cfg(feature = "test-support")]
 use engine_core::{Percent, Period, Width};
@@ -172,6 +172,30 @@ fn opening_uses_the_reserved_device_or_waits_for_reclamation() {
         for port in [Fresh, Exclusive, Reusable(false), Reusable(true)] {
             assert_eq!(open_action(port, true, before, stopped), Stop);
         }
+    }
+}
+
+#[test]
+fn a_reroute_reuses_retires_or_terminates_the_old_device() {
+    use OpenAction::{Open, Reuse, Stop, Wait};
+    use lane::OldDevice::{Retired, Reused, Terminated};
+    // (action, fresh source, old device, the tick and the new lane reuse it)
+    for (action, fresh, old, reused) in [
+        (Reuse, false, Reused, true),
+        (Reuse, true, Reused, true),
+        (Open, true, Terminated, false),
+        (Open, false, Retired, false), // a late probe
+        (Stop, false, Retired, false),
+        (Stop, true, Retired, false),
+        (Wait, false, Retired, false),
+        (Wait, true, Retired, false),
+    ] {
+        let device = old_device(action, fresh);
+        assert_eq!(
+            (device, device.reused()),
+            (old, reused),
+            "{action:?}, {fresh}"
+        );
     }
 }
 
@@ -1957,3 +1981,13 @@ fn a_failed_tick_refuses_single_and_batch_publications() {
     assert_eq!(sender.sent(), first);
     assert!(!changed);
 }
+
+#[cfg(feature = "test-support")]
+#[expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::disallowed_types,
+    reason = "a test that cannot set itself up fails; the device calls rendezvous with the test"
+)]
+mod beside;

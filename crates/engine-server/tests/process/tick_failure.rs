@@ -78,7 +78,7 @@ fn stepped(universes: Universes) -> io::Result<(Engine, engine::Sender)> {
 /// The child prints its address after obtaining the machine's slot. No deadline runs before that.
 async fn child_listening() -> (Running, mpsc::UnboundedReceiver<String>, SocketAddr) {
     let test = thread::current().name().unwrap().to_owned();
-    let mut child = Running(
+    let mut child = Running::new(
         Command::new(std::env::current_exe().unwrap())
             .args(["--exact", &test, "--nocapture"])
             .env(CHILD, "1")
@@ -259,4 +259,31 @@ async fn an_unwound_tick_closes_clients_and_exits_without_replacing_the_last_fra
             }
         }
     }
+}
+
+/// Plan #591, row P2: a client that sent part of an HTTP request does not hold the exit of a
+/// process whose tick failed.
+#[tokio::test]
+async fn a_half_request_does_not_hold_the_exit_of_a_failed_tick() {
+    if std::env::var_os(CHILD).is_some() {
+        let settings = super::settings(&["--listen".into(), "127.0.0.1:0".into()]).unwrap();
+        super::run(settings, stepped).await;
+        return;
+    }
+    let (mut child, _lines, address) = child_listening().await;
+    let mut half = TcpStream::connect(address).await.unwrap();
+    half.write_all(b"G").await.unwrap();
+    // a whole answer on a new client: the engine accepted H and read its byte
+    let response = tokio::time::timeout(HANG_GUARD, health(address)).await;
+    let response = response.expect("hang: no health").unwrap();
+    assert_eq!(
+        response.split_whitespace().nth(1),
+        Some("200"),
+        "{response}"
+    );
+    child.0.stdin.take().unwrap().write_all(&[1]).unwrap();
+    let status = exited(&mut child);
+    let diagnostic = stderr(&mut child);
+    assert_eq!(status.code(), Some(1), "{diagnostic}");
+    drop(half);
 }

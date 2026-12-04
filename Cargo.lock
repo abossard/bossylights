@@ -888,12 +888,14 @@ dependencies = [
  "outputs",
  "rig",
  "rtrb",
+ "sacn",
  "serde_json",
  "serialport",
  "show-file",
  "tempfile",
  "tokio",
  "tokio-tungstenite",
+ "tungstenite",
  "wire",
 ]
 

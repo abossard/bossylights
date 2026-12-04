@@ -42,7 +42,7 @@ An output's route lists channel spans in stream order. The tick gathers those sp
 | 4 | Output workers | The old worker finishes its last send. The blocking pool drains the adapter and transfers a kept device to the new worker before replying. The new worker holds its frames until the transfer finishes. |
 | 5 | Free thread | Reclaims the retired lane and its boxes. |
 
-A pending open or device handoff refuses another `SetOutput` or `RemoveOutput` on that output with `Opening`. Pictures show the old run until the replacement is accepted.
+A pending open or device handoff refuses another `SetOutput` or `RemoveOutput` on that output with `Opening`. An output that opens beside another one is not refused. Its device opens after the device of the first. Pictures show the old run until the replacement is accepted.
 
 If the old device is lost after a refused open, health records `OutputLost` and the reopen worker restores it on the old run. An adapter already `Reconnecting` keeps its failure count across an accepted reroute and returns to `Running` when it sends on the new run.
 
@@ -76,13 +76,13 @@ stateDiagram-v2
 | Ended | ends | no | refused | (no engine to ask) |
 | TickFailed | gone | no | refused | `Err(TickFailed)`: the server exits non-zero |
 
-The server starts in Running. Stop moves it to Stopping. A failed tick moves either state to TickFailed, which is final. The server observes the tick until its connections and show keeper finish.
+The server starts in Running. Stop moves it to Stopping. A failed tick moves either state to TickFailed, which is final. The server observes the tick until its WebSocket connections and show keeper finish. It waits for an HTTP connection that did not upgrade at most 1 s after a Stop, and not at all after a failed tick (`HTTP_WAIT`, #591). Such a connection then lives on until its client closes or the process ends; a request that ends on it gets 503 from `/health` and `/api`.
 
 | Headless API | Admission and health | Connected clients | Exit |
 |---|---|---|---|
-| Tick running | Commands enter the queue. Health returns 200 | Replies arrive in order | Keeps serving |
-| Stop while running | Close admission and listener | Send existing replies and Stopping | Save and report, exit 0 |
-| Tick unwinds | Refuse commands at the queue. Health and new upgrades return 503 while reachable | Close sockets, discard pending replies and pictures | Exit 1 with the tick failure |
+| Tick running | Commands enter the queue. Health returns 200. A client past the limit of places gets close 1013 (API, places) | Replies arrive in order | Keeps serving |
+| Stop while running | Close admission and listener. Wait at most 1 s for HTTP connections that did not upgrade: a client that sent part of a request holds the end no longer | Send existing replies and Stopping | Save and report, exit 0 |
+| Tick unwinds | Refuse commands at the queue. Health and new upgrades return 503 while reachable. No wait for HTTP connections that did not upgrade | Close sockets, discard pending replies and pictures | Exit 1 with the tick failure |
 | Stop after the unwind | Refuse Stop | Close the socket before a Stopping reply | Exit 1 |
 | Tick unwinds while Stop drains | Admission stays closed | Cancel the drain, including any parked device open | Exit 1 |
 
@@ -113,7 +113,7 @@ Released comes from: `ReleaseHold`, `EndFlash` of a Manual play, `StopLook` when
 
 ## API
 
-Version 16. `GET /version` returns the API version. `GET /health` returns `ok` while the engine runs. Clients send commands on the WebSocket at `GET /api`. Generate the TypeScript types in `ui/src/engine-api.ts` with `UPDATE_TS=1 cargo test -p wire` (`crates/wire`).
+Version 17. `GET /version` returns the API version. `GET /health` returns `ok` while the engine runs. Clients send commands on the WebSocket at `GET /api`. Generate the TypeScript types in `ui/src/engine-api.ts` with `UPDATE_TS=1 cargo test -p wire` (`crates/wire`).
 
 | Who may open `/api` | Why |
 |---|---|
@@ -123,7 +123,22 @@ Version 16. `GET /version` returns the API version. `GET /health` returns `ok` w
 | the page of an end-to-end run, `http://127.0.0.1:<port>`, the port in `BOSSYLIGHTS_TEST_PAGE_PORT` (`e2e/ports.ts`) | the tests, one page per run. A debug build only: a release engine never reads it |
 | any other web page, or more than one `Origin` | refused with 403 before the WebSocket opens: a page must not stop or steer the lights. `/health` and `/version` stay open, they change nothing |
 
-The engine listens on `127.0.0.1` only (owner decision on #368): `--listen` with any other address, `::1` and `0.0.0.0` too, ends the process with the usage line and exit 2, before it takes the port. Other programs on the same computer may connect, with no key. The list is `ORIGINS` in `crates/engine-server/src/lib.rs`.
+The engine listens on `127.0.0.1` only (owner decision on #368): `--listen` with any other address, `::1` and `0.0.0.0` too, ends the process with the usage line and exit 2, before it takes the port. Other programs on the same computer may connect, with no key. The lists are `WINDOWS` and `UI` in `crates/engine-server/src/lib.rs`.
+
+At most 64 connections on `/api` are open at one time (`PLACES`, #566). Each connection holds a place from its upgrade to its end. The last place is kept for an app window: a client whose one `Origin` is `tauri://localhost` or `http://tauri.localhost`. Every other client that may open `/api` is "another client".
+
+| Open | Who asks | Result |
+|---|---|---|
+| fewer than 63 | any client | a place |
+| 63 | an app window | a place: the last one |
+| 63 | another client | close 1013 |
+| 64 | any client | close 1013 |
+| any | a web page that may not open `/api` | 403. It takes no place |
+| any | any client, while the engine does not run | 503. It takes no place |
+| 64 | a connection ends: the client closes or goes, or close 1009 | its place is free for the next client |
+| any | the engine stops, or the tick fails | each connection ends. The engine server ends when every place is back |
+
+A client with no place gets the upgrade, then one try of a close frame: code 1013 ("Try Again Later", IANA) and the reason `at most 64 connections`. A page can read them as `code` and `reason` of its `CloseEvent` when the close frame arrives. A client that sent bytes that the engine did not read can get a TCP reset in place of the close frame: a page then sees 1006. The app window sends `Subscribe` when its socket opens (`ui/src/engine.ts`), so it can get that reset. Nobody measured this in a browser (#587). A page cannot read the HTTP status of a refused upgrade (WHATWG WebSockets). That connection gets no hand and no worker. The count starts at the upgrade request of `/api`: a TCP connection that sends no request, or asks only `/health` or `/version`, holds no place (#588). The app window that finds no place shows `disconnected` and tries again each second.
 
 | Request or delivery | Engine answers |
 |---|---|
@@ -150,28 +165,43 @@ Health pacing per subscriber (`HealthPacing` in `crates/engine-server/src/lib.rs
 
 One connection (`talk` in `crates/engine-server/src/lib.rs`). An edit is a command that is prepared off the front or opens a device (`SetOutput`, `RemoveOutput`, `SetAcceptableDelay`, patch, groups, looks): its `Command::kind` is `Edit` or `Output`, the one list of which command is which kind (`crates/engine-core/src/lib.rs`). Replies go out in the order of their requests; pictures and health are no replies and never wait.
 
-| Event \ connection | Idle (nothing waiting) | Editing (an edit of this connection is pending) |
-|---|---|---|
-| a press arrives | admitted now, reply now | admitted now; its reply in its turn. A press after a pending edit on the same connection runs against the state before that edit |
-| An edit, RetrySave or SaveShowAs arrives | The worker starts it | Queued on the same worker in request order |
-| `Query`, `Subscribe`, `Search`, `Fixture`, `Failures`, `Controls` | answered now | answered when its turn comes. A subscription starts as its picture goes out, so no `Changed` comes before it |
-| bad JSON or Binary | `NotACommand` now | `NotACommand` in its turn |
-| `Stop` | stops the engine, `Stopping` | stops the engine at once; `Stopping` in its turn |
-| the edit is answered | | its reply and every ready reply behind it go out; the next edit starts, or Idle |
-| A picture, show-file change or health update is due | Sent | Sent |
-| the engine stops | close | every waiting request is answered in order (an edit `Stopping`), then close |
-| the client closes | end | end; the running edit finishes alone, its reply dropped; edits not started are dropped |
-| 32 requests wait (`WAITING`) | | the connection is read no further until a reply goes out |
+The connection reads every request at once; it never stops reading because a reply waits (#530). A slot is a request whose reply has not gone out. Equal ready replies in a row share one slot, with a count.
+
+| State | Is |
+|---|---|
+| Idle | no slot |
+| Editing | an edit or save of this connection is on its worker; fewer than 32 (`EDITS`); fewer than 4,096 slots |
+| Edits full | 32 edits and saves on the worker, the running one included; fewer than 4,096 slots |
+| Slots full | 4,096 slots (`SLOTS`) or more. Only a running edit holds slots behind it |
+
+| Event \ connection | Idle | Editing | Edits full | Slots full |
+|---|---|---|---|---|
+| a press arrives | admitted now, reply now | admitted now; its reply in its turn. A press after a pending edit on the same connection runs against the state before that edit | as Editing | refused `TooManyWaiting` in its turn; nothing changes |
+| An edit, RetrySave or SaveShowAs arrives | The worker starts it | Queued on the same worker in request order | refused `TooManyEdits` in its turn; nothing changes | refused `TooManyWaiting` in its turn |
+| `Query`, `Subscribe`, `Search`, `Fixture`, `Failures`, `Controls` | answered now | answered when its turn comes. A subscription starts as its picture goes out, so no `Changed` comes before it | as Editing | refused `TooManyWaiting` in its turn |
+| bad JSON or Binary | `NotACommand` now | `NotACommand` in its turn | as Editing | refused `TooManyWaiting` in its turn |
+| `Stop` | stops the engine, `Stopping` | stops the engine at once; `Stopping` in its turn | as Editing | while the engine runs: as Editing. Else refused `TooManyWaiting` in its turn |
+| the edit is answered | | its reply and every ready reply behind it go out; the next edit starts, or Idle | as Editing; then Editing (31 at most) | as Editing; then Editing, Idle, or Slots full while 4,096 slots still wait |
+| A picture, show-file change or health update is due | Sent | Sent | Sent | Sent |
+| the engine stops | close | every waiting request is answered in order (an edit `Stopping`), then close | as Editing | as Editing |
+| the client closes | end | end; the running edit finishes alone, its reply dropped; edits not started are dropped | as Editing | as Editing |
+| a message or a frame above 1 MiB | close 1009, end | close 1009, end; the running edit finishes alone, its reply dropped; edits not started are dropped | as Editing | as Editing |
+
+A message or a frame has at most 1 MiB, 1,048,576 bytes (`MOST_MESSAGE`, #550). The largest valid command is a `SaveShowAs` with the longest path and each character escaped: 786,528 bytes. One parse of it takes about 1 ms (release build, Apple M1 Max). The engine reads at most 1 MiB of one frame: when the header of a frame says more, it reads none of its payload. It adds up the frames of one message and stops after the frame that passes 1 MiB: it reads at most 2 MiB of one message. Then it tries one time to send a close frame with code 1009 ("Message Too Big", RFC 6455) and the reason `a message above 1048576 bytes`, then ends the connection. A page gets them as `code` and `reason` of its `CloseEvent`. The close frame came in each run on macOS and on Linux (plan #550). A client that sent bytes that the engine did not read can get a TCP reset in place of the close frame.
+
+The refusals of Slots full share one slot. With the `Stopping` of one `Stop` and a refusal slot before and after it, at most 4,099 slots wait on a connection. A client that reads no replies makes its own socket wait: nothing is read while a reply is sent.
+
+The front (`Api::turn`): every change of the engine takes a turn there, one at a time, first in, first out. A press turn is a press, `Stop`, a new hand or a let-go. An edit turn is the base read or the admission of an edit, the publish of an opened device, or a save; it passes one gate before the front. No turn waits for a file, a device or a sleep: an edit is prepared, a device opened and a show written with the front and the gate given back. So a press waits for the turn in progress, for the press turns queued before it (of every connection), and for at most one edit turn in total, in progress or queued before it.
 
 Revision history (`Api::history` and `Api::spare` in `crates/engine-server/src/lib.rs`, 64 MiB). Each change keeps its moment (the patch, looks and held lights a picture shows) until the reader takes a snapshot past it. Each moment is paid before its change: an edit with its plans, a hold press with one revision, 256 KiB, which fits a held list of all 16,384 lights. A stalled reader holds at most 64 MiB. The last revision is a spare only a release may take: what you touch stays yours until Release (theory 5).
 
 | Press | Commands |
 |---|---|
-| sets a hold | `SetIntensity`, `SetColour`, `SetProperty`, `UpdateGrab` |
-| releases a hold | `EndGrab`, `ReleaseIntensity`, `ReleaseColour`, `ReleaseProperty`, `ReleaseAll` |
+| sets or keeps a hold | `SetIntensity`, `SetColour`, `SetProperty`, `UpdateGrab`, `EndGrab` (letting go of a fader keeps its value, #416) |
+| releases a hold | `ReleaseIntensity`, `ReleaseColour`, `ReleaseProperty`, `ReleaseAll` |
 | changes no hold | every other press |
 
-| History \ press | sets a hold | releases a hold | changes no hold |
+| History \ press | sets or keeps a hold | releases a hold | changes no hold |
 |---|---|---|---|
 | in step: the reader passed every moment | taken; its moment holds 256 KiB until a snapshot passes it, then all is free again | as a hold | taken; no moment, no bytes |
 | behind, room left | taken; paid as in step | as a hold | taken; no moment, no bytes |
