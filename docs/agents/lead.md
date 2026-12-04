@@ -9,7 +9,8 @@ Issue #147 ("Orchestrator state", label `orchestrator`) is the single source of 
 1. Pick the next open `ready-for-agent` issue of the queue with no open blocker.
 2. Pre-check: can every box pass with this ticket's own commands? Does a box need a who-wins rule, or allow a state that cannot come out right? Settle it, or ask the owner, before the worker starts.
 3. Brief from [brief-template.md](brief-template.md) into `crew/t-<ticket>.md`.
-4. Start it:
+4. Reuse the builder's checkout when the previous session has ended. Follow the [transfer checks](orchestration.md#an-approved-change-can-wait-without-its-builder). Start the new session there on a new named branch from `origin/main`.
+5. Only create a worktree if there is no suitable checkout. The following example creates one:
 
 ```sh
 git -C <main checkout> worktree add -b wip/<ticket> ../wip-<ticket> origin/main
@@ -36,7 +37,7 @@ On #147 and the cockpit, show the **builder assignment** separately from the **m
 | You wake on | Do |
 |---|---|
 | mail | `tuios read-agent-messages -w "$TUIOS_PANE_ID" --unread` |
-| a PR merged | audit: CI on `main` green or running, issue closed with boxes and an evidence table, checker report exists. Never trust a report alone. Update the cockpit and #147. Keep the builder pane if it has a new assignment. |
+| a PR merged | audit: CI on `main` green or running, evidence posted for this part. Keep a partial issue open; close it with checked boxes only after its final part, checker report exists. Never trust a report alone. Update the cockpit and #147. Keep the builder pane if it has a new assignment. |
 | a PR red | hand it back to the worker, or a fresh one on the same worktree and brief |
 | a question | answer from the docs and past owner answers. A product choice: decisions page, nudge, the worker goes on with the rest |
 | a plan | real-time core: the planner. Others: one Opus explain-back |

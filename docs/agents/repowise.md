@@ -19,4 +19,6 @@ The local setup has no model or embedder. A result marked `no-llm-provider` is n
 | Before an edit to shared code | Check the named callers and possible branch overlap against Git. Ask the planner about a collision before editing shared files. |
 | Hand-over | Record the useful query, indexed commit, ticket commit, and one path you confirmed. Say what it changed in the plan, or what the index could not answer. |
 
+Use the `repowise` server for Bossylights. `repowise-sattle` indexes a different repository. For a ticket without a plan, use a short work note.
+
 Do not require a count of searches. Stop when the question is answered. If the index is stale, check the path at the ticket commit. If the index is unavailable, continue with Git. Do not give code-index results to an independent functional checker.
