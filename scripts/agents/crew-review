@@ -268,7 +268,8 @@ def run_copilot(run, mode, prompt):
             "--disable-builtin-mcps", "--no-custom-instructions", "--no-ask-user", "--disallow-temp-dir",
             "--sync-session=off", "--silent", "--no-color", "--no-auto-update"]
     if mode == "design":
-        args.append("--available-tools=")
+        # An empty option can fall back to the default tool set. Match no real tool.
+        args += ["--available-tools=__crew_review_no_tools__", "--deny-tool=shell", "--deny-tool=read", "--deny-tool=write"]
     else:
         config = {"mcpServers": {SERVER: {"type": "local", "command": sys.executable,
                   "args": [SCRIPT, "--evidence-server", str(run)], "tools": ["run_case", "list_evidence", "open_evidence"]}}}

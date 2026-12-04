@@ -64,7 +64,8 @@ if '--additional-mcp-config' in args:
     mcp.stdin.close()
     assert mcp.wait() == 0
 else:
-    assert '--available-tools=' in args
+    assert '--available-tools=__crew_review_no_tools__' in args
+    assert all('--deny-tool=' + tool in args for tool in ('shell', 'read', 'write'))
     assert ('Two cases: blue and dark' in args[args.index('-p')+1]) or scenario == 'hold'
     assert 'SOURCE CANARY' not in args[args.index('-p')+1]
 print('# Independent check: ' + scenario)
