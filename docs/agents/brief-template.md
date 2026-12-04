@@ -1,6 +1,9 @@
 # Worker brief template
 
-The lead writes `crew/t-<ticket>.md`. Only what is special to this ticket: the steps and rules are in `docs/agents/`.
+The lead writes `crew/t-<ticket>.md` in the shared crew folder. Put only the instructions for this ticket in it.
+The [crew process](orchestration.md) links to the live step skills. The [skill index](../../AGENTS.md#skills) lists all local skills.
+
+Link to each file or folder in Git that a worker needs to open. Name private inputs, example paths and paths that a command creates as such.
 
 ```markdown
 # w-<ticket>: <what the owner gets> (#<ticket>)

@@ -138,3 +138,5 @@ include!("routes/outage.rs");
 include!("routes/completion.rs");
 
 include!("routes/stall.rs");
+
+include!("routes/grid.rs");

@@ -1081,3 +1081,62 @@ fn a_command_is_a_press_unless_it_only_manages_outputs() {
         );
     }
 }
+
+/// C7: the life flag stops sends before the front stops each lane (T13).
+#[cfg(feature = "test-support")]
+#[test]
+#[expect(
+    clippy::unwrap_used,
+    reason = "the stepped engine and its devices must start"
+)]
+fn a_queued_reroute_can_reach_its_cutoff_after_sends_stop() {
+    struct Sink;
+    impl Device for Sink {
+        fn take(&mut self, _: &[u8]) -> Outcome {
+            Outcome::Accepted
+        }
+    }
+    let (mut engine, mut sender, mut wakes) =
+        Engine::start_stepped(Universes::new(2).unwrap(), Box::new(|_| Ok(Box::new(Sink))))
+            .unwrap();
+    wakes.hold().unwrap();
+    let output = OutputNumber::from_slot(0).unwrap();
+    let set = |first| Command::SetOutput {
+        output,
+        kind: engine_core::TEST_STREAM_KIND,
+        universes: RunNumbers { first, count: 1 },
+        rate: Some(Rate::Sixty),
+    };
+    sender.send(set(1)).unwrap();
+    wakes.wake().unwrap();
+    let begun = sender.begin(set(2), &[]).unwrap();
+    let opening = if let Begun::Opening(opening) = begun {
+        Some(opening)
+    } else {
+        None
+    }
+    .unwrap();
+    wakes.wake().unwrap();
+    let handoff = sender.publish_output(opening.open()).unwrap().unwrap();
+    wakes.events();
+
+    // Pause stop_outputs between its two steps, without waiting for that race.
+    engine.shared.life.apply(LifeEvent::StopOutputs);
+    wakes.wake().unwrap();
+    assert!(
+        wakes
+            .events()
+            .iter()
+            .all(|event| !matches!(event, Event::Handed { .. }))
+    );
+    assert!(!handoff.wait(), "stop cancels the handoff");
+    engine.shared.life.apply(LifeEvent::Drop);
+    let ticker = engine.tick.take().unwrap().join().unwrap();
+    assert!(
+        ticker
+            .switching
+            .get(output.slot())
+            .is_some_and(Option::is_some),
+        "the queued switch reached T6 before the lane stopped"
+    );
+}

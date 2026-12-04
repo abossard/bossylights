@@ -2,6 +2,8 @@
 //! sees it in the state stream and in the bytes on the DDP socket in the next frame.
 
 mod common;
+#[path = "api/stop_send.rs"]
+mod stop_send;
 
 use common::{
     HANG_GUARD, Heard, Socket, answer, closed, closed_for_size, command, connect as open, send,
@@ -1223,7 +1225,15 @@ async fn held_open() -> (
     let (engine, sender) = Engine::start_with(Universes::ONE, slow_open).unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let served = tokio::spawn(engine_server::serve(listener, engine, sender, None, None));
+    let served = tokio::spawn(engine_server::serve_waiting(
+        listener,
+        engine,
+        sender,
+        None,
+        None,
+        Duration::from_secs(1),
+        HANG_GUARD * 2,
+    ));
     (address, served, opened, release)
 }
 
@@ -1556,8 +1566,12 @@ async fn a_stop_drains_each_waiting_reply_in_order_then_closes() {
         if own {
             assert_eq!(answer(&mut desk).await, "Stopping", "{behind:?}: the Stop");
         }
-        closes(&mut desk).await;
-        served.await.unwrap().unwrap();
+        common::stop_close(&mut desk).await;
+        tokio::time::timeout(HANG_GUARD, served)
+            .await
+            .expect("hang: the server did not end")
+            .unwrap()
+            .unwrap();
     }
 }
 
@@ -1946,7 +1960,7 @@ async fn a_stop_waits_at_most_its_limit_for_http_connections() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let server = tokio::spawn(engine_server::serve_waiting(
-            listener, engine, sender, None, None, limit,
+            listener, engine, sender, None, None, limit, NEVER,
         ));
         let mut b = open(address).await;
         let mut h = TcpStream::connect(address).await.unwrap();

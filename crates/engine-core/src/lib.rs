@@ -148,15 +148,6 @@ impl State {
         }
     }
 
-    /// A new run for the same adapter starts a fresh set of counters. Its
-    /// current status, including consecutive failures, belongs to the adapter.
-    pub fn reroute(self, output: OutputNumber, run: Run, rate: Rate) -> Self {
-        let Some(schedule) = self.rerouted_output(output, run, rate) else {
-            return self;
-        };
-        self.with_output_schedule(output, schedule)
-    }
-
     fn with_output(mut self, output: OutputNumber, run: Run, rate: Rate) -> Self {
         let due = self.first_due(rate);
         if let Some(slot) = self.outputs.get_mut(output.slot()) {
@@ -964,8 +955,8 @@ impl State {
             .unwrap_or(self.beat)
     }
 
-    /// When a new output of `rate` is first due: at the next frame of an output that
-    /// runs at that rate already, so they go out in one wake. At `now` if none does.
+    /// At the next frame of an output of the same rate, or at `now` if none runs.
+    /// The tick supplies the schedules it serves, including held lanes.
     fn first_due(&self, rate: Rate) -> Duration {
         self.outputs
             .iter()

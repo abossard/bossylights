@@ -9,6 +9,8 @@ Bossylights: an open-source lighting desk, easy first, deep on request. Rust eng
 | `npm test` | runs everything CI runs |
 | `engine-slot` | wraps only suites that start the real app. Never wrap `cargo test`: crate tests take the slot themselves, a wrap deadlocks |
 
+Expected answers: hand tables, fixture files and manuals, standards, catalog rows, and the owner's words.
+
 ## Rules
 
 - Code: `docs/coding.md`, read before writing or reviewing code. Allowed edges: `scripts/layers.mjs`; a new crate or ui file goes there first.
@@ -45,6 +47,8 @@ A harness without skills reads the file at its step.
 | [start-ticket](.agents/skills/start-ticket/SKILL.md) | when you begin a ticket: an issue number, a card, the next ticket |
 | [ticket-plan](.agents/skills/ticket-plan/SKILL.md) | before code: write or check the plan of a ticket |
 | [build-and-test](.agents/skills/build-and-test/SKILL.md) | read before you write product code or tests |
+| [use-repowise](.agents/skills/use-repowise/SKILL.md) | before a broad search for code, callers, or decisions |
+| [verify-working-software](.agents/skills/verify-working-software/SKILL.md) | verify the real product or a crew command as a person uses it |
 | [verify-branch](.agents/skills/verify-branch/SKILL.md) | when the code is done: verify, then ask for the check |
 | [land-ticket](.agents/skills/land-ticket/SKILL.md) | when the checker says MERGE and the planner approves: land it |
 | [hand-over](.agents/skills/hand-over/SKILL.md) | when you stop: ticket done, 30% context, any other reason. When you take over |

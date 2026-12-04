@@ -1,6 +1,6 @@
 # The lead's playbook
 
-Read first: `AGENTS.md`, [orchestration.md](orchestration.md), [owner-rules.md](owner-rules.md), issue #147 body and its last 3 comments. Run `tuios --skill lead` once.
+Read first: [AGENTS.md](../../AGENTS.md), [orchestration.md](orchestration.md), [owner-rules.md](owner-rules.md), issue #147 body and its last 3 comments. Run `tuios --skill lead` once.
 
 Issue #147 ("Orchestrator state", label `orchestrator`) is the single source of truth: goal, plan as issue links, decisions, open questions, workers (pane, model, ticket), next wake. Each hand-over is a comment on it.
 
@@ -13,12 +13,12 @@ Issue #147 ("Orchestrator state", label `orchestrator`) is the single source of 
 
 ```sh
 git -C <main checkout> worktree add -b wip/<ticket> ../wip-<ticket> origin/main
-tuios start-agent claude -s bossy-crew --name w-<ticket> --cwd <../wip-<ticket>> \
-  --model <owner-rules.md> --effort high --task <card id> --json \
+tuios start-agent freehand -s bossy-crew --name w-<ticket> --cwd <../wip-<ticket>> \
+  --model gpt-6.2-sol --effort high --task <card id> --json \
   --prompt 'You are worker w-<ticket>. Your pane is already named w-<ticket>: never rename it, even when a hook asks. Read docs/agents/orchestration.md and then <crew>/t-<ticket>.md and do it.'
 ```
 
-A trust or approval question in a pane: never answer it, nudge the owner.
+For work in the real-time core, use `--effort xhigh`. If a pane asks for trust or approval, tell the owner. Do not answer the prompt.
 
 ## The loop
 
@@ -41,22 +41,26 @@ Before you end a turn, run one background watch (never poll, never sleep):
 tuios wait-for agent-state --select 'session:bossy-crew' --until needs_input,errored,limit_reached --timeout 3000000 --json
 ```
 
+## Artifacts
+
+Only the dedicated Claude session writes the cockpit, decisions page, and harness page. Send it the page, the named records and the requested change. Do not try to write the artifacts from a Freehand pane. Keep the renderer unchanged.
+
 ## Cockpit
 
-[Cockpit](https://claude.ai/artifact/RFGnHgq9gcwYVJdaRWJcBt): a renderer. Write rows with `ArtifactData` (`get` with `out_dir`, edit with `jq`, `set` with `file_path` and `if_version`), never republish `index.html`. Plain words, "you" for the owner.
+[Cockpit](https://claude.ai/artifact/RFGnHgq9gcwYVJdaRWJcBt): a renderer. Ask the dedicated Claude session to change the records. Use plain words and address the owner as "you".
 
-| When | Collection or file |
+| When | Artifact collection or file |
 |---|---|
 | a worker starts, stops, is stuck | `content/work`: `{id, title, state, who, since, issue, note}`, state building, checking, waiting-you, stuck, parked or idle |
 | a ticket lands | `content/road`: part `status` (done, partial, missing, parked), step `pct` (done 1, partial 0.4). `content/meta`: `updated`, `by`, `headline`, `numbers`. "ready to try" when the owner can try it |
 | an agent chose without asking | append to `content/decisions`. Not owner answers |
-| a run of `main` ended, green or red | the Proof tab (#499). After each merge, in the main checkout and in the background: `run=$(gh run list --workflow ci.yml --branch main --event push --limit 1 --json databaseId --jq '.[0].databaseId'); gh run watch "$run"; git pull; npm run proof:cockpit`. Then one `publish_files` call: `slug` and `base_version` from `get_artifact`, one file, `as` is `proof-tab.json`, `path` is the path that the script prints. Exit code 1: no upload, mail the planner the lines |
-| the plant run of the night ended green (`gh run list --workflow proof-plants.yml --limit 1`) | the Proof tab again, with the same command and the same call: the branch `proof` has the page with the proven tests |
-| the owner says that they tried a row on the real light (a `verified_human` answer) | `proof/tried.json`, on a new branch from `origin/main`: `npm run tried -- <row id> <the commit that the owner ran> "<the owner's words, letter for letter>"`, once for each row. The file goes alone into its pull request, and the message quotes the answer. The column "Real light" of the Proof tab shows it after the merge |
+| a run of `main` ended, green or red | the Proof tab (#499). After each merge, in the main checkout and in the background: `run=$(gh run list --workflow ci.yml --branch main --event push --limit 1 --json databaseId --jq '.[0].databaseId'); gh run watch "$run"; git pull; npm run proof:cockpit`. Send the printed file path to the artifact session. Ask it to publish only `proof-tab.json`. Exit code 1: no upload, mail the planner the lines |
+| the plant run of the night ended green (`gh run list --workflow proof-plants.yml --limit 1`) | repeat the Proof tab command and send its file to the artifact session: the branch `proof` has the page with the proven tests |
+| the owner says that they tried a row on the real light (a `verified_human` answer) | the record that `npm run tried` creates in `proof/tried.json`, on a new branch from `origin/main`: `npm run tried -- <row id> <the commit that the owner ran> "<the owner's words, letter for letter>"`, once for each row. The file goes alone into its pull request, and the message quotes the answer. The column "Real light" of the Proof tab shows it after the merge |
 
 ## Decisions page
 
-[Decisions page](https://claude.ai/artifact/KBkqWhcVWnyKaDYtejFBoC): `ArtifactData` `set` on `questions`: `order, title, question, context, source, sourceUrl, why, options[{id,label,detail,recommended}]`, at most 4 options, one recommended. Batch once a day unless a worker is blocked. Read `answers` only when the owner says so. After acting: `done: true`, `resolution`.
+[Decisions page](https://claude.ai/artifact/KBkqWhcVWnyKaDYtejFBoC): ask the artifact session to update `questions`: `order, title, question, context, source, sourceUrl, why, options[{id,label,detail,recommended}]`, at most 4 options, one recommended. Batch once a day unless a worker is blocked. Read `answers` only when the owner says so. After acting: `done: true`, `resolution`.
 
 Nudge once per event (new question, a pane waits on approval, a step ready to try), in the background. `answered` means: read `answers` now.
 

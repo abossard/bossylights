@@ -36,7 +36,7 @@ flowchart LR
 |---|---|
 | Akai APC Mini MK2 communication protocol: note map, colour table (velocity to colour), what the MIDI channel does to brightness, blink and pulse | Akai Professional's official protocol document for the APC Mini MK2 (find it on akaipro.com). Quote the parts you use |
 | The real device | not recorded yet. The owner records the MIDI stream of every control and photographs the LEDs later. Name exactly what you need recorded |
-| The fixtures of the owner's real rig | `the owner QLC+ workspace folder/bossi3dj-Synthwave-Planet.qxw` (QLC+ workspace) and its fixture definitions (`qlcplus/resources/fixtures/` holds the QLC+ library) |
+| The fixtures of the owner's real rig | The owner's Bossylights show file (#202, #275) and the QLC+ fixture definitions. See the [fixture files used in tests](../../crates/fixture-library/tests/definitions/). |
 | A real song with a known BPM | pick one, name it and its BPM |
 | How lighting designers busk on pad controllers | public videos and manuals of QLC+, SoundSwitch, Lightkey, grandMA onPC with an APC. Name your sources |
 
@@ -50,7 +50,7 @@ flowchart LR
 | Think-aloud tests with 5 people, SUS | the judging after the competition (by people, not by agents) |
 | Chrome Web MIDI API (`navigator.requestMIDIAccess`), macOS IAC Driver, MIDI Monitor | real input, a simulated APC, recorded traffic |
 | Playwright with replayed MIDI streams | simulation tests later |
-| The project's UI kit (`ui/src/kit`: Button, Fader, Pad, Picker, XY, Field, Status, Preview, Block, Item, Handle) and its catalog (`ui/src/catalog`, `docs/design/kit.md`, `docs/design/controls.md`) | the screen side. Extend their parameters rather than invent new widgets |
+| The project's UI kit ([kit files](../../ui/src/kit/): Button, Fader, Pad, Picker, XY, Field, Status, Preview, Block, Item, Handle) and its catalog ([catalog files](../../ui/src/catalog/), [kit design](../../docs/design/kit.md), [controls design](../../docs/design/controls.md)) | the screen side. Extend their parameters rather than invent new widgets |
 
 ## What shows it is right (other than the agents or the owner)
 
@@ -61,21 +61,21 @@ flowchart LR
 
 ## Project rules that bind every idea
 
-Read: `AGENTS.md`, `docs/design/theory.md`, `docs/design/who-wins.md`, `docs/design/looks.md`, `docs/design/tempo-feeds.md`, `docs/design/channel-model.md`, `docs/design/kit.md`, `docs/plan/requirements.md`, issues #386, #33, #8, #102 (`gh issue view N`).
+Read [AGENTS.md](../../AGENTS.md), the [desk theory](../../docs/design/theory.md), [Mixer table](../../docs/design/who-wins.md), [looks](../../docs/design/looks.md), [tempo feeds](../../docs/design/tempo-feeds.md), [channel model](../../docs/design/channel-model.md), [kit](../../docs/design/kit.md), and [requirements](../../docs/plan/requirements.md). Read issues #386, #33, #8 and #102 with `gh issue view N`.
 
 | Rule | Meaning for the design |
 |---|---|
 | Plain words | looks, pads. Desk words: Playback, Patch, Show file, Looks, Tempo |
 | Controls from fixture metadata | colour picker where channels form a colour, X/Y for pan and tilt, named ranges as buttons, faders otherwise; never a raw number only |
 | The engine knows channels, not "lights" | a fixture is data; no fixture shape assumed |
-| Who wins | one table decides between two values for the same channel (`who-wins.md`). The controller does not add a second rule |
+| Who wins | one table decides between two values for the same channel (the Mixer table above). The controller does not add a second rule |
 | A press is in the very next frame | feedback is immediate |
 | Haze, strobe, sound, macro channels | never move unless a look or a hand sets them |
 | No invalid state | a press that would make one is refused, visibly |
 
 ## Skills to use
 
-From `abossard/bossycode` (local copy: `research/386-apc-midi/ref/bossycode/skills/`): `axiomatic-formulate` and `axiomatic-decompose` for functional requirements, `axiomatic-design` for independent design parameters, `simplicity-review` and `ousterhout-review` to cut, `stop-slop` for the write-up.
+Use the project's [installed skills](../../.agents/skills/): `axiomatic-formulate` and `axiomatic-decompose` for functional requirements, `axiomatic-design` for independent design parameters, `simplicity-review` and `ousterhout-review` to cut, `stop-slop` for the write-up.
 
 ## How to push yourself (3 rounds, all written down)
 
