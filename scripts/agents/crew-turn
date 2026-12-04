@@ -1,0 +1,268 @@
+#!/usr/bin/env python3
+"""Run one explicit Freehand turn in the pane that owns it."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+ID = re.compile(r"\d{8}-\d{6}-[a-f0-9]{6}")
+PANE = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
+REST = ("none", "idle", "done")
+OPERATOR_MESSAGE = {"working": "Freehand turn started", "done": "Freehand turn finished",
+                    "errored": "Freehand turn ended without a successful result"}
+PROMPT_LIMIT = 256_000
+
+
+class Refused(Exception):
+    """A turn cannot start, or its terminal result cannot be confirmed."""
+
+
+class StateRejected(Refused):
+    """The daemon confirms that the requested state did not apply."""
+
+
+def daemon_reply(argv):
+    result = subprocess.run(["tuios", *argv], stdin=subprocess.DEVNULL, capture_output=True)
+    if result.returncode:
+        raise Refused(f"Tuios did not confirm {argv[1] if argv[0] == 'call' else argv[0]}.")
+    try:
+        data = json.loads(result.stdout)
+    except ValueError as error:
+        raise Refused("Tuios returned an invalid response.") from error
+    if not isinstance(data, dict) or data.get("success") is False:
+        raise Refused("Tuios did not confirm the operation.")
+    return data
+
+
+def owned_pane():
+    session, pane = os.environ.get("TUIOS_SESSION"), os.environ.get("TUIOS_PANE_ID", "")
+    if not session or not PANE.fullmatch(pane):
+        raise Refused("Run from inside your own tuios pane.")
+    actual = daemon_reply(["whoami", "--json"])
+    if (actual.get("in_pane") is not True or actual.get("stale_env") is True or actual.get("session") != session
+            or actual.get("window_id") != pane):
+        raise Refused("Run from inside your own tuios pane.")
+    return {"session": session, "window": pane}
+
+
+def pane_call(target, verb, **params):
+    return daemon_reply(["call", verb, json.dumps({**target, **params})])
+
+
+def report(target, sid, state, prior):
+    reply = pane_call(target, "set-agent-state", harness="freehand", agent_session_id=sid,
+                      state=state, message=OPERATOR_MESSAGE[state], if_state=",".join(prior))
+    if reply.get("applied") is False:
+        raise StateRejected(f"Tuios refused {state}; its current pane state was not changed by this report.")
+    if reply.get("applied") is not True or reply.get("state") != state:
+        raise Refused(f"Tuios did not confirm {state}.")
+
+
+def session_path(sid):
+    home = Path(os.environ.get("FREEHAND_HOME") or Path.home() / ".freehand").resolve()
+    directory = home / "sessions" / sid
+    if directory.resolve() != directory or not directory.is_dir():
+        raise Refused("Cannot find the exact Freehand session.")
+    info = read_dict(directory / "session.json")
+    config = read_dict(directory / "config.json")
+    work = str(Path.cwd())
+    if info.get("id") != sid or info.get("cwd") != work or config.get("workdir") != work:
+        raise Refused("Run in the exact Freehand session's working directory.")
+    return directory
+
+
+def lock(stream, message):
+    try:
+        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as error:
+        raise Refused(message) from error
+
+
+def read_dict(path):
+    value = json.loads(path.read_text(encoding="utf8"))
+    if not isinstance(value, dict):
+        raise Refused(f"Invalid record: {path.name}.")
+    return value
+
+
+def write_dict(path, value):
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, encoding="utf8", delete=False) as stream:
+        pending = Path(stream.name)
+        json.dump(value, stream)
+        stream.write("\n")
+    os.replace(pending, path)
+
+
+def progress_event(previous, event):
+    """Only an actual event can change the phase or mark model output."""
+    kind = event.get("type")
+    if kind == "model_call":
+        return {**previous, "phase": "model", "tool": None, "modelStartedAt": time.time_ns()}
+    if kind == "tool_start":
+        return {**previous, "phase": "tool", "tool": event.get("name")}
+    if kind == "tool_end":
+        return {**previous, "phase": "between", "tool": None}
+    if kind in ("text", "reasoning") and isinstance(event.get("delta"), str) and event["delta"]:
+        return {**previous, "lastModelOutputAt": time.time_ns()}
+    return previous
+
+
+def finish_result(events, code, directory):
+    if events["invalid"]:
+        raise Refused("The Freehand JSON feed is malformed.")
+    identity, finals = events["session"], events["results"]
+    if len(identity) != 1 or any(identity[0].get(key) != expected for key, expected in
+                                (("id", directory.name), ("schema", 1), ("path", str(directory)), ("resumed", True))):
+        raise Refused("Freehand did not identify the exact resumed session in its session event.")
+    if len(finals) != 1:
+        raise Refused("Freehand did not give exactly one terminal result.")
+    final = finals[0]
+    if final.get("session") != str(directory):
+        raise Refused("The terminal result belongs to a different Freehand session.")
+    status = final.get("status")
+    if code or status not in ("done", "replied"):
+        safe_status = status if isinstance(status, str) and re.fullmatch(r"[a-z_]{1,40}", status) else "unknown"
+        raise Refused(f"Freehand reported {safe_status}, exit {code}.")
+    return status
+
+
+def run_child(directory, run, prompt, progress):
+    events = {"invalid": False, "session": [], "results": []}
+    with tempfile.TemporaryFile() as stdin, (run / "events.jsonl").open("wb") as out, (run / "stderr.log").open("wb") as err:
+        stdin.write(prompt)
+        stdin.seek(0)
+        with subprocess.Popen(["freehand", "--resume", directory.name, "--json", "-p", "-"], stdin=stdin,
+                              stdout=subprocess.PIPE, stderr=err, start_new_session=True) as child:
+            try:
+                for line in child.stdout:
+                    out.write(line)
+                    out.flush()
+                    try:
+                        event = json.loads(line)
+                    except ValueError:
+                        events["invalid"] = True
+                        continue
+                    if not isinstance(event, dict) or not isinstance(event.get("type"), str):
+                        events["invalid"] = True
+                        continue
+                    kind = event["type"]
+                    if kind == "session":
+                        events["session"].append(event)
+                    elif kind == "result":
+                        events["results"].append(event)
+                    elif events["results"]:
+                        events["invalid"] = True
+                    updated = progress_event(progress, event)
+                    if updated is not progress:
+                        progress = updated
+                        write_dict(run / "progress.json", progress)
+                code = child.wait()
+            except BaseException:
+                # Never signal a process by name; this is the child group we just created.
+                try:
+                    os.killpg(child.pid, signal.SIGINT)
+                    child.wait(timeout=10)
+                except ProcessLookupError:
+                    pass
+                except subprocess.TimeoutExpired:
+                    os.killpg(child.pid, signal.SIGKILL)
+                    child.wait()
+                raise
+    return finish_result(events, code, directory), progress
+
+
+def turn(directory, turn_dir, target, prompt):
+    sid = directory.name
+    run = Path(tempfile.mkdtemp(prefix="turn-", dir=turn_dir))
+    progress = {"session": sid, "pane": target["window"], "phase": "start", "tool": None,
+                "startedAt": time.time_ns(), "modelStartedAt": None, "lastModelOutputAt": None}
+    write_dict(run / "progress.json", progress)
+    receipt = {"run": run.name, "state": "working"}
+    latest = turn_dir / "latest.json"
+    previous = read_dict(latest) if latest.exists() else None
+    # An interrupted or unconfirmed dispatch must not look like the previous successful run.
+    write_dict(latest, receipt)
+    try:
+        report(target, sid, "working", REST)
+    except StateRejected:
+        write_dict(run / "result.json", {**receipt, "state": "refused", "reported": False})
+        if previous is None:
+            latest.unlink()
+        else:
+            write_dict(latest, previous)
+        raise
+    state, error, status = "errored", None, None
+    try:
+        status, progress = run_child(directory, run, prompt, progress)
+        state = "done"
+    except (Refused, OSError, ValueError, KeyboardInterrupt) as failure:
+        error = str(failure) or "Freehand turn interrupted."
+        progress = read_dict(run / "progress.json")
+    # Record the observed outcome even if the final state report cannot be delivered.
+    receipt = {**receipt, "state": state, "status": status, "error": error, "reported": False}
+    progress = {**progress, "phase": state, "tool": None, "endedAt": time.time_ns()}
+    write_dict(run / "progress.json", progress)
+    write_dict(run / "result.json", receipt)
+    write_dict(latest, receipt)
+    report(target, sid, state, ("working",))
+    receipt = {**receipt, "reported": True}
+    write_dict(run / "result.json", receipt)
+    write_dict(latest, receipt)
+    if error:
+        raise Refused(f"{error} See {run}.")
+    print(f"Freehand turn finished. Result: {run}")
+    return 0
+
+
+def main(args):
+    if len(args) != 1 or not ID.fullmatch(args[0]):
+        raise Refused("Usage: crew-turn FULL_FREEHAND_SESSION_ID < prompt.txt")
+    os.umask(0o077)
+    target = owned_pane()
+    directory = session_path(args[0])
+    state = directory / ".state"
+    if state.resolve() != state or not state.is_dir():
+        raise Refused("Cannot identify the Freehand state directory.")
+    turns = state / "crew-turns"
+    if turns.resolve() != turns:
+        raise Refused("Cannot identify the private turn directory.")
+    turns.mkdir(exist_ok=True)
+    with (turns / "lease.lock").open("a") as lease:
+        lock(lease, "The wrapper is busy with a turn for this session.")
+        latest = turns / "latest.json"
+        if latest.exists():
+            last = read_dict(latest)
+            if last.get("state") != "done" or last.get("reported") is not True:
+                raise Refused("The previous Freehand turn did not finish successfully. Preserve its result and inspect the session.")
+        native = state / "session.lock"
+        if not native.is_file() or native.is_symlink():
+            raise Refused("Cannot check the native Freehand lock.")
+        with native.open("rb") as stream:
+            lock(stream, "Freehand is busy with a turn for this session.")
+        # Freehand acquires this same native lock before submitting the new message.
+        current = pane_call(target, "get-agent-state")
+        if current.get("state") not in REST or current.get("queued") != 0 or current.get("blocked_by"):
+            raise Refused("The pane is not at rest with no queued input.")
+        prompt = sys.stdin.buffer.read(PROMPT_LIMIT + 1)
+        if not prompt.strip() or len(prompt) > PROMPT_LIMIT:
+            raise Refused("Give a nonempty prompt of no more than 256000 bytes on stdin.")
+        return turn(directory, turns, target, prompt)
+
+
+def interrupted(_number, _frame):
+    raise KeyboardInterrupt
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, interrupted)
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (Refused, OSError, ValueError, KeyboardInterrupt) as error:
+        print(str(error) or "Freehand turn interrupted.", file=sys.stderr)
+        sys.exit(1)

@@ -1,0 +1,25 @@
+# Run one Freehand turn
+
+| Requirement | What to do |
+|---|---|
+| Exact place | Run in the named tuios pane, from the Freehand session's working directory. |
+| Exact session | Pass the full ID from `freehand sessions list`. Do not use a prefix or the most recent session. |
+| One prompt | Pass it on standard input. The command does not read tuios mail or send terminal input. |
+| Result | Expect `working`, then `done` or `errored`. Read the private result before deciding what to do next. |
+
+```sh
+scripts/agents/crew-turn "$FULL_FREEHAND_SESSION_ID" < "$PRIVATE_PROMPT_FILE"
+```
+
+The command starts one new turn in the existing session. It does not start a new worker, change checkout, replace a pane, or wait for unread mail. Use only an idle pane with no queued input. Do not run the wrapper inside an active Freehand conversation.
+
+| Private record under `.state/crew-turns/` in the Freehand session | Contents |
+|---|---|
+| `latest.json` | The current or last attempt and whether tuios accepted its terminal report. |
+| `turn-*/progress.json` | The observed phase and the last model output time, in epoch nanoseconds. Tool activity does not count as model output. |
+| `turn-*/result.json` | The observed outcome and whether tuios accepted it. |
+| `turn-*/events.jsonl`, `turn-*/stderr.log` | Raw events and diagnostics. Do not copy these to public reports. |
+
+A nonzero exit may mean that no turn started or that a turn did not finish successfully. Do not send the prompt again based on the exit code alone. If the outcome is missing, failed or unconfirmed, preserve the records and inspect the session. The wrapper refuses automatic retry of that session. A person can recover it separately or choose a new session from a pane at rest.
+
+This command is not wired to `crew-watch` or `crew-start`. The watcher still reports only. A later wake command must check that the pane is at rest, keep the ten-minute limit, and use this wrapper rather than type keys.
