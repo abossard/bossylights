@@ -3,6 +3,7 @@
 
 use crate::wire_common as common;
 
+use common::dmx_attribution::{DmxPosition, Phase, TakeState};
 use common::{DmxRead, DmxWire, HANG_GUARD, Socket, answer, command, connect, open_traced, send};
 use engine::{Engine, Event, Outcome, Universes, Wakes};
 use serde_json::{Value, json};
@@ -36,12 +37,6 @@ fn fixture() -> Value {
 
 fn rules() -> Value {
     json!({"brightness":"Latest", "other_end":"Reveal"})
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Phase {
-    Night,
-    Replay,
 }
 
 struct Desk {
@@ -260,12 +255,33 @@ impl Desk {
             )
         };
         let [previous, at_index, next] = window.frames.map(|frame| frame.map(describe));
+        let take = window.takes.as_ref().map(|log| log.at(position.ordinal));
+        let prior_takes_accepted = window.takes.as_ref().is_some_and(|log| {
+            (1..position.ordinal).all(|n| {
+                matches!(
+                    log.at(n),
+                    TakeState::Returned {
+                        outcome: Outcome::Accepted,
+                        ..
+                    }
+                )
+            }) && log.at(position.ordinal + 1) == TakeState::NotSeen
+                && !log.overflowed()
+        });
+        let take_evidence = position.missing_capture(
+            selected.is_none() && at_index.is_none(),
+            prior_takes_accepted,
+            take.unwrap_or(TakeState::NotSeen),
+        );
+        let overflow = window.takes.as_ref().map(|log| log.overflowed());
         let commands = &self.commands[self.commands.len().saturating_sub(6)..];
         format!(
             "DMX at {at:?}: phase={:?} attribution={attribution:?}\n\
              index={} count={} reset_index={} removed_opening={:?} active_opening={:?} \
              active_port={:?} factory_calls={} expected_ordinal={} prefix_agrees={}\n\
              wake={} DMX (due, outcome)={:?} unmatched_outcomes={:?}\n\
+             USB take (not a PTY write): opening={:?} call_ordinal={} state={take:?} \
+             prior_takes_accepted={prior_takes_accepted} overflow={overflow:?} missing_capture_evidence={take_evidence:?}\n\
              expected={expected:?} selected={:?}\n\
              captures (opening, port, ordinal, receive_time, slots_1_to_6): \
              previous={previous:?} at_index={at_index:?} next={next:?}\n\
@@ -284,6 +300,8 @@ impl Desk {
             self.wakes.woke(),
             self.dmx_handoffs.last(),
             self.unmatched_outcomes,
+            self.active_opening,
+            position.ordinal,
             selected.map(describe),
             self.last_ddp,
         )
@@ -498,139 +516,4 @@ async fn the_night_and_its_replay_reach_each_outputs_first_due_frame() {
     reopened.perform(wave, sequence).await;
     reopened.close().await;
     std::fs::remove_file(file).unwrap();
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Attribution {
-    RemovedOpening,
-    ActiveOrdinal,
-    Unknown,
-}
-
-#[derive(Clone, Copy, Debug)]
-struct DmxPosition {
-    phase: Phase,
-    removed: Option<usize>,
-    reset_index: usize,
-    active: Option<usize>,
-    active_port: Option<usize>,
-    index: usize,
-    ordinal: usize,
-    prefix_agrees: bool,
-}
-
-impl DmxPosition {
-    fn identify(self, selected: Option<(usize, usize, usize)>) -> Attribution {
-        let (Some(active), Some(active_port), Some((opening, port, ordinal))) =
-            (self.active, self.active_port, selected)
-        else {
-            return Attribution::Unknown;
-        };
-        match (self.phase, self.removed) {
-            (Phase::Night, None) if active == 1 => {}
-            (Phase::Replay, Some(old))
-                if old.checked_add(1) == Some(active) && self.index >= self.reset_index =>
-            {
-                if opening == old {
-                    return Attribution::RemovedOpening;
-                }
-            }
-            _ => return Attribution::Unknown,
-        }
-        if self.prefix_agrees && opening == active && port == active_port && ordinal == self.ordinal
-        {
-            Attribution::ActiveOrdinal
-        } else {
-            Attribution::Unknown
-        }
-    }
-}
-
-#[test]
-fn dmx_attribution_requires_opening_and_ordinal_evidence() {
-    use Attribution::{ActiveOrdinal, RemovedOpening, Unknown};
-    let replay = DmxPosition {
-        phase: Phase::Replay,
-        removed: Some(1),
-        reset_index: 4,
-        active: Some(2),
-        active_port: Some(2),
-        index: 7,
-        ordinal: 4,
-        prefix_agrees: true,
-    };
-    for (case, position, selected, expected) in [
-        ("removed", replay, Some((1, 1, 5)), RemovedOpening),
-        ("active", replay, Some((2, 2, 4)), ActiveOrdinal),
-        ("ordinal", replay, Some((2, 2, 3)), Unknown),
-        ("port", replay, Some((2, 3, 4)), Unknown),
-        ("missing", replay, None, Unknown),
-        (
-            "unknown opening",
-            DmxPosition {
-                active: None,
-                ..replay
-            },
-            Some((1, 1, 5)),
-            Unknown,
-        ),
-        (
-            "unknown port",
-            DmxPosition {
-                active_port: None,
-                ..replay
-            },
-            Some((2, 2, 4)),
-            Unknown,
-        ),
-        (
-            "unmatched prefix",
-            DmxPosition {
-                prefix_agrees: false,
-                ..replay
-            },
-            Some((2, 2, 4)),
-            Unknown,
-        ),
-        (
-            "before reset",
-            DmxPosition { index: 3, ..replay },
-            Some((1, 1, 4)),
-            Unknown,
-        ),
-        (
-            "ambiguous removal",
-            DmxPosition {
-                removed: None,
-                ..replay
-            },
-            Some((2, 2, 4)),
-            Unknown,
-        ),
-        (
-            "reversed openings",
-            DmxPosition {
-                removed: Some(3),
-                ..replay
-            },
-            Some((2, 2, 4)),
-            Unknown,
-        ),
-        (
-            "night",
-            DmxPosition {
-                phase: Phase::Night,
-                removed: None,
-                reset_index: 0,
-                active: Some(1),
-                active_port: Some(1),
-                index: 3,
-                ..replay
-            },
-            Some((1, 1, 4)),
-            ActiveOrdinal,
-        ),
-    ] {
-        assert_eq!(position.identify(selected), expected, "{case}");
-    }
 }

@@ -3,7 +3,10 @@
 
 #![allow(dead_code, reason = "each test binary uses a part")]
 
-use engine::{Adapter, Device, Engine, Open, OutputKind, Sender};
+pub mod dmx_attribution;
+
+use dmx_attribution::TakeState;
+use engine::{Adapter, Device, Engine, Open, Outcome, OutputKind, Sender};
 use futures_util::{SinkExt, Stream, StreamExt};
 use outputs::dmx_usb_pro::{DmxUsbPro, Find, MESSAGE, never_wait};
 use serde_json::Value;
@@ -12,7 +15,7 @@ use std::io::{Read, Write};
 use std::net::SocketAddr;
 use std::os::fd::AsRawFd;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -50,6 +53,117 @@ pub struct DmxRead {
 struct DmxOpening {
     succeeded: Option<bool>,
     ports: Vec<usize>,
+    takes: Arc<DmxTakes>,
+}
+
+const TAKE_CAPACITY: usize = 256;
+// A committed word contains six slot bytes, a presence bit, and the return code.
+const HAS_SIX: u64 = 1 << 48;
+const TAKE_CODE: u32 = 49;
+const IN_FLIGHT: u64 = 1 << TAKE_CODE;
+
+pub struct DmxTakes {
+    calls: [AtomicU64; TAKE_CAPACITY],
+    overflow: AtomicBool,
+}
+
+impl Default for DmxTakes {
+    fn default() -> Self {
+        Self {
+            calls: [const { AtomicU64::new(0) }; TAKE_CAPACITY],
+            overflow: AtomicBool::new(false),
+        }
+    }
+}
+
+impl DmxTakes {
+    pub fn overflowed(&self) -> bool {
+        self.overflow.load(Ordering::Acquire)
+    }
+
+    pub fn at(&self, ordinal: usize) -> TakeState {
+        let Some(word) = ordinal.checked_sub(1).and_then(|i| self.calls.get(i)) else {
+            return TakeState::NotSeen;
+        };
+        let word = word.load(Ordering::Acquire);
+        let outcome = match word >> TAKE_CODE {
+            1 => return TakeState::InFlight,
+            2 => Outcome::Accepted,
+            3 => Outcome::Dropped,
+            4 => Outcome::Failed,
+            _ => return TakeState::NotSeen,
+        };
+        TakeState::Returned {
+            outcome,
+            slots_1_to_6: (word & HAS_SIX != 0)
+                .then(|| word.to_le_bytes()[..6].try_into().unwrap()),
+        }
+    }
+}
+
+/// This test-only wrapper forwards the USB device and records what `take` returns.
+/// The opening owns one log. The lane writes each slot once and never waits for a reader.
+pub struct TracedDmx {
+    device: Box<dyn Device>,
+    takes: Arc<DmxTakes>,
+    called: usize,
+}
+
+impl TracedDmx {
+    pub fn new(device: Box<dyn Device>, takes: Arc<DmxTakes>) -> Self {
+        Self {
+            device,
+            takes,
+            called: 0,
+        }
+    }
+}
+
+impl Device for TracedDmx {
+    fn limits(&self) -> outputs::Limits {
+        self.device.limits()
+    }
+
+    fn reconnects_itself(&self) -> bool {
+        self.device.reconnects_itself()
+    }
+
+    fn reading(&self) -> outputs::Reading {
+        self.device.reading()
+    }
+
+    fn finish_route(&mut self) {
+        self.device.finish_route();
+    }
+
+    fn terminate(&mut self) {
+        self.device.terminate();
+    }
+
+    fn take(&mut self, stream: &[u8]) -> Outcome {
+        let Some(word) = self.takes.calls.get(self.called) else {
+            self.takes.overflow.store(true, Ordering::Release);
+            return self.device.take(stream);
+        };
+        self.called += 1;
+        word.store(IN_FLIGHT, Ordering::Release);
+        let outcome = self.device.take(stream);
+        let code = match outcome {
+            Outcome::Accepted => 2,
+            Outcome::Dropped => 3,
+            Outcome::Failed => 4,
+        };
+        let mut bytes = [0; 8];
+        let six = stream.get(..6).map_or(0, |six| {
+            bytes[..6].copy_from_slice(six);
+            HAS_SIX
+        });
+        word.store(
+            u64::from_le_bytes(bytes) | six | (code << TAKE_CODE),
+            Ordering::Release,
+        );
+        outcome
+    }
 }
 
 #[derive(Default)]
@@ -70,6 +184,7 @@ pub struct DmxWindow {
     pub port: Option<usize>,
     pub count: usize,
     pub frames: [Option<DmxRead>; 3],
+    pub takes: Option<Arc<DmxTakes>>,
 }
 
 /// A capture list for a test that needs to tell old and new adapter openings apart.
@@ -108,18 +223,19 @@ impl DmxWire {
         let log = self.0.lock().unwrap();
         let frames = [index.checked_sub(1), Some(index), index.checked_add(1)]
             .map(|i| i.and_then(|i| log.frames.get(i).copied()));
-        let port = active
+        let active = active
             .and_then(|id| id.checked_sub(1))
-            .and_then(|i| log.openings.get(i))
-            .and_then(|open| match open.ports.as_slice() {
-                [port] => Some(*port),
-                _ => None,
-            });
+            .and_then(|i| log.openings.get(i));
+        let port = active.and_then(|open| match open.ports.as_slice() {
+            [port] => Some(*port),
+            _ => None,
+        });
         DmxWindow {
             openings: log.openings.len(),
             port,
             count: log.frames.len(),
             frames,
+            takes: active.map(|open| open.takes.clone()),
         }
     }
 }
@@ -288,10 +404,12 @@ pub fn open(heard: Option<Heard>, stop: Arc<AtomicBool>) -> Open {
 pub fn open_traced(wire: DmxWire, stop: Arc<AtomicBool>) -> Open {
     let mut first = Some(TTYPort::pair());
     with_first_adapter(move || {
-        let opening = {
+        let (opening, takes) = {
             let mut log = wire.0.lock().unwrap();
-            log.openings.push(DmxOpening::default());
-            log.openings.len()
+            let open = DmxOpening::default();
+            let takes = open.takes.clone();
+            log.openings.push(open);
+            (log.openings.len(), takes)
         };
         let reader = wire.clone();
         let find = find_reading(
@@ -316,7 +434,7 @@ pub fn open_traced(wire: DmxWire, stop: Arc<AtomicBool>) -> Open {
         );
         let result = ready_usb(find);
         wire.0.lock().unwrap().openings[opening - 1].succeeded = Some(result.is_ok());
-        result
+        result.map(|device| Box::new(TracedDmx::new(device, takes)) as Box<dyn Device>)
     })
 }
 
