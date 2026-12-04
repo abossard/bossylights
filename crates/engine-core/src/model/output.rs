@@ -87,6 +87,8 @@ pub enum Outcome {
     Accepted,
     /// The device was busy: the frame was dropped, nothing waited.
     Dropped,
+    /// The adapter is absent and no port loss was observed. No send was attempted.
+    AdapterAbsent,
     /// The device refused or is gone.
     Failed,
 }

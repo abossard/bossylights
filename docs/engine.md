@@ -527,6 +527,8 @@ stateDiagram-v2
 
 Counters: `accepted`, `dropped` (the socket or the link was busy: the frame is dropped, never waited for), `failed`, `off_beat` (intervals more than 2 ms from the rate). With no output the engine still wakes 44 times a second and publishes its state.
 
+A DMX USB Pro that is not there yet stays `NotFound`. Its frames do not add to `accepted`, `dropped` or `failed`. A refusal or port loss still counts as `failed`, as does an absent adapter on a watched lane. Health counts `frames_handed` at the lane, even when no adapter is present. Read `accepted` directly from the output counters. While `NotFound`, Health stays `Measuring` and does not record a press-to-light sample.
+
 ## The DMX USB Pro port thread
 
 The output thread never calls the serial driver: a vanishing device holds it up for many milliseconds. Each DMX USB Pro has a port thread that does every call, looks for a lost adapter every 500 ms, and finishes a route when an output moves. Its machines (link, life, route finish, drain) and the bound `FINISH_WITHIN`: [outputs.md](design/outputs.md).

@@ -72,6 +72,18 @@ A find error is one of two things. `lost_with` keeps the cause of `Lost` and `Ca
 
 The serial crate keeps only the kind of an open error (its `From<Error> for io::Error`), so a kind stands for the code std's `decode_error_kind` maps to it: PermissionDenied is EACCES, NotFound ENOENT, ResourceBusy EBUSY, any other EIO.
 
+### What the DMX USB Pro reports for a frame
+
+| Port | Result |
+|---|---|
+| The finder reports no adapter, with no lost port to report | `AdapterAbsent`. No write was attempted. |
+| Opening was refused, the widget was rejected, or the port was lost | `Failed`. A lost port still reports failure if a later look is refused or finds nothing. |
+| The port reopens before the lane sees its loss | The first frame reports that loss. The next frame uses the open port's result. |
+| The widget has not answered, a route finish is open, or the queue is full | `Dropped`, if there is no port loss to report first. |
+| The port is ready and takes the queued frame | `Accepted`. This counts the handoff, not a measurement on the DMX wire. |
+
+The lane keeps the existing rule for a watched output: an absent adapter returns a failure when a lost device or refused restart is already under recovery.
+
 ### Ask: the widget's settings, at each new port
 
 One turn of the port thread: no port, it looks; a port not asked yet, one try; else one message. A try clears the input, writes label 3 (`7E 03 02 00 00 00 E7`) as the Link machine writes any message, then reads what comes for at most 50 ms (`ANSWER_WITHIN`). A stop or a finish ends the wait at once, as it ends a look, so the bound below holds: a request is "the message being written". Label 3 does not stop the widget's DMX output (API p.4: only a request other than 6 or 3 does), so the lights keep their last frame while it asks.
@@ -136,7 +148,7 @@ TIOCOUTQ answers the bytes in the output queue (tty_ioctl(4); on macOS `sys/ttyc
 | still open | wait on (an answer to a finish it gave up on) | gives up | done |
 | answered | done | done | done |
 
-`take` answers `Dropped` while any finish is open (`gate`: lost fails, then an open finish or a full queue drops), so a give-up is safe: no frame of the next route meets the old one.
+`take` does not queue while a finish is open. It reports an absent or failed port first. A port that is present and has no loss to report returns `Dropped`. No frame of the next route meets the old one.
 
 **The bound.** `FINISH_WITHIN = 3 x (STALLED_FOR + QUEUE_FULL + LINK_TIME)`, about 1.55 s: the message being written when the finish is asked, the one queued behind it, then the drain. Not covered: a USB port listing that hangs while the adapter is lost. Then the opener gives up and the output keeps dropping frames until the port thread answered.
 

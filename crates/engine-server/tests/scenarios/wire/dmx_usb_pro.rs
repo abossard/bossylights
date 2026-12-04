@@ -8,8 +8,8 @@ use crate::wire_common::HANG_GUARD;
 
 use common::{ASKED, Fake};
 use engine::{
-    Adapter, ChannelNumbers, Command, Device, Engine, Open, Outcome, OutputKind, OutputNumber,
-    Rate, Refusal, RunNumbers, Sender, Status, Universes,
+    Adapter, ChannelNumbers, Command, Device, Engine, Event, Open, Outcome, OutputKind,
+    OutputNumber, Rate, Refusal, RunNumbers, Sender, Status, Universes, Wakes,
 };
 use outputs::dmx_usb_pro::{DmxUsbPro, Find, MESSAGE, never_wait};
 use serialport::{SerialPort, TTYPort};
@@ -108,34 +108,45 @@ fn unplugged_it_reconnects_and_runs_again_by_itself() {
     reading.join().unwrap();
 }
 
-/// The statuses output 1 goes through, each once, until `done` holds for the latest.
-fn statuses_until(engine: &mut Engine, done: impl Fn(&engine::Output) -> bool) -> Vec<Status> {
-    let mut seen = Vec::new();
-    let started = Instant::now();
+/// Collect one due frame before advancing the engine clock again. The outcome is
+/// evidence, not the condition for making progress.
+fn completed(wakes: &mut Wakes) -> (Duration, Outcome) {
     let one = OutputNumber::try_from(1).unwrap();
+    let started = Instant::now();
+    let mut at = wakes.wake().unwrap();
+    let mut handed = None;
     loop {
-        // A paused reader misses a status that lasts one frame: Connecting.
-        if let Some(output) = engine.latest().output(one) {
-            let status = output.connection();
-            if seen.last() != Some(&status) {
-                seen.push(status);
-            }
-            if done(&output) {
-                return seen;
+        assert!(
+            started.elapsed() < HANG_GUARD,
+            "hang: no USB frame returned"
+        ); // guard
+        for event in wakes.events() {
+            match event {
+                Event::Handed { output, due, .. } if output == one => {
+                    assert_eq!(handed.replace(due), None, "one frame at a time");
+                }
+                Event::Came {
+                    output,
+                    due,
+                    outcome,
+                } if output == one => {
+                    assert_eq!(handed, Some(due), "the frame that was handed");
+                    return (at, outcome);
+                }
+                Event::Handed { .. } | Event::Came { .. } | Event::Counted { .. } => {}
             }
         }
-        assert!(started.elapsed() < HANG_GUARD, "hang: {seen:?}"); // guard
-        thread::sleep(Duration::from_millis(1)); // poll
+        at = if handed.is_some() {
+            wakes.wake_at(at).unwrap()
+        } else {
+            wakes.wake().unwrap()
+        };
     }
 }
 
-// proves: f-usbdmx
-#[test]
-fn an_adapter_plugged_in_after_its_output_was_set_is_not_found_then_runs() {
-    let (find, fake) = Fake::new(false);
-    let plugged = fake.plugged();
+fn open_only(find: Find) -> Open {
     let mut find = Some(find);
-    let open: Open = Box::new(move |kind| match (kind, find.take()) {
+    Box::new(move |kind| match (kind, find.take()) {
         (
             OutputKind::DmxUsbPro {
                 adapter: Adapter::FIRST,
@@ -143,42 +154,391 @@ fn an_adapter_plugged_in_after_its_output_was_set_is_not_found_then_runs() {
             Some(find),
         ) => Ok(Box::new(DmxUsbPro::open(find)?) as Box<dyn Device>),
         _ => Err(std::io::Error::other("one adapter in this test")),
-    });
-    let stop = Arc::new(AtomicBool::new(false));
-    let reading = {
-        let stop = Arc::clone(&stop);
-        thread::spawn(move || reader(fake, Arc::new(AtomicBool::new(false)), stop))
-    };
-    let (mut engine, mut sender) = Engine::start_with(Universes::ONE, open).unwrap();
-    assert_eq!(
-        sender.send(set_output(1, None)),
-        Ok(()),
-        "no adapter is no refusal"
-    );
+    })
+}
 
-    use Status::{Connecting, NotFound, Running};
-    // (the adapter is plugged in, the statuses output 1 may go through until it settles)
-    let cases = [
-        (false, vec![vec![NotFound]]),
-        (
-            true,
-            // Connecting lasts one frame: a reader that was paused then sees none.
-            vec![vec![NotFound, Connecting, Running], vec![NotFound, Running]],
-        ),
-    ];
-    for (is_plugged, may_see) in cases {
-        plugged.store(is_plugged, Ordering::Relaxed);
-        let settled = *may_see[0].last().unwrap();
-        let seen = statuses_until(&mut engine, |output| {
-            output.connection() == settled && (is_plugged || output.counters.failed >= 3)
-        });
-        assert!(
-            may_see.contains(&seen),
-            "plugged in: {is_plugged}: {seen:?}"
-        );
+async fn start_usb(find: Find) -> (crate::wire_common::Socket, Wakes) {
+    use crate::wire_common::{answer, command, connect, send, serve};
+    use serde_json::json;
+    use tokio::task::block_in_place;
+
+    let (engine, sender, wakes) = Engine::start_stepped(Universes::ONE, open_only(find)).unwrap();
+    let mut desk = connect(serve(engine, sender, None).await).await;
+    block_in_place(|| wakes.hold()).unwrap();
+    send(&mut desk, &json!("Subscribe")).await;
+    assert!(answer(&mut desk).await["Picture"].is_object());
+    assert_eq!(
+        command(
+            &mut desk,
+            json!({"SetOutput": {
+                "output": 1, "kind": {"DmxUsbPro": {"adapter": 1}},
+                "universes": {"first": 1, "count": 1}, "rate": "44"
+            }})
+        )
+        .await,
+        json!("Accepted")
+    );
+    (desk, wakes)
+}
+
+async fn level_42(socket: &mut crate::wire_common::Socket) {
+    use crate::wire_common::{command, taken};
+    assert!(taken(
+        &command(
+            socket,
+            serde_json::json!({"SetChannel": {
+                "channel": {"universe": 1, "address": 1}, "value": 42
+            }})
+        )
+        .await
+    ));
+}
+
+fn counts(picture: &serde_json::Value) -> [u64; 3] {
+    let output = &picture["state"]["outputs"][0];
+    ["accepted", "dropped", "failed"].map(|key| output["counters"][key].as_u64().unwrap())
+}
+
+/// Read the reply and report any loss event delivered on the way to it.
+async fn query(socket: &mut crate::wire_common::Socket) -> (serde_json::Value, bool) {
+    use crate::wire_common::send;
+    use futures_util::StreamExt;
+    use serde_json::{Value, json};
+
+    send(socket, &json!("Query")).await;
+    let mut output_lost = false;
+    loop {
+        let mut reply: Value = serde_json::from_str(
+            tokio::time::timeout(HANG_GUARD, socket.next())
+                .await
+                .expect("hang: no reply to Query")
+                .unwrap()
+                .unwrap()
+                .to_text()
+                .unwrap(),
+        )
+        .unwrap();
+        if reply["Picture"].is_object() {
+            return (reply["Picture"].take(), output_lost);
+        }
+        if let Some(events) = reply["Health"]["events"].as_array() {
+            output_lost |= events.iter().any(|event| event["event"] == "OutputLost");
+        }
     }
-    stop.store(true, Ordering::Relaxed);
-    reading.join().unwrap();
+}
+
+/// A Query reads the server's last snapshot, not the tick directly. Wait for the snapshot
+/// of the completion, without moving engine time forward.
+async fn picture_after(
+    socket: &mut crate::wire_common::Socket,
+    wakes: &Wakes,
+    at: Duration,
+) -> (serde_json::Value, bool) {
+    let frame = wakes.woke();
+    let started = Instant::now();
+    let mut output_lost = false;
+    loop {
+        let (picture, lost) = query(socket).await;
+        output_lost |= lost;
+        if picture["state"]["frame"].as_u64() >= Some(frame) {
+            return (picture, output_lost);
+        }
+        assert!(
+            started.elapsed() < HANG_GUARD,
+            "hang: no API picture of frame {frame}"
+        ); // guard
+        tokio::task::block_in_place(|| wakes.wake_at(at)).unwrap();
+    }
+}
+
+// proves: f-usbdmx, f-health
+#[tokio::test(flavor = "multi_thread")]
+async fn an_absent_adapter_does_not_count_failed_frames_but_a_refusal_does() {
+    use crate::wire_common::send;
+    use nix::errno::Errno;
+    use serde_json::json;
+    use tokio::task::block_in_place;
+
+    for (reason, failed_per_frame) in [(Errno::ENOENT, 0), (Errno::EACCES, 1), (Errno::EBUSY, 1)] {
+        let find: Find = Box::new(move || Err(reason.into()));
+        let (mut desk, mut wakes) = start_usb(find).await;
+        for frame in 1..=3 {
+            let (at, _) = block_in_place(|| completed(&mut wakes));
+            let (picture, output_lost) = picture_after(&mut desk, &wakes, at).await;
+            assert!(!output_lost, "startup absence or refusal is not port loss");
+            assert_eq!(
+                picture["state"]["outputs"][0]["status"], "NotFound",
+                "{reason:?}, frame {frame}"
+            );
+            assert_eq!(
+                counts(&picture),
+                [0, 0, failed_per_frame * frame],
+                "{reason:?}, frame {frame}"
+            );
+        }
+        if reason == Errno::ENOENT {
+            check_health_without_a_port(&mut desk, &mut wakes).await;
+        }
+        wakes.run();
+        send(&mut desk, &json!("Stop")).await;
+    }
+}
+
+async fn check_health_without_a_port(desk: &mut crate::wire_common::Socket, wakes: &mut Wakes) {
+    use serde_json::json;
+    use tokio::task::block_in_place;
+
+    level_42(desk).await;
+    let mut handed = Vec::new();
+    let started = Instant::now();
+    loop {
+        assert!(
+            started.elapsed() < HANG_GUARD,
+            "hang: no covered USB Health window"
+        ); // guard
+        let (at, _) = block_in_place(|| completed(wakes));
+        handed.push(at);
+        let (picture, output_lost) = picture_after(desk, wakes, at).await;
+        assert!(!output_lost, "an absent adapter cannot report a lost port");
+        let row = &picture["health"]["outputs"][0];
+        let window = &row["measurement"]["Window"];
+        let Some(end) = window["end_ms"].as_u64() else {
+            continue;
+        };
+        if Duration::from_millis(end - 4_000) < handed[0] {
+            continue; // the trace starts after the first window's baseline
+        }
+        let in_window = handed
+            .iter()
+            .filter(|&&at| {
+                Duration::from_millis(end - 4_000) < at && at <= Duration::from_millis(end)
+            })
+            .count();
+        assert!(
+            in_window >= 20,
+            "only {in_window} handoffs in a covered window"
+        );
+        assert_eq!(window["frames_handed"], in_window);
+        assert_eq!(window["lateness"]["samples"], in_window);
+        assert_eq!(window["press_to_light"], serde_json::Value::Null);
+        assert_eq!(window["failed"], 0);
+        assert_eq!(window["dropped"], 0);
+        assert_eq!(row["status"], "NotFound");
+        assert_eq!(row["state"], "Measuring");
+        assert_eq!(counts(&picture), [0, 0, 0]);
+        let parts = row["after_handoff"].as_array().unwrap();
+        for (stage, low_us, high_us, source) in [
+            ("AdapterFrame", 0, 25_000, "AdapterDefault"),
+            ("DmxWire", 194, 22_679, "Dmx512AdapterDefaultNothingPatched"),
+        ] {
+            assert!(parts.contains(&json!({"stage": stage, "span": {"Computed": {"low_us": low_us, "high_us": high_us, "source": source}}})), "{stage}: {parts:?}");
+        }
+        break;
+    }
+}
+
+// proves: f-usbdmx
+#[tokio::test(flavor = "multi_thread")]
+async fn an_adapter_plugged_in_after_set_output_can_lose_and_restore_its_port() {
+    use crate::wire_common::send;
+    use tokio::task::block_in_place;
+
+    let (mut find, mut fake) = Fake::new(false);
+    let plugged = fake.plugged();
+    let watch = Arc::new(AtomicBool::new(false));
+    let (miss, missed) = mpsc::channel();
+    let finder: Find = {
+        let watch = Arc::clone(&watch);
+        Box::new(move || {
+            let result = find();
+            if result.is_err() && watch.swap(false, Ordering::AcqRel) {
+                let _ = miss.send(());
+            }
+            result
+        })
+    };
+    let (mut desk, mut wakes) = start_usb(finder).await;
+    level_42(&mut desk).await;
+    let mut absent = Duration::ZERO;
+    for _ in 0..3 {
+        absent = block_in_place(|| completed(&mut wakes)).0;
+    }
+    let (picture, output_lost) = picture_after(&mut desk, &wakes, absent).await;
+    assert!(!output_lost);
+    assert_eq!(picture["state"]["outputs"][0]["status"], "NotFound");
+    assert_eq!(counts(&picture), [0, 0, 0]);
+
+    plugged.store(true, Ordering::Release);
+    let mut port = block_in_place(|| fake.next_end());
+    let mut at = block_in_place(|| take_messages(&mut wakes, &mut port, 2));
+    let (picture, _) = picture_after(&mut desk, &wakes, at).await;
+    assert_eq!(picture["state"]["outputs"][0]["status"], "Running");
+    let [before, _, failed] = counts(&picture);
+    assert_eq!((before, failed), (2, 0));
+
+    watch.store(true, Ordering::Release);
+    plugged.store(false, Ordering::Release);
+    drop(port);
+    // Nothing else is queued. This handoff triggers a write against the closed port.
+    assert_eq!(
+        block_in_place(|| completed(&mut wakes)).1,
+        Outcome::Accepted
+    );
+    block_in_place(|| missed.recv_timeout(HANG_GUARD))
+        .expect("hang: no retry after losing the port"); // guard
+    for failures in 1..=4 {
+        let (now, outcome) = block_in_place(|| completed(&mut wakes));
+        assert_eq!(outcome, Outcome::Failed);
+        let (picture, _) = picture_after(&mut desk, &wakes, now).await;
+        assert_eq!(
+            picture["state"]["outputs"][0]["status"]["Reconnecting"]["failures"],
+            failures
+        );
+        assert_eq!(counts(&picture)[0], before + 1);
+        assert_eq!(counts(&picture)[2], failures);
+    }
+
+    plugged.store(true, Ordering::Release);
+    let mut port = block_in_place(|| fake.next_end());
+    at = block_in_place(|| take_messages(&mut wakes, &mut port, 1));
+    let (picture, _) = picture_after(&mut desk, &wakes, at).await;
+    assert_eq!(picture["state"]["outputs"][0]["status"], "Running");
+    assert_eq!(counts(&picture)[0], before + 2);
+    assert_eq!(counts(&picture)[2], 4);
+    wakes.run();
+    send(&mut desk, &serde_json::json!("Stop")).await;
+}
+
+// proves: f-usbdmx
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_adapter_then_absent_adds_no_more_failed_frames() {
+    use crate::wire_common::send;
+    use nix::errno::Errno;
+    use tokio::task::block_in_place;
+
+    let missing = Arc::new(AtomicBool::new(false));
+    let (published, absence_seen) = mpsc::channel();
+    let find: Find = {
+        let missing = Arc::clone(&missing);
+        let mut before = false;
+        Box::new(move || {
+            if !missing.load(Ordering::Acquire) {
+                return Err(Errno::EBUSY.into());
+            }
+            if before {
+                // The previous change from refused to missing has been published.
+                let _ = published.send(());
+            }
+            before = true;
+            Err(Errno::ENOENT.into())
+        })
+    };
+    let (mut desk, mut wakes) = start_usb(find).await;
+    for reports_failure in [true, false] {
+        if !reports_failure {
+            missing.store(true, Ordering::Release);
+            block_in_place(|| absence_seen.recv_timeout(HANG_GUARD))
+                .expect("hang: no look after absence"); // guard
+        }
+        for n in 1..=3 {
+            let (at, _) = block_in_place(|| completed(&mut wakes));
+            let (picture, output_lost) = picture_after(&mut desk, &wakes, at).await;
+            assert!(!output_lost, "startup absence or refusal is not port loss");
+            assert_eq!(picture["state"]["outputs"][0]["status"], "NotFound");
+            assert_eq!(
+                counts(&picture),
+                [0, 0, if reports_failure { n } else { 3 }]
+            );
+        }
+    }
+    wakes.run();
+    send(&mut desk, &serde_json::json!("Stop")).await;
+}
+
+// proves: f-health, f-usbdmx
+#[test]
+fn a_usb_reopen_before_the_next_frame_does_not_hide_a_single_loss() {
+    use engine_core::health::{HealthEvent, HealthSample, RecoveredReason, status_events};
+
+    let (find, mut fake) = Fake::new(true);
+    let (mut engine, mut sender, mut wakes) =
+        Engine::start_stepped(Universes::ONE, open_only(find)).unwrap();
+    wakes.hold().unwrap();
+    sender
+        .send(Command::SetChannel {
+            channel: ChannelNumbers {
+                universe: 1,
+                address: 1,
+            },
+            value: 42,
+        })
+        .unwrap();
+    sender.send(set_output(1, None)).unwrap();
+    let mut port = fake.next_end();
+    let at = take_messages(&mut wakes, &mut port, 2);
+    let one = OutputNumber::try_from(1).unwrap();
+    let sample = |engine: &mut Engine, wakes: &Wakes, at| {
+        let target = wakes.woke();
+        let started = Instant::now();
+        loop {
+            let newest = engine.latest();
+            if newest.frame() >= target {
+                let mut health = HealthSample::new(at, 0, Status::NotFound);
+                assert!(newest.health_sample(one, &mut health));
+                return health;
+            }
+            assert!(
+                started.elapsed() < HANG_GUARD,
+                "hang: no snapshot for wake {target}"
+            ); // guard
+            wakes.wake_at(at).unwrap();
+        }
+    };
+    let before = sample(&mut engine, &wakes, at);
+    assert_eq!((before.status, before.failed), (Status::Running, 0));
+    drop(port);
+    assert_eq!(
+        completed(&mut wakes).1,
+        Outcome::Accepted,
+        "queue the write that fails"
+    );
+    let mut reopened = fake.next_end(); // The lane has not observed the failure yet.
+    assert_eq!(completed(&mut wakes).1, Outcome::Failed);
+    let at = take_messages(&mut wakes, &mut reopened, 1);
+    let after = sample(&mut engine, &wakes, at);
+    assert_eq!((after.status, after.failed), (Status::Running, 1));
+    assert_eq!(
+        status_events(Some(&before), Some(&after)),
+        [
+            Some(HealthEvent::OutputLost),
+            Some(HealthEvent::Recovered(RecoveredReason::OutputAvailable)),
+        ]
+    );
+}
+
+fn take_messages(wakes: &mut Wakes, port: &mut TTYPort, count: usize) -> Duration {
+    let mut accepted = 0;
+    let started = Instant::now();
+    loop {
+        let (at, outcome) = completed(wakes);
+        match outcome {
+            Outcome::Accepted => {
+                let mut bytes = [0; MESSAGE];
+                bytes[..6].copy_from_slice(&[0x7E, 6, 0x01, 0x02, 0, 42]);
+                bytes[MESSAGE - 1] = 0xE7;
+                assert_eq!(common::read_message(port), bytes);
+                accepted += 1;
+                if accepted == count {
+                    return at;
+                }
+            }
+            Outcome::Dropped => {}
+            other @ (Outcome::Failed | Outcome::AdapterAbsent) => {
+                panic!("{other:?} on the open port")
+            }
+        }
+        assert!(started.elapsed() < HANG_GUARD, "hang: no accepted frames"); // guard
+    }
 }
 
 /// A fake adapter 1 that only one opener may hold, like the real port: a pseudo

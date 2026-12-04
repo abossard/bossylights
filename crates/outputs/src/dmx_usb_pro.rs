@@ -29,7 +29,7 @@ use std::io::{self, ErrorKind};
 use std::ops::RangeInclusive;
 use std::os::fd::AsRawFd;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -268,8 +268,7 @@ pub struct DmxUsbPro {
 /// What the output thread, the port thread and a [`Reading`] share.
 #[derive(Default)]
 pub(crate) struct Shared {
-    /// Set while there is no port: not found yet, or lost.
-    lost: AtomicBool,
+    report: AtomicU8,
     stop: AtomicBool,
     /// The route finish the opener asked and the port thread has not answered: its
     /// number, 0 for none. `take` drops every frame while one is open.
@@ -283,6 +282,33 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
+    /// Only the serial worker publishes link changes. The lane only clears the loss bit.
+    fn report(&self, event: ReportEvent) {
+        let _ = self
+            .report
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
+                Some(Report::from_word(word).after(event) as u8)
+            });
+    }
+
+    fn port(&self) -> Port {
+        let word = self.report.load(Ordering::Acquire);
+        let observed = if word & Report::PENDING == 0 {
+            word
+        } else {
+            // A reopen can change the port, but cannot clear the unreported loss.
+            self.report.fetch_and(!Report::PENDING, Ordering::AcqRel)
+        };
+        match Report::from_word(observed) {
+            Report::Missing => Port::Missing,
+            Report::Refused | Report::LostPending | Report::LostReported | Report::OpenPending => {
+                Port::Failed
+            }
+            Report::Open if self.settings().is_some() => Port::Answered,
+            Report::Open => Port::Asking,
+        }
+    }
+
     /// The settings the widget on the current port answered, if it did.
     pub(crate) fn settings(&self) -> Option<Settings> {
         Settings::unpacked(self.settings.load(Ordering::Acquire))
@@ -338,16 +364,17 @@ impl Cause {
 impl DmxUsbPro {
     /// Looks for the port once, here, then hands it to its own thread. An adapter that
     /// is not there, or that refuses to open, is no error: the thread looks for it every
-    /// [`LOOK_EVERY`], and frames fail until it is found. Fails only when the system
+    /// [`LOOK_EVERY`]. Absence is not a failed send. Fails only when the system
     /// refuses a thread. Call it off the output thread.
     pub fn open(mut find: Find) -> io::Result<Self> {
         let found = find();
-        let link = next(Link::NotFound, seen_of(&found), Instant::now());
+        let seen = seen_of(&found);
+        let link = next(Link::NotFound, seen, Instant::now());
         let port = found.ok();
         let (to_port, messages) = rtrb::RingBuffer::new(1);
         let (answer, answers) = mpsc::sync_channel(1);
         let shared = Arc::new(Shared {
-            lost: AtomicBool::new(port.is_none()),
+            report: AtomicU8::new(Report::Missing.after(ReportEvent::of(link)) as u8),
             lost_with: AtomicI32::new(cause(link).map_or(0, Cause::packed)),
             ..Shared::default()
         });
@@ -424,16 +451,9 @@ impl Device for DmxUsbPro {
 
     /// Hands the message to the port thread. While it has not taken the last one yet, a
     /// route finish is open, or the widget has not answered label 3, this frame is
-    /// dropped; while there is no port, it fails.
+    /// dropped. Absence is distinct from a refusal or a port loss.
     fn take(&mut self, stream: &[u8]) -> Outcome {
-        let port = match (
-            self.shared.lost.load(Ordering::Acquire),
-            self.shared.settings(),
-        ) {
-            (true, _) => Port::None,
-            (false, None) => Port::Asking,
-            (false, Some(_)) => Port::Answered,
-        };
+        let port = self.shared.port();
         let finishing = self.shared.finish.load(Ordering::Acquire) != 0;
         if let Some(outcome) = gate(port, finishing, self.to_port.is_full()) {
             return outcome;
@@ -451,23 +471,89 @@ impl Device for DmxUsbPro {
     }
 }
 
+/// What the lane can report. Preserve a port error across finder results and retain
+/// one unreported loss even if the port reopens before the lane takes another frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+enum Report {
+    Missing = 0,
+    Refused = 1,
+    LostReported = 2,
+    Open = 3,
+    LostPending = Self::LostReported as u8 | Self::PENDING,
+    OpenPending = Self::Open as u8 | Self::PENDING,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum ReportEvent {
+    Missing,
+    Refused,
+    Opened,
+    Lost,
+    Rejected,
+}
+
+impl ReportEvent {
+    const fn of(link: Link) -> Self {
+        match link {
+            Link::NotFound => Self::Missing,
+            Link::CannotOpen { .. } => Self::Refused,
+            Link::Writing | Link::Stalled { .. } => Self::Opened,
+            Link::Lost { .. } => Self::Lost,
+            Link::NotAPro => Self::Rejected,
+        }
+    }
+}
+
+impl Report {
+    const PENDING: u8 = 4;
+
+    const fn from_word(word: u8) -> Self {
+        match word {
+            w if w == Self::Missing as u8 => Self::Missing,
+            w if w == Self::LostReported as u8 => Self::LostReported,
+            w if w == Self::Open as u8 => Self::Open,
+            w if w == Self::LostPending as u8 => Self::LostPending,
+            w if w == Self::OpenPending as u8 => Self::OpenPending,
+            _ => Self::Refused,
+        }
+    }
+
+    const fn after(self, event: ReportEvent) -> Self {
+        use ReportEvent::{Lost, Missing, Opened, Refused, Rejected};
+        match (self, event) {
+            (Self::Missing | Self::Refused, Missing) => Self::Missing,
+            (Self::Missing | Self::Refused, Refused) | (Self::Open, Rejected) => Self::Refused,
+            (Self::Missing | Self::Refused | Self::LostReported, Opened) => Self::Open,
+            (Self::LostPending, Opened) => Self::OpenPending,
+            (Self::Open | Self::OpenPending, Lost) | (Self::OpenPending, Rejected) => {
+                Self::LostPending
+            }
+            (same, _) => same,
+        }
+    }
+}
+
 /// The port as `take` sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Port {
-    /// Not found yet, lost or refused.
-    None,
+    /// The finder reported no adapter, with no loss to report.
+    Missing,
+    /// A port refused to open, failed, or has a loss not yet reported.
+    Failed,
     /// Found, its widget not answered label 3 yet.
     Asking,
     /// Its widget answered: a DMX USB Pro.
     Answered,
 }
 
-/// Whether `take` answers before it queues: a calculation. No port fails; a widget that
+/// Whether `take` answers before it queues: a calculation. A lost port fails; a widget that
 /// has not answered yet, an open route finish or a full queue drops the frame, so no
 /// frame is ever queued on the API's defaults; `None` queues it.
 const fn gate(port: Port, finishing: bool, full: bool) -> Option<Outcome> {
     match (port, finishing, full) {
-        (Port::None, ..) => Some(Outcome::Failed),
+        (Port::Missing, ..) => Some(Outcome::AdapterAbsent),
+        (Port::Failed, ..) => Some(Outcome::Failed),
         (Port::Asking, ..) | (Port::Answered, true, _) | (Port::Answered, false, true) => {
             Some(Outcome::Dropped)
         }
@@ -558,7 +644,7 @@ impl PortThread {
             self.shared.lost_with.store(why.packed(), Ordering::Relaxed);
         }
         self.shared.settings.store(0, Ordering::Release);
-        self.shared.lost.store(true, Ordering::Release);
+        self.shared.report(ReportEvent::of(link));
         self.port = None;
     }
 
@@ -655,15 +741,16 @@ impl PortThread {
                 return;
             };
             let found = find();
-            self.link = next(self.link, seen_of(&found), Instant::now());
+            let seen = seen_of(&found);
+            self.link = next(self.link, seen, Instant::now());
             if let Some(why) = cause(self.link) {
                 self.shared.lost_with.store(why.packed(), Ordering::Relaxed);
             }
             if let Ok(port) = found {
                 self.port = Some(port);
                 self.ask = Ask::Try(1);
-                self.shared.lost.store(false, Ordering::Release);
             }
+            self.shared.report(ReportEvent::of(self.link));
             return;
         }
         if let Ask::Try(n) = self.ask {
@@ -1374,7 +1461,92 @@ mod tests {
     }
 
     #[test]
-    fn take_fails_without_a_port_and_drops_while_asking_finishing_or_full() {
+    fn every_report_state_and_link_change() {
+        use Report::*;
+        let events = [
+            ReportEvent::Missing,
+            ReportEvent::Refused,
+            ReportEvent::Opened,
+            ReportEvent::Lost,
+            ReportEvent::Rejected,
+        ];
+        for (before, after, taken, after_take) in [
+            (
+                Missing,
+                [Missing, Refused, Open, Missing, Missing],
+                Port::Missing,
+                Missing,
+            ),
+            (
+                Refused,
+                [Missing, Refused, Open, Refused, Refused],
+                Port::Failed,
+                Refused,
+            ),
+            (
+                LostPending,
+                [
+                    LostPending,
+                    LostPending,
+                    OpenPending,
+                    LostPending,
+                    LostPending,
+                ],
+                Port::Failed,
+                LostReported,
+            ),
+            (
+                LostReported,
+                [LostReported, LostReported, Open, LostReported, LostReported],
+                Port::Failed,
+                LostReported,
+            ),
+            (
+                OpenPending,
+                [
+                    OpenPending,
+                    OpenPending,
+                    OpenPending,
+                    LostPending,
+                    LostPending,
+                ],
+                Port::Failed,
+                Open,
+            ),
+            (
+                Open,
+                [Open, Open, Open, LostPending, Refused],
+                Port::Asking,
+                Open,
+            ),
+        ] {
+            for (event, expected) in events.into_iter().zip(after) {
+                let shared = Shared {
+                    report: AtomicU8::new(before as u8),
+                    ..Shared::default()
+                };
+                shared.report(event);
+                assert_eq!(
+                    Report::from_word(shared.report.load(Ordering::Acquire)),
+                    expected,
+                    "{before:?}, {event:?}"
+                );
+            }
+            let shared = Shared {
+                report: AtomicU8::new(before as u8),
+                ..Shared::default()
+            };
+            assert_eq!(shared.port(), taken, "{before:?}");
+            assert_eq!(
+                Report::from_word(shared.report.load(Ordering::Acquire)),
+                after_take,
+                "{before:?} after take"
+            );
+        }
+    }
+
+    #[test]
+    fn take_distinguishes_absence_failure_and_busy() {
         // (port, a finish open, queue full, take answers before it queues)
         let cases = [
             (Port::Answered, false, false, None),
@@ -1385,10 +1557,14 @@ mod tests {
             (Port::Asking, false, true, Some(Outcome::Dropped)),
             (Port::Asking, true, false, Some(Outcome::Dropped)),
             (Port::Asking, true, true, Some(Outcome::Dropped)),
-            (Port::None, false, false, Some(Outcome::Failed)),
-            (Port::None, false, true, Some(Outcome::Failed)),
-            (Port::None, true, false, Some(Outcome::Failed)),
-            (Port::None, true, true, Some(Outcome::Failed)),
+            (Port::Missing, false, false, Some(Outcome::AdapterAbsent)),
+            (Port::Missing, false, true, Some(Outcome::AdapterAbsent)),
+            (Port::Missing, true, false, Some(Outcome::AdapterAbsent)),
+            (Port::Missing, true, true, Some(Outcome::AdapterAbsent)),
+            (Port::Failed, false, false, Some(Outcome::Failed)),
+            (Port::Failed, false, true, Some(Outcome::Failed)),
+            (Port::Failed, true, false, Some(Outcome::Failed)),
+            (Port::Failed, true, true, Some(Outcome::Failed)),
         ];
         for (port, finishing, full, outcome) in cases {
             assert_eq!(

@@ -201,6 +201,9 @@ impl Samples {
                 match outcome {
                     Outcome::Dropped => row.drops += usize::from(measured),
                     Outcome::Failed => return Err(format!("{output:?} failed at {due:?}")),
+                    Outcome::AdapterAbsent => {
+                        return Err(format!("{output:?} had no adapter at {due:?}"));
+                    }
                     Outcome::Accepted => {
                         let carried = applied.saturating_sub(self.setup) as usize;
                         let new =
@@ -1033,6 +1036,34 @@ mod handoff_tests {
                 "cutoff after {count} commands"
             );
         }
+    }
+
+    #[test]
+    fn no_adapter_cannot_supply_a_measurement() {
+        let due = Duration::from_millis(200);
+        let output = OutputNumber::try_from(1).unwrap();
+        let mut run = Samples::new(
+            Workload::Burst,
+            1,
+            0,
+            Duration::ZERO,
+            Duration::from_secs(1),
+        );
+        run.record(Due {
+            output,
+            due,
+            applied: 0,
+        })
+        .unwrap();
+        let error = run
+            .record(Finished {
+                output,
+                due,
+                at: due,
+                outcome: Outcome::AdapterAbsent,
+            })
+            .unwrap_err();
+        assert_eq!(error, format!("{output:?} had no adapter at {due:?}"));
     }
 
     #[test]

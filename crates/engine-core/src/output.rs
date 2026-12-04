@@ -188,7 +188,7 @@ impl Run {
 }
 
 impl Output {
-    /// Every status transition. A dropped frame changes nothing.
+    /// Every status transition. Absence and a busy device leave the status unchanged.
     const fn after_status(status: Status, outcome: Outcome, watch: Watch) -> Status {
         match (status, outcome) {
             (Status::NotFound, Outcome::Accepted) => Status::Connecting,
@@ -206,7 +206,7 @@ impl Output {
                 Watch::Unwatched => Status::NotFound,
                 Watch::Watched => Status::Reconnecting { failures: 1 },
             },
-            (status, Outcome::Dropped) => status,
+            (status, Outcome::Dropped | Outcome::AdapterAbsent) => status,
         }
     }
 }
@@ -515,6 +515,31 @@ mod tests {
                 Output::after_status(state, outcome, Watch::Watched),
             );
             assert_eq!(next, (unwatched, watched), "{state:?} + {outcome:?}");
+        }
+    }
+
+    #[test]
+    fn absence_keeps_the_status_and_all_send_counts() {
+        for status in [Status::NotFound, Status::Connecting, Status::Running, R(3)] {
+            let counters = Counters {
+                accepted: 1,
+                dropped: 2,
+                failed: 3,
+                off_beat: 4,
+            };
+            for watch in [Watch::Unwatched, Watch::Watched] {
+                let before = Output {
+                    status,
+                    counters,
+                    ..fresh(Rate::FortyFour)
+                };
+                let after = before.sent(Outcome::AdapterAbsent, watch, Duration::ZERO);
+                assert_eq!(
+                    (after.status, after.counters),
+                    (status, counters),
+                    "{watch:?}"
+                );
+            }
         }
     }
 

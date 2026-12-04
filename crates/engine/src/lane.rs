@@ -986,6 +986,13 @@ fn send(devices: &mut Devices, shared: &Shared, bytes: &[u8]) -> Outcome {
         .current
         .as_mut()
         .map_or(Outcome::Failed, |device| device.take(bytes));
+    // The watch denotes a known loss or a refused restart, not initial absence.
+    let outcome = if outcome == Outcome::AdapterAbsent && shared.recovery.get().1 == Watch::Watched
+    {
+        Outcome::Failed
+    } else {
+        outcome
+    };
     match outcome {
         Outcome::Failed if shared.cutover.apply(Event::SendFailed) == Effect::RecordFailure => {
             shared.recovery.apply(RecoveryEvent::SendFailed);
@@ -996,7 +1003,7 @@ fn send(devices: &mut Devices, shared: &Shared, bytes: &[u8]) -> Outcome {
         {
             shared.recovery.apply(RecoveryEvent::SendAccepted);
         }
-        Outcome::Failed | Outcome::Accepted | Outcome::Dropped => {}
+        Outcome::Failed | Outcome::Accepted | Outcome::Dropped | Outcome::AdapterAbsent => {}
     }
     outcome
 }
@@ -1162,6 +1169,43 @@ mod tests {
             Hand::Handed
         );
         wait_back(lane, 1).first().unwrap().0
+    }
+
+    #[test]
+    fn absence_counts_as_failed_only_after_the_lane_is_watched() {
+        let mut lane = start(Some(Outcome::AdapterAbsent), None);
+        for (watch, expected) in [
+            (Watch::Unwatched, Outcome::AdapterAbsent),
+            (Watch::Watched, Outcome::Failed),
+        ] {
+            if watch == Watch::Watched {
+                // The same watch installed by a refused restart.
+                lane.control.watch_loss();
+            }
+            assert_eq!(
+                lane.hand(
+                    &levels(73),
+                    Duration::ZERO,
+                    Duration::ZERO,
+                    Prefix::default()
+                ),
+                Hand::Handed
+            );
+            let started = Instant::now();
+            loop {
+                let mut came = None;
+                lane.returned(|sent, watching| came = Some((sent.outcome, watching)));
+                if let Some(came) = came {
+                    assert_eq!(came, (expected, watch));
+                    break;
+                }
+                assert!(
+                    started.elapsed() < Duration::from_secs(10),
+                    "hang: no return"
+                ); // guard
+                thread::sleep(Duration::from_millis(1)); // poll
+            }
+        }
     }
 
     #[test]

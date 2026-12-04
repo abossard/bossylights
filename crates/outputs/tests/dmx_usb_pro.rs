@@ -232,6 +232,7 @@ fn take_until_stuck(device: &mut DmxUsbPro, fake: &mut Fake, end: &mut TTYPort) 
                 (paced_here, run) = (true, 0);
             }
             Outcome::Dropped => run += 1,
+            Outcome::AdapterAbsent => panic!("the port was opened before the first frame"),
             Outcome::Failed => (lost, paced_here, run) = (true, false, 0),
         }
         if accepted.len() >= 3 && run > 3 * pace.max(2) {
@@ -267,6 +268,7 @@ fn a_loss_throws_away_no_accepted_frame_they_go_out_first_on_the_new_port_in_ord
                 Outcome::Accepted if failed => break,
                 Outcome::Failed => failed = true,
                 Outcome::Accepted | Outcome::Dropped => {}
+                Outcome::AdapterAbsent => panic!("the port was opened before the first frame"),
             }
             thread::sleep(Duration::from_millis(5)); // poll
         }
@@ -364,39 +366,104 @@ fn a_find_error_shows_why_an_adapter_that_is_there_cannot_open() {
         Some(ErrorKind::PermissionDenied),
         Some(ErrorKind::ResourceBusy),
     );
-    // (find answers at open, then on every look, the cause kept at open, then after a look)
-    let cases = [
-        (Errno::ENOENT, Errno::ENOENT, None, None),
-        (Errno::EACCES, Errno::EACCES, denied, denied),
-        (Errno::EBUSY, Errno::EBUSY, busy, busy),
-        (Errno::ENOENT, Errno::EACCES, None, denied),
-    ];
-    for (at_open, on_look, kept_at_open, expected) in cases {
-        let looks = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    // (first error, later error, first and later causes, first outcome)
+    for (at_open, on_look, kept_at_open, expected, outcome) in [
+        (
+            Errno::ENOENT,
+            Errno::ENOENT,
+            None,
+            None,
+            Outcome::AdapterAbsent,
+        ),
+        (
+            Errno::EACCES,
+            Errno::EACCES,
+            denied,
+            denied,
+            Outcome::Failed,
+        ),
+        (Errno::EBUSY, Errno::EBUSY, busy, busy, Outcome::Failed),
+        (
+            Errno::ENOENT,
+            Errno::EACCES,
+            None,
+            denied,
+            Outcome::AdapterAbsent,
+        ),
+    ] {
+        let later = Arc::new(AtomicBool::new(false));
         let find: Find = {
-            let looks = Arc::clone(&looks);
+            let later = Arc::clone(&later);
             Box::new(move || {
-                let error = if looks.fetch_add(1, Ordering::Relaxed) == 0 {
-                    at_open
-                } else {
+                Err(if later.load(Ordering::Acquire) {
                     on_look
-                };
-                Err(error.into())
+                } else {
+                    at_open
+                }
+                .into())
             })
         };
         let mut device = DmxUsbPro::open(find).unwrap();
-        // The port thread's first look is a look time away: this is the open's own cause.
-        let kept = device.lost_with().get().map(|cause| cause.kind());
-        assert_eq!(kept, kept_at_open, "{at_open:?}, at open");
-        assert_eq!(device.take(&[0; 512]), Outcome::Failed, "{at_open:?}");
+        let read = || device.lost_with().get().map(|cause| cause.kind());
+        assert_eq!(read(), kept_at_open, "{at_open:?}, at open");
+        assert_eq!(device.take(&[0; 512]), outcome, "{at_open:?}");
+        later.store(true, Ordering::Release);
         let started = Instant::now();
-        while looks.load(Ordering::Relaxed) < 2 {
-            assert!(started.elapsed() < HANG_GUARD, "hang: never looked again"); // guard
+        while device.lost_with().get().map(|cause| cause.kind()) != expected {
+            assert!(
+                started.elapsed() < HANG_GUARD,
+                "hang: never reported {on_look:?}"
+            ); // guard
             thread::sleep(Duration::from_millis(5)); // poll
         }
-        let kept = device.lost_with().get().map(|cause| cause.kind());
-        assert_eq!(kept, expected, "{at_open:?} then {on_look:?}");
     }
+}
+
+#[test]
+fn a_failed_write_survives_refused_and_missing_looks_before_take() {
+    use nix::errno::Errno;
+
+    let (mut open_port, mut fake) = Fake::new(true);
+    let (looked, missing_seen) = mpsc::channel();
+    let reopen = Arc::new(AtomicBool::new(false));
+    let find: Find = {
+        let mut turns = 0;
+        let reopen = Arc::clone(&reopen);
+        Box::new(move || {
+            turns += 1;
+            match turns {
+                1 => open_port(),
+                2 => Err(Errno::EBUSY.into()),
+                3 => Err(Errno::ENOENT.into()),
+                _ if reopen.load(Ordering::Acquire) => open_port(),
+                _ => {
+                    // The previous Missing result has already been published.
+                    let _ = looked.send(());
+                    Err(Errno::ENOENT.into())
+                }
+            }
+        })
+    };
+    let mut device = DmxUsbPro::open(find).unwrap();
+    let mut port = fake.next_end();
+    take_when_free(&mut device, &[42]);
+    assert_eq!(read_message(&mut port)[5], 42);
+    drop(port);
+    assert_eq!(
+        device.take(&[73]),
+        Outcome::Accepted,
+        "queue the write that fails"
+    );
+    missing_seen
+        .recv_timeout(HANG_GUARD)
+        .expect("hang: no look after the missing result"); // guard
+    for _ in 0..3 {
+        assert_eq!(device.take(&[0]), Outcome::Failed);
+    }
+    reopen.store(true, Ordering::Release);
+    let mut port = fake.next_end();
+    take_when_free(&mut device, &[73]);
+    assert_eq!(read_message(&mut port)[5], 73);
 }
 
 #[test]
@@ -494,8 +561,10 @@ fn a_finish_the_opener_gave_up_on_still_ends_before_the_new_route_is_written() {
         .recv_timeout(HANG_GUARD)
         .expect("hang: never looked again");
     device.finish_route(); // gives up: the look hangs
+    let absent = device.take(&[5; 512]);
+    assert_eq!(absent, Outcome::AdapterAbsent);
     release.send(()).unwrap();
-    let (mut seen, started) = (vec![], Instant::now());
+    let (mut seen, started) = (vec![absent], Instant::now());
     while seen.last() != Some(&Outcome::Accepted) {
         assert!(started.elapsed() < HANG_GUARD, "hang: {seen:?}"); // guard
         let outcome = device.take(&[5; 512]);
@@ -506,7 +575,7 @@ fn a_finish_the_opener_gave_up_on_still_ends_before_the_new_route_is_written() {
     // `take` drops while the finish is open (the gate table walks that); whether a
     // frame came in that short time is up to the scheduler.
     seen.retain(|outcome| *outcome != Outcome::Dropped);
-    assert_eq!(seen, [Outcome::Failed, Outcome::Accepted]);
+    assert_eq!(seen, [Outcome::AdapterAbsent, Outcome::Accepted]);
     let mut end = fake.next_end();
     assert_eq!(read_message(&mut end)[5], 5);
 }
