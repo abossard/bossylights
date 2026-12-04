@@ -23,8 +23,10 @@ else:
     assert data['session'] == 'test' and data['window'] == window
     state = pathlib.Path(os.environ['PANE_STATE']).read_text()
     if verb == 'get-agent-state':
-        reply = dict(success=True, state=state, queued=0, ready=True, harness_id='freehand',
-                     agent_session_id=None if scenario == 'unbound' else os.environ['PANE_BOUND'])
+        reply = dict(success=True, state=state, queued=1 if scenario=='queued' else 0,
+                     draft_held=scenario=='draft', needs_you=scenario=='needs you',
+                     blocked_by='approval' if scenario=='blocked' else '', subagents=1 if scenario=='subagent' else 0,
+                     ready=True, harness_id='freehand', agent_session_id=None if scenario == 'unbound' else os.environ['PANE_BOUND'])
     else:
         assert verb == 'set-agent-state'
         with record.open('a') as stream:
@@ -33,6 +35,14 @@ else:
         applied &= not (scenario == 'refused start' and data['state'] == 'working')
         applied &= not (scenario == 'refused end' and data['state'] != 'working')
         if applied:
+            if scenario=='hold' and data['state']=='errored':
+                pid = int(pathlib.Path(os.environ['READY']).read_text())
+                try:
+                    os.kill(pid,0)
+                except ProcessLookupError:
+                    pass
+                else:
+                    raise AssertionError('errored before Freehand exited')
             pathlib.Path(os.environ['PANE_STATE']).write_text(data['state'])
         if scenario == 'uncertain start' and data['state'] == 'working':
             sys.exit(1)
@@ -53,12 +63,16 @@ emit(type='session', schema=2 if scenario=='bad schema' else 1, id=session_id,
 emit(type='model_call', turn=2)
 emit(type='reasoning', delta='private reasoning')
 emit(type='tool_start', name='bash', args={'command':'private command'})
-if scenario == 'hold':
-    pathlib.Path(os.environ['READY']).touch()
+if scenario == 'overlap':
+    emit(type='tool_start', name='bash', args={'command':'second private command'})
+    emit(type='tool_end', name='bash', result='first private result')
+if scenario in ('hold','overlap'):
+    pathlib.Path(os.environ['READY']).write_text(str(os.getpid()))
     while not pathlib.Path(os.environ['RELEASE']).exists():
         time.sleep(.02)
 emit(type='tool_end', name='bash', result='private result')
 emit(type='model_call', turn=3)
+emit(type='context_edit')
 emit(type='text', delta='private response')
 if scenario == 'malformed':
     print('not json', flush=True)
@@ -92,7 +106,7 @@ function fixture(t, scenario) {
   writeFileSync(join(session, "session.json"), JSON.stringify({ id, cwd: work }));
   writeFileSync(join(session, "config.json"), JSON.stringify({ workdir: work }));
   writeFileSync(join(state, "session.lock"), "");
-  writeFileSync(paneState, scenario === "needs input" ? "needs_input" : "none");
+  writeFileSync(paneState, scenario === "needs input" ? "needs_input" : scenario === "none" ? "none" : "done");
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, FREEHAND_HOME: home, TUIOS_SESSION: "test", TUIOS_PANE_ID: pane,
     SCENARIO: scenario, RECORD: record, CALLS: calls, READY: ready, RELEASE: release, FIXTURE_ID: id, PANE_STATE: paneState,
     PANE_BOUND: id };
@@ -128,7 +142,7 @@ test("two turns in the same pane and session", (t) => {
   assert.deepEqual(f.prompts(), [{ id, prompt: "One new turn" }, { id, prompt: "A second turn" }]);
   const reports = f.reports();
   assert.deepEqual(reports.map((report) => report.state), ["working", "done", "working", "done"]);
-  assert.deepEqual(reports.map((report) => report.if_state), ["none,idle,done", "working", "none,idle,done", "working"]);
+  assert.deepEqual(reports.map((report) => report.if_state), ["idle,done", "working", "idle,done", "working"]);
   assert(reports.every((report) => !Object.hasOwn(report, "agent_session_id") && report.harness === "freehand"));
   assert.doesNotMatch(JSON.stringify(reports), /private|new turn|second turn/);
   assert.equal(f.runs().length, 2);
@@ -145,6 +159,12 @@ for (const [label, options, reason] of [
   ["foreign pane", {}, /own.*pane/i],
   ["empty prompt", { prompt: "  " }, /nonempty/i],
   ["needs input", {}, /not at rest/i],
+  ["none", {}, /not at rest/i],
+  ["queued", {}, /not at rest/i],
+  ["draft", {}, /not at rest/i],
+  ["needs you", {}, /not at rest/i],
+  ["blocked", {}, /not at rest/i],
+  ["subagent", {}, /not at rest/i],
   ["refused start", {}, /refused working/i],
 ]) {
   test(label, (t) => {
@@ -296,4 +316,31 @@ test("an unbound pane does not authorize first use", (t) => {
   assert.match(result.stderr, /bound to this pane/i);
   assert.deepEqual(f.reports(), []);
   assert.deepEqual(f.prompts(), []);
+});
+
+
+test("the first tool end does not hide another active tool", async (t) => {
+  const f = fixture(t, "overlap");
+  const child = spawn(run, [id], { cwd: f.work, env: f.env, stdio: ["pipe", "ignore", "ignore"] });
+  const finished = new Promise((resolve, reject) => { child.on("error", reject); child.on("close", resolve); });
+  child.stdin.end("A turn with two overlapping tools");
+  try {
+    let phase;
+    for (let i = 0; i < 500; i++) {
+      try {
+        readFileSync(f.ready);
+        const [name] = f.runs();
+        phase = f.phase(name);
+        if (phase.activeTools === 1) break;
+      } catch (error) { if (error.code !== "ENOENT") throw error; }
+      if (child.exitCode !== null) assert.fail(`turn exited with ${child.exitCode}`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.equal(phase.activeTools, 1);
+    assert.equal(phase.phase, "tool");
+  } finally {
+    writeFileSync(f.release, "continue");
+  }
+  assert.equal(await finished, 0);
+  assert.equal(f.phase(f.runs()[0]).activeTools, 0);
 });

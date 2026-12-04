@@ -13,7 +13,7 @@ import time
 
 ID = re.compile(r"\d{8}-\d{6}-[a-f0-9]{6}")
 PANE = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
-REST = ("none", "idle", "done")
+REST = ("idle", "done")
 OPERATOR_MESSAGE = {"working": "Freehand turn started", "done": "Freehand turn finished",
                     "errored": "Freehand turn ended without a successful result"}
 PROMPT_LIMIT = 256_000
@@ -64,8 +64,10 @@ def check_binding(target, sid):
 
 def check_rest(target, sid):
     current = check_binding(target, sid)
-    if current.get("state") not in REST or current.get("queued") != 0 or current.get("blocked_by"):
-        raise Refused("The pane is not at rest with no queued input.")
+    if (current.get("state") not in REST or current.get("queued") != 0
+            or current.get("draft_held") is not False or current.get("needs_you") is not False
+            or current.get("blocked_by") != "" or current.get("subagents") != 0):
+        raise Refused("The pane is not at rest with no draft, queued input or active subagents.")
 
 
 def report(target, state, prior):
@@ -116,24 +118,29 @@ def write_dict(path, value):
 def progress_event(previous, event):
     """Only an actual event can change the phase or mark model output."""
     kind = event.get("type")
+    active = previous["activeTools"]
     if kind == "model_call":
-        return {**previous, "phase": "model", "tool": None, "modelStartedAt": time.time_ns()}
+        phase = "tool" if active else "model"
+        return {**previous, "phase": phase, "modelStartedAt": time.time_ns()}
     if kind == "tool_start":
-        return {**previous, "phase": "tool", "tool": event.get("name")}
+        return {**previous, "phase": "tool", "activeTools": active + 1,
+                "tool": event.get("name") if active == 0 else None}
     if kind == "tool_end":
-        return {**previous, "phase": "between", "tool": None}
+        if active == 0:
+            raise Refused("Freehand reported a tool end with no active tool.")
+        return {**previous, "phase": "tool" if active > 1 else "between", "activeTools": active - 1, "tool": None}
     if kind in ("text", "reasoning") and isinstance(event.get("delta"), str) and event["delta"]:
         return {**previous, "lastModelOutputAt": time.time_ns()}
     return previous
 
 
-def finish_result(events, code, directory):
-    if events["invalid"]:
-        raise Refused("The Freehand JSON feed is malformed.")
-    identity, finals = events["session"], events["results"]
-    if len(identity) != 1 or any(identity[0].get(key) != expected for key, expected in
-                                (("id", directory.name), ("schema", 1), ("path", str(directory)), ("resumed", True))):
+def require_identity(event, directory):
+    if (event.get("type") != "session" or event.get("id") != directory.name or type(event.get("schema")) is not int
+            or event["schema"] != 1 or event.get("path") != str(directory) or event.get("resumed") is not True):
         raise Refused("Freehand did not identify the exact resumed session in its session event.")
+
+
+def finish_result(finals, code, directory):
     if len(finals) != 1:
         raise Refused("Freehand did not give exactly one terminal result.")
     final = finals[0]
@@ -147,7 +154,7 @@ def finish_result(events, code, directory):
 
 
 def run_child(directory, run, prompt, progress):
-    events = {"invalid": False, "session": [], "results": []}
+    identified, finals = False, []
     with tempfile.TemporaryFile() as stdin, (run / "events.jsonl").open("wb") as out, (run / "stderr.log").open("wb") as err:
         stdin.write(prompt)
         stdin.seek(0)
@@ -159,19 +166,23 @@ def run_child(directory, run, prompt, progress):
                     out.flush()
                     try:
                         event = json.loads(line)
-                    except ValueError:
-                        events["invalid"] = True
-                        continue
+                    except ValueError as error:
+                        raise Refused("The Freehand JSON feed is malformed.") from error
                     if not isinstance(event, dict) or not isinstance(event.get("type"), str):
-                        events["invalid"] = True
-                        continue
+                        raise Refused("The Freehand JSON feed is malformed.")
                     kind = event["type"]
+                    if not identified:
+                        require_identity(event, directory)
+                        identified = True
+                        continue
                     if kind == "session":
-                        events["session"].append(event)
-                    elif kind == "result":
-                        events["results"].append(event)
-                    elif events["results"]:
-                        events["invalid"] = True
+                        raise Refused("Freehand emitted more than one session event.")
+                    if kind == "result":
+                        if progress["activeTools"]:
+                            raise Refused("Freehand reported a terminal result with an active tool.")
+                        finals.append(event)
+                    elif finals:
+                        raise Refused("Freehand emitted an event after its terminal result.")
                     updated = progress_event(progress, event)
                     if updated is not progress:
                         progress = updated
@@ -179,22 +190,30 @@ def run_child(directory, run, prompt, progress):
                 code = child.wait()
             except BaseException:
                 # Never signal a process by name; this is the child group we just created.
-                try:
-                    os.killpg(child.pid, signal.SIGINT)
-                    child.wait(timeout=10)
-                except ProcessLookupError:
-                    pass
-                except subprocess.TimeoutExpired:
-                    os.killpg(child.pid, signal.SIGKILL)
-                    child.wait()
+                if child.poll() is None:
+                    try:
+                        os.killpg(child.pid, signal.SIGINT)
+                    except (ProcessLookupError, PermissionError):
+                        if child.poll() is None:
+                            child.send_signal(signal.SIGINT)
+                    try:
+                        child.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        try:
+                            os.killpg(child.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                        child.wait()
                 raise
-    return finish_result(events, code, directory), progress
+    if not identified:
+        raise Refused(f"Freehand did not give its session event, exit {code}.")
+    return finish_result(finals, code, directory), progress
 
 
 def turn(directory, turn_dir, target, prompt):
     sid = directory.name
     run = Path(tempfile.mkdtemp(prefix="turn-", dir=turn_dir))
-    progress = {"session": sid, "pane": target["window"], "phase": "start", "tool": None,
+    progress = {"session": sid, "pane": target["window"], "phase": "start", "tool": None, "activeTools": 0,
                 "startedAt": time.time_ns(), "modelStartedAt": None, "lastModelOutputAt": None}
     write_dict(run / "progress.json", progress)
     receipt = {"run": run.name, "state": "working"}
@@ -221,7 +240,7 @@ def turn(directory, turn_dir, target, prompt):
         progress = read_dict(run / "progress.json")
     # Record the observed outcome even if the final state report cannot be delivered.
     receipt = {**receipt, "state": state, "status": status, "error": error, "reported": False}
-    progress = {**progress, "phase": state, "tool": None, "endedAt": time.time_ns()}
+    progress = {**progress, "phase": state, "tool": None, "activeTools": 0, "endedAt": time.time_ns()}
     write_dict(run / "progress.json", progress)
     write_dict(run / "result.json", receipt)
     write_dict(latest, receipt)
@@ -264,6 +283,8 @@ def main(args):
             lock(stream, "Freehand is busy with a turn for this session.")
         # Freehand acquires this same native lock before submitting the new message.
         check_rest(target, directory.name)
+        if sys.stdin.isatty():
+            raise Refused("Give the prompt from a file or pipe, not an interactive terminal.")
         prompt = sys.stdin.buffer.read(PROMPT_LIMIT + 1)
         if not prompt.strip() or len(prompt) > PROMPT_LIMIT:
             raise Refused("Give a nonempty prompt of no more than 256000 bytes on stdin.")
