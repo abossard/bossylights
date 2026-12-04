@@ -88,7 +88,7 @@ fn each_kind_has_its_default_rate() {
         ),
     ];
     for (kind, rate) in cases {
-        assert_eq!(outputs::default_rate(kind), rate, "{kind:?}");
+        assert_eq!(kind.default_rate(), rate, "{kind:?}");
     }
 }
 

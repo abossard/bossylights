@@ -38,7 +38,7 @@ flowchart LR
 
 ## The example show
 
-This block is the design of #199, not the bytes the engine writes today. Today's file has 6 keys in this order: `patch`, `groups`, `looks`, `rules`, `modes`, `outputs` (`crates/show-file/src/lib.rs`, `frame`). Today an entry of `outputs` has the shape of `SetOutput`: `universes` `{ "first": 1, "count": 1 }` in place of `route`, and `rate` as the text `"30"`, `"44"` or `"60"`. Until #507 part 2 the engine writes `[]` and does not open a file with an entry.
+This block is the design of #199, not the bytes the engine writes today. Today's file has 6 keys in this order: `patch`, `groups`, `looks`, `rules`, `modes`, `outputs` (`crates/show-file/src/lib.rs`, `frame`). Today an entry of `outputs` has the shape of `SetOutput`: `universes` `{ "first": 1, "count": 1 }` in place of `route`, and `rate` as the text `"30"`, `"44"` or `"60"`. The engine writes each output it opened, and a show that opens starts its outputs (`docs/engine.md`, Show file).
 
 ```json
 {

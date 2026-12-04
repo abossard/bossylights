@@ -219,14 +219,6 @@ impl Limits {
     }
 }
 
-/// The rate when the command names none: 60 for DDP, 44 for DMX kinds.
-pub const fn default_rate(kind: OutputKind) -> Rate {
-    match kind {
-        OutputKind::Ddp { .. } => Rate::Sixty,
-        OutputKind::DmxUsbPro { .. } => Rate::FortyFour,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

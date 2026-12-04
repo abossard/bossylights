@@ -10,12 +10,13 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 
-/** The first visible window of the process, once it is on the display: `xdotool` ends with 1 and no text while it finds none (with a text, as for no display, it failed).
+/** The first visible window of the process. No match and a window that vanishes during the search both call for a new search.
  * By the process and not by the title: GTK keeps a second, hidden window with the name of the program. */
 async function windowOf(pid: number, signal: AbortSignal): Promise<string> {
   for (;;) {
     const found = await run("xdotool", ["search", "--onlyvisible", "--pid", String(pid)], { signal }).catch((fault: { code?: unknown; stderr?: string }) => {
-      if (fault.code === 1 && !fault.stderr) return { stdout: "" };
+      const vanished = /^X Error of failed request:\s+BadWindow\b/m.test(fault.stderr ?? "");
+      if (fault.code === 1 && (!fault.stderr || vanished)) return { stdout: "" };
       throw fault;
     });
     const window = found.stdout.split("\n").find(Boolean);
