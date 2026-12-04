@@ -340,3 +340,121 @@ for (const [name, context, contextReported, texts] of contextCases) {
     assert.deepEqual(out.effects, texts.map((text) => ({ kind: "mail", to: "lead", text })));
   });
 }
+
+// Composer and terminal turn footers recorded in the Freehand loopback fixtures (#516).
+const FH_IDLE = "› Ask anything · / commands · @ files";
+const FH_BUSY = "› Write to the model; it reads this before its next step";
+const fhBox = (turn = [], prompt = FH_IDLE, footer = "  fixture · xhigh   ? for shortcuts") =>
+  [...turn, "", RULE, prompt, RULE, footer].join("\n");
+const refusal = [" › Run the local refusal fixture", " │", " ╰─ error: 127.0.0.1 answered HTTP 400: watcher fixture refusal."];
+const success = [" › Run the local success fixture", " │", " ├─ Fixture recovered.", " │", " ╰─ ✓ Worked for 0s"];
+const freehand = (over = {}) => agent("fh", { harness_id: "", state: "none", ready: true, unread: 2, ...over });
+const fhFacts = (a, screen = fhBox(), names = ["fh"]) => facts([a], { freehandPanes: names, screens: { [a.window_id]: screen } });
+const unreadNote = { kind: "mail", to: "lead", text: "crew-watch: fh (fh) is at rest with 2 unread messages." };
+const errorNote = { kind: "mail", to: "lead", text: "crew-watch: the last Freehand turn in fh (fh) ended on an API error." };
+const scans = (first, second = first) => run(run({}, first).memory, second);
+
+for (const [name, a, screen, names, expected] of [
+  ["an empty idle composer", freehand(), fhBox(), ["fh"], [unreadNote]],
+  ["a named Freehand harness", freehand({ harness_id: "freehand" }), fhBox(), ["fh"], [unreadNote]],
+  ["a pane not on the list", freehand(), fhBox(), [], []],
+  ["another harness", freehand({ harness_id: "copilot" }), fhBox(), ["fh"], []],
+  ["the watcher's own pane", freehand({ window_id: "watch" }), fhBox(), ["fh"], []],
+  ["busy composer with misleading ready state", freehand(), fhBox([" ● Running…  2h · esc to interrupt"], FH_BUSY), ["fh"], []],
+  ["active turn drawn above an idle-looking box", freehand(), fhBox([" ● Thinking…  20s · esc to interrupt"]), ["fh"], []],
+  ["idle text printed in a shell", freehand(), `${FH_IDLE}\n$`, ["fh"], []],
+  ["a printed idle box before an active composer", freehand(), `${fhBox()}\n${fhBox([], FH_BUSY)}`, ["fh"], []],
+  ["a modal overlay", freehand(), `${fhBox()}\nDo you trust the files in this folder?\n↑↓ move · enter select · esc cancel`, ["fh"], []],
+  ["draft text in the box", freehand(), fhBox([], "› do not send this"), ["fh"], []],
+  ...Object.entries({ state: "needs_input", ready: false, focused: true, queued: 1, draft_held: true, needs_you: true,
+    blocked_by: "approval", subagents: 1 }).map(([field, value]) => [field, freehand({ [field]: value }), fhBox(), ["fh"], []]),
+]) test(`Freehand unread: ${name}`, () => assert.deepEqual(scans(fhFacts(a, screen, names)).effects, expected));
+
+function scanTimeline(timeline) {
+  let memory = emptyMemory();
+  return timeline.map((f) => {
+    const out = tick(memory, f, 0);
+    memory = out.memory;
+    return out.effects;
+  });
+}
+
+test("Freehand unread: one report per backlog, with two consecutive eligible scans", () => {
+  const idle = fhFacts(freehand());
+  const busy = fhFacts(freehand(), fhBox([], FH_BUSY));
+  const zero = fhFacts(freehand({ unread: 0 }));
+  const more = fhFacts(freehand({ unread: 3 }));
+  assert.deepEqual(scanTimeline([idle, busy, idle, idle, more, busy, idle, zero, idle, idle]),
+    [[], [], [], [unreadNote], [], [], [], [], [], [unreadNote]]);
+});
+
+test("Freehand terminal API error: separate from mail and composer readiness", () => {
+  const errored = fhFacts(freehand({ unread: 0, state: "needs_input", ready: false }), refusal.join("\n"));
+  const unknown = fhFacts(freehand({ unread: 0 }), "");
+  const newer = fhFacts(freehand({ unread: 0 }), fhBox([...refusal, ...success]));
+  assert.deepEqual(scanTimeline([errored, errored, unknown, errored, newer, errored]), [[errorNote], [], [], [], [], [errorNote]]);
+});
+
+for (const [name, terminal] of [
+  ["the newest turn succeeded", [...refusal, ...success]],
+  ["a newer turn is still starting", [...refusal, " › New turn", " │"]],
+  ["the error appears in command output", [" › Run a command", " ├─ ╰─ error: host answered HTTP 400: old text"]],
+  ["the turn heading is out of view", refusal.slice(1)],
+  ["the failure is not from the provider", [" › Run a command", " │", " ╰─ error: local file not found"]],
+]) test(`Freehand terminal API error: no alert when ${name}`, () => {
+  assert.deepEqual(run({}, fhFacts(freehand({ unread: 0 }), fhBox(terminal))).effects, []);
+});
+
+// Old requests named in #516, with a fresh request and two negative controls.
+const FRESH = mail(23, "wk", "pl", "review #516", 10);
+const OLD_REVIEW_MAIL = [
+  mail(20, "wk", "rv", "dev-ux plan #433: plans/433.md", -265),
+  mail(21, "wk", "rv", "review #454", -260),
+  mail(22, "wk", "pl", "review #504", -240),
+  FRESH,
+  mail(24, "other", "rv", "review #395", -250),
+  mail(25, "rv", "other", "reviewed #395", -240),
+  mail(26, "watch", "pl", "verify #507", -230),
+];
+const startupSummary = { kind: "mail", to: "lead", text: "crew-watch: 3 old review requests for 2 panes at startup. These requests will not be repeated." };
+const blockedSummary = (name, pane, count = 1) => ({
+  kind: "mail", to: "lead", text: `crew-watch: ${name} (${pane}) waits for input with ${count} unanswered review request${count === 1 ? "" : "s"}.`,
+});
+const reviewTick = (memory, mails, minute, { pl = "needs_input", rv = "needs_input" } = {}) =>
+  tick(memory, facts([{ ...reviewer, state: rv }, { ...plannerPane, state: pl }, worker], { mail: mails }), minute * MIN);
+
+test("startup report: two blocked panes and old requests send one summary total, with no replay", () => {
+  const first = reviewTick(emptyMemory(), OLD_REVIEW_MAIL, 15);
+  assert.deepEqual(first.effects, [startupSummary]);
+  assert.deepEqual(first.memory.reported, ["mail:20", "mail:21", "mail:22"]);
+  assert.deepEqual(Object.keys(first.memory.pending), ["mail:23"]);
+  assert.deepEqual(reviewTick(first.memory, OLD_REVIEW_MAIL, 24).effects, []);
+  assert.deepEqual(reviewTick(first.memory, OLD_REVIEW_MAIL, 25).effects, [blockedSummary("planner", "pl")]);
+});
+
+test("startup report: only fresh, answered or watcher mail sends nothing on startup", () => {
+  assert.deepEqual(reviewTick(emptyMemory(), OLD_REVIEW_MAIL.slice(3), 15).effects, []);
+});
+
+test("blocked reviewer: group multiple requests and hold later requests during the same wait", () => {
+  const a = mail(30, "wk", "rv", "review #530", 1);
+  const b = mail(31, "other", "rv", "verify #531", 2);
+  const c = mail(32, "wk", "rv", "review #532", 3);
+  const letters = [a, b, c];
+  const first = reviewTick({ ...emptyMemory(), started: true }, letters, 17);
+  assert.deepEqual(first.effects, [blockedSummary("ux-review", "rv", 2)]);
+  const later = reviewTick(first.memory, letters, 18);
+  assert.deepEqual(later.effects, []);
+  assert.deepEqual(Object.keys(later.memory.pending), ["mail:32"]);
+});
+
+for (const [name, later, expected] of [
+  ["only reported request ids", mail(40, "wk", "pl", "plan #516", 15), []],
+  ["one eligible unreported id", mail(41, "wk", "pl", "plan #516", 11), [blockedSummary("planner", "pl")]],
+]) test(`blocked reviewer: a new wait with ${name}`, () => {
+  const letters = [...OLD_REVIEW_MAIL.filter((m) => m.id !== FRESH.id), later];
+  const first = reviewTick(emptyMemory(), letters, 16);
+  const left = reviewTick(first.memory, letters, 25, { pl: "working" });
+  assert.deepEqual(left.effects, []);
+  assert.deepEqual(reviewTick(left.memory, letters, 26).effects, expected);
+});
