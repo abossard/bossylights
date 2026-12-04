@@ -5,13 +5,15 @@ export const REVIEW_WAIT_MS = 15 * 60_000;
 export const CONTEXT_LIMIT_PERCENT = 30;
 const WINDOW_TOKENS = 1_000_000;
 const AT_REST = new Set(["idle", "done"]);
+const FREEHAND_AT_REST = new Set(["none", ...AT_REST]);
+const FREEHAND_IDLE = "› Ask anything · / commands · @ files";
 const NAMES_TICKET = /#\d+|wip\/\d+|plans\/\d+/;
 const ASKS = /\b(verify|review|verdict)\b|\bplan #\d+/i;
 const RULE_LINE = /^─{10,}$/;
 // eslint-disable-next-line no-control-regex
 const COLOUR = /\x1b\[[0-9;]*m/g;
 
-export const emptyMemory = () => ({ started: false, woken: {}, waiting: {}, focused: {}, drafts: {}, persons: {}, pending: {}, reported: [], contextReported: [] });
+export const emptyMemory = () => ({ started: false, freehand: {}, woken: {}, waiting: {}, focused: {}, drafts: {}, persons: {}, pending: {}, reported: [], blockedReported: [], contextReported: [] });
 
 const plain = (line) => line.replace(COLOUR, "").trimEnd();
 const short = (id) => id.slice(0, 8);
@@ -28,6 +30,51 @@ export function draftOf(screen) {
   const first = lines[top + 1].replace(/^.*?❯ ?/, "");
   if (first.startsWith("\x1b[")) return null;
   return [first, ...lines.slice(top + 2, end)].map(plain).join(" ").replace(/\s+/g, " ").trim();
+}
+
+/** Freehand can have no harness id in tuios. Use only the explicitly named panes. */
+export const isFreehandPane = (agent, names) =>
+  names.includes(agent.name) && (!agent.harness_id || agent.harness_id === "freehand");
+
+function freehandScreen(screen) {
+  const lines = (screen ?? "").split("\n").map(plain);
+  while (lines.at(-1) === "") lines.pop();
+  const lower = lines.findLastIndex((line) => RULE_LINE.test(line));
+  const upper = lower < 0 ? -1 : lines.findLastIndex((line, i) => i < lower && RULE_LINE.test(line));
+  const footer = lines.at(-1) ?? "";
+  const box = upper >= 0 && lower === lines.length - 2;
+  const history = box ? lines.slice(0, upper) : lines;
+  const turn = history.findLastIndex((line) => /^ › \S/.test(line));
+  const active = history.slice(turn + 1).some((line) => /^ ● (?:Running|Thinking)….*esc to interrupt/.test(line));
+  const idle = box && lower === upper + 2 && lines[upper + 1] === FREEHAND_IDLE && !active &&
+    /^\s+.*\? for shortcuts(?:\s|$)/.test(footer);
+  if (turn < 0) return { idle };
+  const last = history.findLast((line) => line !== "");
+  if (/^ ╰─ ✓ (?:Worked for |Done$)/.test(last)) return { idle, recovered: true };
+  const providerError = /^ ╰─ error: (?:[a-z\d.:-]+ answered HTTP [45]\d\d: |could not reach the service: )/i.test(last);
+  return { idle, error: providerError ? `${history[turn]}\n${last}` : null };
+}
+
+function freehandReports(agent, screen, prior, lead, effects) {
+  const view = freehandScreen(screen);
+  const label = `${agent.name} (${short(agent.window_id)})`;
+  const sessionId = agent.agent_session_id || null;
+  const old = prior?.sessionId === sessionId ? prior : {};
+  let error = view.recovered ? null : old.error ?? null;
+  if (view.error && view.error !== error) {
+    effects.push({ kind: "mail", to: lead, text: `crew-watch: the last Freehand turn in ${label} ended on an API error.` });
+    error = view.error;
+  }
+  const unread = agent.unread > 0;
+  const eligible = unread && view.idle && FREEHAND_AT_REST.has(agent.state) && agent.ready && !agent.focused &&
+    !agent.draft_held && !agent.queued && !agent.needs_you && !agent.blocked_by && !agent.subagents;
+  let reported = unread && !!old.reported;
+  if (eligible && old.eligible && !reported) {
+    const count = agent.unread;
+    effects.push({ kind: "mail", to: lead, text: `crew-watch: ${label} is at rest with ${count} unread message${count === 1 ? "" : "s"}.` });
+    reported = true;
+  }
+  return { sessionId, error, eligible: !!eligible, reported };
 }
 
 // Requests to the reviewer panes (names or ids) that name a ticket and ask (verify, review, verdict, plan #N):
@@ -77,6 +124,62 @@ export function reviewRequests(reviewers, agents, mail, logs, self) {
   return [...mailed, ...asked].map((r) => ({ ...r, answered: isAnswered(r, mail, logs) }));
 }
 
+// Decide review reports independently of the composer, unread mail and context reports.
+function reviewReports(memory, facts, agents, now, effects) {
+  const { reviewers, mail, logs, self, lead, planner } = facts;
+  const reported = new Set(memory.reported);
+  const live = new Map(agents.map((a) => [a.window_id, a]));
+  const blocked = (pane) => live.get(pane)?.state === "needs_input";
+  const blockedReported = new Set(memory.blockedReported.filter(blocked));
+  const pending = Object.fromEntries(Object.entries(memory.pending).filter(([, r]) => live.has(r.pane)));
+  for (const r of reviewRequests(reviewers, agents, mail, logs, self)) {
+    if (r.answered || reported.has(r.key)) delete pending[r.key];
+    else pending[r.key] = r;
+  }
+
+  const eligible = [];
+  for (const r of Object.values(pending)) {
+    if (isAnswered(r, mail, logs)) delete pending[r.key];
+    else if (now - r.at >= REVIEW_WAIT_MS) eligible.push(r);
+  }
+  const markReported = (r) => {
+    reported.add(r.key);
+    delete pending[r.key];
+  };
+
+  if (!memory.started && eligible.length) {
+    const count = eligible.length;
+    const panes = new Set(eligible.map((r) => r.pane)).size;
+    const text = `crew-watch: ${count} old review request${count === 1 ? "" : "s"} for ${panes} pane${panes === 1 ? "" : "s"} at startup. These requests will not be repeated.`;
+    effects.push({ kind: "mail", to: lead, text });
+    eligible.forEach(markReported);
+  } else {
+    const waiting = new Map();
+    for (const r of eligible) {
+      if (blocked(r.pane)) {
+        if (!blockedReported.has(r.pane)) {
+          const requests = waiting.get(r.pane) ?? [];
+          requests.push(r);
+          waiting.set(r.pane, requests);
+        }
+        continue;
+      }
+      const from = r.from ? ` from ${r.from}` : "";
+      const text = `crew-watch: ${r.name} has not answered for ${Math.floor((now - r.at) / 60_000)} min a request${from}: "${r.text.slice(0, 100)}"`;
+      effects.push({ kind: "mail", to: lead, text }, { kind: "mail", to: planner, text });
+      markReported(r);
+    }
+    for (const [pane, requests] of waiting) {
+      const count = requests.length;
+      const text = `crew-watch: ${live.get(pane).name} (${short(pane)}) waits for input with ${count} unanswered review request${count === 1 ? "" : "s"}.`;
+      effects.push({ kind: "mail", to: lead, text });
+      blockedReported.add(pane);
+      requests.forEach(markReported);
+    }
+  }
+  return { pending, reported: [...reported], blockedReported: [...blockedReported] };
+}
+
 const contextPercent = (agent) =>
   agent.context?.percent ?? (agent.context?.tokens ? (agent.context.tokens * 100) / WINDOW_TOKENS : 0);
 
@@ -87,9 +190,10 @@ const wakeLine = (session, agent) =>
 // One pass. facts: { session, self, lead, planner, reviewers, agents, screens, mail, logs }.
 // Effects: { kind: "queue", pane, text } | { kind: "mail", to, text }. The watch never sends a draft.
 export function tick(memory, facts, now) {
-  const { session, self, lead, planner, screens } = facts;
+  const { session, self, lead, screens, freehandPanes = [] } = facts;
   const agents = facts.agents.filter((a) => a.window_id !== self);
   const effects = [];
+  const freehand = {};
   const woken = {};
   const waiting = {};
   const focused = {};
@@ -98,6 +202,10 @@ export function tick(memory, facts, now) {
 
   for (const a of agents) {
     const id = a.window_id;
+    if (isFreehandPane(a, freehandPanes)) {
+      freehand[id] = freehandReports(a, screens[id], memory.freehand[id], lead, effects);
+      continue;
+    }
     const atRest = AT_REST.has(a.state);
     const typable = atRest && !a.focused;
     if (a.unread > 0) woken[id] = memory.woken[id] ?? 0;
@@ -133,25 +241,7 @@ export function tick(memory, facts, now) {
     } else waiting[id] = true;
   }
 
-  const reported = new Set(memory.reported);
-  const live = new Set(agents.map((a) => a.window_id));
-  const pending = Object.fromEntries(Object.entries(memory.pending).filter(([, r]) => live.has(r.pane)));
-  for (const r of reviewRequests(facts.reviewers, agents, facts.mail, facts.logs, self)) {
-    if (r.answered || reported.has(r.key)) delete pending[r.key];
-    else pending[r.key] = r;
-  }
-  for (const r of Object.values(pending)) {
-    if (isAnswered(r, facts.mail, facts.logs)) {
-      delete pending[r.key];
-      continue;
-    }
-    if (now - r.at < REVIEW_WAIT_MS) continue;
-    const from = r.from ? ` from ${r.from}` : "";
-    const text = `crew-watch: ${r.name} has not answered for ${Math.floor((now - r.at) / 60_000)} min a request${from}: "${r.text.slice(0, 100)}"`;
-    effects.push({ kind: "mail", to: lead, text }, { kind: "mail", to: planner, text });
-    reported.add(r.key);
-    delete pending[r.key];
-  }
+  const reviews = reviewReports(memory, facts, agents, now, effects);
 
   const contextReported = new Set(memory.contextReported);
   for (const a of agents) {
@@ -164,7 +254,7 @@ export function tick(memory, facts, now) {
   }
 
   return {
-    memory: { started: true, woken, waiting, focused, drafts, persons, pending, reported: [...reported], contextReported: [...contextReported] },
+    memory: { started: true, freehand, woken, waiting, focused, drafts, persons, ...reviews, contextReported: [...contextReported] },
     effects,
   };
 }
