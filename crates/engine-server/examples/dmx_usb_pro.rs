@@ -101,7 +101,7 @@ fn run(port: &str, check: &str) -> Result<bool, String> {
         device: pro,
         slowest: Arc::clone(&slowest),
     };
-    let rate = outputs::default_rate(OutputKind::DmxUsbPro { adapter });
+    let rate = OutputKind::DmxUsbPro { adapter }.default_rate();
     sender
         .attach(number(1)?, Box::new(timed), run, rate)
         .map_err(|r| format!("refused: {r:?}"))?;

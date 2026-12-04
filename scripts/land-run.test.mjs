@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { recordPath } from "./verify.mjs";
 
@@ -19,8 +19,8 @@ if (args[1] === "view") console.log(JSON.stringify({ number: 9, url: "https://gi
 process.exit(1);`,
 };
 
-/** origin, its main checkout, wip-x on wip/x (one commit, pushed), main moved past it, and the worktree other. */
-function world() {
+/** Real Git branches, with main moving one file after the branch was verified. */
+function world({ mainFile = "docs/moved.md", moveFrom = null, conflict = false } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "land-run-")));
   const bin = join(root, "bin");
   mkdirSync(bin);
@@ -35,8 +35,9 @@ function world() {
     assert.equal(r.status, 0, r.stderr);
     return r.stdout.trim();
   };
-  const commit = (cwd, file) => {
-    writeFileSync(join(cwd, file), `${file}\n`);
+  const commit = (cwd, file, text = file) => {
+    mkdirSync(dirname(join(cwd, file)), { recursive: true });
+    writeFileSync(join(cwd, file), `${text}\n`);
     git(cwd, "add", ".");
     git(cwd, "commit", "-q", "-m", file);
   };
@@ -46,11 +47,23 @@ function world() {
   git(root, "init", "-q", "--bare", "-b", "main", "origin.git");
   git(root, "clone", "-q", "origin.git", "main");
   commit(main, "first");
+  if (moveFrom) {
+    // Keep the crate directory in place: this row tests a file rename, not a directory rename.
+    commit(main, "crates/a/src/stays.rs");
+    commit(main, moveFrom);
+  }
+  if (conflict) commit(main, mainFile, "base");
   git(main, "push", "-q", "origin", "main");
+  const fork = git(main, "rev-parse", "HEAD");
   git(main, "worktree", "add", "-q", "-b", "wip/x", wip, "origin/main");
-  commit(wip, "slice");
+  if (conflict) commit(wip, mainFile, "branch");
+  else commit(wip, "crates/a/src/slice.rs");
   git(wip, "push", "-q", "origin", "wip/x");
-  commit(main, "moved");
+  if (moveFrom) {
+    mkdirSync(dirname(join(main, mainFile)), { recursive: true });
+    git(main, "mv", moveFrom, mainFile);
+    git(main, "commit", "-q", "-m", "move");
+  } else commit(main, mainFile, "main");
   git(main, "push", "-q", "origin", "main");
   git(main, "worktree", "add", "-q", "--detach", other, "main");
   writeFileSync(join(root, "message"), "#335 a slice\n");
@@ -58,12 +71,14 @@ function world() {
   const tip = git(wip, "rev-parse", "HEAD");
   return {
     root, env, git, base,
-    squash: git(main, "merge-tree", "--write-tree", base, tip),
+    squash: conflict ? null : git(main, "merge-tree", "--write-tree", base, tip),
     tipTree: git(wip, "rev-parse", "HEAD^{tree}"),
-    record: (tree) => {
+    record: (tree, reach) => {
       const path = recordPath(join(main, ".git"), tree); // the git folder every worktree shares, where verify writes it
       mkdirSync(join(path, ".."), { recursive: true });
-      writeFileSync(path, JSON.stringify({ tree, commit: tip, base, suites: ["test:checks"], left: [] }));
+      const crates = [{ name: "a", dir: "crates/a", deps: [], reads: [] }];
+      const scope = reach ? { reach, crates } : {};
+      writeFileSync(path, JSON.stringify({ tree, commit: tip, base: fork, suites: ["test:checks"], left: [], ...scope }));
     },
     // land from the worktree other: neither the branch's own nor the main checkout
     land: () => {
@@ -78,17 +93,25 @@ function world() {
   };
 }
 
-// [the tree verify recorded, lands]
+const checkedA = { everything: null, crates: ["a"], ui: false };
+const checkedDocs = { everything: null, crates: [], ui: false };
+// An old record can only cover its exact tree. The other rows use the record that #616 adds.
 const landCases = [
-  ["the squash onto the moved main", true],
-  ["the branch alone", false],
+  ["recorded is the squash onto the moved main", {}, "squash", null, null],
+  ["the branch has an old tip record", {}, "tipTree", null, /another tree than wip\/x/],
+  ["T3: main changed only a doc", {}, "tipTree", checkedA, null],
+  ["T4: main changed a covered crate", { mainFile: "crates/a/src/moved.rs" }, "tipTree", checkedA, /both reach a/],
+  ["T7e: main moved a covered file to docs", { mainFile: "docs/moved.rs", moveFrom: "crates/a/src/moved.rs" }, "tipTree", checkedA, /both reach a/],
+  ["T10: main and the branch change the same doc", { conflict: true }, "tipTree", checkedDocs, /does not merge cleanly/],
 ];
-for (const [recorded, lands] of landCases) {
-  test(`land run: recorded is ${recorded}: ${lands ? "a pull request with auto-merge, main untouched, no check run again" : "refused, no pull request"}`, { timeout: 60_000 }, async (t) => {
-    const w = world();
+// A hang guard, not a speed check (#605).
+const HANG_MS = 600_000;
+for (const [name, change, recorded, reach, refused] of landCases) {
+  test(`land run: ${name}: ${refused ? "refused, no pull request" : "pull request, main untouched, no new verify"}`, { timeout: HANG_MS }, async (t) => {
+    const w = world(change);
     try {
-      assert.notEqual(w.squash, w.tipTree);
-      w.record(lands ? w.squash : w.tipTree);
+      if (!change.conflict) assert.notEqual(w.squash, w.tipTree);
+      w.record(w[recorded], reach);
       const landing = w.land();
       t.signal.addEventListener("abort", () => landing.child.kill());
       const ran = await landing.ended;
@@ -96,13 +119,14 @@ for (const [recorded, lands] of landCases) {
       assert.equal(existsSync(w.env.FAKE_NPM), false, "land ran npm");
       assert.equal(w.originMain(), w.base, "land pushed to main");
       const asked = w.gh().map((args) => args.slice(0, 2).join(" "));
-      if (lands) {
+      if (!refused) {
         assert.equal(ran.status, 0, out);
         assert.deepEqual(asked, ["pr list", "pr create", "pr merge", "pr view"]);
         assert.match(out, /pull request #9, auto-merge on/);
+        if (reach) assert.match(out, /its record is trusted \(#616\)/);
       } else {
         assert.equal(ran.status, 1, out);
-        assert.match(out, /another tree than wip\/x/);
+        assert.match(out, refused);
         assert.deepEqual(asked, []);
       }
     } finally {

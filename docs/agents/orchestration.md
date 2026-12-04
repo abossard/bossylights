@@ -37,6 +37,13 @@ Models: [owner-rules.md](owner-rules.md). Real-time core = `engine-core`, `engin
 
 Link to Git paths in shared docs and tracked briefs. The [crew docs test](../../scripts/agents/crew-docs.test.mjs) checks each link. Do not link a private file or a path that a command creates.
 
+## Find repository context
+
+| Repository question | Rule |
+|---|---|
+| Code, callers, decisions or branch overlap | Start with [Repowise](repowise.md). Check the result at the ticket commit. |
+| Does the desk work as expected? | Use the product and independent expected answers. Do not give the verifier results from the code index. |
+
 ## Hand-over (worker and lead)
 
 The skill [hand-over](../../.agents/skills/hand-over/SKILL.md).

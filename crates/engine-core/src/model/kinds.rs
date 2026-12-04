@@ -1,7 +1,8 @@
-//! The list of output kinds a client can ask for, as data and nothing else. Nothing in
-//! the engine acts on a kind: `crates/outputs` opens it, knows its bytes and its default
-//! rate. A new kind is a new row here and its code there.
+//! The list of output kinds a client can ask for: data, and the default rate of each kind.
+//! Nothing in the engine acts on a kind: `crates/outputs` opens it and knows its bytes. A
+//! new kind is a new row here and its code there.
 
+use crate::Rate;
 use core::net::SocketAddrV4;
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +20,16 @@ pub enum OutputKind {
     },
     /// An ENTTEC DMX USB Pro, found by its USB identity. One universe, 512 channels.
     DmxUsbPro { adapter: Adapter },
+}
+
+impl OutputKind {
+    /// The rate when a command names none: 60 for DDP, 44 for DMX kinds.
+    pub const fn default_rate(self) -> Rate {
+        match self {
+            Self::Ddp { .. } => Rate::Sixty,
+            Self::DmxUsbPro { .. } => Rate::FortyFour,
+        }
+    }
 }
 
 /// Which DMX USB Pro: 1 is the first such adapter in the order of their USB serial

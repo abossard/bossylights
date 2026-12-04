@@ -891,6 +891,69 @@ fn a_look_the_patch_refuses_is_not_read() {
     }
 }
 
+/// Row B1 of plan #507: beside a patch at its most, every output number with the longest
+/// line fits in the file, and the looks keep their room. B2: the patch may still edit to its limit.
+#[test]
+fn the_longest_outputs_fit_beside_a_patch_at_its_most() {
+    use engine_core::{Color, MAX_OUTPUTS, OutputKind, OutputNumber, Rate, RunNumbers};
+    let longest = |id| show_file::SavedOutput {
+        id: OutputNumber::try_from(id).unwrap(),
+        kind: OutputKind::Ddp {
+            address: "255.255.255.255:65535".parse().unwrap(),
+            color: Color::Rgbw,
+        },
+        rate: Rate::FortyFour,
+        universes: RunNumbers {
+            first: 64,
+            count: 64,
+        },
+    };
+    // Plan #507, B1/B2: 16 × (128 bytes + 6 separators), plus 10 for the section.
+    let most = show_file::MOST_BYTES - show_file::LOOKS_ROOM - 2154;
+    assert_eq!(show_file::LIMIT.most, most, "reserved output room");
+    let short = write(&par_with_a_longer_name(0)).unwrap().len();
+    let patch = par_with_a_longer_name(most - short);
+    let outputs: Vec<_> = (1..=u8::try_from(MAX_OUTPUTS).unwrap())
+        .map(longest)
+        .collect();
+    let file = show_file::write(&patch, &Looks::new(), &outputs).unwrap();
+    assert!(file.len() <= show_file::MOST_BYTES - show_file::LOOKS_ROOM);
+    let (_, _, read) = show_file::read(&file, &empty()).unwrap();
+    assert_eq!(read, outputs);
+
+    let below = par_with_a_longer_name(most - short - 1);
+    let file = show_file::write(&below, &Looks::new(), &outputs).unwrap();
+    let (below, looks, read) = show_file::read(&file, &empty()).unwrap();
+    let below = below.kept_in(show_file::LIMIT);
+    for (name, expected) in [
+        ("PAR 12", Ok(most)),
+        (
+            "PAR 123",
+            Err(Refusal::ShowFileFull {
+                most: most.try_into().unwrap(),
+            }),
+        ),
+    ] {
+        let result = below.update(
+            PatchCommand::Rename {
+                fixture: 1,
+                name: text(name),
+            },
+            &[],
+        );
+        let saved = result.map(|(patch, _)| {
+            let patch = patch.unwrap();
+            let file = show_file::write(&patch, &looks, &read).unwrap();
+            assert!(file.len() <= show_file::MOST_BYTES - show_file::LOOKS_ROOM);
+            let (opened, _, kept) = show_file::read(&file, &empty()).unwrap();
+            assert_same_patch(&opened.kept_in(show_file::LIMIT), &patch);
+            assert_eq!(kept, outputs);
+            write(&patch).unwrap().len()
+        });
+        assert_eq!(saved, expected, "B2: {name}");
+    }
+}
+
 #[test]
 fn a_file_one_byte_over_the_most_is_not_read() {
     use engine_core::{Color, OutputKind, OutputNumber, Rate, RunNumbers};

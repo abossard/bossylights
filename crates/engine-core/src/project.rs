@@ -77,8 +77,12 @@ impl Setup {
 enum Settled {
     #[default]
     Empty,
-    /// A device the engine opened for this kind.
-    Kind { kind: OutputKind, run: Run },
+    /// A device the engine opened for this kind, sending at `rate`.
+    Kind {
+        kind: OutputKind,
+        run: Run,
+        rate: Rate,
+    },
     /// A device a test brought, sending the whole run.
     Attached { run: Run },
     /// A device a test brought with its own route: its bounds are display data, never a
@@ -90,7 +94,7 @@ impl Settled {
     const fn wire(self) -> Option<ProjectOutput> {
         match self {
             Self::Empty => None,
-            Self::Kind { kind, run } => Some(ProjectOutput::Kind {
+            Self::Kind { kind, run, .. } => Some(ProjectOutput::Kind {
                 kind,
                 universes: run,
             }),
@@ -103,7 +107,7 @@ impl Settled {
     /// What it sends that a patch check can count on: its kind, if known, and its run.
     const fn stream(self) -> Option<(Option<OutputKind>, Run)> {
         match self {
-            Self::Kind { kind, run } => Some((Some(kind), run)),
+            Self::Kind { kind, run, .. } => Some((Some(kind), run)),
             Self::Attached { run } => Some((None, run)),
             Self::Empty | Self::Routed { .. } => None,
         }
@@ -112,14 +116,14 @@ impl Settled {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Opening {
-    Open(OutputKind, Run),
-    Restart(OutputKind, Run),
+    Open(OutputKind, Run, Rate),
+    Restart(OutputKind, Run, Rate),
 }
 
 impl Opening {
-    fn next(self) -> (OutputKind, Run) {
+    const fn next(self) -> (OutputKind, Run, Rate) {
         match self {
-            Self::Open(kind, run) | Self::Restart(kind, run) => (kind, run),
+            Self::Open(kind, run, rate) | Self::Restart(kind, run, rate) => (kind, run, rate),
         }
     }
 }
@@ -168,8 +172,7 @@ pub enum ProjectEvent {
     },
 }
 
-/// What the front must do after an update, as data. `rate: None` is the kind's default,
-/// which only `outputs` knows.
+/// What the front must do after an update, as data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(
     clippy::large_enum_variant,
@@ -189,14 +192,14 @@ pub enum ProjectEffect {
         output: OutputNumber,
         kind: OutputKind,
         universes: Run,
-        rate: Option<Rate>,
+        rate: Rate,
     },
     /// Take the device back, start its new lane, then report `Opened` or `OpenFailed`.
     Restart {
         output: OutputNumber,
         kind: OutputKind,
         universes: Run,
-        rate: Option<Rate>,
+        rate: Rate,
     },
     /// Open a device of `kind`, off the tick thread and off the API, then attach it and
     /// tell the project `Opened`, or `OpenFailed`.
@@ -204,7 +207,7 @@ pub enum ProjectEffect {
         output: OutputNumber,
         kind: OutputKind,
         universes: Run,
-        rate: Option<Rate>,
+        rate: Rate,
     },
 }
 
@@ -256,12 +259,19 @@ impl Project {
                 } => {
                     let universes = run.check(universes)?;
                     self.idle(output)?;
+                    let rate = rate.unwrap_or(kind.default_rate());
                     let was = self.settled(output);
                     let (to, effect) = match was {
-                        Settled::Kind { kind: same, run } if same == kind => {
+                        Settled::Kind {
+                            kind: same, run, ..
+                        } if same == kind => {
                             if run == universes {
+                                let kept = self.with(output, |slot| Slot {
+                                    setup: Setup::Settled(Settled::Kind { kind, run, rate }),
+                                    ..slot
+                                });
                                 return Ok((
-                                    self,
+                                    kept,
                                     Some(ProjectEffect::Keep {
                                         output,
                                         kind,
@@ -271,7 +281,7 @@ impl Project {
                                 ));
                             }
                             (
-                                Opening::Restart(kind, universes),
+                                Opening::Restart(kind, universes, rate),
                                 ProjectEffect::Restart {
                                     output,
                                     kind,
@@ -284,7 +294,7 @@ impl Project {
                         | Settled::Kind { .. }
                         | Settled::Attached { .. }
                         | Settled::Routed { .. } => (
-                            Opening::Open(kind, universes),
+                            Opening::Open(kind, universes, rate),
                             ProjectEffect::Open {
                                 output,
                                 kind,
@@ -437,6 +447,7 @@ impl Project {
                         setup: Setup::Settled(Settled::Kind {
                             kind,
                             run: to.next().1,
+                            rate: to.next().2,
                         }),
                         ..slot
                     },
@@ -487,6 +498,17 @@ impl Project {
         &self.outputs
     }
 
+    /// Each output the engine opened, as a show file keeps it: its number, kind, run and
+    /// rate. While one switches, what it switches from. A test's own device is not kept.
+    pub fn kept_outputs(&self) -> impl Iterator<Item = (OutputNumber, OutputKind, Run, Rate)> {
+        self.slots.iter().enumerate().filter_map(|(slot, s)| {
+            let Settled::Kind { kind, run, rate } = s.setup.settled() else {
+                return None;
+            };
+            Some((OutputNumber::from_slot(slot)?, kind, run, rate))
+        })
+    }
+
     /// Each output's acceptable delay in µs, by number, as the wire shows them.
     pub const fn acceptable_delays_us(&self) -> &[Option<NonZeroU32>; MAX_OUTPUTS] {
         &self.acceptable_delays_us
@@ -516,7 +538,7 @@ impl Project {
         (1_u8..).zip(&self.slots).flat_map(|(number, slot)| {
             let next = match slot.setup {
                 Setup::Switching { to, .. } => {
-                    let (kind, run) = to.next();
+                    let (kind, run, _) = to.next();
                     Some((Some(kind), run))
                 }
                 Setup::Settled(_) => None,
@@ -536,7 +558,7 @@ impl Project {
             matches!(
                 slot.setup,
                 Setup::Switching {
-                    to: Opening::Restart(_, _),
+                    to: Opening::Restart(..),
                     ..
                 }
             )
@@ -623,7 +645,7 @@ mod tests {
             output: output(1),
             kind,
             universes: run,
-            rate: None,
+            rate: kind.default_rate(),
         };
         let opened = |kind| Opened {
             output: output(1),
@@ -835,7 +857,7 @@ mod tests {
                     output: output(1),
                     kind,
                     universes: run,
-                    rate: Some(Rate::Thirty),
+                    rate: Rate::Thirty,
                 })),
                 Some(ProjectOutput::Kind {
                     kind,
@@ -917,7 +939,7 @@ mod tests {
                 output,
                 kind,
                 universes: before.check(four).unwrap(),
-                rate: None
+                rate: kind.default_rate()
             })
         );
         assert_eq!(kept, ready);
@@ -929,7 +951,7 @@ mod tests {
                 output,
                 kind,
                 universes: shifted.check(four).unwrap(),
-                rate: None
+                rate: kind.default_rate()
             })
         );
 
@@ -942,7 +964,7 @@ mod tests {
                 output,
                 kind,
                 universes: next,
-                rate: None
+                rate: kind.default_rate()
             })
         );
         assert!(waiting.restarting(output));
@@ -980,6 +1002,95 @@ mod tests {
             assert_eq!(effect, expected);
             assert!(!done.restarting(output));
             assert!(done.update(set(before)).is_ok());
+        }
+    }
+
+    /// What a show file keeps of output 1: rows P1a, P1b, P1c, W3, W7 and W10 of plan #507.
+    #[test]
+    fn the_project_keeps_each_opened_output_with_its_rate() {
+        use ProjectEvent::{Attached, Client, OpenFailed, Opened};
+        let (kind, other) = (crate::EXAMPLE, crate::OTHER);
+        let one = RunNumbers { first: 1, count: 1 };
+        let run = one.check(Universes::ONE).unwrap();
+        let set = |kind, rate| {
+            Client(Command::SetOutput {
+                output: output(1),
+                kind,
+                universes: one,
+                rate,
+            })
+        };
+        let opened = |kind| Opened {
+            output: output(1),
+            kind,
+        };
+        let thirty = Rate::Thirty;
+        let kept = |kind, rate| Some((output(1), kind, run, rate));
+        // (case, events, output 1 as the file keeps it after them)
+        let cases: [(&str, Vec<ProjectEvent>, _); 8] = [
+            ("opening: not yet", vec![set(kind, None)], None),
+            (
+                "opened with no rate: its kind's (P1c)",
+                vec![set(kind, None), opened(kind)],
+                kept(kind, Rate::Sixty),
+            ),
+            (
+                "the same kind and run, another rate (P1a)",
+                vec![set(kind, None), opened(kind), set(kind, Some(thirty))],
+                kept(kind, thirty),
+            ),
+            (
+                "another kind, while it opens: what was (W7)",
+                vec![set(kind, Some(thirty)), opened(kind), set(other, None)],
+                kept(kind, thirty),
+            ),
+            (
+                "another kind, opened",
+                vec![
+                    set(kind, Some(thirty)),
+                    opened(kind),
+                    set(other, None),
+                    opened(other),
+                ],
+                kept(other, Rate::FortyFour),
+            ),
+            (
+                "another kind that did not open: what was (P1b)",
+                vec![
+                    set(kind, Some(thirty)),
+                    opened(kind),
+                    set(other, None),
+                    OpenFailed { output: output(1) },
+                ],
+                kept(kind, thirty),
+            ),
+            (
+                "removed (W3)",
+                vec![
+                    set(kind, None),
+                    opened(kind),
+                    Client(Command::RemoveOutput { output: output(1) }),
+                ],
+                None,
+            ),
+            (
+                "a test's own device (W10)",
+                vec![
+                    set(kind, None),
+                    opened(kind),
+                    Attached {
+                        output: output(1),
+                        universes: run,
+                    },
+                ],
+                None,
+            ),
+        ];
+        for (case, events, expected) in cases {
+            let project = events
+                .iter()
+                .fold(Project::new(Universes::ONE), |p, e| p.update(*e).unwrap().0);
+            assert_eq!(project.kept_outputs().next(), expected, "{case}");
         }
     }
 

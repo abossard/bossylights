@@ -618,7 +618,8 @@ mod tests {
         let cases = [
             (ms(100), ms(100) + period),
             (ms(101), ms(100) + period), // a little late: the beat holds
-            (ms(100) + period * 20, ms(100) + period * 21), // far behind: starts over
+            (ms(100) + period * 20, ms(100) + period * 21), // far behind: the next grid point
+            (ms(100) + period * 41 / 2, ms(100) + period * 21), // between two grid points
         ];
         for (at, due) in cases {
             let handed = at_100.handed(at);

@@ -47,6 +47,7 @@ A harness without skills reads the file at its step.
 | [start-ticket](.agents/skills/start-ticket/SKILL.md) | when you begin a ticket: an issue number, a card, the next ticket |
 | [ticket-plan](.agents/skills/ticket-plan/SKILL.md) | before code: write or check the plan of a ticket |
 | [build-and-test](.agents/skills/build-and-test/SKILL.md) | read before you write product code or tests |
+| [use-repowise](.agents/skills/use-repowise/SKILL.md) | before a broad search for code, callers, or decisions |
 | [verify-branch](.agents/skills/verify-branch/SKILL.md) | when the code is done: verify, then ask for the check |
 | [land-ticket](.agents/skills/land-ticket/SKILL.md) | when the checker says MERGE and the planner approves: land it |
 | [hand-over](.agents/skills/hand-over/SKILL.md) | when you stop: ticket done, 30% context, any other reason. When you take over |

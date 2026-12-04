@@ -11,6 +11,8 @@ description: Use when the code of a Bossylights ticket or slice is done - "the c
 4. **Ask for the functional check.** Send the exact SHA, the issue, the user's actions and the independent expected results to the verifier. For a visible change, use `ux-review-2`. For other changes, ask the lead for a verifier. Do not send a source diff for this check.
 5. **Fix rounds.** Only a finding with evidence opens a fix round, at most two. The rest: one follow-up issue. A third finding of one kind: stop, mail the lead.
 
+A builder may use [Repowise](../use-repowise/SKILL.md) to find candidate tests. The functional verifier uses the product, not the code index.
+
 ## Check the result as the user would
 
 The verifier uses a clean copy of the exact commit. It does not read source code or a diff. The [owner rules](../../../docs/agents/owner-rules.md#verification) list the sources for expected answers. QLC+ behavior is not a source.

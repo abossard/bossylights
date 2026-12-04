@@ -327,6 +327,40 @@ test("kill the shell: the engine keeps sending, a new shell adopts it and the fr
   }
 });
 
+test("the app opens a show file with a DDP output: its packets carry the patch with no SetOutput", { tag: "@f-project" }, async () => {
+  const udp = createSocket("udp4");
+  let first: Buffer | undefined;
+  udp.on("message", (packet) => (first ??= packet));
+  await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+  const data = dataFolder();
+  // A head whose one channel, a Pan, rests at 128, and output 1 to this socket (plan #507, row O6).
+  const pan = { name: "Pan", byte: "Coarse", default: 128, direction: null, ranges: [] };
+  const show = {
+    patch: [{ fixture: 1, name: "Head", mode: "m", at: { universe: 1, address: 1 }, first: 1 }],
+    groups: [],
+    looks: [],
+    rules: { brightness: "Latest", other_end: "Reveal" },
+    modes: { m: { maker: "Example", model: "Head", mode: { name: "1ch", channels: [pan], pixels: [], layout: null, degrees: null } } },
+    outputs: [
+      { id: 1, kind: { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } }, rate: "30", universes: { first: 1, count: 1 } },
+    ],
+  };
+  await writeFile(join(data, "Show.bossylights"), JSON.stringify(show));
+  try {
+    const shell = startShell(ADDRESS, { BOSSYLIGHTS_DATA_DIR: data });
+    await said(shell, `started the engine on ${ADDRESS}`);
+    const packet = (await until("a DDP packet", () => first, (bytes) => bytes !== undefined, { engine: true })) as Buffer;
+    expect((await query(ADDRESS)).show).toBe("Kept");
+    // DDP (3waylabs): version 1 and push, then (byte 2) RGB 8 bits, device 1, offset 0, length 510: the whole RGB
+    // pixels of one universe. Data byte 0 is the Pan at rest.
+    expect(packet.length).toBe(10 + 510);
+    expect(packet[0]).toBe(0x41);
+    expect([...packet.subarray(2, 11)]).toEqual([0x0b, 1, 0, 0, 0, 0, 0x01, 0xfe, 0x80]);
+  } finally {
+    udp.close();
+  }
+});
+
 test("the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show", { tag: "@f-project" }, async () => {
   const udp = createSocket("udp4");
   let bytes: number[] = [];
