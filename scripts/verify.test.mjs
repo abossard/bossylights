@@ -174,7 +174,9 @@ for (const [name, status, given, ok, why, inherited = 0] of verdictCases) {
 }
 
 const allPass = [{ suite: "test:checks", ok: true }, { suite: "test:rust", ok: true }];
-const run = { commit: "c".repeat(40), tree: "f".repeat(40), base: "b".repeat(40), results: allPass, left: ["test:scorecard"] };
+const runReach = { everything: null, crates: ["rig"], ui: false };
+const runCrates = [{ name: "rig", dir: "crates/rig", deps: [], reads: [] }];
+const run = { commit: "c".repeat(40), tree: "f".repeat(40), base: "b".repeat(40), results: allPass, left: ["test:scorecard"], reach: runReach, crates: runCrates };
 // [name, what differs from a passed run, why there is no record, or null when it records]
 const recordCases = [
   ["every suite passed", {}, null],
@@ -188,7 +190,7 @@ for (const [name, differs, why] of recordCases) {
       assert.equal(made.record, null);
       assert.match(made.why, why);
     } else {
-      assert.deepEqual(made, { record: { tree: run.tree, commit: run.commit, base: run.base, suites: ["test:checks", "test:rust"], left: ["test:scorecard"] }, why: null });
+      assert.deepEqual(made, { record: { tree: run.tree, commit: run.commit, base: run.base, suites: ["test:checks", "test:rust"], left: ["test:scorecard"], reach: runReach, crates: runCrates }, why: null });
     }
   });
 }

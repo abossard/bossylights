@@ -35,6 +35,15 @@ Models: [owner-rules.md](owner-rules.md). Real-time core = `engine-core`, `engin
 | a product or design question | mail the lead: options and a recommendation. Go on with what does not depend on it |
 | a rule seems wrong | mail the lead. Do not work around it |
 
+Link to Git paths in shared docs and tracked briefs. The [crew docs test](../../scripts/agents/crew-docs.test.mjs) checks each link. Do not link a private file or a path that a command creates.
+
+## Find repository context
+
+| Repository question | Rule |
+|---|---|
+| Code, callers, decisions or branch overlap | Start with [Repowise](repowise.md). Check the result at the ticket commit. |
+| Does the desk work as expected? | Use the product and independent expected answers. Do not give the verifier results from the code index. |
+
 ## Hand-over (worker and lead)
 
 The skill [hand-over](../../.agents/skills/hand-over/SKILL.md).
@@ -54,4 +63,4 @@ An issue for the owner: plain title (what the owner gets), status line, a "You d
 
 ## Step gate (planner)
 
-At the end of a road step: review the repository fresh, without the workers' reports, for rules beyond the checks, module depth, generality, truth of docs, scorecard numbers, tests that test nothing. Each finding has a failing scenario or a number and becomes a `gate-finding` issue. Verdict: pass, or fix first. Then the next step's spec (`docs/design/`) and tickets with blockers. Then the owner tries the step.
+At the end of a road step: review the repository fresh, without the workers' reports, for rules beyond the checks, module depth, generality, truth of docs, scorecard numbers, tests that test nothing. Each finding has a failing scenario or a number and becomes a `gate-finding` issue. Verdict: pass, or fix first. Then the next step's [design spec](../design/) and tickets with blockers. Then the owner tries the step.
