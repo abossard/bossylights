@@ -17,11 +17,9 @@ use std::time::Duration;
 pub(crate) struct Publication<'a> {
     pub state: State,
     pub universes: Universes,
-    pub held: &'a [Levels; MAX_UNIVERSES as usize],
-    pub holds: &'a [ChannelSet; MAX_UNIVERSES as usize],
-    /// The frame's bytes, for tests: what the Mixer decided.
-    #[cfg(feature = "test-support")]
+    /// The final bytes for the configured universes.
     pub frame: &'a [Levels],
+    pub holds: &'a [ChannelSet; MAX_UNIVERSES as usize],
     pub output_health: &'a [OutputHealth],
     pub latency: Times<LATENESS_BUCKETS>,
     pub applied: u64,
@@ -33,10 +31,8 @@ pub(crate) struct Publication<'a> {
 pub struct Snapshot {
     state: State,
     universes: Universes,
-    held: [Levels; MAX_UNIVERSES as usize],
+    frame: [Levels; MAX_UNIVERSES as usize],
     holds: [ChannelSet; MAX_UNIVERSES as usize],
-    #[cfg(feature = "test-support")]
-    frame: Box<[Levels; MAX_UNIVERSES as usize]>,
     output_health: [OutputHealth; MAX_OUTPUTS],
     latency: Times<LATENESS_BUCKETS>,
     applied: u64,
@@ -56,10 +52,8 @@ impl Snapshot {
         Self {
             state: State::new(priority),
             universes,
-            held: [Levels::ZERO; MAX_UNIVERSES as usize],
+            frame: [Levels::ZERO; MAX_UNIVERSES as usize],
             holds: [ChannelSet::NONE; MAX_UNIVERSES as usize],
-            #[cfg(feature = "test-support")]
-            frame: Box::new([Levels::ZERO; MAX_UNIVERSES as usize]),
             output_health: [OutputHealth::ZERO; MAX_OUTPUTS],
             latency: Times::ZERO,
             applied: 0,
@@ -71,9 +65,7 @@ impl Snapshot {
     pub(crate) fn publish(&mut self, from: Publication<'_>) {
         self.state = from.state;
         self.universes = from.universes;
-        self.held = *from.held;
         self.holds = *from.holds;
-        #[cfg(feature = "test-support")]
         for (to, from) in self.frame.iter_mut().zip(from.frame) {
             *to = *from;
         }
@@ -124,9 +116,9 @@ impl Snapshot {
         self.state.has_play(slot)
     }
 
-    /// The held levels of the engine's universes.
+    /// The final channel values of the engine's universes for this wake.
     pub fn universes(&self) -> &[Levels] {
-        self.held
+        self.frame
             .get(..usize::from(self.universes.count()))
             .unwrap_or_default()
     }
@@ -146,14 +138,14 @@ impl Snapshot {
         else {
             return 0;
         };
-        self.frame
+        self.universes()
             .get(usize::from(universe))
             .and_then(|row| row.0.get(usize::from(address)))
             .copied()
             .unwrap_or(0)
     }
 
-    /// The channels whose held levels changed since `before`.
+    /// The channels whose final values changed since `before`.
     pub fn channel_changes_since<'a>(
         &'a self,
         before: &'a Self,
@@ -278,8 +270,7 @@ impl<const N: usize> Times<N> {
 #[cfg(all(test, target_pointer_width = "64"))]
 #[test]
 fn snapshot_has_one_press_histogram_and_six_counts_per_output() {
-    // Tests see the frame's bytes through one more pointer.
-    const BEFORE: usize = 75_184 + if cfg!(feature = "test-support") { 8 } else { 0 };
+    const BEFORE: usize = 75_184;
     let added = MAX_OUTPUTS * (size_of::<Times<LATENCY_BUCKETS>>() + 6 * size_of::<u64>());
     assert_eq!(size_of::<Snapshot>(), BEFORE + added);
 }

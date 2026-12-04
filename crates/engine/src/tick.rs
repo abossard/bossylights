@@ -520,13 +520,11 @@ impl Ticker {
                     ref mut hand,
                     ref state,
                     ref universes,
-                    ref held,
                     ref holds,
                     ref health,
                     ref latency,
                     ref applied,
                     ref revision,
-                    #[cfg(feature = "test-support")]
                     ref channels,
                     ..
                 } = *self;
@@ -535,10 +533,11 @@ impl Ticker {
                     Publication {
                         state: *state,
                         universes: *universes,
-                        held,
+                        frame: channels
+                            .values()
+                            .get(..usize::from(universes.count()))
+                            .unwrap_or_default(),
                         holds,
-                        #[cfg(feature = "test-support")]
-                        frame: channels.values(),
                         output_health: health.as_ref(),
                         latency: *latency,
                         applied: *applied,
