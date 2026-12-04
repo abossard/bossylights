@@ -4,9 +4,10 @@
 //! 256 runs, start, restart, replan and release a play of a step over that group, grab,
 //! update, end (kept or let go) and release a direct hold on one run and on two, clear the
 //! kept ones by a change of the rules, mix it with the direct holds and hand a reader a
-//! snapshot on every frame. A Wave runs over two strip pixels. Linked sequences run, replan and end inside the
-//! counting window. The stepped clock takes full command bursts, replans 32 live roots
-//! near the visit limit and ends all 32 while retirement is stalled. It also reads
+//! snapshot on every frame. A Wave runs over two strip pixels. The stepped clock starts
+//! an Autopilot play on the beat, takes full command bursts, replans 32 live roots
+//! near the visit limit and ends all 32 while retirement is stalled. Linked sequences run,
+//! replan and end inside the counting window. The test also reads
 //! output health through a device loss, return, refused restart and replacement with all frees counted.
 //! Blackout is held by the engine's hand and by a connection's hand that drops, latched
 //! and let go, and Master moves, on every value.
@@ -36,6 +37,7 @@ use engine::{
     RunNumbers, Sender, Target, Text, Universes, Value,
 };
 use engine_core::{Pixels, Step};
+use std::time::Duration;
 
 /// 512 lights: Generic RGB in its mode RGB, 170 to a universe.
 const LIGHTS: u16 = 512;
@@ -213,7 +215,6 @@ fn main() {
     let (allocations, tick_frees) = (counting::allocations(), counting::tick_frees());
     let mut attaching = 0;
     let mut play: Option<PlayId> = None;
-    let mut launched = false;
     let frame = engine.latest().frame();
     for value in 0..=255 {
         let channel = ChannelNumbers {
@@ -428,10 +429,6 @@ fn main() {
         // Pace the commands by the tick: a reader on every frame waits for the next picture.
         let seen = engine.latest().frame();
         mock::wait_until("no frame went by", || engine.latest().frame() > seen);
-        launched |= engine
-            .latest()
-            .active_plays()
-            .any(|play| play.rank == Rank::Autopilot && play.state == engine::PlayState::Playing);
     }
     // The raw channels let go, so the picture shows the Mixer's bytes on universe 1.
     let _ = sender.send(Command::ReleaseChannels);
@@ -584,7 +581,6 @@ fn main() {
     drop(engine);
 
     assert!(ticks >= 5, "too few ticks to prove anything: {ticks}");
-    assert!(launched, "no play waiting for a beat launched");
     assert!(
         ticks >= 256,
         "a frame went by for each of 256 commands: {ticks}"
@@ -998,11 +994,78 @@ fn output_cutover() {
     );
 }
 
+/// Starts look 1 on a known beat and releases it while the caller's counters run.
+fn beat_launch(
+    engine: &mut Engine,
+    sender: &mut Sender,
+    wakes: &engine::Wakes,
+    tap_at: Duration,
+) -> Duration {
+    use engine::{Bpm, PlayState, When};
+
+    assert!(send(
+        sender,
+        Command::SetInternalTempo {
+            bpm: Bpm::new(120).unwrap(),
+        },
+        &[],
+    ));
+    assert!(send(sender, Command::TapTempo, &[]));
+    wakes.set_time(tap_at + Duration::from_millis(250));
+    let Ok(Begun::Started { play }) = begin(
+        sender,
+        Command::StartLook {
+            look: 1,
+            rank: Rank::Autopilot,
+            when: When::Beat,
+            usage: Default::default(),
+        },
+        &[],
+    ) else {
+        panic!("look 1 must wait for a beat");
+    };
+
+    // At 120 BPM the next beat is 500 ms after the tap.
+    let beat_at = tap_at + Duration::from_millis(500);
+    for (ms, playing, red) in [(250, false, 0), (499, false, 0), (500, true, 1)] {
+        engine.latest();
+        wakes.wake_at(tap_at + Duration::from_millis(ms)).unwrap();
+        let picture = engine.latest();
+        let state = picture
+            .play_at(play.slot())
+            .filter(|p| p.play == play && p.rank == Rank::Autopilot)
+            .map(|p| p.state);
+        if playing {
+            assert_eq!(
+                state,
+                Some(PlayState::Playing),
+                "the play starts on the beat"
+            );
+        } else {
+            assert!(
+                matches!(state, Some(PlayState::Waiting { .. })),
+                "the play waits at {ms} ms after the tap: {state:?}"
+            );
+        }
+        assert_eq!(picture.sent(1, 1), red, "red at {ms} ms after the tap");
+    }
+
+    assert!(send(sender, Command::ReleaseHold { play }, &[]));
+    engine.latest();
+    wakes.wake_at(beat_at).unwrap();
+    let picture = engine.latest();
+    assert!(
+        picture.play_at(play.slot()).is_none(),
+        "the play is released"
+    );
+    assert_eq!(picture.sent(1, 1), 0, "no red after release");
+    beat_at
+}
+
 /// Queue two replacement revisions while every once-use crosses its end between wakes.
 fn linked_ends() {
     use engine_core::{PLAYS, PlayState, Repeat, Sequence, SequenceItem, Use, When};
     use std::sync::Arc;
-    use std::time::Duration;
 
     let (mut engine, mut sender, wakes) =
         Engine::start_stepped(Universes::new(1).unwrap(), Box::new(outputs::open)).unwrap();
@@ -1070,7 +1133,7 @@ fn linked_ends() {
     let prime = start(&mut sender, 0, Rank::Manual);
     sender.send(Command::ReleaseHold { play: prime }).unwrap();
     sender.send(leaf(1, strip)).unwrap();
-    let mut at = wakes.wake().unwrap();
+    let at = wakes.wake().unwrap();
     mock::wait_until("the priming plan was never reclaimed", || {
         old.strong_count() == 0
     });
@@ -1082,6 +1145,7 @@ fn linked_ends() {
     assert!(root_work * PLAYS + (root_work / 93) * PLAYS > looks::WORK_LIMIT);
     let counters = || (counting::allocations(), counting::tick_frees());
     let before = counters();
+    let mut at = beat_launch(&mut engine, &mut sender, &wakes, at);
     let mut previous = [prime; PLAYS];
     let mut value = 1;
     // (rank, what a stopped Show or Autopilot play leaves, release one first). Kept: an
