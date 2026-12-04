@@ -1336,12 +1336,9 @@ fn output_edits_during_a_cutover() {
         Engine::start_stepped(Universes::new(2).unwrap(), Box::new(|_| Ok(Box::new(Sink))))
             .unwrap();
     wakes.hold().unwrap();
-    let set = |number, port, first, rate| Command::SetOutput {
+    let set = |number, kind, first, rate| Command::SetOutput {
         output: OutputNumber::try_from(number).unwrap(),
-        kind: engine::OutputKind::Ddp {
-            address: std::net::SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, port),
-            color: Color::Rgb,
-        },
+        kind,
         universes: RunNumbers { first, count: 1 },
         rate: Some(rate),
     };
@@ -1359,22 +1356,25 @@ fn output_edits_during_a_cutover() {
         assert_eq!(counts(), before, "{row}");
         engine.stall_reclamation(false);
     };
-    sender.send(set(1, 4048, 1, Rate::Thirty)).unwrap();
+    let first_kind = engine_core::TEST_STREAM_KIND;
+    let second_kind = engine_core::TEST_KIND;
+    sender.send(set(1, first_kind, 1, Rate::Thirty)).unwrap();
     wakes.wake().unwrap();
-    let switch = open(&mut sender, set(1, 4048, 2, Rate::Sixty));
+    let switch = open(&mut sender, set(1, first_kind, 2, Rate::FortyFour));
     wakes.wake().unwrap();
     let first = sender.publish_output(switch.open()).unwrap().unwrap();
     wakes.wake().unwrap(); // T6
 
-    let add = open(&mut sender, set(2, 4049, 1, Rate::Sixty));
+    let add = open(&mut sender, set(2, second_kind, 1, Rate::FortyFour));
     sender.finish(add.open()).unwrap();
     check_wake("E1: attach a device during a switch");
-    sender.send(set(2, 4049, 1, Rate::Thirty)).unwrap();
+    sender.send(set(2, second_kind, 1, Rate::Thirty)).unwrap();
     wakes.wake().unwrap();
-    sender.send(set(2, 4049, 1, Rate::Sixty)).unwrap();
+    sender
+        .send(set(2, second_kind, 1, Rate::FortyFour))
+        .unwrap();
     check_wake("E2: change the rate without a new device during a switch");
-    let shift = open(&mut sender, set(2, 4049, 2, Rate::Sixty));
-    wakes.wake().unwrap();
+    let shift = open(&mut sender, set(2, second_kind, 2, Rate::FortyFour));
     let second = sender.publish_output(shift.open()).unwrap().unwrap();
     check_wake("E3: apply T6 of the second output during a switch");
 

@@ -16,7 +16,7 @@ fn grid_due(events: &[Event], number: u8) -> impl Iterator<Item = Duration> + '_
         Event::Handed {
             output: id, due, ..
         } if id == output(number) => Some(due),
-        _ => None,
+        Event::Handed { .. } | Event::Came { .. } | Event::Counted { .. } => None,
     })
 }
 
@@ -322,12 +322,7 @@ fn check_grid_row(row: GridRow) -> Option<String> {
             let fourth_handoff = sender.publish_output(opening.open()).unwrap().unwrap();
             wakes.wake_at(ns(136_333_332)).unwrap();
             let events = wakes.events();
-            let fourth_due = events.iter().find_map(|event| match *event {
-                Event::Handed {
-                    output: id, due, ..
-                } if id == output(4) => Some(due),
-                _ => None,
-            });
+            let fourth_due = grid_due(&events, 4).next();
             for event in events {
                 if matches!(event, Event::Handed { output: id, .. } if id == output(2)) {
                     grid_packet(&second, 13);

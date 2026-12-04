@@ -1109,9 +1109,13 @@ fn a_queued_reroute_can_reach_its_cutoff_after_sends_stop() {
     };
     sender.send(set(1)).unwrap();
     wakes.wake().unwrap();
-    let Begun::Opening(opening) = sender.begin(set(2), &[]).unwrap() else {
-        panic!("a shifted run needs a new lane");
-    };
+    let begun = sender.begin(set(2), &[]).unwrap();
+    let opening = if let Begun::Opening(opening) = begun {
+        Some(opening)
+    } else {
+        None
+    }
+    .unwrap();
     wakes.wake().unwrap();
     let handoff = sender.publish_output(opening.open()).unwrap().unwrap();
     wakes.events();
@@ -1129,7 +1133,10 @@ fn a_queued_reroute_can_reach_its_cutoff_after_sends_stop() {
     engine.shared.life.apply(LifeEvent::Drop);
     let ticker = engine.tick.take().unwrap().join().unwrap();
     assert!(
-        ticker.switching[output.slot()].is_some(),
+        ticker
+            .switching
+            .get(output.slot())
+            .is_some_and(Option::is_some),
         "the queued switch reached T6 before the lane stopped"
     );
 }
