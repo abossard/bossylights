@@ -230,7 +230,9 @@ async fn stop_with_an_unread_socket() {
         if matches!(during, HeldOpen) {
             let mut a = connect_unread(address).await;
             let _udp = attach_held(&mut a, opened).await;
-            for _ in 0..8 {
+            // At 64 universes, one picture holds at least 65,536 bytes of levels.
+            // This batch exceeds the 1 MiB receive bound and the 8 KiB send bound.
+            for _ in 0..32 {
                 send(&mut a, &json!("Query")).await;
             }
             send(&mut a, &set(1, 1, 55)).await;

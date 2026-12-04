@@ -215,6 +215,9 @@ impl Drop for ExclusiveDmx {
 /// A receive window that cannot take one complete large reply. Set it before and
 /// after connecting because macOS may resize it during the handshake.
 pub const SMALL_BUFFER: usize = 4096;
+/// TCP may round or grow a requested buffer even after connect. The wire tests send
+/// much more than this bound and check that the large reply is actually cut short.
+pub const RECEIVE_BOUND: usize = 1024 * 1024;
 
 pub async fn connect_unread(address: SocketAddr) -> Socket {
     use nix::sys::socket::{getsockopt, setsockopt, sockopt::RcvBuf};
@@ -225,7 +228,11 @@ pub async fn connect_unread(address: SocketAddr) -> Socket {
         .expect("hang: TCP connect")
         .unwrap();
     setsockopt(tcp.as_raw_fd(), RcvBuf, &SMALL_BUFFER).unwrap();
-    assert!(getsockopt(tcp.as_raw_fd(), RcvBuf).unwrap() <= SMALL_BUFFER * 2);
+    let received = getsockopt(tcp.as_raw_fd(), RcvBuf).unwrap();
+    assert!(
+        received <= RECEIVE_BOUND,
+        "receive buffer is {received} bytes"
+    );
     let upgrade =
         tokio_tungstenite::client_async(format!("ws://{address}/api"), MaybeTlsStream::Plain(tcp));
     tokio::time::timeout(HANG_GUARD, upgrade)

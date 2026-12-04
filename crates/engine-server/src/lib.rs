@@ -1948,7 +1948,15 @@ mod tests {
                 Poll::Pending,
                 "next write"
             );
-            tokio::time::advance(delay).await;
+            let part = Duration::from_millis(300);
+            tokio::time::advance(part).await;
+            tokio::task::yield_now().await;
+            assert_eq!(
+                drained.as_mut().poll(&mut context),
+                Poll::Pending,
+                "second write continues after the first cutoff"
+            );
+            tokio::time::advance(delay - part).await;
             tokio::task::yield_now().await;
             assert_eq!(
                 drained.as_mut().poll(&mut context),
