@@ -45,6 +45,7 @@ pub const MOST_INPUT_ADDRESS_BYTES: usize = 65_535;
 /// A release that the engine owes (K4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Owed {
+    due: Option<(i128, From, usize)>,
     pub queue: u32,
     /// The name or the pattern, and the value, as the hold stated them: they name the
     /// release when it comes.
@@ -395,10 +396,12 @@ struct WakeCosts {
     due: u128,
     frame: u128,
     swaps: u128,
+    release: u128,
 }
 
 impl WakeCosts {
     fn include(&mut self, program: &Program) {
+        self.release = self.release.max(program.due_bound);
         self.place = self.place.max(program.place_bound);
         self.due = self.due.max(program.due_bound);
         self.frame = self.frame.max(program.frame_bound);
@@ -415,7 +418,7 @@ impl WakeCosts {
         Ok(())
     }
 
-    fn total(&self, store: usize, trace: u128) -> Res<u128> {
+    fn total(&self, store: usize, trace: u128, scheduled: usize) -> Res<u128> {
         let places = (MOST_COMMANDS + MOST_REPORTS + MOST_BEATS + MOST_READINGS) as u128;
         add(&[
             self.place
@@ -424,6 +427,9 @@ impl WakeCosts {
             self.due
                 .checked_mul(store as u128)
                 .ok_or("wake store bound overflows")?,
+            self.release
+                .checked_mul(scheduled as u128)
+                .ok_or("release bound overflows")?,
             self.frame,
             3 * MOST_REFUSED as u128,
             1,
@@ -986,7 +992,10 @@ fn blocks(
     })
 }
 
+type Events = BTreeMap<(i128, u64, u64), (From, Event)>;
+
 enum Event {
+    Releases,
     Arrives(u32, Entry),
     /// A held bundle is due: its place and its serial name it in the store.
     Due,
@@ -1216,6 +1225,59 @@ impl Machine {
         }
     }
 
+    fn run_owed(&mut self, owed: Owed, times: Times, from: From, index: usize) -> Res<()> {
+        let original = Original {
+            address: &owed.port,
+            value: &owed.stated,
+            index: Some(index),
+        };
+        if self
+            .items(times, from, owed.calls.iter().map(|c| (c, original)))?
+            .is_some()
+        {
+            return Err("LAW: an owed release refused".into());
+        }
+        Ok(())
+    }
+
+    // Only a decoded command packet identifies an owed release. A future refusal
+    // needs no store place: the existing obligation holds the earliest matching tag.
+    fn refused_releases<'a>(
+        &mut self,
+        messages: impl Iterator<Item = (&'a String, &'a Value)>,
+        times: Times,
+        from: From,
+        effective: i128,
+        events: &mut Events,
+    ) -> Res<()> {
+        if !commands(from.queue) {
+            return Ok(());
+        }
+        let mut matched = Vec::new();
+        for (i, (p, v)) in messages.enumerate() {
+            let at = self.owed.iter().enumerate().position(|(at, o)| {
+                o.queue == from.queue && &o.port == p && &o.stated == v && !matched.contains(&at)
+            });
+            let Some(at) = at else { continue };
+            if let Some(t) = from.tag.filter(|t| *t > effective) {
+                matched.push(at);
+                if self.owed[at]
+                    .due
+                    .is_none_or(|(old, old_from, _)| (t, from.serial) < (old, old_from.serial))
+                {
+                    self.owed[at].due = Some((t, from, i));
+                    if t <= times.wake {
+                        events.insert((t, place(from.queue), from.serial), (from, Event::Releases));
+                    }
+                }
+            } else {
+                let owed = self.owed.remove(at);
+                self.run_owed(owed, times, from, i)?;
+            }
+        }
+        Ok(())
+    }
+
     /// The desk publishes optional compaction only from a confirmed base with no
     /// prepared swap ahead of it. Declining compaction is not a machine refusal.
     pub(crate) fn publish_alone(&mut self, stamp: i128, swap: Swap) -> Option<u64> {
@@ -1416,7 +1478,11 @@ impl Machine {
         let mut costs = WakeCosts::default();
         costs.include(&self.program);
         costs
-            .total(self.places, self.trace_bound())
+            .total(
+                self.places,
+                self.trace_bound(),
+                self.owed.iter().filter(|o| o.due.is_some()).count(),
+            )
             .unwrap_or(u128::MAX)
     }
 
@@ -1452,7 +1518,11 @@ impl Machine {
                 }
             }
         }
-        costs.total(self.places, self.trace_bound())
+        costs.total(
+            self.places,
+            self.trace_bound(),
+            self.owed.iter().filter(|o| o.due.is_some()).count(),
+        )
     }
 
     /// The count of the check of these calls: for each port, 1, the size of the value and
@@ -2187,6 +2257,14 @@ impl Machine {
                 (held.from, Event::Due),
             );
         }
+        for (t, from, _) in self
+            .owed
+            .iter()
+            .filter_map(|o| o.due)
+            .filter(|(t, _, _)| *t <= time)
+        {
+            events.insert((t, place(from.queue), from.serial), (from, Event::Releases));
+        }
         let mut growth = growth;
         while let Some(((effective, place, serial), (from, event))) = events.pop_first() {
             let assignments = retargets
@@ -2200,11 +2278,19 @@ impl Machine {
             } else {
                 None
             };
+            if matches!(event, Event::Releases)
+                && !self
+                    .owed
+                    .iter()
+                    .any(|o| o.due.is_some_and(|(t, f, _)| t == effective && f == from))
+            {
+                continue;
+            }
             // `sent` is the stamp as it came, or the tag of a held bundle. The turn of an
             // entry can be later: the arrival of the entry before it in its queue raises the
             // turn, not the stamp (round 4, B08).
             let sent = match event {
-                Event::Due => effective,
+                Event::Due | Event::Releases => effective,
                 Event::Arrives(..) => from.stamp,
             }
             .clamp(0, MOST);
@@ -2243,6 +2329,21 @@ impl Machine {
                 Event::Arrives(_, Entry::Told { .. }) => {
                     return Err("INPUT: an entry is told two times".into());
                 }
+                Event::Releases => {
+                    while let Some((at, index)) = self
+                        .owed
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(at, o)| {
+                            let (t, f, i) = o.due?;
+                            (t == effective && f == from).then_some((at, i))
+                        })
+                        .min_by_key(|(_, i)| *i)
+                    {
+                        let owed = self.owed.remove(at);
+                        self.run_owed(owed, times, from, index)?;
+                    }
+                }
                 Event::Due => {
                     let at = self
                         .store
@@ -2266,20 +2367,13 @@ impl Machine {
                                 from,
                                 held.said.iter().map(|m| (&m.port, &m.value)),
                             );
-                            // D150: after rollback, only obligations still owed at the tag run.
-                            for (i, message) in held.said.into_iter().enumerate() {
-                                if let Some(owed) = self.take_owed(held.queue, &message) {
-                                    let original = Original {
-                                        address: &message.port,
-                                        value: &message.value,
-                                        index: Some(i),
-                                    };
-                                    let calls = owed.calls.iter().map(|call| (call, original));
-                                    if self.items(times, from, calls)?.is_some() {
-                                        return Err("LAW: an owed release refused".into());
-                                    }
-                                }
-                            }
+                            self.refused_releases(
+                                held.said.iter().map(|m| (&m.port, &m.value)),
+                                times,
+                                from,
+                                effective,
+                                &mut events,
+                            )?;
                         }
                         None => self.settle(held.queue, held.said),
                     }
@@ -2347,7 +2441,14 @@ impl Machine {
                 Event::Arrives(_, Entry::Bundle { ref items, .. })
                     if items.len() > MOST_COMMANDS =>
                 {
-                    self.note_bundle("size", times, from, items.iter().map(|(p, v)| (p, v)))
+                    self.note_bundle("size", times, from, items.iter().map(|(p, v)| (p, v)));
+                    self.refused_releases(
+                        items.iter().map(|(p, v)| (p, v)),
+                        times,
+                        from,
+                        effective,
+                        &mut events,
+                    )?;
                 }
                 Event::Arrives(
                     queue,
@@ -2460,6 +2561,7 @@ impl Machine {
                     }
                     if let Some((port, stated)) = owes {
                         self.owed.push(Owed {
+                            due: None,
                             queue,
                             port,
                             stated,
@@ -2495,6 +2597,7 @@ impl Machine {
                     let originals = || items.iter().map(|(p, v)| (p, v));
                     if commands(queue) && messages > free {
                         self.note_bundle("full", times, from, originals());
+                        self.refused_releases(originals(), times, from, effective, &mut events)?;
                         continue;
                     }
                     if commands(queue) {
@@ -2541,6 +2644,7 @@ impl Machine {
                                     why = why.or(Some("release"));
                                 }
                                 Some(Owed {
+                                    due: None,
                                     queue,
                                     port: name.clone(),
                                     stated: stated.clone(),
@@ -2559,6 +2663,7 @@ impl Machine {
                     }
                     if let Some(why) = why {
                         self.note_bundle(why, times, from, originals());
+                        self.refused_releases(originals(), times, from, effective, &mut events)?;
                         continue;
                     }
                     let claims: Vec<_> = start_claims(&self.cells, &calls).collect();
@@ -2570,6 +2675,7 @@ impl Machine {
                             .any(|other| claim.conflicts(*other))
                     }) {
                         self.note_bundle("slot", times, from, originals());
+                        self.refused_releases(originals(), times, from, effective, &mut events)?;
                         continue;
                     }
                     // The check of each message that is no owed release, and of the
@@ -2599,7 +2705,16 @@ impl Machine {
                                 index: Some(i),
                             })),
                         )? {
-                            Some(why) => self.note_bundle(why, times, from, originals()),
+                            Some(why) => {
+                                self.note_bundle(why, times, from, originals());
+                                self.refused_releases(
+                                    originals(),
+                                    times,
+                                    from,
+                                    effective,
+                                    &mut events,
+                                )?;
+                            }
                             None => {
                                 self.commit_unmapped(&unmapped, &items, times, from, first);
                                 self.settle(queue, said);
@@ -2615,6 +2730,7 @@ impl Machine {
                     let used: usize = self.store.iter().map(|held| held.places).sum();
                     if used + places > self.places {
                         self.note_bundle("store", times, from, originals());
+                        self.refused_releases(originals(), times, from, effective, &mut events)?;
                         continue;
                     }
                     if let Some(slots) = slots(&self.cells)
@@ -2624,6 +2740,7 @@ impl Machine {
                         })
                     {
                         self.note_bundle("slot", times, from, originals());
+                        self.refused_releases(originals(), times, from, effective, &mut events)?;
                         continue;
                     }
                     self.commit_unmapped(&unmapped, &items, times, from, self.trace.len());

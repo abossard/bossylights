@@ -67,14 +67,13 @@ fn b08_a_bundle_with_a_hold_is_taken_with_its_release_or_not_at_all() {
     );
 }
 
-/// An immediate bundle that a `refuse` statement refuses changes nothing: the release in it did not
-/// run, so the engine still owes it. The adapter sends it at the end of the hold.
+/// The ordinary calls roll back. An immediate owed release then runs once (R9-06).
 #[test]
-fn b08_a_refused_bundle_keeps_the_owed_release() {
+fn r9_06_a_refused_immediate_bundle_settles_the_owed_release() {
     scenario(
         "(wake 10 (queue 3 (item 5 level 200 (owes level 0)))) (owed 1)
          (wake 20 (queue 3 (bundle 15 now (level 0) (never (rec)))))
-         (trace (3 2 refused-bundle no) (frame)) (frame (0 200 0)) (owed 1)
+         (trace (3 2 refused-bundle no) (3 2 level) (frame)) (frame (0 0 0)) (owed 0)
          (wake 30 (queue 3 (item 25 level 0)))
          (frame (0 0 0)) (owed 0)",
     );

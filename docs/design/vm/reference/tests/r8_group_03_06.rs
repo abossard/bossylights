@@ -744,3 +744,68 @@ fn r9_05_resolve_a_paired_pattern_before_changing_its_slot() {
     );
     assert_eq!(log.value, Some(r.1));
 }
+
+#[test]
+fn r9_06_decoded_refusal_settles_only_preexisting_releases_at_the_tag() {
+    for (arrival, tag, full, early) in [
+        (49, Some(50), false, false),
+        (50, Some(50), false, false),
+        (51, Some(50), false, false),
+        (49, None, false, false),
+        (49, Some(50), true, false),
+        (49, Some(50), true, true),
+    ] {
+        let mut m = Machine::start(engine("owed", 1, TREE), 1);
+        let mut hold = item(
+            10,
+            (
+                "set-channel".into(),
+                rec(&[("channel", int(0)), ("byte", int(200))]),
+            ),
+        );
+        let rel = ("release-channel".to_string(), int(0));
+        let Entry::Item { owes, .. } = &mut hold else {
+            unreachable!()
+        };
+        *owes = Some(rel.clone());
+        assert_eq!(intensities(wake(&mut m, 10, vec![hold])), [200, 0]);
+        if full {
+            wake(
+                &mut m,
+                30,
+                vec![held(30, 50, vec![("master".into(), int(255))])],
+            );
+        }
+        let bad = if full {
+            ("master".into(), int(255))
+        } else {
+            ("master".into(), int(256))
+        };
+        let items = vec![
+            rel.clone(),
+            bad,
+            rel.clone(),
+            ("release-channel".into(), int(1)),
+        ];
+        let packet = Entry::Bundle {
+            stamp: arrival * MS,
+            tag: tag.map(|t| t * MS),
+            items,
+            owes: Default::default(),
+        };
+        let future = tag.is_some_and(|t| t > arrival);
+        let result = intensities(wake(&mut m, arrival, vec![packet]));
+        assert_eq!(result[0], if future { 200 } else { 0 });
+        let mut released = m.log.iter().filter(|r| r.what == "release-channel").count();
+        if future {
+            if early {
+                wake(&mut m, 49, vec![item(49, rel)]);
+                released += m.log.iter().filter(|r| r.what == "release-channel").count();
+            }
+            assert_eq!(intensities(wake(&mut m, 100, vec![])), [0, 0]);
+            released += m.log.iter().filter(|r| r.what == "release-channel").count();
+        }
+        assert_eq!((released, m.owed.len()), (1, 0));
+        assert_eq!(m.counts.get("refused-bundle"), Some(&1));
+    }
+}

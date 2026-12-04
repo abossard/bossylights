@@ -276,9 +276,9 @@ So a refusal can depend on the state, and it is still no half entry. Example of 
 | It is equal to a release that the engine owes to its queue | It needs no free place: it has the kept place. It is not checked again: it runs as the patch in force has it (S6) | It is that release: the kept place is free again. Each owed release is one message at most |
 | Each other message | One free place, as before | as before |
 
-Refusal on arrival changes no owed release. Admission to the store does not consume a release either.
+Admission to the store does not consume a release. A decoded command bundle that refuses on arrival still settles its recognized releases. An undecodable packet identifies none.
 
-**D150: refusal at the tag.** After rollback, read the held messages in packet order. Match each original name and value to one release still owed to that queue at this turn. Run its saved calls as the current patch has them (S6), and free its place. Skip unmatched messages. Install no holds from the refused bundle.
+**D150: settlement after refusal.** After rollback, read the decoded messages in packet order. A refusal before the tag records the earliest due tag and message index on each matching obligation. No store place is needed. An earlier release can settle it first. Without a future tag, settle at this turn. At the cutoff, include the due-work bound for each already scheduled release. Match each original name and value to one release still owed to that queue at this turn. Run its saved calls as the current patch has them (S6), and free its place. Skip unmatched messages. Install no holds from the refused bundle.
 
 A hold in a scheduled bundle runs at the tag. A release that comes before the tag is no owed release: it runs as an item, and the hold comes after it. So there is a rule for each adapter: **the release of a hold in a scheduled bundle is sent not before the tag of that bundle.** When the hold ends before the tag, the adapter sends the release as a bundle with the same tag: it runs after the hold, in the order of the queue. A press and its release in one bundle are a hold and its release: after the bundle no release is owed.
 
