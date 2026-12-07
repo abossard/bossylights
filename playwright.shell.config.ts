@@ -8,7 +8,7 @@ export default defineConfig({
   testDir: "e2e",
   testMatch: "shell.spec.ts",
   outputDir: "test-results/shell",
-  // As in `playwright.config.ts`: the pictures and the results file for the proof page (#499).
+  // The results file records the page-test output.
   reporter: [[process.env.CI ? "dot" : "list"], ["json", { outputFile: "test-results/shell/results.json" }]],
   use: { baseURL: UI, browserName: "chromium", screenshot: "on" },
   webServer: { command: `vite ui --port ${UI_PORT} --strictPort`, url: UI },

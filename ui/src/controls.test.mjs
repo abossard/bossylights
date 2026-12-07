@@ -207,7 +207,7 @@ for (const [rule, broken] of [
   test(`catalog and engine commands: ${rule}`, () => assert.deepEqual(broken, []));
 }
 
-// Identify only (AGENTS.md): no control drives every channel of an output.
+// Identify only (`docs/design/theory.md`): no control drives every channel of an output.
 test("no control tests a whole output", () => {
   assert.ok(!("TestOutput" in COMMANDS));
   assert.deepEqual(CONTROLS.filter((c) => c.sends.includes("TestOutput")).map((c) => c.id), []);

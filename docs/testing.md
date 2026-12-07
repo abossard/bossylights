@@ -38,7 +38,7 @@ Both measured, or the test stays. Its kills are not fully known, so it stays, wh
 
 | Test | Why |
 |---|---|
-| the end-to-end test that checks the DMX of a feature | AGENTS.md: every feature has one |
+| the end-to-end test that checks the DMX of a feature | `docs/coding.md` rule 8: every feature has one |
 | a state machine walk, row by row | docs/coding.md rule 3 |
 | real-time: no allocation, timing bounds | docs/coding.md rule 7 |
 | expected answers from outside the code that no other test repeats | charts, QLC+, hand-worked tables, saved real output |

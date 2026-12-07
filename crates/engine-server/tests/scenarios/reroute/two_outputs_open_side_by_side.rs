@@ -1,5 +1,5 @@
 //! #572: an output that opens does not refuse the output beside it. Rows S1 to S4, S6,
-//! S13 and S16 to S18b of `plans/572.md`. The device calls wait for each other at the
+//! S13 and S16 to S18b of `docs/history/process/plans/572.md`. The device calls wait for each other at the
 //! lock of the opener: the hook here holds one call until the test lets it go.
 use crate::cutover::Drain;
 use crate::dmx_usb_pro::{exclusive_adapter, take_all};

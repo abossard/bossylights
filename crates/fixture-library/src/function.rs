@@ -52,7 +52,7 @@ impl Channel {
         self.declared.dimming == Dimming::Fog
     }
 
-    /// Never moves unless a look or a hand sets it (AGENTS.md): fog or haze, an intensity
+    /// Never moves unless a look or a hand sets it (`docs/design/theory.md`): fog or haze, an intensity
     /// the file does not show to dim light (a smoke machine's fog volume beside its LEDs:
     /// declared in the Intensity group, see `group::intensity`), strobe and shutter, effects (macros, auto programs, sound, and frost where QLC+ files it as an
     /// effect), maintenance (reset, lamp). From the role and the fog rule, never a name.

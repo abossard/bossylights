@@ -1,4 +1,4 @@
-//! How `serve` ends: the floor `research/planning/engine-end-design.md`. Rule E3 (#591): at a
+//! How `serve` ends: the floor `docs/history/process/research/planning/engine-end-design.md`. Rule E3 (#591): at a
 //! `Stop`, `serve` waits at most [`HTTP_WAIT`] for the HTTP connections that did not upgrade.
 //! After a failed tick it does not wait for them. Rule E1 (#589): a WebSocket reply gets
 //! its own [`REPLY_WAIT`] after Stop.

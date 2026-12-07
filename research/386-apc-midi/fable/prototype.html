@@ -1183,7 +1183,7 @@ const Show = {q: [], all: false, pause: 0,
 
 /** Everything that must go on whether or not anyone looks: the beat, the lamps, the bytes to the rig. */
 function engine(now) { Show.tick(now); settle(S, now); sendClock(now); flush(now); Dmx.tick(now); }
-// A hidden window must never stop the lights (AGENTS.md). Animation frames pause in a hidden tab, so there a worker's timer keeps the engine going,
+// A hidden window must never stop the lights. Animation frames pause in a hidden tab, so there a worker's timer keeps the engine going,
 // and so does every frame that comes back from the rig relay. A page timer is the last, slower resort.
 function hiddenTick() { if (document.hidden) engine(performance.now()); }
 try { const w = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 25)'], {type: 'text/javascript'}))); w.onmessage = hiddenTick; } catch (e) { /* no worker here: the timer below still runs */ }
@@ -1251,7 +1251,7 @@ if (new URLSearchParams(location.search).has('example')) loadExample();
 if (navigator.permissions && navigator.requestMIDIAccess && !navigator.webdriver) navigator.permissions.query({name: 'midi'}).then(p => { if (p.state === 'granted') connectMidi(); }).catch(() => {});
 requestAnimationFrame(frame);
 
-// ======================================================================= 8. THE TEST HOOK (scenarios.md)
+// ======================================================================= 8. THE TEST HOOK
 function publicState(S, now) {
   const E = effective(S, now), mm = masterNow(S), sp = SPEEDS[S.speed], byte = v => Math.round(clamp(v) * 255);
   const named = (fx, vals) => Object.fromEntries(fx.axes.filter(a => a.key in vals).map(a => [a.name, byte(vals[a.key])]));

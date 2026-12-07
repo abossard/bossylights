@@ -407,7 +407,7 @@ async fn a_save_that_cannot_be_written_leaves_the_file_as_it_was_until_the_next_
     let _ = std::fs::remove_file(&file);
 }
 
-/// Hand-worked recovery rows from plans/399.md. A failed Save As leaves the old
+/// Hand-worked recovery rows from docs/history/process/plans/399.md. A failed Save As leaves the old
 /// destination alone; a successful one flushes this snapshot and moves future saves.
 #[tokio::test]
 async fn save_recovery_keeps_the_original_and_flushes_the_selected_copy() {
@@ -1447,7 +1447,7 @@ type AtStart = (
     &'static [&'static str],
 );
 
-/// Table B of `plans/398-slice-3.md`: the show the locator names at start, where an edit
+/// Table B of `docs/history/process/plans/398-slice-3.md`: the show the locator names at start, where an edit
 /// lands, and that nothing else is written, not even by Retry save (C1).
 #[cfg(unix)]
 #[tokio::test]
@@ -1609,7 +1609,7 @@ type SavedAs = (
     &'static [&'static str],
 );
 
-/// Table C of `plans/398-slice-3.md`: a Save as names its new file in the locator, or
+/// Table C of `docs/history/process/plans/398-slice-3.md`: a Save as names its new file in the locator, or
 /// does not happen; edits and Retry save never touch the locator.
 #[cfg(unix)]
 #[tokio::test]

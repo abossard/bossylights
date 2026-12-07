@@ -101,6 +101,6 @@ To patch another fixture, copy its licensed QXF under `fixtures/` and add a scen
 | Live APC desks in Chrome, with the default relay running | `node research/rig-viz/test/desks.mjs` |
 | Sustained Fable playback with the garage in front, using private relays | `node research/rig-viz/test/desk-playback.mjs` runs Playwright WebKit and Chrome. Set `WEBKIT_EXECUTABLE_PATH` to use an existing WebKit runner. |
 | Optical shutter rates and long-pulse overlap | `node research/rig-viz/test/optical-cadence.mjs` |
-| Independent verification | [Verifier's report](VERIFY.md) |
+| Independent verification | [Verifier's report](../../docs/history/process/research/rig-viz/VERIFY.md) |
 
 Set `RIG_PORT` for an isolated relay. The APC desks use 7477. Third-party licenses are included beside the [renderer and relay](vendor/README.md), fonts and [QLC+ data](fixtures/README.md).

@@ -1,5 +1,5 @@
 //! #572: an output that opens does not refuse the output beside it. The rows of
-//! `plans/572.md` that the front decides.
+//! `docs/history/process/plans/572.md` that the front decides.
 
 use super::*;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};

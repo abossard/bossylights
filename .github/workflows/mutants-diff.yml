@@ -32,7 +32,7 @@ jobs:
           node scripts/mutants-pr.mjs packages "$RUNNER_TEMP/files" > "$RUNNER_TEMP/packages"
           packages="$(jq -Rsc 'split("\n") | map(select(length > 0))' "$RUNNER_TEMP/packages")"
           echo "packages=$packages" >> "$GITHUB_OUTPUT"
-          if ! git diff --quiet "$fork" "$HEAD" -- .github/workflows/mutants-diff.yml 'scripts/mutant*.mjs' 'scripts/mutation*.mjs' scripts/verify.mjs scripts/test-reach.mjs scripts/crate-reads.mjs scripts/cargo-manifest.mjs; then
+          if ! git diff --quiet "$fork" "$HEAD" -- .github/workflows/mutants-diff.yml 'scripts/mutant*.mjs' 'scripts/mutation*.mjs' scripts/mutants-common.mjs scripts/test-reach.mjs scripts/crate-reads.mjs scripts/cargo-manifest.mjs; then
             echo "check_gate=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.diff.outputs.check_gate == 'true'

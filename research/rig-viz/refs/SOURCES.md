@@ -25,7 +25,7 @@ Sizes are width × height × depth as viewed facing the upright fixture. Beam an
 | Thunder Wash UV | 335 × 197 × 93 housing | 648 × 0.2 W SMD LEDs, 395 nm, 75°. Treat visible violet intensity and fluorescence as display estimates. [Maker][uv-maker], [manual][uv-manual.pdf] |
 | Beam Ball | 230 × 320 × 180 | Ten 10 W RGBW lenses. Single beam 4°, overall beam spread quoted at 11°. Pan travel 540°, continuous tilt, strobe 1–20 Hz. [Shop][ball-shop], [manual][ball-current.pdf] |
 | IP PIX Strobe FROST | 380 × 176.5 × 108 including bracket | Three-pin item 52200937. Central 40 warm/cold-white emitters between 240 RGB emitters. 120° half-peak full angle, 3,200–6,600 K white, 1–25 Hz. [Datasheet][strobe-spec.pdf] |
-| WLED rows | Four 5 m strips at 0.5 m spacing | 80 RGBW pixels per row, or 62.5 mm nominal pitch. The owner specifies the layout without a strip part number. [Rig brief](../BRIEF.md) |
+| WLED rows | Four 5 m strips at 0.5 m spacing | 80 RGBW pixels per row, or 62.5 mm nominal pitch. The owner specifies the layout without a strip part number. [Rig brief](../../../docs/history/process/research/rig-viz/BRIEF.md) |
 
 ## What the references resolve
 

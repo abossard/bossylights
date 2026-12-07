@@ -110,7 +110,7 @@ for (const [text, readable] of texts) {
   test(`decode ${text}: ${readable ? "read" : "unreadable"}`, () => assert.equal(decode(text) !== undefined, readable));
 }
 
-// Hand-worked rows from the show-file state table in plans/399.md.
+// Hand-worked rows from the show-file state table in docs/history/process/plans/399.md.
 const unopened = [
   ["CannotRead", "The engine could not read the show file."],
   [{ Broken: { line: 4, column: 17 } }, "The show file has an error at line 4, column 17."],

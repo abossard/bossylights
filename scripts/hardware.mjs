@@ -1,4 +1,4 @@
-// Calculations for `npm run hardware:*` (#505, plans/505.md): the checks for the first day with hardware.
+// Calculations for `npm run hardware:*` (#505, docs/history/process/plans/505.md): the checks for the first day with hardware.
 // No network, no clock, no files. hardware-run.mjs talks to the one running engine and asks these what to do.
 
 /** The only adapter the engine opens (`crates/outputs/src/dmx_usb_pro.rs`, VENDOR, PRODUCT, NAME). */
@@ -267,7 +267,7 @@ export function answerEvent(to, answer) {
 }
 
 /**
- * The machine of `hardware:light` from the Patch on (plans/505.md, part 2). A state is `{ name, fixture, code, plan }`;
+ * The machine of `hardware:light` from the Patch on (docs/history/process/plans/505.md, part 2). A state is `{ name, fixture, code, plan }`;
  * `name` is patching, stopping (Ctrl-C while patching), lighting, on, unpatching or end. An event is `{ type }` with:
  * patched `{ fixture }`, refused `{ to, reason }` (to: patch, hold or unpatch), taken `{ to }`, given (a frame with
  * the holds went to the adapter), elapsed (the seconds), guard, interrupt (Ctrl-C), broken `{ why }`, closed.

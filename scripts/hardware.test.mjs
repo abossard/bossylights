@@ -57,7 +57,7 @@ for (const [reply, why] of setCases) {
 const usbPro = (adapter, first) => ({ Kind: { kind: { DmxUsbPro: { adapter } }, universes: { first, count: 1 } } });
 const ddp = { Kind: { kind: { Ddp: { address: "10.0.0.5:4048", color: "Rgb" } }, universes: { first: 1, count: 2 } } };
 
-// Rows of plans/505.md, part 2, first steps: [row, output 1 of the project, plan]
+// Rows of docs/history/process/plans/505.md, part 2, first steps: [row, output 1 of the project, plan]
 const outputCases = [
   ["no output 1", null, { universe: 1, set: SET_OUTPUT }],
   ["adapter 1, universe 1", usbPro(1, 1), { universe: 1, set: null }],
@@ -331,7 +331,7 @@ for (const [row, output, blackout, master, why] of brokenCases) {
   test(`light on: ${row}`, () => assert.equal(broken({ state: { outputs: [output], blackout, master } }), why));
 }
 
-// The machine of hardware:light (plans/505.md, part 2): every state against every event. A cell not in `rows`
+// The machine of hardware:light (docs/history/process/plans/505.md, part 2): every state against every event. A cell not in `rows`
 // leaves the state as it is, with no effect.
 const plan = { colour: true };
 const at = (name, fixture = 4, code = 0) => ({ name, fixture, code, plan });

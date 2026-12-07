@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { readsOf } from "./verify.mjs";
+import { readsOf } from "./mutants-common.mjs";
 
 export function crateReads(root) {
   const paths = execFileSync("git", ["ls-files", "-z", "--", "*.rs", "Cargo.toml", "*/Cargo.toml"], { cwd: root, encoding: "utf8" }).split("\0");

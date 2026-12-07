@@ -166,7 +166,7 @@ for (const [reach, file, lines, overlaps] of spanCases) {
 const crateCases = [
   ["crates/rig/src/a.rs:1:1-2:2", "rig"],
   ["ui/src/controls/fader.ts:0-5", "ui"],
-  ["scripts/verify.mjs:0-5", "scripts"],
+  ["scripts/mutants-common.mjs:0-5", "scripts"],
 ];
 for (const [key, crate] of crateCases) {
   test(`crate of ${key}`, () => assert.equal(crateOf(key), crate));

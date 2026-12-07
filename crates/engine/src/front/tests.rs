@@ -1748,7 +1748,7 @@ fn lit_strip() -> (Engine, Sender, Arc<Heard>) {
     (engine, sender, heard)
 }
 
-/// `crew/plans/251.md`, Blackout: the rule's cases on the bytes of the next frame, and
+/// #251, Blackout: the rule's cases on the bytes of the next frame, and
 /// what the picture reads back. Each hand that holds keeps one place in the queue.
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test whose tick failed fails")]
