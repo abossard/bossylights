@@ -44,6 +44,15 @@
       "skillPath": "plugins/pstack/skills/correct/SKILL.md",
       "computedHash": "7962b6c21f6f3207ac9bbae36ee2ddb6f7eb9ec4ba842c3906b44eba726f5502"
     },
+    "icm-architect": {
+      "source": "RinDig/icm-architect",
+      "ref": "8bc2f5610d3843b3ffa31a142effe6b6337fef3c",
+      "commit": "8bc2f5610d3843b3ffa31a142effe6b6337fef3c",
+      "sourceType": "github",
+      "skillPath": "SKILL.md",
+      "computedHash": "e780a66adf7643d3e13649d4abb85cac84491f265595f3b618a4b5f012522e60",
+      "installMode": "copy"
+    },
     "ousterhout-review": {
       "source": "abossard/bossycode",
       "commit": "c8a26647ce15ea79279700ad0295f5d6455e8290",
