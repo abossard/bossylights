@@ -277,11 +277,9 @@ async fn stop_with_an_unread_socket() {
                                 Err(error) if error.kind() == io::ErrorKind::ConnectionRefused => {
                                     break;
                                 }
-                                Err(error) if error.kind() == io::ErrorKind::ConnectionReset => {}
                                 Err(error) => panic!("connect after Stop: {error}"),
-                                Ok(_) => {}
+                                Ok(_) => tokio::task::yield_now().await,
                             }
-                            tokio::task::yield_now().await;
                         }
                     })
                     .await

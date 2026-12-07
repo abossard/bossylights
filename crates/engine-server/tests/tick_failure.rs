@@ -81,7 +81,6 @@ fn a_failed_tick_discards_buffered_replies_even_if_stop_is_draining_them() {
                         match tokio::net::TcpStream::connect(address).await {
                             Ok(stream) => drop(stream),
                             Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => break,
-                            Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => {},
                             Err(error) => panic!("could not check the listener: {error}"),
                         }
                         tokio::task::yield_now().await;
