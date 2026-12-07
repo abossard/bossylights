@@ -8,3 +8,6 @@
 Both pages use Archify. Both pages use source code at revision `f301b43316eea52157fef844f74516894a6a0a72`.
 
 Open the HTML files in a browser. The files are self-contained and do not need a server.
+
+The [architecture map](https://abossard.github.io/bossylights/) is published on GitHub Pages after a push to `main`.
+In repository settings, set **Pages > Build and deployment > Source** to **GitHub Actions**.
