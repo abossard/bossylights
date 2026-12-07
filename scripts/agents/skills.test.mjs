@@ -245,7 +245,12 @@ for (const [name, skills, folders, findings] of lockCases) {
 // The sums: shasum -a 256 of LICENSE of each source (bossycode at c8a26647, pstack at the pin), by hand on 3 Dec.
 const BOSSYCODE_SUM = "f4304729f823e98b810c22c592b69d3cc1f9a2277cac994df10c774beacc34e4";
 const PSTACK_SUM = "5b1faca8cef6b7433b49c812c5e9e04bb1eb73b67171d67729983e0b46b9bb78";
-const sums = (bossy, pst) => ({ ".agents/LICENSE-bossycode": bossy, ".agents/LICENSE-pstack": pst });
+const ICM_SUM = "e13cd56a64956720629206c84499871594585bb3e17b6ef01ccca570cf38ce1d";
+const sums = (bossy, pst, icm) => ({
+  ".agents/LICENSE-bossycode": bossy,
+  ".agents/LICENSE-pstack": pst,
+  ".agents/LICENSE-icm-architect": icm,
+});
 // [case, lock entries, sums, findings] (plans/499.md, slice 5, rows LC)
 const licenceCases = [
   ["LC1: each source with its licence", { "stop-slop": bossycode, correct: pstack }, sums(BOSSYCODE_SUM, PSTACK_SUM), []],
@@ -258,6 +263,9 @@ const licenceCases = [
     "someone/skills: no licence file in LICENCES",
   ]],
   ["LC5: a source of LICENCES that the lock does not hold", { "stop-slop": bossycode }, sums(BOSSYCODE_SUM, null), []],
+  ["LC6: the ICM source has its MIT licence", {
+    "icm-architect": { ...pstack, source: "RinDig/icm-architect" },
+  }, sums(null, null, ICM_SUM), []],
 ];
 for (const [name, skills, found, findings] of licenceCases) {
   test(`licenceFindings: ${name}`, () => assert.deepEqual(licenceFindings({ skills }, found), findings));

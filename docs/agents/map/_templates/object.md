@@ -1,9 +1,17 @@
 ---
 type: object
+title: {Name}
+description: {One short sentence.}
 cluster: {cluster}
 universe: live
 status: stub
 entity: {path to the owning file}
+accuracy: 0
+accuracy_basis: {Direct evidence check.}
+confidence: 0
+confidence_basis: {Evidence breadth or gap.}
+source_commit: {full commit}
+captured_at: {YYYY-MM-DD}
 ---
 
 # {Name}

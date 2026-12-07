@@ -57,10 +57,10 @@ A harness without skills reads the file at its step.
 
 | When | Read |
 |---|---|
-| You work in the crew (tuios) | `docs/agents/orchestration.md` |
+| Crew or effects | `docs/agents/orchestration.md`, `docs/agents/map/AGENTS.md` |
 | Owner rules beyond this file | `docs/agents/owner-rules.md` |
 | You check a change | `docs/agents/failure-list.md` |
 | You change a rule above | `docs/agents/rules.md` |
 | A skill asks for the issue tracker, labels or domain docs | `docs/agents/issue-tracker.md` |
 
-Skills in `skills-lock.json` are pinned from bossycode and from pstack (`npm run skills:update`, licences in `.agents/`). Never edit them here.
+Skills in `skills-lock.json` are pinned from bossycode, pstack and icm-architect (`npm run skills:update`, licences in `.agents/`). Never edit them here.
