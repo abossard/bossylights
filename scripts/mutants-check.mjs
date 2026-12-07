@@ -1,7 +1,7 @@
 // Read cargo-mutants evidence once for both the direct-diff and coverage checks.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { mutantsReport, mutantsVerdict } from "./verify.mjs";
+import { mutantsReport, mutantsVerdict } from "./mutants-common.mjs";
 
 export function readMutants(out, run) {
   const exit = join(out, "exit");

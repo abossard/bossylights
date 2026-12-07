@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { dirname, join, relative, resolve } from "node:path";
 import { cargoManifest } from "./cargo-manifest.mjs";
 import { isProductFile, rustReach, testCode, testCodeAt } from "./test-reach.mjs";
-import { readsOf } from "./verify.mjs";
+import { readsOf } from "./mutants-common.mjs";
 
 // files are present on this revision. Libtest names the tests declared in each one.
 // A package's integration binaries link its production library, so their dep-info

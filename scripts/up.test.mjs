@@ -24,7 +24,7 @@ for (const [part, found, kind] of kindCases) {
   test(`${part} answering ${JSON.stringify(found)} is ${kind}`, () => assert.equal(kindOf(part, found), kind));
 }
 
-// Rows of plans/423.md, table A: [row, found, starts, stops the engine on Ctrl+C, refusal]
+// Rows of docs/history/process/plans/423.md, table A: [row, found, starts, stops the engine on Ctrl+C, refusal]
 const planCases = [
   [1, { app: "none", engine: "none", rig: "none" }, ["app", "rig"], true, null],
   [2, { app: "none", engine: "ours", rig: "none" }, ["app", "rig"], false, null],

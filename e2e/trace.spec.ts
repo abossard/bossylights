@@ -11,7 +11,7 @@ import type { Command, Light, PlayId, Reply } from "../ui/src/engine-api.ts";
 import { send } from "./api";
 import { ENGINE } from "./ports";
 
-// plans/506.md part 6. Spec files run in parallel against one engine: universe 4, output 13 and
+// docs/history/process/plans/506.md part 6. Spec files run in parallel against one engine: universe 4, output 13 and
 // look 13 are of this file only, and the checks read only the lines of its own output, fixture,
 // look and play.
 const universe = 4;
@@ -144,12 +144,10 @@ test("the trace writes a pad press, Blackout and an output that goes away, in th
   }
   expect(await ended).toBe(0);
   expect(lines().at(-1)).toMatch(/ end stopped$/);
-  // The test has no window and no page: the trace text is its evidence on the proof page (#499).
-  await test.info().attach("evidence", { path: file()!, contentType: "text/plain" });
 });
 
 // #455: with no version check, a socket of another program can answer. Its message that is not JSON
-// ends the trace with the failure line of plans/506.md part 7, not a raw stack. No engine is needed.
+// ends the trace with the failure line of docs/history/process/plans/506.md part 7, not a raw stack. No engine is needed.
 test("the trace ends with a failure line for a socket that sends what is not JSON", { tag: "@f-trace" }, async () => {
   const sockets: Socket[] = [];
   const other = createServer((_, answer) => answer.writeHead(404).end());

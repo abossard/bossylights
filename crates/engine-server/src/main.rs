@@ -235,7 +235,7 @@ mod tests {
 
     #[test]
     fn where_the_show_is() {
-        // (show flags, where the show is or why not). B5 of plans/398-slice-3.md.
+        // (show flags, where the show is or why not). B5 of docs/history/process/plans/398-slice-3.md.
         let file = |path: &str| Ok(Some(Source::File(PathBuf::from(path))));
         let locator = |path: &str| Ok(Some(Source::Locator(PathBuf::from(path))));
         let twice = || Err("one show: --show or --show-locator, once".to_owned());

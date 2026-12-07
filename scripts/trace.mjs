@@ -1,5 +1,5 @@
 // The trace (#506): what a client of the engine sees, as lines of a log file. Calculations only:
-// trace-run.mjs feeds the events and does the acts. The rows are those of plans/506.md, part 2.
+// trace-run.mjs feeds the events and does the acts. The rows are those of docs/history/process/plans/506.md, part 2.
 import { posix, win32 } from "node:path";
 
 /** The first line of each file: what the trace cannot see. */

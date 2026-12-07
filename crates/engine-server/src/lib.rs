@@ -3045,7 +3045,7 @@ mod tests {
         }
     }
 
-    /// What a test does at the front, for row S of plans/530.md.
+    /// What a test does at the front, for row S of docs/history/process/plans/530.md.
     enum Act {
         Send(Value),
         Save,
@@ -3054,7 +3054,7 @@ mod tests {
         Stop,
     }
 
-    /// Row S of plans/530.md: each place that changes the front takes the turn of its kind.
+    /// Row S of docs/history/process/plans/530.md: each place that changes the front takes the turn of its kind.
     #[tokio::test(flavor = "multi_thread")]
     async fn each_change_of_the_front_takes_the_turn_of_its_kind() {
         let output = serde_json::json!({"SetOutput": {
@@ -3115,7 +3115,7 @@ mod tests {
         &'static [&'static str],
     );
 
-    /// Rows O1 to O7 and Q of plans/530.md: with the front held, the queued turns get it in
+    /// Rows O1 to O7 and Q of docs/history/process/plans/530.md: with the front held, the queued turns get it in
     /// this order. Each turn is polled by hand, once, with a waker that does nothing: a
     /// pending poll is the turn in the queue of a lock (tokio's `Mutex` is first in, first
     /// out). No clock, no other task.
@@ -3189,7 +3189,7 @@ mod tests {
         }
     }
 
-    /// Failure list row 5 and row O1 of plans/530.md: a press turn holds the front, edit turns
+    /// Failure list row 5 and row O1 of docs/history/process/plans/530.md: a press turn holds the front, edit turns
     /// a and b queue, then a press. When the holder and a give the front back, one poll
     /// admits the press, before b, and the press is in the very next frame.
     #[tokio::test]
@@ -3223,7 +3223,7 @@ mod tests {
         assert_eq!(next_frame(&mut engine, &wakes, 5), 77);
     }
 
-    /// Row W of plans/530.md, while a change waits off the front: a press turn and an edit
+    /// Row W of docs/history/process/plans/530.md, while a change waits off the front: a press turn and an edit
     /// turn are each given at once, a press is in the very next frame, and an edit is
     /// accepted.
     async fn no_turn_is_held(
@@ -3263,7 +3263,7 @@ mod tests {
         );
     }
 
-    /// Row W of plans/530.md: a save that waits for the writer of the show holds no turn.
+    /// Row W of docs/history/process/plans/530.md: a save that waits for the writer of the show holds no turn.
     #[tokio::test]
     async fn a_save_that_waits_for_the_show_writer_holds_no_turn() {
         let (mut engine, wakes, api, _front) = desk(1, &[], []);
@@ -3307,7 +3307,7 @@ mod tests {
         }
     }
 
-    /// Row W of plans/530.md: an output edit that waits for a cutover (T12), and the reroute
+    /// Row W of docs/history/process/plans/530.md: an output edit that waits for a cutover (T12), and the reroute
     /// before it that waits in `handoff.wait()` for the old route to drain, hold no turn.
     #[tokio::test(flavor = "multi_thread")]
     async fn an_output_edit_that_waits_for_a_cutover_holds_no_turn() {

@@ -36,7 +36,7 @@ const tracing = tracingFrom(picture((m) => {
 const ended = { ...connecting, name: "ended" };
 const totals = at(100, "output 13 total accepted=10 dropped=0 failed=0 off_beat=0");
 
-// plans/506.md part 2, the session: [state, event, next state, lines, act]. 28 cells.
+// docs/history/process/plans/506.md part 2, the session: [state, event, next state, lines, act]. 28 cells.
 const sessionCases = [
   ["connecting", connecting, "open", "waiting", [], "subscribe"],
   ["connecting", connecting, picture(), "connecting", [], null],
@@ -76,7 +76,7 @@ for (const [name, from, event, next, lines, act] of sessionCases) {
   });
 }
 
-// plans/506.md part 2, the lines: [row, the picture before, the Changed after, lines]
+// docs/history/process/plans/506.md part 2, the lines: [row, the picture before, the Changed after, lines]
 const lineCases = [
   ["P1", picture(), changed((m) => { m.state.plays = [play]; }), ["play 0.2 started look=13 rank=Manual state=Playing"]],
   ["P2", picture((m) => { m.state.plays = [play]; }), changed(), ["play 0.2 ended look=13"]],

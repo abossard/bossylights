@@ -2,7 +2,7 @@
 
 Status: brief for the interactive mockups in `mockups/`. The mockups are for alignment, navigation and structure. They fake all data and talk to no engine. An approved screen becomes acceptance criteria on its GitHub issues.
 
-Visual world: **Running Order** (chosen 2026-11-17). The composition to match is `.impeccable/mocks/decision/model-pick.html`.
+Visual world: **Running Order** (chosen 2026-11-17). The composition follows `DESIGN.md` and the interactive mockups in `mockups/`.
 
 ## The world in four contributions
 

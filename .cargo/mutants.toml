@@ -51,7 +51,7 @@ exclude_re = [
   'engine-server/src/show\.rs:\d+:\d+: replace \+ with \* in locate$',
   # Killed by hand only: a Dock click on a running app (RunEvent::Reopen) raises its window.
   # No test may take the focus of the person at this Mac (#316); the verifier checks it by hand
-  # (plans/398.md, table D). on_reopen, the decision, has its unit table.
+  # (docs/history/process/plans/398.md, table D). on_reopen, the decision, has its unit table.
   'shell/src/main\.rs:\d+:\d+: replace raise with \(\)',
   'shell/src/main\.rs:\d+:\d+: replace == with != in main',
   # With one place always free the command queue never fills: each test that sends until

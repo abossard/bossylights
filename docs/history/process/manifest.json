@@ -1,0 +1,141 @@
+{
+  "archiveRoot": "docs/history/process",
+  "entries": [
+    ".impeccable",
+    ".agents",
+    ".claude",
+    ".github/copilot-instructions.md",
+    ".github/workflows/proof-plants.yml",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs/agents",
+    "e2e/window-picture.ts",
+    "plans",
+    "proof",
+    "research/386-apc-midi/brief.md",
+    "research/386-apc-midi/fable/STATUS.md",
+    "research/386-apc-midi/fable/duel",
+    "research/386-apc-midi/fable/duel.md",
+    "research/386-apc-midi/fable/round5",
+    "research/386-apc-midi/fable/round5.md",
+    "research/386-apc-midi/fable-prompt.txt",
+    "research/386-apc-midi/gemini/duel",
+    "research/386-apc-midi/gemini/duel.md",
+    "research/386-apc-midi/gemini-prompt.txt",
+    "research/386-apc-midi/lead-shots",
+    "research/386-apc-midi/scenarios.md",
+    "research/planning",
+    "research/rig-viz/BRIEF.md",
+    "research/rig-viz/STATUS.md",
+    "research/rig-viz/VERIFY.md",
+    "research/rig-viz/verify/api-contract.mjs",
+    "research/rig-viz/verify/generate-verify-md.mjs",
+    "research/rig-viz/verify/last-results.json",
+    "research/rig-viz/verify/optics-and-inputs-results.json",
+    "research/rig-viz/verify/optics-and-inputs-verify.mjs",
+    "research/rig-viz/verify/png-metrics.mjs",
+    "research/rig-viz/verify/qxf-ground-truth.mjs",
+    "research/rig-viz/verify/show-playback-results.json",
+    "research/rig-viz/verify/show-playback-verify.mjs",
+    "research/rig-viz/verify-prompt.txt",
+    "research/rig-viz/verify/visual-sweep.mjs",
+    "research/rig-viz/verify/wled-1280-results.json",
+    "research/rig-viz/verify/wled-1280-slots.md",
+    "research/rig-viz/verify/wled-1280-sweep.mjs",
+    "research/rig-viz/orktree#g",
+    "research/ux-catalog",
+    "research/ux-review",
+    "scripts/agents",
+    "scripts/check-plants.mjs",
+    "scripts/check-proof-count.mjs",
+    "scripts/check-proof.mjs",
+    "scripts/check-rules.mjs",
+    "scripts/check-skills.mjs",
+    "scripts/check-tried.mjs",
+    "scripts/land-run.mjs",
+    "scripts/land-run.test.mjs",
+    "scripts/land.mjs",
+    "scripts/land.test.mjs",
+    "scripts/plants-run.mjs",
+    "scripts/plants.mjs",
+    "scripts/plants.test.mjs",
+    "scripts/print-proof.mjs",
+    "scripts/proof-cockpit.mjs",
+    "scripts/proof-page.mjs",
+    "scripts/proof-read.mjs",
+    "scripts/proof-tab.mjs",
+    "scripts/proof-tab.test.mjs",
+    "scripts/proof.mjs",
+    "scripts/proof.test.mjs",
+    "scripts/rules-read.mjs",
+    "scripts/rules.mjs",
+    "scripts/rules.test.mjs",
+    "scripts/tried-row.mjs",
+    "scripts/tried-run.mjs",
+    "scripts/tried.mjs",
+    "scripts/tried.test.mjs",
+    "scripts/verify-leftovers.mjs",
+    "scripts/verify-leftovers.test.mjs",
+    "scripts/verify-run.mjs",
+    "scripts/verify-run.test.mjs",
+    "scripts/verify.mjs",
+    "scripts/verify.test.mjs",
+    "scripts/window-picture.test.mjs",
+    "skills-lock.json"
+  ],
+  "redirects": [
+    {
+      "from": "plans/",
+      "to": "docs/history/process/plans/",
+      "boundary": true
+    },
+    {
+      "from": "research/planning/",
+      "to": "docs/history/process/research/planning/",
+      "boundary": true
+    }
+  ],
+  "retiredPackageScripts": [
+    "land",
+    "plants",
+    "proof",
+    "proof:cockpit",
+    "skills:update",
+    "test:process-map",
+    "test:proof",
+    "tried",
+    "verify"
+  ],
+  "forbiddenText": {
+    ".github/workflows/ci.yml": [
+      "proof-page",
+      "proof-screenshots",
+      "check-tried.mjs",
+      "xdotool",
+      "imagemagick"
+    ],
+    ".github/workflows/mutants-diff.yml": [
+      "scripts/verify.mjs"
+    ],
+    "README.md": [
+      "docs/agents/orchestration.md",
+      "claude.ai/artifact/"
+    ],
+    "PRODUCT.md": [
+      "impeccable:product-schema"
+    ],
+    "docs/design/screens.md": [
+      ".impeccable/"
+    ],
+    "e2e/shell.spec.ts": [
+      "proof page",
+      "windowPicture"
+    ],
+    "e2e/trace.spec.ts": [
+      "proof page"
+    ],
+    "playwright.shell.config.ts": [
+      "proof page"
+    ]
+  }
+}

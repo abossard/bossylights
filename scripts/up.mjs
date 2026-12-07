@@ -1,4 +1,4 @@
-// Calculations for `npm run up` (#423, plans/423.md): no files, no processes, no network.
+// Calculations for `npm run up` (#423, docs/history/process/plans/423.md): no files, no processes, no network.
 
 /** Where each part answers, and what `up-run.mjs` asks it. */
 export const PARTS = {
@@ -30,7 +30,7 @@ export function kindOf(part, found) {
 }
 
 /**
- * What to start for what answers (plans/423.md, state table). The app's shell starts the engine,
+ * What to start for what answers (docs/history/process/plans/423.md, state table). The app's shell starts the engine,
  * so `up` stops the engine on Ctrl+C only when the app it starts finds none.
  */
 export function plan(found) {

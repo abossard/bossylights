@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { mutationKey, mutationPanel } from "./mutation-panel.mjs";
 import { readMutants } from "./mutants-check.mjs";
-import { countForSummary, mutantsReport, mutantsVerdict } from "./verify.mjs";
+import { countForSummary, mutantsReport, mutantsVerdict } from "./mutants-common.mjs";
 
 function list(root, name, scope = []) {
   const result = execFileSync("cargo", ["mutants", "--package", name, "--list", "--json", ...scope], {

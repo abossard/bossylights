@@ -140,7 +140,7 @@ All rules live in one table: [docs/design/who-wins.md](docs/design/who-wins.md).
 
 ## Where it stands
 
-The road to version 1 and what is in work: the owner's [cockpit](https://claude.ai/artifact/RFGnHgq9gcwYVJdaRWJcBt). How the work is run: [docs/agents/orchestration.md](docs/agents/orchestration.md).
+The project is in active development.
 
 ## Build, run, test
 

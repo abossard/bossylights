@@ -492,7 +492,7 @@ fn both_bytes_of_a_pair_are_flagged() {
     assert_eq!(flags, [Flags::NONE, pair, pair]);
 }
 
-/// One dimming for each light path (#395 part 2, `plans/395.md` W1 to W5): a shared
+/// One dimming for each light path (#395 part 2, `docs/history/process/plans/395.md` W1 to W5): a shared
 /// dimmer beside cells without a dimmer of their own is the only channel that takes an
 /// intensity. A cell's colour goes out whole, so 50% gives 50%, not 25%.
 #[test]
@@ -579,7 +579,7 @@ fn a_shared_dimmer_is_the_only_dimming_of_cells_without_one() {
     }
 }
 
-/// One dimming for each light path (#395 part 3, `plans/395.md` W7, W8): a shared dimmer
+/// One dimming for each light path (#395 part 3, `docs/history/process/plans/395.md` W7, W8): a shared dimmer
 /// beside cell dimmers rests open, takes no intensity and follows Blackout only, when
 /// nothing in no cell can shine on its own. Else it keeps its take.
 #[test]

@@ -410,5 +410,4 @@ E1 adds a pointer to this page at `channel-model.md` line 270 and under the deci
 | `docs/design/show-file-format.md` | 21 to 22, 101, 178, 211, 216 to 236 | `panels` section; example look 3; panels as data; "the order patterns run in"; `effect` and step `colours` fields |
 | `docs/design/who-wins.md` | 7 | "steps, sequences, patterns": steps, sequences, effects |
 | `docs/design/controls.md` | 262, 1552 to 1555 | `SetPattern` and the pattern editor rows: shape, measure, colours, runs on, plus settings from metadata |
-| `.claude/decisions/crew/plans/screens-recut.md` | 102, 110, 232 | S13 and S21 cut again as E5 |
 | Issues | #227, #223, #222, #253 | #227 and #223's Wave part fold into E4 and E5; #222 panel geometry as data; #253 the table in section 7 |

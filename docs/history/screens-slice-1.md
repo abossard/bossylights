@@ -4,7 +4,7 @@
 |---|---|
 | Screens 1 | The app opens on a real show of the owner's rig, with or without hardware. Every workspace but Songs is real: DMX, In/Out, Patch, Looks and Console. A press on a pad shows on the DMX screen. With a USB DMX adapter or a WLED strip connected, the same press lights the real fixture. Nothing on screen is a placeholder. It lands in four waves, each reachable and complete (see "Rollout"). |
 
-Sources: the approved mockups (`mockups/`, review 3), the control catalog (`docs/design/controls.md`, gate #102), `docs/design/screens.md`, `DESIGN.md`, and the owner's answers on the decisions page (2026-11-20). Every element in every situation is decided in the catalog. This doc decides the order, the data, the commands, the tests and the tickets. Reviewed by an Opus checker and by Copilot (`docs/agents/peer-runs.md`).
+Sources: the approved mockups (`mockups/`, review 3), the control catalog (`docs/design/controls.md`, gate #102), `docs/design/screens.md`, `DESIGN.md`, and the owner's answers on the decisions page (2026-11-20). Every element in every situation is decided in the catalog. This doc decides the order, the data, the commands, the tests and the tickets. Reviewed by an independent checker and by Copilot.
 
 ## The channel model (D20)
 

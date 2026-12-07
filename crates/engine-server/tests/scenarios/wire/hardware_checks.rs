@@ -1,4 +1,4 @@
-//! The checks for the first day with hardware (#505, `plans/505.md`), end to end: each runs
+//! The checks for the first day with hardware (#505, `docs/history/process/plans/505.md`), end to end: each runs
 //! `node scripts/hardware-run.mjs` against a served engine whose adapter 1 is a fake DMX
 //! USB Pro. The script is a client of that engine only: it never opens a port.
 //!
@@ -256,7 +256,7 @@ fn until_more(heard: &Heard, count: usize) {
     }
 }
 
-/// The rows of `hardware:light` (`plans/505.md`, part 3), each at address 1 and a test of its
+/// The rows of `hardware:light` (`docs/history/process/plans/505.md`, part 3), each at address 1 and a test of its
 /// own: a test holds one engine. The on frame is a hand table from the fixture's QLC+ file:
 /// intensity and colour channels at full, every other channel at its rest. After the check,
 /// each slot is 0 again.

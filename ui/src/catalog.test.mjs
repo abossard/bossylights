@@ -213,7 +213,7 @@ for (const [what, id, key, gestures, sent, after] of plays) {
   });
 }
 
-// Hand-worked show-file rows from plans/399.md. A failed write has an active file to retry.
+// Hand-worked show-file rows from docs/history/process/plans/399.md. A failed write has an active file to retry.
 for (const [state, notice, canRetry] of [
   ["no show file", "No show file chosen", false],
   ["show file left alone", "Show file could not be opened", false],

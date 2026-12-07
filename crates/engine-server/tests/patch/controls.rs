@@ -24,7 +24,7 @@ fn channel_of(controls: &Value, label: &str) -> Value {
         .unwrap_or_else(|| panic!("{label} in {controls}"))
 }
 
-/// Expected answers: the request table of `plans/396.md` and the Eurolite's DMX chart
+/// Expected answers: the request table of `docs/history/process/plans/396.md` and the Eurolite's DMX chart
 /// (`7 Channel`: Frost is channel 7).
 #[tokio::test]
 async fn the_engine_answers_the_controls_of_a_patched_fixture_and_its_channel_drives_dmx() {

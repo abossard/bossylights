@@ -46,7 +46,7 @@ enum Found {
     Other(String),
 }
 
-/// What the shell does about what answered on the engine's address. Table E of plans/398.md.
+/// What the shell does about what answered on the engine's address. Table E of docs/history/process/plans/398.md.
 #[derive(Debug, PartialEq, Eq)]
 enum Next {
     Start,
@@ -514,7 +514,7 @@ mod tests {
 
     #[test]
     fn what_the_shell_starts_the_engine_with() {
-        // (shelf, data folder, engine args). Table A of plans/398-slice-4.md.
+        // (shelf, data folder, engine args). Table A of docs/history/process/plans/398-slice-4.md.
         let shelf = "/Applications/Bossylights.app/Contents/Resources/fixtures";
         let data = "/Users/someone/Library/Application Support/app.bossylights.desk";
         let locator =
@@ -543,7 +543,7 @@ mod tests {
 
     #[test]
     fn the_data_folder_is_made_or_the_show_is_not_kept() {
-        // (path below the test folder, made). Table F of plans/398-slice-4.md: F1 to F3.
+        // (path below the test folder, made). Table F of docs/history/process/plans/398-slice-4.md: F1 to F3.
         let root = std::env::temp_dir().join(format!("bossylights-data-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("there")).unwrap();
@@ -564,7 +564,7 @@ mod tests {
 
     #[test]
     fn what_the_shell_does_about_what_answered() {
-        // (found, on this machine, next). Table E of plans/398.md.
+        // (found, on this machine, next). Table E of docs/history/process/plans/398.md.
         let other = || Found::Other("11".to_owned());
         let stranger = || Found::Other("unknown (HTTP/1.1 404 Not Found)".to_owned());
         let cases = [
@@ -709,7 +709,7 @@ mod tests {
 
     #[test]
     fn reopening_the_app_raises_only_a_window_a_person_started() {
-        // (who started the window, what a Dock click does). Rows D2, D3 of plans/398.md
+        // (who started the window, what a Dock click does). Rows D2, D3 of docs/history/process/plans/398.md
         let cases = [
             (Start::Person, Reopen::Raise),
             (Start::Test, Reopen::Ignore),

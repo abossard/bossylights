@@ -12,8 +12,8 @@
 //! | 41 to 43 | Generic RGB, RGB | R G B to 0 | |
 //! | 100 | nothing patched | | a raw hold follows nothing |
 //!
-//! Blackout is held by each connection, and latched by any (#251, `crew/plans/251.md`,
-//! Blackout): dark while the latch is on or any connection holds it. A connection that
+//! Blackout is held by each connection, and latched by any (#251): dark while the latch is on
+//! or any connection holds it. A connection that
 //! closes lets its hold go in the next frame. The picture reads back `{latched, holders}`.
 //!
 //! Master scales what follows it (owner, 2026-11-21, #251): `out = dark + (v - dark) x m /
