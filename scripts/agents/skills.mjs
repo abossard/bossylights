@@ -90,6 +90,10 @@ export const lockFindings = (lock, folders) =>
 
 // The sha256 of LICENSE of each source: bossycode at c8a26647, pstack-claude at c5c8417a (plans/499.md, slice 5).
 export const LICENCES = {
+  "RinDig/icm-architect": {
+    path: ".agents/LICENSE-icm-architect",
+    sha256: "e13cd56a64956720629206c84499871594585bb3e17b6ef01ccca570cf38ce1d",
+  },
   "abossard/bossycode": { path: ".agents/LICENSE-bossycode", sha256: "f4304729f823e98b810c22c592b69d3cc1f9a2277cac994df10c774beacc34e4" },
   "michael-denyer/pstack-claude": {
     path: ".agents/LICENSE-pstack",
