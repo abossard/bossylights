@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Bossylights architecture map</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #08111f;
+        --panel: #111d30;
+        --panel-2: #17263d;
+        --text: #f4f7fb;
+        --muted: #aebbd0;
+        --line: #31455f;
+        --accent: #63e6be;
+        --accent-2: #75baff;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        min-height: 100vh;
+        margin: 0;
+        background:
+          radial-gradient(circle at 12% 0%, #17385b 0, transparent 32rem),
+          radial-gradient(circle at 88% 100%, #153d35 0, transparent 28rem),
+          var(--bg);
+        color: var(--text);
+        font: 16px/1.55 system-ui, sans-serif;
+      }
+
+      main {
+        width: min(1080px, calc(100% - 32px));
+        margin: 0 auto;
+        padding: 72px 0 56px;
+      }
+
+      .eyebrow {
+        margin: 0 0 12px;
+        color: var(--accent);
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      h1 {
+        max-width: 780px;
+        margin: 0;
+        font-size: clamp(2.25rem, 7vw, 5rem);
+        line-height: 1;
+      }
+
+      .summary {
+        max-width: 720px;
+        margin: 24px 0 40px;
+        color: var(--muted);
+        font-size: 1.12rem;
+      }
+
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 20px;
+      }
+
+      .card {
+        display: flex;
+        min-height: 330px;
+        flex-direction: column;
+        padding: 28px;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: linear-gradient(150deg, var(--panel-2), var(--panel));
+        box-shadow: 0 20px 60px #0007;
+      }
+
+      .mini-flow,
+      .mini-tree {
+        min-height: 155px;
+        margin-bottom: 28px;
+        padding: 18px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: #0b1626;
+      }
+
+      .mini-flow {
+        display: grid;
+        grid-template-columns: 1fr auto 1.35fr auto 1fr;
+        place-items: center;
+        gap: 10px;
+      }
+
+      .mini-tree {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        place-items: stretch;
+      }
+
+      .mini-tree .root {
+        grid-column: 1 / -1;
+        justify-self: center;
+      }
+
+      .mini-node {
+        padding: 10px 12px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--panel-2);
+        color: var(--text);
+        text-align: center;
+      }
+
+      .mini-tree .mini-node {
+        display: grid;
+        place-items: center;
+      }
+
+      .mini-arrow {
+        color: var(--accent-2);
+        font-size: 1.4rem;
+      }
+
+      .mini-stack {
+        display: grid;
+        gap: 10px;
+      }
+
+      .card h2 {
+        margin: 0 0 10px;
+        font-size: 1.6rem;
+      }
+
+      .card p {
+        margin: 0 0 24px;
+        color: var(--muted);
+      }
+
+      .card a {
+        margin-top: auto;
+        color: var(--accent);
+        font-weight: 700;
+        text-underline-offset: 5px;
+      }
+
+      .facts {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        margin-top: 40px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        overflow: hidden;
+      }
+
+      .fact {
+        padding: 18px 20px;
+        background: #0d1829cc;
+      }
+
+      .fact + .fact {
+        border-left: 1px solid var(--line);
+      }
+
+      .fact span {
+        display: block;
+        color: var(--muted);
+        font-size: 0.84rem;
+        text-transform: uppercase;
+      }
+
+      code {
+        color: var(--text);
+        overflow-wrap: anywhere;
+      }
+
+      @media (max-width: 720px) {
+        main {
+          padding-top: 44px;
+        }
+
+        .cards,
+        .facts {
+          grid-template-columns: 1fr;
+        }
+
+        .fact + .fact {
+          border-top: 1px solid var(--line);
+          border-left: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p class="eyebrow">Bossylights architecture</p>
+      <h1>Follow one press. Read the whole show model.</h1>
+      <p class="summary">
+        These two Archify pages show current engine behavior. They separate live UI controls, API commands, saved show data, and planned parts.
+      </p>
+
+      <section class="cards" aria-label="Architecture pages">
+        <article class="card">
+          <div class="mini-flow" role="img" aria-label="UI control to shared channels to DDP and DMX">
+            <div class="mini-node">UI</div>
+            <div class="mini-arrow" aria-hidden="true">&rarr;</div>
+            <div class="mini-node">Shared channels</div>
+            <div class="mini-arrow" aria-hidden="true">&rarr;</div>
+            <div class="mini-stack">
+              <div class="mini-node">DDP</div>
+              <div class="mini-node">DMX</div>
+            </div>
+          </div>
+          <h2>UI to DDP or DMX</h2>
+          <p>See the press, WebSocket request, engine frame, route, and output thread. Compare DDP and DMX USB Pro.</p>
+          <a href="ui-to-output.html">Open the UI output path</a>
+        </article>
+
+        <article class="card">
+          <div class="mini-tree" role="img" aria-label="Show file with Patch, Modes, Looks, Rules, and Outputs">
+            <div class="mini-node root">Show file</div>
+            <div class="mini-node">Patch and Modes</div>
+            <div class="mini-node">Looks and rules</div>
+            <div class="mini-node">Outputs</div>
+            <div class="mini-node">Groups</div>
+          </div>
+          <h2>Look, Show, and building blocks</h2>
+          <p>See each owner, value shape, state change, saved field, current UI scope, and planned part.</p>
+          <a href="show-model.html">Open the Show model</a>
+        </article>
+      </section>
+
+      <section class="facts" aria-label="Page facts">
+        <div class="fact">
+          <span>Revision</span>
+          <code>f301b43316eea52157fef844f74516894a6a0a72</code>
+        </div>
+        <div class="fact">
+          <span>Tool</span>
+          Archify 3.3.5
+        </div>
+        <div class="fact">
+          <span>Language</span>
+          ASD-STE100 English
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
