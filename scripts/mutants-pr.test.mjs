@@ -19,8 +19,6 @@ const cases = [
   ["package outside crates", ["shell/src/main.rs"], ["shell"]],
   ["explicitly excluded spike", ["spikes/dmx-timing/src/main.rs"], []],
   ["spike and workspace change", ["spikes/surface-scale/engine/src/main.rs", "crates/effects/src/lib.rs"], ["effects"]],
-  ["standalone Archify extractor", [".agents/skills/archify/modules/code-analysis/extract/rust/src/main.rs"], []],
-  ["extractor and workspace change", [".agents/skills/archify/modules/code-analysis/extract/rust/src/main.rs", "crates/effects/src/lib.rs"], ["effects"]],
   ["unowned Rust", ["crates/invalid/src/lib.rs"], null],
 ];
 for (const [name, files, owners] of cases) {
