@@ -99,6 +99,10 @@ export const LICENCES = {
     path: ".agents/LICENSE-pstack",
     sha256: "5b1faca8cef6b7433b49c812c5e9e04bb1eb73b67171d67729983e0b46b9bb78",
   },
+  "tt-a1i/archify": {
+    path: ".agents/LICENSE-archify",
+    sha256: "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+  },
 };
 
 // sums: { path: sha256, or null when the file is not there }
