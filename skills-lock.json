@@ -1,6 +1,22 @@
 {
   "version": 2,
   "skills": {
+    "archify": {
+      "source": "tt-a1i/archify",
+      "ref": "fb0725dfe2e5d9d43155c09e78d1cc6f4ab2ac0f",
+      "commit": "fb0725dfe2e5d9d43155c09e78d1cc6f4ab2ac0f",
+      "sourceType": "github",
+      "skillPath": "archify/SKILL.md",
+      "computedHash": "f0f65e8bb367133730a97ce6c1b798e9919ec636b4b8619c32caf0f4a644eace"
+    },
+    "archify-pr": {
+      "source": "tt-a1i/archify",
+      "ref": "fb0725dfe2e5d9d43155c09e78d1cc6f4ab2ac0f",
+      "commit": "fb0725dfe2e5d9d43155c09e78d1cc6f4ab2ac0f",
+      "sourceType": "github",
+      "skillPath": "archify-pr/SKILL.md",
+      "computedHash": "0cb5490cddf71ae0297b72a048068189190d6e67c2dcd2b54916edfee564ab19"
+    },
     "axiomatic-decompose": {
       "source": "abossard/bossycode",
       "commit": "c8a26647ce15ea79279700ad0295f5d6455e8290",
