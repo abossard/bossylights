@@ -1,0 +1,42 @@
+name: Theory Lab Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "simulation/**"
+      - ".github/workflows/theory-lab-pages.yml"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: theory-lab-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: simulation/package-lock.json
+      - run: npm ci
+        working-directory: simulation
+      - run: npm run build
+        working-directory: simulation
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: simulation/dist
+      - name: Deploy Theory Lab
+        id: deployment
+        uses: actions/deploy-pages@v4
