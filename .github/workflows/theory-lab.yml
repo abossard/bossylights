@@ -1,0 +1,71 @@
+name: Theory Lab
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "simulation/**"
+      - ".github/workflows/theory-lab.yml"
+  pull_request:
+    paths:
+      - "simulation/**"
+      - ".github/workflows/theory-lab.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: theory-lab-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: simulation/package-lock.json
+      - run: npm ci
+        working-directory: simulation
+      - run: npm test
+        working-directory: simulation
+      - run: npm run build
+        working-directory: simulation
+      - run: npx playwright install --with-deps chromium
+        working-directory: simulation
+      - run: npm run test:e2e
+        working-directory: simulation
+
+  deploy:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: check
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: simulation/package-lock.json
+      - run: npm ci
+        working-directory: simulation
+      - run: npm run build
+        working-directory: simulation
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: simulation/dist
+      - name: Deploy Theory Lab
+        id: deployment
+        uses: actions/deploy-pages@v4

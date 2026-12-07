@@ -159,6 +159,15 @@ Needs Rust, Node 24 and npm. On Linux also the [Tauri system libraries](https://
 | Design mockups | `npm install` and `npm run dev` in `mockups/` (on http://localhost:5199) |
 | Scorecard, mutation score | `npm run scorecard`, `npm run mutants` |
 
+## Theory Lab
+
+The [Theory Lab](https://abossard.github.io/bossylights/) is a separate
+React and Zustand simulation. It tests commands, time, reversible state,
+channels, looks, effects, recording, scripts, and the bytes of output packets.
+
+Run it with `cd simulation`, then `npm ci` and `npm run dev`. The lab opens no
+hardware or network output. Read `simulation/TRACEABILITY.md` for proof limits.
+
 ## More
 
 | Read | For |

@@ -5,3 +5,6 @@ target/
 /playwright-report
 /shell/gen
 /mutants.out*
+/simulation/dist
+/simulation/test-results
+/simulation/playwright-report
