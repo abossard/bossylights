@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { DemoLab } from "./components/DemoLab.jsx";
 import { HistoryPanel } from "./components/HistoryPanel.jsx";
 import { BuildPanel } from "./components/BuildPanel.jsx";
 import { ModelPanel } from "./components/ModelPanel.jsx";
@@ -18,13 +19,66 @@ const PANELS = [
 ];
 
 export function App() {
+  const [benchOpen, setBenchOpen] = useState(false);
+
+  function toggleBench() {
+    if (benchOpen) useSimulationStore.getState().stop();
+    setBenchOpen(!benchOpen);
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }
+
+  return (
+    <div className="lab-app">
+      <header className="app-header">
+        <a className="brand" href="./" aria-label="Bossylights Theory Lab home">
+          <span className="brand-mark" aria-hidden="true">
+            BL
+          </span>
+          <span>
+            <strong>Theory Lab</strong>
+            <small>independent simulation</small>
+          </span>
+        </a>
+        <div className="lab-header-tools">
+          {benchOpen && <BenchStatus />}
+          <button
+            aria-controls="simulation-bench"
+            aria-expanded={benchOpen}
+            className="bench-switch"
+            onClick={toggleBench}
+            type="button"
+          >
+            {benchOpen ? "Garage" : "Simulation bench"}
+          </button>
+        </div>
+      </header>
+      <DemoLab active={!benchOpen} />
+      <div hidden={!benchOpen} id="simulation-bench">
+        {benchOpen && <SimulationBench />}
+      </div>
+    </div>
+  );
+}
+
+function BenchStatus() {
+  const running = useSimulationStore((store) => store.running);
+  const tick = useSimulationStore((store) => store.timeline.present.performance.tick);
+  return (
+    <div className="header-status">
+      <span className={`status-pulse ${running ? "is-live" : ""}`} />
+      <span>{running ? "running" : "paused"}</span>
+      <b>{String(tick).padStart(4, "0")}</b>
+    </div>
+  );
+}
+
+function SimulationBench() {
   const panel = useSimulationStore((store) => store.panel);
   const setPanel = useSimulationStore((store) => store.setPanel);
   const running = useSimulationStore((store) => store.running);
   const autoDelayMs = useSimulationStore((store) => store.autoDelayMs);
   const notice = useSimulationStore((store) => store.notice);
   const clearNotice = useSimulationStore((store) => store.clearNotice);
-  const state = useSimulationStore((store) => store.timeline.present);
 
   useEffect(() => {
     if (!running) return undefined;
@@ -45,24 +99,7 @@ export function App() {
   }, [panel]);
 
   return (
-    <div className="lab-app">
-      <header className="app-header">
-        <a className="brand" href="./" aria-label="Bossylights Theory Lab home">
-          <span className="brand-mark" aria-hidden="true">
-            BL
-          </span>
-          <span>
-            <strong>Theory Lab</strong>
-            <small>independent simulation</small>
-          </span>
-        </a>
-        <div className="header-status">
-          <span className={`status-pulse ${running ? "is-live" : ""}`} />
-          <span>{running ? "running" : "paused"}</span>
-          <b>{String(state.performance.tick).padStart(4, "0")}</b>
-        </div>
-      </header>
-
+    <>
       <nav className="workspace-tabs" aria-label="Lab workspace">
         {PANELS.map(([id, label, number]) => (
           <button
@@ -99,6 +136,6 @@ export function App() {
         </div>
       )}
       <TransportDock />
-    </div>
+    </>
   );
 }

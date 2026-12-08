@@ -81,7 +81,9 @@ function transitionCommand(state, command) {
         return changed(state, {
           plays: performance.plays.map((play) =>
             rankMatches(play) &&
-            (play.id === command.playId || play.lookId === command.lookId)
+            (command.playId
+              ? play.id === command.playId
+              : play.lookId === command.lookId)
               ? {
                   ...play,
                   state: "kept",
@@ -95,7 +97,9 @@ function transitionCommand(state, command) {
         plays: performance.plays.filter(
           (play) =>
             !rankMatches(play) ||
-            (play.id !== command.playId && play.lookId !== command.lookId),
+            (command.playId
+              ? play.id !== command.playId
+              : play.lookId !== command.lookId),
         ),
       });
     case "EndFlash":
@@ -115,7 +119,9 @@ function transitionCommand(state, command) {
       return changed(state, {
         plays: performance.plays.map((play) =>
           play.flash &&
-          play.lookId === command.lookId &&
+          (command.playId
+            ? play.id === command.playId
+            : play.lookId === command.lookId) &&
           (command.rank === undefined || play.rank === command.rank)
             ? { ...play, flash: false }
             : play,

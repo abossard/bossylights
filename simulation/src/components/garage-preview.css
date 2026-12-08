@@ -1,0 +1,148 @@
+.garage-preview-card {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: 0 18px 54px rgb(0 0 0 / 0.2);
+}
+
+.garage-preview-card > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  padding: 0.7rem 0.85rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.garage-preview-card > summary::-webkit-details-marker {
+  display: none;
+}
+
+.garage-preview-card > summary > span:first-child {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.garage-preview-card > summary strong {
+  font-size: 0.84rem;
+  letter-spacing: 0.015em;
+}
+
+.garage-preview-card > summary small {
+  color: var(--muted);
+  font-size: 0.64rem;
+}
+
+.garage-preview-chevron {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-right: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted);
+  transform: rotate(-45deg);
+  transition: transform 120ms ease;
+}
+
+.garage-preview-card[open] .garage-preview-chevron {
+  transform: rotate(45deg);
+}
+
+.garage-preview-body {
+  border-top: 1px solid var(--line);
+  padding: 0.7rem;
+}
+
+.garage-preview-stage {
+  position: relative;
+  overflow: hidden;
+  height: clamp(11.5rem, 34vw, 16.5rem);
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background:
+    radial-gradient(circle at 50% 28%, rgb(53 230 255 / 0.07), transparent 45%),
+    var(--ground);
+}
+
+.garage-preview-stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: manipulation;
+}
+
+.garage-preview-status {
+  position: absolute;
+  right: 0.55rem;
+  bottom: 0.55rem;
+  left: 0.55rem;
+  z-index: 3;
+  border-radius: 8px;
+  padding: 0.45rem 0.55rem;
+  color: var(--muted);
+  background: rgb(5 10 16 / 0.9);
+  font-size: 0.68rem;
+  line-height: 1.35;
+}
+
+.garage-preview-status:empty {
+  display: none;
+}
+
+.garage-preview-fallback {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  gap: 0.65rem;
+  padding: 1rem;
+  background: rgb(5 10 16 / 0.92);
+}
+
+.garage-preview-fallback > strong {
+  font-size: 0.78rem;
+}
+
+.garage-preview-fallback > span {
+  color: var(--muted);
+  font-size: 0.68rem;
+  line-height: 1.4;
+}
+
+.garage-fallback-lights {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.35rem;
+}
+
+.garage-fallback-lights button {
+  min-width: 0;
+  min-height: 2.75rem;
+  overflow: hidden;
+  padding: 0.35rem;
+  border-color: color-mix(in srgb, var(--garage-swatch) 45%, var(--line));
+  color: var(--muted);
+  background:
+    linear-gradient(
+      to top,
+      color-mix(in srgb, var(--garage-swatch) calc(var(--garage-level) * 72%), transparent),
+      transparent
+    );
+  font-size: 0.6rem;
+  text-overflow: ellipsis;
+}
+
+.garage-preview-note {
+  margin: 0.55rem 0 0;
+  color: var(--muted);
+  font-size: 0.65rem;
+  line-height: 1.45;
+}
+
+@media (max-width: 520px) {
+  .garage-preview-stage {
+    height: 11.5rem;
+  }
+}

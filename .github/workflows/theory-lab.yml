@@ -5,10 +5,16 @@ on:
     branches: [main]
     paths:
       - "simulation/**"
+      - "research/rig-viz/scene.json"
+      - "research/rig-viz/qxf.mjs"
+      - "research/rig-viz/fixtures/**"
       - ".github/workflows/theory-lab.yml"
   pull_request:
     paths:
       - "simulation/**"
+      - "research/rig-viz/scene.json"
+      - "research/rig-viz/qxf.mjs"
+      - "research/rig-viz/fixtures/**"
       - ".github/workflows/theory-lab.yml"
   workflow_dispatch:
 
