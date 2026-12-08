@@ -1569,7 +1569,7 @@ impl Api {
     fn take_place(self: &Arc<Self>, window: bool) -> Option<Place> {
         let taken = self
             .places
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |open| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |open| {
                 place(open, window).then(|| open + 1)
             });
         taken.ok().map(|_| Place {

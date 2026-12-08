@@ -1,0 +1,13 @@
+
+running 1 test
+test a_client_that_reads_nothing_then_closes has been running for over 60 seconds
+EXP one Query reply: 2790 bytes
+EXP A sent 42787 Query commands, then the engine took no more bytes for 5 s; fill time 5.088304792s; reply bytes about 119375730
+EXP B reply to Stop: "Stopping"
+EXP serve did NOT end within 45 s after Stop
+EXP B connection closed: true
+EXP A dropped
+EXP serve ended 1.598125ms after A read or closed, ok=true
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 3051.08s
+

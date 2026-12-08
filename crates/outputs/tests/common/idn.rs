@@ -90,7 +90,9 @@ pub fn decode(datagram: &[u8], rate: u32) -> (u16, Datagram) {
             let expected = (count.saturating_sub(1) as u64 * 1_000_000 / u64::from(rate)) as u32;
             assert_eq!(duration, expected, "duration of {count} samples");
             let points: Vec<Point> = samples
-                .chunks_exact(7)
+                .as_chunks::<7>()
+                .0
+                .iter()
                 .map(|s| Point {
                     x: i16::from_be_bytes([s[0], s[1]]),
                     y: i16::from_be_bytes([s[2], s[3]]),

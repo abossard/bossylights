@@ -1,0 +1,10 @@
+The plan has the result and the time of the first plant run on main (#499 part 3)
+
+What the owner gets: the plan of the proof table says what the first plant run on `main` saw, and how long it took.
+
+- Run 47048669909, by hand on 3 Dec, at `0bf2a9c7`, on the Linux runner. The job `plants` took 90 minutes of a limit of 240. The job `seen-red` took 22 seconds.
+- 112 tests ran. The plant `ddp` turned 35 red, the plant `dmx-usb-pro` 46. 80 tests are proven, and no plant turned the other 32 red.
+- 112 of 112 tests have the colour of the hand table. The one test that differed on the desk (#558) agreed here.
+- The page of the branch `proof` says "80 tests of this page are proven".
+
+Only `plans/499.md` changes. Not tried yet: a run that the schedule starts. The first one is in the night of 4 Dec.

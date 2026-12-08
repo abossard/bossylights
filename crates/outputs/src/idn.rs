@@ -304,8 +304,10 @@ fn write(
     let samples = packet.get_mut(length..length + points * POINT)?;
     let from = stream.get(..points * POINT)?;
     for (index, (sample, point)) in samples
-        .chunks_exact_mut(POINT)
-        .zip(from.chunks_exact(POINT))
+        .as_chunks_mut::<POINT>()
+        .0
+        .iter_mut()
+        .zip(from.as_chunks::<POINT>().0)
         .enumerate()
     {
         let [x_high, x_low, y_high, y_low, red, green, blue] = *point.first_chunk()?;

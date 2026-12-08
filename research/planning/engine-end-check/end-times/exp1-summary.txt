@@ -1,0 +1,97 @@
+## A
+  lane_finish: 16 / 19 / 22 (n=10)
+  lane_drop: 15 / 18 / 22 (n=10)
+  tick_join: 1 / 4 / 22 (n=10)
+  lanes_total: 31 / 38 / 44 (n=10)
+  retry: 0 / 7 / 54 (n=10)
+  free: 0 / 0 / 0 (n=10)
+  end: 32 / 54 / 99 (n=10)
+  out1_closed: 32 / 44 / 61 (n=10)
+  notes: {'heard Finish link=Writing': 10, 'finish lost=false Done': 10, 'heard Stop link=Writing': 10, 'drain Empty': 10, 'out1 status Running': 10}
+## B
+  lane_finish: 258 / 270 / 284 (n=10)
+  lane_drop: 0 / 0 / 1 (n=10)
+  tick_join: 2 / 19 / 22 (n=10)
+  lanes_total: 259 / 270 / 285 (n=10)
+  retry: 0 / 0 / 0 (n=10)
+  free: 0 / 0 / 0 (n=10)
+  end: 273 / 288 / 296 (n=10)
+  notes: {'heard Finish link=Lost': 10, 'finish lost=false Done': 10, 'heard Stop link=Lost': 10, 'out1 status Reconnecting': 10}
+## C
+  lane_finish: 802 / 1337 / 1394 (n=10)
+  lane_drop: 0 / 0 / 15 (n=10)
+  tick_join: 1 / 12 / 22 (n=10)
+  lanes_total: 818 / 1338 / 1394 (n=10)
+  retry: 0 / 0 / 0 (n=10)
+  free: 0 / 0 / 0 (n=10)
+  end: 833 / 1353 / 1416 (n=10)
+  out1_closed: 669 / 874 / 1079 (n=2)
+  notes: {'heard Finish link=Writing': 9, 'finish lost=false Done': 10, 'heard Stop link=Lost': 10, 'out1 status Running': 10, 'heard Finish link=Lost': 1}
+## D2
+  lane_finish: 0 / 140 / 297 (n=20)
+  lane_drop: 0 / 0 / 1 (n=20)
+  tick_join: 1 / 5 / 22 (n=10)
+  lanes_total: 273 / 279 / 300 (n=10)
+  retry: 0 / 0 / 0 (n=10)
+  free: 0 / 0 / 0 (n=10)
+  end: 277 / 283 / 321 (n=10)
+  notes: {'heard Finish link=Lost': 20, 'finish lost=false Done': 16, 'heard Stop link=Lost': 20, 'out1 status Reconnecting': 10, 'out2 status Reconnecting': 10, 'finish lost=true Done': 4}
+## D4
+  lane_finish: 0 / 0 / 301 (n=40)
+  lane_drop: 0 / 0 / 1 (n=40)
+  tick_join: 1 / 3 / 11 (n=10)
+  lanes_total: 276 / 280 / 303 (n=10)
+  retry: 0 / 0 / 0 (n=10)
+  free: 0 / 0 / 0 (n=10)
+  end: 277 / 288 / 306 (n=10)
+  notes: {'heard Finish link=Lost': 40, 'finish lost=false Done': 17, 'heard Stop link=Lost': 40, 'finish lost=true Done': 23, 'out1 status Reconnecting': 10, 'out2 status Reconnecting': 10, 'out3 status Reconnecting': 10, 'out4 status Reconnecting': 10}
+## E
+  lane_finish: 15 / 151 / 440 (n=20)
+  lane_drop: 0 / 12 / 23 (n=20)
+  tick_join: 1 / 2 / 9 (n=10)
+  lanes_total: 305 / 313 / 507 (n=10)
+  retry: 0 / 0 / 0 (n=10)
+  free: 0 / 0 / 0 (n=10)
+  end: 306 / 315 / 516 (n=10)
+  out2_closed: 306 / 315 / 506 (n=10)
+  notes: {'heard Finish link=Lost': 10, 'finish lost=false Done': 20, 'heard Stop link=Lost': 10, 'heard Finish link=Writing': 10, 'heard Stop link=Writing': 10, 'drain Empty': 10, 'out1 status Reconnecting': 10, 'out2 status Running': 10}
+## F
+  lane_finish: 262 / 279 / 344 (n=10)
+  lane_drop: 0 / 0 / 18 (n=10)
+  tick_join: 2 / 5 / 22 (n=10)
+  lanes_total: 262 / 279 / 362 (n=10)
+  retry: 0 / 0 / 0 (n=10)
+  free: 0 / 0 / 0 (n=10)
+  end: 276 / 287 / 366 (n=10)
+  out1_closed: 303 / 305 / 311 (n=10)
+  notes: {'heard Finish link=Writing': 2, 'finish lost=false Done': 10, 'heard Stop link=Writing': 2, 'drain Empty': 2, 'out1 status Reconnecting': 10, 'heard Finish link=Lost': 8, 'heard Stop link=Lost': 8}
+## B300
+  lane_finish: 228 / 228 / 228 (n=10)
+  lane_drop: 0 / 0 / 2 (n=10)
+  tick_join: 4 / 9 / 14 (n=10)
+  lanes_total: 228 / 228 / 231 (n=10)
+  retry: 0 / 0 / 0 (n=10)
+  free: 0 / 0 / 0 (n=10)
+  end: 232 / 239 / 242 (n=10)
+  notes: {'heard Finish link=Lost': 10, 'finish lost=false Done': 10, 'heard Stop link=Lost': 10, 'out1 status Running': 10}
+## A-fail
+  lane_finish: 19 / 23 / 27 (n=10)
+  lane_drop: 15 / 17 / 25 (n=10)
+  tick_join: 0 / 0 / 0 (n=10)
+  lanes_total: 36 / 42 / 55 (n=10)
+  retry: 24 / 31 / 37 (n=10)
+  free: 0 / 0 / 0 (n=10)
+  end: 68 / 72 / 84 (n=10)
+  fail: 1 / 1 / 2 (n=10)
+  out1_closed: 36 / 41 / 46 (n=10)
+  notes: {'heard Finish link=Writing': 10, 'finish lost=false Done': 10, 'heard Stop link=Writing': 10, 'drain Empty': 10, 'out1 status Running': 10}
+## B-fail
+  lane_finish: 275 / 285 / 338 (n=10)
+  lane_drop: 0 / 0 / 2 (n=10)
+  tick_join: 0 / 0 / 0 (n=10)
+  lanes_total: 277 / 285 / 338 (n=10)
+  retry: 0 / 0 / 0 (n=10)
+  free: 0 / 0 / 0 (n=10)
+  end: 278 / 285 / 338 (n=10)
+  fail: 1 / 1 / 2 (n=10)
+  notes: {'heard Finish link=Lost': 10, 'finish lost=false Done': 10, 'heard Stop link=Lost': 10, 'out1 status Reconnecting': 10}

@@ -11,7 +11,9 @@ fn tracker(channels: u16) -> Tracker {
 
 fn wav() -> Vec<i16> {
     include_bytes!("data/click-93_75.wav")[44..]
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|bytes| i16::from_le_bytes([bytes[0], bytes[1]]))
         .collect()
 }
@@ -754,7 +756,7 @@ fn an_onset_uses_the_first_frame_strictly_over_the_energy_threshold() {
     const CHANNELS: usize = 25;
     let threshold_prefix = [72, 1].map(|lead| {
         let mut samples = [0.0_f32; HOP * CHANNELS];
-        for (i, frame) in samples.chunks_exact_mut(CHANNELS).enumerate() {
+        for (i, frame) in samples.as_chunks_mut::<CHANNELS>().0.iter_mut().enumerate() {
             // 0.25 squared across 25 channels is exactly the threshold, 0.0025.
             frame[0] = if i < lead { 0.25 } else { 0.5 };
         }

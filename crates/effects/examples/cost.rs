@@ -72,7 +72,7 @@ fn measure() {
         for (effect, work) in effects.iter().zip(&mut work) {
             let start = Instant::now();
             let painter = effect.painter(size, black_box(beats));
-            for (place, out) in places.iter().zip(lanes.chunks_exact_mut(4)) {
+            for (place, out) in places.iter().zip(lanes.as_chunks_mut::<4>().0) {
                 let colour = painter.paint(*place).unwrap_or_default();
                 out.copy_from_slice(CellKind::Rgbw.lower(colour).as_slice());
             }

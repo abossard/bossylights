@@ -317,8 +317,8 @@ fn the_whole_native_control_fades_only_when_its_entire_range_is_continuous() {
         </FixtureDefinition>"#;
     let result = lower(&mode(xml, "M"), 0, 512).unwrap();
     assert_eq!(result.channels[0].change, Change::Fade);
-    for i in 2..=4 {
-        assert_eq!(result.channels[i].change, Change::Jump);
+    for channel in &result.channels[2..=4] {
+        assert_eq!(channel.change, Change::Jump);
     }
     assert!(
         !result

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200" width="400" height="200" role="img" aria-label="Pickup: the show value does not change until the physical fader reaches it">
+  <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <path d="M30 175 H340 M30 175 V15" stroke-opacity="0.4"/>
+    <path d="M30 160 L310 40" stroke-dasharray="6 4"/>
+    <path d="M30 80 H217 L310 40" stroke-width="4" stroke-opacity="0.7"/>
+    <circle cx="217" cy="80" r="7"/>
+  </g>
+  <g fill="currentColor" font-family="system-ui, sans-serif" font-size="12">
+    <text x="0" y="12">value</text>
+    <text x="340" y="190" text-anchor="end">time</text>
+    <text x="36" y="72">show value: it does not change</text>
+    <text x="70" y="160">physical fader moves up</text>
+    <text x="228" y="100">pickup</text>
+    <text x="190" y="28">the fader controls the value</text>
+  </g>
+</svg>

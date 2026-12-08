@@ -1,9 +1,0 @@
-Matrix 1: Before (Current Coupled Design) (line 5), 9 FRs x 7 DPs
-  class     coupled (violates the Independence Axiom)
-  why       7 DPs for 9 FRs. Fewer DPs than FRs always gives a coupled design (Theorem 1).
-
-Matrix 2: After (Uncoupled Target Design) (line 19), 9 FRs x 9 DPs
-  class     uncoupled (satisfies the Independence Axiom)
-  why       The matrix is diagonal: each DP affects only its own FR.
-  pairing   FR1:DP1  FR2:DP2  FR3:DP3  FR4:DP4  FR5:DP5  FR6:DP6  FR7:DP7  FR8:DP8  FR9:DP9
-  sequence  1. DP1, DP2, DP3, DP4, DP5, DP6, DP7, DP8, DP9

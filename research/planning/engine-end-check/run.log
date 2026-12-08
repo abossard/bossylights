@@ -1,0 +1,5 @@
+no bytes: serve returned 181.292µs after the signal
+one byte G: serve did NOT return within 5 s
+half a request: serve did NOT return within 5 s
+PRI prefix 3 bytes: serve returned 177.833µs after the signal
+whole request, keep-alive: serve returned 145.584µs after the signal

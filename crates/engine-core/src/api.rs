@@ -74,15 +74,21 @@ macro_rules! bounded {
 
 bounded!(
     /// A percentage, 0 to 100: the spread of a play, the transition of a sequence item.
-    Percent(u8, "u8"), 0, 100
+    Percent(u8, "u8"),
+    0,
+    100
 );
 bounded!(
     /// The width of a sequence item in sixteenths of a beat: at least one.
-    Width(u16, "u16"), 1, u16::MAX
+    Width(u16, "u16"),
+    1,
+    u16::MAX
 );
 bounded!(
     /// The period of a wave in beats, 1 to 32.
-    Period(u8, "u8"), 1, 32
+    Period(u8, "u8"),
+    1,
+    32
 );
 
 impl Default for Percent {

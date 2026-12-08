@@ -311,7 +311,7 @@ impl Held {
     fn seal(&self) {
         let _ = self
             .published
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |word| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |word| {
                 Some(held(Word::decode(word), HeldEvent::Seal).0.encode())
             });
     }

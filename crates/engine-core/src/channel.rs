@@ -378,7 +378,7 @@ impl Channels {
         let rows = self
             .value
             .iter_mut()
-            .zip(self.source.chunks_exact_mut(ADDRESSES));
+            .zip(self.source.as_chunks_mut::<ADDRESSES>().0);
         let held_rows = raw.iter().zip(holds).zip(self.raw.sets.iter_mut());
         for ((value, source), ((raw, holds), last)) in rows.zip(held_rows) {
             if *holds == ChannelSet::NONE {

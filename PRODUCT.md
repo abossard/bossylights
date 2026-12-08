@@ -37,7 +37,7 @@ The show follows the music by itself, and a hand on any control takes over. Thre
 - Words in the default view are plain: looks, pads. No "HTP", "LTP" or "function" there.
 - No screen asks the user to remember a value from another screen.
 - State is always visible: LIVE on or off, tempo, what runs, master level.
-- Lights follow the app whenever it runs. There is no preview mode. One LIVE switch means the night is running: it follows the DJ software, records the set, arms the autopilot and locks the surface.
+- Lights follow the app whenever it runs. There is no preview mode. One LIVE switch means the night is running: it follows the DJ software, records the set and arms the autopilot.
 - Names: the home screen is the Console. The three rows are Autopilot, Show and Manual (your hands). "Live" means only the switch.
 - First light changes within 60 seconds of launch.
 - Undecided: the engine API, the project file format, how the autopilot picks looks.

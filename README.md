@@ -146,6 +146,10 @@ The project is in active development.
 
 Needs Rust, Node 24 and npm. On Linux also the [Tauri system libraries](https://v2.tauri.app/start/prerequisites/#linux).
 
+The [pinned Rust toolchain](rust-toolchain.toml) includes rust-analyzer and the standard library sources.
+For VS Code, install the [rust-analyzer extension](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer).
+Run `rustup toolchain install` from the repository root, then open that folder in VS Code.
+
 | What | Command |
 |---|---|
 | Install | `npm install` |

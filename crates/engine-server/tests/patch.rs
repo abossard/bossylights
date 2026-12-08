@@ -40,7 +40,7 @@ async fn until_both<const N: usize>(
         if let Ok(Ok(size)) =
             tokio::time::timeout(Duration::from_millis(100), udp.recv(&mut packet)).await
         {
-            ddp = Some(packet[10 + 36..10 + 36 + N].to_vec()).filter(|_| size >= 10 + 36 + N);
+            ddp = (size >= 10 + 36 + N).then_some(packet[10 + 36..10 + 36 + N].to_vec());
             if let (Some(before), Some(seen)) = (before, &ddp) {
                 assert!(
                     seen == &before || seen == &bytes,

@@ -1,0 +1,56 @@
+#590 model, device end takes 300 ms: the signal came after 304.3 ms
+#590 model, device end hangs: the limit ended the wait after 2510.2 ms
+#590 model: runtime drop with the hung thread still in its hang: 1.7 ms
+H1: H sent G and stays. Stop.
+  serve: GaveUpLimit 1001.7 ms after the trigger; new connect ConnectionRefused; tasks alive 1 (before the row 0); Arc<Api> count 4
+  300 ms later: tasks alive 1, Arc<Api> count 4
+  H sends the rest: answer=[HTTP/1.1 503 Service Unavailable] connection-close=true closed-by-server=true
+  then: tasks alive 0, Arc<Api> count 1
+H2: H sent G. The tick fails (life moves to TickFailed).
+  serve: GaveUpFailed 0.1 ms after the trigger; new connect ConnectionRefused; tasks alive 1 (before the row 0); Arc<Api> count 4
+  300 ms later: tasks alive 1, Arc<Api> count 4
+  H sends the rest: answer=[HTTP/1.1 503 Service Unavailable] connection-close=true closed-by-server=true
+  then: tasks alive 0, Arc<Api> count 1
+H2b: H sent G. The tick fails, only the flag (axum never sees a signal).
+  serve: GaveUpFailed 0.1 ms after the trigger; new connect ConnectionRefused; tasks alive 2 (before the row 0); Arc<Api> count 4
+  300 ms later: tasks alive 2, Arc<Api> count 4
+  H sends the rest: answer=[HTTP/1.1 503 Service Unavailable] connection-close=false closed-by-server=false
+  then: tasks alive 2, Arc<Api> count 4
+  H asks again on the same connection: answer=[HTTP/1.1 200 OK] connection-close=false closed-by-server=false
+H2c: H sent a whole GET /version and idles. The tick fails, only the flag.
+  first: answer=[HTTP/1.1 200 OK] connection-close=false closed-by-server=false
+  serve: GaveUpFailed 0.1 ms after the trigger; new connect ConnectionRefused; tasks alive 4 (before the row 2); Arc<Api> count 4
+  300 ms later: tasks alive 4, Arc<Api> count 4
+  H asks for an upgrade on the same connection: answer=[HTTP/1.1 503 Service Unavailable] connection-close=false closed-by-server=false
+H3a: H sent no byte. Stop.
+  serve: AxumEnded 0.2 ms after the trigger; new connect ConnectionRefused; tasks alive 4 (before the row 4); Arc<Api> count 1
+  300 ms later: tasks alive 4, Arc<Api> count 1
+H3b: H sent a whole GET /version, read the answer and idles. Stop.
+  first: answer=[HTTP/1.1 200 OK] connection-close=false closed-by-server=false
+  serve: AxumEnded 0.2 ms after the trigger; new connect ConnectionRefused; tasks alive 4 (before the row 4); Arc<Api> count 1
+  300 ms later: tasks alive 4, Arc<Api> count 1
+H4: H sent G. Stop. H closes after 300 ms.
+  serve: AxumEnded 301.4 ms after the trigger, 0.3 ms after H closed
+H5: H sent GET /version with no end of the header. Stop. H sends the end after 300 ms.
+  H: answer=[HTTP/1.1 200 OK] connection-close=true closed-by-server=true
+  serve: AxumEnded 301.8 ms after the trigger, 0.4 ms after H sent the end
+H6: H sent half an upgrade request for /api. Stop. The limit passes. H sends the end.
+  serve: GaveUpLimit 1001.5 ms after the trigger; new connect ConnectionRefused; tasks alive 5 (before the row 4); Arc<Api> count 4
+  300 ms later: tasks alive 5, Arc<Api> count 4
+  H sends the rest: answer=[HTTP/1.1 503 Service Unavailable] connection-close=true closed-by-server=true
+  then: tasks alive 4, Arc<Api> count 1
+H7: H sent G. Stop. The tick fails after 300 ms.
+  serve: GaveUpFailed 301.4 ms after the Stop, 0.0 ms after the failure
+  serve: GaveUpFailed 0.0 ms after the trigger; new connect ConnectionRefused; tasks alive 5 (before the row 4); Arc<Api> count 4
+  300 ms later: tasks alive 5, Arc<Api> count 4
+Left for the drop of the runtime:
+  L1: G, Stop: GaveUpLimit
+  L2: G, failed flag only (signal task still waits): GaveUpFailed
+  L3: idle keep-alive, failed flag only: GaveUpFailed
+  tasks alive before the drop: 10
+Runtime drop: no panic in 0.2 ms
+  Arc<Api> count after the drop: 1.  Arc<Api> count after the drop: 1.  Arc<Api> count after the drop: 1.  Arc<Api> count after the drop: 1.
+  H7 (G, Stop, failed): EOF: the server side closed
+  L1 (G, Stop, gave up): EOF: the server side closed
+  L2 (G, flag only): EOF: the server side closed
+  L3 (idle keep-alive, flag only): EOF: the server side closed

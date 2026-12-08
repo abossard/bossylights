@@ -1,0 +1,37 @@
+   Compiling engine-server v0.0.0 (/private/tmp/claude-501/-Users-abossard-Desktop-projects-bossylights/62d3da7d-a3a0-4799-901b-3f8b2dc75642/scratchpad/exp-590/repo/crates/engine-server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.10s
+     Running unittests src/main.rs (target/debug/deps/bossylights_engine-b432eefb5ac407a0)
+
+running 1 test
+run | exit | lines after 'tick failed' (time in us after it)
+test exp590::exp590_process_exit_after_a_failed_tick has been running for over 60 seconds
+0 | Some(1) | failed_engine called +643, [bossylights-engine: the tick thread failed: no frame is computed any more], drop start +736
+1 | Some(1) | failed_engine called +4704, [bossylights-engine: the tick thread failed: no frame is computed any more]
+2 | Some(1) | failed_engine called +7726, [bossylights-engine: the tick thread failed: no frame is computed any more], torn line "drop start"
+3 | Some(1) | failed_engine called +3797, [bossylights-engine: the tick thread failed: no frame is computed any more], drop start +3865
+4 | Some(1) | failed_engine called +11264, [bossylights-engine: the tick thread failed: no frame is computed any more], drop start +11336
+5 | Some(1) | failed_engine called +2312, [bossylights-engine: the tick thread failed: no frame is computed any more], drop start +2375
+6 | Some(1) | failed_engine called +1365, [bossylights-engine: the tick thread failed: no frame is computed any more], drop start +1434
+7 | Some(1) | failed_engine called +6594, [bossylights-engine: the tick thread failed: no frame is computed any more], torn line ""
+8 | Some(1) | failed_engine called +12576, [bossylights-engine: the tick thread failed: no frame is computed any more], drop start +12660
+9 | Some(1) | failed_engine called +11681, [bossylights-engine: the tick thread failed: no frame is computed any more]
+10 | Some(1) | failed_engine called +3704, [bossylights-engine: the tick thread failed: no frame is computed any more], drop start +3779
+11 | Some(1) | failed_engine called +6219, [bossylights-engine: the tick thread failed: no frame is computed any more], drop start +6288
+12 | Some(1) | failed_engine called +2351, [bossylights-engine: the tick thread failed: no frame is computed any more], drop start +2421
+13 | Some(1) | failed_engine called +7577, [bossylights-engine: the tick thread failed: no frame is computed any more], drop start +7649
+14 | Some(1) | failed_engine called +6702, [bossylights-engine: the tick thread failed: no frame is computed any more], drop start +6781
+15 | Some(1) | failed_engine called +5153, [bossylights-engine: the tick thread failed: no frame is computed any more], drop start +5216
+16 | Some(1) | failed_engine called +5507, [bossylights-engine: the tick thread failed: no frame is computed any more]
+17 | Some(1) | failed_engine called +10605, [bossylights-engine: the tick thread failed: no frame is computed any more], drop start +10659
+18 | Some(1) | failed_engine called +795, [bossylights-engine: the tick thread failed: no frame is computed any more], drop start +918
+19 | Some(1) | failed_engine called +12324, [bossylights-engine: the tick thread failed: no frame is computed any more]
+20 | Some(1) | failed_engine called +8142, [bossylights-engine: the tick thread failed: no frame is computed any more], drop start +8215
+21 | Some(1) | failed_engine called +3258, [bossylights-engine: the tick thread failed: no frame is computed any more], drop start +3327
+22 | Some(1) | failed_engine called +8537, [bossylights-engine: the tick thread failed: no frame is computed any more], drop start +8630
+23 | Some(1) | failed_engine called +10928, [bossylights-engine: the tick thread failed: no frame is computed any more]
+24 | Some(1) | failed_engine called +348, [bossylights-engine: the tick thread failed: no frame is computed any more]
+test exp590::exp590_process_exit_after_a_failed_tick ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 517.27s
+
+exit 0

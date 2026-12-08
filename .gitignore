@@ -8,3 +8,4 @@ target/
 /simulation/dist
 /simulation/test-results
 /simulation/playwright-report
+.playwright-mcp/

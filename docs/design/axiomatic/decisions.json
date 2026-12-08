@@ -1,0 +1,118 @@
+{
+  "date": "2026-12-08",
+  "source": "owner, Phase 0 page answers, verbatim",
+  "answers": [
+    {
+      "id": "D1",
+      "words": "confirm - refuse. Errors and not working configs should ideally not be possible to exist. John Ousterhout. This should be mainly enforced with typesystem, static validation, FSM and in the end also from the way the file is written."
+    },
+    {
+      "id": "D2",
+      "words": "confirm - after a restart, the engine should determinsticly try to reach the previous state again. this should be shown on the engine page. e.g. if a hardware is not connected that the show needs it should show. some hardware is optional, e.g. midi input, other maybe not, e.g. DMX output"
+    },
+    {
+      "id": "D3",
+      "words": "confirm - the later look, if it addresses the same channel, should win by default. LTP. DMX channels can also be configured to be HTP. DDP is internally also a list of channels, e.g. 4 channels for each RGBW pixel. "
+    },
+    {
+      "id": "D4",
+      "words": "change - there is not thing as a beat press. pads are being pressed, not beats. Please use proper language. If a pad is pressed, it starts. The beats are only used for of a script, matrix effect, show or something runs automatic. A press will activate something on the press, that's it. if it's somethign that is beat aligned, then it should be configurable how the alignement happens: late or eager. eager mean its will start and align on the next beat (e.g. be fast for 1/2 beat) late means it starts but the first beat will be longer so to speak and also align on the second beat"
+    },
+    {
+      "id": "D5",
+      "words": "change - its fine to replace it. i"
+    },
+    {
+      "id": "D6",
+      "words": "confirm"
+    },
+    {
+      "id": "D7",
+      "words": "change - make it configurable in the output module, e.g. for the DMX USB, whether an explicit black frame should be sent, default false"
+    },
+    {
+      "id": "D8",
+      "words": "change - if a new show is chosen, nothing happens. Why? because chosing a show is not something that changes anything in the output. if the show is played/activated, and the playhead moves to an item in the show and hits it, then this item gets activated. "
+    },
+    {
+      "id": "D9",
+      "words": "change - I don't want the lock at all"
+    },
+    {
+      "id": "D10",
+      "words": "confirm"
+    },
+    {
+      "id": "#3.R1",
+      "words": "change - this is not a concern at the moment. efficiency will come through super lean code, clear requirements and good software design"
+    },
+    {
+      "id": "#3.R2",
+      "words": "change - ok, then fix it"
+    },
+    {
+      "id": "#3.R3",
+      "words": "change - this is a very badly formuatled review question. doesn't make much sense."
+    },
+    {
+      "id": "#3.R4",
+      "words": "change - please no auto-save. maybe the user doesn't want to save it. Showis the project file, right? lets call it show, ok. But we will also have songs, right?"
+    },
+    {
+      "id": "#3.R5",
+      "words": "change - this is not a real requirement, I don't want to comment on it"
+    },
+    {
+      "id": "#3.R6",
+      "words": "change - this is not a user facing requirements, I dont want to comment in it."
+    },
+    {
+      "id": "#3.R7",
+      "words": "change - this is very stupid and not a user facing requirements. "
+    },
+    {
+      "id": "#3.R8",
+      "words": "change - this is stupid, auto-save can be an option, the user can also just press save"
+    },
+    {
+      "id": "#3.R9",
+      "words": "change - stop it with mixing non-functional with functipnal requirements. a restart should re-estate the show, yes"
+    },
+    {
+      "id": "#3.R10",
+      "words": "change - stop mixing functional with NFR. this is so annoying. we also need a history window"
+    },
+    {
+      "id": "#3.R11",
+      "words": "confirm - redo. yes"
+    },
+    {
+      "id": "#4.R1",
+      "words": "confirm - remove NFR"
+    },
+    {
+      "id": "#4.R2",
+      "words": "change - I won't comment on not user facing weird long complex crappy wording"
+    },
+    {
+      "id": "#4.R3",
+      "words": "change - not needed yet."
+    },
+    {
+      "id": "#4.R4",
+      "words": "change - we will build a patch screen and help place the fxiture."
+    },
+    {
+      "id": "#4.R5",
+      "words": "change - we dont need that no"
+    },
+    {
+      "id": "#4.R6",
+      "words": "change - I won't comment on not user facing weird long complex crappy wording"
+    },
+    {
+      "id": "GENERAL",
+      "words": "first of all, dont mix funcitonal requirements with non-functional ones. And then you have to  see and decide from the core principles and make sure they are 100% solid and understood. everything else derives from them"
+    }
+  ]
+}
