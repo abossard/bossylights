@@ -17,10 +17,10 @@ function stepped() {
   return () => (at += 25_000);
 }
 
-/** Starts the in-browser engine of `universes`. It runs crates/browser-engine as WebAssembly on a stepped clock. */
-export function browser(universes = 1) {
+/** Starts the in-browser engine of `universes`. It runs crates/browser-engine as WebAssembly on the clock `now`, in µs. */
+export function browser(universes = 1, now = stepped()) {
   const module = new WebAssembly.Module(readFileSync(WASM));
-  return { open: browserPort(module, stepped(), universes), stop: async () => {} };
+  return { open: browserPort(module, now, universes), stop: async () => {} };
 }
 
 /** Starts the Rust engine process of `universes`, as the desktop shell runs it, on a free port. It has its own clock. */
