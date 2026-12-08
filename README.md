@@ -161,9 +161,10 @@ Needs Rust, Node 24 and npm. On Linux also the [Tauri system libraries](https://
 
 ## Theory Lab
 
-The [Theory Lab](https://abossard.github.io/bossylights/) is a separate
-React and Zustand simulation. It tests commands, time, reversible state,
-channels, looks, effects, recording, scripts, and the bytes of output packets.
+The [Theory Lab](https://abossard.github.io/bossylights/) is a separate browser
+simulation. Play or scrub the ten-minute garage show, try pad latch modes, and
+edit looks while inspecting which source controls the preview. Open **Simulation
+bench** for reversible ticks, recording, scripts, and packet diagnostics.
 
 Run it with `cd simulation`, then `npm ci` and `npm run dev`. The lab opens no
 hardware or network output. Read `simulation/TRACEABILITY.md` for proof limits.

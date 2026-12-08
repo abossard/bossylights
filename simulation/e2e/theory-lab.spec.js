@@ -4,6 +4,7 @@ test.beforeEach(async ({ page }) => {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
+  await page.getByRole("button", { name: "Simulation bench" }).click();
   await expect(page.getByRole("heading", { name: /Touch the idea/i })).toBeVisible();
   page.__labErrors = errors;
 });

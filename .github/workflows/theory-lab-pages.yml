@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - "simulation/**"
+      - "research/rig-viz/scene.json"
+      - "research/rig-viz/qxf.mjs"
+      - "research/rig-viz/fixtures/**"
       - ".github/workflows/theory-lab-pages.yml"
 
 permissions:
