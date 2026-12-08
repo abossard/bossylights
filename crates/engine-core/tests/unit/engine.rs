@@ -158,13 +158,14 @@ fn a_waiting_play_launches_on_its_beat_in_time_order() {
     let keep = EngineCommand::Keep { play: play(0) };
     let release = EngineCommand::Release { play: play(0) };
     let tap = EngineCommand::Tap;
+    let untap = EngineCommand::ReleaseTempo;
     let (beat, bar, now) = (When::Beat, When::Bar, When::Now);
     let waits = |beat| PlayState::Waiting { beat };
     let (playing, kept) = (PlayState::Playing, PlayState::Kept);
     type Wakes<'a> = &'a [(u64, &'a [(u64, EngineCommand)])];
     // (name, wakes, plays after the last, the latest start that sounds)
     type Case<'a> = (&'a str, Wakes<'a>, &'a [(usize, PlayState)], Option<usize>);
-    let cases: [Case; 23] = [
+    let cases: [Case; 25] = [
         (
             "a tap supplies a crossing at the instant of a later request: it wins",
             &[
@@ -322,6 +323,26 @@ fn a_waiting_play_launches_on_its_beat_in_time_order() {
             &[(1100, &[(1100, start(0, beat))]), (1300, &[(1300, tap)])],
             &[(0, playing)],
             Some(0),
+        ),
+        (
+            "launched by its beat, then a tap launches another at that instant: it is later",
+            &[
+                (1100, &[(1100, start(0, beat)), (1100, start(1, bar))]),
+                (1600, &[(1600, tap)]),
+            ],
+            &[(0, playing), (1, playing)],
+            Some(1),
+        ),
+        (
+            "taps released: the feed's beat, not the tapped one",
+            &[
+                (1100, &[(1100, tap)]),
+                (1400, &[(1400, tap)]),
+                (1500, &[(1500, untap), (1500, start(0, beat))]),
+                (1750, &[]),
+            ],
+            &[(0, waits(5))],
+            None,
         ),
         (
             "an off-grid tap moves a bar's crossing: before it",
@@ -727,6 +748,22 @@ fn update_turns_a_command_into_a_new_state() {
         frame: u64::MAX,
         ..CALM
     };
+    let highest = MixRules {
+        brightness: Brightness::Highest,
+        ..CALM.rules
+    };
+    let attached = update(
+        CALM,
+        &mut [],
+        &mut [],
+        &mut no_grabs(),
+        set_output(1, Rate::Thirty),
+    );
+    let failed =
+        attached
+            .attached_output(output(1))
+            .unwrap()
+            .sent(Outcome::Failed, Watch::Watched, BEAT);
     // (state, held before, command, state after, held after)
     let cases = [
         (
@@ -877,6 +914,28 @@ fn update_turns_a_command_into_a_new_state() {
             CALM,
             raw(&[(1, 2, 0)]),
         ),
+        (
+            CALM,
+            raw(&[]),
+            EngineCommand::Rules { rules: highest },
+            State {
+                rules: highest,
+                ..CALM
+            },
+            raw(&[]),
+        ), // the frame applies the new rules
+        (
+            attached,
+            raw(&[]),
+            EngineCommand::Sent {
+                output: output(1),
+                outcome: Outcome::Failed,
+                watch: Watch::Watched,
+                at: BEAT,
+            },
+            attached.with_output_schedule(output(1), failed),
+            raw(&[]),
+        ), // the output keeps what came of its frame
     ];
     for (state, (mut universes, mut holds), command, after, raw_after) in cases {
         let result = update(state, &mut universes, &mut holds, &mut no_grabs(), command);
@@ -1603,5 +1662,88 @@ fn a_reroute_joins_the_phase_of_its_rate() {
             Duration::from_nanos(expected_ns),
             "{row}"
         );
+    }
+}
+
+#[test]
+fn blackout_steps_by_its_statechart() {
+    use BlackoutAsk::{Hold, Latch};
+    use BlackoutEvent::{Ask, Drops};
+    use BlackoutStep::{Holds, LetsGo, Same};
+    // Each case is (case, before, the hand holds, event, step). In each `before`, another hand holds 1.
+    let cases = [
+        (
+            "latch on",
+            hold(false, 1),
+            false,
+            Ask(Latch { on: true }),
+            BlackoutStep::Latch(hold(true, 1)),
+        ),
+        (
+            "latch on again",
+            hold(true, 1),
+            false,
+            Ask(Latch { on: true }),
+            Same,
+        ),
+        (
+            "latch off",
+            hold(true, 1),
+            true,
+            Ask(Latch { on: false }),
+            BlackoutStep::Latch(hold(false, 1)),
+        ),
+        (
+            "latch off again",
+            hold(false, 1),
+            false,
+            Ask(Latch { on: false }),
+            Same,
+        ),
+        (
+            "a hand holds",
+            hold(true, 1),
+            false,
+            Ask(Hold { on: true }),
+            Holds(hold(true, 2)),
+        ),
+        (
+            "a hand holds again",
+            hold(false, 2),
+            true,
+            Ask(Hold { on: true }),
+            Same,
+        ),
+        (
+            "a hand lets go",
+            hold(true, 2),
+            true,
+            Ask(Hold { on: false }),
+            LetsGo(hold(true, 1)),
+        ),
+        (
+            "a hand that does not hold lets go",
+            hold(false, 1),
+            false,
+            Ask(Hold { on: false }),
+            Same,
+        ),
+        (
+            "a hand that holds drops",
+            hold(false, 2),
+            true,
+            Drops,
+            LetsGo(hold(false, 1)),
+        ),
+        (
+            "a hand that does not hold drops",
+            hold(true, 1),
+            false,
+            Drops,
+            Same,
+        ),
+    ];
+    for (case, before, held, event, step) in cases {
+        assert_eq!(before.step(held, event), step, "{case}");
     }
 }

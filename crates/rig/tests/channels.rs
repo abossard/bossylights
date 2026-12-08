@@ -228,6 +228,7 @@ fn each_channel_gets_rules_from_its_declared_role() {
     let fogger = mode(FOGGER, "7 Channel");
     let spectral = mode(SPECTRAL, "8 channel");
     let clb4 = mode(CLB4, "14 Channel");
+    let hsv = mode("Chauvet-Ovation-CYC-1-FC.qxf", "HSV");
     let rgb = hand(
         vec![
             channel("IntensityRed"),
@@ -328,6 +329,10 @@ fn each_channel_gets_rules_from_its_declared_role() {
     let cases = [
         // Iris is declared only as a Beam channel.
         (&clay, 7, "rest 0, dark 0, jump, none"),
+        // HSV: Value is the brightness, so Master and Blackout scale it (#5.R4, FR2.2). Hue and Saturation are the colour
+        (&hsv, 0, "rest 0, dark 0, fade, none"),
+        (&hsv, 1, "rest 0, dark 0, fade, none"),
+        (&hsv, 2, "rest 0, dark 0, fade, master and blackout"),
         (&shehds, 0, "rest 0, dark 0, fade, master and blackout"),
         // open shutter: rest where light comes out, dark at the first byte of Closed
         (&shehds, 1, "rest 252, dark 0, jump, blackout"),

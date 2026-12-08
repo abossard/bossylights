@@ -820,7 +820,8 @@ fn rule(channel: &Channel, role: &Function, carry: Carry, travel: Travel) -> (Fo
         | Function::Amber
         | Function::Uv
         | Function::Lime
-        | Function::Indigo => (unless_carried, 0),
+        | Function::Indigo
+        | Function::Value => (unless_carried, 0),
         Function::Cyan | Function::Magenta | Function::Yellow => (unless_carried, u16::MAX),
         Function::Shutter => channel.closed().map_or((Follows::NONE, 0), |closed| {
             (Follows::BLACKOUT, u16::from_be_bytes([closed, 0]))
@@ -828,7 +829,6 @@ fn rule(channel: &Channel, role: &Function, carry: Carry, travel: Travel) -> (Fo
         Function::Hue
         | Function::Saturation
         | Function::Lightness
-        | Function::Value
         | Function::ColorTemperature
         | Function::Pan
         | Function::Tilt

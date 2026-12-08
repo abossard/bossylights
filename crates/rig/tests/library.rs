@@ -388,6 +388,8 @@ fn light(c: &Channel, kind: &Kind, dims_emitters: bool) -> Light {
     let fog = matches!(kind, Kind::Smoke | Kind::Hazer) && !(dims_emitters && shape(c).is_empty());
     match stem(c) {
         Some("IntensityDimmer" | "IntensityMasterDimmer") if !fog => Light::Dimmer,
+        // The Value of HSV is the brightness of the light (#5.R4).
+        Some("IntensityValue") => Light::Emitter,
         None if c.declared.group.as_deref() == Some("Intensity")
             && (*kind == Kind::Dimmer || (!fog && charted_dimmer(c))) =>
         {

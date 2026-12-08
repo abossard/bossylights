@@ -347,6 +347,30 @@ pub async fn command(socket: &mut Socket, command: Value) -> Value {
     answer(socket).await
 }
 
+/// Sends a Ping on `socket` and reads until its Pong, past pictures and health: then the
+/// engine read every message sent before it.
+pub async fn read_to_here(socket: &mut Socket) {
+    socket.send(Message::Ping(vec![1].into())).await.unwrap();
+    tokio::time::timeout(HANG_GUARD, async {
+        loop {
+            match socket.next().await {
+                Some(Ok(Message::Pong(_))) => return,
+                Some(Ok(Message::Text(text))) => {
+                    let message: Value = serde_json::from_str(&text).unwrap();
+                    assert!(
+                        message.get("Changed").is_some() || message.get("Health").is_some(),
+                        "a reply before the Pong: {message}"
+                    );
+                }
+                Some(Ok(_)) => {}
+                ended => panic!("no Pong came: {ended:?}"),
+            }
+        }
+    })
+    .await
+    .expect("hang: no Pong came");
+}
+
 /// Whether `reply` took the command: `Accepted`, or `Grabbed` for a set.
 pub fn taken(reply: &Value) -> bool {
     reply == "Accepted" || reply["Grabbed"]["grab"].is_object()

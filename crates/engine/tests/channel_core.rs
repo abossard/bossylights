@@ -172,10 +172,10 @@ fn a_raw_hold_and_blackout_are_in_the_frame_after_the_cutoff() {
     }
 }
 
-/// A channel nobody patched follows nothing (#251, cx-3: unknown channels start
-/// independent): Blackout leaves its raw hold.
+/// Only Blackout controls a channel that nobody patched (#5.R4: all light goes dark; #673
+/// Phase 3). Blackout darkens the raw hold of that channel. Blackout off gives the hold back.
 #[test]
-fn blackout_leaves_a_raw_hold_nobody_patched() {
+fn blackout_darkens_a_raw_hold_nobody_patched() {
     let mut desk = Desk::new(Rate::FortyFour);
     par(&mut desk, last_par());
     // (step, commands, the first channel (unpatched) and the last (a PAR's blue))
@@ -194,7 +194,7 @@ fn blackout_leaves_a_raw_hold_nobody_patched() {
             ],
             (91, 91),
         ),
-        ("blackout", vec![Command::Blackout { on: true }], (91, 0)),
+        ("blackout", vec![Command::Blackout { on: true }], (0, 0)),
         (
             "blackout off",
             vec![Command::Blackout { on: false }],

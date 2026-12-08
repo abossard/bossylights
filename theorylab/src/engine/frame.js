@@ -73,13 +73,14 @@ export function computeFrame(state) {
   ]);
   for (const channelNumber of allChannels) {
     if (pairedChannels.has(channelNumber)) continue;
+    // A channel that no light uses follows Blackout only. Under Blackout, a raw hold on it goes dark.
     const rule = channels.get(channelNumber) ?? {
       channel: channelNumber,
       rest: 0,
       dark: 0,
       tie: "latest",
       jump: false,
-      follows: [],
+      follows: ["blackout"],
     };
     const winner = selectOffer(
       byChannel.get(channelNumber) ?? [],

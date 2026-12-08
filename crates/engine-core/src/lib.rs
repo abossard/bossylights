@@ -311,6 +311,62 @@ impl BlackoutHold {
     pub const fn dark(self) -> bool {
         self.latched || self.holders > 0
     }
+
+    /// Returns the change that `event` from one hand causes. `held` says if that hand holds
+    /// Blackout. This is the statechart of Blackout (`docs/design/slice.md`). It changes no state.
+    ///
+    /// | Latch \ event | latch on | latch off |
+    /// |---|---|---|
+    /// | off | on | off |
+    /// | on | on | off |
+    ///
+    /// | The hand's hold \ event | its `Blackout{on}` | its `Blackout{off}` | it drops |
+    /// |---|---|---|---|
+    /// | none | held | none | none |
+    /// | held | held | none | none |
+    pub const fn step(self, held: bool, event: BlackoutEvent) -> BlackoutStep {
+        match event {
+            BlackoutEvent::Ask(BlackoutAsk::Latch { on }) if on != self.latched => {
+                BlackoutStep::Latch(Self {
+                    latched: on,
+                    ..self
+                })
+            }
+            BlackoutEvent::Ask(BlackoutAsk::Hold { on: true }) if !held => {
+                BlackoutStep::Holds(Self {
+                    holders: self.holders.saturating_add(1),
+                    ..self
+                })
+            }
+            BlackoutEvent::Ask(BlackoutAsk::Hold { on: false }) | BlackoutEvent::Drops if held => {
+                BlackoutStep::LetsGo(Self {
+                    holders: self.holders.saturating_sub(1),
+                    ..self
+                })
+            }
+            BlackoutEvent::Ask(_) | BlackoutEvent::Drops => BlackoutStep::Same,
+        }
+    }
+}
+
+/// An event that one hand sends to Blackout. The hand makes an ask, or the hand drops.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlackoutEvent {
+    Ask(BlackoutAsk),
+    Drops,
+}
+
+/// The change that a Blackout event causes. This is data: the tick has not yet applied it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlackoutStep {
+    /// Nothing changes. The tick gets no message.
+    Same,
+    /// The latch changes. The tick gets this hold.
+    Latch(BlackoutHold),
+    /// The hand starts to hold. The tick gets this hold.
+    Holds(BlackoutHold),
+    /// The hand stops its hold. The tick gets this hold.
+    LetsGo(BlackoutHold),
 }
 
 /// What a connection asks of Blackout. The front decides with who asks.

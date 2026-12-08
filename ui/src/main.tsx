@@ -1,5 +1,6 @@
 import { For, onCleanup } from "solid-js";
 import { render } from "solid-js/web";
+import { FrameView } from "./FrameView";
 import { PlaybackControls } from "./PlaybackControls";
 import { ShowFileControls } from "./ShowFileControls";
 import { connectEngine, engineAddress } from "./engine";
@@ -20,6 +21,7 @@ function App() {
     <main>
       <ShowFileControls engine={engine} />
       <PlaybackControls engine={engine} />
+      <FrameView frame={engine.picture()?.frame ?? []} outputs={engine.picture()?.project.outputs ?? []} connected={engine.ready()} />
       <p class="status" data-status={engine.connection()} data-testid="status">
         {engine.connection()}
       </p>

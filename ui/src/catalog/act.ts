@@ -1,6 +1,6 @@
 // What a gesture on a frame does: the look after it and the commands sent. A calculation.
 // The catalog has no engine: this stands in for one that always says yes, so a frame can be played.
-import type { CommandName } from "../controls/commands.ts";
+import { masterLevel, type CommandName } from "../controls/commands.ts";
 import { MACHINES, blackoutGesture, step, type BlackoutGesture, type Machine } from "../controls/machines.ts";
 import { ENGINE_GONE } from "../controls/situations.ts";
 import type { Control } from "../controls/spec.ts";
@@ -206,7 +206,7 @@ function plainAct(control: Control, look: Look, gesture: Act): Result {
     case "lost":
       return { look: { ...look, variant: "idle", on: false }, sent: [] };
     case "set":
-      return { look: { ...look, value: gesture.value, value2: gesture.value2 }, sent: send(control.kit === "XY.position" ? `pan ${gesture.value}, tilt ${gesture.value2}` : String(gesture.value)) };
+      return { look: { ...look, value: gesture.value, value2: gesture.value2 }, sent: send(control.kit === "XY.position" ? `pan ${gesture.value}, tilt ${gesture.value2}` : String(first === "SetMaster" ? masterLevel(gesture.value) : gesture.value)) };
     case "pick":
       return gesture.option === look.offOption ? { look, sent: [] } : { look: { ...look, picked: gesture.option }, sent: send(gesture.option) };
     case "text":

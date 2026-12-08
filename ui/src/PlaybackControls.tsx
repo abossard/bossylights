@@ -1,9 +1,10 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type Accessor } from "solid-js";
-import { blackoutGesture, padGesture, pressUp, type BlackoutGesture, type PadGesture, type PressEvent } from "./controls/machines";
+import { blackoutGesture, padGesture, pressUp, shownValue, targetStep, type BlackoutGesture, type PadGesture, type PressEvent, type Target } from "./controls/machines";
+import { masterLevel, masterPercent } from "./controls/commands";
 import { ENGINE_GONE } from "./controls/situations";
 import type { Engine } from "./engine";
 import type { Command, Play, PlayId, Reply, Rgb, SavedLook } from "./engine-api";
-import { Button, Pad, type PadState } from "./kit/index";
+import { Button, Fader, Pad, type PadState } from "./kit/index";
 
 interface ConnectedControl {
   engine: Engine;
@@ -13,21 +14,18 @@ interface ConnectedControl {
 
 /** The next press can use an unanswered command. The first picture after its reply restores the engine as its input. */
 function inputTarget<T>(props: ConnectedControl) {
-  let pending: { target: T; repliedAt?: number } | undefined;
-  createEffect(on(props.session, () => { pending = undefined; }));
+  let target: Target<T> = { sent: 0 };
+  const frame = () => props.engine.picture()?.state.frame;
+  createEffect(on(props.session, () => { target = { sent: target.sent }; }));
   return {
     read(reported: T): T {
-      if (pending?.repliedAt !== undefined && pending.repliedAt !== props.engine.picture()?.state.frame) pending = undefined;
-      return pending ? pending.target : reported;
+      target = targetStep(target, { picture: frame() });
+      return shownValue(target, reported);
     },
-    expect(target: T) {
-      const sent = { target };
-      pending = sent;
-      return (accepted: boolean) => {
-        if (pending !== sent) return;
-        if (accepted) pending.repliedAt = props.engine.picture()?.state.frame;
-        else pending = undefined;
-      };
+    expect(value: T) {
+      target = targetStep(target, { send: value });
+      const n = target.sent;
+      return (accepted: boolean) => { target = targetStep(target, { reply: n, accepted, frame: frame() }); };
     },
   };
 }
@@ -192,6 +190,28 @@ function LookPad(props: ConnectedControl & { look: SavedLook }) {
   );
 }
 
+/**
+ * Master is in percent on the screen and a byte on the wire (DP2.2). The fader shows the value that the engine reports.
+ * After a step, the fader shows the value it sent until the first picture after the reply. So a fast next step starts from the sent value.
+ */
+function MasterFader(props: ConnectedControl) {
+  const feedback = commandFeedback(props);
+  const level = inputTarget<number>(props);
+  const shown = () => level.read(masterPercent(props.engine.picture()?.state.master ?? 255));
+  return (
+    <div class="master">
+      <Fader label="Master" most={100} value={shown()}
+        off={props.engine.ready() ? undefined : ENGINE_GONE}
+        onChange={(percent) => {
+          feedback.clear();
+          const settle = level.expect(percent);
+          void feedback.send({ SetMaster: { level: masterLevel(percent) } }).then((reply) => settle(reply === "Accepted"));
+        }} />
+      <Show when={feedback.reason()}>{(reason) => <p class="refusal" role="alert">{reason()}</p>}</Show>
+    </div>
+  );
+}
+
 /** The gestures belong to this window. Every label and play state comes from its engine subscription. */
 export function PlaybackControls(props: { engine: Engine }) {
   const session = createMemo(() => props.engine.ready() ? Symbol() : undefined);
@@ -200,7 +220,10 @@ export function PlaybackControls(props: { engine: Engine }) {
   const looks = createMemo(() => new Map(saved()?.map((look) => [look.look, look])));
   return (
     <section aria-label="Playback" class="playback" classList={{ "is-dark": props.engine.ready() && props.engine.picture()?.state.blackout }}>
-      <BlackoutButton engine={props.engine} session={session} />
+      <div class="masters">
+        <BlackoutButton engine={props.engine} session={session} />
+        <MasterFader engine={props.engine} session={session} />
+      </div>
       <div class="pads">
         <For each={[...looks().keys()]}>
           {(number) => {

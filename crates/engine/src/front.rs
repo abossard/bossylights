@@ -1174,19 +1174,14 @@ impl Sender {
                 plan,
                 usage,
             } => {
-                // a fresh start of the look at this rank, playing or kept, takes its slot
-                let slot = self
+                // No play has generation zero. The `Shared::ended` of each slot starts at zero.
+                let held = self
                     .plays
                     .iter()
-                    .position(|live| {
-                        live.as_ref()
-                            .is_some_and(|live| (live.look, live.rank) == (look, rank))
-                    })
-                    .or_else(|| self.plays.iter().position(Option::is_none))
-                    .ok_or(Refusal::PlayFull)?;
-                // no play is generation zero: each slot's `Shared::ended` starts there
-                let generation = self.generation.wrapping_add(1).max(1);
-                let play = PlayId::new(slot, generation).ok_or(Refusal::PlayFull)?;
+                    .map(|live| live.as_ref().map(|l| (l.look, l.rank)));
+                let play =
+                    PlayId::next(held, look, rank, self.generation).ok_or(Refusal::PlayFull)?;
+                let (slot, generation) = (play.slot(), play.generation);
                 self.check_work(self.playing_work() + looks::play_work(plan.work()), 0)?;
                 let bytes = plan.bytes() as u64;
                 self.check_plan_bytes(bytes)?;

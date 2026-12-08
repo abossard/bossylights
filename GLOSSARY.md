@@ -71,7 +71,7 @@ These words are on the design review page (`docs/design/axiomatic/`). The page l
 | Cold start | The first start of a program after the computer starts, when no data of the program is in the memory |
 | Console | A lighting desk as hardware, with its own keys and faders |
 | Constraint | A limit that each design must obey. It has no row of its own in the design matrix |
-| Contract suite | One table of tests that runs against each engine behind the engine port and the Theory Lab. Each engine must give the same frame bytes (`contract/`) |
+| Contract suite | One table of tests that runs against each engine behind the engine port. Each engine must give the same frame bytes (`contract/`) |
 | Control character | A text character that you cannot see, such as a new line or a tab |
 | Cue | A saved state of the lights that a desk can play |
 | Cue Stack | The MagicQ list of cues that play one after the other |
@@ -95,6 +95,7 @@ These words are on the design review page (`docs/design/axiomatic/`). The page l
 | FR | Functional requirement: one function that the design must do. Each FR has one row in the design matrix |
 | Frame | One full set of channel values that the engine sends to one output at one time |
 | Frame bytes | The values of all channels in one frame, after the Mixer, Master and Blackout. The outputs send these bytes. Each picture carries all of them |
+| Frame view | The part of the screen that shows the frame bytes. It shows one cell for each channel, and shows each channel that is not at 0 as text |
 | FX | MagicQ effects that change values over time, such as a circle or a chase |
 | GDTF | An open file format for fixture definitions. GDTF Share is its library on the internet |
 | Generation | A number that increases each time the engine uses a play slot again. With it, an old release cannot stop a newer play |
@@ -116,7 +117,7 @@ These words are on the design review page (`docs/design/axiomatic/`). The page l
 | Kano | A method that sorts requirements by their effect on the satisfaction of the user. The classes are must-be, one-dimensional, attractive, indifferent and reverse. ![Kano classes](docs/images/glossary/kano.svg) |
 | Kill | A sudden stop of a process by the operating system. The process cannot save its data first |
 | Kit | The set of UI parts, such as buttons and faders, that all screens use |
-| Lab | Short name for the Theory Lab: a simulation of the engine in JavaScript, in `simulation/`. We use it to test design ideas |
+| Lab | Short name for the Theory Lab: a simulation of the engine in JavaScript, in `theorylab/`. We use it to test design ideas |
 | Live state | The values of a show that change while it plays: the looks that play, holds, Master, Blackout and the beat position |
 | Lock | A desk state that stops changes to what a press does. Bossylights has no Lock (principle P6) |
 | LTP | Latest takes precedence: when two values want one channel, the latest value wins |
@@ -171,6 +172,7 @@ These words are on the design review page (`docs/design/axiomatic/`). The page l
 | Scene | The QLC+ name of a saved set of channel values. Bossylights calls it a Step |
 | Shell | The desktop program (Tauri) that shows the UI in a window. It does not stop the engine |
 | Shutter | The part of a light that opens and closes the beam |
+| Slice model | The output that every engine must show after a list of slice commands. The latest pad press wins, Master scales with one rounding, and Blackout is dark. `contract/slice.mjs` and `crates/browser-engine/tests/slice.rs` |
 | Slider | The QLC+ name of a fader |
 | Slot | One numbered position: an address in a universe, or a position in a table of the engine |
 | Snapshot | The state of all values at one moment. The screen and the wire use the same snapshot |
@@ -182,7 +184,7 @@ These words are on the design review page (`docs/design/axiomatic/`). The page l
 | Tap tempo | You tap a key on each beat, and the desk calculates the tempo |
 | Test output | A function on other desks that sends raw values to a fixture to test it. Bossylights does not have it (C7) |
 | Test point | One case that a test checks: an input and the result that it expects |
-| Theory Lab | A simulation of the engine in JavaScript, in `simulation/`. We use it to test design ideas |
+| Theory Lab | A simulation of the engine in JavaScript, in `theorylab/`. We use it to test design ideas |
 | Tie | Two values with the same rank that start at the same time. Decision D3 says which one wins |
 | Tilt | The vertical turn of a moving light |
 | Touch target | The area of a control that operates on a touch or a click. It must be at least 44 by 44 px |

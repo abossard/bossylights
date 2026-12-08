@@ -3,10 +3,10 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { findingFaults, inventoryFaults, machineFaults, rowFaults, unusedCommands } from "./controls/check.ts";
 import { CONTRADICTIONS } from "./controls/findings.ts";
-import { MACHINES, blackoutGesture, padGesture, pressUp, walk } from "./controls/machines.ts";
+import { MACHINES, blackoutGesture, padGesture, pressUp, shownValue, targetStep, walk } from "./controls/machines.ts";
 import { control, button, liveButton, yes, NOT_A_BUTTON } from "./controls/spec.ts";
 import { off } from "./controls/situations.ts";
-import { COMMANDS, NO_CONTROL_YET } from "./controls/commands.ts";
+import { COMMANDS, NO_CONTROL_YET, masterLevel, masterPercent } from "./controls/commands.ts";
 import { RATES } from "./controls/rows/inout.ts";
 import { CONTROLS, NOT_CONTROLS } from "./controls/table.ts";
 
@@ -226,4 +226,43 @@ const pickers = [
 ];
 for (const [id, expected] of pickers) {
   test(`the rate picker ${id} offers ${expected}`, () => assert.deepEqual(CONTROLS.find((c) => c.id === id)?.states, expected));
+}
+
+// Master is in percent on the screen and a byte on the wire. Each direction has one rounding (nfr.json N3: 50% = 128).
+// Each entry is [percent, the byte that SetMaster sends, the percent that this byte shows].
+const masters = [
+  [0, 0, 0],
+  [1, 3, 1],
+  [50, 128, 50],
+  [70, 179, 70],
+  [99, 252, 99],
+  [100, 255, 100],
+];
+for (const [percent, level, shown] of masters) {
+  test(`Master ${percent}% sends ${level} and shows ${shown}%`, () => {
+    assert.equal(masterLevel(percent), level);
+    assert.equal(masterPercent(level), shown);
+  });
+}
+
+// A control shows the value it sent until the first picture after the accepted reply of its last command (DP5.1).
+// Each event is { send }, { reply: n, accepted, frame } or { picture: frame, reported }. Each entry is [case, events, what the control shows after each picture].
+const targets = [
+  ["one step: the picture after the reply shows it", [{ send: 99 }, { reply: 1, accepted: true, frame: 10 }, { picture: 11, reported: 99 }], [99]],
+  ["a picture of the reply's frame keeps the target", [{ send: 90 }, { reply: 1, accepted: true, frame: 5 }, { picture: 5, reported: 100 }], [90]],
+  ["a refused step shows the engine value", [{ send: 50 }, { reply: 1, accepted: false, frame: 5 }, { picture: 5, reported: 100 }], [100]],
+  ["a picture of an earlier step keeps the last target (verifier 08)", [{ send: 99 }, { reply: 1, accepted: true, frame: 10 }, { picture: 11, reported: 99 }, { send: 98 }, { reply: 2, accepted: true, frame: 11 }, { send: 97 }, { picture: 12, reported: 98 }, { reply: 3, accepted: true, frame: 12 }, { picture: 13, reported: 97 }], [99, 97, 97]],
+  ["the reply of an earlier step does not end the last target", [{ send: 90 }, { send: 80 }, { reply: 1, accepted: true, frame: 5 }, { picture: 6, reported: 90 }], [80]],
+  ["after the target, another hand's value shows", [{ send: 90 }, { reply: 1, accepted: true, frame: 5 }, { picture: 6, reported: 90 }, { picture: 7, reported: 40 }], [90, 40]],
+];
+for (const [name, events, expected] of targets) {
+  test(`the target of a control: ${name}`, () => {
+    let target = { sent: 0 };
+    const shown = [];
+    for (const event of events) {
+      target = targetStep(target, "picture" in event ? { picture: event.picture } : event);
+      if ("picture" in event) shown.push(shownValue(target, event.reported));
+    }
+    assert.deepEqual(shown, expected);
+  });
 }

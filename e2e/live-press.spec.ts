@@ -18,11 +18,15 @@ async function accepted(command: Command) {
 
 interface Rig {
   fixture: number;
+  /** Waits for a new output frame with these bytes on channels 1 and 3. */
   frame: (red: number, blue?: number) => Promise<void>;
+  /** Bytes 1 to 6 of the last DDP packet. */
+  sent: () => number[] | undefined;
 }
 
-// Universe 2: one RGB pixel, an independent channel, then the Hz-200 haze and fan at rest.
-// Each assertion changes that independent byte. Only a new output frame can pass.
+// Universe 2 has one RGB pixel, a channel that nobody patched, then the Hz-200 haze and fan.
+// Each assertion changes a raw hold on the fan. The fan follows neither Master nor Blackout, so
+// only a new output frame can make the assertion pass, also under Blackout.
 const test = base.extend<{ rig: Rig }>({
   rig: async ({}, use) => {
     const udp = createSocket("udp4");
@@ -50,15 +54,15 @@ const test = base.extend<{ rig: Rig }>({
         let marker = 90;
         const frame = async (red: number, blue = 0) => {
           marker++;
-          await accepted({ SetChannel: { channel: channel(4), value: marker } });
-          await expect.poll(() => bytes && [...bytes]).toEqual([red, 0, blue, marker, 0, 0]);
+          await accepted({ SetChannel: { channel: channel(6), value: marker } });
+          await expect.poll(() => bytes && [...bytes]).toEqual([red, 0, blue, 0, 0, marker]);
         };
         await frame(200);
-        await use({ fixture: fixtures[0], frame });
+        await use({ fixture: fixtures[0], frame, sent: () => bytes && [...bytes] });
       } finally {
         await accepted({ SetBlackoutLatch: { on: false } });
         await accepted({ ReleaseChannel: { channel: channel(1) } });
-        await accepted({ ReleaseChannel: { channel: channel(4) } });
+        await accepted({ ReleaseChannel: { channel: channel(6) } });
         for (const fixture of fixtures) await accepted({ Unpatch: { fixture } });
       }
     } finally {
@@ -381,7 +385,7 @@ test("a saved pad follows the engine through held Enter, cancelled flashes and r
   }
 });
 
-test("a refused press is shown, and a health push cannot take the next flash's Started reply", { tag: "@r-first60" }, async ({ page, rig }) => {
+test("a refused press is shown without moving the pad, and a health push cannot take the next flash's Started reply", { tag: "@r-first60" }, async ({ page, rig }) => {
   const health: Reply = { Health: { health: (await query(ENGINE)).health, events: [], missed: 0 } };
   const refused: Reply = { Refused: { reason: "QueueFull" } };
   type Id = Extract<Reply, { Started: unknown }>["Started"]["play"];
@@ -416,8 +420,10 @@ test("a refused press is shown, and a health push cannot take the next flash's S
   await putBlueLook(rig.fixture);
   try {
     await openDesk(page);
+    const before = await pad(page).boundingBox();
     await point(pad(page), ["pointerdown", 1000], ["pointerup", 1001]);
     await expect(page.getByRole("alert")).toHaveText("The engine's command queue is full.");
+    expect(await pad(page).boundingBox(), "#433: the refusal line does not move the pad").toEqual(before);
     await expect(pad(page)).toHaveAttribute("data-state", "idle");
     await rig.frame(200);
 
@@ -484,5 +490,95 @@ test("#432 an off Blackout and an off pad keep the focus, say why and send nothi
     await rig.frame(200);
   } finally {
     await removeTestLook();
+  }
+});
+
+/** Returns bytes 1 to 6 of `universe` as the frame view draws them. */
+const shown = (page: Page, universe: number) =>
+  page.getByTestId("frame").evaluate((view, universe) =>
+    Array.from({ length: 6 }, (_, at) => Number(view.querySelector(`[data-channel="${universe}/${at + 1}"]`)?.getAttribute("data-value"))), universe);
+
+// The frame view draws the bytes that the output sends (FR5.1, DP5.1, #634). Master is a byte on the wire (DP2.2).
+test("the frame view shows the bytes on the wire: a pad press, Master and Blackout", { tag: "@f-frame" }, async ({ page, rig }) => {
+  await putBlueLook(rig.fixture);
+  try {
+    await openDesk(page);
+    // The RGB output sends 170 whole pixels: channels 1 to 510. Channel 512 is not on the wire.
+    await accepted({ SetChannel: { channel: channel(512), value: 77 } });
+    const unsent = page.locator(`[data-channel="${universe}/512"]`);
+    await expect(unsent).toHaveAttribute("data-value", "77");
+    await expect(unsent).toHaveAttribute("data-sent", "false");
+    await expect(page.locator(`[data-channel="${universe}/510"]`)).toHaveAttribute("data-sent", "true");
+    await expect(page.getByTestId("frame-lit")).not.toContainText(`${universe}/512`);
+    const master = page.getByRole("slider", { name: "Master" });
+    // The fader steps from the value that the engine reports. Each key waits for that value.
+    const keys = (...keys: [string, string][]) => async () => {
+      await master.focus();
+      for (const [key, percent] of keys) {
+        await page.keyboard.press(key);
+        await expect(master).toHaveAttribute("aria-valuenow", percent);
+      }
+    };
+    // Each entry is [step, what the hand does, wire bytes 1 to 3 after it, Master in the engine, the fader in percent].
+    const steps: [string, () => Promise<void>, number[], number, string][] = [
+      ["a pad press starts the look", () => point(pad(page), ["pointerdown", 100], ["pointerup", 150]), [200, 0, 255], 255, "100"],
+      ["Master at 0 is dark", keys(["Home", "0"]), [0, 0, 0], 0, "0"],
+      ["Master at 50% sends 128: one rounding", keys(...["10", "20", "30", "40", "50"].map((percent): [string, string] => ["PageUp", percent])), [100, 0, 128], 128, "50"],
+      ["Master at 100% sends 255", keys(["End", "100"]), [200, 0, 255], 255, "100"],
+      ["a tapped Blackout is dark", () => point(blackout(page), ["pointerdown", 200], ["pointerup", 201]), [0, 0, 0], 255, "100"],
+    ];
+    for (const [step, hand, wire, level, percent] of steps) {
+      await hand();
+      await expect.poll(() => rig.sent()?.slice(0, 3), step).toEqual(wire);
+      await expect.poll(async () => (await query(ENGINE)).state.master, step).toBe(level);
+      await expect(master, step).toHaveAttribute("aria-valuenow", percent);
+      await expect.poll(async () => JSON.stringify(await shown(page, universe)) === JSON.stringify(rig.sent()), `${step}: the screen shows the wire`).toBe(true);
+    }
+  } finally {
+    await accepted({ ReleaseChannel: { channel: channel(512) } });
+    await accepted({ SetMaster: { level: 255 } });
+    await removeTestLook();
+  }
+});
+
+// Without its engine, the frame view does not claim a value on the light (FR5.1, P4).
+test("the frame view says the engine is not connected when its socket closes", { tag: "@f-frame" }, async ({ page, rig }) => {
+  let cut = false;
+  let disconnect = async () => {};
+  await page.routeWebSocket(`ws://${ENGINE}/api`, (client) => {
+    if (cut) return client.close(); // The window stays without its engine until the test ends.
+    const server = client.connectToServer();
+    disconnect = async () => { await Promise.all([server.close(), client.close()]); };
+  });
+  await putBlueLook(rig.fixture);
+  try {
+    await openDesk(page);
+    await point(pad(page), ["pointerdown", 100], ["pointerup", 150]);
+    await rig.frame(200, 255);
+    const lit = page.getByTestId("frame-lit");
+    await expect(lit).toContainText("2/3 255");
+    cut = true;
+    await disconnect();
+    await expect(lit).toHaveText(/^Engine not connected\. The last frame it sent: .*2\/3 255/);
+  } finally {
+    await removeTestLook();
+  }
+});
+
+// FR2.2: a key step before the engine reports the last one starts from the value sent, so fast steps add up.
+test("two Master key steps in one turn add up", { tag: "@f-frame" }, async ({ page }) => {
+  try {
+    await openDesk(page);
+    const master = page.getByRole("slider", { name: "Master" });
+    await master.focus();
+    await page.keyboard.press("Home");
+    await expect(master).toHaveAttribute("aria-valuenow", "0");
+    await master.evaluate((fader) => {
+      for (let step = 0; step < 2; step++) fader.dispatchEvent(new KeyboardEvent("keydown", { key: "PageUp", bubbles: true }));
+    });
+    await expect(master).toHaveAttribute("aria-valuenow", "20");
+    await expect.poll(async () => (await query(ENGINE)).state.master).toBe(51);
+  } finally {
+    await accepted({ SetMaster: { level: 255 } });
   }
 });

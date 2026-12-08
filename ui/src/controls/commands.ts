@@ -16,6 +16,12 @@ interface CommandSpec {
   engine?: EngineCommandName;
 }
 
+/** The byte that `SetMaster` sends for a Master fader at `percent`. It takes 0 to 100 and gives 0 to 255, with one rounding (nfr.json N3: 50% = 128). */
+export const masterLevel = (percent: number): number => Math.round((percent * 255) / 100);
+
+/** The percent that a Master fader shows for the byte that the engine reports. */
+export const masterPercent = (level: number): number => Math.round((level * 100) / 255);
+
 const command = (does: string, fields = "", engine?: EngineCommandName): CommandSpec => (engine ? { does, fields, engine } : { does, fields });
 
 export const COMMANDS = {

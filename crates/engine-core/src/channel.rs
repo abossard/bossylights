@@ -111,7 +111,7 @@ pub enum Field {
 }
 
 /// Which modifier slots a channel follows, one bit per slot. From the fixture's file
-/// (the Rig's rules): a channel nobody patched follows nothing.
+/// (the Rig's rules). A channel that nobody patched follows Blackout only (#5.R4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Follows(pub(crate) u8);
 
@@ -174,7 +174,8 @@ impl Flags {
 
 /// One patched channel as its fixture's file says (the Rig's lowering): what shows when
 /// nothing plays, where a modifier at 0 takes it, how it moves, which modifiers it
-/// follows. Every channel nobody patched rests at 0, dark 0, jumping, following nothing.
+/// follows. Every channel that nobody patched rests at 0, has dark 0, jumps, and follows
+/// Blackout only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Configured {
     /// The channel, counted from 0 over the whole space.
@@ -264,13 +265,14 @@ pub(crate) struct Raw {
 }
 
 impl Channels {
-    /// At rest 0, dark 0, jumping, following nothing, nobody's.
+    /// Every channel has rest 0, dark 0, jumping, no owner, and follows Blackout only.
+    /// Under Blackout, a raw hold on a channel that no light uses goes dark.
     pub const NEW: Self = Self {
         value: [Levels::ZERO; MAX_UNIVERSES as usize],
         rest: [0; CHANNELS],
         dark: [0; CHANNELS],
         flags: [Flags::NONE; CHANNELS],
-        follows: [Follows::NONE; CHANNELS],
+        follows: [Follows::BLACKOUT; CHANNELS],
         source: [SourceTag::REST; CHANNELS],
         reserved: [0; CHANNELS],
         raw: Raw {
@@ -293,15 +295,15 @@ impl Channels {
     }
 
     /// The patch's channels: those of `old` go back to rest 0, dark 0, jumping, following
-    /// nothing, and show 0; then each of `new` takes its rest, dark, flags and follows.
-    /// Called when the patch changes, not each frame.
+    /// Blackout only, and show 0. Then each of `new` takes its rest, dark, flags and
+    /// follows. The engine calls this when the patch changes, not each frame.
     pub fn configure(&mut self, old: &[Configured], new: &[Configured]) {
         const NOBODYS: Configured = Configured {
             at: 0,
             rest: 0,
             dark: 0,
             flags: Flags::NONE,
-            follows: Follows::NONE,
+            follows: Follows::BLACKOUT,
         };
         for at in old.iter().filter_map(|c| usize::try_from(c.at).ok()) {
             self.set(at, NOBODYS);
@@ -362,7 +364,8 @@ impl Channels {
 
     /// The raw holds over the winners, then every follower moves by its modifiers: Master
     /// and the virtual dimmers with one rounding, then Blackout to `dark` as a step of
-    /// its own. A pair moves as one 16-bit word.
+    /// its own. A pair moves as one 16-bit word. Under Blackout, a raw hold on a channel
+    /// that follows Blackout shows the dark value. This includes a channel that no light uses.
     pub(crate) fn apply_winners(
         &mut self,
         followers: &[Field],
@@ -375,22 +378,38 @@ impl Channels {
             self.raw.sets.fill(ChannelSet::NONE);
             self.raw.any = false;
         }
+        // Blackout is on or off: 0 or 255
+        let blackout = levels.get(BLACKOUT) == Some(&0);
         let rows = self
             .value
             .iter_mut()
             .zip(self.source.as_chunks_mut::<ADDRESSES>().0);
         let held_rows = raw.iter().zip(holds).zip(self.raw.sets.iter_mut());
-        for ((value, source), ((raw, holds), last)) in rows.zip(held_rows) {
+        let rules = self
+            .follows
+            .as_chunks::<ADDRESSES>()
+            .0
+            .iter()
+            .zip(self.dark.as_chunks::<ADDRESSES>().0);
+        for (((value, source), ((raw, holds), last)), (follows, dark)) in
+            rows.zip(held_rows).zip(rules)
+        {
             if *holds == ChannelSet::NONE {
                 continue;
             }
             for address in holds.addresses() {
-                if let (Some(value), Some(source), Some(raw)) = (
+                if let (Some(value), Some(source), Some(raw), Some(follows), Some(dark)) = (
                     value.0.get_mut(address),
                     source.get_mut(address),
                     raw.0.get(address),
+                    follows.get(address),
+                    dark.get(address),
                 ) {
-                    *value = *raw;
+                    *value = if blackout && follows.has(Follows::BLACKOUT) {
+                        *dark
+                    } else {
+                        *raw
+                    };
                     *source = SourceTag::RAW;
                 }
             }
@@ -400,8 +419,6 @@ impl Channels {
         if levels == [u8::MAX; MODIFIERS] {
             return;
         }
-        // Blackout is on or off: 0 or 255
-        let blackout = levels.get(BLACKOUT) == Some(&0);
         let mut scaled = levels;
         if let Some(level) = scaled.get_mut(BLACKOUT) {
             *level = u8::MAX;
@@ -837,12 +854,13 @@ mod tests {
         all.reset(&old);
         assert_eq!(all.values()[0].0[..3], [200, 7, 0], "the old patch at rest");
         all.configure(&old, &new);
-        // (channel, byte out before the next frame, rest, dark, flags, follows)
+        // Each case is (channel, byte out before the next frame, rest, dark, flags, follows).
+        // A channel that no light uses follows Blackout only.
         let cases = [
-            (0, 0, 0, 0, Flags::NONE, Follows::NONE),
+            (0, 0, 0, 0, Flags::NONE, Follows::BLACKOUT),
             (1, 0, 9, 255, pair, Follows::MASTER),
             (2, 0, 4, 0, Flags::HIGHEST, Follows::NONE),
-            (3, 0, 0, 0, Flags::NONE, Follows::NONE),
+            (3, 0, 0, 0, Flags::NONE, Follows::BLACKOUT),
         ];
         for (at, out, rest, dark, flags, follows) in cases {
             let seen = (

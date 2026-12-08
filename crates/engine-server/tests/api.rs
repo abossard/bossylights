@@ -6,8 +6,8 @@ mod common;
 mod stop_send;
 
 use common::{
-    HANG_GUARD, Heard, Socket, answer, closed, closed_for_size, command, connect as open, send,
-    taken, too_big, two_frames,
+    HANG_GUARD, Heard, Socket, answer, closed, closed_for_size, command, connect as open,
+    read_to_here, send, taken, too_big, two_frames,
 };
 use engine::{Engine, Event, Universes};
 use futures_util::{FutureExt, SinkExt, StreamExt};
@@ -1019,8 +1019,8 @@ async fn a_device_that_opens_slowly_stalls_no_other_client_and_the_project_shows
     }
 }
 
-/// The socket table in docs/engine.md: a press after a pending edit on the same
-/// connection runs at once, against the state before that edit.
+/// The socket table in docs/engine.md: a press after a pending device open on the same
+/// connection waits for the admission of that edit, not for the open (#530).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_press_behind_a_pending_open_on_its_connection_reaches_the_output_at_once() {
     let (opening, opened) = tokio::sync::oneshot::channel();
@@ -1376,9 +1376,9 @@ async fn closes(desk: &mut Socket) {
 /// docs/engine.md), and the replies their requests get after it, in order.
 #[derive(Clone, Copy, Debug)]
 enum Behind {
-    /// The held edit, 5,000 equal requests (one slot), a press.
+    /// The held edit, 5,000 Binary (one slot), a press.
     Editing,
-    /// The held edit and 31 edits more, a press.
+    /// The held edit and 31 edits more, a press that waits for their admission.
     EditsFull,
     /// The held edit, 4,094 different replies, a press: 4,096 slots.
     SlotsFull,
@@ -1386,13 +1386,13 @@ enum Behind {
 
 impl Behind {
     /// Sends what makes the state on `desk`, after the held edit and `before` edits more,
-    /// ending with the press of universe 1, address 2 to 11. Waits on `other` until that
-    /// press is in the picture: then `desk` read everything before it.
-    async fn make(self, desk: &mut Socket, other: &mut Socket, before: usize) {
+    /// ending with the press of universe 1, address 2 to 11. Waits until `desk` read
+    /// everything.
+    async fn make(self, desk: &mut Socket, before: usize) {
         match self {
             Self::Editing => {
                 for _ in 0..5000 {
-                    send(desk, &equal()).await;
+                    desk.send(Message::binary(vec![1])).await.unwrap();
                 }
             }
             Self::EditsFull => {
@@ -1403,21 +1403,17 @@ impl Behind {
             Self::SlotsFull => different(desk, 4094 - before).await,
         }
         send(desk, &set(1, 2, 11)).await;
-        until_level(other, 2, 11).await;
+        read_to_here(desk).await;
     }
 
     /// The replies of [`Behind::make`] after the held edit, in order. `edit` is the reply
-    /// of an edit on the worker.
+    /// of a request that starts on the worker after the held edit is answered.
     async fn replies(self, desk: &mut Socket, before: usize, edit: &Value) {
         match self {
             Self::Editing => {
                 for at in 0..5000 {
                     let reply = answer(desk).await;
-                    assert_eq!(
-                        reply,
-                        json!({"Refused": {"reason": "NoSuchAddress"}}),
-                        "{at}"
-                    );
+                    assert_eq!(reply, json!({"Refused": {"reason": "NotACommand"}}), "{at}");
                 }
             }
             Self::EditsFull => {
@@ -1427,7 +1423,12 @@ impl Behind {
             }
             Self::SlotsFull => different_replies(desk, 4094 - before).await,
         }
-        assert_eq!(answer(desk).await, "Accepted", "the press");
+        let press = if matches!(self, Self::EditsFull) {
+            edit.clone()
+        } else {
+            json!("Accepted")
+        };
+        assert_eq!(answer(desk).await, press, "the press");
     }
 }
 
@@ -1436,11 +1437,12 @@ fn too_many_waiting() -> Value {
 }
 
 /// The socket table in docs/engine.md (#530), Edits full: an edit past 32 is refused in
-/// its turn; a read, Binary and a press behind it are taken, the press at once.
+/// its turn; a read, Binary and a press behind it are taken, the press once each edit
+/// before it is admitted.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_edit_past_32_is_refused_and_every_other_request_is_taken() {
     let (address, served, opened, release) = held_open().await;
-    let (mut desk, mut other) = (open(address).await, open(address).await);
+    let mut desk = open(address).await;
     send(&mut desk, &json!("Subscribe")).await;
     assert!(answer(&mut desk).await.get("Picture").is_some());
     let _udp = attach_held(&mut desk, opened).await;
@@ -1451,8 +1453,7 @@ async fn an_edit_past_32_is_refused_and_every_other_request_is_taken() {
     send(&mut desk, &json!("Query")).await;
     desk.send(Message::binary(vec![1])).await.unwrap();
     send(&mut desk, &set(1, 7, 77)).await;
-    until_level(&mut other, 7, 77).await;
-    changed_to(&mut desk, 7, 77).await;
+    read_to_here(&mut desk).await;
 
     release.send(()).unwrap();
     assert_eq!(answer(&mut desk).await, "Accepted", "the attach");
@@ -1494,7 +1495,7 @@ async fn past_4096_slots_each_request_is_refused_in_one_slot() {
     send(&mut desk, &json!("Subscribe")).await;
     assert!(answer(&mut desk).await.get("Picture").is_some());
     let _udp = attach_held(&mut desk, opened).await;
-    Behind::SlotsFull.make(&mut desk, &mut other, 0).await;
+    Behind::SlotsFull.make(&mut desk, 0).await;
     let before = engine_server::refused_too_many_waiting();
     send(&mut desk, &set(1, 3, 55)).await;
     send(&mut desk, &unpatch()).await;
@@ -1533,13 +1534,14 @@ async fn a_stop_drains_each_waiting_reply_in_order_then_closes() {
         let (address, served, opened, release) = held_open().await;
         let (mut desk, mut other) = (open(address).await, open(address).await);
         let _udp = attach_held(&mut desk, opened).await;
-        behind.make(&mut desk, &mut other, 0).await;
-        let before = engine_server::refused_too_many_waiting();
+        behind.make(&mut desk, 0).await;
         send(&mut desk, &set(1, 3, 55)).await;
-        if matches!(behind, Behind::SlotsFull) {
-            refused_too_many(before + 1).await;
-        } else {
-            until_level(&mut other, 3, 55).await;
+        read_to_here(&mut desk).await;
+        // the worker admits each press it can before the Stop
+        match behind {
+            Behind::Editing => drop(until_level(&mut other, 3, 55).await),
+            Behind::EditsFull => {}
+            Behind::SlotsFull => drop(until_level(&mut other, 2, 11).await),
         }
         let own = !matches!(behind, Behind::Editing);
         if own {
@@ -1557,10 +1559,10 @@ async fn a_stop_drains_each_waiting_reply_in_order_then_closes() {
             "{behind:?}: the attach"
         );
         behind.replies(&mut desk, 0, &json!("Stopping")).await;
-        let press = if matches!(behind, Behind::SlotsFull) {
-            too_many_waiting()
-        } else {
-            json!("Accepted")
+        let press = match behind {
+            Behind::Editing => json!("Accepted"),
+            Behind::EditsFull => json!("Stopping"),
+            Behind::SlotsFull => too_many_waiting(),
         };
         assert_eq!(answer(&mut desk).await, press, "{behind:?}: the last press");
         if own {
@@ -1619,7 +1621,7 @@ async fn a_connection_that_ends_leaves_its_running_edit_and_drops_the_rest() {
         assert_eq!(answer(&mut desk).await, "Accepted");
         let _udp = attach_held(&mut desk, opened).await;
         send(&mut desk, &group("x")).await;
-        behind.make(&mut desk, &mut other, 1).await;
+        behind.make(&mut desk, 1).await;
         // the hand of `desk` holds Blackout, then lets go once the connection ended: then
         // its worker drops what waits
         for count in [1, 0] {
@@ -1730,7 +1732,7 @@ async fn a_stop_behind_5000_equal_replies_is_read_at_once() {
     let (mut desk, mut other) = (open(address).await, open(address).await);
     let _udp = attach_held(&mut desk, opened).await;
     for _ in 0..5000 {
-        send(&mut desk, &equal()).await;
+        desk.send(Message::binary(vec![1])).await.unwrap();
     }
     send(&mut desk, &json!("Stop")).await;
     until_stopped(&mut other).await;
@@ -1739,11 +1741,7 @@ async fn a_stop_behind_5000_equal_replies_is_read_at_once() {
     assert_eq!(answer(&mut desk).await, "Stopping", "the attach");
     for at in 0..5000 {
         let reply = answer(&mut desk).await;
-        assert_eq!(
-            reply,
-            json!({"Refused": {"reason": "NoSuchAddress"}}),
-            "{at}"
-        );
+        assert_eq!(reply, json!({"Refused": {"reason": "NotACommand"}}), "{at}");
     }
     assert_eq!(answer(&mut desk).await, "Stopping", "the Stop");
     closes(&mut desk).await;
@@ -1770,6 +1768,58 @@ async fn commands_on_one_connections_worker_answer_in_the_order_they_came() {
     send(&mut desk, &json!("Stop")).await;
     assert_eq!(answer(&mut desk).await, "Stopping");
     served.await.unwrap().unwrap();
+}
+
+/// The socket table in docs/engine.md, DP1.1: a press behind an edit of its connection
+/// goes on the connection's worker, so it sees each command before it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_press_behind_an_edit_of_its_connection_sees_that_edit() {
+    let strip = json!({"PatchStrip": {
+        "name": "A", "pixels": 2, "color": "Rgb", "at": {"universe": 1, "address": 1}
+    }});
+    let look = json!({"PutStep": {"look": 1, "name": "L1", "step": {
+        "target": {"Fixture": {"fixture": 1}},
+        "values": {"colour": {"red": 65535, "green": 32768, "blue": 0}},
+    }}});
+    let press = json!({"StartLook": {"look": 1}});
+    let remove = json!({"RemoveLook": {"look": 1}});
+    let started = json!({"Started": {"play": {"slot": 0, "generation": 1}}});
+    let no_look = json!({"Refused": {"reason": "NoSuchLook"}});
+    // (commands answered before, commands sent without a wait, their replies in order)
+    let cases = [
+        (
+            vec![],
+            vec![&strip, &look, &press],
+            vec![
+                json!({"Patched": {"fixture": 1}}),
+                json!("Accepted"),
+                started,
+            ],
+        ),
+        (
+            vec![&strip, &look],
+            vec![&remove, &press],
+            vec![json!("Accepted"), no_look],
+        ),
+    ];
+    for (before, pipelined, replies) in cases {
+        let (_, mut desk, served) = start().await;
+        for request in before {
+            let reply = command(&mut desk, request.clone()).await;
+            assert!(reply.get("Refused").is_none(), "{request}: {reply}");
+        }
+        for request in &pipelined {
+            let request = json!({"Send": {"command": request}});
+            desk.feed(Message::text(request.to_string())).await.unwrap();
+        }
+        desk.flush().await.unwrap();
+        for reply in replies {
+            assert_eq!(answer(&mut desk).await, reply, "{pipelined:?}");
+        }
+        send(&mut desk, &json!("Stop")).await;
+        assert_eq!(answer(&mut desk).await, "Stopping");
+        served.await.unwrap().unwrap();
+    }
 }
 
 /// The socket table in docs/engine.md (C1): a `Subscribe` behind a pending edit starts as

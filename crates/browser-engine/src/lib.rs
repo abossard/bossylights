@@ -22,10 +22,10 @@ mod exports;
 
 use core::time::Duration;
 use engine_core::{
-    BestEffort, BlackoutAsk, BlackoutHold, Brightness, ChannelSet, Channels, Command,
-    EngineCommand, Grabs, Levels, Lights, LookCommand, PLAYS, PatchCommand, PlayId, PlayState,
-    Priority, Project, ProjectEffect, ProjectEvent, Rank, Refusal, Repeat, ShowFile, State,
-    Universes, update,
+    BestEffort, BlackoutEvent, BlackoutHold, BlackoutStep, Brightness, ChannelSet, Channels,
+    Command, End, EngineCommand, Grabs, Levels, Lights, LookCommand, PLAYS, PatchCommand, PlayId,
+    PlayState, Priority, Project, ProjectEffect, ProjectEvent, Rank, Refusal, Repeat, ShowFile,
+    State, Universes, stops, update,
 };
 use fixture_library::Fixture;
 use looks::{Looks, Plan};
@@ -163,22 +163,20 @@ impl Browser {
                 Reply::Accepted
             }
             Some(ProjectEffect::Blackout(ask)) => {
-                self.blackout = match ask {
-                    BlackoutAsk::Hold { on } => BlackoutHold {
-                        holders: u32::from(on),
-                        ..self.blackout
-                    },
-                    BlackoutAsk::Latch { on } => BlackoutHold {
-                        latched: on,
-                        ..self.blackout
-                    },
-                };
-                self.apply(EngineCommand::Blackout {
-                    hold: self.blackout,
-                });
+                // The browser has one hand. Blackout is held while the holder count is not 0.
+                let held = self.blackout.holders > 0;
+                match self.blackout.step(held, BlackoutEvent::Ask(ask)) {
+                    BlackoutStep::Same => {}
+                    BlackoutStep::Latch(hold)
+                    | BlackoutStep::Holds(hold)
+                    | BlackoutStep::LetsGo(hold) => {
+                        self.blackout = hold;
+                        self.apply(EngineCommand::Blackout { hold });
+                    }
+                }
                 Reply::Accepted
             }
-            Some(ProjectEffect::Patch(command)) => self.patch(command)?,
+            Some(ProjectEffect::Patch(command)) => self.patch(command, project)?,
             Some(ProjectEffect::Look(command)) => self.look(command, at)?,
             Some(
                 ProjectEffect::Open { .. }
@@ -201,12 +199,20 @@ impl Browser {
     }
 
     /// A patch edit: the Rig checks it, the looks follow the new patch, the field table
-    /// takes its place. An edit that would grab a light is not done here yet.
-    fn patch(&mut self, command: PatchCommand) -> Result<Reply<'static>, Refusal> {
+    /// takes its place. With no outputs, a fixture in more than one universe is not
+    /// streamed (`unstreamed`). An edit that would grab a light is not done here yet.
+    fn patch(
+        &mut self,
+        command: PatchCommand,
+        project: Project,
+    ) -> Result<Reply<'static>, Refusal> {
         const NO_LIBRARY: &[Fixture] = &[];
         let (patch, effects) =
             self.patch
                 .update_with_looks(command, NO_LIBRARY, self.looks.rows())?;
+        if let Some((_, reason)) = patch.as_ref().and_then(|new| new.unstreamed(&project)) {
+            return Err(reason);
+        }
         if effects
             .iter()
             .any(|effect| matches!(effect, PatchEffect::Grab { .. }))
@@ -263,6 +269,16 @@ impl Browser {
             LookCommand::Put(saved) => {
                 let looks = self.looks.put(saved, &self.patch)?;
                 self.patch.fits_looks(looks.rows())?;
+                // each live play takes the new plan of its look (docs/engine.md)
+                let mut plans = self.plans.clone();
+                for play in self.state.active_plays() {
+                    if self.state.takes_plan(play.play)
+                        && let Some(Some((plan, _))) = plans.get_mut(play.play.slot())
+                    {
+                        *plan = looks.plan(play.look)?;
+                    }
+                }
+                self.plans = plans;
                 self.looks = looks;
                 Ok(Reply::Accepted)
             }
@@ -283,10 +299,12 @@ impl Browser {
                 if plan.is_step() && usage.repeat == Repeat::Once {
                     return Err(Refusal::InvalidTiming);
                 }
-                let slot = self.slot(look, rank).ok_or(Refusal::PlayFull)?;
-                let generation = self.generation.wrapping_add(1).max(1);
-                let play = PlayId::new(slot, generation).ok_or(Refusal::PlayFull)?;
-                self.generation = generation;
+                let held =
+                    (0..PLAYS).map(|slot| self.state.play_at(slot).map(|p| (p.look, p.rank)));
+                let play =
+                    PlayId::next(held, look, rank, self.generation).ok_or(Refusal::PlayFull)?;
+                let slot = play.slot();
+                self.generation = play.generation;
                 self.apply(EngineCommand::Settle { at });
                 self.apply(EngineCommand::Start {
                     play,
@@ -301,6 +319,34 @@ impl Browser {
                 }
                 Ok(Reply::Started { play })
             }
+            LookCommand::StopLook { play } => {
+                if self.state.takes_plan(play)
+                    && let Some(now) = self.state.play_at(play.slot())
+                {
+                    match stops(now.rank, self.looks.rules()) {
+                        // a kept play needs its frozen sample: not done here yet
+                        End::Keep => return Err(Refusal::NotACommand),
+                        End::Remove => {
+                            self.apply(EngineCommand::Settle { at });
+                            self.apply(EngineCommand::Release { play });
+                            self.forget_ended();
+                        }
+                    }
+                }
+                Ok(Reply::Accepted)
+            }
+            LookCommand::EndFlash { play } => {
+                if self
+                    .state
+                    .play_at(play.slot())
+                    .is_some_and(|now| now.play == play && now.rank == Rank::Manual)
+                {
+                    self.apply(EngineCommand::Settle { at });
+                    self.apply(EngineCommand::Release { play });
+                    self.forget_ended();
+                }
+                Ok(Reply::Accepted)
+            }
             LookCommand::ReleaseHold { play } => {
                 self.apply(EngineCommand::Release { play });
                 self.forget_ended();
@@ -311,23 +357,10 @@ impl Browser {
                 self.forget_ended();
                 Ok(Reply::Accepted)
             }
-            LookCommand::StopLook { .. }
-            | LookCommand::EndFlash { .. }
-            | LookCommand::UpdateGrab { .. }
+            LookCommand::UpdateGrab { .. }
             | LookCommand::EndGrab { .. }
             | LookCommand::SetMixRules { .. } => Err(Refusal::NotACommand),
         }
-    }
-
-    /// The slot of `look` at `rank` when it plays or is kept, else the first free one.
-    fn slot(&self, look: u16, rank: Rank) -> Option<usize> {
-        (0..PLAYS)
-            .find(|&slot| {
-                self.state
-                    .play_at(slot)
-                    .is_some_and(|play| (play.look, play.rank) == (look, rank))
-            })
-            .or_else(|| (0..PLAYS).find(|&slot| !self.state.has_play(slot)))
     }
 
     /// The plans of the slots no play holds go.

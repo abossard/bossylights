@@ -240,9 +240,10 @@ test("Blackout: Space holds it, a short press latches it, the next one brings th
   await expect(commands).toHaveText(["SetBlackoutLatch on: false", "Blackout on: false"]);
 });
 
-// [control, the top of its range, what End sends]. A level is 0 to 100, a raw DMX channel 0 to 255 (DMX512).
+// Each entry is [control, the top of its range, what End sends]. A level is 0 to 100 on the screen, and a raw DMX channel is 0 to 255 (DMX512).
+// Master is a byte on the wire, so 100% sends 255.
 const faders = [
-  ["console.fader", "100", /^SetMaster 100$/],
+  ["console.fader", "100", /^SetMaster 255$/],
   ["dmx.channel.fader", "255", /^SetChannel .*255/],
 ] as const;
 for (const [id, most, command] of faders) {

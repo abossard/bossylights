@@ -104,9 +104,13 @@ const isShowFile = (show: unknown): boolean =>
   (singleTag(show) && singleTag(show.LeftAlone) && isUnopened(show.LeftAlone.why));
 
 /** Check the fields the status and performance controls read from every picture. */
+/** A byte: a whole number from 0 to 255. */
+const isByte = (value: unknown): boolean => Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 255;
+
 const isParts = (value: unknown): value is Record<string, unknown> =>
   isObject(value) &&
   isObject(value.state) &&
+  isByte(value.state.master) &&
   Array.isArray(value.state.outputs) &&
   typeof value.state.blackout === "boolean" &&
   isObject(value.state.blackout_hold) && typeof value.state.blackout_hold.latched === "boolean" &&
@@ -115,7 +119,7 @@ const isParts = (value: unknown): value is Record<string, unknown> =>
   isObject(value.project) &&
   Array.isArray(value.project.outputs) &&
   isShowFile(value.show) && value.library !== undefined &&
-  Array.isArray(value.frame) && value.frame.every(Array.isArray);
+  Array.isArray(value.frame) && value.frame.every((levels) => Array.isArray(levels) && levels.every(isByte));
 
 /** A channel at its level: universe, address and value as numbers. */
 const isChannel = (value: unknown): boolean =>
@@ -169,6 +173,28 @@ export function saveError(reply: Reply | undefined): string | undefined {
   if (reply === "Stopping") return "The engine is stopping.";
   if (typeof reply === "object" && "SaveFailed" in reply) return SAVE_FAILURE[reply.SaveFailed.why];
   return "Save failed. Try again.";
+}
+
+/** Lists each channel of `frame` that is not at 0, in channel order. It counts from 1, as the engine does. */
+export function litChannels(frame: Levels[]): ChannelLevel[] {
+  return frame.flatMap((levels, u) => levels.flatMap((value, a) => (value === 0 ? [] : [{ universe: u + 1, address: a + 1, value }])));
+}
+
+/**
+ * The number of channels that the outputs send in each universe, from channel 1. 0: no output sends the universe.
+ * A DDP output sends whole pixels of its run: RGB sends 510 of 512 channels in one universe (RunNumbers::span).
+ */
+export function sentChannels(outputs: Array<ProjectOutput | null>, universes: number): number[] {
+  return Array.from({ length: universes }, (_, u) => Math.max(0, ...outputs.map((output) => (output ? sentIn(output, u + 1) : 0))));
+}
+
+function sentIn(output: ProjectOutput, universe: number): number {
+  const { first, count } = "Kind" in output ? output.Kind.universes : output.Attached.universes;
+  if (universe < first || universe >= first + count) return 0;
+  const kind = "Kind" in output ? output.Kind.kind : undefined;
+  const whole = kind && "Ddp" in kind ? (kind.Ddp.color === "Rgb" ? 3 : 4) : 1;
+  const run = count * 512 - ((count * 512) % whole);
+  return Math.min(512, run - (universe - first) * 512);
 }
 
 /** The universes with these channels at their new levels. Counts from 1, as the engine does. */

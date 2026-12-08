@@ -19,3 +19,6 @@ looks = { path = "../looks" }
 rig = { path = "../rig" }
 wire = { path = "../wire" } # the messages: the same as the engine server's
 serde_json = "1.0.154"
+
+[dev-dependencies]
+proptest = "1.12.0" # the property test that checks command lists against the slice model

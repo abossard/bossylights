@@ -62,8 +62,8 @@ fn a_command_reaches_the_frame_and_the_state() {
             0,
             0,
         ),
-        // nobody patched 1/5: it follows nothing, Blackout leaves it (#251, cx-3)
-        (vec![set(1, 5, 9), blackout(true)], 1, 5, 9, 9),
+        // Nobody patched 1/5, so only Blackout controls it (#5.R4). The channel goes dark and the hold stays.
+        (vec![set(1, 5, 9), blackout(true)], 1, 5, 9, 0),
         (
             vec![set(1, 5, 9), blackout(true), blackout(false)],
             1,

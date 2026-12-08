@@ -151,6 +151,8 @@ Each of the five has a test or a documented check. A claim without one does not 
 | Who wins | the rule table from [design/who-wins.md](design/who-wins.md), row by row |
 | Action | as thin as possible, covered by the end-to-end test |
 | Feature | one end-to-end test that checks the DMX that comes out |
+| Feature across the engines | a reference model and a property test over the in-browser engine, the Rust engine and the Lab ([testing.md](testing.md), "Oracles, mutants and agents") |
+| A change | its mutants: `npm run mutants:diff`. Each survivor gets a test, or a reason in `.cargo/mutants.toml` |
 
 - The test comes first when the behaviour is known.
 - A bug gets a failing test before it gets a fix.

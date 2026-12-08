@@ -10,7 +10,7 @@
 //! | 11 to 17 | two heads, a dimmer on the first (the definition below) | 11 dimmer, 15 to 17 head 2 R G B to 0 | 12 to 14 head 1 R G B |
 //! | 21 to 32 | Vari-Lite VL2202 Spot, Standard 8bit | 21 intensity to 0, 28 strobe to 3 (its first Closed byte) | pan, tilt, wheels, iris, zoom, control |
 //! | 41 to 43 | Generic RGB, RGB | R G B to 0 | |
-//! | 100 | nothing patched | | a raw hold follows nothing |
+//! | 100 | nothing patched | a raw hold to 0 (#5.R4: all light goes dark) | |
 //!
 //! Blackout is held by each connection, and latched by any (#251): dark while the latch is on
 //! or any connection holds it. A connection that
@@ -285,7 +285,7 @@ async fn blackout_moves_only_the_channels_its_rules_name() {
         0, 200, 200, 200, 0, 0, 0, // two heads: the dimmer and the head without one
         0, 200, 200, 200, 200, 200, 200, 3, 200, 200, 200, 200, // spot: intensity, strobe closed
         0, 0, 0, // PAR
-        200, // unpatched
+        0, // unpatched: it follows Blackout only (#5.R4)
     ];
     desk.heard(at.clone(), lit.clone(), "held at 200").await;
     desk.accepted(json!({"Blackout": {"on": true}})).await;

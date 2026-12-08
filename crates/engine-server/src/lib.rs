@@ -52,12 +52,14 @@ use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::num::{NonZeroU16, NonZeroU64};
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::task::Poll;
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio::sync::{Mutex, MutexGuard, OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
+use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use wire::{API_VERSION, Library, OutputRow, Reply, Request, SaveFailure};
 
@@ -652,7 +654,7 @@ const TOO_BIG: &str = "a message above 1048576 bytes";
 const _: () = assert!(TOO_BIG.len() <= 123);
 
 /// How many edits and saves of one connection may be on its worker, the running one
-/// included. The next one is refused `TooManyEdits`.
+/// included. The next one is refused `TooManyEdits`. A press on the worker does not count.
 const EDITS: u16 = 32;
 
 /// How many slots of one connection may wait. Past it every request is refused
@@ -671,9 +673,9 @@ enum Slot {
         reply: Option<String>,
         times: NonZeroU64,
     },
-    /// A `Send` on the connection's worker. Its reply comes in order on the worker's
-    /// results.
-    Working,
+    /// A request on the connection's worker, `edit` for an edit or a save. Its reply comes
+    /// in order on the worker's results.
+    Working { edit: bool },
     /// A request answered when its turn comes, from the newest picture or the library.
     Later(Later),
 }
@@ -691,7 +693,9 @@ impl Slot {
 /// The slots of one connection, in request order (the socket table in docs/engine.md).
 struct Waiting {
     slots: VecDeque<Slot>,
-    /// The `Slot::Working` in `slots`: this connection's edits and saves on its worker.
+    /// The `Slot::Working` in `slots`: this connection's requests on its worker.
+    working: u16,
+    /// The edits and saves in `working`.
     edits: u16,
 }
 
@@ -699,6 +703,7 @@ impl Waiting {
     const fn new() -> Self {
         Self {
             slots: VecDeque::new(),
+            working: 0,
             edits: 0,
         }
     }
@@ -728,21 +733,25 @@ impl Waiting {
             *all = sum;
             return;
         }
-        if matches!(slot, Slot::Working) {
-            self.edits += 1;
+        if let Slot::Working { edit } = slot {
+            self.working += 1;
+            self.edits += u16::from(edit);
         }
         self.slots.push_back(slot);
     }
 
-    /// The reply of the oldest edit or save on the worker.
+    /// The reply of the oldest request on the worker.
     fn answered(&mut self, reply: Option<String>) {
         if let Some(slot) = self
             .slots
             .iter_mut()
-            .find(|slot| matches!(slot, Slot::Working))
+            .find(|slot| matches!(slot, Slot::Working { .. }))
         {
+            if let Slot::Working { edit } = *slot {
+                self.edits -= u16::from(edit);
+            }
             *slot = Slot::ready(reply);
-            self.edits -= 1;
+            self.working -= 1;
         }
     }
 
@@ -752,8 +761,8 @@ impl Waiting {
         match self.slots.pop_front() {
             Some(Slot::Ready { reply, times }) => Next::Reply(reply, times),
             Some(Slot::Later(later)) => Next::Reply(answer(later), NonZeroU64::MIN),
-            Some(Slot::Working) => {
-                self.slots.push_front(Slot::Working);
+            Some(slot @ Slot::Working { .. }) => {
+                self.slots.push_front(slot);
                 Next::Edit
             }
             None => Next::Empty,
@@ -810,9 +819,9 @@ enum Later {
 
 /// One connection: answers each request in order; once subscribed, sends what changed
 /// with every new snapshot. Never waits on the tick thread, the tick thread never waits
-/// on a client. A pending edit or device open never stops it reading: only edits go to
-/// the connection's worker, one after another; a press runs at once (the socket table in
-/// docs/engine.md, API).
+/// on a client. A pending edit or device open never stops it reading: edits, and presses
+/// behind them, go to the connection's worker, one after another; any other press runs at
+/// once (the socket table in docs/engine.md, API).
 async fn talk(socket: WebSocket, api: Arc<Api>) {
     let mut life = api.life.subscribe();
     tokio::select! {
@@ -863,7 +872,7 @@ async fn serve_socket(mut socket: WebSocket, api: Arc<Api>) {
                     // only a full connection parses the text twice
                     let heard = if waiting.full() && stops(&text) { Heard::Stop } else { Heard::Text };
                     let slot = match on_message(waiting.full(), api.running(), heard) {
-                        Read::Take => take(&api, &text, &jobs, hand, waiting.room_for_an_edit()).await,
+                        Read::Take => take(&api, &text, &jobs, hand, waiting.working > 0, waiting.room_for_an_edit()).await,
                         Read::NotACommand => refused(Refusal::NotACommand),
                         Read::TooManyWaiting => too_many_waiting(),
                     };
@@ -1027,25 +1036,28 @@ async fn deliver(
     true
 }
 
-/// Edits and saves of one socket share a FIFO. A save following an edit includes it.
+/// The requests of one socket on its worker share a FIFO. A save following an edit
+/// includes it.
 #[derive(Debug, PartialEq)]
 #[expect(
     clippy::large_enum_variant,
     reason = "moves the existing command once into its worker queue"
 )]
 enum Job {
-    Edit(Command),
+    Send(Command),
     // Invalid paths are discarded before queuing. The worker answers after checking Stop.
     Save(Result<show::Destination, SaveFailure>),
 }
 
-/// `job` on the worker, behind what is there; refused while `EDITS` wait there already.
+/// `job` on the worker, behind what is there. An edit or a save is refused while `EDITS`
+/// wait there already (`room` is false).
 fn queue(jobs: &mpsc::UnboundedSender<Job>, job: Job, room: bool) -> Slot {
-    if !room {
+    let edit = !matches!(&job, Job::Send(command) if !is_edit(command));
+    if edit && !room {
         return refused(Refusal::TooManyEdits { most: EDITS });
     }
     match jobs.send(job) {
-        Ok(()) => Slot::Working,
+        Ok(()) => Slot::Working { edit },
         Err(_) => Slot::ready(json(&Reply::Stopping)),
     }
 }
@@ -1077,15 +1089,17 @@ fn stops(text: &str) -> bool {
     matches!(serde_json::from_str::<Request>(text), Ok(Request::Stop))
 }
 
-/// The slot of one request of a connection. A press is admitted here, at once, even
-/// behind a pending edit of this connection; every edit goes to the worker, behind what
-/// is there, unless `room` is false: then it is refused. Replies keep the order of the
+/// The slot of one request of a connection. A press is admitted here, at once, unless a
+/// request of this connection is on its worker (`behind`). Then it goes to the worker,
+/// behind what is there, as every edit and save does: so it sees each request before it.
+/// An edit or a save is refused unless there is `room`. Replies keep the order of the
 /// requests. `Stop` stops the engine at once.
 async fn take(
     api: &Arc<Api>,
     text: &str,
     jobs: &mpsc::UnboundedSender<Job>,
     hand: Hand,
+    behind: bool,
     room: bool,
 ) -> Slot {
     if api.tick_failed() {
@@ -1095,10 +1109,10 @@ async fn take(
         return refused(Refusal::NotACommand);
     };
     match request {
-        Request::Send { command } if !is_edit(&command) => {
+        Request::Send { command } if !behind && !is_edit(&command) => {
             Slot::ready(json(&replied(send(api, command, hand).await)))
         }
-        Request::Send { command } => queue(jobs, Job::Edit(command), room),
+        Request::Send { command } => queue(jobs, Job::Send(command), room),
         Request::RetrySave => queue(jobs, Job::Save(Ok(show::Destination::Current)), room),
         Request::SaveShowAs { path } => {
             queue(jobs, Job::Save(show::Destination::try_from(path)), room)
@@ -1116,8 +1130,10 @@ async fn take(
     }
 }
 
-/// The connection's worker: sends its commands one after another, in the order they
-/// came, and gives each reply back in that order. A command not started when the
+/// The connection's worker: admits its requests one after another, in the order they
+/// came, and gives each reply back in that order. A press starts once each request before
+/// it is admitted, so it never waits for a device open or a show write. An edit or a save
+/// starts once each request before it is answered. A request not started when the
 /// connection closes is dropped.
 fn worker(
     api: Arc<Api>,
@@ -1128,26 +1144,55 @@ fn worker(
 ) {
     let (jobs, mut todo) = mpsc::unbounded_channel::<Job>();
     let (done, results) = mpsc::unbounded_channel();
-    tokio::spawn(async move {
-        while let Some(job) = todo.recv().await {
-            if done.is_closed() {
-                return;
-            }
-            // Its own task: a panic in it answers `Failed`, and the next command runs.
-            let job = tokio::spawn({
-                let api = Arc::clone(&api);
-                async move {
-                    match job {
-                        Job::Edit(command) => replied(send(&api, command, hand).await),
-                        Job::Save(target) => api.save(target).await,
-                    }
+    let (started, mut replies) = mpsc::unbounded_channel::<JoinHandle<Reply<'static>>>();
+    let (sent, mut answered) = watch::channel(0_u64);
+    tokio::spawn({
+        let api = Arc::clone(&api);
+        let done = done.clone();
+        async move {
+            let mut taken = 0;
+            while let Some(job) = todo.recv().await {
+                let press = matches!(&job, Job::Send(command) if !is_edit(command));
+                if !press && answered.wait_for(|sent| *sent == taken).await.is_err() {
+                    return;
                 }
-            });
+                if done.is_closed() {
+                    return;
+                }
+                // Its own task: a panic in it answers `Failed`, and the next request runs.
+                let (admitted, admission) = oneshot::channel();
+                let job = tokio::spawn({
+                    let api = Arc::clone(&api);
+                    async move {
+                        let rest: Rest<Reply<'static>> = match job {
+                            Job::Send(command) => {
+                                let rest = begin(&api, command, hand).await;
+                                Box::pin(async move { replied(rest.await) })
+                            }
+                            Job::Save(target) => api.begin_save(target).await,
+                        };
+                        let _ = admitted.send(());
+                        rest.await
+                    }
+                });
+                let _ = admission.await;
+                if started.send(job).is_err() {
+                    return;
+                }
+                taken += 1;
+            }
+        }
+    });
+    tokio::spawn(async move {
+        while let Some(job) = replies.recv().await {
             let reply = match job.await {
                 Ok(reply) => reply,
                 Err(_) => failed(&api, "a command"),
             };
-            let _ = done.send(json(&reply));
+            if done.send(json(&reply)).is_err() {
+                return;
+            }
+            sent.send_modify(|sent| *sent += 1);
         }
     });
     (jobs, results)
@@ -1356,19 +1401,35 @@ fn reserve(history: &Arc<Semaphore>, bytes: usize) -> Result<OwnedSemaphorePermi
 /// under it: every other client is answered meanwhile. So is a device it needs opened.
 /// The answer when it is taken, `Stopping` when the engine stops first: nothing changed.
 async fn send(api: &Arc<Api>, command: Command, hand: Hand) -> Result<Reply<'static>, Refusal> {
+    begin(api, command, hand).await.await
+}
+
+/// The work of a request after its admission. Its end is the reply: the end of a device
+/// open or of a show write.
+type Rest<T> = Pin<Box<dyn Future<Output = T> + Send>>;
+
+/// Admits `command` as [`send`] does. Then it gives the rest of its work.
+async fn begin(
+    api: &Arc<Api>,
+    command: Command,
+    hand: Hand,
+) -> Rest<Result<Reply<'static>, Refusal>> {
     let shelf = Arc::clone(&api.shelf.borrow());
     let mut credit = None;
     let begun = if is_edit(&command) {
         edit(api, command, &shelf, &mut credit, hand).await
     } else {
-        credit = Press::of(&command).credit(api)?;
+        credit = match Press::of(&command).credit(api) {
+            Ok(credit) => credit,
+            Err(reason) => return Box::pin(std::future::ready(Err(reason))),
+        };
         api.changing(Turn::Press, &mut credit, |sender| {
             sender.begin_as(hand, command, shelf.fixtures())
         })
         .await
         .map_or(Edited::Stopped, Edited::from_result)
     };
-    match begun {
+    let reply = match begun {
         Edited::Stopped => Ok(Reply::Stopping),
         Edited::Failed => Ok(failed(api, "an edit")),
         Edited::Begun(begun) => match *begun {
@@ -1392,13 +1453,16 @@ async fn send(api: &Arc<Api>, command: Command, hand: Hand) -> Result<Reply<'sta
                     }
                     Ok(Reply::Accepted)
                 });
+                let api = Arc::clone(api);
                 // T13 answers the writer while the opener still owns and drains
                 // the old device. The worker finishes cleanup when the driver returns.
-                tokio::select! {
-                    biased;
-                    _ = stopped.wait_for(|life| life.ending()) => Ok(Reply::Stopping),
-                    answer = worker => answer.unwrap_or_else(|_| Ok(failed(api, "a device open"))),
-                }
+                return Box::pin(async move {
+                    tokio::select! {
+                        biased;
+                        _ = stopped.wait_for(|life| life.ending()) => Ok(Reply::Stopping),
+                        answer = worker => answer.unwrap_or_else(|_| Ok(failed(&api, "a device open"))),
+                    }
+                });
             }
             Begun::Queued => Ok(Reply::Accepted),
             Begun::Patched { fixture } => Ok(Reply::Patched { fixture }),
@@ -1406,7 +1470,8 @@ async fn send(api: &Arc<Api>, command: Command, hand: Hand) -> Result<Reply<'sta
             Begun::Grabbed { grab } => Ok(Reply::Grabbed { grab }),
         },
         Edited::Refused(reason) => Err(reason),
-    }
+    };
+    Box::pin(std::future::ready(reply))
 }
 
 /// What sending a command came to, before its reply.
@@ -1523,22 +1588,28 @@ async fn edit(
 }
 
 impl Api {
-    async fn save(&self, destination: Result<show::Destination, SaveFailure>) -> Reply<'static> {
+    /// Admits a save at the front. Then it gives the rest of its work: the show write.
+    async fn begin_save(
+        &self,
+        destination: Result<show::Destination, SaveFailure>,
+    ) -> Rest<Reply<'static>> {
         let reply = {
             let _turn = self.turn(Turn::Edit).await;
             if !self.running() {
-                return Reply::Stopping;
+                return Box::pin(std::future::ready(Reply::Stopping));
             }
             match destination {
                 Ok(file) => self.saves.queue(file),
-                Err(why) => return Reply::SaveFailed { why },
+                Err(why) => return Box::pin(std::future::ready(Reply::SaveFailed { why })),
             }
         };
-        match reply.await {
-            Ok(Ok(())) => Reply::Accepted,
-            Ok(Err(why)) => Reply::SaveFailed { why },
-            Err(_) => Reply::Failed,
-        }
+        Box::pin(async move {
+            match reply.await {
+                Ok(Ok(())) => Reply::Accepted,
+                Ok(Err(why)) => Reply::SaveFailed { why },
+                Err(_) => Reply::Failed,
+            }
+        })
     }
 
     fn advance(&self, to: ServerLife) {
@@ -3096,7 +3167,7 @@ mod tests {
                     let _ = send(&api, command, Hand::ENGINE).await;
                 }
                 Act::Save => {
-                    let _ = api.save(Ok(show::Destination::Current)).await;
+                    let _ = api.begin_save(Ok(show::Destination::Current)).await.await;
                 }
                 Act::Hand => {
                     let _ = api.hand().await;
@@ -3282,7 +3353,8 @@ mod tests {
             saves,
             ..Arc::into_inner(api).unwrap()
         });
-        let mut save = Box::pin(api.save(Ok(show::Destination::Current)));
+        let mut save =
+            Box::pin(async { api.begin_save(Ok(show::Destination::Current)).await.await });
         let mut context = Context::from_waker(Waker::noop());
         assert!(
             save.as_mut().poll(&mut context).is_pending(),
@@ -3370,7 +3442,8 @@ mod tests {
         assert_eq!(rerouted.await.unwrap(), Ok(Reply::Accepted));
     }
 
-    /// The slots of a connection, each with its count: `"working"`, `"later"`, or a reply.
+    /// The slots of a connection, each with its count: `"editing"`, `"pressing"`, `"later"`,
+    /// or a reply.
     fn shape(waiting: &Waiting) -> Vec<String> {
         waiting
             .slots
@@ -3379,7 +3452,8 @@ mod tests {
                 Slot::Ready { reply, times } => {
                     format!("{} x{times}", reply.as_deref().unwrap_or("none"))
                 }
-                Slot::Working => "working".to_owned(),
+                Slot::Working { edit: true } => "editing".to_owned(),
+                Slot::Working { edit: false } => "pressing".to_owned(),
                 Slot::Later(_) => "later".to_owned(),
             })
             .collect()
@@ -3393,14 +3467,16 @@ mod tests {
     fn a_connection_joins_only_equal_ready_replies_in_a_row() {
         let ready = |reply: &str| Slot::ready(Some(reply.to_owned()));
         let query = || Slot::Later(Later::Query);
-        // (the slots pushed in order, an edit's reply then, the slots, the edits on the worker,
-        // the replies that go out before the first edit, the slots left then)
+        let edit = || Slot::Working { edit: true };
+        let press = || Slot::Working { edit: false };
+        // (the slots pushed in order, an edit's reply then, the slots, the requests and the
+        // edits on the worker, the replies that go out before the first edit, the slots left)
         let cases = [
             (
                 vec![ready("a"), ready("a")],
                 None,
                 vec!["a x2"],
-                0,
+                (0, 0),
                 vec!["a x2"],
                 vec![],
             ),
@@ -3408,52 +3484,52 @@ mod tests {
                 vec![ready("a"), ready("b"), ready("a")],
                 None,
                 vec!["a x1", "b x1", "a x1"],
-                0,
+                (0, 0),
                 vec!["a x1", "b x1", "a x1"],
                 vec![],
             ),
             (
-                vec![ready("a"), Slot::Working, ready("a")],
+                vec![ready("a"), edit(), ready("a")],
                 None,
-                vec!["a x1", "working", "a x1"],
-                1,
+                vec!["a x1", "editing", "a x1"],
+                (1, 1),
                 vec!["a x1"],
-                vec!["working", "a x1"],
+                vec!["editing", "a x1"],
             ),
             (
                 vec![ready("a"), query(), ready("a")],
                 None,
                 vec!["a x1", "later", "a x1"],
-                0,
+                (0, 0),
                 vec!["a x1", "read x1", "a x1"],
                 vec![],
             ),
             (
-                vec![Slot::Working, Slot::Working],
+                vec![edit(), press()],
                 None,
-                vec!["working", "working"],
-                2,
+                vec!["editing", "pressing"],
+                (2, 1),
                 vec![],
-                vec!["working", "working"],
+                vec!["editing", "pressing"],
             ),
             (
                 vec![Slot::ready(None), Slot::ready(None)],
                 None,
                 vec!["none x2"],
-                0,
+                (0, 0),
                 vec!["none x2"],
                 vec![],
             ),
             (
-                vec![Slot::Working, ready("a"), Slot::Working],
+                vec![edit(), ready("a"), press()],
                 Some("b"),
-                vec!["b x1", "a x1", "working"],
-                1,
+                vec!["b x1", "a x1", "pressing"],
+                (1, 0),
                 vec!["b x1", "a x1"],
-                vec!["working"],
+                vec!["pressing"],
             ),
         ];
-        for (pushed, answered, slots, edits, sent, left) in cases {
+        for (pushed, answered, slots, on_worker, sent, left) in cases {
             let mut waiting = Waiting::new();
             for slot in pushed {
                 waiting.push(slot);
@@ -3462,7 +3538,7 @@ mod tests {
                 waiting.answered(Some(reply.to_owned()));
             }
             assert_eq!(shape(&waiting), slots, "{slots:?}");
-            assert_eq!(waiting.edits, edits, "{slots:?}");
+            assert_eq!((waiting.working, waiting.edits), on_worker, "{slots:?}");
             // One more than the slots: a `next` that never ends gives one too many.
             let given: Vec<_> =
                 std::iter::from_fn(|| match waiting.next(|_| Some("read".to_owned())) {
@@ -3477,10 +3553,11 @@ mod tests {
         }
     }
 
-    /// The socket table in docs/engine.md: a press is answered where it is read, an edit
-    /// goes to the connection's worker, or is refused while `EDITS` are there.
+    /// The socket table in docs/engine.md: a press is answered where it is read while the
+    /// connection's worker is empty. Else it goes to the worker, as an edit does. Only an
+    /// edit or a save is refused while `EDITS` are there.
     #[tokio::test]
-    async fn a_press_is_answered_at_once_and_an_edit_goes_to_the_worker() {
+    async fn a_press_is_answered_at_once_only_while_the_worker_is_empty() {
         let (_engine, _wakes, api, _front) = desk(1, &[], []);
         let (jobs, mut worker) = mpsc::unbounded_channel();
         let edit = Command::RemoveGroup {
@@ -3491,16 +3568,33 @@ mod tests {
         let accepted = Some(serde_json::json!("Accepted"));
         let too_many =
             Some(serde_json::json!({"Refused": {"reason": {"TooManyEdits": {"most": 32}}}}));
-        // (request, room for an edit, its reply now, what the worker gets)
+        let master = || Some(Job::Send(Command::SetMaster { level: 128 }));
+        // (request, a request on the worker, room for an edit, its reply now, what the
+        // worker gets)
         let cases = [
-            (&press, true, &accepted, None),
-            (&press, false, &accepted, None),
-            (&remove, true, &None, Some(Job::Edit(edit))),
-            (&remove, false, &too_many, None),
-            (&serde_json::json!("RetrySave"), false, &too_many, None),
+            (&press, false, true, &accepted, None),
+            (&press, true, true, &None, master()),
+            (&press, true, false, &None, master()),
+            (&remove, false, true, &None, Some(Job::Send(edit))),
+            (&remove, true, false, &too_many, None),
+            (
+                &serde_json::json!("RetrySave"),
+                true,
+                false,
+                &too_many,
+                None,
+            ),
         ];
-        for (request, room, now, job) in cases {
-            let slot = take(&api, &request.to_string(), &jobs, Hand::ENGINE, room).await;
+        for (request, behind, room, now, job) in cases {
+            let slot = take(
+                &api,
+                &request.to_string(),
+                &jobs,
+                Hand::ENGINE,
+                behind,
+                room,
+            )
+            .await;
             let replied = match slot {
                 Slot::Ready {
                     reply: Some(reply),
@@ -3508,11 +3602,15 @@ mod tests {
                 } if times == NonZeroU64::MIN => {
                     Some(serde_json::from_str::<Value>(&reply).unwrap())
                 }
-                Slot::Working => None,
+                Slot::Working { .. } => None,
                 Slot::Ready { .. } | Slot::Later(_) => panic!("{request}: no reply"),
             };
-            assert_eq!(&replied, now, "{request} with room {room}");
-            assert_eq!(worker.try_recv().ok(), job, "{request} with room {room}");
+            assert_eq!(&replied, now, "{request} behind {behind}, room {room}");
+            assert_eq!(
+                worker.try_recv().ok(),
+                job,
+                "{request} behind {behind}, room {room}"
+            );
         }
     }
 
@@ -3537,8 +3635,8 @@ mod tests {
         for (name, request) in &requests {
             assert!(
                 matches!(
-                    take(&api, request, &waiting, Hand::ENGINE, true).await,
-                    Slot::Working
+                    take(&api, request, &waiting, Hand::ENGINE, false, true).await,
+                    Slot::Working { edit: true }
                 ),
                 "{name}"
             );
@@ -3556,8 +3654,8 @@ mod tests {
 
         // Checking even a bad destination must respect Stop if the request is read after it.
         for (name, request) in requests {
-            let reply = match take(&api, &request, &jobs, Hand::ENGINE, true).await {
-                Slot::Working => answers.recv().await.unwrap(),
+            let reply = match take(&api, &request, &jobs, Hand::ENGINE, false, true).await {
+                Slot::Working { .. } => answers.recv().await.unwrap(),
                 Slot::Ready { reply, .. } => reply,
                 Slot::Later(_) => panic!("save deferred to a picture"),
             };

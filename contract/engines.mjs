@@ -1,11 +1,11 @@
-// Every engine behind the port, as the contract suite opens it: a fresh engine for each case.
-// Run the suite through `cargo run -q -p engine-slot -- ...`: the Rust engine takes the machine's one engine slot.
+// This file starts the two engines that the contract tests use: the in-browser engine and the Rust engine.
+// Each test case starts a new engine.
+// Run the tests with `cargo run -q -p engine-slot -- ...`. The Rust engine needs the engine slot, and the machine has only one.
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { browserPort } from "../ui/src/browser-port.ts";
 import { socketPort } from "../ui/src/socket-port.ts";
-import { labPort } from "./lab-port.mjs";
 
 const ROOT = new URL("../", import.meta.url);
 const WASM = new URL("target/wasm32-unknown-unknown/release/browser_engine.wasm", ROOT);
@@ -17,21 +17,16 @@ function stepped() {
   return () => (at += 25_000);
 }
 
-/** The in-browser engine: crates/browser-engine as WebAssembly, on a stepped clock. */
-export function browser() {
+/** Starts the in-browser engine of `universes`. It runs crates/browser-engine as WebAssembly on a stepped clock. */
+export function browser(universes = 1) {
   const module = new WebAssembly.Module(readFileSync(WASM));
-  return { open: browserPort(module, stepped(), 1), stop: async () => {} };
+  return { open: browserPort(module, stepped(), universes), stop: async () => {} };
 }
 
-/** The Theory Lab, on a stepped clock. */
-export function lab() {
-  return { open: labPort(stepped()), stop: async () => {} };
-}
-
-/** The Rust engine process, as the desktop shell runs it, on a free port. Its own clock. */
-export async function rust() {
+/** Starts the Rust engine process of `universes`, as the desktop shell runs it, on a free port. It has its own clock. */
+export async function rust(universes = 1) {
   const port = await freePort();
-  const server = spawn(SERVER.pathname, ["--listen", `127.0.0.1:${port}`, "--universes", "1"], { stdio: "ignore" });
+  const server = spawn(SERVER.pathname, ["--listen", `127.0.0.1:${port}`, "--universes", String(universes)], { stdio: "ignore" });
   const ended = new Promise((resolve) => server.once("exit", resolve));
   await until(async () => (await fetch(`http://127.0.0.1:${port}/health`).catch(() => undefined))?.ok === true);
   return {
@@ -43,7 +38,7 @@ export async function rust() {
   };
 }
 
-export const ENGINES = { browser, rust, lab };
+export const ENGINES = { browser, rust };
 
 function freePort() {
   return new Promise((resolve) => {

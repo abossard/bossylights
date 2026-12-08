@@ -1,26 +1,17 @@
 // The contract of the engine port (docs/design/port.md), one table for every engine behind it:
-// the in-browser engine, the Rust engine over its WebSocket, and the Theory Lab.
+// the in-browser engine and the Rust engine over its WebSocket.
 // Each case sends its commands to a fresh engine, then reads one picture: the frame bytes, Master and Blackout.
 // The slice of Phase 3: a pad press starts a look, Master scales it, Blackout, the same value on the wire and the screen.
 import assert from "node:assert/strict";
 import { createSocket } from "node:dgram";
 import { test } from "node:test";
 import { ENGINES, client, rust, until } from "./engines.mjs";
+import { SETUP, SETUP_REPLIES, kind, send, settled } from "./slice.mjs";
 
-const send = (command) => ({ Send: { command } });
-const strip = { PatchStrip: { name: "Bar", pixels: 2, color: "Rgb", at: { universe: 1, address: 1 } } };
-const look = (look, name, red, green, blue) => ({ PutStep: { look, name, step: { target: { Fixture: { fixture: 1 } }, values: { colour: { red, green, blue } } } } });
 const press = (look) => ({ StartLook: { look } });
 const master = (level) => ({ SetMaster: { level } });
 const blackout = (on) => ({ Blackout: { on } });
 const latch = (on) => ({ SetBlackoutLatch: { on } });
-
-/** Every case starts here: a strip of two RGB pixels at 1/1, look 1 red and half green, look 2 blue. */
-const SETUP = [strip, look(1, "Red", 0xffff, 0x8000, 0), look(2, "Blue", 0, 0, 0xffff)];
-const SETUP_REPLIES = [{ Patched: { fixture: 1 } }, "Accepted", "Accepted"];
-
-/** The marker after the commands: a raw hold on channel 512. One queue: a picture that holds it holds every command before it. */
-const MARKER = { SetChannel: { channel: { universe: 1, address: 512 }, value: 77 } };
 
 const RED = [255, 128, 0, 255, 128, 0];
 const BLUE = [0, 0, 255, 0, 0, 255];
@@ -42,20 +33,6 @@ const CASES = [
   ["a look that does not exist is refused, and nothing changes", [press(1), press(9)], ["Started", "Refused NoSuchLook"], RED, 255, false],
 ];
 
-/** "Accepted", "Started", "Patched" or "Refused <reason>": play numbers differ between engines. */
-const kind = (reply) => (typeof reply === "string" ? reply : "Refused" in reply ? `Refused ${JSON.stringify(reply.Refused.reason).replaceAll('"', "")}` : Object.keys(reply)[0]);
-
-/** The picture that holds every command sent before the marker. */
-async function settled(engine) {
-  assert.equal(await engine.ask(send(MARKER)), "Accepted");
-  let picture;
-  await until(async () => {
-    picture = (await engine.ask("Query")).Picture;
-    return picture.universes[0][511] === 77;
-  });
-  return picture;
-}
-
 for (const [name, start] of Object.entries(ENGINES)) {
   for (const [what, commands, replies, bytes, level, dark] of CASES) {
     test(`${name}: ${what}`, async () => {
@@ -69,6 +46,7 @@ for (const [name, start] of Object.entries(ENGINES)) {
         const picture = await settled(engine);
         assert.deepEqual(picture.frame[0].slice(0, 6), bytes, "frame bytes");
         assert.deepEqual(picture.frame[0].slice(6, 511), Array(505).fill(0), "the other channels at rest");
+        assert.equal(picture.frame[0][511], dark ? 0 : 77, "the marker: a raw hold on a channel no light uses is dark under Blackout");
         assert.equal(picture.state.master, level, "Master on the screen");
         assert.equal(picture.state.blackout, dark, "Blackout on the screen");
       } finally {

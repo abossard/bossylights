@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{HANG_GUARD, Socket, answer, command, connect, send};
+use common::{HANG_GUARD, Socket, answer, command, connect, read_to_here, send};
 use engine::{Engine, Universes};
 use futures_util::StreamExt;
 use serde_json::json;
@@ -58,19 +58,9 @@ fn a_failed_tick_discards_buffered_replies_even_if_stop_is_draining_them() {
             let press = json!({"SetChannel": {"channel": {"universe": 1, "address": 1}, "value": 91}});
             send(&mut pending, &json!({"Send": {"command": press}})).await;
 
-            // The byte proves the server took all four ordered requests. The press's
-            // Accepted and both pictures are behind the parked edit on this connection.
-            timeout(HANG_GUARD, async {
-                let mut packet = [0; 2048];
-                loop {
-                    let size = udp.recv(&mut packet).await.unwrap();
-                    if size > 10 && packet[4..8] == [0; 4] && packet[10] == 91 {
-                        break;
-                    }
-                }
-            })
-            .await
-            .expect("hang: the press behind the edit must reach the adapter");
+            // The Pong proves the server took all four ordered requests. The press and
+            // both pictures are behind the parked edit on this connection.
+            read_to_here(&mut pending).await;
             if stop_first {
                 send(&mut other, &json!("Stop")).await;
                 assert_eq!(answer(&mut other).await, "Stopping");

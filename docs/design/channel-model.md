@@ -153,7 +153,7 @@ For a channel with value `v`, dark `d`, following modifiers with levels `m1..mn`
 - **Owner (cm-master-scale-or-cap, cm-master-ceiling, 2026-11-21): Master scales, with the formula above** (like QLC+'s default and ONYX): a dimmer at 70% under Master 50% sends 35%. On a fixture with head dimmers and a shared dimmer, Master follows the head dimmers only and the shared dimmer keeps its value (it follows Blackout). An emitter in a head without a dimmer of its own then follows Master itself, so Master reaches each emitter once (this last rule: plan #251, from the Cameo HydraBeam 4000, not an owner answer). On a fixture with no dimmer, Master scales the colour bytes, so the hue stays. Built (#251, slice 2). Sources: #251.
 - Master and the virtual dimmers apply to the winner and the raw hold. Identify is written after them and before Blackout, so a low Master never hides it, and Blackout always does. A raw hold on one byte of a pair under Master shows the assembled, scaled word. Explain gives both the held byte and the sent one.
 
-**Blackout and Master act only on channels that control light leaving a lamp. Every other channel keeps its value.** The fixture file supplies the evidence for each channel through its group, ranges, links and cell. Unknown channels start independent (cx-3).
+**Blackout and Master act only on channels that control light leaving a lamp. Every other channel keeps its value.** The fixture file supplies the evidence for each channel through its group, ranges, links and cell. Unknown channels start independent of Master (cx-3). A channel that nobody patched follows Blackout, because #5.R4 says that all light goes dark (#673, Phase 3).
 
 The table gives the default rules. A dimmer can carry the change for several emitters.
 

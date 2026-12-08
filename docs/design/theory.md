@@ -140,7 +140,7 @@ Until #253 a plan or a grab still names a light by index. The field table (Rig, 
 | Master scales: a dimmer at 70% under Master 50% sends 35% | built (#251): `SetMaster`, full at start |
 | Blackout is dark while the latch is on or any connection holds; a closed connection lets go in the next frame | built (#251): `Blackout`, `SetBlackoutLatch` |
 | A jump channel (wheel, shutter) is all or nothing, so it never passes through a strobe range | built (#251) |
-| Which channels follow comes from the fixture file; unknown channels start independent | built (#251): a channel nobody patched follows nothing |
+| Which channels follow comes from the fixture file; unknown channels start independent of Master | built (#251). Since #673 Phase 3, a channel that nobody patched follows Blackout only (#5.R4) |
 | Patch can change any rule | designed (#251) |
 
 ### 3. A look is data
@@ -409,7 +409,7 @@ Owner answers live on the [decisions page](https://claude.ai/artifact/KBkqWhcVWn
 | Coarse and fine move as one 16-bit word | no jitter from a torn pair | #239 (ch-3, cx-2) |
 | Each channel is won on its own | a look that cares sets all its channels | #239 (cx-1) |
 | One space of 1,024 universes, outputs are spans | DDP is a stream to an IP, not universes | #239 (cx-6), #248 |
-| Unknown channels start independent | follow Master or Blackout only when the file says so | #239 (cx-3) |
+| Unknown channels start independent of Master | follow Master only when the file says so. A channel that nobody patched follows Blackout (#5.R4, #673 Phase 3) | #239 (cx-3) |
 | No default virtual dimmer; add one in Patch | brightness of a dimmerless light is in its colour bytes | #239 (cx-4, q3) |
 | A look follows its light when it moves | looks name lights, never addresses | #239 (q2) |
 | Screens build curves and keep the recipe; the engine plays curves | the engine has no wave or palette | #239 (ch-5, ch-6) |

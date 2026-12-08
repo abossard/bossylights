@@ -45,6 +45,7 @@ export const UI_FILES = {
   "main.tsx": "view",
   "ShowFileControls.tsx": "view",
   "PlaybackControls.tsx": "view", // the live controls use the same gestures and kit as the catalog
+  "FrameView.tsx": "view", // the frame bytes of the last picture. They are the value on each light (#634)
   "controls/": "controls", // the behaviour table of every control, its commands and state machines (#102)
   "kit/": "kit", // the pure components the controls are drawn with: props in, a gesture out (#102)
   "catalog/": "catalog", // the storyboard catalog, its own app: `npm run catalog` (#102)

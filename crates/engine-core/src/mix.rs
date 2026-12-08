@@ -424,7 +424,7 @@ mod tests {
                 channel.mark(&mut holds, true);
             }
         }
-        // every channel patched; a channel nobody patched follows nothing (cx-3)
+        // Every channel is patched. A channel that follows nothing keeps its raw hold.
         let followers: Vec<Field> = (0..CHANNELS as u32).map(Field::Byte).collect();
         let patched = |follows| -> Vec<Configured> {
             (0..CHANNELS as u32)
@@ -613,7 +613,7 @@ mod tests {
     #[test]
     fn a_channel_follows_only_the_slots_it_names() {
         // channels 1 to 4 patched at 200, fading, following nothing, Master, Blackout,
-        // both; channel 5 unpatched under a raw hold of 200
+        // both. Channel 5 is unpatched and has a raw hold of 200. It follows Blackout only.
         let follows = [
             Follows::NONE,
             Follows::MASTER,
@@ -644,7 +644,7 @@ mod tests {
                 levels(&[(0, 128)]),
                 [200, 100, 200, 100, 200],
             ),
-            ("blackout", blackout(true), [200, 200, 0, 0, 200]),
+            ("blackout", blackout(true), [200, 200, 0, 0, 0]),
         ];
         for (case, levels, out) in cases {
             let mut all = Box::new(Channels::NEW);

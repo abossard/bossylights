@@ -189,6 +189,29 @@ export function blackoutGesture(state: BlackoutGesture, event: BlackoutEvent, la
   return { state: next.to, commands: next.commands };
 }
 
+// ---- the target of a control: what it sent and the engine has not shown yet
+
+/** `sent` counts the commands. `pending` is the last one, with the frame of the picture when its accepted reply came. */
+export interface Target<T> {
+  readonly sent: number;
+  readonly pending?: { readonly value: T; readonly n: number; readonly repliedAt?: number };
+}
+export type TargetEvent<T> = { send: T } | { reply: number; accepted: boolean; frame: number | undefined } | { picture: number | undefined };
+
+/** The next step starts from the last value sent. The first picture after the accepted reply of the last command ends the target. */
+export function targetStep<T>(target: Target<T>, event: TargetEvent<T>): Target<T> {
+  const { pending } = target;
+  if ("send" in event) return { sent: target.sent + 1, pending: { value: event.send, n: target.sent + 1 } };
+  if ("reply" in event) {
+    if (pending?.n !== event.reply) return target;
+    return event.accepted ? { sent: target.sent, pending: { ...pending, repliedAt: event.frame } } : { sent: target.sent };
+  }
+  return pending?.repliedAt !== undefined && pending.repliedAt !== event.picture ? { sent: target.sent } : target;
+}
+
+/** The control shows its target, else the value that the engine reports. */
+export const shownValue = <T>(target: Target<T>, reported: T): T => (target.pending ? target.pending.value : reported);
+
 // ---- the tempo: the picked feed, or the hand
 
 type TempoState = "feed" | "oneTap" | "tap";

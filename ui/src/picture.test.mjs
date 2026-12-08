@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decode, nativeShowPath, merge, outputLine, outputLines, receive, saveError, showTrouble } from "./picture.ts";
+import { decode, litChannels, nativeShowPath, merge, outputLine, outputLines, receive, saveError, sentChannels, showTrouble } from "./picture.ts";
 
-const state = (frame) => ({ frame, priority: "RealTime", blackout: false, blackout_hold: { latched: false, holders: 0 }, plays: [], outputs: [] });
+const state = (frame) => ({ frame, priority: "RealTime", master: 255, blackout: false, blackout_hold: { latched: false, holders: 0 }, plays: [], outputs: [] });
 const read = { Read: { read: 10, failed: 1 } };
 const none = { outputs: [null, null] };
 const ddp = { outputs: [{ Kind: { kind: { Ddp: { address: "127.0.0.1:4048", color: "Rgb" } } } }, null] };
@@ -108,6 +108,15 @@ const texts = [
   [JSON.stringify({ Changed: { ...parts, channels: [null] } }), false],
   [JSON.stringify({ Changed: { ...parts, channels: [{ ...chan, value: "3" }] } }), false],
   [JSON.stringify({ Picture: { ...parts, universes: [null] } }), false],
+  // Master and the frame bytes are bytes: the Master fader and the frame view draw them (#673 Phase 3)
+  [JSON.stringify({ Picture: { ...parts, universes: [], state: { ...state(1), master: "half" } } }), false],
+  [JSON.stringify({ Picture: { ...parts, universes: [], state: { ...state(1), master: 256 } } }), false],
+  [JSON.stringify({ Picture: { ...parts, universes: [], frame: [["bad"]] } }), false],
+  [JSON.stringify({ Changed: { ...parts, channels: [], frame: [[0, 300]] } }), false],
+  [JSON.stringify({ Picture: { ...parts, universes: [], state: { ...state(1), master: -1 } } }), false],
+  [JSON.stringify({ Changed: { ...parts, channels: [], frame: [[0, 1.5]] } }), false],
+  [JSON.stringify({ Changed: { ...parts, channels: [], frame: [[0, 255], [0, 300]] } }), false], // the second universe is bad
+  [JSON.stringify({ Changed: { ...parts, channels: [], frame: [[0, 255]] } }), true],
 ];
 for (const [text, readable] of texts) {
   test(`decode ${text}: ${readable ? "read" : "unreadable"}`, () => assert.equal(decode(text) !== undefined, readable));
@@ -216,3 +225,27 @@ for (const [picked, file] of [
   ["/home/operator/old.json", "/home/operator/old.json"],
   ["C:\\Shows\\Friday", "C:\\Shows\\Friday.bossylights"],
 ]) test(`new show picked as ${picked}`, () => assert.equal(nativeShowPath(picked), file));
+
+// Each entry is [what, frame, the channels that are not at 0].
+const lit = [
+  ["every channel at 0", [[0, 0], [0, 0]], []],
+  ["counts from 1 in each universe", [[0, 200], [255, 0]], [{ universe: 1, address: 2, value: 200 }, { universe: 2, address: 1, value: 255 }]],
+  ["no universe", [], []],
+];
+for (const [what, frame, channels] of lit) test(`lit channels: ${what}`, () => assert.deepEqual(litChannels(frame), channels));
+
+// A DDP output sends whole pixels of its run, a DMX USB Pro or a test device all 512 channels (DP5.1, FR5.1).
+const sends = (kind, first, count) => ({ Kind: { kind, universes: { first, count } } });
+const rgb = { Ddp: { address: "127.0.0.1:4048", color: "Rgb" } };
+// Each entry is [what, outputs, universes in the frame, the channels sent in each universe].
+const sent = [
+  ["DDP RGB, one universe: 170 pixels", [sends(rgb, 1, 1)], 1, [510]],
+  ["DDP RGB, a run of 2 universes: 341 pixels", [sends(rgb, 1, 2)], 2, [512, 511]],
+  ["DDP RGBW", [sends({ Ddp: { address: "127.0.0.1:4048", color: "Rgbw" } }, 1, 1)], 1, [512]],
+  ["DMX USB Pro", [sends({ DmxUsbPro: { adapter: 1 } }, 1, 1)], 1, [512]],
+  ["a test device", [{ Attached: { universes: { first: 1, count: 1 } } }], 1, [512]],
+  ["a universe that no output covers", [sends(rgb, 2, 1)], 2, [0, 510]],
+  ["two outputs over one universe: the larger", [null, sends(rgb, 1, 1), sends({ DmxUsbPro: { adapter: 1 } }, 1, 1)], 1, [512]],
+  ["no outputs", [], 2, [0, 0]],
+];
+for (const [what, outputs, universes, channels] of sent) test(`sent channels: ${what}`, () => assert.deepEqual(sentChannels(outputs, universes), channels));

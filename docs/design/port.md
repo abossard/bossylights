@@ -1,6 +1,6 @@
 # The engine port
 
-Phase 2 of #673. The UI talks to one port. Two engines are behind it. One contract suite runs against both engines and the Theory Lab, and compares the frame bytes.
+Phase 2 of #673. The UI talks to one port. Two engines are behind it. One contract suite runs against both engines and compares the frame bytes. The Theory Lab (`theorylab/`) is a design tool, not an engine under test.
 
 ```mermaid
 flowchart LR
@@ -9,7 +9,6 @@ flowchart LR
   P --> B["browser-port.ts<br/>WebAssembly"] --> W["In-browser engine<br/>crates/browser-engine"]
   C["Contract suite<br/>contract/port.test.mjs"] --> S
   C --> B
-  C --> L["lab-port.mjs"] --> T["Theory Lab<br/>simulation/"]
 ```
 
 | Part | What it is | Where |
@@ -67,7 +66,6 @@ Wire check, Rust engine only: a DDP output on a local UDP port sends the same 51
 | Finding | What it means | Now |
 |---|---|---|
 | `Query` of the Rust engine answers the last painted picture. The server paints twice a beat | A picture can come before the commands sent before it | The suite sends a marker (a raw hold on channel 512) and reads pictures until the marker shows. One queue makes this exact |
-| The picture carried only the raw holds (#634) | The screen could not show the value on the light | `frame` is in each `Picture` and `Changed`. No view draws it yet: that is Phase 3 |
-| The in-browser engine joins the crates on one thread. The slot of a play and the count of Blackout holders are a second copy of the code in `crates/engine/src/front.rs` | A change there can make the two engines differ | The contract suite finds a difference for the slice commands only |
-| The in-browser engine refuses with `NotACommand`: direct holds of a light, StopLook, EndFlash, mix rules, outputs, fixtures from the library | The UI can show a refusal that the Rust engine does not give | The contract has rows for the slice only |
-| The Lab adapter changes a 16-bit colour to a byte with the coarse byte (`>> 8`) | The Lab is the reference for the Mixer, not for the Rig | The table uses 0, 0x8000 and 0xFFFF, where all rules agree |
+| The picture carried only the raw holds (#634) | The screen could not show the value on the light | `frame` is in each `Picture` and `Changed`. The frame view draws it (Phase 3, [slice.md](slice.md)) |
+| The in-browser engine joins the crates on one thread. The slot of a play and the count of Blackout holders were a second copy of the code in `crates/engine/src/front.rs` | A change there could make the two engines differ | Phase 3: both engines call `PlayId::next` and `BlackoutHold::step` from the core |
+| The in-browser engine refuses with `NotACommand`: direct holds of a light, mix rules, outputs, fixtures from the library | The UI can show a refusal that the Rust engine does not give | The contract has rows for the slice only |

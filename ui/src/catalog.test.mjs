@@ -152,7 +152,7 @@ const plays = [
   ["two taps: the beat follows the taps", "top.tap", "alone", [{ is: "press" }, { is: "press" }], ["TapTempo", "TapTempo"], { at: "tap" }],
   ["Release all is off while nothing is held", "console.running.release-all", "alone", [{ is: "press" }], [], { off: "Nothing held" }],
   ["Release all gives back what is held", "console.running.release-all", "holding", [{ is: "press" }], ["ReleaseAll"], { off: "" }],
-  ["a fader sends its level", "console.fader", "alone", [{ is: "set", value: 80, value2: 0 }], ["SetMaster 80"], { value: 80 }],
+  ["a fader sends its level: Master 80% is the byte 204", "console.fader", "alone", [{ is: "set", value: 80, value2: 0 }], ["SetMaster 204"], { value: 80 }],
   ["the XY pad sends pan and tilt", "console.xy", "alone", [{ is: "set", value: 30, value2: 70 }], ["SetPosition pan 30, tilt 70"], { value: 30, value2: 70 }],
   ["a segment is picked", "console.speed", "alone", [{ is: "pick", option: "double" }], ["SetSpeed double"], { picked: "double" }],
   ["a tab changes only the screen", "top.workspaces", "alone", [{ is: "pick", option: "Songs" }], [], { picked: "Songs" }],

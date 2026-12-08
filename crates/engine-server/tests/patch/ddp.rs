@@ -13,6 +13,8 @@ pub(super) struct Desk {
     pub(super) socket: Socket,
     udp: UdpSocket,
     marker: u8,
+    /// True when the last `Blackout` command that the desk sent was on.
+    dark: bool,
 }
 
 pub(super) fn raw(address: usize, value: u8) -> Value {
@@ -45,6 +47,7 @@ impl Desk {
             socket,
             udp,
             marker: 0,
+            dark: false,
         };
         desk.send(json!({"SetOutput": {
             "output": 1, "kind": ddp, "universes": {"first": 1, "count": 1}, "rate": null
@@ -56,10 +59,15 @@ impl Desk {
     pub(super) async fn send(&mut self, request: Value) {
         let reply = command(&mut self.socket, request.clone()).await;
         assert!(taken(&reply), "{request}: {reply}");
+        if let Some(on) = request.pointer("/Blackout/on").and_then(Value::as_bool) {
+            self.dark = on;
+        }
     }
 
     /// The complete fixture footprint from channel 1. A marker at 1:500 distinguishes
     /// fresh output even when the expected value is zero or repeats an earlier frame.
+    /// Under Blackout the marker is dark too. Nobody patched the marker, so only Blackout
+    /// controls it (#5.R4). Each Blackout step expects new bytes, so a dark frame is a fresh frame.
     pub(super) async fn expect(&mut self, bytes: &[u8]) {
         self.marker += 1;
         self.send(raw(MARKER, self.marker)).await;
@@ -70,7 +78,7 @@ impl Desk {
                 assert_eq!(size, 522);
                 assert_eq!(packet[0], 0x41);
                 assert_eq!(packet[2..10], [0x1b, 1, 0, 0, 0, 0, 2, 0]);
-                if packet[10 + MARKER - 1] == self.marker {
+                if packet[10 + MARKER - 1] == if self.dark { 0 } else { self.marker } {
                     let payload = &packet[10..size];
                     assert_eq!(&payload[..bytes.len()], bytes, "marker {}", self.marker);
                     assert!(

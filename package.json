@@ -26,15 +26,20 @@
     "mutants": "node scripts/mutants.mjs",
     "test-reach": "node scripts/test-reach-run.mjs",
     "build:wasm": "cargo build -q -p browser-engine --target wasm32-unknown-unknown --release",
-    "test:contract": "cargo build -q -p engine-server && npm run build:wasm && cargo run -q -p engine-slot -- node --test contract/*.test.mjs"
+    "test:contract": "cargo build -q -p engine-server && npm run build:wasm && cargo run -q -p engine-slot -- node --test contract/*.test.mjs",
+    "model": "node scripts/check-model.mjs",
+    "mutants:diff": "node scripts/mutants-local.mjs"
   },
   "dependencies": {
     "solid-js": "1.9.18"
   },
   "devDependencies": {
     "@playwright/test": "1.65.0",
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/tap-runner": "10.1.1",
     "@tauri-apps/cli": "2.12.4",
     "@types/node": "24.19.2",
+    "fast-check": "4.11.0",
     "oxlint": "1.93.0",
     "oxlint-tsgolint": "7.0.2006",
     "typescript": "7.0.2",

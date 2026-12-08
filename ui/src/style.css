@@ -24,6 +24,13 @@ main {
   padding-block: 1rem;
 }
 
+.masters {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-4);
+}
+
 .pads {
   display: flex;
   flex-wrap: wrap;
@@ -33,6 +40,20 @@ main {
 
 .pads:not(:empty) {
   margin-top: var(--sp-4);
+}
+
+/* Each pad keeps the place of three lines for its refusal, so a refusal moves no pad (#433). */
+.pads > div {
+  position: relative;
+  padding-bottom: calc(3 * 1.2 * var(--text-sm) + var(--sp-2));
+}
+
+.pads .refusal {
+  position: absolute;
+  inset: auto 0 0;
+  max-height: calc(3 * 1.2 * var(--text-sm));
+  overflow: hidden;
+  line-height: 1.2;
 }
 
 .playback.is-dark .k-pad-field {
@@ -113,4 +134,51 @@ main {
 .save-form .k-input {
   width: 100%;
   box-sizing: border-box;
+}
+
+.frame {
+  margin-top: var(--sp-4);
+  display: grid;
+  gap: var(--sp-2);
+  justify-items: center;
+}
+
+.frame-universe {
+  display: flex;
+  align-items: start;
+  gap: var(--sp-2);
+}
+
+.frame-name {
+  width: 2.5em;
+  font-size: var(--text-sm);
+  color: var(--mute);
+  text-align: end;
+}
+
+/* 512 channels in 16 rows of 32 channels. The first row has channels 1 to 32. */
+.frame-grid {
+  display: grid;
+  grid-template-columns: repeat(32, 10px);
+  gap: 1px;
+}
+
+.frame-cell {
+  height: 10px;
+  background: color-mix(in oklab, var(--paper) calc(var(--v) * 100%), #2b2824);
+}
+
+/* No output sends this channel: diagonal lines over its value. */
+.frame-cell[data-sent="false"] {
+  background-image: repeating-linear-gradient(135deg, var(--line) 0 1px, transparent 1px 4px);
+}
+
+.frame.is-gone .frame-grid {
+  opacity: 0.45;
+}
+
+.frame-lit {
+  max-width: 40rem;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
 }

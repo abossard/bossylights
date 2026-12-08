@@ -1,0 +1,11 @@
+[
+  { "case": "Master set under Blackout comes back when Blackout goes off", "commands": [{ "StartLook": { "look": 1 } }, { "Blackout": { "on": true } }, { "SetMaster": { "level": 77 } }, { "Blackout": { "on": false } }] },
+  { "case": "the latch stays when the hold lets go", "commands": [{ "StartLook": { "look": 2 } }, { "SetBlackoutLatch": { "on": true } }, { "Blackout": { "on": true } }, { "Blackout": { "on": false } }] },
+  { "case": "the hold stays when the latch goes off", "commands": [{ "StartLook": { "look": 1 } }, { "Blackout": { "on": true } }, { "SetBlackoutLatch": { "on": true } }, { "SetBlackoutLatch": { "on": false } }] },
+  { "case": "a second hold of the same hand counts once", "commands": [{ "StartLook": { "look": 1 } }, { "Blackout": { "on": true } }, { "Blackout": { "on": true } }, { "Blackout": { "on": false } }] },
+  { "case": "a refused press under Blackout changes nothing", "commands": [{ "StartLook": { "look": 2 } }, { "SetBlackoutLatch": { "on": true } }, { "StartLook": { "look": 9 } }, { "SetBlackoutLatch": { "on": false } }] },
+  { "case": "Master 1 rounds the half green up", "commands": [{ "StartLook": { "look": 1 } }, { "SetMaster": { "level": 1 } }] },
+  { "case": "Master 254", "commands": [{ "SetMaster": { "level": 254 } }, { "StartLook": { "look": 1 } }] },
+  { "case": "Master before any pad press", "commands": [{ "SetMaster": { "level": 3 } }, { "Blackout": { "on": false } }] },
+  { "case": "the latest of three pad presses wins", "commands": [{ "StartLook": { "look": 1 } }, { "StartLook": { "look": 2 } }, { "StartLook": { "look": 1 } }, { "StartLook": { "look": 2 } }] }
+]

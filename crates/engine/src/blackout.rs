@@ -1,47 +1,18 @@
 //! Who keeps Blackout on (#251, `docs/design/channel-model.md`, slot 1): the latch, and
-//! one hold per hand. The tests walk each table cell by cell.
-//!
-//! | Latch \ event | latch on | latch off |
-//! |---|---|---|
-//! | off | on | off |
-//! | on | on | off |
-//!
-//! | A hand's hold \ event | `Blackout{on}` from it | `Blackout{off}` from it | it drops |
-//! |---|---|---|---|
-//! | none | held | none | none |
-//! | held | held | none | none |
+//! one hold per hand. The core defines the transitions in [`BlackoutHold::step`]. The
+//! in-browser engine uses the same transitions. The tests check each table cell.
 //!
 //! The tick is dark while the latch is on or any hand holds. It gets `{latched, holders}`
 //! at each change of it, never else.
 
 use crate::Hand;
-use engine_core::{BlackoutAsk, BlackoutHold};
+use engine_core::BlackoutHold;
+pub(crate) use engine_core::{BlackoutEvent as Event, BlackoutStep as Step};
 
 /// Hands the book has room for when it is made: a press allocates nothing until the
 /// 17th hand holds. Then the room grows, here in the front: Blackout is never refused for
 /// it.
 const ROOM: usize = 16;
-
-/// What reaches the book: an ask of a hand, or that the hand is gone.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Event {
-    Ask(BlackoutAsk),
-    Drops,
-}
-
-/// What an event changes, as data, before it is taken.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Step {
-    /// Nothing changes: the tick is not told.
-    Same,
-    /// The latch moves: the tick gets this hold.
-    Latch(BlackoutHold),
-    /// The hand starts holding: the tick gets this hold, and the hand's let-go keeps a
-    /// place in the queue from now on.
-    Holds(BlackoutHold),
-    /// The hand lets go: the tick gets this hold, in the place its let-go kept.
-    LetsGo(BlackoutHold),
-}
 
 #[derive(Debug)]
 pub(crate) struct Blackout {
@@ -69,24 +40,7 @@ impl Blackout {
 
     /// What `event` from `hand` changes. Changes nothing.
     pub(crate) fn step(&self, hand: Hand, event: Event) -> Step {
-        let now = self.hold();
-        let held = self.holding.contains(&hand);
-        match event {
-            Event::Ask(BlackoutAsk::Latch { on }) if on != self.latched => {
-                Step::Latch(BlackoutHold { latched: on, ..now })
-            }
-            Event::Ask(BlackoutAsk::Hold { on: true }) if !held => Step::Holds(BlackoutHold {
-                holders: now.holders.saturating_add(1),
-                ..now
-            }),
-            Event::Ask(BlackoutAsk::Hold { on: false }) | Event::Drops if held => {
-                Step::LetsGo(BlackoutHold {
-                    holders: now.holders.saturating_sub(1),
-                    ..now
-                })
-            }
-            Event::Ask(_) | Event::Drops => Step::Same,
-        }
+        self.hold().step(self.holding.contains(&hand), event)
     }
 
     /// Takes `step`, as [`Blackout::step`] made it for `hand`.
@@ -103,7 +57,7 @@ impl Blackout {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use BlackoutAsk::{Hold, Latch};
+    use engine_core::BlackoutAsk::{Hold, Latch};
 
     const A: Hand = Hand(1);
     const B: Hand = Hand(2);
