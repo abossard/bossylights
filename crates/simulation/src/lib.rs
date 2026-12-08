@@ -1,0 +1,65 @@
+//! The simulation harness (`research/simulation-testing.md`). A runner plays a script on the real
+//! core and writes what it sees. A calculation: this crate reads no clock, no files and no OS entropy.
+#![no_std]
+
+extern crate alloc;
+
+mod check;
+mod model;
+mod plan;
+mod trace;
+
+pub use check::{Checker, Failure, Invariant};
+pub use model::MARK;
+pub use plan::{LOOKS, TICK_US, UNSAVED, marker, plan};
+pub use trace::{Event, Mark, Observation, Play, Refusal, Reply};
+
+use alloc::string::String;
+use alloc::vec::Vec;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// What a runner plays. The script is data: it replays a run also after the generator changes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Script {
+    /// The name of the run. For a shared list, its case.
+    pub case: String,
+    /// The setup: each saved look and the bytes of its pixel.
+    pub looks: Vec<(u16, [u8; 3])>,
+    pub steps: Vec<Step>,
+}
+
+/// One wire command of one hand at a time on the logical clock.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Step {
+    pub at_us: u64,
+    pub hand: u8,
+    pub command: Value,
+}
+
+impl Script {
+    /// A shared list of slice commands: one hand, all at time 0, on the setup of the slice. Look 1
+    /// is red and half green, look 2 is blue.
+    pub fn from_list(case: &str, commands: &[Value]) -> Self {
+        Self {
+            case: case.into(),
+            looks: Vec::from([(1, [255, 128, 0]), (2, [0, 0, 255])]),
+            steps: commands
+                .iter()
+                .map(|command| Step {
+                    at_us: 0,
+                    hand: 0,
+                    command: command.clone(),
+                })
+                .collect(),
+        }
+    }
+
+    /// The case and the commands, in order.
+    pub fn list(&self) -> (&str, Vec<Value>) {
+        (
+            &self.case,
+            self.steps.iter().map(|step| step.command.clone()).collect(),
+        )
+    }
+}

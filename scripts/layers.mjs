@@ -23,6 +23,7 @@ export const CRATES = {
   looks: { kind: "calc", deps: ["engine-core", "rig"] }, // saved looks: checked against the patch, compiled into plans for the core
   "show-file": { kind: "calc", deps: ["engine-core", "fixture-library", "rig", "looks", "serde", "serde_json"] }, // the patch as a show file's text and back, checked as the commands check. Reads no files
   wire: { kind: "calc", deps: ["engine-core", "fixture-library", "serde"] }, // the app's messages: Request, Reply, the health and library views. The core knows only commands and channels (Q16)
+  simulation: { kind: "calc", deps: ["serde", "serde_json"] }, // the simulation harness: a script from a seed, the observations and the checks of model/Slice.tla. Reads no clock and no files
   "rt-thread": { kind: "tick", deps: ["engine-core", "libc"] }, // the only unsafe: asks for real-time priority
   outputs: { kind: "tick", deps: ["engine-core", "nix", "rtrb", "serialport", "socket2"] }, // opens devices, takes frames: only it knows bytes
   "engine-slot": { kind: "action", deps: [] }, // tests: the machine's one engine slot, an OS file lock (#319)

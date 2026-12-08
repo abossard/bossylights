@@ -65,4 +65,7 @@ exclude_re = [
   # The text of a serde error is dropped: `broken` keeps only its line and column (#507).
   'show-file/src/lib\.rs:\d+:\d+: replace .* for NoEntry>::expecting -> core::fmt::Result with Ok\(Default::default\(\)\)',
   'show-file/src/lib\.rs:\d+:\d+: replace .* for Entries>::expecting -> core::fmt::Result with Ok\(Default::default\(\)\)',
+  # The slot of a model reply shows only as the expected value of a failure: the checks compare
+  # reply kinds and generations, not slots, because slots can differ between engines.
+  'simulation/src/model\.rs:\d+:\d+: replace - with [+/] in Model::take',
 ]

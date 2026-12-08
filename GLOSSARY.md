@@ -173,6 +173,7 @@ These words are on the design review page (`docs/design/axiomatic/`). The page l
 | Shell | The desktop program (Tauri) that shows the UI in a window. It does not stop the engine |
 | Shutter | The part of a light that opens and closes the beam |
 | Slice model | The output that every engine must show after a list of slice commands. The latest pad press wins, Master scales with one rounding, and Blackout is dark. `contract/slice.mjs` and `crates/browser-engine/tests/slice.rs` |
+| Simulation | The harness that runs the real core from a seed: a script of commands, times and faults, a simulated clock, and the invariants of `model/Slice.tla` as checks after each tick. `crates/simulation`, its files in `target/simulation/`. It is not the Theory Lab |
 | Slider | The QLC+ name of a fader |
 | Slot | One numbered position: an address in a universe, or a position in a table of the engine |
 | Snapshot | The state of all values at one moment. The screen and the wire use the same snapshot |

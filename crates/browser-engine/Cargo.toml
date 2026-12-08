@@ -22,3 +22,4 @@ serde_json = "1.0.154"
 
 [dev-dependencies]
 proptest = "1.12.0" # the property test that checks command lists against the slice model
+simulation = { path = "../simulation" } # runner 1 of the simulation harness: the scripts and the checks
