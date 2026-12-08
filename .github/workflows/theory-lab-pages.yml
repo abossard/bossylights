@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "simulation/**"
+      - "theorylab/**"
       - "research/rig-viz/scene.json"
       - "research/rig-viz/qxf.mjs"
       - "research/rig-viz/fixtures/**"
@@ -31,15 +31,15 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: simulation/package-lock.json
+          cache-dependency-path: theorylab/package-lock.json
       - run: npm ci
-        working-directory: simulation
+        working-directory: theorylab
       - run: npm run build
-        working-directory: simulation
+        working-directory: theorylab
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: simulation/dist
+          path: theorylab/dist
       - name: Deploy Theory Lab
         id: deployment
         uses: actions/deploy-pages@v4

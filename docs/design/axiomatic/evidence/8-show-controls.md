@@ -10,8 +10,8 @@ Item ids from `items.json`: #8.R1 (C1), #8.R2 (C6), #8.R3 (C8), #8.R4 (C6), #8.R
 - The closed issue bodies are archive records. Each says "The active target is #8." (example: https://github.com/abossard/bossylights/issues/493)
 - The pull requests 389, 449, 453, 479, 498 have no review comments (`gh api repos/abossard/bossylights/pulls/N/comments`).
 - The Theory Lab has inventory rows H01 to H09 only.
-  `grep -rn -i -E 'pickup|takeover|learn|widget|mapping' simulation/src/engine simulation/tests`: no result.
-  The only lab test on these rows is the inventory test: `simulation/tests/capabilities.test.js:5` "the issue and product inventory has one row for every capability".
+  `grep -rn -i -E 'pickup|takeover|learn|widget|mapping' theorylab/src/engine theorylab/tests`: no result.
+  The only lab test on these rows is the inventory test: `theorylab/tests/capabilities.test.js:5` "the issue and product inventory has one row for every capability".
 - The engine has no MIDI, OSC or HID input.
   `crates/engine-core/src/lib.rs:334` `pub enum Command {` has no StartLearn, UpdateMapping or RemoveMapping.
   `crates/engine-core/src/clock.rs:136-142`: `allow(dead_code, reason = "external feeds reach the tick in ticket D, #242")` ... `pub enum TempoFeed { Tap, Audio, MidiClock, ...`
@@ -35,10 +35,10 @@ Item ids from `items.json`: #8.R1 (C1), #8.R2 (C6), #8.R3 (C8), #8.R4 (C6), #8.R
 - `d3472e86:docs/history/process/research/ux-review/issues/14-learn-stage-isolation-and-typed-midi.md:16` "Binding a hardware note already mapped to another control overwrites the first mapping with no warning, and Undo does not restore the evicted target"  -> replacement without a refusal
 
 ### Theory Lab
-- H04, exact text: `| H04 | Learn | D/E | Exact | Enter Learn. Select a strobe pad. Inject a mapping event. No stage command may fire. Cancel must leave no mapping. [#33](https://github.com/abossard/bossylights/issues/33) [#209](https://github.com/abossard/bossylights/issues/209) [#215](https://github.com/abossard/bossylights/issues/215) [#405](https://github.com/abossard/bossylights/issues/405) ...` (`simulation/TRACEABILITY.md`, section H)
+- H04, exact text: `| H04 | Learn | D/E | Exact | Enter Learn. Select a strobe pad. Inject a mapping event. No stage command may fire. Cancel must leave no mapping. [#33](https://github.com/abossard/bossylights/issues/33) [#209](https://github.com/abossard/bossylights/issues/209) [#215](https://github.com/abossard/bossylights/issues/215) [#405](https://github.com/abossard/bossylights/issues/405) ...` (`theorylab/TRACEABILITY.md`, section H)
 - H07, exact text: `| H07 | Physical MIDI, OSC and HID | N/H | Hardware / external | use the named controller and an independent OSC peer; verify input, feedback and reconnect. ...`
-- Lab code: none for Learn or MIDI maps. The nearest code connects an on-screen pad to a look: `simulation/src/engine/commands.js:515-522` `case "SetPadLook":` ... `if (!pad || !look) return refused(state, "Pad or look does not exist.");`
-- Lab test: none for SetPadLook (`grep -rn SetPadLook simulation/tests`: no result).
+- Lab code: none for Learn or MIDI maps. The nearest code connects an on-screen pad to a look: `theorylab/src/engine/commands.js:515-522` `case "SetPadLook":` ... `if (!pad || !look) return refused(state, "Pad or look does not exist.");`
+- Lab test: none for SetPadLook (`grep -rn SetPadLook theorylab/tests`: no result).
 
 ### Product today
 - Engine: no map command (see Common facts).
@@ -172,8 +172,8 @@ Item ids from `items.json`: #8.R1 (C1), #8.R2 (C6), #8.R3 (C8), #8.R4 (C6), #8.R
 
 ### Theory Lab
 - H06, exact text: `| H06 | Fader pickup | Proposed/R | Reduced | with target 80% and physical position 10%, move to 50% without changing output, then cross 80% and assert control is caught. The exact product profile remains unapproved. [#404](https://github.com/abossard/bossylights/issues/404) |`
-- `simulation/src/data/capabilities.js:2692` `"id": "H06"`, `"productStatus": "Proposed/R"`
-- Lab code and test: none found (`grep -rn -i -E 'pickup|takeover|caught' simulation/src/engine simulation/tests`).
+- `theorylab/src/data/capabilities.js:2692` `"id": "H06"`, `"productStatus": "Proposed/R"`
+- Lab code and test: none found (`grep -rn -i -E 'pickup|takeover|caught' theorylab/src/engine theorylab/tests`).
 
 ### Product today
 - Pickup: none found. `grep -rn -i -E 'pickup|takeover|soft|catch'` in `crates/`, `ui/src`, `e2e/`: the results are only `catch_unwind` and the fade kind `crates/wire/src/controls.rs:213-218` `/// Between two values: a fade or a jump.`

@@ -1,7 +1,7 @@
 # #6 Visual show content: evidence
 
 This file uses branch `main` at d3472e86. The items come from `docs/design/axiomatic/items.json`.
-Paths are relative to the repository root. Lab paths are in `simulation/`.
+Paths are relative to the repository root. Lab paths are in `theorylab/`.
 
 The test runs are in [Runs](#runs) at the end.
 
@@ -207,7 +207,7 @@ The product keeps no separate mixed value. `apply_winners` writes Master and Bla
 | Tempo range | 30 to 300 BPM | 20 to 300 BPM |
 | Restart | idle, Master full (`show-file-format.md:285-286`) | the snapshot import keeps the plays (`store.js:112-175`) |
 
-Lab disclaimer: "The Theory Lab is a standalone browser simulation, not the production app." (`simulation/README.md:3`).
+Lab disclaimer: "The Theory Lab is a standalone browser simulation, not the production app." (`theorylab/README.md:3`).
 
 ## Runs
 

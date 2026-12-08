@@ -133,7 +133,7 @@
       "we": "None. The show file and the picture have no name field. It is only in the spec (ui/src/controls/commands.ts:35, docs/design/controls.md:818-819).",
       "evidence": "No desk and no Bossylights version changes the name of the open show directly. There is no difference to correct."
     },
-    "risk": "An empty name: the issue and the spec (#205) refuse it. The Lab uses a default name (simulation/src/engine/commands.js:196), and the engine Text type accepts an empty text (crates/engine-core/src/model/text.rs:75).",
+    "risk": "An empty name: the issue and the spec (#205) refuse it. The Lab uses a default name (theorylab/src/engine/commands.js:196), and the engine Text type accepts an empty text (crates/engine-core/src/model/text.rs:75).",
     "sources": [
       "evidence/3-manage-shows.md #3.R7",
       "evidence/desk-qlcplus.md #3.R7",
@@ -179,13 +179,13 @@
       "we": "Patch, groups, looks, rules and outputs come back. Plays, holds, Blackout and the clock start idle, and Master is at full (crates/engine-core/src/lib.rs:130-148, docs/design/show-file-format.md:285-286).",
       "evidence": "The issue lists 5 live items. We restore 0 of 5: after the show opens again, the list of plays is [] (whole_performance.rs:133-137)."
     },
-    "risk": "Does a restart continue the live state or start idle? The design document and a test that passes say idle. Owner decision #31 says to continue looks, holds, Master and Blackout (simulation/TRACEABILITY.md:142). A hold that comes back has no finger on it.",
+    "risk": "Does a restart continue the live state or start idle? The design document and a test that passes say idle. Owner decision #31 says to continue looks, holds, Master and Blackout (theorylab/TRACEABILITY.md:142). A hold that comes back has no finger on it.",
     "sources": [
       "evidence/3-manage-shows.md #3.R9",
       "evidence/desk-qlcplus.md #3.R9",
       "evidence/desk-grandma3.md #3.R9",
       "evidence/desk-magicq.md #3.R9",
-      "simulation/TRACEABILITY.md:142",
+      "theorylab/TRACEABILITY.md:142",
       "issue #31"
     ],
     "resolved_by": "D-6"
@@ -210,7 +210,7 @@
       "evidence/desk-qlcplus.md #3.R10",
       "evidence/desk-grandma3.md #3.R10",
       "evidence/desk-magicq.md #3.R10",
-      "simulation/TRACEABILITY.md:112,143",
+      "theorylab/TRACEABILITY.md:112,143",
       "issue #406"
     ]
   },
@@ -322,13 +322,13 @@
       "we": "The engine Patch refuses Overlaps, PastTheEnd and NoSuchUniverse (crates/rig/src/patch.rs:836-846). The evidence shows no proposal of a free address. The app has no Patch screen.",
       "evidence": "Our rule is the same as in QLC+ and stricter than in grandMA3: Patch at 1:39 over 1:37 gives Refused Overlaps (shared_channel.rs:146). The desks also have 'next free address' and a screen."
     },
-    "risk": "Shared addresses: the owner rules allow a clash and show it, but the engine refuses Overlaps (simulation/TRACEABILITY.md:140). Also, the engine has 64 universes and the Lab has 1024.",
+    "risk": "Shared addresses: the owner rules allow a clash and show it, but the engine refuses Overlaps (theorylab/TRACEABILITY.md:140). Also, the engine has 64 universes and the Lab has 1024.",
     "sources": [
       "evidence/4-patch-fixtures.md #4.R4",
       "evidence/desk-qlcplus.md #4.R4",
       "evidence/desk-grandma3.md #4.R4",
       "evidence/desk-magicq.md #4.R4",
-      "simulation/TRACEABILITY.md:140",
+      "theorylab/TRACEABILITY.md:140",
       "docs/agents/owner-rules.md:18-22",
       "docs/design/who-wins.md:95-102"
     ],
@@ -377,7 +377,7 @@
       "evidence/desk-qlcplus.md #4.R6",
       "evidence/desk-grandma3.md #4.R6",
       "evidence/desk-magicq.md #4.R6",
-      "simulation/TRACEABILITY.md:53"
+      "theorylab/TRACEABILITY.md:53"
     ],
     "resolved_by": "dropped"
   },
@@ -423,7 +423,7 @@
       "evidence/desk-qlcplus.md #5.R3",
       "evidence/desk-grandma3.md #5.R3",
       "evidence/desk-magicq.md #5.R3",
-      "simulation/TRACEABILITY.md:101",
+      "theorylab/TRACEABILITY.md:101",
       "issue #551"
     ]
   },
@@ -562,13 +562,13 @@
       "we": "One Mixer table: first the rank (Autopilot, Show, Manual), then the highest or the latest value for each channel (crates/engine-core/src/mix.rs:273-286). Wire test who_wins_on_the_wire.rs:218.",
       "evidence": "All four give one value for each channel. Ours has 3 ranks in one table. On the desks, the operator can set the rule for each channel and for each playback. No view shows which value wins yet (evidence/6-visual-content.md:205)."
     },
-    "risk": "Two starts at the same time: mix.rs:55-57 and who-wins.md keep the first. The owner said 'last pressed, yes, but configurable last, HTP and LTP per channel' (#359, simulation/TRACEABILITY.md:141). Also, in the engine a raw hold replaces the byte at each rank, but in the Lab it is an offer with a rank.",
+    "risk": "Two starts at the same time: mix.rs:55-57 and who-wins.md keep the first. The owner said 'last pressed, yes, but configurable last, HTP and LTP per channel' (#359, theorylab/TRACEABILITY.md:141). Also, in the engine a raw hold replaces the byte at each rank, but in the Lab it is an offer with a rank.",
     "sources": [
       "evidence/6-visual-content.md #6.R3",
       "evidence/desk-qlcplus.md #6.R3",
       "evidence/desk-grandma3.md #6.R3",
       "evidence/desk-magicq.md #6.R3",
-      "simulation/TRACEABILITY.md:141",
+      "theorylab/TRACEABILITY.md:141",
       "issue #359",
       "docs/design/who-wins.md:25-28"
     ],
@@ -612,7 +612,7 @@
       "we": "A pad release sends StopLook or EndFlash with a PlayId (slot and generation). The engine accepts a late end, and the late end changes nothing (crates/engine-core/src/playback.rs:97-106, 262-270).",
       "evidence": "Wire: an old finger-up after a restart ends nothing, and RED stays (who_wins_on_the_wire.rs:254-261). The desks have a list of all active items and a control that releases all. The app has neither of the two."
     },
-    "risk": "The Lab bench pad ends a play by its look, so a late release ends a newer flash of the same look (simulation/src/components/RunPanel.jsx:546-548). The engine ends a play only by its PlayId.",
+    "risk": "The Lab bench pad ends a play by its look, so a late release ends a newer flash of the same look (theorylab/src/components/RunPanel.jsx:546-548). The engine ends a play only by its PlayId.",
     "sources": [
       "evidence/6-visual-content.md #6.R5",
       "evidence/desk-qlcplus.md #6.R5",

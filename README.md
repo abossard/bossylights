@@ -171,7 +171,7 @@ edit looks while inspecting which source controls the preview. Open **Simulation
 bench** for reversible ticks, recording, scripts, and packet diagnostics.
 
 Run it with `cd simulation`, then `npm ci` and `npm run dev`. The lab opens no
-hardware or network output. Read `simulation/TRACEABILITY.md` for proof limits.
+hardware or network output. Read `theorylab/TRACEABILITY.md` for proof limits.
 
 ## More
 

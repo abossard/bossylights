@@ -4,14 +4,14 @@ on:
   push:
     branches: [main]
     paths:
-      - "simulation/**"
+      - "theorylab/**"
       - "research/rig-viz/scene.json"
       - "research/rig-viz/qxf.mjs"
       - "research/rig-viz/fixtures/**"
       - ".github/workflows/theory-lab.yml"
   pull_request:
     paths:
-      - "simulation/**"
+      - "theorylab/**"
       - "research/rig-viz/scene.json"
       - "research/rig-viz/qxf.mjs"
       - "research/rig-viz/fixtures/**"
@@ -34,14 +34,14 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: simulation/package-lock.json
+          cache-dependency-path: theorylab/package-lock.json
       - run: npm ci
-        working-directory: simulation
+        working-directory: theorylab
       - run: npm test
-        working-directory: simulation
+        working-directory: theorylab
       - run: npm run build
-        working-directory: simulation
+        working-directory: theorylab
       - run: npx playwright install --with-deps chromium
-        working-directory: simulation
+        working-directory: theorylab
       - run: npm run test:e2e
-        working-directory: simulation
+        working-directory: theorylab

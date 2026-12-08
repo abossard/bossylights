@@ -7,7 +7,7 @@ Goal: raw evidence for each requirement of the issues #3 #4 #5 #6 #8, so the own
 Inputs:
 - The sort of the 33 items, with ids like `#3.R2`: `docs/design/axiomatic/items.json`. Use these ids.
 - Issue bodies: `docs/design/axiomatic/evidence/issue-<n>.body.md`.
-- The Theory Lab (independent JS reference model): `simulation/`, its rows in `simulation/TRACEABILITY.md`.
+- The Theory Lab (independent JS reference model): `theorylab/`, its rows in `theorylab/TRACEABILITY.md`.
 - The product: Rust engine `crates/` (engine-core/src/api.rs, wire, outputs, looks, show-file, rig), web UI `ui/`, e2e `e2e/`, design docs `docs/design/`.
 - History: `gh issue list --state closed`, `gh issue view N --comments`, `gh pr view N --comments`, `gh api repos/abossard/bossylights/pulls/N/comments`. Closed bugs, gate findings and review comments (labels `bug`, `gate-finding`, `review:*`) are the source of each "Known user symptom". Archived process notes: `docs/history/`.
 

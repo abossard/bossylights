@@ -37,10 +37,10 @@ History note: closed issues have no labels now. Each body is now an "Archive rec
 - `d3472e86:docs/history/gate-2.md:28` (#161): the reader accepted a specially made DOCTYPE: "admitted, maker \"Evil\"" -> invalid data admitted
 
 ### Theory Lab
-- C01, exact text (`simulation/TRACEABILITY.md:48`):
+- C01, exact text (`theorylab/TRACEABILITY.md:48`):
   `| C01 | Fixture library | B QLC+/E | Exact | import a fixture with one valid and one invalid mode; assert search finds the valid mode and the failure names the invalid one. OFL/GDTF support is not established. [#41](https://github.com/abossard/bossylights/issues/41) [#108](https://github.com/abossard/bossylights/issues/108) [#127](https://github.com/abossard/bossylights/issues/127) [#132](https://github.com/abossard/bossylights/issues/132) [#133](https://github.com/abossard/bossylights/issues/133) [#354](https://github.com/abossard/bossylights/issues/354) |`
-- Lab code: no search function. The Lab imports five fixed QXF files: `simulation/src/data/garage.js:2-6`.
-- Lab test: no lab test examines the search. The nearest test: `simulation/tests/garage-patch.test.js:27` "the real garage source produces all models, rows and global addresses".
+- Lab code: no search function. The Lab imports five fixed QXF files: `theorylab/src/data/garage.js:2-6`.
+- Lab test: no lab test examines the search. The nearest test: `theorylab/tests/garage-patch.test.js:27` "the real garage source produces all models, rows and global addresses".
 
 ### Product today
 - Search rule: `crates/fixture-library/src/search.rs:1-3`
@@ -81,11 +81,11 @@ History note: closed issues have no labels now. Each body is now an "Archive rec
 - "The mode list can disappear": none found. Searches: closed issue bodies and comments for `mode list|mode picker|dropdown|disappear|vanish|empty mode|no modes`, and `gh search issues "mode"`. The nearest: #354 comment "empty mode refused: owner 27 Nov (issue body)." (https://github.com/abossard/bossylights/issues/354#issuecomment-7220894139)
 
 ### Theory Lab
-- C01 (row above) and C05, exact text (`simulation/TRACEABILITY.md:52`):
+- C01 (row above) and C05, exact text (`theorylab/TRACEABILITY.md:52`):
   `| C05 | Patch and guided add | B API/D screen/R | Reduced | select fixture, mode and free address; reject an out-of-range placement with the previous patch unchanged. Shared-address policy is contradictory and must not receive a single asserted oracle. [#50](https://github.com/abossard/bossylights/issues/50) [#54](https://github.com/abossard/bossylights/issues/54) [#135](https://github.com/abossard/bossylights/issues/135) [#173](https://github.com/abossard/bossylights/issues/173) [#221](https://github.com/abossard/bossylights/issues/221) [#279](https://github.com/abossard/bossylights/issues/279) [#400](https://github.com/abossard/bossylights/issues/400) [#406](https://github.com/abossard/bossylights/issues/406) |`
 - Lab code: `research/rig-viz/qxf.mjs:78` `throw new Error('Unknown QXF mode "' + modeName + '" on ' + value(root, 'Model'));`
-- Lab code: `simulation/src/data/garage-patch.js:243-244` "Invalid mode footprint for ${source.name}".
-- Lab test: `simulation/tests/garage-patch.test.js:90` "selected modes resolve the demo controls and QXF metadata" (only valid modes). No lab test examines a mode refusal.
+- Lab code: `theorylab/src/data/garage-patch.js:243-244` "Invalid mode footprint for ${source.name}".
+- Lab test: `theorylab/tests/garage-patch.test.js:90` "selected modes resolve the demo controls and QXF metadata" (only valid modes). No lab test examines a mode refusal.
 
 ### Product today
 - The user selects a mode only in `Patch`: `crates/engine-core/src/lib.rs:374-387`. No engine command changes the mode of a patched fixture.
@@ -119,14 +119,14 @@ History note: closed issues have no labels now. Each body is now an "Archive rec
 - #198 comment "The Codex and Copilot review asks for a revision before building: fixture-safe Test output and Identify" (https://github.com/abossard/bossylights/issues/198#issuecomment-7043881591) -> C7
 
 ### Theory Lab
-- D09, exact text (`simulation/TRACEABILITY.md:71`):
+- D09, exact text (`theorylab/TRACEABILITY.md:71`):
   `| D09 | Identify | D/E | Exact | identify one fixture over a look and Master zero; only safe brightness/colour channels change, Blackout wins, and ending Identify reveals the current underlying look. A haze-only fixture is refused. [#212](https://github.com/abossard/bossylights/issues/212) [#221](https://github.com/abossard/bossylights/issues/221) [#254](https://github.com/abossard/bossylights/issues/254) [#279](https://github.com/abossard/bossylights/issues/279) |`
-- Lab code: `simulation/src/engine/commands.js:219-238`. Safe set, line 220: `const safe = new Set(["dimmer", "red", "green", "blue", "white"]);`
+- Lab code: `theorylab/src/engine/commands.js:219-238`. Safe set, line 220: `const safe = new Set(["dimmer", "red", "green", "blue", "white"]);`
 - Lab refusal, line 230: "Identify needs a safe brightness or colour channel."
-- Lab frame: `simulation/src/engine/frame.js:201-211`: Identify sets the maximum. Then Blackout makes the channel dark.
+- Lab frame: `theorylab/src/engine/frame.js:201-211`: Identify sets the maximum. Then Blackout makes the channel dark.
 - Lab tests:
-  - `simulation/tests/commands.test.js:257` "Identify refuses an unsafe motion or haze-only target"
-  - `simulation/tests/frame.test.js:133` "Blackout comes after Identify" (255 with Identify, 0 with the latch)
+  - `theorylab/tests/commands.test.js:257` "Identify refuses an unsafe motion or haze-only target"
+  - `theorylab/tests/frame.test.js:133` "Blackout comes after Identify" (255 with Identify, 0 with the latch)
 - No lab test examines that the look shows again when Identify ends. No lab end-to-end test for Identify.
 
 ### Product today
@@ -142,7 +142,7 @@ History note: closed issues have no labels now. Each body is now an "Archive rec
 - In the API messages or the output: none found. No product test.
 
 ### Facts for the range
-- Lab Identify value: 255 for a channel of 1 byte, 65 535 for a coarse and fine pair (`simulation/src/engine/frame.js:49-55`, `:90-95`).
+- Lab Identify value: 255 for a channel of 1 byte, 65 535 for a coarse and fine pair (`theorylab/src/engine/frame.js:49-55`, `:90-95`).
 - Lab safe set: 5 functions (dimmer, red, green, blue, white).
 - The probe target of the design, `probe{mode, at}`, lets Identify run before the fixture is in the patch (`docs/design/channel-model.md:422`).
 - The connection owns Identify. The engine releases it in the next frame when the connection ends (`docs/design/channel-model.md:420`).
@@ -160,17 +160,17 @@ History note: closed issues have no labels now. Each body is now an "Archive rec
 - #173 comment "Show file with an overlap is `LeftAlone` | done: restore refuses it" (https://github.com/abossard/bossylights/issues/173#issuecomment-7007900975) -> saved show opens only without overlap
 
 ### Theory Lab
-- C05 (row above) and A05, exact text (`simulation/TRACEABILITY.md:19`):
+- C05 (row above) and A05, exact text (`theorylab/TRACEABILITY.md:19`):
   `| A05 | Scale and bounds | D/E | Exact | Check 524,287 as the highest address. Check 16 routes and the refusal of a 17th output. Check the limit of 10,922 cells in an effect. [channel-model.md:53-68](https://github.com/abossard/bossylights/blob/1a5b456/docs/design/channel-model.md#L53-L68) [effects.md:323-328](https://github.com/abossard/bossylights/blob/1a5b456/docs/design/effects.md#L323-L328) [#24](https://github.com/abossard/bossylights/issues/24) [#255](https://github.com/abossard/bossylights/issues/255) [#318](https://github.com/abossard/bossylights/issues/318) |`
-- Contradiction note, exact text (`simulation/TRACEABILITY.md:140`):
+- Contradiction note, exact text (`theorylab/TRACEABILITY.md:140`):
   `- **Shared addresses:** the owner rules allow and display clashes, while the mixer/patch design refuses `Overlaps`: [owner-rules.md:18-22](https://github.com/abossard/bossylights/blob/1a5b456/docs/agents/owner-rules.md#L18-L22), [who-wins.md:95-102](https://github.com/abossard/bossylights/blob/1a5b456/docs/design/who-wins.md#L95-L102), [#406](https://github.com/abossard/bossylights/issues/406).`
-- Lab code: no patch command at run time. Checks at build time in `simulation/src/data/garage-patch.js`:
+- Lab code: no patch command at run time. Checks at build time in `theorylab/src/data/garage-patch.js`:
   - line 230 "Invalid patch for ${source.name}" (universe < 1, address < 1 or > 512)
   - line 244 "Invalid mode footprint for ${source.name}"
   - line 271 "Overlapping address ${key}"
 - Lab tests:
-  - `simulation/tests/garage-patch.test.js:177` "patch construction is deterministic and rejects overlapped fixture addresses"
-  - `simulation/tests/commands.test.js:163` "the project accepts sixteen output slots and refuses a seventeenth"
+  - `theorylab/tests/garage-patch.test.js:177` "patch construction is deterministic and rejects overlapped fixture addresses"
+  - `theorylab/tests/commands.test.js:163` "the project accepts sixteen output slots and refuses a seventeenth"
 
 ### Product today
 - Command documentation: `crates/engine-core/src/lib.rs:374-375` "Add a fixture of the library in one of its modes, from `at` on. The reply carries its number. A fixture on any of the same channels is refused (`Overlaps`)."
@@ -190,11 +190,11 @@ History note: closed issues have no labels now. Each body is now an "Archive rec
 - Mock frame bytes: `crates/engine/tests/patch.rs:220-222`: PAR 4 red at 1.50 -> `[255, 0, 0]`. After a move to 2.100: `[255, 0, 0]` at 2.100, and `[0, 0, 0]` at 1.50.
 
 ### Facts for the range
-- 512 addresses in each universe. `MAX_UNIVERSES = 64` (`crates/engine-core/src/channel.rs:12`). The Lab uses `universeCount: 1_024` (`simulation/src/engine/defaults.js:29`). The two values are different.
+- 512 addresses in each universe. `MAX_UNIVERSES = 64` (`crates/engine-core/src/channel.rs:12`). The Lab uses `universeCount: 1_024` (`theorylab/src/engine/defaults.js:29`). The two values are different.
 - `MAX_LIGHTS = 16_384` lights in each engine (`crates/engine-core/src/model/lights.rs:4`).
-- 16 outputs in the Lab (`simulation/src/engine/defaults.js:31`).
+- 16 outputs in the Lab (`theorylab/src/engine/defaults.js:31`).
 - A show file has at most `64 * 1024 * 1024` bytes (`crates/show-file/src/lib.rs:94`). The engine refuses a change that goes above this limit, with `ShowFileFull`.
-- Shared channels: the product refuses them. The owner rules allow a clash and show it (`simulation/TRACEABILITY.md:140`). This contradiction is still open.
+- Shared channels: the product refuses them. The owner rules allow a clash and show it (`theorylab/TRACEABILITY.md:140`). This contradiction is still open.
 
 ## #4.R5 Group fixtures
 
@@ -207,12 +207,12 @@ History note: closed issues have no labels now. Each body is now an "Archive rec
 - A move of a fixture to another group, and one Undo item: none found. Searches: closed issue bodies and comments for "undo" with "group", and "move" with "group".
 
 ### Theory Lab
-- C06, exact text (`simulation/TRACEABILITY.md:53`):
+- C06, exact text (`theorylab/TRACEABILITY.md:53`):
   `| C06 | Ordered fixture groups | B/R | Reduced | save and reopen an ordered group and assert "left to right" uses that order. Whether editing a group changes an existing effect is contradictory; observe rather than choose. [#56](https://github.com/abossard/bossylights/issues/56) [#137](https://github.com/abossard/bossylights/issues/137) [#171](https://github.com/abossard/bossylights/issues/171) [#237](https://github.com/abossard/bossylights/issues/237) |`
-- G03, exact text (`simulation/TRACEABILITY.md:112`):
+- G03, exact text (`theorylab/TRACEABILITY.md:112`):
   `| G03 | Project undo/redo | D/E | Exact | rename a fixture, Undo and Redo; assert the project revisions change while a pad press is not placed in project history. Refused undo remains in history. [#40](https://github.com/abossard/bossylights/issues/40) [#206](https://github.com/abossard/bossylights/issues/206) [#253](https://github.com/abossard/bossylights/issues/253) [#275](https://github.com/abossard/bossylights/issues/275) [#406](https://github.com/abossard/bossylights/issues/406) |`
-- Lab code: no fixture groups, no project Undo. The nearest feature: snapshot time travel `simulation/src/engine/history.js:1-33`, limit 500 (`simulation/src/state/store.js:14`).
-- Lab test: none for groups. Time travel: `simulation/tests/history.test.js:9`, `:20`, `:34`.
+- Lab code: no fixture groups, no project Undo. The nearest feature: snapshot time travel `theorylab/src/engine/history.js:1-33`, limit 500 (`theorylab/src/state/store.js:14`).
+- Lab test: none for groups. Time travel: `theorylab/tests/history.test.js:9`, `:20`, `:34`.
 
 ### Product today
 - Command documentation: `crates/engine-core/src/lib.rs:431-438` "Make a group, or replace the one of this name. Its members are lights or fixtures, in the order given, each patched. Unpatching a fixture takes it out of its groups."
@@ -243,10 +243,10 @@ History note: closed issues have no labels now. Each body is now an "Archive rec
   - `d3472e86:docs/history/lights-slice-2.md:190` "patch and groups survive an engine restart"
 
 ### Theory Lab
-- C06 (row above) and G01, exact text (`simulation/TRACEABILITY.md:110`):
+- C06 (row above) and G01, exact text (`theorylab/TRACEABILITY.md:110`):
   `| G01 | Show representation | B current shape/E | Exact | serialize outputs, pinned fixture modes, groups, looks and rules; reopen without the fixture library and assert equivalent project data. The proposed future shape is not the current file shape. [#139](https://github.com/abossard/bossylights/issues/139) [#199](https://github.com/abossard/bossylights/issues/199) [#253](https://github.com/abossard/bossylights/issues/253) [#454](https://github.com/abossard/bossylights/issues/454) [#507](https://github.com/abossard/bossylights/issues/507) |`
-- Lab code: no group order. Fixture order follows `scene.fixtures` in `simulation/src/data/garage-patch.js`.
-- Lab test: `simulation/tests/garage-patch.test.js:27` examines only the fixture order. No test for "left to right".
+- Lab code: no group order. Fixture order follows `scene.fixtures` in `theorylab/src/data/garage-patch.js`.
+- Lab test: `theorylab/tests/garage-patch.test.js:27` examines only the fixture order. No test for "left to right".
 
 ### Product today
 - The order stays as given: `crates/rig/src/patch.rs:66` "In the order they were made. Every member is patched."

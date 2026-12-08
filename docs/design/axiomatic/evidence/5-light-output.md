@@ -1,7 +1,7 @@
 # Evidence for #5 Light output
 
 The repository is at `main` d3472e86. The items come from `docs/design/axiomatic/items.json`.
-The Theory Lab paths are in `simulation/`. No TRACEABILITY row refers to #5 by its number. The rows below are related to #5 by topic.
+The Theory Lab paths are in `theorylab/`. No TRACEABILITY row refers to #5 by its number. The rows below are related to #5 by topic.
 The bodies of closed issues contain "Archive record" text. The quotes come from comments and PR bodies. Where a line says "archive body", the quote comes from the issue body.
 
 Test runs for this file (all tests passed on 2026-12-08):
@@ -34,7 +34,7 @@ Test: `crates/outputs/src/dmx_usb_pro.rs:1794`, `a_frame_becomes_one_send_dmx_me
 - `d3472e86:docs/history/gate-1.md:124` "| Long runs | lateness was measured for 20 to 60 s, while other work ran on the same machine |"
 
 ### Theory Lab
-- None found. Grep: `soak`, `evening`, `hours`, `long.run` in `simulation/`. The nearest row is F10. F10 needs hardware.
+- None found. Grep: `soak`, `evening`, `hours`, `long.run` in `theorylab/`. The nearest row is F10. F10 needs hardware.
 
 ### Product today
 - Promise: `PRODUCT.md:17` "Version 1 succeeds when it carries one full night on a real rig: live busking over an autopilot, recorded, with no glitch."

@@ -155,7 +155,7 @@ export function ProofPanel() {
           behavior remains external. The matrix links the exact issue or
           product source for each limit.
         </p>
-        <a href="https://github.com/abossard/bossylights/tree/main/simulation/TRACEABILITY.md">
+        <a href="https://github.com/abossard/bossylights/tree/main/theorylab/TRACEABILITY.md">
           Open full traceability matrix
         </a>
       </section>

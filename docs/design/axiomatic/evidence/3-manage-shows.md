@@ -42,12 +42,12 @@ Summary of the product for the range:
 - `d3472e86:docs/history/process/research/ux-review/BRIEF.md:27` "| A1 | First five minutes: from install to the first light on the real rig. What a newcomer sees, understands, gets stuck on |"  -> the review subject for this item
 
 ### Theory Lab
-- H11, `simulation/TRACEABILITY.md:131`:
+- H11, `theorylab/TRACEABILITY.md:131`:
   `| H11 | First-use flow | D/R | Reduced | load a synthetic example rig with nothing playing; press a documented look and assert the first eligible simulated output changes. No current 60-second deadline should be inferred. [#76](https://github.com/abossard/bossylights/issues/76) [#89](https://github.com/abossard/bossylights/issues/89) [#201](https://github.com/abossard/bossylights/issues/201) [#202](https://github.com/abossard/bossylights/issues/202) [#275](https://github.com/abossard/bossylights/issues/275) |`
-- Related: F08 `simulation/TRACEABILITY.md:101` ("A simulated clock cannot establish actual press-to-light time."), A07 `:21` ("report measured limits rather than inventing a fixed target").
-- lab code: `simulation/src/engine/defaults.js:24` createInitialState, `simulation/src/engine/demo-show.js:210` createDemoState, `simulation/src/engine/commands.js:46` StartLook
-- lab test: `simulation/e2e/theory-lab.spec.js:31` "pads, channel holds, packet bytes and proof links are interactive" (a click on pad-1, one step forward, the packet value is not "0")
-- lab test: `simulation/tests/commands.test.js:29` "StartLook accepts a known look and starts it on the requested rank"
+- Related: F08 `theorylab/TRACEABILITY.md:101` ("A simulated clock cannot establish actual press-to-light time."), A07 `:21` ("report measured limits rather than inventing a fixed target").
+- lab code: `theorylab/src/engine/defaults.js:24` createInitialState, `theorylab/src/engine/demo-show.js:210` createDemoState, `theorylab/src/engine/commands.js:46` StartLook
+- lab test: `theorylab/e2e/theory-lab.spec.js:31` "pads, channel holds, packet bytes and proof links are interactive" (a click on pad-1, one step forward, the packet value is not "0")
+- lab test: `theorylab/tests/commands.test.js:29` "StartLook accepts a known look and starts it on the requested rank"
 
 ### Product today
 - code path: the shell starts the engine and waits for `/version`: `shell/src/main.rs:428-442` `fn answered`
@@ -97,11 +97,11 @@ Summary of the product for the range:
 - #120 "It cannot know | whether that is a WLED device, at which address, or a DMX adapter, and which one" (https://github.com/abossard/bossylights/issues/120)  -> the connection state is not complete
 
 ### Theory Lab
-- H03, `simulation/TRACEABILITY.md:123`:
+- H03, `theorylab/TRACEABILITY.md:123`:
   `| H03 | Shared visible state | B partial/E | Exact | two views subscribe to one model; a pad press updates both and the Running/Now view without shifting the reserved hold-notice line. [#17](https://github.com/abossard/bossylights/issues/17) [#97](https://github.com/abossard/bossylights/issues/97) [#194](https://github.com/abossard/bossylights/issues/194) [#207](https://github.com/abossard/bossylights/issues/207) [#230](https://github.com/abossard/bossylights/issues/230) |`
 - Related rows: A08 `:22`, D04 `:66`, D05 `:67`, D06 `:68`, D07 `:69`, F08 `:101`, H09 `:129`.
-- lab code: `simulation/src/App.jsx:63-72` BenchStatus (running or paused, tick); `simulation/src/components/RunPanel.jsx:98` lanes that run, `:184-193` Master, `:206-247` Blackout holders; `simulation/src/components/WirePanel.jsx:55-65` output health
-- lab test: `simulation/e2e/theory-lab.spec.js:31` (the pad gets the class `is-active`), `:84` "clock, recording, effects, scripts and cutover expose their controls"
+- lab code: `theorylab/src/App.jsx:63-72` BenchStatus (running or paused, tick); `theorylab/src/components/RunPanel.jsx:98` lanes that run, `:184-193` Master, `:206-247` Blackout holders; `theorylab/src/components/WirePanel.jsx:55-65` output health
+- lab test: `theorylab/e2e/theory-lab.spec.js:31` (the pad gets the class `is-active`), `:84` "clock, recording, effects, scripts and cutover expose their controls"
 - The lab shows no show name (the components do not use `project.name`).
 
 ### Product today
@@ -140,12 +140,12 @@ Summary of the product for the range:
 - #363 "Read the full project/output state, mutate or stop the live rig, redirect DDP frames, and drive show-file autosave" (https://github.com/abossard/bossylights/issues/363#issuecomment-7257256294)  -> a request without permission changes the active show
 
 ### Theory Lab
-- A02, `simulation/TRACEABILITY.md:16`:
+- A02, `theorylab/TRACEABILITY.md:16`:
   `| A02 | Admission and refusal | B/E | Exact | submit an invalid address, unknown field and full queue; assert the reason, project and next frame. [#118](https://github.com/abossard/bossylights/issues/118) [#153](https://github.com/abossard/bossylights/issues/153) [#181](https://github.com/abossard/bossylights/issues/181) [#190](https://github.com/abossard/bossylights/issues/190) [#312](https://github.com/abossard/bossylights/issues/312) [#524](https://github.com/abossard/bossylights/issues/524) |`
-- Also H09 `simulation/TRACEABILITY.md:129` ("assert accessible name/state and disabled reason") and `:163` "6. Export and import a state. Refuse bad data and keep the active state unchanged."
-- lab code: `simulation/src/engine/commands.js:888-890` `refused(state, reason)` returns the same state object; `:50-867` hold about 50 reason strings; `simulation/src/state/store.js:29-31` shows the reason and commits nothing; `simulation/src/App.jsx:129-137` toast
-- lab test: `simulation/tests/commands.test.js:42` "an invalid look command is refused without state change"; `:163` "the project accepts sixteen output slots and refuses a seventeenth"; `:250` "a command with an invalid byte value is refused"; `simulation/tests/store.test.js:41` "a broken imported state is refused without replacing the lab"
-- The lab does not model a full queue (the word "queue" is not in `simulation/src/engine`, `simulation/src/state`).
+- Also H09 `theorylab/TRACEABILITY.md:129` ("assert accessible name/state and disabled reason") and `:163` "6. Export and import a state. Refuse bad data and keep the active state unchanged."
+- lab code: `theorylab/src/engine/commands.js:888-890` `refused(state, reason)` returns the same state object; `:50-867` hold about 50 reason strings; `theorylab/src/state/store.js:29-31` shows the reason and commits nothing; `theorylab/src/App.jsx:129-137` toast
+- lab test: `theorylab/tests/commands.test.js:42` "an invalid look command is refused without state change"; `:163` "the project accepts sixteen output slots and refuses a seventeenth"; `:250` "a command with an invalid byte value is refused"; `theorylab/tests/store.test.js:41` "a broken imported state is refused without replacing the lab"
+- The lab does not model a full queue (the word "queue" is not in `theorylab/src/engine`, `theorylab/src/state`).
 
 ### Product today
 - code path: `Refusal` enum `crates/engine-core/src/model/failure.rs:23-150` (`NotACommand`, `QueueFull`, `CannotOpen{why}`, `ShowFileFull{most}`, `LookInUse{look}`, `TooManyLooks{most}`, `PlayFull`, `Stale`, `TooManyEdits{most}`, `TooManyWaiting{most}` and more)
@@ -173,11 +173,11 @@ Summary of the product for the range:
 - The words of the ticket, only the expected result: #276 "Show menu, New | an empty show; the lights go to rest" (https://github.com/abossard/bossylights/issues/276)
 
 ### Theory Lab
-- No row for this item. The nearest row is G04, `simulation/TRACEABILITY.md:113`:
+- No row for this item. The nearest row is G04, `theorylab/TRACEABILITY.md:113`:
   `| G04 | First start and resume | B locator/D resume/R | Reduced | Reopen saved project data. Check fixture, look, and output references. Do not assume a policy for restarting performance. [#31](https://github.com/abossard/bossylights/issues/31) [#76](https://github.com/abossard/bossylights/issues/76) [#202](https://github.com/abossard/bossylights/issues/202) [#275](https://github.com/abossard/bossylights/issues/275) |`
 - Also H11 `:131` (the row is under #3.R1).
-- lab code: `simulation/src/state/store.js:102-110` reset() (new timeline, "Lab reset."); `simulation/src/components/HistoryPanel.jsx:141` "Reset lab"
-- lab test: no test asserts the behaviour of a new show. `simulation/tests/store.test.js:5,22,41` call `store.reset()` only to prepare the test.
+- lab code: `theorylab/src/state/store.js:102-110` reset() (new timeline, "Lab reset."); `theorylab/src/components/HistoryPanel.jsx:141` "Reset lab"
+- lab test: no test asserts the behaviour of a new show. `theorylab/tests/store.test.js:5,22,41` call `store.reset()` only to prepare the test.
 
 ### Product today
 - code path: no command at runtime. Searches: `NewShow|new_show|NewProject|new_project` in `crates/`, `ui/src`. Only in the spec: `ui/src/controls/commands.ts:36`, `ui/src/controls/rows/top.ts:374-381`, `docs/design/controls.md:820`.
@@ -199,14 +199,14 @@ Summary of the product for the range:
 - `d3472e86:docs/history/process/research/ux-review/angles/A1.md:68` "A user whose show file fails to parse ... receives an empty show with autosave turned off, sees no warning"  -> a failed open replaces the show
 
 ### Theory Lab
-- G01, `simulation/TRACEABILITY.md:110`:
+- G01, `theorylab/TRACEABILITY.md:110`:
   `| G01 | Show representation | B current shape/E | Exact | serialize outputs, pinned fixture modes, groups, looks and rules; reopen without the fixture library and assert equivalent project data. The proposed future shape is not the current file shape. [#139](https://github.com/abossard/bossylights/issues/139) [#199](https://github.com/abossard/bossylights/issues/199) [#253](https://github.com/abossard/bossylights/issues/253) [#454](https://github.com/abossard/bossylights/issues/454) [#507](https://github.com/abossard/bossylights/issues/507) |`
-- G02, `simulation/TRACEABILITY.md:111`:
+- G02, `theorylab/TRACEABILITY.md:111`:
   `| G02 | Save/open recovery | B partial/R | Reduced | inject broken data, a refused output and a failed save; assert the previous show remains intact, a reason is visible and retry/Save as can recover. Browser storage cannot prove filesystem sync. [#152](https://github.com/abossard/bossylights/issues/152) [#205](https://github.com/abossard/bossylights/issues/205) [#276](https://github.com/abossard/bossylights/issues/276) [#354](https://github.com/abossard/bossylights/issues/354) [#399](https://github.com/abossard/bossylights/issues/399) [#579](https://github.com/abossard/bossylights/issues/579) |`
-- G06, `simulation/TRACEABILITY.md:115`:
+- G06, `theorylab/TRACEABILITY.md:115`:
   `| G06 | Native file dialogs and durability | B partial/H | Hardware / external | use the desktop picker, induce an actual write failure and reopen the saved show. [#236](https://github.com/abossard/bossylights/issues/236) [#276](https://github.com/abossard/bossylights/issues/276) [#399](https://github.com/abossard/bossylights/issues/399) |`
-- lab code: `simulation/src/state/store.js:112-175` importState (it makes sure that the data is valid with isLabState `:134-166` and commits one snapshot; if this fails, `:167-174` sets a refusal notice and keeps the timeline)
-- lab test: `simulation/tests/store.test.js:41` "a broken imported state is refused without replacing the lab"; `simulation/e2e/theory-lab.spec.js:31` (export, import, toast "Lab snapshot imported.")
+- lab code: `theorylab/src/state/store.js:112-175` importState (it makes sure that the data is valid with isLabState `:134-166` and commits one snapshot; if this fails, `:167-174` sets a refusal notice and keeps the timeline)
+- lab test: `theorylab/tests/store.test.js:41` "a broken imported state is refused without replacing the lab"; `theorylab/e2e/theory-lab.spec.js:31` (export, import, toast "Lab snapshot imported.")
 - No lab test opens a show without the fixture library (G01) or with a refused output (G02).
 
 ### Product today
@@ -239,9 +239,9 @@ Summary of the product for the range:
 - PR #418 "Save as never overwrites a file, a refused one keeps the status and the old destination" (https://github.com/abossard/bossylights/pull/418)  -> a failed save keeps the active show (the text of the fix)
 
 ### Theory Lab
-- G02 `simulation/TRACEABILITY.md:111` and G06 `:115` (the rows are under #3.R5).
-- lab code: `simulation/src/components/HistoryPanel.jsx:39-55` exportState (the payload has `schemaVersion: 1`, the download is `bossylights-tick-${tick}.json`; the browser selects the location)
-- lab test: `simulation/e2e/theory-lab.spec.js:31` (waits for the download of "Export state")
+- G02 `theorylab/TRACEABILITY.md:111` and G06 `:115` (the rows are under #3.R5).
+- lab code: `theorylab/src/components/HistoryPanel.jsx:39-55` exportState (the payload has `schemaVersion: 1`, the download is `bossylights-tick-${tick}.json`; the browser selects the location)
+- lab test: `theorylab/e2e/theory-lab.spec.js:31` (waits for the download of "Export state")
 - The lab does not model a failed save or a selected location. Searches: "save", "saveAs", "save as", "write fail".
 
 ### Product today
@@ -270,11 +270,11 @@ Summary of the product for the range:
 - Spec: #205 "`RenameShow { name }` | the file is renamed. One Undo step. Refused: `NotACommand` for an empty name" (https://github.com/abossard/bossylights/issues/205)
 
 ### Theory Lab
-- No row for a show rename. Related rows: G03 `simulation/TRACEABILITY.md:112` (a fixture rename, the row is under #3.R10) and B10 `:37`:
+- No row for a show rename. Related rows: G03 `theorylab/TRACEABILITY.md:112` (a fixture rename, the row is under #3.R10) and B10 `:37`:
   `| B10 | Song/show identity | D/R | Reduced | two songs with the same title retain separate associations; an unchanged renamed file retains its association. Tag-edit and loss policies remain open. [#96](https://github.com/abossard/bossylights/issues/96) [#644](https://github.com/abossard/bossylights/issues/644) |`
-- lab code: `project.name` is fixed ("Neon Yard" `simulation/src/engine/defaults.js:28`, "Garage Demo" `simulation/src/engine/demo-show.js:246`). `commands.js` has no rename command.
-- An empty name gets a default name. The lab does not refuse it: `simulation/src/engine/commands.js:196` `command.name?.trim() || \`Level ${n}\``, `:724` `command.name?.trim() || \`Output ${n}\``
-- lab test: none found. Searches: rename, showName, project.name, "name" in `simulation/tests`, `simulation/e2e`.
+- lab code: `project.name` is fixed ("Neon Yard" `theorylab/src/engine/defaults.js:28`, "Garage Demo" `theorylab/src/engine/demo-show.js:246`). `commands.js` has no rename command.
+- An empty name gets a default name. The lab does not refuse it: `theorylab/src/engine/commands.js:196` `command.name?.trim() || \`Level ${n}\``, `:724` `command.name?.trim() || \`Output ${n}\``
+- lab test: none found. Searches: rename, showName, project.name, "name" in `theorylab/tests`, `theorylab/e2e`.
 
 ### Product today
 - code path: none for the show. Only in the spec: `ui/src/controls/commands.ts:35`, `ui/src/controls/rows/top.ts:361-366`, `docs/design/controls.md:819`. The show file has no name field; the name is the file name (`docs/design/controls.md:818-819`).
@@ -296,8 +296,8 @@ Summary of the product for the range:
 - #181 "`SetMixRules` accepts a revision the show-file writer cannot encode within the 64 MiB cap" (https://github.com/abossard/bossylights/issues/181)  -> the engine cannot save an accepted change
 
 ### Theory Lab
-- No row for autosave. G02 `simulation/TRACEABILITY.md:111` says "Browser storage cannot prove filesystem sync."
-- lab code: none found. The lab has only a history in memory and a manual Export. Searches: autosave, localStorage, sessionStorage, IndexedDB, setTimeout, setInterval in `simulation/src`. The only timers: `simulation/src/App.jsx:85` auto tick, `:93` toast 1_600 ms.
+- No row for autosave. G02 `theorylab/TRACEABILITY.md:111` says "Browser storage cannot prove filesystem sync."
+- lab code: none found. The lab has only a history in memory and a manual Export. Searches: autosave, localStorage, sessionStorage, IndexedDB, setTimeout, setInterval in `theorylab/src`. The only timers: `theorylab/src/App.jsx:85` auto tick, `:93` toast 1_600 ms.
 - lab test: none found.
 
 ### Product today
@@ -325,12 +325,12 @@ Summary of the product for the range:
 - `d3472e86:docs/history/process/research/ux-review/angles/A1.md:65` "show file v7 ... stores no `outputs` section ... so output setup resets on every restart"  -> the engine does not restore the output settings
 
 ### Theory Lab
-- G04 `simulation/TRACEABILITY.md:113` (the row is under #3.R4).
-- `simulation/TRACEABILITY.md:142`:
+- G04 `theorylab/TRACEABILITY.md:113` (the row is under #3.R4).
+- `theorylab/TRACEABILITY.md:142`:
   `- **Restart:** the current show-file design says performance starts idle, while the later owner decision says resume looks, holds, Master and Blackout: [show-file-format.md:277-286](https://github.com/abossard/bossylights/blob/1a5b456/docs/design/show-file-format.md#L277-L286), [#31](https://github.com/abossard/bossylights/issues/31).`
-- `simulation/TRACEABILITY.md:154`: "- The product has not proved recording, full screens, controller profiles, MCP, or performance resume."
-- lab code: importState `simulation/src/state/store.js:112-175` restores the whole state (plays, manual offers, master, blackout, timeMs, beat, tick); `:127` sets `running` to false. Seek to a position: `simulation/src/engine/demo-show.js:320` seekDemo.
-- lab test: `simulation/tests/demo-show.test.js:276` "scrubbing and replaying reach the same frame and stable cue play ids". No lab test asserts that looks, holds, Master or Blackout stay after a restore.
+- `theorylab/TRACEABILITY.md:154`: "- The product has not proved recording, full screens, controller profiles, MCP, or performance resume."
+- lab code: importState `theorylab/src/state/store.js:112-175` restores the whole state (plays, manual offers, master, blackout, timeMs, beat, tick); `:127` sets `running` to false. Seek to a position: `theorylab/src/engine/demo-show.js:320` seekDemo.
+- lab test: `theorylab/tests/demo-show.test.js:276` "scrubbing and replaying reach the same frame and stable cue play ids". No lab test asserts that looks, holds, Master or Blackout stay after a restore.
 
 ### Product today
 - The show file keeps: patch, groups, looks, Mixer rules, modes, outputs (`crates/show-file/src/lib.rs:1-46`).
@@ -355,9 +355,9 @@ Summary of the product for the range:
 
 ### Facts for the range
 - The issue body asks to restore looks, holds, Master, Blackout and the position in time. Today the product restores none of these five. All of them start idle or full.
-- The design doc (idle) and the owner decision #31 (resume) disagree (`simulation/TRACEABILITY.md:142`).
+- The design doc (idle) and the owner decision #31 (resume) disagree (`theorylab/TRACEABILITY.md:142`).
 - Start values: Master 255, Blackout off, plays 0, internal tempo 124 BPM.
-- Lab demo bounds: `DEMO_DURATION_MS 600_000`, `DEMO_BPM 120`, `BEATS_PER_BAR 4` (`simulation/src/engine/demo-show.js:5-7`).
+- Lab demo bounds: `DEMO_DURATION_MS 600_000`, `DEMO_BPM 120`, `BEATS_PER_BAR 4` (`theorylab/src/engine/demo-show.js:5-7`).
 
 ## #3.R10 Undo the latest show change
 
@@ -369,13 +369,13 @@ Summary of the product for the range:
 - #402 "Clips `Undo`/`Redo` on every screen" (https://github.com/abossard/bossylights/issues/402)  -> the Undo action is not available
 
 ### Theory Lab
-- G03, `simulation/TRACEABILITY.md:112`:
+- G03, `theorylab/TRACEABILITY.md:112`:
   `| G03 | Project undo/redo | D/E | Exact | rename a fixture, Undo and Redo; assert the project revisions change while a pad press is not placed in project history. Refused undo remains in history. [#40](https://github.com/abossard/bossylights/issues/40) [#206](https://github.com/abossard/bossylights/issues/206) [#253](https://github.com/abossard/bossylights/issues/253) [#275](https://github.com/abossard/bossylights/issues/275) [#406](https://github.com/abossard/bossylights/issues/406) |`
-- H01, `simulation/TRACEABILITY.md:121`:
+- H01, `theorylab/TRACEABILITY.md:121`:
   `| H01 | Console layout | D/E | Exact | add, move and resize widgets on pages; assert one edit and Undo restores the layout. Editing cannot fire a pad. [#74](https://github.com/abossard/bossylights/issues/74) [#81](https://github.com/abossard/bossylights/issues/81) [#91](https://github.com/abossard/bossylights/issues/91) [#93](https://github.com/abossard/bossylights/issues/93) [#228](https://github.com/abossard/bossylights/issues/228) [#232](https://github.com/abossard/bossylights/issues/232) [#234](https://github.com/abossard/bossylights/issues/234) |`
-- `simulation/TRACEABILITY.md:143`: "- **Lock, LIVE and audio Undo:** the docs disagree on look edits under Lock. The audio input is app-local, but the docs also describe it as an Undo step. [#406](https://github.com/abossard/bossylights/issues/406) records these conflicts."
-- lab code: `simulation/src/state/store.js:60-65` stepBack; `simulation/src/engine/history.js:33-43` travelTo. The lab has one timeline for pad presses, edits and ticks. This is different from G03 ("a pad press is not placed in project history").
-- lab test: `simulation/tests/history.test.js:9` "time travel points to an exact immutable snapshot"; `:34` "history limit keeps the current state available"; `simulation/tests/store.test.js:5` "global Zustand state moves backward and forward through exact ticks"; `simulation/e2e/theory-lab.spec.js:12` "a tick can move backward and forward without changing the snapshot"
+- `theorylab/TRACEABILITY.md:143`: "- **Lock, LIVE and audio Undo:** the docs disagree on look edits under Lock. The audio input is app-local, but the docs also describe it as an Undo step. [#406](https://github.com/abossard/bossylights/issues/406) records these conflicts."
+- lab code: `theorylab/src/state/store.js:60-65` stepBack; `theorylab/src/engine/history.js:33-43` travelTo. The lab has one timeline for pad presses, edits and ticks. This is different from G03 ("a pad press is not placed in project history").
+- lab test: `theorylab/tests/history.test.js:9` "time travel points to an exact immutable snapshot"; `:34` "history limit keeps the current state available"; `theorylab/tests/store.test.js:5` "global Zustand state moves backward and forward through exact ticks"; `theorylab/e2e/theory-lab.spec.js:12` "a tick can move backward and forward without changing the snapshot"
 
 ### Product today
 - code path: none in the engine or API. Searches: `undo|redo|history` in `crates/**/*.rs`. The search found the output cutover "undoes an opening" (`crates/engine/src/front.rs:1001,1641`) and `fn history()` (`crates/engine-server/src/lib.rs:1305`, a 64 MiB budget for the picture, not Undo).
@@ -392,8 +392,8 @@ Summary of the product for the range:
 
 ### Facts for the range
 - The depth of the product history: none found (no constant, no number in a doc). `docs/design/modules.md:102` lists only Project `undo` `redo` "history".
-- The depth of the lab history: default 500 (`simulation/src/state/store.js:14`), minimum 20 in the store (`:88`), 2 in the engine (`simulation/src/engine/history.js:3`); the UI choices are 100, 250, 500, 1000 (`simulation/src/components/HistoryPanel.jsx:123-126`).
-- The limit of the lab command log is 100 (`simulation/src/engine/commands.js:38`).
+- The depth of the lab history: default 500 (`theorylab/src/state/store.js:14`), minimum 20 in the store (`:88`), 2 in the engine (`theorylab/src/engine/history.js:3`); the UI choices are 100, 250, 500, 1000 (`theorylab/src/components/HistoryPanel.jsx:123-126`).
+- The limit of the lab command log is 100 (`theorylab/src/engine/commands.js:38`).
 
 ## #3.R11 Redo the latest undone show change
 
@@ -403,9 +403,9 @@ Summary of the product for the range:
 - No other Redo bug found. Searches: "\bredo\b" in bodies and comments.
 
 ### Theory Lab
-- G03 `simulation/TRACEABILITY.md:112` and H01 `:121` (copied under #3.R10).
-- lab code: `simulation/src/state/store.js:44-49` stepForward (moves forward while cursor < end); one accepted dispatch commits one snapshot (`:33-40`), a refused one commits none (`:29-31`); a new command after a step back removes the future (`simulation/src/engine/history.js:17`)
-- lab test: `simulation/tests/history.test.js:20` "editing the past creates a new branch and drops the old future"; `simulation/tests/store.test.js:22` "a command after time travel branches global history"
+- G03 `theorylab/TRACEABILITY.md:112` and H01 `:121` (copied under #3.R10).
+- lab code: `theorylab/src/state/store.js:44-49` stepForward (moves forward while cursor < end); one accepted dispatch commits one snapshot (`:33-40`), a refused one commits none (`:29-31`); a new command after a step back removes the future (`theorylab/src/engine/history.js:17`)
+- lab test: `theorylab/tests/history.test.js:20` "editing the past creates a new branch and drops the old future"; `theorylab/tests/store.test.js:22` "a command after time travel branches global history"
 - No lab test groups several commands of one gesture into one item. No lab test examines "refused undo remains in history" (G03).
 
 ### Product today
