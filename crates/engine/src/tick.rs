@@ -526,7 +526,6 @@ impl Ticker {
                     ref latency,
                     ref applied,
                     ref revision,
-                    #[cfg(feature = "test-support")]
                     ref channels,
                     ..
                 } = *self;
@@ -537,7 +536,6 @@ impl Ticker {
                         universes: *universes,
                         held,
                         holds,
-                        #[cfg(feature = "test-support")]
                         frame: channels.values(),
                         output_health: health.as_ref(),
                         latency: *latency,

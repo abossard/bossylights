@@ -257,6 +257,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "browser-engine"
+version = "0.0.0"
+dependencies = [
+ "engine-core",
+ "fixture-library",
+ "looks",
+ "rig",
+ "serde_json",
+ "wire",
+]
+
+[[package]]
 name = "bs58"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

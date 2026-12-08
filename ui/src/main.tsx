@@ -24,7 +24,7 @@ function App() {
         {engine.connection()}
       </p>
       <p class="label" data-testid="engine">
-        {"url" in address ? `engine on ${address.url.host}` : `not an engine address: ${address.unusable}`}
+        {"url" in address ? `engine on ${address.url.host}` : "browser" in address ? "engine in this browser" : `not an engine address: ${address.unusable}`}
       </p>
       <ul class="outputs" data-testid="outputs">
         <For each={lines()}>{(line) => <li class="label">{line}</li>}</For>

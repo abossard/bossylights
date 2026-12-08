@@ -71,6 +71,7 @@ These words are on the design review page (`docs/design/axiomatic/`). The page l
 | Cold start | The first start of a program after the computer starts, when no data of the program is in the memory |
 | Console | A lighting desk as hardware, with its own keys and faders |
 | Constraint | A limit that each design must obey. It has no row of its own in the design matrix |
+| Contract suite | One table of tests that runs against each engine behind the engine port and the Theory Lab. Each engine must give the same frame bytes (`contract/`) |
 | Control character | A text character that you cannot see, such as a new line or a tab |
 | Cue | A saved state of the lights that a desk can play |
 | Cue Stack | The MagicQ list of cues that play one after the other |
@@ -85,6 +86,7 @@ These words are on the design review page (`docs/design/axiomatic/`). The page l
 | Drawer | A side panel in the app that lists the controls that you can add |
 | EFX | A QLC+ function that moves lights in a shape, such as a circle |
 | Encoder | A knob that turns with no end stop |
+| Engine port | The one way to the engine: requests go in, replies and pictures come out, in order. The UI uses only the port. The Rust engine and the in-browser engine are behind it (`docs/design/port.md`) |
 | Executor | A grandMA3 control: a fader or a key on a page that plays one sequence |
 | Fade | A smooth change from one value to a different value, over a time |
 | Fader | A slide control for a level |
@@ -92,6 +94,7 @@ These words are on the design review page (`docs/design/axiomatic/`). The page l
 | Flow layout | A layout in which the controls fill the screen in order, line after line, with no fixed positions |
 | FR | Functional requirement: one function that the design must do. Each FR has one row in the design matrix |
 | Frame | One full set of channel values that the engine sends to one output at one time |
+| Frame bytes | The values of all channels in one frame, after the Mixer, Master and Blackout. The outputs send these bytes. Each picture carries all of them |
 | FX | MagicQ effects that change values over time, such as a circle or a chase |
 | GDTF | An open file format for fixture definitions. GDTF Share is its library on the internet |
 | Generation | A number that increases each time the engine uses a play slot again. With it, an old release cannot stop a newer play |
@@ -107,6 +110,7 @@ These words are on the design review page (`docs/design/axiomatic/`). The page l
 | Human threshold | A limit of the human senses or attention, from a standard or from research. Example: people see a light that is 45 ms late |
 | Identify | A function that sets one fixture to full intensity and colour, so that you can find it in the room. No other channel changes |
 | Idle | The engine runs, but no look plays and no hold is active |
+| In-browser engine | The engine core, compiled to WebAssembly, that runs in the web page with no engine process. It gets the time from the page |
 | Indifferent | Kano class: users do not care if it is there or not |
 | Intensity | How bright a light is |
 | Kano | A method that sorts requirements by their effect on the satisfaction of the user. The classes are must-be, one-dimensional, attractive, indifferent and reverse. ![Kano classes](docs/images/glossary/kano.svg) |
@@ -116,6 +120,7 @@ These words are on the design review page (`docs/design/axiomatic/`). The page l
 | Live state | The values of a show that change while it plays: the looks that play, holds, Master, Blackout and the beat position |
 | Lock | A desk state that stops changes to what a press does. Bossylights has no Lock (principle P6) |
 | LTP | Latest takes precedence: when two values want one channel, the latest value wins |
+| Marker | A raw hold on channel 512 that the contract suite sends after its commands. A picture that shows the marker includes all commands before it |
 | Show | The project file: patch, looks, songs, controls and outputs. Opening a show changes no light |
 | Song | One piece of music in a show, with its own timeline |
 | Playhead | The current time in a song. When it reaches an item, that item starts |
@@ -184,6 +189,7 @@ These words are on the design review page (`docs/design/axiomatic/`). The page l
 | UI | The screens of the app |
 | Undo item | One complete operator action. One Undo removes one Undo item |
 | UTF-8 | The usual method to store text as bytes |
+| WebAssembly | A format of compiled code that a web browser can run. The in-browser engine is the Rust engine core in this format |
 | Widget | A control on the screen, such as a button or a slider. The DMX USB Pro widget is a device |
 | Wire | The bytes that really go out on an output. "On the wire" means what the lights receive |
 | WLED | Free software for LED strips. It can receive DDP |

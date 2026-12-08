@@ -30,6 +30,7 @@ export const CRATES = {
   "audio-in": { kind: "calc", deps: [] }, // samples and the caller's clock in, levels and beats out. Capture is its own action crate
   "engine-server": { kind: "action", deps: ["engine", "engine-core", "fixture-library", "looks", "rig", "show-file", "wire"] }, // reads the fixture folder, answers the library and the controls of a patched fixture, opens and saves the show file
   shell: { kind: "action", deps: ["wire"] }, // knows the API version it speaks, nothing more
+  "browser-engine": { kind: "action", deps: ["engine-core", "fixture-library", "looks", "rig", "wire"] }, // the in-browser engine: the core, the Rig and the looks on one thread, compiled to WebAssembly. Time comes in with each call
 };
 
 /** Every source file in ui/src and its layer. A new file is added here. A name that ends in "/" is a folder: all of it. */
@@ -38,6 +39,9 @@ export const UI_FILES = {
   "connection.ts": "calc",
   "picture.ts": "calc",
   "engine.ts": "engine", // the only module that talks to the engine
+  "port.ts": "data", // the engine port: wire requests in, wire replies out (docs/design/port.md)
+  "browser-port.ts": "engine", // the in-browser engine behind the port: crates/browser-engine as WebAssembly
+  "socket-port.ts": "engine", // the Rust engine behind the port: its WebSocket
   "main.tsx": "view",
   "ShowFileControls.tsx": "view",
   "PlaybackControls.tsx": "view", // the live controls use the same gestures and kit as the catalog
@@ -55,9 +59,9 @@ export const UI_FILES = {
 
 /** Which layer may import which. Views never import engine internals past engine.ts. */
 export const UI_LAYERS = {
-  data: [],
+  data: ["data"], // port.ts names the wire types of engine-api.ts
   calc: ["data"],
-  engine: ["calc", "data"],
+  engine: ["engine", "calc", "data"], // engine.ts opens the port of browser-port.ts
   view: ["engine", "calc", "data", "view", "kit", "controls"],
   controls: ["controls", "data"], // data and calculations about controls; the engine's command names, as types (#396). No engine, no view
   kit: ["kit", "controls"], // views with no engine: the only thing they know of a control is its machine

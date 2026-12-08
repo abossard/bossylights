@@ -19,8 +19,7 @@ pub(crate) struct Publication<'a> {
     pub universes: Universes,
     pub held: &'a [Levels; MAX_UNIVERSES as usize],
     pub holds: &'a [ChannelSet; MAX_UNIVERSES as usize],
-    /// The frame's bytes, for tests: what the Mixer decided.
-    #[cfg(feature = "test-support")]
+    /// The frame's bytes: what the Mixer decided and the outputs send (DP5.1).
     pub frame: &'a [Levels],
     pub output_health: &'a [OutputHealth],
     pub latency: Times<LATENESS_BUCKETS>,
@@ -35,7 +34,6 @@ pub struct Snapshot {
     universes: Universes,
     held: [Levels; MAX_UNIVERSES as usize],
     holds: [ChannelSet; MAX_UNIVERSES as usize],
-    #[cfg(feature = "test-support")]
     frame: Box<[Levels; MAX_UNIVERSES as usize]>,
     output_health: [OutputHealth; MAX_OUTPUTS],
     latency: Times<LATENESS_BUCKETS>,
@@ -58,7 +56,6 @@ impl Snapshot {
             universes,
             held: [Levels::ZERO; MAX_UNIVERSES as usize],
             holds: [ChannelSet::NONE; MAX_UNIVERSES as usize],
-            #[cfg(feature = "test-support")]
             frame: Box::new([Levels::ZERO; MAX_UNIVERSES as usize]),
             output_health: [OutputHealth::ZERO; MAX_OUTPUTS],
             latency: Times::ZERO,
@@ -73,7 +70,6 @@ impl Snapshot {
         self.universes = from.universes;
         self.held = *from.held;
         self.holds = *from.holds;
-        #[cfg(feature = "test-support")]
         for (to, from) in self.frame.iter_mut().zip(from.frame) {
             *to = *from;
         }
@@ -127,6 +123,14 @@ impl Snapshot {
     /// The held levels of the engine's universes.
     pub fn universes(&self) -> &[Levels] {
         self.held
+            .get(..usize::from(self.universes.count()))
+            .unwrap_or_default()
+    }
+
+    /// The bytes of this wake's frame, universe by universe: what the Mixer decided and
+    /// the outputs send. The whole frame each time, never a change (DP5.1).
+    pub fn bytes(&self) -> &[Levels] {
+        self.frame
             .get(..usize::from(self.universes.count()))
             .unwrap_or_default()
     }
@@ -278,8 +282,8 @@ impl<const N: usize> Times<N> {
 #[cfg(all(test, target_pointer_width = "64"))]
 #[test]
 fn snapshot_has_one_press_histogram_and_six_counts_per_output() {
-    // Tests see the frame's bytes through one more pointer.
-    const BEFORE: usize = 75_184 + if cfg!(feature = "test-support") { 8 } else { 0 };
+    // The frame's bytes are behind one more pointer.
+    const BEFORE: usize = 75_184 + 8;
     let added = MAX_OUTPUTS * (size_of::<Times<LATENCY_BUCKETS>>() + 6 * size_of::<u64>());
     assert_eq!(size_of::<Snapshot>(), BEFORE + added);
 }

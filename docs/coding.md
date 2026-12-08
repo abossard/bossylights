@@ -5,11 +5,11 @@ Eight rules. Each has one picture. They apply to Rust and TypeScript alike.
 | # | Rule | From | Checked by |
 |---|---|---|---|
 | 1 | Data, calculations, actions: keep them apart | Grokking Simplicity | compiler: `engine-core` has no `std`, so no clock, file or network. Test: `scripts/layers.mjs` |
-| 2 | State flows one way | Elm, Redux | `update` lives in `engine-core`. oxlint: only `ui/src/engine.ts` opens a socket, views import no setter |
+| 2 | State flows one way | Elm, Redux | `update` lives in `engine-core`. oxlint: only `ui/src/engine.ts` and the ports open a socket, views import no setter |
 | 3 | State machines are written down, never implied | statecharts | clippy: `struct_excessive_bools`, `fn_params_excessive_bools`, `wildcard_enum_match_arm`. oxlint: exhaustive switches |
 | 4 | Deep modules, tiny interfaces | A Philosophy of Software Design | test: allowed edges in `scripts/layers.mjs`. Scorecard: public items per crate |
 | 5 | Wrong values cannot be built | "parse, don't validate" | test: `ui/src/engine-api.ts` is generated from Rust. oxlint: no `any` |
-| 6 | Errors become states, or cannot happen | A Philosophy of Software Design | clippy in core crates: no `unwrap`, `expect`, `panic`, indexing. `forbid(unsafe_code)`, except `rt-thread`: each block says why it is sound. Every `allow` or `expect` has a reason |
+| 6 | Errors become states, or cannot happen | A Philosophy of Software Design | clippy in core crates: no `unwrap`, `expect`, `panic`, indexing. `forbid(unsafe_code)`, except `rt-thread` and the exports of `browser-engine`: each block says why it is sound. Every `allow` or `expect` has a reason |
 | 7 | The real-time core does five things less | this project | compiler: `engine-core` has no `std`, no `alloc`. `crates/engine/clippy.toml`. Test: `no_alloc.rs`. Scorecard: lateness p99 over 60 s, send to frame p95 |
 | 8 | Tests are tables | this project | nightly mutation testing on the calculation crates |
 

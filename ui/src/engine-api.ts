@@ -46,6 +46,10 @@ looks: Array<SavedLook>,
  */
 show: ShowFile, universes: Array<Levels>, 
 /**
+ * The bytes of the last frame, every universe: what the outputs send.
+ */
+frame: Array<Levels>, 
+/**
  * Every light that holds a part, by number.
  */
 lights: Array<HeldLight>, health: Health, } } | { "Health": { health: Health, events: Array<OutputHealthEvent>, missed: number, } } | { "Changed": { state: State, project: Project, library: Library, 
@@ -65,6 +69,11 @@ looks: Array<SavedLook> | null,
  * Whether the patch, the groups and the looks are kept in a show file.
  */
 show: ShowFile, channels: Array<ChannelLevel>, 
+/**
+ * The bytes of this frame, every universe: the whole frame each time, never a
+ * change (DP5.1).
+ */
+frame: Array<Levels>, 
 /**
  * Every light whose held parts changed, as it holds them now: a part let go is
  * `None`.
@@ -402,4 +411,4 @@ export type ShowFile = "None" | "Kept" | "NotSaved" | { "LeftAlone": { why: Unop
 
 export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "LookTaken": { look: number, } } | { "Refused": { reason: Refusal, } } | { "TooBig": { most: number, } };
 
-export const API_VERSION = 17;
+export const API_VERSION = 18;

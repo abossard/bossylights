@@ -1673,6 +1673,7 @@ fn picture(now: &Picture, show: ShowFile) -> Option<String> {
         looks: &now.looks,
         show,
         universes: now.snapshot.universes(),
+        frame: now.snapshot.bytes(),
         lights: &now.held,
     })
 }
@@ -1823,6 +1824,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
         looks,
         show,
         channels: &channels,
+        frame: now.snapshot.bytes(),
         lights: &lights,
     })
 }

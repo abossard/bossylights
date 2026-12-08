@@ -13,8 +13,8 @@
     "trace": "node scripts/trace-run.mjs",
     "ui": "vite ui",
     "catalog": "vite ui/src/catalog --open",
-    "build": "tsc -p ui && vite build ui && cargo build --workspace",
-    "test": "npm run test:checks && npm run test:rust && npm run test:release-shell && npm run test:ui && npm run test:e2e && npm run test:catalog && npm run test:scorecard",
+    "build": "tsc -p ui && npm run build:wasm && vite build ui && cargo build --workspace",
+    "test": "npm run test:checks && npm run test:rust && npm run test:release-shell && npm run test:ui && npm run test:contract && npm run test:e2e && npm run test:catalog && npm run test:scorecard",
     "test:checks": "node --test scripts/*.test.mjs && node scripts/check-licences.mjs && node scripts/check-layers.mjs && node scripts/check-names.mjs && node scripts/check-timing.mjs",
     "test:rust": "cargo fmt --all --check && cargo check -p engine-core -p fixture-library -p wire && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace",
     "test:release-shell": "node scripts/check-release-shell.mjs",
@@ -24,7 +24,9 @@
     "test:scorecard": "CI=true node scripts/print-scorecard.mjs",
     "scorecard": "node scripts/print-scorecard.mjs",
     "mutants": "node scripts/mutants.mjs",
-    "test-reach": "node scripts/test-reach-run.mjs"
+    "test-reach": "node scripts/test-reach-run.mjs",
+    "build:wasm": "cargo build -q -p browser-engine --target wasm32-unknown-unknown --release",
+    "test:contract": "cargo build -q -p engine-server && npm run build:wasm && cargo run -q -p engine-slot -- node --test contract/*.test.mjs"
   },
   "dependencies": {
     "solid-js": "1.9.18"

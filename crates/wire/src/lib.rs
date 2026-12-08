@@ -6,7 +6,7 @@
 //! | Client sends | Engine answers |
 //! |---|---|
 //! | `{"Send": {"command": ...}}` | `"Accepted"`, `{"Patched": {"fixture": ...}}` for `Patch`, `{"Started": {"play": ...}}` for `StartLook`, `{"Grabbed": {"grab": ...}}` for a set, or `{"Refused": {"reason": ...}}`. `"Stopping"` once the engine stops: nothing changed. `"Failed"` when the server failed while working on it: the picture says what is live |
-//! | `"Query"` | `{"Picture": ...}`: the state, the project, the patch, every level, every held light and output health |
+//! | `"Query"` | `{"Picture": ...}`: the state, the project, the patch, every level, the bytes of the last frame, every held light and output health |
 //! | `"Subscribe"` | `{"Picture": ...}`, then `{"Changed": ...}` for new frames and `{"Health": ...}` for output timing and events |
 //! | `"RetrySave"` or `{"SaveShowAs":{"path":"..."}}` | `"Accepted"` after the write, `{"SaveFailed":{"why":...}}`, or `"Stopping"` |
 //! | `"Stop"` | `"Stopping"`, then every connection closes and the engine process ends |
@@ -54,7 +54,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 17;
+pub const API_VERSION: u16 = 18;
 
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
 /// the request: a misspelled field would otherwise be ignored without a word.
@@ -139,6 +139,8 @@ pub enum Reply<'a> {
         /// Whether the patch, the groups and the looks are kept in a show file.
         show: ShowFile,
         universes: &'a [Levels],
+        /// The bytes of the last frame, every universe: what the outputs send.
+        frame: &'a [Levels],
         /// Every light that holds a part, by number.
         lights: &'a [HeldLight],
         health: Health<'a>,
@@ -149,8 +151,8 @@ pub enum Reply<'a> {
         events: &'a [OutputHealthEvent],
         missed: u32,
     },
-    /// A new frame: the state, and the channels and the lights whose held values changed
-    /// since the last message.
+    /// A new frame: the state, its bytes, and the channels and the lights whose held
+    /// values changed since the last message.
     Changed {
         state: State,
         project: Project,
@@ -164,6 +166,9 @@ pub enum Reply<'a> {
         /// Whether the patch, the groups and the looks are kept in a show file.
         show: ShowFile,
         channels: &'a [ChannelLevel],
+        /// The bytes of this frame, every universe: the whole frame each time, never a
+        /// change (DP5.1).
+        frame: &'a [Levels],
         /// Every light whose held parts changed, as it holds them now: a part let go is
         /// `None`.
         lights: &'a [HeldLight],

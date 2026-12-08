@@ -43,7 +43,8 @@
     {
       "files": [
         "src/engine.ts",
-        "src/catalog/storage.ts"
+        "src/catalog/storage.ts",
+        "src/socket-port.ts"
       ],
       "rules": {
         "no-restricted-globals": "off"

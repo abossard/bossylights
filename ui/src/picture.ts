@@ -7,6 +7,8 @@ export interface Picture {
   show: ShowFile;
   library: Library;
   universes: Levels[];
+  /** The bytes of the last frame, every universe: what the outputs send. Whole in each reply. */
+  frame: Levels[];
   looks: SavedLook[];
 }
 
@@ -112,7 +114,8 @@ const isParts = (value: unknown): value is Record<string, unknown> =>
   Array.isArray(value.state.plays) && value.state.plays.every(isPlay) &&
   isObject(value.project) &&
   Array.isArray(value.project.outputs) &&
-  isShowFile(value.show) && value.library !== undefined;
+  isShowFile(value.show) && value.library !== undefined &&
+  Array.isArray(value.frame) && value.frame.every(Array.isArray);
 
 /** A channel at its level: universe, address and value as numbers. */
 const isChannel = (value: unknown): boolean =>
@@ -123,8 +126,8 @@ export function receive(picture: Picture | undefined, reply: Reply): Picture | u
   if (typeof reply === "string") return picture;
   if ("Picture" in reply) return reply.Picture;
   if (!("Changed" in reply) || picture === undefined) return picture;
-  const { state, project, show, library, channels, looks } = reply.Changed;
-  return { state, project, show, library, looks: looks ?? picture.looks, universes: merge(picture.universes, channels) };
+  const { state, project, show, library, channels, looks, frame } = reply.Changed;
+  return { state, project, show, library, looks: looks ?? picture.looks, universes: merge(picture.universes, channels), frame };
 }
 
 function unopenedReason(why: Unopened): string {
