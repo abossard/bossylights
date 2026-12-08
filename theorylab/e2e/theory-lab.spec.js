@@ -4,23 +4,26 @@ test.beforeEach(async ({ page }) => {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
-  await page.getByRole("button", { name: "Simulation bench" }).click();
+  await page.getByRole("tab", { name: "Bench", exact: true }).click();
   await expect(page.getByRole("heading", { name: /Touch the idea/i })).toBeVisible();
   page.__labErrors = errors;
 });
 
+const panel = (page, name) => page.getByRole("tab", { name, exact: true });
+const snapshot = (page) => page.locator(".transport-meta strong").nth(2);
+
 test("a tick can move backward and forward without changing the snapshot", async ({
   page,
 }, testInfo) => {
-  await expect(page.locator(".header-status b")).toHaveText("0000");
+  await expect(snapshot(page)).toHaveText("1/1");
   await page.getByTestId("step-forward").click();
-  await expect(page.locator(".header-status b")).toHaveText("0001");
+  await expect(snapshot(page)).toHaveText("2/2");
   const tickOneTimecode = await page.locator(".transport-meta strong").first().textContent();
 
   await page.getByTestId("step-back").click();
-  await expect(page.locator(".header-status b")).toHaveText("0000");
+  await expect(snapshot(page)).toHaveText("1/2");
   await page.getByTestId("step-forward").click();
-  await expect(page.locator(".header-status b")).toHaveText("0001");
+  await expect(snapshot(page)).toHaveText("2/2");
   await expect(page.locator(".transport-meta strong").first()).toHaveText(
     tickOneTimecode ?? "",
   );
@@ -34,18 +37,20 @@ test("pads, channel holds, packet bytes and proof links are interactive", async 
   await page.getByTestId("pad-1").click();
   await expect(page.getByTestId("pad-1")).toHaveClass(/is-active/);
   await page.getByTestId("step-forward").click();
-  await page.getByRole("button", { name: "Model" }).click();
-  await page.getByLabel("Raw hold value").fill("91");
+  await panel(page, "Model").click();
+  const hold = page.getByRole("slider", { name: "Raw hold value" });
+  await hold.press("End");
+  await expect(hold).toHaveAttribute("aria-valuenow", "255");
   await page.getByTestId("step-forward").click();
 
-  await page.getByRole("button", { name: "Wire" }).click();
+  await panel(page, "Wire").click();
   await expect(page.getByRole("heading", { name: "DDP Matrix" })).toBeVisible();
   await expect(page.locator(".packet-metrics b").nth(3)).not.toHaveText("0");
 
-  await page.getByRole("button", { name: "Proof" }).click();
+  await panel(page, "Proof").click();
   await page.getByLabel("Search capability").fill("DDP bytes");
   await expect(page.locator(".capability")).toHaveCount(1);
-  await page.locator(".capability > button").click();
+  await page.locator(".capability").getByRole("button").click();
   await expect(page.getByRole("link", { name: "#44", exact: true })).toBeVisible();
   const sourceLink = await page
     .getByRole("link", { name: "#44", exact: true })
@@ -55,7 +60,7 @@ test("pads, channel holds, packet bytes and proof links are interactive", async 
 
   await page.screenshot({ path: testInfo.outputPath("proof-wire.png"), fullPage: true });
 
-  await page.getByRole("button", { name: "History" }).click();
+  await panel(page, "History").click();
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export state" }).click();
   const download = await downloadPromise;
@@ -85,33 +90,36 @@ test("clock, recording, effects, scripts and cutover expose their controls", asy
   page,
 }, testInfo) => {
   await page.getByRole("textbox", { name: "Timecode" }).fill("00:00:10:00");
+  await page.getByRole("textbox", { name: "Timecode" }).press("Enter");
   await page.getByRole("button", { name: "Jump" }).click();
   await expect(page.locator(".transport-meta strong").first()).toHaveText(
     "00:00:10:00",
   );
-  await page.getByRole("button", { name: "Model" }).click();
+  await panel(page, "Model").click();
   await expect(page.getByRole("heading", { name: "One channel space" })).toBeVisible();
-  await page.getByRole("button", { name: "Run" }).click();
+  await panel(page, "Run").click();
   await page.getByLabel("Feed").selectOption("audio");
   await page.getByRole("button", { name: "Inject locked" }).click();
   await expect(page.locator(".feed-state")).toHaveText("locked");
 
   const recordCard = page.locator(".record-card");
   await recordCard.getByRole("button", { name: "Record", exact: true }).click();
-  await page.getByLabel("Master level").fill("128");
+  const master = page.getByRole("slider", { name: "Master level" });
+  await master.press("Home");
+  await expect(master).toHaveAttribute("aria-valuenow", "0");
   await recordCard.getByRole("button", { name: "Stop", exact: true }).click();
   await recordCard.getByRole("button", { name: "Replay", exact: true }).click();
   await page.getByTestId("step-forward").click();
 
-  await page.getByRole("button", { name: "Build" }).click();
-  await page.getByRole("tab", { name: "matrix" }).click();
+  await panel(page, "Build").click();
+  await page.getByRole("tab", { name: "Matrix", exact: true }).click();
   await page.getByLabel("Pattern").selectOption("sparkle");
   await expect(page.getByLabel("Density")).toBeVisible();
   await expect(page.getByLabel("Seed")).toBeVisible();
-  await page.getByRole("tab", { name: "scripts" }).click();
+  await page.getByRole("tab", { name: "Scripts", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Counted Show" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Wire" }).click();
+  await panel(page, "Wire").click();
   const begin = page.getByRole("button", { name: "Begin", exact: true });
   const beginBox = await begin.boundingBox();
   expect(beginBox.width).toBeGreaterThanOrEqual(48);

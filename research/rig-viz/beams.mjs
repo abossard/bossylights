@@ -145,7 +145,7 @@ function imageFor(path) {
   if (!path) return null
   if (!sourceImages.has(path)) {
     const image = new Image()
-    image.src = '/gobos/' + path.split('/').map(encodeURIComponent).join('/')
+    image.src = new URL(`./gobos/${path}`, import.meta.url).href
     sourceImages.set(path, image)
   }
   const image = sourceImages.get(path)

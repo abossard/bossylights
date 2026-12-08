@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import react from "@vitejs/plugin-react";
+import solid from "vite-plugin-solid";
 import { defineConfig } from "vite";
+import { deskPages } from "./desk-pages.js";
 
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 
@@ -31,7 +32,10 @@ function garageLicenses() {
 
 export default defineConfig({
   base: "./",
-  plugins: [react(), garageLicenses()],
+  plugins: [solid(), garageLicenses(), deskPages()],
+  resolve: {
+    dedupe: ["three", "solid-js"],
+  },
   server: {
     fs: {
       allow: [repositoryRoot],

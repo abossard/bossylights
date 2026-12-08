@@ -4,14 +4,14 @@
     "width": 5,
     "length": 12,
     "height": 2.6,
-    "wallColor": "#45494c",
-    "floorColor": "#777779",
-    "ceilingColor": "#42464b",
+    "wallColor": "#242426",
+    "floorColor": "#2e2e30",
+    "ceilingColor": "#f4f3ee",
     "workLight": 3.6,
     "exposure": 0.12,
     "airDecaySeconds": 90
   },
-  "pixelOptics": { "lensRadiance": 3, "spillCandela": 30, "fullAngle": 150 },
+  "pixelOptics": { "lensRadiance": 24, "spillCandela": 190, "fullAngle": 150 },
   "fixtures": [
     {
       "id": "hero",
@@ -88,7 +88,7 @@
     },
     {
       "id": "strip1",
-      "name": "Row 1",
+      "name": "LED Matrix line 1",
       "kind": "pixels",
       "file": null,
       "mode": "RGBW",
@@ -102,7 +102,7 @@
     },
     {
       "id": "strip2",
-      "name": "Row 2",
+      "name": "LED Matrix line 2",
       "kind": "pixels",
       "file": null,
       "mode": "RGBW",
@@ -116,7 +116,7 @@
     },
     {
       "id": "strip3",
-      "name": "Row 3",
+      "name": "LED Matrix line 3",
       "kind": "pixels",
       "file": null,
       "mode": "RGBW",
@@ -130,7 +130,7 @@
     },
     {
       "id": "strip4",
-      "name": "Row 4",
+      "name": "LED Matrix line 4",
       "kind": "pixels",
       "file": null,
       "mode": "RGBW",

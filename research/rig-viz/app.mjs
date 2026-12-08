@@ -1,11 +1,6 @@
 import * as T from 'three';
 import { connectDmx } from './dmx-client.mjs';
-import { createRoom } from './room.mjs';
-import { createPixels } from './pixels.mjs';
-import { createFixtureModel } from './fixture-model.mjs';
-import { createFixtureRuntime } from './fixture-runtime.mjs';
-import { createCameras } from './cameras.mjs';
-import { createCameraPipeline } from './camera-pipeline.mjs';
+import { createStage } from './stage.mjs';
 
 const $ = (s) => document.querySelector(s);
 const empty = new Uint8Array(512);
@@ -122,27 +117,12 @@ async function main() {
   if (!response.ok) throw Error('Patch unavailable (' + response.status + ')');
   const rig = await response.json(),
     room = rig.room;
-  const canvas = $('#view'),
-    renderer = new T.WebGLRenderer({
-      canvas,
-      antialias: false,
-      alpha: false,
-      powerPreference: 'high-performance',
-    });
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = T.PCFShadowMap;
-  const scene = new T.Scene(),
-    walls = createRoom(scene, room, renderer);
-  const physical = rig.fixtures.filter((f) => f.kind !== 'pixels'),
-    strips = rig.fixtures.filter((f) => f.kind === 'pixels');
-  const models = physical.map((spec) => createFixtureModel(spec, scene, room));
-  const rows = strips.map((spec) => createPixels(spec, scene, rig.pixelOptics));
-  const pipeline = createCameraPipeline(renderer, scene, room.exposure);
+  const canvas = $('#view');
+  const physical = rig.fixtures.filter((f) => f.kind !== 'pixels');
   const mic = microphoneControl(),
     cameraButtons = $('.cameras'),
     patchButtons = new Map();
   let inspect = null,
-    framesDrawn = 0,
     nextUi = 0;
   $('#room-name').textContent = rig.name;
   $('#dimensions').textContent = [room.width, room.length, room.height].join(' × ') + ' m';
@@ -161,7 +141,8 @@ async function main() {
       b.setAttribute('aria-pressed', String(b.dataset.camera === lens.id));
     for (const [id, b] of patchButtons) b.setAttribute('aria-pressed', String(inspect?.id === id));
   }
-  const cameras = createCameras(rig.cameras, canvas, onCamera);
+  const stage = createStage(canvas, rig, { onCamera });
+  const cameras = stage.cameras;
   function preset(p) {
     inspect = null;
     cameras.set(p);
@@ -209,39 +190,11 @@ async function main() {
     const p = rig.cameras[Number(e.key) - 1];
     if (p) preset(p);
   });
-  function resize() {
-    const ratio = Math.min(devicePixelRatio, 1.4, 1680 / Math.max(1, canvas.clientWidth));
-    renderer.setPixelRatio(ratio);
-    renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
-    pipeline.resize(canvas.width, canvas.height);
-    cameras.resize();
-  }
-  new ResizeObserver(resize).observe(canvas);
-  resize();
   const dmx = connectDmx(() => {
     nextUi = 0;
   });
   const select = $('#source');
   select.onchange = () => dmx.select(select.value);
-  const runtimes = new WeakMap(),
-    waiting = {};
-  function bank(source = waiting) {
-    if (!runtimes.has(source))
-      runtimes.set(
-        source,
-        physical.map((f) =>
-          createFixtureRuntime({
-            ...f,
-            simulation: {
-              roomM3: room.width * room.length * room.height,
-              decaySeconds: room.airDecaySeconds,
-              ...f.simulation,
-            },
-          }),
-        ),
-      );
-    return runtimes.get(source);
-  }
   const shown = new Map();
   function addSource(name) {
     if (shown.has(name)) return;
@@ -295,43 +248,27 @@ async function main() {
       if (inspect === f) $('#telemetry').textContent = details(f, states[physical.indexOf(f)], bytes);
     }
   }
-  let last = performance.now();
   function draw(now) {
-    const dt = Math.max(0, (now - last) / 1000);
-    last = now;
-    const current = dmx.current,
-      sound = mic();
-    // Every desk owns its motor, shutter and haze history, even while the viewer is pinned to another.
-    let selectedStates;
-    for (const source of dmx.sources.values()) {
-      const states = bank(source).map((runtime, i) =>
-        runtime.step(source?.frames.get(physical[i].universe) ?? empty, dt, sound),
-      );
-      if (source === current) selectedStates = states;
-    }
-    if (!selectedStates) selectedStates = bank().map((runtime) => runtime.step(empty, dt, 0));
-    const density = selectedStates.reduce((n, s) => n + s.density, 0);
-    models.forEach((model, i) =>
-      model.update(selectedStates[i], density, now / 1000, current?.name ?? ''),
+    const current = dmx.current;
+    const { states } = stage.draw(
+      now,
+      [...dmx.sources].map(([name, source]) => [name, source.frames]),
+      current?.name,
+      mic(),
     );
-    rows.forEach((row, i) => row.update(current?.frames.get(strips[i].universe) ?? empty));
-    walls.cutaway(cameras.camera);
-    pipeline.draw(cameras.camera, cameras.lens);
-    canvas.dataset.renderFrame = String(++framesDrawn);
     canvas.dataset.inputFrame = String(current?.count ?? 0);
     canvas.dataset.source = current?.name ?? '';
-    canvas.dataset.camera = cameras.lens.id;
     if (now >= nextUi) {
-      ui(now, current, selectedStates);
+      ui(now, current, states);
       nextUi = now + 180;
     }
-    if (framesDrawn === 1) $('#error').hidden = true;
+    if (canvas.dataset.renderFrame === '1') $('#error').hidden = true;
   }
-  renderer.setAnimationLoop((now) => {
+  stage.renderer.setAnimationLoop((now) => {
     try {
       draw(now);
     } catch (e) {
-      renderer.setAnimationLoop(null);
+      stage.renderer.setAnimationLoop(null);
       report(e);
     }
   });

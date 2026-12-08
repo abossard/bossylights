@@ -8,6 +8,7 @@ export default defineConfig({
     baseURL: "http://127.0.0.1:5190",
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
+    launchOptions: { args: process.platform === "darwin" ? ["--use-angle=metal"] : [] },
   },
   webServer: {
     command: "npm run dev",

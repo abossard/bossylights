@@ -59,14 +59,14 @@ test("the real garage source produces all models, rows and global addresses", ()
   assert.equal(row("strip4").channels.at(-1).channel, 2_367);
 });
 
-test("canonical RGBW row rules identify Row 1 pixel 1 as global zero-based 512", () => {
+test("canonical RGBW row rules identify LED Matrix line 1 pixel 1 as global zero-based 512", () => {
   const red = channel(row("strip1"), 0);
   assert.equal(red.channel, 512);
   assert.equal(red.address, 1);
   assert.equal(red.universe, 2);
   assert.equal(red.pixel, 0);
   assert.equal(red.type, "red");
-  assert.equal(red.fixture, "Row 1");
+  assert.equal(red.fixture, "LED Matrix line 1");
   assert.deepEqual(
     row("strip1").channels.slice(0, 4).map(({ pixel, type }) => ({
       pixel,

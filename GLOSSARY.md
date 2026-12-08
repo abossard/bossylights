@@ -118,6 +118,7 @@ These words are on the design review page (`docs/design/axiomatic/`). The page l
 | Kill | A sudden stop of a process by the operating system. The process cannot save its data first |
 | Kit | The set of UI parts, such as buttons and faders, that all screens use |
 | Lab | Short name for the Theory Lab: a simulation of the engine in JavaScript, in `theorylab/`. We use it to test design ideas |
+| LED Matrix | The four LED strips on the garage ceiling as one surface: 4 lines of 80 RGBW pixels, line 1 at the front |
 | Live state | The values of a show that change while it plays: the looks that play, holds, Master, Blackout and the beat position |
 | Lock | A desk state that stops changes to what a press does. Bossylights has no Lock (principle P6) |
 | LTP | Latest takes precedence: when two values want one channel, the latest value wins |
@@ -179,13 +180,16 @@ These words are on the design review page (`docs/design/axiomatic/`). The page l
 | Slot | One numbered position: an address in a universe, or a position in a table of the engine |
 | Snapshot | The state of all values at one moment. The screen and the wire use the same snapshot |
 | Soak test | A long test on the real rig, for example 6 hours, that finds faults that occur only rarely |
+| Source (Lab) | What gives the Lab stage its DMX bytes: the Lab show, or one desk page of the bake-off |
 | Spec | A written rule of how Bossylights must work: an owner rule, a design document, a constant in the code or an issue text |
+| Stage (Lab) | The 3D garage in the Theory Lab. It draws the bytes of the selected source with haze and beams. Made from `research/rig-viz` |
 | Strobe | A channel that makes the light flash quickly |
 | Sync | An order to the operating system to write all data to the disk now |
 | Table test | A test that checks a list of inputs, each with the result that it expects |
 | Tap tempo | You tap a key on each beat, and the desk calculates the tempo |
 | Test output | A function on other desks that sends raw values to a fixture to test it. Bossylights does not have it (C7) |
 | Test point | One case that a test checks: an input and the result that it expects |
+| Theory Lab desk | One desk page of the #386 bake-off (Fable or Gemini) inside the Lab. It sends its DMX to the Lab stage |
 | Theory Lab | A simulation of the engine in JavaScript, in `theorylab/`. We use it to test design ideas |
 | Tie | Two values with the same rank that start at the same time. Decision D3 says which one wins |
 | Tilt | The vertical turn of a moving light |

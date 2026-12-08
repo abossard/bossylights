@@ -1,18 +1,38 @@
 # Bossylights Theory Lab
 
 The Theory Lab is a standalone browser simulation, not the production app.
+It uses the real UI kit (`ui/src/kit`) and opens no hardware, mic, controller or engine connection.
+
+## Workspaces
+
+| Tab | What it shows |
+|---|---|
+| Stage | The 3D garage from [`research/rig-viz`](../research/rig-viz/README.md). Haze, beams and the LED Matrix come from the DMX bytes of the selected source. The rail has pads, Master, Haze (80 % at start), Room light and the patch. |
+| Desk | A desk page of the #386 bake-off (Fable or Gemini). Its DMX goes to the stage through a postMessage shim in place of the relay socket. |
+| Look stack | Choose a fixture and attribute to see the final value and what contributed. Edit, remove or layer a look. A covered value still updates; it reaches the rig only if it wins. |
+| Bench | The technical sandbox: stepwise history, clock feeds, recording, scripts, packet bytes and capability evidence. |
+
+**Source** in the top bar selects which bytes the stage draws: the Lab show or one desk.
+The Lab show continues while a desk plays.
 
 ## Garage show
 
-Play or scrub ten minutes at 120 BPM in 4/4 (300 bars). The compact Three.js
-preview uses the [garage patch and fixture modes](../research/rig-viz/scene.json)
-and the lab's mixed channel values, not a live rig or a photometric model.
-Haze and strobes are symbolized, not physically simulated.
+"Sodium and steel" plays ten minutes at 120 BPM in 4/4 (300 bars).
+Its source is [`src/engine/garage-design.js`](src/engine/garage-design.js).
 
-In **Look Stack**, choose a fixture and attribute to see the final value and
-what contributed. Expand a look to edit or remove the selected target; use
-**Target this attribute** to add it back or layer another look. A covered value
-still updates in the stack; it reaches the rig only if it wins.
+| Phrase | Bars | Idea |
+|---|---:|---|
+| Doors | 16 | Haze in dark. The spot opens in sodium amber. The LED Matrix breathes in ember. |
+| Sodium | 32 | The spot sways with a rotating gobo. A sodium tide moves on the LED Matrix. |
+| Steel | 48 | The spot goes to light blue. The LED Matrix turns from sodium to steel and ice. |
+| Undertow | 32 | Breakdown in deep cobalt and UV, with the mirror ball. |
+| Rise | 32 | Cold colours lift toward the drop. The prism comes in. |
+| Peak | 64 | Blinder hit on beat 1. Sodium and steel together, wider prism. |
+| Afterglow | 48 | Back to ember and sodium. The last ice fades out. |
+| Last Light | 28 | The rear of the LED Matrix fades to black. |
+
+Wheels, gobos and prism change only while the spot is dark (move in black).
+The four ceiling strips act as one LED Matrix of 4 lines x 80 RGBW pixels.
 
 | Pad mode | Behavior |
 |---|---|
@@ -24,13 +44,10 @@ Flash and Toggle are separate assignments in [grandMA3](https://help.malighting.
 and [QLC+](https://docs.qlcplus.org/v5/virtual-console/button). Hybrid is the
 original lab gesture, not the default here.
 
-For a quick check, hold **Red Boost** against **Warmup** and let the show
-reach **Build** at 0:02. Row 1 pixel 1 red starts at `64`, stays at `192` while
-held, and reveals Build's `96` on release.
+For a quick check, hold **Red Boost**. LED Matrix line 1, pixel 1 red goes to `192` while held.
+Release it and the show value comes back.
 
-**Simulation bench** opens the separate technical sandbox for stepwise history,
-clock feeds, recording, scripts, packet bytes, and capability evidence.
-Neither workspace opens a hardware, mic, relay, controller, or engine connection.
+The stage is an approximation: optics, haze and bounce light are not photometric.
 
 ## Run
 

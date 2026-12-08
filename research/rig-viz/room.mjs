@@ -10,10 +10,11 @@ function surfaceTexture(kind, repeats) {
   for (let y = 0; y < 512; y++)
     for (let x = 0; x < 512; x++) {
       const i = (y * 512 + x) * 4;
-      const bed =
-        kind === 'block' ? y % 64 < 2 || (x + (Math.floor(y / 64) % 2) * 64) % 128 < 2 : false;
+      // Styrofoam tiles have a fine groove. Molton drapes hang in soft vertical folds.
+      const bed = kind === 'tile' ? x % 128 < 2 || y % 128 < 2 : false;
+      const fold = kind === 'drape' ? Math.sin(x / 13) * 9 + Math.sin(x / 5.3 + 1.7) * 4 : 0;
       const n =
-        190 + random() * 37 + Math.sin(y / 71) * 4 + Math.cos(x / 91 + y / 52) * 4 - (bed ? 40 : 0);
+        190 + random() * 37 + Math.sin(y / 71) * 4 + Math.cos(x / 91 + y / 52) * 4 + fold - (bed ? 28 : 0);
       pixels.data.set([n, n, n, 255], i);
     }
   g.putImageData(pixels, 0, 0);
@@ -26,18 +27,6 @@ function surfaceTexture(kind, repeats) {
     s.addColorStop(1, 'rgba(32,35,38,0)');
     g.fillStyle = s;
     g.fillRect(x - r, y - r, 2 * r, 2 * r);
-  }
-  if (kind === 'slab') {
-    g.strokeStyle = 'rgba(26,28,31,.22)';
-    g.lineWidth = 1;
-    for (let j = 0; j < 14; j++) {
-      let x = random() * 512,
-        y = random() * 512;
-      g.beginPath();
-      g.moveTo(x, y);
-      for (let k = 0; k < 3 + random() * 8; k++) g.lineTo((x += random() * 9), (y += random() * 6 - 3));
-      g.stroke();
-    }
   }
   const tex = new T.CanvasTexture(c);
   tex.wrapS = tex.wrapT = T.RepeatWrapping;
@@ -53,19 +42,25 @@ export function createRoom(scene, room, renderer) {
     z = l / 2;
   const work = room.workLight;
   scene.background = new T.Color(0x15191c);
+  // Black molton on the walls and a thick dark fabric on the floor: they swallow light.
+  // The ceiling is white fireproof styrofoam: where a beam hits it, it glows.
   const wall = new T.MeshStandardMaterial({
     color: room.wallColor,
-    map: surfaceTexture('block', [l / 2.05, h / 1.54]),
-    roughness: 0.9,
+    map: surfaceTexture('drape', [l / 1.2, 1]),
+    roughness: 1,
   });
   const end = wall.clone();
-  end.map = surfaceTexture('block', [w / 2.05, h / 1.54]);
+  end.map = surfaceTexture('drape', [w / 1.2, 1]);
   const floor = new T.MeshStandardMaterial({
     color: room.floorColor,
-    map: surfaceTexture('slab', [w / 2.4, l / 2.4]),
-    roughness: 0.78,
+    map: surfaceTexture('felt', [w / 2.4, l / 2.4]),
+    roughness: 1,
   });
-  const concrete = new T.MeshStandardMaterial({ color: room.ceilingColor, roughness: 0.95 });
+  const ceiling = new T.MeshStandardMaterial({
+    color: room.ceilingColor,
+    map: surfaceTexture('tile', [w / 2, l / 2]),
+    roughness: 1,
+  });
   const enamel = new T.MeshStandardMaterial({ color: 0x515b61, metalness: 0.36, roughness: 0.48 });
   const steel = new T.MeshStandardMaterial({ color: 0x838a8b, metalness: 0.7, roughness: 0.42 });
   const dark = new T.MeshStandardMaterial({ color: 0x252a2c, roughness: 0.72 });
@@ -101,7 +96,7 @@ export function createRoom(scene, room, renderer) {
   box('right', wall, 0.09, h, l, x + 0.045, h / 2, 0);
   box('front', end, w, h, 0.09, 0, h / 2, -z - 0.045);
   box('rear', end, w, h, 0.09, 0, h / 2, z + 0.045);
-  box('roof', concrete, w, 0.08, l, 0, h + 0.04, 0);
+  box('roof', ceiling, w, 0.08, l, 0, h + 0.04, 0);
   // Sectional garage door. Raised ribs, rails, four glazed panels and handle.
   const dw = w * 0.76,
     dh = h * 0.82,
@@ -155,8 +150,6 @@ export function createRoom(scene, room, renderer) {
   box('left', enamel, 0.054, 2.02, 0.87, -x + 0.045, 1.01, doorZ);
   box('left', dark, 0.085, 0.027, 0.135, -x + 0.09, 0.96, doorZ - 0.3);
   for (let k = -z + 0.4; k < z; k += 1.55) box('roof', enamel, w, 0.065, 0.043, 0, h - 0.035, k);
-  for (let k = -z + 2.4; k < z; k += 2.4) box('base', groove, w, 0.001, 0.009, 0, 0.001, k);
-  box('base', groove, 0.007, 0.001, l, 0, 0.001, 0);
   for (const [side, materials] of boxes)
     for (const [mat, transforms] of materials) {
       const mesh = new T.InstancedMesh(new T.BoxGeometry(), mat, transforms.length);
@@ -164,7 +157,8 @@ export function createRoom(scene, room, renderer) {
       mesh.receiveShadow = true;
       groups[side].add(mesh);
     }
-  scene.add(new T.HemisphereLight(0xe7edf3, 0x9e8976, 1.85 * work));
+  const hemisphere = new T.HemisphereLight(0xe7edf3, 0x9e8976, 1.85 * work);
+  scene.add(hemisphere);
   const key = new T.DirectionalLight(0xdde9f2, 3.0 * work);
   key.position.set(-2, 3.5, -5);
   key.target.position.set(1, 0, 1);
@@ -205,7 +199,19 @@ export function createRoom(scene, room, renderer) {
     o.geometry?.dispose();
     o.material?.dispose();
   });
+  const lampColor = lampMat.color.clone();
+  const background = scene.background.clone();
   return {
+    // The work lights from 0 (off: only the fixtures light the room) to 1 (as in scene.json).
+    setWorkLight(level) {
+      hemisphere.intensity = 1.85 * work * level;
+      key.intensity = 3.0 * work * level;
+      fill.intensity = 13 * work * level;
+      windowMat.emissiveIntensity = 3 * work * level;
+      lampMat.color.copy(lampColor).multiplyScalar(level);
+      scene.environmentIntensity = 0.52 * work * level;
+      scene.background.copy(background).multiplyScalar(level);
+    },
     cutaway(camera) {
       const p = camera.position;
       groups.roof.visible = p.y < h + 0.01;

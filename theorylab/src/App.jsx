@@ -1,141 +1,112 @@
-import { useEffect, useState } from "react";
-import { DemoLab } from "./components/DemoLab.jsx";
-import { HistoryPanel } from "./components/HistoryPanel.jsx";
-import { BuildPanel } from "./components/BuildPanel.jsx";
-import { ModelPanel } from "./components/ModelPanel.jsx";
-import { ProofPanel } from "./components/ProofPanel.jsx";
-import { RunPanel } from "./components/RunPanel.jsx";
-import { TransportDock } from "./components/TransportDock.jsx";
-import { WirePanel } from "./components/WirePanel.jsx";
-import { useSimulationStore } from "./state/store.js";
+import { createSignal, Show } from "solid-js";
+import { Button, Fader, named, Picker } from "../../ui/src/kit/index.ts";
+import { Bench } from "./bench/Bench.jsx";
+import { garagePatch } from "./data/garage.js";
+import { DESKS, DeskView } from "./desk/DeskView.jsx";
+import { LookStack } from "./look/LookStack.jsx";
+import { createLabShow } from "./show/lab-show.js";
+import { LabPads } from "./show/LabPads.jsx";
+import { Timetable } from "./show/Timetable.jsx";
+import { Transport } from "./show/Transport.jsx";
+import { PatchList } from "./stage/PatchList.jsx";
+import { createSources, LAB_SOURCE } from "./stage/sources.js";
+import { StageView } from "./stage/StageView.jsx";
 
-const PANELS = [
-  ["console", "Run", "01"],
-  ["model", "Model", "02"],
-  ["build", "Build", "03"],
-  ["wire", "Wire", "04"],
-  ["history", "History", "05"],
-  ["proof", "Proof", "06"],
-];
+const TABS = ["Stage", "Desk", "Look stack", "Bench"];
+const SOURCES = [{ source: LAB_SOURCE, name: "Lab show" }, ...DESKS];
 
 export function App() {
-  const [benchOpen, setBenchOpen] = useState(false);
+  const show = createLabShow(garagePatch);
+  const sources = createSources(show);
+  const [tab, setTab] = createSignal("Stage");
+  const [source, setSource] = createSignal(LAB_SOURCE);
+  const [desk, setDesk] = createSignal(null);
+  const [fixture, setFixture] = createSignal("strip1");
+  const [inspect, setInspect] = createSignal(null);
+  const [haze, setHaze] = createSignal(80);
+  const [roomLight, setRoomLight] = createSignal(0);
+  const state = show.state;
 
-  function toggleBench() {
-    if (benchOpen) useSimulationStore.getState().stop();
-    setBenchOpen(!benchOpen);
-    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  function chooseSource(next) {
+    setSource(next);
+    if (next !== LAB_SOURCE) setDesk(next);
+  }
+
+  function selectFixture(id) {
+    setFixture(id);
+    setInspect(id);
   }
 
   return (
-    <div className="lab-app">
-      <header className="app-header">
-        <a className="brand" href="./" aria-label="Bossylights Theory Lab home">
-          <span className="brand-mark" aria-hidden="true">
-            BL
-          </span>
-          <span>
-            <strong>Theory Lab</strong>
-            <small>independent simulation</small>
-          </span>
-        </a>
-        <div className="lab-header-tools">
-          {benchOpen && <BenchStatus />}
-          <button
-            aria-controls="simulation-bench"
-            aria-expanded={benchOpen}
-            className="bench-switch"
-            onClick={toggleBench}
-            type="button"
-          >
-            {benchOpen ? "Garage" : "Simulation bench"}
-          </button>
-        </div>
+    <div class="lab" data-tab={tab().toLowerCase().replace(" ", "-")}>
+      <header class="lab-top">
+        <h1 class="lab-name">Theory Lab</h1>
+        <Picker
+          kind="segments"
+          size="small"
+          label="Source"
+          options={SOURCES.map((s) => ({ name: s.name }))}
+          picked={SOURCES.find((s) => s.source === source()).name}
+          onPick={(name) => chooseSource(SOURCES.find((s) => s.name === name).source)}
+        />
+        <Transport show={show} />
+        <Button
+          kind="toggle"
+          label="Blackout"
+          colour="danger"
+          state={state().frame.blackout ? "on" : "off"}
+          onPress={() =>
+            show.dispatch({ type: "SetBlackoutLatch", on: !state().performance.blackout.latched })
+          }
+        />
       </header>
-      <DemoLab active={!benchOpen} />
-      <div hidden={!benchOpen} id="simulation-bench">
-        {benchOpen && <SimulationBench />}
-      </div>
-    </div>
-  );
-}
-
-function BenchStatus() {
-  const running = useSimulationStore((store) => store.running);
-  const tick = useSimulationStore((store) => store.timeline.present.performance.tick);
-  return (
-    <div className="header-status">
-      <span className={`status-pulse ${running ? "is-live" : ""}`} />
-      <span>{running ? "running" : "paused"}</span>
-      <b>{String(tick).padStart(4, "0")}</b>
-    </div>
-  );
-}
-
-function SimulationBench() {
-  const panel = useSimulationStore((store) => store.panel);
-  const setPanel = useSimulationStore((store) => store.setPanel);
-  const running = useSimulationStore((store) => store.running);
-  const autoDelayMs = useSimulationStore((store) => store.autoDelayMs);
-  const notice = useSimulationStore((store) => store.notice);
-  const clearNotice = useSimulationStore((store) => store.clearNotice);
-
-  useEffect(() => {
-    if (!running) return undefined;
-    const timer = window.setInterval(() => {
-      useSimulationStore.getState().stepForward();
-    }, autoDelayMs);
-    return () => window.clearInterval(timer);
-  }, [autoDelayMs, running]);
-
-  useEffect(() => {
-    if (!notice) return undefined;
-    const timer = window.setTimeout(clearNotice, 1_600);
-    return () => window.clearTimeout(timer);
-  }, [clearNotice, notice]);
-
-  useEffect(() => {
-    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
-  }, [panel]);
-
-  return (
-    <>
-      <nav className="workspace-tabs" aria-label="Lab workspace">
-        {PANELS.map(([id, label, number]) => (
-          <button
-            className={id === panel ? "is-active" : ""}
-            key={id}
-            onClick={() => setPanel(id)}
-            type="button"
-          >
-            <span>{number}</span>
-            {label}
-          </button>
-        ))}
+      <nav class="lab-tabs">
+        <Picker kind="tabs" label="Lab workspace" options={named(TABS)} picked={tab()} onPick={setTab} />
       </nav>
-      <p className="workspace-scroll-hint">
-        Swipe workspaces to reach History and Proof
-      </p>
-
-      <main className={`workspace workspace-${panel}`}>
-        {panel === "console" && <RunPanel />}
-        {panel === "model" && <ModelPanel />}
-        {panel === "build" && <BuildPanel />}
-        {panel === "wire" && <WirePanel />}
-        {panel === "history" && <HistoryPanel />}
-        {panel === "proof" && <ProofPanel />}
-      </main>
-
-      {notice && (
-        <div
-          className={`toast toast-${notice.kind}`}
-          role="status"
-          data-testid="toast"
-        >
-          {notice.text}
+      <main class="lab-main">
+        <div class="lab-stage">
+          <StageView sources={sources} source={source()} inspect={inspect()} haze={haze()} roomLight={roomLight()} />
         </div>
-      )}
-      <TransportDock />
-    </>
+        <Show when={tab() === "Stage"}>
+          <aside class="lab-rail" aria-label="Garage output">
+            <LabPads show={show} />
+            <Fader
+              label="Master"
+              most={255}
+              value={state().performance.master}
+              onChange={(value) => show.dispatch({ type: "SetMaster", value })}
+            />
+            <Fader label="Haze" most={100} value={haze()} onChange={setHaze} />
+            <Fader label="Room light" most={100} value={roomLight()} onChange={setRoomLight} />
+            <PatchList universes={sources.of(source())} selected={fixture()} onSelect={selectFixture} />
+          </aside>
+          <div class="lab-time">
+            <Timetable show={show} />
+          </div>
+        </Show>
+        <div class="lab-desk" hidden={tab() !== "Desk"}>
+          <DeskView desk={desk()} onSource={chooseSource} />
+        </div>
+        <Show when={tab() === "Look stack"}>
+          <div class="lab-look">
+            <LookStack
+              state={state()}
+              dispatch={show.dispatch}
+              patch={garagePatch}
+              selectedFixtureId={fixture()}
+              onSelectFixture={selectFixture}
+            />
+          </div>
+        </Show>
+        <Show when={tab() === "Bench"}>
+          <div class="lab-bench">
+            <Bench />
+          </div>
+        </Show>
+      </main>
+      <Show when={show.refusal()}>
+        <p class="lab-refusal" role="alert">{show.refusal()}</p>
+      </Show>
+    </div>
   );
 }

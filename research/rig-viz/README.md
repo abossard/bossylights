@@ -55,7 +55,7 @@ flowchart LR
 |---|---|
 | `ws://127.0.0.1:7477/dmx` | Send a JSON text frame with `type` set to `frame`, a source name, a patched universe and `data` containing exactly 512 integers from 0 to 255. The relay echoes accepted frames to every client. |
 | `GET /rig` | Returns `room`, `cameras`, available `desks` and `fixtures`. Each fixture has a one-based universe and address. Channel offsets are zero-based. |
-| `GET /state` | Returns `{newest, sources}`. For example, `state.sources.fable["2"].data[0]` is the red byte of Row 1, pixel 1. |
+| `GET /state` | Returns `{newest, sources}`. For example, `state.sources.fable["2"].data[0]` is the red byte of LED Matrix line 1, pixel 1. |
 | Late connection | Receives the last frame of each source and universe in original reception order. A client can reconstruct the current picture without polling. |
 | Rate | Up to 44 frames per rolling second per source across all universes. If a sender exceeds the limit, the relay keeps the latest pending frame per universe. The final look is delivered even if the sender stops. |
 
@@ -76,6 +76,8 @@ Edit [scene.json](scene.json) and restart the server. Coordinates are metres, Y 
 
 | Module | Responsibility |
 |---|---|
+| [stage.mjs](stage.mjs) | The garage as one module: renderer, room, fixtures, cameras and pipeline. A host gives bytes, the stage draws them |
+| [rig.mjs](rig.mjs) | Build the patched fixtures from `scene.json` and the QXF texts. The server and the Theory Lab use it |
 | [server.mjs](server.mjs), [dmx-client.mjs](dmx-client.mjs) | Parse and serve the patch, relay and cache bytes per source, choose a desk and reconnect |
 | [qxf.mjs](qxf.mjs), [fixture-runtime.mjs](fixture-runtime.mjs) | Read mode slots, capabilities, heads and physical limits. Integrate axes, wheels, shutters, programs and air density for each desk. |
 | [fixture-model.mjs](fixture-model.mjs), [beams.mjs](beams.mjs) | Build the fixture housings, project gobos and prism facets, integrate light scattered by haze up to the first opaque surface |
@@ -83,6 +85,27 @@ Edit [scene.json](scene.json) and restart the server. Coordinates are metres, Y 
 | [cameras.mjs](cameras.mjs), [camera-pipeline.mjs](camera-pipeline.mjs) | Frame the shot, combine HDR surfaces with scattered light, apply thin-lens focus blur, highlight bloom and ACES tone mapping |
 
 To patch another fixture, copy its licensed QXF under `fixtures/` and add a scene entry with a unique ID, QXF file, exact mode, address, mount and geometry kind. Reuse a geometry kind for matching hardware. For a new housing, register its builder in `fixture-model.mjs`. It consumes physical state from the generic runtime. For a strip, set `kind` to `pixels`, `mode` to `RGBW`, and supply its pixel count and length.
+
+## Use the stage in another page
+
+[stage.mjs](stage.mjs) has no DOM controls, no fetch and no socket. The rig viewer ([app.mjs](app.mjs)) and the Theory Lab (`theorylab/src/stage/`) are two hosts of it.
+
+| Call | Does |
+|---|---|
+| `createStage(canvas, rig, { onCamera })` | Builds the garage in the canvas. `rig` is `/rig`, or `{ ...scene, fixtures: buildFixtures(scene, qxfTexts) }` |
+| `stage.draw(now, sources, selected, sound)` | `sources`: `[name, Map<universe, Uint8Array(512)>]` pairs. Steps the motors, shutters and haze of each source by `now` minus the last `now`, and draws `selected` |
+| `stage.setHaze(level)` | Haze in the room from 0 to 1. The hazer's own output adds to it. The rig viewer keeps 0, the Lab starts at 0.8 |
+| `stage.cameras` | `set(preset)`, `inspect(fixture, room)`, `lens` |
+
+These hooks stay for tests and the simulation harness:
+
+| Hook | Where |
+|---|---|
+| Last bytes of each source and universe | `GET /state` of the relay |
+| Relay echo for a sender | `sender()` in [test/capture.mjs](test/capture.mjs) |
+| Render done before a screenshot | Canvas `data-render-frame` (stage) and `data-input-frame` (rig viewer) |
+| Time from the animation frame only | `draw(now)`: Playwright `page.clock` controls motors, shutters and haze |
+| One page per source | The source picker of the rig viewer, the Source picker of the Lab |
 
 ## Calibration and evidence
 

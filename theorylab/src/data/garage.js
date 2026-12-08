@@ -4,6 +4,7 @@ import hazerText from "../../../research/rig-viz/fixtures/Stairville/Stairville-
 import uvText from "../../../research/rig-viz/fixtures/Cameo/Cameo-Thunderwash-600-UV.qxf?raw";
 import ballText from "../../../research/rig-viz/fixtures/Stairville/Stairville-Beam-Ball-100-Quad-LED.qxf?raw";
 import frostText from "../../../research/rig-viz/fixtures/Eurolite/Eurolite-LED-IP-PIX-Strobe-Frost.qxf?raw";
+import { buildFixtures } from "../../../research/rig-viz/rig.mjs";
 import { createGaragePatch } from "./garage-patch.js";
 
 const fixtureText = new Map([
@@ -35,3 +36,11 @@ export const garagePatch = createGaragePatch(
     return source;
   },
 );
+
+const scene = JSON.parse(sceneText);
+
+export const garageRig = { ...scene, fixtures: buildFixtures(scene, fixtureText) };
+
+export const garageUniverses = [
+  ...new Set(garageRig.fixtures.map((fixture) => fixture.universe)),
+].sort((a, b) => a - b);

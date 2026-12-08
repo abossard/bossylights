@@ -14,11 +14,11 @@ import {
   padPointerGestureMatches,
   padReleaseCommand,
   padStatus,
-} from "../src/components/demo-pad-logic.js";
+} from "../src/show/pad-logic.js";
 
 const FIXTURES = [
   ["hero", 1, 1, 23],
-  ["hazer", 1, 25, 1],
+  ["hazer", 1, 25, 2],
   ["thunder", 1, 27, 4],
   ["ball", 1, 31, 49],
   ["frost", 1, 81, 7],
@@ -100,24 +100,25 @@ test("the demo is one deterministic ten-minute 120 BPM show", () => {
   assert.deepEqual(demoPosition(2_000), { bar: 2, beat: 1 });
   assert.deepEqual(demoPosition(599_999), { bar: 300, beat: 4 });
   assert.deepEqual(state.project.cues[0], {
-    id: "demo-cue-warmup",
-    name: "Warmup",
+    id: "demo-cue-doors",
+    name: "Doors",
     atMs: 0,
-    lookIds: ["demo-warmup", "mover-sweep"],
+    lookIds: ["demo-doors"],
   });
-  assert.equal(state.project.cues[1].name, "Build");
-  assert.equal(state.project.cues[1].atMs, 2_000);
+  assert.equal(state.project.cues[1].name, "Sodium");
+  assert.equal(state.project.cues[1].atMs, 32_000);
+  assert.equal(state.project.cues.at(-1).name, "Last Light");
   assert.deepEqual(
     state.project.cues.map((cue) => cue.atMs),
     state.project.cues.map((cue) => cue.atMs).toSorted((a, b) => a - b),
   );
 });
 
-test("Red Boost overlays 64 then 192 while Build changes the cue to 96", () => {
+test("Red Boost holds 192 over the dark start and Sodium, and release shows the cue again", () => {
   let state = createDemoState(garagePatch());
-  assert.equal(state.frame.values[512], 64);
+  assert.equal(state.frame.values[512], 0);
 
-  state = seekDemo(state, 1_000);
+  state = seekDemo(state, 31_000);
   const started = dispatchDemo(state, {
     type: "StartLook",
     lookId: "red-boost",
@@ -132,21 +133,19 @@ test("Red Boost overlays 64 then 192 while Build changes the cue to 96", () => {
   );
   assert.equal(started.state.frame.values[512], 192);
 
-  const heldAtBuild = seekDemo(started.state, 2_000);
-  assert.equal(heldAtBuild.performance.plays.length, 3);
-  assert.equal(heldAtBuild.frame.values[512], 192);
-  assert.equal(
-    seekDemo(createDemoState(garagePatch()), 2_000).frame.values[512],
-    96,
-  );
+  const heldAtSodium = seekDemo(started.state, 34_000);
+  assert.equal(heldAtSodium.performance.plays.length, 2);
+  assert.equal(heldAtSodium.frame.values[512], 192);
+  const sodium = seekDemo(createDemoState(garagePatch()), 34_000).frame.values[512];
+  assert.ok(sodium > 0 && sodium < 192);
 
-  const released = dispatchDemo(heldAtBuild, {
+  const released = dispatchDemo(heldAtSodium, {
     type: "EndFlash",
     playId: play.id,
     lookId: "red-boost",
   });
   assert.equal(released.refused, null);
-  assert.equal(released.state.frame.values[512], 96);
+  assert.equal(released.state.frame.values[512], sodium);
 });
 
 test("queued launches phase at the requested beat and can be cancelled by id", () => {
@@ -190,7 +189,7 @@ test("queued launches phase at the requested beat and can be cancelled by id", (
   assert.equal(barQueued.state, "waiting");
   result = dispatchDemo(result.state, { type: "EndFlash", playId: barQueued.id });
   assert.equal(playById(result.state, barQueued.id), undefined);
-  assert.equal(result.state.frame.values[512], 64);
+  assert.equal(result.state.frame.values[512], state.frame.values[512]);
 });
 
 test("same-look overlays keep exact play ownership and their original rank", () => {
@@ -226,7 +225,7 @@ test("same-look overlays keep exact play ownership and their original rank", () 
   assert.ok(
     kept.state.performance.plays.some(
       (play) =>
-        play.lookId === "mover-sweep" &&
+        play.lookId === "demo-doors" &&
         play.rank === "show" &&
         play.demoCue,
     ),
@@ -240,7 +239,7 @@ test("same-look overlays keep exact play ownership and their original rank", () 
   assert.equal(playById(stopped.state, firstId), undefined);
   assert.equal(playById(stopped.state, secondId).rank, "manual");
   assert.equal(stopped.state.performance.plays.filter(
-    (play) => play.lookId === "mover-sweep" && play.rank === "show",
+    (play) => play.lookId === "demo-doors" && play.rank === "show",
   ).length, 1);
 });
 
@@ -270,7 +269,7 @@ test("pad mode changes and unmount cleanup stop only their owned latched play", 
       .map((play) => play.id),
     originalShowIds,
   );
-  assert.equal(cleaned.state.frame.values[512], 64);
+  assert.equal(cleaned.state.frame.values[512], 0);
 });
 
 test("scrubbing and replaying reach the same frame and stable cue play ids", () => {
@@ -299,12 +298,17 @@ test("Mover Sweep is editable through the existing sequence command", () => {
   assert.equal(sweep.kind, "sequence");
   assert.equal(sweep.plan.kind, "sequence");
 
-  const atPeak = seekDemo(createDemoState(garagePatch()), 10_000);
+  const atPeak = dispatchDemo(seekDemo(createDemoState(garagePatch()), 10_000), {
+    type: "StartLook",
+    lookId: sweep.id,
+    rank: "manual",
+    flash: false,
+  }).state;
   const result = dispatchDemo(atPeak, {
     type: "SetCurveKnot",
     lookId: sweep.id,
     curveIndex: 0,
-    knotIndex: 1,
+    knotIndex: 0,
     knot: { value: 0xa1a2 },
   });
   assert.equal(result.refused, null);

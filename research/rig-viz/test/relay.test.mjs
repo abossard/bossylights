@@ -64,8 +64,8 @@ test('both viewers receive the same live frames and recover the newest look on r
   const { fixtures } = await relay.get('/rig');
   assert.deepEqual(fixtures.map(f => [f.name, f.universe, f.address, f.channels.length]), [
     ['Mover', 1, 1, 23], ['Haze', 1, 25, 2], ['UV wash', 1, 27, 4],
-    ['Ball', 1, 31, 49], ['Strobe', 1, 81, 7], ['Row 1', 2, 1, 320],
-    ['Row 2', 3, 1, 320], ['Row 3', 4, 1, 320], ['Row 4', 5, 1, 320],
+    ['Ball', 1, 31, 49], ['Strobe', 1, 81, 7], ['LED Matrix line 1', 2, 1, 320],
+    ['LED Matrix line 2', 3, 1, 320], ['LED Matrix line 3', 4, 1, 320], ['LED Matrix line 4', 5, 1, 320],
   ]);
   assert.equal(fixtures[0].channels[1].name, 'Pan fine');
   assert.equal(fixtures[5].channels.at(-1).name, 'Pixel 80 White');

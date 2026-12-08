@@ -1,4 +1,4 @@
-import { create } from "zustand";
+import { createStore } from "zustand/vanilla";
 import { applyCommand } from "../engine/commands.js";
 import { createInitialState } from "../engine/defaults.js";
 import {
@@ -14,7 +14,7 @@ const newTimeline = () =>
     limit: 500,
   });
 
-export const useSimulationStore = create((set, get) => ({
+export const labStore = createStore((set, get) => ({
   timeline: newTimeline(),
   running: false,
   autoDelayMs: 16,

@@ -1,56 +1,56 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { useSimulationStore } from "../src/state/store.js";
+import { labStore } from "../src/state/store.js";
 
 test("global Zustand state moves backward and forward through exact ticks", () => {
-  const store = useSimulationStore.getState();
+  const store = labStore.getState();
   store.reset();
-  useSimulationStore.getState().stepForward();
-  const atOne = useSimulationStore.getState().timeline.present.performance.tick;
-  useSimulationStore.getState().stepBack();
+  labStore.getState().stepForward();
+  const atOne = labStore.getState().timeline.present.performance.tick;
+  labStore.getState().stepBack();
   assert.equal(
-    useSimulationStore.getState().timeline.present.performance.tick,
+    labStore.getState().timeline.present.performance.tick,
     0,
   );
-  useSimulationStore.getState().stepForward();
+  labStore.getState().stepForward();
   assert.equal(
-    useSimulationStore.getState().timeline.present.performance.tick,
+    labStore.getState().timeline.present.performance.tick,
     atOne,
   );
 });
 
 test("a command after time travel branches global history", () => {
-  const store = useSimulationStore.getState();
+  const store = labStore.getState();
   store.reset();
-  useSimulationStore.getState().stepForward();
-  useSimulationStore.getState().stepForward();
-  useSimulationStore.getState().stepBack();
+  labStore.getState().stepForward();
+  labStore.getState().stepForward();
+  labStore.getState().stepBack();
   const futureTick =
-    useSimulationStore.getState().timeline.snapshots.at(-1).state.performance.tick;
-  useSimulationStore.getState().dispatch({
+    labStore.getState().timeline.snapshots.at(-1).state.performance.tick;
+  labStore.getState().dispatch({
     type: "SetMaster",
     value: 128,
   });
   assert.equal(
-    useSimulationStore.getState().timeline.snapshots.at(-1).state.performance.tick,
+    labStore.getState().timeline.snapshots.at(-1).state.performance.tick,
     1,
   );
   assert.equal(futureTick, 2);
 });
 
 test("a broken imported state is refused without replacing the lab", () => {
-  useSimulationStore.getState().reset();
+  labStore.getState().reset();
   const tick =
-    useSimulationStore.getState().timeline.present.performance.tick;
-  useSimulationStore
+    labStore.getState().timeline.present.performance.tick;
+  labStore
     .getState()
     .importState(JSON.stringify({ project: {}, performance: {} }));
   assert.equal(
-    useSimulationStore.getState().timeline.present.performance.tick,
+    labStore.getState().timeline.present.performance.tick,
     tick,
   );
   assert.equal(
-    useSimulationStore.getState().notice.kind,
+    labStore.getState().notice.kind,
     "refused",
   );
 });

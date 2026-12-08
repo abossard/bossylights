@@ -1,0 +1,470 @@
+/* The Lab shell after DESIGN.md: flat colour, square corners, no shadow. Tokens come from the kit. */
+
+:root {
+  --gutter: 16px;
+  --top: 56px;
+  --tabs: 44px;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--paper);
+  font: 400 var(--text-md) / 1.4 var(--font-ui);
+}
+
+.lab {
+  min-height: 100vh;
+  display: grid;
+  grid-template-rows: var(--top) var(--tabs) 1fr;
+}
+
+/* ---- row 1: name, source, transport, Blackout */
+.lab-top {
+  display: grid;
+  grid-template-columns: auto auto 1fr auto;
+  align-items: center;
+  gap: var(--sp-5);
+  padding: 0 var(--gutter);
+  border-bottom: var(--rule) solid var(--line);
+}
+
+.lab-name {
+  margin: 0;
+  font: 800 var(--display-md) / 1 var(--font-display);
+  white-space: nowrap;
+}
+
+.lab-transport {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-4);
+  font-variant-numeric: tabular-nums;
+}
+
+.lab-clock {
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: var(--sp-1);
+  align-items: baseline;
+  min-width: 132px;
+}
+
+.lab-clock strong {
+  font: 700 var(--display-md) / 1 var(--font-display);
+}
+
+.lab-clock small {
+  color: var(--mute);
+  font-size: var(--text-sm);
+}
+
+.lab-clock [data-testid="show-bar"] {
+  grid-column: 1 / -1;
+  color: var(--mute);
+  font-size: var(--text-sm);
+}
+
+.lab-tempo {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+}
+
+.lab-tempo strong {
+  font: 800 38px / 1 var(--font-display);
+}
+
+.lab-tempo small {
+  color: var(--mute);
+  font-size: var(--text-sm);
+}
+
+/* ---- row 2: workspace tabs */
+.lab-tabs {
+  display: flex;
+  align-items: stretch;
+  padding: 0 var(--gutter);
+  border-bottom: 1px solid var(--line);
+}
+
+/* ---- the workspace: the stage keeps its element, its place changes with the tab */
+.lab-main {
+  display: grid;
+  gap: var(--sp-4);
+  padding: var(--sp-4) var(--gutter);
+  align-items: start;
+  min-width: 0;
+}
+
+.lab[data-tab="stage"] .lab-main {
+  grid-template-columns: minmax(0, 1fr) 384px;
+  grid-template-rows: auto 1fr;
+  grid-template-areas: "stage rail" "time rail";
+}
+
+.lab[data-tab="desk"] .lab-main {
+  grid-template-columns: minmax(0, 1fr) 448px;
+  grid-template-areas: "desk stage";
+}
+
+.lab[data-tab="look-stack"] .lab-main {
+  grid-template-columns: minmax(0, 1fr) 520px;
+  grid-template-areas: "look stage";
+}
+
+.lab[data-tab="bench"] .lab-main {
+  grid-template-columns: minmax(0, 1fr) 384px;
+  grid-template-areas: "bench stage";
+}
+
+.lab-stage {
+  grid-area: stage;
+  min-width: 0;
+}
+
+.lab[data-tab="desk"] .lab-stage,
+.lab[data-tab="look-stack"] .lab-stage,
+.lab[data-tab="bench"] .lab-stage {
+  position: sticky;
+  top: var(--sp-4);
+}
+
+.lab-rail {
+  grid-area: rail;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  gap: var(--sp-5) var(--sp-3);
+  align-content: start;
+}
+
+.lab-time {
+  grid-area: time;
+  min-width: 0;
+}
+
+.lab-desk {
+  grid-area: desk;
+  min-width: 0;
+}
+
+.lab-desk[hidden] {
+  display: none;
+}
+
+.lab-look {
+  grid-area: look;
+  min-width: 0;
+}
+
+.lab-bench {
+  grid-area: bench;
+  min-width: 0;
+}
+
+/* ---- the stage */
+.stage {
+  position: relative;
+  margin: 0;
+  border: var(--rule) solid var(--line);
+  background: #000;
+}
+
+.stage canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
+
+.stage-cameras {
+  position: absolute;
+  top: var(--sp-3);
+  right: var(--sp-3);
+  background: var(--bg);
+}
+
+.stage-lens {
+  position: absolute;
+  right: var(--sp-3);
+  bottom: var(--sp-3);
+  padding: var(--sp-1) var(--sp-2);
+  background: var(--bg);
+  color: var(--mute);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.stage-failure {
+  position: absolute;
+  inset: auto var(--sp-3) var(--sp-3);
+  margin: 0;
+  padding: var(--sp-3);
+  border: var(--rule) solid var(--danger);
+  background: var(--bg);
+}
+
+/* ---- pads and patch in the rail: the pad modes on top, the pads beside the three faders */
+.lab-pads {
+  display: contents;
+}
+
+.lab-pads-modes {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+
+.lab-pads-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(112px, 100%), 1fr));
+  align-content: start;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+.lab-pad .k-pad {
+  width: 100%;
+}
+
+.lab-pad-status {
+  margin: var(--sp-1) 0 0;
+  color: var(--mute);
+  font-size: var(--text-sm);
+}
+
+.patch {
+  display: grid;
+  grid-column: 1 / -1;
+}
+
+.patch .k-item[data-kind="row"] {
+  width: 100%;
+}
+
+/* On the paper of the picked row, a lit lamp is ink. */
+.patch .k-item[data-standing="picked"] .k-lamp[data-fill="solid"] {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+/* ---- the running order: the Show row, the NOW line, the scrubber */
+.timetable {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.timetable-lane {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: start;
+}
+
+.timetable-name {
+  padding-top: var(--sp-3);
+  color: var(--layer-show);
+  font: 800 20px / 1 var(--font-display);
+}
+
+.timetable-track {
+  position: relative;
+  padding-top: 28px;
+}
+
+.timetable-blocks {
+  position: relative;
+  height: var(--target);
+}
+
+.timetable-block {
+  position: absolute;
+  top: 0;
+  height: var(--target);
+  padding: 0 var(--sp-2);
+  overflow: hidden;
+  border: var(--rule) solid var(--layer-show);
+  border-right-color: var(--bg);
+  background: var(--layer-show);
+  color: var(--ink);
+  font: 700 var(--text-sm) / 1.1 var(--font-ui);
+  font-stretch: var(--tight);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.timetable-block[data-when="past"] {
+  background: transparent;
+  color: var(--mute);
+}
+
+.timetable-block:hover {
+  border-color: var(--paper);
+}
+
+.timetable-block:focus-visible,
+.timetable-scrub:focus-visible {
+  outline: 3px solid var(--paper);
+  outline-offset: 2px;
+}
+
+.timetable-now {
+  position: absolute;
+  top: 6px;
+  bottom: 0;
+  width: 6px;
+  margin-left: -3px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  pointer-events: none;
+}
+
+.timetable-now span {
+  position: absolute;
+  top: -6px;
+  left: 4px;
+  padding: 0 var(--sp-1);
+  background: var(--paper);
+  color: var(--ink);
+  font: 700 var(--text-sm) / 18px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.timetable-scrub {
+  display: block;
+  width: 100%;
+  height: var(--target);
+  margin: 0;
+  accent-color: var(--paper);
+  cursor: pointer;
+}
+
+.timetable-ruler {
+  position: relative;
+  height: 20px;
+  margin-left: 64px;
+  color: var(--mute);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.timetable-ruler span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.timetable-ruler span:first-child {
+  transform: none;
+}
+
+.timetable-ruler span:last-child {
+  transform: translateX(-100%);
+}
+
+.timetable-ruler span:nth-child(even) {
+  display: none;
+}
+
+/* ---- the desk */
+.desk-frame {
+  display: block;
+  width: 100%;
+  height: calc(100vh - var(--top) - var(--tabs) - 2 * var(--sp-4));
+  min-height: 640px;
+  border: var(--rule) solid var(--line);
+  background: #000;
+}
+
+.desk-choose {
+  display: grid;
+  gap: var(--sp-4);
+  max-width: 64ch;
+}
+
+.desk-choose p {
+  margin: 0;
+}
+
+.desk-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--sp-3);
+}
+
+/* ---- a refused command, in place */
+.lab-refusal {
+  position: fixed;
+  bottom: var(--sp-4);
+  left: var(--gutter);
+  margin: 0;
+  padding: var(--sp-3) var(--sp-4);
+  border: var(--rule) solid var(--danger);
+  background: var(--s1);
+}
+
+@media (max-width: 1180px) {
+  :root {
+    --gutter: 12px;
+  }
+
+  .lab[data-tab="stage"] .lab-main,
+  .lab[data-tab="bench"] .lab-main {
+    grid-template-columns: minmax(0, 1fr) 320px;
+  }
+
+  .lab[data-tab="desk"] .lab-main,
+  .lab[data-tab="look-stack"] .lab-main {
+    grid-template-columns: minmax(0, 1fr) 360px;
+  }
+
+  .timetable-ruler span:nth-child(n) {
+    display: none;
+  }
+
+  .timetable-ruler span:is(:nth-child(4n + 1), :last-child) {
+    display: block;
+  }
+}
+
+@media (max-width: 900px) {
+  .lab-top {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-2) var(--sp-4);
+    padding-block: var(--sp-2);
+  }
+
+  .lab-transport {
+    justify-content: flex-start;
+  }
+
+  .lab {
+    grid-template-rows: auto var(--tabs) 1fr;
+  }
+
+  .lab[data-tab] .lab-main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "stage" "time" "rail" "desk" "look" "bench";
+  }
+
+  .lab[data-tab] .lab-stage {
+    position: static;
+  }
+
+  .timetable-ruler span:nth-child(n) {
+    display: none;
+  }
+
+  .timetable-ruler span:is(:first-child, :nth-child(6), :last-child) {
+    display: block;
+  }
+}
