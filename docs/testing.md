@@ -43,7 +43,7 @@ A white box test reads internals or takes its expected values from the code unde
 |---|---|
 | `npm test` | the FR tests and the checks of the repository |
 | `npm run test:nfr` | the catalog tests of the requirements `r-catalog`, `r-steady`, `r-access` and `r-offline` ([requirements.md](plan/requirements.md)): no FR |
-| `npm run test:tools` | the tests of the tools in `scripts/`, of the checks in `crates/simulation` and the meta test of runner 3: no FR |
+| `npm run test:tools` | the tests of the tools in `scripts/`, of the checks in `crates/simulation` and the meta tests of runners 1 and 3: no FR |
 
 Each other test is a unit test: `#[cfg(test)]` in `src/`, a crate through its own Rust API, and `ui/src/*.test.mjs`. The coverage of question 3 is measured, never guessed: one profile for each test. The e2e tests have no coverage profile yet, so the UI unit tests stay until they do.
 

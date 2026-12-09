@@ -88,6 +88,7 @@ fn never(keeps: &Keeps) -> Vec<&'static str> {
 }
 
 #[test]
+#[ignore = "a meta test of the seed set, no FR: npm run test:tools runs it"]
 fn the_seeds_reach_each_situation_and_a_generator_without_blackout_does_not() {
     fn blackout(command: &Value) -> bool {
         command.get("Blackout").is_some() || command.get("SetBlackoutLatch").is_some()
