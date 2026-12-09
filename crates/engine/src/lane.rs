@@ -469,11 +469,6 @@ impl Control {
         self.0.shared.recovery.get().1
     }
 
-    #[cfg(all(test, feature = "test-support"))]
-    pub(crate) fn recovery_state(&self) -> RecoveryState {
-        self.0.shared.recovery.get().0
-    }
-
     /// The recovery worker could not be asked: this lane's loss stays.
     pub(crate) fn worker_gone(&self) {
         self.0.shared.recovery.apply(RecoveryEvent::WorkerGone);

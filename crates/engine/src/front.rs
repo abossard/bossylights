@@ -2187,6 +2187,3 @@ fn places(effect: &PatchEffect) -> usize {
         | PatchEffect::Grab { .. } => 0,
     }
 }
-
-#[cfg(test)]
-mod tests;

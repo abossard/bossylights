@@ -405,12 +405,6 @@ impl Grabs {
         InFlight(std::mem::take(&mut self.retiring))
     }
 
-    /// Boxes waiting for the tick, for tests.
-    #[cfg(all(test, feature = "test-support"))]
-    pub fn retiring(&self) -> usize {
-        self.retiring.len()
-    }
-
     /// Every light a grab holds, live or kept, in light order: what the picture shows.
     pub fn held_lights(&self) -> Vec<HeldLight> {
         let value = |light: usize, property: Property| {
