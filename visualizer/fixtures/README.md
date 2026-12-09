@@ -34,7 +34,6 @@ QLC+ names the internal shows and colour sequences but does not supply their fir
 
 | Check | Input and observation |
 |---|---|
-| Optical shutter rates | Run `node research/rig-viz/test/optical-cadence.mjs`. It samples luminance from the rendered canvas each animation frame for 3.2 seconds per setting. Results and timestamps are in `test/evidence/cadence.json`. |
 | Overlapping UV flashes | At strobe 220 the period is 38.7 ms. Duration 4 gives 9.0 ms pulses, while duration 20 gives 40.9 ms pulses and steady illumination. |
-| Ball microphone threshold | Run `node research/rig-viz/test/mic-pulse.mjs`. Give Chrome the printed WAV path with `--use-fake-device-for-media-stream --use-file-for-fake-audio-capture=<absolute path>`. Enable the viewer microphone, set U1/78 to 252 and compare U1/79 at 0 and 255. |
+| Ball microphone threshold | Run `node visualizer/test/mic-pulse.mjs`. Give Chrome the printed WAV path with `--use-fake-device-for-media-stream --use-file-for-fake-audio-capture=<absolute path>`. Enable the viewer microphone, set U1/78 to 252 and compare U1/79 at 0 and 255. |
 | Input waveform | The 240 Hz tone plays for 150 ms every half-second. Its peak amplitude is 0.18, which produces an envelope of about 0.38 in the viewer. The sensitivity thresholds at the extremes are 0.92 and 0.055. |

@@ -273,7 +273,6 @@ aside > section,
   padding: 19px 21px;
   border-bottom: 1px solid var(--line);
 }
-.section-label,
 h2 {
   font:
     600 21px/1 BarlowC,
@@ -290,28 +289,6 @@ h2 {
   font:
     10px Plex,
     monospace;
-}
-select {
-  width: 100%;
-  height: 36px;
-  padding: 0 10px;
-  border: 1px solid #505456;
-  border-radius: 3px;
-  background: #262a2b;
-  font-size: 13px;
-  cursor: pointer;
-  margin-top: 12px;
-}
-.desk-links {
-  display: flex;
-  gap: 13px;
-  flex-wrap: wrap;
-  margin-top: 10px;
-}
-.desk-links a {
-  font-size: 11px;
-  color: #c2ccac;
-  text-underline-offset: 3px;
 }
 .patch-panel {
   padding-bottom: 11px;

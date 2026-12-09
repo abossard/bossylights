@@ -1,7 +1,6 @@
 | Local distribution | Purpose | Upstream |
 |---|---|---|
 | three 0.187.0, WebGL ES module | Browser rendering | [three.js, MIT](https://github.com/mrdoob/three.js/tree/r187) |
-| ws 8.23.0, Node server | WebSocket protocol, framing and close handling | [ws, MIT](https://github.com/websockets/ws) |
 
 Each directory includes its upstream license. These files ship with the viewer so startup works offline without an npm install.
 

@@ -8,11 +8,7 @@
 | [Stairville Beam Ball 100 Quad][ball-shop] | [Overview][ball-front.jpg], [front][ball-straight.jpg], [rear][ball-rear.jpg] | [Drawing and photometry pp. 46–47][ball-current.pdf] |
 | [Eurolite LED IP PIX Strobe FROST][strobe-maker] | [Panel and bracket][strobe-front.webp] | [Dimension drawing][strobe-dimensions.pdf], [datasheet][strobe-spec.pdf], [DMX manual][strobe-manual.pdf] |
 
-The photographs and PDFs belong to their publishers. The links open the originals. For local measurement copies in `refs/study/`, run `node research/rig-viz/refs/download.mjs`. The cache stays outside version control. The renderer uses original geometry. No open redistribution licence was identified for these photographs.
-
-## Garage capture
-
-[Live Fable Build in Chrome](live-desk.png) shows the Audience camera after the on-screen APC switched from Drop to Build. The desk sent the red spot, UV wash, pixel colours and haze to the relay. Reproduce the capture with `node research/rig-viz/test/desks.mjs research/rig-viz/refs/live-desk.png` while the local server and both desk files are available.
+The photographs and PDFs belong to their publishers. The links open the originals. For local measurement copies in `refs/study/`, run `node visualizer/refs/download.mjs`. The cache stays outside version control. The renderer uses original geometry. No open redistribution licence was identified for these photographs.
 
 ## Geometry and light
 
@@ -25,7 +21,7 @@ Sizes are width × height × depth as viewed facing the upright fixture. Beam an
 | Thunder Wash UV | 335 × 197 × 93 housing | 648 × 0.2 W SMD LEDs, 395 nm, 75°. Treat visible violet intensity and fluorescence as display estimates. [Maker][uv-maker], [manual][uv-manual.pdf] |
 | Beam Ball | 230 × 320 × 180 | Ten 10 W RGBW lenses. Single beam 4°, overall beam spread quoted at 11°. Pan travel 540°, continuous tilt, strobe 1–20 Hz. [Shop][ball-shop], [manual][ball-current.pdf] |
 | IP PIX Strobe FROST | 380 × 176.5 × 108 including bracket | Three-pin item 52200937. Central 40 warm/cold-white emitters between 240 RGB emitters. 120° half-peak full angle, 3,200–6,600 K white, 1–25 Hz. [Datasheet][strobe-spec.pdf] |
-| WLED rows | Four 5 m strips at 0.5 m spacing | 80 RGBW pixels per row, or 62.5 mm nominal pitch. The owner specifies the layout without a strip part number. [Rig brief](../../../docs/history/process/research/rig-viz/BRIEF.md) |
+| WLED rows | Four 5 m strips at 0.5 m spacing | 80 RGBW pixels per row, or 62.5 mm nominal pitch. The owner specifies the layout without a strip part number. |
 
 ## What the references resolve
 

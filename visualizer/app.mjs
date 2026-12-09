@@ -1,5 +1,4 @@
 import * as T from 'three';
-import { connectDmx } from './dmx-client.mjs';
 import { createStage } from './stage.mjs';
 
 const $ = (s) => document.querySelector(s);
@@ -112,11 +111,17 @@ function details(spec, state, bytes) {
   }
   return [...lines, audio].filter(Boolean).join('\n');
 }
+// The single source of the rig and its DMX. W20 connects it to the engine. Until then, the page shows no rig.
+// Returns { rig, dmx }. rig is scene.json, and each fixture also has its QXF mode (channels, heads, limits).
+// dmx.status is 'Listening' when DMX can come in, or else a text for the operator.
+// dmx.current is undefined, or the input to show: { name, frames, count, last }.
+// frames maps a universe to its 512 slots, count counts the frames, last is the performance.now() of the last frame.
+async function connect() {
+  throw Error('The visualizer has no connection to the engine.');
+}
 async function main() {
-  const response = await fetch('/rig');
-  if (!response.ok) throw Error('Patch unavailable (' + response.status + ')');
-  const rig = await response.json(),
-    room = rig.room;
+  const { rig, dmx } = await connect();
+  const room = rig.room;
   const canvas = $('#view');
   const physical = rig.fixtures.filter((f) => f.kind !== 'pixels');
   const mic = microphoneControl(),
@@ -190,35 +195,7 @@ async function main() {
     const p = rig.cameras[Number(e.key) - 1];
     if (p) preset(p);
   });
-  const select = $('#source');
-  select.onchange = () => dmx.select(select.value);
-  const shown = new Map();
-  function addSource(name) {
-    if (shown.has(name)) return;
-    const option = new Option(name, name);
-    select.add(option);
-    shown.set(name, option);
-  }
-  for (const name of rig.desks) {
-    const link = document.createElement('a');
-    link.href = '/desks/' + encodeURIComponent(name) + '?dmx';
-    link.target = '_blank';
-    link.rel = 'noopener';
-    link.textContent = 'Open ' + name + ' ↗';
-    link.onclick = () => {
-      addSource(name);
-      select.value = name;
-      dmx.select(name);
-    };
-    $('#desks').append(link);
-  }
   function ui(now, current, states) {
-    for (const [name, option] of shown)
-      if (!dmx.sources.has(name) && dmx.selected !== name) {
-        option.remove();
-        shown.delete(name);
-      }
-    for (const name of dmx.sources.keys()) addSource(name);
     const socket = dmx.status === 'Listening';
     const held = current && now - current.last > 2500;
     $('#connection').textContent = socket
@@ -249,7 +226,7 @@ async function main() {
     const current = dmx.current;
     const { states } = stage.draw(
       now,
-      [...dmx.sources].map(([name, source]) => [name, source.frames]),
+      current ? [[current.name, current.frames]] : [],
       current?.name,
       mic(),
     );

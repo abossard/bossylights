@@ -6,7 +6,6 @@ import { createFixtureRuntime } from './fixture-runtime.mjs';
 import { createCameras } from './cameras.mjs';
 import { createCameraPipeline } from './camera-pipeline.mjs';
 import { createAtmosphere } from './beams.mjs';
-import { createPeople } from './people.mjs';
 import { createAir } from './air.mjs';
 
 const empty = new Uint8Array(512);
@@ -66,7 +65,6 @@ export function createStage(canvas, rig, { onCamera = () => {} } = {}) {
   renderer.shadowMap.type = T.PCFShadowMap;
   const scene = new T.Scene();
   const walls = createRoom(scene, room, renderer);
-  const people = createPeople(scene, rig.people, room);
   const physical = rig.fixtures.filter((f) => f.kind !== 'pixels');
   const strips = rig.fixtures.filter((f) => f.kind === 'pixels');
   const models = physical.map((spec) => createFixtureModel(spec, scene, room));
@@ -173,7 +171,6 @@ export function createStage(canvas, rig, { onCamera = () => {} } = {}) {
       for (let c = 0; c < 3; c++) airLight[c] += light[c] / rows.length;
     });
     atmosphere.setAirLight(airLight);
-    people.update(now / 1000, sound);
     walls.cutaway(cameras.camera);
     pipeline.draw(cameras.camera, cameras.lens, now / 1000);
     canvas.dataset.renderFrame = String(++framesDrawn);
@@ -183,7 +180,6 @@ export function createStage(canvas, rig, { onCamera = () => {} } = {}) {
 
   function dispose() {
     renderer.setAnimationLoop(null);
-    people.dispose();
     airSim.dispose();
     renderer.dispose();
   }

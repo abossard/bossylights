@@ -1,8 +1,0 @@
-node_modules/
-refs/study/
-test/.results/
-test/*.log
-test/evidence/
-test/sweep*.log
-verify-shots/
-models/

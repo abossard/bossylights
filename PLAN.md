@@ -23,7 +23,7 @@ Approved by the owner:
 - [x] C11 Remove the IDN code and the laser code from the product path. (Q42)
 
 - [x] C12 Remove the Art-Net and sACN code in `crates/outputs`, with its tests. Write each removed path into section 6. (approved 2026-12-09)
-- [ ] C13 Move `research/rig-viz` to `visualizer/`. Remove its Node relay, the audience figures and the links to the prototypes. (approved 2026-12-09)
+- [x] C13 Move `research/rig-viz` to `visualizer/`. Remove its Node relay, the audience figures and the links to the prototypes. (approved 2026-12-09)
 - [ ] C14 Close the 9 open GitHub issues with a note that points to this file. Do not delete an issue. (approved 2026-12-09)
 
 Make one commit on `main` for each cut. Commit and push often.
@@ -143,6 +143,7 @@ The tag `before-cut` marks the state before the cuts. All removed code is at tha
 | Beat tracker and experiments | `crates/audio-in`, `spikes/`, `scripts/make-tempo-clicks.mjs` |
 | Mutation tests, scorecard, cockpit, test reach, document generators | `scripts/mutants*.mjs`, `scripts/mutation*.mjs`, `scripts/test-reach*.mjs`, `scripts/*scorecard*.mjs`, `scripts/cockpit*.mjs`, `scripts/check-matrix*.mjs`, `scripts/*-doc.mjs`, `scripts/*inventory*.mjs`, `scripts/crate-reads.mjs`, `scripts/cargo-manifest.mjs`, `scripts/workflows/kill-mutants.js`, `stryker.config.mjs`, `.cargo/mutants.toml`, `lcov.info` |
 | Rust tests that do not check DMX output or a file | `crates/*/tests`, the `#[cfg(test)]` modules in `crates/*/src` and `shell/src/main.rs`, `crates/outputs/tests/counting` |
+| Visualizer relay, audience figures and prototype links | `research/rig-viz/server.mjs`, `dmx-client.mjs`, `rig.mjs`, `vendor/ws/`, `people.mjs`, `vendor/three/loaders/GLTFLoader.js`, `vendor/three/utils/`, `refs/live-desk.png`, and the tests in `research/rig-viz/test/` that start the relay or open the desks. The Renderpeople models were never in git: they are in `~/Desktop/projects/bossylights-removed-assets/renderpeople-models`. |
 | Old documents, the old glossary and the old README | `docs/`, `DESIGN.md`, `GLOSSARY.md`, `PRODUCT.md`, `README.md`, `research/planning/`, `research/code-verification.md`, `research/simulation-testing.md`, `scripts/workflows/verify-live.js` |
 
 When you remove a part, correct its row if a path is different.

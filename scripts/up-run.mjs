@@ -1,17 +1,17 @@
-// `npm run up` (#423): starts what is missing of the desktop app and the garage and desks server, opens the tabs and
-// prints one table. Anything already running is reused. Ctrl+C stops what up started, and nothing else.
+// `npm run up` (#423): starts the desktop app if it is missing and prints one table. Anything already running is
+// reused. Ctrl+C stops what up started, and nothing else.
 // up.mjs decides; this file looks, starts and stops. Each started part writes its output to a log in the temp folder.
 import { spawn } from "node:child_process";
 import { openSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PARTS, kindOf, opener, plan, table, tabs } from "./up.mjs";
+import { PARTS, kindOf, plan, table } from "./up.mjs";
 
-const COMMANDS = { app: ["npm", ["run", "dev"]], rig: ["node", ["research/rig-viz/server.mjs"]] };
+const COMMANDS = { app: ["npm", ["run", "dev"]] };
 /** Hang guards, generous because a busy machine is normal: the app builds the engine and the shell first. */
-const LIMITS = { app: 20 * 60_000, rig: 2 * 60_000 };
+const LIMITS = { app: 20 * 60_000 };
 /** What must answer before a started part counts as up. */
-const READY = { app: ["app", "engine"], rig: ["rig"] };
+const READY = { app: ["app", "engine"] };
 const windows = process.platform === "win32";
 
 async function look(part) {
@@ -129,10 +129,6 @@ async function stopAll(code) {
     await kill(app.child);
   }
   if (stopsEngine) await stopEngine();
-  const rig = started.get("rig");
-  if (rig) {
-    await kill(rig.child);
-  }
   process.exit(code);
 }
 
@@ -148,13 +144,7 @@ try {
   if (planned.starts.length) console.log(`up: starting ${planned.starts.map((p) => PARTS[p].name).join(" and ")}…`);
   await Promise.all(planned.starts.map(ready));
   if (stopping) await halted();
-  const rig = await look("rig");
-  const desks = rig ? JSON.parse(rig.body).desks : [];
-  for (const tab of tabs(desks)) {
-    const [command, args] = opener(process.platform, tab.url);
-    spawn(command, args, { stdio: "ignore", detached: true }).unref();
-  }
-  console.log(table(found, planned.starts, desks));
+  console.log(table(found, planned.starts));
   if (!planned.starts.length) process.exit(0);
 } catch (error) {
   console.error(`up: ${error.message}`);
