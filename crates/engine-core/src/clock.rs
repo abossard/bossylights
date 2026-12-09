@@ -442,10 +442,7 @@ impl Clock {
     /// Where the grid is now: whole [`ONE`]s, and the part of one in `tempo.span`ths. On
     /// a beat's crossing, exactly on that beat: the grid is there all that nanosecond.
     fn position_at(&self, t: Duration) -> Count {
-        let grid = self
-            .origin
-            .grid
-            .advance(self.advance(t), self.origin.tempo);
+        let grid = self.origin.grid.advance(self.advance(t), self.origin.tempo);
         let below = grid.whole / ONE;
         let beat = Count::beat(below);
         if self.origin.grid <= beat && self.grid_crossing(below) == t {
