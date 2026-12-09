@@ -2,6 +2,8 @@
 
 Owner answer `matrix-effects` (24 Nov): effects (Wave, Stripes, Plasma, Sparkle) are their own concept in the engine and are part of version 1. "Effect" is the word on every screen. Replaces one line of the channel design (ch-6: "the engine has no wave, pattern, palette or swatch"). Everything else of [channel-model.md](channel-model.md) stands. Approved by the planner on 24 Nov; built in five steps (section 8). E1, the math, is the crate `effects`.
 
+The crate `effects` was removed on 2026-12-09 (#673): no product path used it. Git keeps its history; E1 starts again from that commit.
+
 ## 1. The idea in one picture
 
 ```mermaid

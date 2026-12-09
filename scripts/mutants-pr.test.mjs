@@ -18,7 +18,7 @@ const cases = [
   ["both paths of a moved test", ["crates/rig/tests/kind.rs", "crates/engine/tests/kind.rs"], ["rig", "engine"]],
   ["package outside crates", ["shell/src/main.rs"], ["shell"]],
   ["explicitly excluded spike", ["spikes/dmx-timing/src/main.rs"], []],
-  ["spike and workspace change", ["spikes/surface-scale/engine/src/main.rs", "crates/effects/src/lib.rs"], ["effects"]],
+  ["spike and workspace change", ["spikes/surface-scale/engine/src/main.rs", "crates/wire/src/lib.rs"], ["wire"]],
   ["unowned Rust", ["crates/invalid/src/lib.rs"], null],
 ];
 for (const [name, files, owners] of cases) {
