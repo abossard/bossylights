@@ -24,3 +24,11 @@ What the model has:
 | `LatestPressWins` | the play with the highest generation is the latest press, and the light shows it |
 
 The constants in `Slice.cfg` are small: 3 commands for all hands together and 3 plays. With 3 plays and 2 saved looks, `PlayFull` cannot occur. Set `PLAYS = 1` to check `PlayFull`.
+
+## Traces of the simulation harness
+
+`SliceTrace.tla` checks one trace of the harness (`research/simulation-testing.md`, finding 9). Each trace line is one action of `Slice`, in order. When `Slice` cannot take the next line, TLC reports a deadlock, and the trace is refused. The invariants and properties of `Slice.cfg` also run on each state.
+
+`npm run model -- --trace <trace.ndjson>` writes the trace as TLA+ data (`TraceData.tla`) and `SliceTrace.cfg` to `target/trace/<name>/`, and runs TLC there. It prints `accepted` or the event that `Slice` cannot take. `cargo run -p browser-engine --example simulation -- lists` gives the traces of the shared lists. `npm run test:tools` checks them, and refuses changed traces (`scripts/check-model.test.mjs`).
+
+The traces of runner 3 and of the seeds are out of reach for now: `Slice` has no `QueueFull`, a hand cannot send after it drops, and `Base` has two fixed looks.
