@@ -164,3 +164,25 @@ fn saved_sequences_can_refer_to_later_rows() {
     let canonical = write(&patch, &read_back, &outputs).unwrap();
     assert_eq!(read(&canonical, &empty), Ok((reopened, read_back, outputs)));
 }
+
+#[test]
+fn the_longest_sequence_fits_its_reserved_room() {
+    use engine_core::{Percent, Repeat, Sequence, SequenceItem, Speed, Use, Width};
+    let item = SequenceItem {
+        look: u16::MAX,
+        width: Width::MOST,
+        transition: Percent::MOST,
+        usage: Use {
+            speed: Speed::Double,
+            repeat: Repeat::Once,
+            spread: Percent::MOST,
+        },
+    };
+    let saved = SavedLook {
+        look: u16::MAX,
+        name: Text::new(&"\u{1}".repeat(Text::MOST)).unwrap(),
+        definition: Definition::Sequence(Sequence::new(&[item; Sequence::MOST]).unwrap()),
+    };
+    let line = serde_json::to_string(&saved).unwrap();
+    assert!(line.len() <= show_file::LOOK_MOST, "{} bytes", line.len());
+}

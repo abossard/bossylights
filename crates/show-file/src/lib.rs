@@ -597,8 +597,7 @@ fn broken(error: serde_json::Error) -> Unopened {
 )]
 mod sequence_tests {
     use super::*;
-    use engine_core::{Light, Position, Rgb, SavedLook, Target, Wheel};
-    use engine_core::{Percent, Period, Width};
+    use engine_core::{Light, Period, Position, Rgb, SavedLook, Target, Wheel};
 
     #[test]
     fn four_swatches_fit_the_space_guaranteed_in_existing_files() {
@@ -639,27 +638,5 @@ mod sequence_tests {
             .unwrap();
             assert!(row.len() <= STEP_MOST, "{} bytes", row.len());
         }
-    }
-
-    #[test]
-    fn the_longest_sequence_fits_its_reserved_room() {
-        use engine_core::{Definition, Repeat, SequenceItem, Speed, Use};
-        let item = SequenceItem {
-            look: u16::MAX,
-            width: Width::MOST,
-            transition: Percent::MOST,
-            usage: Use {
-                speed: Speed::Double,
-                repeat: Repeat::Once,
-                spread: Percent::MOST,
-            },
-        };
-        let saved = SavedLook {
-            look: u16::MAX,
-            name: Text::new(&"\u{1}".repeat(Text::MOST)).unwrap(),
-            definition: Definition::Sequence(Sequence::new(&[item; Sequence::MOST]).unwrap()),
-        };
-        let line = serde_json::to_string(&saved).unwrap();
-        assert!(line.len() <= LOOK_MOST, "{} bytes", line.len());
     }
 }
