@@ -11,19 +11,56 @@ mod common;
 mod runner;
 
 use common::{HANG_GUARD, Socket, answer, command, connect, send, serve};
-use engine::{Engine, Open, Universes, Wakes};
+use engine::{Device, Engine, Event as Handover, Open, Outcome, Universes, Wakes};
 use serde_json::{Value, json};
-use simulation::{Action, Checker, Event, Fault, Reply, Script, Step, TICK_US, marker, plan};
+use simulation::{
+    Action, Checker, Event, Fault, Observation, Reply, Script, Step, TICK_US, marker, plan,
+};
 use std::collections::{BTreeMap, BTreeSet};
-use std::io;
 use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::task::block_in_place;
 
+/// What the output of runner 3 took, and whether it drops the next frame.
+#[derive(Default)]
+struct Output {
+    /// It drops each frame it takes.
+    lose: bool,
+    /// The frames it took, also the dropped ones.
+    takes: usize,
+    /// Bytes 1 to 6 of the last frame it took since the last picture. `None` when it dropped
+    /// that frame.
+    taken: Option<[u8; 6]>,
+}
+
+/// The output device of runner 3: it keeps the bytes it takes, or drops the frames of a wake
+/// when the script says so.
+struct Faulty(Arc<Mutex<Output>>);
+
+impl Device for Faulty {
+    fn take(&mut self, stream: &[u8]) -> Outcome {
+        let mut output = self.0.lock().unwrap();
+        output.takes += 1;
+        if output.lose {
+            output.taken = None;
+            return Outcome::Dropped;
+        }
+        output.taken = Some(std::array::from_fn(|index| stream[index]));
+        Outcome::Accepted
+    }
+}
+
 /// A served engine on a stepped clock, with the setup of a script. Script times are in µs from
 /// `zero`. Each hand has its own connection. One more connection makes the setup and reads the
-/// pictures.
+/// pictures. One output sends universe 1 at 60 Hz to a [`Faulty`] device: faster than the ticks,
+/// so each tick hands it a frame.
 struct Stand {
+    output: Arc<Mutex<Output>>,
+    /// The frames handed to the output.
+    handed: usize,
+    /// The output drops the frames of the next tick.
+    lose: bool,
     address: SocketAddr,
     observer: Socket,
     hands: BTreeMap<u8, Socket>,
@@ -33,12 +70,19 @@ struct Stand {
 
 impl Stand {
     async fn new(script: &Script) -> Self {
-        let open: Open = Box::new(|_| Err(io::ErrorKind::Unsupported.into()));
+        let output = Arc::new(Mutex::new(Output::default()));
+        let device = Arc::clone(&output);
+        let open: Open =
+            Box::new(move |_| Ok(Box::new(Faulty(Arc::clone(&device))) as Box<dyn Device>));
         let (engine, sender, wakes) =
             block_in_place(|| Engine::start_stepped(Universes::new(1).unwrap(), open)).unwrap();
         let address = serve(engine, sender, None).await;
         let mut observer = connect(address).await;
-        for sent in runner::setup(&script.looks) {
+        let set = json!({"SetOutput": {
+            "output": 1, "kind": {"Ddp": {"address": "127.0.0.1:4048", "color": "Rgb"}},
+            "universes": {"first": 1, "count": 1}, "rate": "60",
+        }});
+        for sent in [set].into_iter().chain(runner::setup(&script.looks)) {
             let reply = command(&mut observer, sent.clone()).await;
             assert!(
                 reply == "Accepted" || reply.get("Patched").is_some(),
@@ -50,6 +94,9 @@ impl Stand {
         // the setup applied, then time zero a second on
         let now = block_in_place(|| wakes.wake()).unwrap();
         Self {
+            output,
+            handed: 0,
+            lose: false,
             address,
             observer,
             hands: BTreeMap::new(),
@@ -62,10 +109,28 @@ impl Stand {
         self.zero + Duration::from_micros(at_us)
     }
 
-    /// Lets one wake through at `at_us`.
-    fn wake(&self, at_us: u64) {
+    /// Lets one wake through at `at_us`, then waits until the output took each frame handed to
+    /// it.
+    fn wake(&mut self, at_us: u64) {
         let at = self.time(at_us);
         assert_eq!(block_in_place(|| self.wakes.wake_at(at)).unwrap(), at);
+        let handed = self.wakes.events().into_iter();
+        self.handed += handed
+            .filter(|event| matches!(event, Handover::Handed { .. }))
+            .count();
+        let started = Instant::now();
+        while self.output.lock().unwrap().takes < self.handed {
+            assert!(started.elapsed() < HANG_GUARD, "hang: a frame not taken"); // guard
+            std::thread::sleep(Duration::from_micros(50)); // poll
+        }
+    }
+
+    /// Lets the wake of a tick through at `at_us`. After a lost frame fault, the output drops the
+    /// frames of this wake.
+    fn tick_wake(&mut self, at_us: u64) {
+        self.output.lock().unwrap().lose = std::mem::take(&mut self.lose);
+        self.wake(at_us);
+        self.output.lock().unwrap().lose = false;
     }
 
     /// The picture of the last wake, at `at_us`. The server paints the frame of the first wake
@@ -85,14 +150,19 @@ impl Stand {
         }
     }
 
-    /// The tick of the last wake, at `at_us`, with the held marker of each hand of `held`.
+    /// The tick of the last wake, at `at_us`, with the held marker of each hand of `held` and
+    /// the bytes the output took in that wake.
     async fn tick(&mut self, at_us: u64, held: &mut runner::Held) -> Event {
+        let taken = self.output.lock().unwrap().taken.take();
         let picture = self.picture(at_us).await;
         for (hand, value) in held.iter_mut() {
             let level = &picture["universes"][0][usize::from(marker(*hand)) - 1];
             *value = level.as_u64().unwrap() as u8;
         }
-        Event::Tick(runner::observe(&picture, held))
+        Event::Tick(Observation {
+            taken,
+            ..runner::observe(&picture, held)
+        })
     }
 
     /// The connection of `hand`: a new one after a drop.
@@ -150,7 +220,7 @@ async fn run(script: &Script) -> Vec<Event> {
             let mut woke = 0;
             while time(ticks, late) < step.at_us {
                 woke = time(ticks, late);
-                stand.wake(woke);
+                stand.tick_wake(woke);
                 ticks += 1;
             }
             trace.push(stand.tick(woke, &mut held).await);
@@ -162,6 +232,10 @@ async fn run(script: &Script) -> Vec<Event> {
                 holding.remove(&step.hand);
                 trace.push(Event::Drop { hand: step.hand });
                 stand.drop_hand(step.hand, step.at_us, holding.len()).await;
+                continue;
+            }
+            Action::Fault(Fault::LoseFrame) => {
+                stand.lose = true;
                 continue;
             }
             Action::Fault(Fault::LateTick { .. }) => unreachable!("taken above"),
@@ -190,7 +264,7 @@ async fn run(script: &Script) -> Vec<Event> {
         });
     }
     let woke = time(ticks, late);
-    stand.wake(woke);
+    stand.tick_wake(woke);
     trace.push(stand.tick(woke, &mut held).await);
     stand.stop().await;
     trace
@@ -217,6 +291,7 @@ fn shared(trace: &[Event]) -> Vec<Event> {
             },
             Event::Tick(mut observation) => {
                 observation.plays.clear();
+                observation.taken = None;
                 Event::Tick(observation)
             }
             other @ (Event::Send { .. } | Event::TakeHead { .. } | Event::Drop { .. }) => other,
@@ -295,23 +370,33 @@ fn faulted(fault: Option<Fault>) -> Script {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn each_fault_keeps_the_invariants_of_the_model_and_gives_its_pictures() {
-    // (case, the fault, the pictures of the trace, the last picture is dark)
+    // (case, the fault, the pictures of the trace, the last picture is dark, the pictures
+    // without output bytes)
     let cases = [
-        ("no fault", None, 2, true),
+        ("no fault", None, 2, true, 0),
         (
             "the tick at 22 727 µs comes 20 000 µs late: Master 100 waits for it, a picture before Master 200",
             Some(Fault::LateTick { late_us: 20_000 }),
             3,
             true,
+            0,
         ),
         (
             "hand 1 drops: its Blackout hold ends, the output is lit again",
             Some(Fault::Drop),
             3,
             false,
+            0,
+        ),
+        (
+            "the output drops the frames of the tick at 22 727 µs: the next frame has the picture",
+            Some(Fault::LoseFrame),
+            3,
+            true,
+            1,
         ),
     ];
-    for (case, fault, pictures, dark) in cases {
+    for (case, fault, pictures, dark, lost) in cases {
         let script = faulted(fault);
         let trace = run(&script).await;
         let mut checker = Checker::new(&script.looks);
@@ -319,16 +404,21 @@ async fn each_fault_keeps_the_invariants_of_the_model_and_gives_its_pictures() {
             let seen = checker.see(event);
             assert!(seen.is_ok(), "{case}: {seen:?}");
         }
-        let ticks: Vec<_> = trace
+        let ticks: Vec<&Observation> = trace
             .iter()
             .filter_map(|event| match event {
-                Event::Tick(picture) => Some(picture.dark),
+                Event::Tick(picture) => Some(picture),
                 Event::Send { .. } | Event::TakeHead { .. } | Event::Drop { .. } => None,
             })
             .collect();
+        let without = ticks.iter().filter(|picture| picture.taken.is_none());
         assert_eq!(
-            (ticks.len(), ticks.last()),
-            (pictures, Some(&dark)),
+            (
+                ticks.len(),
+                ticks.last().map(|picture| picture.dark),
+                without.count()
+            ),
+            (pictures, Some(dark), lost),
             "{case}"
         );
     }

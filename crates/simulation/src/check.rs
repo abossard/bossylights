@@ -224,6 +224,14 @@ impl Checker {
                 bytes,
             )?;
         }
+        if let Some(taken) = picture.taken {
+            holds(
+                Invariant::FrameIsAFunctionOfState,
+                taken == picture.light,
+                picture.light,
+                taken,
+            )?;
+        }
         let held = picture.latched || picture.holders > 0;
         holds(
             Invariant::FrameIsAFunctionOfState,

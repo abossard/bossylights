@@ -34,6 +34,7 @@ fn tick(latched: bool, holders: u32, dark: bool, plays: &[(u8, u32, u16)]) -> Ev
             .collect(),
         light: [0; 6],
         marks: vec![],
+        taken: None,
     })
 }
 

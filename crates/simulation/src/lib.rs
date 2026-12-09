@@ -56,6 +56,8 @@ pub enum Fault {
     LateTick { late_us: u64 },
     /// The connection of the hand closes. The hand connects again for its next command.
     Drop,
+    /// The output drops the next frame it takes.
+    LoseFrame,
 }
 
 impl Script {

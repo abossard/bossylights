@@ -56,6 +56,10 @@ pub struct Observation {
     pub light: [u8; 6],
     /// The marker channel of each hand.
     pub marks: Vec<Mark>,
+    /// Bytes 1 to 6 that the output took in the wake of the picture. `None` when it took no
+    /// frame then, and in a runner without outputs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken: Option<[u8; 6]>,
 }
 
 /// One play of a picture.

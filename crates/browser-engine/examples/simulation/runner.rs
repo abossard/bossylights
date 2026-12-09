@@ -81,6 +81,7 @@ pub fn observe(message: &Value, held: &Held) -> Observation {
                 byte: byte(marker(hand)),
             })
             .collect(),
+        taken: None,
     }
 }
 

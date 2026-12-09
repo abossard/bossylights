@@ -76,6 +76,7 @@ fn lit(master: u8, plays: &[(u8, u32, u16)], pixel: [u8; 3]) -> Observation {
             .collect(),
         light: [red, green, blue, red, green, blue],
         marks: vec![],
+        taken: None,
     }
 }
 
@@ -326,6 +327,30 @@ fn each_invariant_passes_its_good_row_and_fails_its_broken_rows() {
                 }),
             ],
             Err((BlackoutDark, 4)),
+        ),
+        (
+            "FrameIsAFunctionOfState: the output takes the bytes of the picture",
+            vec![
+                send(0, 1, press(1)),
+                take(0, 1, started(0, 1)),
+                tick(Observation {
+                    taken: Some(lit(255, &[], WARM).light),
+                    ..lit(255, &[(0, 1, 1)], WARM)
+                }),
+            ],
+            Ok(()),
+        ),
+        (
+            "FrameIsAFunctionOfState: the output takes other bytes than the picture",
+            vec![
+                send(0, 1, press(1)),
+                take(0, 1, started(0, 1)),
+                tick(Observation {
+                    taken: Some([0; 6]),
+                    ..lit(255, &[(0, 1, 1)], WARM)
+                }),
+            ],
+            Err((FrameIsAFunctionOfState, 2)),
         ),
         (
             "MarkerHoldsAllBefore: a dropped hand holds no Blackout",
