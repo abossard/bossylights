@@ -22,7 +22,7 @@ Approved by the owner:
 - [x] C10 Remove the worktrees. Do not use force on a worktree that has changes. The branches stay. (follow-up) Two worktrees with changes stay. See the handover log.
 - [x] C11 Remove the IDN code and the laser code from the product path. (Q42)
 
-- [ ] C12 Remove the Art-Net and sACN code in `crates/outputs`, with its tests. Write each removed path into section 6. (approved 2026-12-09)
+- [x] C12 Remove the Art-Net and sACN code in `crates/outputs`, with its tests. Write each removed path into section 6. (approved 2026-12-09)
 - [ ] C13 Move `research/rig-viz` to `visualizer/`. Remove its Node relay, the audience figures and the links to the prototypes. (approved 2026-12-09)
 - [ ] C14 Close the 9 open GitHub issues with a note that points to this file. Do not delete an issue. (approved 2026-12-09)
 
@@ -131,8 +131,8 @@ The tag `before-cut` marks the state before the cuts. All removed code is at tha
 
 | What | Path at the tag `before-cut` |
 |---|---|
-| Art-Net output and node discovery | `crates/outputs/src/artnet.rs`, with tests in `crates/outputs/tests` |
-| sACN output and discovery | `crates/outputs/src/sacn.rs`, with tests in `crates/outputs/tests` |
+| Art-Net output and node discovery | `crates/outputs/src/artnet.rs`, `crates/outputs/src/artnet/`, with tests in `crates/outputs/tests/artnet_*.rs` and `crates/outputs/tests/common/artnet.rs` |
+| sACN output and discovery | `crates/outputs/src/sacn.rs`, `crates/outputs/src/sacn/`, with tests in `crates/outputs/tests/sacn_*.rs`, `crates/outputs/tests/common/sacn.rs` and `crates/engine-server/tests/scenarios/reroute/a_device_that_ends_terminates.rs` |
 | IDN laser output in Rust | `crates/outputs/src/idn.rs`, with tests in `crates/outputs/tests/idn_loopback.rs` and `crates/outputs/tests/common/idn.rs` |
 | Laser scenes, IDN and ILDA in JavaScript | `research/rig-viz` (`laser*.mjs`, `idn*.mjs`, `ilda.mjs`, `test/idn.test.mjs`, `tools/shots.mjs`), and the laser parts of `server.mjs`, `stage.mjs`, `app.mjs`, `dmx-client.mjs`, `index.html`, `style.css`, `scene.json` and `test/relay.test.mjs` |
 | Theory Lab, with the Look stack and the garage show | `theorylab/` |

@@ -4,7 +4,7 @@
 //! busy send.
 //!
 //! `cargo run -q --release -p outputs --example udp_burst -- <ip:port> <packets> <bytes> <frames> <rate>`
-//! Art-Net at 128 universes: `128 530`. DDP at 128 universes: `46 1450`.
+//! DDP at 128 universes: `46 1450`.
 
 #![expect(
     clippy::disallowed_methods,

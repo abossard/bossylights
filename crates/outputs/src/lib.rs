@@ -19,10 +19,8 @@
     clippy::indexing_slicing
 )]
 
-pub mod artnet;
 mod ddp;
 pub mod dmx_usb_pro;
-pub mod sacn;
 mod udp;
 
 use engine_core::health::{AfterHandoff, HandoffPart, HandoffSpan};
@@ -58,7 +56,7 @@ pub trait Device: Send {
     fn finish_route(&mut self) {}
 
     /// Ends the output's stream for good: a protocol that tells its receivers so sends it
-    /// now (sACN: three rounds of "stream terminated", and nothing after). Others do nothing.
+    /// now. Others do nothing.
     /// Called off the output thread, with exclusive access after the last `take` and after
     /// `finish_route`: when the output is removed, when the engine stops, and when a reroute
     /// to another kind replaces the device, before the new device sends. Not on a reroute

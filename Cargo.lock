@@ -48,16 +48,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
-name = "artnet_protocol"
-version = "0.4.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "686b971a57c02682e07fdb0866b09aad7df7054d9f3c3bb62a5eaa2092621367"
-dependencies = [
- "bitflags 2.13.2",
- "byteorder",
-]
-
-[[package]]
 name = "atk"
 version = "0.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -877,7 +867,6 @@ dependencies = [
  "outputs",
  "rig",
  "rtrb",
- "sacn",
  "serde_json",
  "serialport",
  "show-file",
@@ -2396,13 +2385,10 @@ checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 name = "outputs"
 version = "0.0.0"
 dependencies = [
- "artnet_protocol",
  "engine-core",
  "nix",
  "rtrb",
- "sacn",
  "serialport",
- "socket2",
 ]
 
 [[package]]
@@ -2971,19 +2957,6 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
-
-[[package]]
-name = "sacn"
-version = "0.11.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5fa6b27099bea4cf80b420fe02b1e2101721b1e13197e0a34a9f3811dd26d63f"
-dependencies = [
- "byteorder",
- "libc",
- "socket2",
- "thiserror 2.0.21",
- "uuid",
-]
 
 [[package]]
 name = "same-file"
