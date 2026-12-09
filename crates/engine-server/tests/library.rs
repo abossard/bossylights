@@ -475,3 +475,142 @@ async fn every_client_sees_the_same_library_in_the_same_frame() {
         }
     }
 }
+
+/// The Generic RGB definition, its maker and model replaced.
+fn named(maker: &str, model: &str) -> String {
+    let definitions =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixture-library/tests/definitions");
+    fs::read_to_string(definitions.join("Generic-Generic-RGB.qxf"))
+        .unwrap()
+        .replace(
+            "<Manufacturer>Generic</Manufacturer>",
+            &format!("<Manufacturer>{maker}</Manufacturer>"),
+        )
+        .replace(
+            "<Model>Generic RGB</Model>",
+            &format!("<Model>{model}</Model>"),
+        )
+}
+
+/// A file of `size` bytes.
+fn sized(file: &Path, size: usize) {
+    let file = fs::File::create(file).unwrap();
+    file.set_len(u64::try_from(size).unwrap()).unwrap();
+}
+
+/// A row of the failure table: the row, the folder's files, the state, the Failures rows.
+type Shelved = (&'static str, fn(&Path), Value, Value);
+
+/// Each `.qxf` file under the folder is read, or a Failures row says why (`wire::Why`).
+#[cfg(unix)]
+#[tokio::test]
+async fn each_file_is_read_or_a_failure_says_why() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let failed =
+        |file: &str, line: Option<u32>, why: Value| json!({"file": file, "line": line, "why": why});
+    let too_large = |bytes: usize| {
+        let most = fixture_library::MOST_BYTES;
+        json!({"Definition": {"problem": {"TooLarge": {"bytes": bytes, "most": most}}}})
+    };
+    let most = fixture_library::MOST_BYTES;
+    let cases: [Shelved; 7] = [
+        (
+            "empty",
+            |_| {},
+            json!({"Read": {"read": 0, "failed": 0}}),
+            json!([]),
+        ),
+        (
+            "in a maker folder",
+            |f| {
+                fs::create_dir(f.join("Generic")).unwrap();
+                fs::write(f.join("Generic/rgb.qxf"), named("Generic", "Generic RGB")).unwrap();
+            },
+            json!({"Read": {"read": 1, "failed": 0}}),
+            json!([]),
+        ),
+        (
+            "gone and broken",
+            |f| {
+                symlink(f.join("absent"), f.join("a.qxf")).unwrap();
+                fs::write(f.join("b.qxf"), "<FixtureDefinition>").unwrap();
+            },
+            json!({"Read": {"read": 0, "failed": 2}}),
+            json!([
+                failed("a.qxf", None, json!({"CannotRead": {"with": 2}})),
+                failed(
+                    "b.qxf",
+                    Some(1),
+                    json!({"Definition": {"problem": {"NotXml": "the root node was opened but never closed"}}})
+                ),
+            ]),
+        ),
+        (
+            "a folder that cannot be listed",
+            |f| {
+                fs::create_dir(f.join("Locked")).unwrap();
+                fs::set_permissions(f.join("Locked"), fs::Permissions::from_mode(0o000)).unwrap();
+            },
+            json!({"Read": {"read": 0, "failed": 1}}),
+            json!([failed("Locked", None, json!({"CannotRead": {"with": 13}}))]),
+        ),
+        (
+            "the same maker and model twice",
+            |f| {
+                fs::write(f.join("a.qxf"), named("Generic", "Generic RGB")).unwrap();
+                fs::write(f.join("b.qxf"), named("Generic", "Generic RGB")).unwrap();
+                fs::create_dir(f.join("Other")).unwrap();
+                fs::write(f.join("Other/rgb.qxf"), named("Other", "Generic RGB")).unwrap();
+            },
+            json!({"Read": {"read": 2, "failed": 1}}),
+            json!([failed(
+                "b.qxf",
+                None,
+                json!({"SameModelAs": {"file": "a.qxf"}})
+            )]),
+        ),
+        (
+            "names of the most bytes a client may send",
+            |f| {
+                let most = "a".repeat(engine_core::Text::MOST);
+                let over = "a".repeat(engine_core::Text::MOST + 1);
+                fs::write(f.join("most.qxf"), named(&most, &most)).unwrap();
+                fs::write(f.join("model.qxf"), named("Generic", &over)).unwrap();
+                fs::write(f.join("maker.qxf"), named(&over, "Generic RGB")).unwrap();
+            },
+            json!({"Read": {"read": 1, "failed": 2}}),
+            json!([
+                failed("maker.qxf", None, json!({"TooLong": {"what": "Maker"}})),
+                failed("model.qxf", None, json!({"TooLong": {"what": "Model"}})),
+            ]),
+        ),
+        (
+            "files of the most bytes a definition may have",
+            |f| {
+                let most = fixture_library::MOST_BYTES;
+                let text = named("Generic", "Generic RGB");
+                let padded = format!("{text}{}", " ".repeat(most - text.len()));
+                fs::write(f.join("most.qxf"), padded).unwrap();
+                sized(&f.join("over.qxf"), most + 1);
+                sized(&f.join("twice.qxf"), 2 * most);
+            },
+            json!({"Read": {"read": 1, "failed": 2}}),
+            json!([
+                failed("over.qxf", None, too_large(most + 1)),
+                failed("twice.qxf", None, too_large(2 * most)),
+            ]),
+        ),
+    ];
+    for (i, (row, files, state, failures)) in cases.into_iter().enumerate() {
+        let folder = empty(&format!("why-{}-{i}", process::id()));
+        files(&folder);
+        let (_running, mut socket) = engine(&["--fixtures", folder.to_str().unwrap()]).await;
+        assert_eq!(read(&mut socket).await, state, "{row}");
+        let answer = ask(&mut socket, &json!("Failures")).await;
+        assert_eq!(answer["Failures"]["failures"], failures, "{row}");
+        let locked = folder.join("Locked");
+        if locked.is_dir() {
+            fs::set_permissions(locked, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+}
