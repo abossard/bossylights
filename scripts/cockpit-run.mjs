@@ -2,7 +2,7 @@
 // It prints the output of each run and keeps the log in target/cockpit/. A failed run does not stop the next run:
 // the cockpit shows it. It writes target/cockpit/runs.json: the command, the exit code, the start and the duration.
 import { spawn } from "node:child_process";
-import { createWriteStream, mkdirSync, writeFileSync } from "node:fs";
+import { createWriteStream, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -27,6 +27,7 @@ const run = (name, command) =>
   });
 
 mkdirSync(OUT, { recursive: true });
+rmSync(`${OUT}/runs.json`, { force: true });
 const runs = {};
 for (const [name, command] of RUNS) {
   const started = new Date();

@@ -14,7 +14,7 @@ const CFG = "INVARIANTS\n    MasterKeptUnderBlackout\n";
 const testcase = ([name, ok]) => (ok ? `<testcase name="${name}" classname="test"/>` : `<testcase name="${name}" classname="test" failure="x"><failure message="x"/></testcase>`);
 const junit = (...cases) => `<?xml version="1.0"?>\n<testsuites>\n${cases.map(testcase).join("\n")}\n</testsuites>\n`;
 const CONTRACT = junit(["browser: Master at half", true], ["rust: Master at half", true]);
-const TLC_OK = "Model checking completed. No error has been found.\n7461549 states generated, 2565961 distinct states found, 0 states left on queue.\nThe depth of the complete state graph search is 16.\n";
+const TLC_OK = "Progress(9): 514,662 states generated, 312,637 distinct states found, 210,687 states left on queue.\nModel checking completed. No error has been found.\n7461549 states generated, 2565961 distinct states found, 0 states left on queue.\nThe depth of the complete state graph search is 16.\n";
 const mutant = (fn, summary) => ({ scenario: { Mutant: { function: { function_name: fn } } }, summary });
 const outcomes = (...rows) => {
   const count = (s) => rows.filter((r) => r.summary === s).length;
@@ -51,7 +51,7 @@ const cases = [
   ]],
   ["a missed mutant fails the Mutants level", PROOF, { ...ALL, "target/cockpit/mutants/mutants.out/outcomes.json": outcomes(mutant("scale_of", "CaughtMutant"), mutant("scale_of", "MissedMutant"), mutant("other", "CaughtMutant")) }, [
     `${ROW} pass | pass 1 | pass 2 | pass 1 | fail 1 of 2 | pass 1 | none | Simulation |`,
-    "| Mutation score | 67%: 2 caught, 1 missed, 0 unviable, 0 timeouts |",
+    "| Mutation score | 50%: 1 caught, 1 missed, 0 unviable, 0 timeouts |",
   ]],
   ["a level-1 FR reached the lowest level of its pairs", PROOF, ALL, ["| FR2 Give each channel one value in each frame | DP2 | Spec |"]],
   ["the npm test run", PROOF, { "target/cockpit/runs.json": JSON.stringify({ "npm test": { command: "npm test", exit: 1, started: "2026-12-09T08:30:00Z", seconds: 900 } }) }, [

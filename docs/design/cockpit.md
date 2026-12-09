@@ -53,6 +53,8 @@ A level with no test in `proof.json` shows "none". A level with a source file th
 | `npm run cockpit` | reads the files and writes `cockpit.md` |
 | `npm run cockpit:run` | runs `npm test`, the model check, the simulation harness and the mutants of the slice, then writes `cockpit.md` |
 
+The mutation score counts only the mutants of the functions that `proof.json` names.
+
 `cockpit-run.mjs` writes `target/cockpit/runs.json`: the command, the exit code, the start time and the duration of each run. The cockpit shows the `npm test` row from it.
 
 ## Open

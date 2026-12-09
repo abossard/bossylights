@@ -126,14 +126,17 @@ const cockpit = ({ matrix, frIds, proof, cfg, results, times }) => {
     return levels.length ? (LEVELS[Math.min(...levels)] ?? "none") : "none";
   };
   const testCount = (list) => (list ? countCell(list).text : "no run");
-  const mutantScore = (o) => {
-    if (!o) return "no run";
-    const score = o.caught + o.missed ? Math.round((100 * o.caught) / (o.caught + o.missed)) : 0;
-    return `${score}%: ${o.caught} caught, ${o.missed} missed, ${o.unviable} unviable, ${o.timeout} timeouts`;
+  const named = Object.values(proof).flatMap((p) => p.mutants ?? []);
+  const mutantScore = (mutants) => {
+    if (!mutants) return "no run";
+    const slice = mutants.filter((m) => named.some((n) => m.name.includes(n)));
+    const [caught, missed, unviable, timeouts] = ["CaughtMutant", "MissedMutant", "Unviable", "Timeout"].map((s) => slice.filter((m) => m.summary === s).length);
+    const score = caught + missed ? Math.round((100 * caught) / (caught + missed)) : 0;
+    return `${score}%: ${caught} caught, ${missed} missed, ${unviable} unviable, ${timeouts} timeouts`;
   };
   const tlcText = (tlc) => {
     if (tlc === undefined) return "no run";
-    const states = /(\d+) distinct states found/.exec(tlc)?.[1];
+    const states = [...tlc.matchAll(/([\d,]+) distinct states found/g)].at(-1)?.[1].replaceAll(",", "");
     const depth = /The depth of the complete state graph search is (\d+)/.exec(tlc)?.[1];
     return `${tlcPassed(tlc) ? "pass" : "fail"}${states ? `: ${Number(states).toLocaleString("en")} states, depth ${depth}` : ""}`;
   };
@@ -143,7 +146,7 @@ const cockpit = ({ matrix, frIds, proof, cfg, results, times }) => {
     ["Contract tests", testCount(results.contract), FILES.contract, when(times.contract)],
     ["Model check", tlcText(results.model), FILES.model, when(times.model)],
     ["Simulation harness", testCount(results.simulation), FILES.simulation, when(times.simulation)],
-    ["Mutation score", mutantScore(results.outcomes), FILES.mutants, results.outcomes ? when(new Date(results.outcomes.end_time)) : "no run"],
+    ["Mutation score", mutantScore(results.mutants), FILES.mutants, results.outcomes ? when(new Date(results.outcomes.end_time)) : "no run"],
     ["App tests", testCount(results.app), FILES.app, when(times.app)],
   ];
   const markdown = [
