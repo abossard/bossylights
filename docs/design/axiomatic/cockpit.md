@@ -6,12 +6,12 @@ Made by `npm run cockpit` from `matrix.json`, `proof.json` and the result files.
 
 | Result | Value | Source | When |
 |---|---|---|---|
-| npm test | pass, 11 min | `target/cockpit/runs.json` | 2026-12-09 02:52 UTC |
-| Contract tests | pass 91 | `target/contract.xml` | 2026-12-09 03:01 UTC |
-| Model check | pass: 2,565,961 states, depth 16 | `target/tlc-slice.txt` | 2026-12-09 03:03 UTC |
-| Simulation harness | pass 5 | `target/cockpit/simulation.log` | 2026-12-09 03:04 UTC |
-| Mutation score | 100%: 35 caught, 0 missed, 6 unviable, 0 timeouts | `target/cockpit/mutants/mutants.out/outcomes.json` | 2026-12-09 03:24 UTC |
-| App tests | pass 22 | `test-results/results.json` | 2026-12-09 03:01 UTC |
+| npm test | pass, 13 min | `target/cockpit/runs.json` | 2026-12-09 08:39 UTC |
+| Contract tests | pass 91 | `target/contract.xml` | 2026-12-09 08:50 UTC |
+| Model check | pass: 2,565,961 states, depth 16 | `target/tlc-slice.txt` | 2026-12-09 08:53 UTC |
+| Simulation harness | pass 4 | `target/cockpit/simulation.log` | 2026-12-09 08:53 UTC |
+| Mutation score | 100%: 35 caught, 0 missed, 6 unviable, 0 timeouts | `target/cockpit/mutants/mutants.out/outcomes.json` | 2026-12-09 09:04 UTC |
+| App tests | pass 22 | `test-results/results.json` | 2026-12-09 08:50 UTC |
 
 ## Level 1
 
