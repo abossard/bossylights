@@ -258,7 +258,7 @@ function makeHarness(root) {
     const open = existsSync(join(out, "taken")) ? [] : (config.external ?? []).filter((id) => parsePlan(read("PLAN.md")).some((it) => parentOf(it.id) === id && !it.done));
     if (open.length) return { wait: `${open.join(", ")}: a different session does these items. Ask again in 10 minutes.`, minutes: 10 };
     if (dirty()) return { stop: "the tree has changes that the harness did not make. Commit them or put them away." };
-    const base = { attempt: 1, feedback: "This is the first try.", fresh: true, planBefore: read("PLAN.md"), lockText: has(locksPath) ? read(locksPath) : null, notes: [] };
+    const base = { head: git("rev-parse HEAD").out.trim(), attempt: 1, feedback: "This is the first try.", fresh: true, planBefore: read("PLAN.md"), lockText: has(locksPath) ? read(locksPath) : null, notes: [] };
     if (!gatePassed()) {
       log("smoke: the gate runs on the clean tree");
       const g = gate(null);
@@ -282,6 +282,7 @@ function makeHarness(root) {
   function done() {
     const s = loadState();
     if (!s) return { error: "No step is active. Run next." };
+    if (s.head && s.head !== git("rev-parse HEAD").out.trim()) return { error: `A commit was made during the step of ${s.item.id}, and the harness did not make it. A different session writes in this repository. Stop it, then run done again.` };
     const id = s.item.id, answerPath = join(out, id, `${s.phase}-answer.json`);
     const answer = json(answerPath, null);
     rmSync(answerPath, { force: true });
