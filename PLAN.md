@@ -17,7 +17,7 @@ Approved by the owner:
 - [x] C5 Remove `crates/audio-in` and `spikes/`. (Q47)
 - [x] C6 Remove the mutation tests, the scorecard, the document generators, `lcov.info`, `mutants.out`, `mutants.out.old` and `stryker.config.mjs`. (Q47)
 - [x] C7 Remove `docs/`, `DESIGN.md`, `research/planning` and the Markdown files in `research/`. Write a new `README.md` of one page. (Q47)
-- [ ] C8 Remove `.github/workflows`. (Q57)
+- [x] C8 Remove `.github/workflows`. (Q57)
 - [ ] C9 Remove each Rust test that does not check DMX output or a file through a crate API. Keep the test that reads all fixture definitions. (Q53)
 - [ ] C10 Remove the worktrees. Do not use force on a worktree that has changes. The branches stay. (follow-up)
 - [ ] C11 Remove the IDN code and the laser code from the product path. (Q42)
