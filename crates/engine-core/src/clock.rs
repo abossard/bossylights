@@ -12,24 +12,11 @@
 //! Tapped --ReleaseTempo, a new list: the list's driver--------------> Feed
 //! ```
 //!
-//! How the beat moves
-//!
-//! ```text
-//! Free    --taps end and Tap does not drive: anchor on the beat reached--> Heard
-//! Heard   --the grid reaches anchor + 1 unheard: half tempo-------------> Slowing
-//! Slowing --the grid reaches anchor + 2: stands on it, not taken--------> Stopped
-//! any     --a beat aligns the grid: anchor on its nearest beat----------> Heard
-//! any     --Tap drives, or taps hold-----------------------------------> Free
-//! ```
-//!
-//! The feed list holds 1 to 5 feeds in order, Tap only last. The first with a lock
-//! drives. Tap always has a lock at the internal tempo. When one tap lapses, the
-//! clock releases it at that instant and follows the current driver. A waiting look
-//! keeps the time of a beat crossed before the lapse, even on a later wake (`Dating`:
-//! Lapsed until the grid moves again). Each heard beat
-//! records its feed's lock. The driver can move the grid by up to half a beat when taps
-//! are released, the beat was heard since the last change and it keeps every beat
-//! already reached.
+//! The internal tempo drives when no taps hold. When one tap lapses, the clock releases
+//! it at that instant and follows the internal tempo. A waiting look keeps the time of a
+//! beat crossed before the lapse, even on a later wake (`Dating`: Lapsed until the grid
+//! moves again). The feed list of `docs/design/tempo-feeds.md` was removed on
+//! 2026-12-09 (#673): no product path used it. It returns with #675.
 //!
 //! A tap under 200 ms after the last is a bounce: ignored. A tap more than 2 s after the
 //! last starts a fresh interval at the current tempo. Intervals and the lapse count from
@@ -90,23 +77,6 @@ pub struct Tempo {
 }
 
 impl Tempo {
-    /// A measured tempo of 1 to 1000 beats, each between 100 ms and 4 s inclusive.
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "the tick takes measured tempos in ticket D, #242")
-    )]
-    pub const fn new(span: u64, beats: u64) -> Option<Self> {
-        if beats >= 1
-            && beats <= 1000
-            && span >= 100_000_000 * beats
-            && span <= 4_000_000_000 * beats
-        {
-            Some(Self { span, beats })
-        } else {
-            None
-        }
-    }
-
     /// One beat in `gap`, a tap's interval: 200 ms to 2 s.
     fn every(gap: Duration) -> Self {
         Self {
@@ -128,86 +98,6 @@ impl Tempo {
     fn travel(self, time: Duration) -> u128 {
         time.as_nanos().saturating_mul(self.rate())
     }
-}
-
-/// A possible source of beats, in the order chosen by the feed list.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "external feeds reach the tick in ticket D, #242")
-)]
-pub enum TempoFeed {
-    Tap,
-    Audio,
-    MidiClock,
-    VirtualDJ,
-    Timecode,
-}
-
-/// The feeds to try in order. Unused slots always hold Tap.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FeedList {
-    slots: [TempoFeed; 5],
-    len: u8,
-}
-
-/// The first entry that makes a feed list invalid, or an empty list.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "ticket C adds the feed list command")
-)]
-pub enum FeedListError {
-    Empty,
-    Repeated { feed: TempoFeed },
-    TapNotLast,
-}
-
-impl FeedList {
-    pub const TAP: Self = Self {
-        slots: [TempoFeed::Tap; 5],
-        len: 1,
-    };
-
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "ticket C adds the feed list command")
-    )]
-    pub fn new(feeds: &[TempoFeed]) -> Result<Self, FeedListError> {
-        if feeds.is_empty() {
-            return Err(FeedListError::Empty);
-        }
-        let mut list = Self {
-            len: 0,
-            ..Self::TAP
-        };
-        for (i, &feed) in feeds.iter().enumerate() {
-            if list.feeds().contains(&feed) {
-                return Err(FeedListError::Repeated { feed });
-            }
-            if feed == TempoFeed::Tap && i + 1 != feeds.len() {
-                return Err(FeedListError::TapNotLast);
-            }
-            if let Some(slot) = list.slots.get_mut(i) {
-                *slot = feed;
-                list.len += 1;
-            }
-        }
-        Ok(list)
-    }
-
-    pub fn feeds(&self) -> &[TempoFeed] {
-        self.slots.get(..usize::from(self.len)).unwrap_or_default()
-    }
-}
-
-/// How fast the grid and elapsed beats advance at the settled time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Pace {
-    Free,
-    Heard,
-    Slowing,
-    Stopped,
 }
 
 impl TryFrom<u16> for Bpm {
@@ -450,10 +340,6 @@ pub struct Clock {
     /// its own crossing leaves alone so that no crossing moves.
     changed: Duration,
     feed: Bpm,
-    feeds: FeedList,
-    locks: [Option<Tempo>; 5],
-    /// The whole beat we listen from. Taps and the internal driver run freely.
-    anchor: Option<u64>,
     /// A one tap that lapsed stays here: [`Clock::source`] tells it as the feed.
     source: Source,
 }
@@ -472,9 +358,6 @@ impl Clock {
         dating: Dating::Current,
         changed: Duration::ZERO,
         feed: Bpm::FEED,
-        feeds: FeedList::TAP,
-        locks: [None; 5],
-        anchor: None,
         source: Source::Feed,
     };
 
@@ -538,7 +421,7 @@ impl Clock {
             return tapped.elapsed_after(tapped.tempo.travel(since));
         }
         let clock = self.lapse_between(self.at, t).unwrap_or(*self);
-        clock.origin.elapsed_after(clock.advance(t).1)
+        clock.origin.elapsed_after(clock.advance(t))
     }
 
     /// The elapsed count at `t`, which is not before the last change, in [`ONE`]s.
@@ -562,7 +445,7 @@ impl Clock {
         let grid = self
             .origin
             .grid
-            .advance(self.advance(t).1, self.origin.tempo);
+            .advance(self.advance(t), self.origin.tempo);
         let below = grid.whole / ONE;
         let beat = Count::beat(below);
         if self.origin.grid <= beat && self.grid_crossing(below) == t {
@@ -607,19 +490,12 @@ impl Clock {
 
     /// The crossing on this grid, before any pending release.
     fn grid_crossing(&self, beat: u64) -> Duration {
-        if self.waits_for_beat(beat) {
-            return Duration::MAX;
-        }
         self.origin.crossing(beat)
-    }
-
-    fn waits_for_beat(&self, beat: u64) -> bool {
-        self.anchor.is_some_and(|anchor| beat >= anchor + 2)
     }
 
     /// Whether the grid reached beat `beat` by now.
     pub fn reached(&self, beat: u64) -> bool {
-        !self.waits_for_beat(beat) && self.crossing(beat) <= self.at
+        self.crossing(beat) <= self.at
     }
 
     /// A tap, sent when the last settle asked for: its interval counts from the time it
@@ -644,7 +520,6 @@ impl Clock {
         };
         let beat = self.first_beat(self.at);
         let mut clock = Self {
-            anchor: None,
             source,
             ..self.rebase(tempo)
         };
@@ -668,80 +543,14 @@ impl Clock {
     /// The internal tempo follows this setting even while another feed drives.
     pub fn set_feed(self, bpm: Bpm) -> Self {
         let clock = Self { feed: bpm, ..self };
-        if clock.driving() == Some(TempoFeed::Tap)
-            && !matches!(self.source(), Source::Tapped { .. })
-        {
+        if !matches!(self.source(), Source::Tapped { .. }) {
             clock.at_tempo(bpm.tempo())
         } else {
             clock
         }
     }
 
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "ticket C publishes the feed list")
-    )]
-    pub fn feeds(&self) -> FeedList {
-        self.feeds
-    }
-
-    /// The first feed with a lock, even while taps override its grid.
-    pub fn driving(&self) -> Option<TempoFeed> {
-        self.feeds
-            .feeds()
-            .iter()
-            .copied()
-            .find(|&feed| self.locked(feed).is_some())
-    }
-
-    fn locked(&self, feed: TempoFeed) -> Option<Tempo> {
-        if feed == TempoFeed::Tap {
-            Some(self.feed.tempo())
-        } else {
-            self.locks.get(feed as usize).copied().flatten()
-        }
-    }
-
-    pub fn set_feeds(self, feeds: FeedList) -> Self {
-        if feeds == self.feeds {
-            return self.release();
-        }
-        Self {
-            feeds,
-            source: Source::Feed,
-            ..self
-        }
-        .follow()
-    }
-
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "the tick takes beats and locks in ticket D, #242")
-    )]
-    pub fn lock(self, feed: TempoFeed, tempo: Option<Tempo>) -> Self {
-        self.record_lock(feed, tempo).follow_lock(self.driving())
-    }
-
-    fn record_lock(mut self, feed: TempoFeed, tempo: Option<Tempo>) -> Self {
-        if feed != TempoFeed::Tap
-            && let Some(slot) = self.locks.get_mut(feed as usize)
-        {
-            *slot = tempo;
-        }
-        self
-    }
-
-    /// Keeping the same driver only updates its row.
-    fn follow_lock(self, previous: Option<TempoFeed>) -> Self {
-        if self.driving() == previous {
-            self
-        } else {
-            self.follow()
-        }
-    }
-
-    /// Apply a release or a change of driver (4a). A new estimate from the same
-    /// external driver takes effect with its next beat.
+    /// Apply a release (4a): the internal tempo drives again.
     fn follow(self) -> Self {
         let clock = Self {
             changed: self.at,
@@ -750,95 +559,7 @@ impl Clock {
         if clock.source() != Source::Feed {
             return clock;
         }
-        let driver = clock.driving();
-        let tempo = driver
-            .and_then(|feed| clock.locked(feed))
-            .unwrap_or(clock.origin.tempo);
-        if driver == Some(TempoFeed::Tap) {
-            let free = if clock.at_full_tempo() {
-                clock.at_tempo(tempo)
-            } else {
-                clock.rebase(tempo)
-            };
-            Self {
-                anchor: None,
-                ..free
-            }
-        } else {
-            Self {
-                anchor: clock.anchor.or_else(|| Some(clock.grid() / ONE)),
-                ..clock.at_tempo(tempo)
-            }
-        }
-    }
-
-    /// Align an external driver's beat on the grid it heard (5b). A rejected beat
-    /// can still supply the first lock in the list.
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "the tick takes beats and locks in ticket D, #242")
-    )]
-    pub fn beat(self, feed: TempoFeed, heard: Duration, tempo: Tempo) -> Self {
-        let old = self.settle(self.at.max(heard));
-        let locked = old.record_lock(feed, Some(tempo));
-        if feed != TempoFeed::Tap
-            && old.source() == Source::Feed
-            && locked.driving() == Some(feed)
-            && heard >= old.changed
-            && let Some(aligned) = locked.align(heard, tempo)
-        {
-            return aligned;
-        }
-        locked.follow_lock(old.driving())
-    }
-
-    /// The lock has been recorded, but the grid still follows its old trajectory.
-    fn align(self, heard: Duration, tempo: Tempo) -> Option<Self> {
-        let heard_grid = self.position_at(heard);
-        let beat = heard_grid.whole / ONE + u64::from(heard_grid.whole % ONE >= ONE / 2);
-        let on_crossing = self.crossing(beat) == heard
-            && heard_grid == Count::beat(beat)
-            && self.origin.tempo.same(tempo)
-            && !self.waits_for_beat(beat);
-        if on_crossing && self.at_full_tempo() && self.at <= self.crossing(beat + 1) {
-            // The old origin retains the fraction of a nanosecond at this crossing.
-            return Some(Self {
-                anchor: Some(beat),
-                changed: self.at,
-                ..self
-            });
-        }
-        let grid_at_beat = if on_crossing {
-            self.origin
-                .grid
-                .advance(self.advance(heard).1, self.origin.tempo)
-                .at_tempo(self.origin.tempo, tempo)
-        } else {
-            Count::beat(beat)
-        };
-        let since = self.at - heard;
-        let candidate = grid_at_beat.advance(tempo.travel(since), tempo);
-        let old = self.position_at(self.at);
-        let whole = old.whole / ONE;
-        let reached = self.anchor.map_or(whole, |anchor| whole.min(anchor + 1));
-        if (candidate.whole / ONE).min(beat + 1) < reached {
-            return None;
-        }
-        // Round both limits inward when the old phase falls between two new parts.
-        let (down, up) = old.part_at_tempo(self.origin.tempo, tempo);
-        let whole_parts = Count::whole(old.whole).parts(tempo);
-        let half = Count::whole(ONE / 2).parts(tempo);
-        let parts = candidate.parts(tempo).clamp(
-            (whole_parts + up).saturating_sub(half),
-            whole_parts + down + half,
-        );
-        let grid = Count::whole(0).advance(parts, tempo);
-        let mut aligned = Self {
-            anchor: Some(beat),
-            ..self.rebase(tempo)
-        };
-        aligned.origin.grid = grid.min(Count::beat(beat + 2));
-        Some(aligned)
+        clock.at_tempo(clock.feed.tempo())
     }
 
     /// The same clock at `tempo` from now on. The same rate changes nothing: a count
@@ -857,7 +578,7 @@ impl Clock {
                 from: self.at,
                 elapsed: self
                     .origin
-                    .elapsed_after(self.advance(self.at).1)
+                    .elapsed_after(self.advance(self.at))
                     .count
                     .at_tempo(self.origin.tempo, tempo),
                 grid: self.position_at(self.at).at_tempo(self.origin.tempo, tempo),
@@ -869,40 +590,10 @@ impl Clock {
         }
     }
 
-    pub fn pace(&self) -> Pace {
-        self.advance(self.at).0
-    }
-
-    /// Both counts still have their full-tempo phase on the crossing nanosecond.
-    fn at_full_tempo(&self) -> bool {
-        self.anchor
-            .is_none_or(|anchor| self.at <= self.grid_crossing(anchor + 1))
-    }
-
-    /// The pace and distance travelled by both counts (4d). Take the first unheard
-    /// beat on time, including its crossing nanosecond, then count at half tempo.
-    fn advance(&self, t: Duration) -> (Pace, u128) {
+    /// The distance travelled by both counts.
+    fn advance(&self, t: Duration) -> u128 {
         let since = t.saturating_sub(self.origin.from);
-        let full = self.origin.tempo.travel(since);
-        let Some(anchor) = self.anchor else {
-            return (Pace::Free, full);
-        };
-        let pivot = anchor + 1;
-        let on_time = self.origin.distance_to(pivot);
-        if full < on_time {
-            return (Pace::Heard, full);
-        }
-        let advance = if since.as_nanos() == on_time.div_ceil(self.origin.tempo.rate()) {
-            full
-        } else {
-            on_time + (full - on_time) / 2
-        };
-        let remaining = self.origin.distance_to(anchor + 2);
-        if advance >= remaining {
-            (Pace::Stopped, remaining)
-        } else {
-            (Pace::Slowing, advance)
-        }
+        self.origin.tempo.travel(since)
     }
 
     /// The clock as a picture shows it.
@@ -927,10 +618,3 @@ impl Serialize for Clock {
 pub fn beats(count: u64) -> f64 {
     count as f64 / ONE as f64
 }
-
-/// The feed list, the driving feed, a heard beat and the pace: spec
-/// `docs/design/tempo-feeds.md` 4a, 4d and 5b (#241). Every clock starts at 120 BPM
-/// (500 ms a beat) on beat 0 at 0 ms, then takes its feed list at 0 ms.
-#[cfg(test)]
-#[path = "../tests/unit/clock_feeds.rs"]
-pub(crate) mod feeds;

@@ -2,6 +2,8 @@
 
 Spec for #216 (screens T17). Map items #45 (one tempo for everything) and #35 (audio in). Parent #198.
 
+The feed code (`TempoFeed`, `FeedList`, the feed locks and the heard-beat pace in `crates/engine-core/src/clock.rs`) was removed on 2026-12-09 (#673): no product path used it. It returns with #675.
+
 ## 1. In plain words
 
 - You pick what sets the beat: **Tap** (your hand, or the tempo you typed) or **Audio** (sound in, mostly a virtual input from the DJ software). Later: MIDI clock, VirtualDJ, Timecode.
