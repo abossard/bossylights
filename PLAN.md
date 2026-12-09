@@ -10,7 +10,7 @@ Do the cuts first, in this order. After each cut, `cargo build --workspace` and 
 
 Approved by the owner:
 
-- [ ] C1 Remove `theorylab/`, `mockups/` and `research/ux-catalog`. (Q46)
+- [x] C1 Remove `theorylab/`, `mockups/` and `research/ux-catalog`. (Q46)
 - [ ] C2 Remove `research/386-apc-midi`. First move the MIDI recordings and the notes on the APC mini mk2 to `reference/apc-mini-mk2/`. (Q46)
 - [ ] C3 Remove `crates/browser-engine`, `crates/simulation`, `contract/` and `model/`. (Q47)
 - [ ] C4 Move `ui/src/controls/machines.ts` and `situations.ts` into `ui/src/kit`. Then remove `ui/src/controls` and `ui/src/catalog`. (Q47)
@@ -52,6 +52,7 @@ Known traps:
 Each workflow is one end-to-end test: from a press in the real UI to the DMX values at the output. A workflow is done when its test passes. Build them in this order.
 
 - [ ] W1 First DMX output: add an output, patch one dimmer, set it to full in the programmer, read the DMX values. (Q51)
+- [ ] W23 Output setup: the desk lists the interfaces that it finds, ENTTEC DMX USB Pro and DDP. Select one, assign universes, read the DMX values. (Q36)
 - [ ] W2 Patch the garage rig on the universe grid: add, move, remove. The desk refuses an address conflict. (Q10)
 - [ ] W3 Set the options of a fixture: pan and tilt limits, dimmer curve, exclusion from Grand Master and Blackout, home values. (Q11)
 - [ ] W4 Make a group as a grid, and a pixel panel. (Q12)

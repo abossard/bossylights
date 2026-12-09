@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { allowed, fontFaults } from "./licences.mjs";
 
-const lockfiles = ["package-lock.json", "mockups/package-lock.json"];
+const lockfiles = ["package-lock.json"];
 
 const crates = JSON.parse(
   execFileSync("cargo", ["metadata", "-q", "--format-version", "1", "--locked"], {

@@ -5,7 +5,4 @@ target/
 /playwright-report
 /shell/gen
 /mutants.out*
-/theorylab/dist
-/theorylab/test-results
-/theorylab/playwright-report
 .playwright-mcp/
