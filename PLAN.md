@@ -95,7 +95,7 @@ The owner decided these rounds on 2026-12-09. The decisions are in `DECISIONS.md
 Work that follows from the rounds:
 
 - [x] F1 Change the licence to GPL-3.0: `LICENSE`, `Cargo.toml`, `package.json`, `README.md`. Do it before W15. (M26)
-- [ ] F2 Check the licence of LedFx. The audio code and the scripts have parts from LedFx. Do it before W15 and W16. (M26)
+- [x] F2 Check the licence of LedFx. The audio code and the scripts have parts from LedFx. Do it before W15 and W16. (M26)
 - [ ] F3 Test that all 70 scripts run in the JavaScript engine. Measure the time of one call. Do it before W16. (M24)
 - [ ] F4 The old words are not in the code of the engine, the API and the UI as names for a cue, a cue stack or an FX. The old words are Look, Scene, Chaser, Cue list, Effect, Step, Sequence, Pattern, Wave and Rank. A search checks this. Do it before N1. (M2)
 

@@ -143,6 +143,8 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - The 9 open GitHub issues get the state closed. No issue is deleted. (follow-up)
 - Commit and push often. No worktrees. Each item of the plan is one commit on `main`, and the harness pushes it. (owner, 2026-12-09)
 - Bossylights changes from the Apache-2.0 licence to the GPL-3.0 licence, because aubio has the GPL-3.0 licence. (M26)
+- LedFx had the MIT licence until 2022-07-02 and has the GPL-3.0 licence after that date. Both licences are compatible with GPL-3.0-only. Thus the parts from LedFx in the audio code and the scripts can stay in Bossylights. (M26)
+- Each file that has parts from LedFx keeps the LedFx copyright notice ("Copyright (c) 2018 Austin Hodges" and the LedFx contributors) and names its source. (M26)
 
 ## Harness
 
@@ -161,4 +163,4 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 
 ## Not decided
 
-- The licence of LedFx is not checked. The audio code and the scripts have parts from LedFx. (M26)
+- None.
