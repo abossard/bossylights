@@ -1,4 +1,3 @@
-use wire::*;
 use engine_core::health::{AfterHandoff, HandoffPart, HandoffSpan};
 use engine_core::{
     Adapter, AuthoredStep, BestEffort, BlackoutHold, Bpm, Brightness, ChannelNumbers, Color,
@@ -14,6 +13,7 @@ use engine_core::{
 use engine_core::{Percent, Period, Width};
 use fixture_library::{Problem, Refused};
 use ts_rs::{Config, TS};
+use wire::*;
 
 /// Expected answers: docs/engine.md command rows (spread and transition 0 to 100,
 /// width at least one sixteenth, period 1 to 32 beats). A number out of range is no
