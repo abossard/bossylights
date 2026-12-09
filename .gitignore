@@ -4,5 +4,4 @@ target/
 /test-results
 /playwright-report
 /shell/gen
-/mutants.out*
 .playwright-mcp/

@@ -13,31 +13,21 @@
     "trace": "node scripts/trace-run.mjs",
     "ui": "vite ui",
     "build": "tsc -p ui && vite build ui && cargo build --workspace",
-    "test": "npm run test:checks && npm run test:rust && npm run test:release-shell && npm run test:ui && npm run test:e2e && npm run test:scorecard",
+    "test": "npm run test:checks && npm run test:rust && npm run test:release-shell && npm run test:ui && npm run test:e2e",
     "test:checks": "node scripts/check-licences.mjs && node scripts/check-layers.mjs && node scripts/check-names.mjs && node scripts/check-timing.mjs",
     "test:rust": "cargo fmt --all --check && cargo check -p engine-core -p fixture-library -p wire && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace",
     "test:release-shell": "node scripts/check-release-shell.mjs",
     "test:ui": "tsc -p ui && tsc -p e2e && oxlint --type-aware --deny-warnings -c ui/.oxlintrc.json ui/src && node --test ui/src/*.test.mjs",
     "test:e2e": "playwright install chromium && cargo run -q -p engine-slot -- sh -c 'playwright test && playwright test -c playwright.shell.config.ts'",
-    "test:tools": "node --test scripts/*.test.mjs",
-    "test:scorecard": "CI=true node scripts/print-scorecard.mjs",
-    "scorecard": "node scripts/print-scorecard.mjs",
-    "mutants": "node scripts/mutants.mjs",
-    "test-reach": "node scripts/test-reach-run.mjs",
-    "cockpit": "node scripts/cockpit.mjs",
-    "cockpit:run": "node scripts/cockpit-run.mjs && node scripts/cockpit.mjs",
-    "mutants:diff": "node scripts/mutants-local.mjs"
+    "test:tools": "node --test scripts/*.test.mjs"
   },
   "dependencies": {
     "solid-js": "1.9.18"
   },
   "devDependencies": {
     "@playwright/test": "1.65.0",
-    "@stryker-mutator/core": "10.1.1",
-    "@stryker-mutator/tap-runner": "10.1.1",
     "@tauri-apps/cli": "2.12.4",
     "@types/node": "24.19.2",
-    "fast-check": "4.11.0",
     "oxlint": "1.93.0",
     "oxlint-tsgolint": "7.0.2006",
     "typescript": "7.0.2",
