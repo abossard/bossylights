@@ -11,9 +11,6 @@ const SEEDS = 64;
 /** 1/44 s in µs, the tick of runner 1 (`TICK_US` of crates/simulation). */
 const TICK_US = Math.floor(1_000_000 / 44);
 
-/** The address in universe 1 of the marker channel of `hand` (`marker` of crates/simulation). */
-const marker = (hand) => 512 - hand;
-
 const RUNS = execFileSync("cargo", ["run", "-q", "-p", "browser-engine", "--example", "simulation", "--", String(SEEDS)], { encoding: "utf8", maxBuffer: 1 << 28 })
   .trim()
   .split("\n")
@@ -27,8 +24,8 @@ function reply(wire) {
   throw new Error(`not a slice reply: ${JSON.stringify(wire)}`);
 }
 
-/** The observation of a picture, with the marker channel of each of `hands`. */
-function observe({ Picture: { state, universes, frame } }, hands) {
+/** The observation of a picture. */
+function observe({ Picture: { state, frame } }) {
   return {
     event: "Tick",
     master: state.master,
@@ -37,7 +34,6 @@ function observe({ Picture: { state, universes, frame } }, hands) {
     dark: state.blackout,
     plays: state.plays.map(({ play, look }) => ({ ...play, look })),
     light: frame[0].slice(0, 6),
-    marks: hands.map((hand) => ({ hand, held: universes[0][marker(hand) - 1], byte: frame[0][marker(hand) - 1] })),
   };
 }
 
@@ -46,13 +42,12 @@ async function run(script, setup) {
   let now = 0;
   const engine = await client(browser(1, () => now).open);
   for (const command of setup) await engine.ask({ Send: { command } });
-  const hands = [...new Set(script.steps.map((step) => step.hand))].sort((a, b) => a - b);
   const sent = new Map();
   const trace = [];
   let ticks = 0;
   const tick = async () => {
     now = ticks * TICK_US;
-    trace.push(observe(await engine.ask("Query"), hands));
+    trace.push(observe(await engine.ask("Query")));
   };
   for (const { at_us, hand, command } of script.steps) {
     for (; ticks * TICK_US < at_us; ticks++) await tick();

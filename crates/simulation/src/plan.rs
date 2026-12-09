@@ -23,11 +23,6 @@ const STEPS: u64 = 120;
 /// The Master levels at the edges of the rounding. Half of the Master steps use one of them.
 const EDGES: [u8; 6] = [0, 1, 127, 128, 254, 255];
 
-/// The address in universe 1 of the marker channel of `hand`: from 512 down. No light uses it.
-pub const fn marker(hand: u8) -> u16 {
-    512 - hand as u16
-}
-
 /// The script of `seed` for `hands` hands: 33 looks with random pixels, then up to 120 slice
 /// commands. A gap between two steps is 0 µs (one wake), less than a tick, a few ticks, or up to
 /// one second.
@@ -56,7 +51,7 @@ fn script(seed: u64, hands: u8, faults: bool) -> Script {
             let action = if faults && random.below(10) == 0 {
                 Action::Fault(random.fault())
             } else {
-                Action::Command(random.command(hand, &mut fresh))
+                Action::Command(random.command(&mut fresh))
             };
             Step {
                 at_us,
@@ -113,10 +108,10 @@ impl Random {
         }
     }
 
-    /// One slice command of `hand`. Three of four pad presses take the next look that no press
-    /// took, so that the plays can fill.
-    fn command(&mut self, hand: u8, fresh: &mut u16) -> Value {
-        match self.below(16) {
+    /// One slice command. Three of four pad presses take the next look that no press took, so
+    /// that the plays can fill.
+    fn command(&mut self, fresh: &mut u16) -> Value {
+        match self.below(15) {
             0..=6 => {
                 let look = if self.below(4) != 0 && *fresh <= LOOKS {
                     *fresh += 1;
@@ -137,10 +132,7 @@ impl Random {
                 json!({"SetMaster": {"level": level}})
             }
             10..=12 => json!({"Blackout": {"on": self.below(2) == 0}}),
-            13..=14 => json!({"SetBlackoutLatch": {"on": self.below(2) == 0}}),
-            _ => {
-                json!({"SetChannel": {"channel": {"universe": 1, "address": marker(hand)}, "value": crate::model::MARK}})
-            }
+            _ => json!({"SetBlackoutLatch": {"on": self.below(2) == 0}}),
         }
     }
 }

@@ -16,8 +16,8 @@ traceVars == <<vars, l>>
 \* The last reply that hand h got.
 LastReply(h) == replies'[h][Len(replies'[h])]
 
-\* The picture of a Tick line: Master, the latch, the holders, dark, the plays, the six light
-\* bytes and the marker of each hand. A trace slot counts from 0, a Slice slot from 1.
+\* The picture of a Tick line: Master, the latch, the holders, dark, the plays and the six light
+\* bytes. A trace slot counts from 0, a Slice slot from 1.
 Shows(e) ==
     LET s == picture'.st
         f == picture'.frame
@@ -28,12 +28,11 @@ Shows(e) ==
         /\ {<<i - 1, s.plays[i].gen, s.plays[i].look>> : i \in {j \in Slots : s.plays[j].look # 0}}
                = e.plays
         /\ e.light = f.light \o f.light
-        /\ \A m \in e.marks : s.raw[m.hand] = m.held /\ f.raw[m.hand] = m.byte
 
 ReadLine(e) ==
     CASE e.event = "Send" ->
             /\ e.n = sent[e.hand] + 1
-            /\ IF e.cmd = Marker THEN Mark(e.hand) ELSE Send(e.hand, e.cmd)
+            /\ Send(e.hand, e.cmd)
       [] e.event = "TakeHead" ->
             /\ queue # <<>>
             /\ Head(queue).hand = e.hand

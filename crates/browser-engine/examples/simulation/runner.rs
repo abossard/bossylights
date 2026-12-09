@@ -8,7 +8,7 @@ use browser_engine::Browser;
 use core::time::Duration;
 use engine_core::Universes;
 use serde_json::{Value, json};
-use simulation::{Action, Event, Mark, Observation, Play, Reply, Script, TICK_US, marker};
+use simulation::{Action, Event, Observation, Play, Reply, Script, TICK_US};
 use std::collections::BTreeMap;
 
 /// The setup of `looks`: a strip of two RGB pixels at 1/1, and one step for each look.
@@ -48,12 +48,8 @@ pub fn reply(wire: &Value) -> Reply {
     }
 }
 
-/// The marker channels of `hands`: the held value of each.
-pub type Held = BTreeMap<u8, u8>;
-
-/// The observation of one picture or change: its state and frame, with the held marker of each
-/// hand.
-pub fn observe(message: &Value, held: &Held) -> Observation {
+/// The observation of one picture or change: its state and frame.
+pub fn observe(message: &Value) -> Observation {
     let state = &message["state"];
     let frame = &message["frame"][0];
     let byte = |address: u16| frame[usize::from(address) - 1].as_u64().unwrap() as u8;
@@ -73,33 +69,15 @@ pub fn observe(message: &Value, held: &Held) -> Observation {
             })
             .collect(),
         light: core::array::from_fn(|index| byte(index as u16 + 1)),
-        marks: held
-            .iter()
-            .map(|(&hand, &held)| Mark {
-                hand,
-                held,
-                byte: byte(marker(hand)),
-            })
-            .collect(),
         taken: None,
     }
 }
 
-/// The frame at `at_us`: the `Changed` of the subscription. It also takes the new held values of
-/// the marker channels.
-fn tick(engine: &mut Browser, at_us: u64, held: &mut Held) -> Event {
+/// The frame at `at_us`: the `Changed` of the subscription.
+fn tick(engine: &mut Browser, at_us: u64) -> Event {
     let text = engine.tick(Duration::from_micros(at_us)).unwrap();
     let changed = &serde_json::from_str::<Value>(&text).unwrap()["Changed"];
-    for change in changed["channels"].as_array().unwrap() {
-        let hand = held
-            .keys()
-            .copied()
-            .find(|&hand| change["universe"] == 1 && change["address"] == marker(hand));
-        if let Some(hand) = hand {
-            held.insert(hand, change["value"].as_u64().unwrap() as u8);
-        }
-    }
-    Event::Tick(observe(changed, held))
+    Event::Tick(observe(changed))
 }
 
 /// Plays `script` on a new engine and gives the trace. A tick at the time of a step comes after
@@ -116,7 +94,6 @@ pub fn run(script: &Script) -> Vec<Event> {
             script.case
         );
     }
-    let mut held: Held = script.steps.iter().map(|step| (step.hand, 0)).collect();
     let text = engine.request("\"Subscribe\"", Duration::ZERO);
     assert!(
         text.starts_with("{\"Picture\""),
@@ -131,7 +108,7 @@ pub fn run(script: &Script) -> Vec<Event> {
             panic!("{}: runner 1 plays no fault: {step:?}", script.case);
         };
         while ticks * TICK_US < step.at_us {
-            trace.push(tick(&mut engine, ticks * TICK_US, &mut held));
+            trace.push(tick(&mut engine, ticks * TICK_US));
             ticks += 1;
         }
         let n = sent.entry(step.hand).or_default();
@@ -148,6 +125,6 @@ pub fn run(script: &Script) -> Vec<Event> {
             reply: reply(&wire),
         });
     }
-    trace.push(tick(&mut engine, ticks * TICK_US, &mut held));
+    trace.push(tick(&mut engine, ticks * TICK_US));
     trace
 }

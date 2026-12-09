@@ -75,13 +75,13 @@ Runner 1 runs the large seed sets, because it is fast and exact. Runner 3 is the
 |---|---|
 | Seed | one 64-bit number. The run prints the seed and the commit hash first (findings 2 and 6) |
 | Generator | `plan(seed)` in `crates/sim`: a calculation with its own small PRNG. A `calc` crate has no `std`, so the compiler stops a clock or OS entropy (finding 1) |
-| Script | JSON: `{ seed, commit, setup, steps }`. A step has `at_us`, a hand, and one of: a wire command, the marker, a fault |
+| Script | JSON: `{ seed, commit, setup, steps }`. A step has `at_us`, a hand, and one of: a wire command, a fault |
 | Commands | the wire commands, unchanged. A list of `contract/slice-sequences.json` is a script without times and faults. These lists run first, as today |
 | Shrink | the harness removes steps while the replay still fails. The short script goes into `contract/slice-sequences.json` (the rule of `docs/testing.md`, step 1) |
 
 The generator must not constrain the workload (finding 7). Today each property test sends at most 12 commands of 4 kinds from one hand. The generator adds:
 
-- two or more hands, each with its own marker channel
+- two or more hands
 - time gaps from 0 µs (two commands in one wake) to seconds (many ticks between two commands)
 - Master with more weight on 0, 1, 127, 128, 254 and 255
 - a setup with 33 looks, so that `PlayFull` can occur (`PLAYS` is 32)
@@ -145,9 +145,8 @@ The checker reads one observation from each picture. This is the mapping from re
 | `st.master` | `state.master` of the picture |
 | `st.latched`, the size of `st.holding` | `state.blackout_hold.latched`, `state.blackout_hold.holders` |
 | `st.plays` | `state.plays`: slot, generation and look of each play |
-| `st.raw[h]` | the held value of the marker channel of hand `h`, in `universes` |
-| `picture.frame` | `frame`: bytes 1 to 3 are `light`, the marker channels are `raw` |
-| `sent`, `replies`, `markerAt`, `pressed`, the set `holding` | the harness counts them from the requests and the replies. The engine does not log them |
+| `picture.frame` | `frame`: bytes 1 to 3 are `light` |
+| `sent`, `replies`, `pressed`, the set `holding` | the harness counts them from the requests and the replies. The engine does not log them |
 
 The checker runs after each tick, not only at the end of a script (finding 6).
 
@@ -155,13 +154,12 @@ The checker runs after each tick, not only at the end of a script (finding 6).
 |---|---|
 | `TypeOK` | each reply parses as a `wire` reply. Each frame byte is 0 to 255 |
 | `RepliesInSendOrder` | each hand has at most one reply for each request, and no reply without a request. Reply `i` has the kind that the reference model gives for request `i`. The generations of the `Started` replies of one hand rise |
-| `FrameIsAFunctionOfState` | the frame of each picture is equal to the frame that the reference model calculates from the state of the same picture. Bytes 4 to 6 are equal to bytes 1 to 3. All other channels are 0, without the markers |
-| `BlackoutDark` | when `state.blackout` is true, each byte of the frame is 0, also each marker channel. Runner 3: the bytes that `Faulty::take` gets for this wake are 0 too |
+| `FrameIsAFunctionOfState` | the frame of each picture is equal to the frame that the reference model calculates from the state of the same picture. Bytes 4 to 6 are equal to bytes 1 to 3. All other channels are 0 |
+| `BlackoutDark` | when `state.blackout` is true, each byte of the frame is 0. Runner 3: the bytes that `Faulty::take` gets for this wake are 0 too |
 | `MasterKeptUnderBlackout` | for each `Blackout`, `SetBlackoutLatch` and drop: Master after the step is equal to Master before. When the picture is not dark, bytes 1 to 3 are the winner look under Master, with one rounding |
-| `RefusalChangesNothing` | for each `Refused` reply: the picture after the step is equal to the picture before. The check compares Master, the Blackout hold, the plays, the held values and the frame. It leaves out the frame count and the time |
+| `RefusalChangesNothing` | for each `Refused` reply: the picture after the step is equal to the picture before. The check compares Master, the Blackout hold, the plays and the frame. It leaves out the frame count and the time |
 | `GenerationNeverZero` | no `Started` reply and no play of a picture has generation 0 |
 | `PlayIdsUnique` | no two `Started` replies of one run have the same slot and generation |
-| `MarkerHoldsAllBefore` | when a picture shows the held marker of a hand, the picture is equal to the reference model after all commands that this hand sent before |
 | `LatestPressWins` | the play with the highest generation has the look of the last `Started` reply. When the picture is not dark, the frame shows this look under Master |
 
 Three more checks have no row in the model. Each compares bytes, never a picture (finding 17):
@@ -179,15 +177,15 @@ Each runner writes `target/sim/<seed>/trace.ndjson`. One line is one action of t
 ```json
 {"event":"Send","hand":"h1","n":1,"cmd":{"kind":"StartLook","arg":1}}
 {"event":"TakeHead","hand":"h1","n":1,"reply":{"kind":"Started","play":[1,1]}}
-{"event":"Tick","st":{"master":255,"latched":false,"holders":0},"frame":{"light":[255,128,0],"raw":{"h1":0}}}
+{"event":"Tick","st":{"master":255,"latched":false,"holders":0},"frame":{"light":[255,128,0]}}
 ```
 
 | Part | Design |
 |---|---|
-| Events | `Send`, `Mark`, `Drop`, `TakeHead`, `Tick`: the five actions of `Slice.tla` |
+| Events | `Send`, `Drop`, `TakeHead`, `Tick`: the four actions of `Slice.tla` |
 | Linearization point of `TakeHead` | the wake that applied the command (`Snapshot::applied()`). It is not the time of the reply: the front answers before the tick applies the command |
 | Trace spec | `model/SliceTrace.tla` extends `Slice`. It adds a line counter `l`. Each action is conjoined with `IsEvent`, for example `IsTick == IsEvent("Tick") /\ Tick /\ picture'.frame = Trace[l].frame` (finding 9) |
-| Variables not in the trace | `queue`, `taken` and `markerAt` stay free. TLC fills them in |
+| Variables not in the trace | `queue` and `taken` stay free. TLC fills them in |
 | Verdict | the postcondition `TraceAccepted == TLCGet("stats").diameter - 1 = Len(Trace)` |
 | Constants | `SliceTrace.cfg` takes them from the trace: `Levels = 0..255`, the hands of the trace, `MaxCommands` as the number of `Send` lines. The trace bounds the states |
 | Run | `npm run model -- --trace target/sim/<seed>/trace.ndjson`, with depth-first search (finding 10) |
@@ -296,14 +294,14 @@ Each step is one pull request with its failing test first.
 |---|---|---|
 | 1 | The Lab leaves: `contract/lab-port.mjs`, `lab` in `contract/engines.mjs`, the runs of `contract/slice.test.mjs`, the words in `docs/design/port.md`, `docs/design/slice.md`, `docs/testing.md` | `npm run test:contract`: 25 tests. A slice model that rounds down still fails at once |
 | 2 | `crates/sim`: the script type. A shared list is a script | Table: each list of `contract/slice-sequences.json` becomes a script and back, with no change |
-| 3 | `crates/sim`: the observation and the 10 checks | Table: one good row and one broken row for each invariant. The broken rows are the five faults of `docs/design/slice.md` that TLC finds. `cargo mutants` on the checks |
+| 3 | `crates/sim`: the observation and the 9 checks | Table: one good row and one broken row for each invariant. The broken rows are the faults of `docs/design/slice.md` that TLC finds. `cargo mutants` on the checks |
 | 4 | Runner 1 and `plan(seed)` | The shared lists and 256 seeds pass. A core that rounds down fails with `FrameIsAFunctionOfState` and prints the seed |
 | 5 | The meta test | Table of seeds: the same seed two times gives the same trace, byte for byte |
 | 6 | Runner 2 | Table of seeds: the WebAssembly trace is equal to the native trace |
 | 7 | The sometimes table and the late tick | A generator without Blackout fails the set with "Master set while the output is dark" |
 | 8 | Runner 3, no faults | The shared lists give the frame bytes, Master, dark and reply kinds of runner 1. The meta test: 100 runs of one seed give one trace |
 | 9 | The faults of runner 3 | Table: one row for each fault with its expected result. Each sometimes row is true in the seed set |
-| 10 | `model/SliceTrace.tla` and `--trace` | The traces of the shared lists are accepted. A table of changed traces is refused: two replies exchanged, Master changed on a Blackout line, marker 77 while dark |
+| 10 | `model/SliceTrace.tla` and `--trace` | The traces of the shared lists are accepted. A table of changed traces is refused: two replies exchanged, Master changed on a Blackout line |
 | 11 | The shrink and the failure files | A planted fault gives a script of at most 5 steps. The script fails in 10 of 10 replays |
 | 12 | Runner 4 on the in-page engine | Each `data-value` is equal to the trace byte at each step. Two replays give the same sequence |
 | 13 | The garage in the view | `GET /state` gives the trace bytes for each step. The delta check passes. `replay.html` exists |

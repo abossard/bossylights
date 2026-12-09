@@ -1,14 +1,13 @@
 //! The checks of `model/Slice.tla` on traces (`research/simulation-testing.md`). Each invariant
-//! has a good row and broken rows. The broken rows hold the five faults that TLC finds in broken
+//! has a good row and broken rows. The broken rows hold the faults that TLC finds in broken
 //! copies of the spec (`docs/design/slice.md`). Each event goes to a JSON line and back first.
 
 use serde_json::{Value, json};
 use simulation::Invariant::{
     BlackoutDark, FrameIsAFunctionOfState, GenerationNeverZero, LatestPressWins,
-    MarkerHoldsAllBefore, MasterKeptUnderBlackout, PlayIdsUnique, RefusalChangesNothing,
-    RepliesInSendOrder, TypeOK,
+    MasterKeptUnderBlackout, PlayIdsUnique, RefusalChangesNothing, RepliesInSendOrder, TypeOK,
 };
-use simulation::{Checker, Event, Invariant, Mark, Observation, Play, Refusal, Reply};
+use simulation::{Checker, Event, Invariant, Observation, Play, Refusal, Reply};
 
 const WARM: [u8; 3] = [255, 128, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
@@ -50,14 +49,6 @@ fn latch(on: bool) -> Value {
     json!({"SetBlackoutLatch": {"on": on}})
 }
 
-fn marker() -> Value {
-    json!({"SetChannel": {"channel": {"universe": 1, "address": 512}, "value": 77}})
-}
-
-fn mark(hand: u8, held: u8, byte: u8) -> Mark {
-    Mark { hand, held, byte }
-}
-
 /// A lit picture: `plays` as slot, generation and look, and `pixel` on both pixels.
 fn lit(master: u8, plays: &[(u8, u32, u16)], pixel: [u8; 3]) -> Observation {
     let [red, green, blue] = pixel;
@@ -75,7 +66,6 @@ fn lit(master: u8, plays: &[(u8, u32, u16)], pixel: [u8; 3]) -> Observation {
             })
             .collect(),
         light: [red, green, blue, red, green, blue],
-        marks: vec![],
         taken: None,
     }
 }
@@ -91,10 +81,6 @@ fn dark(master: u8, plays: &[(u8, u32, u16)]) -> Observation {
 
 fn tick(observation: Observation) -> Event {
     Event::Tick(observation)
-}
-
-fn dropped(hand: u8) -> Event {
-    Event::Drop { hand }
 }
 
 /// Hand 0 holds Blackout: one place of the queue for the command, one kept for its let-go. 254
@@ -194,14 +180,6 @@ fn each_invariant_passes_its_good_row_and_fails_its_broken_rows() {
             Err((TypeOK, 0)),
         ),
         (
-            "TypeOK: a held marker value that is not 0 or 77",
-            vec![tick(Observation {
-                marks: vec![mark(0, 5, 5)],
-                ..lit(255, &[], UNLIT)
-            })],
-            Err((TypeOK, 0)),
-        ),
-        (
             "RepliesInSendOrder: two replies in send order",
             vec![
                 send(0, 1, master(128)),
@@ -283,14 +261,6 @@ fn each_invariant_passes_its_good_row_and_fails_its_broken_rows() {
             Err((FrameIsAFunctionOfState, 2)),
         ),
         (
-            "FrameIsAFunctionOfState: a marker byte that is not its held value",
-            vec![tick(Observation {
-                marks: vec![mark(0, 0, 77)],
-                ..lit(255, &[], UNLIT)
-            })],
-            Err((FrameIsAFunctionOfState, 0)),
-        ),
-        (
             "FrameIsAFunctionOfState: lit while the latch is on",
             vec![
                 send(0, 1, latch(true)),
@@ -303,36 +273,15 @@ fn each_invariant_passes_its_good_row_and_fails_its_broken_rows() {
             Err((FrameIsAFunctionOfState, 2)),
         ),
         (
-            "BlackoutDark: the marker goes dark under Blackout",
+            "BlackoutDark: the light goes dark under Blackout",
             vec![
                 send(0, 1, press(1)),
                 send(0, 2, blackout(true)),
-                send(0, 3, marker()),
                 take(0, 1, started(0, 1)),
                 take(0, 2, Reply::Accepted),
-                take(0, 3, Reply::Accepted),
-                tick(Observation {
-                    marks: vec![mark(0, 77, 0)],
-                    ..dark(255, &[(0, 1, 1)])
-                }),
+                tick(dark(255, &[(0, 1, 1)])),
             ],
             Ok(()),
-        ),
-        (
-            "BlackoutDark: the marker is 77 under Blackout",
-            vec![
-                send(0, 1, press(1)),
-                send(0, 2, blackout(true)),
-                send(0, 3, marker()),
-                take(0, 1, started(0, 1)),
-                take(0, 2, Reply::Accepted),
-                take(0, 3, Reply::Accepted),
-                tick(Observation {
-                    marks: vec![mark(0, 77, 77)],
-                    ..dark(255, &[(0, 1, 1)])
-                }),
-            ],
-            Err((BlackoutDark, 6)),
         ),
         (
             "BlackoutDark: a lit byte under Blackout",
@@ -371,36 +320,6 @@ fn each_invariant_passes_its_good_row_and_fails_its_broken_rows() {
                 }),
             ],
             Err((FrameIsAFunctionOfState, 2)),
-        ),
-        (
-            "MarkerHoldsAllBefore: a dropped hand holds no Blackout",
-            vec![
-                send(0, 1, blackout(true)),
-                take(0, 1, Reply::Accepted),
-                dropped(0),
-                send(0, 2, marker()),
-                take(0, 2, Reply::Accepted),
-                tick(Observation {
-                    marks: vec![mark(0, 77, 77)],
-                    ..lit(255, &[], UNLIT)
-                }),
-            ],
-            Ok(()),
-        ),
-        (
-            "MarkerHoldsAllBefore: dark after the hand that held Blackout dropped",
-            vec![
-                send(0, 1, blackout(true)),
-                take(0, 1, Reply::Accepted),
-                dropped(0),
-                send(0, 2, marker()),
-                take(0, 2, Reply::Accepted),
-                tick(Observation {
-                    marks: vec![mark(0, 77, 0)],
-                    ..dark(255, &[])
-                }),
-            ],
-            Err((MarkerHoldsAllBefore, 5)),
         ),
         (
             "MasterKeptUnderBlackout: Blackout on and off keeps Master",
@@ -540,46 +459,6 @@ fn each_invariant_passes_its_good_row_and_fails_its_broken_rows() {
                 take(1, 1, started(0, 1)),
             ],
             Err((PlayIdsUnique, 3)),
-        ),
-        (
-            "MarkerHoldsAllBefore: the marker shows the press before it",
-            vec![
-                send(0, 1, press(1)),
-                send(0, 2, marker()),
-                take(0, 1, started(0, 1)),
-                take(0, 2, Reply::Accepted),
-                tick(Observation {
-                    marks: vec![mark(0, 77, 77)],
-                    ..lit(255, &[(0, 1, 1)], WARM)
-                }),
-            ],
-            Ok(()),
-        ),
-        (
-            "MarkerHoldsAllBefore: the marker is read before the queue takes it",
-            vec![
-                send(0, 1, press(1)),
-                send(0, 2, marker()),
-                tick(Observation {
-                    marks: vec![mark(0, 77, 77)],
-                    ..lit(255, &[], UNLIT)
-                }),
-            ],
-            Err((MarkerHoldsAllBefore, 2)),
-        ),
-        (
-            "MarkerHoldsAllBefore: the marker shows without the Blackout before it",
-            vec![
-                send(0, 1, blackout(true)),
-                send(0, 2, marker()),
-                take(0, 1, Reply::Accepted),
-                take(0, 2, Reply::Accepted),
-                tick(Observation {
-                    marks: vec![mark(0, 77, 77)],
-                    ..lit(255, &[], UNLIT)
-                }),
-            ],
-            Err((MarkerHoldsAllBefore, 4)),
         ),
         (
             "LatestPressWins: the latest press shows",

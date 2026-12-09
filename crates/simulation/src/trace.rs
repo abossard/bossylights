@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// One action of the model. The marker of a hand is a `Send` of its `SetChannel` command.
+/// One action of the model.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "event")]
 pub enum Event {
@@ -55,8 +55,6 @@ pub struct Observation {
     pub plays: Vec<Play>,
     /// Bytes 1 to 6 of universe 1: the two pixels of the strip.
     pub light: [u8; 6],
-    /// The marker channel of each hand.
-    pub marks: Vec<Mark>,
     /// Bytes 1 to 6 that the output took in the wake of the picture. `None` when it took no
     /// frame then, and in a runner without outputs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -69,12 +67,4 @@ pub struct Play {
     pub slot: u8,
     pub generation: u32,
     pub look: u16,
-}
-
-/// The marker channel of one hand: the held value and the byte of the frame.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Mark {
-    pub hand: u8,
-    pub held: u8,
-    pub byte: u8,
 }

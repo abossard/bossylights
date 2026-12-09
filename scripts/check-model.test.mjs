@@ -34,23 +34,11 @@ function masterZero() {
   return events;
 }
 
-// The marker of hand 0 before the last picture, which is dark: `byte` is its byte there.
-function marked(byte) {
-  const events = trace(LATCH);
-  const tick = events.pop();
-  const marker = { SetChannel: { channel: { universe: 1, address: 512 }, value: 77 } };
-  events.push({ event: "Send", hand: 0, n: 5, command: marker }, { event: "TakeHead", hand: 0, n: 5, reply: { kind: "Accepted" } });
-  events.push({ ...tick, marks: [{ hand: 0, held: 77, byte }] });
-  return events;
-}
-
 // [case, trace, what check-model says first]
 const cases = [
   ...[...lists.keys()].map((name) => [`the shared list "${name}"`, trace(name), "accepted"]),
   ["two replies exchanged", exchanged(), "refused: event 2"],
   ["Master 0 on a picture under the latch", masterZero(), "refused: event 9"],
-  ["the marker byte 77 while dark", marked(77), "refused: event 11"],
-  ["the marker held 77, its byte 0 while dark", marked(0), "accepted"],
 ];
 mkdirSync(FOLDER, { recursive: true });
 cases.forEach(([name, events, says], index) => {

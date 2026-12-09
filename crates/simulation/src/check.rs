@@ -1,8 +1,8 @@
 //! The invariants of `model/Slice.tla` as runtime checks on a trace
-//! (`research/simulation-testing.md`). The checker counts the sends, the takes and the markers
-//! of each hand, and takes each command into the reference model.
+//! (`research/simulation-testing.md`). The checker counts the sends and the takes of each hand,
+//! and takes each command into the reference model.
 
-use crate::model::{Command, Expected, MARK, Model, PLAYS};
+use crate::model::{Command, Model, PLAYS};
 use crate::trace::{Event, Observation, Reply};
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
@@ -12,16 +12,15 @@ use serde_json::{Value, json};
 /// An invariant or property of `model/Slice.tla`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Invariant {
-    /// Each command is a slice command. Each slot is below `PLAYS`, each look of a play is saved,
-    /// each held marker value is 0 or 77.
+    /// Each command is a slice command. Each slot is below `PLAYS`, each look of a play is saved.
     TypeOK,
     /// Each hand gets one reply for each command, in send order, of the kind that the reference
     /// model gives. The generations of the `Started` replies of one hand rise.
     RepliesInSendOrder,
     /// Dark is the latch or a hold. When lit, the light is the look of a play under Master, on
-    /// both pixels, and each marker byte is its held value.
+    /// both pixels.
     FrameIsAFunctionOfState,
-    /// When dark, each light byte and each marker byte is 0.
+    /// When dark, each light byte is 0.
     BlackoutDark,
     /// Master is the level of the last `SetMaster`. Blackout and the latch keep it.
     MasterKeptUnderBlackout,
@@ -32,9 +31,6 @@ pub enum Invariant {
     GenerationNeverZero,
     /// No two `Started` replies have the same slot and generation.
     PlayIdsUnique,
-    /// A picture with the held marker of a hand has all commands that the hand sent before the
-    /// marker, and shows the reference model.
-    MarkerHoldsAllBefore,
     /// The play with the highest generation has the look of the latest press. When lit, the
     /// light shows this look under Master.
     LatestPressWins,
@@ -67,8 +63,6 @@ pub struct Checker {
 struct Hand {
     sent: Vec<Command>,
     taken: usize,
-    /// The send number of the marker.
-    marker: Option<usize>,
     /// The generation of the last `Started` reply.
     generation: u32,
 }
@@ -118,9 +112,6 @@ impl Checker {
         let next = hand.sent.len() + 1;
         holds(Invariant::RepliesInSendOrder, n == next, next, n)?;
         hand.sent.push(read);
-        if matches!(read, Command::Marker) {
-            hand.marker = Some(n);
-        }
         Ok(())
     }
 
@@ -194,14 +185,6 @@ impl Checker {
             let typed = usize::from(play.slot) < PLAYS && self.model.saved(play.look);
             holds(Invariant::TypeOK, typed, "a saved look below PLAYS", play)?;
         }
-        for mark in &picture.marks {
-            holds(
-                Invariant::TypeOK,
-                [0, MARK].contains(&mark.held),
-                [0, MARK],
-                mark.held,
-            )?;
-        }
         for play in &picture.plays {
             holds(
                 Invariant::GenerationNeverZero,
@@ -211,17 +194,11 @@ impl Checker {
             )?;
         }
         if picture.dark {
-            let bytes: Vec<u8> = picture
-                .light
-                .iter()
-                .copied()
-                .chain(picture.marks.iter().map(|mark| mark.byte))
-                .collect();
             holds(
                 Invariant::BlackoutDark,
-                bytes.iter().all(|&byte| byte == 0),
+                picture.light.iter().all(|&byte| byte == 0),
                 "each byte 0",
-                bytes,
+                picture.light,
             )?;
         }
         if let Some(taken) = picture.taken {
@@ -255,14 +232,6 @@ impl Checker {
                 frames,
                 picture.light,
             )?;
-            for mark in &picture.marks {
-                holds(
-                    Invariant::FrameIsAFunctionOfState,
-                    mark.byte == mark.held,
-                    mark.held,
-                    mark.byte,
-                )?;
-            }
         }
         if let (Some(true), Some(before)) = (self.refusals_only, &self.picture) {
             holds(
@@ -300,28 +269,6 @@ impl Checker {
             expected.master,
             picture.master,
         )?;
-        for mark in picture.marks.iter().filter(|mark| mark.held == MARK) {
-            let hand = self.hands.get(&mark.hand);
-            let marker = hand.and_then(|hand| hand.marker);
-            let taken = hand.map_or(0, |hand| hand.taken);
-            holds(
-                Invariant::MarkerHoldsAllBefore,
-                marker.is_some_and(|marker| taken >= marker),
-                marker,
-                taken,
-            )?;
-            let actual = Expected {
-                light: picture.light,
-                master: picture.master,
-                dark: picture.dark,
-            };
-            holds(
-                Invariant::MarkerHoldsAllBefore,
-                expected == actual,
-                &expected,
-                actual,
-            )?;
-        }
         self.picture = Some(picture.clone());
         self.refusals_only = None;
         self.model.wake();

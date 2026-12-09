@@ -11,10 +11,9 @@ mod sometimes;
 mod trace;
 
 pub use check::{Checker, Failure, Invariant};
-pub use model::MARK;
-pub use plan::{LOOKS, TICK_US, UNSAVED, marker, plan, plan_with_faults};
+pub use plan::{LOOKS, TICK_US, UNSAVED, plan, plan_with_faults};
 pub use sometimes::{Situation, Sometimes};
-pub use trace::{Event, Mark, Observation, Play, Refusal, Reply};
+pub use trace::{Event, Observation, Play, Refusal, Reply};
 
 use alloc::string::String;
 use alloc::vec::Vec;

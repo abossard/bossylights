@@ -15,7 +15,7 @@ use engine::{Device, Engine, Event as Handover, Open, Outcome, Universes, Wakes}
 use serde_json::{Value, json};
 use simulation::{
     Action, Checker, Event, Fault, Observation, Reply, Script, Situation, Sometimes, Step, TICK_US,
-    marker, plan, plan_with_faults,
+    plan, plan_with_faults,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
@@ -156,18 +156,13 @@ impl Stand {
         }
     }
 
-    /// The tick of the last wake, at `at_us`, with the held marker of each hand of `held` and
-    /// the bytes the output took in that wake.
-    async fn tick(&mut self, at_us: u64, held: &mut runner::Held) -> Event {
+    /// The tick of the last wake, at `at_us`, with the bytes the output took in that wake.
+    async fn tick(&mut self, at_us: u64) -> Event {
         let taken = self.output.lock().unwrap().taken.take();
         let picture = self.picture(at_us).await;
-        for (hand, value) in held.iter_mut() {
-            let level = &picture["universes"][0][usize::from(marker(*hand)) - 1];
-            *value = level.as_u64().unwrap() as u8;
-        }
         Event::Tick(Observation {
             taken,
-            ..runner::observe(&picture, held)
+            ..runner::observe(&picture)
         })
     }
 
@@ -206,7 +201,6 @@ impl Stand {
 /// after the step. One last wake follows the last step.
 async fn run(script: &Script) -> Vec<Event> {
     let mut stand = Stand::new(script).await;
-    let mut held: runner::Held = script.steps.iter().map(|step| (step.hand, 0)).collect();
     let mut sent = BTreeMap::<u8, usize>::new();
     let mut trace = Vec::new();
     // the hands that hold Blackout
@@ -229,7 +223,7 @@ async fn run(script: &Script) -> Vec<Event> {
                 stand.tick_wake(woke);
                 ticks += 1;
             }
-            trace.push(stand.tick(woke, &mut held).await);
+            trace.push(stand.tick(woke).await);
         }
         stand.wakes.set_time(stand.time(step.at_us));
         let command = match &step.action {
@@ -271,13 +265,13 @@ async fn run(script: &Script) -> Vec<Event> {
     }
     let woke = time(ticks, &late);
     stand.tick_wake(woke);
-    trace.push(stand.tick(woke, &mut held).await);
+    trace.push(stand.tick(woke).await);
     stand.stop().await;
     trace
 }
 
 /// What two engines share in a trace: slot numbers and generations differ between engines, so a
-/// `Started` reply counts by its kind and a picture by its frame, Master, dark and markers.
+/// `Started` reply counts by its kind and a picture by its frame, Master and dark.
 fn shared(trace: &[Event]) -> Vec<Event> {
     trace
         .iter()

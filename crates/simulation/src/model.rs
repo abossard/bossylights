@@ -15,9 +15,6 @@ pub const PLAYS: usize = 32;
 /// The places of the command queue of the engine front.
 pub const QUEUE: usize = 256;
 
-/// The value of the marker: a raw hold on a channel that no light uses.
-pub const MARK: u8 = 77;
-
 /// One command of the slice.
 #[derive(Debug, Clone, Copy)]
 pub enum Command {
@@ -25,7 +22,6 @@ pub enum Command {
     Master(u8),
     Blackout(bool),
     Latch(bool),
-    Marker,
 }
 
 impl Command {
@@ -43,7 +39,6 @@ impl Command {
                 .map(Self::Master),
             "Blackout" => on.map(Self::Blackout),
             "SetBlackoutLatch" => on.map(Self::Latch),
-            "SetChannel" => (number("value") == Some(MARK.into())).then_some(Self::Marker),
             _ => None,
         }
     }
@@ -140,7 +135,6 @@ impl Model {
                 }
                 Ok(Reply::Accepted)
             }
-            Command::Marker => self.queue(1).map(|()| Reply::Accepted),
         }
     }
 
