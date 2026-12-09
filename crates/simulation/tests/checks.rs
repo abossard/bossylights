@@ -92,6 +92,10 @@ fn tick(observation: Observation) -> Event {
     Event::Tick(observation)
 }
 
+fn dropped(hand: u8) -> Event {
+    Event::Drop { hand }
+}
+
 /// The first failure of a trace: its invariant and the index of its event.
 type Outcome = Result<(), (Invariant, usize)>;
 
@@ -322,6 +326,36 @@ fn each_invariant_passes_its_good_row_and_fails_its_broken_rows() {
                 }),
             ],
             Err((BlackoutDark, 4)),
+        ),
+        (
+            "MarkerHoldsAllBefore: a dropped hand holds no Blackout",
+            vec![
+                send(0, 1, blackout(true)),
+                take(0, 1, Reply::Accepted),
+                dropped(0),
+                send(0, 2, marker()),
+                take(0, 2, Reply::Accepted),
+                tick(Observation {
+                    marks: vec![mark(0, 77, 77)],
+                    ..lit(255, &[], UNLIT)
+                }),
+            ],
+            Ok(()),
+        ),
+        (
+            "MarkerHoldsAllBefore: dark after the hand that held Blackout dropped",
+            vec![
+                send(0, 1, blackout(true)),
+                take(0, 1, Reply::Accepted),
+                dropped(0),
+                send(0, 2, marker()),
+                take(0, 2, Reply::Accepted),
+                tick(Observation {
+                    marks: vec![mark(0, 77, 0)],
+                    ..dark(255, &[])
+                }),
+            ],
+            Err((MarkerHoldsAllBefore, 5)),
         ),
         (
             "MasterKeptUnderBlackout: Blackout on and off keeps Master",

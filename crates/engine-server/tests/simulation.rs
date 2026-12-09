@@ -14,15 +14,19 @@ use common::{HANG_GUARD, Socket, answer, command, connect, send, serve};
 use engine::{Engine, Open, Universes, Wakes};
 use serde_json::{Value, json};
 use simulation::{Action, Checker, Event, Fault, Reply, Script, Step, TICK_US, marker, plan};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
+use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 use tokio::task::block_in_place;
 
 /// A served engine on a stepped clock, with the setup of a script. Script times are in µs from
-/// `zero`.
+/// `zero`. Each hand has its own connection. One more connection makes the setup and reads the
+/// pictures.
 struct Stand {
-    socket: Socket,
+    address: SocketAddr,
+    observer: Socket,
+    hands: BTreeMap<u8, Socket>,
     wakes: Wakes,
     zero: Duration,
 }
@@ -32,9 +36,10 @@ impl Stand {
         let open: Open = Box::new(|_| Err(io::ErrorKind::Unsupported.into()));
         let (engine, sender, wakes) =
             block_in_place(|| Engine::start_stepped(Universes::new(1).unwrap(), open)).unwrap();
-        let mut socket = connect(serve(engine, sender, None).await).await;
+        let address = serve(engine, sender, None).await;
+        let mut observer = connect(address).await;
         for sent in runner::setup(&script.looks) {
-            let reply = command(&mut socket, sent.clone()).await;
+            let reply = command(&mut observer, sent.clone()).await;
             assert!(
                 reply == "Accepted" || reply.get("Patched").is_some(),
                 "{}: setup {sent}: {reply}",
@@ -45,7 +50,9 @@ impl Stand {
         // the setup applied, then time zero a second on
         let now = block_in_place(|| wakes.wake()).unwrap();
         Self {
-            socket,
+            address,
+            observer,
+            hands: BTreeMap::new(),
             wakes,
             zero: now + Duration::from_secs(1),
         }
@@ -67,8 +74,8 @@ impl Stand {
         let first = self.wakes.woke();
         let started = Instant::now();
         loop {
-            send(&mut self.socket, &json!("Query")).await;
-            let picture = answer(&mut self.socket).await["Picture"].take();
+            send(&mut self.observer, &json!("Query")).await;
+            let picture = answer(&mut self.observer).await["Picture"].take();
             if picture["state"]["frame"].as_u64().unwrap() >= first {
                 return picture;
             }
@@ -88,8 +95,33 @@ impl Stand {
         Event::Tick(runner::observe(&picture, held))
     }
 
+    /// The connection of `hand`: a new one after a drop.
+    async fn hand(&mut self, hand: u8) -> &mut Socket {
+        if !self.hands.contains_key(&hand) {
+            self.hands.insert(hand, connect(self.address).await);
+        }
+        self.hands.get_mut(&hand).unwrap()
+    }
+
+    /// Closes the connection of `hand`. The server lets go of its hand in a task of its own, so
+    /// wakes at `at_us` until a picture shows `holders` hands that hold Blackout.
+    async fn drop_hand(&mut self, hand: u8, at_us: u64, holders: usize) {
+        if let Some(mut socket) = self.hands.remove(&hand) {
+            socket.close(None).await.unwrap();
+        }
+        let started = Instant::now();
+        loop {
+            self.wake(at_us);
+            let picture = self.picture(at_us).await;
+            if picture["state"]["blackout_hold"]["holders"] == holders {
+                return;
+            }
+            assert!(started.elapsed() < HANG_GUARD, "hang: the hand holds"); // guard
+        }
+    }
+
     async fn stop(mut self) {
-        send(&mut self.socket, &json!("Stop")).await;
+        send(&mut self.observer, &json!("Stop")).await;
         self.wakes.run();
     }
 }
@@ -101,6 +133,8 @@ async fn run(script: &Script) -> Vec<Event> {
     let mut held: runner::Held = script.steps.iter().map(|step| (step.hand, 0)).collect();
     let mut sent = BTreeMap::<u8, usize>::new();
     let mut trace = Vec::new();
+    // the hands that hold Blackout
+    let mut holding = BTreeSet::new();
     let mut ticks = 0;
     // the late tick: its number and how late it comes
     let mut late = (u64::MAX, 0);
@@ -108,13 +142,10 @@ async fn run(script: &Script) -> Vec<Event> {
         tick * TICK_US + if tick == number { late_us } else { 0 }
     };
     for step in &script.steps {
-        let command = match &step.action {
-            Action::Command(command) => command,
-            Action::Fault(Fault::LateTick { late_us }) => {
-                late = (step.at_us.div_ceil(TICK_US), *late_us);
-                continue;
-            }
-        };
+        if let Action::Fault(Fault::LateTick { late_us }) = step.action {
+            late = (step.at_us.div_ceil(TICK_US), late_us);
+            continue;
+        }
         if time(ticks, late) < step.at_us {
             let mut woke = 0;
             while time(ticks, late) < step.at_us {
@@ -125,6 +156,16 @@ async fn run(script: &Script) -> Vec<Event> {
             trace.push(stand.tick(woke, &mut held).await);
         }
         stand.wakes.set_time(stand.time(step.at_us));
+        let command = match &step.action {
+            Action::Command(command) => command,
+            Action::Fault(Fault::Drop) => {
+                holding.remove(&step.hand);
+                trace.push(Event::Drop { hand: step.hand });
+                stand.drop_hand(step.hand, step.at_us, holding.len()).await;
+                continue;
+            }
+            Action::Fault(Fault::LateTick { .. }) => unreachable!("taken above"),
+        };
         let n = sent.entry(step.hand).or_default();
         *n += 1;
         trace.push(Event::Send {
@@ -132,7 +173,16 @@ async fn run(script: &Script) -> Vec<Event> {
             n: *n,
             command: command.clone(),
         });
-        let wire = self::command(&mut stand.socket, command.clone()).await;
+        let wire = self::command(stand.hand(step.hand).await, command.clone()).await;
+        if wire == "Accepted"
+            && let Some(on) = command["Blackout"]["on"].as_bool()
+        {
+            if on {
+                holding.insert(step.hand);
+            } else {
+                holding.remove(&step.hand);
+            }
+        }
         trace.push(Event::TakeHead {
             hand: step.hand,
             n: *n,
@@ -169,7 +219,7 @@ fn shared(trace: &[Event]) -> Vec<Event> {
                 observation.plays.clear();
                 Event::Tick(observation)
             }
-            other @ (Event::Send { .. } | Event::TakeHead { .. }) => other,
+            other @ (Event::Send { .. } | Event::TakeHead { .. } | Event::Drop { .. }) => other,
         })
         .collect()
 }
@@ -216,42 +266,52 @@ async fn one_seed_gives_one_trace_in_100_runs() {
     }
 }
 
-/// The script of a fault row: look 1 at 0 µs, the fault at 10 000 µs, Master 100 at 30 000 µs
-/// and Master 200 at 44 000 µs. The ticks are at 0, 22 727 and 45 454 µs.
+/// The script of a fault row: at 0 µs hand 0 starts look 1 and hand 1 holds Blackout. The fault
+/// of hand 1 at 10 000 µs. Hand 0 sets Master 100 at 30 000 µs and Master 200 at 44 000 µs. The
+/// ticks are at 0, 22 727 and 45 454 µs.
 fn faulted(fault: Option<Fault>) -> Script {
     let mut script = Script::from_list(
         "fault",
         &[
             json!({"StartLook": {"look": 1}}),
+            json!({"Blackout": {"on": true}}),
             json!({"SetMaster": {"level": 100}}),
             json!({"SetMaster": {"level": 200}}),
         ],
     );
-    script.steps[1].at_us = 30_000;
-    script.steps[2].at_us = 44_000;
+    script.steps[1].hand = 1;
+    script.steps[2].at_us = 30_000;
+    script.steps[3].at_us = 44_000;
     if let Some(fault) = fault {
         let at = Step {
             at_us: 10_000,
-            hand: 0,
+            hand: 1,
             action: Action::Fault(fault),
         };
-        script.steps.insert(1, at);
+        script.steps.insert(2, at);
     }
     script
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn each_fault_keeps_the_invariants_of_the_model_and_gives_its_pictures() {
-    // (case, the fault, the pictures of the trace)
+    // (case, the fault, the pictures of the trace, the last picture is dark)
     let cases = [
-        ("no fault", None, 2),
+        ("no fault", None, 2, true),
         (
             "the tick at 22 727 µs comes 20 000 µs late: Master 100 waits for it, a picture before Master 200",
             Some(Fault::LateTick { late_us: 20_000 }),
             3,
+            true,
+        ),
+        (
+            "hand 1 drops: its Blackout hold ends, the output is lit again",
+            Some(Fault::Drop),
+            3,
+            false,
         ),
     ];
-    for (case, fault, pictures) in cases {
+    for (case, fault, pictures, dark) in cases {
         let script = faulted(fault);
         let trace = run(&script).await;
         let mut checker = Checker::new(&script.looks);
@@ -259,7 +319,17 @@ async fn each_fault_keeps_the_invariants_of_the_model_and_gives_its_pictures() {
             let seen = checker.see(event);
             assert!(seen.is_ok(), "{case}: {seen:?}");
         }
-        let ticks = trace.iter().filter(|event| matches!(event, Event::Tick(_)));
-        assert_eq!(ticks.count(), pictures, "{case}");
+        let ticks: Vec<_> = trace
+            .iter()
+            .filter_map(|event| match event {
+                Event::Tick(picture) => Some(picture.dark),
+                Event::Send { .. } | Event::TakeHead { .. } | Event::Drop { .. } => None,
+            })
+            .collect();
+        assert_eq!(
+            (ticks.len(), ticks.last()),
+            (pictures, Some(&dark)),
+            "{case}"
+        );
     }
 }

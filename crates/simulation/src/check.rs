@@ -97,6 +97,11 @@ impl Checker {
             Event::Send { hand, n, command } => self.send(*hand, *n, command),
             Event::TakeHead { hand, n, reply } => self.take(*hand, *n, *reply),
             Event::Tick(picture) => self.tick(picture),
+            Event::Drop { hand } => {
+                self.model.drop_hand(*hand);
+                self.refusals_only = Some(false);
+                Ok(())
+            }
         }
         .map_err(|(invariant, expected, actual)| Failure {
             invariant,

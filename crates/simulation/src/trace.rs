@@ -15,6 +15,8 @@ pub enum Event {
     TakeHead { hand: u8, n: usize, reply: Reply },
     /// A tick paints a picture.
     Tick(Observation),
+    /// The connection of a hand closes: its Blackout hold ends. Master and the latch stay.
+    Drop { hand: u8 },
 }
 
 /// The reply to one command.

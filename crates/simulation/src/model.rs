@@ -126,6 +126,11 @@ impl Model {
         }
     }
 
+    /// The connection of `hand` closed: it holds no Blackout.
+    pub fn drop_hand(&mut self, hand: u8) {
+        self.holding.remove(&hand);
+    }
+
     /// The look is saved.
     pub fn saved(&self, look: u16) -> bool {
         self.looks.contains_key(&look)

@@ -62,6 +62,7 @@ impl Sometimes {
                     self.reach(situation);
                 }
             }
+            Event::Drop { .. } => {}
             Event::Tick(picture) => {
                 let let_go = self.last.as_ref().is_some_and(|last| {
                     last.latched && last.holders > 0 && picture.latched && picture.holders == 0

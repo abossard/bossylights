@@ -54,6 +54,8 @@ pub enum Fault {
     /// The first tick at or after the step comes `late_us` late. Less than one tick period, so
     /// it comes before the tick after it.
     LateTick { late_us: u64 },
+    /// The connection of the hand closes. The hand connects again for its next command.
+    Drop,
 }
 
 impl Script {
