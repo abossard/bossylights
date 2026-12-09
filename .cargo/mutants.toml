@@ -1,5 +1,10 @@
 # Mutants that cannot change any answer (equivalent), each with why. Read by cargo mutants.
 exclude_re = [
+  # `apply_winners` sets the Blackout slot to 255 before `scales`, and no command sets slots
+  # 2 to 7: only Master can be below 255. With `>>` those slots leave product and whole alike.
+  'engine-core/src/channel\.rs:\d+:\d+: replace << with >> in scale_of',
+  # `Part` with product == whole moves a byte by (2|d|w + w) / 2w = |d|: the value, as `Full`.
+  'engine-core/src/channel\.rs:\d+:\d+: replace match guard product == whole with false in scale_of',
   # Without the arm, `(Some(_), c)` falls to `_ => {}`: the arms after it all need no quote.
   'fixture-library/src/read\.rs:\d+:\d+: delete match arm \(Some\(_\), _\) in declarations_at',
   # Without the arm, the stem falls to `preset_colour`, which is None for every non-Intensity stem.
