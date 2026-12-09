@@ -16,7 +16,7 @@
 //! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, and each channel's rules, or `NotPatched` |
 //! | anything else | `{"Refused": {"reason": "NotACommand"}}` |
 
-#![cfg_attr(not(feature = "ts"), no_std)] // the TypeScript types may use std
+#![cfg_attr(not(any(test, feature = "ts")), no_std)] // the TypeScript types may use std
 #![forbid(unsafe_code)]
 #![deny(
     clippy::unwrap_used,

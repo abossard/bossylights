@@ -22,7 +22,7 @@ export const CRATES = {
   rig: { kind: "calc", deps: ["engine-core", "fixture-library"] }, // a mode at an address becomes each light's fields and the field table the tick reads: only it knows an address belongs to a fixture
   looks: { kind: "calc", deps: ["engine-core", "rig"] }, // saved looks: checked against the patch, compiled into plans for the core
   "show-file": { kind: "calc", deps: ["engine-core", "fixture-library", "rig", "looks", "serde", "serde_json"] }, // the patch as a show file's text and back, checked as the commands check. Reads no files
-  wire: { kind: "calc", deps: ["engine-core", "fixture-library", "serde"] }, // the app's messages: Request, Reply, the health and library views. The core knows only commands and channels (Q16)
+  wire: { kind: "calc", deps: ["engine-core", "fixture-library", "serde", "ts-rs"] }, // the app's messages: Request, Reply, the health and library views. The core knows only commands and channels (Q16). ts-rs: optional, feature `ts`, as in engine-core: only its own generator test turns it on
   simulation: { kind: "calc", deps: ["serde", "serde_json"] }, // the simulation harness: a script from a seed, the observations and the checks of model/Slice.tla. Reads no clock and no files
   "rt-thread": { kind: "tick", deps: ["engine-core", "libc"] }, // the only unsafe: asks for real-time priority
   outputs: { kind: "tick", deps: ["engine-core", "nix", "rtrb", "serialport", "socket2"] }, // opens devices, takes frames: only it knows bytes
