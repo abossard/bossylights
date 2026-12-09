@@ -24,7 +24,7 @@ Approved by the owner:
 
 - [x] C12 Remove the Art-Net and sACN code in `crates/outputs`, with its tests. Write each removed path into section 6. (approved 2026-12-09)
 - [x] C13 Move `research/rig-viz` to `visualizer/`. Remove its Node relay, the audience figures and the links to the prototypes. (approved 2026-12-09)
-- [ ] C14 Close the 9 open GitHub issues with a note that points to this file. Do not delete an issue. (approved 2026-12-09)
+- [x] C14 Close the 9 open GitHub issues with a note that points to this file. Do not delete an issue. (approved 2026-12-09)
 
 Make one commit on `main` for each cut. Commit and push often.
 
