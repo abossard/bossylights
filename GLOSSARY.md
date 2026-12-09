@@ -6,56 +6,71 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 |---|---|---|
 | Address | The first channel of a fixture in its universe. | Address |
 | Attribute | One kind of control on a fixture: intensity, colour, position, beam or gobo. | Channel type |
+| Back | Return to the cue before, in a cue stack with cue timing. | Previous cue |
+| Base value | The value that a channel has without the FX. | none |
 | Blackout | The intensity of all fixtures goes to zero. Fog, positions and wheels stay as they are. | Blackout |
-| Button | A control in Playback that starts a look. | Button |
+| Button | A control in Execute that starts or stops a cue stack. | Button |
 | Channel | One DMX value from 0 to 255 that a fixture reads. | Channel |
 | Channel group | A named set of channels that one fader controls. | Channel Group |
-| Chaser | Looks that play one after the other, with timing. | Chaser |
-| Cue list | A list of looks that waits for Go at each step. | Cue List |
+| Chase timing | The setting of a cue stack that runs from cue to cue on time. | Chaser |
+| Cue | A stored set of values for heads and groups. It is one entry of a cue stack. | Scene, Step |
+| Cue stack | A list of one or more cues that you play. | Function |
+| Cue timing | The setting of a cue stack that waits for Go at each cue. | Cue List |
 | DMX monitor | The view with the live value of each DMX channel. | DMX Monitor |
-| Effect | A look that changes values in time over a group. | EFX, RGB Matrix |
-| Fade | The time that a value takes to reach its target. | Fade In, Fade Out |
+| Execute | The view for the show: pages of buttons and faders that you arrange. | Virtual Console |
+| Fade | The time field of the programmer. It applies to Release and to each palette that you apply. | none |
+| Fade in | The time that a cue takes to reach its values. | Fade In |
+| Fade out | The time that the channels of a cue stack take to reach the values below after it stops. | Fade Out |
 | Fader | A control that sets a value from 0 to 100%. | Slider |
 | Fixture | One unit in your rig, at a universe and an address. | Fixture |
 | Fixture type | The library entry for one model: its modes and channels. | Fixture definition |
-| Flash | A look plays only while you hold its button. | Flash |
+| Flash | A cue stack plays only while you hold its button. | Flash |
+| FX | Values that change in time over a group. A cue refers to an FX. | EFX, RGB Matrix |
+| Go | Start the next cue of a cue stack with cue timing. | Next cue |
 | Grand Master | One fader that scales the intensity of the full rig. | Grand Master |
 | Group | A named grid of fixtures or heads. A list is a grid with one row. | Fixture Group |
 | Group master | One fader that scales the intensity of a set of fixtures. | none |
 | Head | One part of a fixture that you control separately, for example one cell of an LED bar. | Head |
-| HTP | Highest takes precedence. The highest value has priority. It is the rule for intensity. | HTP |
+| Hold | The time that a cue stack with chase timing stays on one cue after its fade. | Hold |
+| Home value | The value that a channel has when no cue stack and no programmer value controls it. | none |
+| HTP | Highest takes precedence. The highest value has priority. It is the rule for intensity on one priority level. | HTP |
 | Intensity | How much light a fixture gives, from 0 to 100%. | Intensity |
 | Learn | Map a hardware control to a control in the UI: press Learn, touch the control, move the hardware. | Auto Detect |
 | LED feedback | The LEDs of the MIDI controller show the state of the desk. | Feedback |
 | Lock | A control that prevents a change of the layout. | none |
-| Look | A thing that you can play: a scene, a chaser, an effect or a cue list. | Function |
 | LTP | Latest takes precedence. The newest value has priority. It is the rule for colour, position and wheels. | LTP |
 | MIDI controller | A hardware unit with pads and faders. You use it to operate the desk. | Input |
 | Mode | One channel layout of a fixture type. | Mode |
 | Output | One connection that sends universes to the rig, for example a USB DMX interface. | Output line |
 | Pad | A control on a MIDI controller. | none |
-| Page | One set of controls in Playback. A MIDI controller shows one page at a time. | Frame page |
-| Palette | A named colour or position that many looks use. | Palette |
+| Page | One set of controls in Execute. A MIDI controller shows one page at a time. | Frame page |
+| Palette | A named colour or position that many cues use. | Palette |
 | Patch | The list of your fixtures with universe and address. Also the view where you change this list. | Fixture Manager |
 | Pickup | A hardware fader gets control only when it reaches the current value. | Catch up |
 | Pixel panel | A grid of pixels with columns and rows. | RGB Panel |
-| Playback | The view for the show: pages of buttons and faders that you arrange. | Virtual Console |
-| Priority | The rule that selects one value when two or more looks set the same channel. | HTP, LTP |
-| Programmer | The values that you set by hand. They have priority over all looks until you release them. | Simple Desk |
-| Record | Store the values of the programmer as a look. | DMX Dump |
-| Release | Remove a value from the programmer. The looks below get control again. | Reset |
-| Release all | Stop each look that you started, and release each value in the programmer. | Stop All Functions |
-| Running | The list of all looks that play now. | none |
-| Scene | A stored set of values for one or more fixtures. | Scene |
-| Show file | The file that holds one show: patch, looks, Playback and outputs. | Workspace |
-| Solo group | A set of looks. When one look of the set starts, the others stop. | Solo Frame |
+| Playback | A button or a fader in Execute that plays one cue stack. | Button, Slider |
+| Priority | The rule that selects one value when two or more cue stacks set the same channel. | HTP, LTP |
+| Priority level | Low, Normal or High. A cue stack on a higher level has control over a cue stack on a lower level. | none |
+| Programmer | The values that you set by hand. They have priority over all cue stacks until you release them. | Simple Desk |
+| Record | Store the values of the programmer as a cue. | DMX Dump |
+| Release | Remove a value from the programmer. The cue stacks below get control again. | Reset |
+| Release all | Stop each cue stack that you started, and release each value in the programmer. | Stop All Functions |
+| Running | The list of all cue stacks that play now. | none |
+| Show file | The file that holds one show: patch, cues, cue stacks, Execute and outputs. | Workspace |
+| Solo group | A set of cue stacks. When one cue stack of the set starts, the others stop. | Solo Frame |
+| Start | The setting of a button for when its cue stack starts: Now, Beat or Bar. | none |
 | Tap tempo | Press Tap on each beat to set the tempo. | Tap |
-| Tempo | The speed of the music in beats per minute. Chasers and effects follow it. | BPM |
+| Tempo | The speed of the music in beats per minute. Cue stacks with chase timing and FX follow it. | BPM |
+| Tempo source | Where the tempo comes from: Number, VirtualDJ or Audio. You select it. | Beat generator |
 | Universe | One DMX line with 512 channels. | Universe |
-| Update | Store the values of the programmer into the look that runs. | none |
+| Update | Store a value of the programmer back into the cue or the palette that it came from. | none |
+| Used by | The list of all cues and cue stacks that refer to a palette, a group, an FX or a cue stack. | none |
 | Visualizer | The 3D view of your rig that shows the light beams live. | 3D view |
+| Why | The view that shows which playback, cue stack, cue and palette give a channel its value. | none |
 | XY pad | A square control that sets pan and tilt with one finger. | XY Pad |
 
 ## Words that must not be in the UI
 
-Words from the code, the tests or the old process: slice, slot, port, rank, frame view, offer, cutover, admission, rest value, tick, lane, light (for a head), step (for a scene), sequence (for a chaser), pattern, wave, row (for a priority level), who wins, held by hand, Master (for Grand Master), Console, Rig viewer.
+Words that the MagicQ words replace: Look, Scene, Chaser, Cue list, Effect, Playback (for the view).
+
+Words from the code, the tests or the old process: slice, slot, port, rank, frame view, offer, cutover, admission, rest value, tick, lane, light (for a head), step (for a cue), sequence (for a cue stack), pattern, wave, row (for a priority level), who wins, held by hand, Master (for Grand Master), Console, Rig viewer.

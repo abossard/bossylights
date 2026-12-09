@@ -1,6 +1,6 @@
 # Decisions
 
-The owner made these decisions in an interview on 2026-12-09. `(Q n)` is the question number in the interview. A new decision of the owner replaces a line here.
+The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a question of the first interview. `(M n)` is a question of the design interview for the cue model. A new decision of the owner replaces a line here.
 
 ## Rules
 
@@ -16,7 +16,7 @@ The owner made these decisions in an interview on 2026-12-09. `(Q n)` is the que
 ## Product
 
 - The user is a working operator: small clubs, mobile rigs, DJ sets. (Q1)
-- Version 1 has all eight areas: patch, looks with an editor, effects, Playback, channel faders with DMX monitor, output setup, MIDI controller with LED feedback, timeline. (Q2)
+- Version 1 has all eight areas: patch, cue stacks with an editor, FX, Execute, channel faders with DMX monitor, output setup, MIDI controller with LED feedback, timeline. (Q2)
 - The desk does the QLC+ jobs with a better model where one exists. (Q3)
 - No import of QLC+ workspaces. (Q4)
 - Version 1 runs on a macOS laptop. (Q5)
@@ -26,8 +26,10 @@ The owner made these decisions in an interview on 2026-12-09. `(Q n)` is the que
 
 ## Words
 
-- Look is the word for all things that you play. The kinds are Scene, Chaser, Effect and Cue list. (Q8)
-- The view for live playback is Playback. Its controls are Button and Fader. Pad is a control on a MIDI controller. (Q9, follow-up)
+- The UI uses the MagicQ words: Cue, Cue stack, Playback and FX. (M2, follow-up)
+- All that you play is a cue stack. A cue stack with one cue replaces the scene. A cue stack with chase timing replaces the chaser. A cue stack with cue timing replaces the cue list. (M2, M3, follow-up)
+- The words Look, Scene, Chaser, Cue list and Effect are not in the UI. (M2, follow-up)
+- The view for the show is Execute. Its controls are Button and Fader. A button or a fader that plays a cue stack is a Playback. Pad is a control on a MIDI controller. (M2, follow-up)
 - Fixture, Fixture type, Head, Attribute, Intensity, Grand Master, Priority, Visualizer: see `GLOSSARY.md`.
 
 ## Patch and fixtures
@@ -37,31 +39,77 @@ The owner made these decisions in an interview on 2026-12-09. `(Q n)` is the que
 - Each group is a grid. A list is a grid with one row. (Q12)
 - A colour on a fixture with a colour wheel: the desk selects the nearest colour of the wheel. (Q13)
 
-## Looks and programming
+## The model
 
-- You build a look in the programmer: select fixtures, set values live, press Record. (Q14)
+- The model is a graph of references. The nodes are head, group, palette, cue, FX, cue stack and playback. When you change a node, each node that refers to it changes too. (M1)
+- Each node shows a Used by list. (M1)
+- The Why view shows the chain that gives one channel its value: playback, cue stack, cue, palette. (M1)
+- The desk has no node editor. (M1)
+- A cue stack is one kind of list with a timing setting. Chase timing runs on time. Cue timing waits for Go. You can change the setting. The show file stores the setting for each cue. (M3)
+- A cue holds its own values, or it refers to a cue stack or to an FX. The engine refuses a loop of references. (M4)
+- A cue stores a value by attribute, in real units: intensity in percent, colour, pan and tilt in degrees, zoom, gobo by name. Each other channel stores its DMX value. (M5)
+- An entry of a cue is a group or a head. A head entry has priority over a group entry in the same cue. (M6)
+- A palette holds one general value, or one value for each head. A colour palette is general by default. A position palette holds each head. A head that is not in the palette does not change. (M8)
+- Beam palettes and intensity palettes are not in version 1. (M8)
+
+## Programming
+
+- You build a cue in the programmer: select fixtures, set values live, press Record. (Q14)
 - You select fixtures with group buttons and with a tap in a list or a grid. (Q15)
-- One scene holds many fixtures and groups, each with all its attributes. (Q16)
-- Times are in seconds or in beats, selected for each look. (Q17)
-- The first effects are 2D effects: the HUE Matrix scripts of the owner's QLC+ fork, ported 1 to 1, audio reactive. They run on all heads whose hue converts to RGB or RGBW. 2D includes 1D. (Q18)
-- Chaser: order loop, one time, ping-pong, random. A fade time and a hold time for each step. (Q19)
-- Cue list: Go, Back, a fade time and a note for each cue. No tracking. (Q20)
-- Palettes for position and colour. A look refers to the palette. (Q21)
+- One cue holds many fixtures and groups, each with all its attributes. (Q16)
+- Record stores only the attributes that you changed. Record has two options: all attributes of the fixtures that you touched, and the full output. (M7)
+- When all heads of a group get the same value, Record stores one group entry. (M6)
+- After Record, the programmer releases the values and the new cue stack starts. The DMX output does not change. (M12)
+- Palettes for position and colour. A cue refers to the palette. (Q21)
 - Edits during a show: Record, Update, Undo. (Q22)
+- Update stores each value back to its source: the cue or the palette that controls the channel below the programmer. The desk shows the list first. For a palette you select: change the palette, or only this cue. (M13)
+- The programmer has a Fade field. The default is 0 s. The time applies to Release and to each palette that you apply. (M22)
+
+## Times
+
+- Times are in seconds or in beats, selected for each cue stack. (Q17)
+- Each cue has a Fade in time. Each cue stack has a Fade out time. (M9)
+- No delay and no separate times for each attribute in version 1. (M9)
+- Chase timing: order loop, one time, ping-pong, random. A fade time and a hold time for each cue. (Q19)
+- Cue timing: Go, Back, a fade time and a note for each cue. No tracking. (Q20)
+- Each button has a start setting: Now, Beat or Bar. The default is Now. (M10)
+
+## FX
+
+- The first FX are 2D FX: the HUE Matrix scripts of the owner's QLC+ fork, ported 1 to 1, audio reactive. They run on all heads whose hue converts to RGB or RGBW. 2D includes 1D. (Q18)
+- 2D colour FX write their own values. Movement FX and intensity FX change the values below them, the base values. (M11)
+- A JavaScript engine in the Rust engine runs the scripts and their library with no change. The folder has 70 FX scripts and 1 shared library. (M24)
+- The scripts run on their own thread. The DMX output uses the last complete picture. (M24)
+- The desk loads the scripts from a folder. You can add a script without a build. (M24)
+- Ported for version 1: RGB and RGBW output, rotation and mirror, beat transforms. (M25)
+- Not in version 1: RGBW Brighter, dimmer output, the outputs for shutter, white, amber and UV, the 61 old RGB scripts of QLC+. (M25)
+
+## Priority and release
+
+- Priority: the levels stay. On one level, HTP for intensity and LTP for the other channels. (Q24)
+- A cue stack has one of three priority levels: Low, Normal or High. The default is Normal. The programmer is above High. (M14)
+- The higher level has control of each channel that it sets, also when its intensity is lower. HTP applies only between cue stacks on the same level. (M15)
+- You set the priority level on the cue stack. (M16)
+- A cue stack becomes the latest when it starts, at each Go, and when its fader leaves zero. A new cue in chase timing does not make it the latest. (M17)
+- A fader at zero stops its cue stack. The cue stack starts again when the fader leaves zero. (M18)
+- The fader of a channel group acts as a cue stack on the level High. Above zero it has control of its channels. At zero it releases them. The programmer has priority over it. (M19)
+- When a cue stack stops, all its channels fade to the value below in its Fade out time. The value below comes from the next cue stack that controls the channel, or it is the home value. (M20)
+- Wheels, shutter and macro channels always jump. A Fade out of 0 s is a jump. (M20)
+- You set the Fade out time on each cue stack. A desk setting gives the default for new cue stacks. Its first value is 0 s. (M21)
+- Each button has a setting for a hold: at once, or with the fade times of the cue stack. The default is at once. (M23)
 
 ## Live playback
 
 - No modes. The desk is always live. One Lock control protects the layout. (Q23)
-- Priority: the levels stay. On one level, HTP for intensity and LTP for the other channels. (Q24)
 - Blackout: a tap latches, a hold is momentary. It changes the intensity only. (Q25)
 - One Grand Master, and group masters for sets of fixtures. (Q26)
 - Each button has a setting: Toggle, Flash or Hybrid. The default is Hybrid. (Q27)
-- Solo groups that you define: a new look stops the other looks of its group. (Q28)
-- A Running list with Stop for each look, plus Release all. (Q29)
-- One global tempo. A speed multiplier for each look. A speed fader and a size fader for the selected effect. (Q30)
+- Solo groups that you define: a new cue stack stops the other cue stacks of its group. (Q28)
+- A Running list with Stop for each cue stack, plus Release all. (Q29)
+- One global tempo. A speed multiplier for each cue stack. A speed fader and a size fader for the selected FX. (Q30)
 - Strobe, fog and haze have no special controls. A fader controls a group of channels. (Q31)
-- Playback is a grid with pages. A control fills one or more cells. A page can mirror the controller. (Q32)
-- Controls in Playback: button for a look, fader for the intensity of a look, tap tempo and speed, XY pad, colour picker, cue list. (Q33)
+- Execute is a grid with pages. A control fills one or more cells. A page can mirror the controller. (Q32)
+- Controls in Execute: button for a cue stack, fader for the intensity of a cue stack, Go and Back, tap tempo and speed, XY pad, colour picker. (Q33)
 - No keyboard keys and no second window. (Q34)
 
 ## Outputs, controllers and music
@@ -70,8 +118,13 @@ The owner made these decisions in an interview on 2026-12-09. `(Q n)` is the que
 - Output setup: the desk lists the interfaces that it finds. You select one and assign universes. (Q36)
 - MIDI: a built-in profile for the APC mini mk2 that mirrors a page, plus Learn. The engine reads MIDI. (Q37)
 - A fader with no motor uses pickup, with the fader position on the pads. (Q38)
-- LED feedback: the colour of the look, bright for running and dim for ready, a blink for a look that waits for the beat, the fader position. (Q39)
-- Tempo sources: a BPM number, VirtualDJ over OS2L, and beat detection from audio. The audio engine of the owner's QLC+ fork is ported in full. (Q40)
+- LED feedback: the colour of the cue stack, bright for running and dim for ready, a blink for a cue stack that waits for the beat, the fader position. (Q39)
+- Tempo sources: a BPM number, VirtualDJ over OS2L, and beat detection from audio. (Q40)
+- You select the tempo source: Number, VirtualDJ or Audio. A tap on Tap tempo selects Number. (M29)
+- The engine links the library aubio as it is. The owner's audio code is ported to Rust. (M26)
+- Ported: capture, tempo and onset, mel banks, and the audio values for the scripts. (M28, follow-up)
+- These parts stay in the fork: the OSC source for Synesthesia, the diagnostics, the upstream beat tracker, more than one audio profile, the audio triggers. (M28, follow-up)
+- Audio comes from input devices only. A loopback driver such as BlackHole is an input device. The desk has no capture of its own for the sound of the laptop. (M27, note)
 
 ## Visualizer and show file
 
@@ -89,6 +142,7 @@ The owner made these decisions in an interview on 2026-12-09. `(Q n)` is the que
 - `research/rig-viz` moves to `visualizer/`. (follow-up)
 - The 9 open GitHub issues get the state closed. No issue is deleted. (follow-up)
 - Each cut is one local commit on `main`. No push until the owner says so. (follow-up)
+- Bossylights changes from the Apache-2.0 licence to the GPL-3.0 licence, because aubio has the GPL-3.0 licence. (M26)
 
 ## Harness
 
@@ -102,9 +156,8 @@ The owner made these decisions in an interview on 2026-12-09. `(Q n)` is the que
 - No CI. The local harness is the gate. (Q57)
 - The tests use the garage rig only. (Q58)
 - A test run gives a page with a screenshot of each step, the DMX values of each step as a file, and a long run each night. (Q59)
+- Reference files from the fork prove that the scripts and the audio code are ported 1 to 1. A tool in the fork plays fixed recordings. It writes the audio values of each block and the picture of each script. The new engine must give the same values in a tolerance. The owner supplies 2 or 3 short recordings. (M30)
 
 ## Not decided
 
-- The look model. The owner wants a dedicated design round: nodes or a graph, near ChamSys, with programming terms. (Q3)
-- When you release a value, does the DMX output jump or fade to the look below? (Q3 follow-up)
-- How the engine runs the 72 HUE Matrix scripts, which are JavaScript. (Q18)
+- The licence of LedFx is not checked. The audio code and the scripts have parts from LedFx. (M26)

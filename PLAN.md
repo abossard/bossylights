@@ -46,44 +46,56 @@ Known traps:
 - [ ] H5 The garage rig is one show file in the repository. All tests use it. (Q58)
 - [ ] H6 A long run each night: the garage show for one hour, with a check of the DMX frame timing. (Q59)
 - [ ] H7 A procedure for the rig check by hand before a release. (Q55)
+- [ ] H8 Reference files for the two ports. A tool in the QLC+ fork plays fixed recordings. It writes the audio values of each block and the picture of each script. The owner supplies 2 or 3 short recordings. (M30)
 
 ## 3. Operator workflows
 
-Each workflow is one end-to-end test: from a press in the real UI to the DMX values at the output. A workflow is done when its test passes. Build them in this order.
+Each workflow is one end-to-end test: from a press in the real UI to the DMX values at the output. A workflow is done when its test passes. Build them in this order. The number of an item is its name. The order of the list is the build order.
 
 - [ ] W1 First DMX output: add an output, patch one dimmer, set it to full in the programmer, read the DMX values. (Q51)
 - [ ] W23 Output setup: the desk lists the interfaces that it finds, ENTTEC DMX USB Pro and DDP. Select one, assign universes, read the DMX values. (Q36)
 - [ ] W2 Patch the garage rig on the universe grid: add, move, remove. The desk refuses an address conflict. (Q10)
 - [ ] W3 Set the options of a fixture: pan and tilt limits, dimmer curve, exclusion from Grand Master and Blackout, home values. (Q11)
 - [ ] W4 Make a group as a grid, and a pixel panel. (Q12)
-- [ ] W5 Program a scene: select fixtures, set attributes, Record. Play it from a button in Playback. (Q14, Q15, Q16, Q13)
-- [ ] W6 Arrange Playback: a grid with pages, button modes Toggle, Flash and Hybrid, Lock. (Q23, Q27, Q32)
+- [ ] W5 Program a cue: select fixtures with group buttons, set attributes, Record. The new cue stack starts and the programmer releases the values. Play it from a button in Execute. (Q14, Q15, Q16, Q13, M5, M12)
+- [ ] W6 Arrange Execute: a grid with pages, button modes Toggle, Flash and Hybrid, the hold setting of a button, Lock. (Q23, Q27, Q32, M23)
 - [ ] W7 Grand Master, group masters and Blackout. (Q25, Q26)
-- [ ] W8 Fade a scene in seconds. Two looks on one level: HTP for intensity, LTP for the other channels. (Q17, Q24)
+- [ ] W8 Fade a cue stack in and out in seconds. When it stops, its channels fade to the value below. Two cue stacks on one level: HTP for intensity, LTP for the other channels. (Q17, Q24, M9, M20, M21)
+- [ ] W24 Priority levels: Low, Normal, High. A cue stack on a higher level has control, also with a lower intensity. (M14, M15, M16)
+- [ ] W25 A fader for a cue stack: it sets the intensity, and zero stops the cue stack. The cue stack becomes the latest when the fader leaves zero. (Q33, M17, M18)
 - [ ] W9 Solo groups, the Running list and Release all. (Q28, Q29)
-- [ ] W10 Chaser: order, and a fade time and a hold time for each step. (Q19)
-- [ ] W11 Cue list: Go, Back, fade time, note. (Q20)
-- [ ] W12 Palettes for position and colour. A change of a palette changes each look that refers to it. (Q21)
-- [ ] W13 Update a look that runs. Undo the last change. (Q22)
-- [ ] W14 Tempo: a BPM number, tap tempo, a speed multiplier for each look, speed and size faders. (Q30, Q33, Q40)
-- [ ] W15 Beat from audio and from VirtualDJ over OS2L. (Q40)
-- [ ] W16 2D effects: a HUE Matrix script runs on a group and reacts to audio. (Q18)
-- [ ] W17 A fader controls a channel group, for strobe, fog and haze. Channel faders and DMX monitor. (Q31, Q2)
+- [ ] W10 A cue stack with chase timing: order, and a fade time and a hold time for each cue. (Q19, M3)
+- [ ] W11 A cue stack with cue timing: Go, Back, fade time, note. Change the timing setting of a cue stack. A cue refers to a cue stack. (Q20, M3, M4)
+- [ ] W12 Palettes for position and colour. A colour palette holds one general value. A change of a palette changes each cue that refers to it. (Q21, M8)
+- [ ] W26 Busk with palettes: set the Fade field of the programmer, apply a palette, Release. (M22)
+- [ ] W13 Update: each value goes back to its source, a cue or a palette, after you confirm the list. Undo the last change. (Q22, M13)
+- [ ] W27 Record options: all attributes of the fixtures that you touched, and the full output. A group entry: add a fixture to the group, and the cue controls it. (M6, M7)
+- [ ] W28 The Why view for a channel, and the Used by list of a palette. (M1)
+- [ ] W14 Tempo: a BPM number, tap tempo, a speed multiplier for each cue stack, speed and size faders. A button starts its cue stack now, on the beat or on the bar. (Q30, Q33, Q40, M10)
+- [ ] W15 Beat from audio and from VirtualDJ over OS2L. Audio comes from an input device. You select the tempo source. (Q40, M27, M29)
+- [ ] W16 2D FX: a HUE Matrix script from the script folder runs on a group and reacts to audio. It has RGB and RGBW output, rotation, mirror and beat transforms. A cue refers to the FX. (Q18, M4, M24, M25)
+- [ ] W17 A fader controls a channel group, for strobe, fog and haze. It has control on the level High and releases at zero. Channel faders and DMX monitor. (Q31, Q2, M19)
 - [ ] W18 Show file: New, Open, recent files, automatic copies, the last file opens at start. (Q45)
 - [ ] W19 APC mini mk2: the built-in profile mirrors a page, pickup, LED feedback, Learn. (Q37, Q38, Q39)
 - [ ] W20 Visualizer: each patched fixture shows live in rows by group. (Q43, Q44)
-- [ ] W21 Movement effects for pan and tilt. (Q2)
+- [ ] W21 Movement FX for pan and tilt. They move around the position below them. (Q2, M11)
 - [ ] N1 The owner busks one full night by hand on the garage rig. This is version 1. (Q6)
 - [ ] W22 After version 1: record what you busk, and play it on a timeline. (Q6)
 
 ## 4. Design rounds with the owner
 
-These must be decided before the workflows that need them.
+The owner decided these rounds on 2026-12-09. The decisions are in `DECISIONS.md`, with the mark `(M n)`.
 
-- [ ] D1 The look model, before W5: nodes or a graph, near ChamSys, with programming terms. It must hold scenes with many fixtures, palettes by reference, fades, and priority levels. (Q3)
-- [ ] D2 Release behaviour, before W8: does the DMX output jump or fade to the look below?
-- [ ] D3 The HUE Matrix port, before W16. The 72 scripts are JavaScript in `~/Desktop/projects/qlcplus/resources/huescripts`. The engine code is `engine/src/huematrix.cpp` there.
-- [ ] D4 The audio engine port, before W15. The source is `engine/audio/src` in the same fork, branch `mcp-server`.
+- [x] D1 The cue model: a graph of references, with MagicQ words. (M1 to M19)
+- [x] D2 Release behaviour: the channels fade to the value below, in the Fade out time of the cue stack. (M20 to M23)
+- [x] D3 The HUE Matrix port: a JavaScript engine in the Rust engine runs the 70 scripts and their library. The scripts are in `~/Desktop/projects/qlcplus/resources/huescripts`. The engine code is `engine/src/huematrix.cpp` and `engine/src/huescript.cpp` there. (M24, M25)
+- [x] D4 The audio engine port: the engine links aubio, and the owner's audio code is ported to Rust. The source is `engine/audio/src` in the same fork, branch `mcp-server`. (M26 to M30)
+
+Work that follows from the rounds:
+
+- [ ] F1 Change the licence to GPL-3.0: `LICENSE`, `Cargo.toml`, `package.json`, `README.md`. Do it before W15. (M26)
+- [ ] F2 Check the licence of LedFx. The audio code and the scripts have parts from LedFx. Do it before W15 and W16. (M26)
+- [ ] F3 Test that all 70 scripts run in the JavaScript engine. Measure the time of one call. Do it before W16. (M24)
 
 ## 5. Handover log
 
@@ -94,6 +106,12 @@ Add one entry for each handover: done, next, traps.
 - Done: analysis of the repository, interview with 59 answers, `DECISIONS.md`, `PRODUCT.md`, `GLOSSARY.md`, `AGENTS.md`, this plan.
 - Next: do the cuts C1 to C14 in order, with one local commit for each cut and no push. Then start H1 and W1.
 - Traps: see "Known traps" above. The interview page with the evidence for each part is a private Claude artifact of the owner, named "Bossylights Desk Interview".
+
+### 2026-12-09, design rounds
+
+- Done: the design rounds D1 to D4, with 30 answers of the owner. The decisions are in `DECISIONS.md` with the mark `(M n)`. The new terms are in `GLOSSARY.md`. New items: W24 to W28, H8, F1 to F3.
+- Next: after the cuts, do F1 and F2. Then start H1 and W1.
+- Traps: the cue model is new. In the code, a look has one target and one set of values (`crates/engine-core/src/api.rs`). Only 5 attributes reach the DMX output. The engine has no fade in seconds and no release time. The show file has no version number. The code still uses the old words: look, step, sequence, pattern. The interview page with the facts and the simulations is a private Claude artifact of the owner, named "Bossylights Look Model Interview".
 
 ## 6. Removed code: where to find it
 

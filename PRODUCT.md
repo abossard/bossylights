@@ -11,9 +11,9 @@ The operator can do this, in one desktop app on macOS:
 1. Set up an output: ENTTEC DMX USB Pro or DDP.
 2. Patch fixtures on a universe grid, from the QLC+ fixture library.
 3. Make groups. Each group is a grid.
-4. Build looks in the programmer: scene, chaser, effect, cue list. Use palettes for position and colour.
-5. Play looks in Playback: pages of buttons and faders, a Grand Master, group masters, Blackout.
-6. Follow the music: a BPM number, the beat from VirtualDJ, the beat from audio. Run audio-reactive 2D effects.
+4. Build cues in the programmer. Play them as cue stacks, with chase timing or cue timing. Use palettes for position and colour.
+5. Play cue stacks in Execute: pages of buttons and faders, a Grand Master, group masters, Blackout.
+6. Follow the music: a BPM number, the beat from VirtualDJ, the beat from audio. Run audio-reactive 2D FX.
 7. Operate the desk from an APC mini mk2, with LED feedback.
 8. See the rig live in the visualizer and each channel in the DMX monitor.
 9. Open, save and recover the show file.
