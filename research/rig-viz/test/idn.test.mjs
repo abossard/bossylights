@@ -6,6 +6,7 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createIdnUnit } from '../idn.mjs';
 import { encodeIdn } from '../ilda.mjs';
+import { LASER_SCENES, laserScene } from '../laser-scenes.mjs';
 
 const timeout = () => AbortSignal.timeout(5_000);
 
@@ -160,6 +161,12 @@ const frameCases = [
     points: makeLargePoints(4096),
     multiPacket: true,
   },
+  ...LASER_SCENES.map((scene) => ({
+    name: `the example scene ${scene}`,
+    pps: 20000,
+    points: laserScene(scene, 2.5).points,
+    multiPacket: false,
+  })),
 ];
 
 test('encoded laser frames survive UDP transport and decode cleanly', async (t) => {

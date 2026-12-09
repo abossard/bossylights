@@ -74,6 +74,7 @@ const publicFiles = new Set([
   'air.mjs',
   'people.mjs',
   'laser.mjs',
+  'laser-scenes.mjs',
   'vendor/three/three.module.min.js',
 ]);
 function publicPath(name) {

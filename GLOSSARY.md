@@ -121,6 +121,7 @@ These words are on the design review page (`docs/design/axiomatic/`). The page l
 | Kit | The set of UI parts, such as buttons and faders, that all screens use |
 | Lab | Short name for the Theory Lab: a simulation of the engine in JavaScript, in `theorylab/`. We use it to test design ideas |
 | Laser frame | One picture of a scanning laser: a list of points with x, y and red, green and blue power. The laser draws it again and again until the next frame comes |
+| Laser scene | A named laser animation that makes one laser frame for each point in time. `laser-scenes.mjs` has 10. The IDN sender sends them, and the stage laser plays them when no IDN source sends |
 | LED Matrix | The four LED strips on the garage ceiling as one surface: 4 lines of 80 RGBW pixels, line 1 at the front |
 | Live state | The values of a show that change while it plays: the looks that play, holds, Master, Blackout and the beat position |
 | Lock | A desk state that stops changes to what a press does. Bossylights has no Lock (principle P6) |

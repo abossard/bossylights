@@ -1,6 +1,7 @@
 
 import * as THREE from 'three';
 import { createAtmosphere } from './beams.mjs';
+import { laserShow } from './laser-scenes.mjs';
 
 const MAX_POINTS = 4096;
 const MAX_SEGMENTS = 4608;
@@ -630,35 +631,6 @@ export function createLaser(scene, spec, room, atmosphere) {
   const apertureLocal = new THREE.Vector3(0, 0, -0.087);
   const apertureWorld = new THREE.Vector3();
 
-  // Preallocated default test frame: 9 sweeping green beams separated by blanked moves.
-  const fanPoints = new Float32Array(17 * 5);
-  const defaultFrame = { source: 'default', fixture: spec.id ?? 'laser', pps: nominalPps, points: fanPoints };
-
-  function fillDefaultFan(t) {
-    const spread = 0.72 + 0.10 * Math.sin(t * 0.45);
-    const ySweep = 0.26 * Math.sin(t * 0.65);
-    const tilt = 0.14 * Math.sin(t * 0.37);
-    let idx = 0;
-    for (let i = 0; i < 9; i++) {
-      const u = i * 0.25 - 1;
-      const x = u * spread;
-      const y = ySweep + u * tilt;
-      fanPoints[idx++] = x;
-      fanPoints[idx++] = y;
-      fanPoints[idx++] = 0;
-      fanPoints[idx++] = 1;
-      fanPoints[idx++] = 0;
-      if (i < 8) {
-        fanPoints[idx++] = x;
-        fanPoints[idx++] = y;
-        fanPoints[idx++] = 0;
-        fanPoints[idx++] = 0;
-        fanPoints[idx++] = 0;
-      }
-    }
-    return defaultFrame;
-  }
-
   let segCount = 0;
   function pushSegment(
     x0, y0, z0, x1, y1, z1,
@@ -699,7 +671,8 @@ export function createLaser(scene, spec, room, atmosphere) {
   }
 
   function update(frame, haze, t = 0) {
-    const active = frame && frame.points ? frame : fillDefaultFan(t);
+    // With no IDN source the laser plays the example scenes in turn.
+    const active = frame && frame.points ? frame : laserShow(t);
     const pts = active.points;
     const count = Math.min(MAX_POINTS, Math.floor(pts.length / 5));
 
