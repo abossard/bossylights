@@ -56,8 +56,6 @@ pub use channel::{
 use channel::{BLACKOUT, MASTER, MODIFIERS};
 pub use model_failure::{OpenFailure, Refusal};
 pub use model_kinds::{Adapter, Color, OutputKind};
-#[cfg(test)]
-pub(crate) use model_kinds::{EXAMPLE, OTHER};
 #[cfg(feature = "test-support")]
 pub use model_kinds::{EXAMPLE as TEST_STREAM_KIND, OTHER as TEST_KIND};
 pub use model_light::{Gobo, Light, Position, Property, Rgb, Value, Wheel};
