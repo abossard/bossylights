@@ -319,3 +319,12 @@ fn an_idn_frame_holds_at_most_9321_points_in_whole_points() {
     assert_eq!(limits.whole.get(), 7);
     assert_eq!(limits.rate, Rate::Sixty);
 }
+
+#[test]
+fn sacn_discovery_goes_to_universe_64214() {
+    // ETC: the group of universe u is 0xEFFF0000 | u, on port 5568.
+    assert_eq!(
+        sacn::DISCOVERY,
+        SocketAddrV4::new(Ipv4Addr::from(0xEFFF_0000_u32 | 64_214), 5568)
+    );
+}
