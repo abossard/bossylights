@@ -111,12 +111,47 @@ function getDummyShadowTexture() {
   return dummyShadowTexture
 }
 
+let dummyAirTexture = null
+function getDummyAirTexture() {
+  if (!dummyAirTexture) {
+    dummyAirTexture = new THREE.Data3DTexture(new Uint16Array([0x3c00]), 1, 1, 1)
+    dummyAirTexture.format = THREE.RedFormat
+    dummyAirTexture.type = THREE.HalfFloatType
+    dummyAirTexture.minFilter = THREE.LinearFilter
+    dummyAirTexture.magFilter = THREE.LinearFilter
+    dummyAirTexture.wrapS = THREE.ClampToEdgeWrapping
+    dummyAirTexture.wrapT = THREE.ClampToEdgeWrapping
+    dummyAirTexture.wrapR = THREE.ClampToEdgeWrapping
+    dummyAirTexture.generateMipmaps = false
+    dummyAirTexture.unpackAlignment = 1
+    dummyAirTexture.needsUpdate = true
+  }
+  return dummyAirTexture
+}
+
+function copyVec3(target, src) {
+  if (!src) return false
+  if (Array.isArray(src) || ArrayBuffer.isView(src)) {
+    target.set(src[0] ?? 0, src[1] ?? 0, src[2] ?? 0)
+    return true
+  }
+  if (typeof src.x === 'number') {
+    target.set(src.x, src.y ?? 0, src.z ?? 0)
+    return true
+  }
+  return false
+}
+
 const commonVolumeChunk = `
   uniform sampler2D opaqueDepth;
   uniform vec2 nearFar;
   uniform vec3 roomMin;
   uniform vec3 roomMax;
   uniform highp sampler3D hazeNoise3D;
+  uniform highp sampler3D airField;
+  uniform float hasAirField;
+  uniform vec3 airMin;
+  uniform vec3 airMax;
   uniform float uTime;
   uniform vec3 hazeDrift;
   uniform vec3 nozzlePos;
@@ -179,6 +214,42 @@ const commonVolumeChunk = `
       }
     }
   }
+
+  float sampleLocalMedium(vec3 worldPos, float effDensity, float jetScale) {
+    if (hasAirField > 0.5) {
+      vec3 airUvw = clamp((worldPos - airMin) / max(airMax - airMin, vec3(0.001)), vec3(0.0), vec3(1.0));
+      float simD = max(0.0, texture(airField, airUvw).r);
+
+      // Sub-grid fine wisp detail below the coarse fluid cell size.
+      vec3 drift = hazeDrift * 0.45 + uTime * vec3(0.016, 0.008, 0.022);
+      vec3 uvw1 = (worldPos - drift) * vec3(0.32, 0.54, 0.32);
+      vec4 n1 = texture(hazeNoise3D, uvw1);
+      vec3 warp = (n1.rgb - 0.5) * 0.14;
+      vec3 uvw2 = (worldPos - drift * 1.35) * vec3(0.68, 0.96, 0.68) + warp + vec3(0.0, -uTime * 0.020, 0.0);
+      float fineNoise = n1.g * 0.42 + texture(hazeNoise3D, uvw2).g * 0.58;
+      float fineDetail = mix(0.68, 1.34, clamp(fineNoise, 0.0, 1.0));
+
+      float localD = simD * (0.45 + 0.75 * clamp(simD, 0.0, 1.5)) * fineDetail;
+
+      if (nozzleOutput > 0.001) {
+        vec3 rel = worldPos - nozzlePos;
+        float along = dot(rel, nozzleDir);
+        if (along > -0.10 && along < 1.35) {
+          vec3 perp = rel - nozzleDir * along;
+          float jetR = 0.08 + max(0.0, along) * 0.24;
+          float r2 = dot(perp, perp) / (jetR * jetR);
+          float axial = smoothstep(-0.08, 0.16, along) * (1.0 - smoothstep(0.45, 1.35, along));
+          localD += exp(-2.0 * r2) * axial * nozzleOutput * (0.65 + 0.70 * fineNoise) * 0.35 * jetScale;
+        }
+      }
+      return localD;
+    }
+
+    float roomField;
+    float jetBoost;
+    sampleHazeField(worldPos, roomField, jetBoost);
+    return effDensity * roomField + jetBoost * jetScale;
+  }
 `
 
 const ambientVertex = `
@@ -225,10 +296,7 @@ const ambientFragment = `
     for (int i = 0; i < AMBIENT_STEPS; i++) {
       float t = enter + (float(i) + jitter) * stride;
       vec3 wp = cameraPosition + t * worldRay;
-      float roomField;
-      float jetBoost;
-      sampleHazeField(wp, roomField, jetBoost);
-      float localD = effDensity * roomField + jetBoost * 0.55;
+      float localD = sampleLocalMedium(wp, effDensity, 0.55);
 
       // LED Matrix ceiling lines have black tape above: tint only the air below them.
       float belowLines = 1.0 - smoothstep(roomMax.y - 0.26, roomMax.y - 0.10, wp.y);
@@ -255,6 +323,10 @@ export function createAtmosphere(scene, room) {
       roomMin: { value: new THREE.Vector3(-2.5, 0, -6) },
       roomMax: { value: new THREE.Vector3(2.5, 2.6, 6) },
       hazeNoise3D: { value: getHazeNoise3D() },
+      airField: { value: getDummyAirTexture() },
+      hasAirField: { value: 0 },
+      airMin: { value: new THREE.Vector3(-2.5, 0, -6) },
+      airMax: { value: new THREE.Vector3(2.5, 2.6, 6) },
       uTime: { value: 0 },
       hazeDrift: { value: new THREE.Vector3() },
       nozzlePos: { value: new THREE.Vector3() },
@@ -360,8 +432,21 @@ export function createAtmosphere(scene, room) {
           uniforms.airLight.value.setRGB(rgb.r ?? rgb.x ?? 0, rgb.g ?? rgb.y ?? 0, rgb.b ?? rgb.z ?? 0)
         }
       },
+      setAirField(texture, min, max) {
+        uniforms.airField.value = texture ?? getDummyAirTexture()
+        uniforms.hasAirField.value = texture ? 1 : 0
+        const internal = ambientMeshState.get(atmosphere)
+        const setMin = copyVec3(uniforms.airMin.value, min)
+        const setMax = copyVec3(uniforms.airMax.value, max)
+        if (setMin || setMax) {
+          if (internal) internal.hasCustomAirBounds = true
+        } else if (!internal || !internal.hasCustomAirBounds) {
+          uniforms.airMin.value.copy(uniforms.roomMin.value)
+          uniforms.airMax.value.copy(uniforms.roomMax.value)
+        }
+      },
     }
-    ambientMeshState.set(atmosphere, { ambientMesh, projectors })
+    ambientMeshState.set(atmosphere, { ambientMesh, projectors, hasCustomAirBounds: false })
     atmosphereByScene.set(scene, atmosphere)
   }
   if (room) {
@@ -369,6 +454,10 @@ export function createAtmosphere(scene, room) {
     atmosphere.uniforms.roomMax.value.set(room.width / 2, room.height, room.length / 2)
     const internal = ambientMeshState.get(atmosphere)
     if (internal) {
+      if (!internal.hasCustomAirBounds) {
+        atmosphere.uniforms.airMin.value.copy(atmosphere.uniforms.roomMin.value)
+        atmosphere.uniforms.airMax.value.copy(atmosphere.uniforms.roomMax.value)
+      }
       internal.ambientMesh.position.set(0, room.height / 2, 0)
       internal.ambientMesh.scale.set(room.width, room.height, room.length)
       internal.ambientMesh.updateMatrixWorld(true)
@@ -508,7 +597,7 @@ const volumeFragment = `
 
     vec3 radiance = vec3(0.0);
 
-    if (effDensity > 0.0001 || nozzleOutput > 0.001) {
+    if (effDensity > 0.00004 || nozzleOutput > 0.001) {
       float stride = (leave - enter) / float(STEPS);
       float camOpticalDepth = enter * effDensity * 0.095;
 
@@ -524,10 +613,7 @@ const volumeFragment = `
         }
 
         vec3 wp = cameraPosition + t * worldRay;
-        float roomField;
-        float jetBoost;
-        sampleHazeField(wp, roomField, jetBoost);
-        float localMedium = effDensity * roomField + jetBoost;
+        float localMedium = sampleLocalMedium(wp, effDensity, 1.0);
         if (localMedium <= 0.0001) continue;
 
         float vis = 1.0;

@@ -1,4 +1,4 @@
-export function connectDmx(onStatus) {
+export function connectDmx(onStatus, onLaser = () => {}) {
   const sources = new Map();
   let socket,
     selected = null,
@@ -19,6 +19,10 @@ export function connectDmx(onStatus) {
     };
     socket.onmessage = (event) => {
       const frame = JSON.parse(event.data);
+      if (frame.type === 'laser') {
+        onLaser(frame.source, frame);
+        return;
+      }
       if (frame.type !== 'frame') return;
       const now = performance.now();
       let source = sources.get(frame.source);

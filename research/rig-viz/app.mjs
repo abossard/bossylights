@@ -190,9 +190,12 @@ async function main() {
     const p = rig.cameras[Number(e.key) - 1];
     if (p) preset(p);
   });
-  const dmx = connectDmx(() => {
-    nextUi = 0;
-  });
+  const dmx = connectDmx(
+    () => {
+      nextUi = 0;
+    },
+    (source, frame) => stage.laser(source, frame),
+  );
   const select = $('#source');
   select.onchange = () => dmx.select(select.value);
   const shown = new Map();
