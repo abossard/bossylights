@@ -16,8 +16,9 @@ pub const UNSAVED: u16 = 99;
 /// The time between two ticks: 1/44 s, the `RATE` of `ui/src/browser-port.ts`.
 pub const TICK_US: u64 = 1_000_000 / 44;
 
-/// The most steps of one planned script.
-const STEPS: u64 = 80;
+/// The most steps of one planned script. A long script presses 33 looks, so a press can find no
+/// free play.
+const STEPS: u64 = 120;
 
 /// The Master levels at the edges of the rounding. Half of the Master steps use one of them.
 const EDGES: [u8; 6] = [0, 1, 127, 128, 254, 255];
@@ -27,7 +28,7 @@ pub const fn marker(hand: u8) -> u16 {
     512 - hand as u16
 }
 
-/// The script of `seed` for `hands` hands: 33 looks with random pixels, then up to 80 slice
+/// The script of `seed` for `hands` hands: 33 looks with random pixels, then up to 120 slice
 /// commands. A gap between two steps is 0 µs (one wake), less than a tick, a few ticks, or up to
 /// one second.
 pub fn plan(seed: u64, hands: u8) -> Script {
@@ -87,12 +88,12 @@ impl Random {
         }
     }
 
-    /// One slice command of `hand`. Half of the pad presses take the next look that no press
+    /// One slice command of `hand`. Three of four pad presses take the next look that no press
     /// took, so that the plays can fill.
     fn command(&mut self, hand: u8, fresh: &mut u16) -> Value {
         match self.below(16) {
             0..=6 => {
-                let look = if self.below(2) == 0 && *fresh <= LOOKS {
+                let look = if self.below(4) != 0 && *fresh <= LOOKS {
                     *fresh += 1;
                     *fresh - 1
                 } else if self.below(8) == 0 {
