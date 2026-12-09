@@ -425,11 +425,28 @@ async fn save_recovery_keeps_the_original_and_flushes_the_selected_copy() {
         patch_once_read(&mut socket, par("first", 1)).await,
         json!({"Patched": {"fixture": 1}})
     );
+    // The longest path passes the check, and no file system takes it.
+    let prefix = std::env::temp_dir()
+        .join("a")
+        .to_string_lossy()
+        .into_owned();
+    let longest = format!(
+        "{prefix}{}.bossylights",
+        "a".repeat(MOST_PATH - prefix.len() - ".bossylights".len())
+    );
+    let mut over = longest.clone();
+    over.insert(prefix.len(), 'a');
     for (request, reason) in [
         (json!("RetrySave"), "ChooseFile"),
         (save_as(&original), "AlreadyExists"),
         (save_as(Path::new("relative.bossylights")), "InvalidPath"),
         (save_as(&copy.with_extension("txt")), "InvalidPath"),
+        (
+            save_as(&copy.with_file_name("\0.bossylights")),
+            "InvalidPath",
+        ),
+        (save_as(Path::new(&longest)), "CannotWrite"),
+        (save_as(Path::new(&over)), "InvalidPath"),
     ] {
         assert_eq!(
             answer_to(&mut socket, &request).await,
@@ -1399,6 +1416,9 @@ async fn a_new_show_can_retry_after_its_missing_folder_is_created() {
 /// The locator of a test: `show-location` in a folder of its own.
 const LOCATOR: &str = "show-location";
 
+/// Most bytes of a show path, in Save as and in a locator: 128 KiB (docs/engine.md).
+const MOST_PATH: usize = 128 * 1024;
+
 /// What an engine that has ended wrote to stderr.
 fn stderr_of(Running(engine): &mut Running) -> String {
     let mut text = String::new();
@@ -1455,7 +1475,7 @@ async fn a_locator_names_the_show_at_start_and_nothing_else_is_written() {
     let broken = |line| json!({"LeftAlone": {"why": {"Broken": {"line": line, "column": 1}}}});
     let cannot_read = json!({"LeftAlone": {"why": "CannotRead"}});
     // Stderr names the locator unless the show is kept.
-    let cases: [AtStart; 10] = [
+    let cases: [AtStart; 16] = [
         (
             "B1 not there",
             |_| {},
@@ -1536,6 +1556,68 @@ async fn a_locator_names_the_show_at_start_and_nothing_else_is_written() {
                 )
             },
             broken(2),
+            None,
+            &[LOCATOR],
+        ),
+        (
+            "B4 not .bossylights",
+            |l| write_locator(l, beside(l, "named.json").as_bytes()),
+            broken(1),
+            None,
+            &[LOCATOR],
+        ),
+        (
+            "B4 a NUL",
+            |l| write_locator(l, beside(l, "\0.bossylights").as_bytes()),
+            broken(1),
+            None,
+            &[LOCATOR],
+        ),
+        (
+            "B4 CR LF",
+            |l| {
+                write_locator(
+                    l,
+                    beside(l, "named.bossylights")
+                        .replace('\n', "\r\n")
+                        .as_bytes(),
+                )
+            },
+            broken(1),
+            None,
+            &[LOCATOR],
+        ),
+        (
+            "B4 an empty second line",
+            |l| {
+                write_locator(
+                    l,
+                    format!("{}\n", beside(l, "named.bossylights")).as_bytes(),
+                )
+            },
+            broken(2),
+            None,
+            &[LOCATOR],
+        ),
+        (
+            "B4 longer than the longest path",
+            |l| {
+                write_locator(
+                    l,
+                    format!("/{}.bossylights\n", "a".repeat(MOST_PATH)).as_bytes(),
+                )
+            },
+            broken(1),
+            None,
+            &[LOCATOR],
+        ),
+        (
+            "B4 longer, then a second line",
+            |l| {
+                let long = format!("/{}.bossylights\n", "a".repeat(MOST_PATH));
+                write_locator(l, (long + &beside(l, "named.bossylights")).as_bytes())
+            },
+            broken(1),
             None,
             &[LOCATOR],
         ),

@@ -109,14 +109,33 @@ async fn a_second_engine_on_the_same_port_refuses_to_start_and_says_why() {
 }
 
 #[tokio::test]
-async fn an_engine_on_any_address_but_127_0_0_1_refuses_to_start_and_takes_no_port() {
-    // (--listen host, why). TEST-NET-1 192.0.2.1 is no address of this machine.
-    let cases = [
-        ("[::1]", "not on ::1"),
-        ("0.0.0.0", "not on 0.0.0.0"),
-        ("127.0.0.2", "not on 127.0.0.2"),
-        ("192.0.2.1", "not on 192.0.2.1"),
-        ("localhost", "not an address: localhost:"),
+async fn an_engine_on_any_address_but_127_0_0_1_or_with_two_shows_refuses_to_start_and_takes_no_port()
+ {
+    // (--listen host, other flags, why). TEST-NET-1 192.0.2.1 is no address of this
+    // machine. One show: B5 of docs/history/process/plans/398-slice-3.md.
+    let twice = "one show: --show or --show-locator, once";
+    let cases: [(&str, &[&str], &str); 9] = [
+        ("[::1]", &[], "not on ::1"),
+        ("0.0.0.0", &[], "not on 0.0.0.0"),
+        ("127.0.0.2", &[], "not on 127.0.0.2"),
+        ("192.0.2.1", &[], "not on 192.0.2.1"),
+        ("localhost", &[], "not an address: localhost:"),
+        (
+            "127.0.0.1",
+            &["--show", "/a", "--show-locator", "/where"],
+            twice,
+        ),
+        (
+            "127.0.0.1",
+            &["--show-locator", "/where", "--show", "/a"],
+            twice,
+        ),
+        ("127.0.0.1", &["--show", "/a", "--show", "/b"], twice),
+        (
+            "127.0.0.1",
+            &["--show-locator", "/a", "--show-locator", "/b"],
+            twice,
+        ),
     ];
     // An engine holds the port first, so no other process can take it during the test
     // (#584). A refused engine that took the lock first would end with 1 and
@@ -124,13 +143,15 @@ async fn an_engine_on_any_address_but_127_0_0_1_refuses_to_start_and_takes_no_po
     let mut running = engine("127.0.0.1:0");
     let listen = listening(&mut running);
     let port = listen.rsplit_once(':').unwrap().1;
-    for (host, why) in cases {
-        let mut refused = engine(&format!("{host}:{port}"));
+    for (host, flags, why) in cases {
+        let mut command = engine_command(&format!("{host}:{port}"), None);
+        command.args(flags);
+        let mut refused = spawn(command);
         let status = exited(&mut refused);
         let reason = stderr(&mut refused);
-        assert_eq!(status.code(), Some(2), "{host}: {reason}");
-        assert!(reason.contains(why), "{host}: {reason}");
-        assert!(reason.contains("usage: "), "{host}: {reason}");
+        assert_eq!(status.code(), Some(2), "{host} {flags:?}: {reason}");
+        assert!(reason.contains(why), "{host} {flags:?}: {reason}");
+        assert!(reason.contains("usage: "), "{host} {flags:?}: {reason}");
     }
     // It took nothing from the engine on the port: it still answers.
     assert_eq!(stop(&listen).await, serde_json::json!("Stopping"));

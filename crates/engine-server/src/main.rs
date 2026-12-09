@@ -190,33 +190,3 @@ fn settings(args: &[String]) -> Result<Settings, String> {
 #[cfg(test)]
 #[path = "../tests/process/tick_failure.rs"]
 mod tick_failure;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn where_the_show_is() {
-        // (show flags, where the show is or why not). B5 of docs/history/process/plans/398-slice-3.md.
-        let file = |path: &str| Ok(Some(Source::File(PathBuf::from(path))));
-        let locator = |path: &str| Ok(Some(Source::Locator(PathBuf::from(path))));
-        let twice = || Err("one show: --show or --show-locator, once".to_owned());
-        let cases = [
-            (vec![], Ok(None)),
-            (vec!["--show", "/a.bossylights"], file("/a.bossylights")),
-            (vec!["--show-locator", "/where"], locator("/where")),
-            (vec!["--show", "/a", "--show-locator", "/where"], twice()),
-            (vec!["--show-locator", "/where", "--show", "/a"], twice()),
-            (vec!["--show", "/a", "--show", "/b"], twice()),
-            (
-                vec!["--show-locator", "/a", "--show-locator", "/b"],
-                twice(),
-            ),
-        ];
-        for (flags, expected) in cases {
-            let args: Vec<String> = flags.iter().map(|&flag| flag.to_owned()).collect();
-            let show = settings(&args).map(|settings| settings.show);
-            assert_eq!(show, expected, "{flags:?}");
-        }
-    }
-}
