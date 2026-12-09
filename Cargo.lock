@@ -934,6 +934,7 @@ dependencies = [
 name = "engine-core"
 version = "0.0.0"
 dependencies = [
+ "engine-core",
  "serde",
  "serde_json",
  "ts-rs",
