@@ -14,7 +14,7 @@ Approved by the owner:
 - [x] C2 Remove `research/386-apc-midi`. First move the MIDI recordings and the notes on the APC mini mk2 to `reference/apc-mini-mk2/`. (Q46)
 - [x] C3 Remove `crates/browser-engine`, `crates/simulation`, `contract/` and `model/`. (Q47)
 - [x] C4 Move `ui/src/controls/machines.ts` and `situations.ts` into `ui/src/kit`. Then remove `ui/src/controls` and `ui/src/catalog`. (Q47)
-- [ ] C5 Remove `crates/audio-in` and `spikes/`. (Q47)
+- [x] C5 Remove `crates/audio-in` and `spikes/`. (Q47)
 - [ ] C6 Remove the mutation tests, the scorecard, the document generators, `lcov.info`, `mutants.out`, `mutants.out.old` and `stryker.config.mjs`. (Q47)
 - [ ] C7 Remove `docs/`, `DESIGN.md`, `research/planning` and the Markdown files in `research/`. Write a new `README.md` of one page. (Q47)
 - [ ] C8 Remove `.github/workflows`. (Q57)
@@ -114,6 +114,7 @@ The tag `before-cut` marks the state before the cuts. All removed code is at tha
 | APC mini mk2 prototypes | `research/386-apc-midi/` |
 | UI specification and catalog | `ui/src/controls`, `ui/src/catalog`, `ui/src/controls.test.mjs`, `ui/src/catalog.test.mjs`, `e2e/press.spec.ts`. `machines.ts` and `situations.ts` are now in `ui/src/kit`. |
 | WASM engine, simulation, TLA+ model, contract suite | `crates/browser-engine`, `crates/simulation`, `model/`, `contract/` |
+| Beat tracker and experiments | `crates/audio-in`, `spikes/`, `scripts/make-tempo-clicks.mjs` |
 | Old documents and the old glossary | `docs/`, `DESIGN.md`, `GLOSSARY.md`, `PRODUCT.md` |
 
 When you remove a part, correct its row if a path is different.
