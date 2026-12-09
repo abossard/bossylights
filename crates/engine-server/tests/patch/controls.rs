@@ -860,16 +860,12 @@ fn values(control: &Value) -> Vec<&Value> {
     }
 }
 
-/// A property over every mode of the owner's fixtures and the library's test definitions:
-/// each channel is in exactly one control and has exactly one rule, in every cell of every
-/// run.
-#[tokio::test]
-async fn every_channel_of_every_mode_is_in_one_control_and_one_rule() {
+/// A property over every mode of the `.qxf` files under `folders`: each channel is in exactly
+/// one control and has exactly one rule, in every cell of every run. Gives the number of files,
+/// of modes and of modes that the patch refuses.
+async fn sweep(folders: &[&str]) -> (usize, usize, usize) {
     let mut files = Vec::new();
-    for folder in [
-        "crates/fixture-library/tests/definitions",
-        "research/rig-viz/fixtures",
-    ] {
+    for folder in folders {
         qxf_files(&root().join(folder), &mut files);
     }
     let names: Vec<String> = (files.iter())
@@ -879,7 +875,7 @@ async fn every_channel_of_every_mode_is_in_one_control_and_one_rule() {
     let folder = definitions(&names, &[]);
     let mut socket = desk(folder.path()).await;
     let (mut modes, mut refused) = (0, 0);
-    for file in names {
+    for file in &names {
         let bytes = std::fs::read(root().join(file)).unwrap();
         let Ok(fixture) = fixture_library::parse(file, &bytes) else {
             continue;
@@ -917,5 +913,27 @@ async fn every_channel_of_every_mode_is_in_one_control_and_one_rule() {
             modes += 1;
         }
     }
+    (names.len(), modes, refused)
+}
+
+/// The sweep over the owner's fixtures and the library's test definitions.
+#[tokio::test]
+async fn every_channel_of_every_mode_is_in_one_control_and_one_rule() {
+    let folders = [
+        "crates/fixture-library/tests/definitions",
+        "research/rig-viz/fixtures",
+    ];
+    let (_, modes, refused) = sweep(&folders).await;
     assert!(modes >= 59, "{modes} modes, {refused} refused");
+}
+
+/// The sweep over each shipped fixture file. Over the wire it takes some minutes.
+#[tokio::test]
+#[ignore = "an NFR test, some minutes: npm run test:nfr runs it"]
+async fn every_channel_of_every_mode_of_the_shipped_library_is_in_one_control_and_one_rule() {
+    let (files, modes, refused) = sweep(&["fixtures/qlcplus"]).await;
+    assert!(
+        files >= 1782 && modes > 1782,
+        "{files} files, {modes} modes, {refused} refused"
+    );
 }
