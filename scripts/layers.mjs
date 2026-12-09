@@ -22,7 +22,6 @@ export const CRATES = {
   looks: { kind: "calc", deps: ["engine-core", "rig"] }, // saved looks: checked against the patch, compiled into plans for the core
   "show-file": { kind: "calc", deps: ["engine-core", "fixture-library", "rig", "looks", "serde", "serde_json"] }, // the patch as a show file's text and back, checked as the commands check. Reads no files
   wire: { kind: "calc", deps: ["engine-core", "fixture-library", "serde", "ts-rs"] }, // the app's messages: Request, Reply, the health and library views. The core knows only commands and channels (Q16). ts-rs: optional, feature `ts`, as in engine-core: only its own generator test turns it on
-  simulation: { kind: "calc", deps: ["serde", "serde_json"] }, // the simulation harness: a script from a seed, the observations and the checks of model/Slice.tla. Reads no clock and no files
   "rt-thread": { kind: "tick", deps: ["engine-core", "libc"] }, // the only unsafe: asks for real-time priority
   outputs: { kind: "tick", deps: ["engine-core", "nix", "rtrb", "serialport", "socket2"] }, // opens devices, takes frames: only it knows bytes
   "engine-slot": { kind: "action", deps: [] }, // tests: the machine's one engine slot, an OS file lock (#319)
@@ -30,7 +29,6 @@ export const CRATES = {
   "audio-in": { kind: "calc", deps: [] }, // samples and the caller's clock in, levels and beats out. Capture is its own action crate
   "engine-server": { kind: "action", deps: ["engine", "engine-core", "fixture-library", "looks", "rig", "show-file", "wire"] }, // reads the fixture folder, answers the library and the controls of a patched fixture, opens and saves the show file
   shell: { kind: "action", deps: ["wire"] }, // knows the API version it speaks, nothing more
-  "browser-engine": { kind: "action", deps: ["engine-core", "fixture-library", "looks", "rig", "wire"] }, // the in-browser engine: the core, the Rig and the looks on one thread, compiled to WebAssembly. Time comes in with each call
 };
 
 /** Every source file in ui/src and its layer. A new file is added here. A name that ends in "/" is a folder: all of it. */
@@ -40,7 +38,6 @@ export const UI_FILES = {
   "picture.ts": "calc",
   "engine.ts": "engine", // the only module that talks to the engine
   "port.ts": "data", // the engine port: wire requests in, wire replies out (docs/design/port.md)
-  "browser-port.ts": "engine", // the in-browser engine behind the port: crates/browser-engine as WebAssembly
   "socket-port.ts": "engine", // the Rust engine behind the port: its WebSocket
   "main.tsx": "view",
   "ShowFileControls.tsx": "view",
@@ -62,7 +59,7 @@ export const UI_FILES = {
 export const UI_LAYERS = {
   data: ["data"], // port.ts names the wire types of engine-api.ts
   calc: ["data"],
-  engine: ["engine", "calc", "data"], // engine.ts opens the port of browser-port.ts
+  engine: ["engine", "calc", "data"], // engine.ts opens the port of socket-port.ts
   view: ["engine", "calc", "data", "view", "kit", "controls"],
   controls: ["controls", "data"], // data and calculations about controls; the engine's command names, as types (#396). No engine, no view
   kit: ["kit", "controls"], // views with no engine: the only thing they know of a control is its machine

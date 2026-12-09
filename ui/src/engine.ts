@@ -3,7 +3,6 @@
 // What happens next is decided by the state machine in connection.ts; what the
 // engine reported is kept by picture.ts.
 import { createSignal, type Accessor } from "solid-js";
-import { browserPort } from "./browser-port";
 import { pickEngine, start, transition, type Address, type Connection, type ConnectionEvent, type Effect } from "./connection";
 import type { Command, Reply, Request } from "./engine-api";
 import { decode, receive, type Picture } from "./picture";
@@ -30,29 +29,6 @@ export function engineAddress(): Address {
   return pickEngine(location.search, (window as { __BOSSYLIGHTS_ENGINE__?: string }).__BOSSYLIGHTS_ENGINE__);
 }
 
-/** The in-browser engine, compiled once. Its time is this page's clock, from when the engine starts. */
-function wasmPort(): OpenPort {
-  const compiled = WebAssembly.compileStreaming(fetch(new URL("../../target/wasm32-unknown-unknown/release/browser_engine.wasm", import.meta.url)));
-  return (events) => {
-    let port: Port | undefined;
-    let closed = false;
-    compiled.then(
-      (module) => {
-        const since = performance.now();
-        if (!closed) port = browserPort(module, () => (performance.now() - since) * 1000)(events);
-      },
-      () => closed || events.lost(),
-    );
-    return {
-      send: (request) => port?.send(request),
-      close: () => {
-        closed = true;
-        port?.close();
-      },
-    };
-  };
-}
-
 /** Connects to the engine, subscribes to its state and keeps reconnecting until closed. */
 export function connectEngine(address: Address): Engine {
   const [first, startEffects] = start(address);
@@ -60,7 +36,7 @@ export function connectEngine(address: Address): Engine {
   const [ready, setReady] = createSignal(false);
   const pending: ((reply: Reply | undefined) => void)[] = [];
   const [connection, setConnection] = createSignal<Connection>(first);
-  const open: OpenPort | undefined = "url" in address ? socketPort(address.url) : "browser" in address ? wasmPort() : undefined;
+  const open: OpenPort | undefined = "url" in address ? socketPort(address.url) : undefined;
   let port: Port | undefined;
   let opened = false;
   let retry: ReturnType<typeof setTimeout> | undefined;

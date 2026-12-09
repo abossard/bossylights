@@ -1,6 +1,6 @@
 //! Who keeps Blackout on (#251, `docs/design/channel-model.md`, slot 1): the latch, and
-//! one hold per hand. The core defines the transitions in [`BlackoutHold::step`]. The
-//! in-browser engine uses the same transitions. The tests check each table cell.
+//! one hold per hand. The core defines the transitions in [`BlackoutHold::step`].
+//! The tests check each table cell.
 //!
 //! The tick is dark while the latch is on or any hand holds. It gets `{latched, holders}`
 //! at each change of it, never else.

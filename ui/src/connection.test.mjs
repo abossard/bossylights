@@ -55,8 +55,6 @@ const engines = [
   ["?engine=http://example/api", undefined, { unusable: "http://example/api" }],
   ["?engine=ws://example:1/api%23x", undefined, { unusable: "ws://example:1/api#x" }],
   ["", "not a url", { unusable: "not a url" }],
-  ["?engine=browser", "ws://127.0.0.1:7798/api", { browser: true }],
-  ["", "browser", { browser: true }],
 ];
 for (const [search, told, used] of engines) {
   test(`engine for ${JSON.stringify(search)} told ${told}: ${JSON.stringify(used)}`, () => {
@@ -68,7 +66,6 @@ for (const [search, told, used] of engines) {
 // Where the machine starts: [address, state, effects]
 const starts = [
   [{ url: new URL("ws://127.0.0.1:7744/api") }, "connecting", ["open"]],
-  [{ browser: true }, "connecting", ["open"]],
   [{ unusable: "" }, "no address", []],
 ];
 for (const [address, state, effects] of starts) {

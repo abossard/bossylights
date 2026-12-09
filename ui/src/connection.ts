@@ -16,8 +16,8 @@ export type ConnectionEvent = "opened" | "lost" | "retry" | "garbled" | "close";
  */
 export type Effect = "open" | "wait" | "shut";
 
-/** An engine address the window can open, the in-browser engine, or the text it was given that it cannot. */
-export type Address = { url: URL } | { browser: true } | { unusable: string };
+/** An engine address the window can open, or the text it was given that it cannot. */
+export type Address = { url: URL } | { unusable: string };
 
 /** Where the machine starts for this address. */
 export function start(address: Address): [Connection, Effect[]] {
@@ -45,12 +45,11 @@ const DEFAULT_ENGINE = "ws://127.0.0.1:7744/api";
 
 /**
  * The engine to talk to: `?engine=` in the page's address, else what the shell told the window, else the default.
- * `browser` is the in-browser engine. A WebSocket opens only a ws: or wss: address without a fragment;
+ * A WebSocket opens only a ws: or wss: address without a fragment;
  * anything else is unusable.
  */
 export function pickEngine(search: string, told: string | undefined): Address {
   const text = new URLSearchParams(search).get("engine") ?? told ?? DEFAULT_ENGINE;
-  if (text === "browser") return { browser: true };
   const url = URL.canParse(text) ? new URL(text) : undefined;
   if (url === undefined || (url.protocol !== "ws:" && url.protocol !== "wss:") || text.includes("#")) return { unusable: text };
   return { url };
