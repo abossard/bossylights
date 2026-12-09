@@ -37,10 +37,12 @@ export function createPixels(spec, scene, defaults) {
     return light;
   });
   let previous = null;
+  // Mean drive of the line in linear RGB, from 0 to 2 (colour plus white).
+  const mean = [0, 0, 0];
   return {
     root,
     update(bytes) {
-      if (bytes === previous) return;
+      if (bytes === previous) return mean;
       previous = bytes;
       const sums = spill.map(() => [0, 0, 0, 0]);
       for (let i = 0; i < spec.pixels; i++) {
@@ -70,6 +72,8 @@ export function createPixels(spec, scene, defaults) {
         light.color.setRGB(r / max, g / max, b / max);
         light.intensity = (optics.spillCandela * max) / count;
       });
+      for (let c = 0; c < 3; c++) mean[c] = sums.reduce((n, sum) => n + sum[c], 0) / spec.pixels;
+      return mean;
     },
   };
 }

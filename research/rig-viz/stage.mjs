@@ -5,6 +5,7 @@ import { createFixtureModel } from './fixture-model.mjs';
 import { createFixtureRuntime } from './fixture-runtime.mjs';
 import { createCameras } from './cameras.mjs';
 import { createCameraPipeline } from './camera-pipeline.mjs';
+import { createAtmosphere } from './beams.mjs';
 
 const empty = new Uint8Array(512);
 
@@ -27,6 +28,7 @@ export function createStage(canvas, rig, { onCamera = () => {} } = {}) {
   const models = physical.map((spec) => createFixtureModel(spec, scene, room));
   const rows = strips.map((spec) => createPixels(spec, scene, rig.pixelOptics));
   const pipeline = createCameraPipeline(renderer, scene, room.exposure);
+  const atmosphere = createAtmosphere(scene);
   const cameras = createCameras(rig.cameras, canvas, onCamera);
   const banks = new Map();
   let last = null;
@@ -78,9 +80,14 @@ export function createStage(canvas, rig, { onCamera = () => {} } = {}) {
     // Haze already in the room, from 0 to 1, plus what the hazer puts in.
     const density = Math.min(1, air + states.reduce((n, s) => n + s.density, 0));
     models.forEach((model, i) => model.update(states[i], density, now / 1000, selected ?? ''));
-    rows.forEach((row, i) => row.update(frames?.get(strips[i].universe) ?? empty));
+    const airLight = [0, 0, 0];
+    rows.forEach((row, i) => {
+      const light = row.update(frames?.get(strips[i].universe) ?? empty);
+      for (let c = 0; c < 3; c++) airLight[c] += light[c] / rows.length;
+    });
+    atmosphere.setAirLight(airLight);
     walls.cutaway(cameras.camera);
-    pipeline.draw(cameras.camera, cameras.lens);
+    pipeline.draw(cameras.camera, cameras.lens, now / 1000);
     canvas.dataset.renderFrame = String(++framesDrawn);
     canvas.dataset.camera = cameras.lens.id;
     return { states, physical };
