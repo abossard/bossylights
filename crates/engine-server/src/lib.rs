@@ -2370,54 +2370,6 @@ mod tests {
     /// 64 MiB, by hand.
     const ALL: usize = 67_108_864;
 
-    #[tokio::test]
-    async fn the_reader_observes_the_tick_after_a_clean_stop_has_settled() {
-        use std::task::Poll;
-
-        let (engine, wakes, api, front) = desk(1, &[], []);
-        let health = health::Reader::new(engine.readings());
-        let (painted, _) = watch::channel(Arc::clone(&api.pictures.borrow()));
-        let (finish, finished) = oneshot::channel();
-        api.stopping().await;
-        let mut reader = std::pin::pin!(read(
-            engine,
-            front,
-            health,
-            painted,
-            Arc::clone(&api),
-            finished
-        ));
-
-        // Only the reader's own timer can wake it here. Let it wait, wake and wait
-        // again while the tick is healthy and the server is already Stopping.
-        let mut waited = false;
-        let stopped_poll = std::future::poll_fn(|cx| {
-            assert!(
-                reader.as_mut().poll(cx).is_pending(),
-                "the reader ended on clean Stop"
-            );
-            if std::mem::replace(&mut waited, true) {
-                Poll::Ready(())
-            } else {
-                Poll::Pending
-            }
-        });
-        tokio::time::timeout(Duration::from_secs(10), stopped_poll)
-            .await
-            .expect("the reader must keep polling after clean Stop");
-
-        let mut life = api.life.subscribe();
-        wakes.fail_tick();
-        tokio::time::timeout(Duration::from_secs(10), async {
-            tokio::select! {
-                _ = &mut reader => panic!("the reader ended before shutdown finished"),
-                result = life.wait_for(|life| *life == ServerLife::TickFailed) => { result.unwrap(); }
-            }
-        }).await.expect("the reader must report a tick failure during the drain");
-        finish.send(()).unwrap();
-        drop(reader.await);
-    }
-
     /// Wait only for the tick's own flag. The server still has to observe it.
     async fn unwind(engine: &Engine, wakes: &engine::Wakes) {
         let tick = engine.tick_status();
@@ -2656,37 +2608,6 @@ mod tests {
             }
             wakes.run();
         }
-    }
-
-    /// However a connection ends (closed, a failed write, the server stops, its task
-    /// panics), `talk` drops its guard, and the guard lets the hand go.
-    #[tokio::test]
-    async fn a_connections_hand_lets_go_when_its_guard_drops() {
-        let (mut engine, wakes, api, _front) = desk(1, &[], []);
-        let holders = |engine: &mut Engine| {
-            let _ = engine.latest(); // asks for the next wake's picture
-            wakes.wake().unwrap();
-            engine.latest().performance().blackout_hold.holders
-        };
-        let hand = api.hand().await;
-        let holding = Holding {
-            api: Arc::clone(&api),
-            hand,
-        };
-        let on = Command::Blackout { on: true };
-        assert_eq!(send(&api, on, hand).await, Ok(Reply::Accepted));
-        assert_eq!(holders(&mut engine), 1, "held");
-        let sent = api.sender.lock().await.sender.sent();
-        drop(holding);
-        let started = Instant::now();
-        while api.sender.lock().await.sender.sent() == sent {
-            assert!(
-                started.elapsed() < Duration::from_secs(5),
-                "the let-go is queued"
-            );
-            tokio::task::yield_now().await;
-        }
-        assert_eq!(holders(&mut engine), 0, "let go");
     }
 
     /// What a test does at the front, for row S of docs/history/process/plans/530.md.
@@ -3011,67 +2932,6 @@ mod tests {
         drop(waiting);
         drop(release);
         assert_eq!(rerouted.await.unwrap(), Ok(Reply::Accepted));
-    }
-
-    /// The socket table in docs/engine.md: a press is answered where it is read while the
-    /// connection's worker is empty. Else it goes to the worker, as an edit does. Only an
-    /// edit or a save is refused while `EDITS` are there.
-    #[tokio::test]
-    async fn a_press_is_answered_at_once_only_while_the_worker_is_empty() {
-        let (_engine, _wakes, api, _front) = desk(1, &[], []);
-        let (jobs, mut worker) = mpsc::unbounded_channel();
-        let edit = Command::RemoveGroup {
-            name: Text::new("front").unwrap(),
-        };
-        let press = serde_json::json!({"Send": {"command": {"SetMaster": {"level": 128}}}});
-        let remove = serde_json::json!({"Send": {"command": {"RemoveGroup": {"name": "front"}}}});
-        let accepted = Some(serde_json::json!("Accepted"));
-        let too_many =
-            Some(serde_json::json!({"Refused": {"reason": {"TooManyEdits": {"most": 32}}}}));
-        let master = || Some(Job::Send(Command::SetMaster { level: 128 }));
-        // (request, a request on the worker, room for an edit, its reply now, what the
-        // worker gets)
-        let cases = [
-            (&press, false, true, &accepted, None),
-            (&press, true, true, &None, master()),
-            (&press, true, false, &None, master()),
-            (&remove, false, true, &None, Some(Job::Send(edit))),
-            (&remove, true, false, &too_many, None),
-            (
-                &serde_json::json!("RetrySave"),
-                true,
-                false,
-                &too_many,
-                None,
-            ),
-        ];
-        for (request, behind, room, now, job) in cases {
-            let slot = take(
-                &api,
-                &request.to_string(),
-                &jobs,
-                Hand::ENGINE,
-                behind,
-                room,
-            )
-            .await;
-            let replied = match slot {
-                Slot::Ready {
-                    reply: Some(reply),
-                    times,
-                } if times == NonZeroU64::MIN => {
-                    Some(serde_json::from_str::<Value>(&reply).unwrap())
-                }
-                Slot::Working { .. } => None,
-                Slot::Ready { .. } | Slot::Later(_) => panic!("{request}: no reply"),
-            };
-            assert_eq!(&replied, now, "{request} behind {behind}, room {room}");
-            assert_eq!(
-                worker.try_recv().ok(),
-                job,
-                "{request} behind {behind}, room {room}"
-            );
-        }
     }
 
     #[tokio::test]

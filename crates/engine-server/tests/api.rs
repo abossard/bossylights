@@ -1436,9 +1436,9 @@ fn too_many_waiting() -> Value {
     json!({"Refused": {"reason": {"TooManyWaiting": {"most": 4096}}}})
 }
 
-/// The socket table in docs/engine.md (#530), Edits full: an edit past 32 is refused in
-/// its turn; a read, Binary and a press behind it are taken, the press once each edit
-/// before it is admitted.
+/// The socket table in docs/engine.md (#530), Edits full: an edit, RetrySave or SaveShowAs
+/// past 32 is refused in its turn; a read, Binary and a press behind it are taken, the
+/// press once each edit before it is admitted.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_edit_past_32_is_refused_and_every_other_request_is_taken() {
     let (address, served, opened, release) = held_open().await;
@@ -1450,6 +1450,9 @@ async fn an_edit_past_32_is_refused_and_every_other_request_is_taken() {
         send(&mut desk, &unpatch()).await;
     }
     send(&mut desk, &unpatch()).await;
+    send(&mut desk, &json!("RetrySave")).await;
+    let save_as = json!({"SaveShowAs": {"path": "/never/written.bossylights"}});
+    send(&mut desk, &save_as).await;
     send(&mut desk, &json!("Query")).await;
     desk.send(Message::binary(vec![1])).await.unwrap();
     send(&mut desk, &set(1, 7, 77)).await;
@@ -1467,6 +1470,8 @@ async fn an_edit_past_32_is_refused_and_every_other_request_is_taken() {
     }
     let refused = json!({"Refused": {"reason": {"TooManyEdits": {"most": 32}}}});
     assert_eq!(answer(&mut desk).await, refused, "edit 33");
+    assert_eq!(answer(&mut desk).await, refused, "RetrySave");
+    assert_eq!(answer(&mut desk).await, refused, "SaveShowAs");
     assert!(
         answer(&mut desk).await.get("Picture").is_some(),
         "the Query"
