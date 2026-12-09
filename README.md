@@ -46,4 +46,4 @@ Version 1 is complete when the owner busks one full night by hand on the garage 
 | `fixtures/qlcplus/` | Fixture definitions from the QLC+ library |
 | `reference/` | Recordings of the hardware |
 
-Licence: Apache-2.0.
+Licence: GPL-3.0.
