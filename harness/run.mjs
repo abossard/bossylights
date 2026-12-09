@@ -9,7 +9,7 @@
 //     node harness/run.mjs done               check the step, then the next step or the result
 //   Headless: the script starts one `claude -p` call for each step.
 //     node harness/run.mjs run [--once] [--item W5]
-// More commands: status, gate, unblock <id>, abort.
+// More commands: status, gate, unblock <id>, abort, take (do the items that a different session had).
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -254,6 +254,9 @@ function makeHarness(root) {
   function next(want) {
     const active = loadState();
     if (active) return step(active);
+    // Items that a different session does: the harness waits for them, so that only one session writes.
+    const open = existsSync(join(out, "taken")) ? [] : (config.external ?? []).filter((id) => parsePlan(read("PLAN.md")).some((it) => parentOf(it.id) === id && !it.done));
+    if (open.length) return { wait: `${open.join(", ")}: a different session does these items. Ask again in 10 minutes.`, minutes: 10 };
     if (dirty()) return { stop: "the tree has changes that the harness did not make. Commit them or put them away." };
     const base = { attempt: 1, feedback: "This is the first try.", fresh: true, planBefore: read("PLAN.md"), lockText: has(locksPath) ? read(locksPath) : null, notes: [] };
     if (!gatePassed()) {
@@ -385,13 +388,19 @@ function makeHarness(root) {
     return { result: "aborted", id: s.item.id };
   }
 
+  /** The harness does the items of the other session from now on. */
+  function take() {
+    writeFileSync(join(out, "taken"), "");
+    return { result: "taken" };
+  }
+
   function unblock(id) {
     const p = progress();
     saveProgress({ ...p, blocked: p.blocked.filter((b) => b !== id), reported: (p.reported ?? []).filter((b) => b !== id) });
     return { result: "unblocked", id };
   }
 
-  return { config, out, read, gate, next, done, agent, abort, unblock, loadState, progress, log };
+  return { config, out, read, gate, next, done, agent, abort, unblock, take, loadState, progress, log };
 }
 
 // ---------- the command line
@@ -406,6 +415,7 @@ function main(argv) {
   if (command === "next") return print(h.next(want)).stop ? 3 : 0;
   if (command === "done") return print(h.done()).error ? 2 : 0;
   if (command === "abort") { print(h.abort()); return 0; }
+  if (command === "take") { print(h.take()); return 0; }
   if (command === "unblock") { print(h.unblock(argv[1])); return 0; }
   if (command === "gate") { const g = h.gate(null); console.log(g.ok ? "The gate passes." : g.why); return g.ok ? 0 : 1; }
   if (command === "status") {
@@ -423,6 +433,7 @@ function main(argv) {
     while (!stop) {
       let r = h.next(want);
       if (r.stop) { stop = r.stop; break; }
+      if (r.wait) { h.log(`WAIT: ${r.wait}`); sh(`sleep ${r.minutes * 60}`); continue; }
       while (r.phase) { total += h.agent(r); r = h.done(); }
       if ((argv.includes("--once") || want) && r.result !== "repaired") stop = `one item: ${r.result}`;
       else if (total > h.config.budgetUsd.run) stop = `the budget of ${h.config.budgetUsd.run} USD is used`;

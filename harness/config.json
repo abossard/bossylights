@@ -101,5 +101,11 @@
     "F1": "small"
   },
   "parallelAgents": true,
-  "ultracode": []
+  "ultracode": [],
+  "external": [
+    "C11",
+    "C12",
+    "C13",
+    "C14"
+  ]
 }

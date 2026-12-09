@@ -69,7 +69,7 @@ function makeRepo(items, scenario) {
     plan: () => Object.fromEntries(parsePlan(readFileSync(join(root, "PLAN.md"), "utf8")).map((it) => [it.id, it.done])),
     model: (role, n) => { const args = JSON.parse(readFileSync(join(stub, `args-${role}-${n}.json`), "utf8")); return `${args[args.indexOf("--model") + 1]} ${args[args.indexOf("--effort") + 1]}`; },
     calls: (role) => (existsSync(join(stub, `count-${role}`)) ? Number(readFileSync(join(stub, `count-${role}`), "utf8")) : 0),
-    git: (args) => sh(`git ${args}`, root).stdout.trim(),
+    git: (args) => sh(`git ${args}`, root, env).stdout.trim(),
   };
 }
 
@@ -220,6 +220,17 @@ for (const c of steps) {
     c.check(r);
   });
 }
+
+test("steps: the harness waits for the items of a different session", () => {
+  const r = makeRepo(["C11 A cut.", "H1 A harness tool."], {});
+  const path = join(r.root, "harness/config.json");
+  writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), external: ["C11"], sequence: ["C", "H"] }));
+  r.git("commit -q -am config");
+  assert.match(r.step("next").wait, /^C11/);
+  r.file("PLAN.md", readFileSync(join(r.root, "PLAN.md"), "utf8").replace("- [ ] C11", "- [x] C11"));
+  r.git("commit -q -am cut");
+  assert.equal(r.step("next").id, "H1");
+});
 
 const config = { first: ["C9", "F1", "H1", "W1"], sequence: ["W", "N"], before: { F3: "W16", H6: "N1" }, owner: ["N1"] };
 const plan = (ids) => parsePlan(ids.map((id) => `${id.startsWith(" ") ? "  " : ""}- [${id.endsWith("!") ? "x" : " "}] ${id.trim().replace("!", "")} text`).join("\n"));

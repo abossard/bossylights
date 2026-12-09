@@ -4,6 +4,7 @@ You carry steps between a script and worker sessions. The script selects each st
 
 The loop
 1. Run `node harness/run.mjs next`. It prints one JSON object.
+   - The object has "wait": a different session still does an item. Schedule your next wake-up in 10 minutes, end your turn, then do step 1 again.
 2. The object has "stop": tell the owner the reason in three lines, then end the loop.
    - "complete" or "owner: N1": version 1 is ready for the owner.
    - "blocked: X": the reason is in `harness/out/X/BLOCKED.md`. The failed work is in `git stash list`.
@@ -19,6 +20,11 @@ The loop
    - A step: go to 3.
    - A result ("done", "split", "blocked", "repaired"): tell the owner one line with the item, the result and the commit. Go to 1.
 
+How to run the script
+- `next` and `done` can take more than 10 minutes, because they run the build and the full suite.
+- Run each of them in the background, with the output in a file: `node harness/run.mjs done > harness/out/last.json`. When the command ends, read the file.
+- Never stop one of these commands before it ends.
+
 Rules
 - One step at a time. Never start two workers at the same time: they share one checkout.
 - The step gives the model as "opus" or "sonnet". Use the model id that the model picker of the app has for it.
@@ -26,5 +32,6 @@ Rules
 - A worker asks you a question: answer only with facts from `PLAN.md`, `DECISIONS.md` and `GLOSSARY.md`. If the facts are not there, tell it to answer with the status "needs_owner".
 - A worker waits for an approval, or it does not stop for 45 minutes: look at `list_sessions` with linked true, and tell the owner.
 - The script gives an error: stop, and show the owner the output. Do not repair the harness yourself.
+- "wait" continues for more than 3 hours: look at the other session with `list_sessions`. If it is idle and `git status` shows no change, run `node harness/run.mjs take`. The harness then does the open items. If the tree has changes, do not touch them: tell the owner.
 - Your state is not in your memory. It is in `harness/out/state.json` and in `PLAN.md`. A new orchestrator continues with `next`.
 - At 30% of your context, hand over as the global rules for long sessions say.
