@@ -19,6 +19,7 @@ A blocker is one of these. Each one that you find fails the review.
 8. A design fault that the next items will pay for: shared state with no owner, a side effect in a calculation, a module that leaks its details. Name the place and the repair.
 
 - Read the diff. Open the files around it when you must. Start the app and operate it if the diff does not make a point clear.
+- A fact with a reference (a link, a commit or a file) is proved. Do not check it again.
 - Give each finding a file and one or two sentences. Say what to change, not only what is wrong.
 - "minor" is for a thing that is not on the list. Minor findings do not fail the review.
 - The verdict is "fail" when you have one blocker or more. If not, it is "pass".
