@@ -368,36 +368,59 @@ fn faulted(fault: Option<Fault>) -> Script {
     script
 }
 
+/// The script of the full queue row: hand 0 holds Blackout, 254 Masters fill the queue of the
+/// front, a press finds it full, the let-go of the hold fits. No wake comes between them.
+fn full_queue() -> Script {
+    let commands: Vec<Value> = [json!({"Blackout": {"on": true}})]
+        .into_iter()
+        .chain(std::iter::repeat_n(
+            json!({"SetMaster": {"level": 100}}),
+            254,
+        ))
+        .chain([
+            json!({"StartLook": {"look": 1}}),
+            json!({"Blackout": {"on": false}}),
+        ])
+        .collect();
+    Script::from_list("full queue", &commands)
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn each_fault_keeps_the_invariants_of_the_model_and_gives_its_pictures() {
-    // (case, the fault, the pictures of the trace, the last picture is dark, the pictures
+    // (case, the script, the pictures of the trace, the last picture is dark, the pictures
     // without output bytes)
     let cases = [
-        ("no fault", None, 2, true, 0),
+        ("no fault", faulted(None), 2, true, 0),
         (
             "the tick at 22 727 µs comes 20 000 µs late: Master 100 waits for it, a picture before Master 200",
-            Some(Fault::LateTick { late_us: 20_000 }),
+            faulted(Some(Fault::LateTick { late_us: 20_000 })),
             3,
             true,
             0,
         ),
         (
             "hand 1 drops: its Blackout hold ends, the output is lit again",
-            Some(Fault::Drop),
+            faulted(Some(Fault::Drop)),
             3,
             false,
             0,
         ),
         (
             "the output drops the frames of the tick at 22 727 µs: the next frame has the picture",
-            Some(Fault::LoseFrame),
+            faulted(Some(Fault::LoseFrame)),
             3,
             true,
             1,
         ),
+        (
+            "257 commands with no wake: the queue refuses the press, the let-go fits",
+            full_queue(),
+            1,
+            false,
+            0,
+        ),
     ];
-    for (case, fault, pictures, dark, lost) in cases {
-        let script = faulted(fault);
+    for (case, script, pictures, dark, lost) in cases {
         let trace = run(&script).await;
         let mut checker = Checker::new(&script.looks);
         for event in &trace {

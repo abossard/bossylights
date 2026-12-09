@@ -1,6 +1,7 @@
 //! The reference model of the slice, as `contract/slice.mjs` gives it. The latest press wins.
 //! Master scales each byte with one rounding, to the nearest. Blackout makes the output dark and
-//! keeps the press and Master.
+//! keeps the press and Master. A command takes a place of the queue of the engine front; a wake
+//! drains it.
 
 use crate::trace::{Refusal, Reply};
 use alloc::collections::{BTreeMap, BTreeSet};
@@ -10,6 +11,9 @@ use serde_json::Value;
 
 /// The largest number of plays at one time.
 pub const PLAYS: usize = 32;
+
+/// The places of the command queue of the engine front.
+pub const QUEUE: usize = 256;
 
 /// The value of the marker: a raw hold on a channel that no light uses.
 pub const MARK: u8 = 77;
@@ -64,6 +68,8 @@ pub struct Model {
     plays: Vec<u16>,
     generation: u32,
     pressed: Option<u16>,
+    /// The commands in the queue since the last wake.
+    queued: usize,
 }
 
 impl Model {
@@ -77,58 +83,87 @@ impl Model {
             plays: Vec::new(),
             generation: 0,
             pressed: None,
+            queued: 0,
         }
     }
 
     /// Takes one command of `hand` and gives the reply.
     pub fn take(&mut self, hand: u8, command: Command) -> Reply {
+        self.apply(hand, command)
+            .unwrap_or_else(|reason| Reply::Refused { reason })
+    }
+
+    /// A press checks the look, then a free play, then the queue. A step of Blackout or the
+    /// latch that changes nothing takes no place. A hand that starts to hold Blackout keeps one
+    /// more place for its let-go, so the let-go always fits.
+    fn apply(&mut self, hand: u8, command: Command) -> Result<Reply, Refusal> {
         match command {
-            Command::Start(look) if !self.saved(look) => Reply::Refused {
-                reason: Refusal::NoSuchLook,
-            },
             Command::Start(look) => {
+                if !self.saved(look) {
+                    return Err(Refusal::NoSuchLook);
+                }
                 let slot = match self.plays.iter().position(|&playing| playing == look) {
                     Some(slot) => slot,
-                    None if self.plays.len() < PLAYS => {
-                        self.plays.push(look);
-                        self.plays.len() - 1
-                    }
-                    None => {
-                        return Reply::Refused {
-                            reason: Refusal::PlayFull,
-                        };
-                    }
+                    None if self.plays.len() < PLAYS => self.plays.len(),
+                    None => return Err(Refusal::PlayFull),
                 };
+                self.queue(1)?;
+                if slot == self.plays.len() {
+                    self.plays.push(look);
+                }
                 self.generation += 1;
                 self.pressed = Some(look);
-                Reply::Started {
+                Ok(Reply::Started {
                     slot: slot as u8,
                     generation: self.generation,
-                }
+                })
             }
             Command::Master(level) => {
+                self.queue(1)?;
                 self.master = level;
-                Reply::Accepted
+                Ok(Reply::Accepted)
             }
-            Command::Blackout(true) => {
+            Command::Blackout(true) if !self.holding.contains(&hand) => {
+                self.queue(2)?;
                 self.holding.insert(hand);
-                Reply::Accepted
+                Ok(Reply::Accepted)
             }
+            Command::Blackout(true) => Ok(Reply::Accepted),
             Command::Blackout(false) => {
-                self.holding.remove(&hand);
-                Reply::Accepted
+                self.drop_hand(hand);
+                Ok(Reply::Accepted)
             }
             Command::Latch(on) => {
-                self.latched = on;
-                Reply::Accepted
+                if on != self.latched {
+                    self.queue(1)?;
+                    self.latched = on;
+                }
+                Ok(Reply::Accepted)
             }
-            Command::Marker => Reply::Accepted,
+            Command::Marker => self.queue(1).map(|()| Reply::Accepted),
         }
     }
 
-    /// The connection of `hand` closed: it holds no Blackout.
+    /// Takes one place of the queue when `places` are free: the places that no command and no
+    /// kept let-go takes.
+    fn queue(&mut self, places: usize) -> Result<(), Refusal> {
+        if QUEUE - self.queued - self.holding.len() < places {
+            return Err(Refusal::QueueFull);
+        }
+        self.queued += 1;
+        Ok(())
+    }
+
+    /// The connection of `hand` closed: it holds no Blackout. Its let-go takes its kept place.
     pub fn drop_hand(&mut self, hand: u8) {
-        self.holding.remove(&hand);
+        if self.holding.remove(&hand) {
+            self.queued += 1;
+        }
+    }
+
+    /// A wake drains the queue.
+    pub fn wake(&mut self) {
+        self.queued = 0;
     }
 
     /// The look is saved.

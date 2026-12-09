@@ -39,6 +39,7 @@ pub enum Reply {
 pub enum Refusal {
     NoSuchLook,
     PlayFull,
+    QueueFull,
 }
 
 /// What the checks read from one picture.

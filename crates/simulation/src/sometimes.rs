@@ -94,10 +94,18 @@ impl Sometimes {
 fn taken(command: Option<Command>, reply: Reply, last: Option<&Observation>) -> Option<Situation> {
     use crate::trace::Refusal;
     match (command?, reply) {
-        (_, Reply::Refused { reason }) => Some(match reason {
-            Refusal::NoSuchLook => Situation::NoSuchLook,
-            Refusal::PlayFull => Situation::PlayFull,
-        }),
+        (
+            _,
+            Reply::Refused {
+                reason: Refusal::NoSuchLook,
+            },
+        ) => Some(Situation::NoSuchLook),
+        (
+            _,
+            Reply::Refused {
+                reason: Refusal::PlayFull,
+            },
+        ) => Some(Situation::PlayFull),
         (Command::Start(look), Reply::Started { slot, generation }) => last?
             .plays
             .iter()

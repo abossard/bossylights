@@ -324,6 +324,7 @@ impl Checker {
         }
         self.picture = Some(picture.clone());
         self.refusals_only = None;
+        self.model.wake();
         Ok(())
     }
 }

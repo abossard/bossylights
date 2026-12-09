@@ -97,6 +97,26 @@ fn dropped(hand: u8) -> Event {
     Event::Drop { hand }
 }
 
+/// Hand 0 holds Blackout: one place of the queue for the command, one kept for its let-go. 254
+/// Masters take the rest. Then the press of look 1 gets `pressed`, the let-go fits, a wake drains
+/// the queue and look 1 plays.
+fn full_queue(pressed: Reply) -> Vec<Event> {
+    let masters = (2..=255).flat_map(|n| [send(0, n, master(100)), take(0, n, Reply::Accepted)]);
+    [send(0, 1, blackout(true)), take(0, 1, Reply::Accepted)]
+        .into_iter()
+        .chain(masters)
+        .chain([
+            send(0, 256, press(1)),
+            take(0, 256, pressed),
+            send(0, 257, blackout(false)),
+            take(0, 257, Reply::Accepted),
+            tick(lit(100, &[], UNLIT)),
+            send(0, 258, press(1)),
+            take(0, 258, started(0, 1)),
+        ])
+        .collect()
+}
+
 /// The first failure of a trace: its invariant and the index of its event.
 type Outcome = Result<(), (Invariant, usize)>;
 
@@ -427,6 +447,18 @@ fn each_invariant_passes_its_good_row_and_fails_its_broken_rows() {
             "RefusalChangesNothing: the 33rd look finds no free play",
             full,
             Ok(()),
+        ),
+        (
+            "RepliesInSendOrder: a full queue refuses a press, the let-go of a hold fits",
+            full_queue(Reply::Refused {
+                reason: Refusal::QueueFull,
+            }),
+            Ok(()),
+        ),
+        (
+            "RepliesInSendOrder: a full queue starts a press",
+            full_queue(started(0, 1)),
+            Err((RepliesInSendOrder, 511)),
         ),
         (
             "RefusalChangesNothing: a refused look counts the generation up",
