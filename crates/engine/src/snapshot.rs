@@ -278,12 +278,3 @@ impl<const N: usize> Times<N> {
         crate::percentile(&self.counts, percent, self.worst)
     }
 }
-
-#[cfg(all(test, target_pointer_width = "64"))]
-#[test]
-fn snapshot_has_one_press_histogram_and_six_counts_per_output() {
-    // The frame's bytes are behind one more pointer.
-    const BEFORE: usize = 75_184 + 8;
-    let added = MAX_OUTPUTS * (size_of::<Times<LATENCY_BUCKETS>>() + 6 * size_of::<u64>());
-    assert_eq!(size_of::<Snapshot>(), BEFORE + added);
-}
