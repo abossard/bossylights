@@ -11,7 +11,7 @@ Do the cuts first, in this order. After each cut, `cargo build --workspace` and 
 Approved by the owner:
 
 - [x] C1 Remove `theorylab/`, `mockups/` and `research/ux-catalog`. (Q46)
-- [ ] C2 Remove `research/386-apc-midi`. First move the MIDI recordings and the notes on the APC mini mk2 to `reference/apc-mini-mk2/`. (Q46)
+- [x] C2 Remove `research/386-apc-midi`. First move the MIDI recordings and the notes on the APC mini mk2 to `reference/apc-mini-mk2/`. (Q46)
 - [ ] C3 Remove `crates/browser-engine`, `crates/simulation`, `contract/` and `model/`. (Q47)
 - [ ] C4 Move `ui/src/controls/machines.ts` and `situations.ts` into `ui/src/kit`. Then remove `ui/src/controls` and `ui/src/catalog`. (Q47)
 - [ ] C5 Remove `crates/audio-in` and `spikes/`. (Q47)

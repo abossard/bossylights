@@ -1,6 +1,6 @@
 # Owner's LED check, real APC Mini MK2, dark room (30 Nov, evening)
 
-Tour: `tools/led-tour.mjs`, answers in `led-tour.jsonl` (pad pressed per page; note 0 = bottom left).
+Tour: `research/386-apc-midi/ref/tools/led-tour.mjs` at the tag `before-cut`, answers in `led-tour.jsonl` (pad pressed per page; note 0 = bottom left).
 
 | Page | What was shown | Owner's answer |
 |---|---|---|
