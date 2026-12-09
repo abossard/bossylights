@@ -19,7 +19,7 @@ Approved by the owner:
 - [x] C7 Remove `docs/`, `DESIGN.md`, `research/planning` and the Markdown files in `research/`. Write a new `README.md` of one page. (Q47)
 - [x] C8 Remove `.github/workflows`. (Q57)
 - [x] C9 Remove each Rust test that does not check DMX output or a file through a crate API. Keep the test that reads all fixture definitions. (Q53) Borderline tests stay. See the handover log.
-- [ ] C10 Remove the worktrees. Do not use force on a worktree that has changes. The branches stay. (follow-up)
+- [x] C10 Remove the worktrees. Do not use force on a worktree that has changes. The branches stay. (follow-up) Two worktrees with changes stay. See the handover log.
 - [ ] C11 Remove the IDN code and the laser code from the product path. (Q42)
 
 - [ ] C12 Remove the Art-Net and sACN code in `crates/outputs`, with its tests. Write each removed path into section 6. (approved 2026-12-09)
