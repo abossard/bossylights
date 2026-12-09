@@ -49,6 +49,7 @@ const cases = [
     "| Mutation score | 100%: 2 caught, 0 missed, 1 unviable, 0 timeouts | `target/cockpit/mutants/mutants.out/outcomes.json` | 2026-12-09 10:00 UTC |",
     "| App tests | pass 1 | `test-results/results.json` |",
   ]],
+  ["an ignored test is not run, so it neither passes nor fails", PROOF, { ...ALL, "target/cockpit/simulation.log": "test the_seeds ... ok\ntest a_meta_test ... ignored, a meta test\n" }, ["| Simulation harness | pass 1 | `target/cockpit/simulation.log` |"]],
   ["a missed mutant fails the Mutants level", PROOF, { ...ALL, "target/cockpit/mutants/mutants.out/outcomes.json": outcomes(mutant("scale_of", "CaughtMutant"), mutant("scale_of", "MissedMutant"), mutant("other", "CaughtMutant")) }, [
     `${ROW} pass | pass 1 | pass 2 | pass 1 | fail 1 of 2 | pass 1 | none | Simulation |`,
     "| Mutation score | 50%: 1 caught, 1 missed, 0 unviable, 0 timeouts |",

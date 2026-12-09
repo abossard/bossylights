@@ -29,7 +29,7 @@ const junitTests = (xml) =>
   }));
 
 /** Tests of a cargo test log as [{ name, passed }]. */
-const cargoTests = (log) => [...log.matchAll(/^test (\S+) \.\.\. (ok|FAILED|ignored)/gm)].map(([, name, r]) => ({ name, passed: r === "ok" }));
+const cargoTests = (log) => [...log.matchAll(/^test (\S+) \.\.\. (ok|FAILED)/gm)].map(([, name, r]) => ({ name, passed: r === "ok" }));
 
 /** Tests of a Playwright JSON report as [{ name, passed }]. */
 const playwrightTests = (report) => {
