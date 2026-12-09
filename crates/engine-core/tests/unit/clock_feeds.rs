@@ -1,4 +1,5 @@
 use super::*;
+use crate::{EngineCommand, Grabs, PlayId, PlayState, Priority, Rank, State, update};
 use TempoFeed::{Audio, MidiClock, Timecode, VirtualDJ};
 
 /// The Tap feed: `Tap` is a step here.
@@ -77,7 +78,7 @@ fn run(feeds: &[TempoFeed], steps: &[Step]) -> Clock {
     })
 }
 
-pub(crate) fn waiting_play_lapse_clock(tap_period: u64) -> Clock {
+fn waiting_play_lapse_clock(tap_period: u64) -> Clock {
     run(
         &[Audio],
         &[
@@ -994,5 +995,62 @@ fn a_lapse_that_moves_the_grid_keeps_the_tapped_grid_until_the_grid_moves_again(
         };
         assert_eq!(clock.origin.from != lapsed.origin.from, moves, "{step:?}");
         assert_eq!(clock.dating, expected, "{step:?}");
+    }
+}
+
+/// From the engine tests: the clock comes from the feed locks.
+#[test]
+fn review_a_waiting_play_keeps_its_crossing_when_the_same_wake_passes_the_lapse() {
+    let ms = Duration::from_millis;
+    // At 512 ms per beat the tapped grid would cross at 2148 ms. The
+    // release at 2100 ms + 1 ns moves that crossing to 2160 ms.
+    for (tap_period, crossing, late_wake) in [(497, ms(2088), ms(2120)), (512, ms(2160), ms(2200))]
+    {
+        let clock = waiting_play_lapse_clock(tap_period);
+        let state = State {
+            clock,
+            ..State::new(Priority::RealTime)
+        };
+        let apply = |state, command| update(state, &mut [], &mut [], &mut { Grabs::NONE }, command);
+        let waiting = apply(
+            state,
+            EngineCommand::Start {
+                play: PlayId::new(0, 1).unwrap(),
+                look: 7,
+                rank: Rank::Show,
+                when: When::Beat,
+            },
+        );
+        assert_eq!(
+            waiting.plays.at(0).unwrap().state,
+            PlayState::Waiting { beat: 5 }
+        );
+        assert_eq!(clock.crossing(5), crossing);
+        let expected_start = clock.beat_at(crossing);
+
+        let before = apply(
+            waiting,
+            EngineCommand::Settle {
+                at: crossing - Duration::from_nanos(1),
+            },
+        );
+        assert_eq!(before.clock.crossing(5), crossing, "period {tap_period} ms");
+        assert_eq!(
+            before.plays.at(0).unwrap().state,
+            PlayState::Waiting { beat: 5 }
+        );
+
+        for (name, settles) in [
+            ("wake on the beat", &[crossing, late_wake][..]),
+            ("wake after the lapse", &[late_wake][..]),
+        ] {
+            let state = settles.iter().fold(waiting, |state, &at| {
+                apply(state, EngineCommand::Settle { at })
+            });
+            let play = state.plays.at(0).unwrap();
+            assert_eq!(play.state, PlayState::Playing, "{name}");
+            assert_eq!(play.start, expected_start, "{name}, period {tap_period} ms");
+            assert_eq!(state.clock.crossing(5), crossing, "{name}");
+        }
     }
 }

@@ -1,35 +1,20 @@
-use super::*;
+use engine_core::*;
+use std::time::Duration;
 
 /// No grab: a fresh table for a command that changes none.
 fn no_grabs() -> Grabs {
     Grabs::NONE
 }
 
-const CALM: State = State {
-    frame: 7,
-    ..State::new(Priority::RealTime)
-};
+/// An engine at frame 7, nothing held.
+fn calm() -> State {
+    let mut state = State::new(Priority::RealTime);
+    state.frame = 7;
+    state
+}
 
 const fn hold(latched: bool, holders: u32) -> BlackoutHold {
     BlackoutHold { latched, holders }
-}
-
-/// Two universes, with these (universe, address, level) set; counted from 1.
-fn held(levels: &[(u16, u16, u8)]) -> [Levels; 2] {
-    let mut universes = [Levels::ZERO; 2];
-    for (universe, address, level) in levels {
-        universes[usize::from(*universe - 1)].0[usize::from(*address - 1)] = *level;
-    }
-    universes
-}
-
-/// The raw channels of two universes, these (universe, address, level) held.
-fn raw(levels: &[(u16, u16, u8)]) -> ([Levels; 2], [ChannelSet; 2]) {
-    let mut holds = [ChannelSet::NONE; 2];
-    for (universe, address, _) in levels {
-        channel(*universe, *address).mark(&mut holds, true);
-    }
-    (held(levels), holds)
 }
 
 fn channel(universe: u16, address: u16) -> Channel {
@@ -65,7 +50,7 @@ fn wake(state: State, now: u64, sent: &[(u64, EngineCommand)]) -> State {
 /// An engine with the feed at 120 beats a minute: beat n at n * 500 ms.
 fn at_120() -> State {
     wake(
-        CALM,
+        calm(),
         0,
         &[(
             0,
@@ -76,69 +61,26 @@ fn at_120() -> State {
     )
 }
 
-/// A count of the clock is `beats`, to a millionth of a beat.
-fn close(count: impl Into<BeatTime>, want: f64) -> bool {
-    (count.into().beats() - want).abs() < 1e-6
+/// A count in beats is `want`, to a millionth of a beat.
+fn close(beats: f64, want: f64) -> bool {
+    (beats - want).abs() < 1e-6
+}
+
+/// The clock as a picture shows it: `bpm`, `source`, `beat` (the grid) and `elapsed`.
+fn clock(state: &State) -> serde_json::Value {
+    serde_json::to_value(state).unwrap()["clock"].clone()
+}
+
+/// The start of the first play in beats, as a picture shows it.
+fn first_start(state: &State) -> f64 {
+    let play = state.active_plays().next().unwrap();
+    serde_json::to_value(play).unwrap()["start"]
+        .as_f64()
+        .unwrap()
 }
 
 fn play(slot: usize) -> PlayId {
     PlayId::new(slot, 1).unwrap()
-}
-
-#[test]
-fn review_a_waiting_play_keeps_its_crossing_when_the_same_wake_passes_the_lapse() {
-    let ms = Duration::from_millis;
-    // At 512 ms per beat the tapped grid would cross at 2148 ms. The
-    // release at 2100 ms + 1 ns moves that crossing to 2160 ms.
-    for (tap_period, crossing, late_wake) in [(497, ms(2088), ms(2120)), (512, ms(2160), ms(2200))]
-    {
-        let clock = clock::feeds::waiting_play_lapse_clock(tap_period);
-        let state = State {
-            clock,
-            ..State::new(Priority::RealTime)
-        };
-        let apply = |state, command| update(state, &mut [], &mut [], &mut no_grabs(), command);
-        let waiting = apply(
-            state,
-            EngineCommand::Start {
-                play: play(0),
-                look: 7,
-                rank: Rank::Show,
-                when: When::Beat,
-            },
-        );
-        assert_eq!(
-            waiting.plays.at(0).unwrap().state,
-            PlayState::Waiting { beat: 5 }
-        );
-        assert_eq!(clock.crossing(5), crossing);
-        let expected_start = clock.beat_at(crossing);
-
-        let before = apply(
-            waiting,
-            EngineCommand::Settle {
-                at: crossing - Duration::from_nanos(1),
-            },
-        );
-        assert_eq!(before.clock.crossing(5), crossing, "period {tap_period} ms");
-        assert_eq!(
-            before.plays.at(0).unwrap().state,
-            PlayState::Waiting { beat: 5 }
-        );
-
-        for (name, settles) in [
-            ("wake on the beat", &[crossing, late_wake][..]),
-            ("wake after the lapse", &[late_wake][..]),
-        ] {
-            let state = settles.iter().fold(waiting, |state, &at| {
-                apply(state, EngineCommand::Settle { at })
-            });
-            let play = state.plays.at(0).unwrap();
-            assert_eq!(play.state, PlayState::Playing, "{name}");
-            assert_eq!(play.start, expected_start, "{name}, period {tap_period} ms");
-            assert_eq!(state.clock.crossing(5), crossing, "{name}");
-        }
-    }
 }
 
 #[test]
@@ -375,20 +317,19 @@ fn a_waiting_play_launches_on_its_beat_in_time_order() {
             state = wake(state, *now, sent);
         }
         let now: Vec<_> = state
-            .plays
-            .iter()
+            .active_plays()
             .map(|play| (play.play.slot(), play.state))
             .collect();
         assert_eq!(now, plays, "{name}");
-        let mut orders: Vec<_> = state.plays.sounding().map(|play| play.order).collect();
+        let mut orders: Vec<_> = state.sounding_plays().map(|play| play.order).collect();
         orders.sort_unstable();
         orders.dedup();
         assert_eq!(
             orders.len(),
-            state.plays.sounding().count(),
+            state.sounding_plays().count(),
             "{name}: a tie"
         );
-        let last = state.plays.sounding().max_by_key(|play| play.order);
+        let last = state.sounding_plays().max_by_key(|play| play.order);
         assert_eq!(last.map(|play| play.play.slot()), latest, "{name}");
     }
 }
@@ -407,10 +348,10 @@ fn a_cancelled_play_ends_and_frees_its_slot() {
         1200,
         &[(1200, EngineCommand::Keep { play: play(0) })],
     );
-    assert!(!state.plays.has(0));
+    assert!(!state.has_play(0));
     // and it never sounds: past its bar, nothing launched
     let later = wake(state, 2500, &[]);
-    assert!(later.plays.iter().next().is_none());
+    assert!(later.active_plays().next().is_none());
 }
 
 /// Every cell of "A play on the tick" (`docs/engine.md`): beat n at n * 500 ms, the
@@ -554,14 +495,11 @@ fn a_play_on_the_tick_follows_its_table() {
         ),
     ];
     for (name, state, after, takes_plan) in rows {
-        assert_eq!(state.plays.takes_plan(first), takes_plan, "{name}: Plan");
-        assert!(
-            !state.plays.takes_plan(second),
-            "{name}: Plan of another play"
-        );
+        assert_eq!(state.takes_plan(first), takes_plan, "{name}: Plan");
+        assert!(!state.takes_plan(second), "{name}: Plan of another play");
         for ((event, at, command), expected) in events.iter().zip(after) {
             let sent: Vec<_> = command.iter().map(|command| (*at, *command)).collect();
-            let slot = wake(state, *at, &sent).plays.at(0);
+            let slot = wake(state, *at, &sent).play_at(0);
             let got = slot.map(|play| (play.play.generation, play.state));
             assert_eq!(got, expected, "{name} + {event}");
         }
@@ -583,7 +521,7 @@ fn a_play_on_the_tick_follows_its_table() {
     ];
     for (command, expected) in show_cases {
         let state = wake(show_kept, 1200, &[(1200, command)]);
-        let got = state.plays.at(0).map(|play| play.state);
+        let got = state.play_at(0).map(|play| play.state);
         assert_eq!(got, expected, "Show, Kept + {command:?}");
     }
 }
@@ -598,14 +536,14 @@ fn a_play_starts_at_its_crossing_and_a_tap_moves_no_running_play() {
     };
     // at once: beat zero in its applying frame, the wake at 1600
     let state = wake(at_120(), 1600, &[(1100, start(When::Now))]);
-    assert!(close(state.plays.iter().next().unwrap().start, 3.2));
+    assert!(close(first_start(&state), 3.2));
     // a change of tempo after it, in the same wake: still beat zero in that frame
     let tempo = |sent: &[(u64, EngineCommand)]| {
         let mut sent = sent.to_vec();
         sent.insert(0, (100, start(When::Now)));
         let state = wake(at_120(), 500, &sent);
-        let play = *state.plays.iter().next().unwrap();
-        (play.start, state.clock.beat_at(state.clock.at()))
+        let play = *state.active_plays().next().unwrap();
+        (play.start, state.beat_now())
     };
     let slow = EngineCommand::Feed {
         bpm: Bpm::new(60).unwrap(),
@@ -625,46 +563,28 @@ fn a_play_starts_at_its_crossing_and_a_tap_moves_no_running_play() {
     // on a beat in a late wake: from its crossing at 1500, 0.2 beats on by the frame
     let state = wake(at_120(), 1100, &[(1100, start(When::Beat))]);
     let state = wake(state, 1600, &[]);
-    assert!(close(state.plays.iter().next().unwrap().start, 3.0));
+    assert!(close(first_start(&state), 3.0));
     // a tap at 1700 moves the grid from 3.4 to 4; the elapsed count runs on
     let untapped = wake(state, 1700, &[]);
     let tapped = wake(state, 1700, &[(1700, EngineCommand::Tap)]);
-    assert_eq!(tapped.clock.elapsed_now(), untapped.clock.elapsed_now());
-    assert!(close(untapped.clock.grid(), 3.4) && close(tapped.clock.grid(), 4.0));
-    assert_eq!(tapped.plays, untapped.plays);
+    assert_eq!(clock(&tapped)["elapsed"], clock(&untapped)["elapsed"]);
+    let grid = |state: &State| clock(state)["beat"].as_f64().unwrap();
+    assert!(close(grid(&untapped), 3.4) && close(grid(&tapped), 4.0));
+    assert!(tapped.active_plays().eq(untapped.active_plays()));
 }
 
 #[test]
 fn taps_drained_in_one_wake_count_at_their_own_times() {
     let cases = [
-        (
-            "750 ms apart",
-            1100,
-            1850,
-            Source::Tapped {
-                at: Duration::from_millis(1850),
-            },
-            750,
-        ),
-        (
-            "sent at once: a bounce",
-            1100,
-            1100,
-            Source::OneTap {
-                at: Duration::from_millis(1100),
-            },
-            500,
-        ),
+        ("750 ms apart", 1100, 1850, "Tapped", 80),
+        ("sent at once: a bounce", 1100, 1100, "OneTap", 120),
     ];
-    for (name, first, second, source, period) in cases {
+    // (name, first tap, second tap, source, beats a minute: 60,000 ms / period)
+    for (name, first, second, source, bpm) in cases {
         let tap = EngineCommand::Tap;
         let state = wake(at_120(), 2000, &[(first, tap), (second, tap)]);
-        assert_eq!(state.clock.source(), source, "{name}");
-        assert_eq!(
-            state.clock.period(),
-            Duration::from_millis(period),
-            "{name}"
-        );
+        assert_eq!(clock(&state)["source"], source, "{name}");
+        assert_eq!(clock(&state)["bpm"], f64::from(bpm), "{name}");
     }
 }
 
@@ -703,8 +623,8 @@ fn a_channel_on_a_shorter_buffer_changes_nothing() {
         value: 9,
     };
     assert_eq!(
-        update(CALM, &mut one, &mut holds, &mut no_grabs(), command),
-        CALM
+        update(calm(), &mut one, &mut holds, &mut no_grabs(), command),
+        calm()
     );
     assert_eq!((one, holds), ([Levels::ZERO], [ChannelSet::NONE]));
 }
@@ -809,9 +729,9 @@ fn frame_says_who_set_each_channel_and_a_release_gives_it_back() {
         ),
     ];
     for (row, commands, expected) in cases {
-        let (mut universes, mut holds) = raw(&[]);
+        let (mut universes, mut holds) = ([Levels::ZERO; 2], [ChannelSet::NONE; 2]);
         let mut grabs = Grabs::NONE;
-        let mut state = CALM;
+        let mut state = calm();
         for command in core::iter::once(grabbed).chain(commands) {
             state = update(state, &mut universes, &mut holds, &mut grabs, command);
         }

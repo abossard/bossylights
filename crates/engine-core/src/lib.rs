@@ -1115,7 +1115,3 @@ fn bound<const N: usize>(bucket: usize, worst: Duration) -> Duration {
             .min(worst)
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/engine.rs"]
-mod tests;
