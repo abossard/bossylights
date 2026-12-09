@@ -1,7 +1,7 @@
 //! `plan(seed)`: the generator of scripts (`research/simulation-testing.md`). Its own small
 //! PRNG makes each script from the seed alone.
 
-use crate::{Action, Script, Step};
+use crate::{Action, Fault, Script, Step};
 use alloc::format;
 use alloc::vec::Vec;
 use serde_json::{Value, json};
@@ -32,6 +32,16 @@ pub const fn marker(hand: u8) -> u16 {
 /// commands. A gap between two steps is 0 µs (one wake), less than a tick, a few ticks, or up to
 /// one second.
 pub fn plan(seed: u64, hands: u8) -> Script {
+    script(seed, hands, false)
+}
+
+/// The script of `seed` for `hands` hands with faults: one step in ten is a late tick, a dropped
+/// connection or a lost output frame. Runner 1 plays no faults.
+pub fn plan_with_faults(seed: u64, hands: u8) -> Script {
+    script(seed, hands, true)
+}
+
+fn script(seed: u64, hands: u8, faults: bool) -> Script {
     let mut random = Random(seed);
     let looks = (1..=LOOKS)
         .map(|look| (look, [0; 3].map(|_: u8| random.byte())))
@@ -43,11 +53,15 @@ pub fn plan(seed: u64, hands: u8) -> Script {
         .map(|_| {
             at_us += random.gap();
             let hand = random.below(u64::from(hands)) as u8;
-            let command = random.command(hand, &mut fresh);
+            let action = if faults && random.below(10) == 0 {
+                Action::Fault(random.fault())
+            } else {
+                Action::Command(random.command(hand, &mut fresh))
+            };
             Step {
                 at_us,
                 hand,
-                action: Action::Command(command),
+                action,
             }
         })
         .collect();
@@ -85,6 +99,17 @@ impl Random {
             5..=11 => self.below(TICK_US),
             12..=16 => self.below(5 * TICK_US),
             _ => self.below(1_000_000),
+        }
+    }
+
+    /// A late tick, less than one tick period late, a dropped connection or a lost frame.
+    fn fault(&mut self) -> Fault {
+        match self.below(3) {
+            0 => Fault::LateTick {
+                late_us: self.below(TICK_US),
+            },
+            1 => Fault::Drop,
+            _ => Fault::LoseFrame,
         }
     }
 

@@ -1,10 +1,10 @@
 //! The sometimes table of `research/simulation-testing.md`: situations that a set of seeds must
-//! reach at least once. A set that never reaches one proves nothing about it. These are the rows
-//! that the trace of runner 1 shows; the rows of hands, faults and the late tick come with them.
+//! reach at least once. A set that never reaches one proves nothing about it. `ALL` are the rows
+//! that the trace of runner 1 shows. `HANDS_AND_FAULTS` are the rows of runner 3.
 
 use crate::model::Command;
 use crate::trace::{Event, Observation, Reply};
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
 
 /// One row of the sometimes table.
@@ -15,6 +15,9 @@ pub enum Situation {
     PressAgain,
     MasterWhileDark,
     LatchedHoldLetGo,
+    TwoHandsOneWake,
+    DropWhileHoldingThenLit,
+    LostFrameThenPicture,
 }
 
 impl Situation {
@@ -26,6 +29,12 @@ impl Situation {
         Self::LatchedHoldLetGo,
     ];
 
+    pub const HANDS_AND_FAULTS: [Self; 3] = [
+        Self::TwoHandsOneWake,
+        Self::DropWhileHoldingThenLit,
+        Self::LostFrameThenPicture,
+    ];
+
     /// Its row in the table.
     pub const fn says(self) -> &'static str {
         match self {
@@ -35,6 +44,13 @@ impl Situation {
             Self::MasterWhileDark => "Master set while the output is dark",
             Self::LatchedHoldLetGo => {
                 "the Blackout hold and the latch on together, then the hold let go"
+            }
+            Self::TwoHandsOneWake => "commands of two hands between two pictures",
+            Self::DropWhileHoldingThenLit => {
+                "the only hand that holds Blackout drops, then the next picture is lit"
+            }
+            Self::LostFrameThenPicture => {
+                "a lost frame, then the next frame the output takes has the bytes of its picture"
             }
         }
     }
@@ -48,6 +64,12 @@ pub struct Sometimes {
     sent: BTreeMap<(u8, usize), Option<Command>>,
     /// The last picture of the run.
     last: Option<Observation>,
+    /// The hands whose commands were taken since the last picture.
+    hands: BTreeSet<u8>,
+    /// The hands that hold Blackout.
+    holding: BTreeSet<u8>,
+    /// A hand that held Blackout dropped since the last picture.
+    dropped: bool,
 }
 
 impl Sometimes {
@@ -58,12 +80,35 @@ impl Sometimes {
             }
             Event::TakeHead { hand, n, reply } => {
                 let command = self.sent.get(&(*hand, *n)).copied().flatten();
+                self.hands.insert(*hand);
+                match (command, reply) {
+                    (Some(Command::Blackout(true)), Reply::Accepted) => {
+                        self.holding.insert(*hand);
+                    }
+                    (Some(Command::Blackout(false)), _) => {
+                        self.holding.remove(hand);
+                    }
+                    _ => {}
+                }
                 if let Some(situation) = taken(command, *reply, self.last.as_ref()) {
                     self.reach(situation);
                 }
             }
-            Event::Drop { .. } => {}
+            Event::Drop { hand } => {
+                self.dropped |= self.holding.remove(hand);
+            }
             Event::Tick(picture) => {
+                if self.hands.len() > 1 {
+                    self.reach(Situation::TwoHandsOneWake);
+                }
+                if core::mem::take(&mut self.dropped) && !picture.dark {
+                    self.reach(Situation::DropWhileHoldingThenLit);
+                }
+                let lost = self.last.as_ref().is_some_and(|last| last.taken.is_none());
+                if lost && picture.taken == Some(picture.light) {
+                    self.reach(Situation::LostFrameThenPicture);
+                }
+                self.hands.clear();
                 let let_go = self.last.as_ref().is_some_and(|last| {
                     last.latched && last.holders > 0 && picture.latched && picture.holders == 0
                 });
@@ -75,10 +120,15 @@ impl Sometimes {
         }
     }
 
-    /// The rows the trace never reached, in the order of the table.
+    /// The rows of `ALL` the trace never reached, in the order of the table.
     pub fn missing(&self) -> Vec<Situation> {
-        Situation::ALL
-            .into_iter()
+        self.missing_of(&Situation::ALL)
+    }
+
+    /// The rows of `rows` the trace never reached, in their order.
+    pub fn missing_of(&self, rows: &[Situation]) -> Vec<Situation> {
+        rows.iter()
+            .copied()
             .filter(|situation| !self.seen.contains(situation))
             .collect()
     }

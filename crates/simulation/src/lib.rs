@@ -12,7 +12,7 @@ mod trace;
 
 pub use check::{Checker, Failure, Invariant};
 pub use model::MARK;
-pub use plan::{LOOKS, TICK_US, UNSAVED, marker, plan};
+pub use plan::{LOOKS, TICK_US, UNSAVED, marker, plan, plan_with_faults};
 pub use sometimes::{Situation, Sometimes};
 pub use trace::{Event, Mark, Observation, Play, Refusal, Reply};
 

@@ -38,6 +38,17 @@ fn tick(latched: bool, holders: u32, dark: bool, plays: &[(u8, u32, u16)]) -> Ev
     })
 }
 
+/// A calm picture with the bytes that the output took.
+fn taken(bytes: Option<[u8; 6]>) -> Event {
+    let Event::Tick(picture) = tick(false, 0, false, &[]) else {
+        unreachable!("a tick")
+    };
+    Event::Tick(Observation {
+        taken: bytes,
+        ..picture
+    })
+}
+
 fn refused(reason: Refusal) -> Reply {
     Reply::Refused { reason }
 }
@@ -53,7 +64,25 @@ fn each_situation_is_seen_only_when_the_trace_reaches_it() {
     let calm = tick(false, 0, false, &[]);
     let dark = tick(true, 0, true, &[]);
     // (case, trace, the situation it reaches, or None)
-    let cases: [(&str, Vec<Event>, Option<Situation>); 10] = [
+    let master_of = |hand: u8| {
+        [
+            Event::Send {
+                hand,
+                n: 1,
+                command: json!({"SetMaster": {"level": 9}}),
+            },
+            Event::TakeHead {
+                hand,
+                n: 1,
+                reply: Reply::Accepted,
+            },
+        ]
+    };
+    let hold = [
+        send(1, json!({"Blackout": {"on": true}})),
+        take(1, Reply::Accepted),
+    ];
+    let cases: [(&str, Vec<Event>, Option<Situation>); 16] = [
         (
             "a press refused, no look",
             vec![send(1, press(99)), take(1, refused(Refusal::NoSuchLook))],
@@ -108,7 +137,41 @@ fn each_situation_is_seen_only_when_the_trace_reaches_it() {
         ),
         (
             "the latch let go before the hold",
-            vec![tick(true, 1, true, &[]), tick(false, 1, true, &[]), calm],
+            vec![
+                tick(true, 1, true, &[]),
+                tick(false, 1, true, &[]),
+                calm.clone(),
+            ],
+            None,
+        ),
+        (
+            "commands of two hands, then a picture",
+            [master_of(0), master_of(1), [calm.clone(), calm.clone()]].concat(),
+            Some(Situation::TwoHandsOneWake),
+        ),
+        (
+            "commands of two hands, a picture between them",
+            [master_of(0), [calm.clone(), calm.clone()], master_of(1)].concat(),
+            None,
+        ),
+        (
+            "the hand that holds drops, then a lit picture",
+            [hold.to_vec(), vec![Event::Drop { hand: 0 }, calm.clone()]].concat(),
+            Some(Situation::DropWhileHoldingThenLit),
+        ),
+        (
+            "the hand that holds drops under the latch, then a dark picture",
+            [hold.to_vec(), vec![Event::Drop { hand: 0 }, dark.clone()]].concat(),
+            None,
+        ),
+        (
+            "a lost frame, then a frame with the bytes of its picture",
+            vec![taken(None), taken(Some([0; 6]))],
+            Some(Situation::LostFrameThenPicture),
+        ),
+        (
+            "two frames, none lost",
+            vec![taken(Some([0; 6])), taken(Some([0; 6]))],
             None,
         ),
         ("only pictures", vec![dark.clone(), dark], None),
@@ -118,7 +181,8 @@ fn each_situation_is_seen_only_when_the_trace_reaches_it() {
         trace.iter().for_each(|event| sometimes.see(event));
         let seen: Vec<_> = Situation::ALL
             .into_iter()
-            .filter(|situation| !sometimes.missing().contains(situation))
+            .chain(Situation::HANDS_AND_FAULTS)
+            .filter(|situation| sometimes.missing_of(&[*situation]).is_empty())
             .collect();
         assert_eq!(seen, Vec::from_iter(reached), "{case}");
     }

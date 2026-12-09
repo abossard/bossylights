@@ -14,7 +14,8 @@ use common::{HANG_GUARD, Socket, answer, command, connect, send, serve};
 use engine::{Device, Engine, Event as Handover, Open, Outcome, Universes, Wakes};
 use serde_json::{Value, json};
 use simulation::{
-    Action, Checker, Event, Fault, Observation, Reply, Script, Step, TICK_US, marker, plan,
+    Action, Checker, Event, Fault, Observation, Reply, Script, Situation, Sometimes, Step, TICK_US,
+    marker, plan, plan_with_faults,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
@@ -29,8 +30,8 @@ struct Output {
     lose: bool,
     /// The frames it took, also the dropped ones.
     takes: usize,
-    /// Bytes 1 to 6 of the last frame it took since the last picture. `None` when it dropped
-    /// that frame.
+    /// Bytes 1 to 6 of the last frame it took in the last tick wake. `None` when it dropped
+    /// that frame, or took none then.
     taken: Option<[u8; 6]>,
 }
 
@@ -126,9 +127,14 @@ impl Stand {
     }
 
     /// Lets the wake of a tick through at `at_us`. After a lost frame fault, the output drops the
-    /// frames of this wake.
+    /// frames of this wake. A frame of an earlier wake, such as the wait for a drop, does not
+    /// count.
     fn tick_wake(&mut self, at_us: u64) {
-        self.output.lock().unwrap().lose = std::mem::take(&mut self.lose);
+        {
+            let mut output = self.output.lock().unwrap();
+            output.lose = std::mem::take(&mut self.lose);
+            output.taken = None;
+        }
         self.wake(at_us);
         self.output.lock().unwrap().lose = false;
     }
@@ -206,20 +212,20 @@ async fn run(script: &Script) -> Vec<Event> {
     // the hands that hold Blackout
     let mut holding = BTreeSet::new();
     let mut ticks = 0;
-    // the late tick: its number and how late it comes
-    let mut late = (u64::MAX, 0);
-    let time = |tick: u64, (number, late_us): (u64, u64)| {
-        tick * TICK_US + if tick == number { late_us } else { 0 }
+    // how late each late tick comes, by its number
+    let mut late = BTreeMap::<u64, u64>::new();
+    let time = |tick: u64, late: &BTreeMap<u64, u64>| {
+        tick * TICK_US + late.get(&tick).copied().unwrap_or(0)
     };
     for step in &script.steps {
         if let Action::Fault(Fault::LateTick { late_us }) = step.action {
-            late = (step.at_us.div_ceil(TICK_US), late_us);
+            late.insert(step.at_us.div_ceil(TICK_US), late_us);
             continue;
         }
-        if time(ticks, late) < step.at_us {
+        if time(ticks, &late) < step.at_us {
             let mut woke = 0;
-            while time(ticks, late) < step.at_us {
-                woke = time(ticks, late);
+            while time(ticks, &late) < step.at_us {
+                woke = time(ticks, &late);
                 stand.tick_wake(woke);
                 ticks += 1;
             }
@@ -263,7 +269,7 @@ async fn run(script: &Script) -> Vec<Event> {
             reply: runner::reply(&wire),
         });
     }
-    let woke = time(ticks, late);
+    let woke = time(ticks, &late);
     stand.tick_wake(woke);
     trace.push(stand.tick(woke, &mut held).await);
     stand.stop().await;
@@ -341,6 +347,32 @@ async fn one_seed_gives_one_trace_in_100_runs() {
     }
 }
 
+/// The seeds of the set of runner 3: two hands, with faults.
+const SEEDS: u64 = 32;
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "a meta test of the seed set, no FR: npm run test:tools runs it"]
+async fn the_seeds_with_faults_keep_the_invariants_of_the_model_and_reach_each_row_of_runner_3() {
+    let mut never = Vec::from(Situation::HANDS_AND_FAULTS);
+    for seed in 0..SEEDS {
+        let script = plan_with_faults(seed, 2);
+        let mut checker = Checker::new(&script.looks);
+        let mut sometimes = Sometimes::default();
+        for event in run(&script).await {
+            if let Err(failure) = checker.see(&event) {
+                panic!(
+                    "simulation: {}, runner 3, event {}, {:?}: expected {}, actual {}",
+                    script.case, failure.event, failure.invariant, failure.expected, failure.actual
+                );
+            }
+            sometimes.see(&event);
+        }
+        never.retain(|situation| sometimes.missing_of(&[*situation]).len() == 1);
+    }
+    let rows: Vec<&str> = never.into_iter().map(Situation::says).collect();
+    assert!(rows.is_empty(), "never reached: {rows:?}");
+}
+
 /// The script of a fault row: at 0 µs hand 0 starts look 1 and hand 1 holds Blackout. The fault
 /// of hand 1 at 10 000 µs. Hand 0 sets Master 100 at 30 000 µs and Master 200 at 44 000 µs. The
 /// ticks are at 0, 22 727 and 45 454 µs.
@@ -392,11 +424,11 @@ async fn each_fault_keeps_the_invariants_of_the_model_and_gives_its_pictures() {
     let cases = [
         ("no fault", faulted(None), 2, true, 0),
         (
-            "the tick at 22 727 µs comes 20 000 µs late: Master 100 waits for it, a picture before Master 200",
+            "the tick at 22 727 µs comes 20 000 µs late: Master 100 waits for it, a picture before Master 200; the tick at 45 454 µs comes too soon for a frame at 60 Hz",
             faulted(Some(Fault::LateTick { late_us: 20_000 })),
             3,
             true,
-            0,
+            1,
         ),
         (
             "hand 1 drops: its Blackout hold ends, the output is lit again",
