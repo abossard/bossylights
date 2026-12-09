@@ -19,6 +19,8 @@ export interface Engine {
   /** Replies follow command order. A lost connection retires its requests with undefined. */
   command: (command: Command) => Promise<Reply | undefined>;
   save: (request: SaveRequest) => Promise<Reply | undefined>;
+  /** The last bytes that the device of this output took. Counts outputs from 1. */
+  sent: (output: number) => Promise<Reply | undefined>;
   close: () => void;
 }
 
@@ -105,5 +107,5 @@ export function connectEngine(address: Address): Engine {
   };
 
   startEffects.forEach(perform);
-  return { picture, connection, ready, command: (command) => answered({ Send: { command } }), save: answered, close: () => send("close") };
+  return { picture, connection, ready, command: (command) => answered({ Send: { command } }), save: answered, sent: (output) => answered({ Sent: { output } }), close: () => send("close") };
 }

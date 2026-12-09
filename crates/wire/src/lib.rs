@@ -47,8 +47,8 @@ pub use library::{
 };
 
 use engine_core::{
-    ChannelLevel, Command, GrabId, Grouped, HeldLight, Levels, Patched, PlayId, Project, Refusal,
-    SavedLook, ShowFile, State, Text,
+    ChannelLevel, Command, GrabId, Grouped, HeldLight, Levels, OutputNumber, Patched, PlayId,
+    Project, Refusal, SavedLook, ShowFile, State, Text,
 };
 use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
@@ -94,6 +94,8 @@ pub enum Request {
     Failures,
     /// The controls of patched fixture `fixture`, from the newest patch.
     Controls { fixture: u16 },
+    /// The debug mode of `output`: the last bytes that its device took (Q50).
+    Sent { output: OutputNumber },
 }
 
 /// Why the show could not be written where requested.
@@ -189,6 +191,13 @@ pub enum Reply<'a> {
     Controls { fixture: u16, cells: &'a [Cell<'a>] },
     /// A requested show save did not complete.
     SaveFailed { why: SaveFailure },
+    /// The answer to `Sent`: the last bytes that the output's device took, from address 1
+    /// of universe `first`. Empty until the device takes a frame.
+    Sent {
+        output: u8,
+        first: u16,
+        bytes: &'a [u8],
+    },
 }
 
 /// The most fixtures one `Found` carries.

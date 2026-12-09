@@ -1,7 +1,7 @@
 // Generated from crates/wire. Do not edit.
 // Update: UPDATE_TS=1 cargo test -p wire
 
-export type Request = { "Send": { command: Command, } } | "Query" | "Subscribe" | "Stop" | "RetrySave" | { "SaveShowAs": { path: string, } } | { "Search": { text: string, } } | { "Fixture": { maker: string, model: string, } } | "Failures" | { "Controls": { fixture: number, } };
+export type Request = { "Send": { command: Command, } } | "Query" | "Subscribe" | "Stop" | "RetrySave" | { "SaveShowAs": { path: string, } } | { "Search": { text: string, } } | { "Fixture": { maker: string, model: string, } } | "Failures" | { "Controls": { fixture: number, } } | { "Sent": { output: OutputNumber, } };
 
 export type Command = { "SetChannel": { channel: ChannelNumbers, value: number, } } | { "ReleaseChannel": { channel: ChannelNumbers, } } | "ReleaseChannels" | "ReleaseAll" | { "Blackout": { on: boolean, } } | { "SetBlackoutLatch": { on: boolean, } } | { "SetMaster": { level: number, } } | { "SetOutput": { output: OutputNumber, kind: OutputKind, universes: RunNumbers, rate: Rate | null, } } | { "RemoveOutput": { output: OutputNumber, } } | { "SetAcceptableDelay": { output: OutputNumber, delay_us: number | null, } } | { "Patch": { name: string, maker: string, model: string, mode: string, at: ChannelNumbers, } } | { "PatchStrip": { name: string, pixels: Pixels, color: Color, at: ChannelNumbers, } } | { "Move": { fixture: number, at: ChannelNumbers, } } | { "Unpatch": { fixture: number, } } | { "Rename": { fixture: number, name: string, } } | { "SetIntensity": { target: Target, intensity: number, } } | { "SetColour": { target: Target, red: number, green: number, blue: number, } } | { "ReleaseIntensity": { target: Target, } } | { "ReleaseColour": { target: Target, } } | { "SetProperty": { target: Target, value: Value, } } | { "UpdateGrab": { grab: GrabId, value: Value, } } | { "EndGrab": { grab: GrabId, } } | { "ReleaseProperty": { target: Target, property: Property, } } | { "SetGroup": { name: string, members: Array<Member>, } } | { "RemoveGroup": { name: string, } } | { "PutStep": { look: number, name: string, step: AuthoredStep, } } | { "PutPattern": { look: number, name: string, pattern: Pattern, } } | { "PutSequence": { look: number, name: string, sequence: Sequence, } } | { "RemoveLook": { look: number, } } | { "StartLook": { look: number, use?: Use, rank?: Rank, 
 /**
@@ -78,7 +78,7 @@ frame: Array<Levels>,
  * Every light whose held parts changed, as it holds them now: a part let go is
  * `None`.
  */
-lights: Array<HeldLight>, } } | { "Found": { fixtures: Array<Match>, } } | { "Fixture": { maker: string, model: string, kind: FixtureKind, modes: Array<ModeChannels>, } } | { "Failures": { failures: Array<Failure>, } } | { "Controls": { fixture: number, cells: Array<Cell>, } } | { "SaveFailed": { why: SaveFailure, } };
+lights: Array<HeldLight>, } } | { "Found": { fixtures: Array<Match>, } } | { "Fixture": { maker: string, model: string, kind: FixtureKind, modes: Array<ModeChannels>, } } | { "Failures": { failures: Array<Failure>, } } | { "Controls": { fixture: number, cells: Array<Cell>, } } | { "SaveFailed": { why: SaveFailure, } } | { "Sent": { output: number, first: number, bytes: Array<number>, } };
 
 export type SaveFailure = "ChooseFile" | "InvalidPath" | "AlreadyExists" | "CannotWrite";
 

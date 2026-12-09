@@ -16,6 +16,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Cue | A stored set of values for heads and groups. It is one entry of a cue stack. | Scene, Step |
 | Cue stack | A list of one or more cues that you play. | Function |
 | Cue timing | The setting of a cue stack that waits for Go at each cue. | Cue List |
+| Debug mode | A setting of an output. The UI shows the DMX values that the output sends. | none |
 | DMX monitor | The view with the live value of each DMX channel. | DMX Monitor |
 | Execute | The view for the show: pages of buttons and faders that you arrange. | Virtual Console |
 | Fade | The time field of the programmer. It applies to Release and to each palette that you apply. | none |

@@ -80,6 +80,8 @@ use engine_core::{
 pub use outputs::Device;
 mod readings;
 pub use readings::Readings;
+mod sends;
+pub use sends::Sends;
 mod cutover;
 use cutover::{Effect as CutoverEffect, Event as CutoverEvent, State as CutoverState};
 mod lane;
@@ -132,6 +134,7 @@ pub struct Engine {
     retry: Option<JoinHandle<()>>,
     universes: Universes,
     readings: Readings,
+    sends: Sends,
     /// The grab boxes a dropped sender had on their way to the tick, never read: freed
     /// with this field, after `drop` joined the tick thread.
     _in_flight: rtrb::Consumer<grabs::InFlight>,
@@ -304,6 +307,7 @@ impl Engine {
             }));
             ticker
         })?;
+        let (sends, open) = Sends::noting(open);
         let (readings, open) = Readings::noting(open);
         let (sender, in_flight) = Sender::new(
             universes,
@@ -322,6 +326,7 @@ impl Engine {
             retry: Some(retry_worker),
             universes,
             readings,
+            sends,
             _in_flight: in_flight,
             #[cfg(any(test, feature = "test-support"))]
             _slot: slot,
@@ -332,6 +337,11 @@ impl Engine {
     /// What each open device read about itself, for the Health reply. Off the tick.
     pub fn readings(&self) -> Readings {
         self.readings.clone()
+    }
+
+    /// The last bytes that each open device took: the debug mode of its output. Off the tick.
+    pub fn sends(&self) -> Sends {
+        self.sends.clone()
     }
 
     pub fn universes(&self) -> Universes {

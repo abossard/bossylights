@@ -214,7 +214,7 @@ for (const [status, setUp, line] of before) {
 test("output lines: one per output the engine runs, in order", () => {
   const output = (status) => ({ universes: run, rate: "44", status, counters });
   const shown = { ...picture, state: { ...picture.state, outputs: [output("Running"), null, output("NotFound")] }, project: { outputs: [usb(1), null, ddpTo("10.0.0.5:4048")] } };
-  assert.deepEqual(outputLines(shown, "now"), ["DMX USB Pro, running, 44 a second", "DDP to 10.0.0.5:4048, not found"]);
+  assert.deepEqual(outputLines(shown, "now"), [{ output: 1, text: "DMX USB Pro, running, 44 a second" }, { output: 3, text: "DDP to 10.0.0.5:4048, not found" }]);
 });
 
 

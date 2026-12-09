@@ -33,3 +33,12 @@ export async function query(address: string): Promise<Picture> {
   if (typeof reply === "string" || !("Picture" in reply)) throw new Error(`a Query answered ${JSON.stringify(reply)}`);
   return reply.Picture;
 }
+
+type Sent = Extract<Reply, { Sent: unknown }>["Sent"];
+
+/** The debug mode of `output`: the last bytes that it sent, from address 1 of universe `first`. */
+export async function sent(address: string, output: number): Promise<Sent> {
+  const reply = await request(address, { Sent: { output } });
+  if (typeof reply === "string" || !("Sent" in reply)) throw new Error(`a Sent answered ${JSON.stringify(reply)}`);
+  return reply.Sent;
+}

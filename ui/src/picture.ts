@@ -180,6 +180,18 @@ export function litChannels(frame: Levels[]): ChannelLevel[] {
   return frame.flatMap((levels, u) => levels.flatMap((value, a) => (value === 0 ? [] : [{ universe: u + 1, address: a + 1, value }])));
 }
 
+/** Lists each channel that an output sent and that is not at 0. Its bytes start at address 1 of universe `first`, 512 to a universe. */
+export function sentLevels(first: number, bytes: number[]): ChannelLevel[] {
+  const frame = Array.from({ length: Math.ceil(bytes.length / 512) }, (_, u) => bytes.slice(u * 512, (u + 1) * 512));
+  return litChannels(frame).map((channel) => ({ ...channel, universe: channel.universe + first - 1 }));
+}
+
+/** What the debug mode of an output shows: "1/1 255 · 1/3 40". */
+export function sentText(first: number, bytes: number[]): string {
+  if (bytes.length === 0) return "No values sent yet";
+  return sentLevels(first, bytes).map(({ universe, address, value }) => `${universe}/${address} ${value}`).join(" · ") || "Every channel at 0";
+}
+
 /**
  * The number of channels that the outputs send in each universe, from channel 1. 0: no output sends the universe.
  * A DDP output sends whole pixels of its run: RGB sends 510 of 512 channels in one universe (RunNumbers::span).
@@ -211,9 +223,9 @@ export function merge(universes: Levels[], channels: ChannelLevel[]): Levels[] {
 /** Whether the picture is what the engine says now, or the last one before the connection went. */
 export type Seen = "now" | "before";
 
-/** Every output the engine runs, in plain words: where it sends, its state, and how often while it runs. */
-export function outputLines(picture: Picture, seen: Seen): string[] {
-  return picture.state.outputs.flatMap((output, at) => (output ? [outputLine(output, picture.project.outputs[at], seen)] : []));
+/** Every output the engine runs, by its number from 1, in plain words: where it sends, its state, and how often while it runs. */
+export function outputLines(picture: Picture, seen: Seen): Array<{ output: number; text: string }> {
+  return picture.state.outputs.flatMap((output, at) => (output ? [{ output: at + 1, text: outputLine(output, picture.project.outputs[at], seen) }] : []));
 }
 
 /** "DMX USB Pro, running, 44 a second", "DDP to 10.0.0.5:4048, reconnecting". Seen before: "state not known". */

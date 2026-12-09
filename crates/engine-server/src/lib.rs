@@ -41,8 +41,8 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use engine::{
-    Begun, ChannelLevel, Command, Engine, Grouped, Hand, Looks, Patch, Patched, Project,
-    ProjectOutput, ProjectView, Refusal, SavedLook, Sender, Snapshot, TickStatus,
+    Begun, ChannelLevel, Command, Engine, Grouped, Hand, Looks, OutputNumber, Patch, Patched,
+    Project, ProjectOutput, ProjectView, Refusal, SavedLook, Sender, Sends, Snapshot, TickStatus,
 };
 use engine_core::{HeldLight, Kind, ShowFile, Text};
 use library::Shelf;
@@ -199,6 +199,7 @@ async fn run(
         history,
         spare,
         tick: engine.tick_status(),
+        sends: engine.sends(),
         life,
         reply_wait,
         connections: watch::channel(()).0,
@@ -300,6 +301,8 @@ struct Api {
     show: watch::Receiver<ShowFile>,
     /// The tick's own failure flag, read before admission and before answering a client.
     tick: TickStatus,
+    /// The last bytes that each open device took: the debug mode of its output.
+    sends: Sends,
     life: watch::Sender<ServerLife>,
     /// Separate wait for each WebSocket reply once the server stops.
     reply_wait: Duration,
@@ -810,6 +813,7 @@ enum Later {
     Fixture { maker: Text, model: Text },
     Failures,
     Controls { fixture: u16 },
+    Sent { output: OutputNumber },
 }
 
 /// One connection: answers each request in order; once subscribed, sends what changed
@@ -1109,6 +1113,7 @@ async fn take(
         Request::Fixture { maker, model } => Slot::Later(Later::Fixture { maker, model }),
         Request::Failures => Slot::Later(Later::Failures),
         Request::Controls { fixture } => Slot::Later(Later::Controls { fixture }),
+        Request::Sent { output } => Slot::Later(Later::Sent { output }),
     }
 }
 
@@ -1218,7 +1223,27 @@ fn answer(
                 now.snapshot.performance().rules.brightness,
             )
         }
+        Later::Sent { output } => {
+            let now = Arc::clone(&pictures.borrow());
+            sent(&api.sends, &now.project, output)
+        }
     }
+}
+
+/// The answer to `Sent`: the last bytes of the device that the output opened, from the
+/// first universe of its run. A test device that the engine did not open has none.
+fn sent(sends: &Sends, project: &Project, output: OutputNumber) -> Option<String> {
+    let Some(ProjectOutput::Kind { kind, universes }) = project.output(output) else {
+        return json(&Reply::Refused {
+            reason: Refusal::NoSuchOutput,
+        });
+    };
+    let bytes = sends.last(kind).unwrap_or_default();
+    json(&Reply::Sent {
+        output: u8::try_from(output.slot() + 1).unwrap_or(u8::MAX),
+        first: universes.first(),
+        bytes: &bytes,
+    })
 }
 
 /// The answer to `Controls`: the patch and brightness rule of the same picture.
@@ -2068,6 +2093,7 @@ mod tests {
             saves,
             show,
             tick: engine.tick_status(),
+            sends: engine.sends(),
             life: watch::channel(ServerLife::Running).0,
             reply_wait: end::REPLY_WAIT,
             connections: watch::channel(()).0,
