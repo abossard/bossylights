@@ -219,6 +219,8 @@ enum Sends {
     Unwinds,
     /// Fails its first frame, then drops each one.
     FailsThenDrops,
+    /// Fails each frame, and has its own worker that reopens it.
+    FailsAndReconnectsItself,
 }
 
 /// Sends as its row says, and keeps the first channel of its last frame.
@@ -238,23 +240,29 @@ impl Device for Old {
         );
         match self.sends {
             Sends::Accepted => Outcome::Accepted,
-            Sends::Failed => Outcome::Failed,
+            Sends::Failed | Sends::FailsAndReconnectsItself => Outcome::Failed,
             Sends::Unwinds => panic!("adapter lost its worker"),
             Sends::FailsThenDrops if first => Outcome::Failed,
             Sends::FailsThenDrops => Outcome::Dropped,
         }
+    }
+
+    fn reconnects_itself(&self) -> bool {
+        matches!(self.sends, Sends::FailsAndReconnectsItself)
     }
 }
 
 #[test]
 fn a_kept_device_carries_its_loss_and_the_engine_opens_it_again() {
     // The same kind on another run keeps the device (T8 carry). A lost one is watched,
-    // and the recovery worker opens a new one; a healthy one is kept.
+    // and the recovery worker opens a new one, unless it reconnects itself. A healthy one
+    // is kept.
     for (sends, reopened) in [
         (Sends::Accepted, false),
         (Sends::Failed, true),
         (Sends::Unwinds, true),
         (Sends::FailsThenDrops, true),
+        (Sends::FailsAndReconnectsItself, false),
     ] {
         let log = Log::default();
         let opened = Arc::new(AtomicUsize::new(0));
