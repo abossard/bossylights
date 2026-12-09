@@ -12,17 +12,6 @@
     "airDecaySeconds": 90
   },
   "pixelOptics": { "lensRadiance": 24, "spillCandela": 190, "fullAngle": 150 },
-  "lasers": [
-    {
-      "id": "laser",
-      "name": "Laser",
-      "kind": "laser",
-      "position": [0, 2.45, -3.95],
-      "rotation": [-12, 0, 0],
-      "mount": "ceiling",
-      "optics": { "scanDegrees": 60, "pps": 20000, "watts": [1.0, 1.0, 1.0], "divergenceMrad": 1.2 }
-    }
-  ],
   "fixtures": [
     {
       "id": "hero",

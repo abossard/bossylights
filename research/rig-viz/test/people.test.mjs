@@ -13,7 +13,7 @@ const hasLocalModels = existsSync(new URL('models/people/anims.glb', root));
 
 async function startServer(t) {
   const child = spawn(process.execPath, [serverFile], {
-    env: { ...process.env, RIG_PORT: '0', RIG_IDN_PORT: '0' },
+    env: { ...process.env, RIG_PORT: '0' },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   const finished = once(child, 'exit');

@@ -1,4 +1,4 @@
-//! One lane for every protocol over UDP (DDP, Art-Net, sACN, IDN). Each is a [`Protocol`]:
+//! One lane for every protocol over UDP (DDP, Art-Net, sACN). Each is a [`Protocol`]:
 //! a calculation that cuts a frame into packets and writes each into its own buffer. The
 //! lane is the action: it sends each packet on a connected, non-blocking socket, ends the
 //! frame at the first failed send, keeps the health machine and the socket thread that

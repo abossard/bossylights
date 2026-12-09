@@ -70,31 +70,6 @@ socket.onopen = () => {
 };
 ```
 
-## Laser and IDN
-
-The server starts an OpenIDN laser unit on UDP port `7255`. Set `RIG_IDN_PORT` to change the port. Set `RIG_IDN_PORT=0` to turn off the unit.
-
-IDN senders find the unit as `Laserabc A2`. The unit uses laser service ID `1` (`Laser`).
-
-The server limits each source to 60 frames per second and 4096 points per frame. It sends each frame as a JSON `laser` message to all `/dmx` WebSocket clients.
-
-[laser-scenes.mjs](laser-scenes.mjs) defines 10 laser scenes: `tunnel`, `fan`, `wave`, `logo`, `sheet`, `spiral`, `lissajous`, `grid`, `starburst` and `chase`.
-
-The sender sends these scenes as IDN-Stream frames to the built-in unit and to real OpenIDN units. The stage laser plays the scenes in turn when no IDN source sends a frame.
-
-The Laser panel in the rig viewer provides Auto, Off, and 10 scenes. All open viewer pages share the selected laser mode.
-
-Set `RIG_IDN_TARGET` to a comma-separated list of `host` or `host:port` values. The server sends the same IDN-Stream frames to each real OpenIDN unit on the network.
-
-Run `node research/rig-viz/idn-send.mjs --scan` to discover OpenIDN units on the network.
-
-| Action | Command |
-|---|---|
-| Send the 10 laser scenes in turn at 30 fps, 6 s each | `node research/rig-viz/idn-send.mjs` |
-| Send one laser scene to a unit on the network | `node research/rig-viz/idn-send.mjs 192.168.1.50 --scene tunnel` |
-| List the laser scenes | `node research/rig-viz/idn-send.mjs --list` |
-| Send an ILDA file in a loop | `node research/rig-viz/idn-send.mjs 127.0.0.1 show.ild` |
-| Run the IDN tests | `node --test research/rig-viz/test/idn.test.mjs` |
 
 ## Change the room or rig
 

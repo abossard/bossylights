@@ -8,10 +8,8 @@ import { createCameraPipeline } from './camera-pipeline.mjs';
 import { createAtmosphere } from './beams.mjs';
 import { createPeople } from './people.mjs';
 import { createAir } from './air.mjs';
-import { createLaser } from './laser.mjs';
 
 const empty = new Uint8Array(512);
-const LASER_TIMEOUT_MS = 2000;
 
 // Matches the hazer nozzle local offset (0, 0.236, 0.131) and -13 deg pitch in fixture-model.mjs.
 function computeHazerNozzle(spec) {
@@ -71,14 +69,10 @@ export function createStage(canvas, rig, { onCamera = () => {} } = {}) {
   const people = createPeople(scene, rig.people, room);
   const physical = rig.fixtures.filter((f) => f.kind !== 'pixels');
   const strips = rig.fixtures.filter((f) => f.kind === 'pixels');
-  // Lasers take IDN frames, not DMX, so they sit outside the DMX patch.
-  const laserSpecs = rig.lasers ?? [];
   const models = physical.map((spec) => createFixtureModel(spec, scene, room));
   const rows = strips.map((spec) => createPixels(spec, scene, rig.pixelOptics));
   const pipeline = createCameraPipeline(renderer, scene, room.exposure);
   const atmosphere = createAtmosphere(scene, room);
-  const lasers = laserSpecs.map((spec) => createLaser(scene, spec, room, atmosphere));
-  const laserFrames = new Map();
   const airSim = createAir(room);
   atmosphere.setAirField(
     airSim.texture,
@@ -113,18 +107,6 @@ export function createStage(canvas, rig, { onCamera = () => {} } = {}) {
   let last = null;
   let air = 0;
   let framesDrawn = 0;
-
-  // The last laser frame of each source; it fades out of use 2 s after the draw that first saw it.
-  function laser(source, frame) {
-    if (!source || !frame) return;
-    laserFrames.set(source, { frame, at: null });
-  }
-
-  function activeLaserFrame(source, now) {
-    const entry = laserFrames.get(source);
-    if (!entry) return null;
-    return now - entry.at <= LASER_TIMEOUT_MS ? entry.frame : null;
-  }
 
   function bank(name) {
     if (!banks.has(name))
@@ -185,15 +167,6 @@ export function createStage(canvas, rig, { onCamera = () => {} } = {}) {
     airInputs.reset = rewound;
     airSim.step(dt, airInputs);
     models.forEach((model, i) => model.update(states[i], density, now / 1000, selected ?? ''));
-    for (const entry of laserFrames.values()) {
-      if (entry.at === null || now < entry.at) entry.at = now;
-    }
-    const laserFrame = (selected ? activeLaserFrame(selected, now) : null) ?? activeLaserFrame('idn', now);
-    lasers.forEach((unit, i) => {
-      const matched =
-        laserFrame && (!laserFrame.fixture || laserFrame.fixture === laserSpecs[i].id) ? laserFrame : null;
-      unit.update(matched, density, now / 1000);
-    });
     const airLight = [0, 0, 0];
     rows.forEach((row, i) => {
       const light = row.update(frames?.get(strips[i].universe) ?? empty);
@@ -210,7 +183,6 @@ export function createStage(canvas, rig, { onCamera = () => {} } = {}) {
 
   function dispose() {
     renderer.setAnimationLoop(null);
-    lasers.forEach((unit) => unit.dispose());
     people.dispose();
     airSim.dispose();
     renderer.dispose();
@@ -223,7 +195,6 @@ export function createStage(canvas, rig, { onCamera = () => {} } = {}) {
     renderer,
     cameras,
     draw,
-    laser,
     resize,
     setHaze(level) {
       air = Math.max(0, Math.min(1, level));

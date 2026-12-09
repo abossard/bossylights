@@ -1,12 +1,10 @@
 import * as T from 'three';
 import { connectDmx } from './dmx-client.mjs';
-import { LASER_SCENES } from './laser-scenes.mjs';
 import { createStage } from './stage.mjs';
 
 const $ = (s) => document.querySelector(s);
 const empty = new Uint8Array(512);
 const fmt = (n) => Number(n.toFixed(2));
-const label = (name) => name[0].toUpperCase() + name.slice(1);
 function microphoneControl() {
   const button = $('#mic'),
     label = $('#mic-status');
@@ -123,8 +121,7 @@ async function main() {
   const physical = rig.fixtures.filter((f) => f.kind !== 'pixels');
   const mic = microphoneControl(),
     cameraButtons = $('.cameras'),
-    patchButtons = new Map(),
-    laserButtons = new Map();
+    patchButtons = new Map();
   let inspect = null,
     nextUi = 0;
   $('#room-name').textContent = rig.name;
@@ -193,40 +190,6 @@ async function main() {
     const p = rig.cameras[Number(e.key) - 1];
     if (p) preset(p);
   });
-  function showLaserScene(scene) {
-    const active = scene ?? 'auto';
-    for (const [name, button] of laserButtons)
-      button.setAttribute('aria-pressed', String(name === active));
-    $('#laser-state').textContent =
-      active === 'auto' ? 'Auto' : active === 'off' ? 'Off' : label(active);
-  }
-  const dmx = connectDmx(
-    () => {
-      nextUi = 0;
-    },
-    (source, frame) => stage.laser(source, frame),
-    showLaserScene,
-  );
-  function addLaserButton(container, scene) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.dataset.scene = scene;
-    button.textContent = label(scene);
-    button.title =
-      scene === 'auto'
-        ? 'Play laser scenes automatically'
-        : scene === 'off'
-          ? 'Turn off the laser'
-          : `Play the ${label(scene)} laser scene`;
-    button.onclick = () => dmx.playLaserScene(scene);
-    container.append(button);
-    laserButtons.set(scene, button);
-  }
-  const laserModes = $('#laser-modes');
-  for (const scene of ['auto', 'off']) addLaserButton(laserModes, scene);
-  const laserScenes = $('#laser-scenes');
-  for (const scene of LASER_SCENES) addLaserButton(laserScenes, scene);
-  showLaserScene('auto');
   const select = $('#source');
   select.onchange = () => dmx.select(select.value);
   const shown = new Map();
