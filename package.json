@@ -22,7 +22,7 @@
     "test:e2e": "playwright install chromium && cargo run -q -p engine-slot -- sh -c 'playwright test && playwright test -c playwright.shell.config.ts'",
     "test:catalog": "playwright install chromium && playwright test -c ui/src/catalog --grep-invert \"@r-catalog|@r-steady|@r-access|@r-offline\"",
     "test:nfr": "playwright install chromium && playwright test -c ui/src/catalog --grep \"@r-catalog|@r-steady|@r-access|@r-offline\"",
-    "test:tools": "node --test scripts/*.test.mjs && cargo test -p simulation",
+    "test:tools": "node --test scripts/*.test.mjs && cargo test -p simulation && cargo test -p engine-server --test simulation -- --ignored",
     "test:scorecard": "CI=true node scripts/print-scorecard.mjs",
     "scorecard": "node scripts/print-scorecard.mjs",
     "mutants": "node scripts/mutants.mjs",

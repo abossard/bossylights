@@ -937,6 +937,7 @@ name = "engine-server"
 version = "0.0.0"
 dependencies = [
  "axum",
+ "browser-engine",
  "engine",
  "engine-core",
  "engine-server",
@@ -950,6 +951,7 @@ dependencies = [
  "serde_json",
  "serialport",
  "show-file",
+ "simulation",
  "tempfile",
  "tokio",
  "tokio-tungstenite",

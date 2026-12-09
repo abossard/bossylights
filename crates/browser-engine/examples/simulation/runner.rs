@@ -1,6 +1,8 @@
 //! Runner 1 of the simulation harness (`research/simulation-testing.md`): the in-browser engine,
 //! native, on one thread, through its port. The time comes from the script. A tick each 1/44 s
 //! gives the `Changed` of a subscription. The test `tests/simulation.rs` and the example share it.
+//! Runner 3 (`crates/engine-server/tests/simulation.rs`) takes its setup, its replies and its
+//! observation, and compares its traces with this runner.
 
 use browser_engine::Browser;
 use core::time::Duration;
@@ -25,7 +27,7 @@ fn send(engine: &mut Browser, command: &Value, at_us: u64) -> Value {
 }
 
 /// The trace reply of a wire reply.
-fn reply(wire: &Value) -> Reply {
+pub fn reply(wire: &Value) -> Reply {
     match wire {
         Value::String(name) if name == "Accepted" => Reply::Accepted,
         Value::Object(body) if body.contains_key("Started") => Reply::Started {
@@ -47,11 +49,11 @@ fn reply(wire: &Value) -> Reply {
 }
 
 /// The marker channels of `hands`: the held value of each.
-type Held = BTreeMap<u8, u8>;
+pub type Held = BTreeMap<u8, u8>;
 
 /// The observation of one picture or change: its state and frame, with the held marker of each
 /// hand.
-fn observe(message: &Value, held: &Held) -> Observation {
+pub fn observe(message: &Value, held: &Held) -> Observation {
     let state = &message["state"];
     let frame = &message["frame"][0];
     let byte = |address: u16| frame[usize::from(address) - 1].as_u64().unwrap() as u8;
