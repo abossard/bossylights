@@ -8,7 +8,7 @@ use browser_engine::Browser;
 use core::time::Duration;
 use engine_core::Universes;
 use serde_json::{Value, json};
-use simulation::{Event, Mark, Observation, Play, Reply, Script, TICK_US, marker};
+use simulation::{Action, Event, Mark, Observation, Play, Reply, Script, TICK_US, marker};
 use std::collections::BTreeMap;
 
 /// The setup of `looks`: a strip of two RGB pixels at 1/1, and one step for each look.
@@ -126,6 +126,9 @@ pub fn run(script: &Script) -> Vec<Event> {
     let mut trace = Vec::new();
     let mut ticks = 0;
     for step in &script.steps {
+        let Action::Command(command) = &step.action else {
+            panic!("{}: runner 1 plays no fault: {step:?}", script.case);
+        };
         while ticks * TICK_US < step.at_us {
             trace.push(tick(&mut engine, ticks * TICK_US, &mut held));
             ticks += 1;
@@ -135,9 +138,9 @@ pub fn run(script: &Script) -> Vec<Event> {
         trace.push(Event::Send {
             hand: step.hand,
             n: *n,
-            command: step.command.clone(),
+            command: command.clone(),
         });
-        let wire = send(&mut engine, &step.command, step.at_us);
+        let wire = send(&mut engine, command, step.at_us);
         trace.push(Event::TakeHead {
             hand: step.hand,
             n: *n,

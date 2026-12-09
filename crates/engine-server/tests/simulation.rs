@@ -3,6 +3,7 @@
 //! each 1/44 s drains the commands, as the ticks of runner 1 do. A picture costs two polls of the
 //! server, so runner 3 reads one only before a command that follows a wake, and after the last
 //! wake.
+//! A table plays each fault of runner 3.
 
 mod common;
 
@@ -12,7 +13,7 @@ mod runner;
 use common::{HANG_GUARD, Socket, answer, command, connect, send, serve};
 use engine::{Engine, Open, Universes, Wakes};
 use serde_json::{Value, json};
-use simulation::{Checker, Event, Reply, Script, TICK_US, marker, plan};
+use simulation::{Action, Checker, Event, Fault, Reply, Script, Step, TICK_US, marker, plan};
 use std::collections::BTreeMap;
 use std::io;
 use std::time::{Duration, Instant};
@@ -101,13 +102,27 @@ async fn run(script: &Script) -> Vec<Event> {
     let mut sent = BTreeMap::<u8, usize>::new();
     let mut trace = Vec::new();
     let mut ticks = 0;
+    // the late tick: its number and how late it comes
+    let mut late = (u64::MAX, 0);
+    let time = |tick: u64, (number, late_us): (u64, u64)| {
+        tick * TICK_US + if tick == number { late_us } else { 0 }
+    };
     for step in &script.steps {
-        if ticks * TICK_US < step.at_us {
-            while ticks * TICK_US < step.at_us {
-                stand.wake(ticks * TICK_US);
+        let command = match &step.action {
+            Action::Command(command) => command,
+            Action::Fault(Fault::LateTick { late_us }) => {
+                late = (step.at_us.div_ceil(TICK_US), *late_us);
+                continue;
+            }
+        };
+        if time(ticks, late) < step.at_us {
+            let mut woke = 0;
+            while time(ticks, late) < step.at_us {
+                woke = time(ticks, late);
+                stand.wake(woke);
                 ticks += 1;
             }
-            trace.push(stand.tick((ticks - 1) * TICK_US, &mut held).await);
+            trace.push(stand.tick(woke, &mut held).await);
         }
         stand.wakes.set_time(stand.time(step.at_us));
         let n = sent.entry(step.hand).or_default();
@@ -115,17 +130,18 @@ async fn run(script: &Script) -> Vec<Event> {
         trace.push(Event::Send {
             hand: step.hand,
             n: *n,
-            command: step.command.clone(),
+            command: command.clone(),
         });
-        let wire = command(&mut stand.socket, step.command.clone()).await;
+        let wire = self::command(&mut stand.socket, command.clone()).await;
         trace.push(Event::TakeHead {
             hand: step.hand,
             n: *n,
             reply: runner::reply(&wire),
         });
     }
-    stand.wake(ticks * TICK_US);
-    trace.push(stand.tick(ticks * TICK_US, &mut held).await);
+    let woke = time(ticks, late);
+    stand.wake(woke);
+    trace.push(stand.tick(woke, &mut held).await);
     stand.stop().await;
     trace
 }
@@ -197,5 +213,53 @@ async fn one_seed_gives_one_trace_in_100_runs() {
     let first = run(&script).await;
     for _ in 1..100 {
         assert_eq!(run(&script).await, first, "{}", script.case);
+    }
+}
+
+/// The script of a fault row: look 1 at 0 µs, the fault at 10 000 µs, Master 100 at 30 000 µs
+/// and Master 200 at 44 000 µs. The ticks are at 0, 22 727 and 45 454 µs.
+fn faulted(fault: Option<Fault>) -> Script {
+    let mut script = Script::from_list(
+        "fault",
+        &[
+            json!({"StartLook": {"look": 1}}),
+            json!({"SetMaster": {"level": 100}}),
+            json!({"SetMaster": {"level": 200}}),
+        ],
+    );
+    script.steps[1].at_us = 30_000;
+    script.steps[2].at_us = 44_000;
+    if let Some(fault) = fault {
+        let at = Step {
+            at_us: 10_000,
+            hand: 0,
+            action: Action::Fault(fault),
+        };
+        script.steps.insert(1, at);
+    }
+    script
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_fault_keeps_the_invariants_of_the_model_and_gives_its_pictures() {
+    // (case, the fault, the pictures of the trace)
+    let cases = [
+        ("no fault", None, 2),
+        (
+            "the tick at 22 727 µs comes 20 000 µs late: Master 100 waits for it, a picture before Master 200",
+            Some(Fault::LateTick { late_us: 20_000 }),
+            3,
+        ),
+    ];
+    for (case, fault, pictures) in cases {
+        let script = faulted(fault);
+        let trace = run(&script).await;
+        let mut checker = Checker::new(&script.looks);
+        for event in &trace {
+            let seen = checker.see(event);
+            assert!(seen.is_ok(), "{case}: {seen:?}");
+        }
+        let ticks = trace.iter().filter(|event| matches!(event, Event::Tick(_)));
+        assert_eq!(ticks.count(), pictures, "{case}");
     }
 }

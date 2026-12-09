@@ -6,7 +6,7 @@ mod runner;
 
 use runner::run;
 use serde_json::Value;
-use simulation::{Checker, Script, Situation, Sometimes, plan};
+use simulation::{Action, Checker, Script, Situation, Sometimes, plan};
 
 /// The first broken invariant of the run of `script`, with its case: for a planned script, the
 /// seed.
@@ -69,7 +69,9 @@ fn never(keeps: &Keeps) -> Vec<&'static str> {
                     let mut sometimes = Sometimes::default();
                     for seed in chunk {
                         let mut script = plan(*seed, 1);
-                        script.steps.retain(|step| keeps(&step.command));
+                        script.steps.retain(
+                            |step| matches!(&step.action, Action::Command(command) if keeps(command)),
+                        );
                         run(&script).iter().for_each(|event| sometimes.see(event));
                     }
                     sometimes.missing()

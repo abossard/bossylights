@@ -31,12 +31,29 @@ pub struct Script {
     pub steps: Vec<Step>,
 }
 
-/// One wire command of one hand at a time on the logical clock.
+/// One wire command of one hand, or one fault, at a time on the logical clock.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Step {
     pub at_us: u64,
     pub hand: u8,
-    pub command: Value,
+    #[serde(flatten)]
+    pub action: Action,
+}
+
+/// What a step does. In JSON a step has the field `command` or the field `fault`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    Command(Value),
+    Fault(Fault),
+}
+
+/// A fault of the fault plan (`research/simulation-testing.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Fault {
+    /// The first tick at or after the step comes `late_us` late. Less than one tick period, so
+    /// it comes before the tick after it.
+    LateTick { late_us: u64 },
 }
 
 impl Script {
@@ -51,17 +68,23 @@ impl Script {
                 .map(|command| Step {
                     at_us: 0,
                     hand: 0,
-                    command: command.clone(),
+                    action: Action::Command(command.clone()),
                 })
                 .collect(),
         }
     }
 
-    /// The case and the commands, in order.
+    /// The case and the commands, in order, without the faults.
     pub fn list(&self) -> (&str, Vec<Value>) {
         (
             &self.case,
-            self.steps.iter().map(|step| step.command.clone()).collect(),
+            self.steps
+                .iter()
+                .filter_map(|step| match &step.action {
+                    Action::Command(command) => Some(command.clone()),
+                    Action::Fault(_) => None,
+                })
+                .collect(),
         )
     }
 }

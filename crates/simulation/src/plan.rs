@@ -1,7 +1,7 @@
 //! `plan(seed)`: the generator of scripts (`research/simulation-testing.md`). Its own small
 //! PRNG makes each script from the seed alone.
 
-use crate::{Script, Step};
+use crate::{Action, Script, Step};
 use alloc::format;
 use alloc::vec::Vec;
 use serde_json::{Value, json};
@@ -47,7 +47,7 @@ pub fn plan(seed: u64, hands: u8) -> Script {
             Step {
                 at_us,
                 hand,
-                command,
+                action: Action::Command(command),
             }
         })
         .collect();
