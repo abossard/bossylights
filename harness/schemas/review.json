@@ -1,0 +1,1 @@
+{"type": "object", "required": ["verdict", "findings"], "additionalProperties": false, "properties": {"verdict": {"enum": ["pass", "fail"]}, "findings": {"type": "array", "items": {"type": "object", "required": ["severity", "text"], "additionalProperties": false, "properties": {"severity": {"enum": ["blocker", "minor"]}, "file": {"type": "string"}, "text": {"type": "string"}}}}}}

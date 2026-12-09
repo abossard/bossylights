@@ -141,7 +141,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - The Art-Net and sACN code leaves. `PLAN.md` says where to find it. (follow-up)
 - `research/rig-viz` moves to `visualizer/`. (follow-up)
 - The 9 open GitHub issues get the state closed. No issue is deleted. (follow-up)
-- Each cut is one local commit on `main`. No push until the owner says so. (follow-up)
+- Commit and push often. No worktrees. Each item of the plan is one commit on `main`, and the harness pushes it. (owner, 2026-12-09)
 - Bossylights changes from the Apache-2.0 licence to the GPL-3.0 licence, because aubio has the GPL-3.0 licence. (M26)
 
 ## Harness
@@ -154,6 +154,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - Before a release, the owner does a rig check by hand with a real DMX interface and one fixture. (Q55)
 - Agents work in parallel on `main`. The agent that writes a test does not write the implementation. (Q56)
 - No CI. The local harness is the gate. (Q57)
+- An agent harness builds the plan with no person in the loop. A script selects each step, checks the work, runs the gate, sets the checkbox, commits and pushes. The workers are Claude Desktop sessions, or headless calls. In one item, an agent can start parallel agents. The size of an item selects the model and the effort. (owner, 2026-12-09)
 - The tests use the garage rig only. (Q58)
 - A test run gives a page with a screenshot of each step, the DMX values of each step as a file, and a long run each night. (Q59)
 - Reference files from the fork prove that the scripts and the audio code are ported 1 to 1. A tool in the fork plays fixed recordings. It writes the audio values of each block and the picture of each script. The new engine must give the same values in a tolerance. The owner supplies 2 or 3 short recordings. (M30)

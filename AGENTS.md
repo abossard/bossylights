@@ -5,10 +5,19 @@ Read `PRODUCT.md`, `GLOSSARY.md` and `PLAN.md` before you work. `DECISIONS.md` g
 ## Work
 
 - Do the next open item in `PLAN.md`. Mark it done in the same change.
-- Work on `main`. Do not make a branch or a worktree.
+- Work on `main`. Do not make a branch or a worktree. Commit and push often.
 - The plan and the state are in `PLAN.md`. Do not make GitHub issues. This replaces a general rule that puts the state in an issue.
 - A handover is an entry in the handover log of `PLAN.md`.
 - Do only what the item asks. Do not add documents, tools or checks that no item asks for.
+
+## Harness
+
+- The agent harness in `harness/` builds the items of `PLAN.md`. `node harness/run.mjs status` shows its state.
+- To drive it with desktop sessions, an orchestrator session follows `harness/prompts/orchestrator.md`. To drive it with no app, run `node harness/run.mjs run`.
+- While a step of the harness is active, the script owns `git commit`, `git push` and the checkboxes of `PLAN.md`. A hook refuses these to each agent.
+- The harness makes one commit for each item or slice, and pushes it to `origin/main`.
+- The test of a workflow is `e2e/workflows/<item>-<name>.spec.ts`, for example `W5-record-a-cue.spec.ts`. Only the test agent changes these files.
+- Do not change `harness/` or `.claude/settings.json` in a harness step. Test the harness with `node --test harness/run.test.mjs`.
 
 ## Tests
 

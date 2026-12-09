@@ -5,3 +5,4 @@ target/
 /playwright-report
 /shell/gen
 .playwright-mcp/
+/harness/out

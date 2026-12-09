@@ -1,0 +1,105 @@
+{
+  "first": [
+    "C9",
+    "C10",
+    "C11",
+    "C12",
+    "C13",
+    "C14",
+    "F1",
+    "F2",
+    "H1",
+    "W1",
+    "H2",
+    "H5",
+    "H4",
+    "H3"
+  ],
+  "sequence": [
+    "W",
+    "N"
+  ],
+  "before": {
+    "F3": "W16",
+    "H8": "W15",
+    "H6": "N1",
+    "H7": "N1",
+    "F4": "N1"
+  },
+  "owner": [
+    "N1"
+  ],
+  "needsTest": [
+    "W"
+  ],
+  "testDir": "e2e/workflows",
+  "gate": [
+    "cargo build --workspace",
+    "npm run test:e2e"
+  ],
+  "itemTest": "npx playwright test {files}",
+  "suiteBudgetSeconds": null,
+  "mayChangeGate": [
+    "H1",
+    "H2",
+    "H3",
+    "H4",
+    "H5"
+  ],
+  "attempts": 3,
+  "budgetUsd": {
+    "plan": 2,
+    "test": 10,
+    "build": 30,
+    "review": 5,
+    "repair": 15,
+    "run": 300
+  },
+  "timeoutMinutes": {
+    "plan": 10,
+    "test": 40,
+    "build": 120,
+    "review": 20,
+    "repair": 60,
+    "gate": 30
+  },
+  "push": {
+    "remote": "origin",
+    "branch": "main"
+  },
+  "roles": {
+    "plan": {
+      "model": "opus",
+      "effort": "medium"
+    },
+    "review": {
+      "model": "opus",
+      "effort": "high"
+    },
+    "repair": {
+      "model": "opus",
+      "effort": "high"
+    }
+  },
+  "sizes": {
+    "small": {
+      "model": "sonnet",
+      "effort": "medium"
+    },
+    "normal": {
+      "model": "opus",
+      "effort": "high"
+    },
+    "hard": {
+      "model": "opus",
+      "effort": "xhigh"
+    }
+  },
+  "sizeOf": {
+    "C10": "small",
+    "C14": "small",
+    "F1": "small"
+  },
+  "parallelAgents": true,
+  "ultracode": []
+}

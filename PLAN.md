@@ -26,7 +26,7 @@ Approved by the owner:
 - [ ] C13 Move `research/rig-viz` to `visualizer/`. Remove its Node relay, the audience figures and the links to the prototypes. (approved 2026-12-09)
 - [ ] C14 Close the 9 open GitHub issues with a note that points to this file. Do not delete an issue. (approved 2026-12-09)
 
-Make one local commit on `main` for each cut. Do not push. The owner pushes, or tells you to push.
+Make one commit on `main` for each cut. Commit and push often.
 
 Known traps:
 
@@ -40,13 +40,14 @@ Known traps:
 ## 2. Harness
 
 - [ ] H1 Each output has a debug mode that gives the DMX values that it sends. (Q50)
-- [ ] H2 One command runs the full end-to-end suite in less than 2 minutes. Each test starts its own engine, and the tests run in parallel. (Q54)
+- [ ] H2 One command runs the full end-to-end suite in less than 2 minutes. Each test starts its own engine, and the tests run in parallel. Set the command as the gate in `harness/config.json`, with `suiteBudgetSeconds` 120. (Q54)
 - [ ] H3 A pre-push hook runs the suite. (Q57)
 - [ ] H4 A test run writes a page with a screenshot of each step, and a file with the DMX values of each step. (Q59)
 - [ ] H5 The garage rig is one show file in the repository. All tests use it. (Q58)
 - [ ] H6 A long run each night: the garage show for one hour, with a check of the DMX frame timing. (Q59)
 - [ ] H7 A procedure for the rig check by hand before a release. (Q55)
 - [ ] H8 Reference files for the two ports. A tool in the QLC+ fork plays fixed recordings. It writes the audio values of each block and the picture of each script. The owner supplies 2 or 3 short recordings. (M30)
+- [x] H9 The agent harness in `harness/`. A script selects each step of an item, checks the work of the test agent, the build agent and the review agent, runs the gate, sets the checkbox, commits and pushes. `node --test harness/run.test.mjs` tests it. (owner, 2026-12-09)
 
 ## 3. Operator workflows
 
@@ -113,6 +114,12 @@ Add one entry for each handover: done, next, traps.
 - Done: the design rounds D1 to D4, with 30 answers of the owner. The decisions are in `DECISIONS.md` with the mark `(M n)`. The new terms are in `GLOSSARY.md`. New items: W24 to W28, H8, F1 to F3.
 - Next: after the cuts, do F1 and F2. Then start H1 and W1.
 - Traps: the cue model is new. In the code, a look has one target and one set of values (`crates/engine-core/src/api.rs`). Only 5 attributes reach the DMX output. The engine has no fade in seconds and no release time. The show file has no version number. The code still uses the old words: look, step, sequence, pattern. The interview page with the facts and the simulations is a private Claude artifact of the owner, named "Bossylights Look Model Interview".
+
+### 2026-12-09, agent harness
+
+- Done: H9. The harness is in `harness/`, with 32 tests. Two real calls of Claude showed that the hook refuses a write outside the role, `git commit` and `git push`.
+- Next: start the orchestrator. In a new desktop session on `main`, type `/loop Read harness/prompts/orchestrator.md and do it.` The first `next` runs the gate on the clean tree. Watch the first workflow, W1, to its commit.
+- Traps: no full item ran through the harness with real agents yet. The gate commands in `harness/config.json` are `cargo build --workspace` and `npm run test:e2e`: H2 replaces them. While a step is active, the hook in `.claude/settings.json` applies to each session in this repository. Only one session can write at a time. A workflow test must be in `e2e/workflows/`. The keyword for agent workflows in `ultracode` of the configuration works only for headless calls.
 
 ## 6. Removed code: where to find it
 

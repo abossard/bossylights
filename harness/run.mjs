@@ -1,0 +1,437 @@
+#!/usr/bin/env node
+// The agent harness. It builds the items of PLAN.md one after the other.
+// The script owns each transition: it selects the item and its phase, checks the work of each agent,
+// runs the gate itself, sets the checkbox, makes the commit and pushes. An agent cannot mark an item done.
+//
+// Two ways to drive it. The checks are the same.
+//   Desktop sessions: an orchestrator session calls `next`, gives the step to a worker session, then calls `done`.
+//     node harness/run.mjs next [--item W5]   the next step as JSON, or the reason to stop
+//     node harness/run.mjs done               check the step, then the next step or the result
+//   Headless: the script starts one `claude -p` call for each step.
+//     node harness/run.mjs run [--once] [--item W5]
+// More commands: status, gate, unblock <id>, abort.
+
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+// ---------- data: the plan
+
+const ITEM = /^(\s*)- \[( |x)\] ([A-Z]\d+[a-z]?) (.*)$/;
+
+/** The items of the plan, in the order of the file. */
+export function parsePlan(text) {
+  return text.split("\n").flatMap((line, index) => {
+    const m = ITEM.exec(line);
+    return m ? [{ id: m[3], done: m[2] === "x", text: m[4], line: index }] : [];
+  });
+}
+
+const parentOf = (id) => id.replace(/[a-z]$/, "");
+const isSlice = (id) => /[a-z]$/.test(id);
+
+/** The next item to build, or the reason why the run stops. */
+export function nextItem(items, config, blocked = []) {
+  const hasSlices = (id) => items.some((it) => isSlice(it.id) && parentOf(it.id) === id);
+  const open = items.filter((it) => !it.done && !hasSlices(it.id));
+  const isBlocked = (it) => blocked.includes(it.id) || blocked.includes(parentOf(it.id));
+  const openOf = (id) => open.find((it) => parentOf(it.id) === id);
+  for (const id of config.first) {
+    const it = openOf(id);
+    if (it) return isBlocked(it) ? { stop: `blocked: ${it.id}` } : { item: it };
+  }
+  for (const it of open) {
+    const base = parentOf(it.id);
+    if (!config.sequence.some((prefix) => base.startsWith(prefix)) || config.first.includes(base)) continue;
+    const earlier = Object.keys(config.before).find((id) => config.before[id] === base && openOf(id));
+    const candidate = earlier ? openOf(earlier) : it;
+    if (config.owner.includes(parentOf(candidate.id))) return { stop: `owner: ${candidate.id}` };
+    return isBlocked(candidate) ? { stop: `blocked: ${candidate.id}` } : { item: candidate };
+  }
+  return { stop: "complete" };
+}
+
+/** The plan text with the checkbox of one item set. A parent is set when each of its slices is done. */
+export function tick(text, id) {
+  const lines = text.split("\n");
+  const set = (target) => {
+    const index = lines.findIndex((line) => ITEM.exec(line)?.[3] === target);
+    if (index >= 0) lines[index] = lines[index].replace("- [ ]", "- [x]");
+  };
+  set(id);
+  if (isSlice(id)) {
+    const slices = parsePlan(lines.join("\n")).filter((it) => isSlice(it.id) && parentOf(it.id) === parentOf(id));
+    if (slices.every((it) => it.done)) set(parentOf(id));
+  }
+  return lines.join("\n");
+}
+
+/** The plan text with the checkbox states of `before`. An agent must not change a checkbox. */
+export function keepBoxes(before, after) {
+  const state = new Map(parsePlan(before).map((it) => [it.id, it.done]));
+  return after
+    .split("\n")
+    .map((line) => {
+      const m = ITEM.exec(line);
+      if (!m || !state.has(m[3])) return line;
+      return line.replace(/- \[( |x)\]/, state.get(m[3]) ? "- [x]" : "- [ ]");
+    })
+    .join("\n");
+}
+
+/** The plan text with slices below their parent item. */
+export function addSlices(text, id, slices) {
+  const lines = text.split("\n");
+  const index = lines.findIndex((line) => ITEM.exec(line)?.[3] === id);
+  const refs = /(\([^()]*\))\s*$/.exec(lines[index])?.[1] ?? "";
+  const letters = "abcdefgh";
+  const added = slices.map((s, i) => `  - [ ] ${id}${letters[i]} ${s.text.trim().replace(/\s*\([^()]*\)\s*$/, "")} ${refs}`.trimEnd());
+  lines.splice(index + 1, 0, ...added);
+  return lines.join("\n");
+}
+
+// ---------- actions
+
+function sh(command, { cwd, timeoutMs, env } = {}) {
+  const started = Date.now();
+  const r = spawnSync(command, { cwd, shell: true, encoding: "utf8", timeout: timeoutMs, env: { ...process.env, ...env }, maxBuffer: 256 * 1024 * 1024 });
+  return { ok: r.status === 0, out: `${r.stdout ?? ""}${r.stderr ?? ""}`, seconds: Math.round((Date.now() - started) / 1000), timedOut: r.error?.code === "ETIMEDOUT" };
+}
+
+const tail = (text, lines = 60) => text.trimEnd().split("\n").slice(-lines).join("\n");
+const sha = (text) => createHash("sha256").update(text).digest("hex");
+const SIZES = ["small", "normal", "hard"];
+const WORKER = { plan: "Check", review: "Check", test: "Test", build: "Build", repair: "Build" };
+const SCHEMA = { plan: "plan", review: "review", test: "work", build: "work", repair: "work" };
+const PARALLEL = ["Work fast. Use parallel agents inside this job.",
+  "- Start read-only agents to search the code, each with one question.",
+  "- When the item has parts that do not touch the same files, for example the engine and the UI, agree the interface between them first. Then start one agent for each part at the same time.",
+  "- You do the integration and you run the tests. Tell each agent to report a failure plainly."].join("\n");
+
+function makeHarness(root) {
+  const config = JSON.parse(readFileSync(join(root, "harness/config.json"), "utf8"));
+  const out = join(root, "harness/out");
+  mkdirSync(out, { recursive: true });
+  const read = (path) => readFileSync(join(root, path), "utf8");
+  const write = (path, text) => writeFileSync(join(root, path), text);
+  const has = (path) => existsSync(join(root, path));
+  const git = (args) => sh(`git ${args}`, { cwd: root });
+  const log = (line) => {
+    const text = `${new Date().toISOString().slice(11, 19)} ${line}`;
+    console.error(text);
+    writeFileSync(join(out, "run.log"), `${text}\n`, { flag: "a" });
+  };
+  const json = (path, fallback) => { try { return JSON.parse(readFileSync(path, "utf8")); } catch { return fallback; } };
+  const statePath = join(out, "state.json"), progressPath = join(out, "progress.json");
+  const loadState = () => json(statePath, null);
+  const saveState = (s) => writeFileSync(statePath, JSON.stringify(s, null, 2));
+  const clearState = () => rmSync(statePath, { force: true });
+  const progress = () => json(progressPath, { done: [], notes: [], blocked: [] });
+  const saveProgress = (p) => writeFileSync(progressPath, JSON.stringify(p, null, 2));
+
+  const specs = (prefix) => {
+    const dir = join(root, config.testDir);
+    return existsSync(dir) ? readdirSync(dir).filter((f) => f.startsWith(prefix) && f.endsWith(".spec.ts")).sort().map((f) => `${config.testDir}/${f}`) : [];
+  };
+  const testFiles = (id) => specs(`${id}-`);
+  const locksPath = "harness/locks.json";
+  const lockTests = () => write(locksPath, `${JSON.stringify(Object.fromEntries(specs("").map((f) => [f, sha(read(f))])), null, 2)}\n`);
+  const dirty = () => git("status --porcelain").out.trim();
+  const tree = () => sha(git("status --porcelain").out + git("diff HEAD").out);
+  const needsTest = (id) => config.needsTest.some((prefix) => parentOf(id).startsWith(prefix));
+  const markGatePass = () => writeFileSync(join(out, "gate-pass"), git("rev-parse HEAD^{tree}").out.trim());
+  const gatePassed = () => existsSync(join(out, "gate-pass")) && readFileSync(join(out, "gate-pass"), "utf8") === git("rev-parse HEAD^{tree}").out.trim();
+
+  // The size of an item selects the model and the effort of its test agent and its build agent.
+  // A later try uses the next size, so a hard problem gets more effort only when it needs it.
+  const sizeFile = (id) => join(out, id, "size");
+  const sizeOf = (id) => (existsSync(sizeFile(id)) ? readFileSync(sizeFile(id), "utf8").trim() : (config.sizeOf[parentOf(id)] ?? "normal"));
+  const setSize = (id, size) => { mkdirSync(join(out, id), { recursive: true }); writeFileSync(sizeFile(id), SIZES.includes(size) ? size : "normal"); };
+  const profile = (role, id, attempt) => config.roles[role] ?? config.sizes[SIZES[Math.min(SIZES.indexOf(sizeOf(id)) + attempt - 1, SIZES.length - 1)]];
+
+  /** The step that an agent must do now: its brief is in a file, and its answer goes into a file. */
+  function step(s) {
+    const id = s.item.id, dir = join(out, id);
+    mkdirSync(dir, { recursive: true });
+    const answer = `harness/out/${id}/${s.phase}-answer.json`;
+    const schema = read(`harness/schemas/${SCHEMA[s.phase]}.json`).trim();
+    const vars = { ID: id, TEXT: s.item.text, PARALLEL: config.parallelAgents ? PARALLEL : "", FILES: (s.files ?? []).join(", ") || "none", FEEDBACK: s.feedback, DIFF: `harness/out/${id}/diff.patch` };
+    let prompt = read(`harness/prompts/${s.phase}.md`);
+    for (const [key, value] of Object.entries(vars)) prompt = prompt.replaceAll(`{${key}}`, value);
+    prompt += `\nYour answer\nWrite one JSON object to the file \`${answer}\`. It must match this schema:\n${schema}\n`;
+    if (config.ultracode.includes(s.phase)) prompt = `ultracode\n\n${prompt}`;
+    writeFileSync(join(dir, `${s.phase}-prompt.md`), prompt);
+    const use = profile(s.phase, id, s.attempt);
+    return { id, text: s.item.text, phase: s.phase, worker: WORKER[s.phase], model: use.model, effort: use.effort, attempt: s.attempt, fresh: s.fresh !== false,
+      prompt: `harness/out/${id}/${s.phase}-prompt.md`, answer };
+  }
+
+  /** The gate: the suite commands, then the checks on the tests. It gives the first failure. */
+  function gate(id) {
+    const logPath = join(out, "gate.log");
+    writeFileSync(logPath, "");
+    for (const command of config.gate) {
+      const r = sh(command, { cwd: root, timeoutMs: config.timeoutMinutes.gate * 60_000 });
+      writeFileSync(logPath, `$ ${command}\n${r.out}\n`, { flag: "a" });
+      if (!r.ok) return { ok: false, why: `ERROR: the gate command failed: ${command}${r.timedOut ? " (time limit)" : ""}. The full output is in harness/out/gate.log.\n${tail(r.out)}` };
+      if (config.suiteBudgetSeconds && command === config.gate.at(-1) && r.seconds > config.suiteBudgetSeconds) return { ok: false, why: `ERROR: the suite took ${r.seconds} s. The limit is ${config.suiteBudgetSeconds} s.` };
+    }
+    for (const file of specs("")) {
+      if (/\b(test|it|describe)\.(only|skip|fixme)\s*\(/.test(read(file))) return { ok: false, why: `ERROR: ${file} has a test with only, skip or fixme.` };
+    }
+    for (const [file, hash] of Object.entries(has(locksPath) ? JSON.parse(read(locksPath)) : {})) {
+      if (!has(file) || sha(read(file)) !== hash) return { ok: false, why: `ERROR: the locked test ${file} changed or is gone. Only the test agent can change a test. Put the file back as it was.` };
+    }
+    const items = parsePlan(read("PLAN.md"));
+    for (const it of items.filter((i) => i.done || i.id === id)) {
+      const sliced = items.some((x) => isSlice(x.id) && parentOf(x.id) === it.id);
+      if (needsTest(it.id) && !sliced && testFiles(it.id).length === 0) return { ok: false, why: `ERROR: ${it.id} has no test file ${config.testDir}/${it.id}-*.spec.ts.` };
+    }
+    return { ok: true };
+  }
+
+  /** Take back what only the script can change. It gives the reason when an agent changed a protected file. */
+  function guard(s) {
+    const plan = read("PLAN.md");
+    if (plan !== keepBoxes(s.planBefore, plan)) write("PLAN.md", keepBoxes(s.planBefore, plan));
+    if (s.lockText === null) rmSync(join(root, locksPath), { force: true });
+    else if (!has(locksPath) || read(locksPath) !== s.lockText) write(locksPath, s.lockText);
+    const changed = git("status --porcelain").out.split("\n").map((l) => l.slice(3).replace(/^"|"$/g, "")).filter(Boolean);
+    const mine = (f) => f === locksPath || (f === "harness/config.json" && config.mayChangeGate.includes(parentOf(s.item.id)));
+    const bad = changed.filter((f) => (f.startsWith("harness/") && !mine(f)) || f.startsWith(".claude/"));
+    return bad.length ? `ERROR: you changed protected files: ${bad.join(", ")}. Put them back as they were.` : null;
+  }
+
+  function commit(id, subject, body) {
+    git("add -A");
+    writeFileSync(join(out, "message.txt"), `${subject}\n\n${body}\n`);
+    const r = git(`commit -q -F "${join(out, "message.txt")}"`);
+    if (!r.ok) throw new Error(`The commit failed:\n${tail(r.out)}`);
+    const short = git("rev-parse --short HEAD").out.trim();
+    log(`${id} committed: ${short}`);
+    if (config.push) {
+      const p = git(`push ${config.push.remote} HEAD:${config.push.branch}`);
+      if (!p.ok) throw new Error(`The push failed. The script does not use force.\n${tail(p.out, 20)}`);
+      log(`${id} pushed to ${config.push.remote}/${config.push.branch}`);
+    }
+    return short;
+  }
+
+  /** Put the failed work away. `git stash list` shows it. */
+  function block(s, why) {
+    const id = s.item.id;
+    mkdirSync(join(out, id), { recursive: true });
+    writeFileSync(join(out, id, "BLOCKED.md"), `# ${id} is blocked\n\n${why}\n`);
+    if (dirty()) git(`stash push -u -m "harness: ${id} blocked"`);
+    clearState();
+    const p = progress();
+    saveProgress({ ...p, blocked: [...new Set([...p.blocked, id])] });
+    log(`${id} BLOCKED: ${why.split("\n")[0]}`);
+    return { result: "blocked", id, why };
+  }
+
+  /** The run stops: write what the next session must know into the handover log of the plan. */
+  function stopWith(stop) {
+    const p = progress();
+    if (p.done.length || p.blocked.some((id) => !p.reported?.includes(id))) {
+      const entry = [`### ${new Date().toISOString().slice(0, 10)}, harness run`, "",
+        `- Done: ${p.done.join(", ") || "no item"}.`,
+        `- Next: the harness stopped because: ${stop}.`,
+        `- Traps: ${[...p.blocked.map((id) => `${id} is blocked, see \`harness/out/${id}/BLOCKED.md\` and \`git stash list\`.`), ...p.notes].join(" ") || "none."}`, "", ""].join("\n");
+      write("PLAN.md", read("PLAN.md").replace(/^## 6\. /m, `${entry}## 6. `));
+      if (dirty()) { commit("RUN", "Add the handover entry of the harness run", `Done: ${p.done.join(", ") || "no item"}. Stop: ${stop}.`); markGatePass(); }
+      saveProgress({ done: [], notes: [], blocked: p.blocked, reported: p.blocked });
+    }
+    log(`STOP: ${stop}`);
+    return { stop };
+  }
+
+  /** The next step. With no active step: check the tree, select the item and start its first phase. */
+  function next(want) {
+    const active = loadState();
+    if (active) return step(active);
+    if (dirty()) return { stop: "the tree has changes that the harness did not make. Commit them or put them away." };
+    const base = { attempt: 1, feedback: "This is the first try.", fresh: true, planBefore: read("PLAN.md"), lockText: has(locksPath) ? read(locksPath) : null, notes: [] };
+    if (!gatePassed()) {
+      log("smoke: the gate runs on the clean tree");
+      const g = gate(null);
+      if (!g.ok && progress().blocked.includes("REPAIR")) return stopWith("the gate fails on a clean tree, and the repair did not work");
+      if (!g.ok) { const s = { ...base, item: { id: "REPAIR", text: "The gate fails on a clean tree." }, phase: "repair", feedback: g.why }; saveState(s); return step(s); }
+      markGatePass();
+    }
+    const items = parsePlan(read("PLAN.md"));
+    const wanted = want ? items.find((it) => it.id === want) : null;
+    const n = want ? (wanted && !wanted.done ? { item: wanted } : { stop: `not open: ${want}` }) : nextItem(items, config, progress().blocked);
+    if (!n.item) return stopWith(n.stop);
+    const id = n.item.id;
+    const phase = !needsTest(id) ? "build" : !isSlice(id) && !existsSync(join(out, id, "one-slice")) ? "plan" : "test";
+    const s = { ...base, item: { id, text: n.item.text }, phase, files: testFiles(id) };
+    saveState(s);
+    log(`${id} START: ${n.item.text}`);
+    return step(s);
+  }
+
+  /** Check the work of the active step. It gives the next step, or the result of the item. */
+  function done() {
+    const s = loadState();
+    if (!s) return { error: "No step is active. Run next." };
+    const id = s.item.id, answerPath = join(out, id, `${s.phase}-answer.json`);
+    const answer = json(answerPath, null);
+    rmSync(answerPath, { force: true });
+    log(`${id} ${s.phase} ${s.attempt}: ${answer ? (answer.status ?? answer.verdict ?? "answer") : "no answer"}`);
+    const to = (phase, extra = {}) => { Object.assign(s, { phase, feedback: "This is the first try.", fresh: true }, extra); saveState(s); return step(s); };
+    const retry = (why, phase = s.phase) => {
+      if (s.attempt >= config.attempts) return block(s, `Not done after ${s.attempt} tries.\n${why}`);
+      // A new try goes to the agent that did the work before, so its context stays warm.
+      Object.assign(s, { attempt: s.attempt + 1, fresh: false, phase, feedback: why });
+      saveState(s);
+      return step(s);
+    };
+    if (answer?.status === "needs_owner") return block(s, `The ${s.phase} agent needs the owner: ${answer.question ?? ""}`);
+    if (answer?.notes && s.phase !== "review") s.notes.push(answer.notes);
+
+    if (s.phase === "plan") {
+      const slices = (answer?.slices ?? []).slice(0, 8);
+      if (slices.length > 1) {
+        write("PLAN.md", addSlices(read("PLAN.md"), id, slices));
+        slices.forEach((slice, i) => setSize(`${id}${"abcdefgh"[i]}`, slice.size));
+        clearState();
+        commit(id, `${id}: Split the item into ${slices.length} slices`, slices.map((x) => `- ${x.text}`).join("\n"));
+        markGatePass();
+        return { result: "split", id, slices: slices.length };
+      }
+      setSize(id, slices[0]?.size);
+      writeFileSync(join(out, id, "one-slice"), "");
+      return to("test");
+    }
+
+    if (s.phase === "test") {
+      const broken = guard(s), files = testFiles(id);
+      const red = files.length ? sh(config.itemTest.replace("{files}", files.join(" ")), { cwd: root, timeoutMs: config.timeoutMinutes.gate * 60_000 }) : null;
+      if (broken) return retry(broken);
+      if (!files.length) return retry(`ERROR: no test file ${config.testDir}/${id}-*.spec.ts exists.`);
+      if (red.ok) return retry(`ERROR: the test passes before the build. It must fail first, for the reason that the feature is not there.\n${tail(red.out, 30)}`);
+      lockTests();
+      return to("build", { attempt: 1, files, lockText: read(locksPath) });
+    }
+
+    if (s.phase === "build") {
+      let why = guard(s);
+      const started = Date.now();
+      if (!why) { const g = gate(id); if (!g.ok) why = g.why; }
+      if (why) return retry(why);
+      git("add -A -N");
+      writeFileSync(join(out, id, "diff.patch"), git("diff HEAD").out);
+      return to("review", { gateSeconds: Math.round((Date.now() - started) / 1000), treeAtReview: tree(), reviews: 0 });
+    }
+
+    if (s.phase === "review") {
+      if (tree() !== s.treeAtReview) return retry("ERROR: the review agent changed files. Look at `git status` and make the tree correct again.", "build");
+      if (!answer) {
+        if (s.reviews + 1 >= config.attempts) return block(s, "The review agent gave no verdict.");
+        return to("review", { reviews: s.reviews + 1 });
+      }
+      if (answer.verdict !== "pass") return retry(`The review found blockers. Repair each one.\n${(answer.findings ?? []).filter((f) => f.severity === "blocker").map((f) => `- ${f.file ?? ""}: ${f.text}`).join("\n")}`, "build");
+      write("PLAN.md", tick(read("PLAN.md"), id));
+      clearState();
+      const short = commit(id, `${id}: ${s.item.text.split(/(?<=[.:]) /)[0].replace(/[.:]$/, "")}`.slice(0, 100),
+        [`Gate: pass in ${s.gateSeconds} s.`, s.files.length ? `Tests: ${s.files.join(", ")}.` : null, `Tries: ${s.attempt}.`, ...s.notes].filter(Boolean).join("\n"));
+      markGatePass();
+      const p = progress();
+      saveProgress({ ...p, done: [...p.done, id], notes: [...p.notes, ...s.notes] });
+      return { result: "done", id, commit: short };
+    }
+
+    // repair
+    const g = gate(null);
+    if (!g.ok) return retry(g.why);
+    clearState();
+    if (dirty()) commit("REPAIR", "Repair the gate", "The gate failed on a clean tree.");
+    markGatePass();
+    return { result: "repaired" };
+  }
+
+  /** Headless: one `claude -p` call does the step. Its answer goes into the answer file. */
+  function agent(st) {
+    const s = loadState();
+    const args = ["-p", read(st.prompt), "--output-format", "json", "--json-schema", read(`harness/schemas/${SCHEMA[st.phase]}.json`),
+      "--permission-mode", "bypassPermissions", "--model", st.model, "--effort", st.effort, "--max-budget-usd", String(config.budgetUsd[st.phase])];
+    const session = s.sessions?.[st.phase];
+    if (!st.fresh && session) args.push("--resume", session);
+    const [bin, ...pre] = (process.env.HARNESS_AGENT ?? "claude").split(" ");
+    const r = spawnSync(bin, [...pre, ...args], { cwd: root, encoding: "utf8", timeout: config.timeoutMinutes[st.phase] * 60_000, maxBuffer: 256 * 1024 * 1024,
+      env: { ...process.env, HARNESS_ROLE: st.phase, HARNESS_ITEM: st.id, HARNESS_ROOT: root, HARNESS_MAY_CHANGE_GATE: config.mayChangeGate.includes(parentOf(st.id)) ? "1" : "" } });
+    writeFileSync(join(out, st.id, `${st.phase}-${st.attempt}-run.json`), r.stdout ?? "");
+    const parse = (text) => { try { return JSON.parse(text); } catch { return null; } };
+    const parsed = parse(r.stdout);
+    const last = Array.isArray(parsed) ? parsed.at(-1) : parsed;
+    const answer = last?.structured_output ?? parse(/\{[\s\S]*\}/.exec(last?.result ?? "")?.[0] ?? "null");
+    if (answer) write(st.answer, JSON.stringify(answer));
+    const now = loadState();
+    if (now && last?.session_id) { now.sessions = { ...now.sessions, [st.phase]: last.session_id }; saveState(now); }
+    log(`${st.id} ${st.phase} (${st.model}, ${st.effort}): ${(last?.total_cost_usd ?? 0).toFixed(2)} USD`);
+    return last?.total_cost_usd ?? 0;
+  }
+
+  function abort() {
+    const s = loadState();
+    if (!s) return { result: "no step is active" };
+    if (dirty()) git(`stash push -u -m "harness: ${s.item.id} aborted"`);
+    clearState();
+    return { result: "aborted", id: s.item.id };
+  }
+
+  function unblock(id) {
+    const p = progress();
+    saveProgress({ ...p, blocked: p.blocked.filter((b) => b !== id), reported: (p.reported ?? []).filter((b) => b !== id) });
+    return { result: "unblocked", id };
+  }
+
+  return { config, out, read, gate, next, done, agent, abort, unblock, loadState, progress, log };
+}
+
+// ---------- the command line
+
+function main(argv) {
+  const root = resolve(process.env.HARNESS_ROOT_DIR ?? join(HERE, ".."));
+  const h = makeHarness(root);
+  const command = argv[0] && !argv[0].startsWith("--") ? argv[0] : "run";
+  const want = argv.includes("--item") ? argv[argv.indexOf("--item") + 1] : null;
+  const print = (value) => { console.log(JSON.stringify(value, null, 2)); return value; };
+
+  if (command === "next") return print(h.next(want)).stop ? 3 : 0;
+  if (command === "done") return print(h.done()).error ? 2 : 0;
+  if (command === "abort") { print(h.abort()); return 0; }
+  if (command === "unblock") { print(h.unblock(argv[1])); return 0; }
+  if (command === "gate") { const g = h.gate(null); console.log(g.ok ? "The gate passes." : g.why); return g.ok ? 0 : 1; }
+  if (command === "status") {
+    const s = h.loadState();
+    print({ active: s ? { id: s.item.id, phase: s.phase, attempt: s.attempt } : null, next: nextItem(parsePlan(h.read("PLAN.md")), h.config, h.progress().blocked), blocked: h.progress().blocked });
+    return 0;
+  }
+  if (command !== "run") { console.error(`Unknown command: ${command}`); return 2; }
+
+  const lock = join(h.out, "run.lock");
+  if (existsSync(lock)) { console.error(`A run is active or it stopped hard: ${lock}. Remove the file if no run is active.`); return 2; }
+  writeFileSync(lock, String(process.pid));
+  let stop = null, total = 0;
+  try {
+    while (!stop) {
+      let r = h.next(want);
+      if (r.stop) { stop = r.stop; break; }
+      while (r.phase) { total += h.agent(r); r = h.done(); }
+      if ((argv.includes("--once") || want) && r.result !== "repaired") stop = `one item: ${r.result}`;
+      else if (total > h.config.budgetUsd.run) stop = `the budget of ${h.config.budgetUsd.run} USD is used`;
+    }
+  } finally {
+    rmSync(lock, { force: true });
+  }
+  h.log(`END: ${stop}. Cost: ${total.toFixed(2)} USD.`);
+  return stop === "complete" || stop.startsWith("owner") || stop === "one item: done" || stop === "one item: split" ? 0 : 1;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)));
