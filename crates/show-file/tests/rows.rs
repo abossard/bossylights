@@ -186,3 +186,48 @@ fn the_longest_sequence_fits_its_reserved_room() {
     let line = serde_json::to_string(&saved).unwrap();
     assert!(line.len() <= show_file::LOOK_MOST, "{} bytes", line.len());
 }
+
+#[test]
+fn a_step_or_a_wave_with_four_swatches_fits_the_room_of_a_step_row() {
+    use engine_core::{
+        AuthoredStep, Palette, Pattern, Period, Position, Rgb, Swatches, WaveTarget, Wheel,
+    };
+    let name = Text::new(&"\u{1}".repeat(Text::MOST)).unwrap();
+    let white = Rgb {
+        red: u16::MAX,
+        green: u16::MAX,
+        blue: u16::MAX,
+    };
+    let swatches = Swatches::new(&[white; Swatches::MOST]).unwrap();
+    // LOOKS_ROOM keeps this room for every step row, its line separator and the settings.
+    let room = (show_file::LOOKS_ROOM - show_file::RULES_MOST) / LOOKS - 6;
+    for definition in [
+        Definition::Step(AuthoredStep {
+            target: Target::Group { group: name },
+            values: Light {
+                intensity: Some(u16::MAX),
+                colour: Some(white),
+                zoom: Some(u16::MAX),
+                position: Some(Position {
+                    pan: u16::MAX,
+                    tilt: u16::MAX,
+                }),
+                gobos: [Some(u8::MAX); Wheel::COUNT],
+            },
+            swatches,
+        }),
+        Definition::Pattern(Pattern::Wave {
+            target: WaveTarget::Group { group: name },
+            period: Period::new(32).unwrap(),
+            palette: Palette::Inline(swatches),
+        }),
+    ] {
+        let saved = SavedLook {
+            look: u16::MAX,
+            name,
+            definition,
+        };
+        let line = serde_json::to_string(&saved).unwrap();
+        assert!(line.len() <= room, "{} bytes", line.len());
+    }
+}
