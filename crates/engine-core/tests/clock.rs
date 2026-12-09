@@ -1,4 +1,5 @@
-use super::*;
+use engine_core::*;
+use std::time::Duration;
 
 const fn ms(ms: u64) -> Duration {
     Duration::from_millis(ms)
@@ -432,7 +433,7 @@ fn taps_and_release_carry_elapsed_fractions_across_different_tempo_spans() {
     for (clock, edge) in [(tapped, 766_000), (released, 788_200)] {
         for (micros, reached) in [(edge - 1, false), (edge, true), (edge + 1, true)] {
             assert_eq!(
-                clock.elapsed_at(Duration::from_micros(micros)) >= 3 * ONE / 2,
+                clock.elapsed_at(Duration::from_micros(micros)) >= 3 * (1_u64 << 32) / 2,
                 reached
             );
         }

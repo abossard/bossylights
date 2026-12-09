@@ -928,10 +928,6 @@ pub fn beats(count: u64) -> f64 {
     count as f64 / ONE as f64
 }
 
-#[cfg(test)]
-#[path = "../tests/unit/clock.rs"]
-mod tests;
-
 /// The feed list, the driving feed, a heard beat and the pace: spec
 /// `docs/design/tempo-feeds.md` 4a, 4d and 5b (#241). Every clock starts at 120 BPM
 /// (500 ms a beat) on beat 0 at 0 ms, then takes its feed list at 0 ms.
