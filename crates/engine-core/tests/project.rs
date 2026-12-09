@@ -3,7 +3,6 @@
 use engine_core::*;
 use std::num::NonZeroU32;
 
-
 fn output(number: u8) -> OutputNumber {
     OutputNumber::try_from(number).unwrap()
 }

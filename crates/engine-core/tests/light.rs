@@ -2,7 +2,6 @@
 
 use engine_core::*;
 
-
 #[test]
 fn a_light_has_only_what_it_was_given() {
     let red = Rgb {

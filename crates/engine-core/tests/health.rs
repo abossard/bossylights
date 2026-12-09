@@ -1,9 +1,8 @@
 //! From the unit tests of `health`, through the public API.
 
 use engine_core::health::*;
-use std::time::Duration;
 use engine_core::*;
-
+use std::time::Duration;
 
 fn start() -> HealthSample {
     HealthSample::new(Duration::ZERO, 1, Status::Running)
@@ -261,9 +260,7 @@ fn window_counts_differences_across_wrap_and_saturates_for_display() {
 
 #[test]
 fn reader_samples_cover_grid_windows_across_gaps_and_generations() {
-    use CoverageStep::{
-        BetweenGridPoints, ClockDiscontinuity, Measuring, SameGridPoint, Window,
-    };
+    use CoverageStep::{BetweenGridPoints, ClockDiscontinuity, Measuring, SameGridPoint, Window};
     let ms = Duration::from_millis;
     let ns = Duration::from_nanos;
     // (generation, polls, time per poll, expected result of last poll)
@@ -663,8 +660,7 @@ fn a_tracker_shows_presence_and_device_edges() {
             last = Some(tracker.observe(sample.as_ref()));
         }
         let last = last.unwrap();
-        let at_read: Vec<HealthEvent> =
-            last.at_read.iter().flatten().map(|t| t.event).collect();
+        let at_read: Vec<HealthEvent> = last.at_read.iter().flatten().map(|t| t.event).collect();
         assert_eq!(last.row.map(|row| row.state), state, "{name}");
         assert_eq!(at_read, events, "{name}");
         assert_eq!(last.crossed, None, "{name}");

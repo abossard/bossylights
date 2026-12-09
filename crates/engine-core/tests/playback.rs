@@ -3,7 +3,6 @@
 use engine_core::*;
 use std::time::Duration;
 
-
 fn id(slot: usize, generation: u32) -> PlayId {
     PlayId::new(slot, generation).unwrap()
 }

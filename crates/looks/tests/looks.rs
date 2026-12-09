@@ -32,12 +32,7 @@ fn patch() -> Patch {
 
 /// What `plan` offers at `at` under `usage` on `patch`, through its field table:
 /// each light that has a word (counted from 1) and its words in field order.
-fn offered(
-    plan: &Plan,
-    patch: &Patch,
-    at: u64,
-    usage: Use,
-) -> Vec<(u16, Vec<Option<u16>>)> {
+fn offered(plan: &Plan, patch: &Patch, at: u64, usage: Use) -> Vec<(u16, Vec<Option<u16>>)> {
     use engine_core::Field;
     let coarse = |field: Field| match field {
         Field::Byte(at) => at,
@@ -150,8 +145,7 @@ fn compiled_spread_uses_each_looks_own_order_and_skips_repeated_lights() {
             .update(
                 PatchCommand::SetGroup {
                     name: group,
-                    members: Members::new(&members.map(|light| Member::Light { light }))
-                        .unwrap(),
+                    members: Members::new(&members.map(|light| Member::Light { light })).unwrap(),
                 },
                 &[],
             )
@@ -213,7 +207,6 @@ fn a_shared_subgraph_cannot_hide_a_path_past_eight_looks() {
         );
     }
 }
-
 
 #[test]
 fn an_item_books_its_outgoing_child_only_when_it_can_show_it() {

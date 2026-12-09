@@ -38,7 +38,11 @@ fn a_saved_row_holds_exactly_one_definition() {
         assert_eq!(read.is_ok(), single, "keys {present:03b}");
         if single {
             let which = present.trailing_zeros() as usize;
-            assert_eq!(read.unwrap().definition, expected[which], "keys {present:03b}");
+            assert_eq!(
+                read.unwrap().definition,
+                expected[which],
+                "keys {present:03b}"
+            );
         }
     }
 }
