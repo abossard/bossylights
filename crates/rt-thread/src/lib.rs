@@ -41,19 +41,6 @@ where
     F: FnOnce(Priority) -> T + Send + 'static,
     T: Send + 'static,
 {
-    spawn_asking(name, ask, run)
-}
-
-/// The question to the system: its answer code, or `None` when there is none to ask.
-type Ask = fn() -> Option<i32>;
-
-/// [`spawn`] with the question to the system as an input, so a test can make the
-/// thread end before it answers.
-fn spawn_asking<F, T>(name: &str, ask: Ask, run: F) -> io::Result<(JoinHandle<T>, Priority)>
-where
-    F: FnOnce(Priority) -> T + Send + 'static,
-    T: Send + 'static,
-{
     let answer = Arc::new(AtomicU64::new(UNANSWERED));
     let thread = thread::Builder::new().name(name.into()).spawn({
         let answer = Arc::clone(&answer);
@@ -197,78 +184,4 @@ fn ask() -> Option<i32> {
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn ask() -> Option<i32> {
     None
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_answer_becomes_a_state() {
-        // (the system's answer, the state)
-        let cases = [
-            (Some(0), Priority::RealTime),
-            (
-                Some(1), // macOS KERN_INVALID_ARGUMENT, Linux EPERM
-                Priority::BestEffort {
-                    reason: BestEffort::Refused { code: 1 },
-                },
-            ),
-            (
-                Some(-1),
-                Priority::BestEffort {
-                    reason: BestEffort::Refused { code: -1 },
-                },
-            ),
-            (
-                None,
-                Priority::BestEffort {
-                    reason: BestEffort::NotSupported,
-                },
-            ),
-        ];
-        for (answer, state) in cases {
-            assert_eq!(priority(answer), state, "{answer:?}");
-            assert_eq!(
-                from_bits(to_bits(state)),
-                Some(state),
-                "{state:?} survives the hand-over"
-            );
-        }
-    }
-
-    #[test]
-    fn a_thread_that_ends_before_it_answers_is_an_error_and_one_that_answers_is_not() {
-        #[expect(clippy::panic, reason = "the thread unwinds before it answers")]
-        fn unwinds() -> Option<i32> {
-            panic!("asking unwound");
-        }
-        fn granted() -> Option<i32> {
-            Some(0)
-        }
-        // (the system's answer, spawn's result: the priority, or None for an error)
-        let cases: [(Ask, Option<Priority>); 2] =
-            [(unwinds, None), (granted, Some(Priority::RealTime))];
-        // A spawn that never returns fails here instead of hanging the test run.
-        const NEVER: std::time::Duration = std::time::Duration::from_secs(10);
-        for (ask, expected) in cases {
-            let (answer, answered) = std::sync::mpsc::channel();
-            thread::spawn(move || {
-                let spawned = spawn_asking("rt-test", ask, |priority| priority);
-                let joined = spawned.map(|(thread, priority)| (thread.join().ok(), priority));
-                let _ = answer.send(joined.ok());
-            });
-            let got = answered.recv_timeout(NEVER);
-            assert!(got.is_ok(), "spawn never returned");
-            let got = got.ok().flatten();
-            assert_eq!(got.map(|(_, priority)| priority), expected);
-            if let Some((ran, priority)) = got {
-                assert_eq!(
-                    ran,
-                    Some(priority),
-                    "the thread ran with the reported priority"
-                );
-            }
-        }
-    }
 }

@@ -38,6 +38,3 @@ fn main() -> ExitCode {
 fn exit_code(code: Option<i32>) -> u8 {
     code.and_then(|code| u8::try_from(code).ok()).unwrap_or(1)
 }
-
-#[cfg(test)]
-mod tests {}

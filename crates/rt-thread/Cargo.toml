@@ -18,4 +18,5 @@ libc = "0.2.191"
 test-support = []
 
 [dev-dependencies]
+rt-thread = { path = ".", features = ["test-support"] } # the tests of cpu_by_thread
 engine-slot = { path = "../engine-slot" } # its test runs a real-time thread: one engine at a time on the machine

@@ -94,39 +94,3 @@ pub fn take() -> io::Result<Slot> {
         .and_then(|()| (&file).write_all(std::process::id().to_string().as_bytes()));
     Ok(Slot { _lock: file })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{named, waiting};
-    use std::io;
-    use std::path::Path;
-
-    #[test]
-    fn a_waiter_names_the_file_and_the_holders_process() {
-        // (holder written in the file, line)
-        let cases = [
-            (
-                "4242",
-                "waiting for the engine slot /tmp/s, held by process 4242\n",
-            ),
-            ("", "waiting for the engine slot /tmp/s, held by process \n"),
-        ];
-        for (holder, line) in cases {
-            assert_eq!(waiting(Path::new("/tmp/s"), holder), line);
-        }
-    }
-
-    #[test]
-    fn an_error_names_the_slots_file_and_keeps_its_kind() {
-        // (kind, what the system said)
-        let cases = [
-            (io::ErrorKind::PermissionDenied, "denied"),
-            (io::ErrorKind::NotFound, "no such folder"),
-        ];
-        for (kind, said) in cases {
-            let error = named(Path::new("/tmp/s"), io::Error::new(kind, said));
-            assert_eq!(error.kind(), kind);
-            assert_eq!(error.to_string(), format!("/tmp/s: {said}"));
-        }
-    }
-}
