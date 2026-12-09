@@ -24,50 +24,6 @@ fn set(channel: Channel, value: u8) -> EngineCommand {
     EngineCommand::SetChannel { channel, value }
 }
 
-fn release(channel: Channel) -> EngineCommand {
-    EngineCommand::ReleaseChannel { channel }
-}
-
-#[test]
-fn a_channel_set_holds_each_address_on_its_own() {
-    let channel = |(universe, address)| channel(2, universe, address);
-    // (held, then released, the addresses held after, counted from 1)
-    type Addresses<'a> = &'a [(u16, u16)];
-    let cases: [(Addresses, Addresses, Addresses); 5] = [
-        (&[], &[], &[]),
-        (
-            &[(1, 1), (1, 64), (1, 65), (2, 512)],
-            &[],
-            &[(1, 1), (1, 64), (1, 65), (2, 512)],
-        ),
-        (&[(1, 64), (1, 65)], &[(1, 65)], &[(1, 64)]),
-        (&[(2, 1)], &[(2, 1), (2, 1)], &[]),
-        (&[(1, 3)], &[(2, 3)], &[(1, 3)]), // another universe stays
-    ];
-    for (on, off, after) in cases {
-        let commands: Vec<_> = (on.iter().map(|at| set(channel(*at), 1)))
-            .chain(off.iter().map(|at| release(channel(*at))))
-            .collect();
-        let (_, holds) = raw::<2>(&commands);
-        for universe in 1..=2 {
-            for address in 1..=512 {
-                let has = after.contains(&(universe, address));
-                assert_eq!(
-                    holds[usize::from(universe - 1)].has(usize::from(address - 1)),
-                    has,
-                    "{on:?} {off:?}: {universe} {address}"
-                );
-            }
-        }
-    }
-    // past the universe, or on a shorter buffer: nothing
-    let every: Vec<_> = (1..=512)
-        .map(|address| set(channel((1, address)), 1))
-        .collect();
-    assert!(!raw::<1>(&every).1[0].has(512));
-    assert_eq!(raw::<1>(&[set(channel((2, 1)), 1)]).1, [ChannelSet::NONE]);
-}
-
 #[test]
 fn a_channel_has_one_place_in_the_space() {
     assert_eq!(CHANNELS, 32_768);
@@ -84,60 +40,6 @@ fn a_channel_has_one_place_in_the_space() {
         assert_eq!(held, [(row, place)], "{universe}/{address}");
         assert_eq!(levels[row].0[place], 9, "{universe}/{address}");
     }
-}
-
-#[test]
-fn a_source_tag_names_an_entry_of_the_table() {
-    // docs/engine.md, "Source table": 1,024 entries; rest and a raw hold name none
-    // (case, tag, the entry it names)
-    let cases = [
-        ("rest", Some(SourceTag::REST), None),
-        ("a raw hold", Some(SourceTag::RAW), None),
-        ("the first entry", SourceTag::of(0), Some(0)),
-        ("the last entry", SourceTag::of(1023), Some(1023)),
-        ("past the table", SourceTag::of(1024), None),
-    ];
-    for (case, tag, entry) in cases {
-        assert_eq!(tag.and_then(SourceTag::entry), entry, "{case}");
-    }
-}
-
-#[test]
-fn follows_holds_one_bit_per_slot() {
-    let both = Follows::MASTER.with(Follows::BLACKOUT);
-    // (case, follows, its byte, has Master, has Blackout)
-    let cases = [
-        ("none", Follows::NONE, 0b00, false, false),
-        ("master", Follows::MASTER, 0b01, true, false),
-        ("blackout", Follows::BLACKOUT, 0b10, false, true),
-        ("both", both, 0b11, true, true),
-        (
-            "master with master",
-            Follows::MASTER.with(Follows::MASTER),
-            0b01,
-            true,
-            false,
-        ),
-        (
-            "both with blackout",
-            both.with(Follows::BLACKOUT),
-            0b11,
-            true,
-            true,
-        ),
-    ];
-    for (case, follows, bits, master, blackout) in cases {
-        let seen = (
-            follows.bits(),
-            follows.has(Follows::MASTER),
-            follows.has(Follows::BLACKOUT),
-        );
-        assert_eq!(seen, (bits, master, blackout), "{case}");
-    }
-    assert!(
-        both.has(both) && !Follows::MASTER.has(both),
-        "has every slot of both"
-    );
 }
 
 #[test]
@@ -206,20 +108,5 @@ fn a_patch_configures_its_channels_and_gives_the_old_ones_back() {
             out,
             "{case}"
         );
-    }
-}
-
-#[test]
-fn universes_are_1_to_64() {
-    // (count, valid)
-    let cases = [
-        (0, false),
-        (1, true),
-        (64, true),
-        (65, false),
-        (u16::MAX, false),
-    ];
-    for (count, valid) in cases {
-        assert_eq!(Universes::new(count).is_some(), valid, "{count}");
     }
 }

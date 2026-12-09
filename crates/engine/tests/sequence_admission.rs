@@ -11,51 +11,6 @@ use engine_core::{Palette, Pattern, Pixels, Sequence, SequenceItem, Step, Swatch
 use std::sync::Arc;
 use std::time::Duration;
 
-#[test]
-fn an_empty_property_release_does_not_exhaust_a_playing_sequences_work_budget() {
-    let mut results = Vec::new();
-    for (case, release_for, press) in [
-        (
-            "release absent intensity, then press colour",
-            Command::ReleaseIntensity {
-                target: Target::Fixture { fixture: 1 },
-            },
-            Command::SetColour {
-                target: Target::Light { light: 1 },
-                red: 0,
-                green: 0,
-                blue: u16::MAX,
-            },
-        ),
-        (
-            "release absent colour, then press intensity",
-            Command::ReleaseColour {
-                target: Target::Fixture { fixture: 1 },
-            },
-            Command::SetIntensity {
-                target: Target::Light { light: 1 },
-                intensity: 0,
-            },
-        ),
-    ] {
-        let (_engine, mut sender, wakes) = playing_strip();
-        // There is room for a one-light press without the redundant release.
-        let work = looks::play_work(sender.looks().plan(2).unwrap().work());
-        assert!(work < looks::WORK_LIMIT);
-        assert!(work + usize::from(PIXELS) > looks::WORK_LIMIT);
-        sender.send(release_for).unwrap();
-        results.push((case, sender.send(press)));
-        wakes.run();
-    }
-    assert_eq!(
-        results,
-        [
-            ("release absent intensity, then press colour", Ok(())),
-            ("release absent colour, then press intensity", Ok(())),
-        ]
-    );
-}
-
 const PIXELS: u16 = 2978;
 
 fn strip(pixels: u16, universes: u16) -> (Engine, engine::Sender, engine::Wakes, Arc<mock::Heard>) {

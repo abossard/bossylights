@@ -18,7 +18,7 @@ Approved by the owner:
 - [x] C6 Remove the mutation tests, the scorecard, the document generators, `lcov.info`, `mutants.out`, `mutants.out.old` and `stryker.config.mjs`. (Q47)
 - [x] C7 Remove `docs/`, `DESIGN.md`, `research/planning` and the Markdown files in `research/`. Write a new `README.md` of one page. (Q47)
 - [x] C8 Remove `.github/workflows`. (Q57)
-- [ ] C9 Remove each Rust test that does not check DMX output or a file through a crate API. Keep the test that reads all fixture definitions. (Q53)
+- [x] C9 Remove each Rust test that does not check DMX output or a file through a crate API. Keep the test that reads all fixture definitions. (Q53) Borderline tests stay. See the handover log.
 - [ ] C10 Remove the worktrees. Do not use force on a worktree that has changes. The branches stay. (follow-up)
 - [ ] C11 Remove the IDN code and the laser code from the product path. (Q42)
 
@@ -135,6 +135,7 @@ The tag `before-cut` marks the state before the cuts. All removed code is at tha
 | WASM engine, simulation, TLA+ model, contract suite | `crates/browser-engine`, `crates/simulation`, `model/`, `contract/` |
 | Beat tracker and experiments | `crates/audio-in`, `spikes/`, `scripts/make-tempo-clicks.mjs` |
 | Mutation tests, scorecard, cockpit, test reach, document generators | `scripts/mutants*.mjs`, `scripts/mutation*.mjs`, `scripts/test-reach*.mjs`, `scripts/*scorecard*.mjs`, `scripts/cockpit*.mjs`, `scripts/check-matrix*.mjs`, `scripts/*-doc.mjs`, `scripts/*inventory*.mjs`, `scripts/crate-reads.mjs`, `scripts/cargo-manifest.mjs`, `scripts/workflows/kill-mutants.js`, `stryker.config.mjs`, `.cargo/mutants.toml`, `lcov.info` |
+| Rust tests that do not check DMX output or a file | `crates/*/tests`, the `#[cfg(test)]` modules in `crates/*/src` and `shell/src/main.rs`, `crates/outputs/tests/counting` |
 | Old documents, the old glossary and the old README | `docs/`, `DESIGN.md`, `GLOSSARY.md`, `PRODUCT.md`, `README.md`, `research/planning/`, `research/code-verification.md`, `research/simulation-testing.md`, `scripts/workflows/verify-live.js` |
 
 When you remove a part, correct its row if a path is different.

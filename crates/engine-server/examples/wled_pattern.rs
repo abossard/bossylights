@@ -115,30 +115,3 @@ fn channel(pixel: u16, colour: u16) -> ChannelNumbers {
         address: n % 512 + 1,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // first pixel, step, pixels per step, the pixel
-    #[test]
-    fn a_dot_wraps_around_the_pixels_however_long_the_run() {
-        let cases = [
-            (0, 0, 1, 0),
-            (0, 319, 1, 319),
-            (0, 320, 1, 0),
-            (80, 2, 2, 84),
-            (160, 100, 3, 140),
-            (240, 21_845, 3, 175),
-            (240, 100_000, 3, 80),
-            (0, u32::MAX, 3, 125),
-        ];
-        for (first, step, speed, pixel) in cases {
-            assert_eq!(
-                pixel_at(first, step, speed),
-                pixel,
-                "{first} {step} {speed}"
-            );
-        }
-    }
-}

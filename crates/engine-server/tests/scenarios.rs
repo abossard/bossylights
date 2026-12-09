@@ -28,8 +28,6 @@ mod fog_and_haze;
 mod hardware_checks;
 #[path = "scenarios/wire/health_on_the_wire.rs"]
 mod health_on_the_wire;
-#[path = "scenarios/wire/held_lights.rs"]
-mod held_lights;
 #[path = "scenarios/wire/last_pixel.rs"]
 mod last_pixel;
 #[path = "scenarios/wire/message_size.rs"]
@@ -54,8 +52,6 @@ mod shared_channel;
 mod show_outputs;
 #[path = "scenarios/reroute/stop_during_switches.rs"]
 mod stop_during_switches;
-#[path = "scenarios/wire/streams.rs"]
-mod streams;
 #[path = "scenarios/reroute/two_outputs_open_side_by_side.rs"]
 mod two_outputs_open_side_by_side;
 #[path = "scenarios/wire/waves_on_the_wire.rs"]

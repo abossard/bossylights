@@ -10,9 +10,8 @@ use engine_core::{
 use fixture_library::{Byte, Does, Function, Mode};
 use rig::{Rigged, Unfit, compile, supports};
 
-const HERO: &[u8] = include_bytes!(
-    "../../../research/rig-viz/fixtures/Varytec/Varytec-Hero-Spot-Wash-140-2in1-RGBW+W.qxf"
-);
+const HERO: &[u8] =
+    include_bytes!("../../../fixtures/qlcplus/Varytec/Varytec-Hero-Spot-Wash-140-2in1-RGBW+W.qxf");
 const FULL: u16 = u16::MAX;
 const RED: Rgb = Rgb {
     red: FULL,
@@ -292,7 +291,7 @@ fn the_beam_balls_position_ends_before_its_endless_rotation() {
     use rig::channels::{Change, Sense, Shape, Travel, Width, lower, to_native};
 
     let qxf = include_bytes!(
-        "../../../research/rig-viz/fixtures/Stairville/Stairville-Beam-Ball-100-Quad-LED.qxf"
+        "../../../fixtures/qlcplus/Stairville/Stairville-Beam-Ball-100-Quad-LED.qxf"
     );
     let fixture = fixture_library::parse("beam-ball.qxf", qxf).unwrap();
     for (name, tilt_index, paired) in [("15-Channel", 1, false), ("49-Channel", 2, true)] {

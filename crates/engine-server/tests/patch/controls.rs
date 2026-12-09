@@ -29,7 +29,7 @@ fn channel_of(controls: &Value, label: &str) -> Value {
 #[tokio::test]
 async fn the_engine_answers_the_controls_of_a_patched_fixture_and_its_channel_drives_dmx() {
     let mut desk = Desk::patch(
-        "../../research/rig-viz/fixtures/Eurolite",
+        "../../fixtures/qlcplus/Eurolite",
         "Frost",
         "Eurolite",
         "LED IP PIX Strobe Frost",
@@ -425,13 +425,13 @@ fn lines(controls: &Value) -> Vec<String> {
         .collect()
 }
 
-/// Expected answers: the maker's DMX charts, as the `.qxf` files in
-/// `research/rig-viz/fixtures` and `fixtures/qlcplus` write them.
+/// Expected answers: the maker's DMX charts, as the `.qxf` files in `fixtures/qlcplus` write
+/// them.
 #[tokio::test]
 async fn the_controls_of_the_owners_fixtures_follow_their_charts() {
     let etc = "fixtures/qlcplus/ETC/ETC-s4-Lustr2.qxf";
-    let eurolite = "research/rig-viz/fixtures/Eurolite/Eurolite-LED-IP-PIX-Strobe-Frost.qxf";
-    let hazer = "research/rig-viz/fixtures/Stairville/Stairville-Hz-200-DMX.qxf";
+    let eurolite = "fixtures/qlcplus/Eurolite/Eurolite-LED-IP-PIX-Strobe-Frost.qxf";
+    let hazer = "fixtures/qlcplus/Stairville/Stairville-Hz-200-DMX.qxf";
     let folder = definitions(&[etc, eurolite, hazer], &[]);
     let mut socket = desk(folder.path()).await;
     let cases: [(&str, &str, &[&str]); 3] = [
@@ -464,58 +464,12 @@ async fn the_controls_of_the_owners_fixtures_follow_their_charts() {
     }
 }
 
-/// Expected answers, hand-worked: 170 pixels of 3 channels fill 510 of 512 addresses, and a
-/// strip takes the channels that follow, over the end of a universe.
-#[tokio::test]
-async fn neighbours_that_differ_only_in_their_addresses_are_one_run_in_one_universe() {
-    let folder = definitions(&[], &[]);
-    let mut socket = desk(folder.path()).await;
-    // a fixture over two universes needs one output that streams both
-    let udp = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
-    let ddp = json!({"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}});
-    let output = json!({"SetOutput": {
-        "output": 1, "kind": ddp, "universes": {"first": 1, "count": 2}, "rate": null
-    }});
-    assert!(taken(&command(&mut socket, output).await));
-    let cases: [(u16, u16, &[&str]); 3] = [
-        (170, 1, &["cell 0 x170 /3: Colour [Red 1, Green 2, Blue 3]"]),
-        (
-            200,
-            1,
-            &[
-                "cell 0 x170 /3: Colour [Red 1, Green 2, Blue 3]",
-                // a strip runs on over the end of a universe: pixel 170 is in both
-                "cell 170 x1 /0: Colour [Red 511, Green 512, Blue 2.1]",
-                "cell 171 x29 /3: Colour [Red 2.2, Green 2.3, Blue 2.4]",
-            ],
-        ),
-        // from 508: pixel 1 runs over the end of universe 1, pixel 2 starts in universe 2
-        (
-            3,
-            508,
-            &[
-                "cell 0 x1 /0: Colour [Red 508, Green 509, Blue 510]",
-                "cell 1 x1 /0: Colour [Red 511, Green 512, Blue 2.1]",
-                "cell 2 x1 /0: Colour [Red 2.2, Green 2.3, Blue 2.4]",
-            ],
-        ),
-    ];
-    for (pixels, address, expected) in cases {
-        let strip = json!({"PatchStrip": {
-            "name": format!("{pixels} at {address}"), "pixels": pixels, "color": "Rgb",
-            "at": {"universe": 1, "address": address}
-        }});
-        let controls = controls_of(&mut socket, &strip).await;
-        assert_eq!(lines(&controls), expected, "{pixels} at {address}");
-    }
-}
-
 /// Expected answers: the files' own channel lists and heads. Beam Ball tilt: positions up
 /// to 191, endless rotation above (`rig/tests/mover_properties_to_bytes.rs`). Elation EVC
 /// MH: 16-bit pan, tilt and focus, the fine byte of focus inside its choice.
 #[tokio::test]
 async fn positions_words_and_cells_keep_every_channel_once() {
-    let ball = "research/rig-viz/fixtures/Stairville/Stairville-Beam-Ball-100-Quad-LED.qxf";
+    let ball = "fixtures/qlcplus/Stairville/Stairville-Beam-Ball-100-Quad-LED.qxf";
     let elation = "crates/fixture-library/tests/definitions/Elation-EVC-MH.qxf";
     let folder = definitions(&[ball, elation], &[]);
     let mut socket = desk(folder.path()).await;
@@ -705,7 +659,7 @@ fn row(label: &str, byte: u64, band: &str, does: &str) -> Choice {
     (label.to_string(), byte, json(band), json(does))
 }
 
-const HERO: &str = "research/rig-viz/fixtures/Varytec/Varytec-Hero-Spot-Wash-140-2in1-RGBW+W.qxf";
+const HERO: &str = "fixtures/qlcplus/Varytec/Varytec-Hero-Spot-Wash-140-2in1-RGBW+W.qxf";
 
 /// Expected answers: the Varytec's colour wheel in its file (`Res1`, `Res2`), and a byte
 /// in the middle of each range, rounded down (10 to 19 gives 14).
@@ -860,13 +814,18 @@ fn values(control: &Value) -> Vec<&Value> {
     }
 }
 
-/// A property over every mode of the `.qxf` files under `folders`: each channel is in exactly
-/// one control and has exactly one rule, in every cell of every run. Gives the number of files,
-/// of modes and of modes that the patch refuses.
-async fn sweep(folders: &[&str]) -> (usize, usize, usize) {
+/// A property over every mode of the `.qxf` files in `paths`, each a file or a folder: each
+/// channel is in exactly one control and has exactly one rule, in every cell of every run. Gives
+/// the number of files, of modes and of modes that the patch refuses.
+async fn sweep(paths: &[&str]) -> (usize, usize, usize) {
     let mut files = Vec::new();
-    for folder in folders {
-        qxf_files(&root().join(folder), &mut files);
+    for path in paths {
+        let path = root().join(path);
+        if path.is_dir() {
+            qxf_files(&path, &mut files);
+        } else {
+            files.push(path);
+        }
     }
     let names: Vec<String> = (files.iter())
         .map(|file| file.strip_prefix(root()).unwrap().display().to_string())
@@ -919,11 +878,15 @@ async fn sweep(folders: &[&str]) -> (usize, usize, usize) {
 /// The sweep over the owner's fixtures and the library's test definitions.
 #[tokio::test]
 async fn every_channel_of_every_mode_is_in_one_control_and_one_rule() {
-    let folders = [
+    let paths = [
         "crates/fixture-library/tests/definitions",
-        "research/rig-viz/fixtures",
+        "fixtures/qlcplus/Cameo/Cameo-Thunderwash-600-UV.qxf",
+        "fixtures/qlcplus/Eurolite/Eurolite-LED-IP-PIX-Strobe-Frost.qxf",
+        "fixtures/qlcplus/Stairville/Stairville-Beam-Ball-100-Quad-LED.qxf",
+        "fixtures/qlcplus/Stairville/Stairville-Hz-200-DMX.qxf",
+        "fixtures/qlcplus/Varytec/Varytec-Hero-Spot-Wash-140-2in1-RGBW+W.qxf",
     ];
-    let (_, modes, refused) = sweep(&folders).await;
+    let (_, modes, refused) = sweep(&paths).await;
     assert!(modes >= 59, "{modes} modes, {refused} refused");
 }
 

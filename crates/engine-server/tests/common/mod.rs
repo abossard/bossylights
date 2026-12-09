@@ -16,15 +16,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncReadExt;
 use tokio::net::{TcpSocket, TcpStream};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::http::header::ORIGIN;
-use tokio_tungstenite::tungstenite::protocol::Role;
 use tokio_tungstenite::tungstenite::protocol::frame::Frame;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::{Data, OpCode};
-use tokio_tungstenite::tungstenite::{Error, Message, error::ProtocolError};
+use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 /// The limit of a wait for something that must come: a guard for a test that hangs. A
@@ -289,25 +288,6 @@ pub async fn stop_close(socket: &mut Socket) {
     );
 }
 
-/// The end of a client that read thousands of replies after Stop: the Stop close frame, or
-/// the end of the stream. The engine tries the close frame once (`docs/engine.md`, plan #589
-/// W12 and S7). The try finds the socket full when the replies still fill it.
-pub async fn stop_end(socket: &mut Socket) {
-    let message = tokio::time::timeout(HANG_GUARD, socket.next())
-        .await
-        .expect("hang: the socket did not end");
-    assert!(
-        matches!(
-            message,
-            Some(Ok(Message::Close(None)))
-                | Some(Err(Error::Protocol(
-                    ProtocolError::ResetWithoutClosingHandshake
-                )))
-        ),
-        "not a Stop end: {message:?}"
-    );
-}
-
 /// Serves `engine` on a free port, the fixture library read from `fixtures`.
 pub async fn serve(engine: Engine, sender: Sender, fixtures: Option<PathBuf>) -> SocketAddr {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -364,30 +344,6 @@ pub async fn answer(socket: &mut (impl Stream<Item = Result<Message, Error>> + U
 pub async fn command(socket: &mut Socket, command: Value) -> Value {
     send(socket, &serde_json::json!({"Send": {"command": command}})).await;
     answer(socket).await
-}
-
-/// Sends a Ping on `socket` and reads until its Pong, past pictures and health: then the
-/// engine read every message sent before it.
-pub async fn read_to_here(socket: &mut Socket) {
-    socket.send(Message::Ping(vec![1].into())).await.unwrap();
-    tokio::time::timeout(HANG_GUARD, async {
-        loop {
-            match socket.next().await {
-                Some(Ok(Message::Pong(_))) => return,
-                Some(Ok(Message::Text(text))) => {
-                    let message: Value = serde_json::from_str(&text).unwrap();
-                    assert!(
-                        message.get("Changed").is_some() || message.get("Health").is_some(),
-                        "a reply before the Pong: {message}"
-                    );
-                }
-                Some(Ok(_)) => {}
-                ended => panic!("no Pong came: {ended:?}"),
-            }
-        }
-    })
-    .await
-    .expect("hang: no Pong came");
 }
 
 /// Whether `reply` took the command: `Accepted`, or `Grabbed` for a set.
@@ -452,53 +408,6 @@ pub fn upgrade(address: SocketAddr, origin: Option<&str>) -> String {
          Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n{}\r\n",
         origin.unwrap_or_default()
     )
-}
-
-/// A client on `/api` that sent the upgrade request itself: it then sends frames that the
-/// library does not send, each masked (RFC 6455 section 5.3).
-pub async fn raw(address: SocketAddr) -> TcpStream {
-    let mut tcp = TcpStream::connect(address).await.unwrap();
-    tcp.write_all(upgrade(address, None).as_bytes())
-        .await
-        .unwrap();
-    // the answer ends with an empty line, and the engine sends nothing before a request
-    let mut answer = Vec::new();
-    while !answer.ends_with(b"\r\n\r\n") {
-        let byte = tokio::time::timeout(HANG_GUARD, tcp.read_u8())
-            .await
-            .expect("hang: no upgrade came");
-        answer.push(byte.unwrap());
-    }
-    assert!(
-        answer.starts_with(b"HTTP/1.1 101"),
-        "{}",
-        String::from_utf8_lossy(&answer)
-    );
-    tcp
-}
-
-/// The header of a final frame from a client: `opcode`, a payload of `length` bytes, the
-/// mask bit set, the mask 0 (RFC 6455 section 5.2): the payload goes as it is.
-pub fn header(opcode: u8, length: u64) -> Vec<u8> {
-    let mut header = vec![0x80 | opcode];
-    match length {
-        0..=125 => header.push(0x80 | u8::try_from(length).unwrap()),
-        126..=0xFFFF => {
-            header.push(0x80 | 126);
-            header.extend(u16::try_from(length).unwrap().to_be_bytes());
-        }
-        _ => {
-            header.push(0x80 | 127);
-            header.extend(length.to_be_bytes());
-        }
-    }
-    header.extend([0; 4]);
-    header
-}
-
-/// The rest of a [`raw`] client, read as a client reads it.
-pub async fn read_raw(tcp: TcpStream) -> Socket {
-    WebSocketStream::from_raw_socket(MaybeTlsStream::Plain(tcp), Role::Client, None).await
 }
 
 pub const LARGE_SHOW_GROUPS: usize = 640;

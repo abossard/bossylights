@@ -10,12 +10,12 @@
 mod common;
 
 use common::{ASKED, Fake, HANG_GUARD, read_message};
-use outputs::dmx_usb_pro::{DmxUsbPro, Find, MESSAGE, Settings, never_wait};
+use outputs::dmx_usb_pro::{DmxUsbPro, Find, MESSAGE, Settings};
 use outputs::{Device, Outcome};
 use serialport::{SerialPort, TTYPort};
 use std::io::{self, Read, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::atomic::Ordering;
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -110,81 +110,6 @@ fn an_unplugged_port_fails_until_the_port_thread_opens_a_new_one() {
     assert_eq!(seen, [Outcome::Failed, Outcome::Accepted]);
     let mut end = fake.next_end();
     assert_eq!(read_message(&mut end)[5], 42);
-}
-
-#[test]
-fn a_port_that_takes_no_bytes_is_lost_then_found_again() {
-    // Nobody reads the other end: the driver queue fills and stays full. `take` never
-    // waits on it. After the deadline the port counts as lost; once the other end is read
-    // again, the finder gives the port back and frames are taken again.
-    let (end, port) = TTYPort::pair().unwrap();
-    let mut end = common::end(end).unwrap();
-    never_wait(&port).unwrap();
-    let reading = Arc::new(AtomicBool::new(false));
-    let find: Find = {
-        let reading = Arc::clone(&reading);
-        let mut first = true;
-        Box::new(move || {
-            if !std::mem::take(&mut first) && !reading.load(Ordering::Relaxed) {
-                return Err(std::io::Error::other("still stuck"));
-            }
-            port.try_clone_native().map_err(std::io::Error::from)
-        })
-    };
-    let device = DmxUsbPro::open(find).unwrap();
-    common::answer_ask(&mut end);
-    settings_read(&device);
-    let (done, seen) = mpsc::channel();
-    let taking = {
-        let reading = Arc::clone(&reading);
-        thread::spawn(move || {
-            let mut device = device;
-            let frame = [1; 512];
-            let mut seen: Vec<Outcome> = vec![];
-            while !(seen.contains(&Outcome::Failed) && seen.last() == Some(&Outcome::Accepted)) {
-                let outcome = device.take(&frame);
-                if seen.last() != Some(&outcome) {
-                    seen.push(outcome);
-                }
-                if outcome == Outcome::Failed {
-                    reading.store(true, Ordering::Relaxed);
-                }
-                thread::yield_now();
-            }
-            let _ = done.send(seen);
-        })
-    };
-    let drain = thread::spawn(move || {
-        let mut bytes = [0; MESSAGE];
-        while !reading.load(Ordering::Relaxed) {
-            thread::yield_now();
-        }
-        // The port found again asks label 3 behind what the stall left: answer it.
-        let mut last = Vec::new();
-        while let Ok(read) = end.read(&mut bytes) {
-            if read == 0 {
-                break;
-            }
-            last.extend_from_slice(&bytes[..read]);
-            if last.windows(ASKED.len()).any(|window| window == ASKED) {
-                end.write_all(&[0x7E, 3, 5, 0, 44, 1, 9, 1, 40, 0xE7])
-                    .unwrap();
-                last.clear();
-            }
-            last.drain(..last.len().saturating_sub(ASKED.len()));
-        }
-    });
-    let seen = seen
-        .recv_timeout(HANG_GUARD)
-        .expect("hang: the stalled port was never lost and found again, or take waited on it");
-    assert_eq!(seen.first(), Some(&Outcome::Accepted), "{seen:?}");
-    let (before, after) = seen.split_at(seen.iter().position(|o| *o == Outcome::Failed).unwrap());
-    assert_eq!(before.last(), Some(&Outcome::Dropped), "stalled: {seen:?}");
-    // Found again, the frame queued before the stall may still be on its way: busy.
-    let after: Vec<_> = after.iter().filter(|o| **o != Outcome::Dropped).collect();
-    assert_eq!(after, [&Outcome::Failed, &Outcome::Accepted], "{seen:?}");
-    taking.join().unwrap();
-    drop(drain); // ends by itself once the port is closed and nothing more comes
 }
 
 /// What [`take_until_stuck`] found.
@@ -353,52 +278,6 @@ fn a_stop_in_the_middle_of_a_message_finishes_it_and_sends_what_the_driver_holds
     }
 }
 
-/// Expected kinds: open(2) (ENOENT: no such file, the adapter is absent; EACCES: no
-/// permission) and TIOCEXCL in tty_ioctl(4) and termios(4) (EBUSY: another program holds
-/// the port). An absent adapter keeps no cause; a refusal is kept, also on a later look.
-#[test]
-fn a_find_error_shows_why_an_adapter_that_is_there_cannot_open() {
-    use nix::errno::Errno;
-    use std::io::ErrorKind;
-    let (denied, busy) = (
-        Some(ErrorKind::PermissionDenied),
-        Some(ErrorKind::ResourceBusy),
-    );
-    // (find answers at open, then on every look, the cause kept at open, then after a look)
-    let cases = [
-        (Errno::ENOENT, Errno::ENOENT, None, None),
-        (Errno::EACCES, Errno::EACCES, denied, denied),
-        (Errno::EBUSY, Errno::EBUSY, busy, busy),
-        (Errno::ENOENT, Errno::EACCES, None, denied),
-    ];
-    for (at_open, on_look, kept_at_open, expected) in cases {
-        let looks = Arc::new(std::sync::atomic::AtomicU32::new(0));
-        let find: Find = {
-            let looks = Arc::clone(&looks);
-            Box::new(move || {
-                let error = if looks.fetch_add(1, Ordering::Relaxed) == 0 {
-                    at_open
-                } else {
-                    on_look
-                };
-                Err(error.into())
-            })
-        };
-        let mut device = DmxUsbPro::open(find).unwrap();
-        // The port thread's first look is a look time away: this is the open's own cause.
-        let kept = device.lost_with().get().map(|cause| cause.kind());
-        assert_eq!(kept, kept_at_open, "{at_open:?}, at open");
-        assert_eq!(device.take(&[0; 512]), Outcome::Failed, "{at_open:?}");
-        let started = Instant::now();
-        while looks.load(Ordering::Relaxed) < 2 {
-            assert!(started.elapsed() < HANG_GUARD, "hang: never looked again"); // guard
-            thread::sleep(Duration::from_millis(5)); // poll
-        }
-        let kept = device.lost_with().get().map(|cause| cause.kind());
-        assert_eq!(kept, expected, "{at_open:?} then {on_look:?}");
-    }
-}
-
 #[test]
 fn a_route_finished_while_lost_never_replays_the_old_route_on_the_found_port() {
     let (find, mut fake) = Fake::new(true);
@@ -421,51 +300,6 @@ fn a_route_finished_while_lost_never_replays_the_old_route_on_the_found_port() {
         77,
         "an old-route message came first"
     );
-}
-
-#[test]
-fn a_route_finish_on_a_port_that_takes_no_byte_ends_and_the_port_is_lost_by_a_time_out() {
-    // The port thread waits in the middle of a message when the finish is asked, and the
-    // adapter is not found again. A port that still took every byte finishes the route
-    // and takes frames again: the case was not reached, so it is set up again.
-    let started = Instant::now();
-    loop {
-        assert!(
-            started.elapsed() < HANG_GUARD,
-            "hang: never a port that takes no byte"
-        ); // guard
-        let (find, mut fake) = Fake::new(true);
-        let mut device = DmxUsbPro::open(find).unwrap();
-        let lost_with = device.lost_with();
-        let mut end = fake.next_end();
-        take_until_stuck(&mut device, &mut fake, &mut end);
-        fake.plugged().store(false, Ordering::Relaxed);
-        let (done, finished) = mpsc::channel();
-        thread::spawn(move || {
-            device.finish_route();
-            let _ = done.send(device);
-        });
-        let mut device = finished
-            .recv_timeout(HANG_GUARD)
-            .expect("hang: the finish never ended"); // guard
-        let outcome = loop {
-            assert!(
-                started.elapsed() < HANG_GUARD,
-                "hang: never lost nor taking"
-            ); // guard
-            let outcome = device.take(&[0; 512]);
-            if outcome != Outcome::Dropped {
-                break outcome;
-            }
-            thread::sleep(Duration::from_millis(5)); // poll
-        };
-        if outcome == Outcome::Failed {
-            let cause = lost_with.get().map(|cause| cause.kind());
-            assert_eq!(cause, Some(io::ErrorKind::TimedOut));
-            break;
-        }
-        drop(end);
-    }
 }
 
 #[test]

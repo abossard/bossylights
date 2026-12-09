@@ -13,10 +13,7 @@
 use crate::wire_common as common;
 
 use common::{HANG_GUARD, Heard, Socket, command, connect, send, serve};
-use engine::{
-    Adapter, Device, Engine, Event, Open, Outcome, OutputKind, OutputNumber, Rate, RunNumbers,
-    Universes, Wakes,
-};
+use engine::{Adapter, Device, Engine, Event, Open, Outcome, OutputKind, Universes, Wakes};
 use futures_util::StreamExt;
 use outputs::Reading;
 use outputs::dmx_usb_pro::DmxUsbPro;
@@ -677,47 +674,6 @@ async fn a_widget_that_answers_has_its_own_break_mark_and_rate_in_its_row() {
     };
     assert_eq!(rows[0]["after_handoff"], read);
     rig.stop().await;
-}
-
-/// #318 P1c: a device a test brought through the attach door has no kind, so its row names
-/// one part after its handoff, not known.
-// proves: f-health
-#[tokio::test(flavor = "multi_thread")]
-async fn a_row_of_a_device_brought_by_a_test_names_its_one_part_not_known() {
-    struct Taker;
-    impl Device for Taker {
-        fn take(&mut self, _frame: &[u8]) -> Outcome {
-            Outcome::Accepted
-        }
-    }
-    let one = Universes::new(1).unwrap();
-    let (engine, mut sender, wakes) = Engine::start_stepped(one, Box::new(outputs::open)).unwrap();
-    let run = RunNumbers { first: 1, count: 1 }.check(one).unwrap();
-    let output = OutputNumber::try_from(1).unwrap();
-    sender
-        .attach(output, Box::new(Taker), run, Rate::Thirty)
-        .unwrap();
-    let address = serve(engine, sender, None).await;
-    let mut desk = connect(address).await;
-    block_in_place(|| wakes.hold()).unwrap();
-    let started = Instant::now();
-    let rows = loop {
-        assert!(
-            started.elapsed() < HANG_GUARD,
-            "hang: no row for the device"
-        ); // guard
-        block_in_place(|| wakes.wake()).unwrap();
-        send(&mut desk, &json!("Query")).await;
-        let rows = common::answer(&mut desk).await["Picture"]["health"]["outputs"].clone();
-        if !rows[0].is_null() {
-            break rows;
-        }
-    };
-    assert_eq!(
-        rows[0]["after_handoff"],
-        json!([{"stage": "Device", "span": "NotKnown"}])
-    );
-    send(&mut desk, &json!("Stop")).await;
 }
 
 // proves: f-health

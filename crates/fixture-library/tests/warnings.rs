@@ -121,21 +121,3 @@ fn what_does_not_fit_is_left_out_with_a_warning() {
         assert_eq!(fixture.warnings, warnings, "{name}\n{source}");
     }
 }
-
-// a warning, what it says
-#[test]
-fn a_warning_says_the_mode_the_line_and_why() {
-    let cases = [(
-        warning(
-            12,
-            LeftOut::Layout {
-                layout: grid(10, 4),
-                heads: 10,
-            },
-        ),
-        "mode \"M\": line 12: the layout is 10 by 4, the mode has 10 heads: the layout is left out",
-    )];
-    for (warning, said) in cases {
-        assert_eq!(warning.to_string(), said);
-    }
-}

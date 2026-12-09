@@ -18,7 +18,7 @@ use engine_core::Pixels;
 use engine_core::health::HealthSample;
 use outputs::dmx_usb_pro::DmxUsbPro;
 use serde_json::{Value, json};
-use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
+use std::net::{SocketAddr, UdpSocket};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;

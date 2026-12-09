@@ -2,9 +2,8 @@
 use fixture_library::{Mode, parse};
 use serde_json::{Value, json};
 
-const HERO: &[u8] = include_bytes!(
-    "../../../research/rig-viz/fixtures/Varytec/Varytec-Hero-Spot-Wash-140-2in1-RGBW+W.qxf"
-);
+const HERO: &[u8] =
+    include_bytes!("../../../fixtures/qlcplus/Varytec/Varytec-Hero-Spot-Wash-140-2in1-RGBW+W.qxf");
 
 /// The issue's Smoke mode (#522): a light beam, a fog beam with no emitter, and channels in
 /// no beam.

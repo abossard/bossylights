@@ -135,24 +135,6 @@ fn text(bytes: &[u8]) -> String {
 
 // proves: f-usbdmx
 #[tokio::test(flavor = "multi_thread")]
-async fn adapter_found_names_the_usb_id_and_the_answer_of_the_widget() {
-    let rig = Rig::new().await;
-    let run = rig.check("adapter", &[]).await;
-    let (out, err) = (text(&run.stdout), text(&run.stderr));
-    assert!(run.status.success(), "{out}{err}");
-    assert_eq!(
-        out.lines().collect::<Vec<_>>(),
-        [
-            "Adapter found.",
-            r#"  USB id    0403:6001 "DMX USB PRO": the engine opens only this id"#,
-            "  Output 1  Running, universe 1",
-            "  Widget    answered: it sends 40 DMX frames a second",
-        ]
-    );
-}
-
-// proves: f-usbdmx
-#[tokio::test(flavor = "multi_thread")]
 async fn dmx_out_sends_each_channel_at_0_and_counts_the_frames() {
     let rig = Rig::new().await;
     let run = rig.check("dmx-out", &["--seconds", "1"]).await;
@@ -405,19 +387,6 @@ async fn a_fog_machine_with_a_fog_dimmer_preset_is_refused() {
 }
 
 const GENERIC_RGB: Light = Light(RGB, "Generic", "Generic RGB", "RGB");
-
-// proves: f-usbdmx
-#[tokio::test(flavor = "multi_thread")]
-async fn a_light_is_not_patched_while_blackout_is_on() {
-    let rig = Rig::with(Some(library(&[RGB])), Universes::ONE).await;
-    let latch = json!({"SetBlackoutLatch": {"on": true}});
-    assert_eq!(rig.ask(latch).await, json!("Accepted"));
-    let run = rig.check("light", &options(&GENERIC_RGB, "0")).await;
-    let (out, err) = (text(&run.stdout), text(&run.stderr));
-    assert!(!run.status.success(), "{out}{err}");
-    assert!(err.starts_with("Blackout is on"), "{err}");
-    assert_eq!(rig.patch().await, json!([]));
-}
 
 // proves: f-usbdmx
 #[tokio::test(flavor = "multi_thread")]

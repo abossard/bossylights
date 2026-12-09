@@ -1,8 +1,6 @@
 //! The engine at Stop with one client that leaves a reply unread (plan #589).
 
-use super::{
-    answer, attach_held, command, different, different_replies, open, send, set, until_level,
-};
+use super::{answer, command, open, send, set};
 use crate::common::{
     ExclusiveDmx, HANG_GUARD, LARGE_REPLY, SMALL_BUFFER, Socket, connect_unread, reply_cut,
     reply_started, seed_large_show, stop_close, taken,
@@ -16,7 +14,7 @@ use std::net::SocketAddr;
 use std::os::fd::AsRawFd;
 use std::path::PathBuf;
 use std::time::Duration;
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpListener;
 use tokio::task::{JoinHandle, block_in_place};
 use tokio::time::timeout;
 
@@ -185,132 +183,4 @@ async fn a_stop_releases_a_blocked_reply_without_handing_new_dmx() {
             .iter()
             .all(|bytes| *bytes == [0; 512] || *bytes == frame)
     );
-}
-
-#[derive(Clone, Copy, Debug)]
-enum DuringStop {
-    /// S3: a reading client's queued replies all get through.
-    Read,
-    /// S4: tick failure cuts the send before the reply wait ends.
-    Fail,
-    /// S5: the first reply was held by a worker, not by the socket.
-    HeldOpen,
-    /// S6: a peer close ends its send, before the reply wait ends.
-    Close,
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn stop_with_an_unread_socket() {
-    use DuringStop::*;
-    for during in [HeldOpen, Read, Fail, Close] {
-        eprintln!("Stop with unread socket: {during:?}");
-        let (opening, opened) = std::sync::mpsc::channel();
-        // Keep the sender until after the assertion. It also frees the open on unwind.
-        let (hold, held) = std::sync::mpsc::channel::<()>();
-        let opens: engine::Open = Box::new(move |kind| {
-            opening.send(()).unwrap();
-            let _ = held.recv();
-            outputs::open(kind)
-        });
-        let (engine, sender, wakes) = Engine::start_stepped(universes(), opens).unwrap();
-        let wait = match during {
-            Read | HeldOpen => Duration::from_secs(1),
-            Fail | Close => HANG_GUARD * 2,
-        };
-        let folder = tempfile::tempdir().unwrap();
-        let show = if matches!(during, HeldOpen) {
-            None // the batch of small pictures fills the socket
-        } else {
-            let file = folder.path().join("Show.bossylights");
-            seed_large_show(&file);
-            Some(file)
-        };
-        let (address, server) = serve(engine, sender, show, wait).await;
-        let mut b = open(address).await;
-        if matches!(during, HeldOpen) {
-            let mut a = connect_unread(address).await;
-            let _udp = attach_held(&mut a, opened).await;
-            // At 64 universes, one picture holds at least 65,536 bytes of levels.
-            // This batch exceeds the 1 MiB receive bound and the 8 KiB send bound.
-            for _ in 0..32 {
-                send(&mut a, &json!("Query")).await;
-            }
-            send(&mut a, &set(1, 1, 55)).await;
-            until_level(&mut b, 1, 55).await;
-            stop(&mut b).await;
-            drop(ended(server).await.unwrap());
-            assert_eq!(
-                answer(&mut a).await,
-                "Stopping",
-                "the worker reply is first"
-            );
-            reply_cut(&mut a).await;
-        } else {
-            let mut a = query_fills_socket(address, &mut b).await;
-            match during {
-                Read => {
-                    let mut c = open(address).await;
-                    let _udp = attach_held(&mut b, opened).await;
-                    different(&mut b, 3).await;
-                    send(&mut b, &set(1, 1, 55)).await;
-                    until_level(&mut c, 1, 55).await;
-                    stop(&mut c).await;
-                    assert_eq!(
-                        answer(&mut b).await,
-                        "Stopping",
-                        "the worker reply is first"
-                    );
-                    different_replies(&mut b, 3).await;
-                    assert_eq!(answer(&mut b).await, "Accepted");
-                    stop_close(&mut b).await;
-                    drop(ended(server).await.unwrap());
-                    assert!(
-                        reply_cut(&mut a).await < LARGE_REPLY,
-                        "the send was not cut"
-                    );
-                }
-                Fail | Close => {
-                    stop(&mut b).await;
-                    timeout(HANG_GUARD, async {
-                        loop {
-                            match TcpStream::connect(address).await {
-                                Err(error) if error.kind() == io::ErrorKind::ConnectionRefused => {
-                                    break;
-                                }
-                                Err(error) => panic!("connect after Stop: {error}"),
-                                Ok(_) => tokio::task::yield_now().await,
-                            }
-                        }
-                    })
-                    .await
-                    .expect("hang: still admitting TCP connections");
-                    assert!(
-                        !server.is_finished(),
-                        "{during:?}: serve must still wait for A"
-                    );
-                    if matches!(during, Fail) {
-                        wakes.fail_tick();
-                        let Err(error) = ended(server).await else {
-                            panic!("the tick failed")
-                        };
-                        assert!(
-                            error
-                                .get_ref()
-                                .is_some_and(|e| e.is::<engine::TickFailed>()),
-                            "{error}"
-                        );
-                        assert!(
-                            reply_cut(&mut a).await < LARGE_REPLY,
-                            "the send was not cut"
-                        );
-                    } else {
-                        drop(a);
-                        drop(ended(server).await.unwrap());
-                    }
-                }
-                HeldOpen => unreachable!(),
-            }
-        }
-        drop(hold);
-    }
 }

@@ -19,7 +19,3 @@ socket2 = { version = "0.6.5", features = ["all"] } # MIT OR Apache-2.0: shares 
 [dev-dependencies]
 artnet_protocol = "0.4.4" # MIT: an outside decoder for the Art-Net tests
 sacn = "0.11.1" # MIT OR Apache-2.0: an outside decoder for the sACN tests
-
-[[test]]
-name = "no_alloc"
-harness = false

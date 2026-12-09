@@ -2,9 +2,8 @@
 use fixture_library::{Mode, parse};
 use rig::channels::{Change, Lowered, Shape, Width, lower, to_native};
 
-const BEAM_BALL: &[u8] = include_bytes!(
-    "../../../research/rig-viz/fixtures/Stairville/Stairville-Beam-Ball-100-Quad-LED.qxf"
-);
+const BEAM_BALL: &[u8] =
+    include_bytes!("../../../fixtures/qlcplus/Stairville/Stairville-Beam-Ball-100-Quad-LED.qxf");
 
 fn mode(source: &[u8], name: &str) -> Mode {
     parse("fixture.qxf", source)

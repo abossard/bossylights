@@ -31,7 +31,7 @@ struct Addresses {
 async fn check_mode(channels: usize, at: Addresses) {
     let mode = format!("{channels} Channel");
     let mut desk = Desk::patch(
-        "../../research/rig-viz/fixtures/Varytec",
+        "../../fixtures/qlcplus/Varytec",
         "Hero",
         "Varytec",
         MODEL,

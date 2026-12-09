@@ -129,36 +129,3 @@ fn a_file_with_no_mode_left_is_an_error() {
         );
     }
 }
-
-// a refusal, what it says
-#[test]
-fn a_refused_mode_says_the_mode_the_line_and_why() {
-    let cases = [
-        (
-            Refused {
-                mode: "32 Channel".into(),
-                line: 475,
-                problem: Problem::HeadPastEnd {
-                    head: 11,
-                    channel: 32,
-                    channels: 32,
-                },
-            },
-            "mode \"32 Channel\": line 475: head 11 names channel 32, the mode has 32",
-        ),
-        (
-            Refused {
-                mode: "M".into(),
-                line: 4,
-                problem: Problem::ActsOnPastEnd {
-                    channel: 9,
-                    channels: 2,
-                },
-            },
-            "mode \"M\": line 4: ActsOn names channel 9, the mode has 2",
-        ),
-    ];
-    for (refused, said) in cases {
-        assert_eq!(refused.to_string(), said);
-    }
-}

@@ -292,22 +292,6 @@ fn replacing_a_route_cannot_drop_a_patched_pixel() {
     assert_eq!(result, Err(Refusal::StreamsFixture { fixture: 1 }));
 }
 
-#[test]
-fn the_engine_refuses_a_319_byte_route_for_an_rgbw_device() {
-    let (_engine, mut sender, wakes) = start(Box::new(outputs::open));
-    let (socket, kind) = ddp(Color::Rgbw);
-    let spans = [span(0, 319)];
-    let one = output(1);
-    let route = Route::new(outputs::Limits::RAW, &spans).unwrap();
-    let result = sender.attach_route(one, outputs::open(kind).unwrap(), route, Rate::Sixty);
-    if result.is_ok() {
-        wakes.wake().unwrap();
-        let sent = packet(&socket, 0x41, 0x1B, 0, 316).2.len();
-        panic!("accepted a 319-byte RGBW route and sent only {sent} bytes");
-    }
-    assert_eq!(sender.project().output(one), None);
-}
-
 struct ObserveLane {
     ddp: Box<dyn engine::Device>,
     sent: mpsc::Sender<ThreadId>,
@@ -382,20 +366,4 @@ fn shifting_one_universe_restarts_the_lane_and_keeps_the_device() {
         first_lane, second_lane,
         "restart the lane after moving the run"
     );
-}
-
-async fn picture_after(desk: &mut common::Socket, wakes: &Wakes) -> Value {
-    let previous = wakes.woke();
-    tokio::time::timeout(HANG_GUARD, async {
-        loop {
-            wakes.wake().unwrap();
-            common::send(desk, &json!("Query")).await;
-            let reply = common::answer(desk).await;
-            if reply["Picture"]["state"]["frame"].as_u64().unwrap() > previous {
-                return reply;
-            }
-        }
-    })
-    .await
-    .expect("hang: the reader publishes a new frame")
 }

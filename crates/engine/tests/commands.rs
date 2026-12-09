@@ -2,12 +2,11 @@ mod mock;
 
 use engine::Unsent;
 use engine::{
-    Begun, ChannelNumbers, Command, Engine, Levels, Output, OutputNumber, QUEUE, Rate, Refusal,
-    RunNumbers, Sender, Status, Universes, edits,
+    Begun, ChannelNumbers, Command, Engine, Levels, Output, OutputNumber, Rate, Refusal,
+    RunNumbers, Sender, Status, Universes,
 };
 use mock::Heard;
 use std::sync::{Arc, mpsc};
-use std::thread;
 use std::time::Duration;
 
 /// An engine with two universes and one mock output that takes both, at 60 a second.
@@ -179,66 +178,6 @@ fn outputs_are_attached_changed_and_removed() {
     }
 }
 
-#[test]
-fn a_full_queue_refuses_and_says_so() {
-    let (_engine, mut sender, _first) = start();
-    // A wake takes at most QUEUE commands; four queues' worth in a few microseconds
-    // cannot all fit.
-    let refused = (0..4 * QUEUE)
-        .map(|_| sender.send(set(1, 1, 1)))
-        .filter(|sent| *sent == Err(Unsent::Refused(Refusal::QueueFull)))
-        .count();
-    assert!(refused > 0, "nothing was refused");
-}
-
-/// A device whose drop waits until the test lets it go: a port that closes slowly.
-#[expect(
-    clippy::disallowed_types,
-    reason = "only the test device waits to close"
-)]
-struct SlowToFree(mpsc::Receiver<()>);
-
-impl engine::Device for SlowToFree {
-    fn take(&mut self, _frame: &[u8]) -> engine::Outcome {
-        engine::Outcome::Accepted
-    }
-}
-
-impl Drop for SlowToFree {
-    fn drop(&mut self) {
-        let _ = self.0.recv_timeout(Duration::from_secs(10));
-    }
-}
-
-#[test]
-fn a_device_the_full_queue_refuses_is_freed_without_holding_up_the_sender() {
-    // The tick is held: no wake empties the queue.
-    let (_engine, mut sender, wakes) =
-        Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
-    wakes.hold().unwrap();
-    let run = run(1, 1).check(Universes::ONE).unwrap();
-    let (let_go, hold) = mpsc::channel();
-    let device = Box::new(SlowToFree(hold));
-    for _ in 0..QUEUE {
-        sender.send(set(1, 1, 1)).unwrap();
-    }
-    assert_eq!(
-        sender.send(set(1, 1, 1)),
-        Err(Unsent::Refused(Refusal::QueueFull))
-    );
-    let (done, answered) = mpsc::channel();
-    let attaching = thread::spawn(move || {
-        let _ = done.send(sender.attach(output(1), device, run, Rate::Sixty));
-    });
-    let answer = answered.recv_timeout(Duration::from_secs(10));
-    // the device is still held while its receiver lives
-    let held = let_go.send(()).is_ok();
-    drop(let_go);
-    attaching.join().unwrap();
-    assert_eq!(answer, Ok(Err(Refusal::QueueFull)));
-    assert!(held, "the sender waited for the refused device to be freed");
-}
-
 /// A device is still in its last write. Reporting the failed tick must not wait for that device to return.
 #[test]
 fn tick_failure_ends_admission_before_device_cleanup() {
@@ -329,22 +268,5 @@ fn tick_failure_ends_admission_before_device_cleanup() {
         );
         assert_eq!(engine.fresh().err(), Some(engine::TickFailed));
         drop(release);
-    }
-}
-
-/// What the show file keeps is an edit (prepared off the front); a press is not
-/// (`docs/engine.md`, one connection).
-#[test]
-fn edits_are_the_commands_the_show_file_keeps() {
-    // (command, an edit)
-    let cases = [
-        (Command::Unpatch { fixture: 1 }, true),
-        (Command::ReleaseAll, false),
-        (Command::Blackout { on: true }, false),
-        (Command::SetBlackoutLatch { on: true }, false),
-        (Command::SetMaster { level: 128 }, false),
-    ];
-    for (command, edit) in cases {
-        assert_eq!(edits(&command), edit, "{command:?}");
     }
 }

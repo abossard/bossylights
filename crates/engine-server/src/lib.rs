@@ -196,8 +196,6 @@ async fn run(
             grabs,
         }),
         edits: Mutex::new(()),
-        #[cfg(test)]
-        turns: std::sync::Mutex::default(),
         history,
         spare,
         tick: engine.tick_status(),
@@ -287,9 +285,6 @@ struct Api {
     /// The gate an edit turn passes before the front: at most one edit turn is past it, in
     /// progress or queued at the front.
     edits: Mutex<()>,
-    /// Under `cfg(test)`, each turn at the front, in the order they were given.
-    #[cfg(test)]
-    turns: std::sync::Mutex<Vec<Turn>>,
     /// Capacity for revisions awaiting a snapshot, including compiled plans they pin.
     history: Arc<Semaphore>,
     /// One revision more, only for a release once `history` is full: what you touch
@@ -1066,21 +1061,8 @@ fn refused(reason: Refusal) -> Slot {
     Slot::ready(json(&Reply::Refused { reason }))
 }
 
-/// Under `test-support`, how many requests this process refused `TooManyWaiting`.
-#[cfg(feature = "test-support")]
-static TOO_MANY_WAITING: AtomicU64 = AtomicU64::new(0);
-
-/// Under `test-support`: how many requests this process refused `TooManyWaiting`. A test
-/// waits on it to know that a connection read them, instead of on time.
-#[cfg(feature = "test-support")]
-pub fn refused_too_many_waiting() -> u64 {
-    TOO_MANY_WAITING.load(Ordering::Relaxed)
-}
-
 /// The slot of a request read while `SLOTS` wait.
 fn too_many_waiting() -> Slot {
-    #[cfg(feature = "test-support")]
-    TOO_MANY_WAITING.fetch_add(1, Ordering::Relaxed);
     refused(Refusal::TooManyWaiting { most: SLOTS })
 }
 
@@ -1304,10 +1286,6 @@ const PREPARES: usize = 3;
 /// An output writer may wait for its previous route to finish. Other writers
 /// keep using the front, including a performer sending a press to either run.
 const CUTOVER_WAIT: Duration = Duration::from_secs(10);
-
-/// Under `test-support`, removing the group of this name panics in its prepare.
-#[cfg(feature = "test-support")]
-pub const PANICS: &str = "panics in prepare";
 
 /// Under `test-support`, the names of the looks whose edits were handed to the blocking
 /// pool, in this process.
@@ -1545,10 +1523,6 @@ async fn edit(
         #[cfg(feature = "test-support")]
         handed(&command);
         let prepared = tokio::task::spawn_blocking(move || {
-            #[cfg(feature = "test-support")]
-            if matches!(command, Command::RemoveGroup { name } if name.as_str() == PANICS) {
-                panic!("a prepare that panics, for a test");
-            }
             let prepared = base.prepare(command, shelf.fixtures())?;
             let extra = prepared
                 .replaced_plan_bytes()
@@ -1696,10 +1670,6 @@ impl Api {
             Turn::Edit => Some(self.edits.lock().await),
         };
         let publisher = self.sender.lock().await;
-        #[cfg(test)]
-        if let Ok(mut turns) = self.turns.lock() {
-            turns.push(kind);
-        }
         FrontTurn {
             publisher,
             _gate: gate,
@@ -1936,129 +1906,6 @@ fn json(reply: &Reply) -> Option<String> {
 mod tests {
     use super::*;
 
-    /// The one try of plan #550 (row R4, M6): `once` gives the output of a future that is
-    /// ready at its first poll, and `None` for every other, after that one poll.
-    #[test]
-    fn once_polls_its_future_one_time() {
-        let mut polls = 0;
-        let second = poll_fn(move |context| {
-            polls += 1;
-            if polls == 1 {
-                context.waker().wake_by_ref();
-                Poll::Pending
-            } else {
-                Poll::Ready(2)
-            }
-        });
-        type Polled = std::pin::Pin<Box<dyn Future<Output = u8>>>;
-        let cases: [(&str, Polled, Option<u8>); 3] = [
-            ("ready", Box::pin(std::future::ready(1)), Some(1)),
-            ("never ready", Box::pin(std::future::pending()), None),
-            ("ready at its second poll", Box::pin(second), None),
-        ];
-        let mut context = Context::from_waker(Waker::noop());
-        for (case, future, expected) in cases {
-            let mut once = std::pin::pin!(once(future));
-            assert_eq!(
-                once.as_mut().poll(&mut context),
-                Poll::Ready(expected),
-                "{case}"
-            );
-        }
-    }
-
-    /// W6/W11 and S2/S7, plan #589. The real drain sends a repeated reply twice, then
-    /// makes one try at a close that would need a second poll.
-    #[tokio::test(start_paused = true)]
-    async fn each_reply_in_the_drain_gets_its_own_wait_and_close_gets_one_poll() {
-        struct Writer {
-            sent: Vec<String>,
-            delay: Duration,
-            close_polls: usize,
-        }
-        impl SocketWrite for Writer {
-            async fn write(&mut self, message: Message) -> bool {
-                match message {
-                    Message::Text(text) => {
-                        tokio::time::sleep(self.delay).await;
-                        self.sent.push(text.to_string());
-                        true
-                    }
-                    Message::Close(None) => {
-                        poll_fn(|context| {
-                            self.close_polls += 1;
-                            if self.close_polls == 1 {
-                                context.waker().wake_by_ref();
-                                Poll::Pending
-                            } else {
-                                Poll::Ready(true)
-                            }
-                        })
-                        .await
-                    }
-                    other @ (Message::Binary(_)
-                    | Message::Ping(_)
-                    | Message::Pong(_)
-                    | Message::Close(Some(_))) => panic!("unexpected frame: {other:?}"),
-                }
-            }
-        }
-        let (mut engine, sender) = Engine::start(Universes::ONE).unwrap();
-        let (api, _front) = stalled(&mut engine, sender);
-        api.life.send_replace(ServerLife::Stopping);
-        let mut waiting = Waiting::new();
-        for _ in 0..2 {
-            waiting.push(Slot::ready(Some("reply".to_string())));
-        }
-        let (_worker, results) = mpsc::unbounded_channel();
-        let delay = Duration::from_millis(750);
-        let mut socket = Writer {
-            sent: Vec::new(),
-            delay,
-            close_polls: 0,
-        };
-        {
-            let mut drained = std::pin::pin!(drain(
-                &api,
-                &mut socket,
-                waiting,
-                results,
-                api.pictures.clone(),
-                None
-            ));
-            let mut context = Context::from_waker(Waker::noop());
-            assert_eq!(
-                drained.as_mut().poll(&mut context),
-                Poll::Pending,
-                "first write"
-            );
-            tokio::time::advance(delay).await;
-            tokio::task::yield_now().await;
-            assert_eq!(
-                drained.as_mut().poll(&mut context),
-                Poll::Pending,
-                "next write"
-            );
-            let part = Duration::from_millis(300);
-            tokio::time::advance(part).await;
-            tokio::task::yield_now().await;
-            assert_eq!(
-                drained.as_mut().poll(&mut context),
-                Poll::Pending,
-                "second write continues after the first cutoff"
-            );
-            tokio::time::advance(delay - part).await;
-            tokio::task::yield_now().await;
-            assert_eq!(
-                drained.as_mut().poll(&mut context),
-                Poll::Ready(()),
-                "one try of close"
-            );
-        }
-        assert_eq!(socket.sent, ["reply", "reply"]);
-        assert_eq!(socket.close_polls, 1);
-    }
-
     use engine::{ChannelNumbers, Light, Rgb, Target, Text, Universes};
     use engine_core::Step;
     use serde_json::Value;
@@ -2187,48 +2034,6 @@ mod tests {
         assert!(changed["Changed"]["state"]["plays"][play.slot()].is_null());
     }
 
-    #[test]
-    fn a_snapshot_is_paired_only_with_the_moment_of_its_revision_at_exactly_its_applied_commands() {
-        let (_engine, sender) = Engine::start(Universes::new(1).unwrap()).unwrap();
-        // (sent of each kept moment, its revision its place; applied and the revision read
-        // at the cutoff; the revision found; the revisions kept after)
-        let cases = [
-            (vec![0], 0, 0, Some(0), vec![0]),
-            (vec![0], 1, 0, None, vec![0]), // queued, its moment not here yet
-            (vec![0], 0, 1, None, vec![0]), // ended, its moment not here yet
-            (vec![0, 2], 1, 1, None, vec![1]), // part way through one change
-            (vec![0, 2], 2, 1, Some(1), vec![1]),
-            (vec![0, 2, 2], 2, 1, Some(1), vec![1, 2]), // a rename after the cutoff
-            (vec![0, 2, 2], 2, 2, Some(2), vec![2]),    // a rename before it
-            (vec![0, 2, 5], 3, 2, None, vec![2]),
-            (vec![0, 2, 5], 5, 2, Some(2), vec![2]),
-        ];
-        for (sents, applied, revision, found, left) in cases {
-            // each revision its own looks: what a picture of it shows
-            let looks: Vec<Arc<Looks>> = sents.iter().map(|_| Arc::new(Looks::new())).collect();
-            let mut kept: VecDeque<Moment> = (0..)
-                .zip(&sents)
-                .zip(&looks)
-                .map(|((revision, &sent), looks)| Moment {
-                    sent,
-                    revision,
-                    through: Arc::new(AtomicU64::new(sent)),
-                    looks: Arc::clone(looks),
-                    ..Moment::of(&sender)
-                })
-                .collect();
-            let case = format!("{sents:?} at {applied}, revision {revision}");
-            let moment = under(&mut kept, applied, revision).map(|moment| {
-                let at = usize::try_from(moment.revision).unwrap();
-                assert!(Arc::ptr_eq(&moment.looks, &looks[at]), "{case}");
-                moment.revision
-            });
-            assert_eq!(moment, found, "{case}");
-            let after: Vec<u64> = kept.iter().map(|moment| moment.revision).collect();
-            assert_eq!(after, left, "{case}");
-        }
-    }
-
     /// An `Api` over `sender` whose reader is stalled: the test holds its moments in
     /// the returned front and passes a snapshot only when it says so ([`pass`]).
     fn stalled(engine: &mut Engine, sender: Sender) -> (Arc<Api>, Front) {
@@ -2256,7 +2061,6 @@ mod tests {
                 sender,
             }),
             edits: Mutex::new(()),
-            turns: std::sync::Mutex::default(),
             history,
             spare,
             moments,
@@ -2369,119 +2173,6 @@ mod tests {
     const REVISION: usize = 262_144;
     /// 64 MiB, by hand.
     const ALL: usize = 67_108_864;
-
-    /// Wait only for the tick's own flag. The server still has to observe it.
-    async fn unwind(engine: &Engine, wakes: &engine::Wakes) {
-        let tick = engine.tick_status();
-        wakes.fail_tick();
-        tokio::time::timeout(Duration::from_secs(10), async {
-            while !tick.failed() {
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .expect("the tick published its failure");
-    }
-
-    #[tokio::test]
-    async fn stop_after_the_tick_unwinds_closes_the_socket_without_stopping_reply() {
-        use futures_util::{SinkExt, StreamExt};
-        use tokio_tungstenite::tungstenite::{Error, Message as WsMessage, error::ProtocolError};
-
-        let (engine, wakes, api, _front) = desk(1, &[], []);
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let routes = Router::new()
-            .route("/api", get(connect))
-            .with_state(Arc::clone(&api));
-        let server = tokio::spawn(async move { axum::serve(listener, routes).await.unwrap() });
-        let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{address}/api"))
-            .await
-            .unwrap();
-
-        // The real connection answers a request before the fault. With no snapshot reader,
-        // only its next request can discover the unwind and wake the socket cancellation.
-        socket.send(WsMessage::text(r#""Query""#)).await.unwrap();
-        let reply = tokio::time::timeout(Duration::from_secs(10), socket.next())
-            .await
-            .expect("the healthy socket must answer Query")
-            .unwrap()
-            .unwrap()
-            .into_text()
-            .unwrap();
-        assert!(
-            serde_json::from_str::<serde_json::Value>(&reply)
-                .unwrap()
-                .get("Picture")
-                .is_some()
-        );
-        unwind(&engine, &wakes).await;
-        assert_eq!(*api.life.borrow(), ServerLife::Running);
-        socket.send(WsMessage::text(r#""Stop""#)).await.unwrap();
-        let reply = tokio::time::timeout(Duration::from_secs(10), socket.next())
-            .await
-            .expect("Stop after tick failure must close the connection");
-        let closed = match &reply {
-            Some(Err(Error::Io(error))) => matches!(
-                error.kind(),
-                io::ErrorKind::ConnectionReset
-                    | io::ErrorKind::ConnectionAborted
-                    | io::ErrorKind::UnexpectedEof
-            ),
-            _ => matches!(
-                reply,
-                None | Some(
-                    Ok(WsMessage::Close(_))
-                        | Err(Error::ConnectionClosed
-                            | Error::Protocol(ProtocolError::ResetWithoutClosingHandshake))
-                )
-            ),
-        };
-        assert!(closed, "Stop on the dead tick returned {reply:?}");
-        assert_eq!(*api.life.borrow(), ServerLife::TickFailed);
-        server.abort();
-    }
-
-    #[tokio::test]
-    async fn tick_failure_closes_http_admission_even_before_the_listener_closes() {
-        use axum::extract::FromRequestParts;
-        for (stopping, route) in [
-            (false, "/health"),
-            (false, "/api"),
-            (true, "/health"),
-            (true, "/api"),
-        ] {
-            let (engine, wakes, api, _front) = desk(1, &[], []);
-            let state = State(Arc::clone(&api));
-            assert_eq!(health_status(state.clone()).await.status(), StatusCode::OK);
-            if stopping {
-                api.stopping().await;
-                assert_eq!(
-                    health_status(state.clone()).await.status(),
-                    StatusCode::SERVICE_UNAVAILABLE
-                );
-            }
-            unwind(&engine, &wakes).await;
-            // There is no reader task here. Each handler observes the unwind itself.
-            let response = if route == "/health" {
-                health_status(state).await
-            } else {
-                let mut parts = axum::http::Request::new(()).into_parts().0;
-                let socket = WebSocketUpgrade::from_request_parts(&mut parts, &()).await;
-                connect(HeaderMap::new(), socket, state).await
-            };
-            assert_eq!(
-                response.status(),
-                StatusCode::SERVICE_UNAVAILABLE,
-                "{route}, stop={stopping}"
-            );
-            assert_eq!(
-                *api.life.borrow(),
-                ServerLife::TickFailed,
-                "{route}, stop={stopping}"
-            );
-        }
-    }
 
     #[tokio::test]
     async fn a_press_pays_for_its_moment_as_the_history_table_says() {
@@ -2607,150 +2298,6 @@ mod tests {
                 assert_eq!(free(&api), ALL, "{case}: all free again");
             }
             wakes.run();
-        }
-    }
-
-    /// What a test does at the front, for row S of docs/history/process/plans/530.md.
-    enum Act {
-        Send(Value),
-        Save,
-        Hand,
-        LetGo,
-        Stop,
-    }
-
-    /// Row S of docs/history/process/plans/530.md: each place that changes the front takes the turn of its kind.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn each_change_of_the_front_takes_the_turn_of_its_kind() {
-        let output = serde_json::json!({"SetOutput": {
-            "output": 1,
-            "kind": {"Ddp": {"address": "127.0.0.1:9", "color": "Rgb"}},
-            "universes": {"first": 1, "count": 1},
-            "rate": null,
-        }});
-        let cases = [
-            (
-                "a press",
-                Act::Send(
-                    serde_json::json!({"SetChannel": {"channel": {"universe": 1, "address": 1}, "value": 9}}),
-                ),
-                vec![Turn::Press],
-            ),
-            (
-                "an edit: base read, admission",
-                Act::Send(serde_json::json!({"SetGroup": {"name": "x", "members": []}})),
-                vec![Turn::Edit, Turn::Edit],
-            ),
-            (
-                "an output edit: base read, admission, publish",
-                Act::Send(output),
-                vec![Turn::Edit, Turn::Edit, Turn::Edit],
-            ),
-            ("a save", Act::Save, vec![Turn::Edit]),
-            ("a new hand", Act::Hand, vec![Turn::Press]),
-            ("a let-go", Act::LetGo, vec![Turn::Press]),
-            ("Stop", Act::Stop, vec![Turn::Press]),
-        ];
-        for (name, act, turns) in cases {
-            let (_engine, _wakes, api, _front) = desk(1, &[], []);
-            match act {
-                Act::Send(command) => {
-                    let command = serde_json::from_value(command).unwrap();
-                    let _ = send(&api, command, Hand::ENGINE).await;
-                }
-                Act::Save => {
-                    let _ = api.begin_save(Ok(show::Destination::Current)).await.await;
-                }
-                Act::Hand => {
-                    let _ = api.hand().await;
-                }
-                Act::LetGo => api.let_go(Hand::ENGINE).await,
-                Act::Stop => api.stopping().await,
-            }
-            assert_eq!(*api.turns.lock().unwrap(), turns, "{name}");
-        }
-    }
-
-    /// A row of the order table: its name, the turn that holds the front, the queued turns,
-    /// the order at the front.
-    type Row = (
-        &'static str,
-        Turn,
-        &'static [(&'static str, Turn)],
-        &'static [&'static str],
-    );
-
-    /// Rows O1 to O7 and Q of docs/history/process/plans/530.md: with the front held, the queued turns get it in
-    /// this order. Each turn is polled by hand, once, with a waker that does nothing: a
-    /// pending poll is the turn in the queue of a lock (tokio's `Mutex` is first in, first
-    /// out). No clock, no other task.
-    #[tokio::test]
-    async fn a_press_turn_goes_before_queued_edit_turns() {
-        use Turn::{Edit, Press};
-        // (row, the turn that holds the front, the queued turns in the order of their first
-        // poll, the order at the front)
-        let cases: [Row; 7] = [
-            (
-                "O1",
-                Press,
-                &[("a", Edit), ("b", Edit), ("p", Press)],
-                &["a", "p", "b"],
-            ),
-            (
-                "O2",
-                Edit,
-                &[("a", Edit), ("b", Edit), ("p", Press)],
-                &["p", "a", "b"],
-            ),
-            ("O3", Press, &[("p", Press), ("a", Edit)], &["p", "a"]),
-            ("O4", Press, &[("a", Edit), ("p", Press)], &["a", "p"]),
-            (
-                "O5",
-                Press,
-                &[("p", Press), ("q", Press), ("a", Edit)],
-                &["p", "q", "a"],
-            ),
-            (
-                "O6",
-                Press,
-                &[("a", Edit), ("b", Edit), ("c", Edit), ("p", Press)],
-                &["a", "p", "b", "c"],
-            ),
-            (
-                "O7",
-                Edit,
-                &[("a", Edit), ("p", Press), ("b", Edit)],
-                &["p", "a", "b"],
-            ),
-        ];
-        let (_engine, _wakes, api, _front) = desk(1, &[], []);
-        let mut context = Context::from_waker(Waker::noop());
-        for (row, holder, queued, order) in cases {
-            let held = api.turn(holder).await;
-            let mut waiting: Vec<_> = queued
-                .iter()
-                .map(|(name, kind)| (*name, Box::pin(api.turn(*kind))))
-                .collect();
-            for (name, turn) in &mut waiting {
-                let first = turn.as_mut().poll(&mut context);
-                assert!(first.is_pending(), "{row}: {name} waits");
-            }
-            drop(held);
-            let mut seen = Vec::new();
-            while !waiting.is_empty() {
-                let mut ready = Vec::new();
-                for (at, (name, turn)) in waiting.iter_mut().enumerate() {
-                    if let Poll::Ready(given) = turn.as_mut().poll(&mut context) {
-                        ready.push((at, *name, given));
-                    }
-                }
-                assert_eq!(ready.len(), 1, "{row}: one turn after {seen:?}");
-                let (at, name, given) = ready.remove(0);
-                seen.push(name);
-                drop(waiting.remove(at));
-                drop(given);
-            }
-            assert_eq!(seen, order, "{row}");
         }
     }
 
@@ -2932,55 +2479,6 @@ mod tests {
         drop(waiting);
         drop(release);
         assert_eq!(rerouted.await.unwrap(), Ok(Reply::Accepted));
-    }
-
-    #[tokio::test]
-    async fn stop_closes_save_admission_even_for_a_job_already_on_the_worker_queue() {
-        let (_engine, _wakes, api, _front) = desk(1, &[], []);
-        let (waiting, mut held) = mpsc::unbounded_channel();
-        let chosen = std::env::temp_dir().join("Friday.bossylights");
-        let requests = [
-            ("retry", serde_json::json!("RetrySave").to_string()),
-            (
-                "new show",
-                serde_json::json!({"SaveShowAs": {"path": chosen}}).to_string(),
-            ),
-            (
-                "invalid path",
-                serde_json::json!({"SaveShowAs":{"path":"relative.bossylights"}}).to_string(),
-            ),
-        ];
-
-        // This connection read all three requests, but its edit worker has not run them yet.
-        for (name, request) in &requests {
-            assert!(
-                matches!(
-                    take(&api, request, &waiting, Hand::ENGINE, false, true).await,
-                    Slot::Working { edit: true }
-                ),
-                "{name}"
-            );
-        }
-        api.stopping().await;
-        let (jobs, mut answers) = worker(Arc::clone(&api), Hand::ENGINE);
-        for (name, _) in &requests {
-            jobs.send(held.try_recv().unwrap()).unwrap();
-            assert_eq!(
-                answers.recv().await.unwrap().as_deref(),
-                Some(r#""Stopping""#),
-                "queued before Stop: {name}"
-            );
-        }
-
-        // Checking even a bad destination must respect Stop if the request is read after it.
-        for (name, request) in requests {
-            let reply = match take(&api, &request, &jobs, Hand::ENGINE, false, true).await {
-                Slot::Working { .. } => answers.recv().await.unwrap(),
-                Slot::Ready { reply, .. } => reply,
-                Slot::Later(_) => panic!("save deferred to a picture"),
-            };
-            assert_eq!(reply.as_deref(), Some(r#""Stopping""#), "{name} after Stop");
-        }
     }
 
     /// Letting go of a fader keeps its value (#416), so `EndGrab` pays as a hold: with

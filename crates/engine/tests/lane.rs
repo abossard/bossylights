@@ -156,61 +156,6 @@ fn only_a_reroute_to_another_kind_terminates_the_old_device_before_the_new_one_s
     }
 }
 
-/// Takes every frame, counts them, and unwinds in `terminate`, which it counts too.
-struct EndsInPanic {
-    frames: Arc<AtomicUsize>,
-    ends: Arc<AtomicUsize>,
-}
-
-impl Device for EndsInPanic {
-    fn take(&mut self, _: &[u8]) -> Outcome {
-        self.frames.fetch_add(1, Ordering::AcqRel);
-        Outcome::Accepted
-    }
-
-    #[expect(clippy::panic, reason = "this device unwinds in terminate")]
-    fn terminate(&mut self) {
-        self.ends.fetch_add(1, Ordering::AcqRel);
-        panic!("terminate unwinds");
-    }
-}
-
-#[test]
-fn a_device_that_unwinds_in_terminate_leaves_the_engine_sending() {
-    // Where terminate runs: the output is removed, or rerouted to another kind.
-    for removed in [true, false] {
-        let log = Log::default();
-        let (frames, ends) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
-        let device = Box::new(EndsInPanic {
-            frames: Arc::clone(&frames),
-            ends: Arc::clone(&ends),
-        });
-        let open = opener(device, &log, &Arc::default());
-        let universes = Universes::new(2).unwrap();
-        let (_engine, mut sender) = Engine::start_with(universes, open).unwrap();
-        let other = RunNumbers { first: 2, count: 1 };
-        let heard = mock::attach(&mut sender, universes, 2, other, Rate::Sixty);
-        sender.send(set_output(TEST_KIND, 1)).unwrap();
-        mock::wait_until("output 1 took no frame", || {
-            frames.load(Ordering::Acquire) > 0
-        });
-        let change = if removed {
-            Command::RemoveOutput { output: output(1) }
-        } else {
-            set_output(TEST_STREAM_KIND, 1)
-        };
-        sender.send(change).unwrap();
-        mock::wait_until("terminate never ran", || ends.load(Ordering::Acquire) > 0);
-        heard.two_more_frames();
-        if !removed {
-            mock::wait_until("the new device took no frame", || {
-                !log.lock().unwrap().is_empty()
-            });
-        }
-        assert_eq!(ends.load(Ordering::Acquire), 1, "removed {removed}");
-    }
-}
-
 #[derive(Clone, Copy, Debug)]
 enum Sends {
     Accepted,

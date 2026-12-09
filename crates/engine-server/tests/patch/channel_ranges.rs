@@ -86,7 +86,7 @@ async fn master_and_blackout_change_leds_but_hold_haze_fan_and_fog_on_the_wire()
 async fn position(channels: usize) {
     let mode = format!("{channels}-Channel");
     let mut desk = Desk::patch(
-        "../../research/rig-viz/fixtures/Stairville",
+        "../../fixtures/qlcplus/Stairville",
         "Ball",
         "Stairville",
         "Beam Ball 100 Quad LED",
@@ -139,7 +139,7 @@ async fn beam_ball_position_never_selects_spin_in_49_channels() {
 #[tokio::test]
 async fn selecting_and_sweeping_the_hero_strobe_band_sends_its_endpoints_and_interior() {
     let file = include_bytes!(
-        "../../../../research/rig-viz/fixtures/Varytec/Varytec-Hero-Spot-Wash-140-2in1-RGBW+W.qxf"
+        "../../../../fixtures/qlcplus/Varytec/Varytec-Hero-Spot-Wash-140-2in1-RGBW+W.qxf"
     );
     let fixture = fixture_library::parse("Hero.qxf", file).unwrap();
     let mode = fixture
@@ -162,7 +162,7 @@ async fn selecting_and_sweeping_the_hero_strobe_band_sends_its_endpoints_and_int
         })
         .expect("the QXF strobe band can be selected");
     let mut desk = Desk::patch(
-        "../../research/rig-viz/fixtures/Varytec",
+        "../../fixtures/qlcplus/Varytec",
         "Hero",
         "Varytec",
         "Hero Spot Wash 140 2in1 RGBW+W",

@@ -17,15 +17,7 @@ name = "bossylights-engine"
 path = "src/main.rs"
 
 [[example]]
-name = "wled_pattern"
-test = true # its pixel arithmetic has a test
-
-[[example]]
 name = "send_to_frame"
-test = true
-
-[[example]]
-name = "delay_agreement"
 test = true
 
 [[test]]
@@ -50,9 +42,9 @@ tokio = { version = "1.54.1", features = ["rt", "macros", "net", "time", "sync"]
 tungstenite = { version = "0.29.0", default-features = false } # the error of a read on axum's WebSocket: a message above the limit (#550)
 
 [features]
-# Hooks for this crate's own tests: a prepare that panics on a named group,
-# which looks' edits reached the blocking pool, and `serve_waiting` with another
-# listener and limits for HTTP connections and WebSocket replies at Stop (#591, #589).
+# Hooks for this crate's own tests: which looks' edits reached the blocking pool,
+# and `serve_waiting` with another listener and limits for HTTP connections and
+# WebSocket replies at Stop (#591, #589).
 test-support = []
 
 [dev-dependencies]

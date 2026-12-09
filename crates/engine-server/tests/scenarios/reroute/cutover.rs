@@ -709,63 +709,6 @@ fn an_open_begun_before_t9_waits_for_it_or_is_refused() {
     }
 }
 
-/// A patch while a switch to an explicit route awaits T9 must fit the old runs too. An
-/// explicit route's bounds never guarantee a stream, so neither does the run it replaces;
-/// output 2's pending run does not stream until its own T9.
-// proves: f-reroute
-#[test]
-fn a_pending_explicit_route_streams_no_patched_fixture_until_t9() {
-    use engine::{
-        Begun, ChannelNumbers, Command, OutputNumber, Rate, Refusal, Route, RunNumbers, Span, Text,
-    };
-    use engine_core::Pixels;
-
-    let (_wire, kind) = stream::receiver(Color::Rgb);
-    let (_second_wire, second_kind) = stream::receiver(Color::Rgb);
-    let (_engine, mut sender, wakes) =
-        Engine::start_stepped(Universes::new(3).unwrap(), Box::new(outputs::open)).unwrap();
-    let set = |number: u8, kind, first| Command::SetOutput {
-        output: OutputNumber::try_from(number).unwrap(),
-        kind,
-        universes: RunNumbers { first, count: 2 },
-        rate: Some(Rate::Sixty),
-    };
-    let edge = || Command::PatchStrip {
-        name: Text::new("Edge").unwrap(),
-        pixels: Pixels::try_from(1).unwrap(),
-        color: Color::Rgb,
-        at: ChannelNumbers {
-            universe: 1,
-            address: 511,
-        },
-    };
-    wakes.hold().unwrap();
-    sender.send(set(1, kind, 1)).unwrap();
-    sender.send(set(2, second_kind, 2)).unwrap();
-    let at = wakes.wake().unwrap();
-    // Output 2 moves onto universes 1 and 2; output 1 onto an explicit route.
-    let Begun::Opening(opening) = sender.begin(set(2, second_kind, 1), &[]).unwrap() else {
-        panic!("the shifted run needs a new lane");
-    };
-    wakes.wake_at(at).unwrap();
-    sender.finish(opening.open()).unwrap();
-    let holes = [Span { start: 0, len: 3 }, Span { start: 512, len: 3 }];
-    sender
-        .attach_route(
-            OutputNumber::try_from(1).unwrap(),
-            outputs::open(kind).unwrap(),
-            Route::new(outputs::Limits::RAW, &holes).unwrap(),
-            Rate::Sixty,
-        )
-        .unwrap();
-    assert_eq!(
-        sender.send(edge()),
-        Err(Unsent::Refused(Refusal::NotStreamed { first: 1, last: 2 }))
-    );
-    wakes.wake().unwrap(); // T9 of both
-    assert_eq!(sender.send(edge()), Ok(()));
-}
-
 /// F1 of #257. The old run's counters end at the last snapshot before T9: the frame
 /// and press T9's wake collects are counted on the old run and leave with it. No reader
 /// sees them, and the new run starts without them.

@@ -264,33 +264,3 @@ fn the_shelf_has_three_modes_one_channel_off() {
         ]
     );
 }
-
-// the problem, what it says
-#[test]
-fn a_cell_problem_says_how_far_off_and_which_way() {
-    let cases = [
-        (
-            Problem::CellsShifted { by: -1 },
-            "every cell starts 1 channel late",
-        ),
-        (
-            Problem::CellsShifted { by: 1 },
-            "every cell starts 1 channel early",
-        ),
-        (
-            Problem::CellsShifted { by: 2 },
-            "every cell starts 2 channels early",
-        ),
-        (
-            Problem::LayoutTooSmall {
-                width: 2,
-                height: 1,
-                heads: 3,
-            },
-            "the layout is 2 by 1, the mode has 3 heads",
-        ),
-    ];
-    for (problem, said) in cases {
-        assert_eq!(problem.to_string(), said);
-    }
-}

@@ -5,7 +5,7 @@
     reason = "the test sends frames at the output's rate; it is not the output thread"
 )]
 
-use outputs::{Adapter, Color, Device, Outcome, OutputKind, Rate};
+use outputs::{Color, Device, Outcome, OutputKind, Rate};
 use std::net::{SocketAddr, UdpSocket};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -65,30 +65,6 @@ fn every_byte_arrives_as_wled_expects() {
                 );
             }
         }
-    }
-}
-
-#[test]
-fn each_kind_has_its_default_rate() {
-    let (_socket, address) = receiver();
-    // (kind, default rate)
-    let cases = [
-        (
-            OutputKind::Ddp {
-                address,
-                color: Color::Rgb,
-            },
-            Rate::Sixty,
-        ),
-        (
-            OutputKind::DmxUsbPro {
-                adapter: Adapter::FIRST,
-            },
-            Rate::FortyFour,
-        ),
-    ];
-    for (kind, rate) in cases {
-        assert_eq!(kind.default_rate(), rate, "{kind:?}");
     }
 }
 

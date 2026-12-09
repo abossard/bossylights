@@ -12,11 +12,9 @@ mod stream;
 mod mock;
 
 use engine::*;
-use engine_core::{Pixels, TEST_STREAM_KIND};
+use engine_core::Pixels;
 use std::io;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn output() -> OutputNumber {
     OutputNumber::try_from(1).unwrap()
@@ -141,131 +139,5 @@ fn a_route_edit_cannot_drop_or_move_a_patched_byte() {
         assert_eq!(receiver.recv(&mut packet).unwrap(), 10 + len, "{case}");
         let in_packet = packet[10..10 + len].iter().position(|byte| *byte == 91);
         assert_eq!(in_packet, Some(offset), "{case}: the byte stays");
-    }
-}
-
-/// Takes every frame. Counts its drops: the free thread drops a retired device.
-struct Healthy(Arc<AtomicUsize>);
-
-impl Device for Healthy {
-    fn take(&mut self, _: &[u8]) -> Outcome {
-        Outcome::Accepted
-    }
-}
-
-impl Drop for Healthy {
-    fn drop(&mut self) {
-        self.0.fetch_add(1, Ordering::AcqRel);
-    }
-}
-
-/// output-cutover.md, T4 and T9: with every free place of the queue taken, a restart
-/// switches only to a device that opened, and only then the old device goes.
-#[test]
-fn a_restart_with_a_full_fifo_commits_only_a_working_replacement() {
-    // (the fresh open succeeds, finish answers, accepted universe count)
-    let cases = [
-        (true, Ok(()), 3),
-        (
-            false,
-            Err(Unsent::Refused(Refusal::CannotOpen {
-                why: OpenFailure::Device { with: None },
-            })),
-            2,
-        ),
-    ];
-    for (fresh, answer, count) in cases {
-        let universes = Universes::new(3).unwrap();
-        let (opens, drops) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
-        let open: Open = Box::new({
-            let (opens, drops) = (Arc::clone(&opens), Arc::clone(&drops));
-            move |_| {
-                // the second open is the fresh one of the restart
-                if opens.fetch_add(1, Ordering::AcqRel) == 1 && !fresh {
-                    return Err(io::Error::other("no device"));
-                }
-                Ok(Box::new(Healthy(Arc::clone(&drops))))
-            }
-        });
-        let (mut engine, mut sender, wakes) = Engine::start_stepped(universes, open).unwrap();
-        wakes.hold().unwrap();
-        let set = |count| Command::SetOutput {
-            output: output(),
-            kind: TEST_STREAM_KIND,
-            universes: RunNumbers { first: 1, count },
-            rate: None,
-        };
-        sender.send(set(2)).unwrap();
-        // This fixture uses the only output spanning both universes.
-        let at = ChannelNumbers {
-            universe: 1,
-            address: 512,
-        };
-        sender.send(strip(2, at)).unwrap();
-        wakes.wake().unwrap();
-
-        // Keep the tick paused until the hand-back has timed out. Other clients
-        // may use every unreserved FIFO place while the worker is waiting.
-        let Ok(Begun::Opening(restart)) = sender.begin(set(3), &[]) else {
-            panic!("changing the route length must retire the current lane");
-        };
-        let master = Command::SetMaster { level: 255 };
-        let started = sender.sent();
-        let refused = loop {
-            assert!(sender.sent() - started <= QUEUE as u64, "fresh {fresh}"); // guard
-            if let Err(refused) = sender.send(master) {
-                break refused;
-            }
-        };
-        assert_eq!(
-            refused,
-            Unsent::Refused(Refusal::QueueFull),
-            "fresh {fresh}"
-        );
-        assert_eq!(sender.finish(restart.open()), answer, "fresh {fresh}");
-        let run = RunNumbers { first: 1, count }.check(universes).unwrap();
-        let expected = Some(ProjectOutput::Kind {
-            kind: TEST_STREAM_KIND,
-            universes: run,
-        });
-        let before_cutover = RunNumbers { first: 1, count: 2 }.check(universes).unwrap();
-        assert_eq!(
-            sender.project().output(output()),
-            Some(ProjectOutput::Kind {
-                kind: TEST_STREAM_KIND,
-                universes: before_cutover,
-            }),
-            "fresh {fresh}: the old run is visible before T9"
-        );
-        engine.latest();
-        wakes.wake().unwrap();
-        assert_eq!(sender.project().output(output()), expected, "fresh {fresh}");
-        let snapshot = engine.latest();
-        assert_eq!(snapshot.applied(), sender.sent(), "fresh {fresh}");
-        let state = snapshot.output(output());
-        assert_eq!(state.map(|o| o.universes), Some(run), "fresh {fresh}");
-        assert_eq!(sender.patch().unstreamed(&sender.project()), None);
-        assert_eq!(opens.load(Ordering::Acquire), 2, "fresh {fresh}");
-        let started = Instant::now();
-        loop {
-            wakes.wake().unwrap();
-            if engine
-                .latest()
-                .output(output())
-                .is_some_and(Output::is_running)
-            {
-                break;
-            }
-            assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "the output never ran, fresh {fresh}"
-            );
-        }
-        // only a successful resize retires the old lane: its device is freed
-        let retired = usize::from(fresh);
-        mock::wait_until("the old device was never freed", || {
-            drops.load(Ordering::Acquire) >= retired
-        });
-        assert_eq!(drops.load(Ordering::Acquire), retired, "fresh {fresh}");
     }
 }

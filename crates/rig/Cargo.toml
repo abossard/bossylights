@@ -13,10 +13,6 @@ workspace = true
 engine-core = { path = "../engine-core" }
 fixture-library = { path = "../fixture-library" }
 
-[[test]]
-name = "no_alloc"
-harness = false
-
 [dev-dependencies]
 rt-thread = { path = "../rt-thread" }
 engine-slot = { path = "../engine-slot" } # frame_lateness runs a real-time thread: one engine at a time on the machine

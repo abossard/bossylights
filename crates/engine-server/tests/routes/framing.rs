@@ -102,19 +102,6 @@ fn a_pixel_split_across_spans_is_checked_as_one_unit() {
 }
 
 #[test]
-fn a_route_that_reaches_past_this_engine_is_refused() {
-    let (_engine, mut sender, _wakes) = start(Box::new(outputs::open));
-    let (_socket, kind) = ddp(Color::Rgb);
-    let route = Route::new(outputs::limits(kind), &[span(2047, 3)]).unwrap();
-    let one = output(1);
-    let before = sender.sent();
-    let result = sender.attach_route(one, outputs::open(kind).unwrap(), route, Rate::Sixty);
-    assert_eq!(result, Err(Refusal::NoSuchUniverse { universes: 4 }));
-    assert_eq!(sender.project().output(one), None);
-    assert_eq!(sender.sent(), before);
-}
-
-#[test]
 fn the_second_universe_reaches_all_512_usb_slots() {
     let (_engine, mut sender, wakes) = start(Box::new(outputs::open));
     let mut end = attach_usb(&mut sender, 512);

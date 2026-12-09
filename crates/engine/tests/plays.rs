@@ -65,51 +65,6 @@ fn begun(sender: &mut Sender, command: Command) -> PlayId {
     play
 }
 
-/// docs/engine.md, `SetMixRules`: a switch to `Reveal` ends the kept Show plays, and
-/// the front lets the look go.
-#[test]
-fn new_mix_rules_release_a_kept_hold_they_no_longer_keep() {
-    let (mut engine, mut sender, wakes) =
-        Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
-    wakes.hold().unwrap();
-    sender.send(strip("strip", 1)).unwrap();
-    let name = Text::new("s").unwrap();
-    // A colour: the strip has no dimmer, so a brightness alone offers nothing to keep.
-    let red = Some(u16::MAX);
-    sender
-        .send(red_step(1, name, Target::Light { light: 1 }, red))
-        .unwrap();
-    sender.send(rules(OtherEnd::Stay)).unwrap();
-    let play = begun(&mut sender, start(1, Rank::Show, Repeat::Loop));
-    sender.send(Command::StopLook { play }).unwrap();
-    // (step, the rules, the plays of the picture, what a remove of the look gets)
-    let steps = [
-        (
-            "Stay keeps the stopped play",
-            OtherEnd::Stay,
-            vec![(play, PlayState::Kept)],
-            Err(Unsent::Refused(Refusal::LookInUse { look: 1 })),
-        ),
-        ("Reveal releases it", OtherEnd::Reveal, vec![], Ok(())),
-    ];
-    for (step, other_end, plays, remove) in steps {
-        sender.send(rules(other_end)).unwrap();
-        engine.latest();
-        wakes.wake().unwrap();
-        let picture: Vec<_> = engine
-            .latest()
-            .active_plays()
-            .map(|play| (play.play, play.state))
-            .collect();
-        assert_eq!(picture, plays, "{step}");
-        assert_eq!(
-            sender.send(Command::RemoveLook { look: 1 }),
-            remove,
-            "{step}"
-        );
-    }
-}
-
 /// Sends `command`. Refused for a full queue, it waits until the tick drained the
 /// queue and sends it once more: then the return queue decides.
 fn once_drained(
@@ -683,66 +638,6 @@ fn a_saved_wave_can_start_alone_at_the_work_limit() {
     assert_eq!(applying_frame(&mut engine), (vec![], 0));
     sender.send(start(1)).unwrap();
     assert_eq!(applying_frame(&mut engine).0.len(), 1);
-    wakes.run();
-}
-
-/// docs/engine.md, `use.repeat`: a kept once parent keeps the looks it reached through
-/// its old definitions in use until it is released.
-#[test]
-fn a_kept_once_parent_retains_its_nested_look_ids_until_release() {
-    let (mut engine, mut sender, wakes) =
-        Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
-    wakes.hold().unwrap();
-    let name = Text::new("held links").unwrap();
-    sender.send(strip("held links", 1)).unwrap();
-    // Colours: the strip has no dimmer, so a brightness alone offers nothing to keep.
-    for (look, red) in [(1, 10_u16), (2, 20)] {
-        sender
-            .send(red_step(
-                look,
-                name,
-                Target::Light { light: 1 },
-                Some(red << 8),
-            ))
-            .unwrap();
-    }
-    let link = |look, child| Command::PutSequence {
-        look,
-        name,
-        sequence: Sequence::new(&[SequenceItem {
-            look: child,
-            ..Default::default()
-        }])
-        .unwrap(),
-    };
-    sender.send(link(3, 1)).unwrap();
-    sender.send(link(4, 3)).unwrap();
-    // A once Show play ends kept under Stay; a Manual one would leave nothing (#416).
-    sender.send(rules(OtherEnd::Stay)).unwrap();
-    let at = wakes.wake().unwrap();
-    let play = begun(&mut sender, start(4, Rank::Show, Repeat::Once));
-    wakes.wake_at(at).unwrap();
-    engine.latest();
-    wakes.wake_at(at + Duration::from_secs(2)).unwrap();
-    assert_eq!(
-        engine.latest().active_plays().next().unwrap().state,
-        PlayState::Kept
-    );
-    // Both saved sequences now reference step 2. The frozen generation reached
-    // sequence 3 and step 1 through the old definitions.
-    sender.send(link(4, 2)).unwrap();
-    sender.send(link(3, 2)).unwrap();
-    for look in [1, 3] {
-        assert_eq!(
-            sender.send(Command::RemoveLook { look }),
-            Err(Unsent::Refused(Refusal::LookInUse { look: 4 })),
-            "look {look}"
-        );
-    }
-    sender.send(Command::ReleaseHold { play }).unwrap();
-    for look in [1, 3] {
-        sender.send(Command::RemoveLook { look }).unwrap();
-    }
     wakes.run();
 }
 

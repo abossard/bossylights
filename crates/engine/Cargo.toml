@@ -28,12 +28,6 @@ test-support = ["engine-core/test-support", "dep:engine-slot", "rt-thread/test-s
 engine = { path = ".", features = ["test-support"] } # engine-only tests and mutants exercise the stepped clock
 engine-slot = { path = "../engine-slot" } # the unit tests take the slot without test-support too
 
-[[test]]
-name = "no_alloc"
-harness = false
-# Its stepped clock and trace walk the cutover and health paths: never skipped quietly.
-required-features = ["test-support"]
-
 # These open their devices through tests/mock, which attaches them: test-support only.
 
 [[test]]
@@ -62,16 +56,4 @@ required-features = ["test-support"]
 
 [[test]]
 name = "loop_budget"
-required-features = ["test-support"]
-
-[[test]]
-name = "tick"
-required-features = ["test-support"]
-
-[[test]]
-name = "one_engine"
-required-features = ["test-support"]
-
-[[test]]
-name = "dropped_sender"
 required-features = ["test-support"]
