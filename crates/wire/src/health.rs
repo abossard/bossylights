@@ -7,7 +7,7 @@ use serde::Serialize;
 
 /// Timing and device status for each attached output, in output number order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Health<'a> {
     pub window_ms: u16,
     pub outputs: &'a [OutputRow],
@@ -16,7 +16,7 @@ pub struct Health<'a> {
 /// An output's row: its health, and what follows its handoff on the way to the light,
 /// for its kind and its patched channels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct OutputRow {
     #[serde(flatten)]
     pub health: OutputHealth,
@@ -24,10 +24,10 @@ pub struct OutputRow {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct OutputHealth {
     pub output: OutputNumber,
-    #[cfg_attr(test, ts(type = "number"))]
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub generation: u64,
     pub status: Status,
     pub state: OutputHealthState,
@@ -35,7 +35,7 @@ pub struct OutputHealth {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum OutputHealthState {
     Measuring,
     Healthy,
@@ -61,12 +61,12 @@ impl OutputHealthState {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum OutputMeasurement {
     Measuring,
     ClockDiscontinuity,
     Window {
-        #[cfg_attr(test, ts(type = "number"))]
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
         end_ms: u64,
         lateness: Option<LatenessWindow>,
         press_to_light: Option<PressWindow>,
@@ -99,7 +99,7 @@ impl From<health::Measurement> for OutputMeasurement {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct LatenessWindow {
     pub p99_us: u32,
     pub worst_us: u32,
@@ -107,7 +107,7 @@ pub struct LatenessWindow {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct PressWindow {
     pub p50_us: u32,
     pub p95_us: u32,
@@ -141,7 +141,7 @@ impl From<health::MetricWindow> for PressWindow {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum LateReason {
     HandoffLateness,
     PressToLight,
@@ -159,7 +159,7 @@ impl From<health::LateReason> for LateReason {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum RecoveredReason {
     WithinTargets,
     OutputAvailable,
@@ -175,18 +175,18 @@ impl From<health::RecoveredReason> for RecoveredReason {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct OutputHealthEvent {
     pub output: OutputNumber,
-    #[cfg_attr(test, ts(type = "number"))]
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub generation: u64,
-    #[cfg_attr(test, ts(type = "number"))]
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub at_ms: u64,
     pub event: HealthEvent,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum HealthEvent {
     RunningLate { reason: LateReason },
     Recovered { reason: RecoveredReason },

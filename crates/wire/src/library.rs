@@ -7,7 +7,7 @@ use serde::Serialize;
 
 /// The fixture library in the state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Library {
     /// The engine was started without `--fixtures`: the library is empty.
     NoFolder,
@@ -22,7 +22,7 @@ pub enum Library {
 
 /// A fixture `Search` found, with the size of each of its modes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Match<'a> {
     pub maker: &'a str,
     pub model: &'a str,
@@ -31,7 +31,7 @@ pub struct Match<'a> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ModeSize<'a> {
     pub name: &'a str,
     pub channels: u16,
@@ -39,7 +39,7 @@ pub struct ModeSize<'a> {
 
 /// A mode of a fixture and its channels in DMX order: the first is address 1 of the fixture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ModeChannels<'a> {
     pub name: &'a str,
     pub channels: &'a [NamedChannel<'a>],
@@ -50,7 +50,7 @@ pub struct ModeChannels<'a> {
 /// A grid with fewer places than the mode has heads, or the fixture's grid with places
 /// to spare (the grid of a mode with more heads).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct LeftOutLayout {
     pub width: u16,
     pub height: u16,
@@ -58,7 +58,7 @@ pub struct LeftOutLayout {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct NamedChannel<'a> {
     pub name: &'a str,
     pub function: ChannelFunction<'a>,
@@ -67,7 +67,7 @@ pub struct NamedChannel<'a> {
 /// A definition file that could not be read: which file (under the folder), the line
 /// when the problem has one, and why.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Failure<'a> {
     pub file: &'a str,
     pub line: Option<u32>,
@@ -76,7 +76,7 @@ pub struct Failure<'a> {
 
 /// Why a definition file, or a mode of it, is not in the library.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Why<'a> {
     /// The file or folder could not be read, `with` the system's error number when it
     /// gave one.
@@ -96,7 +96,7 @@ pub enum Why<'a> {
 
 /// What `Fixture` asks for a fixture by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Asked {
     Maker,
     Model,
@@ -104,7 +104,7 @@ pub enum Asked {
 
 /// The type of fixture, as QLC+ names them. A name it does not list is `Unlisted`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum FixtureKind<'a> {
     ColorChanger,
     Dimmer,
@@ -125,7 +125,7 @@ pub enum FixtureKind<'a> {
 
 /// What a channel does. `Other` keeps the name of what is not in the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum ChannelFunction<'a> {
     Dimmer,
     Red,
