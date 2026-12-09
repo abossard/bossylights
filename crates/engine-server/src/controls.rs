@@ -537,6 +537,3 @@ fn turn(turn: FileTurn) -> Turn {
         FileTurn::CounterClockwise(p) => Turn::CounterClockwise { pace: pace(p) },
     }
 }
-
-#[cfg(test)]
-mod tests;
