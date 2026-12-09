@@ -1573,7 +1573,7 @@ async fn a_stop_drains_each_waiting_reply_in_order_then_closes() {
         if own {
             assert_eq!(answer(&mut desk).await, "Stopping", "{behind:?}: the Stop");
         }
-        common::stop_close(&mut desk).await;
+        common::stop_end(&mut desk).await;
         tokio::time::timeout(HANG_GUARD, served)
             .await
             .expect("hang: the server did not end")

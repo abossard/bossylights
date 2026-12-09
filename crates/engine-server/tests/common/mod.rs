@@ -24,7 +24,7 @@ use tokio_tungstenite::tungstenite::http::header::ORIGIN;
 use tokio_tungstenite::tungstenite::protocol::Role;
 use tokio_tungstenite::tungstenite::protocol::frame::Frame;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::{Data, OpCode};
-use tokio_tungstenite::tungstenite::{Error, Message};
+use tokio_tungstenite::tungstenite::{Error, Message, error::ProtocolError};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 /// The limit of a wait for something that must come: a guard for a test that hangs. A
@@ -286,6 +286,25 @@ pub async fn stop_close(socket: &mut Socket) {
     assert!(
         matches!(message, Some(Ok(Message::Close(None)))),
         "not a Stop close: {message:?}"
+    );
+}
+
+/// The end of a client that read thousands of replies after Stop: the Stop close frame, or
+/// the end of the stream. The engine tries the close frame once (`docs/engine.md`, plan #589
+/// W12 and S7). The try finds the socket full when the replies still fill it.
+pub async fn stop_end(socket: &mut Socket) {
+    let message = tokio::time::timeout(HANG_GUARD, socket.next())
+        .await
+        .expect("hang: the socket did not end");
+    assert!(
+        matches!(
+            message,
+            Some(Ok(Message::Close(None)))
+                | Some(Err(Error::Protocol(
+                    ProtocolError::ResetWithoutClosingHandshake
+                )))
+        ),
+        "not a Stop end: {message:?}"
     );
 }
 
