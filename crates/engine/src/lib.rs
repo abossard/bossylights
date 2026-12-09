@@ -371,25 +371,3 @@ impl Drop for Engine {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{Command, edits};
-
-    /// What the show file keeps is an edit (prepared off the front); a press is not
-    /// (`docs/engine.md`, one connection).
-    #[test]
-    fn edits_are_the_commands_the_show_file_keeps() {
-        // (command, an edit)
-        let cases = [
-            (Command::Unpatch { fixture: 1 }, true),
-            (Command::ReleaseAll, false),
-            (Command::Blackout { on: true }, false),
-            (Command::SetBlackoutLatch { on: true }, false),
-            (Command::SetMaster { level: 128 }, false),
-        ];
-        for (command, edit) in cases {
-            assert_eq!(edits(&command), edit, "{command:?}");
-        }
-    }
-}

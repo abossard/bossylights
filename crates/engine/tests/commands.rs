@@ -3,7 +3,7 @@ mod mock;
 use engine::Unsent;
 use engine::{
     Begun, ChannelNumbers, Command, Engine, Levels, Output, OutputNumber, QUEUE, Rate, Refusal,
-    RunNumbers, Sender, Status, Universes,
+    RunNumbers, Sender, Status, Universes, edits,
 };
 use mock::Heard;
 use std::sync::{Arc, mpsc};
@@ -329,5 +329,22 @@ fn tick_failure_ends_admission_before_device_cleanup() {
         );
         assert_eq!(engine.fresh().err(), Some(engine::TickFailed));
         drop(release);
+    }
+}
+
+/// What the show file keeps is an edit (prepared off the front); a press is not
+/// (`docs/engine.md`, one connection).
+#[test]
+fn edits_are_the_commands_the_show_file_keeps() {
+    // (command, an edit)
+    let cases = [
+        (Command::Unpatch { fixture: 1 }, true),
+        (Command::ReleaseAll, false),
+        (Command::Blackout { on: true }, false),
+        (Command::SetBlackoutLatch { on: true }, false),
+        (Command::SetMaster { level: 128 }, false),
+    ];
+    for (command, edit) in cases {
+        assert_eq!(edits(&command), edit, "{command:?}");
     }
 }

@@ -105,28 +105,3 @@ impl Reader {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{Reader, hand_over};
-    use crate::life::{EngineLife, TickFailed, TickGuard};
-    use crate::{Priority, Snapshot, Universes};
-
-    #[test]
-    #[expect(clippy::panic, reason = "the tick thread this test stands for unwinds")]
-    fn a_fresh_picture_ends_when_the_tick_thread_unwound() {
-        let (_hand, queues) = hand_over();
-        let mut reader = Reader::new(queues, Snapshot::new(Universes::ONE, Priority::RealTime));
-        let life = EngineLife::new();
-        let unwound = std::thread::scope(|threads| {
-            threads
-                .spawn(|| {
-                    let _unwinds = TickGuard(&life);
-                    panic!("a tick that fails");
-                })
-                .join()
-        });
-        assert!(unwound.is_err());
-        assert_eq!(reader.fresh(&life).err(), Some(TickFailed));
-    }
-}
