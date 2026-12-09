@@ -269,6 +269,7 @@ aside {
 }
 aside > section,
 .audio {
+  min-width: 0;
   padding: 19px 21px;
   border-bottom: 1px solid var(--line);
 }
@@ -311,6 +312,42 @@ select {
   font-size: 11px;
   color: #c2ccac;
   text-underline-offset: 3px;
+}
+.laser-panel {
+  background: var(--panel);
+}
+.laser-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.laser-scenes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.laser-modes button,
+.laser-scenes button {
+  min-width: 0;
+  padding: 6px 8px;
+  background: #1b1e20;
+  border: 1px solid #3a3e40;
+  border-radius: 3px;
+  color: #c5cbc5;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.laser-modes button:hover:not([aria-pressed='true']),
+.laser-scenes button:hover:not([aria-pressed='true']) {
+  background: #303436;
+}
+.laser-modes button[aria-pressed='true'],
+.laser-scenes button[aria-pressed='true'] {
+  background: #e6e8d9;
+  color: #171b19;
 }
 .patch-panel {
   padding-bottom: 11px;
@@ -450,11 +487,18 @@ footer b {
     border-top: 1px solid var(--line);
     border-left: 0;
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .laser-panel {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .laser-scenes {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .patch-panel {
     grid-column: 2;
-    grid-row: 1/4;
+    grid-row: 2 / 5;
     border-left: 1px solid var(--line);
   }
   footer {

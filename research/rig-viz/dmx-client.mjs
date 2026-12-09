@@ -1,4 +1,4 @@
-export function connectDmx(onStatus, onLaser = () => {}) {
+export function connectDmx(onStatus, onLaser = () => {}, onLaserScene = () => {}) {
   const sources = new Map();
   let socket,
     selected = null,
@@ -15,10 +15,15 @@ export function connectDmx(onStatus, onLaser = () => {}) {
       newest = null;
       status = 'Listening';
       retry = 300;
+      onLaserScene('auto');
       onStatus();
     };
     socket.onmessage = (event) => {
       const frame = JSON.parse(event.data);
+      if (frame.type === 'laser-scene') {
+        onLaserScene(frame.scene ?? 'auto');
+        return;
+      }
       if (frame.type === 'laser') {
         onLaser(frame.source, frame);
         return;
@@ -58,6 +63,10 @@ export function connectDmx(onStatus, onLaser = () => {}) {
     select(name) {
       selected = name || null;
       onStatus();
+    },
+    playLaserScene(scene) {
+      if (socket.readyState === WebSocket.OPEN)
+        socket.send(JSON.stringify({ type: 'laser-scene', scene }));
     },
   };
 }
