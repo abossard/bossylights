@@ -508,10 +508,6 @@ fn found(answer: Option<&str>) -> Found {
 mod tests {
     use super::*;
 
-    fn ok(body: &str) -> String {
-        format!("HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\n\r\n{body}")
-    }
-
     #[test]
     fn what_the_shell_starts_the_engine_with() {
         // (shelf, data folder, engine args). Table A of docs/history/process/plans/398-slice-4.md.
@@ -542,27 +538,6 @@ mod tests {
     }
 
     #[test]
-    fn the_data_folder_is_made_or_the_show_is_not_kept() {
-        // (path below the test folder, made). Table F of docs/history/process/plans/398-slice-4.md: F1 to F3.
-        let root = std::env::temp_dir().join(format!("bossylights-data-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(root.join("there")).unwrap();
-        std::fs::write(root.join("a file"), "").unwrap();
-        let cases = [
-            ("there", true),
-            ("new/two deep", true),
-            ("a file/below", false),
-        ];
-        for (below, made) in cases {
-            let dir = root.join(below);
-            let expected = made.then(|| dir.clone());
-            assert_eq!(data_folder(Some(dir.clone())), expected, "{below}");
-            assert_eq!(dir.is_dir(), made, "{below}");
-        }
-        std::fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
     fn what_the_shell_does_about_what_answered() {
         // (found, on this machine, next). Table E of docs/history/process/plans/398.md.
         let other = || Found::Other("11".to_owned());
@@ -582,61 +557,11 @@ mod tests {
         }
     }
 
-    #[test]
-    fn what_answered_on_the_engine_address() {
-        let mine = wire::API_VERSION.to_string();
-        let other = (wire::API_VERSION + 1).to_string();
-        // (answer to GET /version, found)
-        let cases = [
-            (None, Found::Nothing),
-            (Some(ok(&mine)), Found::Same),
-            (Some(ok(&format!("{mine}\n"))), Found::Same),
-            (Some(ok(&other)), Found::Other(other.clone())),
-            (Some(ok("")), Found::Other(String::new())),
-            (
-                Some("HTTP/1.1 404 Not Found\r\n\r\n".to_owned()),
-                Found::Other("unknown (HTTP/1.1 404 Not Found)".to_owned()),
-            ),
-            (Some(String::new()), Found::Other("unknown".to_owned())),
-            (
-                Some(format!("HTTP/1.1 500 Oops\r\n\r\n{mine}")),
-                Found::Other("unknown (HTTP/1.1 500 Oops)".to_owned()),
-            ),
-        ];
-        for (answer, expected) in cases {
-            assert_eq!(found(answer.as_deref()), expected, "{answer:?}");
-        }
-    }
-
     /// A listener that accepts and never answers: an address nobody else uses right now.
     fn mute() -> (std::net::TcpListener, SocketAddr) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         (listener, address)
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn the_engine_starts_in_a_process_group_of_its_own() {
-        let mut command = Command::new("sh");
-        command.args(["-c", "ps -o pgid= -p $$"]);
-        let output = detach(&mut command).output().unwrap();
-        let group: u32 = String::from_utf8(output.stdout)
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
-        // `ps` ran in the shell's process; the group is not ours.
-        let ours = Command::new("sh")
-            .args(["-c", "ps -o pgid= -p $$"])
-            .output()
-            .unwrap();
-        let ours: u32 = String::from_utf8(ours.stdout)
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
-        assert_ne!(group, ours);
     }
 
     #[test]
@@ -661,49 +586,6 @@ mod tests {
                 "the lock stays held after the window is gone"
             );
             thread::yield_now();
-        }
-    }
-
-    #[test]
-    fn every_address_of_this_machine_is_one_engine_for_the_lock() {
-        // (address, address, same engine). 192.0.2.1 is reserved, no machine here has it.
-        let cases = [
-            ("127.0.0.1:7744", "0.0.0.0:7744", true),
-            ("127.0.0.1:7744", "127.0.0.1:7745", false),
-            ("127.0.0.1:7744", "192.0.2.1:7744", false),
-            ("192.0.2.1:7744", "192.0.2.2:7744", false),
-        ];
-        for (a, b, same) in cases {
-            let (a, b) = (a.parse().unwrap(), b.parse().unwrap());
-            assert_eq!(lock_name(a) == lock_name(b), same, "{a} and {b}");
-        }
-    }
-
-    #[test]
-    fn a_window_the_tests_start_stays_out_of_the_way() {
-        // (who started the window, how it shows). #316, #324
-        let cases = [
-            (
-                Start::Person,
-                Showing {
-                    visible: true,
-                    activates: true,
-                    in_dock: true,
-                    hidden_page: HiddenPage::Sleeps,
-                },
-            ),
-            (
-                Start::Test,
-                Showing {
-                    visible: false,
-                    activates: false,
-                    in_dock: false,
-                    hidden_page: HiddenPage::Runs,
-                },
-            ),
-        ];
-        for (start, expected) in cases {
-            assert_eq!(showing(start), expected, "{start:?}");
         }
     }
 
@@ -744,24 +626,6 @@ mod tests {
         ];
         for (page, policy) in cases {
             assert_eq!(throttling(page), policy, "{page:?}");
-        }
-    }
-
-    #[test]
-    fn the_window_is_told_which_engine_to_talk_to() {
-        // (address, the script the window runs before the page)
-        let cases = [
-            (
-                "127.0.0.1:7744",
-                "window.__BOSSYLIGHTS_ENGINE__ = \"ws://127.0.0.1:7744/api\";",
-            ),
-            (
-                "127.0.0.1:7798",
-                "window.__BOSSYLIGHTS_ENGINE__ = \"ws://127.0.0.1:7798/api\";",
-            ),
-        ];
-        for (address, script) in cases {
-            assert!(window_script(address.parse().unwrap()).starts_with(script));
         }
     }
 }

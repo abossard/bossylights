@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { Command, Library, OutputKind } from "../ui/src/engine-api.ts";
+import { API_VERSION, type Command, type Library, type OutputKind } from "../ui/src/engine-api.ts";
 import { cargoBuild } from "../scripts/cargo-build.mjs";
 import * as api from "./api";
 import { NOWHERE, SHELL_ENGINE, UI } from "./ports";
@@ -110,11 +110,12 @@ const dataFolder = () => {
 };
 
 /** Starts the shell as the tests do: its window hidden, the app never in front (#316), a fresh data folder unless `env` names one. `{ BOSSYLIGHTS_HIDDEN_WINDOW: undefined }` starts it as a person does.
- * On the runner's display the window is visible unless `env` hides it, and shows the page of the run unless `env` names one. */
-function startShell(address = ADDRESS, env: Record<string, string | undefined> = {}): Shell {
+ * On the runner's display the window is visible unless `env` hides it, and shows the page of the run unless `env` names one.
+ * `detached` starts it in a process group of its own, as a terminal does. */
+function startShell(address = ADDRESS, env: Record<string, string | undefined> = {}, detached = false): Shell {
   const window = RUNNER_DISPLAY ? { BOSSYLIGHTS_UI: UI } : { BOSSYLIGHTS_HIDDEN_WINDOW: "1" };
   const all = { ...process.env, BOSSYLIGHTS_ENGINE: address, ...window, BOSSYLIGHTS_DATA_DIR: env.BOSSYLIGHTS_DATA_DIR ?? dataFolder(), ...env };
-  const child = spawn(programs.bossylights, [], { env: all });
+  const child = spawn(programs.bossylights, [], { env: all, detached });
   started.add(child);
   let text = "";
   child.stdout?.on("data", (chunk: Buffer) => (text += chunk.toString()));
@@ -275,36 +276,46 @@ test("save trouble and recovery follow the running show in both windows", { tag:
   }
 });
 
-test("kill the shell: the engine keeps sending, a new shell adopts it and the frame count goes on", { tag: "@r-outlive" }, async () => {
-  const udp = createSocket("udp4");
-  let level = -1;
-  udp.on("message", (packet) => (level = packet[10])); // DDP has a ten-byte header.
-  await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
-  const first = startShell();
-  try {
-    await said(first, `started the engine on ${ADDRESS}`);
-    await said(first, `the window talks to the engine on ${ADDRESS}`);
-    await until("the engine listens", health, (status) => status === 200, { engine: true });
-    const kind: OutputKind = { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } };
-    const command: Command = { SetOutput: { output: 16, kind, universes: { first: 1, count: 1 }, rate: "30" } };
-    expect(await send(ADDRESS, command)).toBe("Accepted");
-    const before = (await query(ADDRESS)).state.frame;
+// [how the shell ends, what ends it]. The engine has a process group of its own: Ctrl+C in the shell's terminal does not reach it.
+const ends = [
+  ["kill the shell", kill],
+  ["SIGINT to the process group of the shell", (shell: ChildProcess) => {
+    process.kill(-shell.pid!, "SIGINT");
+    return until("the shell ends", () => shell.exitCode ?? shell.signalCode, (code) => code !== null, { engine: true });
+  }],
+] as const;
+for (const [how, end] of ends) {
+  test(`${how}: the engine keeps sending, a new shell adopts it and the frame count goes on`, { tag: "@r-outlive" }, async () => {
+    const udp = createSocket("udp4");
+    let level = -1;
+    udp.on("message", (packet) => (level = packet[10])); // DDP has a ten-byte header.
+    await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+    const first = startShell(ADDRESS, {}, true);
+    try {
+      await said(first, `started the engine on ${ADDRESS}`);
+      await said(first, `the window talks to the engine on ${ADDRESS}`);
+      await until("the engine listens", health, (status) => status === 200, { engine: true });
+      const kind: OutputKind = { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } };
+      const command: Command = { SetOutput: { output: 16, kind, universes: { first: 1, count: 1 }, rate: "30" } };
+      expect(await send(ADDRESS, command)).toBe("Accepted");
+      const before = (await query(ADDRESS)).state.frame;
 
-    await kill(first.process);
-    // Still sending, with no shell: a value set now reaches the wire.
-    expect(await send(ADDRESS, { SetChannel: { channel: { universe: 1, address: 1 }, value: 88 } })).toBe("Accepted");
-    await until("a DDP packet with 88", () => level, (value) => value === 88, { engine: true });
-    expect(await health()).toBe(200);
+      await end(first.process);
+      // Still sending, with no shell: a value set now reaches the wire.
+      expect(await send(ADDRESS, { SetChannel: { channel: { universe: 1, address: 1 }, value: 88 } })).toBe("Accepted");
+      await until("a DDP packet with 88", () => level, (value) => value === 88, { engine: true });
+      expect(await health()).toBe(200);
 
-    const second = startShell();
-    await said(second, `adopted the engine on ${ADDRESS}`, true);
-    const state = (await query(ADDRESS)).state;
-    expect(state.frame).toBeGreaterThan(before);
-    expect(state.outputs[15]?.rate).toBe("30"); // the same engine: it still has the output
-  } finally {
-    udp.close();
-  }
-});
+      const second = startShell();
+      await said(second, `adopted the engine on ${ADDRESS}`, true);
+      const state = (await query(ADDRESS)).state;
+      expect(state.frame).toBeGreaterThan(before);
+      expect(state.outputs[15]?.rate).toBe("30"); // the same engine: it still has the output
+    } finally {
+      udp.close();
+    }
+  });
+}
 
 test("the app opens a show file with a DDP output: its packets carry the patch with no SetOutput", { tag: "@f-project" }, async () => {
   const udp = createSocket("udp4");
@@ -385,6 +396,23 @@ test("the engine the shell starts reads the fixtures shipped with the app, has u
     udp.close();
   }
 });
+
+// [where the data folder is, below a fresh folder that holds the file "a file", whether the shell makes it, the show]. Table F of docs/history/process/plans/398-slice-4.md: F2, F3.
+const dataFolders = [
+  ["two levels below a new folder", "new/two deep", true, "Kept"],
+  ["below a file", "a file/below", false, "None"],
+] as const;
+for (const [where, below, made, show] of dataFolders) {
+  test(`a data folder ${where}: made ${made}, show ${show}`, { tag: "@f-project" }, async () => {
+    const root = dataFolder();
+    await writeFile(join(root, "a file"), "");
+    const data = join(root, below);
+    const shell = startShell(ADDRESS, { BOSSYLIGHTS_DATA_DIR: data });
+    await said(shell, `started the engine on ${ADDRESS}`);
+    expect((await query(ADDRESS)).show).toBe(show);
+    expect(await stat(data).then((found) => found.isDirectory(), () => false)).toBe(made);
+  });
+}
 
 /** A page for the window that closes the window, as a person does, once `close` is called. The page asks, the answer
  * waits for `close`, and a dropped ask is asked again: a hidden window's timers are slowed, so the page uses none. */
@@ -537,22 +565,47 @@ test("the window shows the engine on the test port", { tag: "@f-shell" }, async 
   }
 });
 
-test("a second shell for the same engine opens no window and stops nothing", { tag: "@f-shell" }, async () => {
-  const first = startShell();
-  await said(first, "the window talks to");
-  await until("the engine the first shell started listens", health, (status) => status === 200);
-  const second = startShell();
-  await said(second, "a window for the engine on", true);
-  const exit = await until("the second shell ends", () => second.process.exitCode, (code) => code !== null, { engine: true });
-  expect(exit).toBe(0);
-  expect(second.said()).not.toContain("the window talks to");
-  expect(await health()).toBe(200);
-});
+// [which engine, the address of the second shell from the port of the first and another port, whether it opens a window].
+// Every address of this machine is one engine for the window lock: an engine on 0.0.0.0 answers on 127.0.0.1 too.
+const seconds = [
+  ["the same engine", (port: string) => `127.0.0.1:${port}`, false],
+  ["the same engine on 0.0.0.0", (port: string) => `0.0.0.0:${port}`, false],
+  ["another engine", (_port: string, other: string) => `127.0.0.1:${other}`, true],
+] as const;
+for (const [engine, address, opens] of seconds) {
+  test(`a second shell for ${engine} opens ${opens ? "a" : "no"} window and stops nothing`, { tag: "@f-shell" }, async () => {
+    const first = startShell();
+    await said(first, "the window talks to");
+    await until("the engine the first shell started listens", health, (status) => status === 200);
+    // Something that is not Bossylights holds the other port: the second shell starts no engine there.
+    const other = createServer((_, answer) => answer.writeHead(404).end());
+    await new Promise<void>((listening) => other.listen(0, "127.0.0.1", listening));
+    const to = address(ADDRESS.split(":")[1], String((other.address() as AddressInfo).port));
+    const second = startShell(to);
+    try {
+      if (opens) await said(second, `the window talks to the engine on ${to}`, true);
+      else {
+        await said(second, `a window for the engine on ${to} is already open`, true);
+        const exit = await until("the second shell ends", () => second.process.exitCode, (code) => code !== null, { engine: true });
+        expect(exit).toBe(0);
+        expect(second.said()).not.toContain("the window talks to");
+      }
+      expect(await health()).toBe(200);
+    } finally {
+      await kill(second.process);
+      other.closeAllConnections();
+      await new Promise((closed) => other.close(closed));
+    }
+  });
+}
 
 // [what holds the engine's port, how it answers GET /version, what the shell says]. Rows E1, E2, E3 of docs/history/process/plans/398.md.
 const holders = [
   ["another engine version", (answer: ServerResponse) => answer.end("0"), "speaks api 0"],
   ["something that is not Bossylights", (answer: ServerResponse) => answer.writeHead(404).end(), "speaks api unknown (HTTP/1.1 404 Not Found)"],
+  ["an engine with an empty version", (answer: ServerResponse) => answer.end(""), "speaks api , this app"],
+  ["something with no answer", (answer: ServerResponse) => answer.socket?.destroy(), "speaks api unknown, this app"],
+  ["something that fails with this version", (answer: ServerResponse) => answer.writeHead(500, "Oops").end(String(API_VERSION)), "speaks api unknown (HTTP/1.1 500 Oops)"],
 ] as const;
 for (const [holder, answers, says] of holders) {
   test(`${holder} on the port: the shell says so and starts its engine once the port is free`, { tag: "@f-shell" }, async () => {
@@ -587,6 +640,22 @@ for (const [holder, answers, says] of holders) {
     }
   });
 }
+
+test("an engine of this version that ends its answer with a new line: the shell adopts it and starts no engine", { tag: "@f-shell" }, async () => {
+  const [host, port] = ADDRESS.split(":");
+  const same = createServer((ask, answer) => (ask.url === "/version" ? answer.end(`${API_VERSION}\n`) : answer.writeHead(404).end()));
+  await new Promise<void>((listening) => same.listen(Number(port), host, listening));
+  const shell = startShell();
+  try {
+    await said(shell, `adopted the engine on ${ADDRESS}`);
+    expect(gone()).toBe(true);
+    expect(shell.said()).not.toContain("started the engine");
+  } finally {
+    await kill(shell.process);
+    same.closeAllConnections();
+    await new Promise((closed) => same.close(closed));
+  }
+});
 
 test("an engine of its own that ends at start: the shell does not say the window talks to it", { tag: "@f-shell" }, async () => {
   // An address of no machine here (TEST-NET-1): nothing answers on it, and the engine cannot listen on it.
