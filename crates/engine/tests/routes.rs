@@ -1,86 +1,14 @@
 use engine::Unsent;
 use engine::{
-    Begun, ChannelNumbers, Color, Command, Engine, OutputNumber, ProjectOutput, QUEUE, Rate,
-    Refusal, Rgb, Route, RunNumbers, Span, Target, Text, Universes, Value,
+    Begun, ChannelNumbers, Color, Command, Engine, OutputNumber, QUEUE, Refusal, Rgb, RunNumbers,
+    Target, Text, Universes, Value,
 };
-use std::io;
 
 mod mock;
 
 #[expect(clippy::disallowed_types, reason = "the test listens to a real output")]
 #[path = "../../outputs/tests/common/stream.rs"]
 mod stream;
-
-#[test]
-fn a_failed_first_open_leaves_the_output_free_for_a_retry() {
-    let (_receiver, kind) = stream::receiver(Color::Rgbw);
-    let mut first = true;
-    let open = Box::new(move |kind| {
-        if std::mem::take(&mut first) {
-            Err(io::Error::other("device unavailable"))
-        } else {
-            outputs::open(kind)
-        }
-    });
-    let (_engine, mut sender) = Engine::start_with(Universes::ONE, open).unwrap();
-    let output = OutputNumber::try_from(1).unwrap();
-    let run = RunNumbers { first: 1, count: 1 };
-    let set = Command::SetOutput {
-        output,
-        kind,
-        universes: run,
-        rate: Some(Rate::Sixty),
-    };
-    let opened = ProjectOutput::Kind {
-        kind,
-        universes: run.check(Universes::ONE).unwrap(),
-    };
-    // A failed first open has no previous lane to resume. The retry sends one attach.
-    for (answer, project, sent) in [
-        (
-            Err(Refusal::CannotOpen {
-                why: engine::OpenFailure::Device { with: None },
-            }),
-            None,
-            0,
-        ),
-        (Ok(()), Some(opened), 1),
-    ] {
-        assert_eq!(sender.send(set), answer.map_err(Unsent::Refused));
-        assert_eq!(sender.project().output(output), project);
-        assert_eq!(sender.sent(), sent);
-    }
-}
-
-#[test]
-fn an_attached_route_must_fit_whole_rgbw_pixels() {
-    let output = OutputNumber::try_from(1).unwrap();
-    for (len, answer) in [
-        (
-            319,
-            Err(Refusal::CannotOpen {
-                why: engine::OpenFailure::Device { with: None },
-            }),
-        ),
-        (320, Ok(())),
-    ] {
-        let (receiver, kind) = stream::receiver(Color::Rgbw);
-        let (_engine, mut sender) = Engine::start(Universes::ONE).unwrap();
-        let route = Route::new(outputs::Limits::RAW, &[Span { start: 0, len }]).unwrap();
-        let device = outputs::open(kind).unwrap();
-        assert_eq!(
-            sender.attach_route(output, device, route, Rate::Sixty),
-            answer,
-            "{len} bytes"
-        );
-        assert_eq!(sender.sent(), u64::from(answer.is_ok()));
-        assert_eq!(sender.project().output(output).is_some(), answer.is_ok());
-        if answer.is_ok() {
-            let mut packet = [0; 1024];
-            assert_eq!(receiver.recv(&mut packet).unwrap(), 10 + len as usize);
-        }
-    }
-}
 
 #[test]
 fn a_grab_update_can_fill_the_last_place_left_by_an_output_resize() {

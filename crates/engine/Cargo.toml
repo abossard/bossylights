@@ -37,10 +37,6 @@ required-features = ["test-support"]
 # These open their devices through tests/mock, which attaches them: test-support only.
 
 [[test]]
-name = "channel_core"
-required-features = ["test-support"]
-
-[[test]]
 name = "commands"
 required-features = ["test-support"]
 

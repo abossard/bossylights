@@ -1,6 +1,8 @@
 // Calculations for `npm run test-reach` (#300, docs/testing.md): what each test reaches, which mutants it
 // kills, how many tests cover the same code, and which tests add nothing. No files, no processes.
 
+import { posix } from "node:path";
+
 const CFG_TEST_MOD = /#\[cfg\(test\)\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*([{;])/g;
 
 /**
@@ -60,7 +62,7 @@ export function testCodeAt(code) {
 
 /** Product code: a source file of a crate, not its tests, examples or benches. `file` is relative to the repo root. */
 export function isProductFile(file) {
-  return /^(crates\/[^/]+|shell)\/src\//.test(file);
+  return /^(crates\/[^/]+|shell)\/src\//.test(file) && !file.includes("/tests/");
 }
 
 const CODE_REGION = 0;
@@ -84,7 +86,8 @@ export function rustReach(exported, root, isTest) {
 
 function relativeTo(root, path) {
   const base = root.endsWith("/") ? root : `${root}/`;
-  return path.startsWith(base) ? path.slice(base.length) : path;
+  const normal = posix.normalize(path);
+  return normal.startsWith(base) ? normal.slice(base.length) : normal;
 }
 
 /**
@@ -217,31 +220,33 @@ export function uniques(tests) {
   );
 }
 
+/** The integration tests: each drives the product through an interface to the outside. [package, folder]. docs/testing.md, "Which tests count". */
+export const INTEGRATION = [
+  ["engine-server", "tests/"],
+  ["browser-engine", "tests/"],
+  ["outputs", "tests/"],
+  ["show-file", "tests/"],
+  ["fixture-library", "tests/"],
+  ["audio-in", "tests/"],
+  ["engine-slot", "tests/"],
+];
+
+export const integration = (t) => INTEGRATION.some(([pkg, folder]) => t.package === pkg && t.src?.startsWith(folder));
+
+/** A test of a non-functional requirement: real time, allocation, timing. It runs apart from the FR tests (question 1). */
+export const nonFunctional = (t) => /no_alloc|allocation|counting|loop_budget|stalled_free|lateness/.test(`${t.src}${t.name}`);
+
 /**
- * The tests that can go together without losing a reached piece or a killed mutant.
- * Greedy: candidates in the given order (slowest first is a good one); a candidate goes only when every piece it reaches
- * and every mutant it kills is still reached and killed by a test that stays. `kept(test)` returns a reason to keep, or null.
- * Returns [{ id, reach, kills, coveredBy: [ids of the staying tests that share most with it] }].
+ * The unit tests that go: the integration tests reach each piece of code that each one reaches (question 3).
+ * A test that reaches no measured code stays: coverage cannot see what it checks. So does a test that fails when run alone.
+ * Returns [{ id, reach, kills, coveredBy: [ids of the integration tests that share most with it] }].
  */
-export function removable(tests, kept, order = tests) {
-  const reachN = new Map();
-  const killN = new Map();
-  for (const t of tests) {
-    for (const k of t.reach) reachN.set(k, (reachN.get(k) ?? 0) + 1);
-    for (const k of t.kills) killN.set(k, (killN.get(k) ?? 0) + 1);
-  }
-  const gone = new Set();
-  for (const t of order) {
-    if (kept(t)) continue;
-    if ([...t.reach].some((k) => reachN.get(k) < 2) || [...t.kills].some((k) => killN.get(k) < 2)) continue;
-    gone.add(t.id);
-    for (const k of t.reach) reachN.set(k, reachN.get(k) - 1);
-    for (const k of t.kills) killN.set(k, killN.get(k) - 1);
-  }
-  const staying = tests.filter((t) => !gone.has(t.id));
+export function covered(tests) {
+  const kept = tests.filter(integration);
+  const reached = new Set(kept.flatMap((t) => [...t.reach]));
   return tests
-    .filter((t) => gone.has(t.id))
-    .map((t) => ({ id: t.id, reach: t.reach.size, kills: t.kills.size, coveredBy: closest(t, staying) }));
+    .filter((t) => !integration(t) && !nonFunctional(t) && t.ok && t.reach.size > 0 && [...t.reach].every((k) => reached.has(k)))
+    .map((t) => ({ id: t.id, reach: t.reach.size, kills: t.kills.size, coveredBy: closest({ ...t, kills: new Set() }, kept) }));
 }
 
 /** The staying tests that share the most reach and kills with t, until they cover all of it (at most 3). */
@@ -267,7 +272,7 @@ function closest(t, staying) {
 /**
  * Kill matrices onto the tests. `runs`: [{ crate, packages, mutants: [{ name, outcome, file, lines, killers, unmatched, ambiguous }] }],
  * one per crate whose mutants ran, `packages` the packages whose tests ran on each.
- * Returns the tests with `kills` (Set of mutant names) and three flags for KEEP:
+ * Returns the tests with `kills` (Set of mutant names) and three flags:
  * - killsKnown: for every crate the test reaches, a run mutated that crate and ran the test's package
  * - reachesUncertain: it reaches a mutant whose killers the log cannot fully name (a timeout, a caught mutant with
  *   no failing test found, a failing name matching no test)
@@ -294,23 +299,6 @@ export function markTests(tests, runs) {
     ambiguous: ambiguous.has(t.id),
   }));
 }
-
-/** Packages whose tests are being rewritten (#250 L3): they neither go nor count as a test that stays. */
-export const REWRITTEN = ["engine-core", "engine", "rig"];
-
-/** Why a test is never a candidate, or null. Each row is a rule of docs/testing.md. */
-export const KEEP = [
-  [(t) => /no_alloc|allocation|counting/.test(`${t.src}${t.name}`), "real-time: no allocation"],
-  [(t) => /loop_budget|stalled_free|lateness/.test(`${t.src}${t.name}`), "real-time: timing bound"],
-  [(t) => t.package === "engine-server" && t.src.startsWith("tests/"), "end to end: API in, DMX out"],
-  [(t) => REWRITTEN.includes(t.package), "rewritten in #250 L3"],
-  [(t) => /machine|transition|every_pair|(^|_|:)rows?(_|$)/.test(t.name), "state machine walk"],
-  [(t) => !t.killsKnown, "no kill matrix runs it for every crate it reaches"],
-  [(t) => !t.ok, "fails when run alone"],
-  [(t) => t.ambiguous, "a failing name matched tests in two packages"],
-  [(t) => t.reachesUncertain, "reaches a mutant whose killers are not all known (timeout, crash)"],
-  [(t) => t.reach.size === 0, "reaches no measured code: a spawned process, or a fact the compiler checks"],
-];
 
 /**
  * One mutant of a cargo-mutants run as a row of the kill matrix: who killed it, and whether the log names them all.
@@ -341,6 +329,3 @@ export function unusableRun(results, listed, runSources, reachSources) {
   if (!runSources || runSources !== reachSources) return `mutants on sources ${runSources ?? "unknown"}, reach on ${reachSources ?? "unknown"}`;
   return null;
 }
-
-/** The tests that may go or count as staying: none of a package under rewrite. */
-export const stableTests = (tests) => tests.filter((t) => !REWRITTEN.includes(t.package));

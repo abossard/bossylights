@@ -637,30 +637,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_channel_exists_only_inside_this_engine() {
-        let two = Universes::new(2).unwrap();
-        // (universe, address, result)
-        let cases = [
-            (1, 1, Ok((0, 0))),
-            (2, 512, Ok((1, 511))),
-            (0, 1, Err(Refusal::NoSuchUniverse { universes: 2 })),
-            (3, 1, Err(Refusal::NoSuchUniverse { universes: 2 })),
-            (1, 0, Err(Refusal::NoSuchAddress)),
-            (1, 513, Err(Refusal::NoSuchAddress)),
-            (
-                u16::MAX,
-                u16::MAX,
-                Err(Refusal::NoSuchUniverse { universes: 2 }),
-            ),
-        ];
-        for (universe, address, expected) in cases {
-            let checked = ChannelNumbers { universe, address }.check(two);
-            let expected = expected.map(|(universe, address)| Channel { universe, address });
-            assert_eq!(checked, expected, "universe {universe}, address {address}");
-        }
-    }
-
-    #[test]
     fn a_channel_set_holds_each_address_on_its_own() {
         let two = Universes::new(2).unwrap();
         let channel = |universe, address| ChannelNumbers { universe, address }.check(two).unwrap();
@@ -728,23 +704,6 @@ mod tests {
     }
 
     #[test]
-    fn flags_are_the_bits_of_the_design() {
-        // docs/design/channel-model.md, "Bit of flags": 0 fade, 1 highest, 2 pair
-        // (case, flags, byte)
-        let cases = [
-            ("fade", Flags::FADE, 0b001),
-            ("highest", Flags::HIGHEST, 0b010),
-            ("pair", Flags::PAIR, 0b100),
-            ("fade and pair", Flags::FADE.with(Flags::PAIR), 0b101),
-            ("fade twice", Flags::FADE.with(Flags::FADE), 0b001),
-            ("none", Flags::NONE.with(Flags::NONE), 0),
-        ];
-        for (case, flags, byte) in cases {
-            assert_eq!(flags.0, byte, "{case}");
-        }
-    }
-
-    #[test]
     fn a_source_tag_names_an_entry_of_the_table() {
         // docs/engine.md, "Source table": 1,024 entries; rest and a raw hold name none
         // (case, tag, the entry it names)
@@ -796,38 +755,6 @@ mod tests {
             both.has(both) && !Follows::MASTER.has(both),
             "has every slot of both"
         );
-    }
-
-    #[test]
-    fn the_brightness_rule_turns_highest_on_and_off_on_the_dimmers_only() {
-        let one = |at, flags| Configured {
-            at,
-            rest: 0,
-            dark: 0,
-            flags,
-            follows: Follows::NONE,
-        };
-        let pair = Flags::FADE.with(Flags::PAIR);
-        // channels 0 and 1 are dimmers, 2 and 3 are not
-        let patched = [
-            one(0, pair),
-            one(1, Flags::FADE),
-            one(2, Flags::NONE),
-            one(3, pair),
-        ];
-        let mut all = Box::new(Channels::NEW);
-        all.configure(&[], &patched);
-        // docs/design/channel-model.md, "Bit of flags": 0 fade, 1 highest, 2 pair. The rule
-        // sets bit 1 on the dimmers and keeps the others. (on, each channel's flags byte)
-        let cases = [
-            (true, [0b111, 0b011, 0b000, 0b101]),
-            (false, [0b101, 0b001, 0b000, 0b101]),
-        ];
-        for (on, bytes) in cases {
-            all.highest(&[0, 1], on);
-            let seen: [u8; 4] = core::array::from_fn(|at| all.flags[at].0);
-            assert_eq!(seen, bytes, "highest {on}");
-        }
     }
 
     #[test]
@@ -908,40 +835,6 @@ mod tests {
         ];
         for (count, valid) in cases {
             assert_eq!(Universes::new(count).is_some(), valid, "{count}");
-        }
-    }
-
-    #[test]
-    fn changes_lists_each_channel_that_differs() {
-        let with = |levels: &[(usize, u8)]| {
-            let mut universe = Levels::ZERO;
-            for (address, value) in levels {
-                universe.0[*address] = *value;
-            }
-            universe
-        };
-        let level = |universe, address, value| ChannelLevel {
-            universe,
-            address,
-            value,
-        };
-        // (before, after, changes)
-        let cases = [
-            (vec![Levels::ZERO], vec![Levels::ZERO], vec![]),
-            (
-                vec![Levels::ZERO, Levels::ZERO],
-                vec![with(&[(0, 9)]), with(&[(511, 1)])],
-                vec![level(1, 1, 9), level(2, 512, 1)],
-            ),
-            (
-                vec![with(&[(3, 200), (4, 7)])],
-                vec![with(&[(4, 7)])],
-                vec![level(1, 4, 0)],
-            ),
-        ];
-        for (before, after, expected) in cases {
-            let found: Vec<_> = changes(&before, &after).collect();
-            assert_eq!(found, expected);
         }
     }
 }

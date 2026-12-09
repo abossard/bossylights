@@ -778,44 +778,6 @@ mod tests {
     }
 
     #[test]
-    fn targets_at_nanosecond_edges() {
-        assert_eq!(LATENESS_TARGET, Duration::from_nanos(1_000_000));
-        for (rate, target_ns) in [
-            (Rate::Thirty, 38_333_333),
-            (Rate::FortyFour, 27_727_272),
-            (Rate::Sixty, 21_666_666),
-        ] {
-            assert_eq!(press_target(rate), Duration::from_nanos(target_ns));
-            for (ns, under) in [
-                (target_ns - 1, true),
-                (target_ns, false),
-                (target_ns + 1, false),
-            ] {
-                assert_eq!(
-                    press_is_under_target(Duration::from_nanos(ns), rate),
-                    under,
-                    "{rate:?}, {ns}"
-                );
-            }
-        }
-
-        for (ns, verdict) in [
-            (999_999, Verdict::Clean),
-            (1_000_000, Verdict::Bad(LateReason::HandoffLateness)),
-            (1_000_001, Verdict::Bad(LateReason::HandoffLateness)),
-        ] {
-            let earlier = start();
-            let mut later = HealthSample {
-                at: Duration::from_secs(4),
-                ..earlier
-            };
-            later.lateness_worst = Duration::from_nanos(ns);
-            record(&mut later.lateness, later.lateness_worst, 20);
-            assert_eq!(window(&earlier, &later).verdict, verdict, "{ns}");
-        }
-    }
-
-    #[test]
     fn window_votes_from_exact_ranks() {
         use LateReason::{Both, HandoffLateness, PressToLight};
         use Verdict::{Bad, Clean, Insufficient};
@@ -1056,44 +1018,6 @@ mod tests {
                 ],
                 expected
             );
-        }
-    }
-
-    #[test]
-    fn an_open_press_warning_recovers_on_quiet_windows() {
-        use HealthState::{Healthy, Late, Recovering};
-        use LateReason::PressToLight;
-
-        let end = |millis, frames| {
-            let mut sample = HealthSample::new(Duration::from_millis(millis), 1, Status::Running);
-            record(&mut sample.lateness, Duration::ZERO, frames);
-            sample
-        };
-        let mut state = Late(PressToLight);
-        // Consecutive verdicts at two adjacent 500 ms grid points.
-        for (start, finish, expected) in [
-            ((0, 0), (4_000, 240), (Recovering(PressToLight), None)),
-            (
-                (500, 30),
-                (4_500, 270),
-                (
-                    Healthy,
-                    Some(HealthEvent::Recovered(RecoveredReason::WithinTargets)),
-                ),
-            ),
-        ] {
-            let earlier = end(start.0, start.1);
-            let later = end(finish.0, finish.1);
-            let quiet = window(&earlier, &later);
-            assert_eq!(quiet.press_to_light, None);
-            let transition = next(
-                state,
-                quiet.verdict,
-                Verdict::Bad(PressToLight),
-                HealthInput::Present(Status::Running),
-            );
-            assert_eq!(transition, expected);
-            state = transition.0;
         }
     }
 

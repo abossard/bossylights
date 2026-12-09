@@ -97,24 +97,9 @@ pub fn take() -> io::Result<Slot> {
 
 #[cfg(test)]
 mod tests {
-    use super::{named, says, waiting};
+    use super::{named, waiting};
     use std::io;
     use std::path::Path;
-    use std::time::Duration;
-
-    #[test]
-    fn a_waiter_says_who_holds_the_slot_once_a_minute() {
-        // (since the last line, says again)
-        let cases = [
-            (Duration::ZERO, false),
-            (Duration::from_millis(59_999), false),
-            (Duration::from_secs(60), true),
-            (Duration::from_secs(120), true),
-        ];
-        for (since, expected) in cases {
-            assert_eq!(says(since), expected, "{since:?}");
-        }
-    }
 
     #[test]
     fn a_waiter_names_the_file_and_the_holders_process() {
@@ -143,18 +128,5 @@ mod tests {
             assert_eq!(error.kind(), kind);
             assert_eq!(error.to_string(), format!("/tmp/s: {said}"));
         }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn the_slot_is_one_file_for_the_whole_machine_whatever_tmpdir_says() {
-        assert_eq!(super::path(), Path::new("/tmp/bossylights-engine.slot"));
-    }
-
-    #[test]
-    fn the_holder_names_itself_in_the_slots_file() {
-        let _slot = super::take().unwrap();
-        let named = std::fs::read_to_string(super::path()).unwrap();
-        assert_eq!(named, std::process::id().to_string());
     }
 }

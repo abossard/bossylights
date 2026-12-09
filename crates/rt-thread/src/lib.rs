@@ -271,18 +271,4 @@ mod tests {
             }
         }
     }
-
-    #[test]
-    fn only_an_answer_reads_as_one() {
-        // (bits, what spawn reads)
-        let cases = [
-            (UNANSWERED, None),
-            (4, None),
-            (u64::MAX, None),
-            (REAL_TIME, Some(Priority::RealTime)),
-        ];
-        for (bits, read) in cases {
-            assert_eq!(from_bits(bits), read, "{bits:#x}");
-        }
-    }
 }

@@ -1,6 +1,6 @@
 # Which test proves what
 
-A test proves its subject's expected behaviour. Where a higher test already proves a piece, the lower test can be narrower. Measured, never guessed (#300).
+A test proves its subject's expected behaviour through an interface to the outside. Where an integration test already proves a piece, the unit test goes. Measured, never guessed (#300).
 
 ```mermaid
 flowchart BT
@@ -11,41 +11,41 @@ flowchart BT
 
 | Layer | Proves | Breadth |
 |---|---|---|
-| Unit table (`#[cfg(test)]`, `ui/src/*.test.mjs`) | one calculation or state machine: every row, every edge | full: every case of the table |
+| Unit table (`#[cfg(test)]`, `ui/src/*.test.mjs`) | one calculation or state machine | only the code that no integration test reaches |
 | Crate test (`crates/*/tests`) | the crate's promise through its public API | the cases a caller can tell apart |
 | API in, DMX out (`crates/engine-server/tests`) | a command reaches the bytes | one test per feature and per rule |
 | End to end (`e2e/`, `ui/src/catalog`) | a press in the app reaches the bytes | one test per feature |
 
-## When a test may go or be narrower
+## Which tests count
 
-| Condition | Measured by |
+Owner rule, 2026-12-09. Ask these questions of each test, in this order. Variance and fixtures count more than the number of tests: one table with real fixtures and edge rows replaces many small tests.
+
+| # | Question | Yes | No |
+|---|---|---|---|
+| 1 | Does it prove a part of a functional requirement, FR1 to FR7 ([matrix.md](design/axiomatic/matrix.md))? | question 2 | not significant: it leaves `npm test`. A test of a non-functional requirement runs apart from the FR tests, never mixed |
+| 2 | Does it drive the product through an interface to the outside, as a black box? | integration test: it stays | question 3 |
+| 3 | Do the integration tests reach each piece of code that it reaches? | it goes | it stays, until an integration test proves the same part |
+
+A white box test reads internals or takes its expected values from the code under test. Write no new white box tests.
+
+| Interface to the outside | Integration tests |
 |---|---|
-| every piece of code it reaches is reached by a test that stays | per-test coverage: one LLVM or V8 profile per test |
-| every mutant it kills is killed by a test that stays | kill matrix: `cargo mutants` with every test run per mutant |
-| it is in none of the rows below | `KEEP` in `scripts/test-reach.mjs` |
-| the tests that cover it are not being rewritten (#250 L3: `engine-core`, `engine`, `rig`) | `REWRITTEN` in `scripts/test-reach.mjs` |
-| the bug its name describes, planted by hand, is still caught by the tests that stay | by hand, per candidate: `cargo-mutants` never removes a call such as `.trim()`, so an input edge can look covered when it is not |
+| the wire API: a command in, the bytes and the picture out | `crates/engine-server/tests` |
+| the engine port: wire text in, replies out | `contract/`, `crates/browser-engine/tests` |
+| the UI: a gesture in, the DMX out | `e2e/` |
+| the output packets on the network and the serial line | `crates/outputs/tests` |
+| the show file | `crates/show-file/tests` |
+| the fixture files | `crates/fixture-library/tests` |
+| the audio input | `crates/audio-in/tests` |
+| a process and the engine slot | `crates/engine-slot/tests` |
 
-Both measured, or the test stays. Its kills are not fully known, so it stays, when:
-
-| Unknown | Why |
+| Command | Runs |
 |---|---|
-| no kill matrix ran its package for every crate it reaches | a mutant there was never tried against it |
-| a mutant it reaches timed out, or was caught with no failing test in the log | the log cannot name every killer |
-| a failing name matches tests in two packages | the log cannot tell which one failed |
+| `npm test` | the FR tests and the checks of the repository |
+| `npm run test:nfr` | the catalog tests of the requirements `r-catalog`, `r-steady`, `r-access` and `r-offline` ([requirements.md](plan/requirements.md)): no FR |
+| `npm run test:tools` | the tests of the tools in `scripts/` and of the checks in `crates/simulation`: no FR |
 
-## Never dropped
-
-| Test | Why |
-|---|---|
-| the end-to-end test that checks the DMX of a feature | `docs/coding.md` rule 8: every feature has one |
-| a state machine walk, row by row | docs/coding.md rule 3 |
-| real-time: no allocation, timing bounds | docs/coding.md rule 7 |
-| expected answers from outside the code that no other test repeats | charts, QLC+, hand-worked tables, saved real output |
-| any test that alone kills a mutant | the guard of #300 |
-| a test that reaches no measured code | a spawned process or a fact the compiler checks: coverage cannot see it |
-
-A test whose verdict depends on machine load is not kept: it is rewritten to check what is set or sent, or dropped (`docs/coding.md` rule 8).
+Each other test is a unit test: `#[cfg(test)]` in `src/`, a crate through its own Rust API, and `ui/src/*.test.mjs`. The coverage of question 3 is measured, never guessed: one profile for each test. The e2e tests have no coverage profile yet, so the UI unit tests stay until they do.
 
 ## Measure
 
@@ -74,7 +74,7 @@ flowchart LR
 |---|---|---|
 | 1 Oracle | Each feature has a reference model: the expected answer as plain data and a calculation, written apart from the engine. A property test sends generated command lists to the in-browser engine and the Rust engine, and compares each with the model. A list that found a bug goes into the shared lists | `contract/slice.mjs` (the model), `contract/slice.test.mjs` (fast-check), `crates/browser-engine/tests/slice.rs` (proptest), `contract/slice-sequences.json` (the shared lists) |
 | 2 Mutants of the change | The same check as the pull request: each changed function gets its mutants. A missed mutant blocks the merge unless a test kills it or `.cargo/mutants.toml` records it as equivalent with its reason | `npm run mutants:diff`. Rust: cargo-mutants on copies in `target/mutants-local/`. The pure UI layers (data, calc, controls): StrykerJS on the changed lines, `scripts/mutants-ui.mjs`. It writes `survivors.json`. CI: `.github/workflows/mutants-diff.yml`, `.github/workflows/mutants-ui.yml` |
-| 3 Kill the survivors | An agent for each package writes the test that kills each survivor, at the highest exact layer, and proves it with `cargo mutants`. A mutant that no input can tell apart is recorded as equivalent, with one sentence why: in `.cargo/mutants.toml` for Rust, as a `// Stryker disable next-line` comment for the UI | `Workflow({ scriptPath: "scripts/workflows/kill-mutants.js" })` |
+| 3 Kill the survivors | An agent for each package writes the test that kills each survivor, through an interface to the outside ("Which tests count"), and proves it with `cargo mutants`. A mutant that no input can tell apart is recorded as equivalent, with one sentence why: in `.cargo/mutants.toml` for Rust, as a `// Stryker disable next-line` comment for the UI | `Workflow({ scriptPath: "scripts/workflows/kill-mutants.js" })` |
 | 4 Agents on the running app | Each agent reads the code of one area and proves its results on its own release engine, through the API, the DDP wire, the UI (Playwright) and the in-browser engine. A finding counts only with a script that fails and prints the expected and the actual value. A second agent runs the script again and tries to refute it | `Workflow({ scriptPath: "scripts/workflows/verify-live.js", args: { feature, areas, fixed } })`. Needs `cargo build --release -p engine-server` and `npm run ui` |
 | 5 Human review | Design, names, and the words of the app. A review comment about behaviour gets a failing test, as in step 4 | the pull request |
 

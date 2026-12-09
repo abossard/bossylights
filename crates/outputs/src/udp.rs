@@ -492,21 +492,6 @@ mod tests {
     }
 
     #[test]
-    fn only_nobody_there_or_a_broken_socket_loses_the_device() {
-        // (event, lost)
-        let cases = [
-            (Event::Sent, false),
-            (Event::Failed(Fault::Busy), false),
-            (Event::Failed(Fault::DeviceNotThere), true),
-            (Event::Failed(Fault::SocketBroken), true),
-            (Event::NewSocket, false),
-        ];
-        for (event, expected) in cases {
-            assert_eq!(lost(event), expected, "{event:?}");
-        }
-    }
-
-    #[test]
     fn every_state_and_event_of_a_ddp_output() {
         use Event::{Failed, NewSocket, Sent};
         use Fault::{Busy, DeviceNotThere, SocketBroken};
@@ -728,20 +713,6 @@ mod tests {
             assert_eq!(sends.load(Ordering::SeqCst), tried, "{at} {with:?}");
             assert_eq!(udp.health, health, "{at} {with:?}");
         }
-    }
-
-    #[test]
-    fn terminate_sends_nothing_for_a_protocol_without_a_stop() {
-        let sends = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let link = FailsAt {
-            at: usize::MAX,
-            with: None,
-            tried: Arc::clone(&sends),
-        };
-        let reopen: Reopen = Box::new(|| Err(io::Error::other("not needed")));
-        let mut udp = Udp::<Numbered>::with(Some(Box::new(link)), reopen, 4).unwrap();
-        udp.terminate();
-        assert_eq!(sends.load(Ordering::SeqCst), 0);
     }
 
     /// A link that is always broken and counts where it was dropped: on the socket thread

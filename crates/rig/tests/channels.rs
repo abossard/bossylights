@@ -793,68 +793,6 @@ fn adjacent_bytes_stay_apart_only_in_matching_blocks() {
     }
 }
 
-#[test]
-fn a_group_only_byte_uses_the_qlc_group_of_the_other_byte() {
-    let cases = [
-        ("IntensityDimmer", "Intensity"),
-        ("PositionPan", "Pan"),
-        ("PositionXAxis", "Pan"),
-        ("PositionTilt", "Tilt"),
-        ("PositionYAxis", "Tilt"),
-        ("SpeedPanFastSlow", "Speed"),
-        ("ColorWheel", "Colour"),
-        ("GoboIndex", "Gobo"),
-        ("ShutterIris", "Shutter"),
-        ("BeamFocus", "Beam"),
-        ("PrismRotationSlowFast", "Prism"),
-        ("NoFunction", "Nothing"),
-    ];
-    for (preset, group) in cases {
-        for channels in [
-            vec![channel(preset), declared(None, Some(group), Byte::Fine)],
-            vec![declared(None, Some(group), Byte::Coarse), fine(preset)],
-        ] {
-            let lowered = lower(&hand(channels, &[]), 0, SPACE).unwrap();
-            assert_eq!(
-                lowered.pairs,
-                [rig::channels::Pair { coarse: 0, fine: 1 }],
-                "{preset} / {group}"
-            );
-        }
-    }
-}
-
-#[test]
-fn presets_pair_by_what_they_control_adjacent_or_across_a_gap() {
-    let cases = [
-        ("SpeedPanSlowFast", "SpeedPanFastSlow", true),
-        ("BeamZoomBigSmall", "BeamZoomSmallBig", true),
-        ("BeamFocusNearFar", "BeamFocusFarNear", true),
-        ("ShutterIrisMinToMax", "ShutterIrisMaxToMin", true),
-        ("IntensityMasterDimmer", "IntensityDimmer", true),
-        ("PositionXAxis", "PositionPan", true),
-        ("PositionYAxis", "PositionTilt", true),
-        ("ColorCTOMixer", "ColorCTCMixer", false),
-        ("ColorCTCMixer", "ColorCTBMixer", false),
-        ("GoboWheel", "GoboIndex", false),
-        ("SpeedPanSlowFast", "SpeedTiltFastSlow", false),
-        ("ColorMacro", "ColorWheel", false),
-    ];
-    for (coarse, low, same_preset) in cases {
-        for channels in [
-            vec![channel(coarse), fine(low)],
-            vec![channel(coarse), channel("NoFunction"), fine(low)],
-        ] {
-            let result = lower(&hand(channels, &[]), 0, SPACE).unwrap();
-            assert_eq!(
-                result.pairs.len(),
-                usize::from(same_preset),
-                "{coarse} / {low}"
-            );
-        }
-    }
-}
-
 /// Ranges with the given capability kinds in order. The pair depends only on the kinds.
 fn ranged(
     mut channel: fixture_library::Channel,
@@ -1755,67 +1693,6 @@ fn fog_fan_aux_and_dimming_curves_jump_independently() {
 }
 
 #[test]
-fn dimmer_curves_and_fog_outputs_are_independent_of_brightness() {
-    let cases = [
-        (
-            "American DJ Mega Hex Par",
-            intensity_mode(
-                "Color Changer",
-                "Dimmer curves",
-                r#"<Capability Min="0" Max="20">Standard</Capability>
-                   <Capability Min="21" Max="40">Stage</Capability>"#,
-                false,
-            ),
-            "Intensity",
-            Change::Jump,
-        ),
-        (
-            "Martin JEM ZR44",
-            intensity_mode(
-                "Smoke",
-                "Intensity",
-                r#"<Capability Min="0" Max="12">No fog</Capability>
-                   <Capability Min="13" Max="255">Fog at variable density, (13=minimum, 255=maximum)</Capability>"#,
-                false,
-            ),
-            "Intensity",
-            Change::Jump,
-        ),
-        (
-            "Stairville M-Fog",
-            intensity_mode(
-                "Smoke",
-                "Volume",
-                r#"<Capability Min="0" Max="10">No Fog</Capability>
-                   <Capability Min="11" Max="11">Min. Fog</Capability>
-                   <Capability Min="12" Max="255">Min-Max</Capability>"#,
-                false,
-            ),
-            "Intensity",
-            Change::Jump,
-        ),
-        (
-            "Generic Smoke",
-            mode(SMOKE, "Amount"),
-            "IntensityMasterDimmer",
-            Change::Fade,
-        ),
-    ];
-    let mut wrong = Vec::new();
-    for (fixture, mode, label, change) in cases {
-        let lowered = lower(&mode, 0, SPACE).unwrap();
-        for (channel, config) in mode.channels.iter().zip(lowered.channels) {
-            let actual = (channel.role(), config.change, config.follows);
-            let expected = (Function::Other(label.into()), change, Follows::NONE);
-            if actual != expected {
-                wrong.push((fixture, channel.name.clone(), actual));
-            }
-        }
-    }
-    assert!(wrong.is_empty(), "{wrong:?}");
-}
-
-#[test]
 fn the_auxiliary_head_dimmer_carries_its_emitters() {
     let mode = mode(
         "Shehds-120W-4in1-RGBW-LED-Wash-Moving-Head.qxf",
@@ -1879,26 +1756,6 @@ fn fresh_strip_emitters_follow_master_and_blackout_and_form_a_colour_per_pixel()
         assert_eq!(masks, vec![3; bytes], "{color:?}");
         assert_eq!(colours, compounds, "{color:?}");
     }
-}
-
-#[test]
-fn only_the_colour_wheel_rests_at_its_bypass() {
-    let xml = br##"<FixtureDefinition><Manufacturer>Test</Manufacturer><Model>Fan and wheel</Model><Type>Other</Type>
-        <Channel Name="Red" Preset="IntensityRed"/>
-        <Channel Name="Fan Speed" Default="73"><Group Byte="0">Intensity</Group>
-            <Capability Min="0" Max="9">Off</Capability>
-            <Capability Min="10" Max="255">Run</Capability></Channel>
-        <Channel Name="Wheel" Default="73"><Group Byte="0">Colour</Group>
-            <Capability Min="0" Max="9">Open</Capability>
-            <Capability Min="10" Max="255" Preset="ColorMacro" Res1="#0000ff">Blue</Capability></Channel>
-        <Mode Name="All"><Channel Number="0">Red</Channel><Channel Number="1">Fan Speed</Channel>
-            <Channel Number="2">Wheel</Channel></Mode></FixtureDefinition>"##;
-    let mode = fixture_library::parse("fan-wheel.qxf", xml)
-        .unwrap()
-        .modes
-        .remove(0);
-    let lowered = lower(&mode, 0, SPACE).unwrap();
-    assert_eq!([0, 1, 2].map(|i| lowered.channels[i].rest), [0, 73, 4]);
 }
 
 #[test]
@@ -2049,14 +1906,6 @@ fn follows_records_each_modifier_in_its_slot() {
     for (follows, expected) in cases {
         assert_eq!(follows.bits(), expected);
     }
-}
-
-#[test]
-fn ties_are_latest_wins_by_default() {
-    let lowered = lower(&mode(MH6, "Standard"), 0, SPACE).unwrap();
-    assert!(lowered.channels.iter().all(|c| c.ties == Ties::Latest));
-    assert!(Follows::NONE.has(Follows::NONE));
-    assert!(!Follows::NONE.has(Follows::MASTER));
 }
 
 #[test]

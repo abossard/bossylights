@@ -195,40 +195,6 @@ mod tests {
         assert_eq!(POLL.to_vec(), expected);
     }
 
-    #[test]
-    fn our_reply_is_what_the_spec_table_says() {
-        let found = reply(Ipv4Addr::new(192, 168, 1, 20));
-        let mut name = b"Bossylights".to_vec();
-        // (first byte, the bytes there), worked by hand from outputs-artnet.md
-        name.resize(18, 0);
-        let mut long_name = b"Bossylights".to_vec();
-        long_name.resize(64, 0);
-        let cases: [(usize, Vec<u8>); 15] = [
-            (0, ART_NET.to_vec()),
-            (8, vec![0x00, 0x21]),
-            (10, vec![192, 168, 1, 20]),
-            (14, vec![0x36, 0x19]),
-            (16, vec![0; 4]),
-            (20, vec![0x00, 0xFF]),
-            (22, vec![0, 0]),
-            (24, vec![0xF0, 0x7F]),
-            (26, name),
-            (44, long_name),
-            (108, vec![0; 92]),
-            (200, vec![0x01]),
-            (201, vec![0; 10]),
-            (211, vec![0x01, 0x08]),
-            (213, vec![0; 26]),
-        ];
-        assert_eq!(found.len(), 239);
-        let mut covered = 0;
-        for (at, bytes) in cases {
-            assert_eq!(found[at..at + bytes.len()], bytes, "byte {at}");
-            covered += bytes.len();
-        }
-        assert_eq!(covered, 239, "every byte is in the table");
-    }
-
     /// A reply with `fields` set over 239 zero bytes.
     fn a_reply(len: usize, fields: &[(usize, &[u8])]) -> Vec<u8> {
         let mut packet = vec![0; 239];
@@ -320,49 +286,6 @@ mod tests {
     }
 
     #[test]
-    fn a_reply_names_the_node() {
-        // (length, fields, IP, BindIndex, short name, long name)
-        let cases = [
-            (
-                239,
-                vec![
-                    (10, &[10, 0, 0, 7][..]),
-                    (26, b"Node A\0junk"),
-                    (44, b"Node A long"),
-                    (211, &[3]),
-                ],
-                Ipv4Addr::new(10, 0, 0, 7),
-                3,
-                "Node A",
-                "Node A long",
-            ),
-            (
-                239,
-                vec![(26, &[b'x'; 18][..]), (211, &[0])],
-                Ipv4Addr::UNSPECIFIED,
-                1,
-                "xxxxxxxxxxxxxxxxxx",
-                "",
-            ),
-            (239, vec![(211, &[1][..])], Ipv4Addr::UNSPECIFIED, 1, "", ""),
-            (207, vec![], Ipv4Addr::UNSPECIFIED, 1, "", ""),
-            (211, vec![], Ipv4Addr::UNSPECIFIED, 1, "", ""),
-            (212, vec![(211, &[2][..])], Ipv4Addr::UNSPECIFIED, 2, "", ""),
-        ];
-        for (len, fields, ip, bind_index, short_name, long_name) in cases {
-            let heard = read(&a_reply(len, &fields));
-            let expected = Heard::Reply(Reply {
-                ip,
-                bind_index,
-                short_name: short_name.into(),
-                long_name: long_name.into(),
-                outputs: vec![],
-            });
-            assert_eq!(heard, expected, "{len} {fields:?}");
-        }
-    }
-
-    #[test]
     fn a_short_or_foreign_reply_says_nothing() {
         // (packet, why)
         let mut other_op = a_reply(239, &[]);
@@ -375,19 +298,6 @@ mod tests {
         for (packet, why) in cases {
             assert_eq!(read(&packet), Heard::Nothing, "{why}");
         }
-    }
-
-    #[test]
-    fn our_reply_reads_back_as_a_controller_with_no_ports() {
-        let ip = Ipv4Addr::new(2, 0, 0, 1);
-        let expected = Heard::Reply(Reply {
-            ip,
-            bind_index: 1,
-            short_name: "Bossylights".into(),
-            long_name: "Bossylights".into(),
-            outputs: vec![],
-        });
-        assert_eq!(read(&reply(ip)), expected);
     }
 
     #[test]

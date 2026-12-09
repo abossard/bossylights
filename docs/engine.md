@@ -503,7 +503,7 @@ An output keeps its acceptable delay (`acceptable_delays_us`, #318 P1e), walked 
 | Restarting, m (before: Kind) | n | none | refused `Opening`, m | refused `Opening`, m | refused `Opening`, m | m | m | refused `Opening`, m | refused `Opening`, m | m |
 | Opening from Kind, m (another kind) | n | none | refused `Opening`, m | refused `Opening`, m | refused `Opening`, m | m | m | refused `Opening`, m | refused `Opening`, m | m |
 
-An output that shows nothing (Empty, or opening from Empty) has no number: so no `OpenFailed` or `Restore` leaves one behind. Each output keeps its own number (`two_outputs_keep_their_own_acceptable_delays`).
+An output that shows nothing (Empty, or opening from Empty) has no number: so no `OpenFailed` or `Restore` leaves one behind. Each output keeps its own number.
 
 "Before" is the settled state the output's last switch replaced (an open, a restart, an attach). `Restore` goes back to it once, and only to it: the engine shows the project as it was until the switch is visible on the tick (`ProjectView`), and checks a patch against both sides. A failed open or a removal clears it. A new switch cannot start while the old lane still waits to serve (`Opening`), so "before" is never replaced under a switch in flight.
 

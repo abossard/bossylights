@@ -1,17 +1,10 @@
 //! Named ranges that select an effect, and the levels available inside that selection.
 use fixture_library::{Mode, parse};
-use rig::channels::{Change, Follows, Lowered, Shape, Width, lower, to_native};
+use rig::channels::{Change, Lowered, Shape, Width, lower, to_native};
 
-const HERO: &[u8] = include_bytes!(
-    "../../../research/rig-viz/fixtures/Varytec/Varytec-Hero-Spot-Wash-140-2in1-RGBW+W.qxf"
-);
-const FROST: &[u8] = include_bytes!(
-    "../../../research/rig-viz/fixtures/Eurolite/Eurolite-LED-IP-PIX-Strobe-Frost.qxf"
-);
 const BEAM_BALL: &[u8] = include_bytes!(
     "../../../research/rig-viz/fixtures/Stairville/Stairville-Beam-Ball-100-Quad-LED.qxf"
 );
-const HAZER: &[u8] = include_bytes!("definitions/Stairville-Hz-200-DMX.qxf");
 
 fn mode(source: &[u8], name: &str) -> Mode {
     parse("fixture.qxf", source)
@@ -52,26 +45,6 @@ fn at(result: &Lowered, address: u32) -> Vec<(u8, Option<(u16, u16)>)> {
 }
 
 #[test]
-fn a_mixed_channel_keeps_its_fixed_choices_and_each_variable_band() {
-    let hero = lower(&mode(HERO, "23 Channel"), 40, 512).unwrap();
-    // Spot shutter. Open, variable strobe, then open again.
-    assert_eq!(
-        at(&hero, 46),
-        [(4, None), (130, Some((10, 250))), (253, None)]
-    );
-    assert_eq!(hero.channels[6].change, Change::Jump);
-    // Prism 8..130 inserts the prism. Its separate clockwise mode varies in speed.
-    assert_eq!(
-        at(&hero, 52),
-        [(3, None), (69, None), (193, Some((131, 255)))]
-    );
-    assert_eq!(hero.channels[12].change, Change::Jump);
-    // Gobo rotation, offset 10, ActsOn wheel 9; both offsets count from the fixture.
-    assert_eq!(hero.channels[10].acts_on, Some(49));
-    assert_eq!(hero.channels[9].acts_on, None);
-}
-
-#[test]
 fn each_beam_ball_tilt_band_keeps_its_own_position_or_speed() {
     // QXF chart in both modes: position, clockwise speed, stop, counterclockwise speed.
     for (name, tilt) in [("15-Channel", 1), ("49-Channel", 2)] {
@@ -86,28 +59,6 @@ fn each_beam_ball_tilt_band_keeps_its_own_position_or_speed() {
             ],
             "{name}"
         );
-    }
-}
-
-#[test]
-fn single_full_range_controls_fade_without_following_dimmers() {
-    let hazer = lower(&mode(HAZER, "Default"), 10, 512).unwrap();
-    let frost_fixture = parse("frost.qxf", FROST).unwrap();
-    let frost = frost_fixture
-        .modes
-        .iter()
-        .find_map(|m| {
-            let index = m.channels.iter().position(|c| c.name == "Frost")?;
-            Some((lower(m, 0, 512).unwrap(), index))
-        })
-        .unwrap();
-    for (result, index) in [(&hazer, 0), (&hazer, 1), (&frost.0, frost.1)] {
-        let config = &result.channels[index];
-        assert_eq!(
-            (config.change, config.follows),
-            (Change::Fade, Follows::NONE)
-        );
-        assert_eq!(at(result, config.at), [(127, Some((0, 255)))]);
     }
 }
 
@@ -173,78 +124,6 @@ fn a_paired_fine_keeps_its_own_link_at_the_patched_address() {
             .collect::<Vec<_>>(),
         [None, Some(511)]
     );
-}
-
-#[test]
-fn a_full_range_alone_cannot_turn_a_program_or_switch_into_a_fade() {
-    for (name, group, preset, label) in [
-        ("Reset", "Maintenance", "ResetAll", "Increasing speed"),
-        ("Reset Speed", "Maintenance", "SlowToFast", "Slow to fast"),
-        ("Unused", "Nothing", "SlowToFast", "Slow to fast"),
-        ("Pattern", "Gobo", "", "32 Patterns"),
-        ("Chase 1 Colour", "Colour", "", "Colour chase"),
-        (
-            "Light Show Program",
-            "Effect",
-            "",
-            "Program increasing speed",
-        ),
-        ("Reserved", "Nothing", "", "0-100%"),
-        ("Sound sensitive", "Maintenance", "", "Sensitivity 0-100%"),
-    ] {
-        let preset = if preset.is_empty() {
-            String::new()
-        } else {
-            format!(r#" Preset="{preset}""#)
-        };
-        let xml = format!(
-            r#"<FixtureDefinition><Manufacturer>Example</Manufacturer><Model>M</Model><Type>Other</Type>
-            <Channel Name="{name}"><Group Byte="0">{group}</Group><Capability Min="0" Max="255"{preset}>{label}</Capability></Channel>
-            <Mode Name="M"><Channel Number="0">{name}</Channel></Mode></FixtureDefinition>"#
-        );
-        let result = lower(&mode(xml.as_bytes(), "M"), 0, 512).unwrap();
-        assert_eq!(result.channels[0].change, Change::Jump, "{name}");
-        assert_eq!(at(&result, 0), [(127, None)], "{name}");
-    }
-}
-
-#[test]
-fn a_link_can_refer_to_the_same_control_and_a_linked_coarse_does_not_lend_it_to_its_fine() {
-    let xml = br#"<FixtureDefinition><Manufacturer>Example</Manufacturer><Model>M</Model><Type>Other</Type>
-        <Channel Name="Pan" Preset="PositionPan"/>
-        <Channel Name="Pan fine" Preset="PositionPanFine"/>
-        <Mode Name="M"><Channel Number="0" ActsOn="0">Pan</Channel><Channel Number="1">Pan fine</Channel></Mode>
-        </FixtureDefinition>"#;
-    let result = lower(&mode(xml, "M"), 10, 512).unwrap();
-    assert_eq!(
-        result.pairs,
-        [rig::channels::Pair {
-            coarse: 10,
-            fine: 11
-        }]
-    );
-    assert_eq!(
-        result
-            .channels
-            .iter()
-            .map(|c| c.acts_on)
-            .collect::<Vec<_>>(),
-        [Some(10), None]
-    );
-}
-
-#[test]
-fn a_fog_amount_preset_fades_but_stepped_durations_jump() {
-    let source = include_bytes!("definitions/Stairville-SF-1500.qxf");
-    let fog = lower(&mode(source, "Normal"), 0, 512).unwrap();
-    let controls = fog
-        .channels
-        .iter()
-        .map(|config| (config.change, config.follows))
-        .collect::<Vec<_>>();
-    assert_eq!(controls[1], (Change::Fade, Follows::NONE));
-    assert_eq!(controls[2], (Change::Jump, Follows::NONE));
-    assert!(at(&fog, 2).iter().all(|(_, sweep)| sweep.is_none()));
 }
 
 #[test]

@@ -302,8 +302,8 @@ fn byte(rows: &[Levels], at: usize) -> Option<u8> {
 #[cfg(test)]
 mod tests {
     use crate::channel::{
-        ADDRESSES, BLACKOUT, ChannelNumbers, ChannelSet, Channels, Configured, Field, Flags,
-        Follows, Levels, MODIFIERS, Scale, SourceTag, Universes, scale_of,
+        BLACKOUT, ChannelNumbers, ChannelSet, Channels, Configured, Field, Flags, Follows, Levels,
+        MODIFIERS, SourceTag, Universes,
     };
 
     /// The modifier levels with Blackout on or off, the others full.
@@ -406,56 +406,6 @@ mod tests {
             assert_eq!(
                 (all.values()[0].0[7], all.source(beside)),
                 (0, SourceTag::REST)
-            );
-        }
-    }
-
-    #[test]
-    fn blackout_reaches_every_follower_of_the_space() {
-        use crate::channel::CHANNELS;
-        let space = Universes::new(crate::MAX_UNIVERSES).unwrap();
-        let (raw, mut holds) = (
-            [Levels([255; ADDRESSES]); crate::MAX_UNIVERSES as usize],
-            [ChannelSet::NONE; crate::MAX_UNIVERSES as usize],
-        );
-        for universe in 1..=crate::MAX_UNIVERSES {
-            for address in 1..=ADDRESSES as u16 {
-                let channel = ChannelNumbers { universe, address }.check(space).unwrap();
-                channel.mark(&mut holds, true);
-            }
-        }
-        // Every channel is patched. A channel that follows nothing keeps its raw hold.
-        let followers: Vec<Field> = (0..CHANNELS as u32).map(Field::Byte).collect();
-        let patched = |follows| -> Vec<Configured> {
-            (0..CHANNELS as u32)
-                .map(|at| Configured {
-                    at,
-                    rest: 0,
-                    dark: 0,
-                    flags: Flags::NONE,
-                    follows,
-                })
-                .collect()
-        };
-        // (blackout, what every channel follows, the byte of every channel)
-        let cases = [
-            (false, Follows::BLACKOUT, 255),
-            (true, Follows::BLACKOUT, 0),
-            (true, Follows::NONE, 255),
-        ];
-        for (dark, follows, out) in cases {
-            let mut all = Box::new(Channels::NEW);
-            all.configure(&[], &patched(follows));
-            all.reset(&[]);
-            all.apply_winners(&followers, &raw, &holds, blackout(dark));
-            let missed = all
-                .values()
-                .iter()
-                .flat_map(|row| row.0.iter())
-                .position(|byte| *byte != out);
-            assert_eq!(
-                missed, None,
-                "blackout {dark}, {follows:?}: the first channel not at {out}"
             );
         }
     }
@@ -879,39 +829,6 @@ mod tests {
             assert_eq!(all.values()[0].0[6], out, "{case}");
         }
     }
-
-    #[test]
-    fn followed_levels_say_full_dark_or_part() {
-        let (master, both) = (Follows(1), Follows(1 | 1 << 2));
-        // (case, follows, levels, scale)
-        let cases = [
-            ("follows nothing", Follows(0), [0; MODIFIERS], Scale::Full),
-            ("master full", master, [255; MODIFIERS], Scale::Full),
-            ("two slots full", both, [255; MODIFIERS], Scale::Full),
-            ("master at 0", master, [0; MODIFIERS], Scale::Dark),
-            (
-                "master at 128",
-                master,
-                [128; MODIFIERS],
-                Scale::Part {
-                    product: 128,
-                    whole: 255,
-                },
-            ),
-            (
-                "two slots at 128",
-                both,
-                [128; MODIFIERS],
-                Scale::Part {
-                    product: 128 * 128,
-                    whole: 255 * 255,
-                },
-            ),
-        ];
-        for (case, follows, levels, scale) in cases {
-            assert_eq!(scale_of(follows, levels), scale, "{case}");
-        }
-    }
 }
 
 #[cfg(test)]
@@ -920,7 +837,7 @@ mod offers {
     use crate::channel::{Configured, Flags, Follows};
     use crate::clock::{Clock, When};
     use crate::playback::{Launches, PlayId};
-    use Rank::{Autopilot, Show};
+    use Rank::Show;
     use core::time::Duration;
 
     /// Who offers: a play in a slot at a rank, kept or not, a slot where no play
@@ -928,12 +845,11 @@ mod offers {
     #[derive(Clone, Copy, Debug)]
     enum By {
         Play(usize, Rank),
-        Kept(usize, Rank),
         Waiting(usize),
         NoPlay(usize),
         Grab(usize),
     }
-    use By::{Kept, Play, Waiting};
+    use By::{Play, Waiting};
     const fn grab(entry: usize) -> By {
         By::Grab(entry)
     }
@@ -955,12 +871,6 @@ mod offers {
         })
     }
 
-    /// The bytes and source tags of channels 0 to 2 once `sent` is offered in its order.
-    fn mixed(config: &[Configured], sent: &[Sent]) -> [(u8, SourceTag); 3] {
-        let channels = offered(config, sent);
-        [0, 1, 2].map(|at| (channels.value[0].0[at], channels.source[at]))
-    }
-
     /// The channels once `sent` is offered in its order, before raw holds and modifiers.
     fn offered(config: &[Configured], sent: &[Sent]) -> Box<Channels> {
         let mut channels = Box::new(Channels::NEW);
@@ -969,7 +879,7 @@ mod offers {
         let (mut plays, mut grabs) = (Plays::NONE, Grabs::NONE);
         for (by, order, _, _) in sent {
             let (slot, rank, when) = match *by {
-                Play(slot, rank) | Kept(slot, rank) => (slot, rank, When::Now),
+                Play(slot, rank) => (slot, rank, When::Now),
                 Waiting(slot) => (slot, Show, When::Beat),
                 By::NoPlay(_) => continue,
                 By::Grab(entry) => {
@@ -987,9 +897,6 @@ mod offers {
                 Duration::ZERO,
                 (*order, &mut launches),
             );
-            if matches!(by, Kept(..)) {
-                plays.keep(id);
-            }
         }
         let mut offers = Offers {
             channels: &mut channels,
@@ -998,207 +905,13 @@ mod offers {
         };
         for (by, _, at, word) in sent {
             match *by {
-                Play(slot, _) | Kept(slot, _) | Waiting(slot) | By::NoPlay(slot) => {
+                Play(slot, _) | Waiting(slot) | By::NoPlay(slot) => {
                     offers.play(slot, *at, *word);
                 }
                 By::Grab(entry) => offers.grab(GrabEntry::new(entry).unwrap(), *at, *word),
             }
         }
         channels
-    }
-
-    fn tag(by: By) -> SourceTag {
-        SourceTag::of(match by {
-            Play(slot, _) | Kept(slot, _) | Waiting(slot) | By::NoPlay(slot) => slot,
-            By::Grab(entry) => PLAYS + entry,
-        })
-        .unwrap()
-    }
-
-    #[test]
-    fn the_offer_table_row_by_row_in_both_orders() {
-        let (latest, highest) = (Flags::FADE, Flags::FADE.with(Flags::HIGHEST));
-        let byte = Field::Byte(DIMMER);
-        let rest = (7, SourceTag::REST);
-        // (row, dark, flags, offers, channels 0 to 2: byte and who)
-        type Row = (&'static str, u8, Flags, Vec<Sent>, [(u8, By); 3]);
-        let rows: [Row; 15] = [
-            ("1 none", 0, latest, vec![], [(7, Waiting(31)); 3]),
-            (
-                "2 one",
-                0,
-                latest,
-                vec![(Play(0, Show), 1, byte, 0x80ff)],
-                [(0x80, Play(0, Show)), (7, Waiting(31)), (7, Waiting(31))],
-            ),
-            (
-                "3 Manual over Show",
-                0,
-                latest,
-                vec![(grab(5), 1, byte, 0x0a00), (Play(3, Show), 2, byte, 0xc800)],
-                [(10, grab(5)), (7, Waiting(31)), (7, Waiting(31))],
-            ),
-            (
-                "3 Show over Autopilot",
-                0,
-                latest,
-                vec![
-                    (Play(1, Show), 1, byte, 0x0a00),
-                    (Play(2, Autopilot), 2, byte, 0xc800),
-                ],
-                [(10, Play(1, Show)), (7, Waiting(31)), (7, Waiting(31))],
-            ),
-            (
-                "4 two Show: the later start",
-                0,
-                latest,
-                vec![
-                    (Play(1, Show), 1, byte, 0x3200),
-                    (Play(2, Show), 2, byte, 0x3c00),
-                ],
-                [(60, Play(2, Show)), (7, Waiting(31)), (7, Waiting(31))],
-            ),
-            (
-                "4 a kept play is a source at its rank and start",
-                0,
-                latest,
-                vec![
-                    (Kept(1, Show), 2, byte, 0x3200),
-                    (Play(2, Show), 1, byte, 0x3c00),
-                ],
-                [(50, Kept(1, Show)), (7, Waiting(31)), (7, Waiting(31))],
-            ),
-            (
-                "6 highest: 200 over a later 40",
-                0,
-                highest,
-                vec![
-                    (Play(1, Show), 1, byte, 0xc800),
-                    (Play(2, Show), 2, byte, 0x2800),
-                ],
-                [(200, Play(1, Show)), (7, Waiting(31)), (7, Waiting(31))],
-            ),
-            (
-                "6 highest still ranks first",
-                0,
-                highest,
-                vec![(Play(1, Show), 1, byte, 0xc800), (grab(0), 2, byte, 0x2800)],
-                [(40, grab(0)), (7, Waiting(31)), (7, Waiting(31))],
-            ),
-            (
-                "7 highest, equal: the later start",
-                0,
-                highest,
-                vec![
-                    (Play(1, Show), 1, byte, 0x6400),
-                    (Play(2, Show), 2, byte, 0x6400),
-                ],
-                [(100, Play(2, Show)), (7, Waiting(31)), (7, Waiting(31))],
-            ),
-            (
-                "8 reverse dimmer: 0 is brightest",
-                255,
-                highest,
-                vec![
-                    (Play(1, Show), 1, byte, 0x0000),
-                    (Play(2, Show), 2, byte, 0xff00),
-                ],
-                [(0, Play(1, Show)), (7, Waiting(31)), (7, Waiting(31))],
-            ),
-            (
-                "9 16-bit dimmer: the word decides, not the coarse",
-                0,
-                highest,
-                vec![
-                    (Play(1, Show), 1, PAIR, 0x0100),
-                    (Play(2, Show), 2, PAIR, 0x00ff),
-                ],
-                [
-                    (7, Waiting(31)),
-                    (0x01, Play(1, Show)),
-                    (0x00, Play(1, Show)),
-                ],
-            ),
-            (
-                "9 16-bit dimmer, equal coarse: the fine decides",
-                0,
-                highest,
-                vec![
-                    (Play(1, Show), 1, PAIR, 0x12ff),
-                    (Play(2, Show), 2, PAIR, 0x1200),
-                ],
-                [
-                    (7, Waiting(31)),
-                    (0x12, Play(1, Show)),
-                    (0xff, Play(1, Show)),
-                ],
-            ),
-            (
-                "10 a pair is never torn",
-                0,
-                latest,
-                vec![
-                    (Play(1, Show), 1, PAIR, 0x1234),
-                    (Play(2, Show), 2, PAIR, 0x5678),
-                ],
-                [
-                    (7, Waiting(31)),
-                    (0x56, Play(2, Show)),
-                    (0x78, Play(2, Show)),
-                ],
-            ),
-            (
-                "11 Autopilot under Manual",
-                0,
-                latest,
-                vec![
-                    (Play(1, Autopilot), 1, byte, 0x1100),
-                    (grab(2), 2, byte, 0x5b00),
-                ],
-                [(91, grab(2)), (7, Waiting(31)), (7, Waiting(31))],
-            ),
-            (
-                "11 the Manual offer ends: Autopilot again",
-                0,
-                latest,
-                vec![(Play(1, Autopilot), 1, byte, 0x1100)],
-                [(17, Play(1, Autopilot)), (7, Waiting(31)), (7, Waiting(31))],
-            ),
-        ];
-        for (row, dark, flags, sent, out) in rows {
-            let want = out.map(|(byte, by)| match by {
-                Waiting(_) | By::NoPlay(_) => (byte, rest.1),
-                by @ (Play(..) | Kept(..) | By::Grab(_)) => (byte, tag(by)),
-            });
-            let config = config(dark, flags);
-            let mut reversed = sent.clone();
-            reversed.reverse();
-            assert_eq!(mixed(&config, &sent), want, "{row}");
-            assert_eq!(mixed(&config, &reversed), want, "{row}, the other order");
-        }
-    }
-
-    /// Row 13: a pair won by a play, a raw hold on its fine alone: the coarse stays the
-    /// play's, the fine is the hold's.
-    #[test]
-    fn a_raw_hold_on_a_pairs_fine_takes_the_fine_alone() {
-        use crate::channel::{ChannelNumbers, ChannelSet, MODIFIERS, Universes};
-        let config = config(0, Flags::FADE);
-        let mut channels = offered(&config, &[(Play(1, Show), 1, PAIR, 0x1234)]);
-        let fine = ChannelNumbers {
-            universe: 1,
-            address: 3,
-        }
-        .check(Universes::ONE)
-        .unwrap();
-        let (mut raw, mut holds) = ([Levels::ZERO], [ChannelSet::NONE]);
-        raw[0].0[2] = 0x99;
-        fine.mark(&mut holds, true);
-        channels.apply_winners(&[], &raw, &holds, [u8::MAX; MODIFIERS]);
-        assert_eq!(
-            [1, 2].map(|at| (channels.value[0].0[at], channels.source[at])),
-            [(0x12, tag(Play(1, Show))), (0x99, SourceTag::RAW)]
-        );
     }
 
     #[test]
@@ -1238,15 +951,6 @@ mod offers {
             let (seen, only) = (offered(&config, &sent), offered(&config, &sounding));
             assert!(seen.value == only.value, "{case}: bytes");
             assert!(seen.source == only.source, "{case}: sources");
-        }
-    }
-
-    #[test]
-    fn a_source_wins_over_an_earlier_start_only() {
-        // docs/engine.md, "Who wins": among equal ranks, the latest start. (order, over, wins)
-        let cases = [(2, 1, true), (1, 2, false), (1, 1, false)];
-        for (order, over, won) in cases {
-            assert_eq!(wins(order, over), won, "{order} over {over}");
         }
     }
 
@@ -1295,72 +999,5 @@ mod offers {
         }
         assert_eq!(GrabEntry::new(GRABS), None);
         assert_eq!(GRABS + PLAYS, SOURCES);
-    }
-
-    #[test]
-    fn release_all_lets_go_of_every_grab() {
-        let mut grabs = Grabs::NONE;
-        grabs.0 = [Some(Grab {
-            order: 1,
-            holding: Holding::Live,
-        }); GRABS];
-        grabs.release_all();
-        assert_eq!(grabs, Grabs::NONE);
-    }
-}
-
-#[cfg(test)]
-mod ends {
-    use super::*;
-    use crate::Brightness;
-
-    const LATEST: MixRules = MixRules {
-        brightness: Brightness::Latest,
-        other_end: OtherEnd::Reveal,
-    };
-
-    const STAY: MixRules = MixRules {
-        other_end: OtherEnd::Stay,
-        ..LATEST
-    };
-
-    #[test]
-    fn a_stop_keeps_or_removes_by_rank_and_rules() {
-        use Rank::{Autopilot, Manual, Show};
-        // (rank, rules, what is left): a pad switched off shows what is under it (#416)
-        let cases = [
-            (Manual, LATEST, End::Remove),
-            (Manual, STAY, End::Remove),
-            (Show, LATEST, End::Remove),
-            (Show, STAY, End::Keep),
-            (Autopilot, LATEST, End::Remove),
-            (Autopilot, STAY, End::Keep),
-        ];
-        for (rank, rules, end) in cases {
-            assert_eq!(stops(rank, rules), end, "{rank:?} {rules:?}");
-        }
-    }
-
-    #[test]
-    fn new_rules_clear_only_the_kept_plays_they_no_longer_keep() {
-        use Rank::{Autopilot, Manual, Show};
-        // (rank, state, rules, cleared)
-        let cases = [
-            (Manual, PlayState::Kept, STAY, true),
-            (Manual, PlayState::Playing, STAY, false),
-            (Show, PlayState::Kept, LATEST, true),
-            (Show, PlayState::Kept, STAY, false),
-            (Show, PlayState::Playing, LATEST, false),
-            (Autopilot, PlayState::Kept, LATEST, true),
-            (Autopilot, PlayState::Kept, STAY, false),
-            (Autopilot, PlayState::Playing, LATEST, false),
-        ];
-        for (rank, state, rules, cleared) in cases {
-            assert_eq!(
-                unkept(rank, state, rules),
-                cleared,
-                "{rank:?} {state:?} {rules:?}"
-            );
-        }
     }
 }

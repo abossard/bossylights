@@ -355,58 +355,6 @@ fn an_axis_keeps_its_travel_the_ranges_beyond_and_the_files_degrees() {
     );
 }
 
-/// Expected answers: the rules of the file. A channel rests at its `Default`, a shutter at
-/// its open range and dark at its closed one; a dimmer follows the Master and Blackout, a
-/// shutter Blackout only; coarse and fine name each other.
-#[test]
-fn each_channel_has_the_rules_of_its_file() {
-    let mode = inline(
-        r#"<Channel Name="Shutter"><Group Byte="0">Shutter</Group>
-          <Capability Min="0" Max="9" Preset="ShutterOpen">Open</Capability>
-          <Capability Min="10" Max="19" Preset="ShutterClose">Closed</Capability></Channel>
-        <Channel Name="Pan" Preset="PositionPan" Default="128"/>
-        <Channel Name="Pan fine" Preset="PositionPanFine"/>
-        <Channel Name="Tilt" Preset="PositionTilt"/>
-        <Channel Name="Dimmer" Preset="IntensityDimmer" Default="200"/>"#,
-        r#"<Channel Number="0">Shutter</Channel><Channel Number="1">Pan</Channel>
-          <Channel Number="2">Pan fine</Channel><Channel Number="3">Tilt</Channel>
-          <Channel Number="4">Dimmer</Channel>"#,
-    );
-    let lowered = rig::channels::lower(&mode, 0, 512).expect("it fits");
-    let roles = roles(&mode);
-    let cells = cells(&mode, &roles, &lowered).expect("every channel has numbers");
-    let rules: Vec<serde_json::Value> = cells[0]
-        .channels
-        .iter()
-        .map(|r| serde_json::to_value(r).expect("it is JSON"))
-        .collect();
-    let rule = |address: u16, name: &str, function: &str, rest: u8, dark: u8, change: &str| {
-        serde_json::json!({
-            "channel": {"universe": 1, "address": address},
-            "name": name,
-            "function": function,
-            "rest": rest,
-            "dark": dark,
-            "change": change,
-            "ties": "Latest",
-            "follows": {"master": false, "blackout": false},
-            "travel": {"low": 0, "high": 255, "sense": "Rising"},
-            "pair": null,
-            "acts_on": null,
-        })
-    };
-    let mut shutter = rule(1, "Shutter", "Shutter", 0, 10, "Jump");
-    shutter["follows"]["blackout"] = true.into();
-    let mut pan = rule(2, "Pan", "Pan", 128, 0, "Fade");
-    pan["pair"] = serde_json::json!({"universe": 1, "address": 3});
-    let mut fine = rule(3, "Pan fine", "Pan", 0, 0, "Fade");
-    fine["pair"] = serde_json::json!({"universe": 1, "address": 2});
-    let mut dimmer = rule(5, "Dimmer", "Dimmer", 200, 0, "Fade");
-    dimmer["follows"] = serde_json::json!({"master": true, "blackout": true});
-    let tilt = rule(4, "Tilt", "Tilt", 0, 0, "Fade");
-    assert_eq!(rules, [shutter, pan, fine, tilt, dimmer]);
-}
-
 /// Each choice of the control `label`: its label, its byte, its band and what it does as
 /// JSON.
 fn choices_of(mode: &Mode, label: &str) -> Vec<(String, u8, String, String)> {

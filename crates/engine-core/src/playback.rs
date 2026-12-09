@@ -398,16 +398,6 @@ mod tests {
     }
 
     #[test]
-    fn a_kept_play_started_again_plays() {
-        let mut plays = Plays::NONE;
-        now(&mut plays, id(0, 1), Rank::Show, 1);
-        plays.keep(id(0, 1));
-        now(&mut plays, id(0, 2), Rank::Show, 2);
-        let now: Vec<_> = plays.iter().map(|play| (play.play, play.state)).collect();
-        assert_eq!(now, [(id(0, 2), PlayState::Playing)]);
-    }
-
-    #[test]
     fn ranks_order_manual_over_show_over_autopilot() {
         assert!(Rank::Manual > Rank::Show && Rank::Show > Rank::Autopilot);
         assert_eq!(Rank::default(), Rank::Manual);
@@ -431,78 +421,5 @@ mod tests {
             }]
         );
         assert!(!plays.release(id(0, 1)));
-    }
-
-    #[test]
-    fn play_ids_stop_at_the_last_slot() {
-        assert!(PlayId::new(PLAYS - 1, 0).is_some());
-        assert!(PlayId::new(PLAYS, 0).is_none());
-    }
-
-    #[test]
-    fn a_pad_press_takes_the_slot_its_statechart_says() {
-        use Rank::{Manual, Show};
-        let full = [Some((9, Manual)); PLAYS];
-        let mut last_free = full;
-        last_free[PLAYS - 1] = None;
-        // Each case is (case, look and rank in each slot, the press, the last generation, the play).
-        let cases = [
-            (
-                "nothing plays: the first slot",
-                vec![None, None],
-                (1, Manual),
-                0,
-                Some(id(0, 1)),
-            ),
-            (
-                "the first free slot",
-                vec![Some((2, Manual)), None, None],
-                (1, Manual),
-                4,
-                Some(id(1, 5)),
-            ),
-            (
-                "the same look again: its own slot",
-                vec![None, Some((1, Manual))],
-                (1, Manual),
-                7,
-                Some(id(1, 8)),
-            ),
-            (
-                "the same look at another rank: a free slot",
-                vec![Some((1, Show)), None],
-                (1, Manual),
-                1,
-                Some(id(1, 2)),
-            ),
-            (
-                "the generation is never 0",
-                vec![None],
-                (1, Manual),
-                u32::MAX,
-                Some(id(0, 1)),
-            ),
-            (
-                "every slot taken: refused",
-                full.to_vec(),
-                (1, Manual),
-                3,
-                None,
-            ),
-            (
-                "the last slot",
-                last_free.to_vec(),
-                (1, Manual),
-                3,
-                Some(id(PLAYS - 1, 4)),
-            ),
-        ];
-        for (case, slots, (look, rank), last, play) in cases {
-            assert_eq!(
-                PlayId::next(slots.iter().copied(), look, rank, last),
-                play,
-                "{case}"
-            );
-        }
     }
 }

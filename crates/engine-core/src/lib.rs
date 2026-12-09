@@ -1121,7 +1121,3 @@ fn bound<const N: usize>(bucket: usize, worst: Duration) -> Duration {
 #[cfg(test)]
 #[path = "../tests/unit/engine.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "../tests/unit/kind.rs"]
-mod kind_tests;

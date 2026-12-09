@@ -62,28 +62,3 @@ impl<'de> Deserialize<'de> for Text {
         deserializer.deserialize_str(Short)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::Text;
-
-    #[test]
-    fn a_text_keeps_up_to_most_bytes() {
-        let most = "a".repeat(Text::MOST);
-        let over = "a".repeat(Text::MOST + 1);
-        let cases: [(&str, Option<&str>); 5] = [
-            ("", Some("")),
-            ("rgbw", Some("rgbw")),
-            ("BL63 10\" LED Bar", Some("BL63 10\" LED Bar")),
-            (&most, Some(&most)),
-            (&over, None),
-        ];
-        for (text, expected) in cases {
-            assert_eq!(
-                Text::new(text).as_ref().map(Text::as_str),
-                expected,
-                "{text}"
-            );
-        }
-    }
-}

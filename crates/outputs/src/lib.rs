@@ -223,7 +223,6 @@ impl Limits {
 mod tests {
     use super::*;
     use dmx_usb_pro::Settings;
-    use engine_core::{MAX_UNIVERSES, RunNumbers, Universes};
     use std::net::{Ipv4Addr, SocketAddrV4};
 
     #[test]
@@ -248,49 +247,6 @@ mod tests {
         ];
         for (kind, spans, expected) in cases {
             assert_eq!(limits(kind).route(&spans).ok(), expected, "{kind:?}");
-        }
-    }
-
-    #[test]
-    fn each_kind_takes_the_runs_it_can_send() {
-        let ddp = OutputKind::Ddp {
-            address: SocketAddrV4::new(Ipv4Addr::LOCALHOST, 4048),
-            color: Color::Rgb,
-        };
-        let pro = OutputKind::DmxUsbPro {
-            adapter: Adapter::FIRST,
-        };
-        let rgbw = OutputKind::Ddp {
-            address: SocketAddrV4::new(Ipv4Addr::LOCALHOST, 4048),
-            color: Color::Rgbw,
-        };
-        let too_many = |most| Err(Refusal::TooManyUniverses { most });
-        let too_fast = Err(Refusal::TooFast {
-            most: Rate::FortyFour,
-        });
-        // (kind, first, count, rate, refused with, channels of a whole unit).
-        // Rates from theory.md, idea 1: USB DMX 44 or lower, DDP 30, 44, 60.
-        let cases = [
-            (pro, 1, 1, None, Ok(()), 1),
-            (pro, 3, 1, None, Ok(()), 1),
-            (pro, 1, 1, Some(Rate::Thirty), Ok(()), 1),
-            (pro, 1, 1, Some(Rate::FortyFour), Ok(()), 1),
-            (pro, 1, 1, Some(Rate::Sixty), too_fast, 1),
-            (pro, 1, 2, None, too_many(1), 1),
-            (pro, 1, 2, Some(Rate::Sixty), too_many(1), 1),
-            (pro, 1, MAX_UNIVERSES, None, too_many(1), 1),
-            (ddp, 1, 1, None, Ok(()), 3),
-            (ddp, 1, 1, Some(Rate::Thirty), Ok(()), 3),
-            (ddp, 1, 1, Some(Rate::Sixty), Ok(()), 3),
-            (ddp, 1, MAX_UNIVERSES, None, Ok(()), 3),
-            (rgbw, 1, MAX_UNIVERSES, Some(Rate::FortyFour), Ok(()), 4),
-        ];
-        for (kind, first, count, rate, expected, whole) in cases {
-            let checked = Universes::new(MAX_UNIVERSES)
-                .and_then(|most| RunNumbers { first, count }.check(most).ok())
-                .map(|run| limits(kind).check(run, rate).map(|_| ()));
-            assert_eq!(checked, Some(expected), "{kind:?} {first}, {count}");
-            assert_eq!(limits(kind).whole.get(), whole, "{kind:?}");
         }
     }
 

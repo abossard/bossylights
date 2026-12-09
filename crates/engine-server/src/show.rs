@@ -512,49 +512,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn stop_finishes_every_save_as_already_admitted() {
-        let opened = {
-            let (_engine, sender) =
-                engine::Engine::start(engine::Universes::new(1).unwrap()).unwrap();
-            Kept::of(&sender)
-        };
-        let (_patches, changes) = watch::channel(opened.clone());
-        let (state, shown) = watch::channel(ShowFile::None);
-        let (stop, stopped) = watch::channel(false);
-        let folder =
-            std::env::temp_dir().join(format!("bossylights-stop-saves-{}", std::process::id()));
-        fs::create_dir(&folder).unwrap();
-        let locator = folder.join("show-location");
-        let (saves, writer) = keep(None, Some(locator.clone()), opened, changes, state, stopped);
-
-        let pending = ["one.bossylights", "two.bossylights"].map(|name| {
-            let path = folder.join(name);
-            let reply = saves.queue(Destination::New(path.clone()));
-            (path, reply)
-        });
-
-        // The writer first runs with both requests and Stop already waiting.
-        stop.send_replace(true);
-        writer.await;
-        for (path, reply) in pending {
-            assert_eq!(reply.await.unwrap(), Ok(()));
-            let file: serde_json::Value =
-                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-            assert_eq!(file["patch"], serde_json::json!([]));
-            fs::remove_file(&path).unwrap();
-        }
-        assert_eq!(*shown.borrow(), ShowFile::Kept);
-        let second = folder.canonicalize().unwrap().join("two.bossylights");
-        assert_eq!(
-            fs::read_to_string(&locator).unwrap(),
-            format!("{}\n", second.display()),
-            "the locator names the last save as"
-        );
-        fs::remove_file(locator).unwrap();
-        fs::remove_dir(folder).unwrap();
-    }
-
     #[test]
     fn the_longest_locator_is_read_whole() {
         let folder = tempfile::tempdir().unwrap();

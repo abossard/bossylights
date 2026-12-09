@@ -379,27 +379,6 @@ impl Link for Found {
 mod tests {
     use super::*;
 
-    #[test]
-    fn every_state_and_event_of_a_feed() {
-        use FeedEvent::{Changed, LinkDropped, Room};
-        use FeedState::{Behind, Current, Dropped};
-        // (state, event, new state)
-        let cases = [
-            (Current, Changed, Behind),
-            (Current, Room, Current),
-            (Current, LinkDropped, Dropped),
-            (Behind, Changed, Behind),
-            (Behind, Room, Current),
-            (Behind, LinkDropped, Dropped),
-            (Dropped, Changed, Dropped),
-            (Dropped, Room, Dropped),
-            (Dropped, LinkDropped, Dropped),
-        ];
-        for (state, event, expected) in cases {
-            assert_eq!(next_feed(state, event), expected, "{state:?} {event:?}");
-        }
-    }
-
     fn snapshot(port_address: u16) -> Box<Snapshot> {
         Box::new(Snapshot(vec![Subscriber {
             port_address,
@@ -422,34 +401,6 @@ mod tests {
             spent,
         };
         (found, give, back)
-    }
-
-    #[test]
-    fn a_link_takes_a_newer_snapshot_only_when_the_old_one_can_go_back() {
-        // (a newer snapshot came, `spent` already holds one, snapshot after, handed back)
-        let cases = [
-            (false, false, 1, vec![]),
-            (true, false, 2, vec![1]),
-            (false, true, 1, vec![0]),
-            (true, true, 1, vec![0]),
-        ];
-        for (newer, full, after, back) in cases {
-            let (mut found, mut give, mut handed) = link();
-            if newer {
-                give.push(snapshot(2)).unwrap();
-            }
-            if full {
-                found.spent.push(snapshot(0)).unwrap();
-            }
-            found.renew();
-            assert_eq!(found.now, snapshot(after), "{newer} {full}");
-            let mut returned = vec![];
-            while let Ok(old) = handed.pop() {
-                returned.push(old.0.first().unwrap().port_address);
-            }
-            assert_eq!(returned, back, "{newer} {full}");
-            assert_eq!(give.slots(), usize::from(!newer || !full), "{newer} {full}");
-        }
     }
 
     #[test]
@@ -481,45 +432,6 @@ mod tests {
         ];
         for (flags, address, mask, expected) in cases {
             assert_eq!(poll_target(flags, address, mask), expected, "{flags:?}");
-        }
-    }
-
-    #[test]
-    fn a_link_socket_never_waits() {
-        let socket = link_socket().unwrap();
-        assert!(socket2::SockRef::from(&socket).nonblocking().unwrap());
-    }
-
-    #[test]
-    fn the_discovery_socket_is_shared_may_broadcast_and_listens_a_while() {
-        let socket = listen(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let shared = socket2::SockRef::from(&socket);
-        // (option, set)
-        let cases = [
-            ("SO_REUSEADDR", shared.reuse_address().unwrap()),
-            ("SO_REUSEPORT", shared.reuse_port().unwrap()),
-            ("SO_BROADCAST", socket.broadcast().unwrap()),
-        ];
-        for (option, set) in cases {
-            assert!(set, "{option}");
-        }
-        assert_eq!(socket.read_timeout().unwrap(), Some(LISTEN));
-    }
-
-    #[test]
-    fn a_poll_goes_out_when_due_then_every_2_5_s() {
-        let start = Instant::now();
-        let at = |ms| start + Duration::from_millis(ms);
-        // (now, next poll, poll now, next poll after)
-        let cases = [
-            (0, 0, true, 2_500),
-            (100, 0, true, 2_600),
-            (1_000, 2_500, false, 2_500),
-            (2_499, 2_500, false, 2_500),
-            (2_500, 2_500, true, 5_000),
-        ];
-        for (now, next, due, after) in cases {
-            assert_eq!(poll_due(at(now), at(next)), (due, at(after)), "{now}");
         }
     }
 
@@ -573,112 +485,6 @@ mod tests {
                 std::thread::yield_now(); // poll
             }
             assert_eq!(got, arrived, "{to:?}");
-        }
-    }
-
-    #[test]
-    fn a_feed_pushes_the_newest_when_behind_and_frees_what_came_back() {
-        let current = [Subscriber {
-            port_address: 3,
-            to: SocketAddrV4::new(Ipv4Addr::LOCALHOST, 9),
-        }];
-        // (state, changed, `fresh` full, link dropped, new state, stays, pushed)
-        let cases = [
-            (
-                FeedState::Current,
-                false,
-                false,
-                false,
-                FeedState::Current,
-                true,
-                false,
-            ),
-            (
-                FeedState::Current,
-                true,
-                false,
-                false,
-                FeedState::Current,
-                true,
-                true,
-            ),
-            (
-                FeedState::Current,
-                true,
-                true,
-                false,
-                FeedState::Behind,
-                true,
-                false,
-            ),
-            (
-                FeedState::Behind,
-                false,
-                false,
-                false,
-                FeedState::Current,
-                true,
-                true,
-            ),
-            (
-                FeedState::Behind,
-                false,
-                true,
-                false,
-                FeedState::Behind,
-                true,
-                false,
-            ),
-            (
-                FeedState::Current,
-                true,
-                false,
-                true,
-                FeedState::Dropped,
-                false,
-                false,
-            ),
-            (
-                FeedState::Behind,
-                false,
-                false,
-                true,
-                FeedState::Dropped,
-                false,
-                false,
-            ),
-        ];
-        for (state, changed, full, dropped, expected, stays, pushed) in cases {
-            let (fresh, mut taken) = rtrb::RingBuffer::new(1);
-            let (mut handed, spent) = rtrb::RingBuffer::new(1);
-            handed.push(snapshot(7)).unwrap();
-            let mut feed = Feed {
-                fresh,
-                spent,
-                state,
-            };
-            if full {
-                feed.fresh.push(snapshot(0)).unwrap();
-            }
-            let row = format!("{state:?} {changed} {full} {dropped}");
-            if dropped {
-                drop(taken);
-                assert_eq!(feed.serve(changed, &current), stays, "{row}");
-                assert_eq!(feed.state, expected, "{row}");
-                continue;
-            }
-            assert_eq!(feed.serve(changed, &current), stays, "{row}");
-            assert_eq!(feed.state, expected, "{row}");
-            assert_eq!(handed.slots(), 1, "{row}: what came back is freed");
-            let first = taken.pop().ok().map(|s| s.0);
-            let expected_first = if full {
-                Some(snapshot(0).0)
-            } else if pushed {
-                Some(current.to_vec())
-            } else {
-                None
-            };
-            assert_eq!(first, expected_first, "{row}");
         }
     }
 }

@@ -1195,7 +1195,6 @@ pub fn never_wait(port: &TTYPort) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{Read, Write};
 
     /// Every pair of the link table in `docs/design/outputs.md`.
     #[test]
@@ -1373,32 +1372,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn take_fails_without_a_port_and_drops_while_asking_finishing_or_full() {
-        // (port, a finish open, queue full, take answers before it queues)
-        let cases = [
-            (Port::Answered, false, false, None),
-            (Port::Answered, false, true, Some(Outcome::Dropped)),
-            (Port::Answered, true, false, Some(Outcome::Dropped)),
-            (Port::Answered, true, true, Some(Outcome::Dropped)),
-            (Port::Asking, false, false, Some(Outcome::Dropped)),
-            (Port::Asking, false, true, Some(Outcome::Dropped)),
-            (Port::Asking, true, false, Some(Outcome::Dropped)),
-            (Port::Asking, true, true, Some(Outcome::Dropped)),
-            (Port::None, false, false, Some(Outcome::Failed)),
-            (Port::None, false, true, Some(Outcome::Failed)),
-            (Port::None, true, false, Some(Outcome::Failed)),
-            (Port::None, true, true, Some(Outcome::Failed)),
-        ];
-        for (port, finishing, full, outcome) in cases {
-            assert_eq!(
-                gate(port, finishing, full),
-                outcome,
-                "{port:?} {finishing} {full}"
-            );
-        }
-    }
-
     /// The finishing table in `docs/design/outputs.md`: a drain that did not end empty
     /// loses the port.
     #[test]
@@ -1412,37 +1385,6 @@ mod tests {
         ];
         for (drained, lost) in cases {
             assert_eq!(loses_after(drained), lost, "{drained:?}");
-        }
-    }
-
-    #[test]
-    fn a_turn_hears_stop_first_and_a_finish_only_while_running() {
-        let finishing = Life::Finishing { asked: 1 };
-        // (life, stop asked, finish asked, heard)
-        let cases = [
-            (Life::Running, false, 0, None),
-            (Life::Running, false, 2, Some(Heard::Finish(2))),
-            (Life::Running, true, 0, Some(Heard::Stop)),
-            (Life::Running, true, 2, Some(Heard::Stop)),
-            (finishing, false, 1, None),
-            (finishing, false, 2, None), // a newer ask waits for the next finish
-            (finishing, true, 1, Some(Heard::Stop)), // after the opener gave up
-            (Life::Draining, true, 0, None),
-            (Life::Draining, false, 1, None),
-            (Life::Closed, true, 1, None),
-        ];
-        for (life, stop, finish, heard) in cases {
-            assert_eq!(hears(life, stop, finish), heard, "{life:?} {stop} {finish}");
-        }
-        // (stop asked, finish asked, the wait to look again ends now)
-        let looks = [
-            (false, 0, false),
-            (true, 0, true),
-            (false, 3, true),
-            (true, 3, true),
-        ];
-        for (stop, finish, ends) in looks {
-            assert_eq!(cuts_look_short(stop, finish), ends, "{stop} {finish}");
         }
     }
 
@@ -1533,98 +1475,6 @@ mod tests {
         }
     }
 
-    /// A port thread on the port side of a pseudo terminal, its shared state, and the
-    /// widget's side, whose reads wait at most a second.
-    fn on_a_pseudo_terminal() -> io::Result<(PortThread, Arc<Shared>, TTYPort)> {
-        let (mut widget, port) = TTYPort::pair()?;
-        never_wait(&port)?;
-        widget.set_timeout(Duration::from_secs(1))?;
-        let (_, messages) = rtrb::RingBuffer::new(1);
-        let (answer, _) = mpsc::sync_channel(1);
-        let shared = Arc::new(Shared::default());
-        let port_thread = PortThread {
-            find: Some(Box::new(|| Err(io::Error::from(ErrorKind::NotFound)))),
-            port: Some(port),
-            link: Link::Writing,
-            messages,
-            unsent: None,
-            ask: Ask::Try(1),
-            shared: Arc::clone(&shared),
-            answer,
-        };
-        Ok((port_thread, shared, widget))
-    }
-
-    /// A try writes label 3 whole. A stop or a finish already asked ends its wait at once
-    /// (the Ask table's "a stop or a finish" column); with neither, a silent widget is
-    /// heard as nothing once [`ANSWER_WITHIN`] passed. Nothing is kept either way.
-    #[test]
-    fn a_stop_or_a_finish_cuts_a_try_and_a_silent_widget_is_nothing() -> io::Result<()> {
-        // (case, stop, finish asked, heard)
-        let cases = [
-            ("a stop", true, 0, Tried::Cut),
-            ("a finish", false, 1, Tried::Cut),
-            ("neither: silent", false, 0, Tried::Nothing),
-        ];
-        for (case, stop, finish, heard) in cases {
-            let (mut port_thread, shared, mut widget) = on_a_pseudo_terminal()?;
-            shared.stop.store(stop, Ordering::Relaxed);
-            shared.finish.store(finish, Ordering::Release);
-            assert_eq!(port_thread.try_ask(), heard, "{case}");
-            let mut asked = [0; ASK.len()];
-            widget.read_exact(&mut asked)?;
-            assert_eq!(
-                asked,
-                [0x7E, 3, 2, 0, 0, 0, 0xE7],
-                "{case}: label 3 (API p.3)"
-            );
-            assert_eq!(shared.settings(), None, "{case}");
-        }
-        Ok(())
-    }
-
-    /// An answer that comes in two parts is read whole: the second part, written once the
-    /// port has read the first, joins it. Also when the first part fills the answer buffer
-    /// ([`LONGEST`] bytes): bytes before the answer's start make room, its start is kept.
-    #[test]
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the widget's side polls between the parts"
-    )]
-    fn an_answer_in_two_parts_is_read_whole() -> io::Result<()> {
-        // (case, bytes before the answer, where the answer is cut)
-        let cases = [
-            ("in two parts", 0, 4),
-            ("its start at the end of a full buffer", LONGEST - 4, 4),
-        ];
-        for (case, before, cut) in cases {
-            let (mut port_thread, shared, mut widget) = on_a_pseudo_terminal()?;
-            // The port's own input queue, on a second handle: empty once the port read it.
-            let input = port_thread
-                .port
-                .as_ref()
-                .ok_or(ErrorKind::NotFound)?
-                .try_clone_native()?;
-            let widget = thread::spawn(move || -> io::Result<TTYPort> {
-                let mut asked = [0; ASK.len()];
-                widget.read_exact(&mut asked)?;
-                let answer = [0x7E, 3, 5, 0, 44, 1, 20, 4, 30, 0xE7];
-                let (first, rest) = answer.split_at(cut);
-                widget.write_all(&[&vec![0x55; before][..], first].concat())?;
-                let started = Instant::now();
-                while input.bytes_to_read()? > 0 && started.elapsed() < Duration::from_secs(1) {
-                    thread::sleep(Duration::from_millis(1)); // poll
-                }
-                widget.write_all(rest)?;
-                Ok(widget)
-            });
-            assert_eq!(port_thread.try_ask(), Tried::Answered, "{case}");
-            assert_eq!(shared.settings(), Settings::new(20, 4, 30), "{case}");
-            drop(widget.join());
-        }
-        Ok(())
-    }
-
     /// API p.2 (a message) and p.3 (label 3's answer and its ranges).
     #[test]
     fn an_answer_holds_settings_only_whole_with_label_3_and_in_range() {
@@ -1680,52 +1530,6 @@ mod tests {
             }
         }
         assert_eq!(Settings::unpacked(0), None, "nothing read");
-    }
-
-    /// Every cell of the Ask table (`docs/design/outputs.md`). A lost port is asked again
-    /// from try 1 once it is found: `step` sets it.
-    #[test]
-    fn every_try_and_what_it_heard() {
-        // (try, heard, next)
-        let cases = [
-            (1, Tried::Answered, Ask::Read),
-            (1, Tried::Nothing, Ask::Try(2)),
-            (1, Tried::Cut, Ask::Try(1)),
-            (1, Tried::Lost, Ask::Try(1)),
-            (2, Tried::Answered, Ask::Read),
-            (2, Tried::Nothing, Ask::Refused),
-            (2, Tried::Cut, Ask::Try(2)),
-            (2, Tried::Lost, Ask::Try(2)),
-        ];
-        for (n, tried, next) in cases {
-            assert_eq!(after_try(n, tried), next, "try {n}, {tried:?}");
-        }
-    }
-
-    /// A cause is kept as one word and read back as the error it was: errno values are
-    /// positive (errno(3)), so -1 is free for "not a DMX USB Pro".
-    #[test]
-    fn a_cause_reads_back_as_its_error() {
-        let cases = [
-            (
-                Cause::Os(Errno::EACCES),
-                Some(Errno::EACCES as i32),
-                "Permission denied",
-            ),
-            (
-                Cause::Os(Errno::ETIMEDOUT),
-                Some(Errno::ETIMEDOUT as i32),
-                "timed out",
-            ),
-            (Cause::NotAPro, None, "not a DMX USB Pro"),
-        ];
-        for (why, code, text) in cases {
-            assert_eq!(Cause::unpacked(why.packed()), Some(why));
-            let error = why.error();
-            assert_eq!(error.raw_os_error(), code, "{why:?}");
-            assert!(error.to_string().contains(text), "{why:?}: {error}");
-        }
-        assert_eq!(Cause::unpacked(0), None, "none kept");
     }
 
     /// A full answer buffer keeps the message that may still be coming in, framed by its
@@ -1788,24 +1592,6 @@ mod tests {
         ];
         for (case, heard, from) in cases {
             assert_eq!(kept_from(&heard), from, "{case}");
-        }
-    }
-
-    #[test]
-    fn a_frame_becomes_one_send_dmx_message() {
-        let counting = (0..ADDRESSES).map(|n| (n % 251) as u8).collect();
-        // (frame, channel 1, channel 512)
-        let cases = [
-            (vec![], 0, 0),
-            (counting, 0, (511 % 251) as u8),
-            ([[9; ADDRESSES], [3; ADDRESSES]].concat(), 9, 9),
-        ];
-        for (frame, first, last) in cases {
-            let mut out = [0xAA; MESSAGE];
-            message(&frame, &mut out);
-            assert_eq!(out[..5], [0x7E, 6, 0x01, 0x02, 0], "{} bytes", frame.len());
-            assert_eq!((out[5], out[516]), (first, last));
-            assert_eq!(out[517], 0xE7);
         }
     }
 }

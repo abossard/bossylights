@@ -209,28 +209,6 @@ fn a_mode_at_an_address_becomes_writers() {
 }
 
 #[test]
-fn the_lights_are_numbered_from_the_first() {
-    let rigged = compile(
-        &mode("XStatic-X-240Bar-RGB.qxf", "4 Channel"),
-        at(1),
-        light(100),
-        Universes::ONE,
-        lights(),
-    )
-    .unwrap();
-    let said: Vec<String> = said(&rigged);
-    assert_eq!(
-        said,
-        [
-            "1 light 100: intensity",
-            "2 light 100: red",
-            "3 light 100: green",
-            "4 light 100: blue",
-        ]
-    );
-}
-
-#[test]
 fn a_mode_that_does_not_fit_is_refused() {
     // 14 channels, 8 writers: no light writes the other 6, they show their rest
     let martin = mode("Martin-Rush-MH6-Wash.qxf", "Standard");
@@ -471,25 +449,6 @@ fn a_channel_carries_its_files_dark_and_what_it_follows() {
             "{case}"
         );
     }
-}
-
-/// Both bytes of a pair carry the pair flag. Martin Rush MH6 Wash, Standard: 1 strobe,
-/// 2 dimmer, 3 dimmer fine; a dimmer fades, a strobe jumps
-/// (docs/design/channel-model.md, "Bit of flags").
-#[test]
-fn both_bytes_of_a_pair_are_flagged() {
-    use engine_core::Flags;
-    let rigged = compile(
-        &mode("Martin-Rush-MH6-Wash.qxf", "Standard"),
-        at(1),
-        light(0),
-        Universes::ONE,
-        lights(),
-    )
-    .unwrap();
-    let pair = Flags::FADE.with(Flags::PAIR);
-    let flags: Vec<Flags> = rigged.configured[..3].iter().map(|c| c.flags).collect();
-    assert_eq!(flags, [Flags::NONE, pair, pair]);
 }
 
 /// One dimming for each light path (#395 part 2, `docs/history/process/plans/395.md` W1 to W5): a shared

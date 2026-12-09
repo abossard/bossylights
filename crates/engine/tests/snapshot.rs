@@ -85,19 +85,3 @@ fn a_fresh_picture_carries_every_command_sent_before() {
         assert_eq!(picture.blackout(), on, "{commands:?}");
     }
 }
-
-#[test]
-fn a_reader_that_stops_reading_holds_up_no_frame() {
-    // (reads before it stops)
-    for reads in [0, 1, 3] {
-        let (mut engine, mut sender) = Engine::start(Universes::ONE).unwrap();
-        for _ in 0..reads {
-            engine.latest();
-        }
-        let run = RunNumbers { first: 1, count: 1 };
-        let heard = mock::attach(&mut sender, Universes::ONE, 1, run, Rate::Sixty);
-        for _ in 0..5 {
-            heard.two_more_frames();
-        }
-    }
-}

@@ -9,15 +9,15 @@ import { availableParallelism } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { promisify } from "node:util";
 import {
-  KEEP,
   failedTests,
   markTests,
   multiplicity,
   mutantKills,
   rangeKeys,
-  removable,
+  covered,
+  integration,
+  nonFunctional,
   rustReach,
-  stableTests,
   testCode,
   testCodeAt,
   uniques,
@@ -261,16 +261,14 @@ function report() {
   const alone = all.filter((t) => uniq[t.id].reach === 0 && uniq[t.id].kills === 0);
   lines.push(`## Overlap`, "", `${alone.length} of ${all.length} tests reach no piece of code and kill no measured mutant that another test does not.`, "");
 
-  const reason = (t) => KEEP.find(([rule]) => rule(t))?.[1] ?? null;
-  const stable = stableTests(rust);
-  const gone = removable(stable, reason, stable.toSorted((a, b) => b.ms - a.ms));
-  lines.push("## Removal candidates (Rust; tests of packages being rewritten neither go nor cover)", "");
+  const gone = covered(rust);
+  lines.push("## Unit tests that go (Rust): the integration tests reach all that each one reaches", "");
   table(
-    ["Test", "Pieces", "Mutants it kills", "Still covered by"],
+    ["Test", "Pieces", "Mutants it kills", "Covered by"],
     gone.map((g) => [`\`${g.id}\``, g.reach, g.kills, g.coveredBy.map((c) => `\`${c}\``).join("<br/>")]),
   );
-  const kept = Object.groupBy(rust.filter((t) => reason(t)), reason);
-  table(["Kept because", "Tests"], Object.entries(kept).map(([r, ts]) => [r, ts.length]));
+  const kinds = Object.groupBy(rust, (t) => (integration(t) ? "integration" : nonFunctional(t) ? "non-functional" : gone.some((g) => g.id === t.id) ? "unit, goes" : "unit, stays"));
+  table(["Kind", "Tests"], Object.entries(kinds).map(([k, ts]) => [k, ts.length]));
   lines.push(`Mutants killed by a measured test: ${killed.size}.`, "");
   writeFileSync(join(OUT, "report.md"), lines.join("\n"));
   writeFileSync(join(OUT, "removal.json"), JSON.stringify(gone, null, 1));

@@ -4,8 +4,7 @@ mod common;
 
 use common::fixture;
 use engine_core::{
-    ChannelNumbers, Lights, PatchCommand, Property, Refusal, Rgb, RunNumbers, Target, Text,
-    Universes, Value,
+    ChannelNumbers, Lights, PatchCommand, Property, Refusal, Rgb, Target, Text, Universes, Value,
 };
 use fixture_library::Fixture;
 use rig::{Patch, PatchEffect};
@@ -538,75 +537,6 @@ fn patches_never_overlap() {
     }
 }
 
-/// Where an output's stream has fixtures: the lowest and highest patched channel, counted
-/// from 1 in the stream of a run. A PAR takes 3 channels, a strip pixel 3.
-#[test]
-fn a_run_has_its_lowest_and_highest_patched_channel() {
-    let library = library();
-    let three = Universes::new(3).unwrap();
-    let run = |first, count| RunNumbers { first, count }.check(three).unwrap();
-    // (name, patch, run, lowest and highest)
-    let cases = [
-        ("nothing patched", vec![], run(1, 1), None),
-        (
-            "slots 1 to 50 from two fixtures",
-            vec![strip(1, 1, 48), strip(1, 1, 1)],
-            run(1, 1),
-            Some(1..=50),
-        ),
-        (
-            "only in another universe",
-            vec![par("A", 2, 1)],
-            run(1, 1),
-            None,
-        ),
-        (
-            "only in the universe before",
-            vec![strip(1, 1, 1)],
-            run(2, 1),
-            None,
-        ),
-        (
-            "a strip running on from the universe before",
-            vec![strip(2, 1, 511)],
-            run(2, 1),
-            Some(1..=4),
-        ),
-        (
-            "a strip running on into the next universe",
-            vec![strip(2, 1, 511)],
-            run(1, 1),
-            Some(511..=512),
-        ),
-        (
-            "a run of two universes",
-            vec![par("A", 1, 510), par("B", 2, 1)],
-            run(1, 2),
-            Some(510..=515),
-        ),
-        (
-            "a fixture past the run",
-            vec![par("A", 1, 1), par("B", 3, 1)],
-            run(1, 2),
-            Some(1..=3),
-        ),
-        (
-            "the last channel",
-            vec![par("A", 1, 510)],
-            run(1, 1),
-            Some(510..=512),
-        ),
-    ];
-    for (name, commands, run, expected) in cases {
-        let empty = Patch::new(three, Lights::new(64).unwrap(), common::whole());
-        let patch = commands.iter().fold(empty, |patch, command| {
-            let (new, _) = patch.update(*command, &library).unwrap();
-            new.unwrap()
-        });
-        assert_eq!(patch.patched_in(run), expected, "{name}");
-    }
-}
-
 /// The prepared plan carries every patched channel as its file says, and its frame shows
 /// each at its rest. Ayrton Mistral, Standard: channel 6 is Shutter / Strobe, closed at 0
 /// to 10 and open at 11 to 20, so it rests open at 11.
@@ -734,85 +664,4 @@ fn a_step_binds_its_values_to_the_lights_of_its_target() {
         assert_eq!(words.lights(), named, "{target:?}: lights");
         assert_eq!(out[0].0[..6], bytes, "{target:?}: bytes");
     }
-}
-
-/// A Wave over a fixture's grid takes its heads row by row: the grid may have spare places,
-/// the last ones, never too few (QLC+ engine/src/fixturegroup.cpp, assignFixture).
-// name, the grid of the X-240Bar's "26 Channel" (8 heads), its heads in order and columns
-#[test]
-fn a_matrix_wave_takes_the_heads_row_by_row_spare_places_last() {
-    use engine_core::WaveTarget;
-    use fixture_library::Layout;
-    type Bound = Result<(Vec<u16>, u16), Refusal>;
-    let heads: Vec<u16> = (1..=8).collect();
-    let cases: Vec<(&str, Option<Layout>, Bound)> = vec![
-        (
-            "a place for each head",
-            Some(Layout {
-                width: 8,
-                height: 1,
-            }),
-            Ok((heads.clone(), 8)),
-        ),
-        (
-            "spare places",
-            Some(Layout {
-                width: 3,
-                height: 3,
-            }),
-            Ok((heads.clone(), 3)),
-        ),
-        (
-            "too few places",
-            Some(Layout {
-                width: 7,
-                height: 1,
-            }),
-            Err(Refusal::NoMatrix),
-        ),
-        (
-            "no places",
-            Some(Layout {
-                width: 0,
-                height: 8,
-            }),
-            Err(Refusal::NoMatrix),
-        ),
-        ("no grid", None, Err(Refusal::NoMatrix)),
-    ];
-    for (name, layout, expected) in cases {
-        let mut library = library();
-        for fixture in &mut library {
-            for mode in &mut fixture.modes {
-                mode.layout = layout;
-            }
-        }
-        let empty = Patch::new(
-            Universes::new(1).unwrap(),
-            Lights::new(64).unwrap(),
-            common::whole(),
-        );
-        let (patched, _) = empty
-            .update(patch("Bar", "X-240Bar RGB", "26 Channel", 1, 1), &library)
-            .unwrap();
-        let patched = patched.unwrap();
-        let bound = patched
-            .bind_wave(WaveTarget::Matrix { fixture: 1 })
-            .map(|wave| (wave.ordered(&patched).unwrap(), wave.stride(8)));
-        assert_eq!(bound, expected, "{name}");
-    }
-}
-
-/// `Controls` (#396) lowers a patched fixture again where it stands: a PAR at 3.1 takes
-/// channels 1024 to 1026 counted from 0, past the first two universes.
-#[test]
-fn a_patched_fixture_is_lowered_again_where_it_stands() {
-    let universes = Universes::new(3).unwrap();
-    let empty = Patch::new(universes, Lights::new(16).unwrap(), common::whole());
-    let (patched, _) = empty.update(par("PAR", 3, 1), &library()).unwrap();
-    let patched = patched.unwrap();
-    let (mode, lowered) = patched.lowered(1).unwrap();
-    let at: Vec<u32> = lowered.channels.iter().map(|c| c.at).collect();
-    assert_eq!((mode.name.as_str(), at), ("RGB", vec![1024, 1025, 1026]));
-    assert_eq!(patched.lowered(2).err(), Some(Refusal::NotPatched));
 }

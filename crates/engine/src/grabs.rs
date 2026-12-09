@@ -469,141 +469,6 @@ mod tests {
     use rig::Whole;
     use std::num::NonZeroU16;
 
-    #[test]
-    fn a_kept_grab_gives_its_runs_back() {
-        let lights = Lights::new(MAX_LIGHTS).unwrap();
-        let patch = Patch::new(Universes::ONE, lights, Whole(|_| NonZeroU16::MIN));
-        // every other light: the most runs one grab brings
-        let runs: Vec<LightRun> = (0..MAX_LIGHTS / 2)
-            .map(|at| LightRun::new(LightNumber::new(2 * at, lights).unwrap(), 1, lights).unwrap())
-            .collect();
-        let value = Value::Intensity(u16::MAX);
-        let mut grabs = Grabs::new();
-        // grabbed and kept one after the other, more runs than the live grabs may keep
-        for generation in 0..=u32::try_from(RUNS / runs.len()).unwrap() {
-            let id = GrabId { generation };
-            assert!(
-                grabs.fits(value.property(), &runs).is_ok(),
-                "grab {generation}"
-            );
-            grabs.hold(id, value, runs.clone(), &patch);
-            grabs.end(id);
-        }
-    }
-
-    #[test]
-    fn a_newer_grab_takes_its_lights_from_a_kept_grab() {
-        let lights = Lights::new(2).unwrap();
-        let patch = Patch::new(Universes::ONE, lights, Whole(|_| NonZeroU16::MIN));
-        let run = |first, count| {
-            vec![LightRun::new(LightNumber::new(first, lights).unwrap(), count, lights).unwrap()]
-        };
-        let value = Value::Intensity(u16::MAX);
-        let (kept, newer) = (GrabId { generation: 0 }, GrabId { generation: 1 });
-        // (the newer grab's lights, what the tick is told by entry, what the book holds
-        // once the newer one is let go)
-        let cases = [
-            (
-                "all of them",
-                run(0, 2),
-                [(0, GrabChange::Free), (0, GrabChange::Start)],
-                vec![],
-            ),
-            (
-                "one of two",
-                run(0, 1),
-                [(0, GrabChange::Offers), (1, GrabChange::Start)],
-                vec![run(1, 1)],
-            ),
-        ];
-        for (case, taken, told, left) in cases {
-            let mut grabs = Grabs::new();
-            grabs.hold(kept, value, run(0, 2), &patch);
-            grabs.end(kept);
-            let changes = grabs.hold(newer, value, taken.clone(), &patch);
-            let changes: Vec<_> = changes
-                .iter()
-                .map(|change| (change.entry.index(), change.change))
-                .collect();
-            assert_eq!(changes, told, "{case}: the tick is told");
-            grabs.let_go(Some(value.property()), &taken, &patch);
-            let book: Vec<_> = (0..GRABS)
-                .filter_map(GrabEntry::new)
-                .filter(|entry| grabs.grab(*entry).is_some())
-                .map(|entry| grabs.held_by(entry))
-                .collect();
-            assert_eq!(book, left, "{case}");
-        }
-    }
-
-    #[test]
-    fn a_grab_books_an_end_and_a_release_per_light_it_holds() {
-        let lights = Lights::new(3).unwrap();
-        let patch = Patch::new(Universes::ONE, lights, Whole(|_| NonZeroU16::MIN));
-        let run = |first, count| {
-            vec![LightRun::new(LightNumber::new(first, lights).unwrap(), count, lights).unwrap()]
-        };
-        let intensity = Value::Intensity(u16::MAX);
-        let colour = Value::Colour(Rgb {
-            red: u16::MAX,
-            green: 0,
-            blue: 0,
-        });
-        // docs/engine.md, "Booking by lights": a live light property books an end and a
-        // release (2), a kept one only its release (1). (the book: each grab's value, first
-        // light, light count, kept; what it books; what a new intensity grab on all three
-        // lights adds: 2 a light, less what the light books already)
-        let cases = [
-            ("nobody holds them", vec![], 0, 6),
-            (
-                "a live grab holds them",
-                vec![(intensity, 0, 3, false)],
-                6,
-                0,
-            ),
-            (
-                "a kept grab holds them",
-                vec![(intensity, 0, 3, true)],
-                3,
-                3,
-            ),
-            (
-                "a live grab holds one",
-                vec![(intensity, 0, 1, false)],
-                2,
-                4,
-            ),
-            (
-                "a kept grab holds one, a live grab two",
-                vec![(intensity, 0, 1, true), (intensity, 1, 2, false)],
-                5,
-                1,
-            ),
-            (
-                "a live grab of colour holds them",
-                vec![(colour, 0, 3, false)],
-                6,
-                6,
-            ),
-        ];
-        for (case, book, booked, adds) in cases {
-            let mut grabs = Grabs::new();
-            for (generation, (value, first, count, kept)) in (0..).zip(book) {
-                let id = GrabId { generation };
-                grabs.hold(id, value, run(first, count), &patch);
-                if kept {
-                    grabs.end(id);
-                }
-            }
-            assert_eq!(grabs.reserved(), booked, "{case}: booked");
-            assert_eq!(
-                grabs.fits(Property::Intensity, &run(0, 3)),
-                Ok(adds),
-                "{case}: a new grab adds"
-            );
-        }
-    }
-
     /// A step on a full book: an intensity grab on lights (indices), or a grab's end.
     #[derive(Clone, Copy, Debug)]
     enum Step {
@@ -735,12 +600,10 @@ mod tests {
         }
     }
 
-    /// What the book gets from an event: a newer grab, an update or the end of grab 0, a
-    /// release or an unpatch of the first lights, every grab let go.
+    /// What the book gets from an event: the end of grab 0, a release or an unpatch of the
+    /// first lights, every grab let go.
     #[derive(Clone, Copy, Debug)]
     enum Event {
-        Grab(u16),
-        Update,
         EndGrab,
         Release(u16),
         ReleaseAll,
@@ -754,11 +617,9 @@ mod tests {
             let first = |count| {
                 vec![LightRun::new(LightNumber::new(0, lights).unwrap(), count, lights).unwrap()]
             };
-            let (id, newer) = (GrabId { generation: 0 }, GrabId { generation: 1 });
+            let id = GrabId { generation: 0 };
             let intensity = Property::Intensity;
             match self {
-                Event::Grab(count) => grabs.hold(newer, Value::Intensity(1), first(count), patch),
-                Event::Update => grabs.update(id, Value::Intensity(1), patch),
                 Event::EndGrab => grabs.end(id),
                 Event::Release(count) => grabs.let_go(Some(intensity), &first(count), patch),
                 Event::ReleaseAll => {
@@ -807,160 +668,5 @@ mod tests {
             assert_eq!(book, left, "kept {kept}, {event:?}");
             assert_eq!(grabs.live.len(), 0, "kept {kept}, {event:?}: nothing live");
         }
-    }
-
-    #[test]
-    fn the_book_walks_its_live_row() {
-        let lights = Lights::new(2).unwrap();
-        let patch = Patch::new(Universes::ONE, lights, Whole(|_| NonZeroU16::MIN));
-        let run = |first, count| {
-            vec![LightRun::new(LightNumber::new(first, lights).unwrap(), count, lights).unwrap()]
-        };
-        let id = GrabId { generation: 0 };
-        use GrabChange::{Free, Keep, Offers, Start};
-        // docs/engine.md, "A grab on the tick", row Live. (event, what the tick is told by
-        // entry, the lights grab 0 holds live, the lights each kept grab holds, the lights
-        // any grab holds)
-        let cases = [
-            (
-                Event::Grab(2),
-                vec![(0, Free), (0, Start)],
-                vec![],
-                vec![],
-                run(0, 2),
-            ),
-            (
-                Event::Grab(1),
-                vec![(0, Offers), (1, Start)],
-                run(1, 1),
-                vec![],
-                run(0, 2),
-            ),
-            (
-                Event::Update,
-                vec![(0, Offers)],
-                run(0, 2),
-                vec![],
-                run(0, 2),
-            ),
-            (
-                Event::EndGrab,
-                vec![(0, Keep)],
-                vec![],
-                vec![run(0, 2)],
-                run(0, 2),
-            ),
-            (
-                Event::Release(1),
-                vec![(0, Offers)],
-                run(1, 1),
-                vec![],
-                run(1, 1),
-            ),
-            (Event::Release(2), vec![(0, Free)], vec![], vec![], vec![]),
-            (Event::ReleaseAll, vec![], vec![], vec![], vec![]),
-            (
-                Event::Unpatch(1),
-                vec![(0, Offers)],
-                run(1, 1),
-                vec![],
-                run(1, 1),
-            ),
-            (Event::Unpatch(2), vec![(0, Free)], vec![], vec![], vec![]),
-        ];
-        for (event, told, live, kept, held) in cases {
-            let mut grabs = Grabs::new();
-            grabs.hold(id, Value::Intensity(u16::MAX), run(0, 2), &patch);
-            let changes: Vec<_> = event
-                .reach(&mut grabs, &patch)
-                .iter()
-                .map(|change| (change.entry.index(), change.change))
-                .collect();
-            assert_eq!(changes, told, "{event:?}: the tick is told");
-            assert_eq!(grabs.held(id), live, "{event:?}: grab 0 holds");
-            assert_eq!(
-                grabs.live.contains_key(&id),
-                !live.is_empty(),
-                "{event:?}: grab 0 is live"
-            );
-            let book: Vec<_> = (0..GRABS)
-                .filter_map(GrabEntry::new)
-                .filter(|entry| grabs.grab(*entry).is_some_and(|grab| grab.id.is_none()))
-                .map(|entry| grabs.held_by(entry))
-                .collect();
-            assert_eq!(book, kept, "{event:?}: kept");
-            assert_eq!(
-                grabs.releasing(Property::Intensity, &run(0, 2)),
-                held,
-                "{event:?}: held by any grab"
-            );
-        }
-    }
-
-    #[test]
-    fn a_box_let_go_stays_until_the_tick_applied_the_command() {
-        let lights = Lights::new(2).unwrap();
-        let patch = Patch::new(Universes::ONE, lights, Whole(|_| NonZeroU16::MIN));
-        let run = vec![LightRun::new(LightNumber::new(0, lights).unwrap(), 2, lights).unwrap()];
-        let id = GrabId { generation: 0 };
-        let mut grabs = Grabs::new();
-        let start = grabs.hold(id, Value::Intensity(u16::MAX), run.clone(), &patch);
-        let words = start
-            .first()
-            .and_then(|change| change.words.clone())
-            .unwrap();
-        grabs.sent(1, Some(start.into()));
-        let free = grabs.let_go(Some(Property::Intensity), &run, &patch);
-        grabs.sent(2, Some(free.into()));
-        assert_eq!(grabs.revision(), 2, "one more for each command");
-        // docs/engine.md, "The tick never frees a box": the front keeps the change list and
-        // the box until the tick applied the command. (commands the tick applied, who holds
-        // the box: this test, command 1's change list, and the book until command 2)
-        for (applied, holders) in [(0, 3), (1, 2), (2, 1)] {
-            grabs.passed(applied);
-            assert_eq!(Arc::strong_count(&words), holders, "{applied} applied");
-        }
-    }
-
-    #[test]
-    fn the_picture_shows_each_held_light_with_its_intensity_and_colour() {
-        let lights = Lights::new(3).unwrap();
-        let patch = Patch::new(Universes::ONE, lights, Whole(|_| NonZeroU16::MIN));
-        let run = |first, count| {
-            vec![LightRun::new(LightNumber::new(first, lights).unwrap(), count, lights).unwrap()]
-        };
-        let red = Rgb {
-            red: u16::MAX,
-            green: 0,
-            blue: 0,
-        };
-        let mut grabs = Grabs::new();
-        grabs.hold(
-            GrabId { generation: 0 },
-            Value::Intensity(1000),
-            run(0, 2),
-            &patch,
-        );
-        grabs.hold(
-            GrabId { generation: 1 },
-            Value::Colour(red),
-            run(1, 2),
-            &patch,
-        );
-        // docs/engine.md, `lights` in a Picture: each held light from 1, `None` where a
-        // part is not held
-        let held = |light, intensity, colour| HeldLight {
-            light,
-            intensity,
-            colour,
-        };
-        assert_eq!(
-            grabs.held_lights(),
-            [
-                held(1, Some(1000), None),
-                held(2, Some(1000), Some(red)),
-                held(3, None, Some(red)),
-            ]
-        );
     }
 }

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  KEEP,
   crateOf,
   failedTests,
   isProductFile,
@@ -11,9 +10,8 @@ import {
   multiplicity,
   rangeKeys,
   reachesSpan,
-  removable,
+  covered,
   rustReach,
-  stableTests,
   testCode,
   testCodeAt,
   uniques,
@@ -58,6 +56,7 @@ const fileCases = [
   ["shell/src/main.rs", true],
   ["crates/rig/tests/patch.rs", false],
   ["crates/rig/examples/frame_lateness.rs", false],
+  ["crates/engine/src/front/tests/beside.rs", false],
   ["/rustc/abc/library/core/src/option.rs", false],
 ];
 for (const [file, product] of fileCases) {
@@ -196,57 +195,24 @@ test("uniques count what only one test reaches or kills", () => {
   assert.deepEqual(u, { a: { reach: 1, kills: 0 }, b: { reach: 0, kills: 1 } });
 });
 
-// [tests, kept ids, removable ids]
-const removableCases = [
-  ["a subset goes", [t("a", [1, 2]), t("b", [1])], [], ["b"]],
-  ["of two equal tests, one goes", [t("a", [1]), t("b", [1])], [], ["a"]],
-  ["a test that alone kills a mutant stays", [t("a", [1, 2]), t("b", [1], ["m"])], [], []],
-  ["a kept test is never removed", [t("a", [1, 2]), t("b", [1])], ["b"], []],
-  ["a kept test still covers others", [t("a", [1]), t("b", [1])], ["a"], ["b"]],
-  ["three overlapping: the order decides, coverage stays", [t("a", [1, 2]), t("b", [2, 3]), t("c", [1, 3])], [], ["a"]],
-  ["of two that share the only kill, one goes", [t("a", [1], ["m"]), t("b", [1], ["m"]), t("c", [1])], [], ["a", "c"]],
+// A unit test and an integration test, each reaching `reach`. [name, tests, ids that go]
+const unit = (id, reach, changes = {}) => ({ id, package: "rig", src: "tests/a.rs", name: id, ok: true, reach: new Set(reach), kills: new Set(), ...changes });
+const wire = (id, reach) => ({ ...unit(id, reach), package: "engine-server" });
+const coveredCases = [
+  ["a unit test inside the reach of the integration tests goes", [wire("i", [1, 2]), unit("u", [1])], ["u"]],
+  ["a unit test with one piece outside stays", [wire("i", [1]), unit("u", [1, 2])], []],
+  ["the reach of two integration tests adds up", [wire("i", [1]), wire("j", [2]), unit("u", [1, 2])], ["u"]],
+  ["another unit test covers nothing", [unit("v", [1, 2]), unit("u", [1])], []],
+  ["an integration test never goes", [wire("i", [1]), wire("j", [1])], []],
+  ["a test of a non-functional requirement stays", [wire("i", [1]), unit("u", [1], { src: "tests/no_alloc.rs" })], []],
+  ["a test that fails alone stays", [wire("i", [1]), unit("u", [1], { ok: false })], []],
+  ["a test that reaches no measured code stays", [wire("i", [1]), unit("u", [])], []],
+  ["a unit test inside an integration package goes", [wire("i", [1]), unit("u", [1], { package: "engine-server", src: "src/lib.rs" })], ["u"]],
 ];
-for (const [name, tests, keep, gone] of removableCases) {
-  test(`removable: ${name}`, () => {
-    assert.deepEqual(removable(tests, (x) => keep.includes(x.id)).map((g) => g.id), gone);
-  });
+for (const [name, tests, gone] of coveredCases) {
+  test(`covered: ${name}`, () => assert.deepEqual(covered(tests).map((g) => g.id), gone));
 }
 
-test("removable names the staying tests that cover what goes", () => {
-  const [g] = removable([t("a", [1, 2], ["m"]), t("b", [1]), t("c", [2], ["m"])], (x) => x.id !== "a");
-  assert.deepEqual(g, { id: "a", reach: 2, kills: 1, coveredBy: ["c", "b"] });
-});
-
-// A test that passes every rule; each row changes one field. [changes, reason or null]
-const plain = { package: "fixture-library", src: "src/lib.rs", name: "tests::x", ok: true, killsKnown: true, reachesUncertain: false, ambiguous: false, reach: new Set(["r"]) };
-const keepCases = [
-  [{}, null],
-  [{ package: "outputs", src: "tests/no_alloc.rs", name: "take" }, "real-time: no allocation"],
-  [{ src: "tests/search_allocations.rs" }, "real-time: no allocation"],
-  [{ src: "tests/loop_budget.rs" }, "real-time: timing bound"],
-  [{ name: "tests::lateness_p99" }, "real-time: timing bound"],
-  [{ package: "engine-server", src: "tests/scenarios.rs", name: "x" }, "end to end: API in, DMX out"],
-  [{ package: "engine-server", src: "src/main.rs", name: "tests::x" }, null],
-  [{ package: "rig" }, "rewritten in #250 L3"],
-  [{ package: "engine" }, "rewritten in #250 L3"],
-  [{ package: "engine-core" }, "rewritten in #250 L3"],
-  [{ name: "tests::every_row_of_the_table" }, "state machine walk"],
-  [{ name: "tests::each_transition_once" }, "state machine walk"],
-  [{ name: "tests::the_machine_refuses" }, "state machine walk"],
-  [{ name: "tests::every_pair" }, "state machine walk"],
-  [{ name: "tests::arrow_keys" }, null],
-  [{ killsKnown: false }, "no kill matrix runs it for every crate it reaches"],
-  [{ ok: false }, "fails when run alone"],
-  [{ ambiguous: true }, "a failing name matched tests in two packages"],
-  [{ reachesUncertain: true }, "reaches a mutant whose killers are not all known (timeout, crash)"],
-  [{ reach: new Set() }, "reaches no measured code: a spawned process, or a fact the compiler checks"],
-];
-for (const [changes, reason] of keepCases) {
-  test(`keep ${JSON.stringify(changes)}: ${reason}`, () => {
-    const testCase = { ...plain, ...changes };
-    assert.equal(KEEP.find(([rule]) => rule(testCase))?.[1] ?? null, reason);
-  });
-}
 
 const fl = "crates/fixture-library/src/a.rs";
 const mutant = (name, outcome, killers, more = {}) => ({ name, outcome, file: fl, lines: [10, 12], killers, unmatched: [], ambiguous: false, ...more });
@@ -299,14 +265,6 @@ for (const [name, testCase, kills, known, uncertain] of multiCases) {
   });
 }
 
-test("a test that kills two mutants, one of them alone, stays", () => {
-  const marked = markTests(
-    [reaching("a", "fixture-library"), reaching("b", "fixture-library")],
-    run([mutant("m1", "CaughtMutant", ["a", "b"]), mutant("m2", "CaughtMutant", ["a"])]),
-  );
-  assert.deepEqual(removable(marked, () => null).map((g) => g.id), ["b"]);
-});
-
 const outcomeOf = (summary) => ({
   summary,
   scenario: { Mutant: { name: "crates/x/src/a.rs:3:5: replace f -> u8 with 0", file: "crates/x/src/a.rs", span: { start: { line: 3, column: 5 }, end: { line: 7, column: 2 } } } },
@@ -353,8 +311,3 @@ for (const [res, listed, runSources, reachSources, usable] of runCases) {
     assert.equal(unusableRun(res, listed, runSources, reachSources) === null, usable);
   });
 }
-
-test("stable tests leave out the packages under rewrite", () => {
-  const tests = ["engine-core", "engine", "rig", "fixture-library", "engine-server"].map((p) => ({ id: p, package: p }));
-  assert.deepEqual(stableTests(tests).map((x) => x.id), ["fixture-library", "engine-server"]);
-});

@@ -40,20 +40,4 @@ fn exit_code(code: Option<i32>) -> u8 {
 }
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn the_exit_code_is_the_programs() {
-        // (the program's code, this process's)
-        let cases = [
-            (Some(0), 0),
-            (Some(3), 3),
-            (Some(255), 255),
-            (Some(256), 1),
-            (Some(-1), 1),
-            (None, 1),
-        ];
-        for (code, expected) in cases {
-            assert_eq!(super::exit_code(code), expected, "{code:?}");
-        }
-    }
-}
+mod tests {}

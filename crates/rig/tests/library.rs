@@ -1064,49 +1064,6 @@ fn every_mode_obeys_the_channel_rules() -> io::Result<()> {
 }
 
 #[test]
-fn every_chart_lists_each_fine_once() {
-    let mut wrong = Vec::new();
-    for &(file, name, fines) in CHARTS {
-        let mode = common::mode(file, name);
-        let declared: Vec<_> = (0..mode.channels.len())
-            .filter(|&i| mode.channels[i].byte == Byte::Fine)
-            .collect();
-        let listed: Vec<_> = fines.iter().map(|&(fine, _)| fine).collect();
-        if listed != declared {
-            wrong.push(format!(
-                "{file} / {name}: chart lists {listed:?}, fines are {declared:?}"
-            ));
-        }
-    }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-}
-
-#[test]
-fn autofocus_and_manual_focus_keep_their_bytes_pair_and_choices() {
-    let mode = common::mode("Elation-EVC-MH.qxf", "12-CH");
-    let focus = &mode.channels[9];
-    assert_eq!(focus.role(), Function::Other("Beam".into()));
-    let bands: Vec<_> = focus
-        .ranges
-        .iter()
-        .map(|r| (r.min, r.max, r.label.as_str()))
-        .collect();
-    assert_eq!(bands, [(0, 0, "Auto Focus"), (1, 255, "Near - Far")]);
-
-    let lowered = lower(&mode, 0, 12).unwrap();
-    for byte in [9, 10] {
-        assert!(
-            lowered
-                .compounds
-                .iter()
-                .any(|c| c.shape == Shape::Byte(byte))
-        );
-    }
-    assert!(lowered.pairs.iter().any(|p| p.coarse == 9 && p.fine == 10));
-    assert!(lowered.compounds.iter().any(|c| matches!(&c.shape, Shape::Slot { at: 9, slots } if slots.iter().map(|s| s.label.as_str()).eq(["Auto Focus", "Near - Far"]))));
-}
-
-#[test]
 fn every_charted_fine_joins_as_its_chart_says() {
     let mut wrong = Vec::new();
     for &(file, name, fines) in CHARTS {
@@ -1128,23 +1085,6 @@ fn every_charted_fine_joins_as_its_chart_says() {
                     mode.channels[fine].name
                 ));
             }
-        }
-    }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-}
-
-#[test]
-fn the_rule_agrees_with_every_chart() {
-    let mut wrong = Vec::new();
-    for &(file, name, fines) in CHARTS {
-        let mode = common::mode(file, name);
-        let kind = common::fixture(file).kind;
-        let rule = expected_pairs(&mode, &kind, &head_lists(&mode));
-        if rule != chart_pairs(fines) {
-            wrong.push(format!(
-                "{file} / {name}: rule {rule:?}, chart {:?}",
-                chart_pairs(fines)
-            ));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));

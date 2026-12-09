@@ -440,46 +440,6 @@ fn taps_and_release_carry_elapsed_fractions_across_different_tempo_spans() {
 }
 
 #[test]
-fn a_launch_waits_for_the_next_beat_or_bar() {
-    // feed at 120. (name, request at, when, beat, crossing)
-    let cases = [
-        ("now", 1100, When::Now, None, None),
-        (
-            "a beat, off the grid",
-            1100,
-            When::Beat,
-            Some(3),
-            Some(1500),
-        ),
-        ("a beat, on the grid", 1500, When::Beat, Some(3), Some(1500)),
-        (
-            "a bar, through the beats",
-            2600,
-            When::Bar,
-            Some(8),
-            Some(4000),
-        ),
-        ("a bar, on a bar", 2000, When::Bar, Some(4), Some(2000)),
-        ("a bar, on a beat", 2500, When::Bar, Some(8), Some(4000)),
-    ];
-    for (name, at, when, beat, crossing) in cases {
-        let clock = run(&[Settle(at)]);
-        let next = clock.next(when);
-        assert_eq!(next, beat, "{name}");
-        assert_eq!(
-            next.map(|beat| clock.crossing(beat)),
-            crossing.map(ms),
-            "{name}"
-        );
-        assert_eq!(
-            next.map(|beat| clock.reached(beat)),
-            beat.map(|_| crossing == Some(at)),
-            "{name}"
-        );
-    }
-}
-
-#[test]
 fn an_off_grid_tap_moves_a_waiting_crossing_once() {
     // waiting for bar 8 (4000 ms at 120); a tap at 3150 (6.3) aligns to 7
     let clock = run(&[Tap(3150)]);

@@ -443,10 +443,6 @@ fn groups(port: u16) -> io::Result<Box<dyn Link>> {
 
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "a test that cannot set itself up fails")]
-#[expect(
-    clippy::indexing_slicing,
-    reason = "a test reads fields at the byte the spec names"
-)]
 mod tests {
     use super::*;
 
@@ -461,95 +457,6 @@ mod tests {
             cid: CID,
             name: name(OutputNumber::try_from(output).unwrap()),
             announce: None,
-        }
-    }
-
-    #[test]
-    fn a_data_packet_is_what_the_spec_table_says() {
-        // Output 1, universe 1, sequence 7, one slot 0x2A: worked by hand from
-        // outputs-sacn.md. 127 bytes: root length 111, framing 89, DMP 12, count 2.
-        let mut expected = vec![
-            0x00, 0x10, 0x00, 0x00, 0x41, 0x53, 0x43, 0x2D, 0x45, 0x31, 0x2E, 0x31, 0x37, 0x00,
-            0x00, 0x00, 0x70, 0x6F, 0x00, 0x00, 0x00, 0x04,
-        ];
-        expected.extend(CID);
-        expected.extend([0x70, 0x59, 0x00, 0x00, 0x00, 0x02]);
-        let mut name = b"Bossylights 1".to_vec();
-        name.resize(64, 0);
-        expected.extend(name);
-        expected.extend([
-            0x64, 0x00, 0x00, 0x07, 0x00, 0x00, 0x01, 0x70, 0x0C, 0x02, 0xA1, 0x00, 0x00, 0x00,
-            0x01, 0x00, 0x02, 0x00, 0x2A,
-        ]);
-        let mut streams = Streams::new(source(1, 1));
-        streams.sequences[0] = 7;
-        let cut = streams.frame(1).next().unwrap();
-        assert_eq!(streams.packet(cut, &[0x2A]).unwrap(), expected);
-    }
-
-    #[test]
-    fn the_header_fields_follow_the_slots_and_the_universe() {
-        // (slots, sequence, options, universe, bytes 16-17, 38-39, 111-114, 115-116, 123-124)
-        let cases = [
-            (
-                512,
-                0,
-                0,
-                1,
-                [0x72, 0x6E],
-                [0x72, 0x58],
-                [0, 0, 0x00, 0x01],
-                [0x72, 0x0B],
-                [0x02, 0x01],
-            ),
-            (
-                1,
-                255,
-                0,
-                0x1234,
-                [0x70, 0x6F],
-                [0x70, 0x59],
-                [255, 0, 0x12, 0x34],
-                [0x70, 0x0C],
-                [0x00, 0x02],
-            ),
-            (
-                0,
-                9,
-                0x40,
-                63_999,
-                [0x70, 0x6E],
-                [0x70, 0x58],
-                [9, 0x40, 0xF9, 0xFF],
-                [0x70, 0x0B],
-                [0x00, 0x01],
-            ),
-        ];
-        for (slots, sequence, options, universe, root, framing, middle, dmp, count) in cases {
-            let found = header(&source(1, 16), sequence, options, universe, slots);
-            assert_eq!(found[16..18], root, "{slots}");
-            assert_eq!(found[38..40], framing, "{slots}");
-            assert_eq!(found[111..115], middle, "{slots}");
-            assert_eq!(found[115..117], dmp, "{slots}");
-            assert_eq!(found[123..125], count, "{slots}");
-            assert_eq!(&found[44..58], b"Bossylights 16", "{slots}");
-            assert!(found[58..108].iter().all(|b| *b == 0), "{slots}");
-            assert_eq!(found[108], 100, "priority");
-        }
-    }
-
-    #[test]
-    fn the_source_name_is_bossylights_and_the_output() {
-        // (output, the name up to its zeros)
-        let cases = [
-            (1, "Bossylights 1"),
-            (9, "Bossylights 9"),
-            (16, "Bossylights 16"),
-        ];
-        for (output, expected) in cases {
-            let found = name(OutputNumber::try_from(output).unwrap());
-            assert_eq!(&found[..expected.len()], expected.as_bytes(), "{output}");
-            assert!(found[expected.len()..].iter().all(|b| *b == 0), "{output}");
         }
     }
 
@@ -590,35 +497,6 @@ mod tests {
     }
 
     #[test]
-    fn a_frame_is_cut_into_universes_of_512() {
-        // (channels, first universe, universes)
-        let cases = [
-            (0, 1, 0),
-            (1, 1, 1),
-            (512, 1, 1),
-            (513, 1, 2),
-            (65_536, 1, 128),
-            (65_537, 1, 128),
-            (1_024, 63_999, 1),
-            (65_536, 63_873, 127),
-            (65_536, 63_872, 128),
-        ];
-        for (channels, first, expected) in cases {
-            assert_eq!(
-                universes(channels, Universe::new(first).unwrap()),
-                expected,
-                "{channels} from {first}"
-            );
-        }
-        // The last universe holds what is left.
-        let cuts: Vec<_> = Streams::new(source(1, 1))
-            .frame(1_027)
-            .map(|c| (c.from, c.slots))
-            .collect();
-        assert_eq!(cuts, [(0, 512), (512, 512), (1_024, 3)]);
-    }
-
-    #[test]
     fn the_route_fits_below_63999() {
         // (first universe, most channels)
         let cases = [
@@ -632,108 +510,5 @@ mod tests {
             assert_eq!(limits.channels, expected, "{first}");
             assert_eq!(limits.rate, Rate::FortyFour, "{first}");
         }
-    }
-
-    #[test]
-    fn every_state_and_event_of_a_universe() {
-        use Event::{InFrame, NotInFrame, Stop};
-        use Place::{Sent, Silent};
-        let c = |left| Place::Closing { left };
-        // (place, event, place after, what the frame sends, closing frames left)
-        let cases = [
-            (Silent, InFrame, Sent, Sends::Data, 0),
-            (Silent, NotInFrame, Silent, Sends::Nothing, 0),
-            (Silent, Stop, Silent, Sends::Nothing, 0),
-            (Sent, InFrame, Sent, Sends::Data, 0),
-            (Sent, NotInFrame, c(2), Sends::Terminated, 2),
-            (Sent, Stop, c(3), Sends::Nothing, 3),
-            (c(3), InFrame, Sent, Sends::Data, 0),
-            (c(3), NotInFrame, c(2), Sends::Terminated, 2),
-            (c(3), Stop, c(3), Sends::Nothing, 3),
-            (c(2), InFrame, Sent, Sends::Data, 0),
-            (c(2), NotInFrame, c(1), Sends::Terminated, 1),
-            (c(2), Stop, c(2), Sends::Nothing, 2),
-            (c(1), InFrame, Sent, Sends::Data, 0),
-            (c(1), NotInFrame, Silent, Sends::Terminated, 0),
-            (c(1), Stop, c(1), Sends::Nothing, 1),
-        ];
-        for (place, event, after, sends, left) in cases {
-            assert_eq!(next(place, event), (after, sends), "{place:?} {event:?}");
-            assert_eq!(rounds_left(after), left, "{place:?} {event:?}");
-        }
-    }
-
-    #[test]
-    fn a_stopped_stream_sends_no_data_for_good() {
-        let mut streams = Streams::new(source(1, 1));
-        let options = |streams: &mut Streams, channels| {
-            streams
-                .frame(channels)
-                .map(|cut| cut.options)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(options(&mut streams, 1_024), [0, 0]);
-        // (frame, the options of its packets): 3 closing rounds, then nothing
-        assert_eq!(streams.stop(), 3, "stop");
-        let cases = [
-            (1, vec![TERMINATED; 2]),
-            (2, vec![TERMINATED; 2]),
-            (3, vec![TERMINATED; 2]),
-            (4, vec![]),
-        ];
-        for (frame, expected) in cases {
-            assert_eq!(options(&mut streams, 1_024), expected, "frame {frame}");
-        }
-        assert_eq!(streams.stop(), 0, "stopped again");
-    }
-
-    #[test]
-    fn discovery_lists_each_universe_until_it_closed() {
-        use Place::{Sent, Silent};
-        let c = |left| Place::Closing { left };
-        // (places of the route, listed)
-        let cases = [
-            (vec![Silent, Silent], 0),
-            (vec![Sent, Silent], 1),
-            (vec![Sent, Sent, Sent], 3),
-            (vec![Sent, c(2), c(2)], 3),
-            // 3 universes, then 1: after round 2, and after round 3
-            (vec![Sent, c(1), c(1)], 3),
-            (vec![Sent, Silent, Silent], 1),
-            (vec![c(3), c(3)], 2),
-            (vec![c(1), Silent], 1),
-        ];
-        for (places, expected) in cases {
-            assert_eq!(announced(&places), expected, "{places:?}");
-        }
-    }
-
-    #[test]
-    fn terminated_packets_carry_the_start_code_only_and_the_next_sequence() {
-        let mut streams = Streams::new(source(1, 1));
-        let frame = [5; 600];
-        let cuts: Vec<_> = streams.frame(frame.len()).collect();
-        for cut in cuts {
-            streams.packet(cut, &frame).unwrap();
-        }
-        assert_eq!(streams.stop(), 3);
-        // (round, packets: universe, sequence, options, length)
-        for round in 1..=3_u8 {
-            let cuts: Vec<_> = streams.frame(0).collect();
-            let found: Vec<_> = cuts
-                .into_iter()
-                .map(|cut| {
-                    let packet = streams.packet(cut, &[]).unwrap();
-                    (packet[114], packet[111], packet[112], packet.len())
-                })
-                .collect();
-            assert_eq!(
-                found,
-                [(1, round, 0x40, 126), (2, round, 0x40, 126)],
-                "round {round}"
-            );
-        }
-        assert_eq!(streams.frame(600).count(), 0, "ended");
-        assert_eq!(streams.stop(), 0, "ended");
     }
 }

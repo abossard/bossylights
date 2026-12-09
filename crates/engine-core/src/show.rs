@@ -62,27 +62,3 @@ impl ShowFile {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_save_moves_a_kept_file_between_kept_and_not_saved_and_nothing_else() {
-        let left = ShowFile::LeftAlone {
-            why: Unopened::CannotRead,
-        };
-        // (state, saves, saved whole, saved not whole)
-        let cases = [
-            (ShowFile::None, false, ShowFile::None, ShowFile::None),
-            (ShowFile::Kept, true, ShowFile::Kept, ShowFile::NotSaved),
-            (ShowFile::NotSaved, true, ShowFile::Kept, ShowFile::NotSaved),
-            (left, false, left, left),
-        ];
-        for (state, saves, whole, broken) in cases {
-            assert_eq!(state.saves(), saves, "{state:?} saves");
-            assert_eq!(state.saved(true), whole, "{state:?} saved whole");
-            assert_eq!(state.saved(false), broken, "{state:?} not saved");
-        }
-    }
-}

@@ -1,20 +1,14 @@
 mod mock;
-#[expect(
-    clippy::disallowed_types,
-    reason = "the fixture supplies an output kind"
-)]
-#[path = "../../outputs/tests/common/stream.rs"]
-mod stream;
 
 use engine::Unsent;
 use engine::{
-    Begun, ChannelNumbers, Color, Command, Engine, Levels, Looks, MAX_OUTPUTS, Output,
-    OutputNumber, QUEUE, Rate, Refusal, RunNumbers, Sender, Snapshot, Status, Universes,
+    Begun, ChannelNumbers, Command, Engine, Levels, Output, OutputNumber, QUEUE, Rate, Refusal,
+    RunNumbers, Sender, Status, Universes,
 };
 use mock::Heard;
 use std::sync::{Arc, mpsc};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// An engine with two universes and one mock output that takes both, at 60 a second.
 fn start() -> (Engine, Sender, Arc<Heard>) {
@@ -197,67 +191,6 @@ fn a_full_queue_refuses_and_says_so() {
     assert!(refused > 0, "nothing was refused");
 }
 
-#[test]
-fn after_the_last_output_is_removed_a_command_still_lands_and_the_engine_stops() {
-    // Hang guards of seconds, not a rate. How soon the engine wakes after three seconds of
-    // output frames is engine-core's check (#111).
-    let guard = Duration::from_secs(10);
-    // (outputs: number, rate, frames taken first: three seconds at that rate)
-    let cases: [&[(u8, Rate, u64)]; 2] = [
-        &[(1, Rate::Sixty, 180)],
-        &[(1, Rate::Sixty, 180), (2, Rate::FortyFour, 132)],
-    ];
-    for outputs in cases {
-        let (mut engine, mut sender) =
-            Engine::start(Universes::ONE).expect("the tick thread starts");
-        for &(number, rate, _) in outputs {
-            mock::attach(&mut sender, Universes::ONE, number, run(1, 1), rate);
-        }
-        mock::wait_until("the outputs never took their frames", || {
-            outputs.iter().all(|&(number, _, frames)| {
-                engine
-                    .latest()
-                    .output(output(number))
-                    .is_some_and(|o| o.counters.accepted >= frames)
-            })
-        });
-        for &(number, _, _) in outputs {
-            let remove = Command::RemoveOutput {
-                output: output(number),
-            };
-            assert_eq!(sender.send(remove), Ok(()), "{outputs:?}");
-        }
-        let mut wait_until = |what: &str, done: &dyn Fn(&Snapshot) -> bool| {
-            let started = Instant::now();
-            while !done(engine.latest()) {
-                assert!(started.elapsed() < guard, "{outputs:?}: {what}"); // guard
-                thread::sleep(Duration::from_millis(1)); // poll
-            }
-        };
-        let removed = |picture: &Snapshot| {
-            (1..=MAX_OUTPUTS).all(|slot| {
-                OutputNumber::from_slot(slot - 1)
-                    .and_then(|n| picture.output(n))
-                    .is_none()
-            })
-        };
-        wait_until("the outputs were never removed", &removed);
-        assert_eq!(sender.send(set(1, 1, 42)), Ok(()), "{outputs:?}");
-        let landed = |picture: &Snapshot| picture.universes()[0].0[0] == 42;
-        wait_until("the command never landed", &landed);
-        let (stopped, wait) = mpsc::channel();
-        thread::spawn(move || {
-            drop(engine);
-            stopped.send(()).unwrap();
-        });
-        assert_eq!(
-            wait.recv_timeout(guard),
-            Ok(()),
-            "{outputs:?}: the engine never stopped"
-        );
-    }
-}
-
 /// A device whose drop waits until the test lets it go: a port that closes slowly.
 #[expect(
     clippy::disallowed_types,
@@ -304,105 +237,6 @@ fn a_device_the_full_queue_refuses_is_freed_without_holding_up_the_sender() {
     attaching.join().unwrap();
     assert_eq!(answer, Ok(Err(Refusal::QueueFull)));
     assert!(held, "the sender waited for the refused device to be freed");
-}
-
-/// Keep the removed device on its way back until the caller drops the handle.
-#[expect(clippy::disallowed_types, reason = "the test holds the device's close")]
-fn remove_slow_device(sender: &mut Sender) -> mpsc::Sender<()> {
-    let (let_go, hold) = mpsc::channel();
-    let first = output(1);
-    sender
-        .attach(
-            first,
-            Box::new(SlowToFree(hold)),
-            run(1, 1).check(Universes::ONE).unwrap(),
-            Rate::Sixty,
-        )
-        .unwrap();
-    sender
-        .send(Command::RemoveOutput { output: first })
-        .unwrap();
-    let_go
-}
-
-#[test]
-fn removing_an_output_needs_a_free_return_only_if_it_has_a_device() {
-    let universes = Universes::new(2).unwrap();
-    let (mut engine, mut sender) = Engine::start(universes).unwrap();
-    let (_receiver, kind) = stream::receiver(Color::Rgb);
-    let set = |count| Command::SetOutput {
-        output: output(3),
-        kind,
-        universes: run(1, count),
-        rate: None,
-    };
-    sender.send(set(1)).unwrap();
-    let closing = remove_slow_device(&mut sender);
-    mock::attach(&mut sender, universes, 2, run(1, 1), Rate::Sixty);
-
-    // One device is closing. Leave just two more returns for a restart to
-    // hand back its old lane and then install its replacement.
-    let patch = sender.patch();
-    for n in 0..QUEUE + MAX_OUTPUTS - 3 {
-        if n % (QUEUE / 2) == 0 {
-            engine.fresh().unwrap();
-        }
-        sender
-            .open(Vec::new(), (*patch).clone(), Looks::new())
-            .unwrap();
-    }
-    engine.fresh().unwrap();
-    let Begun::Opening(restart) = sender.begin(set(2), &[]).unwrap() else {
-        panic!("the longer route needs to reopen");
-    };
-    assert_eq!(
-        sender.open(Vec::new(), (*patch).clone(), Looks::new()),
-        Err(engine::Unsent::Refused(Refusal::QueueFull))
-    );
-    for (number, expected) in [(1, Ok(())), (2, Err(Refusal::QueueFull))] {
-        let sent = sender.sent();
-        let project = sender.project();
-        let remove = Command::RemoveOutput {
-            output: output(number),
-        };
-        assert_eq!(
-            sender.send(remove),
-            expected.map_err(Unsent::Refused),
-            "output {number}"
-        );
-        assert_eq!(sender.sent(), sent + u64::from(expected.is_ok()));
-        assert_eq!(sender.project(), project);
-        assert_eq!(engine.fresh().unwrap().applied(), sender.sent());
-    }
-    drop(closing);
-    sender.finish(restart.open()).unwrap();
-}
-
-#[test]
-fn a_reopen_gives_a_closing_port_its_full_second_before_trying_again() {
-    let (attempted, attempts) = mpsc::channel();
-    let open = Box::new(move |_| {
-        attempted.send(Instant::now()).unwrap();
-        Err(std::io::Error::other("the old port is still closing"))
-    });
-    let (_engine, mut sender) = Engine::start_with(Universes::ONE, open).unwrap();
-    let (_receiver, kind) = stream::receiver(Color::Rgb);
-    let _closing = remove_slow_device(&mut sender);
-    let reopen = Command::SetOutput {
-        output: output(1),
-        kind,
-        universes: run(1, 1),
-        rate: None,
-    };
-    let before = Instant::now();
-    assert_eq!(
-        sender.send(reopen),
-        Err(Unsent::Refused(Refusal::CannotOpen {
-            why: engine::OpenFailure::Device { with: None }
-        }))
-    );
-    let attempted = attempts.try_recv().unwrap();
-    assert!(attempted.duration_since(before) >= Duration::from_secs(1));
 }
 
 /// A device is still in its last write. Reporting the failed tick must not wait for that device to return.

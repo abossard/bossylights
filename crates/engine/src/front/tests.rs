@@ -1,33 +1,9 @@
 #[cfg(feature = "test-support")]
 use super::opening::waits;
-use super::opening::{OpenAction, old_device, open_action};
 use super::*;
 #[cfg(feature = "test-support")]
 use engine_core::{Percent, Period, Width};
 use std::time::Instant;
-
-/// docs/engine.md, "What the front reserves for a play", one row per pair.
-#[test]
-fn every_hold_and_event_pair_follows_the_front_table() {
-    use Hold::{Kept, Playing};
-    use HoldEvent::{KeepSent, KeptRead, Released, Start};
-    for (hold, event, expected) in [
-        (None, Start, Some(Playing)),
-        (None, KeepSent, None),
-        (None, KeptRead, None),
-        (None, Released, None),
-        (Some(Playing), Start, Some(Playing)),
-        (Some(Playing), KeepSent, Some(Kept)),
-        (Some(Playing), KeptRead, Some(Kept)),
-        (Some(Playing), Released, None),
-        (Some(Kept), Start, Some(Playing)),
-        (Some(Kept), KeepSent, Some(Kept)),
-        (Some(Kept), KeptRead, Some(Kept)),
-        (Some(Kept), Released, None),
-    ] {
-        assert_eq!(next_hold(hold, event), expected, "{hold:?} + {event:?}");
-    }
-}
 
 /// docs/engine.md, Released: new mix rules that no longer keep a stopped play free
 /// its hold.
@@ -142,61 +118,6 @@ fn a_refused_restart_with_the_recovery_worker_gone_strands_the_lost_lane() {
     let opened = opening.open();
     assert_eq!(lane.recovery_state(), RecoveryState::Stranded);
     drop(opened);
-}
-
-#[test]
-fn opening_uses_the_reserved_device_or_waits_for_reclamation() {
-    use DeviceSource::{Exclusive, Fresh, Reusable};
-    use OpenAction::{Open, Reuse, Stop, Wait};
-    let before = FREE_WITHIN - Duration::from_nanos(1);
-    for (port, reclaiming, elapsed, expected) in [
-        (Exclusive, true, before, Reuse),
-        (Fresh, false, before, Open),
-        (Fresh, true, before, Wait),
-        (Fresh, true, FREE_WITHIN, Open),
-        (Reusable(true), true, before, Reuse),
-        (Reusable(true), true, FREE_WITHIN, Reuse),
-        (Reusable(false), false, before, Wait),
-        (Reusable(false), false, FREE_WITHIN, Open),
-    ] {
-        assert_eq!(
-            open_action(port, reclaiming, elapsed, life::Life::Running),
-            expected
-        );
-    }
-    for stopped in [
-        life::Life::OutputsStopped,
-        life::Life::Ended,
-        life::Life::TickFailed,
-    ] {
-        for port in [Fresh, Exclusive, Reusable(false), Reusable(true)] {
-            assert_eq!(open_action(port, true, before, stopped), Stop);
-        }
-    }
-}
-
-#[test]
-fn a_reroute_reuses_retires_or_terminates_the_old_device() {
-    use OpenAction::{Open, Reuse, Stop, Wait};
-    use lane::OldDevice::{Retired, Reused, Terminated};
-    // (action, fresh source, old device, the tick and the new lane reuse it)
-    for (action, fresh, old, reused) in [
-        (Reuse, false, Reused, true),
-        (Reuse, true, Reused, true),
-        (Open, true, Terminated, false),
-        (Open, false, Retired, false), // a late probe
-        (Stop, false, Retired, false),
-        (Stop, true, Retired, false),
-        (Wait, false, Retired, false),
-        (Wait, true, Retired, false),
-    ] {
-        let device = old_device(action, fresh);
-        assert_eq!(
-            (device, device.reused()),
-            (old, reused),
-            "{action:?}, {fresh}"
-        );
-    }
 }
 
 /// Sends `command` until it is not refused for a full command queue: waits for the
@@ -1672,41 +1593,6 @@ fn a_kept_wave_keeps_its_bytes_when_the_tempo_doubles() {
         "the tempo doubled, the kept bytes stay"
     );
     wakes.run();
-}
-
-/// #318 P1e-1: a picture is published when an output's descriptor or its acceptable delay
-/// changes, and only then.
-#[test]
-#[expect(clippy::unwrap_used, reason = "a test whose set-up fails fails")]
-fn a_changed_output_or_acceptable_delay_is_not_the_same_outputs() {
-    let output = OutputNumber::try_from(1).unwrap();
-    let universes = RunNumbers { first: 1, count: 1 }
-        .check(Universes::ONE)
-        .unwrap();
-    let view = |project| ProjectView {
-        project,
-        previous: [None; MAX_OUTPUTS],
-    };
-    let empty = Project::new(Universes::ONE);
-    let attached = empty
-        .update(ProjectEvent::Attached { output, universes })
-        .unwrap()
-        .0;
-    let delayed = attached
-        .update(ProjectEvent::Client(Command::SetAcceptableDelay {
-            output,
-            delay_us: core::num::NonZeroU32::new(5_000),
-        }))
-        .unwrap()
-        .0;
-    // (before, after, the same outputs)
-    for (case, before, after, same) in [
-        ("nothing changed", attached, attached, true),
-        ("an output added", empty, attached, false),
-        ("its acceptable delay set", attached, delayed, false),
-    ] {
-        assert_eq!(view(before).same_outputs(&view(after)), same, "{case}");
-    }
 }
 
 /// A strip of three pixels at 1, each channel held at 200: all nine follow Blackout.

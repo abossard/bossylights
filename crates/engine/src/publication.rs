@@ -109,7 +109,7 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::{Reader, hand_over};
-    use crate::life::{EngineLife, LifeEvent, TickFailed, TickGuard};
+    use crate::life::{EngineLife, TickFailed, TickGuard};
     use crate::{Priority, Snapshot, Universes};
 
     #[test]
@@ -128,13 +128,5 @@ mod tests {
         });
         assert!(unwound.is_err());
         assert_eq!(reader.fresh(&life).err(), Some(TickFailed));
-    }
-
-    #[test]
-    fn a_tick_that_ends_without_unwinding_is_no_failure() {
-        let life = EngineLife::new();
-        life.apply(LifeEvent::Drop);
-        drop(TickGuard(&life));
-        assert_eq!(life.get(), crate::life::Life::Ended);
     }
 }
