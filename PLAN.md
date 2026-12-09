@@ -54,6 +54,8 @@ Known traps:
 Each workflow is one end-to-end test: from a press in the real UI to the DMX values at the output. A workflow is done when its test passes. Build them in this order. The number of an item is its name. The order of the list is the build order.
 
 - [ ] W1 First DMX output: add an output, patch one dimmer, set it to full in the programmer, read the DMX values. (Q51)
+  - [ ] W1a Add an output in the UI: select DDP, type the address, assign universe 1. The output list shows it, and its debug mode shows the DMX values that it sends, all at 0. (Q51)
+  - [ ] W1b Patch one dimmer from the fixture library at universe 1, address 1, then set its intensity to full in the programmer. The debug mode of the output shows 255 at 1/1. The fixture library of the tests needs a dimmer, for example Proel Analogue Dimmer 6Ch from fixtures/qlcplus. (Q51)
 - [ ] W23 Output setup: the desk lists the interfaces that it finds, ENTTEC DMX USB Pro and DDP. Select one, assign universes, read the DMX values. (Q36)
 - [ ] W2 Patch the garage rig on the universe grid: add, move, remove. The desk refuses an address conflict. (Q10)
 - [ ] W3 Set the options of a fixture: pan and tilt limits, dimmer curve, exclusion from Grand Master and Blackout, home values. (Q11)
