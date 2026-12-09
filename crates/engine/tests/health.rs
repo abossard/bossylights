@@ -4,7 +4,7 @@ use engine::*;
 use engine_core::health::{HealthSample, press_target};
 use engine_core::{LATENCY_BUCKETS, LATENESS_BUCKETS, bucket};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -499,4 +499,127 @@ fn same_device_reconfigure_preserves_existing_return_accounting() {
         expected.push((level, status, counts, Some(late)));
     }
     assert_eq!(samples, expected);
+}
+
+#[test]
+fn a_frame_returned_after_a_kept_output_adds_no_press_or_outage() {
+    let rate = engine_core::TEST_KIND.default_rate();
+    // The same kind on the same run: the output keeps its lane.
+    let set_output = Command::SetOutput {
+        output: 1.try_into().unwrap(),
+        kind: engine_core::TEST_KIND,
+        universes: RunNumbers { first: 1, count: 1 },
+        rate: None,
+    };
+    for (old_level, status, failures) in [(91, Status::Connecting, 0), (254, Status::NotFound, 1)] {
+        let mut desk = Desk::with_open(Universes::ONE, Box::new(|_| Ok(Box::new(ByLevel))));
+        let start = desk.start;
+        desk.sender.send(set_output).unwrap();
+        desk.frames(start, 1);
+        desk.press(254);
+        let failed = start + rate.period();
+        desk.frames(failed, 1); // an outage in the old generation
+        desk.press(old_level);
+        let old = failed + rate.period();
+        desk.wakes.wake_at(old).unwrap(); // still in flight, or waiting in the return queue
+        desk.press(42); // after the old frame's prefix, before the output is kept
+        desk.sender.send(set_output).unwrap();
+        desk.press(7); // the new generation's first press
+        desk.frames(old, 1);
+        let sample = desk.sample(old, 1);
+        assert_eq!(sample.generation, 2);
+        // Status, counters and lateness take the old frame as before.
+        assert_eq!(sample.status, status);
+        assert_eq!(
+            (sample.lateness.iter().sum::<u64>(), sample.failed),
+            (1, failures)
+        );
+        assert_eq!(sample.press.iter().sum::<u64>(), 0);
+        assert_eq!(sample.press_worst, Duration::ZERO);
+        assert_eq!(
+            (
+                sample.press_under_target,
+                sample.press_missing,
+                sample.outages
+            ),
+            (0, 0, 0)
+        );
+
+        let next = old + rate.period();
+        desk.frames(next, 1);
+        let sample = desk.sample(next, 1);
+        assert_eq!(
+            sample.press.iter().sum::<u64>(),
+            1,
+            "only the press after it"
+        );
+        assert_eq!(sample.press_worst, rate.period());
+        assert_eq!(sample.press_under_target, 1);
+    }
+}
+
+#[test]
+fn presses_are_counted_after_every_due_hand_over() {
+    // Counts the frames its device took.
+    struct Took(Arc<AtomicUsize>);
+    impl Device for Took {
+        fn take(&mut self, _: &[u8]) -> Outcome {
+            self.0.fetch_add(1, Ordering::Release);
+            Outcome::Accepted
+        }
+    }
+    let mut desk = Desk::new();
+    let rate = Rate::Sixty;
+    let took = Arc::new(AtomicUsize::new(0));
+    for number in [1, 2] {
+        desk.sender
+            .attach(
+                number.try_into().unwrap(),
+                Box::new(Took(Arc::clone(&took))),
+                RunNumbers { first: 1, count: 1 }
+                    .check(Universes::ONE)
+                    .unwrap(),
+                rate,
+            )
+            .unwrap();
+    }
+    let mut at = desk.start;
+    let mut counted = 0;
+    for frame in 0..20 {
+        // Send and take at the same stepped time: every press goes in bucket zero.
+        desk.wakes.set_time(at);
+        desk.press(91);
+        desk.engine.latest(); // request the snapshot at the end of this wake
+        desk.wakes.wake_at(at).unwrap();
+        let picture = desk.engine.latest();
+        let mut presses = 0;
+        for number in [1, 2] {
+            let output = OutputNumber::try_from(number).unwrap();
+            let mut sample = HealthSample::new(at, 0, Status::NotFound);
+            assert!(picture.health_sample(output, &mut sample));
+            assert_eq!(sample.frames_handed, frame as u64 + 1);
+            presses += sample.press.iter().sum::<u64>();
+        }
+        let events = desk.wakes.events();
+        if presses > counted {
+            let handed = events
+                .iter()
+                .rposition(|e| matches!(e, Event::Handed { .. }))
+                .unwrap();
+            let first_count = events
+                .iter()
+                .position(|e| matches!(e, Event::Counted { .. }))
+                .unwrap();
+            assert!(handed < first_count, "frame {frame}: {events:?}");
+        }
+        counted = presses;
+        // Both devices take this wake's frames, returned to the next wake.
+        let started = Instant::now();
+        while took.load(Ordering::Acquire) < 2 * (frame + 1) {
+            assert!(started.elapsed() < Duration::from_secs(10), "frame {frame}");
+            thread::yield_now();
+        }
+        at += rate.period();
+    }
+    assert!(counted > 0, "no wake counted a press");
 }

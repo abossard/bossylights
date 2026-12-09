@@ -439,24 +439,6 @@ impl Prepared {
             0
         }
     }
-
-    #[cfg(all(test, feature = "test-support"))]
-    pub(crate) fn keep_output(
-        base: Base,
-        output: OutputNumber,
-        universes: Run,
-        rate: Rate,
-    ) -> Self {
-        Self {
-            project: base.project,
-            base,
-            change: Change::Send(EngineCommand::Attach {
-                output,
-                universes,
-                rate,
-            }),
-        }
-    }
 }
 
 /// Keep the old stream in the patch checks until T9, including overlap with
