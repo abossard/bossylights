@@ -28,8 +28,10 @@
     "mutants": "node scripts/mutants.mjs",
     "test-reach": "node scripts/test-reach-run.mjs",
     "build:wasm": "cargo build -q -p browser-engine --target wasm32-unknown-unknown --release",
-    "test:contract": "cargo build -q -p engine-server && npm run build:wasm && cargo run -q -p engine-slot -- node --test contract/*.test.mjs",
+    "test:contract": "cargo build -q -p engine-server && npm run build:wasm && cargo run -q -p engine-slot -- node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=target/contract.xml contract/*.test.mjs",
     "model": "node scripts/check-model.mjs",
+    "cockpit": "node scripts/cockpit.mjs",
+    "cockpit:run": "node scripts/cockpit-run.mjs && node scripts/cockpit.mjs",
     "mutants:diff": "node scripts/mutants-local.mjs"
   },
   "dependencies": {
