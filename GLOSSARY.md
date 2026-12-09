@@ -112,12 +112,15 @@ These words are on the design review page (`docs/design/axiomatic/`). The page l
 | Identify | A function that sets one fixture to full intensity and colour, so that you can find it in the room. No other channel changes |
 | Idle | The engine runs, but no look plays and no hold is active |
 | In-browser engine | The engine core, compiled to WebAssembly, that runs in the web page with no engine process. It gets the time from the page |
+| IDN | ILDA Digital Network: the ILDA protocol suite that sends laser frames over UDP. IDN-Hello finds units, IDN-Stream carries the points. The rig server simulates one unit, port 7255 |
+| ILDA file | A `.ild` file of laser frames in the ILDA image data transfer format |
 | Indifferent | Kano class: users do not care if it is there or not |
 | Intensity | How bright a light is |
 | Kano | A method that sorts requirements by their effect on the satisfaction of the user. The classes are must-be, one-dimensional, attractive, indifferent and reverse. ![Kano classes](docs/images/glossary/kano.svg) |
 | Kill | A sudden stop of a process by the operating system. The process cannot save its data first |
 | Kit | The set of UI parts, such as buttons and faders, that all screens use |
 | Lab | Short name for the Theory Lab: a simulation of the engine in JavaScript, in `theorylab/`. We use it to test design ideas |
+| Laser frame | One picture of a scanning laser: a list of points with x, y and red, green and blue power. The laser draws it again and again until the next frame comes |
 | LED Matrix | The four LED strips on the garage ceiling as one surface: 4 lines of 80 RGBW pixels, line 1 at the front |
 | Live state | The values of a show that change while it plays: the looks that play, holds, Master, Blackout and the beat position |
 | Lock | A desk state that stops changes to what a press does. Bossylights has no Lock (principle P6) |

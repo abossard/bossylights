@@ -4,13 +4,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from './vendor/ws/wrapper.mjs';
 import { buildFixtures } from './rig.mjs';
+import { createIdnUnit } from './idn.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const scene = JSON.parse(await readFile(path.join(root, 'scene.json'), 'utf8'));
 const qxfTexts = new Map(
   await Promise.all(
     scene.fixtures
-      .filter((spec) => spec.kind !== 'pixels')
+      .filter((spec) => spec.file)
       .map(async (spec) => [spec.file, await readFile(path.join(root, spec.file), 'utf8')]),
   ),
 );
@@ -37,8 +38,11 @@ for (const name of ['fable', 'gemini']) {
   }
 }
 
-const universes = new Set(fixtures.map((f) => f.universe));
+const universes = new Set(fixtures.map((f) => f.universe).filter(Number.isInteger));
 const sources = new Map();
+const MAX_LASER_POINTS = 4096;
+const LASER_INTERVAL_MS = 1000 / 60;
+const laserSources = new Map();
 let serial = 0;
 let newest = null;
 const mime = {
@@ -67,6 +71,9 @@ const publicFiles = new Set([
   'fixture-model.mjs',
   'beams.mjs',
   'camera-pipeline.mjs',
+  'air.mjs',
+  'people.mjs',
+  'laser.mjs',
   'vendor/three/three.module.min.js',
 ]);
 function publicPath(name) {
@@ -148,11 +155,60 @@ function drain(source) {
   if (source.pending.size)
     source.timer = setTimeout(() => drain(source), Math.max(1, 1001 - (now - source.times[0])));
 }
+function round4(value) {
+  return Math.round(value * 10000) / 10000 + 0;
+}
+function formatLaserFrame(frame) {
+  if (!frame || !(Array.isArray(frame.points) || ArrayBuffer.isView(frame.points))) return null;
+  const rawPps = Number(frame.pps);
+  if (!Number.isFinite(rawPps) || rawPps < 0) return null;
+  const source = typeof frame.source === 'string' && frame.source.trim() ? frame.source : 'idn';
+  const fixture = typeof frame.fixture === 'string' && frame.fixture.trim() ? frame.fixture : 'laser';
+  const count = Math.min(Math.floor(frame.points.length / 5), MAX_LASER_POINTS) * 5;
+  const points = new Array(count);
+  for (let i = 0; i < count; i++) {
+    const value = Number(frame.points[i]);
+    if (!Number.isFinite(value)) return null;
+    points[i] = round4(value);
+  }
+  return { type: 'laser', source, fixture, pps: rawPps > 0 ? round4(rawPps) : 20000, points };
+}
+function publishLaser(entry, message) {
+  const text = JSON.stringify(message);
+  entry.lastText = text;
+  entry.lastSent = performance.now();
+  for (const client of ws.clients) if (client.readyState === WebSocket.OPEN) client.send(text);
+}
+function drainLaser(entry) {
+  clearTimeout(entry.timer);
+  entry.timer = null;
+  if (!entry.pending) return;
+  const wait = LASER_INTERVAL_MS - (performance.now() - entry.lastSent);
+  if (wait > 0) {
+    entry.timer = setTimeout(() => drainLaser(entry), Math.ceil(wait));
+    return;
+  }
+  const next = entry.pending;
+  entry.pending = null;
+  publishLaser(entry, next);
+}
+function onLaserFrame(frame) {
+  const message = formatLaserFrame(frame);
+  if (!message) return;
+  let entry = laserSources.get(message.source);
+  if (!entry) {
+    entry = { lastText: null, lastSent: -Infinity, pending: null, timer: null };
+    laserSources.set(message.source, entry);
+  }
+  entry.pending = message;
+  drainLaser(entry);
+}
 ws.on('connection', (client) => {
   const replay = [...sources.values()]
     .flatMap((s) => [...s.frames.values()])
     .sort((a, b) => a.serial - b.serial);
   for (const last of replay) client.send(last.text);
+  for (const entry of laserSources.values()) if (entry.lastText) client.send(entry.lastText);
   client.on('error', () => {});
   client.on('message', (bytes, binary) => {
     let frame;
@@ -187,6 +243,7 @@ ws.on('connection', (client) => {
   });
 });
 const port = Number(process.env.RIG_PORT || 7477);
+const idnPort = process.env.RIG_IDN_PORT?.trim() ? Number(process.env.RIG_IDN_PORT) : 7255;
 server.on('error', async (error) => {
   const origin = 'http://127.0.0.1:' + port;
   if (error.code === 'EADDRINUSE') {
@@ -202,6 +259,15 @@ server.on('error', async (error) => {
   console.error('Could not start the rig at ' + origin + '. ' + error.message);
   process.exitCode = 1;
 });
-server.listen(port, '127.0.0.1', () =>
-  console.log('Garage rig at http://127.0.0.1:' + server.address().port),
-);
+server.listen(port, '127.0.0.1', async () => {
+  let idnNote = '';
+  if (Number.isInteger(idnPort) && idnPort > 0) {
+    try {
+      await createIdnUnit({ port: idnPort, onFrame: onLaserFrame });
+      idnNote = ' (IDN UDP ' + idnPort + ')';
+    } catch (error) {
+      console.error('Could not start the IDN unit on UDP ' + idnPort + '. ' + error.message);
+    }
+  }
+  console.log('Garage rig at http://127.0.0.1:' + server.address().port + idnNote);
+});

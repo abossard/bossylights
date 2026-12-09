@@ -70,6 +70,18 @@ socket.onopen = () => {
 };
 ```
 
+## Laser and IDN
+
+The server starts an OpenIDN laser unit on UDP port `7255`. Set `RIG_IDN_PORT` to change the port, or set `RIG_IDN_PORT=0` to turn off the unit. IDN senders find the unit as `Laserabc A2` with laser service ID `1` (`Laser`).
+
+The server limits each source to 60 frames per second and 4096 points per frame. It sends each frame as a JSON `laser` message to all `/dmx` WebSocket clients.
+
+| Action | Command |
+|---|---|
+| Send the built-in show at 30 fps | `node research/rig-viz/idn-send.mjs` |
+| Send an ILDA file in a loop | `node research/rig-viz/idn-send.mjs 127.0.0.1 show.ild` |
+| Run the IDN tests | `node --test research/rig-viz/test/idn.test.mjs` |
+
 ## Change the room or rig
 
 Edit [scene.json](scene.json) and restart the server. Coordinates are metres, Y is up, the floor is Y=0 and the room is centred in X and Z. Negative Z is the stage end. Rotations are local XYZ Euler angles in degrees. Each camera specifies a position, target, up vector, focal length in millimetres, aperture as an f-number and focus distance in metres.
