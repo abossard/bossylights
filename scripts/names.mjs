@@ -1,5 +1,5 @@
 // The engine knows "an output", never a protocol or a device. Only the list of kinds
-// may name one. See README, "The engine knows an output".
+// may name one.
 
 /** Folders checked, and the files in them that may name protocols and devices. */
 export const CHECKED = ["crates/engine-core", "crates/engine"];
