@@ -619,7 +619,8 @@ function imageFor(path) {
   if (!path) return null
   if (!sourceImages.has(path)) {
     const image = new Image()
-    image.src = new URL(`./gobos/${path}`, import.meta.url).href
+    // A plain string join: Vite turns a template URL into a one-level glob, which misses gobos/<maker>/.
+    image.src = new URL('./gobos/' + path, import.meta.url).href
     sourceImages.set(path, image)
   }
   const image = sourceImages.get(path)

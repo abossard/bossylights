@@ -237,3 +237,18 @@ test("a desk frame reaches the stage through the desk page socket", async ({ bas
   await expect(canvas(page)).toHaveAttribute("data-sample-rgbw", "200,0,0,0");
   expect(foreignOrigins).toEqual([]);
 });
+
+for (const [phrase, atMs, gobo] of [
+  ["Sodium", "40000", "Others/gobo00027.svg"],
+  ["Afterglow", "480000", "Robe/gobo00036.svg"],
+]) {
+  test(`the spot loads its gobo image in ${phrase}`, async ({ page }) => {
+    await openWithClock(page);
+    const loaded = page.waitForResponse((response) =>
+      response.url().endsWith(`/gobos/${gobo}`) && response.ok(),
+    );
+    await page.getByRole("slider", { name: "Show position" }).fill(atMs);
+    await page.clock.runFor(2000);
+    await loaded;
+  });
+}

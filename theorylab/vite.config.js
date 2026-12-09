@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import solid from "vite-plugin-solid";
 import { defineConfig } from "vite";
@@ -30,9 +30,27 @@ function garageLicenses() {
   };
 }
 
+// The stage loads gobo images next to its own module, so the build puts them beside the bundle.
+function garageGobos() {
+  const gobos = new URL("../research/rig-viz/gobos/", import.meta.url);
+  return {
+    name: "garage-gobo-assets",
+    async generateBundle() {
+      for (const name of await readdir(gobos, { recursive: true })) {
+        if (!/\.(svg|png)$/.test(name)) continue;
+        this.emitFile({
+          type: "asset",
+          fileName: `assets/gobos/${name}`,
+          source: await readFile(new URL(name, gobos)),
+        });
+      }
+    },
+  };
+}
+
 export default defineConfig({
   base: "./",
-  plugins: [solid(), garageLicenses(), deskPages()],
+  plugins: [solid(), garageLicenses(), garageGobos(), deskPages()],
   resolve: {
     dedupe: ["three", "solid-js"],
   },
