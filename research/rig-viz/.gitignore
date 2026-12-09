@@ -5,3 +5,4 @@ test/*.log
 test/evidence/
 test/sweep*.log
 verify-shots/
+models/

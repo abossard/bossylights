@@ -55,6 +55,7 @@ const mime = {
   '.png': 'image/png',
   '.woff2': 'font/woff2',
   '.qxf': 'application/xml',
+  '.glb': 'model/gltf-binary',
   '.ico': 'image/x-icon',
 };
 const publicFiles = new Set([
@@ -76,10 +77,14 @@ const publicFiles = new Set([
   'laser.mjs',
   'laser-scenes.mjs',
   'vendor/three/three.module.min.js',
+  'vendor/three/loaders/GLTFLoader.js',
+  'vendor/three/utils/BufferGeometryUtils.js',
+  'vendor/three/utils/SkeletonUtils.js',
 ]);
 function publicPath(name) {
   return (
-    publicFiles.has(name) || /^(gobos|fixtures|fonts)\/[\w ./+()-]+\.(svg|png|qxf|woff2)$/u.test(name)
+    publicFiles.has(name) ||
+    /^(gobos|fixtures|fonts|models)\/[\w ./+()-]+\.(svg|png|qxf|woff2|glb)$/u.test(name)
   );
 }
 const server = http.createServer(async (req, res) => {
