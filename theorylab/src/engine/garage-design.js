@@ -3,6 +3,9 @@
 // Two core colours carry the show: sodium amber and cold steel. Deep cobalt and UV stay inside the breakdown.
 // Discrete hero optics change only in dark Move-In-Black windows so wheels and gobos never scroll live.
 // The four 80-pixel ceiling lines act as one 80 x 4 2D surface (line 0..3 = front to back).
+// The spot draws paths in room metres: x across (-2.5..2.5), y up, z from the door (-6) to the front (6).
+
+import scene from "../../../research/rig-viz/scene.json" with { type: "json" };
 
 const TAU = Math.PI * 2;
 const PIXELS = 80;
@@ -18,10 +21,12 @@ const WHEEL_WHITE = 0;
 const WHEEL_ORANGE = 32;
 const WHEEL_LIGHT_BLUE = 104;
 
-const STATIC_GOBO = 28;
+const STATIC_GOBO_DOTS = 44;
 const ROT_GOBO_STEEL = 22;
 const ROT_GOBO_SODIUM = 42;
 const ROT_GOBO_BREAKUP = 52;
+const ROT_GOBO_SHARDS = 62;
+const ROT_GOBO_BREAKUP_SHAKE = 122;
 
 const DISCRETE = new Set([
   "hero:6",
@@ -76,6 +81,28 @@ const sparkle = (line, pixel, t) => {
   return glow * (0.45 + 0.55 * ((h1 - 0.86) / 0.14));
 };
 
+const HERO = scene.fixtures.find((f) => f.id === "hero").position;
+const PAN_DEGREES = 540;
+const TILT_DEGREES = 190;
+const DOOR = -5.95;
+
+// Pan and tilt (0..1) that point the ceiling mover at a room point.
+// Tilt counts from straight down. `turn` adds whole pan turns, so a path that passes
+// behind the mover keeps one continuous branch.
+const aim = ([x, y, z], turn = 0) => {
+  const dx = x - HERO[0];
+  const dz = z - HERO[2];
+  const pan = Math.atan2(-dx, dz) + turn * TAU;
+  const tilt = Math.atan2(Math.hypot(dx, dz), HERO[1] - y);
+  return {
+    pan: 0.5 + (pan * 180) / Math.PI / PAN_DEGREES,
+    tilt: 0.5 + (tilt * 180) / Math.PI / TILT_DEGREES,
+  };
+};
+const along = (a, b, f) => a.map((c, i) => mix(c, b[i], f));
+// The spot closes for a gobo change: dark from `at` - 2 to `at` + 2 beats.
+const changeInBlack = (t, at) => 1 - band(t, at - 5, at - 2, at + 2, at + 5);
+
 const blinderEnvelope = (t, hits, decay) => {
   let level = 0;
   for (const [hitBeat, weight] of hits) {
@@ -88,10 +115,16 @@ const blinderEnvelope = (t, hits, decay) => {
   return level;
 };
 
+// The spot circles the floor in Peak. Rise marks its first point in black.
+const peakPoint = (t, reach) => [
+  1.9 * reach * Math.sin((TAU * t) / 24),
+  0,
+  -0.6 + 2.1 * reach * Math.cos((TAU * t) / 24),
+];
+
 const DARK = {
   hero: {
-    pan: 0.5,
-    tilt: 0.25,
+    ...aim([0, 1.25, DOOR]),
     spot: 0,
     wheel: WHEEL_WHITE,
     gobo: 0,
@@ -117,17 +150,21 @@ export const PHRASES = [
     morphBeats: 16,
     look: (t) => {
       const open = ramp(t, 0, 56);
+      // The gobo opens on the garage door, slides down it and walks out over the floor.
+      const onDoor = [0.35 * Math.sin((TAU * t) / 64), 1.25, DOOR];
+      const offDoor = ramp(t, 32, 48);
+      const out = ramp(t, 44, 64);
+      const point = along(along(onDoor, [0.2, 0, -5.2], offDoor), [0.4, 0, -1.5], out);
       return {
         ...DARK,
         hero: {
           ...DARK.hero,
-          pan: 0.5,
-          tilt: 0.25,
+          ...aim(point),
           // Keep spot dark for beats 0..8 while orange wheel and gobo index from DARK.
-          spot: Math.round(95 * ramp(t, 8, 56)),
+          spot: Math.round(120 * ramp(t, 8, 56)),
           wheel: WHEEL_ORANGE,
           wheelGobo: ROT_GOBO_SODIUM,
-          rotation: 0,
+          rotation: offDoor > 0 ? 14 : 0,
           focus: 155,
         },
         hazer: [28, 75],
@@ -152,15 +189,20 @@ export const PHRASES = [
       const sway = band(t, 0, 24, 108, 124);
       // Close spot at beat 124 so Steel can index the light-blue wheel in black.
       const spotOut = 1 - ramp(t, 114, 124);
+      // A figure eight over the floor, from under the rig to the middle of the room.
+      const point = [
+        0.4 + 1.5 * sway * Math.sin((TAU * t) / 32),
+        0,
+        mix(-1.5, -0.7 + 2.1 * Math.sin((TAU * t) / 64), sway),
+      ];
       return {
         ...DARK,
         hero: {
           ...DARK.hero,
-          pan: 0.5 + 0.16 * sway * Math.sin((TAU * t) / 64),
-          tilt: 0.28 + 0.05 * sway * Math.sin((TAU * t) / 32),
-          spot: Math.round(mix(95, 148, ramp(t, 0, 24)) * spotOut),
+          ...aim(point),
+          spot: Math.round(mix(120, 160, ramp(t, 0, 24)) * spotOut * changeInBlack(t, 64)),
           wheel: WHEEL_ORANGE,
-          wheelGobo: ROT_GOBO_SODIUM,
+          wheelGobo: t < 64 ? ROT_GOBO_SODIUM : ROT_GOBO_SHARDS,
           rotation: 18,
           focus: 150,
           wash: Math.round(mix(18, 48, ramp(t, 96, 124))),
@@ -187,15 +229,20 @@ export const PHRASES = [
       const coolIn = ramp(t, 0, 48);
       const dive = ramp(t, 136, 192);
       const washFade = ramp(t, 144, 192);
+      // Side to side past both walls, so the gobo climbs the molton, then back over the floor.
+      const point = [
+        0.2 + 3.4 * sway * Math.sin((TAU * t) / 32),
+        0,
+        -0.5 + 2.0 * sway * Math.sin((TAU * t) / 96),
+      ];
       return {
         ...DARK,
         hero: {
           ...DARK.hero,
-          pan: 0.5 + 0.21 * sway * Math.sin((TAU * t) / 32),
-          tilt: 0.33 + 0.08 * sway * Math.sin((TAU * t) / 16),
-          spot: Math.round(175 * spotEnv),
+          ...aim(point),
+          spot: Math.round(175 * spotEnv * changeInBlack(t, 96)),
           wheel: WHEEL_LIGHT_BLUE,
-          wheelGobo: ROT_GOBO_STEEL,
+          wheelGobo: t < 96 ? ROT_GOBO_STEEL : ROT_GOBO_BREAKUP,
           rotation: 32,
           focus: Math.round(mix(145, 125, ramp(t, 128, 188))),
           wash: Math.round(mix(48, 32, washFade)),
@@ -224,21 +271,21 @@ export const PHRASES = [
         ...DARK,
         hero: {
           ...DARK.hero,
-          pan: 0.5,
-          tilt: 0.24,
+          // The wash leans on the garage door in cobalt.
+          ...aim([0.25 * Math.sin((TAU * t) / 64), 1.1, DOOR]),
           spot: 0,
           wheel: WHEEL_LIGHT_BLUE,
           wheelGobo: ROT_GOBO_BREAKUP,
           rotation: 0,
           focus: 115,
-          wash: Math.round(32 * (0.7 + 0.3 * osc(t / 32))),
+          wash: Math.round(70 * (0.7 + 0.3 * osc(t / 32))),
           rgbw: [0, 16, 155, 0],
         },
         hazer: [52, 70],
         uv: Math.round(mix(75, 100, osc(t / 32)) * ramp(t, 0, 16)),
         ball: {
-          pan: 0.5 + 0.3 * Math.sin((TAU * t) / 64),
-          tilt: 0.42 + 0.06 * Math.sin((TAU * t) / 32),
+          pan: 0.5 + 0.42 * Math.sin((TAU * t) / 64),
+          tilt: 0.42 + 0.18 * Math.sin((TAU * t) / 24),
           master: Math.round(85 * ramp(t, 8, 32)),
           leds: (led) => {
             const pulse = 0.65 + 0.35 * osc(t / 32 + led / 10);
@@ -267,13 +314,15 @@ export const PHRASES = [
       const mark = t >= 126;
       const tailOut = 1 - ramp(t, 0, 48);
       const cycles = chirpCycles(t, 120, 1 / 48, 1 / 16);
+      // The spot walks from under the rig toward the audience, one step each two bars.
+      const step = Math.min(15, Math.floor(t / 8) + smooth(clamp01((t % 8) / 4)));
+      const walk = [0.3 + 1.4 * lift * Math.sin((TAU * t) / 16), 0, -2.8 + (4.3 * step) / 15];
       return {
         ...DARK,
         hero: mark
           ? {
               ...DARK.hero,
-              pan: 0.5,
-              tilt: 0.36,
+              ...aim(peakPoint(0, 0.75)),
               spot: 0,
               wheel: WHEEL_WHITE,
               wheelGobo: ROT_GOBO_BREAKUP,
@@ -285,8 +334,7 @@ export const PHRASES = [
             }
           : {
               ...DARK.hero,
-              pan: 0.5,
-              tilt: mix(0.24, 0.46, lift),
+              ...aim(walk),
               spot: Math.round(mix(30, 215, lift) * ramp(t, 0, 12) * breath),
               wheel: WHEEL_LIGHT_BLUE,
               wheelGobo: ROT_GOBO_BREAKUP,
@@ -341,8 +389,8 @@ export const PHRASES = [
         ...DARK,
         hero: {
           ...DARK.hero,
-          pan: 0.5 + mix(0.22, 0.1, release) * Math.sin((TAU * t) / 32),
-          tilt: 0.36 + mix(0.09, 0.04, release) * Math.sin((TAU * t) / 16),
+          // The prism fans circle the whole floor, widest in the second act.
+          ...aim(peakPoint(t, mix(0.75, 1, act2) * mix(1, 0.6, release))),
           spot: Math.round(mix(235, 185, release) * spotOut),
           wheel: WHEEL_WHITE,
           wheelGobo: ROT_GOBO_BREAKUP,
@@ -354,8 +402,8 @@ export const PHRASES = [
         },
         hazer: [Math.round(mix(36, 18, release)), 85],
         ball: {
-          pan: 0.5 + 0.34 * Math.sin((TAU * ballT) / 48),
-          tilt: 0.38 + 0.08 * Math.sin((TAU * ballT) / 32),
+          pan: 0.5 + 0.44 * Math.sin((TAU * ballT) / 48),
+          tilt: 0.42 + 0.2 * Math.sin((TAU * ballT) / 20),
           master: Math.round(110 * act2),
           leds: (led) => (led % 2 ? [255, 118, 12, 18] : [210, 82, 4, 0]),
         },
@@ -385,11 +433,17 @@ export const PHRASES = [
         ...DARK,
         hero: {
           ...DARK.hero,
-          pan: 0.5 + mix(0.12, 0.04, calm) * Math.sin((TAU * t) / 64),
-          tilt: mix(0.29, 0.25, calm),
-          spot: Math.round(mix(125, 105, calm) * spotIn),
+          // Dots drift along the left wall, then settle on the garage door.
+          ...aim(
+            along(
+              [-3.2, 0.3, -0.8 + 1.6 * Math.sin((TAU * t) / 64)],
+              [-1.5 + 0.2 * Math.sin((TAU * t) / 64), 1.2, DOOR],
+              calm,
+            ),
+          ),
+          spot: Math.round(mix(140, 110, calm) * spotIn),
           wheel: WHEEL_ORANGE,
-          gobo: STATIC_GOBO,
+          gobo: STATIC_GOBO_DOTS,
           focus: 155,
           wash: Math.round(mix(40, 12, calm)),
           rgbw: [170, 64, 2, 0],
@@ -420,11 +474,10 @@ export const PHRASES = [
         ...DARK,
         hero: {
           ...DARK.hero,
-          pan: 0.5,
-          tilt: 0.24,
-          spot: Math.round(105 * spotOut),
+          ...aim([-1.5, mix(1.2, 1.5, ramp(t, 0, 96)), DOOR]),
+          spot: Math.round(110 * spotOut),
           wheel: WHEEL_ORANGE,
-          gobo: STATIC_GOBO,
+          gobo: STATIC_GOBO_DOTS,
           focus: 155,
           wash: Math.round(12 * (1 - ramp(t, 0, 32))),
           rgbw: [165, 62, 0, 0],

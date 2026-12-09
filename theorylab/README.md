@@ -22,16 +22,17 @@ Its source is [`src/engine/garage-design.js`](src/engine/garage-design.js).
 
 | Phrase | Bars | Idea |
 |---|---:|---|
-| Doors | 16 | Haze in dark. The spot opens in sodium amber. The LED Matrix breathes in ember. |
-| Sodium | 32 | The spot sways with a rotating gobo. A sodium tide moves on the LED Matrix. |
-| Steel | 48 | The spot goes to light blue. The LED Matrix turns from sodium to steel and ice. |
-| Undertow | 32 | Breakdown in deep cobalt and UV, with the mirror ball. |
-| Rise | 32 | Cold colours lift toward the drop. The prism comes in. |
-| Peak | 64 | Blinder hit on beat 1. Sodium and steel together, wider prism. |
-| Afterglow | 48 | Back to ember and sodium. The last ice fades out. |
-| Last Light | 28 | The rear of the LED Matrix fades to black. |
+| Doors | 16 | Haze in dark. A sodium gobo opens on the garage door, slides down and walks out over the floor. The LED Matrix breathes in ember. |
+| Sodium | 32 | The rotating gobo draws a figure eight over the floor and changes in black at bar 17. A sodium tide moves on the LED Matrix. |
+| Steel | 48 | The spot goes to light blue and sweeps from wall to wall. The LED Matrix turns from sodium to steel and ice. |
+| Undertow | 32 | Breakdown in deep cobalt and UV. The wash lights the garage door, the Beam Ball sweeps the room. |
+| Rise | 32 | Cold colours lift toward the drop. The spot walks toward the audience, one step each two bars. The prism comes in. |
+| Peak | 64 | Blinder hit on beat 1. Sodium and steel together. The prism gobos circle the whole floor. |
+| Afterglow | 48 | Back to ember and sodium. A dot gobo drifts along the left wall, then settles on the door. |
+| Last Light | 28 | The gobo on the door and the rear of the LED Matrix fade to black. |
 
 Wheels, gobos and prism change only while the spot is dark (move in black).
+The spot aims at points in the room in metres, so a path can use the floor, the walls and the door.
 The four ceiling strips act as one LED Matrix of 4 lines x 80 RGBW pixels.
 
 | Pad mode | Behavior |
