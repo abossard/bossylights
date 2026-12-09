@@ -6,19 +6,19 @@ Made by `npm run cockpit` from `matrix.json`, `proof.json` and the result files.
 
 | Result | Value | Source | When |
 |---|---|---|---|
-| npm test | fail, exit 1, 0 min | `target/cockpit/runs.json` | 2026-12-09 00:52 UTC |
-| Contract tests | pass 91 | `target/contract.xml` | 2026-12-09 00:36 UTC |
-| Model check | pass: 2,565,961 states, depth 16 | `target/tlc-slice.txt` | 2026-12-09 00:52 UTC |
-| Simulation harness | pass 3 | `target/cockpit/simulation.log` | 2026-12-09 00:52 UTC |
-| Mutation score | 86%: 32 caught, 5 missed, 6 unviable, 0 timeouts | `target/cockpit/mutants/mutants.out/outcomes.json` | 2026-12-09 01:02 UTC |
-| App tests | pass 22 | `test-results/results.json` | 2026-12-09 00:37 UTC |
+| npm test | pass, 11 min | `target/cockpit/runs.json` | 2026-12-09 02:52 UTC |
+| Contract tests | pass 91 | `target/contract.xml` | 2026-12-09 03:01 UTC |
+| Model check | pass: 2,565,961 states, depth 16 | `target/tlc-slice.txt` | 2026-12-09 03:03 UTC |
+| Simulation harness | pass 5 | `target/cockpit/simulation.log` | 2026-12-09 03:04 UTC |
+| Mutation score | 100%: 35 caught, 0 missed, 6 unviable, 0 timeouts | `target/cockpit/mutants/mutants.out/outcomes.json` | 2026-12-09 03:24 UTC |
+| App tests | pass 22 | `test-results/results.json` | 2026-12-09 03:01 UTC |
 
 ## Level 1
 
 | FR | DP | Reached |
 |---|---|---|
 | FR1 Keep the show valid and let the operator change it | DP1 | Spec |
-| FR2 Give each channel one value in each frame | DP2 | Simulation |
+| FR2 Give each channel one value in each frame | DP2 | Mutants |
 | FR3 Start and end content at the right time | DP3 | Spec |
 | FR4 Send the channel values to each output | DP4 | Spec |
 | FR5 Show the operator the true state | DP5 | Spec |
@@ -35,9 +35,9 @@ Made by `npm run cockpit` from `matrix.json`, `proof.json` and the result files.
 | FR1.4 Autosave when the operator turns it on | DP1.4 | pass | none | none | none | none | none | none | Spec |
 | FR1.5 Find a fixture and place it where it fits | DP1.5 | pass | none | none | none | none | none | none | Spec |
 | FR2.1 Choose the winner for each channel: the later value, or HTP when set | DP2.1 | pass | pass 1 | pass 4 | pass 65 | pass 6 | none | none | Mutants |
-| FR2.2 Scale the intensity by Master | DP2.2 | pass | pass 2 | pass 6 | pass 65 | fail 2 of 12 | pass 2 | none | Simulation |
-| FR2.3 Blackout, and back to the values before it | DP2.3 | pass | pass 2 | pass 8 | pass 65 | fail 2 of 17 | pass 2 | none | Simulation |
-| FR3.1 Start content at the press | DP3.1 | pass | pass 2 | pass 4 | pass 65 | fail 1 of 2 | pass 2 | none | Simulation |
+| FR2.2 Scale the intensity by Master | DP2.2 | pass | pass 2 | pass 6 | pass 65 | pass 10 | pass 2 | none | App |
+| FR2.3 Blackout, and back to the values before it | DP2.3 | pass | pass 2 | pass 8 | pass 65 | pass 17 | pass 2 | none | App |
+| FR3.1 Start content at the press | DP3.1 | pass | pass 2 | pass 4 | pass 65 | pass 2 | pass 2 | none | App |
 | FR3.2 Align beat-aligned content, eager or late | DP3.2 | pass | none | none | none | none | none | none | Spec |
 | FR3.3 End content; an end for content that already ended changes nothing | DP3.3 | pass | none | none | none | none | none | none | Spec |
 | FR3.4 Play a song: the playhead starts and ends its items | DP3.4 | pass | none | none | none | none | none | none | Spec |
