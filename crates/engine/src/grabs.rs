@@ -562,44 +562,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_grab_fits_while_the_book_has_an_entry_for_it() {
-        let lights = Lights::new(1024).unwrap();
-        let patch = Patch::new(Universes::ONE, lights, Whole(|_| NonZeroU16::MIN));
-        let light = |at| LightRun::new(LightNumber::new(at, lights).unwrap(), 1, lights).unwrap();
-        let value = Value::Intensity(u16::MAX);
-        // docs/engine.md: 1 024 sources, 32 plays, then 992 grabs. Each grab on a light of
-        // its own; (the lights grab 0 holds, the light a new grab asks for, the answer)
-        let most = Err(Refusal::GrabFull { most: 992 });
-        let cases = [
-            ("every entry is taken", vec![light(0)], 1000, most),
-            ("it takes grab 0 whole", vec![light(0)], 0, Ok(0)),
-            (
-                "it takes one of grab 0's two",
-                vec![light(0), light(992)],
-                0,
-                most,
-            ),
-        ];
-        for (case, first, asked, answer) in cases {
-            let mut grabs = Grabs::new();
-            grabs.hold(GrabId { generation: 0 }, value, first, &patch);
-            for generation in 1..992 {
-                grabs.hold(
-                    GrabId { generation },
-                    value,
-                    vec![light(u16::try_from(generation).unwrap())],
-                    &patch,
-                );
-            }
-            assert_eq!(
-                grabs.fits(Property::Intensity, &[light(asked)]),
-                answer,
-                "{case}"
-            );
-        }
-    }
-
     /// What the book gets from an event: the end of grab 0, a release or an unpatch of the
     /// first lights, every grab let go.
     #[derive(Clone, Copy, Debug)]

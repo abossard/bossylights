@@ -567,6 +567,54 @@ fn the_live_grabs_stay_bounded_whatever_a_client_grabs() {
 }
 
 #[test]
+fn a_grab_needs_an_entry_of_the_source_table() {
+    // docs/engine.md: 1 024 sources, 32 plays, then 992 grabs. Grab 0 holds the lights
+    // of the row, grabs 1 to 991 each a light of its own: 2 to 992.
+    let most = Err(Refusal::GrabFull { most: 992 });
+    // (what, the lights of grab 0, the light a new grab asks for, the answer)
+    for (what, first, asked, admitted) in [
+        ("every entry is taken", &[1][..], 1200, false),
+        ("it takes grab 0 whole", &[1], 1, true),
+        ("it takes one of grab 0's two", &[1, 1000], 1, false),
+    ] {
+        let universes = Universes::new(9).unwrap();
+        let (_engine, mut sender) = Engine::start(universes).unwrap();
+        let run = RunNumbers { first: 1, count: 9 };
+        let _heard = mock::attach(&mut sender, universes, 1, run, Rate::Sixty);
+        let strip = Command::PatchStrip {
+            name: text("Strip"),
+            pixels: Pixels::try_from(1500).unwrap(),
+            color: Color::Rgb,
+            at: at(1, 1),
+        };
+        assert_eq!(send(&mut sender, strip), Ok(Some(1)), "{what}");
+        assert_eq!(
+            queued(&mut sender, lights(first.iter().copied())),
+            Ok(None),
+            "{what}"
+        );
+        assert!(queued(&mut sender, grab_colour("g")).is_ok(), "{what}");
+        let grab_light = |light| Command::SetProperty {
+            target: Target::Light { light },
+            value: Value::Colour(Rgb {
+                red: u16::MAX,
+                ..Rgb::BLACK
+            }),
+        };
+        for light in 2..=992 {
+            let grab = queued(&mut sender, grab_light(light));
+            assert!(grab.is_ok(), "{what}: light {light}: {grab:?}");
+        }
+        let answer = queued(&mut sender, grab_light(asked));
+        if admitted {
+            assert!(matches!(answer, Ok(Some(_))), "{what}: {answer:?}");
+        } else {
+            assert_eq!(answer, most, "{what}");
+        }
+    }
+}
+
+#[test]
 fn a_light_let_go_does_not_veto_an_update_of_the_lights_still_held() {
     let (mut engine, mut sender, heard) = start();
     let shehds = Command::Patch {
