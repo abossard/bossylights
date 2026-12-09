@@ -1,7 +1,8 @@
 
 import dgram from 'node:dgram';
 import { readFile } from 'node:fs/promises';
-import { encodeIdn, parseIlda } from './ilda.mjs';
+import { discoverIdnUnits } from './idn.mjs';
+import { encodeIdn, encodeIdnClose, parseIlda } from './ilda.mjs';
 import { LASER_SCENES, laserScene, laserShow } from './laser-scenes.mjs';
 
 const DEFAULT_PORT = Number(process.env.RIG_IDN_PORT) || 7255;
@@ -14,13 +15,20 @@ function parseArgs(argv) {
   const flag = argv.indexOf('--scene');
   const scene = flag >= 0 ? argv[flag + 1] : null;
   const list = argv.includes('--list');
-  const rest = argv.filter((arg, i) => arg !== '--list' && i !== flag && i !== flag + 1);
+  const scan = argv.includes('--scan');
+  const rest = argv.filter(
+    (arg, i) => arg !== '--list' && arg !== '--scan' && i !== flag && i !== flag + 1,
+  );
   let target = '127.0.0.1';
+  let targetSpecified = false;
   let filePath = null;
   if (rest.length === 1 && /\.ild$/i.test(rest[0])) {
     filePath = rest[0];
   } else {
-    if (rest[0]) target = rest[0];
+    if (rest[0]) {
+      target = rest[0];
+      targetSpecified = true;
+    }
     if (rest[1]) filePath = rest[1];
   }
   const match = target.match(/^(.+):(\d+)$/);
@@ -30,14 +38,37 @@ function parseArgs(argv) {
     filePath,
     scene,
     list,
+    scan,
+    targetSpecified,
   };
 }
 
-const { host, port, filePath, scene, list } = parseArgs(process.argv.slice(2));
+const { host, port, filePath, scene, list, scan, targetSpecified } = parseArgs(
+  process.argv.slice(2),
+);
 
 if (list) {
   console.log(LASER_SCENES.join('\n'));
   process.exit(0);
+}
+if (scan) {
+  try {
+    const units = await discoverIdnUnits(targetSpecified ? { host, port } : { port });
+    if (units.length === 0) {
+      console.log('No OpenIDN units found');
+    } else {
+      for (const unit of units) {
+        const services = unit.services.map(
+          (service) => `${service.name} (service ${service.serviceId}, type 0x${service.serviceType.toString(16).padStart(2, '0')})`,
+        );
+        console.log(`${unit.hostName} at ${unit.address}:${unit.port}: ${services.join(', ')}`);
+      }
+    }
+  } catch (error) {
+    console.error('IDN scan failed: ' + error.message);
+    process.exitCode = 1;
+  }
+  process.exit(process.exitCode ?? 0);
 }
 if (scene && !LASER_SCENES.includes(scene)) {
   console.error(`Unknown scene "${scene}". Scenes: ${LASER_SCENES.join(', ')}`);
@@ -57,6 +88,10 @@ const socket = dgram.createSocket('udp4');
 let timer = null;
 let stopped = false;
 let frameIndex = 0;
+let sequence = 0;
+let lastTimestampUs = 0;
+let stopping = null;
+let socketClosed = false;
 const startedAt = performance.now();
 
 function sendPacket(packet) {
@@ -65,18 +100,47 @@ function sendPacket(packet) {
   });
 }
 
-function stop() {
-  if (stopped) return;
-  stopped = true;
-  clearTimeout(timer);
-  socket.close();
+function closeSocket() {
+  if (socketClosed) return Promise.resolve();
+  socketClosed = true;
+  return new Promise((resolve) => {
+    try {
+      socket.close(resolve);
+    } catch {
+      resolve();
+    }
+  });
 }
 
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);
+function stop() {
+  if (stopping) return stopping;
+  stopped = true;
+  clearTimeout(timer);
+  stopping = (async () => {
+    const closePackets = encodeIdnClose({ timestampUs: lastTimestampUs, sequence });
+    try {
+      for (const packet of closePackets) {
+        sequence = (sequence + 1) & 0xffff;
+        await sendPacket(packet);
+      }
+    } catch {
+      // The socket may already have failed.
+    } finally {
+      await closeSocket();
+    }
+  })();
+  return stopping;
+}
+
+process.on('SIGINT', () => {
+  void stop();
+});
+process.on('SIGTERM', () => {
+  void stop();
+});
 socket.on('error', (error) => {
   console.error('IDN sender error: ' + error.message);
-  stop();
+  void stop();
   process.exitCode = 1;
 });
 
@@ -95,21 +159,23 @@ async function tick() {
     points: raw.points,
   };
   const timestampUs = (frameIndex * FRAME_US) >>> 0;
-  // Re-send channel configuration once per second so a restarted receiver locks on.
   const packets = encodeIdn(frame, {
     channelId: 0,
     timestampUs,
-    configure: frameIndex % FPS === 0,
+    configure: frameIndex % 6 === 0,
+    sequence,
   });
   try {
     for (const packet of packets) {
       if (stopped) return;
+      sequence = (sequence + 1) & 0xffff;
+      lastTimestampUs = packet.readUInt32BE(8);
       await sendPacket(packet);
     }
   } catch (error) {
     if (!stopped) {
       console.error('Could not send IDN frame: ' + error.message);
-      stop();
+      void stop();
       process.exitCode = 1;
     }
     return;

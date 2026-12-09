@@ -4,8 +4,8 @@ import dgram from 'node:dgram';
 import { EventEmitter, once } from 'node:events';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createIdnUnit } from '../idn.mjs';
-import { encodeIdn } from '../ilda.mjs';
+import { createIdnUnit, discoverIdnUnits, IDN_CMD } from '../idn.mjs';
+import { encodeIdn, encodeIdnClose } from '../ilda.mjs';
 import { LASER_SCENES, laserScene } from '../laser-scenes.mjs';
 
 const timeout = () => AbortSignal.timeout(5_000);
@@ -20,13 +20,15 @@ function helloPacket(command, sequence = 1) {
 
 async function startUnit(t, options = {}) {
   const frames = [];
+  const rinfos = [];
   const events = new EventEmitter();
   const unit = await createIdnUnit({
     port: 0,
     host: '127.0.0.1',
     ...options,
-    onFrame(frame) {
+    onFrame(frame, rinfo) {
       frames.push(frame);
+      rinfos.push(rinfo);
       events.emit('frame');
     },
   });
@@ -44,6 +46,7 @@ async function startUnit(t, options = {}) {
   return {
     port: addr.port,
     frames,
+    rinfos,
     async nextFrame(index) {
       const signal = timeout();
       while (frames.length <= index) {
@@ -117,6 +120,31 @@ test('scan request gets a scan response with the unit name', async (t) => {
   }
 });
 
+const scanStatusCases = [
+  { name: 'idle unit', occupied: false },
+  { name: 'unit with an open channel', occupied: true },
+];
+
+test('scan response reports realtime and occupied status', async (t) => {
+  for (const [index, row] of scanStatusCases.entries()) {
+    await t.test(row.name, async (st) => {
+      const unit = await startUnit(st);
+      const client = await openClient(st);
+      if (row.occupied) {
+        const [packet] = encodeIdn(
+          { source: 'idn', fixture: 'laser', pps: 20000, points: [0, 0, 1, 0, 0] },
+          { sequence: index },
+        );
+        await client.send(packet, unit.port);
+        await unit.nextFrame(0);
+      }
+      const response = await client.exchange(helloPacket(IDN_CMD.SCAN_REQUEST, 10 + index), unit.port);
+      assert.equal(response[6] & 0x01, 0x01);
+      assert.equal(response[6] & 0x10, row.occupied ? 0x10 : 0x00);
+    });
+  }
+});
+
 test('service map lists the laser service', async (t) => {
   const unit = await startUnit(t);
   const client = await openClient(t);
@@ -140,6 +168,30 @@ test('service map lists the laser service', async (t) => {
     .toString('utf8')
     .replace(/\0.*$/, '');
   assert.equal(serviceName, 'Laser');
+});
+
+test('unit discovery finds a local laser service', async (t) => {
+  const unit = await startUnit(t, { unitName: 'Discovery Laser' });
+  const units = await discoverIdnUnits({
+    host: '127.0.0.1',
+    port: unit.port,
+    timeoutMs: 100,
+  });
+  assert.equal(units.length, 1);
+  assert.equal(units[0].hostName, 'Discovery Laser');
+  assert.equal(units[0].address, '127.0.0.1');
+  assert.equal(units[0].port, unit.port);
+  assert.equal(units[0].protocolVersion, 1);
+  assert.match(units[0].unitId, /^[0-9a-f]{32}$/);
+  assert.equal(units[0].status & 0x01, 0x01);
+  assert.deepEqual(
+    units[0].services.map(({ serviceId, serviceType, name }) => ({
+      serviceId,
+      serviceType,
+      name,
+    })),
+    [{ serviceId: 1, serviceType: 0x80, name: 'Laser' }],
+  );
 });
 
 const frameCases = [
@@ -187,6 +239,7 @@ test('encoded laser frames survive UDP transport and decode cleanly', async (t) 
       const decoded = await unit.nextFrame(0);
       assert.equal(decoded.fixture, 'laser');
       assert.ok(typeof decoded.source === 'string' && decoded.source.length > 0);
+      assert.equal(unit.rinfos[0].address, '127.0.0.1');
       assert.ok(
         Math.abs(decoded.pps - row.pps) <= row.pps * 0.02,
         `expected pps near ${row.pps}, got ${decoded.pps}`,
@@ -212,6 +265,90 @@ test('encoded laser frames survive UDP transport and decode cleanly', async (t) 
           }
         }
       }
+    });
+  }
+});
+
+const acknowledgeCases = [
+  { name: 'a valid channel message', resultCode: 0, malformed: false },
+  { name: 'a malformed channel message', resultCode: null, malformed: true },
+];
+
+test('acknowledge requests return the protocol result', async (t) => {
+  for (const [index, row] of acknowledgeCases.entries()) {
+    await t.test(row.name, async (st) => {
+      const unit = await startUnit(st);
+      const client = await openClient(st);
+      const sequence = 80 + index;
+      const [validPacket] = encodeIdn(
+        { source: 'idn', fixture: 'laser', pps: 20000, points: [0.1, -0.2, 1, 0, 0] },
+        { sequence },
+      );
+      let packet = Buffer.from(validPacket);
+      packet[0] = IDN_CMD.RT_CNLMSG_ACKREQ;
+      if (row.malformed) {
+        packet = packet.subarray(0, packet.length - 1);
+        packet.writeUInt16BE(packet.length - 4, 4);
+      }
+
+      const response = await client.exchange(packet, unit.port);
+      assert.equal(response[0], IDN_CMD.RT_ACKNOWLEDGE);
+      assert.equal(response.readUInt16BE(2), sequence);
+      if (row.resultCode === 0) {
+        assert.equal(response[5], row.resultCode);
+        assert.equal((await unit.nextFrame(0)).points.length, 5);
+      } else {
+        assert.notEqual(response[5], 0);
+        assert.equal(unit.frames.length, 0);
+        const scan = await client.exchange(
+          helloPacket(IDN_CMD.SCAN_REQUEST, sequence + 10),
+          unit.port,
+        );
+        assert.equal(scan[6] & 0x10, 0);
+      }
+    });
+  }
+});
+
+const blankFrameCases = [
+  { name: 'an IDN-Stream empty frame', close: false },
+  { name: 'an IDN channel close', close: true },
+];
+
+test('empty frames and channel closes blank the laser', async (t) => {
+  for (const [index, row] of blankFrameCases.entries()) {
+    await t.test(row.name, async (st) => {
+      const unit = await startUnit(st);
+      const client = await openClient(st);
+      let blankIndex = 0;
+
+      if (row.close) {
+        const [openPacket] = encodeIdn(
+          { source: 'idn', fixture: 'laser', pps: 20000, points: [0, 0, 1, 0, 0] },
+          { sequence: index },
+        );
+        await client.send(openPacket, unit.port);
+        await unit.nextFrame(0);
+        blankIndex = 1;
+      }
+
+      const packets = row.close
+        ? encodeIdnClose({ sequence: 20 + index })
+        : encodeIdn(
+            { source: 'idn', fixture: 'laser', pps: 20000, points: [] },
+            { sequence: 20 + index },
+          );
+      assert.ok(packets.length > 0);
+      for (const packet of packets) await client.send(packet, unit.port);
+
+      const blank = await unit.nextFrame(blankIndex);
+      assert.equal(blank.fixture, 'laser');
+      assert.equal(blank.pps, 20000);
+      assert.deepEqual(blank.points, []);
+      await delay(20);
+      assert.equal(unit.frames.length, blankIndex + 1);
+      const scan = await client.exchange(helloPacket(IDN_CMD.SCAN_REQUEST, 30 + index), unit.port);
+      assert.equal(scan[6] & 0x10, row.close ? 0x00 : 0x10);
     });
   }
 });
@@ -243,4 +380,52 @@ test('malformed packets produce no frame and no throw', async (t) => {
   const decoded = await unit.nextFrame(0);
   assert.equal(unit.frames.length, 1);
   assert.equal(decoded.points.length, 5);
+});
+
+const sceneSafetyCases = LASER_SCENES.map((scene) => ({ scene }));
+
+test('every example scene fits the scanner budget and stays above crowd head height', async (t) => {
+  const tanHalf = Math.tan(Math.PI / 6);
+  const cos12 = Math.cos((12 * Math.PI) / 180);
+  const sin12 = Math.sin((12 * Math.PI) / 180);
+  const times = [0, 0.9, 2.5, 4.7];
+
+  for (const row of sceneSafetyCases) {
+    await t.test(row.scene, () => {
+      for (const seconds of times) {
+        const frame = laserScene(row.scene, seconds);
+        assert.deepEqual(frame, laserScene(row.scene, seconds));
+        assert.equal(frame.points.length % 5, 0);
+        const pointCount = frame.points.length / 5;
+        assert.ok(pointCount >= 2 && pointCount <= 666, `${row.scene} points: ${pointCount}`);
+        assert.deepEqual(frame.points.slice(2, 5), [0, 0, 0], `${row.scene} first point blanked`);
+
+        let litCount = 0;
+        for (let i = 0; i < frame.points.length; i += 5) {
+          if (frame.points[i + 2] + frame.points[i + 3] + frame.points[i + 4] === 0) continue;
+          litCount++;
+          const lx = frame.points[i] * tanHalf;
+          const ly = frame.points[i + 1] * tanHalf;
+          let dx = lx;
+          let dy = ly * cos12 - sin12;
+          let dz = ly * sin12 + cos12;
+          const len = Math.hypot(dx, dy, dz);
+          dx /= len;
+          dy /= len;
+          dz /= len;
+          assert.ok(dz > 0, `${row.scene} aims toward audience`);
+          const yAtCrowdBack = 2.45 + (3.9 - -3.95) * (dy / dz);
+          assert.ok(yAtCrowdBack >= 2.0, `${row.scene} Y=${yAtCrowdBack.toFixed(3)} at crowd back`);
+          let tRoom = 99;
+          if (dx > 1e-7) tRoom = Math.min(tRoom, 2.5 / dx);
+          if (dx < -1e-7) tRoom = Math.min(tRoom, -2.5 / dx);
+          if (dy > 1e-7) tRoom = Math.min(tRoom, (2.6 - 2.45) / dy);
+          if (dy < -1e-7) tRoom = Math.min(tRoom, -2.45 / dy);
+          if (dz > 1e-7) tRoom = Math.min(tRoom, (6.0 - -3.95) / dz);
+          assert.ok(tRoom >= 2.5, `${row.scene} ray length ${tRoom.toFixed(2)} m`);
+        }
+        assert.ok(litCount > 0, `${row.scene} draws lit points`);
+      }
+    });
+  }
 });

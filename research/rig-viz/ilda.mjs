@@ -175,8 +175,10 @@ function buildPacket({
   serviceMode,
   durationUs,
   payload,
+  descriptors = STANDARD_DESCRIPTORS,
+  configFlags = 0x01,
 }) {
-  const configSize = configure ? 4 + STANDARD_DESCRIPTORS.length * 2 : 0;
+  const configSize = configure ? 4 + descriptors.length * 2 : 0;
   const chunkHeaderSize = durationUs !== null ? 4 : 0;
   const totalSize = 8 + configSize + chunkHeaderSize + payload.length;
   const pkt = Buffer.allocUnsafe(4 + totalSize);
@@ -193,12 +195,12 @@ function buildPacket({
 
   let offset = 12;
   if (configure) {
-    pkt[offset] = STANDARD_DESCRIPTORS.length / 2;
-    pkt[offset + 1] = 0x01;
+    pkt[offset] = descriptors.length / 2;
+    pkt[offset + 1] = configFlags;
     pkt[offset + 2] = serviceId & 0xff;
     pkt[offset + 3] = serviceMode & 0xff;
     offset += 4;
-    for (const tag of STANDARD_DESCRIPTORS) {
+    for (const tag of descriptors) {
       pkt.writeUInt16BE(tag, offset);
       offset += 2;
     }
@@ -221,18 +223,40 @@ export function encodeIdn(
     configure = true,
     sequence = 0,
     clientGroup = 0,
-    serviceId = 1,
+    serviceId = 0,
     serviceMode = IDN_SMOD.LPGRF_DISCRETE,
     maxPayload = DEFAULT_MAX_PAYLOAD,
   } = {},
 ) {
   const rawPoints = frame?.points;
-  if (!Array.isArray(rawPoints) || rawPoints.length < 5) return [];
+  if (!Array.isArray(rawPoints)) return [];
+  if (rawPoints.length !== 0 && rawPoints.length < 5) return [];
 
   const pointCount = Math.min(Math.floor(rawPoints.length / 5), MAX_POINTS);
+  if (pointCount === 0) {
+    return [
+      buildPacket({
+        clientGroup,
+        sequence,
+        channelId,
+        chunkType: IDN_CHUNK.LPGRF_FRAME,
+        flagBit: configure,
+        timestampUs,
+        configure,
+        serviceId,
+        serviceMode: IDN_SMOD.LPGRF_DISCRETE,
+        durationUs: 0,
+        payload: Buffer.alloc(0),
+      }),
+    ];
+  }
   const pps = Number.isFinite(frame.pps) && frame.pps > 0 ? frame.pps : DEFAULT_PPS;
   const sampleBuf = encodeSamples(rawPoints, pointCount);
-  const totalDurationUs = Math.max(1, Math.min(0x00ffffff, Math.round((pointCount * 1_000_000) / pps)));
+  const sampleIntervals = pointCount > 1 ? pointCount - 1 : 1;
+  const totalDurationUs = Math.max(
+    1,
+    Math.min(0x00ffffff, Math.floor((sampleIntervals * 1_000_000) / pps)),
+  );
 
   const configSize = configure ? 4 + STANDARD_DESCRIPTORS.length * 2 : 0;
   const firstOverhead = 4 + 8 + configSize + 4;
@@ -342,4 +366,32 @@ export function encodeIdn(
   }
 
   return packets;
+}
+
+export function encodeIdnClose({
+  channelId = 0,
+  timestampUs = 0,
+  sequence = 0,
+  clientGroup = 0,
+} = {}) {
+  const channelClosePacket = buildPacket({
+    clientGroup,
+    sequence,
+    channelId,
+    chunkType: IDN_CHUNK.VOID,
+    flagBit: true,
+    timestampUs,
+    configure: true,
+    serviceId: 0,
+    serviceMode: IDN_SMOD.VOID,
+    durationUs: null,
+    payload: Buffer.alloc(0),
+    descriptors: [],
+    configFlags: 0x02,
+  });
+  const sessionClosePacket = Buffer.alloc(4);
+  sessionClosePacket[0] = IDN_CMD.RT_CNLMSG_CLOSE;
+  sessionClosePacket[1] = clientGroup & 0x0f;
+  sessionClosePacket.writeUInt16BE((sequence + 1) & 0xffff, 2);
+  return [channelClosePacket, sessionClosePacket];
 }

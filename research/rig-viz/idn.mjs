@@ -17,7 +17,8 @@ export const IDN_CMD = Object.freeze({
   RT_CNLMSG_ACKREQ: 0x41,
   RT_CNLMSG_CLOSE: 0x44,
   RT_CNLMSG_CLOSE_ACKREQ: 0x45,
-  RT_ACKNOWLEDGE: 0x48,
+  RT_CNLMSG_ABORT: 0x46,
+  RT_ACKNOWLEDGE: 0x47,
 });
 
 export const IDN_SMOD = Object.freeze({
@@ -54,6 +55,7 @@ const CHNCFG_ROUTING = 0x01;
 const CHNCFG_CLOSE = 0x02;
 const MAX_CHANNELS = 256;
 const MAX_REASSEMBLY_BYTES = 1024 * 1024;
+const DEFAULT_LASER_PPS = 20000;
 
 function makeUnitId(unitName) {
   const id = Buffer.alloc(16);
@@ -171,9 +173,10 @@ function readColor(buf, base, field) {
   return buf[base + field.offset] / 255;
 }
 
-function decodeSamples(data, descriptor, durationUs, source) {
+function decodeSamples(data, descriptor, durationUs, source, discrete = false) {
   const sampleCount = data.length / descriptor.sampleSize;
-  const pps = (sampleCount * 1_000_000) / durationUs;
+  const sampleIntervals = discrete ? (sampleCount > 1 ? sampleCount - 1 : 1) : sampleCount;
+  const pps = (sampleIntervals * 1_000_000) / durationUs;
   const count = Math.min(sampleCount, MAX_POINTS);
   const points = new Array(count * 5);
   for (let i = 0; i < count; i++) {
@@ -188,7 +191,30 @@ function decodeSamples(data, descriptor, durationUs, source) {
   return { source, fixture: 'laser', pps, points };
 }
 
+function blankFrame(source) {
+  return { source, fixture: 'laser', pps: DEFAULT_LASER_PPS, points: [] };
+}
+
+function deleteClientChannels(channels, clientKey) {
+  const prefix = `${clientKey}:`;
+  let deleted = false;
+  for (const key of channels.keys()) {
+    if (!key.startsWith(prefix)) continue;
+    channels.delete(key);
+    deleted = true;
+  }
+  return deleted;
+}
+
 function processChannelMessage(packet, cmd, clientKey, channels, source) {
+  const sessionClose =
+    cmd === IDN_CMD.RT_CNLMSG_CLOSE ||
+    cmd === IDN_CMD.RT_CNLMSG_CLOSE_ACKREQ ||
+    cmd === IDN_CMD.RT_CNLMSG_ABORT;
+  if (packet.length === 4 && sessionClose) {
+    const deleted = deleteClientChannels(channels, clientKey);
+    return { frame: deleted ? blankFrame(source) : null, ackCode: 0x00 };
+  }
   if (packet.length < 12) return { frame: null, ackCode: 0xfe };
   const totalSize = packet.readUInt16BE(4);
   if (totalSize < 8 || 4 + totalSize > packet.length) return { frame: null, ackCode: 0xfe };
@@ -203,8 +229,9 @@ function processChannelMessage(packet, cmd, clientKey, channels, source) {
   const key = `${clientKey}:${channelId}`;
 
   let offset = 8;
-  let closeAfter = cmd === IDN_CMD.RT_CNLMSG_CLOSE || cmd === IDN_CMD.RT_CNLMSG_CLOSE_ACKREQ;
+  let closeAfter = sessionClose;
   let channel = channels.get(key) ?? null;
+  let channelNeedsCommit = false;
 
   if (chunkType !== IDN_CHUNK.LPGRF_FRAME_SEQUEL && flagBit) {
     if (offset + 4 > totalSize) return { frame: null, ackCode: 0xfe };
@@ -234,12 +261,8 @@ function processChannelMessage(packet, cmd, clientKey, channels, source) {
     offset += cfgBytes;
 
     if (nextMode !== null && nextDescriptor !== null) {
-      if (!channel && channels.size >= MAX_CHANNELS) {
-        const oldest = channels.keys().next().value;
-        channels.delete(oldest);
-      }
       channel = { serviceMode: nextMode, descriptor: nextDescriptor, fragment: null };
-      channels.set(key, channel);
+      channelNeedsCommit = true;
     }
   }
 
@@ -265,11 +288,16 @@ function processChannelMessage(packet, cmd, clientKey, channels, source) {
     const durationUs = msg.readUInt32BE(offset) & 0x00ffffff;
     offset += 4;
     const sampleData = msg.subarray(offset, totalSize);
-    if (durationUs === 0 || sampleData.length === 0 || sampleData.length % channel.descriptor.sampleSize !== 0) {
+    if (sampleData.length === 0) {
+      if (durationUs !== 0) return { frame: null, ackCode: 0xfe };
+      channel.fragment = null;
+      frame = blankFrame(source);
+    } else if (durationUs === 0 || sampleData.length % channel.descriptor.sampleSize !== 0) {
       return { frame: null, ackCode: 0xfe };
+    } else {
+      channel.fragment = null;
+      frame = decodeSamples(sampleData, channel.descriptor, durationUs, source, true);
     }
-    channel.fragment = null;
-    frame = decodeSamples(sampleData, channel.descriptor, durationUs, source);
   } else if (chunkType === IDN_CHUNK.LPGRF_FRAME_FIRST) {
     if (!channel || channel.serviceMode !== IDN_SMOD.LPGRF_DISCRETE || offset + 4 > totalSize) {
       return { frame: null, ackCode: 0xfe };
@@ -305,14 +333,157 @@ function processChannelMessage(packet, cmd, clientKey, channels, source) {
       if (fullData.length === 0 || fullData.length % channel.descriptor.sampleSize !== 0) {
         return { frame: null, ackCode: 0xfe };
       }
-      frame = decodeSamples(fullData, channel.descriptor, frag.durationUs, source);
+      frame = decodeSamples(fullData, channel.descriptor, frag.durationUs, source, true);
     }
   } else {
     return { frame: null, ackCode: 0xfe };
   }
 
-  if (closeAfter) channels.delete(key);
+  if (closeAfter) {
+    const deleted = sessionClose
+      ? deleteClientChannels(channels, clientKey)
+      : channels.delete(key);
+    if (deleted) frame = blankFrame(source);
+  } else if (channelNeedsCommit && channel) {
+    if (!channels.has(key) && channels.size >= MAX_CHANNELS) {
+      const oldest = channels.keys().next().value;
+      channels.delete(oldest);
+    }
+    channels.set(key, channel);
+  }
   return { frame, ackCode: 0x00 };
+}
+
+function parseServiceMapResponse(message) {
+  if (
+    message.length < 8 ||
+    message[0] !== IDN_CMD.SERVICEMAP_RESPONSE ||
+    message[4] < 4 ||
+    message[5] < 24
+  ) {
+    return [];
+  }
+  const structSize = message[4];
+  const entrySize = message[5];
+  const relayCount = message[6];
+  const serviceCount = message[7];
+  const entriesStart = 4 + structSize + relayCount * entrySize;
+  if (entriesStart + serviceCount * entrySize > message.length) return [];
+  const services = [];
+  for (let i = 0; i < serviceCount; i++) {
+    const offset = entriesStart + i * entrySize;
+    const serviceType = message[offset + 1];
+    if (serviceType !== IDN_STYPE_LAPRO) continue;
+    services.push({
+      serviceId: message[offset],
+      serviceType,
+      flags: message[offset + 2],
+      name: message
+        .subarray(offset + 4, offset + Math.min(entrySize, 24))
+        .toString('utf8')
+        .replace(/\0.*$/, ''),
+    });
+  }
+  return services;
+}
+
+function helloPacket(command, sequence) {
+  const packet = Buffer.alloc(4);
+  packet[0] = command;
+  packet.writeUInt16BE(sequence & 0xffff, 2);
+  return packet;
+}
+
+function sendDatagram(socket, packet, port, host) {
+  return new Promise((resolve, reject) => {
+    socket.send(packet, port, host, (error) => (error ? reject(error) : resolve()));
+  });
+}
+
+function waitMilliseconds(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, Math.max(0, milliseconds)));
+}
+
+export async function discoverIdnUnits({
+  host = '255.255.255.255',
+  port = IDN_PORT,
+  timeoutMs = 400,
+} = {}) {
+  const socket = dgram.createSocket('udp4');
+  const unitsByAddress = new Map();
+  let bound = false;
+
+  socket.on('message', (message, rinfo) => {
+    if (
+      message.length < 44 ||
+      message[0] !== IDN_CMD.SCAN_RESPONSE ||
+      message[4] < 40 ||
+      4 + message[4] > message.length
+    ) {
+      return;
+    }
+    const key = `${rinfo.address}:${rinfo.port}`;
+    const end = 4 + message[4];
+    const unitId = message.subarray(8, 24).toString('hex');
+    unitsByAddress.set(key, {
+      unitId,
+      hostName: message
+        .subarray(24, Math.min(end, 44))
+        .toString('utf8')
+        .replace(/\0.*$/, ''),
+      protocolVersion: message[5],
+      status: message[6],
+      address: rinfo.address,
+      port: rinfo.port,
+      services: [],
+    });
+  });
+
+  try {
+    await new Promise((resolve, reject) => {
+      socket.once('error', reject);
+      socket.bind(0, '0.0.0.0', () => {
+        bound = true;
+        socket.removeListener('error', reject);
+        socket.on('error', () => {});
+        resolve();
+      });
+    });
+    if (host === '255.255.255.255') socket.setBroadcast(true);
+
+    await sendDatagram(socket, helloPacket(IDN_CMD.SCAN_REQUEST, 0), port, host);
+    await waitMilliseconds(timeoutMs);
+
+    const serviceSequence = 1;
+    const onServiceMap = (message, rinfo) => {
+      const unit = unitsByAddress.get(`${rinfo.address}:${rinfo.port}`);
+      if (!unit || message[0] !== IDN_CMD.SERVICEMAP_RESPONSE) return;
+      unit.services = parseServiceMapResponse(message);
+    };
+    socket.on('message', onServiceMap);
+    const serviceRequests = [...unitsByAddress.values()].map((unit) =>
+      sendDatagram(
+        socket,
+        helloPacket(IDN_CMD.SERVICEMAP_REQUEST, serviceSequence),
+        unit.port,
+        unit.address,
+      ).catch(() => {}),
+    );
+    await Promise.all(serviceRequests);
+    await waitMilliseconds(timeoutMs);
+  } finally {
+    if (bound) {
+      await new Promise((resolve) => socket.close(resolve));
+    } else {
+      try {
+        socket.close();
+      } catch {
+        // The socket was never bound.
+      }
+    }
+  }
+
+  return [...unitsByAddress.values()];
 }
 
 export function createIdnUnit({
@@ -347,7 +518,7 @@ export function createIdnUnit({
       return;
     }
     if (cmd === IDN_CMD.SCAN_REQUEST) {
-      const status = channels.size > 0 ? 0x10 : 0x00;
+      const status = 0x01 | (channels.size > 0 ? 0x10 : 0x00);
       reply(buildScanResponse(flags, sequence, unitId, hostNameBuf, status), rinfo);
       return;
     }
@@ -359,14 +530,15 @@ export function createIdnUnit({
       cmd === IDN_CMD.RT_CNLMSG ||
       cmd === IDN_CMD.RT_CNLMSG_ACKREQ ||
       cmd === IDN_CMD.RT_CNLMSG_CLOSE ||
-      cmd === IDN_CMD.RT_CNLMSG_CLOSE_ACKREQ
+      cmd === IDN_CMD.RT_CNLMSG_CLOSE_ACKREQ ||
+      cmd === IDN_CMD.RT_CNLMSG_ABORT
     ) {
       const clientKey = `${rinfo.address}:${flags & 0x0f}`;
       const { frame, ackCode } = processChannelMessage(msg, cmd, clientKey, channels, source);
       if (cmd === IDN_CMD.RT_CNLMSG_ACKREQ || cmd === IDN_CMD.RT_CNLMSG_CLOSE_ACKREQ) {
         reply(buildAckResponse(flags, sequence, ackCode), rinfo);
       }
-      if (frame && typeof onFrame === 'function') onFrame(frame);
+      if (frame && typeof onFrame === 'function') onFrame(frame, rinfo);
     }
   });
 

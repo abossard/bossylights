@@ -1,11 +1,16 @@
-
 import * as THREE from 'three';
 import { createAtmosphere } from './beams.mjs';
 import { laserShow } from './laser-scenes.mjs';
 
 const MAX_POINTS = 4096;
+const MAX_SHEETS = MAX_POINTS;
+const MAX_BEAMS = MAX_POINTS * 2;
 const MAX_SEGMENTS = 4608;
+const DWELL_ANGLE = 0.0018;
+const SHEET_MAX_ANGLE = 0.5;
+const CORNER_COSINE = Math.cos(THREE.MathUtils.degToRad(35));
 const DEG = THREE.MathUtils.degToRad;
+const EMPTY_POINTS = new Float32Array(0);
 
 // Inward normals and diffuse reflectance per room face: -X, +X, -Y, +Y, -Z, +Z.
 const FACE_NX = new Float32Array([1, -1, 0, 0, 0, 0]);
@@ -15,12 +20,228 @@ const FACE_NZ = new Float32Array([0, 0, 0, 0, 1, -1]);
 const FACE_ALBEDO = new Float32Array([0.18, 0.18, 0.22, 0.90, 0.62, 0.18]);
 const FACE_SCATTER = new Float32Array([0.10, 0.10, 0.12, 0.35, 0.18, 0.10]);
 
+const volumeMediumChunk = `
+  uniform vec3 roomMin;
+  uniform vec3 roomMax;
+  uniform highp sampler3D hazeNoise3D;
+  uniform highp sampler3D airField;
+  uniform float hasAirField;
+  uniform vec3 airMin;
+  uniform vec3 airMax;
+  uniform float uTime;
+  uniform vec3 hazeDrift;
+  uniform vec3 nozzlePos;
+  uniform vec3 nozzleDir;
+  uniform float nozzleOutput;
+
+  void sampleHazeField(vec3 worldPos, out float roomField, out float jetBoost) {
+    float roomH = max(0.1, roomMax.y - roomMin.y);
+    float hNorm = clamp((worldPos.y - roomMin.y) / roomH, 0.0, 1.0);
+    float stratBase = mix(0.72, 1.18, smoothstep(0.0, 0.48, hNorm))
+                    * mix(1.0, 0.86, smoothstep(0.84, 1.0, hNorm));
+
+    vec3 drift = hazeDrift + uTime * vec3(0.026, 0.012, 0.038);
+    vec3 uvw1 = (worldPos - drift) * vec3(0.18, 0.34, 0.18);
+    vec4 n1 = texture(hazeNoise3D, uvw1);
+
+    vec3 warp = (n1.rgb - 0.5) * 0.15;
+    vec3 uvw2 = (worldPos - drift * 1.45) * vec3(0.42, 0.62, 0.42) + warp
+              + vec3(0.0, -uTime * 0.016, 0.0);
+    vec4 n2 = texture(hazeNoise3D, uvw2);
+
+    float strataWave = sin((hNorm * 4.8 + n1.b * 1.65 - uTime * 0.045) * 6.2831853) * 0.5 + 0.5;
+    float strata = mix(0.84, 1.18, strataWave);
+    float fbm = n1.r * 0.56 + n2.g * 0.30 + n1.a * 0.14;
+    float cloud = mix(0.46, 1.62, smoothstep(0.18, 0.82, fbm));
+    roomField = stratBase * strata * cloud;
+
+    jetBoost = 0.0;
+    if (nozzleOutput > 0.001) {
+      vec3 rel = worldPos - nozzlePos;
+      float along = dot(rel, nozzleDir);
+      if (along > -0.15 && along < 3.6) {
+        vec3 perp = rel - nozzleDir * along;
+        float jetR = 0.11 + max(0.0, along) * 0.38;
+        float r2 = dot(perp, perp) / (jetR * jetR);
+        float axial = smoothstep(-0.10, 0.24, along)
+                    * (1.0 - smoothstep(1.1, 3.6, along));
+        jetBoost = exp(-1.85 * r2) * axial * nozzleOutput * (0.60 + 0.80 * n2.g) * 0.85;
+      }
+    }
+  }
+
+  float sampleLocalMedium(vec3 worldPos, float effDensity, float jetScale) {
+    if (hasAirField > 0.5) {
+      vec3 airUvw = clamp(
+        (worldPos - airMin) / max(airMax - airMin, vec3(0.001)),
+        vec3(0.0),
+        vec3(1.0)
+      );
+      float simD = max(0.0, texture(airField, airUvw).r);
+
+      vec3 drift = hazeDrift * 0.45 + uTime * vec3(0.016, 0.008, 0.022);
+      vec3 uvw1 = (worldPos - drift) * vec3(0.32, 0.54, 0.32);
+      vec4 n1 = texture(hazeNoise3D, uvw1);
+      vec3 warp = (n1.rgb - 0.5) * 0.14;
+      vec3 uvw2 = (worldPos - drift * 1.35) * vec3(0.68, 0.96, 0.68) + warp
+                + vec3(0.0, -uTime * 0.020, 0.0);
+      float fineNoise = n1.g * 0.42 + texture(hazeNoise3D, uvw2).g * 0.58;
+      float fineDetail = mix(0.68, 1.34, clamp(fineNoise, 0.0, 1.0));
+      float localD = simD * (0.45 + 0.75 * clamp(simD, 0.0, 1.5)) * fineDetail;
+
+      if (nozzleOutput > 0.001) {
+        vec3 rel = worldPos - nozzlePos;
+        float along = dot(rel, nozzleDir);
+        if (along > -0.10 && along < 1.35) {
+          vec3 perp = rel - nozzleDir * along;
+          float jetR = 0.08 + max(0.0, along) * 0.24;
+          float r2 = dot(perp, perp) / (jetR * jetR);
+          float axial = smoothstep(-0.08, 0.16, along)
+                      * (1.0 - smoothstep(0.45, 1.35, along));
+          localD += exp(-2.0 * r2) * axial * nozzleOutput
+                  * (0.65 + 0.70 * fineNoise) * 0.35 * jetScale;
+        }
+      }
+      return localD;
+    }
+
+    float roomField;
+    float jetBoost;
+    sampleHazeField(worldPos, roomField, jetBoost);
+    return effDensity * roomField + jetBoost * jetScale;
+  }
+`;
+
+const laserScatterChunk = `
+  float hg4pi(float cosTheta, float g) {
+    float g2 = g * g;
+    return (1.0 - g2) / pow(
+      max(0.06, 1.0 + g2 - 2.0 * g * cosTheta),
+      1.5
+    );
+  }
+
+  float laserPhase(float cosTheta) {
+    float rawPhase = 0.48 * hg4pi(cosTheta, 0.56)
+                   + 0.52 * hg4pi(cosTheta, 0.04);
+    return rawPhase / (1.0 + 0.14 * rawPhase);
+  }
+
+  // Hue-preserving soft knee so bright laser beams stay vivid under ACES without white blobs.
+  vec3 softLaserPeak(vec3 value, float cap) {
+    float peak = max(value.r, max(value.g, value.b));
+    if (peak <= 0.0001) return vec3(0.0);
+    float compressed = peak / (1.0 + peak / cap);
+    return value * (compressed / peak);
+  }
+`;
+
+const sheetVertex = `
+  in vec4 aSheetEnd0;
+  in vec4 aSheetEnd1;
+  in vec4 aSheetColor0;
+  in vec4 aSheetColor1;
+  in vec2 aSheetMeta;
+
+  uniform vec3 uAperture;
+  uniform float uNear;
+
+  out vec3 vWorldPos;
+  out vec3 vBeamDir;
+  out vec3 vWedgeNormal;
+  out vec3 vColor;
+  out float vAlong;
+  out float vRayLen;
+  out float vDTheta;
+  out float vNearFade;
+
+  void main() {
+    float u = position.x;
+    float v = position.y;
+    vec3 dir0 = (aSheetEnd0.xyz - uAperture) / max(aSheetEnd0.w, 0.001);
+    vec3 dir1 = (aSheetEnd1.xyz - uAperture) / max(aSheetEnd1.w, 0.001);
+    vec3 beamDir = normalize(mix(dir0, dir1, v));
+    float rayLen = mix(aSheetEnd0.w, aSheetEnd1.w, v);
+    float along = mix(0.035, rayLen, u);
+    vec3 worldPos = uAperture + beamDir * along;
+    vec4 viewPos = viewMatrix * vec4(worldPos, 1.0);
+
+    vWorldPos = worldPos;
+    vBeamDir = beamDir;
+    vWedgeNormal = normalize(cross(dir0, dir1));
+    vColor = mix(aSheetColor0.rgb, aSheetColor1.rgb, v) * aSheetMeta.y;
+    vAlong = along;
+    vRayLen = rayLen;
+    vDTheta = max(aSheetMeta.x, 0.0001);
+    vNearFade = smoothstep(uNear, uNear + 0.05, -viewPos.z);
+    gl_Position = projectionMatrix * viewPos;
+  }
+`;
+
+const sheetFragment = `
+  ${volumeMediumChunk}
+  ${laserScatterChunk}
+
+  uniform float uHaze;
+  uniform float uSheetGain;
+
+  in vec3 vWorldPos;
+  in vec3 vBeamDir;
+  in vec3 vWedgeNormal;
+  in vec3 vColor;
+  in float vAlong;
+  in float vRayLen;
+  in float vDTheta;
+  in float vNearFade;
+
+  out vec4 fragColor;
+
+  void main() {
+    if (uHaze <= 0.0001) discard;
+    if (
+      any(lessThan(vWorldPos, roomMin - 0.04)) ||
+      any(greaterThan(vWorldPos, roomMax + 0.04))
+    ) discard;
+
+    float effDensity = uHaze * (0.45 + 0.75 * uHaze);
+    float localMedium = sampleLocalMedium(vWorldPos, effDensity, 1.0);
+    if (localMedium <= 0.00001) discard;
+
+    // Amplify billowing haze-cloud striations sliced by the laser sheet.
+    vec3 drift = hazeDrift * 0.55 + uTime * vec3(0.022, 0.011, 0.032);
+    vec4 wispA = texture(hazeNoise3D, (vWorldPos - drift) * vec3(0.36, 0.58, 0.36));
+    vec4 wispB = texture(hazeNoise3D, (vWorldPos - drift * 1.45) * vec3(0.78, 1.15, 0.78) + (wispA.rgb - 0.5) * 0.18);
+    float cloudWave = mix(0.36, 1.82, clamp(wispA.r * 0.55 + wispB.g * 0.45, 0.0, 1.0));
+    float mediumResponse = pow(localMedium, 0.62) / (1.0 + 0.55 * localMedium) * cloudWave;
+
+    vec3 toCamVec = cameraPosition - vWorldPos;
+    float camDist = max(length(toCamVec), 0.001);
+    vec3 toCam = toCamVec / camDist;
+    vec3 beamDir = normalize(vBeamDir);
+    float cosTheta = clamp(dot(beamDir, toCam), -1.0, 1.0);
+    float phase = laserPhase(cosTheta);
+
+    float cosView = abs(dot(toCam, normalize(vWedgeNormal)));
+    float limb = 1.0 / sqrt(cosView * cosView + 0.055);
+    float arcWidth = max(0.085, vAlong * vDTheta + 0.075);
+    float fluxDensity = vColor.r + vColor.g + vColor.b > 0.0 ? 1.0 / arcWidth : 0.0;
+    float sourceRamp = smoothstep(0.06, 0.60, vAlong);
+    float endFade = 1.0 - smoothstep(max(0.04, vRayLen - 0.025), vRayLen, vAlong);
+    float extinction = exp(-effDensity * 0.055 * (vAlong + camDist));
+
+    vec3 radiance = vColor
+      * (uSheetGain * mediumResponse * phase * limb * fluxDensity
+         * sourceRamp * endFade * extinction * vNearFade);
+    fragColor = vec4(softLaserPeak(max(radiance, vec3(0.0)), 11.0), 1.0);
+  }
+`;
+
 const beamVertex = `
   in vec4 aEnd;
   in vec4 aColor;
 
-  uniform vec2 nearFar;
   uniform vec3 uAperture;
+  uniform float uNear;
   uniform float uBeamRadius0;
   uniform float uHalfDiv;
   uniform vec2 uTargetSize;
@@ -32,15 +253,14 @@ const beamVertex = `
   out float vAlong;
   out float vBeamLen;
   out float vCross;
-  out float vPhysHalfW;
   out float vRenderHalfW;
   out float vSinAlpha;
 
   void main() {
-    vec4 vp0 = viewMatrix * vec4(uAperture, 1.0);
-    vec4 vp1 = viewMatrix * vec4(aEnd.xyz, 1.0);
-    float nearCut = -(nearFar.x + 0.04);
-    if (vp0.z > nearCut && vp1.z > nearCut) {
+    vec4 viewStart = viewMatrix * vec4(uAperture, 1.0);
+    vec4 viewEnd = viewMatrix * vec4(aEnd.xyz, 1.0);
+    float nearCut = -(uNear + 0.004);
+    if (viewStart.z > nearCut && viewEnd.z > nearCut) {
       vClip = vec4(2.0, 2.0, 2.0, 1.0);
       vWorldPos = vec3(0.0);
       vBeamDir = vec3(0.0, 0.0, -1.0);
@@ -48,79 +268,73 @@ const beamVertex = `
       vAlong = 0.0;
       vBeamLen = 1.0;
       vCross = 0.0;
-      vPhysHalfW = 0.002;
       vRenderHalfW = 0.01;
       vSinAlpha = 1.0;
       gl_Position = vClip;
       return;
     }
 
-    float t0 = 0.0;
-    float t1 = 1.0;
-    if (vp0.z > nearCut) {
-      t0 = (nearCut - vp0.z) / (vp1.z - vp0.z);
-    } else if (vp1.z > nearCut) {
-      t1 = (nearCut - vp0.z) / (vp1.z - vp0.z);
+    float start = 0.0;
+    float end = 1.0;
+    float viewSpan = viewEnd.z - viewStart.z;
+    if (viewStart.z > nearCut && abs(viewSpan) > 0.0001) {
+      start = (nearCut - viewStart.z) / viewSpan;
+    } else if (viewEnd.z > nearCut && abs(viewSpan) > 0.0001) {
+      end = (nearCut - viewStart.z) / viewSpan;
     }
 
     float u = position.x;
     float v = position.y;
-    float uClip = mix(t0, t1, u);
+    float clippedU = mix(start, end, u);
     float beamLen = max(aEnd.w, 0.001);
     vec3 beamDir = (aEnd.xyz - uAperture) / beamLen;
-    vec3 wpCenter = mix(uAperture, aEnd.xyz, uClip);
-    float s = uClip * beamLen;
+    vec3 center = mix(uAperture, aEnd.xyz, clippedU);
+    float along = clippedU * beamLen;
 
-    vec4 viewCenter = viewMatrix * vec4(wpCenter, 1.0);
-    float zEye = max(0.08, -viewCenter.z);
-    float worldPerPx = (2.0 * zEye) / max(1.0, uTargetSize.y * projectionMatrix[1][1]);
+    vec4 viewCenter = viewMatrix * vec4(center, 1.0);
+    float zEye = max(0.05, -viewCenter.z);
+    float worldPerPx = (2.0 * zEye)
+                     / max(1.0, uTargetSize.y * projectionMatrix[1][1]);
+    float physicalHalfW = (uBeamRadius0 + along * uHalfDiv) * 3.2;
+    float renderHalfW = max(physicalHalfW, 4.0 * worldPerPx);
 
-    float rPhys = uBeamRadius0 + s * uHalfDiv;
-    float rRender = max(rPhys, 1.55 * worldPerPx);
-
-    vec3 toCamVec = cameraPosition - wpCenter;
-    float camDist = max(length(toCamVec), 0.001);
-    vec3 toCam = toCamVec / camDist;
-
+    vec3 toCamVec = cameraPosition - center;
+    float cameraDistance = max(length(toCamVec), 0.001);
+    vec3 toCam = toCamVec / cameraDistance;
     vec3 sideRaw = cross(beamDir, toCam);
     float sinAlpha = length(sideRaw);
     vec3 side;
     if (sinAlpha > 0.001) {
       side = sideRaw / sinAlpha;
     } else {
-      vec3 fallback = abs(beamDir.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+      vec3 fallback = abs(beamDir.y) < 0.9
+                    ? vec3(0.0, 1.0, 0.0)
+                    : vec3(1.0, 0.0, 0.0);
       side = normalize(cross(beamDir, fallback));
+      sinAlpha = 0.0;
     }
 
-    float axialPad = (u * 2.0 - 1.0) * rRender * 0.25 * (1.0 - smoothstep(0.05, 0.25, sinAlpha));
-    vec3 worldPos = wpCenter + side * (v * rRender) + beamDir * axialPad;
+    float axialPad = (u * 2.0 - 1.0) * renderHalfW * 0.16
+                   * (1.0 - smoothstep(0.05, 0.25, sinAlpha));
+    vec3 worldPos = center + side * (v * renderHalfW) + beamDir * axialPad;
 
     vWorldPos = worldPos;
     vBeamDir = beamDir;
     vColor = aColor.rgb;
-    vAlong = s;
+    vAlong = along;
     vBeamLen = beamLen;
     vCross = v;
-    vPhysHalfW = rPhys;
-    vRenderHalfW = rRender;
+    vRenderHalfW = renderHalfW;
     vSinAlpha = sinAlpha;
-
     vClip = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
     gl_Position = vClip;
   }
 `;
 
 const beamFragment = `
-  uniform sampler2D opaqueDepth;
-  uniform vec2 nearFar;
-  uniform vec3 roomMin;
-  uniform vec3 roomMax;
-  uniform highp sampler3D hazeNoise3D;
-  uniform float uLaserTime;
-  uniform vec3 hazeDrift;
-  uniform vec3 nozzlePos;
-  uniform vec3 nozzleDir;
-  uniform float nozzleOutput;
+  ${volumeMediumChunk}
+  ${laserScatterChunk}
+
   uniform float uHaze;
   uniform float uBeamGain;
 
@@ -131,97 +345,50 @@ const beamFragment = `
   in float vAlong;
   in float vBeamLen;
   in float vCross;
-  in float vPhysHalfW;
   in float vRenderHalfW;
   in float vSinAlpha;
 
   out vec4 fragColor;
 
-  float sceneDepth(vec2 uv) {
-    float d = texture(opaqueDepth, uv).r;
-    return nearFar.x * nearFar.y / (nearFar.y - d * (nearFar.y - nearFar.x));
-  }
-
-  float hg4pi(float cosTheta, float g) {
-    float g2 = g * g;
-    return (1.0 - g2) / pow(max(0.06, 1.0 + g2 - 2.0 * g * cosTheta), 1.5);
-  }
-
-  void sampleHazeField(vec3 worldPos, out float roomField, out float jetBoost) {
-    float roomH = max(0.1, roomMax.y - roomMin.y);
-    float hNorm = clamp((worldPos.y - roomMin.y) / roomH, 0.0, 1.0);
-    float stratBase = mix(0.72, 1.18, smoothstep(0.0, 0.48, hNorm))
-                    * mix(1.0, 0.86, smoothstep(0.84, 1.0, hNorm));
-
-    vec3 drift = hazeDrift + uLaserTime * vec3(0.026, 0.012, 0.038);
-    vec3 uvw1 = (worldPos - drift) * vec3(0.18, 0.34, 0.18);
-    vec4 n1 = texture(hazeNoise3D, uvw1);
-
-    vec3 warp = (n1.rgb - 0.5) * 0.15;
-    vec3 uvw2 = (worldPos - drift * 1.45) * vec3(0.42, 0.62, 0.42) + warp + vec3(0.0, -uLaserTime * 0.016, 0.0);
-    vec4 n2 = texture(hazeNoise3D, uvw2);
-
-    float strataWave = sin((hNorm * 4.8 + n1.b * 1.65 - uLaserTime * 0.045) * 6.2831853) * 0.5 + 0.5;
-    float strata = mix(0.84, 1.18, strataWave);
-
-    float fbm = n1.r * 0.56 + n2.g * 0.30 + n1.a * 0.14;
-    float cloud = mix(0.42, 1.70, smoothstep(0.18, 0.82, fbm));
-    roomField = stratBase * strata * cloud;
-
-    jetBoost = 0.0;
-    if (nozzleOutput > 0.001) {
-      vec3 rel = worldPos - nozzlePos;
-      float along = dot(rel, nozzleDir);
-      if (along > -0.15 && along < 3.6) {
-        vec3 perp = rel - nozzleDir * along;
-        float jetR = 0.11 + max(0.0, along) * 0.38;
-        float r2 = dot(perp, perp) / (jetR * jetR);
-        float axial = smoothstep(-0.10, 0.24, along) * (1.0 - smoothstep(1.1, 3.6, along));
-        jetBoost = exp(-1.85 * r2) * axial * nozzleOutput * (0.60 + 0.80 * n2.g) * 0.85;
-      }
-    }
-  }
-
   void main() {
-    float effDensity = uHaze * (0.45 + 0.75 * uHaze);
-    if (effDensity <= 0.0001 && nozzleOutput <= 0.001) discard;
-    if (any(lessThan(vWorldPos, roomMin - 0.04)) || any(greaterThan(vWorldPos, roomMax + 0.04))) discard;
-
-    vec2 screenUV = clamp(vClip.xy / max(vClip.w, 0.0001) * 0.5 + 0.5, 0.0005, 0.9995);
-    float zScene = sceneDepth(screenUV);
-    float depthVis = smoothstep(-0.02, 0.02, zScene - vClip.w);
-    if (depthVis <= 0.001) discard;
+    if (uHaze <= 0.0001) discard;
+    if (
+      any(lessThan(vWorldPos, roomMin - 0.04)) ||
+      any(greaterThan(vWorldPos, roomMax + 0.04))
+    ) discard;
 
     float x = abs(vCross);
     if (x >= 1.0) discard;
-    float coreSigma = clamp(max(vPhysHalfW / max(vRenderHalfW, 1e-5), 0.34), 0.34, 0.65);
-    float core = exp(-0.5 * (x / coreSigma) * (x / coreSigma));
-    float sheath = 0.12 * exp(-3.2 * x * x);
-    float edgeFade = 1.0 - smoothstep(0.68, 1.0, x);
-    float profile = (core + sheath) * edgeFade;
+    float core = exp(-0.5 * (x / 0.17) * (x / 0.17));
+    float sheath = 0.42 * exp(-0.5 * (x / 0.42) * (x / 0.42));
+    float aura = 0.11 * exp(-3.2 * x * x);
+    float edgeFade = 1.0 - smoothstep(0.72, 1.0, x);
+    float profile = (core + sheath + aura) * edgeFade;
 
-    float endFade = smoothstep(0.0, 0.025, vAlong)
-                  * (1.0 - smoothstep(vBeamLen - 0.015, vBeamLen + 0.01, vAlong));
-
-    float roomField;
-    float jetBoost;
-    sampleHazeField(vWorldPos, roomField, jetBoost);
-    float localMedium = effDensity * roomField + jetBoost;
-    if (localMedium <= 0.0001) discard;
+    float effDensity = uHaze * (0.45 + 0.75 * uHaze);
+    float localMedium = sampleLocalMedium(vWorldPos, effDensity, 1.0);
+    if (localMedium <= 0.00001) discard;
+    float mediumResponse = pow(localMedium, 0.62) / (1.0 + 0.45 * localMedium);
 
     vec3 toCamVec = cameraPosition - vWorldPos;
     float camDist = max(length(toCamVec), 0.001);
     vec3 toCam = toCamVec / camDist;
-    float cosTheta = dot(normalize(vBeamDir), toCam);
-    float phase = 0.48 * hg4pi(cosTheta, 0.68) + 0.52 * hg4pi(cosTheta, -0.12);
+    float cosTheta = clamp(dot(normalize(vBeamDir), toCam), -1.0, 1.0);
+    float phase = laserPhase(cosTheta);
+    float extinction = exp(-effDensity * 0.055 * (vAlong + camDist));
+    float widthFactor = 0.018 / max(vRenderHalfW, 0.006);
+    float pathFactor = 1.0 / sqrt(max(0.14, vSinAlpha * vSinAlpha));
+    float nearRamp = smoothstep(0.03, 0.20, vAlong);
+    float endFade = 1.0 - smoothstep(max(0.03, vBeamLen - 0.024), vBeamLen, vAlong);
 
-    float extinction = exp(-effDensity * 0.095 * (vAlong + camDist));
-    float widthFactor = 0.018 / max(vRenderHalfW, 0.003);
-    float pathFactor = 1.0 / max(vSinAlpha, 0.22);
+    // Slight hot-core tinting while keeping the beam sheath in pure saturated laser chroma.
+    float peakC = max(vColor.r, max(vColor.g, vColor.b));
+    vec3 coreTint = mix(vColor, vec3(peakC), 0.28 * core);
 
-    vec3 radiance = vColor
-      * (uBeamGain * localMedium * phase * extinction * widthFactor * pathFactor * profile * endFade * depthVis);
-    fragColor = vec4(radiance, 1.0);
+    vec3 radiance = coreTint
+      * (uBeamGain * mediumResponse * phase * extinction * widthFactor
+         * pathFactor * profile * nearRamp * endFade);
+    fragColor = vec4(softLaserPeak(max(radiance, vec3(0.0)), 38.0), 1.0);
   }
 `;
 
@@ -249,7 +416,8 @@ const dotVertex = `
 
     vec4 viewCenter = viewMatrix * vec4(center, 1.0);
     float zEye = max(0.08, -viewCenter.z);
-    float worldPerPx = (2.0 * zEye) / max(1.0, uTargetSize.y * projectionMatrix[1][1]);
+    float worldPerPx = (2.0 * zEye)
+                     / max(1.0, uTargetSize.y * projectionMatrix[1][1]);
 
     float rCore = max(rSpot, 1.35 * worldPerPx);
     float rQuad = max(rCore * 4.2, 0.032 + aHitNormal.w * 0.05);
@@ -325,7 +493,8 @@ const lineVertex = `
     vec3 basePt = mix(p0, p1, u);
     vec4 viewPt = viewMatrix * vec4(basePt, 1.0);
     float zEye = max(0.08, -viewPt.z);
-    float worldPerPx = (2.0 * zEye) / max(1.0, uTargetSize.y * projectionMatrix[1][1]);
+    float worldPerPx = (2.0 * zEye)
+                     / max(1.0, uTargetSize.y * projectionMatrix[1][1]);
 
     float coreW = max(0.0035, 1.15 * worldPerPx);
     float halfW = max(coreW * 3.0, 0.016 + aSegNormal.w * 0.025);
@@ -387,9 +556,21 @@ const lineFragment = `
 `;
 
 function buildHousing(root) {
-  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x1b1d20, metalness: 0.42, roughness: 0.48 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0x2f3338, metalness: 0.52, roughness: 0.38 });
-  const recessMat = new THREE.MeshStandardMaterial({ color: 0x0b0d0f, metalness: 0.18, roughness: 0.65 });
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: 0x1b1d20,
+    metalness: 0.42,
+    roughness: 0.48,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: 0x2f3338,
+    metalness: 0.52,
+    roughness: 0.38,
+  });
+  const recessMat = new THREE.MeshStandardMaterial({
+    color: 0x0b0d0f,
+    metalness: 0.18,
+    roughness: 0.65,
+  });
   const apertureMat = new THREE.MeshStandardMaterial({
     color: 0x1f302c,
     metalness: 0.75,
@@ -397,40 +578,48 @@ function buildHousing(root) {
     emissive: new THREE.Color(0, 0, 0),
     emissiveIntensity: 1,
   });
+  const geometries = [];
+  const materials = [bodyMat, trimMat, recessMat, apertureMat];
+  const bodyGroup = new THREE.Group();
+  bodyGroup.name = 'Laser body';
+  root.add(bodyGroup);
 
-  const addBox = (mat, w, h, d, x, y, z) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-    m.position.set(x, y, z);
-    m.castShadow = true;
-    m.receiveShadow = true;
-    root.add(m);
-    return m;
+  const addBox = (parent, mat, w, h, d, x, y, z) => {
+    const geometry = new THREE.BoxGeometry(w, h, d);
+    const mesh = new THREE.Mesh(geometry, mat);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    parent.add(mesh);
+    geometries.push(geometry);
+    return mesh;
   };
 
-  addBox(bodyMat, 0.21, 0.115, 0.165, 0, 0, 0);
-  addBox(trimMat, 0.204, 0.109, 0.006, 0, 0, -0.083);
-  addBox(recessMat, 0.072, 0.052, 0.008, 0, 0, -0.084);
-  addBox(apertureMat, 0.060, 0.042, 0.004, 0, 0, -0.085);
+  addBox(bodyGroup, bodyMat, 0.21, 0.115, 0.165, 0, 0, 0);
+  addBox(bodyGroup, trimMat, 0.204, 0.109, 0.006, 0, 0, 0.083);
+  addBox(bodyGroup, recessMat, 0.072, 0.052, 0.008, 0, 0, 0.084);
+  addBox(bodyGroup, apertureMat, 0.060, 0.042, 0.004, 0, 0, 0.085);
 
-  // Side cooling fins.
   for (let i = -3; i <= 3; i++) {
-    addBox(recessMat, 0.004, 0.005, 0.12, -0.106, i * 0.012, 0.005);
-    addBox(recessMat, 0.004, 0.005, 0.12, 0.106, i * 0.012, 0.005);
+    addBox(bodyGroup, recessMat, 0.004, 0.005, 0.12, -0.106, i * 0.012, 0.005);
+    addBox(bodyGroup, recessMat, 0.004, 0.005, 0.12, 0.106, i * 0.012, 0.005);
   }
 
-  // Ceiling yoke bracket reaching up toward the mount.
-  addBox(trimMat, 0.232, 0.006, 0.032, 0, 0.138, 0);
-  addBox(trimMat, 0.006, 0.145, 0.032, -0.114, 0.068, 0);
-  addBox(trimMat, 0.006, 0.145, 0.032, 0.114, 0.068, 0);
+  addBox(root, trimMat, 0.232, 0.006, 0.032, 0, 0.145, 0);
+  addBox(root, trimMat, 0.006, 0.152, 0.032, -0.114, 0.071, 0);
+  addBox(root, trimMat, 0.006, 0.152, 0.032, 0.114, 0.071, 0);
 
-  return apertureMat;
+  return { bodyGroup, apertureMat, geometries, materials };
 }
 
 function makeQuadGeometry(u0, u1, v0, v1) {
   const geo = new THREE.InstancedBufferGeometry();
   geo.setAttribute(
     'position',
-    new THREE.Float32BufferAttribute([u0, v0, 0, u1, v0, 0, u1, v1, 0, u0, v1, 0], 3),
+    new THREE.Float32BufferAttribute(
+      [u0, v0, 0, u1, v0, 0, u1, v1, 0, u0, v1, 0],
+      3,
+    ),
   );
   geo.setIndex([0, 1, 2, 0, 2, 3]);
   geo.instanceCount = 0;
@@ -453,7 +642,6 @@ export function createLaser(scene, spec, room, atmosphere) {
   const atmo = atmosphere ?? createAtmosphere(scene, room);
   const optics = spec.optics ?? {};
   const scanDeg = optics.scanDegrees ?? 60;
-  const nominalPps = optics.pps ?? 20000;
   const watts = optics.watts ?? [1, 1, 1];
   const wR = watts[0] ?? 1;
   const wG = watts[1] ?? 1;
@@ -475,16 +663,72 @@ export function createLaser(scene, spec, room, atmosphere) {
   root.name = spec.name ?? 'Laser';
   root.userData.fixtureId = spec.id ?? 'laser';
   root.position.fromArray(spec.position ?? [0, 2.45, -3.95]);
-  root.rotation.set(...(spec.rotation ?? [-12, 0, 0]).map(DEG));
   scene.add(root);
-  const apertureMat = buildHousing(root);
+
+  const housing = buildHousing(root);
+  const rot = spec.rotation ?? [-12, 0, 0];
+  housing.bodyGroup.rotation.set(
+    DEG(-(rot[0] ?? -12)),
+    DEG(rot[1] ?? 0),
+    DEG(rot[2] ?? 0),
+  );
   root.updateMatrixWorld(true);
 
   const viewport = new THREE.Vector4();
 
-  // Instanced beams rendered in the volume layer.
-  const beamEndArr = new Float32Array(MAX_POINTS * 4);
-  const beamColArr = new Float32Array(MAX_POINTS * 4);
+  const sheetEnd0Arr = new Float32Array(MAX_SHEETS * 4);
+  const sheetEnd1Arr = new Float32Array(MAX_SHEETS * 4);
+  const sheetCol0Arr = new Float32Array(MAX_SHEETS * 4);
+  const sheetCol1Arr = new Float32Array(MAX_SHEETS * 4);
+  const sheetMetaArr = new Float32Array(MAX_SHEETS * 2);
+  const sheetEnd0Attr = makeDynamicAttr(sheetEnd0Arr, 4);
+  const sheetEnd1Attr = makeDynamicAttr(sheetEnd1Arr, 4);
+  const sheetCol0Attr = makeDynamicAttr(sheetCol0Arr, 4);
+  const sheetCol1Attr = makeDynamicAttr(sheetCol1Arr, 4);
+  const sheetMetaAttr = makeDynamicAttr(sheetMetaArr, 2);
+  const sheetGeo = makeQuadGeometry(0, 1, 0, 1);
+  sheetGeo.setAttribute('aSheetEnd0', sheetEnd0Attr);
+  sheetGeo.setAttribute('aSheetEnd1', sheetEnd1Attr);
+  sheetGeo.setAttribute('aSheetColor0', sheetCol0Attr);
+  sheetGeo.setAttribute('aSheetColor1', sheetCol1Attr);
+  sheetGeo.setAttribute('aSheetMeta', sheetMetaAttr);
+
+  const sheetUniforms = {
+    ...atmo.uniforms,
+    uAperture: { value: new THREE.Vector3() },
+    uNear: { value: 0.03 },
+    uTargetSize: { value: new THREE.Vector2(1, 1) },
+    uHaze: { value: 0 },
+    uSheetGain: { value: 165 },
+  };
+  const sheetMesh = new THREE.Mesh(
+    sheetGeo,
+    new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      uniforms: sheetUniforms,
+      vertexShader: sheetVertex,
+      fragmentShader: sheetFragment,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      depthTest: true,
+      transparent: true,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    }),
+  );
+  sheetMesh.layers.set(0);
+  sheetMesh.frustumCulled = false;
+  sheetMesh.renderOrder = 3;
+  sheetMesh.visible = false;
+  sheetMesh.onBeforeRender = (renderer, _scene, camera) => {
+    renderer.getCurrentViewport(viewport);
+    sheetUniforms.uNear.value = camera.near;
+    sheetUniforms.uTargetSize.value.set(viewport.z, viewport.w);
+  };
+  scene.add(sheetMesh);
+
+  const beamEndArr = new Float32Array(MAX_BEAMS * 4);
+  const beamColArr = new Float32Array(MAX_BEAMS * 4);
   const beamEndAttr = makeDynamicAttr(beamEndArr, 4);
   const beamColAttr = makeDynamicAttr(beamColArr, 4);
   const beamGeo = makeQuadGeometry(0, 1, -1, 1);
@@ -494,12 +738,12 @@ export function createLaser(scene, spec, room, atmosphere) {
   const beamUniforms = {
     ...atmo.uniforms,
     uAperture: { value: new THREE.Vector3() },
+    uNear: { value: 0.03 },
     uBeamRadius0: { value: beamRadius0 },
     uHalfDiv: { value: halfDiv },
     uTargetSize: { value: new THREE.Vector2(1, 1) },
-    uLaserTime: { value: 0 },
     uHaze: { value: 0 },
-    uBeamGain: { value: 1100 },
+    uBeamGain: { value: 1120 },
   };
   const beamMesh = new THREE.Mesh(
     beamGeo,
@@ -510,22 +754,23 @@ export function createLaser(scene, spec, room, atmosphere) {
       fragmentShader: beamFragment,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      depthTest: false,
+      depthTest: true,
       transparent: true,
       side: THREE.DoubleSide,
       toneMapped: false,
     }),
   );
-  beamMesh.layers.set(atmo.layer);
+  beamMesh.layers.set(0);
   beamMesh.frustumCulled = false;
+  beamMesh.renderOrder = 3;
   beamMesh.visible = false;
-  beamMesh.onBeforeRender = (renderer) => {
+  beamMesh.onBeforeRender = (renderer, _scene, camera) => {
     renderer.getCurrentViewport(viewport);
+    beamUniforms.uNear.value = camera.near;
     beamUniforms.uTargetSize.value.set(viewport.z, viewport.w);
   };
   scene.add(beamMesh);
 
-  // Instanced surface hit dots on layer 0 for bloom and halation.
   const dotPosArr = new Float32Array(MAX_POINTS * 4);
   const dotNrmArr = new Float32Array(MAX_POINTS * 4);
   const dotColArr = new Float32Array(MAX_POINTS * 4);
@@ -540,7 +785,7 @@ export function createLaser(scene, spec, room, atmosphere) {
   const dotUniforms = {
     uTargetSize: { value: new THREE.Vector2(1, 1) },
     uHaze: { value: 0 },
-    uDotGain: { value: 28000 },
+    uDotGain: { value: 16000 },
   };
   const dotMesh = new THREE.Mesh(
     dotGeo,
@@ -557,6 +802,7 @@ export function createLaser(scene, spec, room, atmosphere) {
       toneMapped: false,
     }),
   );
+  dotMesh.layers.set(0);
   dotMesh.frustumCulled = false;
   dotMesh.renderOrder = 2;
   dotMesh.visible = false;
@@ -566,7 +812,6 @@ export function createLaser(scene, spec, room, atmosphere) {
   };
   scene.add(dotMesh);
 
-  // Instanced drawn graphic segments on room surfaces (layer 0).
   const segStartArr = new Float32Array(MAX_SEGMENTS * 4);
   const segEndArr = new Float32Array(MAX_SEGMENTS * 4);
   const segNrmArr = new Float32Array(MAX_SEGMENTS * 4);
@@ -587,7 +832,7 @@ export function createLaser(scene, spec, room, atmosphere) {
   const lineUniforms = {
     uTargetSize: { value: new THREE.Vector2(1, 1) },
     uHaze: { value: 0 },
-    uLineGain: { value: 18000 },
+    uLineGain: { value: 14000 },
   };
   const segMesh = new THREE.Mesh(
     segGeo,
@@ -604,6 +849,7 @@ export function createLaser(scene, spec, room, atmosphere) {
       toneMapped: false,
     }),
   );
+  segMesh.layers.set(0);
   segMesh.frustumCulled = false;
   segMesh.renderOrder = 2;
   segMesh.visible = false;
@@ -613,7 +859,6 @@ export function createLaser(scene, spec, room, atmosphere) {
   };
   scene.add(segMesh);
 
-  // Preallocated scratch buffers for zero-allocation updates up to 4096 points.
   const hitX = new Float32Array(MAX_POINTS);
   const hitY = new Float32Array(MAX_POINTS);
   const hitZ = new Float32Array(MAX_POINTS);
@@ -623,15 +868,58 @@ export function createLaser(scene, spec, room, atmosphere) {
   const dirX = new Float32Array(MAX_POINTS);
   const dirY = new Float32Array(MAX_POINTS);
   const dirZ = new Float32Array(MAX_POINTS);
+  const pairAngle = new Float32Array(MAX_POINTS);
   const litFlag = new Uint8Array(MAX_POINTS);
   const ptR = new Float32Array(MAX_POINTS);
   const ptG = new Float32Array(MAX_POINTS);
   const ptB = new Float32Array(MAX_POINTS);
 
-  const apertureLocal = new THREE.Vector3(0, 0, -0.087);
+  const apertureLocal = new THREE.Vector3(0, 0, 0.087);
   const apertureWorld = new THREE.Vector3();
 
+  let sheetCount = 0;
+  let beamCount = 0;
   let segCount = 0;
+
+  function pushSheet(index0, index1, angle, dwell) {
+    if (sheetCount >= MAX_SHEETS) return;
+    const i4 = sheetCount * 4;
+    const i2 = sheetCount * 2;
+    sheetEnd0Arr[i4] = hitX[index0];
+    sheetEnd0Arr[i4 + 1] = hitY[index0];
+    sheetEnd0Arr[i4 + 2] = hitZ[index0];
+    sheetEnd0Arr[i4 + 3] = hitDist[index0];
+    sheetEnd1Arr[i4] = hitX[index1];
+    sheetEnd1Arr[i4 + 1] = hitY[index1];
+    sheetEnd1Arr[i4 + 2] = hitZ[index1];
+    sheetEnd1Arr[i4 + 3] = hitDist[index1];
+    sheetCol0Arr[i4] = ptR[index0];
+    sheetCol0Arr[i4 + 1] = ptG[index0];
+    sheetCol0Arr[i4 + 2] = ptB[index0];
+    sheetCol0Arr[i4 + 3] = 1;
+    sheetCol1Arr[i4] = ptR[index1];
+    sheetCol1Arr[i4 + 1] = ptG[index1];
+    sheetCol1Arr[i4 + 2] = ptB[index1];
+    sheetCol1Arr[i4 + 3] = 1;
+    sheetMetaArr[i2] = angle;
+    sheetMetaArr[i2 + 1] = dwell;
+    sheetCount++;
+  }
+
+  function pushBeam(index, r, g, b) {
+    if (beamCount >= MAX_BEAMS) return;
+    const i4 = beamCount * 4;
+    beamEndArr[i4] = hitX[index];
+    beamEndArr[i4 + 1] = hitY[index];
+    beamEndArr[i4 + 2] = hitZ[index];
+    beamEndArr[i4 + 3] = hitDist[index];
+    beamColArr[i4] = r;
+    beamColArr[i4 + 1] = g;
+    beamColArr[i4 + 2] = b;
+    beamColArr[i4 + 3] = 1;
+    beamCount++;
+  }
+
   function pushSegment(
     x0, y0, z0, x1, y1, z1,
     face, r0, g0, b0, r1, g1, b1,
@@ -671,58 +959,63 @@ export function createLaser(scene, spec, room, atmosphere) {
   }
 
   function update(frame, haze, t = 0) {
-    // With no IDN source the laser plays the example scenes in turn.
-    const active = frame && frame.points ? frame : laserShow(t);
-    const pts = active.points;
-    const count = Math.min(MAX_POINTS, Math.floor(pts.length / 5));
+    const active = frame === null || frame === undefined ? laserShow(t) : frame;
+    const pts = active?.points ?? EMPTY_POINTS;
+    const count = Math.min(MAX_POINTS, Math.max(0, Math.floor(pts.length / 5)));
+    const safeHaze = Number.isFinite(haze) ? Math.max(0, Math.min(1, haze)) : 0;
 
     root.updateMatrixWorld(true);
-    apertureWorld.copy(apertureLocal).applyMatrix4(root.matrixWorld);
+    apertureWorld.copy(apertureLocal).applyMatrix4(housing.bodyGroup.matrixWorld);
+    sheetUniforms.uAperture.value.copy(apertureWorld);
     beamUniforms.uAperture.value.copy(apertureWorld);
-    beamUniforms.uLaserTime.value = t;
-    beamUniforms.uHaze.value = haze;
-    dotUniforms.uHaze.value = haze;
-    lineUniforms.uHaze.value = haze;
+    atmo.uniforms.uTime.value = Number.isFinite(t) ? t : 0;
+    sheetUniforms.uHaze.value = safeHaze;
+    beamUniforms.uHaze.value = safeHaze;
+    dotUniforms.uHaze.value = safeHaze;
+    lineUniforms.uHaze.value = safeHaze;
 
     if (count === 0) {
+      sheetGeo.instanceCount = 0;
       beamGeo.instanceCount = 0;
       dotGeo.instanceCount = 0;
       segGeo.instanceCount = 0;
+      sheetMesh.visible = false;
       beamMesh.visible = false;
       dotMesh.visible = false;
       segMesh.visible = false;
-      apertureMat.emissive.setRGB(0, 0, 0);
+      housing.apertureMat.emissive.setRGB(0, 0, 0);
       return;
     }
 
-    const e = root.matrixWorld.elements;
+    const e = housing.bodyGroup.matrixWorld.elements;
     const rLen = Math.hypot(e[0], e[1], e[2]) || 1;
     const uLen = Math.hypot(e[4], e[5], e[6]) || 1;
     const fLen = Math.hypot(e[8], e[9], e[10]) || 1;
-    const rx = e[0] / rLen, ry = e[1] / rLen, rz = e[2] / rLen;
-    const ux = e[4] / uLen, uy = e[5] / uLen, uz = e[6] / uLen;
-    const fx = -e[8] / fLen, fy = -e[9] / fLen, fz = -e[10] / fLen;
+    const rx = e[0] / rLen;
+    const ry = e[1] / rLen;
+    const rz = e[2] / rLen;
+    const ux = e[4] / uLen;
+    const uy = e[5] / uLen;
+    const uz = e[6] / uLen;
+    const fx = e[8] / fLen;
+    const fy = e[9] / fLen;
+    const fz = e[10] / fLen;
 
     const ox = apertureWorld.x;
     const oy = apertureWorld.y;
     const oz = apertureWorld.z;
+    const framePoints = Math.max(1, count);
+    const dwell = 1 / framePoints;
 
-    // Each point is lit for 1/pps of the N/pps frame period, giving duty 1/N.
-    const framePps = active.pps > 0 ? active.pps : nominalPps;
-    const dwell = (1 / count) * Math.min(1.5, Math.max(0.5, Math.sqrt(nominalPps / framePps)));
-
-    let beamCount = 0;
-    let sumR = 0, sumG = 0, sumB = 0;
+    let sumR = 0;
+    let sumG = 0;
+    let sumB = 0;
 
     for (let i = 0; i < count; i++) {
       const base = i * 5;
-      const rIn = pts[base + 2];
-      const gIn = pts[base + 3];
-      const bIn = pts[base + 4];
-      const r = rIn > 0 ? rIn * wR : 0;
-      const g = gIn > 0 ? gIn * wG : 0;
-      const b = bIn > 0 ? bIn * wB : 0;
-
+      const r = pts[base + 2] > 0 ? pts[base + 2] * wR : 0;
+      const g = pts[base + 3] > 0 ? pts[base + 3] * wG : 0;
+      const b = pts[base + 4] > 0 ? pts[base + 4] * wB : 0;
       if (r <= 1e-4 && g <= 1e-4 && b <= 1e-4) {
         litFlag[i] = 0;
         continue;
@@ -757,31 +1050,52 @@ export function createLaser(scene, spec, room, atmosphere) {
       let face = 4;
       if (dx > 1e-7) {
         const th = (maxX - ox) / dx;
-        if (th > 0 && th < tMin) { tMin = th; face = 1; }
+        if (th > 0 && th < tMin) {
+          tMin = th;
+          face = 1;
+        }
       } else if (dx < -1e-7) {
         const th = (minX - ox) / dx;
-        if (th > 0 && th < tMin) { tMin = th; face = 0; }
+        if (th > 0 && th < tMin) {
+          tMin = th;
+          face = 0;
+        }
       }
       if (dy > 1e-7) {
         const th = (maxY - oy) / dy;
-        if (th > 0 && th < tMin) { tMin = th; face = 3; }
+        if (th > 0 && th < tMin) {
+          tMin = th;
+          face = 3;
+        }
       } else if (dy < -1e-7) {
         const th = (minY - oy) / dy;
-        if (th > 0 && th < tMin) { tMin = th; face = 2; }
+        if (th > 0 && th < tMin) {
+          tMin = th;
+          face = 2;
+        }
       }
       if (dz > 1e-7) {
         const th = (maxZ - oz) / dz;
-        if (th > 0 && th < tMin) { tMin = th; face = 5; }
+        if (th > 0 && th < tMin) {
+          tMin = th;
+          face = 5;
+        }
       } else if (dz < -1e-7) {
         const th = (minZ - oz) / dz;
-        if (th > 0 && th < tMin) { tMin = th; face = 4; }
+        if (th > 0 && th < tMin) {
+          tMin = th;
+          face = 4;
+        }
       }
       if (tMin >= 1e8) tMin = room.length;
 
       const hx = ox + dx * tMin;
       const hy = oy + dy * tMin;
       const hz = oz + dz * tMin;
-      const ndot = Math.max(0.2, -(dx * FACE_NX[face] + dy * FACE_NY[face] + dz * FACE_NZ[face]));
+      const ndot = Math.max(
+        0.2,
+        -(dx * FACE_NX[face] + dy * FACE_NY[face] + dz * FACE_NZ[face]),
+      );
 
       dirX[i] = dx;
       dirY[i] = dy;
@@ -792,88 +1106,190 @@ export function createLaser(scene, spec, room, atmosphere) {
       hitDist[i] = tMin;
       hitFace[i] = face;
       hitNdot[i] = ndot;
+    }
 
-      const b4 = beamCount * 4;
-      beamEndArr[b4] = hx;
-      beamEndArr[b4 + 1] = hy;
-      beamEndArr[b4 + 2] = hz;
-      beamEndArr[b4 + 3] = tMin;
-      beamColArr[b4] = r * dwell;
-      beamColArr[b4 + 1] = g * dwell;
-      beamColArr[b4 + 2] = b * dwell;
-      beamColArr[b4 + 3] = 1;
-      beamCount++;
+    pairAngle[0] = -1;
+    for (let i = 1; i < count; i++) {
+      if (!litFlag[i] || !litFlag[i - 1]) {
+        pairAngle[i] = -1;
+        continue;
+      }
+      const dDot = Math.max(
+        -1,
+        Math.min(1, dirX[i] * dirX[i - 1] + dirY[i] * dirY[i - 1] + dirZ[i] * dirZ[i - 1]),
+      );
+      pairAngle[i] = Math.acos(dDot);
+    }
+
+    sheetCount = 0;
+    for (let i = 1; i < count; i++) {
+      const angle = pairAngle[i];
+      if (angle >= DWELL_ANGLE && angle < SHEET_MAX_ANGLE) {
+        pushSheet(i - 1, i, angle, dwell);
+      }
+    }
+
+    beamCount = 0;
+    for (let i = 0; i < count; ) {
+      if (!litFlag[i]) {
+        i++;
+        continue;
+      }
+
+      let runEnd = i;
+      while (
+        runEnd + 1 < count &&
+        litFlag[runEnd + 1] &&
+        pairAngle[runEnd + 1] >= 0 &&
+        pairAngle[runEnd + 1] < DWELL_ANGLE
+      ) {
+        runEnd++;
+      }
+
+      if (runEnd > i) {
+        let runR = 0;
+        let runG = 0;
+        let runB = 0;
+        for (let j = i; j <= runEnd; j++) {
+          runR += ptR[j];
+          runG += ptG[j];
+          runB += ptB[j];
+        }
+        pushBeam(runEnd, runR * dwell, runG * dwell, runB * dwell);
+      } else {
+        const anglePrev = pairAngle[i];
+        const angleNext = i + 1 < count ? pairAngle[i + 1] : -1;
+        const sheetPrev = anglePrev >= DWELL_ANGLE && anglePrev < SHEET_MAX_ANGLE;
+        const sheetNext = angleNext >= DWELL_ANGLE && angleNext < SHEET_MAX_ANGLE;
+        if (!sheetPrev && !sheetNext) {
+          pushBeam(i, ptR[i] * dwell, ptG[i] * dwell, ptB[i] * dwell);
+        }
+      }
+      i = runEnd + 1;
+    }
+
+    for (let i = 1; i + 1 < count; i++) {
+      if (!litFlag[i - 1] || !litFlag[i] || !litFlag[i + 1]) continue;
+      const previousAngle = pairAngle[i];
+      const nextAngle = pairAngle[i + 1];
+      if (
+        previousAngle < DWELL_ANGLE ||
+        previousAngle >= SHEET_MAX_ANGLE ||
+        nextAngle < DWELL_ANGLE ||
+        nextAngle >= SHEET_MAX_ANGLE
+      ) {
+        continue;
+      }
+
+      let ax = dirX[i] - dirX[i - 1];
+      let ay = dirY[i] - dirY[i - 1];
+      let az = dirZ[i] - dirZ[i - 1];
+      let bx = dirX[i + 1] - dirX[i];
+      let by = dirY[i + 1] - dirY[i];
+      let bz = dirZ[i + 1] - dirZ[i];
+      const aLen = Math.hypot(ax, ay, az);
+      const bLen = Math.hypot(bx, by, bz);
+      if (aLen < 1e-6 || bLen < 1e-6) continue;
+      ax /= aLen;
+      ay /= aLen;
+      az /= aLen;
+      bx /= bLen;
+      by /= bLen;
+      bz /= bLen;
+      const turnDot = Math.max(-1, Math.min(1, ax * bx + ay * by + az * bz));
+      if (turnDot < CORNER_COSINE) {
+        const cornerWeight = 1.6 * dwell;
+        pushBeam(
+          i,
+          ptR[i] * cornerWeight,
+          ptG[i] * cornerWeight,
+          ptB[i] * cornerWeight,
+        );
+      }
     }
 
     let dotCount = 0;
-    segCount = 0;
-
-    for (let i = 0; i < count; i++) {
-      if (!litFlag[i]) continue;
-
-      const prevLit = i > 0 && litFlag[i - 1] === 1;
-      const nextLit = i + 1 < count && litFlag[i + 1] === 1;
-      let prevMoving = false;
-      let nextMoving = false;
-      if (prevLit) {
-        const dpx = hitX[i] - hitX[i - 1];
-        const dpy = hitY[i] - hitY[i - 1];
-        const dpz = hitZ[i] - hitZ[i - 1];
-        prevMoving = dpx * dpx + dpy * dpy + dpz * dpz > 1e-6;
+    for (let i = 0; i < count; ) {
+      if (!litFlag[i]) {
+        i++;
+        continue;
       }
-      if (nextLit) {
-        const dnx = hitX[i + 1] - hitX[i];
-        const dny = hitY[i + 1] - hitY[i];
-        const dnz = hitZ[i + 1] - hitZ[i];
-        nextMoving = dnx * dnx + dny * dny + dnz * dnz > 1e-6;
+      let runEnd = i;
+      while (
+        runEnd + 1 < count &&
+        litFlag[runEnd + 1] &&
+        pairAngle[runEnd + 1] >= 0 &&
+        pairAngle[runEnd + 1] < DWELL_ANGLE
+      ) {
+        runEnd++;
       }
 
-      const face = hitFace[i];
+      let colorR = 0;
+      let colorG = 0;
+      let colorB = 0;
+      for (let j = i; j <= runEnd; j++) {
+        colorR += ptR[j];
+        colorG += ptG[j];
+        colorB += ptB[j];
+      }
+
+      const previousAngle = pairAngle[i];
+      const nextAngle = runEnd + 1 < count ? pairAngle[runEnd + 1] : -1;
+      const previousMoving =
+        previousAngle >= DWELL_ANGLE && previousAngle < SHEET_MAX_ANGLE;
+      const nextMoving =
+        nextAngle >= DWELL_ANGLE && nextAngle < SHEET_MAX_ANGLE;
+      const runCount = runEnd - i + 1;
+      const dotWeight = runCount > 1 || (!previousMoving && !nextMoving) ? 1 : 0.16;
+      const face = hitFace[runEnd];
       const nx = FACE_NX[face];
       const ny = FACE_NY[face];
       const nz = FACE_NZ[face];
-      const surf = FACE_ALBEDO[face] * (0.35 + 0.65 * hitNdot[i]);
-      const dotWeight = prevMoving || nextMoving ? 0.16 : 1.0;
+      const surf = FACE_ALBEDO[face] * (0.35 + 0.65 * hitNdot[runEnd]);
       const dotScale = dwell * surf * dotWeight;
-
       const d4 = dotCount * 4;
-      dotPosArr[d4] = hitX[i] + nx * 0.004;
-      dotPosArr[d4 + 1] = hitY[i] + ny * 0.004;
-      dotPosArr[d4 + 2] = hitZ[i] + nz * 0.004;
-      dotPosArr[d4 + 3] = beamRadius0 + hitDist[i] * halfDiv;
+      dotPosArr[d4] = hitX[runEnd] + nx * 0.004;
+      dotPosArr[d4 + 1] = hitY[runEnd] + ny * 0.004;
+      dotPosArr[d4 + 2] = hitZ[runEnd] + nz * 0.004;
+      dotPosArr[d4 + 3] = beamRadius0 + hitDist[runEnd] * halfDiv;
 
       dotNrmArr[d4] = nx;
       dotNrmArr[d4 + 1] = ny;
       dotNrmArr[d4 + 2] = nz;
       dotNrmArr[d4 + 3] = FACE_SCATTER[face];
 
-      dotColArr[d4] = ptR[i] * dotScale;
-      dotColArr[d4 + 1] = ptG[i] * dotScale;
-      dotColArr[d4 + 2] = ptB[i] * dotScale;
-      dotColArr[d4 + 3] = hitDist[i];
+      dotColArr[d4] = colorR * dotScale;
+      dotColArr[d4 + 1] = colorG * dotScale;
+      dotColArr[d4 + 2] = colorB * dotScale;
+      dotColArr[d4 + 3] = hitDist[runEnd];
       dotCount++;
+      i = runEnd + 1;
+    }
 
-      if (!prevMoving) continue;
-
+    segCount = 0;
+    for (let i = 1; i < count; i++) {
+      const angle = pairAngle[i];
+      if (angle < DWELL_ANGLE || angle >= SHEET_MAX_ANGLE) continue;
       const p = i - 1;
       const faceA = hitFace[p];
-      const faceB = face;
+      const faceB = hitFace[i];
       const dx = hitX[i] - hitX[p];
       const dy = hitY[i] - hitY[p];
       const dz = hitZ[i] - hitZ[p];
       const segLen = Math.hypot(dx, dy, dz);
       if (segLen < 0.001) continue;
 
-      // Energy per unit path length is inverse to scan distance per step.
-      const velScale = Math.min(8.0, 0.08 / Math.max(segLen, 0.01));
+      const velScale = Math.min(8, 0.08 / Math.max(segLen, 0.01));
       const surfA = FACE_ALBEDO[faceA] * (0.35 + 0.65 * hitNdot[p]);
-      const surfB = surf;
+      const surfB = FACE_ALBEDO[faceB] * (0.35 + 0.65 * hitNdot[i]);
       const sA = dwell * velScale * surfA;
       const sB = dwell * velScale * surfB;
-
-      const prevPrevMoving = p > 0 && litFlag[p - 1] === 1;
-      const capStart = prevPrevMoving ? 0.5 : 1.0;
-      const capEnd = nextMoving ? 0.5 : 1.0;
+      const previousAngle = p > 0 ? pairAngle[p] : -1;
+      const nextAngle = i + 1 < count ? pairAngle[i + 1] : -1;
+      const capStart =
+        previousAngle >= DWELL_ANGLE && previousAngle < SHEET_MAX_ANGLE ? 0.5 : 1;
+      const capEnd =
+        nextAngle >= DWELL_ANGLE && nextAngle < SHEET_MAX_ANGLE ? 0.5 : 1;
 
       if (faceA === faceB) {
         pushSegment(
@@ -885,68 +1301,82 @@ export function createLaser(scene, spec, room, atmosphere) {
           hitDist[p], hitDist[i],
           capStart, capEnd,
         );
-      } else {
-        const axisA = faceA >> 1;
-        const axisB = faceB >> 1;
-        if (axisA !== axisB) {
-          const origA = axisA === 0 ? ox : axisA === 1 ? oy : oz;
-          const origB = axisB === 0 ? ox : axisB === 1 ? oy : oz;
-          const kA = faceBounds[faceA] - origA;
-          const kB = faceBounds[faceB] - origB;
-          const dA0 = axisA === 0 ? dirX[p] : axisA === 1 ? dirY[p] : dirZ[p];
-          const dA1 = axisA === 0 ? dirX[i] : axisA === 1 ? dirY[i] : dirZ[i];
-          const dB0 = axisB === 0 ? dirX[p] : axisB === 1 ? dirY[p] : dirZ[p];
-          const dB1 = axisB === 0 ? dirX[i] : axisB === 1 ? dirY[i] : dirZ[i];
-          const f0 = kA * dB0 - kB * dA0;
-          const f1 = kA * dB1 - kB * dA1;
-          const denom = f0 - f1;
-          if (Math.abs(denom) > 1e-6) {
-            const u = f0 / denom;
-            if (u > 0.001 && u < 0.999) {
-              let mx = dirX[p] + u * (dirX[i] - dirX[p]);
-              let my = dirY[p] + u * (dirY[i] - dirY[p]);
-              let mz = dirZ[p] + u * (dirZ[i] - dirZ[p]);
-              const mLen = Math.hypot(mx, my, mz) || 1;
-              mx /= mLen; my /= mLen; mz /= mLen;
-              const mA = axisA === 0 ? mx : axisA === 1 ? my : mz;
-              if (Math.abs(mA) > 1e-6) {
-                const tCorner = kA / mA;
-                const cx = Math.min(maxX, Math.max(minX, ox + mx * tCorner));
-                const cy = Math.min(maxY, Math.max(minY, oy + my * tCorner));
-                const cz = Math.min(maxZ, Math.max(minZ, oz + mz * tCorner));
-                const mr = ptR[p] + u * (ptR[i] - ptR[p]);
-                const mg = ptG[p] + u * (ptG[i] - ptG[p]);
-                const mb = ptB[p] + u * (ptB[i] - ptB[p]);
-                pushSegment(
-                  hitX[p], hitY[p], hitZ[p],
-                  cx, cy, cz,
-                  faceA,
-                  ptR[p] * sA, ptG[p] * sA, ptB[p] * sA,
-                  mr * sA, mg * sA, mb * sA,
-                  hitDist[p], tCorner,
-                  capStart, 0.5,
-                );
-                pushSegment(
-                  cx, cy, cz,
-                  hitX[i], hitY[i], hitZ[i],
-                  faceB,
-                  mr * sB, mg * sB, mb * sB,
-                  ptR[i] * sB, ptG[i] * sB, ptB[i] * sB,
-                  tCorner, hitDist[i],
-                  0.5, capEnd,
-                );
-              }
-            }
-          }
-        }
+        continue;
       }
+
+      const axisA = faceA >> 1;
+      const axisB = faceB >> 1;
+      if (axisA === axisB) continue;
+      const origA = axisA === 0 ? ox : axisA === 1 ? oy : oz;
+      const origB = axisB === 0 ? ox : axisB === 1 ? oy : oz;
+      const kA = faceBounds[faceA] - origA;
+      const kB = faceBounds[faceB] - origB;
+      const dA0 = axisA === 0 ? dirX[p] : axisA === 1 ? dirY[p] : dirZ[p];
+      const dA1 = axisA === 0 ? dirX[i] : axisA === 1 ? dirY[i] : dirZ[i];
+      const dB0 = axisB === 0 ? dirX[p] : axisB === 1 ? dirY[p] : dirZ[p];
+      const dB1 = axisB === 0 ? dirX[i] : axisB === 1 ? dirY[i] : dirZ[i];
+      const f0 = kA * dB0 - kB * dA0;
+      const f1 = kA * dB1 - kB * dA1;
+      const denom = f0 - f1;
+      if (Math.abs(denom) <= 1e-6) continue;
+
+      const u = f0 / denom;
+      if (u <= 0.001 || u >= 0.999) continue;
+      let mx = dirX[p] + u * (dirX[i] - dirX[p]);
+      let my = dirY[p] + u * (dirY[i] - dirY[p]);
+      let mz = dirZ[p] + u * (dirZ[i] - dirZ[p]);
+      const mLen = Math.hypot(mx, my, mz) || 1;
+      mx /= mLen;
+      my /= mLen;
+      mz /= mLen;
+      const mA = axisA === 0 ? mx : axisA === 1 ? my : mz;
+      if (Math.abs(mA) <= 1e-6) continue;
+
+      const tCorner = kA / mA;
+      const cx = Math.min(maxX, Math.max(minX, ox + mx * tCorner));
+      const cy = Math.min(maxY, Math.max(minY, oy + my * tCorner));
+      const cz = Math.min(maxZ, Math.max(minZ, oz + mz * tCorner));
+      const mr = ptR[p] + u * (ptR[i] - ptR[p]);
+      const mg = ptG[p] + u * (ptG[i] - ptG[p]);
+      const mb = ptB[p] + u * (ptB[i] - ptB[p]);
+      pushSegment(
+        hitX[p], hitY[p], hitZ[p],
+        cx, cy, cz,
+        faceA,
+        ptR[p] * sA, ptG[p] * sA, ptB[p] * sA,
+        mr * sA, mg * sA, mb * sA,
+        hitDist[p], tCorner,
+        capStart, 0.5,
+      );
+      pushSegment(
+        cx, cy, cz,
+        hitX[i], hitY[i], hitZ[i],
+        faceB,
+        mr * sB, mg * sB, mb * sB,
+        ptR[i] * sB, ptG[i] * sB, ptB[i] * sB,
+        tCorner, hitDist[i],
+        0.5, capEnd,
+      );
     }
 
-    const avgScale = (1 / count) * 14;
-    apertureMat.emissive.setRGB(sumR * avgScale, sumG * avgScale, sumB * avgScale);
+    housing.apertureMat.emissive.setRGB(
+      (sumR / framePoints) * 8,
+      (sumG / framePoints) * 8,
+      (sumB / framePoints) * 8,
+    );
+
+    sheetGeo.instanceCount = sheetCount;
+    sheetMesh.visible = sheetCount > 0 && safeHaze > 0.0001;
+    if (sheetCount > 0) {
+      uploadAttr(sheetEnd0Attr, sheetCount);
+      uploadAttr(sheetEnd1Attr, sheetCount);
+      uploadAttr(sheetCol0Attr, sheetCount);
+      uploadAttr(sheetCol1Attr, sheetCount);
+      uploadAttr(sheetMetaAttr, sheetCount);
+    }
 
     beamGeo.instanceCount = beamCount;
-    beamMesh.visible = beamCount > 0 && (haze > 0.0001 || atmo.uniforms.nozzleOutput.value > 0.001);
+    beamMesh.visible = beamCount > 0 && safeHaze > 0.0001;
     if (beamCount > 0) {
       uploadAttr(beamEndAttr, beamCount);
       uploadAttr(beamColAttr, beamCount);
@@ -972,13 +1402,21 @@ export function createLaser(scene, spec, room, atmosphere) {
   }
 
   function dispose() {
+    for (let i = 0; i < housing.geometries.length; i++) {
+      housing.geometries[i].dispose();
+    }
+    for (let i = 0; i < housing.materials.length; i++) {
+      housing.materials[i].dispose();
+    }
+    sheetGeo.dispose();
+    sheetMesh.material.dispose();
     beamGeo.dispose();
     beamMesh.material.dispose();
     dotGeo.dispose();
     dotMesh.material.dispose();
     segGeo.dispose();
     segMesh.material.dispose();
-    scene.remove(beamMesh, dotMesh, segMesh, root);
+    scene.remove(sheetMesh, beamMesh, dotMesh, segMesh, root);
   }
 
   return { root, update, dispose };
