@@ -2,11 +2,14 @@
 // The script downloads the pinned TLA+ tools once to target/tla2tools.jar, checks the SHA-256, and runs TLC.
 // It writes the TLC output to target/tlc-slice.txt and prints the end of that file.
 // It fails when TLC finds a violation or fails.
-// With `--trace <trace.ndjson>` it checks one trace of the simulation harness with model/SliceTrace.tla
-// in target/trace/<name>/, and prints "accepted" or the event that Slice cannot take.
-import { spawnSync } from "node:child_process";
+// With `--trace <runs.ndjson>` it checks each run of the simulation harness (one line of
+// `cargo run -p browser-engine --example simulation`) with model/SliceTrace.tla in target/trace/<name>/<line>/.
+// For each run it prints the case of the run, then "accepted" or the event that Slice cannot take.
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { availableParallelism } from "node:os";
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { traceModel } from "./model-trace.mjs";
@@ -38,38 +41,50 @@ if (!existsSync(JAR) || sha256(readFileSync(JAR)) !== SHA256) {
   writeFileSync(JAR, bytes);
 }
 
-/** TLC on the trace in `file`: 0 when Slice takes each event, else 1. */
-function checkTrace(file) {
-  const events = readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line));
-  const { data, config, lineOf } = traceModel(events);
-  const folder = `${TARGET}/trace/${basename(file, ".ndjson")}`;
+/** TLC on one run of the example in `folder`: "accepted" when Slice takes each event, else the refusal. */
+async function checkRun(run, folder) {
+  const { data, config, lineOf } = traceModel(run);
   mkdirSync(folder, { recursive: true });
   for (const spec of ["Slice.tla", "SliceTrace.tla"]) copyFileSync(`${ROOT}model/${spec}`, `${folder}/${spec}`);
   writeFileSync(`${folder}/TraceData.tla`, data);
   writeFileSync(`${folder}/SliceTrace.cfg`, config);
-  const tlc = spawnSync(
+  const tlc = spawn(
     "java",
-    ["-XX:+UseParallelGC", "-cp", JAR, "tlc2.TLC", "-metadir", `${folder}/states`, "-config", "SliceTrace.cfg", "SliceTrace.tla"],
-    { cwd: folder, encoding: "utf8" },
+    // Each run has its own temporary folder: TLC writes the standard modules there, and runs side by side must not share them.
+    ["-XX:+UseParallelGC", `-Djava.io.tmpdir=${folder}`, "-cp", JAR, "tlc2.TLC", "-metadir", `${folder}/states`, "-config", "SliceTrace.cfg", "SliceTrace.tla"],
+    { cwd: folder },
   );
-  const output = `${tlc.stdout}${tlc.stderr}`;
+  let output = "";
+  tlc.stdout.on("data", (chunk) => (output += chunk));
+  tlc.stderr.on("data", (chunk) => (output += chunk));
+  const [status] = await once(tlc, "close");
   writeFileSync(`${folder}/tlc.txt`, output);
-  if (tlc.status === 0 && output.includes("Model checking completed. No error has been found.")) {
-    console.log(`accepted: ${file}`);
-    return 0;
-  }
+  if (status === 0 && output.includes("Model checking completed. No error has been found.")) return "accepted";
   // The last state of the error trace waits to read line l: Slice cannot take it.
   const line = [...output.matchAll(/\/\\ l = (\d+)/g)].map((match) => Number(match[1])).at(-1);
-  if (output.includes("Deadlock reached") && line !== undefined) {
-    console.log(`refused: event ${lineOf[line - 1]} of ${file}`);
-  } else {
-    console.error(`TLC failed (exit ${tlc.status ?? tlc.error?.message}): see ${folder}/tlc.txt`);
-  }
-  return 1;
+  if (output.includes("Deadlock reached") && line !== undefined) return `refused: event ${lineOf[line - 1]}`;
+  return `TLC failed (exit ${status}): see ${folder}/tlc.txt`;
+}
+
+/** TLC on each run in `file`, one line of the example each, some at a time: 0 when Slice takes all, else 1. */
+async function checkRuns(file) {
+  const runs = readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  const folder = `${TARGET}/trace/${basename(file, ".ndjson")}`;
+  const says = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < runs.length) {
+      const index = next++;
+      says[index] = await checkRun(runs[index], `${folder}/${index}`);
+    }
+  };
+  await Promise.all(Array.from({ length: availableParallelism() }, worker));
+  runs.forEach((run, index) => console.log(`${run.script.case}: ${says[index]}`));
+  return says.every((said) => said === "accepted") ? 0 : 1;
 }
 
 const traced = process.argv.indexOf("--trace");
-if (traced >= 0) process.exit(checkTrace(process.argv[traced + 1]));
+if (traced >= 0) process.exit(await checkRuns(process.argv[traced + 1]));
 
 const out = openSync(OUT, "w");
 const tlc = spawnSync(

@@ -1,5 +1,6 @@
-// A trace of the simulation harness as TLA+ data for model/SliceTrace.tla: a calculation.
-// Each event is one line of `trace`. A Drop event is two lines: Drop, then the take of its let-go.
+// A run of the simulation harness as TLA+ data for model/SliceTrace.tla: a calculation.
+// The saved looks of the script replace `Base` of Slice. Each event is one line of `Trace`.
+// A Drop event is two lines: Drop, then the take of its let-go.
 // `lineOf` gives the event (from 1) of each line, so a refusal names the event of the trace.
 
 const bool = (b) => (b ? "TRUE" : "FALSE");
@@ -40,8 +41,8 @@ function lines(e) {
   throw new Error(`not a trace event: ${JSON.stringify(e)}`);
 }
 
-/** The module TraceData, the config of SliceTrace and the event of each line, for `events`. */
-export function traceModel(events) {
+/** The module TraceData, the config of SliceTrace and the event of each line, for one run of the example. */
+export function traceModel({ script, trace: events }) {
   const each = events.map(lines);
   const lineOf = each.flatMap((made, index) => made.map(() => index + 1));
   const sends = events.filter((e) => e.event === "Send");
@@ -49,6 +50,7 @@ export function traceModel(events) {
   const pads = [...new Set(sends.flatMap((e) => ("StartLook" in e.command ? [e.command.StartLook.look] : [])))];
   const data = `---- MODULE TraceData ----
 EXTENDS Naturals
+TraceBase == [l \\in ${set(script.looks.map(([look]) => look))} |-> CASE ${script.looks.map(([look, pixel]) => `l = ${look} -> ${seq(pixel)}`).join(" [] ")}]
 TraceHands == ${set(hands.length ? hands : [0])}
 TracePads == ${set(pads.length ? pads : [1])}
 TraceLevels == 0..255
@@ -58,6 +60,7 @@ Trace == ${seq(each.flat())}
 ====
 `;
   const config = `CONSTANTS
+    Base <- TraceBase
     Hands <- TraceHands
     Pads <- TracePads
     Levels <- TraceLevels

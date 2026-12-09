@@ -187,8 +187,8 @@ Each runner writes `target/sim/<seed>/trace.ndjson`. One line is one action of t
 | Trace spec | `model/SliceTrace.tla` extends `Slice`. It adds a line counter `l`. Each action is conjoined with `IsEvent`, for example `IsTick == IsEvent("Tick") /\ Tick /\ picture'.frame = Trace[l].frame` (finding 9) |
 | Variables not in the trace | `queue` and `taken` stay free. TLC fills them in |
 | Verdict | the postcondition `TraceAccepted == TLCGet("stats").diameter - 1 = Len(Trace)` |
-| Constants | `SliceTrace.cfg` takes them from the trace: `Levels = 0..255`, the hands of the trace, `MaxCommands` as the number of `Send` lines. The trace bounds the states |
-| Run | `npm run model -- --trace target/sim/<seed>/trace.ndjson`, with depth-first search (finding 10) |
+| Constants | `SliceTrace.cfg` takes them from the run: `Levels = 0..255`, the hands of the trace, `MaxCommands` as the number of `Send` lines, the saved looks of the script as `Base`. The trace bounds the states |
+| Run | `npm run model -- --trace <runs.ndjson>`: one line of `cargo run -p browser-engine --example simulation` for each run, with depth-first search (finding 10) |
 | On failure | the script prints the last line that matched. TLC gives no counterexample (finding 10) |
 
 Three rules keep this cheap:
@@ -301,7 +301,7 @@ Each step is one pull request with its failing test first.
 | 7 | The sometimes table and the late tick | A generator without Blackout fails the set with "Master set while the output is dark" |
 | 8 | Runner 3, no faults | The shared lists give the frame bytes, Master, dark and reply kinds of runner 1. The meta test: 100 runs of one seed give one trace |
 | 9 | The faults of runner 3 | Table: one row for each fault with its expected result. Each sometimes row is true in the seed set |
-| 10 | `model/SliceTrace.tla` and `--trace` | The traces of the shared lists are accepted. A table of changed traces is refused: two replies exchanged, Master changed on a Blackout line |
+| 10 | `model/SliceTrace.tla` and `--trace` | The traces of the shared lists and 256 seeds of runner 1 are accepted. A table of changed traces is refused: two replies exchanged, Master changed on a Blackout line |
 | 11 | The shrink and the failure files | A planted fault gives a script of at most 5 steps. The script fails in 10 of 10 replays |
 | 12 | Runner 4 on the in-page engine | Each `data-value` is equal to the trace byte at each step. Two replays give the same sequence |
 | 13 | The garage in the view | `GET /state` gives the trace bytes for each step. The delta check passes. `replay.html` exists |

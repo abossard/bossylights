@@ -4,7 +4,7 @@
 (* research/simulation-testing.md. Each line of a trace is one action of   *)
 (* Slice, in order. TLC accepts the trace when Slice can take each line.   *)
 (* When Slice cannot take the next line, TLC reports a deadlock: the trace *)
-(* is refused. `npm run model -- --trace <trace.ndjson>` writes            *)
+(* is refused. `npm run model -- --trace <runs.ndjson>` writes             *)
 (* TraceData.tla.                                                          *)
 (***************************************************************************)
 EXTENDS Slice, TraceData

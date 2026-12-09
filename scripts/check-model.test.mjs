@@ -8,46 +8,48 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const SCRIPT = `${ROOT}scripts/check-model.mjs`;
 const FOLDER = `${ROOT}target/sim`;
 
-// The traces of runner 1 on the shared lists, by case.
-const lists = new Map(
-  execFileSync("cargo", ["run", "-q", "-p", "browser-engine", "--example", "simulation", "--", "lists"], { cwd: ROOT, encoding: "utf8" })
+// The runs of runner 1: on the shared lists, or on the planned scripts of the first seeds.
+const example = (arg) =>
+  execFileSync("cargo", ["run", "-q", "-p", "browser-engine", "--example", "simulation", "--", arg], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 26 })
     .trim()
     .split("\n")
-    .map((line) => JSON.parse(line))
-    .map((run) => [run.script.case, run.trace]),
-);
-const trace = (name) => structuredClone(lists.get(name));
+    .map((line) => JSON.parse(line));
+const lists = new Map(example("lists").map((run) => [run.script.case, run]));
+const run = (name) => structuredClone(lists.get(name));
+const seeds = example("256");
 
 const PRESSES = "the latest of three pad presses wins";
 const LATCH = "the latch stays when the hold lets go";
 
 function exchanged() {
-  const events = trace(PRESSES);
-  const [a, b] = events.filter((e) => e.event === "TakeHead");
+  const changed = run(PRESSES);
+  const [a, b] = changed.trace.filter((e) => e.event === "TakeHead");
   [a.reply, b.reply] = [b.reply, a.reply];
-  return events;
+  return changed;
 }
 
 function masterZero() {
-  const events = trace(LATCH);
-  events.at(-1).master = 0;
-  return events;
+  const changed = run(LATCH);
+  changed.trace.at(-1).master = 0;
+  return changed;
 }
 
-// [case, trace, what check-model says first]
+const accepted = (runs) => runs.map((each) => `${each.script.case}: accepted`);
+
+// [case, runs, what check-model says for each run]
 const cases = [
-  ...[...lists.keys()].map((name) => [`the shared list "${name}"`, trace(name), "accepted"]),
-  ["two replies exchanged", exchanged(), "refused: event 2"],
-  ["Master 0 on a picture under the latch", masterZero(), "refused: event 9"],
+  ...[...lists.keys()].map((name) => [`the shared list "${name}"`, [run(name)], accepted([run(name)])]),
+  ["two replies exchanged", [exchanged()], [`${PRESSES}: refused: event 2`]],
+  ["Master 0 on a picture under the latch", [masterZero()], [`${LATCH}: refused: event 9`]],
+  ["256 seeds of runner 1", seeds, accepted(seeds)],
 ];
 mkdirSync(FOLDER, { recursive: true });
-cases.forEach(([name, events, says], index) => {
-  test(`TLC on the trace of ${name}: ${says}`, () => {
+cases.forEach(([name, runs, says], index) => {
+  test(`TLC on the traces of ${name}`, () => {
     const file = `${FOLDER}/model-trace-${index}.ndjson`;
-    writeFileSync(file, events.map((e) => JSON.stringify(e)).join("\n") + "\n");
-    const run = spawnSync(process.execPath, [SCRIPT, "--trace", file], { encoding: "utf8" });
-    const accepted = says === "accepted";
-    assert.equal(run.stdout.trim(), accepted ? `accepted: ${file}` : `${says} of ${file}`, run.stderr);
-    assert.equal(run.status, accepted ? 0 : 1);
+    writeFileSync(file, runs.map((each) => JSON.stringify(each)).join("\n") + "\n");
+    const tlc = spawnSync(process.execPath, [SCRIPT, "--trace", file], { encoding: "utf8" });
+    assert.deepEqual(tlc.stdout.trim().split("\n"), says, tlc.stderr);
+    assert.equal(tlc.status, says.every((said) => said.endsWith(": accepted")) ? 0 : 1);
   });
 });
