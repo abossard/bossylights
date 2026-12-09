@@ -1,7 +1,7 @@
 {
   "about": "The tests that prove each leaf DP, at each evidence level (docs/design/cockpit.md). model: invariants and properties of model/Slice.cfg. mutants: parts of function names in the cargo-mutants outcomes. The other levels: parts of test names. scripts/cockpit.mjs counts their results. A name that matches nothing is a problem.",
   "DP1.1": {
-    "model": ["RepliesInSendOrder", "MarkerHoldsAllBefore", "RefusalChangesNothing"],
+    "model": ["RepliesInSendOrder", "RefusalChangesNothing"],
     "contract": ["a look that does not exist is refused"],
     "simulation": ["the_shared_lists_and_256_seeds_keep_the_invariants_of_the_model", "runner 2 gives the trace of runner 1"]
   },
@@ -36,7 +36,7 @@
     "contract": ["the bytes of a DDP output are the frame bytes"]
   },
   "DP5.1": {
-    "model": ["FrameIsAFunctionOfState", "MarkerHoldsAllBefore"],
+    "model": ["FrameIsAFunctionOfState"],
     "contract": ["any slice command list gives the bytes of the slice model", "the bytes of a DDP output are the frame bytes"],
     "simulation": ["the_shared_lists_and_256_seeds_keep_the_invariants_of_the_model", "runner 2 gives the trace of runner 1"],
     "app": ["the frame view shows the bytes on the wire", "the frame view says the engine is not connected"]

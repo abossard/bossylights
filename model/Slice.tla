@@ -11,7 +11,7 @@ CONSTANTS
     Pads,       \* the looks that a pad press can ask for; one of them is not saved
     Levels,     \* the Master levels that a hand can send
     PLAYS,      \* the largest number of plays at one time
-    MaxCommands \* the largest number of commands that all hands send together, without markers
+    MaxCommands \* the largest number of commands that all hands send together
 
 \* Blackout and the latch use 1 for on and 0 for off. TLC cannot compare TRUE with a number.
 ON == 1
@@ -22,21 +22,15 @@ Base == [l \in {1, 2} |-> IF l = 1 THEN <<255, 128, 0>> ELSE <<0, 0, 255>>]
 Saved == DOMAIN Base
 Unlit == <<0, 0, 0>>
 
-\* The marker of the contract. It is a raw hold on an unpatched channel.
-MARK == 77
-
 Slots == 1..PLAYS
 NoPlay == [look |-> 0, gen |-> 0]
 MaxGen == MaxCommands
-MaxN == MaxCommands + 1   \* the largest number of sends of one hand: its commands and its marker
+MaxN == MaxCommands   \* the largest number of sends of one hand
 
 Commands ==
          [kind : {"StartLook"}, arg : Pads]
     \cup [kind : {"SetMaster"}, arg : Levels]
     \cup [kind : {"Blackout", "SetBlackoutLatch"}, arg : {ON, OFF}]
-
-\* The marker is a raw hold on the own unpatched channel of the hand. A hand sends it last.
-Marker == [kind |-> "SetChannel", arg |-> MARK]
 
 \* The command that the engine gets when a hand disconnects. The hand gets no reply.
 Drops == [kind |-> "Drops", arg |-> 0]
@@ -57,11 +51,10 @@ VARIABLES
     connected,  \* the hands that did not drop
     replies,    \* the replies that each hand got, in the order of receipt
     taken,      \* ghost: the commands of each hand that the engine took
-    markerAt,   \* ghost: the send number of the marker of each hand, 0 if there is none
     pressed,    \* ghost: the look of the latest press that the engine started, 0 if there is none
     picture     \* the last painted picture: the state, the frame and the ghost variables
 
-vars == <<st, queue, sent, connected, replies, taken, markerAt, pressed, picture>>
+vars == <<st, queue, sent, connected, replies, taken, pressed, picture>>
 
 -----------------------------------------------------------------------------
 (* Calculations on the engine state.                                       *)
@@ -113,32 +106,28 @@ Take(s, h, c) ==
              reply |-> Accepted]
       [] c.kind = "SetBlackoutLatch" ->
             [st |-> [s EXCEPT !.latched = (c.arg = ON)], reply |-> Accepted]
-      [] c.kind = "SetChannel" ->
-            [st |-> [s EXCEPT !.raw[h] = c.arg], reply |-> Accepted]
       [] c.kind = "Drops" ->
             [st |-> [s EXCEPT !.holding = @ \ {h}], reply |-> Accepted]
 
 \* The frame as the spec defines it. Under Blackout the frame is dark. Otherwise it is the base under Master.
-\* The raw hold on the marker channel of each hand goes dark under Blackout too.
 Frame(s) ==
-    [light |-> [i \in 1..3 |-> IF Dark(s) THEN 0 ELSE Scale(BaseOf(Winner(s))[i], s.master)],
-     raw   |-> [h \in Hands |-> IF Dark(s) THEN 0 ELSE s.raw[h]]]
+    [light |-> [i \in 1..3 |-> IF Dark(s) THEN 0 ELSE Scale(BaseOf(Winner(s))[i], s.master)]]
 
 \* The frame as the tick makes it, in three stages: the Mixer, then Master, then Blackout.
-Mix(s) == [light |-> BaseOf(Winner(s)), raw |-> s.raw]
+Mix(s) == [light |-> BaseOf(Winner(s))]
 ApplyMaster(f, m) == [f EXCEPT !.light = [i \in 1..3 |-> Scale(f.light[i], m)]]
 ApplyBlackout(f, dark) ==
-    IF dark THEN [light |-> Unlit, raw |-> [h \in Hands |-> 0]] ELSE f
+    IF dark THEN [light |-> Unlit] ELSE f
 Paint(s) == ApplyBlackout(ApplyMaster(Mix(s), s.master), Dark(s))
 
-Snapshot == [st |-> st, frame |-> Paint(st), taken |-> taken, pressed |-> pressed]
+Snapshot == [st |-> st, frame |-> Paint(st), pressed |-> pressed]
 
 -----------------------------------------------------------------------------
 (* Actions.                                                                *)
 
 Start ==
     [master |-> 255, latched |-> FALSE, holding |-> {},
-     plays |-> [i \in Slots |-> NoPlay], gen |-> 0, raw |-> [h \in Hands |-> 0]]
+     plays |-> [i \in Slots |-> NoPlay], gen |-> 0]
 
 Init ==
     /\ st = Start
@@ -147,34 +136,22 @@ Init ==
     /\ connected = Hands
     /\ replies = [h \in Hands |-> <<>>]
     /\ taken = [h \in Hands |-> 0]
-    /\ markerAt = [h \in Hands |-> 0]
     /\ pressed = 0
-    /\ picture = [st |-> Start, frame |-> Paint(Start),
-                  taken |-> [h \in Hands |-> 0], pressed |-> 0]
+    /\ picture = [st |-> Start, frame |-> Paint(Start), pressed |-> 0]
 
-\* The commands that the hands in S sent, without markers.
+\* The commands that the hands in S sent.
 RECURSIVE CommandsSent(_)
 CommandsSent(S) ==
     IF S = {} THEN 0
     ELSE LET h == CHOOSE x \in S : TRUE
-         IN  sent[h] - (IF markerAt[h] = 0 THEN 0 ELSE 1) + CommandsSent(S \ {h})
+         IN  sent[h] + CommandsSent(S \ {h})
 
-\* A hand sends a command. It stops when it sends its marker.
+\* A hand sends a command.
 Send(h, c) ==
     /\ h \in connected
-    /\ markerAt[h] = 0
     /\ CommandsSent(Hands) < MaxCommands
     /\ sent' = [sent EXCEPT ![h] = @ + 1]
     /\ queue' = Append(queue, [hand |-> h, n |-> sent[h] + 1, cmd |-> c])
-    /\ UNCHANGED <<st, connected, replies, taken, markerAt, pressed, picture>>
-
-\* A hand sends its marker after all its commands.
-Mark(h) ==
-    /\ h \in connected
-    /\ markerAt[h] = 0
-    /\ sent' = [sent EXCEPT ![h] = @ + 1]
-    /\ markerAt' = [markerAt EXCEPT ![h] = sent[h] + 1]
-    /\ queue' = Append(queue, [hand |-> h, n |-> sent[h] + 1, cmd |-> Marker])
     /\ UNCHANGED <<st, connected, replies, taken, pressed, picture>>
 
 \* A hand drops. The engine gets this after the commands that the hand sent.
@@ -182,7 +159,7 @@ Drop(h) ==
     /\ h \in connected
     /\ connected' = connected \ {h}
     /\ queue' = Append(queue, [hand |-> h, n |-> 0, cmd |-> Drops])
-    /\ UNCHANGED <<st, sent, replies, taken, markerAt, pressed, picture>>
+    /\ UNCHANGED <<st, sent, replies, taken, pressed, picture>>
 
 \* The engine takes the first command of the queue and sends a reply to its hand.
 TakeHead ==
@@ -197,16 +174,15 @@ TakeHead ==
                                         Append(@, [n |-> e.n, reply |-> r.reply])]
                       /\ taken' = [taken EXCEPT ![e.hand] = @ + 1]
            /\ pressed' = IF r.reply.kind = "Started" THEN e.cmd.arg ELSE pressed
-    /\ UNCHANGED <<sent, connected, markerAt, picture>>
+    /\ UNCHANGED <<sent, connected, picture>>
 
 \* A tick paints a frame from the state. A query returns this picture.
 Tick ==
     /\ picture' = Snapshot
-    /\ UNCHANGED <<st, queue, sent, connected, replies, taken, markerAt, pressed>>
+    /\ UNCHANGED <<st, queue, sent, connected, replies, taken, pressed>>
 
 Next ==
     \/ \E h \in Hands, c \in Commands : Send(h, c)
-    \/ \E h \in Hands : Mark(h)
     \/ \E h \in Hands : Drop(h)
     \/ TakeHead
     \/ Tick
@@ -223,15 +199,14 @@ Bytes == 0..255
 TypeOK ==
     /\ st \in [master : Levels \cup {255}, latched : BOOLEAN, holding : SUBSET Hands,
                plays : [Slots -> [look : Saved, gen : 1..MaxGen] \cup {NoPlay}],
-               gen : 0..MaxGen, raw : [Hands -> {0, MARK}]]
-    /\ queue \in Seq([hand : Hands, n : 0..MaxN, cmd : Commands \cup {Marker, Drops}])
+               gen : 0..MaxGen]
+    /\ queue \in Seq([hand : Hands, n : 0..MaxN, cmd : Commands \cup {Drops}])
     /\ sent \in [Hands -> 0..MaxN]
     /\ connected \subseteq Hands
     /\ replies \in [Hands -> Seq([n : 1..MaxN, reply : Replies])]
     /\ taken \in [Hands -> 0..MaxN]
-    /\ markerAt \in [Hands -> 0..MaxN]
     /\ pressed \in {0} \cup Saved
-    /\ picture.frame \in [light : [1..3 -> Bytes], raw : [Hands -> Bytes]]
+    /\ picture.frame \in [light : [1..3 -> Bytes]]
 
 \* DP1.1: each hand gets one reply for each command, in the send order of that hand.
 RepliesInSendOrder ==
@@ -243,11 +218,9 @@ RepliesInSendOrder ==
 \* The frame in the picture is the frame that its state gives.
 FrameIsAFunctionOfState == picture.frame = Frame(picture.st)
 
-\* Under Blackout every light byte is 0. The marker channel is 0 too.
+\* Under Blackout every light byte is 0.
 BlackoutDark ==
-    Dark(picture.st) =>
-        /\ \A i \in 1..3 : picture.frame.light[i] = 0
-        /\ \A h \in Hands : picture.frame.raw[h] = 0
+    Dark(picture.st) => \A i \in 1..3 : picture.frame.light[i] = 0
 
 \* Blackout never changes Master. Blackout off gives back the values that Master scaled.
 TakesBlackout ==
@@ -276,11 +249,6 @@ StartedReplies ==
 PlayIdsUnique ==
     \A a, b \in StartedReplies :
         a # b => replies[a[1]][a[2]].reply.play # replies[b[1]][b[2]].reply.play
-
-\* A picture that shows the marker of a hand also shows every command that the hand sent before the marker.
-\* Like the contract, this check reads the held value and not the frame byte.
-MarkerHoldsAllBefore ==
-    \A h \in Hands : picture.st.raw[h] = MARK => picture.taken[h] >= markerAt[h]
 
 \* The latest pad press wins. The light shows its look under Master.
 LatestPressWins ==

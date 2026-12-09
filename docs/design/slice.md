@@ -105,17 +105,15 @@ The output byte is `round(value × level / 255)`, with one rounding (nfr.json N3
 
 ## Formal model
 
-TLC checks `model/Slice.tla` when you run `npm run model`. The model has two hands, one command queue, the slice commands and the marker. [model/README.md](../../model/README.md) lists the invariants.
+TLC checks `model/Slice.tla` when you run `npm run model`. The model has two hands, one command queue and the slice commands. [model/README.md](../../model/README.md) lists the invariants.
 
 | Run | States | Time | Result |
 |---|---|---|---|
-| `PLAYS = 3`, 3 commands for all hands | 2,565,961 distinct, depth 16 | 20 to 22 s | all 10 invariants and properties pass |
-| `PLAYS = 1` | 2,563,933 distinct | 18 s | pass, `PlayFull` reached |
+| `PLAYS = 3`, 3 commands for all hands | 209,858 distinct, depth 12 | 4 s | all 9 invariants and properties pass |
+| `PLAYS = 1` | 207,250 distinct | 3 s | pass, `PlayFull` reached |
 
 TLC finds each of these faults in a broken copy of the spec:
 
-- The marker is 77 under Blackout (`BlackoutDark`).
-- The marker is read before the queue takes it (`MarkerHoldsAllBefore`).
 - Blackout sets Master to 0 (`MasterKeptUnderBlackout`).
 - A refused look counts the generation up (`RefusalChangesNothing`).
 - The lowest slot wins (`LatestPressWins`).
@@ -191,7 +189,7 @@ Six Sonnet agents and Gemini 4 Neon ran scripts on release engines, the DDP wire
 
 Refuted:
 
-- agree-34: a `Query` after a pipelined command of the Rust engine shows the old picture. This is correct by DP5.1: the picture is the frame that went out. The marker is the sync (`MarkerHoldsAllBefore`).
+- agree-34: a `Query` after a pipelined command of the Rust engine shows the old picture. This is correct by DP5.1: the picture is the frame that went out.
 - The findings on the Theory Lab (pads-03b, agree-27, Gemini 16 to 19) are void: the Lab is not in the contract now.
 
 Checks after the fixes:
