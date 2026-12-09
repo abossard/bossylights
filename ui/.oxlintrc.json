@@ -43,7 +43,6 @@
     {
       "files": [
         "src/engine.ts",
-        "src/catalog/storage.ts",
         "src/socket-port.ts"
       ],
       "rules": {
@@ -74,8 +73,6 @@
     }
   ],
   "ignorePatterns": [
-    "src/**/*.test.mjs",
-    "src/catalog/reviews-file.mjs",
-    "src/catalog/run-port.mjs"
+    "src/**/*.test.mjs"
   ]
 }

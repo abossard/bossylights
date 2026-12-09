@@ -1,6 +1,6 @@
 // One drag for every component that can be dragged: the `drag` machine of the behaviour table, fed by a pointer.
 // Below 8 px it was a press. Escape puts it back. Nothing is sent before the finger lifts.
-import { drag, step } from "../controls/machines.ts";
+import { drag, step } from "./machines.ts";
 
 /** A drag needs this much movement, not a wait. */
 export const DRAG_STARTS_AT = 8;

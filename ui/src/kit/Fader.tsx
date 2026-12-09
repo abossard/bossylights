@@ -1,5 +1,5 @@
 import { createEffect, createSignal, createUniqueId, Show } from "solid-js";
-import { fader, step } from "../controls/machines.ts";
+import { fader, step } from "./machines.ts";
 import { dragged, keyStep, lineUnder, offSays, scaled, wheeled, wheelUp, type Pressable } from "./common.ts";
 import { capture } from "./dragging.ts";
 import { Status } from "./Status.tsx";

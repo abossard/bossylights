@@ -41,16 +41,10 @@ export const UI_FILES = {
   "socket-port.ts": "engine", // the Rust engine behind the port: its WebSocket
   "main.tsx": "view",
   "ShowFileControls.tsx": "view",
-  "PlaybackControls.tsx": "view", // the live controls use the same gestures and kit as the catalog
+  "PlaybackControls.tsx": "view", // the live controls use the gestures of the kit
   "FrameView.tsx": "view", // the frame bytes of the last picture. They are the value on each light (#634)
-  "controls/": "controls", // the behaviour table of every control, its commands and state machines (#102)
-  "kit/": "kit", // the pure components the controls are drawn with: props in, a gesture out (#102)
-  "catalog/": "catalog", // the storyboard catalog, its own app: `npm run catalog` (#102)
-  "catalog/reviews-file.mjs": "catalog", // its dev server keeps the owner's reviews in docs/design/catalog-reviews.json
-  "catalog/run-port.mjs": "catalog", // a free port for each run of the catalog tests
-  "catalog.test.mjs": "test",
+  "kit/": "kit", // the pure components the controls are drawn with, and their state machines: props in, a gesture out (#102)
   "connection.test.mjs": "test",
-  "controls.test.mjs": "test",
   "kit.test.mjs": "test",
   "picture.test.mjs": "test",
 };
@@ -60,11 +54,9 @@ export const UI_LAYERS = {
   data: ["data"], // port.ts names the wire types of engine-api.ts
   calc: ["data"],
   engine: ["engine", "calc", "data"], // engine.ts opens the port of socket-port.ts
-  view: ["engine", "calc", "data", "view", "kit", "controls"],
-  controls: ["controls", "data"], // data and calculations about controls; the engine's command names, as types (#396). No engine, no view
-  kit: ["kit", "controls"], // views with no engine: the only thing they know of a control is its machine
-  catalog: ["catalog", "kit", "controls"], // draws the table with the kit. No engine
-  test: ["data", "calc", "controls", "kit", "catalog"], // node tests of calculations. No engine, no view
+  view: ["engine", "calc", "data", "view", "kit"],
+  kit: ["kit"], // views with no engine: the only thing they know of a control is its machine
+  test: ["data", "calc", "kit"], // node tests of calculations. No engine, no view
 };
 
 const NO_STD = /^#!\[(?:no_std|cfg_attr\(not\((?:test|any\(test,\s*feature\s*=\s*"ts"\))\),\s*no_std\))\]/m;

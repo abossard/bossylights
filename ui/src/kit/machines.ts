@@ -1,7 +1,8 @@
 // The state machines of the controls that have more than two states (docs/coding.md, rule 3; issue #102).
 // One type lists the states, one table holds every pair of state and event. Nothing here knows the engine:
 // a transition names the commands to send, as data.
-import type { CommandName } from "./commands.ts";
+/** The name of an engine command that a transition sends. */
+type CommandName = string;
 
 /** Where a pair of state and event leads, and what is sent on the way. */
 export interface Step<S extends string, C extends CommandName = CommandName> {

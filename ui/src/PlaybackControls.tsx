@@ -1,7 +1,6 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type Accessor } from "solid-js";
-import { blackoutGesture, padGesture, pressUp, shownValue, targetStep, type BlackoutGesture, type PadGesture, type PressEvent, type Target } from "./controls/machines";
-import { masterLevel, masterPercent } from "./controls/commands";
-import { ENGINE_GONE } from "./controls/situations";
+import { blackoutGesture, padGesture, pressUp, shownValue, targetStep, type BlackoutGesture, type PadGesture, type PressEvent, type Target } from "./kit/machines";
+import { ENGINE_GONE } from "./kit/situations";
 import type { Engine } from "./engine";
 import type { Command, Play, PlayId, Reply, Rgb, SavedLook } from "./engine-api";
 import { Button, Fader, Pad, type PadState } from "./kit/index";
@@ -11,6 +10,12 @@ interface ConnectedControl {
   /** Identifies the connection that owns the gesture, from its first picture until it closes. */
   session: Accessor<symbol | undefined>;
 }
+
+/** The byte that `SetMaster` sends for a Master fader at `percent`. It takes 0 to 100 and gives 0 to 255, with one rounding (50% = 128). */
+const masterLevel = (percent: number): number => Math.round((percent * 255) / 100);
+
+/** The percent that a Master fader shows for the byte that the engine reports. */
+const masterPercent = (level: number): number => Math.round((level * 100) / 255);
 
 /** The next press can use an unanswered command. The first picture after its reply restores the engine as its input. */
 function inputTarget<T>(props: ConnectedControl) {

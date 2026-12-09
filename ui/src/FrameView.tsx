@@ -1,5 +1,5 @@
 import { Index } from "solid-js";
-import { ENGINE_GONE } from "./controls/situations";
+import { ENGINE_GONE } from "./kit/situations";
 import type { Levels, ProjectOutput } from "./engine-api";
 import { litChannels, sentChannels } from "./picture";
 
