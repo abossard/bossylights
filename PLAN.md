@@ -2,7 +2,7 @@
 
 The plan, the work items and the state of the project. This file replaces GitHub issues. Change a line here when its state changes.
 
-State on 2026-12-09: the interview is complete and the decisions are in `DECISIONS.md`. No cut is done yet. The tree is at commit `8ab9d7a8`. Not committed yet: the new files `DECISIONS.md`, `PLAN.md`, `AGENTS.md` and `CLAUDE.md`, and the new text of `PRODUCT.md` and `GLOSSARY.md`.
+State on 2026-12-09: the cuts C1 to C14 are done and pushed. The design rounds D1 to D4 are decided. The agent harness H9 is in `harness/`.
 
 ## 1. Cuts
 
@@ -120,6 +120,28 @@ Add one entry for each handover: done, next, traps.
 - Done: H9. The harness is in `harness/`, with 32 tests. Two real calls of Claude showed that the hook refuses a write outside the role, `git commit` and `git push`.
 - Next: start the orchestrator. In a new desktop session on `main`, type `/loop Read harness/prompts/orchestrator.md and do it.` The first `next` runs the gate on the clean tree. Watch the first workflow, W1, to its commit.
 - Traps: no full item ran through the harness with real agents yet. The gate commands in `harness/config.json` are `cargo build --workspace` and `npm run test:e2e`: H2 replaces them. While a step is active, the hook in `.claude/settings.json` applies to each session in this repository. Only one session can write at a time. A workflow test must be in `e2e/workflows/`. The keyword for agent workflows in `ultracode` of the configuration works only for headless calls.
+
+### 2026-12-09, cuts
+
+- Done: the cuts C1 to C14. Each cut is one commit on `main`, and each commit is pushed.
+- Before the first cut, all checks passed: `cargo build --workspace`, the browser tests, `test:checks`, `test:ui`, `cargo fmt`, `cargo clippy`, `cargo test` (791 tests) and `test:contract` (91 tests). The toolchain had the WASM target, so `test:contract` did not stop the chain.
+- `whole_performance`: 60 runs passed, also under load. The cause of the wrong DMX values is in the test, not in the engine. The show file opens its DMX USB Pro output before `wakes.hold()` (`whole_performance.rs:69`). Its last frame can come into the shared `heard` after the snapshot of `dmx_index` (`whole_performance.rs:177`). Each later check then reads the frame before. A delay of 30 ms in the `listen` thread (`tests/common/mod.rs`) gave this failure in 6 of 6 runs. Proposed fix: give the output of the show file its own `heard`. Not done.
+- C9: a test stays when it has one assertion on the DMX values at an output, or on a fixture definition or show file through a crate API. These borderline tests also stay: the channel values that `frame()`, `Snapshot::sent` and the rig writers calculate. The allocation and call count tests are removed, also when they check a value. After C9, 478 of the 791 Rust tests stayed. After C12, 437 stay. The owner can remove more.
+- C10: these worktrees have changes and stay: `.claude/worktrees/phase4-cockpit-bddb9d` and `.claude/worktrees/theorylab-stage-624a86`. The branches stay.
+- C13: the visualizer has no connection to the engine. `connect()` in `visualizer/app.mjs` is the one place for W20. The visualizer keeps its own copy of 5 fixture definitions. The Renderpeople models were not in git. They are now in `~/Desktop/projects/bossylights-removed-assets/renderpeople-models`. `npm run up` starts only the desktop app.
+- C14: the 9 issues are closed, each with a note that points to this file.
+- Next: the harness does F1, F2, H1 and W1.
+- Questions for the owner:
+  - GitHub Pages is still on. The old Theory Lab site stays online. Turn it off?
+  - No real output uses `Device::terminate` now. Keep it for a later output, or remove it?
+  - C9: remove the borderline tests too? See the line about C9 above.
+  - The engine-server examples `lateness`, `send_to_frame` and `delay_agreement` stay as tools. Remove them?
+- Traps:
+  - The "Known traps" in section 1 name paths that the cuts removed. They are history now.
+  - Nothing runs the ignored test in `crates/engine-server/tests/patch/controls.rs` that reads all fixture definitions. `npm run test:nfr` is gone.
+  - `cargo test --workspace` takes about 2 minutes. The engine-server tests take most of the time.
+  - Some `Cargo.toml` files keep dev-dependencies that no test uses now: `rt-thread`, `looks`, `wire`, `engine-core`, `engine`.
+  - `.claude/settings.local.json.bak` is a file of the owner. It is in `.git/info/exclude`, so the tree is clean.
 
 ## 6. Removed code: where to find it
 
