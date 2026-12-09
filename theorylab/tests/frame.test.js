@@ -100,36 +100,6 @@ test("rank is resolved per channel, not per look", () => {
   assert.equal(frame.values[1], 120);
 });
 
-test("Master and Blackout touch only channels that follow them", () => {
-  const half = computeFrame(
-    state({
-      performance: {
-        master: 128,
-        manualOffers: [
-          { source: "fader", rank: "manual", startedAt: 1, channel: 0, value: 200 },
-          { source: "fader", rank: "manual", startedAt: 1, channel: 1, value: 200 },
-        ],
-      },
-    }),
-  );
-  assert.equal(half.values[0], 100);
-  assert.equal(half.values[1], 200);
-
-  const dark = computeFrame(
-    state({
-      performance: {
-        blackout: { latched: true, holders: [] },
-        manualOffers: [
-          { source: "fader", rank: "manual", startedAt: 1, channel: 0, value: 200 },
-          { source: "fader", rank: "manual", startedAt: 1, channel: 1, value: 200 },
-          { source: "fader", rank: "manual", startedAt: 1, channel: 2, value: 200 },
-        ],
-      },
-    }),
-  );
-  assert.deepEqual([dark.values[0], dark.values[1], dark.values[2]], [0, 0, 0]);
-});
-
 test("Blackout comes after Identify", () => {
   const identified = state({
     performance: {
@@ -281,7 +251,3 @@ test("a raw fine hold replaces only the fine byte of the paired winner", () => {
   );
 });
 
-test("rest is shown when no source offers a channel", () => {
-  const frame = computeFrame(state());
-  assert.deepEqual([frame.values[0], frame.values[1]], [0, 10]);
-});

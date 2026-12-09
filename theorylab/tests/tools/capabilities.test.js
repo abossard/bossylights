@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CAPABILITIES } from "../src/data/capabilities.js";
+import { CAPABILITIES } from "../../src/data/capabilities.js";
 
 test("the issue and product inventory has one row for every capability", () => {
   assert.equal(CAPABILITIES.length, 85);

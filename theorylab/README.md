@@ -67,5 +67,8 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
+`npm test` runs the unit tests of code that the e2e tests do not reach.
+`npm run test:tools` checks the capability list. It proves no functional requirement.
+
 Read [TRACEABILITY.md](TRACEABILITY.md) for every capability, source link and
 proof limit.

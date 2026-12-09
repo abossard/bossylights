@@ -11,7 +11,7 @@ Item ids from `items.json`: #8.R1 (C1), #8.R2 (C6), #8.R3 (C8), #8.R4 (C6), #8.R
 - The pull requests 389, 449, 453, 479, 498 have no review comments (`gh api repos/abossard/bossylights/pulls/N/comments`).
 - The Theory Lab has inventory rows H01 to H09 only.
   `grep -rn -i -E 'pickup|takeover|learn|widget|mapping' theorylab/src/engine theorylab/tests`: no result.
-  The only lab test on these rows is the inventory test: `theorylab/tests/capabilities.test.js:5` "the issue and product inventory has one row for every capability".
+  The only lab test on these rows is the inventory test: `theorylab/tests/tools/capabilities.test.js:5` "the issue and product inventory has one row for every capability".
 - The engine has no MIDI, OSC or HID input.
   `crates/engine-core/src/lib.rs:334` `pub enum Command {` has no StartLearn, UpdateMapping or RemoveMapping.
   `crates/engine-core/src/clock.rs:136-142`: `allow(dead_code, reason = "external feeds reach the tick in ticket D, #242")` ... `pub enum TempoFeed { Tap, Audio, MidiClock, ...`

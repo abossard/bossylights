@@ -26,19 +26,6 @@ function state() {
   };
 }
 
-test("StartLook accepts a known look and starts it on the requested rank", () => {
-  const result = applyCommand(state(), {
-    type: "StartLook",
-    lookId: "amber",
-    rank: "manual",
-  });
-  assert.equal(result.refused, null);
-  assert.equal(result.state.performance.plays[0].lookId, "amber");
-  assert.equal(result.state.performance.plays[0].rank, "manual");
-  assert.equal(result.state.performance.plays[0].startedAt, 3);
-  assert.equal(state().performance.plays.length, 0);
-});
-
 test("an invalid look command is refused without state change", () => {
   const before = state();
   const result = applyCommand(before, {
@@ -125,21 +112,6 @@ test("Blackout hold is reference counted and Latch is separate", () => {
   }).state;
   assert.equal(next.performance.blackout.latched, true);
   assert.deepEqual(next.performance.blackout.holders, ["pointer"]);
-});
-
-test("recording captures performance commands but not recording controls", () => {
-  let result = applyCommand(state(), { type: "StartRecording" });
-  assert.equal(result.state.performance.recording.enabled, true);
-  assert.equal(result.state.performance.recording.commands.length, 0);
-
-  result = applyCommand(result.state, { type: "SetMaster", value: 64 });
-  assert.deepEqual(result.state.performance.recording.commands[0].command, {
-    type: "SetMaster",
-    value: 64,
-  });
-  result = applyCommand(result.state, { type: "StopRecording" });
-  assert.equal(result.state.performance.recording.commands.length, 1);
-  assert.equal(result.state.performance.recording.enabled, false);
 });
 
 test("an external feed reading can lock, slow and stop the selected clock", () => {
