@@ -221,6 +221,25 @@ for (const c of steps) {
   });
 }
 
+test("steps: retest gives a blocked item back with its work, and the test agent changes a locked test", () => {
+  const r = makeRepo(["W1 First workflow.", "H2 A test fixture."], { plan: [one], test: [testStep], build: [buildStep, { files: { fixture: "x" }, answer: { status: "needs_owner", question: "Can W1 use the fixture?" } }], review: [pass] });
+  assert.equal(r.run().status, 1);
+  let got = r.step("retest H2");
+  assert.equal(got.phase, "retest");
+  assert.equal(got.worker, "Test");
+  assert.ok(existsSync(join(r.root, "fixture")), "the blocked work is back");
+  r.file("e2e/workflows/W1-a.spec.ts", "fixture");
+  r.file(got.answer, JSON.stringify({ status: "done" }));
+  got = r.step("done");
+  assert.equal(got.phase, "build");
+  r.file(got.answer, JSON.stringify({ status: "done" }));
+  got = r.step("done");
+  r.file(got.answer, JSON.stringify({ verdict: "pass", findings: [] }));
+  assert.deepEqual(r.step("done"), { result: "done", id: "H2", commit: r.git("rev-parse --short HEAD") });
+  assert.equal(r.plan().H2, true);
+  assert.doesNotMatch(r.git("stash list"), /H2/);
+});
+
 test("steps: the harness waits for the items of a different session", () => {
   const r = makeRepo(["C11 A cut.", "H1 A harness tool."], {});
   const path = join(r.root, "harness/config.json");
@@ -258,6 +277,8 @@ const tools = [
   { name: "the build agent does not change a test", role: "build", tool: "Edit", input: { file_path: "/repo/e2e/workflows/W5-cue.spec.ts" }, refused: true },
   { name: "the build agent changes the code", role: "build", tool: "Write", input: { file_path: "/repo/crates/engine/src/cue.rs" }, refused: false },
   { name: "the test agent writes a test", role: "test", tool: "Write", input: { file_path: "/repo/e2e/workflows/W5-cue.spec.ts" }, refused: false },
+  { name: "the retest agent changes a locked test", role: "retest", tool: "Edit", input: { file_path: "/repo/e2e/workflows/W1-a.spec.ts" }, refused: false },
+  { name: "the retest agent does not write the implementation", role: "retest", tool: "Edit", input: { file_path: "/repo/ui/src/main.tsx" }, refused: true },
   { name: "the test agent does not write the implementation", role: "test", tool: "Edit", input: { file_path: "/repo/ui/src/main.tsx" }, refused: true },
   { name: "the review agent changes no file", role: "review", tool: "Edit", input: { file_path: "/repo/ui/src/main.tsx" }, refused: true },
   { name: "the review agent writes its answer file", role: "review", tool: "Write", input: { file_path: "/repo/harness/out/W5/review-answer.json" }, refused: false },

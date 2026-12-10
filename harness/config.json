@@ -53,7 +53,8 @@
     "build": 30,
     "review": 5,
     "repair": 15,
-    "run": 300
+    "run": 300,
+    "retest": 10
   },
   "timeoutMinutes": {
     "plan": 10,
@@ -61,7 +62,8 @@
     "build": 120,
     "review": 20,
     "repair": 60,
-    "gate": 30
+    "gate": 30,
+    "retest": 40
   },
   "push": {
     "remote": "origin",

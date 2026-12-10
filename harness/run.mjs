@@ -9,7 +9,8 @@
 //     node harness/run.mjs done               check the step, then the next step or the result
 //   Headless: the script starts one `claude -p` call for each step.
 //     node harness/run.mjs run [--once] [--item W5]
-// More commands: status, gate, unblock <id>, abort, take (do the items that a different session had).
+// More commands: status, gate, unblock <id>, abort, take (do the items that a different session had),
+//   retest <id> (the owner allows a change in a locked test: the blocked work comes back, and the test agent changes the tests).
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -105,8 +106,8 @@ function sh(command, { cwd, timeoutMs, env } = {}) {
 const tail = (text, lines = 60) => text.trimEnd().split("\n").slice(-lines).join("\n");
 const sha = (text) => createHash("sha256").update(text).digest("hex");
 const SIZES = ["small", "normal", "hard"];
-const WORKER = { plan: "Check", review: "Check", test: "Test", build: "Build", repair: "Build" };
-const SCHEMA = { plan: "plan", review: "review", test: "work", build: "work", repair: "work" };
+const WORKER = { plan: "Check", review: "Check", test: "Test", retest: "Test", build: "Build", repair: "Build" };
+const SCHEMA = { plan: "plan", review: "review", test: "work", retest: "work", build: "work", repair: "work" };
 const PARALLEL = ["Work fast. Use parallel agents inside this job.",
   "- Start read-only agents to search the code, each with one question.",
   "- When the item has parts that do not touch the same files, for example the engine and the UI, agree the interface between them first. Then start one agent for each part at the same time.",
@@ -250,6 +251,8 @@ function makeHarness(root) {
     return { stop };
   }
 
+  const start = () => ({ head: git("rev-parse HEAD").out.trim(), attempt: 1, feedback: "This is the first try.", fresh: true, planBefore: read("PLAN.md"), lockText: has(locksPath) ? read(locksPath) : null, notes: [] });
+
   /** The next step. With no active step: check the tree, select the item and start its first phase. */
   function next(want) {
     const active = loadState();
@@ -258,7 +261,7 @@ function makeHarness(root) {
     const open = existsSync(join(out, "taken")) ? [] : (config.external ?? []).filter((id) => parsePlan(read("PLAN.md")).some((it) => parentOf(it.id) === id && !it.done));
     if (open.length) return { wait: `${open.join(", ")}: a different session does these items. Ask again in 10 minutes.`, minutes: 10 };
     if (dirty()) return { stop: "the tree has changes that the harness did not make. Commit them or put them away." };
-    const base = { head: git("rev-parse HEAD").out.trim(), attempt: 1, feedback: "This is the first try.", fresh: true, planBefore: read("PLAN.md"), lockText: has(locksPath) ? read(locksPath) : null, notes: [] };
+    const base = start();
     if (!gatePassed()) {
       log("smoke: the gate runs on the clean tree");
       const g = gate(null);
@@ -321,6 +324,13 @@ function makeHarness(root) {
       if (red.ok) return retry(`ERROR: the test passes before the build. It must fail first, for the reason that the feature is not there.\n${tail(red.out, 30)}`);
       lockTests();
       return to("build", { attempt: 1, files, lockText: read(locksPath) });
+    }
+
+    if (s.phase === "retest") {
+      const broken = guard(s);
+      if (broken) return retry(broken);
+      lockTests();
+      return to("build", { attempt: 1, files: testFiles(id), lockText: read(locksPath), feedback: "The test agent changed the locked tests, as the owner allowed. Finish the item. The gate must pass." });
     }
 
     if (s.phase === "build") {
@@ -401,7 +411,22 @@ function makeHarness(root) {
     return { result: "unblocked", id };
   }
 
-  return { config, out, read, gate, next, done, agent, abort, unblock, take, loadState, progress, log };
+  /** The owner allows a change in a locked test. The blocked work comes back, and the test agent changes the tests. */
+  function retest(id) {
+    if (loadState()) return { error: "A step is active. Finish it, or abort it." };
+    if (!progress().blocked.includes(id)) return { error: `${id} is not blocked.` };
+    if (dirty()) return { error: "The tree has changes that the harness did not make. Commit them or put them away." };
+    const stash = git("stash list").out.split("\n").find((line) => line.endsWith(`harness: ${id} blocked`))?.split(":")[0];
+    if (stash && !git(`stash pop -q "${stash}"`).ok) return { error: `The blocked work of ${id} does not apply on HEAD. It stays in the stash.` };
+    unblock(id);
+    const item = parsePlan(read("PLAN.md")).find((it) => it.id === id);
+    const s = { ...start(), item: { id, text: item.text }, phase: "retest", files: specs(""), feedback: readFileSync(join(out, id, "BLOCKED.md"), "utf8") };
+    saveState(s);
+    log(`${id} RETEST`);
+    return step(s);
+  }
+
+  return { config, out, read, gate, next, done, agent, abort, unblock, retest, take, loadState, progress, log };
 }
 
 // ---------- the command line
@@ -418,6 +443,7 @@ function main(argv) {
   if (command === "abort") { print(h.abort()); return 0; }
   if (command === "take") { print(h.take()); return 0; }
   if (command === "unblock") { print(h.unblock(argv[1])); return 0; }
+  if (command === "retest") return print(h.retest(argv[1])).error ? 2 : 0;
   if (command === "gate") { const g = h.gate(null); console.log(g.ok ? "The gate passes." : g.why); return g.ok ? 0 : 1; }
   if (command === "status") {
     const s = h.loadState();

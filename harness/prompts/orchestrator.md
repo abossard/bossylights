@@ -9,6 +9,7 @@ The loop
 2. The object has "stop": tell the owner the reason in three lines, then end the loop.
    - "complete" or "owner: N1": version 1 is ready for the owner.
    - "blocked: X": the reason is in `harness/out/X/BLOCKED.md`. The failed work is in `git stash list`.
+   - X needs a change in a locked test, and the owner allows it: run `node harness/run.mjs retest X`. It gives a step: go to 3.
 3. The object has "phase": give the step to the worker session with the name in "worker": Test, Build or Check.
    - The worker does not exist: start it with `start_session`. Use initiation "user_asked", context "fresh", use_worktree false, wake_when_done true, the title "Bossylights <worker>", and the model and the effort of the step.
      - prompt: "Read the file `<prompt>` and do the job that it gives. Write your answer to `<answer>`. Then stop."
