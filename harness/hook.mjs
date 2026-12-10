@@ -34,7 +34,7 @@ export function refuse({ role, root, testDir, mayChangeGate, item }, tool, input
   if (!inside) return relative(tmpdir(), target).startsWith("..") && !target.startsWith("/tmp/") && !target.startsWith("/private/tmp/") ? `Do not write outside the repository: ${target}` : null;
   if (rel.startsWith(".claude/")) return "Do not change .claude/.";
   if (rel.startsWith("harness/") && !(rel === "harness/config.json" && mayChangeGate)) return "Do not change the harness. Only H1 to H5 can change harness/config.json.";
-  if ((role === "test" || role === "retest") && !rel.startsWith("e2e/")) return `The test agent writes only in e2e/. It does not write the implementation: ${rel}`;
+  if ((role === "test" || role === "retest") && !rel.startsWith("e2e/") && !["DECISIONS.md", "GLOSSARY.md"].includes(rel)) return `The test agent writes only in e2e/, DECISIONS.md and GLOSSARY.md. It does not write the implementation: ${rel}`;
   if ((role === "build" || role === "repair") && rel.startsWith(`${testDir}/`)) return `Only the test agent can change a test: ${rel}. If the test is wrong, say why in "notes" and stop.`;
   return null;
 }

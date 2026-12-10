@@ -397,6 +397,8 @@ const tools = [
   { name: "the test agent writes a test", role: "test", tool: "Write", input: { file_path: "/repo/e2e/workflows/record-a-cue.spec.ts" }, refused: false },
   { name: "the retest agent changes a locked test", role: "retest", tool: "Edit", input: { file_path: "/repo/e2e/workflows/add-a-ddp-output.spec.ts" }, refused: false },
   { name: "the retest agent does not write the implementation", role: "retest", tool: "Edit", input: { file_path: "/repo/ui/src/main.tsx" }, refused: true },
+  { name: "the test agent adds a decision", role: "test", tool: "Edit", input: { file_path: "/repo/DECISIONS.md" }, refused: false },
+  { name: "the test agent adds a term to the glossary", role: "test", tool: "Edit", input: { file_path: "/repo/GLOSSARY.md" }, refused: false },
   { name: "the test agent does not write the implementation", role: "test", tool: "Edit", input: { file_path: "/repo/ui/src/main.tsx" }, refused: true },
   { name: "the review agent changes no file", role: "review", tool: "Edit", input: { file_path: "/repo/ui/src/main.tsx" }, refused: true },
   { name: "the review agent writes its answer file", role: "review", tool: "Write", input: { file_path: "/repo/harness/out/CUE-RECORD/review-answer.json" }, refused: false },
