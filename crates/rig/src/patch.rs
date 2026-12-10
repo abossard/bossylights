@@ -1136,6 +1136,37 @@ impl Patch {
         }
     }
 
+    /// The name of the palette that `cue` refers to for what `channel` shows: a colour
+    /// palette on a colour channel, a position palette on a pan or tilt channel (M1).
+    /// `None` when the cue holds its own value there, or no light uses the channel.
+    pub fn cue_palette(&self, cue: &Cue, channel: ChannelNumbers) -> Option<&str> {
+        let at = u32::try_from(flat(channel)).ok()?;
+        let (light, property) = self.fixtures.iter().find_map(|e| {
+            (e.first.index()..)
+                .zip(&e.fields)
+                .find_map(|(light, fields)| {
+                    fields.property_on(at).map(|property| (light + 1, property))
+                })
+        })?;
+        let values = cue
+            .as_slice()
+            .iter()
+            .find(|entry| (entry.light..entry.light.saturating_add(entry.count)).contains(&light))?
+            .values;
+        let index = |number: Option<u16>| usize::from(number?).checked_sub(1);
+        let name = match property {
+            Property::Colour => &self.palettes.get(index(values.colour_palette)?)?.name,
+            Property::Position => {
+                &self
+                    .position_palettes
+                    .get(index(values.position_palette)?)?
+                    .name
+            }
+            Property::Intensity | Property::Zoom | Property::Gobo(_) => return None,
+        };
+        Some(name)
+    }
+
     /// The position of light `light` in the position palette number `number`, from 1.
     /// `None` when the palette does not hold the light.
     fn palette_position(

@@ -239,14 +239,14 @@ pub enum Reply<'a> {
     /// The answer to `Why`, from the newest frame.
     Why {
         channel: ChannelNumbers,
-        origin: Origin,
+        origin: Origin<'a>,
     },
 }
 
 /// What gives a channel its value at the output now (M1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum Origin {
+pub enum Origin<'a> {
     /// No cue stack and no programmer value: the channel shows its home value. Also a
     /// channel that no fixture uses.
     Home,
@@ -254,8 +254,13 @@ pub enum Origin {
     Programmer,
     /// The play of cue stack `look`. `cue` is the cue that it plays, counted from 1. Each
     /// cue stack has one cue now, so a cue stack plays cue 1. A sequence or a pattern has
-    /// no cues: `None`.
-    CueStack { look: u16, cue: Option<u16> },
+    /// no cues: `None`. `palette` is the name of the palette that the cue refers to for
+    /// the channel, `None` when the cue holds its own value there.
+    CueStack {
+        look: u16,
+        cue: Option<u16>,
+        palette: Option<&'a str>,
+    },
 }
 
 /// The most fixtures one `Found` carries.

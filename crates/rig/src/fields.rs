@@ -64,6 +64,18 @@ impl LightFields {
         self.feeds.iter().map(|&(at, _)| at)
     }
 
+    /// The property that the field on channel `at`, counted from 0 over the space, shows.
+    /// `None` when no field of this light is on `at`.
+    pub fn property_on(&self, at: u32) -> Option<Property> {
+        self.feeds
+            .iter()
+            .find(|(field, _)| match field {
+                Field::Byte(on) => *on == at,
+                Field::Word(pair) => pair.coarse == at || pair.fine == at,
+            })
+            .and_then(|(_, feed)| feed.property())
+    }
+
     /// What `value` offers on each field, in channel order: `None` where it has nothing.
     pub fn words<'a>(&'a self, value: &'a Light) -> impl Iterator<Item = Option<u16>> + 'a {
         let value = self.dimming.light(value);

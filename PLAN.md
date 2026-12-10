@@ -116,7 +116,7 @@ Each workflow has an end-to-end test: from a press in the real UI to the DMX val
 - [ ] RECORD-OPTIONS Record options: all attributes of the fixtures that you touched, and the full output. A group entry: add a fixture to the group, and the cue controls it. (M6, M7)
 - [ ] WHY-VIEW The Why view for a channel, and the Used by list of a palette. (M1)
   - [x] WHY-CHANNEL Why view for a channel: select a channel of a fixture and open Why. It shows the playback, the cue stack and the cue that give the channel its DMX value, also when two cue stacks set the channel. (M1)
-  - [ ] WHY-PALETTE The Why view also names the palette that gives the channel its value, when the cue refers to a colour palette or a position palette. (M1)
+  - [x] WHY-PALETTE The Why view also names the palette that gives the channel its value, when the cue refers to a colour palette or a position palette. (M1)
   - [ ] PALETTE-USED-BY Each palette shows its Used by list: all cues and cue stacks that refer to it. The list changes when you record or remove a cue. (M1)
 - [ ] TEMPO Tempo: a BPM number, tap tempo, a speed multiplier for each cue stack, speed and size faders. A button starts its cue stack now, on the beat or on the bar. (Q30, Q33, Q40, M10)
 - [ ] BEAT-AUDIO Beat from audio and from VirtualDJ over OS2L. Audio comes from an input device. You select the tempo source. (Q40, M27, M29)

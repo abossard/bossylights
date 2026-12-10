@@ -54,6 +54,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - Each node shows a Used by list. (M1)
 - The Why view shows the chain that gives one channel its value: playback, cue stack, cue, palette. (M1)
 - Press the toggle button "Why" in the Patch: the Why view of the selected channel shows the channel and its fixture. It also shows the playback, the cue stack and the cue that give the channel its value at the output. When two cue stacks set the channel, the view shows the cue stack that has control at the output (M15, M17). A press on a cell of a fixture also selects the channel of that cell, because the grid has one cell for each channel. The view follows the output live. When the programmer or no cue stack controls the channel, the view says so. (A 28)
+- The Why view has the line "Palette" after the line "Cue" only when the cue refers to a palette for the channel. Its text is the name of the palette, for example "Orange". When the cue holds its own value for the channel, the view has no line "Palette". (A 29)
 - The desk has no node editor. (M1)
 - A cue stack is one kind of list with a timing setting. Chase timing runs on time. Cue timing waits for Go. You can change the setting. The show file stores the setting for each cue. (M3)
 - A cue holds its own values, or it refers to a cue stack or to an FX. The engine refuses a loop of references. (M4)

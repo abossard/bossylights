@@ -22,6 +22,13 @@ const HIGH_OVER_NORMAL: Lit = { ...ALL_FULL, "1/27": 128 };
 const STROBE_HALF: Lit = { ...HIGH_OVER_NORMAL, "1/81": 128 };
 /** The Strobe at Red 100%: 255 at 1/81. */
 const STROBE_FULL: Lit = { ...HIGH_OVER_NORMAL, "1/81": 255 };
+/** The colour palette Orange on the Strobe, Red 100% and Green 60%: 255 at 1/81 and 153 at 1/82. */
+const STROBE_ORANGE: Lit = { ...STROBE_HALF, "1/81": 255, "1/82": 153 };
+/**
+ * The position palette Drums on the Mover, 500° pan and 150° tilt (A 9): 60681 (237, 9) at 1/1 and 1/2, and 51738 (202, 26) at 1/3 and 1/4.
+ * The Strobe has Red 50% of Cue stack 3 again.
+ */
+const MOVER_DRUMS: Lit = { ...STROBE_HALF, "1/1": 237, "1/2": 9, "1/3": 202, "1/4": 26 };
 
 /** The debug mode of the output (Q50): each channel of universe 1 that is not 0. */
 async function litAt(engine: string) {
@@ -87,12 +94,29 @@ async function priorityLevel(options: Locator, level: "Low" | "Normal" | "High")
   for (const each of ["Low", "Normal", "High"]) await expect(choice.getByRole("radio", { name: each, exact: true })).toHaveAttribute("aria-checked", String(each === level));
 }
 
-/** The lines of the Why view (A 28): the channel, its fixture, and the playback, the cue stack and the cue that give the channel its value at the output. */
-type Why = { Channel: string; Fixture: string; Playback: string; "Cue stack": string; Cue: string };
+/**
+ * The lines of the Why view (A 28): the channel, its fixture, and the playback, the cue stack and the cue that give the channel its value at the output.
+ * The line "Palette" names the palette that the cue refers to for the channel (A 29).
+ */
+type Why = { Channel: string; Fixture: string; Playback: string; "Cue stack": string; Cue: string; Palette?: string };
 
-/** Checks each line of the Why view: the element with the label of the line has the text of the line. */
+/** Checks each line of the Why view: the element with the label of the line has the text of the line. With no palette in `lines`, the view has no line "Palette". */
 async function expectWhy(why: Locator, lines: Why) {
   for (const [label, text] of Object.entries(lines)) await expect(why.getByLabel(label, { exact: true })).toHaveText(text);
+  if (lines.Palette === undefined) await expect(why.getByLabel("Palette", { exact: true })).toHaveCount(0);
+}
+
+/** Moves the fader `fader` in degrees to `to`: Home, then PageUp in steps of 10, or End, then PageDown in steps of 10, from the nearer end. Each step waits for the value that the engine holds. */
+async function degreesTo(fader: Locator, to: number) {
+  const most = Number(await fader.getAttribute("aria-valuemax"));
+  const up = to <= most / 2;
+  await fader.focus();
+  await fader.press(up ? "Home" : "End");
+  await expect(fader).toHaveAttribute("aria-valuenow", String(up ? 0 : most));
+  for (let at = up ? 10 : most - 10; up ? at <= to : at >= to; at += up ? 10 : -10) {
+    await fader.press(up ? "PageUp" : "PageDown");
+    await expect(fader).toHaveAttribute("aria-valuenow", String(at));
+  }
 }
 
 // WHY-CHANNEL (M1): the Why view shows the chain that gives one channel its value: playback, cue stack, cue (M1). The palette is in WHY-PALETTE.
@@ -113,7 +137,14 @@ async function expectWhy(why: Locator, lines: Why) {
 // has the label of the line, for example with aria-label, and its text is the value. A cue has the name "Cue" and its number in its cue stack.
 // The lines name the cue stack that has control of the channel at the output now: first by priority level, then by HTP or LTP. The view follows the output live,
 // and a press on another cell shows that channel.
-test("select a channel of a fixture on the universe grid and press Why: the Why view shows the playback, the cue stack and the cue that give the channel its DMX value. When two cue stacks set the channel, it shows the cue stack that has control at the output: the latest with the higher intensity, the High cue stack, and the latest for colour", { tag: ["@WHY-CHANNEL"] }, async ({ page, engine: ENGINE }) => {
+// WHY-PALETTE (M1): the Why view also names the palette that gives the channel its value. The operator stores the colour palette Orange from the Strobe and
+// the position palette Drums from the Mover, as in PALETTE-COLOUR and PALETTE-POSITION. A press on the palette button and Record give a cue that refers to the palette (Q21).
+// The Why view names Orange for the red and the green channel of the Strobe, and Drums for the pan and the tilt of the Mover. A channel that gets its own value
+// from the cue has no palette: the dimmer of the Mover in Cue stack 2, and the Strobe in Cue stack 3 after a stop of the palette cue stack.
+// The decision for a missing decision, in DECISIONS.md:
+// (A 29) The Why view has the line "Palette" after the line "Cue" only when the cue refers to a palette for the channel. Its text is the name of the palette,
+// for example "Orange". When the cue holds its own value for the channel, the view has no line "Palette".
+test("select a channel of a fixture on the universe grid and press Why: the Why view shows the playback, the cue stack and the cue that give the channel its DMX value. When two cue stacks set the channel, it shows the cue stack that has control at the output: the latest with the higher intensity, the High cue stack, and the latest for colour. When the cue refers to a colour palette or a position palette, it also names the palette", { tag: ["@WHY-CHANNEL", "@WHY-PALETTE"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -258,10 +289,94 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     await expectOutput(ENGINE, debug, STROBE_HALF);
     await expectWhy(why, { Channel: "1/81", Fixture: "Strobe", Playback: "Button in column 2, row 1", "Cue stack": "Cue stack 3", Cue: "Cue 1" });
 
+    // WHY-PALETTE: select the Strobe in the programmer and set Red 100% and Green 60%: 255 at 1/81 and 153 at 1/82.
+    const programmer = page.getByRole("region", { name: "Programmer" });
+    const fixtures = programmer.getByRole("group", { name: "Fixtures", exact: true });
+    const strobe = fixtures.getByRole("button", { name: "Strobe", exact: true });
+    await toggle(strobe, true);
+    await faderTo(programmer, "Red", 100);
+    await faderTo(programmer, "Green", 60);
+    await expectOutput(ENGINE, debug, STROBE_ORANGE);
+
+    // Type the name Orange and press "Store colour palette" (A 24). Press the palette button Orange: the programmer refers to the palette. The output does not change.
+    await programmer.getByLabel("Palette name", { exact: true }).fill("Orange");
+    await programmer.getByRole("button", { name: "Store colour palette", exact: true }).click();
+    await expect(programmer.getByRole("alert")).toHaveCount(0);
+    const orange = programmer.getByRole("group", { name: "Colour palettes", exact: true }).getByRole("button", { name: "Orange", exact: true });
+    await expect(orange).toHaveCount(1);
+    await orange.click();
+    await expect(programmer.getByRole("alert")).toHaveCount(0);
+    await expectOutput(ENGINE, debug, STROBE_ORANGE);
+
+    // Press Record: Cue stack 5, with its button on the next free cell, column 4, row 1. Its cue refers to the palette Orange (Q21). It is the latest, so it has control
+    // of the colour of the Strobe (M17): 255 at 1/81 and 153 at 1/82. The Why view of 1/81 names Cue stack 5 and the palette Orange.
+    await programmer.getByRole("button", { name: "Record", exact: true }).click();
+    await expect(strobe).toHaveAttribute("aria-pressed", "false");
+    const fifth = buttonOf("Cue stack 5");
+    await expect(cellOf(4, 1).getByRole("button", { name: /^Cue stack 5\b/ })).toHaveCount(1);
+    await expect(fifth).toHaveAttribute("aria-pressed", "true");
+    await expectOutput(ENGINE, debug, STROBE_ORANGE);
+    await expectWhy(why, { Channel: "1/81", Fixture: "Strobe", Playback: "Button in column 4, row 1", "Cue stack": "Cue stack 5", Cue: "Cue 1", Palette: "Orange" });
+
+    // Press the cell 1/82, the green channel of the Strobe: the palette Orange also gives it its value.
+    const strobeGreen = channelOf("1/82");
+    await expect(strobeGreen).toHaveAttribute("data-fixture", "Strobe");
+    await strobeGreen.click();
+    await expect(strobeGreen).toHaveAttribute("aria-selected", "true");
+    await expectWhy(why, { Channel: "1/82", Fixture: "Strobe", Playback: "Button in column 4, row 1", "Cue stack": "Cue stack 5", Cue: "Cue 1", Palette: "Orange" });
+    await expectOutput(ENGINE, debug, STROBE_ORANGE);
+
+    // Press the cell 1/81 again, then stop Cue stack 5: Cue stack 3 gets control of the Strobe again, 128 at 1/81. Its cue holds its own value, so the Why view has no palette.
+    await strobeRed.click();
+    await expect(strobeRed).toHaveAttribute("aria-selected", "true");
+    await expectWhy(why, { Channel: "1/81", Fixture: "Strobe", Playback: "Button in column 4, row 1", "Cue stack": "Cue stack 5", Cue: "Cue 1", Palette: "Orange" });
+    await toggle(fifth, false);
+    await expectOutput(ENGINE, debug, STROBE_HALF);
+    await expectWhy(why, { Channel: "1/81", Fixture: "Strobe", Playback: "Button in column 2, row 1", "Cue stack": "Cue stack 3", Cue: "Cue 1" });
+
+    // Select the Mover in the programmer and set it to 500° pan and 150° tilt. Type the name Drums and press "Store position palette" (A 26).
+    // Press the palette button Drums: the programmer refers to the palette. The output does not change.
+    const mover = fixtures.getByRole("button", { name: "Mover", exact: true });
+    await toggle(mover, true);
+    await degreesTo(programmer.getByRole("slider", { name: "Pan", exact: true }), 500);
+    await degreesTo(programmer.getByRole("slider", { name: "Tilt", exact: true }), 150);
+    await expectOutput(ENGINE, debug, MOVER_DRUMS);
+    await programmer.getByLabel("Palette name", { exact: true }).fill("Drums");
+    await programmer.getByRole("button", { name: "Store position palette", exact: true }).click();
+    await expect(programmer.getByRole("alert")).toHaveCount(0);
+    const drums = programmer.getByRole("group", { name: "Position palettes", exact: true }).getByRole("button", { name: "Drums", exact: true });
+    await expect(drums).toHaveCount(1);
+    await drums.click();
+    await expect(programmer.getByRole("alert")).toHaveCount(0);
+    await expectOutput(ENGINE, debug, MOVER_DRUMS);
+
+    // Press Record: Cue stack 6, with its button on the next free cell, column 5, row 1. Its cue refers to the palette Drums (Q21). The output does not change.
+    await programmer.getByRole("button", { name: "Record", exact: true }).click();
+    await expect(mover).toHaveAttribute("aria-pressed", "false");
+    const sixth = buttonOf("Cue stack 6");
+    await expect(cellOf(5, 1).getByRole("button", { name: /^Cue stack 6\b/ })).toHaveCount(1);
+    await expect(sixth).toHaveAttribute("aria-pressed", "true");
+    await expectOutput(ENGINE, debug, MOVER_DRUMS);
+
+    // Press the cell 1/1, the pan of the Mover, then the cell 1/3, its tilt: the Why view names Cue stack 6 and the palette Drums.
+    for (const channel of ["1/1", "1/3"]) {
+      const cell = channelOf(channel);
+      await expect(cell).toHaveAttribute("data-fixture", "Mover");
+      await cell.click();
+      await expect(cell).toHaveAttribute("aria-selected", "true");
+      await expectWhy(why, { Channel: channel, Fixture: "Mover", Playback: "Button in column 5, row 1", "Cue stack": "Cue stack 6", Cue: "Cue 1", Palette: "Drums" });
+    }
+    await expectOutput(ENGINE, debug, MOVER_DRUMS);
+
+    // Press the cell 1/14, the dimmer of the Wash of the Mover: Cue stack 2 gives it its own value, so the Why view has no palette.
+    await washDimmer.click();
+    await expect(washDimmer).toHaveAttribute("aria-selected", "true");
+    await expectWhy(why, { Channel: "1/14", Fixture: "Mover", Playback: "Button in column 3, row 2", "Cue stack": "Cue stack 2", Cue: "Cue 1" });
+
     // Press Why again: the Why view closes. The output does not change.
     await toggle(whyButton, false);
     await expect(why).toHaveCount(0);
-    await expectOutput(ENGINE, debug, STROBE_HALF);
+    await expectOutput(ENGINE, debug, MOVER_DRUMS);
   } finally {
     udp.close();
   }

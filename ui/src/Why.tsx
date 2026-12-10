@@ -14,12 +14,12 @@ const sameChannel = (one: ChannelNumbers, other: ChannelNumbers): boolean => one
 const fixtureOn = (patch: Patched[], { universe, address }: ChannelNumbers): Patched | undefined =>
   patch.find((fixture) => fixture.universe === universe && address >= fixture.address && address < fixture.address + fixture.channels);
 
-/** The lines of the Why view: the channel, its fixture, and the playback, the cue stack and the cue that give the channel its value. */
+/** The lines of the Why view: the channel, its fixture, and the playback, the cue stack, the cue and the palette that give the channel its value (A 29). */
 const linesOf = (picture: Picture, { channel, origin }: Answer): Line[] => {
   const fixture = fixtureOn(picture.patch, channel);
   const lines: Line[] = [{ label: "Channel", text: `${channel.universe}/${channel.address}` }, ...(fixture ? [{ label: "Fixture", text: fixture.name }] : [])];
   if (typeof origin !== "object") return lines;
-  const { look, cue } = origin.CueStack;
+  const { look, cue, palette } = origin.CueStack;
   const button = picture.buttons.find((each) => each.look === look);
   const stack = picture.looks.find((each) => each.look === look);
   return [
@@ -27,6 +27,7 @@ const linesOf = (picture: Picture, { channel, origin }: Answer): Line[] => {
     ...(button ? [{ label: "Playback", text: `Button in column ${button.cell[0]}, row ${button.cell[1]}` }] : []),
     ...(stack ? [{ label: "Cue stack", text: stack.name }] : []),
     ...(cue === null ? [] : [{ label: "Cue", text: `Cue ${cue}` }]),
+    ...(palette === null ? [] : [{ label: "Palette", text: palette }]),
   ];
 };
 
@@ -37,7 +38,7 @@ const NOTES: Record<Exclude<Answer["origin"], object>, string> = {
 };
 
 /**
- * The Why view of the selected channel (M1, A 28): the playback, the cue stack and the cue that give the channel its value at the output now.
+ * The Why view of the selected channel (M1, A 28): the playback, the cue stack, the cue and the palette that give the channel its value at the output now.
  * It asks the engine again at each new picture, so it follows the output live.
  */
 export function Why(props: { engine: Engine; channel: ChannelNumbers | undefined }) {

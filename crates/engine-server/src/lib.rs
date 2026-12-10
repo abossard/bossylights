@@ -1322,22 +1322,27 @@ fn answer(
 }
 
 /// The answer to `Why`: what gives `channel` its value in the picture's frame. A play
-/// names its cue stack and the cue that it plays: each cue stack has one cue now.
+/// names its cue stack, the cue that it plays (each cue stack has one cue now), and the
+/// palette that the cue refers to for the channel.
 fn why(picture: &Picture, channel: ChannelNumbers) -> Option<String> {
     let origin = match picture.snapshot.origin(channel) {
         Ok(engine::Origin::Home) => wire::Origin::Home,
         Ok(engine::Origin::Programmer) => wire::Origin::Programmer,
-        Ok(engine::Origin::Play(play)) => wire::Origin::CueStack {
-            look: play.look,
-            cue: picture
+        Ok(engine::Origin::Play(play)) => {
+            let cue = picture
                 .looks
                 .iter()
                 .find(|saved| saved.look == play.look)
-                .and_then(|saved| match saved.definition {
-                    Definition::Cue(_) => Some(1),
+                .and_then(|saved| match &saved.definition {
+                    Definition::Cue(cue) => Some(cue),
                     Definition::Sequence(_) | Definition::Pattern(_) => None,
-                }),
-        },
+                });
+            wire::Origin::CueStack {
+                look: play.look,
+                cue: cue.map(|_| 1),
+                palette: cue.and_then(|cue| picture.patch.cue_palette(cue, channel)),
+            }
+        }
         Err(reason) => return json(&Reply::Refused { reason }),
     };
     json(&Reply::Why { channel, origin })

@@ -137,7 +137,7 @@ lights: Array<HeldLight>, } } | { "Found": { fixtures: Array<Match>, } } | { "Fi
 
 export type SaveFailure = "ChooseFile" | "InvalidPath" | "AlreadyExists" | "CannotWrite";
 
-export type Origin = "Home" | "Programmer" | { "CueStack": { look: number, cue: number | null, } };
+export type Origin = "Home" | "Programmer" | { "CueStack": { look: number, cue: number | null, palette: string | null, } };
 
 export type Health = { window_ms: number, outputs: Array<OutputRow>, };
 
