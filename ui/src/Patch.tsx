@@ -171,10 +171,10 @@ export function Patch(props: { engine: Engine }) {
     setReason("");
     setOpened(fixture);
   };
-  const toggleExclusion = async (fixture: Patched) => {
+  const toggleExclusion = async (fixture: Patched, option: "exclude_grand_master" | "exclude_blackout") => {
     setReason("");
     const reply = await props.engine.command({
-      SetOptions: { fixture: fixture.fixture, options: { ...fixture.options, exclude_grand_master: !fixture.options.exclude_grand_master } },
+      SetOptions: { fixture: fixture.fixture, options: { ...fixture.options, [option]: !fixture.options[option] } },
     });
     setReason(commandError(reply) ?? "");
   };
@@ -207,7 +207,8 @@ export function Patch(props: { engine: Engine }) {
       <Show when={options()}>
         {(fixture) => (
           <section aria-label={`Options of ${fixture().name}`}>
-            <Button kind="toggle" label="Exclude from Grand Master" state={fixture().options.exclude_grand_master ? "on" : "off"} onPress={() => void toggleExclusion(fixture())} />
+            <Button kind="toggle" label="Exclude from Grand Master" state={fixture().options.exclude_grand_master ? "on" : "off"} onPress={() => void toggleExclusion(fixture(), "exclude_grand_master")} />
+            <Button kind="toggle" label="Exclude from Blackout" state={fixture().options.exclude_blackout ? "on" : "off"} onPress={() => void toggleExclusion(fixture(), "exclude_blackout")} />
           </section>
         )}
       </Show>

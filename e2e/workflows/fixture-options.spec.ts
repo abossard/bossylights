@@ -140,3 +140,96 @@ test("exclude the dimmer from the Grand Master in its options: at 50% Grand Mast
     udp.close();
   }
 });
+
+// FIXT-NO-BLACKOUT (Q11): the operator adds the dimmer at 1/100 and sets it and the Mover to full. Each sends 255.
+// The operator opens the options of the dimmer and excludes it from Blackout. A tap on Blackout latches it:
+// the debug mode shows 255 at 1/100 and 0 on the dimmer channels of the Mover. A second tap releases it: the Mover returns to 255.
+// The Grand Master at 50% still scales the dimmer, because the exclusion from Blackout is not the exclusion from the Grand Master.
+// The engine saves the option. A new engine opens that show file: the options show the exclusion, and Blackout gives 255 and 0 again.
+test("exclude the dimmer from Blackout in its options: Blackout keeps 255 at the dimmer and sets the Mover to 0, also after the desk opens the show file again", { tag: ["@FIXT-NO-BLACKOUT"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+  const udp = createSocket("udp4");
+  await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+  const to = `127.0.0.1:${udp.address().port}`;
+  const blackout = (on: Page) => on.getByRole("button", { name: /^Blackout/ });
+  try {
+    await page.goto(`/?engine=ws://${ENGINE}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    const debug = await debugOf(page, to);
+
+    // PATCH-ADD-GRID: add the dimmer at 1/100.
+    const patch = page.getByRole("region", { name: "Patch" });
+    const cell = patch.getByRole("grid", { name: "Universe 1" }).getByRole("gridcell", { name: `1/${ADDRESS}`, exact: true });
+    await cell.click();
+    await patch.getByLabel("Fixture type", { exact: true }).fill("Analogue Dimmer");
+    await patch.getByRole("option", { name: `${DIMMER.maker} ${DIMMER.model}` }).click();
+    await patch.getByRole("radio", { name: DIMMER.mode }).click();
+    await patch.getByRole("button", { name: "Add fixture" }).click();
+    await expect(cell).toHaveAttribute("data-fixture", DIMMER.model);
+
+    await full(page, DIMMER.model);
+    await full(page, "Mover");
+    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 255, wash: 255, at21: 5, lit: 4 });
+
+    // Without the option, Blackout sets all intensities to 0. The colour macro of the Mover stays at 5. A second tap releases it.
+    await blackout(page).click();
+    await expect(blackout(page)).toHaveAccessibleName("Blackout on");
+    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 0, spot: 0, wash: 0, at21: 5, lit: 1 });
+    await blackout(page).click();
+    await expect(blackout(page)).toHaveAccessibleName("Blackout");
+    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 255, wash: 255, at21: 5, lit: 4 });
+
+    // FIXT-NO-BLACKOUT: open the options of the dimmer. It is not excluded at first. Exclude it from Blackout.
+    const before = readFileSync(show, "utf8");
+    const options = await optionsOf(page, ADDRESS, DIMMER.model);
+    const exclude = options.getByRole("button", { name: "Exclude from Blackout", exact: true });
+    await expect(exclude).toHaveAttribute("aria-pressed", "false");
+    await exclude.click();
+    await expect(exclude).toHaveAttribute("aria-pressed", "true");
+    await expect(options.getByRole("button", { name: "Exclude from Grand Master", exact: true })).toHaveAttribute("aria-pressed", "false");
+    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 255, wash: 255, at21: 5, lit: 4 });
+
+    // Blackout on: 255 at 1/100, 0 at 1/6 and 1/14.
+    await blackout(page).click();
+    await expect(blackout(page)).toHaveAccessibleName("Blackout on");
+    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 0, wash: 0, at21: 5, lit: 2 });
+    await expect(debug.locator("[data-channel]")).toHaveCount(2);
+    await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "255");
+    await expect(debug.locator(`[data-channel="1/${SPOT}"]`)).toHaveCount(0);
+
+    // Blackout off: the Mover returns to 255.
+    await blackout(page).click();
+    await expect(blackout(page)).toHaveAccessibleName("Blackout");
+    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 255, wash: 255, at21: 5, lit: 4 });
+
+    // The Grand Master at 50% still scales the dimmer to 128. Blackout then keeps that 128 at the dimmer.
+    await grandMaster(page, 50);
+    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 128, spot: 128, wash: 128, at21: 5, lit: 4 });
+    await blackout(page).click();
+    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 128, spot: 0, wash: 0, at21: 5, lit: 2 });
+    await blackout(page).click();
+    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 128, spot: 128, wash: 128, at21: 5, lit: 4 });
+
+    // The engine saves the option. The desk opens a copy of that show file in a new engine.
+    await expect.poll(() => readFileSync(show, "utf8") !== before).toBe(true);
+    const copy = testInfo.outputPath("reopened.bossylights");
+    copyFileSync(show, copy);
+    const AGAIN = await openShow(copy);
+    await page.goto(`/?engine=ws://${AGAIN}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    const debugAgain = await debugOf(page, to);
+
+    const kept = await optionsOf(page, ADDRESS, DIMMER.model);
+    await expect(kept.getByRole("button", { name: "Exclude from Blackout", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+    await full(page, DIMMER.model);
+    await full(page, "Mover");
+    await expect.poll(() => levels(AGAIN)).toEqual({ first: 1, full: true, dimmer: 255, spot: 255, wash: 255, at21: 5, lit: 4 });
+    await blackout(page).click();
+    await expect(blackout(page)).toHaveAccessibleName("Blackout on");
+    await expect.poll(() => levels(AGAIN)).toEqual({ first: 1, full: true, dimmer: 255, spot: 0, wash: 0, at21: 5, lit: 2 });
+    await expect(debugAgain.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "255");
+  } finally {
+    udp.close();
+  }
+});

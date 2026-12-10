@@ -9,7 +9,7 @@
 //! | move | new address, the same lights: their held values stay | not patched, past the end, on another fixture's channels |
 //! | unpatch | removes it, its lights' held values go, and it leaves its groups | not patched |
 //! | rename | | not patched |
-//! | set options | the Grand Master scales its channels or not | not patched |
+//! | set options | the Grand Master scales its channels or not, Blackout darkens them or not | not patched |
 //! | set group | makes a group or replaces the one of that name: members in order | a member not patched |
 //! | remove group | | |
 //! | set, release intensity or colour | sent for one light, the lights of a fixture, or of every member of a group: a group as one effect, all its runs in one frame | not patched, no such light, no such group |
@@ -891,13 +891,15 @@ impl Patch {
 
 impl Entry {
     /// Its channels as the tick keeps them: as its file says, with its options. Excluded
-    /// from the Grand Master, no channel follows the Master slot.
+    /// from the Grand Master or Blackout, no channel follows that slot.
     fn channels(&self) -> impl Iterator<Item = Configured> + '_ {
-        let excluded = if self.options.exclude_grand_master {
-            Follows::MASTER
-        } else {
-            Follows::NONE
-        };
+        let mut excluded = Follows::NONE;
+        if self.options.exclude_grand_master {
+            excluded = excluded.with(Follows::MASTER);
+        }
+        if self.options.exclude_blackout {
+            excluded = excluded.with(Follows::BLACKOUT);
+        }
         self.configured.iter().map(move |c| Configured {
             follows: c.follows.without(excluded),
             ..*c

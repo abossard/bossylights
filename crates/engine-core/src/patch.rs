@@ -227,11 +227,13 @@ pub struct Layout {
 
 /// The options of one fixture (Q11). The default changes nothing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct FixtureOptions {
     /// The Grand Master does not scale its channels.
     pub exclude_grand_master: bool,
+    /// Blackout does not set its channels to dark.
+    pub exclude_blackout: bool,
 }
 
 /// A patched fixture, as the picture shows it.

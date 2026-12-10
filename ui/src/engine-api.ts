@@ -423,7 +423,11 @@ export type FixtureOptions = {
 /**
  * The Grand Master does not scale its channels.
  */
-exclude_grand_master: boolean, };
+exclude_grand_master: boolean, 
+/**
+ * Blackout does not set its channels to dark.
+ */
+exclude_blackout: boolean, };
 
 export type Member = { "Light": { light: number, } } | { "Fixture": { fixture: number, } };
 
