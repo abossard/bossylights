@@ -48,7 +48,7 @@ const UNIVERSE_1: Block[] = [
 const ADDRESS = 100;
 const MOVED = 200;
 const MOVER = 300;
-test("patch a dimmer on the free cell 1/100 of the universe grid, set its intensity to full, then move it and the Mover to free cells: the output sends their values at the new channels", { tag: ["@PATCH-ADD-GRID", "@PATCH-MOVE"] }, async ({ page, engine: ENGINE }) => {
+test("patch a dimmer on the free cell 1/100 of the universe grid, set its intensity to full, then move it and the Mover to free cells: the output sends their values at the new channels", { tag: ["@PATCH-ADD-GRID", "@PATCH-MOVE", "@PATCH-REMOVE"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -125,7 +125,7 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
 
     // PATCH-MOVE: select the dimmer on the grid, select the free cell 1/200, and move the dimmer there.
     const at = (channel: number) => universe1.getByRole("gridcell", { name: `1/${channel}`, exact: true });
-    const move = patch.getByRole("button", { name: "Move fixture" });
+    const move = patch.getByRole("button", { name: "Move fixture", exact: true });
     await at(ADDRESS).click();
     await at(MOVED).click();
     await expect(at(MOVED)).toHaveAttribute("aria-selected", "true");
@@ -194,6 +194,38 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
     await move.click();
     await expect(patch.getByRole("alert")).toContainText("Haze");
     await unchanged();
+
+    // PATCH-REMOVE: select the dimmer on the grid and remove it. Its block goes from the grid, and 1/200 goes to 0 at the output.
+    const remove = patch.getByRole("button", { name: "Remove fixture" });
+    await at(MOVED).click();
+    await remove.click();
+    const freeAfterDimmer: Block[] = [
+      ...moverMoved.slice(0, 6),
+      { fixture: null, from: 88, to: MOVER - 1 },
+      { fixture: "Mover", from: MOVER, to: MOVER + 22 },
+      { fixture: null, from: MOVER + 23, to: 512 },
+    ];
+    await expect.poll(() => blocksOf(universe1, 1)).toEqual({ cells: 512, channels: 512, blocks: freeAfterDimmer });
+    await expect(universe1.getByText(DIMMER.model, { exact: true })).toHaveCount(0);
+    await expect(patch.getByRole("alert")).toHaveCount(0);
+    const afterDimmer = (await query(ENGINE)).patch;
+    expect(afterDimmer.filter((p) => p.fixture === fixture)).toEqual([]);
+    expect(afterDimmer.filter((p) => p.name === "Mover").map(({ universe, address, channels }) => ({ universe, address, channels }))).toEqual([{ universe: 1, address: MOVER, channels: 23 }]);
+    await expect.poll(output1).toEqual({ first: 1, full: true, at100: 0, at200: 0, at21: 0, at320: 5, lit: 1 });
+    expect((await sent(ENGINE, OUTPUT)).bytes.slice(MOVER - 1, MOVER + 22)).toEqual(moverValues);
+    await expect(debug.locator("[data-channel]")).toHaveCount(1);
+    await expect(debug.locator(`[data-channel="1/${MOVED}"]`)).toHaveCount(0);
+
+    // Select the Mover on a cell inside its block and remove it. Its 23 channels go to 0: 1/320 goes from 5 to 0, and no channel is lit.
+    await at(MOVER + 10).click();
+    await remove.click();
+    const allFree: Block[] = [...moverMoved.slice(0, 6), { fixture: null, from: 88, to: 512 }];
+    await expect.poll(() => blocksOf(universe1, 1)).toEqual({ cells: 512, channels: 512, blocks: allFree });
+    await expect(universe1.getByText("Mover", { exact: true })).toHaveCount(0);
+    expect((await query(ENGINE)).patch.filter((p) => p.name === "Mover")).toEqual([]);
+    await expect.poll(output1).toEqual({ first: 1, full: true, at100: 0, at200: 0, at21: 0, at320: 0, lit: 0 });
+    expect((await sent(ENGINE, OUTPUT)).bytes).toEqual(Array(512).fill(0));
+    await expect(debug.locator("[data-channel]")).toHaveCount(0);
   } finally {
     if (fixture !== undefined) {
       await send(ENGINE, { ReleaseIntensity: { target: { Fixture: { fixture } } } });

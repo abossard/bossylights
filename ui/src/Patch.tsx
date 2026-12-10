@@ -100,7 +100,7 @@ function UniverseGrid(props: { universe: number; patch: Patched[]; selected: num
  * The patch: find a fixture type in the library, select its mode, type its universe and address, and add the fixture.
  * The universe grid (Q10) shows the universe in the Universe field, or universe 1 when the field is empty.
  * A press on a free cell of the grid sets the Universe and Address fields to its channel.
- * A press on a cell of a fixture selects that fixture. "Move fixture" moves it to the universe and address of the fields.
+ * A press on a cell of a fixture selects that fixture. "Move fixture" moves it to the universe and address of the fields. "Remove fixture" removes it.
  * A fixture gets the model of its fixture type as its name (A 3). The list shows each patched fixture.
  */
 export function Patch(props: { engine: Engine }) {
@@ -154,6 +154,14 @@ export function Patch(props: { engine: Engine }) {
     const reply = await props.engine.command({ Move: { fixture, at: { universe: Number(universe()), address: Number(address()) } } });
     setReason(overlap(reply, props.engine.picture()?.patch ?? []) ?? commandError(reply) ?? "");
   };
+  const remove = async () => {
+    const fixture = chosen();
+    if (fixture === undefined) return setReason("Select a fixture on the universe grid");
+    setReason("");
+    const reply = await props.engine.command({ Unpatch: { fixture } });
+    setReason(commandError(reply) ?? "");
+    setChosen(undefined);
+  };
   return (
     <section aria-label="Patch" class="patch">
       <Field kind="search" label="Fixture type" value={text()} onText={find} />
@@ -176,6 +184,7 @@ export function Patch(props: { engine: Engine }) {
         <Field kind="text" label="Address" value={address()} placeholder="1" saves="enter or leave" refuse={addressFault} onText={(typed) => setAddress(typed.trim())} />
         <Button label="Add fixture" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void add()} />
         <Button label="Move fixture" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void move()} />
+        <Button label="Remove fixture" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void remove()} />
       </div>
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
       <UniverseGrid universe={shown()} patch={props.engine.picture()?.patch ?? []} selected={Number(address())} chosen={chosen()} onSelect={select} onChoose={setChosen} />
