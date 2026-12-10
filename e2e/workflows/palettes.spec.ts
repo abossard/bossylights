@@ -27,6 +27,13 @@ const BALL: Lit = { ...STROBE, ...Object.fromEntries(Array.from({ length: 10 }, 
  * Orange, 36 at 1/8 (A 20). The colour macro of the Wash stays at 5 at 1/21.
  */
 const MOVER: Lit = { ...BALL, "1/8": 36, "1/16": 255, "1/17": 153 };
+/** The Strobe with its own colour, Red 100% and Green 100%: 255 at 1/81 and 1/82. The Ball and the Mover keep the colour of the palette. */
+const OWN: Lit = { ...MOVER, "1/82": 255 };
+/**
+ * The new colour of the palette, Blue 100%, at the Ball and the Mover: 255 on the blue channel of each LED of the Ball, from 1/40 in steps of 4,
+ * and 255 at 1/18 of the Wash. The colour wheel of the Spot goes to Blue, 72 at 1/8 (A 20). The Strobe keeps its own colour, 255 at 1/81 and 1/82.
+ */
+const BLUE: Lit = { ...REST, "1/81": 255, "1/82": 255, ...Object.fromEntries(Array.from({ length: 10 }, (_, led): [string, number] => [`1/${40 + 4 * led}`, 255])), "1/8": 72, "1/18": 255 };
 
 /** The debug mode of the output (Q50): each channel of universe 1 that is not 0. */
 async function litAt(engine: string) {
@@ -78,7 +85,11 @@ async function debugOf(page: Page, to: string) {
 // (A 24) The programmer has the field "Palette name" and the button "Store colour palette", as "Group name" and "Store group". The button of each
 // colour palette shows in "Colour palettes" in the programmer, with the name of the palette, as a palette in the Colour window of MagicQ.
 // "Store colour palette" stores the colour of the selected fixture. The programmer keeps its values, as Record of a palette in MagicQ, so the output does not change.
-test("set a colour on the Strobe in the programmer and store it as the colour palette Orange: the palette button shows. Select the Ball and press the palette button: the output sends the colour on each LED of the Ball. Select the Mover and press it: the Mover mixes the colour, and its colour wheel goes to the nearest colour", { tag: ["@PALETTE-COLOUR"] }, async ({ page, engine: ENGINE }) => {
+// PALETTE-IN-CUE (Q21, M8): the Ball and the Mover have the colour of the palette Orange, and the Strobe gets its own colour. Record stores the cue in
+// Cue stack 1, and the cue refers to the palette at the Ball and the Mover (Q21). The cue holds the own colour of the Strobe (M4). The operator then stores
+// a new colour, Blue 100%, on the palette Orange from the LED Matrix line 1, which is in universe 2 (A 25). The running cue stack sends the new colour
+// at the Ball and the Mover at once, and the Strobe keeps its own colour. A stop and a new start of the cue stack give the new colour again.
+test("set a colour on the Strobe in the programmer and store it as the colour palette Orange: the palette button shows. Select the Ball and press the palette button: the output sends the colour on each LED of the Ball. Select the Mover and press it: the Mover mixes the colour, and its colour wheel goes to the nearest colour. Press Record: the cue refers to the palette. Store a new colour on the palette Orange: the output of the running cue stack sends the new colour", { tag: ["@PALETTE-COLOUR", "@PALETTE-IN-CUE"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -140,6 +151,55 @@ test("set a colour on the Strobe in the programmer and store it as the colour pa
     await expect(programmer.getByRole("alert")).toHaveCount(0);
     await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MOVER });
     await expectLit(debug, MOVER);
+
+    // PALETTE-IN-CUE: a tap on the Strobe starts a new selection (A 7). Green 100% gives the Strobe its own colour, Red 100% and Green 100%: 255 at 1/81 and 1/82.
+    await toggle(strobe, true);
+    await expect(mover).toHaveAttribute("aria-pressed", "false");
+    await faderTo(programmer, "Green", 100);
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: OWN });
+    await expectLit(debug, OWN);
+
+    // Press Record: the desk stores the cue in the new cue stack "Cue stack 1", and Cue stack 1 runs, so its button in Execute is pressed.
+    // The programmer releases the values and clears the selection (A 17). The output does not change (M12).
+    await programmer.getByRole("button", { name: "Record", exact: true }).click();
+    const stack = page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: /^Cue stack 1\b/ });
+    await expect(stack).toHaveCount(1);
+    await expect(stack).toHaveAttribute("aria-pressed", "true");
+    for (const button of [strobe, ball, mover]) await expect(button).toHaveAttribute("aria-pressed", "false");
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: OWN });
+    await expectLit(debug, OWN);
+
+    // A tap on the LED Matrix line 1 selects it. Blue 100% gives it Red 0%, Green 0% and Blue 100% (A 15). It is in universe 2, so the output of universe 1 does not change.
+    const line = fixtures.getByRole("button", { name: "LED Matrix line 1", exact: true });
+    await toggle(line, true);
+    await faderTo(programmer, "Blue", 100);
+    await expect(programmer.getByRole("slider", { name: "Red", exact: true })).toHaveAttribute("aria-valuenow", "0");
+    await expect(programmer.getByRole("slider", { name: "Green", exact: true })).toHaveAttribute("aria-valuenow", "0");
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: OWN });
+    await expectLit(debug, OWN);
+
+    // Type the name Orange and store the new colour on the palette Orange (A 25). The desk does not refuse it, and it makes no second palette button.
+    await programmer.getByLabel("Palette name", { exact: true }).fill(PALETTE);
+    await programmer.getByRole("button", { name: "Store colour palette", exact: true }).click();
+    await expect(programmer.getByRole("alert")).toHaveCount(0);
+    await expect(orange).toHaveCount(1);
+    await expect(palettes.getByRole("button")).toHaveCount(1);
+
+    // The cue refers to the palette, so the running cue stack sends the new colour at the Ball and the Mover: 255 on the blue channel of each LED of the Ball,
+    // 255 at 1/18 of the Wash, and the colour wheel at Blue, 72 at 1/8. The Strobe keeps the own colour of the cue. Cue stack 1 still runs.
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: BLUE });
+    await expectLit(debug, BLUE);
+    await expect(stack).toHaveAttribute("aria-pressed", "true");
+
+    // Press the button of Cue stack 1: it stops. The programmer holds no value in universe 1, so only the colour macro of the Mover stays, 5 at 1/21.
+    await toggle(stack, false);
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: REST });
+    await expectLit(debug, REST);
+
+    // Press it again: the cue stack starts with the new colour of the palette.
+    await toggle(stack, true);
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: BLUE });
+    await expectLit(debug, BLUE);
   } finally {
     udp.close();
   }

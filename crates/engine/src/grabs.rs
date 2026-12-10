@@ -40,6 +40,8 @@ struct Grab {
     id: Option<GrabId>,
     property: Property,
     value: Value,
+    /// The number of the colour palette that gave `value`, until an update gives another.
+    palette: Option<u16>,
     /// The runs it was given; the lights it still holds are those whose holder it is.
     runs: Vec<LightRun>,
     holds: u32,
@@ -190,11 +192,12 @@ impl Grabs {
     }
 
     /// `id` holds `value` on the lights of `runs`, the latest: the grabs it takes the
-    /// lights from no longer hold them. Call [`Grabs::fits`] first.
+    /// lights from no longer hold them. `palette` is the number of the colour palette that
+    /// gives `value`, when one does. Call [`Grabs::fits`] first.
     pub(crate) fn hold(
         &mut self,
         id: GrabId,
-        value: Value,
+        (value, palette): (Value, Option<u16>),
         runs: Vec<LightRun>,
         patch: &Patch,
     ) -> Vec<Change> {
@@ -227,6 +230,7 @@ impl Grabs {
                 id: Some(id),
                 property,
                 value,
+                palette,
                 runs,
                 holds,
                 words,
@@ -259,7 +263,8 @@ impl Grabs {
             .map_or_else(Vec::new, |entry| self.held_by(*entry))
     }
 
-    /// The live grab `id` takes `value` on the lights it still holds.
+    /// The live grab `id` takes `value` on the lights it still holds: a value of its own,
+    /// not that of a palette.
     pub(crate) fn update(&mut self, id: GrabId, value: Value, patch: &Patch) -> Vec<Change> {
         let Some(&entry) = self.live.get(&id) else {
             return Vec::new();
@@ -270,6 +275,7 @@ impl Grabs {
             return Vec::new();
         };
         grab.value = value;
+        grab.palette = None;
         let old = std::mem::replace(&mut grab.words, Arc::clone(&words));
         self.dropped.push(Kept::Words(old));
         let mut changes = vec![Change {
@@ -469,18 +475,23 @@ impl Grabs {
         selected(runs, |light| self.holder(light, property).is_some())
     }
 
-    /// What the lights hold, in light order: lights one after the other that hold the same
-    /// values share one run.
-    pub fn held_runs(&self) -> Vec<(LightRun, Light)> {
-        let mut held: Vec<(LightRun, Light)> = Vec::new();
+    /// What the lights hold, in light order, with the number of the colour palette that
+    /// gives the colour: lights one after the other that hold the same share one run.
+    pub fn held_runs(&self) -> Vec<(LightRun, Light, Option<u16>)> {
+        let mut held: Vec<(LightRun, Light, Option<u16>)> = Vec::new();
         for light in 0..self.holders.len() {
             let values = self.held_at(light);
             if values == Light::DARK {
                 continue;
             }
+            let palette = self
+                .holder(light, Property::Colour)
+                .and_then(|entry| self.grab(entry))
+                .and_then(|grab| grab.palette);
             match held.last_mut() {
-                Some((run, last))
+                Some((run, last, last_palette))
                     if *last == values
+                        && *last_palette == palette
                         && usize::from(run.first().index()) + usize::from(run.count()) == light =>
                 {
                     *run = run.joined(1);
@@ -491,7 +502,7 @@ impl Grabs {
                         .and_then(|light| LightNumber::new(light, Lights::MOST))
                         .and_then(|first| LightRun::new(first, 1, Lights::MOST))
                     {
-                        held.push((run, values));
+                        held.push((run, values, palette));
                     }
                 }
             }

@@ -564,6 +564,9 @@ impl Base {
                 }
             }
             Some(ProjectEffect::Patch(command)) => {
+                // A new colour of a palette keeps the lights and fields of each plan, and
+                // gives only new words: each running cue stack takes them (Q21).
+                let palette = matches!(command, engine_core::PatchCommand::SetColourPalette { .. });
                 let (patch, effects) =
                     self.patch
                         .update_with_looks(command, library, self.looks.rows())?;
@@ -577,7 +580,7 @@ impl Base {
                     .map(|new| self.looks.rebind(new))
                     .transpose()?;
                 let mut invalid = Vec::new();
-                if let Some(new) = &patch {
+                if let Some(new) = patch.as_ref().filter(|_| !palette) {
                     // A press can start or stop any saved root while this prepare runs.
                     // Check its bindings, and those of earlier versions a stop could freeze.
                     for saved in self.looks.all() {
@@ -1320,7 +1323,7 @@ impl Sender {
         // No play uses a new look number: its looks need no publish.
         let begun = self.start(look, Rank::Manual, When::Now, Use::default(), plan)?;
         self.looks = Arc::new(looks);
-        let runs: Vec<LightRun> = held.iter().map(|(run, _)| *run).collect();
+        let runs: Vec<LightRun> = held.iter().map(|(run, _, _)| *run).collect();
         let patch = Arc::clone(&self.patch);
         self.grab_changes(run_visits(&runs), false, |grabs| {
             grabs.let_go(None, &runs, &patch)
@@ -1529,7 +1532,7 @@ impl Sender {
         let lights = effects.iter().map(light_visits).sum();
         let mut book = lights;
         for effect in &effects {
-            if let PatchEffect::Grab { value, runs } = effect {
+            if let PatchEffect::Grab { value, runs, .. } = effect {
                 book += self.grabs.fits(value.property(), runs)?;
             }
         }
@@ -1568,12 +1571,16 @@ impl Sender {
                     let held = self.grabs.releasing(property, &runs);
                     sets.extend(self.grabs.let_go(Some(property), &held, patch));
                 }
-                PatchEffect::Grab { value, runs } => {
+                PatchEffect::Grab {
+                    value,
+                    runs,
+                    palette,
+                } => {
                     let grab = GrabId {
                         generation: self.grabbed.wrapping_add(1),
                     };
                     self.grabbed = grab.generation;
-                    sets.extend(self.grabs.hold(grab, value, runs, patch));
+                    sets.extend(self.grabs.hold(grab, (value, palette), runs, patch));
                     begun = Begun::Grabbed { grab };
                 }
             }

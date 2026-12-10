@@ -15,9 +15,9 @@
 //! | set group grid | a grid of columns by rows, each kept when not given: each member keeps its cell | no such group, no cell or more than [`Grid::MOST`], a member outside |
 //! | move in group | a member on a free cell of the grid | no such group, not a member, outside, another member on the cell |
 //! | remove group | | |
-//! | set colour palette | makes a colour palette or replaces the one of that name: one general colour (M8) | |
+//! | set colour palette | makes a colour palette or replaces the one of that name: one general colour (M8), each cue that refers to it takes the new colour (Q21) | |
 //! | set, release intensity or colour | sent for one light, the lights of a fixture, or of every member of a group: a group as one effect, all its runs in one frame | not patched, no such light, no such group |
-//! | apply palette | sets the colour of the palette as set colour does | as set colour, no such palette |
+//! | apply palette | sets the colour of the palette as set colour does, and the grab refers to the palette | as set colour, no such palette |
 //!
 //! No two fixtures share a channel: a patch, move or show file that would make two is
 //! refused ([`Refusal::Overlaps`]), so every channel has one writer.
@@ -285,8 +285,13 @@ pub enum PatchEffect {
     },
     /// The lights of an unpatched fixture: every grab lets go of them.
     Gone { lights: LightRun },
-    /// A new grab of `value` on these runs, lowest first: the front gives it its ID.
-    Grab { value: Value, runs: Vec<LightRun> },
+    /// A new grab of `value` on these runs, lowest first: the front gives it its ID. The
+    /// number of the colour palette that gives the value, when one does (Q21).
+    Grab {
+        value: Value,
+        runs: Vec<LightRun>,
+        palette: Option<u16>,
+    },
     /// The lights of a fixture with new options: each grab that holds one of them takes
     /// its words again, as the new options give them.
     Rebind { lights: LightRun },
@@ -507,12 +512,7 @@ impl Patch {
                 Ok((Some(patch), effects))
             }
             PatchCommand::Grab { target, value } => {
-                let runs = self.runs(target)?;
-                if runs.is_empty() {
-                    return Err(Refusal::EmptyGroup); // a grab holds at least one light
-                }
-                self.supports(&runs, value)?;
-                Ok((None, vec![PatchEffect::Grab { value, runs }]))
+                Ok((None, vec![self.grab(target, value, None)?]))
             }
             PatchCommand::Release { target, property } => {
                 let runs = self.runs(target)?;
@@ -577,21 +577,37 @@ impl Patch {
                 Ok((Some(patch), vec![]))
             }
             PatchCommand::ApplyPalette { target, palette } => {
-                let colour = self
+                let (number, colour) = self
                     .palettes
                     .iter()
-                    .find(|p| p.name == palette.as_str())
-                    .ok_or(Refusal::NoSuchPalette)?
-                    .colour;
-                self.changed_by(
-                    PatchCommand::Grab {
-                        target,
-                        value: Value::Colour(colour),
-                    },
-                    library,
-                )
+                    .zip(1..=u16::MAX)
+                    .find(|(p, _)| p.name == palette.as_str())
+                    .map(|(p, number)| (number, p.colour))
+                    .ok_or(Refusal::NoSuchPalette)?;
+                let grab = self.grab(target, Value::Colour(colour), Some(number))?;
+                Ok((None, vec![grab]))
             }
         }
+    }
+
+    /// A new grab of `value` on the lights `target` names, from the colour palette
+    /// `palette` when one gives it. Refused when the lights do not have the property.
+    fn grab(
+        &self,
+        target: Target,
+        value: Value,
+        palette: Option<u16>,
+    ) -> Result<PatchEffect, Refusal> {
+        let runs = self.runs(target)?;
+        if runs.is_empty() {
+            return Err(Refusal::EmptyGroup); // a grab holds at least one light
+        }
+        self.supports(&runs, value)?;
+        Ok(PatchEffect::Grab {
+            value,
+            runs,
+            palette,
+        })
     }
 
     /// This patch with `placed` added, each fixture at its own number and first light.
@@ -733,15 +749,20 @@ impl Patch {
     }
 
     /// The cue of what the lights of `held` hold, in real units (M5): lights one after the
-    /// other with the same values share one entry.
-    pub fn cue(&self, held: &[(LightRun, Light)]) -> Result<Cue, Refusal> {
+    /// other with the same values share one entry. A light with the number of a colour
+    /// palette refers to that palette in place of its colour (Q21).
+    pub fn cue(&self, held: &[(LightRun, Light, Option<u16>)]) -> Result<Cue, Refusal> {
         let mut entries: Vec<CueEntry> = Vec::new();
-        for (run, light) in held {
+        for (run, light, palette) in held {
             let first = run.first().index();
             for index in first..first.saturating_add(run.count()) {
                 let at = LightNumber::new(index, self.lights).ok_or(Refusal::NoSuchLight)?;
                 let (pan, tilt) = self.travel(at);
-                let values = CueValues::of(light, pan, tilt).ok_or(Refusal::OutsideTravel)?;
+                let mut values = CueValues::of(light, pan, tilt).ok_or(Refusal::OutsideTravel)?;
+                if palette.is_some() {
+                    values.colour = None;
+                    values.colour_palette = *palette;
+                }
                 match entries.last_mut() {
                     Some(last)
                         if last.values == values
@@ -771,10 +792,11 @@ impl Patch {
                 let light = entry.light.checked_add(at).ok_or(Refusal::NoSuchLight)?;
                 let run = self.member(Member::Light { light })?;
                 let (pan, tilt) = self.travel(run.first());
-                let values = entry
+                let mut values = entry
                     .values
                     .light(pan, tilt)
                     .ok_or(Refusal::OutsideTravel)?;
+                values.colour = self.cue_colour(&entry.values)?;
                 lights.push((run, values));
             }
         }
@@ -1040,6 +1062,22 @@ impl Patch {
                 grid: g.grid(),
             })
             .collect()
+    }
+
+    /// The colour of a cue entry with `values`: the colour of the colour palette that it
+    /// refers to, else its own colour. `None` when it has no colour.
+    pub fn cue_colour(&self, values: &CueValues) -> Result<Option<Rgb>, Refusal> {
+        match values.colour_palette {
+            Some(number) => usize::from(number)
+                .checked_sub(1)
+                .and_then(|at| self.palettes.get(at))
+                .map(|palette| Some(palette.colour))
+                .ok_or(Refusal::NoSuchPalette),
+            None => values
+                .colour
+                .map(|colour| colour.rgb().ok_or(Refusal::OutsideTravel))
+                .transpose(),
+        }
     }
 
     /// Every colour palette, in the order they were made, as the picture shows it.

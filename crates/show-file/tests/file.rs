@@ -941,6 +941,7 @@ fn the_longest_look_fits_its_room() {
                 green: percent,
                 blue: percent,
             }),
+            colour_palette: Some(u16::MAX),
             position: Some(CuePosition {
                 pan: degrees,
                 tilt: degrees,

@@ -197,6 +197,10 @@ pub struct CueValues {
     pub intensity: Option<Real>,
     #[serde(default)]
     pub colour: Option<CueColour>,
+    /// The colour palette that gives the colour, in place of `colour`: its number, from 1
+    /// in the order the palettes were made (Q21). A new colour of the palette changes the cue.
+    #[serde(default)]
+    pub colour_palette: Option<u16>,
     #[serde(default)]
     pub position: Option<CuePosition>,
     #[serde(default)]
@@ -255,6 +259,7 @@ impl CueValues {
                 }),
                 None => None,
             },
+            colour_palette: None,
             position: match light.position {
                 Some(at) => Some(CuePosition {
                     pan: Real::of(at.pan, pan)?,
@@ -271,7 +276,8 @@ impl CueValues {
     }
 
     /// These values as a light holds them, on a light that pans `pan` and tilts `tilt`
-    /// degrees. `None` when a value is past the end of its travel.
+    /// degrees. `None` when a value is past the end of its travel. The colour of a colour
+    /// palette is not in them: the patch keeps the palettes.
     pub fn light(&self, pan: u16, tilt: u16) -> Option<Light> {
         let word = |value: Real| value.word(100);
         Some(Light {

@@ -79,6 +79,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - On a fixture with colour mixing and no dimmer channel, the intensity scales the colour, as the virtual dimmer of MagicQ. For example, intensity 50% and Blue 100% give 128. The programmer and a cue give the same value, so the output does not change at Record (M12). With no intensity, the colour goes to the output unchanged. (A 19)
 - Palettes for position and colour. A cue refers to the palette. (Q21)
 - The programmer has the field "Palette name" and the button "Store colour palette", as "Group name" and "Store group". The button of each colour palette shows in "Colour palettes" in the programmer, with the name of the palette, as a palette in the Colour window of MagicQ. "Store colour palette" stores the colour of the selected fixture. The programmer keeps its values, as Record of a palette in MagicQ, so the output does not change. (A 24)
+- "Store colour palette" with the name of a colour palette that exists stores the new colour on that palette, as Record on a palette that exists in MagicQ. The desk makes no second palette with that name. (A 25)
 - Edits during a show: Record, Update, Undo. (Q22)
 - Update stores each value back to its source: the cue or the palette that controls the channel below the programmer. The desk shows the list first. For a palette you select: change the palette, or only this cue. (M13)
 - The programmer has a Fade field. The default is 0 s. The time applies to Release and to each palette that you apply. (M22)

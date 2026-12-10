@@ -240,7 +240,12 @@ export type Cue = { entries: Array<CueEntry>, };
 
 export type CueEntry = { light: number, count: number, values: CueValues, };
 
-export type CueValues = { intensity: Real | null, colour: CueColour | null, position: CuePosition | null, zoom: Real | null, 
+export type CueValues = { intensity: Real | null, colour: CueColour | null, 
+/**
+ * The colour palette that gives the colour, in place of `colour`: its number, from 1
+ * in the order the palettes were made (Q21). A new colour of the palette changes the cue.
+ */
+colour_palette: number | null, position: CuePosition | null, zoom: Real | null, 
 /**
  * The slot of each gobo wheel, wheel 1 first.
  */

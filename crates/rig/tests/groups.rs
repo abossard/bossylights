@@ -94,7 +94,9 @@ fn said(effect: &PatchEffect) -> String {
         PatchEffect::Release { property, runs: of } => {
             runs(format!("release {}", lower(*property)), of)
         }
-        PatchEffect::Grab { value, runs: of } => runs(lower(value.property()), of),
+        PatchEffect::Grab {
+            value, runs: of, ..
+        } => runs(lower(value.property()), of),
     }
 }
 
