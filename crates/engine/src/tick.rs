@@ -537,6 +537,7 @@ impl Ticker {
                         held,
                         holds,
                         frame: channels.values(),
+                        sources: channels.sources(),
                         output_health: health.as_ref(),
                         latency: *latency,
                         applied: *applied,

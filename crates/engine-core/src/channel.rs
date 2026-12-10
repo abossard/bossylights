@@ -52,7 +52,7 @@ impl Channel {
     }
 
     /// Where this channel is in the one channel space, counted from 0.
-    pub(crate) const fn index(self) -> usize {
+    pub const fn index(self) -> usize {
         self.universe as usize * ADDRESSES + self.address as usize
     }
 }
@@ -299,6 +299,11 @@ impl Channels {
     /// The bytes that go out, universe by universe.
     pub fn values(&self) -> &[Levels] {
         &self.value
+    }
+
+    /// Who set each channel of the space this frame, by [`Channel::index`].
+    pub fn sources(&self) -> &[SourceTag; CHANNELS] {
+        &self.source
     }
 
     /// Who set `at` this frame.

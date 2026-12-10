@@ -14,6 +14,7 @@
 //! | `{"Fixture": {"maker": ..., "model": ...}}` | `{"Fixture": ...}`: its modes and channels, or `NoSuchFixture` |
 //! | `"Failures"` | `{"Failures": ...}`: the definition files that could not be read |
 //! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, and each channel's rules, or `NotPatched` |
+//! | `{"Why": {"channel": {"universe": ..., "address": ...}}}` | `{"Why": {"channel": ..., "origin": ...}}`: what gives the channel its value at the output now, or `NoSuchUniverse`, `NoSuchAddress` |
 //! | anything else | `{"Refused": {"reason": "NotACommand"}}` |
 
 #![cfg_attr(not(any(test, feature = "ts")), no_std)] // the TypeScript types may use std
@@ -48,9 +49,9 @@ pub use library::{
 };
 
 use engine_core::{
-    Button, ChannelLevel, ColourPalette, Command, GrabId, Grouped, HeldLight, Levels, LookPriority,
-    OutputNumber, Patched, PlayId, PositionPalette, Project, Refusal, SavedLook, ShowFile, State,
-    Text,
+    Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, GrabId, Grouped, HeldLight,
+    Levels, LookPriority, OutputNumber, Patched, PlayId, PositionPalette, Project, Refusal,
+    SavedLook, ShowFile, State, Text,
 };
 use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
@@ -98,6 +99,8 @@ pub enum Request {
     Controls { fixture: u16 },
     /// The debug mode of `output`: the last bytes that its device took (Q50).
     Sent { output: OutputNumber },
+    /// What gives `channel` its value at the output now (M1).
+    Why { channel: ChannelNumbers },
 }
 
 /// Why the show could not be written where requested.
@@ -233,6 +236,26 @@ pub enum Reply<'a> {
         first: u16,
         bytes: &'a [u8],
     },
+    /// The answer to `Why`, from the newest frame.
+    Why {
+        channel: ChannelNumbers,
+        origin: Origin,
+    },
+}
+
+/// What gives a channel its value at the output now (M1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Origin {
+    /// No cue stack and no programmer value: the channel shows its home value. Also a
+    /// channel that no fixture uses.
+    Home,
+    /// A programmer value or a raw hold.
+    Programmer,
+    /// The play of cue stack `look`. `cue` is the cue that it plays, counted from 1. Each
+    /// cue stack has one cue now, so a cue stack plays cue 1. A sequence or a pattern has
+    /// no cues: `None`.
+    CueStack { look: u16, cue: Option<u16> },
 }
 
 /// The most fixtures one `Found` carries.

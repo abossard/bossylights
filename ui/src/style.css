@@ -275,6 +275,18 @@ main {
   padding: 0;
 }
 
+/* The Why view: each line has its label and its text. */
+.why-lines {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  gap: var(--sp-1) var(--sp-2);
+  margin: 0;
+}
+
+.why-lines dd {
+  margin: 0;
+}
+
 /* The universe grid of the patch: 512 channels in 16 rows of 32, as the frame view. */
 .patch-grid {
   display: grid;

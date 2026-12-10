@@ -91,7 +91,7 @@ pub use lane::Route;
 use life::{EngineLife, LifeEvent, TickGuard};
 pub use life::{TickFailed, TickStatus};
 use publication::Reader;
-pub use snapshot::{Lateness, Snapshot};
+pub use snapshot::{Lateness, Origin, Snapshot};
 #[cfg(feature = "test-support")]
 pub use timing::{Timing, Timings};
 mod wake;

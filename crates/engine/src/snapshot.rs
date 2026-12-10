@@ -5,11 +5,11 @@
 //! `Snapshot`.
 
 use crate::{
-    ChannelLevel, Histogram, LATENCY_BUCKETS, LATENESS_BUCKETS, Levels, MAX_OUTPUTS, MAX_UNIVERSES,
-    Output, OutputNumber, Priority, State, Universes,
+    ChannelLevel, ChannelNumbers, Histogram, LATENCY_BUCKETS, LATENESS_BUCKETS, Levels,
+    MAX_OUTPUTS, MAX_UNIVERSES, Output, OutputNumber, Priority, Refusal, State, Universes,
 };
 use engine_core::health::HealthSample;
-use engine_core::{ChannelSet, Play};
+use engine_core::{CHANNELS, ChannelSet, PLAYS, Play, SourceTag};
 use std::time::Duration;
 
 /// Mutable tick data copied into one immutable publication. The tick owns every
@@ -21,6 +21,8 @@ pub(crate) struct Publication<'a> {
     pub holds: &'a [ChannelSet; MAX_UNIVERSES as usize],
     /// The frame's bytes: what the Mixer decided and the outputs send (DP5.1).
     pub frame: &'a [Levels],
+    /// Who set each channel of the frame, as the Mixer tags it.
+    pub sources: &'a [SourceTag; CHANNELS],
     pub output_health: &'a [OutputHealth],
     pub latency: Times<LATENESS_BUCKETS>,
     pub applied: u64,
@@ -35,10 +37,22 @@ pub struct Snapshot {
     held: [Levels; MAX_UNIVERSES as usize],
     holds: [ChannelSet; MAX_UNIVERSES as usize],
     frame: Box<[Levels; MAX_UNIVERSES as usize]>,
+    sources: Box<[SourceTag; CHANNELS]>,
     output_health: [OutputHealth; MAX_OUTPUTS],
     latency: Times<LATENESS_BUCKETS>,
     applied: u64,
     revision: u64,
+}
+
+/// What gives a channel its value at the output in one frame (M1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    /// No cue stack and no programmer value: the channel shows its home value.
+    Home,
+    /// A programmer value or a raw hold.
+    Programmer,
+    /// The play of a cue stack.
+    Play(Play),
 }
 
 /// How late an output's device was handed its frames, so far: on the output's own
@@ -57,6 +71,7 @@ impl Snapshot {
             held: [Levels::ZERO; MAX_UNIVERSES as usize],
             holds: [ChannelSet::NONE; MAX_UNIVERSES as usize],
             frame: Box::new([Levels::ZERO; MAX_UNIVERSES as usize]),
+            sources: Box::new([SourceTag::REST; CHANNELS]),
             output_health: [OutputHealth::ZERO; MAX_OUTPUTS],
             latency: Times::ZERO,
             applied: 0,
@@ -73,6 +88,7 @@ impl Snapshot {
         for (to, from) in self.frame.iter_mut().zip(from.frame) {
             *to = *from;
         }
+        self.sources.copy_from_slice(from.sources);
         self.output_health.copy_from_slice(from.output_health);
         self.latency = from.latency;
         self.applied = from.applied;
@@ -140,6 +156,26 @@ impl Snapshot {
         self.holds
             .get(..usize::from(self.universes.count()))
             .unwrap_or_default()
+    }
+
+    /// What gives `channel` its value in this wake's frame: the winner that the Mixer
+    /// tagged. A play that left its slot after the frame gives the home value.
+    pub fn origin(&self, channel: ChannelNumbers) -> Result<Origin, Refusal> {
+        let at = channel.check(self.universes)?;
+        let tag = self
+            .sources
+            .get(at.index())
+            .copied()
+            .unwrap_or(SourceTag::REST);
+        Ok(match (tag, tag.entry()) {
+            (SourceTag::RAW, _) => Origin::Programmer,
+            (_, None) => Origin::Home,
+            // The source table has the plays by slot first, then the grabs.
+            (_, Some(slot)) if slot < PLAYS => {
+                self.play_at(slot).map_or(Origin::Home, Origin::Play)
+            }
+            (_, Some(_)) => Origin::Programmer,
+        })
     }
 
     /// The byte the Mixer decided for `address` of `universe` (both from 1) in this

@@ -42,12 +42,13 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use engine::{
-    Begun, Button, ChannelLevel, Command, Engine, Grouped, Hand, Looks, OutputNumber, Patch,
-    Patched, Project, ProjectOutput, ProjectView, Refusal, SavedLook, Sender, Sends, Snapshot,
-    TickStatus,
+    Begun, Button, ChannelLevel, ChannelNumbers, Command, Engine, Grouped, Hand, Looks,
+    OutputNumber, Patch, Patched, Project, ProjectOutput, ProjectView, Refusal, SavedLook, Sender,
+    Sends, Snapshot, TickStatus,
 };
 use engine_core::{
-    ColourPalette, HeldLight, Kind, LookPriority, Position, PositionPalette, Rgb, ShowFile, Text,
+    ColourPalette, Definition, HeldLight, Kind, LookPriority, Position, PositionPalette, Rgb,
+    ShowFile, Text,
 };
 use library::Shelf;
 use std::collections::VecDeque;
@@ -898,6 +899,7 @@ enum Later {
     Failures,
     Controls { fixture: u16 },
     Sent { output: OutputNumber },
+    Why { channel: ChannelNumbers },
 }
 
 /// One connection: answers each request in order; once subscribed, sends what changed
@@ -1198,6 +1200,7 @@ async fn take(
         Request::Failures => Slot::Later(Later::Failures),
         Request::Controls { fixture } => Slot::Later(Later::Controls { fixture }),
         Request::Sent { output } => Slot::Later(Later::Sent { output }),
+        Request::Why { channel } => Slot::Later(Later::Why { channel }),
     }
 }
 
@@ -1311,7 +1314,33 @@ fn answer(
             let now = Arc::clone(&pictures.borrow());
             sent(&api.sends, &now.project, output)
         }
+        Later::Why { channel } => {
+            let now = Arc::clone(&pictures.borrow());
+            why(&now, channel)
+        }
     }
+}
+
+/// The answer to `Why`: what gives `channel` its value in the picture's frame. A play
+/// names its cue stack and the cue that it plays: each cue stack has one cue now.
+fn why(picture: &Picture, channel: ChannelNumbers) -> Option<String> {
+    let origin = match picture.snapshot.origin(channel) {
+        Ok(engine::Origin::Home) => wire::Origin::Home,
+        Ok(engine::Origin::Programmer) => wire::Origin::Programmer,
+        Ok(engine::Origin::Play(play)) => wire::Origin::CueStack {
+            look: play.look,
+            cue: picture
+                .looks
+                .iter()
+                .find(|saved| saved.look == play.look)
+                .and_then(|saved| match saved.definition {
+                    Definition::Cue(_) => Some(1),
+                    Definition::Sequence(_) | Definition::Pattern(_) => None,
+                }),
+        },
+        Err(reason) => return json(&Reply::Refused { reason }),
+    };
+    json(&Reply::Why { channel, origin })
 }
 
 /// The answer to `Sent`: the last bytes of the device that the output opened, from the

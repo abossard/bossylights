@@ -39,6 +39,7 @@ fn typescript_types_match_the_rust_types() {
             Rate::decl(&config),
             Reply::decl(&config),
             SaveFailure::decl(&config),
+            Origin::decl(&config),
             Health::decl(&config),
             OutputRow::decl(&config),
             AfterHandoff::decl(&config),
