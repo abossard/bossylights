@@ -1,6 +1,7 @@
 import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
+import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
 
 const OUTPUT = 12;
@@ -34,6 +35,13 @@ const OWN: Lit = { ...MOVER, "1/82": 255 };
  * and 255 at 1/18 of the Wash. The colour wheel of the Spot goes to Blue, 72 at 1/8 (A 20). The Strobe keeps its own colour, 255 at 1/81 and 1/82.
  */
 const BLUE: Lit = { ...REST, "1/81": 255, "1/82": 255, ...Object.fromEntries(Array.from({ length: 10 }, (_, led): [string, number] => [`1/${40 + 4 * led}`, 255])), "1/8": 72, "1/18": 255 };
+/** The name of the second colour palette. */
+const SEA = "Sea";
+/**
+ * The colour Green 100% on the palette Orange, after the desk opens the show file again: 255 on the green channel of each LED of the Ball, from 1/39 in steps of 4,
+ * and 255 at 1/17 of the Wash. The colour wheel of the Spot goes to Green, 54 at 1/8 (A 20). The Strobe keeps its own colour, 255 at 1/81 and 1/82.
+ */
+const GREEN: Lit = { ...REST, "1/81": 255, "1/82": 255, ...Object.fromEntries(Array.from({ length: 10 }, (_, led): [string, number] => [`1/${39 + 4 * led}`, 255])), "1/8": 54, "1/17": 255 };
 
 /** The debug mode of the output (Q50): each channel of universe 1 that is not 0. */
 async function litAt(engine: string) {
@@ -89,7 +97,10 @@ async function debugOf(page: Page, to: string) {
 // Cue stack 1, and the cue refers to the palette at the Ball and the Mover (Q21). The cue holds the own colour of the Strobe (M4). The operator then stores
 // a new colour, Blue 100%, on the palette Orange from the LED Matrix line 1, which is in universe 2 (A 25). The running cue stack sends the new colour
 // at the Ball and the Mover at once, and the Strobe keeps its own colour. A stop and a new start of the cue stack give the new colour again.
-test("set a colour on the Strobe in the programmer and store it as the colour palette Orange: the palette button shows. Select the Ball and press the palette button: the output sends the colour on each LED of the Ball. Select the Mover and press it: the Mover mixes the colour, and its colour wheel goes to the nearest colour. Press Record: the cue refers to the palette. Store a new colour on the palette Orange: the output of the running cue stack sends the new colour", { tag: ["@PALETTE-COLOUR", "@PALETTE-IN-CUE"] }, async ({ page, engine: ENGINE }) => {
+// PALETTE-SHOW-FILE (Q21, M8): the operator stores a second colour palette, Sea, from the LED Matrix line 1, and stops Cue stack 1. The engine saves the palettes
+// into the show file. A new engine opens that show file: the palette buttons Orange and Sea show in the order that the operator made them, and Cue stack 1
+// sends the colour of the palette Orange. The cue still refers to the palette Orange: a new colour, Green 100%, on Orange gives the running cue stack the new colour.
+test("set a colour on the Strobe in the programmer and store it as the colour palette Orange: the palette button shows. Select the Ball and press the palette button: the output sends the colour on each LED of the Ball. Select the Mover and press it: the Mover mixes the colour, and its colour wheel goes to the nearest colour. Press Record: the cue refers to the palette. Store a new colour on the palette Orange: the output of the running cue stack sends the new colour. The show file keeps the palettes and the palette that the cue refers to", { tag: ["@PALETTE-COLOUR", "@PALETTE-IN-CUE", "@PALETTE-SHOW-FILE"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -200,6 +211,61 @@ test("set a colour on the Strobe in the programmer and store it as the colour pa
     await toggle(stack, true);
     await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: BLUE });
     await expectLit(debug, BLUE);
+
+    // PALETTE-SHOW-FILE: the LED Matrix line 1 is still selected. Green 100% gives it Blue 100% and Green 100%. It is in universe 2, so the output of universe 1 does not change.
+    await expect(line).toHaveAttribute("aria-pressed", "true");
+    await faderTo(programmer, "Green", 100);
+    await expect(programmer.getByRole("slider", { name: "Blue", exact: true })).toHaveAttribute("aria-valuenow", "100");
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: BLUE });
+
+    // Type the name Sea and store the colour as a second colour palette. The palette button Sea shows after Orange.
+    await programmer.getByLabel("Palette name", { exact: true }).fill(SEA);
+    await programmer.getByRole("button", { name: "Store colour palette", exact: true }).click();
+    await expect(programmer.getByRole("alert")).toHaveCount(0);
+    await expect(palettes.getByRole("button")).toContainText([PALETTE, SEA]);
+
+    // Press the button of Cue stack 1: it stops, and only 5 at 1/21 stays.
+    await toggle(stack, false);
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: REST });
+    await expectLit(debug, REST);
+
+    // The engine saves in the background, and each save holds each change before it. When the show file holds the palette Sea, it also holds the new colour of
+    // the palette Orange and the cue that refers to it. The desk opens a copy of that show file in a new engine. All cue stacks are stopped, so the output is at rest.
+    await expect.poll(() => readFileSync(show, "utf8").includes(`"${SEA}"`)).toBe(true);
+    const copy = testInfo.outputPath("reopened.bossylights");
+    copyFileSync(show, copy);
+    const AGAIN = await openShow(copy);
+    await page.goto(`/?engine=ws://${AGAIN}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    const debugAgain = await debugOf(page, to);
+    await expect.poll(() => litAt(AGAIN)).toEqual({ first: 1, full: true, lit: REST });
+    await expectLit(debugAgain, REST);
+
+    // The show file keeps the palettes: the palette buttons Orange and Sea show in "Colour palettes", in the order that the operator made them.
+    await expect(palettes.getByRole("button")).toHaveCount(2);
+    await expect(palettes.getByRole("button")).toContainText([PALETTE, SEA]);
+
+    // Press the button of Cue stack 1: the cue stack starts, and the output sends the colour of the palette Orange at the Ball and the Mover, and the own colour of the Strobe.
+    await toggle(stack, true);
+    await expect.poll(() => litAt(AGAIN)).toEqual({ first: 1, full: true, lit: BLUE });
+    await expectLit(debugAgain, BLUE);
+
+    // The show file keeps the palette that the cue refers to. Select the LED Matrix line 1 and set Green 100%: it gets Red 0%, Green 100% and Blue 0%.
+    // Store this colour on the palette Orange. The desk makes no third palette button.
+    await toggle(line, true);
+    await faderTo(programmer, "Green", 100);
+    await expect(programmer.getByRole("slider", { name: "Red", exact: true })).toHaveAttribute("aria-valuenow", "0");
+    await expect(programmer.getByRole("slider", { name: "Blue", exact: true })).toHaveAttribute("aria-valuenow", "0");
+    await programmer.getByLabel("Palette name", { exact: true }).fill(PALETTE);
+    await programmer.getByRole("button", { name: "Store colour palette", exact: true }).click();
+    await expect(programmer.getByRole("alert")).toHaveCount(0);
+    await expect(palettes.getByRole("button")).toHaveCount(2);
+
+    // The running cue stack sends the new colour at the Ball and the Mover: 255 on the green channel of each LED of the Ball, 255 at 1/17 of the Wash,
+    // and the colour wheel at Green, 54 at 1/8. The Strobe keeps the own colour of the cue. The palette Sea does not change the cue.
+    await expect.poll(() => litAt(AGAIN)).toEqual({ first: 1, full: true, lit: GREEN });
+    await expectLit(debugAgain, GREEN);
+    await expect(stack).toHaveAttribute("aria-pressed", "true");
   } finally {
     udp.close();
   }
@@ -209,6 +275,8 @@ test("set a colour on the Strobe in the programmer and store it as the colour pa
 const SECOND = { maker: "Stairville", model: "Beam Ball 100 Quad LED", mode: "49-Channel", address: 100 };
 /** The name of the position palette. */
 const POSITION = "Drums";
+/** The name of the second position palette. */
+const BASS = "Bass";
 
 /**
  * A pan or tilt in degrees gives the 16-bit value round(d × 65535 / travel): its high byte on the coarse channel, its low byte on the fine channel (A 9).
@@ -254,7 +322,10 @@ async function positionOf(programmer: Locator, pan: number, tilt: number) {
 // (A 26) The programmer has the button "Store position palette" next to "Store colour palette". It stores the pan and tilt of each selected fixture, as Record of
 // a position palette in MagicQ stores each head. The button of each position palette shows in "Position palettes" in the programmer. A press on it gives each
 // selected fixture that is in the palette its own position. "Store position palette" with the name of a position palette that exists stores the new positions on that palette, as (A 25).
-test("store the positions of the Mover and the Ball as the position palette Drums: the palette button shows. Release them, select them with a second Ball and press the palette button: the Mover and the Ball each go to their own position, and the second Ball does not change. Press Record: the cue refers to the palette. Store new positions on the palette Drums: the output of the running cue stack sends the new positions", { tag: ["@PALETTE-POSITION"] }, async ({ page, engine: ENGINE }) => {
+// PALETTE-SHOW-FILE (Q21, M8): the operator stores the position of the second Ball as a second position palette, Bass, and stops Cue stack 1. The engine saves
+// the palettes into the show file. A new engine opens that show file: the palette buttons Drums and Bass show in the order that the operator made them, and Cue stack 1
+// sends the positions of the palette Drums. The cue still refers to the palette Drums: new positions on Drums give the running cue stack the new positions.
+test("store the positions of the Mover and the Ball as the position palette Drums: the palette button shows. Release them, select them with a second Ball and press the palette button: the Mover and the Ball each go to their own position, and the second Ball does not change. Press Record: the cue refers to the palette. Store new positions on the palette Drums: the output of the running cue stack sends the new positions. The show file keeps the palettes and the palette that the cue refers to", { tag: ["@PALETTE-POSITION", "@PALETTE-SHOW-FILE"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -394,6 +465,71 @@ test("store the positions of the Mover and the Ball as the position palette Drum
     await toggle(stack, true);
     await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MOVED });
     await expectLit(debug, MOVED);
+
+    // PALETTE-SHOW-FILE: a tap on the second Ball starts a new selection. Set it to 60° pan and 50° tilt, the position of the cue, so the output does not change.
+    await toggle(second, true);
+    await expect(mover).toHaveAttribute("aria-pressed", "false");
+    await expect(ball).toHaveAttribute("aria-pressed", "false");
+    await positionOf(programmer, 60, 50);
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MOVED });
+
+    // Type the name Bass and store the position as a second position palette. The palette button Bass shows after Drums. Release of the second Ball does not change the output.
+    await programmer.getByLabel("Palette name", { exact: true }).fill(BASS);
+    await programmer.getByRole("button", { name: "Store position palette", exact: true }).click();
+    await expect(programmer.getByRole("alert")).toHaveCount(0);
+    await expect(palettes.getByRole("button")).toContainText([POSITION, BASS]);
+    await programmer.getByRole("button", { name: "Release", exact: true }).click();
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MOVED });
+
+    // Press the button of Cue stack 1: it stops, and only 5 at 1/21 stays.
+    await toggle(stack, false);
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: REST });
+    await expectLit(debug, REST);
+
+    // The engine saves in the background, and each save holds each change before it. When the show file holds the palette Bass, it also holds the new positions of
+    // the palette Drums and the cue that refers to it. The desk opens a copy of that show file in a new engine. All cue stacks are stopped, so the output is at rest.
+    await expect.poll(() => readFileSync(show, "utf8").includes(`"${BASS}"`)).toBe(true);
+    const copy = testInfo.outputPath("reopened.bossylights");
+    copyFileSync(show, copy);
+    const AGAIN = await openShow(copy);
+    await page.goto(`/?engine=ws://${AGAIN}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    const debugAgain = await debugOf(page, to);
+    await expect.poll(() => litAt(AGAIN)).toEqual({ first: 1, full: true, lit: REST });
+    await expectLit(debugAgain, REST);
+
+    // The show file keeps the palettes: the palette buttons Drums and Bass show in "Position palettes", in the order that the operator made them.
+    await expect(palettes.getByRole("button")).toHaveCount(2);
+    await expect(palettes.getByRole("button")).toContainText([POSITION, BASS]);
+
+    // Press the button of Cue stack 1: the cue stack starts. The Mover and the Ball go to the positions of the palette Drums, and the second Ball to its own position of the cue.
+    await toggle(stack, true);
+    await expect.poll(() => litAt(AGAIN)).toEqual({ first: 1, full: true, lit: MOVED });
+    await expectLit(debugAgain, MOVED);
+
+    // The show file keeps the palette that the cue refers to. Set the Mover to 500° pan and 150° tilt, then, in a new selection, the Ball to 40° pan and 330° tilt.
+    await toggle(mover, true);
+    await positionOf(programmer, 500, 150);
+    await toggle(ball, true);
+    await expect(mover).toHaveAttribute("aria-pressed", "false");
+    await positionOf(programmer, 40, 330);
+    await expect.poll(() => litAt(AGAIN)).toEqual({ first: 1, full: true, lit: STORED });
+
+    // Select the Mover and the Ball and store these positions on the palette Drums. The desk makes no third palette button.
+    await toggle(mover, true);
+    await expect(ball).toHaveAttribute("aria-pressed", "false");
+    await toggle(ball, true);
+    await expect(mover).toHaveAttribute("aria-pressed", "true");
+    await programmer.getByLabel("Palette name", { exact: true }).fill(POSITION);
+    await programmer.getByRole("button", { name: "Store position palette", exact: true }).click();
+    await expect(programmer.getByRole("alert")).toHaveCount(0);
+    await expect(palettes.getByRole("button")).toHaveCount(2);
+
+    // Release of the Mover and the Ball: the running cue stack sends the new positions of the palette Drums. The palette Bass does not change the cue.
+    await programmer.getByRole("button", { name: "Release", exact: true }).click();
+    await expect.poll(() => litAt(AGAIN)).toEqual({ first: 1, full: true, lit: STORED });
+    await expectLit(debugAgain, STORED);
+    await expect(stack).toHaveAttribute("aria-pressed", "true");
   } finally {
     udp.close();
   }

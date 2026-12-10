@@ -1,4 +1,4 @@
-//! The show file: the patch, the groups, the saved looks, the Mixer's settings and the outputs as JSON text, and back. A calculation: the
+//! The show file: the patch, the groups, the palettes, the saved looks, the Mixer's settings and the outputs as JSON text, and back. A calculation: the
 //! engine process reads and writes the file (`engine-server`).
 //!
 //! ```text
@@ -17,6 +17,12 @@
 //!   ],
 //!   "groups": [
 //!     {"name":"front","members":[{"Fixture":{"fixture":1}}]}
+//!   ],
+//!   "colour_palettes": [
+//!     {"name":"Orange","colour":{"red":65535,"green":39321,"blue":0}}
+//!   ],
+//!   "position_palettes": [
+//!     {"name":"Drums","heads":[{"light":1,"pan":60681,"tilt":51738}]}
 //!   ],
 //!   "looks": [
 //!     {"look":1,"name":"Cue stack 1","cue":{"entries":[{"light":1,"count":1,"values":{"colour":{"red":100,"green":0,"blue":0}}}]}}
@@ -42,6 +48,8 @@
 //! |---|---|
 //! | `patch` | each fixture by number: its name, its mode (a key of `modes`), where, its first light, and its options when they are not the default |
 //! | `groups` | in the order they were made, each member a light or a fixture, and the grid when it is not a list: its columns, its rows and the cell of each member |
+//! | `colour_palettes` | in the order they were made, each with its one general colour (M8). Only when there is one |
+//! | `position_palettes` | in the order they were made, each with the position of each light that it holds, by light number (M8). Only when there is one |
 //! | `looks` | each saved look by number: its name and a Wave, a sequence, or a cue. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos` |
 //! | `execute` | the button of each cue stack, by look: its cell of the grid of Execute. Only when Execute has a button |
 //! | `rules` | the Mixer's three settings |
@@ -49,7 +57,8 @@
 //! | `outputs` | each output as `SetOutput` sets it, with its rate: one entry for each output number |
 //!
 //! Reading checks what the commands check: a fixture is placed as patch places it, a
-//! group is set as set group sets it. A file that fails a check is not read at all.
+//! group is set as set group sets it, a colour palette as set colour palette sets it, and
+//! each light of a position palette is patched. A cue refers to a palette by its number. A file that fails a check is not read at all.
 //!
 //! A file is at most [`MOST_BYTES`] long: one over it is not read, and neither is one
 //! whose patch and looks would be written back over it. A patch kept in a file ([`LIMIT`])
@@ -75,8 +84,8 @@ use alloc::vec::Vec;
 use core::num::NonZeroU16;
 use engine_core::{
     Button, ChannelNumbers, Command, Cue, FixtureOptions, Grid, GridCell, LOOKS, MAX_OUTPUTS,
-    Member, Members, MixRules, OutputKind, OutputNumber, PatchCommand, Rate, Refusal, RunNumbers,
-    SavedLook, Sequence, Text, Unopened,
+    Member, Members, MixRules, OutputKind, OutputNumber, PatchCommand, Position, Rate, Refusal,
+    Rgb, RunNumbers, SavedLook, Sequence, Text, Unopened,
 };
 use fixture_library::Mode;
 use looks::{Looks, Unrestored};
@@ -181,6 +190,10 @@ fn encode(maker: &str, model: &str, mode: &Mode) -> Option<Arc<str>> {
 struct Parts {
     rows: Vec<String>,
     groups: Vec<String>,
+    /// The colour palettes and the position palettes: the file has no key for a kind
+    /// with none.
+    colour_palettes: Vec<String>,
+    position_palettes: Vec<String>,
     looks: Vec<String>,
     /// The buttons of Execute: the file has no `execute` key when there are none.
     execute: Vec<String>,
@@ -203,9 +216,31 @@ impl Parts {
         }
     }
 
+    /// The length of `Self::optional(key, lines)`, without making it.
+    const fn optional_len(key: &str, count: usize, sum: usize) -> usize {
+        if count == 0 {
+            0
+        } else {
+            key.len() + 8 + Self::join_len(count, sum)
+        }
+    }
+
+    /// The key `key` with its list `lines` as a line of the file, empty when there are no
+    /// lines.
+    fn optional(key: &str, lines: &[String]) -> String {
+        if lines.is_empty() {
+            String::new()
+        } else {
+            format!("\n  \"{key}\": {},", list(lines, '[', ']'))
+        }
+    }
+
     /// The length of the file: the same as `self.text().len()`, without making it.
     fn len(&self) -> usize {
-        let base = Self::frame("", "", "", None, "", "", "").len();
+        let base = Self::frame("", "", "", "", "", "", "", "", "").len();
+        let optional = |key: &str, lines: &[String]| {
+            Self::optional_len(key, lines.len(), lines.iter().map(String::len).sum())
+        };
         base + self.rules.len()
             + Self::join_len(
                 self.rows.len(),
@@ -219,15 +254,9 @@ impl Parts {
                 self.looks.len(),
                 self.looks.iter().map(String::len).sum::<usize>(),
             )
-            + if self.execute.is_empty() {
-                0
-            } else {
-                Self::frame("", "", "", Some(""), "", "", "").len() - base
-                    + Self::join_len(
-                        self.execute.len(),
-                        self.execute.iter().map(String::len).sum::<usize>(),
-                    )
-            }
+            + optional("colour_palettes", &self.colour_palettes)
+            + optional("position_palettes", &self.position_palettes)
+            + optional("execute", &self.execute)
             + Self::join_len(
                 self.modes.len(),
                 self.modes
@@ -241,20 +270,25 @@ impl Parts {
             )
     }
 
+    /// The text of the file. `colours`, `positions` and `execute` are lines of
+    /// [`Self::optional`].
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one argument for each key of the file"
+    )]
     fn frame(
         patch: &str,
         groups: &str,
+        colours: &str,
+        positions: &str,
         looks: &str,
-        execute: Option<&str>,
+        execute: &str,
         rules: &str,
         modes: &str,
         outputs: &str,
     ) -> String {
-        let execute = execute.map_or(String::new(), |execute| {
-            format!("\n  \"execute\": {execute},")
-        });
         format!(
-            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},\n  \"looks\": {looks},{execute}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
+            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},{colours}{positions}\n  \"looks\": {looks},{execute}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
         )
     }
 
@@ -267,10 +301,10 @@ impl Parts {
         Self::frame(
             &list(&self.rows, '[', ']'),
             &list(&self.groups, '[', ']'),
+            &Self::optional("colour_palettes", &self.colour_palettes),
+            &Self::optional("position_palettes", &self.position_palettes),
             &list(&self.looks, '[', ']'),
-            (!self.execute.is_empty())
-                .then(|| list(&self.execute, '[', ']'))
-                .as_deref(),
+            &Self::optional("execute", &self.execute),
             &self.rules,
             &list(&modes, '{', '}'),
             &list(&self.outputs, '[', ']'),
@@ -340,10 +374,39 @@ fn parts(patch: &Patch) -> Option<Parts> {
             })
         })
         .collect::<Option<Vec<_>>>()?;
+    let colour_palettes = patch
+        .palettes()
+        .iter()
+        .map(|p| {
+            line(&ColourPalette {
+                name: p.name,
+                colour: p.colour,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let position_palettes = patch
+        .position_heads()
+        .into_iter()
+        .map(|(name, heads)| {
+            line(&PositionPalette {
+                name,
+                heads: heads
+                    .into_iter()
+                    .map(|(light, at)| Head {
+                        light,
+                        pan: at.pan,
+                        tilt: at.tilt,
+                    })
+                    .collect(),
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
     modes.sort_unstable_by(|(a, ..), (b, ..)| a.cmp(b));
     Some(Parts {
         rows,
         groups,
+        colour_palettes,
+        position_palettes,
         looks: Vec::new(),
         execute: Vec::new(),
         rules: line(&MixRules::default())?,
@@ -377,6 +440,8 @@ pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks, Vec<SavedOutput>
     let File {
         patch,
         groups,
+        colour_palettes,
+        position_palettes,
         looks: saved,
         execute,
         rules,
@@ -426,6 +491,36 @@ pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks, Vec<SavedOutput>
                 .arranged(group.name.as_str(), grid)
                 .map_err(|reason| Unopened::Refused { reason })?;
         }
+    }
+    for palette in colour_palettes {
+        let set = PatchCommand::SetColourPalette {
+            name: palette.name,
+            colour: palette.colour,
+        };
+        let (changed, _) = patch
+            .update(set, &[])
+            .map_err(|reason| Unopened::Refused { reason })?;
+        if let Some(changed) = changed {
+            patch = changed;
+        }
+    }
+    for palette in position_palettes {
+        let heads: Vec<(u16, Position)> = palette
+            .heads
+            .iter()
+            .map(|head| {
+                (
+                    head.light,
+                    Position {
+                        pan: head.pan,
+                        tilt: head.tilt,
+                    },
+                )
+            })
+            .collect();
+        patch = patch
+            .restored_position_palette(palette.name.as_str(), &heads)
+            .map_err(|reason| Unopened::Refused { reason })?;
     }
     let looks = Looks::restore(saved, rules, execute, &patch).map_err(|why| match why {
         Unrestored::Taken(look) => Unopened::LookTaken { look },
@@ -517,6 +612,29 @@ struct Group<'a> {
     grid: Option<Grid<'a>>,
 }
 
+/// A colour palette as the file has it: its one general colour (M8).
+#[derive(Serialize)]
+struct ColourPalette<'a> {
+    name: &'a str,
+    colour: Rgb,
+}
+
+/// A position palette as the file has it: the position of each light that it holds (M8).
+#[derive(Serialize)]
+struct PositionPalette<'a> {
+    name: &'a str,
+    heads: Vec<Head>,
+}
+
+/// The position of one light of a position palette, the light by its number from 1.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Head {
+    light: u16,
+    pan: u16,
+    tilt: u16,
+}
+
 /// A mode as the file keeps it, with its fixture's maker and model.
 #[derive(Serialize, PartialEq, Eq)]
 struct Definition<'a> {
@@ -558,6 +676,10 @@ fn count_looks<'de, D: Deserializer<'de>>(d: D) -> Result<usize, D::Error> {
 struct File {
     patch: Vec<RowIn>,
     groups: Vec<GroupIn>,
+    #[serde(default)]
+    colour_palettes: Vec<ColourPaletteIn>,
+    #[serde(default)]
+    position_palettes: Vec<PositionPaletteIn>,
     looks: Vec<SavedLook>,
     #[serde(default)]
     execute: Vec<Button>,
@@ -611,6 +733,20 @@ struct GroupIn {
     /// `None` for a list.
     #[serde(default)]
     grid: Option<GridIn>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ColourPaletteIn {
+    name: Text,
+    colour: Rgb,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PositionPaletteIn {
+    name: Text,
+    heads: Vec<Head>,
 }
 
 #[derive(Deserialize)]

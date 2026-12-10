@@ -22,7 +22,8 @@
 //!
 //! [`Patch::with_position_palette`] makes a position palette or replaces the one of that
 //! name: the position of each light (M8), and each cue that refers to it takes the new
-//! positions (Q21).
+//! positions (Q21). A show file keeps them with [`Patch::position_heads`] and brings them
+//! back with [`Patch::restored_position_palette`].
 //!
 //! No two fixtures share a channel: a patch, move or show file that would make two is
 //! refused ([`Refusal::Overlaps`]), so every channel has one writer.
@@ -1171,6 +1172,39 @@ impl Patch {
             None => patch.position_palettes.push(palette),
         }
         patch
+    }
+
+    /// Every position palette, in the order they were made, as a show file keeps it: its
+    /// name and the position of each light that it holds, the light by its number from 1.
+    pub fn position_heads(&self) -> Vec<(&str, Vec<(u16, Position)>)> {
+        self.position_palettes
+            .iter()
+            .map(|p| {
+                let heads = p
+                    .heads
+                    .iter()
+                    .map(|(light, at)| (light.index() + 1, *at))
+                    .collect();
+                (p.name.as_str(), heads)
+            })
+            .collect()
+    }
+
+    /// This patch with the position palette `name` of a show file: the position of each
+    /// light of `heads`, the light by its number from 1. Refused when a light is not patched.
+    pub fn restored_position_palette(
+        &self,
+        name: &str,
+        heads: &[(u16, Position)],
+    ) -> Result<Self, Refusal> {
+        let heads = heads
+            .iter()
+            .map(|(light, at)| {
+                let run = self.member(Member::Light { light: *light })?;
+                Ok((run.first(), *at))
+            })
+            .collect::<Result<Vec<_>, Refusal>>()?;
+        Ok(self.with_position_palette(name, heads))
     }
 
     /// Every position palette, in the order they were made, as the picture shows it.
