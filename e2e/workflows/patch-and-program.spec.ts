@@ -5,9 +5,11 @@ import { query, send, sent } from "../api";
 const OUTPUT = 12;
 const DIMMER ={ maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
 
-// W1b (Q51): the operator patches one dimmer from the fixture library at 1/1 and sets its intensity to full in the programmer.
-// The debug mode of the output (Q50) shows 255 at 1/1, and 0 on each other channel of universe 1.
-test("patch one dimmer at universe 1, address 1, set its intensity to full: the output sends 255 at 1/1", { tag: ["@PATCH-DIMMER"] }, async ({ page, engine: ENGINE }) => {
+// W1b (Q51): the operator patches one dimmer from the fixture library and sets its intensity to full in the programmer.
+// The Mover of the garage rig (Q58) is at 1/1 to 1/23, so the dimmer goes to the free address 1/24.
+// The debug mode of the output (Q50) shows 255 at 1/24, the Mover at rest (5 at 1/21), and 0 on each other channel of universe 1.
+const ADDRESS = 24;
+test("patch one dimmer at universe 1, address 24, set its intensity to full: the output sends 255 at 1/24", { tag: ["@PATCH-DIMMER"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -25,19 +27,19 @@ test("patch one dimmer at universe 1, address 1, set its intensity to full: the 
     const debug = line.getByTestId(`debug-${OUTPUT}`);
     await expect(debug).toHaveCount(1);
 
-    // Patch: the dimmer from the fixture library, in its mode with one channel, at universe 1, address 1.
+    // Patch: the dimmer from the fixture library, in its mode with one channel, at universe 1, address 24.
     const patch = page.getByRole("region", { name: "Patch" });
     await patch.getByLabel("Fixture type", { exact: true }).fill("Analogue Dimmer");
     await patch.getByRole("option", { name: `${DIMMER.maker} ${DIMMER.model}` }).click();
     await patch.getByRole("radio", { name: DIMMER.mode }).click();
     await patch.getByLabel("Universe", { exact: true }).fill("1");
-    await patch.getByLabel("Address", { exact: true }).fill("1");
+    await patch.getByLabel("Address", { exact: true }).fill(String(ADDRESS));
     await patch.getByRole("button", { name: "Add fixture" }).click();
     await expect(patch.getByRole("listitem").filter({ hasText: DIMMER.model })).toHaveCount(1);
 
-    // The engine has the fixture that the operator patched, at 1/1.
+    // The engine has the fixture that the operator patched, at 1/24.
     const patched = (await query(ENGINE)).patch.filter((p) => p.maker === DIMMER.maker && p.model === DIMMER.model);
-    expect(patched.map(({ mode, universe, address }) => ({ mode, universe, address }))).toEqual([{ mode: DIMMER.mode, universe: 1, address: 1 }]);
+    expect(patched.map(({ mode, universe, address }) => ({ mode, universe, address }))).toEqual([{ mode: DIMMER.mode, universe: 1, address: ADDRESS }]);
     fixture = patched[0].fixture;
 
     // Programmer: select the fixture, then set its intensity to full.
@@ -48,15 +50,15 @@ test("patch one dimmer at universe 1, address 1, set its intensity to full: the 
     await intensity.press("End");
     await expect(intensity).toHaveAttribute("aria-valuenow", "100");
 
-    // The debug mode of the output: 255 at 1/1, 0 on each other channel of universe 1.
+    // The debug mode of the output: 255 at 1/24, 5 at 1/21, 0 on each other channel of universe 1.
     await expect
       .poll(async () => {
         const { first, bytes } = await sent(ENGINE, OUTPUT);
-        return { first, full: bytes.length >= 512, at1: bytes[0], lit: bytes.filter((value) => value !== 0).length };
+        return { first, full: bytes.length >= 512, at24: bytes[ADDRESS - 1], at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
       })
-      .toEqual({ first: 1, full: true, at1: 255, lit: 1 });
-    await expect(debug.locator("[data-channel]")).toHaveCount(1);
-    await expect(debug.locator('[data-channel="1/1"]')).toHaveAttribute("data-value", "255");
+      .toEqual({ first: 1, full: true, at24: 255, at21: 5, lit: 2 });
+    await expect(debug.locator("[data-channel]")).toHaveCount(2);
+    await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "255");
   } finally {
     if (fixture !== undefined) {
       await send(ENGINE, { ReleaseIntensity: { target: { Fixture: { fixture } } } });

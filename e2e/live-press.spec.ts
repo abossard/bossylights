@@ -11,6 +11,8 @@ const universe = 2;
 const output = 14;
 const look = 1;
 const channel = (address: number) => ({ universe, address });
+/** The fan of the Haze in the garage rig. */
+const fan = { universe: 1, address: 26 };
 
 async function accepted(engine: string, command: Command) {
   expect(await send(engine, command), JSON.stringify(command)).toBe("Accepted");
@@ -24,46 +26,42 @@ interface Rig {
   sent: () => number[] | undefined;
 }
 
-// Universe 2 has one RGB pixel, a channel that nobody patched, then the Hz-200 haze and fan.
-// Each assertion changes a raw hold on the fan. The fan follows neither Master nor Blackout, so
-// only a new output frame can make the assertion pass, also under Blackout.
+// The garage rig: LED Matrix line 1 is an RGBW strip at 2/1, the Hz-200 Haze with its fan is at 1/25.
+// One output sends universes 1 and 2 in one frame. Each assertion changes a raw hold on the fan.
+// The fan follows neither Master nor Blackout, so only a new output frame can make the assertion pass, also under Blackout.
 const test = base.extend<{ rig: Rig }>({
   rig: async ({ engine }, use) => {
     const udp = createSocket("udp4");
     let bytes: Buffer | undefined;
-    udp.on("message", (packet) => { bytes = packet.subarray(10, 16); }); // DDP has a ten-byte header.
+    let fanByte: number | undefined;
+    udp.on("message", (packet) => { // DDP has a ten-byte header. Universe 2 starts 512 bytes after universe 1.
+      bytes = packet.subarray(10 + 512, 10 + 512 + 6);
+      fanByte = packet[10 + fan.address - 1];
+    });
     await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
     try {
       await accepted(engine, { SetOutput: {
         output, kind: { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } },
-        universes: { first: universe, count: 1 }, rate: "30",
+        universes: { first: 1, count: 2 }, rate: "30",
       } });
-      const fixtures: number[] = [];
       try {
-        await expect.poll(async () => (await query(engine)).library).toHaveProperty("Read");
-        const patch: Command[] = [
-          { PatchStrip: { name: "Pixel", pixels: 1, color: "Rgb", at: channel(1) } },
-          { Patch: { name: "Hazer", maker: "Stairville", model: "Hz-200 DMX", mode: "Default", at: channel(5) } },
-        ];
-        for (const command of patch) {
-          const reply = await send(engine, command);
-          if (typeof reply !== "object" || !("Patched" in reply)) throw new Error(JSON.stringify(reply));
-          fixtures.push(reply.Patched.fixture);
-        }
+        const { patch } = await query(engine);
+        const line = patch.find((fixture) => fixture.name === "LED Matrix line 1");
+        expect(patch.find((fixture) => fixture.name === "Haze")).toMatchObject({ universe: fan.universe, address: fan.address - 1 });
+        expect(line).toMatchObject({ universe, address: 1 });
         await accepted(engine, { SetChannel: { channel: channel(1), value: 200 } });
         let marker = 90;
         const frame = async (red: number, blue = 0) => {
           marker++;
-          await accepted(engine, { SetChannel: { channel: channel(6), value: marker } });
-          await expect.poll(() => bytes && [...bytes]).toEqual([red, 0, blue, 0, 0, marker]);
+          await accepted(engine, { SetChannel: { channel: fan, value: marker } });
+          await expect.poll(() => bytes && [...bytes, fanByte]).toEqual([red, 0, blue, 0, 0, 0, marker]);
         };
         await frame(200);
-        await use({ fixture: fixtures[0], frame, sent: () => bytes && [...bytes] });
+        await use({ fixture: line!.fixture, frame, sent: () => bytes && [...bytes] });
       } finally {
         await accepted(engine, { SetBlackoutLatch: { on: false } });
         await accepted(engine, { ReleaseChannel: { channel: channel(1) } });
-        await accepted(engine, { ReleaseChannel: { channel: channel(6) } });
-        for (const fixture of fixtures) await accepted(engine, { Unpatch: { fixture } });
+        await accepted(engine, { ReleaseChannel: { channel: fan } });
       }
     } finally {
       udp.close();
@@ -503,7 +501,7 @@ test("the frame view shows the bytes on the wire: a pad press, Master and Blacko
   await putBlueLook(engine, rig.fixture);
   try {
     await openDesk(engine, page);
-    // The RGB output sends 170 whole pixels: channels 1 to 510. Channel 512 is not on the wire.
+    // The RGB output sends 341 whole pixels: 1/1 to 2/511. Channel 512 of universe 2 is not on the wire.
     await accepted(engine, { SetChannel: { channel: channel(512), value: 77 } });
     const unsent = page.locator(`[data-channel="${universe}/512"]`);
     await expect(unsent).toHaveAttribute("data-value", "77");

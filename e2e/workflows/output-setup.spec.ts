@@ -2,8 +2,9 @@ import { expect, test } from "../engine";
 import { createSocket } from "node:dgram";
 import { send, sent } from "../api";
 
-// W1a (Q51): the operator adds a DDP output in the UI on universe 1. Its debug mode (Q50) shows each channel at 0.
-test("add a DDP output on universe 1: the output list shows it and its debug mode sends each channel at 0", { tag: ["@OUT-DDP"] }, async ({ page, engine: ENGINE }) => {
+// W1a (Q51): the operator adds a DDP output in the UI on universe 1. Its debug mode (Q50) shows each channel at rest.
+// In the garage rig (Q58), only the Mover sends a value at rest: 5 at 1/21.
+test("add a DDP output on universe 1: the output list shows it and its debug mode sends each channel at rest", { tag: ["@OUT-DDP"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -28,15 +29,16 @@ test("add a DDP output on universe 1: the output list shows it and its debug mod
     output = Number((await debug.getAttribute("data-testid"))?.slice("debug-".length));
     expect(Number.isInteger(output) && output >= 1).toBe(true);
 
-    // The debug mode of the output: the bytes that it sends start at address 1 of universe 1, and each one is 0.
+    // The debug mode of the output: the bytes that it sends start at address 1 of universe 1. Each one is 0, but 5 at 1/21.
     // Poll: another test file can hold a channel of universe 1 for a short time.
     await expect
       .poll(async () => {
         const { first, bytes } = await sent(ENGINE, output!);
-        return { first, full: bytes.length >= 512, lit: bytes.filter((value) => value !== 0).length };
+        return { first, full: bytes.length >= 512, at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
       })
-      .toEqual({ first: 1, full: true, lit: 0 });
-    await expect(debug.locator("[data-channel]")).toHaveCount(0);
+      .toEqual({ first: 1, full: true, at21: 5, lit: 1 });
+    await expect(debug.locator("[data-channel]")).toHaveCount(1);
+    await expect(debug.locator('[data-channel="1/21"]')).toHaveAttribute("data-value", "5");
   } finally {
     if (output !== undefined) await send(ENGINE, { RemoveOutput: { output } });
     udp.close();

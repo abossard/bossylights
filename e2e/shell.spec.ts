@@ -3,7 +3,7 @@
 import { expect as base, test } from "@playwright/test";
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { createSocket } from "node:dgram";
-import { mkdtempSync } from "node:fs";
+import { copyFileSync, mkdtempSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +12,7 @@ import type { AddressInfo } from "node:net";
 import { API_VERSION, type Command, type Library, type OutputKind } from "../ui/src/engine-api.ts";
 import { cargoBuild } from "../scripts/cargo-build.mjs";
 import * as api from "./api";
+import { GARAGE } from "./engine";
 import { NOWHERE, SHELL_ENGINE, UI } from "./ports";
 
 const ADDRESS = SHELL_ENGINE;
@@ -102,9 +103,10 @@ const RUNNER_DISPLAY = process.platform === "linux" && Boolean(process.env.CI);
 /** Every data folder a test made: `afterEach` removes them once no engine writes there. */
 const folders = new Set<string>();
 
-/** A fresh data folder of the app: the shell keeps its show there, never in the person's app data. */
+/** A fresh data folder of the app with a copy of the garage rig (Q58): the shell keeps its show there, never in the person's app data. */
 const dataFolder = () => {
   const folder = mkdtempSync(join(tmpdir(), "bossylights-data-"));
+  copyFileSync(GARAGE, join(folder, "Show.bossylights"));
   folders.add(folder);
   return folder;
 };
@@ -323,18 +325,11 @@ test("the app opens a show file with a DDP output: its packets carry the patch w
   udp.on("message", (packet) => (first ??= packet));
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const data = dataFolder();
-  // A head whose one channel, a Pan, rests at 128, and output 1 to this socket (plan #507, row O6).
-  const pan = { name: "Pan", byte: "Coarse", default: 128, direction: null, ranges: [] };
-  const show = {
-    patch: [{ fixture: 1, name: "Head", mode: "m", at: { universe: 1, address: 1 }, first: 1 }],
-    groups: [],
-    looks: [],
-    rules: { brightness: "Latest", other_end: "Reveal" },
-    modes: { m: { maker: "Example", model: "Head", mode: { name: "1ch", channels: [pan], pixels: [], layout: null, degrees: null } } },
-    outputs: [
-      { id: 1, kind: { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } }, rate: "30", universes: { first: 1, count: 1 } },
-    ],
-  };
+  // The garage rig (Q58), with output 1 to this socket (plan #507, row O6). Its Mover rests at 5 at 1/21.
+  const show = JSON.parse(await readFile(join(data, "Show.bossylights"), "utf8"));
+  show.outputs = [
+    { id: 1, kind: { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } }, rate: "30", universes: { first: 1, count: 1 } },
+  ];
   await writeFile(join(data, "Show.bossylights"), JSON.stringify(show));
   try {
     const shell = startShell(ADDRESS, { BOSSYLIGHTS_DATA_DIR: data });
@@ -342,10 +337,11 @@ test("the app opens a show file with a DDP output: its packets carry the patch w
     const packet = (await until("a DDP packet", () => first, (bytes) => bytes !== undefined, { engine: true })) as Buffer;
     expect((await query(ADDRESS)).show).toBe("Kept");
     // DDP (3waylabs): version 1 and push, then (byte 2) RGB 8 bits, device 1, offset 0, length 510: the whole RGB
-    // pixels of one universe. Data byte 0 is the Pan at rest.
+    // pixels of one universe. Data byte 20 is the Mover at rest.
     expect(packet.length).toBe(10 + 510);
     expect(packet[0]).toBe(0x41);
-    expect([...packet.subarray(2, 11)]).toEqual([0x0b, 1, 0, 0, 0, 0, 0x01, 0xfe, 0x80]);
+    expect([...packet.subarray(2, 10)]).toEqual([0x0b, 1, 0, 0, 0, 0, 0x01, 0xfe]);
+    expect(packet[10 + 20]).toBe(5);
   } finally {
     udp.close();
   }
@@ -354,21 +350,23 @@ test("the app opens a show file with a DDP output: its packets carry the patch w
 test("the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show", { tag: "@f-project" }, async () => {
   const udp = createSocket("udp4");
   let bytes: number[] = [];
-  udp.on("message", (packet) => (bytes = [...packet.subarray(10, 14)])); // DDP has a ten-byte header.
+  // LED Matrix line 4 of the garage rig is at 5/1 to 5/320. The Wash goes to the free address 5/321.
+  const at = { universe: 5, address: 321 };
+  udp.on("message", (packet) => (bytes = [...packet.subarray(10 + at.address - 1, 10 + at.address + 3)])); // DDP has a ten-byte header.
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const data = dataFolder();
-  const at = { universe: 5, address: 1 };
   const kind: OutputKind = { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } };
   const lightUp = async () => {
     expect(await send(ADDRESS, { SetOutput: { output: 16, kind, universes: { first: 5, count: 1 }, rate: "30" } })).toBe(
       "Accepted",
     );
     expect(await send(ADDRESS, { SetChannel: { channel: at, value: 200 } })).toBe("Accepted");
-    // Red, green, blue of the fixture, then address 4, which nobody patched.
+    // Red, green, blue of the fixture, then address 324, which nobody patched.
     await until("a DDP packet with 200", () => bytes, (rgbw) => rgbw[0] === 200, { engine: true });
     expect(bytes).toEqual([200, 0, 0, 0]);
   };
-  const patched = async () => (await query(ADDRESS)).patch.map(({ name, universe, address }) => ({ name, universe, address }));
+  const patched = async () =>
+    (await query(ADDRESS)).patch.filter(({ name }) => name === "Wash").map(({ name, universe, address }) => ({ name, universe, address }));
   try {
     const first = startShell(ADDRESS, { BOSSYLIGHTS_DATA_DIR: data });
     await said(first, `started the engine on ${ADDRESS}`);
@@ -388,7 +386,7 @@ test("the engine the shell starts reads the fixtures shipped with the app, has u
     const second = startShell(ADDRESS, { BOSSYLIGHTS_DATA_DIR: data });
     await said(second, `started the engine on ${ADDRESS}`);
     const back = await until("the patch from the show file", patched, (patch) => patch.length > 0, { engine: true });
-    expect(back).toEqual([{ name: "Wash", universe: 5, address: 1 }]);
+    expect(back).toEqual([{ name: "Wash", universe: 5, address: 321 }]);
     expect((await query(ADDRESS)).show).toBe("Kept");
     bytes = [];
     await lightUp();
@@ -460,7 +458,8 @@ for (const [whose, before] of engines) {
     let level = -1;
     udp.on("message", (packet) => (level = packet[10])); // DDP (3waylabs): a 10 byte header, then channel 1 of universe 1.
     await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
-    if (before) started.add(spawn(programs["bossylights-engine"], ["--listen", ADDRESS], { stdio: "ignore", detached: true }));
+    const show = join(dataFolder(), "Show.bossylights");
+    if (before) started.add(spawn(programs["bossylights-engine"], ["--listen", ADDRESS, "--universes", "5", "--show", show], { stdio: "ignore", detached: true }));
     if (before) await until("the engine listens", health, (status) => status === 200);
     const window = await closingPage();
     const shell = startShell(ADDRESS, { BOSSYLIGHTS_UI: window.page, BOSSYLIGHTS_WINDOW_SCRIPT: window.script });

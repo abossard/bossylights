@@ -12,7 +12,9 @@ import { expect, test } from "./engine";
 
 // docs/history/process/plans/506.md part 6. Each test has its own engine. The checks read only the lines of
 // this test's output, fixture, look and play.
+// LED Matrix line 3 of the garage rig is at 4/1 to 4/320. The trace pixel goes to the free address 4/321.
 const universe = 4;
+const address = 321;
 const output = 13;
 const look = 13;
 
@@ -80,7 +82,7 @@ test("the trace writes a pad press, Blackout and an output that goes away, in th
 
   const udp = createSocket("udp4");
   let bytes: number[] = [];
-  udp.on("message", (packet) => { bytes = [...packet.subarray(10, 13)]; }); // DDP has a ten-byte header.
+  udp.on("message", (packet) => { bytes = [...packet.subarray(10 + address - 1, 10 + address + 2)]; }); // DDP has a ten-byte header.
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   let fixture: number | undefined;
   let play: PlayId | undefined;
@@ -94,13 +96,13 @@ test("the trace writes a pad press, Blackout and an output that goes away, in th
       output, kind: { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } },
       universes: { first: universe, count: 1 }, rate: "30",
     } });
-    const strip = await patched(engine, { PatchStrip: { name: "Trace pixel", pixels: 1, color: "Rgb", at: { universe, address: 1 } } });
+    const strip = await patched(engine, { PatchStrip: { name: "Trace pixel", pixels: 1, color: "Rgb", at: { universe, address } } });
     fixture = strip;
     const values: Light = { intensity: 65535, colour: { red: 65535, green: 0, blue: 0 }, position: null, zoom: null, gobos: [null, null, null] };
     await accepted(engine, { PutStep: { look, name: "Trace red", step: { target: { Fixture: { fixture: strip } }, values } } });
     await expect.poll(() => bytes).toEqual([0, 0, 0]);
     await written(new RegExp(` output ${output} added kind=Ddp\\(address=127\\.0\\.0\\.1:\\d+,color=Rgb\\) universes=${universe}\\+1$`));
-    await written(new RegExp(` patch ${strip} added name="Trace pixel" at=u${universe}/1$`));
+    await written(new RegExp(` patch ${strip} added name="Trace pixel" at=u${universe}/${address}$`));
     await written(new RegExp(` look ${look} saved name="Trace red"$`));
 
     // Step 2: the pad press of the window.

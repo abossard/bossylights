@@ -1,18 +1,25 @@
 // Each test starts its own engine on a free port and stops it at its end, so no test sees what another test left.
+// Each engine opens its own copy of the garage rig (Q58): the engine saves each change into its show file.
 import { test as base } from "@playwright/test";
 import { spawn } from "node:child_process";
+import { copyFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { cargoBuild } from "../scripts/cargo-build.mjs";
 import { query } from "./api";
 
 export { expect } from "@playwright/test";
 
+/** The show file of the garage rig. */
+export const GARAGE = "e2e/garage.bossylights";
+
 export const test = base.extend<{ engine: string }, { program: string }>({
   /** The engine program, built once for each worker. The first run compiles it. */
   program: [async ({}, use) => use(cargoBuild(["-q", "-p", "engine-server"])["bossylights-engine"]), { scope: "worker", timeout: 600_000 }],
-  /** The address of this test's engine, once it has read the fixture library. */
-  engine: async ({ program }, use) => {
-    const engine = spawn(program, ["--listen", "127.0.0.1:0", "--fixtures", "crates/rig/tests/definitions"], {
+  /** The address of this test's engine, once it has opened the garage rig and read the fixture library. */
+  engine: async ({ program }, use, testInfo) => {
+    const show = testInfo.outputPath("garage.bossylights");
+    copyFileSync(GARAGE, show);
+    const engine = spawn(program, ["--listen", "127.0.0.1:0", "--universes", "5", "--fixtures", "crates/rig/tests/definitions", "--show", show], {
       stdio: ["ignore", "pipe", "inherit"],
     });
     const ended = new Promise((exited) => engine.on("exit", exited));
