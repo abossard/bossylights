@@ -107,5 +107,14 @@
     "CUT-ARTNET-SACN",
     "CUT-VIZ-RELAY",
     "CUT-ISSUES"
-  ]
+  ],
+  "evidence": [
+    "test-results/report",
+    "test-results/results.json"
+  ],
+  "flaky": {
+    "tag": "@flaky",
+    "results": "test-results/results.json",
+    "retry": "npx playwright test --last-failed"
+  }
 }

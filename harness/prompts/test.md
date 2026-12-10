@@ -18,6 +18,7 @@ The test
 - It checks each behaviour that the item text and its decisions name. It checks exact values, not only "not zero".
 - It uses the UI words of `GLOSSARY.md` to find controls.
 - No `test.skip`, `test.only` or `test.fixme`.
+- A test that can fail from timing with no fault gets the tag `@flaky` and a comment with the reason. The harness runs a failed flaky test once more. Do not use the tag to hide a fault.
 - Run it with `npx playwright test --grep @{ID}`. It must fail now, for the reason that the feature is not there. A failure from a typing error or a wrong helper is not valid.
 - If an older test in `e2e/workflows/` is wrong because this item changes a behaviour on purpose, correct that test and say so in "notes".
 

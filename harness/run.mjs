@@ -14,8 +14,8 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -179,13 +179,41 @@ function makeHarness(root) {
       prompt: `harness/out/${id}/${s.phase}-prompt.md`, answer };
   }
 
-  /** The gate: the suite commands, then the checks on the tests. It gives the first failure. */
+  /** True when the last test run failed, and each failed test has the flaky tag. */
+  function onlyFlaky() {
+    const report = json(join(root, config.flaky.results), null);
+    const specsOf = (suite) => [...(suite.specs ?? []), ...(suite.suites ?? []).flatMap(specsOf)];
+    const failed = (report?.suites ?? []).flatMap(specsOf).filter((s) => s.ok === false);
+    const tag = config.flaky.tag.replace(/^@/, "");
+    return failed.length > 0 && failed.every((s) => (s.tags ?? []).some((t) => t.replace(/^@/, "") === tag) || s.title.includes(config.flaky.tag));
+  }
+
+  /** The gate runs once for each step. It keeps its evidence for the item: the report, the DMX values and the log. */
   function gate(id) {
+    const g = runGate(id);
+    if (id) {
+      const dir = join(out, id, "evidence");
+      rmSync(dir, { recursive: true, force: true });
+      mkdirSync(dir, { recursive: true });
+      for (const path of [...(config.evidence ?? []), "harness/out/gate.log"]) if (has(path)) cpSync(join(root, path), join(dir, basename(path)), { recursive: true });
+    }
+    return g;
+  }
+
+  /** The suite commands, then the checks on the tests. It gives the first failure. A failure of flaky tests only gets one more run. */
+  function runGate(id) {
     const logPath = join(out, "gate.log");
     writeFileSync(logPath, "");
     for (const command of config.gate) {
-      const r = sh(command, { cwd: root, timeoutMs: config.timeoutMinutes.gate * 60_000 });
+      if (config.flaky) rmSync(join(root, config.flaky.results), { force: true });
+      let r = sh(command, { cwd: root, timeoutMs: config.timeoutMinutes.gate * 60_000 });
       writeFileSync(logPath, `$ ${command}\n${r.out}\n`, { flag: "a" });
+      if (!r.ok && config.flaky && onlyFlaky()) {
+        const again = sh(config.flaky.retry, { cwd: root, timeoutMs: config.timeoutMinutes.gate * 60_000 });
+        writeFileSync(logPath, `$ ${config.flaky.retry} (each failed test has the tag ${config.flaky.tag})\n${again.out}\n`, { flag: "a" });
+        log(`${id ?? "gate"}: flaky tests failed, and the second run ${again.ok ? "passed" : "failed"}`);
+        if (again.ok) r = { ...again, seconds: r.seconds + again.seconds };
+      }
       if (!r.ok) return { ok: false, why: `ERROR: the gate command failed: ${command}${r.timedOut ? " (time limit)" : ""}. The full output is in harness/out/gate.log.\n${tail(r.out)}` };
       if (config.suiteBudgetSeconds && command === config.gate.at(-1) && r.seconds > config.suiteBudgetSeconds) return { ok: false, why: `ERROR: the suite took ${r.seconds} s. The limit is ${config.suiteBudgetSeconds} s.` };
     }
@@ -222,6 +250,8 @@ function makeHarness(root) {
     if (!r.ok) throw new Error(`The commit failed:\n${tail(r.out)}`);
     const short = git("rev-parse --short HEAD").out.trim();
     log(`${id} committed: ${short}`);
+    // The tree of the commit passed the gate. The pre-push hook then does not run the suite again.
+    markGatePass();
     if (config.push) {
       const p = git(`push ${config.push.remote} HEAD:${config.push.branch}`);
       if (!p.ok) throw new Error(`The push failed. The script does not use force.\n${tail(p.out, 20)}`);
@@ -257,7 +287,7 @@ function makeHarness(root) {
         `- Next: the harness stopped because: ${stop}.`,
         `- Traps: ${[...p.blocked.map((id) => `${id} is blocked, see \`harness/out/${id}/BLOCKED.md\` and \`git stash list\`.`), ...p.notes].join(" ") || "none."}`, "", ""].join("\n");
       write("PLAN.md", read("PLAN.md").replace(/^## 6\. /m, `${entry}## 6. `));
-      if (dirty()) { commit("RUN", "Add the handover entry of the harness run", `Done: ${p.done.join(", ") || "no item"}. Stop: ${stop}.`); markGatePass(); }
+      if (dirty()) commit("RUN", "Add the handover entry of the harness run", `Done: ${p.done.join(", ") || "no item"}. Stop: ${stop}.`);
       saveProgress({ done: [], notes: [], blocked: p.blocked, reported: p.blocked });
     }
     log(`STOP: ${stop}`);
@@ -324,7 +354,6 @@ function makeHarness(root) {
         slices.forEach((slice) => setSize(slice.name, slice.size));
         clearState();
         commit(id, `${id}: Split the item into ${slices.length} slices`, slices.map((x) => `- ${x.text}`).join("\n"));
-        markGatePass();
         return { result: "split", id, slices: slices.length };
       }
       setSize(id, slices[0]?.size);
@@ -370,7 +399,6 @@ function makeHarness(root) {
       clearState();
       const short = commit(id, `${id}: ${s.item.text.split(/(?<=[.:]) /)[0].replace(/[.:]$/, "")}`.slice(0, 100),
         [`Gate: pass in ${s.gateSeconds} s.`, s.files.length ? `Tests: ${s.files.join(", ")}.` : null, `Tries: ${s.attempt}.`, ...s.notes].filter(Boolean).join("\n"));
-      markGatePass();
       const p = progress();
       saveProgress({ ...p, done: [...p.done, id], notes: [...p.notes, ...s.notes] });
       return { result: "done", id, commit: short };
@@ -442,7 +470,7 @@ function makeHarness(root) {
     return step(s);
   }
 
-  return { config, out, read, gate, next, done, agent, abort, unblock, retest, take, loadState, progress, log };
+  return { config, out, read, gate, gatePassed, markGatePass, dirty, next, done, agent, abort, unblock, retest, take, loadState, progress, log };
 }
 
 // ---------- the command line
@@ -460,7 +488,13 @@ function main(argv) {
   if (command === "take") { print(h.take()); return 0; }
   if (command === "unblock") { print(h.unblock(argv[1])); return 0; }
   if (command === "retest") return print(h.retest(argv[1])).error ? 2 : 0;
-  if (command === "gate") { const g = h.gate(null); console.log(g.ok ? "The gate passes." : g.why); return g.ok ? 0 : 1; }
+  if (command === "gate") {
+    if (h.gatePassed() && !h.dirty()) { console.log("The gate passed on this tree already."); return 0; }
+    const g = h.gate(null);
+    if (g.ok && !h.dirty()) h.markGatePass();
+    console.log(g.ok ? "The gate passes." : g.why);
+    return g.ok ? 0 : 1;
+  }
   if (command === "status") {
     const s = h.loadState();
     print({ active: s ? { id: s.item.id, phase: s.phase, attempt: s.attempt } : null, next: nextItem(parsePlan(h.read("PLAN.md")), h.config, h.progress().blocked), blocked: h.progress().blocked });

@@ -6,7 +6,7 @@ Item {ID}: {TEXT}
 
 Your job: review the change for this item. You are the last check before the script marks the item done. Be sceptical: the agent that built it believes that it works. Do not change a file.
 
-The change is in `{DIFF}`. The tests of the item: {FILES}. The gate passed.
+The change is in `{DIFF}`. The tests of the item: {FILES}. The gate passed. Do not run the suite again: the script ran it once. Its evidence is in `harness/out/{ID}/evidence/`: the report page with a picture and the DMX values of each step, `results.json` and `gate.log`.
 
 A blocker is one of these. Each one that you find fails the review.
 1. The operator cannot use the feature in the real UI, or a part of the item text is not built.
@@ -15,7 +15,7 @@ A blocker is one of these. Each one that you find fails the review.
 4. The code makes the test pass with a fixed value, a special case for the test, or a placeholder.
 5. A UI text uses a word that is not in `GLOSSARY.md`, or a word from the list of words that must not be in the UI.
 6. The change does more than the item asks: an extra feature, document, tool, check or test.
-7. The change makes a check weaker: a test script, a Playwright configuration, the gate, a lint rule. Only H1 to H5 can change these.
+7. The change makes a check weaker: a test script, a Playwright configuration, the gate, a lint rule, or a new `@flaky` tag with no reason. Only the harness items can change the first four.
 8. A design fault that the next items will pay for: shared state with no owner, a side effect in a calculation, a module that leaks its details. Name the place and the repair.
 
 - Read the diff. Open the files around it when you must. Start the app and operate it if the diff does not make a point clear.

@@ -17,7 +17,8 @@ Tests of this item (you cannot change them): {FILES}
 - Follow Grokking Simplicity and A Philosophy of Software Design. Match the patterns of the code that is there.
 - If the item says "Remove the old type", remove it and its commands in this change.
 - If you think that a test is wrong, do not work around it. Say why in "notes" and stop: the script gives it to a test agent.
-- Before you stop, run the tests of the item and the gate commands in `harness/config.json`. Write long output to a file and read the tail.
+- Run only the tests of the item while you work: `npx playwright test {FILES}`. Write long output to a file and read the tail.
+- Do not run the full suite. The script runs the gate once after you stop. If it fails, you get its output in the feedback.
 
 Feedback from the script on your last try:
 {FEEDBACK}

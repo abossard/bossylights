@@ -4,7 +4,6 @@
 // It acts only while a step of the harness is active. Then its limits apply to each session in this repository.
 // The role comes from the headless call, or from the active step in harness/out/state.json.
 
-import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
@@ -37,21 +36,16 @@ export function refuse({ role, root, testDir, mayChangeGate, item }, tool, input
   return null;
 }
 
-/** The reason why the agent cannot stop yet, or null. */
-function refuseStop({ role, root, testDir, item, itemTest }, event) {
-  if (event.stop_hook_active || !process.env.HARNESS_ROLE || !["test", "build"].includes(role)) return null;
+/** The reason why the test agent cannot stop yet, or null. The script runs the tests, so the hook runs none. */
+function refuseStop({ role, root, testDir, item }, event) {
+  if (event.stop_hook_active || !process.env.HARNESS_ROLE || role !== "test") return null;
   const dir = join(root, testDir);
   const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".spec.ts")).map((f) => `${testDir}/${f}`).filter((f) => covers(readFileSync(join(root, f), "utf8"), item)) : [];
   const counter = join(root, "harness/out", item, "stops");
   const count = existsSync(counter) ? Number(readFileSync(counter, "utf8")) : 0;
   if (count >= 2) return null;
   const again = (why) => { mkdirSync(join(root, "harness/out", item), { recursive: true }); writeFileSync(counter, String(count + 1)); return why; };
-  if (role === "test") return files.length ? null : again(`No test in ${testDir} has the tag @${item}. Add the tag to the test that covers the item before you stop.`);
-  if (!files.length) return null;
-  const r = spawnSync(itemTest.replace("{files}", files.join(" ")), { cwd: root, shell: true, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  if (r.status === 0) return null;
-  const tail = `${r.stdout ?? ""}${r.stderr ?? ""}`.trimEnd().split("\n").slice(-40).join("\n");
-  return again(`ERROR: the test of ${item} does not pass. Repair the implementation, not the test.\n${tail}`);
+  return files.length ? null : again(`No test in ${testDir} has the tag @${item}. Add the tag to the test that covers the item before you stop.`);
 }
 
 function main() {
@@ -65,7 +59,7 @@ function main() {
   const config = JSON.parse(readFileSync(join(root, "harness/config.json"), "utf8"));
   const item = process.env.HARNESS_ITEM ?? state?.item.id ?? "";
   const entry = parsePlan(readFileSync(join(root, "PLAN.md"), "utf8")).find((it) => it.id === item);
-  const context = { role, root, item, testDir: config.testDir, itemTest: config.itemTest, mayChangeGate: config.mayChangeGate.includes(entry?.parent ?? item) };
+  const context = { role, root, item, testDir: config.testDir, mayChangeGate: config.mayChangeGate.includes(entry?.parent ?? item) };
   const why = event.hook_event_name === "Stop" ? refuseStop(context, event) : refuse(context, event.tool_name, event.tool_input ?? {});
   if (!why) return 0;
   process.stderr.write(`${why}\n`);
