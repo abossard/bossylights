@@ -20,9 +20,12 @@
     "Operator workflows"
   ],
   "before": {
+    "REC-FRAMES": "CUE-FADE",
+    "CLOCK-VIRTUAL": "CUE-FADE",
+    "CLOCK-UI": "CUE-FADE",
+    "CHECK-RULES": "CUE-FADE",
     "HUE-SCRIPTS-RUN": "FX-2D",
     "PORT-REFS": "BEAT-AUDIO",
-    "TEST-NIGHTLY": "NIGHT-V1",
     "RIG-CHECK": "NIGHT-V1",
     "OLD-WORDS": "NIGHT-V1"
   },
@@ -44,7 +47,8 @@
     "TEST-PREPUSH",
     "TEST-REPORT",
     "RIG-SHOW",
-    "TEST-STORY"
+    "TEST-STORY",
+    "CLOCK-UI"
   ],
   "attempts": 3,
   "budgetUsd": {
