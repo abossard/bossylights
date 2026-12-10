@@ -7,7 +7,7 @@ const read = { Read: { read: 10, failed: 1 } };
 const none = { outputs: [null, null] };
 const ddp = { outputs: [{ Kind: { kind: { Ddp: { address: "127.0.0.1:4048", color: "Rgb" } } } }, null] };
 const saved = [{ look: 2, name: "Amber", step: { values: { colour: null } } }];
-const picture = { show: "Kept", looks: saved, state: state(1), project: none, library: "Reading", universes: [[0, 0, 0], [0, 0, 0]], frame: [[0, 0, 0], [0, 0, 0]], patch: [], lights: [], adapters: 0, ddp: [] };
+const picture = { show: "Kept", looks: saved, state: state(1), project: none, library: "Reading", universes: [[0, 0, 0], [0, 0, 0]], frame: [[0, 0, 0], [0, 0, 0]], patch: [], groups: [], lights: [], adapters: 0, ddp: [] };
 
 // [picture before, reply, picture after]
 const table = [
@@ -19,11 +19,11 @@ const table = [
   [picture, { Found: { fixtures: [] } }, picture],
   [picture, { Fixture: { maker: "Generic", model: "Generic RGB", kind: "ColorChanger", modes: [] } }, picture],
   [picture, { Failures: { failures: [] } }, picture],
-  [undefined, { Changed: { state: state(2), project: none, library: read, show: "NotSaved", channels: [], frame: [], patch: null, lights: [], adapters: 0, ddp: [] } }, undefined],
+  [undefined, { Changed: { state: state(2), project: none, library: read, show: "NotSaved", channels: [], frame: [], patch: null, groups: null, lights: [], adapters: 0, ddp: [] } }, undefined],
   [
     picture,
-    { Changed: { state: state(2), project: ddp, library: read, show: "NotSaved", channels: [], frame: [[0, 7, 0]], patch: null, lights: [], adapters: 2, ddp: ["127.0.0.1:4048"] } },
-    { looks: saved, state: state(2), project: ddp, library: read, show: "NotSaved", universes: picture.universes, frame: [[0, 7, 0]], patch: [], lights: [], adapters: 2, ddp: ["127.0.0.1:4048"] },
+    { Changed: { state: state(2), project: ddp, library: read, show: "NotSaved", channels: [], frame: [[0, 7, 0]], patch: null, groups: null, lights: [], adapters: 2, ddp: ["127.0.0.1:4048"] } },
+    { looks: saved, state: state(2), project: ddp, library: read, show: "NotSaved", universes: picture.universes, frame: [[0, 7, 0]], patch: [], groups: [], lights: [], adapters: 2, ddp: ["127.0.0.1:4048"] },
   ],
   [
     picture,
@@ -36,12 +36,13 @@ const table = [
         channels: [{ universe: 2, address: 3, value: 9 }],
         frame: [[0, 0, 0], [0, 0, 9]],
         patch: null,
+        groups: null,
         lights: [],
         adapters: 0,
         ddp: [],
       },
     },
-    { looks: saved, state: state(3), project: none, library: "Reading", show: "None", universes: [[0, 0, 0], [0, 0, 9]], frame: [[0, 0, 0], [0, 0, 9]], patch: [], lights: [], adapters: 0, ddp: [] },
+    { looks: saved, state: state(3), project: none, library: "Reading", show: "None", universes: [[0, 0, 0], [0, 0, 9]], frame: [[0, 0, 0], [0, 0, 9]], patch: [], groups: [], lights: [], adapters: 0, ddp: [] },
   ],
 ];
 for (const [before, reply, after] of table) {
@@ -51,7 +52,7 @@ for (const [before, reply, after] of table) {
 // A null delta means the library of looks did not change. Removing its last look sends [].
 for (const [change, expected] of [[null, saved], [[], []], [[{ ...saved[0], name: "Blue" }], [{ ...saved[0], name: "Blue" }]]]) {
   test(`saved looks after delta ${JSON.stringify(change)}`, () => {
-    const next = receive(picture, { Changed: { state: state(2), project: none, library: read, show: "NotSaved", channels: [], frame: [], looks: change, patch: null, lights: [], adapters: 0, ddp: [] } });
+    const next = receive(picture, { Changed: { state: state(2), project: none, library: read, show: "NotSaved", channels: [], frame: [], looks: change, patch: null, groups: null, lights: [], adapters: 0, ddp: [] } });
     assert.deepEqual(next.looks, expected);
     if (change === null) assert.equal(next.looks, saved);
   });
@@ -74,7 +75,7 @@ for (const [channels, expected] of merges) {
 
 // A reply as text, whether this UI can read it. serde's externally tagged JSON: a unit variant is a string,
 // any other an object of exactly one key. Picture and Changed carry a state with outputs, a project and a library.
-const parts = { show: "Kept", looks: [], state: state(1), project: { outputs: [] }, library: "Reading", frame: [[0, 255]], patch: [], lights: [] };
+const parts = { show: "Kept", looks: [], state: state(1), project: { outputs: [] }, library: "Reading", frame: [[0, 255]], patch: [], groups: [], lights: [] };
 const chan = { universe: 1, address: 2, value: 3 };
 const texts = [
   [JSON.stringify({ SaveFailed: { why: "AlreadyExists" } }), true],

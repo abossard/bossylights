@@ -205,7 +205,8 @@ main {
 }
 
 .patch-at,
-.programmer-fixtures {
+.programmer-fixtures,
+.programmer-groups {
   display: flex;
   flex-wrap: wrap;
   align-items: end;

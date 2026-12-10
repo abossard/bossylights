@@ -1,5 +1,5 @@
 // What the engine reported last, kept in step with its replies. A calculation.
-import type { ChannelLevel, HeldLight, Levels, Library, Output, Patched, Project, ProjectOutput, Reply, SavedLook, ShowFile, State, Status, Unopened } from "./engine-api";
+import type { ChannelLevel, Grouped, HeldLight, Levels, Library, Output, Patched, Project, ProjectOutput, Reply, SavedLook, ShowFile, State, Status, Unopened } from "./engine-api";
 
 export interface Picture {
   state: State;
@@ -12,6 +12,8 @@ export interface Picture {
   looks: SavedLook[];
   /** Every patched fixture, by number. */
   patch: Patched[];
+  /** Every group, in the order they were made. */
+  groups: Grouped[];
   /** Every light that holds a part in the programmer, by number. */
   lights: HeldLight[];
   /** How many DMX USB Pro adapters the engine finds now: adapters 1 to this number, in the order of their USB serial numbers. */
@@ -138,8 +140,8 @@ export function receive(picture: Picture | undefined, reply: Reply): Picture | u
   if (typeof reply === "string") return picture;
   if ("Picture" in reply) return reply.Picture;
   if (!("Changed" in reply) || picture === undefined) return picture;
-  const { state, project, show, library, channels, looks, frame, patch, lights, adapters, ddp } = reply.Changed;
-  return { state, project, show, library, looks: looks ?? picture.looks, universes: merge(picture.universes, channels), frame, patch: patch ?? picture.patch, lights: hold(picture.lights, lights), adapters, ddp };
+  const { state, project, show, library, channels, looks, frame, patch, groups, lights, adapters, ddp } = reply.Changed;
+  return { state, project, show, library, looks: looks ?? picture.looks, universes: merge(picture.universes, channels), frame, patch: patch ?? picture.patch, groups: groups ?? picture.groups, lights: hold(picture.lights, lights), adapters, ddp };
 }
 
 /** The lights after a change: a changed light replaces the one before, and a light that holds no part goes. */

@@ -61,6 +61,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 
 - You build a cue in the programmer: select fixtures, set values live, press Record. (Q14)
 - You select fixtures with group buttons and with a tap in a list or a grid. (Q15)
+- A tap on a fixture adds it to the selection, and a second tap removes it. After you set a value, the next tap starts a new selection, as in MagicQ. A group button selects the fixtures of the group, and the programmer sets the values on the group. (A 7)
 - One cue holds many fixtures and groups, each with all its attributes. (Q16)
 - Record stores only the attributes that you changed. Record has two options: all attributes of the fixtures that you touched, and the full output. (M7)
 - When all heads of a group get the same value, Record stores one group entry. (M6)

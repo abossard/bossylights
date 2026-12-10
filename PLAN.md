@@ -73,7 +73,7 @@ Each workflow has an end-to-end test: from a press in the real UI to the DMX val
   - [x] FIXT-PAN-TILT-LIMITS In the options of the Mover, set pan and tilt limits in degrees. A pan or tilt value outside the limits in the programmer gives the limit at the DMX output, on the coarse and the fine channel. (Q11)
   - [x] FIXT-DIMMER-CURVE In the options of a fixture, select a dimmer curve or a maximum intensity. An intensity in the programmer gives the DMX value of that curve at the output, for example 50% maximum gives 128 at full. (Q11)
 - [ ] GROUP-GRID Make a group as a grid, and a pixel panel. (Q12)
-  - [ ] GROUP-MAKE In the programmer, select some fixtures and store them as a group with a name. Press the group button and set the intensity: the output sends the value at each fixture of the group. (Q12)
+  - [x] GROUP-MAKE In the programmer, select some fixtures and store them as a group with a name. Press the group button and set the intensity: the output sends the value at each fixture of the group. (Q12)
   - [ ] GROUP-GRID-LAYOUT Arrange a group as a grid: set its columns and rows and put each fixture on a cell. A new group is a list, a grid with one row, and the show file keeps the grid. (Q12)
   - [ ] PIXEL-PANEL In the patch, add a pixel panel with columns and rows of RGB pixels at a free address. Select the panel and set a colour: the output sends the colour at each pixel. (Q12)
   - [ ] PIXEL-PANEL-GROUP A pixel panel gives a group of its pixels as a grid with the columns and rows of the panel. Press the group button and set a colour: the output sends the colour at each pixel. (Q12)
