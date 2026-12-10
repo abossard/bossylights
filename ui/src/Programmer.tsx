@@ -1,6 +1,6 @@
 import { createResource, createSignal, For, Index, Show } from "solid-js";
 import type { Engine } from "./engine";
-import type { Cell, Command, Grid, GridCell, Grouped, HeldLight, Member, Patched, Position, Property, Reply, Rgb, Target } from "./engine-api";
+import type { Cell, Command, Grid, GridCell, Grouped, HeldLight, Member, Patched, Position, Property, Reply, Rgb, SavedLook, Target } from "./engine-api";
 import { sizeFault, travelOf } from "./Patch";
 import { commandError } from "./PlaybackControls";
 import { Button, Fader, Field, offWith } from "./kit/index";
@@ -69,6 +69,19 @@ function pressGroup(selection: Selection, group: Grouped, patch: readonly Patche
 const targetsOf = (selection: Selection): Target[] =>
   selection.group !== undefined ? [{ Group: { group: selection.group } }] : selection.fixtures.map((fixture) => ({ Fixture: { fixture } }));
 
+/** A palette by its kind and name. Its number is its place in the palettes of its kind, from 1 (Q21). */
+interface PaletteOf {
+  kind: "colour_palette" | "position_palette";
+  name: string;
+}
+
+/**
+ * The Used by list of the palette `number` of the kind `kind` (A 30): one line for each cue that refers to it, in the order of the cue stacks.
+ * Each cue stack has one cue now.
+ */
+const usedBy = (looks: readonly SavedLook[], kind: PaletteOf["kind"], number: number): string[] =>
+  looks.flatMap((look) => ("cue" in look && look.cue.entries.some((entry) => entry.values[kind] === number) ? [`${look.name}, Cue 1`] : []));
+
 export const sameCell = ([column, row]: GridCell, [otherColumn, otherRow]: GridCell): boolean => column === otherColumn && row === otherRow;
 
 /** The name of a cell, for example "Column 2, row 1". */
@@ -102,7 +115,7 @@ function fixtureToMove(group: Grouped, fixtures: readonly number[]): number | un
   return fixtures.length === 1 && group.members.some((member) => "Fixture" in member && member.Fixture.fixture === one) ? one : undefined;
 }
 
-/** The programmer: select fixtures or a group, then set their intensity by hand. A press on a fixture adds it to the selection; "Store group" keeps the selection as a group with the name in "Group name". A press on a group button shows the grid of the group until a press on another group button. A press on a cell of a fixture selects the fixture as its button does. A press on a free cell selects the cell, and "Move fixture" moves the one selected fixture there. "Columns" and "Rows" set the size of the grid. "Store colour palette" stores the colour of the first selected fixture as a colour palette with the name in "Palette name". A press on a colour palette button gives the selection the colour of the palette. "Store position palette" stores the pan and tilt of each selected fixture as a position palette with the name in "Palette name". A press on a position palette button gives each selected fixture that is in the palette its own position. When the first selected fixture has pan and tilt, a Pan and a Tilt fader in degrees show. When it has colour mixing, a Red, a Green and a Blue fader in percent show. Each fader shows the value that the engine holds for the first selected fixture. Record stores the values of the programmer as a cue in a new cue stack, starts it, releases the programmer and clears the selection. Release removes the values of the selection from the programmer. */
+/** The programmer: select fixtures or a group, then set their intensity by hand. A press on a fixture adds it to the selection; "Store group" keeps the selection as a group with the name in "Group name". A press on a group button shows the grid of the group until a press on another group button. A press on a cell of a fixture selects the fixture as its button does. A press on a free cell selects the cell, and "Move fixture" moves the one selected fixture there. "Columns" and "Rows" set the size of the grid. "Store colour palette" stores the colour of the first selected fixture as a colour palette with the name in "Palette name". A press on a colour palette button gives the selection the colour of the palette. "Store position palette" stores the pan and tilt of each selected fixture as a position palette with the name in "Palette name". A press on a position palette button gives each selected fixture that is in the palette its own position. When the first selected fixture has pan and tilt, a Pan and a Tilt fader in degrees show. When it has colour mixing, a Red, a Green and a Blue fader in percent show. Each fader shows the value that the engine holds for the first selected fixture. Record stores the values of the programmer as a cue in a new cue stack, starts it, releases the programmer and clears the selection. Release removes the values of the selection from the programmer. While "Used by" is pressed, a press on a palette button shows the Used by list of the palette and does not apply it. */
 export function Programmer(props: { engine: Engine }) {
   const [selection, setSelection] = createSignal<Selection>(NONE);
   const [name, setName] = createSignal("");
@@ -110,6 +123,8 @@ export function Programmer(props: { engine: Engine }) {
   const [reason, setReason] = createSignal("");
   const [gridName, setGridName] = createSignal<string>();
   const [cell, setCell] = createSignal<GridCell>();
+  /** "Used by": off, on with no palette, or on with the palette whose list shows. */
+  const [using, setUsing] = createSignal<"off" | "on" | PaletteOf>("off");
   const patch = () => props.engine.picture()?.patch ?? [];
   const groups = () => props.engine.picture()?.groups ?? [];
   const palettes = () => props.engine.picture()?.palettes ?? [];
@@ -185,6 +200,20 @@ export function Programmer(props: { engine: Engine }) {
     setReason(why ?? "");
     if (why === undefined) setCell(undefined);
   };
+  /** The palette whose Used by list shows, with the list. */
+  const shownUse = () => {
+    const open = using();
+    if (typeof open !== "object") return undefined;
+    const kinds = open.kind === "colour_palette" ? palettes() : positionPalettes();
+    const at = kinds.findIndex((each) => each.name === open.name);
+    return at < 0 ? undefined : { name: open.name, lines: usedBy(props.engine.picture()?.looks ?? [], open.kind, at + 1) };
+  };
+  /** A press on a palette button: while "Used by" is pressed, it shows the list of the palette, else it applies the palette. */
+  const pressPalette = (palette: PaletteOf, command: (target: Target) => Command) => {
+    if (using() !== "off") setUsing(palette);
+    else void apply(command);
+  };
+  const paletteOff = () => (using() === "off" ? off() : props.engine.ready() ? undefined : ENGINE_GONE);
   const record = async () => {
     const why = commandError(await props.engine.command("Record"));
     setReason(why ?? "");
@@ -214,18 +243,28 @@ export function Programmer(props: { engine: Engine }) {
       <div class="programmer-palettes">
         <div class="programmer-palette-buttons" role="group" aria-label="Colour palettes">
           <For each={palettes()}>
-            {(palette) => <Button size="small" label={palette.name} {...offWith(off())} onPress={() => void apply((target) => ({ ApplyPalette: { target, palette: palette.name } }))} />}
+            {(palette) => <Button size="small" label={palette.name} {...offWith(paletteOff())} onPress={() => pressPalette({ kind: "colour_palette", name: palette.name }, (target) => ({ ApplyPalette: { target, palette: palette.name } }))} />}
           </For>
         </div>
         <div class="programmer-palette-buttons" role="group" aria-label="Position palettes">
           <For each={positionPalettes()}>
-            {(palette) => <Button size="small" label={palette.name} {...offWith(off())} onPress={() => void apply((target) => ({ ApplyPositionPalette: { target, palette: palette.name } }))} />}
+            {(palette) => <Button size="small" label={palette.name} {...offWith(paletteOff())} onPress={() => pressPalette({ kind: "position_palette", name: palette.name }, (target) => ({ ApplyPositionPalette: { target, palette: palette.name } }))} />}
           </For>
         </div>
         <Field kind="text" label="Palette name" value={paletteName()} saves="each letter" onText={setPaletteName} />
         <Button label="Store colour palette" {...offWith(storePaletteOff())} onPress={() => void storePalette()} />
         <Button label="Store position palette" {...offWith(storePaletteOff())} onPress={() => void storePositions()} />
+        <Button kind="toggle" label="Used by" state={using() === "off" ? "off" : "on"} {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => setUsing(using() === "off" ? "on" : "off")} />
       </div>
+      <Show when={shownUse()}>
+        {(use) => (
+          <section aria-label={`Used by ${use().name}`}>
+            <ul>
+              <For each={use().lines}>{(line) => <li>{line}</li>}</For>
+            </ul>
+          </section>
+        )}
+      </Show>
       <Show when={gridGroup()}>
         {(group) => (
           <>

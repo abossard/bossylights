@@ -29,6 +29,8 @@ const STROBE_ORANGE: Lit = { ...STROBE_HALF, "1/81": 255, "1/82": 153 };
  * The Strobe has Red 50% of Cue stack 3 again.
  */
 const MOVER_DRUMS: Lit = { ...STROBE_HALF, "1/1": 237, "1/2": 9, "1/3": 202, "1/4": 26 };
+/** The Mover at Drums, and the Strobe at Orange again from the programmer and then from Cue stack 7: 255 at 1/81 and 153 at 1/82. */
+const DRUMS_ORANGE: Lit = { ...MOVER_DRUMS, "1/81": 255, "1/82": 153 };
 
 /** The debug mode of the output (Q50): each channel of universe 1 that is not 0. */
 async function litAt(engine: string) {
@@ -106,6 +108,13 @@ async function expectWhy(why: Locator, lines: Why) {
   if (lines.Palette === undefined) await expect(why.getByLabel("Palette", { exact: true })).toHaveCount(0);
 }
 
+/** Checks the Used by list of the palette `palette` (A 30): one line for each cue that refers to the palette, in the order of `lines`. */
+async function expectUsedBy(page: Page, palette: string, lines: string[]) {
+  const usedBy = page.getByRole("region", { name: `Used by ${palette}`, exact: true });
+  await expect(usedBy).toHaveCount(1);
+  await expect(usedBy.getByRole("listitem")).toHaveText(lines);
+}
+
 /** Moves the fader `fader` in degrees to `to`: Home, then PageUp in steps of 10, or End, then PageDown in steps of 10, from the nearer end. Each step waits for the value that the engine holds. */
 async function degreesTo(fader: Locator, to: number) {
   const most = Number(await fader.getAttribute("aria-valuemax"));
@@ -144,7 +153,14 @@ async function degreesTo(fader: Locator, to: number) {
 // The decision for a missing decision, in DECISIONS.md:
 // (A 29) The Why view has the line "Palette" after the line "Cue" only when the cue refers to a palette for the channel. Its text is the name of the palette,
 // for example "Orange". When the cue holds its own value for the channel, the view has no line "Palette".
-test("select a channel of a fixture on the universe grid and press Why: the Why view shows the playback, the cue stack and the cue that give the channel its DMX value. When two cue stacks set the channel, it shows the cue stack that has control at the output: the latest with the higher intensity, the High cue stack, and the latest for colour. When the cue refers to a colour palette or a position palette, it also names the palette", { tag: ["@WHY-CHANNEL", "@WHY-PALETTE"] }, async ({ page, engine: ENGINE }) => {
+// PALETTE-USED-BY (M1): each palette shows its Used by list, all cues and cue stacks that refer to it. Record and Remove change the list.
+// The decisions for the missing decisions, in DECISIONS.md. The glossary gets the term "Remove".
+// (A 30) The programmer has the toggle button "Used by", as "Cue stack options" (A 27). Press it, then a palette button: the region "Used by Orange" shows
+// the list of the palette Orange, and the press does not apply the palette. The list has one list item for each cue that refers to the palette, for example
+// "Cue stack 5, Cue 1", in the order of the cue stacks. The programmer is not in the list. The list follows the show live. Press "Used by" again to close it.
+// (A 31) Execute has the toggle button "Remove", as the REMOVE key of MagicQ. Press Remove, then the button of a cue stack: the desk removes the cue stack and
+// its cue, and the cell is free. When the cue stack runs, its channels go to the value below at once. After the press, Remove is not pressed.
+test("select a channel of a fixture on the universe grid and press Why: the Why view shows the playback, the cue stack and the cue that give the channel its DMX value. When two cue stacks set the channel, it shows the cue stack that has control at the output: the latest with the higher intensity, the High cue stack, and the latest for colour. When the cue refers to a colour palette or a position palette, it also names the palette. Each palette shows its Used by list, and Record and Remove change it", { tag: ["@WHY-CHANNEL", "@WHY-PALETTE", "@PALETTE-USED-BY"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -377,6 +393,81 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     await toggle(whyButton, false);
     await expect(why).toHaveCount(0);
     await expectOutput(ENGINE, debug, MOVER_DRUMS);
+
+    // PALETTE-USED-BY: press "Used by" in the programmer, then the palette button Orange: the Used by list of Orange shows Cue 1 of Cue stack 5 (A 30).
+    // Cue stack 5 is stopped, but its cue still refers to Orange. The press does not apply the palette, so the output does not change.
+    const usedByButton = programmer.getByRole("button", { name: "Used by", exact: true });
+    await toggle(usedByButton, true);
+    await orange.click();
+    await expectUsedBy(page, "Orange", ["Cue stack 5, Cue 1"]);
+    await expectOutput(ENGINE, debug, MOVER_DRUMS);
+
+    // Press the palette button Drums: the list of Drums replaces the list of Orange. It shows Cue 1 of Cue stack 6.
+    await drums.click();
+    await expectUsedBy(page, "Drums", ["Cue stack 6, Cue 1"]);
+    await expect(page.getByRole("region", { name: "Used by Orange", exact: true })).toHaveCount(0);
+    await expectOutput(ENGINE, debug, MOVER_DRUMS);
+
+    // Press "Used by" again: the list closes. Select the Strobe and press Orange: the programmer gives the Strobe the colour of Orange, 255 at 1/81 and 153 at 1/82.
+    await toggle(usedByButton, false);
+    await expect(page.getByRole("region", { name: /^Used by / })).toHaveCount(0);
+    await toggle(strobe, true);
+    await orange.click();
+    await expect(programmer.getByRole("alert")).toHaveCount(0);
+    await expectOutput(ENGINE, debug, DRUMS_ORANGE);
+
+    // Open the list of Orange again. The programmer refers to Orange, but it is not a cue, so the list still shows only Cue stack 5.
+    await toggle(usedByButton, true);
+    await orange.click();
+    await expectUsedBy(page, "Orange", ["Cue stack 5, Cue 1"]);
+    await expectOutput(ENGINE, debug, DRUMS_ORANGE);
+
+    // Press Record: Cue stack 7, with its button on the next free cell, column 6, row 1. Its cue refers to Orange (Q21). It is the latest, so the output does not change.
+    // The open list follows the show at once: it shows Cue stack 5 and Cue stack 7.
+    await programmer.getByRole("button", { name: "Record", exact: true }).click();
+    await expect(strobe).toHaveAttribute("aria-pressed", "false");
+    const seventh = buttonOf("Cue stack 7");
+    await expect(cellOf(6, 1).getByRole("button", { name: /^Cue stack 7\b/ })).toHaveCount(1);
+    await expect(seventh).toHaveAttribute("aria-pressed", "true");
+    await expectUsedBy(page, "Orange", ["Cue stack 5, Cue 1", "Cue stack 7, Cue 1"]);
+    await expectOutput(ENGINE, debug, DRUMS_ORANGE);
+
+    // The list of Drums does not change: it shows only Cue stack 6.
+    await drums.click();
+    await expectUsedBy(page, "Drums", ["Cue stack 6, Cue 1"]);
+    await orange.click();
+    await expectUsedBy(page, "Orange", ["Cue stack 5, Cue 1", "Cue stack 7, Cue 1"]);
+
+    // Press Remove in Execute, then the button of Cue stack 5 (A 31): the desk removes the stopped cue stack and its cue. Column 4, row 1 is free, and Remove is not pressed.
+    // The list of Orange shows only Cue stack 7. Cue stack 5 did not run, so the output does not change.
+    const remove = execute.getByRole("button", { name: "Remove", exact: true });
+    await toggle(remove, true);
+    await fifth.click();
+    await expect(remove).toHaveAttribute("aria-pressed", "false");
+    await expect(buttonOf("Cue stack 5")).toHaveCount(0);
+    await expect(cellOf(4, 1).getByRole("button")).toHaveCount(0);
+    await expectUsedBy(page, "Orange", ["Cue stack 7, Cue 1"]);
+    await expectOutput(ENGINE, debug, DRUMS_ORANGE);
+
+    // Press Remove, then the button of Cue stack 6, which runs: the desk removes it, and the pan and the tilt of the Mover go to the value below, 0.
+    // Cue stack 7 keeps the Strobe at Orange: 255 at 1/81 and 153 at 1/82. The list of Drums is empty.
+    await toggle(remove, true);
+    await sixth.click();
+    await expect(remove).toHaveAttribute("aria-pressed", "false");
+    await expect(buttonOf("Cue stack 6")).toHaveCount(0);
+    await expect(cellOf(5, 1).getByRole("button")).toHaveCount(0);
+    await expectOutput(ENGINE, debug, STROBE_ORANGE);
+    await drums.click();
+    await expectUsedBy(page, "Drums", []);
+    await expectOutput(ENGINE, debug, STROBE_ORANGE);
+
+    // The other cue stacks do not change: Cue stack 7 is on column 6, row 1, and the list of Orange still shows it. Press "Used by" again: the list closes.
+    await expect(cellOf(6, 1).getByRole("button", { name: /^Cue stack 7\b/ })).toHaveCount(1);
+    await orange.click();
+    await expectUsedBy(page, "Orange", ["Cue stack 7, Cue 1"]);
+    await toggle(usedByButton, false);
+    await expect(page.getByRole("region", { name: /^Used by / })).toHaveCount(0);
+    await expectOutput(ENGINE, debug, STROBE_ORANGE);
   } finally {
     udp.close();
   }

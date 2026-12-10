@@ -64,6 +64,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Record | Store the values of the programmer as a cue. | DMX Dump |
 | Release | Remove a value from the programmer. The cue stacks below get control again. | Reset |
 | Release all | Stop each cue stack that you started, and release each value in the programmer. | Stop All Functions |
+| Remove | Take a cue stack and its cue out of the show: press Remove in Execute, then the button of the cue stack. | Delete |
 | Running | The list of all cue stacks that play now. | none |
 | Show file | The file that holds one show: patch, cues, cue stacks, Execute and outputs. | Workspace |
 | Solo group | A set of cue stacks. When one cue stack of the set starts, the others stop. | Solo Frame |

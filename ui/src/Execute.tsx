@@ -16,7 +16,7 @@ const LEVELS: PriorityLevel[] = ["Low", "Normal", "High"];
 
 /**
  * Move, as the MOVE key of MagicQ, and Cue stack options, as SET in MagicQ (A 27): off, on with no button selected,
- * or on with the look of the selected button. Only one of the two is on at a time.
+ * or on with the look of the selected button. Only one of Move, Cue stack options and Remove is on at a time.
  */
 type Mode = "off" | "on" | { look: number };
 
@@ -25,11 +25,13 @@ type Mode = "off" | "on" | { look: number };
  * A press stops a cue stack that runs, and starts a cue stack that is stopped. While Move is pressed, a press on a button selects its cell
  * and does not start or stop its cue stack. A press on a free cell then moves the button there, and Move ends.
  * While Cue stack options is pressed, a press on a button opens the options of its cue stack and does not start or stop it.
+ * While Remove is pressed, a press on a button removes its cue stack, and Remove ends (A 31). A cue stack that runs stops at once first.
  */
 export function Execute(props: { engine: Engine }) {
   const [reason, setReason] = createSignal("");
   const [move, setMove] = createSignal<Mode>("off");
   const [options, setOptions] = createSignal<Mode>("off");
+  const [removing, setRemoving] = createSignal(false);
   const off = () => (props.engine.ready() ? undefined : ENGINE_GONE);
   const buttonOn = (cell: GridCell) => props.engine.picture()?.buttons.find((each) => sameCell(each.cell, cell));
   const stackOn = (cell: GridCell) => {
@@ -43,8 +45,16 @@ export function Execute(props: { engine: Engine }) {
     const replies = await Promise.all(commands.map((command) => props.engine.command(command)));
     setReason(replies.map(commandError).find((why) => why !== undefined) ?? "");
   };
+  /** Releases each play of the cue stack `look`, so that its channels go to the value below at once, then removes the cue stack. */
+  const remove = async (look: number) => {
+    setRemoving(false);
+    const released = await Promise.all(plays(look).map((each) => props.engine.command({ ReleaseHold: { play: each.play } })));
+    const replies = [...released, await props.engine.command({ RemoveLook: { look } })];
+    setReason(replies.map(commandError).find((why) => why !== undefined) ?? "");
+  };
   const pressButton = (look: number) => {
-    if (move() !== "off") setMove({ look });
+    if (removing()) void remove(look);
+    else if (move() !== "off") setMove({ look });
     else if (options() !== "off") setOptions({ look });
     else void play(look);
   };
@@ -54,11 +64,18 @@ export function Execute(props: { engine: Engine }) {
   };
   const toggleMove = () => {
     setOptions("off");
+    setRemoving(false);
     setMove(move() === "off" ? "on" : "off");
   };
   const toggleOptions = () => {
     setMove("off");
+    setRemoving(false);
     setOptions(options() === "off" ? "on" : "off");
+  };
+  const toggleRemove = () => {
+    setMove("off");
+    setOptions("off");
+    setRemoving(!removing());
   };
   /** The cue stack whose options are open, with its priority level. */
   const opened = () => {
@@ -106,6 +123,7 @@ export function Execute(props: { engine: Engine }) {
       </div>
       <Button kind="toggle" label="Move" state={move() === "off" ? "off" : "on"} {...offWith(off())} onPress={toggleMove} />
       <Button kind="toggle" label="Cue stack options" state={options() === "off" ? "off" : "on"} {...offWith(off())} onPress={toggleOptions} />
+      <Button kind="toggle" label="Remove" state={removing() ? "on" : "off"} {...offWith(off())} onPress={toggleRemove} />
       <Show when={opened()}>
         {(stack) => (
           <section aria-label={`Options of ${stack().name}`}>
