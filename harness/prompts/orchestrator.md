@@ -27,6 +27,20 @@ How to run the script
 - Run each of them in the background, with the output in a file: `node harness/run.mjs done > harness/out/last.json`. When the command ends, read the file.
 - Never stop one of these commands before it ends.
 
+Workers in TUIOS
+The owner chose TUIOS panes for the workers instead of desktop sessions (owner, 2026-12-10). Step 3 and step 4 change as follows. The rest of the loop stays the same.
+- The workers are Claude Code panes in the TUIOS session `bossylights`. The pane names are `test`, `build` and `check`. You stay in your own session, and you use the `tuios` command with `-s bossylights`.
+- "fresh" is true, or the pane does not exist: close the pane with `tuios close-window -s bossylights <name>`. Then start it again with the prompt of step 3:
+  `tuios start-agent claude -s bossylights --name <name> --cwd <repository> --model <model id> --effort <effort> --permission-mode auto --prompt "<prompt>"`
+- "fresh" is false: keep the pane. If the effort is different, first send `tuios queue -s bossylights -w <name> "/effort <effort>"`, and look with `tuios capture-pane` that the pane shows the new effort. If it does not, start the pane fresh as above. Then send the repair text of step 3 with `tuios queue -s bossylights -w <name> "<text>"`.
+- Step 4: start one background command that waits for the worker, then end your turn:
+  `tuios wait-for agent-state -s bossylights -w <name> --until working --timeout 120000; tuios wait-for agent-state -s bossylights -w <name> --until idle,done,needs_input --timeout 3600000`
+- The wait ends:
+  - "needs_input": read the question with `tuios peek-prompt -s bossylights -w <name>`. Do not type into the pane. Tell the owner.
+  - "idle" or "done", and the answer file exists: go to step 5.
+  - "idle" or "done", and no answer file: the worker waits for its own agents. Start the wait again.
+- Close only the panes of the workers. Do not stop the TUIOS session.
+
 Rules
 - One step at a time. Never start two workers at the same time: they share one checkout.
 - The step gives the model as "opus" or "sonnet". Use the model id that the model picker of the app has for it.
