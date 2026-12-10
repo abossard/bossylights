@@ -371,7 +371,9 @@ function makeHarness(root) {
       const broken = guard(s);
       if (broken) return retry(broken);
       lockTests();
-      return to("build", { attempt: 1, files: testFiles(id), lockText: read(locksPath), feedback: "The test agent changed the locked tests, as the owner allowed. Finish the item. The gate must pass." });
+      const fromReview = s.afterReview !== undefined, feedback = s.afterReview ?? "The test agent changed the locked tests, as the owner allowed. Finish the item. The gate must pass.";
+      delete s.afterReview;
+      return to("build", { attempt: fromReview ? s.attempt : 1, fresh: !fromReview, files: testFiles(id), lockText: read(locksPath), feedback });
     }
 
     if (s.phase === "build") {
@@ -390,7 +392,15 @@ function makeHarness(root) {
         if (s.reviews + 1 >= config.attempts) return block(s, "The review agent gave no verdict.");
         return to("review", { reviews: s.reviews + 1 });
       }
-      if (answer.verdict !== "pass") return retry(`The review found blockers. Repair each one.\n${(answer.findings ?? []).filter((f) => f.severity === "blocker").map((f) => `- ${f.file ?? ""}: ${f.text}`).join("\n")}`, "build");
+      if (answer.verdict !== "pass") {
+        // A blocker in a test goes to the test agent, because the build agent cannot change a test.
+        const blockers = (answer.findings ?? []).filter((f) => f.severity === "blocker");
+        const list = (fs) => fs.map((f) => `- ${f.file ?? ""}: ${f.text}`).join("\n");
+        const inTest = blockers.filter((f) => (f.file ?? "").startsWith(`${config.testDir}/`)), rest = blockers.filter((f) => !inTest.includes(f));
+        if (!inTest.length) return retry(`The review found blockers. Repair each one.\n${list(blockers)}`, "build");
+        s.afterReview = rest.length ? `The test agent repaired the blockers of the review in the test. The review also found these blockers. Repair each one.\n${list(rest)}` : "The test agent repaired the blockers of the review in the test. Make the gate pass with the changed test.";
+        return retry(`The review found blockers in the test. Repair each one, and keep each check of the test.\n${list(inTest)}`, "retest");
+      }
       write("PLAN.md", tick(read("PLAN.md"), id));
       clearState();
       const short = commit(id, `${id}: ${s.item.text.split(/(?<=[.:]) /)[0].replace(/[.:]$/, "")}`.slice(0, 100),

@@ -4,13 +4,13 @@ Read first: `AGENTS.md`, then the item in `PLAN.md`, then `GLOSSARY.md`. Run `gi
 
 Item {ID}: {TEXT}
 
-The build agent of this item stopped, because the item needs a change in tests that are locked. The owner allows the change. The work of the build agent is in the tree.
+The item needs a change in tests that are locked: the owner allowed it, or the review found a blocker in a test. The work of the build agent is in the tree.
 
 Your job: change the locked tests as the text below asks. Do not change the implementation.
 
 Locked tests: {FILES}
 
-The reason that the build agent gave:
+The reason:
 {FEEDBACK}
 
 - Change only what the reason asks. Keep each check of each test.

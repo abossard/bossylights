@@ -262,6 +262,25 @@ const steps = [
     check: (r) => { assert.equal(r.plan().FIRST, true); assert.match(readFileSync(join(r.root, "harness/out/FIRST/build-prompt.md"), "utf8"), /Fixed value\./); },
   },
   {
+    name: "a blocker of the review in a test goes to the test agent, and then to the warm build agent",
+    work: [
+      { want: { phase: "scout" } },
+      { want: { phase: "plan" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
+      { want: { phase: "test" }, files: spec },
+      { want: { phase: "build", attempt: 1 }, files: { "impl-FIRST": "x" } },
+      { want: { phase: "review" }, answer: { verdict: "fail", findings: [{ severity: "blocker", file: "e2e/workflows/first.spec.ts", text: "No check of the fade." }, { severity: "blocker", file: "ui/src/Execute.tsx", text: "Fixed value." }] } },
+      { want: { phase: "retest", worker: "Test", attempt: 2, fresh: false } },
+      { want: { phase: "build", attempt: 2, fresh: false } },
+      { want: { phase: "review" }, answer: { verdict: "pass", findings: [] } },
+      { want: { result: "done" } },
+    ],
+    check: (r) => {
+      assert.match(readFileSync(join(r.root, "harness/out/FIRST/retest-prompt.md"), "utf8"), /No check of the fade\./);
+      assert.doesNotMatch(readFileSync(join(r.root, "harness/out/FIRST/retest-prompt.md"), "utf8"), /Fixed value\./);
+      assert.match(readFileSync(join(r.root, "harness/out/FIRST/build-prompt.md"), "utf8"), /Fixed value\./);
+    },
+  },
+  {
     name: "a slice gets its own scout step before its test step",
     work: [
       { want: { phase: "scout", id: "FIRST" } },
