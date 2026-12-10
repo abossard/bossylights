@@ -215,6 +215,12 @@ pub enum PatchCommand {
         target: Target,
         palette: Text,
     },
+    /// A new direct grab of its own position from the position palette `palette` on each
+    /// light that `target` names and the palette holds.
+    ApplyPositionPalette {
+        target: Target,
+        palette: Text,
+    },
 }
 
 /// How many pixels a generic strip has, or a row or a column of a pixel panel: 1 or more.
@@ -473,6 +479,13 @@ pub struct Grouped<'a> {
     pub members: &'a [Member],
     /// A new group is a list: a grid of one row, its members in their order.
     pub grid: Grid<'a>,
+}
+
+/// A position palette, as the picture shows it (M8).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct PositionPalette<'a> {
+    pub name: &'a str,
 }
 
 /// A colour palette, as the picture shows it: one general colour (M8).

@@ -9,7 +9,7 @@ use engine_core::{
 };
 use engine_core::{
     ChannelLevel, ColourPalette, Command, GrabId, Grouped, HeldLight, Levels, Patched, PlayId,
-    Project, Refusal, SavedLook, ShowFile, State,
+    PositionPalette, Project, Refusal, SavedLook, ShowFile, State,
 };
 use engine_core::{Percent, Period, Real, Width};
 use fixture_library::{Problem, Refused};
@@ -149,6 +149,7 @@ fn typescript_types_match_the_rust_types() {
             Grid::decl(&config),
             Grouped::decl(&config),
             ColourPalette::decl(&config),
+            PositionPalette::decl(&config),
             ShowFile::decl(&config),
             Unopened::decl(&config),
         ]

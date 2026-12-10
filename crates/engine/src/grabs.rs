@@ -15,9 +15,9 @@
 
 use engine_core::{
     GRABS, GrabChange, GrabEntry, GrabId, HeldLight, Light, LightNumber, LightRun, Lights,
-    MAX_LIGHTS, Property, Refusal, Value,
+    MAX_LIGHTS, Position, Property, Refusal, Value,
 };
-use rig::{Patch, Words};
+use rig::{PaletteNumbers, Patch, Words};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
@@ -40,7 +40,7 @@ struct Grab {
     id: Option<GrabId>,
     property: Property,
     value: Value,
-    /// The number of the colour palette that gave `value`, until an update gives another.
+    /// The number of the palette that gave `value`, until an update gives another.
     palette: Option<u16>,
     /// The runs it was given; the lights it still holds are those whose holder it is.
     runs: Vec<LightRun>,
@@ -192,8 +192,8 @@ impl Grabs {
     }
 
     /// `id` holds `value` on the lights of `runs`, the latest: the grabs it takes the
-    /// lights from no longer hold them. `palette` is the number of the colour palette that
-    /// gives `value`, when one does. Call [`Grabs::fits`] first.
+    /// lights from no longer hold them. `palette` is the number of the palette that gives
+    /// `value`, when one does. Call [`Grabs::fits`] first.
     pub(crate) fn hold(
         &mut self,
         id: GrabId,
@@ -475,19 +475,25 @@ impl Grabs {
         selected(runs, |light| self.holder(light, property).is_some())
     }
 
-    /// What the lights hold, in light order, with the number of the colour palette that
-    /// gives the colour: lights one after the other that hold the same share one run.
-    pub fn held_runs(&self) -> Vec<(LightRun, Light, Option<u16>)> {
-        let mut held: Vec<(LightRun, Light, Option<u16>)> = Vec::new();
+    /// What the lights hold, in light order, with the numbers of the palettes that give
+    /// the colour and the position: lights one after the other that hold the same share
+    /// one run.
+    pub fn held_runs(&self) -> Vec<(LightRun, Light, PaletteNumbers)> {
+        let mut held: Vec<(LightRun, Light, PaletteNumbers)> = Vec::new();
         for light in 0..self.holders.len() {
             let values = self.held_at(light);
             if values == Light::DARK {
                 continue;
             }
-            let palette = self
-                .holder(light, Property::Colour)
-                .and_then(|entry| self.grab(entry))
-                .and_then(|grab| grab.palette);
+            let number = |property| {
+                self.holder(light, property)
+                    .and_then(|entry| self.grab(entry))
+                    .and_then(|grab| grab.palette)
+            };
+            let palette = PaletteNumbers {
+                colour: number(Property::Colour),
+                position: number(Property::Position),
+            };
             match held.last_mut() {
                 Some((run, last, last_palette))
                     if *last == values
@@ -508,6 +514,19 @@ impl Grabs {
             }
         }
         held
+    }
+
+    /// The position that the programmer holds on each light of `runs`, in light order.
+    pub fn held_positions(&self, runs: &[LightRun]) -> Vec<(LightNumber, Position)> {
+        runs.iter()
+            .flat_map(|run| {
+                (0..run.count()).filter_map(move |at| run.first().index().checked_add(at))
+            })
+            .filter_map(|light| {
+                let at = self.held_at(usize::from(light)).position?;
+                Some((LightNumber::new(light, Lights::MOST)?, at))
+            })
+            .collect()
     }
 
     /// Every grab ends (the tick does the same with `ReleaseAll`).

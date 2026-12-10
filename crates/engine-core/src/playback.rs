@@ -42,6 +42,12 @@ pub enum LookCommand {
     },
     /// The values of the programmer as a new cue stack that starts.
     Record,
+    /// The pan and tilt that the programmer holds on each light of `members` as the
+    /// position palette `name`.
+    SetPositionPalette {
+        name: crate::Text,
+        members: crate::Members,
+    },
     MoveButton {
         look: u16,
         cell: crate::GridCell,

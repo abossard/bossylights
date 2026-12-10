@@ -116,9 +116,9 @@ const ROW_MOST: usize = 2048;
 /// valid numeric fields.
 const REFERENCES_MOST: usize = 112 * Sequence::MOST;
 
-/// The 64 full entries of a cue: each takes under 232 bytes even with the longest valid
+/// The 64 full entries of a cue: each takes under 264 bytes even with the longest valid
 /// values.
-const ENTRIES_MOST: usize = 232 * Cue::MOST;
+const ENTRIES_MOST: usize = 264 * Cue::MOST;
 
 /// Room for a look's escaped name and its longest definition: a sequence or a cue.
 pub const LOOK_MOST: usize = ROW_MOST

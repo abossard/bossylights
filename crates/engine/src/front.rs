@@ -390,6 +390,12 @@ enum Change {
     },
     /// The values of the programmer, read when the change is admitted.
     Record,
+    /// The positions that the programmer holds on the lights of `runs`, read when the
+    /// change is admitted, as the position palette `name`.
+    PositionPalette {
+        name: Text,
+        runs: Vec<LightRun>,
+    },
     /// The looks with a button of Execute on another cell.
     MoveButton {
         looks: Looks,
@@ -653,6 +659,14 @@ impl Base {
                 looks: self.looks.remove(look)?,
             },
             LookCommand::Record => Change::Record,
+            LookCommand::SetPositionPalette { name, members } => Change::PositionPalette {
+                name,
+                runs: members
+                    .as_slice()
+                    .iter()
+                    .map(|member| self.patch.member(*member))
+                    .collect::<Result<Vec<_>, _>>()?,
+            },
             LookCommand::MoveButton { look, cell } => Change::MoveButton {
                 looks: self.looks.place(Button { look, cell })?,
             },
@@ -1139,6 +1153,7 @@ impl Sender {
                 Begun::Queued
             }
             Change::Record => self.record_cue()?,
+            Change::PositionPalette { name, runs } => self.store_positions(name, &runs)?,
             Change::MoveButton { looks } => {
                 self.looks = Arc::new(looks);
                 Begun::Queued
@@ -1328,6 +1343,22 @@ impl Sender {
         self.grab_changes(run_visits(&runs), false, |grabs| {
             grabs.let_go(None, &runs, &patch)
         })?;
+        Ok(begun)
+    }
+
+    /// Store position palette: the position that the programmer holds on each light of
+    /// `runs` becomes the position palette `name` (M8). The programmer keeps its values.
+    /// Each running cue stack that refers to the palette takes the new positions (Q21).
+    fn store_positions(&mut self, name: Text, runs: &[LightRun]) -> Result<Begun, Refusal> {
+        let heads = self.grabs.held_positions(runs);
+        if heads.is_empty() {
+            return Err(Refusal::EmptyProgrammer);
+        }
+        let patch = self.patch.with_position_palette(name.as_str(), heads);
+        let looks = self.looks.rebind(&patch)?;
+        let begun = self.publish(Vec::new(), Some(&looks), Some(&patch))?;
+        self.patch = Arc::new(patch);
+        self.looks = Arc::new(looks);
         Ok(begun)
     }
 

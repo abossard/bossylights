@@ -946,6 +946,7 @@ fn the_longest_look_fits_its_room() {
                 pan: degrees,
                 tilt: degrees,
             }),
+            position_palette: Some(u16::MAX),
             zoom: Some(percent),
             gobos: [Some(u8::MAX); Wheel::COUNT],
         },

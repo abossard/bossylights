@@ -70,7 +70,7 @@ pub use output::{
 };
 pub use patch::{
     ColourPalette, DimmerCurve, FixtureOptions, Grid, GridCell, Grouped, Home, Homes, Layout,
-    Limits, Member, MemberList, Members, PatchCommand, Patched, Pixels, Target,
+    Limits, Member, MemberList, Members, PatchCommand, Patched, Pixels, PositionPalette, Target,
 };
 pub use playback::{LOOKS, Launches, LookCommand, PLAYS, Play, PlayId, PlayState, Plays, Rank};
 pub use project::{Project, ProjectEffect, ProjectEvent, ProjectOutput};
@@ -521,6 +521,21 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         palette: Text,
     },
+    /// Make a position palette, or replace the one of this name. It holds the pan and tilt
+    /// that the programmer holds on each light of `members`: one position for each head (M8).
+    SetPositionPalette {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+        #[cfg_attr(feature = "ts", ts(type = "Array<Member>"))]
+        members: MemberList,
+    },
+    /// Each light that `target` names and the position palette `palette` holds takes its
+    /// own position from the palette. A light that the palette does not hold does not change.
+    ApplyPositionPalette {
+        target: Target,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        palette: Text,
+    },
     /// Remove a group. Nothing happens if there is none.
     RemoveGroup {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
@@ -636,6 +651,7 @@ impl Command {
             | Self::SetGroupGrid { .. }
             | Self::MoveInGroup { .. }
             | Self::SetColourPalette { .. }
+            | Self::SetPositionPalette { .. }
             | Self::PutPattern { .. }
             | Self::PutSequence { .. }
             | Self::RemoveLook { .. }
@@ -649,6 +665,7 @@ impl Command {
             | Self::SetColour { .. }
             | Self::SetProperty { .. }
             | Self::ApplyPalette { .. }
+            | Self::ApplyPositionPalette { .. }
             | Self::UpdateGrab { .. }
             | Self::EndGrab { .. } => Kind::Hold,
             Self::ReleaseIntensity { .. }

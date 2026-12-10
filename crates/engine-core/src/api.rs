@@ -203,6 +203,11 @@ pub struct CueValues {
     pub colour_palette: Option<u16>,
     #[serde(default)]
     pub position: Option<CuePosition>,
+    /// The position palette that gives the position, in place of `position`: its number,
+    /// from 1 in the order the palettes were made (Q21). The palette holds the position of
+    /// each light. A new position of the palette changes the cue.
+    #[serde(default)]
+    pub position_palette: Option<u16>,
     #[serde(default)]
     pub zoom: Option<Real>,
     /// The slot of each gobo wheel, wheel 1 first.
@@ -267,6 +272,7 @@ impl CueValues {
                 }),
                 None => None,
             },
+            position_palette: None,
             zoom: match light.zoom {
                 Some(word) => Some(percent(word)?),
                 None => None,
@@ -277,7 +283,8 @@ impl CueValues {
 
     /// These values as a light holds them, on a light that pans `pan` and tilts `tilt`
     /// degrees. `None` when a value is past the end of its travel. The colour of a colour
-    /// palette is not in them: the patch keeps the palettes.
+    /// palette and the position of a position palette are not in them: the patch keeps the
+    /// palettes.
     pub fn light(&self, pan: u16, tilt: u16) -> Option<Light> {
         let word = |value: Real| value.word(100);
         Some(Light {

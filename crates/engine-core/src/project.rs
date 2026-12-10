@@ -412,6 +412,17 @@ impl Project {
                 Command::ApplyPalette { target, palette } => {
                     patch(PatchCommand::ApplyPalette { target, palette })
                 }
+                Command::SetPositionPalette { name, members } => match members {
+                    MemberList::Fits(members) => {
+                        look_effect(LookCommand::SetPositionPalette { name, members })
+                    }
+                    MemberList::TooMany => Err(Refusal::TooManyMembers {
+                        most: u16::try_from(Members::MOST).unwrap_or(u16::MAX),
+                    }),
+                },
+                Command::ApplyPositionPalette { target, palette } => {
+                    patch(PatchCommand::ApplyPositionPalette { target, palette })
+                }
                 Command::PutSequence {
                     look,
                     name,

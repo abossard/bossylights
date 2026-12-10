@@ -46,7 +46,7 @@ use engine::{
     Patched, Project, ProjectOutput, ProjectView, Refusal, SavedLook, Sender, Sends, Snapshot,
     TickStatus,
 };
-use engine_core::{ColourPalette, HeldLight, Kind, Position, Rgb, ShowFile, Text};
+use engine_core::{ColourPalette, HeldLight, Kind, Position, PositionPalette, Rgb, ShowFile, Text};
 use library::Shelf;
 use std::collections::VecDeque;
 use std::future::poll_fn;
@@ -1811,6 +1811,7 @@ fn picture(now: &Picture, show: ShowFile) -> Option<String> {
         patch: &now.patch.fixtures(),
         groups: &now.patch.groups(),
         palettes: &now.patch.palettes(),
+        position_palettes: &now.patch.position_palettes(),
         looks: &now.looks,
         buttons: &now.buttons,
         show,
@@ -1962,6 +1963,8 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
     let fixtures: Option<Vec<Patched>> = new.then(|| now.patch.fixtures());
     let groups: Option<Vec<Grouped>> = new.then(|| now.patch.groups());
     let palettes: Option<Vec<ColourPalette>> = new.then(|| now.patch.palettes());
+    let position_palettes: Option<Vec<PositionPalette>> =
+        new.then(|| now.patch.position_palettes());
     let new_looks = !Weak::ptr_eq(&last.source, &now.source);
     let looks = new_looks.then_some(now.looks.as_ref());
     let buttons = new_looks.then_some(now.buttons.as_ref());
@@ -1974,6 +1977,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
         patch: fixtures.as_deref(),
         groups: groups.as_deref(),
         palettes: palettes.as_deref(),
+        position_palettes: position_palettes.as_deref(),
         looks,
         buttons,
         show,

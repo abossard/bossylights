@@ -1,6 +1,6 @@
 import { createResource, createSignal, For, Index, Show } from "solid-js";
 import type { Engine } from "./engine";
-import type { Cell, Command, Grid, GridCell, Grouped, HeldLight, Member, Patched, Position, Reply, Rgb, Target } from "./engine-api";
+import type { Cell, Command, Grid, GridCell, Grouped, HeldLight, Member, Patched, Position, Property, Reply, Rgb, Target } from "./engine-api";
 import { sizeFault, travelOf } from "./Patch";
 import { commandError } from "./PlaybackControls";
 import { Button, Fader, Field, offWith } from "./kit/index";
@@ -8,6 +8,9 @@ import { ENGINE_GONE } from "./kit/situations";
 
 /** The 16-bit word that `SetIntensity` and `SetColour` send for a fader at `percent`. */
 const intensityOf = (percent: number): number => Math.round((percent * 65535) / 100);
+
+/** The properties that the programmer sets. Release lets go of each. */
+const SET: readonly Property[] = ["Intensity", "Colour", "Position"];
 
 /** The percent of a 16-bit word. */
 const percentOf = (word: number): number => Math.round((word * 100) / 65535);
@@ -99,7 +102,7 @@ function fixtureToMove(group: Grouped, fixtures: readonly number[]): number | un
   return fixtures.length === 1 && group.members.some((member) => "Fixture" in member && member.Fixture.fixture === one) ? one : undefined;
 }
 
-/** The programmer: select fixtures or a group, then set their intensity by hand. A press on a fixture adds it to the selection; "Store group" keeps the selection as a group with the name in "Group name". A press on a group button shows the grid of the group until a press on another group button. A press on a cell of a fixture selects the fixture as its button does. A press on a free cell selects the cell, and "Move fixture" moves the one selected fixture there. "Columns" and "Rows" set the size of the grid. "Store colour palette" stores the colour of the first selected fixture as a colour palette with the name in "Palette name". A press on a palette button gives the selection the colour of the palette. When the first selected fixture has pan and tilt, a Pan and a Tilt fader in degrees show. When it has colour mixing, a Red, a Green and a Blue fader in percent show. Each fader shows the value that the engine holds for the first selected fixture. Record stores the values of the programmer as a cue in a new cue stack, starts it, releases the programmer and clears the selection. Release removes the values of the selection from the programmer. */
+/** The programmer: select fixtures or a group, then set their intensity by hand. A press on a fixture adds it to the selection; "Store group" keeps the selection as a group with the name in "Group name". A press on a group button shows the grid of the group until a press on another group button. A press on a cell of a fixture selects the fixture as its button does. A press on a free cell selects the cell, and "Move fixture" moves the one selected fixture there. "Columns" and "Rows" set the size of the grid. "Store colour palette" stores the colour of the first selected fixture as a colour palette with the name in "Palette name". A press on a colour palette button gives the selection the colour of the palette. "Store position palette" stores the pan and tilt of each selected fixture as a position palette with the name in "Palette name". A press on a position palette button gives each selected fixture that is in the palette its own position. When the first selected fixture has pan and tilt, a Pan and a Tilt fader in degrees show. When it has colour mixing, a Red, a Green and a Blue fader in percent show. Each fader shows the value that the engine holds for the first selected fixture. Record stores the values of the programmer as a cue in a new cue stack, starts it, releases the programmer and clears the selection. Release removes the values of the selection from the programmer. */
 export function Programmer(props: { engine: Engine }) {
   const [selection, setSelection] = createSignal<Selection>(NONE);
   const [name, setName] = createSignal("");
@@ -110,6 +113,7 @@ export function Programmer(props: { engine: Engine }) {
   const patch = () => props.engine.picture()?.patch ?? [];
   const groups = () => props.engine.picture()?.groups ?? [];
   const palettes = () => props.engine.picture()?.palettes ?? [];
+  const positionPalettes = () => props.engine.picture()?.position_palettes ?? [];
   const fixture = () => patch().find((each) => each.fixture === selection().fixtures[0]);
   const off = () => (!props.engine.ready() ? ENGINE_GONE : fixture() === undefined ? "Select a fixture" : undefined);
   const storeOff = () => off() ?? (name().trim() === "" ? "Type a group name" : undefined);
@@ -133,11 +137,11 @@ export function Programmer(props: { engine: Engine }) {
   const [controls] = createResource(() => fixture()?.fixture, (each) => props.engine.controls(each));
   const held = (): Position => props.engine.picture()?.lights.find((light) => light.light === fixture()?.first)?.position ?? { pan: 0, tilt: 0 };
   const heldColour = (): Rgb => props.engine.picture()?.lights.find((light) => light.light === fixture()?.first)?.colour ?? { red: 0, green: 0, blue: 0 };
-  /** Sends `command` for each target of the selection. The next press on a fixture then starts a new selection. */
-  const apply = async (command: (target: Target) => Command) => {
+  /** Sends the commands of `command` for each target of the selection. The next press on a fixture then starts a new selection. */
+  const apply = async (command: (target: Target) => Command | Command[]) => {
     const targets = targetsOf(selection());
     setSelection({ ...selection(), applied: true });
-    const replies = await Promise.all(targets.map((target) => props.engine.command(command(target))));
+    const replies = await Promise.all(targets.flatMap(command).map((each) => props.engine.command(each)));
     setReason(replies.map(commandError).find((why) => why !== undefined) ?? "");
   };
   const store = async () => {
@@ -146,6 +150,10 @@ export function Programmer(props: { engine: Engine }) {
   };
   const storePalette = async () => {
     const reply = await props.engine.command({ SetColourPalette: { name: paletteName().trim(), ...heldColour() } });
+    setReason(commandError(reply) ?? "");
+  };
+  const storePositions = async () => {
+    const reply = await props.engine.command({ SetPositionPalette: { name: paletteName().trim(), members: selection().fixtures.map((each) => ({ Fixture: { fixture: each } })) } });
     setReason(commandError(reply) ?? "");
   };
   /** Shows the grid of the group `group`. Another group clears the selected cell. */
@@ -209,8 +217,14 @@ export function Programmer(props: { engine: Engine }) {
             {(palette) => <Button size="small" label={palette.name} {...offWith(off())} onPress={() => void apply((target) => ({ ApplyPalette: { target, palette: palette.name } }))} />}
           </For>
         </div>
+        <div class="programmer-palette-buttons" role="group" aria-label="Position palettes">
+          <For each={positionPalettes()}>
+            {(palette) => <Button size="small" label={palette.name} {...offWith(off())} onPress={() => void apply((target) => ({ ApplyPositionPalette: { target, palette: palette.name } }))} />}
+          </For>
+        </div>
         <Field kind="text" label="Palette name" value={paletteName()} saves="each letter" onText={setPaletteName} />
         <Button label="Store colour palette" {...offWith(storePaletteOff())} onPress={() => void storePalette()} />
+        <Button label="Store position palette" {...offWith(storePaletteOff())} onPress={() => void storePositions()} />
       </div>
       <Show when={gridGroup()}>
         {(group) => (
@@ -260,7 +274,7 @@ export function Programmer(props: { engine: Engine }) {
         <Fader label="Blue" most={100} value={percentOf(heldColour().blue)} off={off()} onChange={(percent) => void apply((target) => ({ SetColour: { target, ...heldColour(), blue: intensityOf(percent) } }))} />
       </Show>
       <Button label="Record" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void record()} />
-      <Button label="Release" {...offWith(off())} onPress={() => void apply((target) => ({ ReleaseIntensity: { target } }))} />
+      <Button label="Release" {...offWith(off())} onPress={() => void apply((target) => SET.map((property) => ({ ReleaseProperty: { target, property } })))} />
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
     </section>
   );

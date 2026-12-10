@@ -204,3 +204,197 @@ test("set a colour on the Strobe in the programmer and store it as the colour pa
     udp.close();
   }
 });
+
+/** The second Beam Ball, which the operator adds at 1/100 from the fixture library, in its mode with 49 channels. Its button has the name of its model. */
+const SECOND = { maker: "Stairville", model: "Beam Ball 100 Quad LED", mode: "49-Channel", address: 100 };
+/** The name of the position palette. */
+const POSITION = "Drums";
+
+/**
+ * A pan or tilt in degrees gives the 16-bit value round(d × 65535 / travel): its high byte on the coarse channel, its low byte on the fine channel (A 9).
+ * The Mover has a pan of 540° and a tilt of 190°. A Beam Ball has a pan of 540° and a tilt of 360°. The fixed positions of its tilt are the bytes 0 to 191,
+ * so its tilt goes out as round(value × 49151 / 65535).
+ * The second Ball at 60° pan and 50° tilt: 7282 (28, 114) at 1/100 and 1/101, and 6826 (26, 170) at 1/102 and 1/103. The output at rest has only 5 at 1/21.
+ */
+const SECOND_OWN: Lit = { ...REST, "1/100": 28, "1/101": 114, "1/102": 26, "1/103": 170 };
+/** The Mover at 500° pan and 150° tilt: 60681 (237, 9) at 1/1 and 1/2, and 51738 (202, 26) at 1/3 and 1/4. */
+const MOVER_AT: Lit = { ...SECOND_OWN, "1/1": 237, "1/2": 9, "1/3": 202, "1/4": 26 };
+/** The Ball at 40° pan and 330° tilt: 4854 (18, 246) at 1/31 and 1/32, and 45055 (175, 255) at 1/33 and 1/34. These are the positions of the palette Drums. */
+const STORED: Lit = { ...MOVER_AT, "1/31": 18, "1/32": 246, "1/33": 175, "1/34": 255 };
+/** The new positions of the palette Drums: the Mover at 50° pan and 30° tilt, 6068 (23, 180) and 10348 (40, 108). The Ball at 520° pan and 20° tilt, 63108 (246, 132) and 2731 (10, 171). */
+const MOVED: Lit = { ...SECOND_OWN, "1/1": 23, "1/2": 180, "1/3": 40, "1/4": 108, "1/31": 246, "1/32": 132, "1/33": 10, "1/34": 171 };
+
+/** Moves the fader `fader` in degrees to `to`: Home, then PageUp in steps of 10, or End, then PageDown in steps of 10, from the nearer end. Each step waits for the value that the engine holds. */
+async function degreesTo(fader: Locator, to: number) {
+  const most = Number(await fader.getAttribute("aria-valuemax"));
+  const up = to <= most / 2;
+  await fader.focus();
+  await fader.press(up ? "Home" : "End");
+  await expect(fader).toHaveAttribute("aria-valuenow", String(up ? 0 : most));
+  for (let at = up ? 10 : most - 10; up ? at <= to : at >= to; at += up ? 10 : -10) {
+    await fader.press(up ? "PageUp" : "PageDown");
+    await expect(fader).toHaveAttribute("aria-valuenow", String(at));
+  }
+}
+
+/** Sets the pan and the tilt of the selected fixture in the programmer, in degrees. */
+async function positionOf(programmer: Locator, pan: number, tilt: number) {
+  await degreesTo(programmer.getByRole("slider", { name: "Pan", exact: true }), pan);
+  await degreesTo(programmer.getByRole("slider", { name: "Tilt", exact: true }), tilt);
+}
+
+// PALETTE-POSITION (Q21, M8): the operator adds a second Beam Ball at 1/100 and gives it its own position in the programmer, 60° pan and 50° tilt.
+// The operator sets the Mover to 500° pan and 150° tilt, and the Ball to 40° pan and 330° tilt. With the Mover and the Ball selected, the operator types
+// the name Drums in "Palette name" and presses "Store position palette". The palette button Drums shows in "Position palettes".
+// A position palette holds the position of each head (M8). Release of the Mover and the Ball gives them pan and tilt 0.
+// With the Mover, the Ball and the second Ball selected, a press on Drums sends the Mover and the Ball each to its own position.
+// The second Ball is not in the palette, so it does not change. Record stores the cue in Cue stack 1, and the cue refers to the palette (Q21).
+// The operator stores new positions of the Mover and the Ball on the palette Drums and releases them: the running cue stack sends the new positions.
+// The decision for a missing decision, in DECISIONS.md:
+// (A 26) The programmer has the button "Store position palette" next to "Store colour palette". It stores the pan and tilt of each selected fixture, as Record of
+// a position palette in MagicQ stores each head. The button of each position palette shows in "Position palettes" in the programmer. A press on it gives each
+// selected fixture that is in the palette its own position. "Store position palette" with the name of a position palette that exists stores the new positions on that palette, as (A 25).
+test("store the positions of the Mover and the Ball as the position palette Drums: the palette button shows. Release them, select them with a second Ball and press the palette button: the Mover and the Ball each go to their own position, and the second Ball does not change. Press Record: the cue refers to the palette. Store new positions on the palette Drums: the output of the running cue stack sends the new positions", { tag: ["@PALETTE-POSITION"] }, async ({ page, engine: ENGINE }) => {
+  const udp = createSocket("udp4");
+  await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+  const to = `127.0.0.1:${udp.address().port}`;
+  try {
+    await page.goto(`/?engine=ws://${ENGINE}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+
+    // The output of OUT-DDP, set before the item, in debug mode. The output is at rest.
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    const debug = await debugOf(page, to);
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: REST });
+
+    // PATCH-ADD-GRID: select the free cell 1/100 and add the second Ball from the fixture library there, in its mode with 49 channels. At rest it sends 0.
+    const patch = page.getByRole("region", { name: "Patch" });
+    const cell = patch.getByRole("grid", { name: "Universe 1" }).getByRole("gridcell", { name: `1/${SECOND.address}`, exact: true });
+    await cell.click();
+    await expect(patch.getByLabel("Address", { exact: true })).toHaveValue(String(SECOND.address));
+    await patch.getByLabel("Fixture type", { exact: true }).fill(SECOND.model);
+    await patch.getByRole("option", { name: `${SECOND.maker} ${SECOND.model}` }).click();
+    await patch.getByRole("radio", { name: SECOND.mode }).click();
+    await patch.getByRole("button", { name: "Add fixture" }).click();
+    await expect(cell).toHaveAttribute("data-fixture", SECOND.model);
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: REST });
+    await expectLit(debug, REST);
+
+    // The programmer has no position palette yet.
+    const programmer = page.getByRole("region", { name: "Programmer" });
+    const fixtures = programmer.getByRole("group", { name: "Fixtures", exact: true });
+    const mover = fixtures.getByRole("button", { name: "Mover", exact: true });
+    const ball = fixtures.getByRole("button", { name: "Ball", exact: true });
+    const second = fixtures.getByRole("button", { name: SECOND.model, exact: true });
+    const palettes = programmer.getByRole("group", { name: "Position palettes", exact: true });
+    await expect(palettes.getByRole("button")).toHaveCount(0);
+
+    // Select the second Ball and give it its own position, 60° pan and 50° tilt.
+    await toggle(second, true);
+    await positionOf(programmer, 60, 50);
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: SECOND_OWN });
+    await expectLit(debug, SECOND_OWN);
+
+    // A tap on the Mover starts a new selection (A 7). Set it to 500° pan and 150° tilt.
+    await toggle(mover, true);
+    await expect(second).toHaveAttribute("aria-pressed", "false");
+    await positionOf(programmer, 500, 150);
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MOVER_AT });
+    await expectLit(debug, MOVER_AT);
+
+    // A tap on the Ball starts a new selection. Set it to 40° pan and 330° tilt.
+    await toggle(ball, true);
+    await expect(mover).toHaveAttribute("aria-pressed", "false");
+    await positionOf(programmer, 40, 330);
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: STORED });
+    await expectLit(debug, STORED);
+
+    // A tap on the Mover starts a new selection, and a tap on the Ball adds it.
+    await toggle(mover, true);
+    await expect(ball).toHaveAttribute("aria-pressed", "false");
+    await toggle(ball, true);
+    await expect(mover).toHaveAttribute("aria-pressed", "true");
+    await expect(second).toHaveAttribute("aria-pressed", "false");
+
+    // Type the name Drums and store the positions as a position palette. The palette button Drums shows in "Position palettes", and no colour palette shows.
+    await programmer.getByLabel("Palette name", { exact: true }).fill(POSITION);
+    await programmer.getByRole("button", { name: "Store position palette", exact: true }).click();
+    await expect(programmer.getByRole("alert")).toHaveCount(0);
+    const drums = palettes.getByRole("button", { name: POSITION, exact: true });
+    await expect(drums).toHaveCount(1);
+    await expect(drums).toContainText(POSITION);
+    await expect(palettes.getByRole("button")).toHaveCount(1);
+    await expect(programmer.getByRole("group", { name: "Colour palettes", exact: true }).getByRole("button")).toHaveCount(0);
+
+    // The programmer keeps its values (A 26): the output does not change.
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: STORED });
+    await expectLit(debug, STORED);
+
+    // Release of the Mover and the Ball: the Fade field is 0 s, so their pan and tilt go back to 0 at once. The second Ball keeps its own position.
+    await programmer.getByRole("button", { name: "Release", exact: true }).click();
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: SECOND_OWN });
+    await expectLit(debug, SECOND_OWN);
+
+    // A tap on the Mover starts a new selection. Taps on the Ball and the second Ball add them. The selection alone does not change the output.
+    await toggle(mover, true);
+    await expect(ball).toHaveAttribute("aria-pressed", "false");
+    await toggle(ball, true);
+    await toggle(second, true);
+    await expect(mover).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: SECOND_OWN });
+
+    // Press the palette button: the Mover goes to 500° pan and 150° tilt, and the Ball to 40° pan and 330° tilt, each to its own position.
+    // The second Ball is not in the palette (M8), so it stays at 60° pan and 50° tilt.
+    await drums.click();
+    await expect(programmer.getByRole("alert")).toHaveCount(0);
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: STORED });
+    await expectLit(debug, STORED);
+
+    // Press Record: the desk stores the cue in the new cue stack "Cue stack 1", and Cue stack 1 runs. The programmer releases the values and clears
+    // the selection (A 17). The output does not change (M12).
+    await programmer.getByRole("button", { name: "Record", exact: true }).click();
+    const stack = page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: /^Cue stack 1\b/ });
+    await expect(stack).toHaveCount(1);
+    await expect(stack).toHaveAttribute("aria-pressed", "true");
+    for (const button of [mover, ball, second]) await expect(button).toHaveAttribute("aria-pressed", "false");
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: STORED });
+    await expectLit(debug, STORED);
+
+    // Set new positions in the programmer: the Mover to 50° pan and 30° tilt, then, in a new selection, the Ball to 520° pan and 20° tilt.
+    await toggle(mover, true);
+    await positionOf(programmer, 50, 30);
+    await toggle(ball, true);
+    await expect(mover).toHaveAttribute("aria-pressed", "false");
+    await positionOf(programmer, 520, 20);
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MOVED });
+
+    // Select the Mover and the Ball, type the name Drums and store the new positions on the palette Drums. The desk does not refuse it, and it makes no second palette button.
+    await toggle(mover, true);
+    await expect(ball).toHaveAttribute("aria-pressed", "false");
+    await toggle(ball, true);
+    await expect(mover).toHaveAttribute("aria-pressed", "true");
+    await programmer.getByLabel("Palette name", { exact: true }).fill(POSITION);
+    await programmer.getByRole("button", { name: "Store position palette", exact: true }).click();
+    await expect(programmer.getByRole("alert")).toHaveCount(0);
+    await expect(drums).toHaveCount(1);
+    await expect(palettes.getByRole("button")).toHaveCount(1);
+
+    // Release of the Mover and the Ball: the cue refers to the palette, so the running cue stack sends the new positions. The second Ball keeps the position of the cue.
+    await programmer.getByRole("button", { name: "Release", exact: true }).click();
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MOVED });
+    await expectLit(debug, MOVED);
+    await expect(stack).toHaveAttribute("aria-pressed", "true");
+
+    // Press the button of Cue stack 1: it stops. The programmer holds no position, so pan and tilt go to 0, and only 5 at 1/21 stays.
+    await toggle(stack, false);
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: REST });
+    await expectLit(debug, REST);
+
+    // Press it again: the cue stack starts with the new positions of the palette, and the second Ball goes to its own position of the cue.
+    await toggle(stack, true);
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MOVED });
+    await expectLit(debug, MOVED);
+  } finally {
+    udp.close();
+  }
+});

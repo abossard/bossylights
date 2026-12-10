@@ -106,7 +106,7 @@ Each workflow has an end-to-end test: from a press in the real UI to the DMX val
 - [ ] PALETTES Palettes for position and colour. A colour palette holds one general value. A change of a palette changes each cue that refers to it. (Q21, M8)
   - [x] PALETTE-COLOUR In the programmer, set a colour on a fixture and store it as a colour palette with a name. The palette button shows; select another fixture, press the palette button, and the output sends the colour at that fixture. (Q21, M8)
   - [x] PALETTE-IN-CUE Apply a colour palette and press Record: the cue refers to the palette. Store a new colour on the palette, and the output of the running cue stack sends the new colour. (Q21, M8)
-  - [ ] PALETTE-POSITION Store a position palette: it holds the pan and tilt of each selected fixture. Apply it, and each fixture in the palette goes to its own position, a fixture that is not in the palette does not change, and a change of the palette changes each cue that refers to it. (Q21, M8)
+  - [x] PALETTE-POSITION Store a position palette: it holds the pan and tilt of each selected fixture. Apply it, and each fixture in the palette goes to its own position, a fixture that is not in the palette does not change, and a change of the palette changes each cue that refers to it. (Q21, M8)
   - [ ] PALETTE-SHOW-FILE The show file keeps the palettes and the palette that each cue refers to. Save, open the show again, and the output of a cue stack sends the values of its palettes. (Q21, M8)
 - [ ] BUSK-PALETTE Busk with palettes: set the Fade field of the programmer, apply a palette, Release. (M22)
 - [ ] UPDATE Update: each value goes back to its source, a cue or a palette, after you confirm the list. Undo the last change. (Q22, M13)

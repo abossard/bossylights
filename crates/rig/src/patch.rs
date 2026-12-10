@@ -18,6 +18,11 @@
 //! | set colour palette | makes a colour palette or replaces the one of that name: one general colour (M8), each cue that refers to it takes the new colour (Q21) | |
 //! | set, release intensity or colour | sent for one light, the lights of a fixture, or of every member of a group: a group as one effect, all its runs in one frame | not patched, no such light, no such group |
 //! | apply palette | sets the colour of the palette as set colour does, and the grab refers to the palette | as set colour, no such palette |
+//! | apply position palette | each light of the target that the palette holds takes its own position, and its grab refers to the palette: a light that the palette does not hold does not change | as set colour, no such palette |
+//!
+//! [`Patch::with_position_palette`] makes a position palette or replaces the one of that
+//! name: the position of each light (M8), and each cue that refers to it takes the new
+//! positions (Q21).
 //!
 //! No two fixtures share a channel: a patch, move or show file that would make two is
 //! refused ([`Refusal::Overlaps`]), so every channel has one writer.
@@ -54,8 +59,8 @@ use core::ops::RangeInclusive;
 use engine_core::{
     ChannelNumbers, ColourPalette, Configured, Cue, CueEntry, CueValues, EngineCommand, Field,
     FixtureOptions, Follows, Grid, GridCell, Grouped, Light, LightNumber, LightRun, Lights,
-    Limited, Limits, Member, OutputKind, PatchCommand, Patched, Project, Property, Refusal, Rgb,
-    Run, SavedLook, Target, Universes, Value, WaveTarget,
+    Limited, Limits, Member, OutputKind, PatchCommand, Patched, Position, PositionPalette, Project,
+    Property, Refusal, Rgb, Run, SavedLook, Target, Universes, Value, WaveTarget,
 };
 use fixture_library::{Fixture, Mode};
 
@@ -75,6 +80,8 @@ pub struct Patch {
     groups: Vec<Group>,
     /// The colour palettes, in the order they were made.
     palettes: Vec<NamedColour>,
+    /// The position palettes, in the order they were made.
+    position_palettes: Vec<NamedPositions>,
     /// The show file it is kept in, `None` when it is kept in none.
     limit: Option<Limit>,
     /// What each kind of output sends of its run.
@@ -122,6 +129,21 @@ impl Eq for Limit {}
 struct NamedColour {
     name: String,
     colour: Rgb,
+}
+
+/// The numbers of the palettes that give the values of a light, from 1 in the order the
+/// palettes were made (Q21).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PaletteNumbers {
+    pub colour: Option<u16>,
+    pub position: Option<u16>,
+}
+
+/// A position palette: the position of each light that it holds (M8).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct NamedPositions {
+    name: String,
+    heads: Vec<(LightNumber, Position)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -309,6 +331,7 @@ impl Patch {
             table: Box::default(),
             groups: Vec::new(),
             palettes: Vec::new(),
+            position_palettes: Vec::new(),
             limit: None,
             whole,
         }
@@ -512,7 +535,7 @@ impl Patch {
                 Ok((Some(patch), effects))
             }
             PatchCommand::Grab { target, value } => {
-                Ok((None, vec![self.grab(target, value, None)?]))
+                Ok((None, vec![self.grab(self.runs(target)?, value, None)?]))
             }
             PatchCommand::Release { target, property } => {
                 let runs = self.runs(target)?;
@@ -584,21 +607,46 @@ impl Patch {
                     .find(|(p, _)| p.name == palette.as_str())
                     .map(|(p, number)| (number, p.colour))
                     .ok_or(Refusal::NoSuchPalette)?;
-                let grab = self.grab(target, Value::Colour(colour), Some(number))?;
+                let grab = self.grab(self.runs(target)?, Value::Colour(colour), Some(number))?;
                 Ok((None, vec![grab]))
+            }
+            PatchCommand::ApplyPositionPalette { target, palette } => {
+                let (number, heads) = self
+                    .position_palettes
+                    .iter()
+                    .zip(1..=u16::MAX)
+                    .find(|(p, _)| p.name == palette.as_str())
+                    .map(|(p, number)| (number, &p.heads))
+                    .ok_or(Refusal::NoSuchPalette)?;
+                let runs = self.runs(target)?;
+                let named = |light: LightNumber| {
+                    runs.iter().any(|run| {
+                        (run.first().index()..run.first().index() + run.count())
+                            .contains(&light.index())
+                    })
+                };
+                let grabs = heads
+                    .iter()
+                    .filter(|(light, _)| named(*light))
+                    .map(|(light, at)| {
+                        let run =
+                            LightRun::new(*light, 1, self.lights).ok_or(Refusal::NoSuchLight)?;
+                        self.grab(vec![run], Value::Position(*at), Some(number))
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok((None, grabs))
             }
         }
     }
 
-    /// A new grab of `value` on the lights `target` names, from the colour palette
-    /// `palette` when one gives it. Refused when the lights do not have the property.
+    /// A new grab of `value` on the lights of `runs`, from the palette `palette` when one
+    /// gives it. Refused when the lights do not have the property.
     fn grab(
         &self,
-        target: Target,
+        runs: Vec<LightRun>,
         value: Value,
         palette: Option<u16>,
     ) -> Result<PatchEffect, Refusal> {
-        let runs = self.runs(target)?;
         if runs.is_empty() {
             return Err(Refusal::EmptyGroup); // a grab holds at least one light
         }
@@ -749,19 +797,23 @@ impl Patch {
     }
 
     /// The cue of what the lights of `held` hold, in real units (M5): lights one after the
-    /// other with the same values share one entry. A light with the number of a colour
-    /// palette refers to that palette in place of its colour (Q21).
-    pub fn cue(&self, held: &[(LightRun, Light, Option<u16>)]) -> Result<Cue, Refusal> {
+    /// other with the same values share one entry. A light with the number of a palette
+    /// refers to that palette in place of its colour or its position (Q21).
+    pub fn cue(&self, held: &[(LightRun, Light, PaletteNumbers)]) -> Result<Cue, Refusal> {
         let mut entries: Vec<CueEntry> = Vec::new();
-        for (run, light, palette) in held {
+        for (run, light, palettes) in held {
             let first = run.first().index();
             for index in first..first.saturating_add(run.count()) {
                 let at = LightNumber::new(index, self.lights).ok_or(Refusal::NoSuchLight)?;
                 let (pan, tilt) = self.travel(at);
                 let mut values = CueValues::of(light, pan, tilt).ok_or(Refusal::OutsideTravel)?;
-                if palette.is_some() {
+                if palettes.colour.is_some() {
                     values.colour = None;
-                    values.colour_palette = *palette;
+                    values.colour_palette = palettes.colour;
+                }
+                if palettes.position.is_some() {
+                    values.position = None;
+                    values.position_palette = palettes.position;
                 }
                 match entries.last_mut() {
                     Some(last)
@@ -797,6 +849,9 @@ impl Patch {
                     .light(pan, tilt)
                     .ok_or(Refusal::OutsideTravel)?;
                 values.colour = self.cue_colour(&entry.values)?;
+                if let Some(number) = entry.values.position_palette {
+                    values.position = self.palette_position(number, run.first())?;
+                }
                 lights.push((run, values));
             }
         }
@@ -1080,6 +1135,52 @@ impl Patch {
         }
     }
 
+    /// The position of light `light` in the position palette number `number`, from 1.
+    /// `None` when the palette does not hold the light.
+    fn palette_position(
+        &self,
+        number: u16,
+        light: LightNumber,
+    ) -> Result<Option<Position>, Refusal> {
+        let palette = usize::from(number)
+            .checked_sub(1)
+            .and_then(|at| self.position_palettes.get(at))
+            .ok_or(Refusal::NoSuchPalette)?;
+        Ok(palette
+            .heads
+            .iter()
+            .find(|(head, _)| *head == light)
+            .map(|(_, at)| *at))
+    }
+
+    /// This patch with the position palette `name`: the position of each light of `heads`.
+    /// It replaces the position palette of that name, and keeps its number.
+    #[must_use]
+    pub fn with_position_palette(&self, name: &str, heads: Vec<(LightNumber, Position)>) -> Self {
+        let palette = NamedPositions {
+            name: name.to_string(),
+            heads,
+        };
+        let mut patch = self.clone();
+        match patch
+            .position_palettes
+            .iter_mut()
+            .find(|p| p.name == palette.name)
+        {
+            Some(made) => *made = palette,
+            None => patch.position_palettes.push(palette),
+        }
+        patch
+    }
+
+    /// Every position palette, in the order they were made, as the picture shows it.
+    pub fn position_palettes(&self) -> Vec<PositionPalette<'_>> {
+        self.position_palettes
+            .iter()
+            .map(|p| PositionPalette { name: &p.name })
+            .collect()
+    }
+
     /// Every colour palette, in the order they were made, as the picture shows it.
     pub fn palettes(&self) -> Vec<ColourPalette<'_>> {
         self.palettes
@@ -1193,6 +1294,7 @@ impl Patch {
             fixtures,
             groups: self.groups.clone(),
             palettes: self.palettes.clone(),
+            position_palettes: self.position_palettes.clone(),
             limit: self.limit,
             whole: self.whole,
         }
@@ -1221,7 +1323,7 @@ impl Patch {
     }
 
     /// The lights of a patched light or fixture.
-    fn member(&self, member: Member) -> Result<LightRun, Refusal> {
+    pub fn member(&self, member: Member) -> Result<LightRun, Refusal> {
         match member {
             Member::Fixture { fixture } => {
                 self.run(self.entry(fixture)?).ok_or(Refusal::NotPatched)
