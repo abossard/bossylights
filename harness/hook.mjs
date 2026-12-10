@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // The hook of the agent harness. Claude Code calls it before each tool call and before an agent stops.
 // Exit code 2 refuses the call, and the text on stderr goes to the agent.
-// It acts only while a step of the harness is active. Then its limits apply to each session in this repository.
-// The role comes from the headless call, or from the active step in harness/out/state.json.
+// It acts only in a worker session: the headless call or the orchestrator gives it HARNESS_ROLE.
+// The orchestrator and the owner can work while a step is active. The item comes from the headless call, or from harness/out/state.json.
 
 import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -57,7 +57,7 @@ function main() {
   if (!root || !existsSync(join(root, "harness/config.json"))) return 0;
   const statePath = join(root, "harness/out/state.json");
   const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : null;
-  const role = process.env.HARNESS_ROLE ?? state?.phase;
+  const role = process.env.HARNESS_ROLE;
   if (!role) return 0;
   const config = JSON.parse(readFileSync(join(root, "harness/config.json"), "utf8"));
   const item = process.env.HARNESS_ITEM ?? state?.item.id ?? "";
