@@ -85,17 +85,26 @@ function ipAddressFault(text: string): string | undefined {
 
 /**
  * Adds a DDP output, or a DMX USB Pro that the engine finds, at the first free output number. It sends all 512 channels of its universe (A 2).
- * When the engine no longer finds the picked DMX USB Pro, the picker goes back to DDP.
+ * When the operator picks a DDP device that the engine finds, its address goes into the IP address field.
+ * When the engine no longer finds the picked DMX USB Pro or DDP device, the picker goes back to DDP. The IP address stays.
  */
 function AddOutput(props: { engine: Engine }) {
-  /** The picked option: 0 is DDP, n is DMX USB Pro adapter n. */
+  /** The picked kind: 0 is DDP, n is DMX USB Pro adapter n. */
   const [adapter, setAdapter] = createSignal(0);
   const [address, setAddress] = createSignal("");
   const [universe, setUniverse] = createSignal("");
   const [reason, setReason] = createSignal("");
   const found = createMemo(() => props.engine.picture()?.adapters ?? 0);
-  const names = createMemo(() => ["DDP", ...Array.from({ length: found() }, (_, at) => adapterName(at + 1))]);
-  const options = createMemo(() => named(names()));
+  // Each frame brings a new list: the options change only when the devices change.
+  const devices = createMemo(() => props.engine.picture()?.ddp ?? [], [], { equals: (was, now) => was.join() === now.join() });
+  const usbNames = createMemo(() => Array.from({ length: found() }, (_, at) => adapterName(at + 1)));
+  const options = createMemo(() => named(["DDP", ...devices().map((device) => `DDP ${device}`), ...usbNames()]));
+  const picked = () => usbNames()[adapter() - 1] ?? (devices().includes(address()) ? `DDP ${address()}` : "DDP");
+  const pick = (name: string) => {
+    setAdapter(usbNames().indexOf(name) + 1);
+    const chosen = devices().find((device) => `DDP ${device}` === name);
+    if (chosen !== undefined) setAddress(chosen);
+  };
   createEffect(() => {
     if (adapter() > found()) setAdapter(0);
   });
@@ -123,7 +132,7 @@ function AddOutput(props: { engine: Engine }) {
   };
   return (
     <div class="add-output">
-      <Picker kind="segments" label="Output" options={options()} picked={names()[adapter()] ?? "DDP"} onPick={(name) => setAdapter(names().indexOf(name))} />
+      <Picker kind="segments" label="Output" options={options()} picked={picked()} onPick={pick} />
       <Show when={adapter() === 0}>
         <Field kind="text" label="IP address" value={address()} placeholder="192.168.1.50:4048" saves="enter or leave" refuse={ipAddressFault} onText={(text) => setAddress(text.trim())} />
       </Show>

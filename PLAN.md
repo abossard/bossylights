@@ -59,7 +59,7 @@ Each workflow has an end-to-end test: from a press in the real UI to the DMX val
   - [x] PATCH-DIMMER Patch one dimmer from the fixture library at universe 1, address 24, then set its intensity to full in the programmer. The Mover of the garage rig is at 1/1 to 1/23. The debug mode of the output shows 255 at 1/24 and the Mover at rest, 5 at 1/21. The fixture library of the tests needs a dimmer, for example Proel Analogue Dimmer 6Ch from fixtures/qlcplus. (Q51)
 - [ ] OUT-SETUP Output setup: the desk lists the interfaces that it finds, ENTTEC DMX USB Pro and DDP. Select one, assign universes, read the DMX values. (Q36)
   - [x] OUT-USB-PRO Output setup lists each ENTTEC DMX USB Pro adapter that the engine finds. Select one, add the output on universe 1, and its debug mode gives the DMX values that it sends. (Q36)
-  - [ ] OUT-DDP-FIND Output setup lists each DDP device that the desk finds on the network. Select one to fill its IP address, add the output, and its debug mode gives the DMX values that it sends. (Q36)
+  - [x] OUT-DDP-FIND Output setup lists each DDP device that the desk finds on the network. Select one to fill its IP address, add the output, and its debug mode gives the DMX values that it sends. (Q36)
   - [ ] OUT-UNIVERSES Assign a first universe and a number of universes to an output in output setup. The debug mode gives the DMX values of each universe that it sends. (Q36)
 - [ ] PATCH-GRID Patch the garage rig on the universe grid: add, move, remove. The desk refuses an address conflict. (Q10)
 - [ ] FIXT-OPTIONS Set the options of a fixture: pan and tilt limits, dimmer curve, exclusion from Grand Master and Blackout, home values. (Q11)

@@ -19,7 +19,7 @@
     clippy::indexing_slicing
 )]
 
-mod ddp;
+pub mod ddp;
 pub mod dmx_usb_pro;
 mod udp;
 

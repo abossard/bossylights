@@ -35,6 +35,11 @@ export type Reply = "Accepted" | { "Patched": { fixture: number, } } | { "Starte
  */
 adapters: number, 
 /**
+ * The IP address of each DDP device that the engine finds now, with its port, in
+ * order: for example `"192.168.1.50:4048"`.
+ */
+ddp: Array<string>, 
+/**
  * Every patched fixture, by number.
  */
 patch: Array<Patched>, 
@@ -63,6 +68,11 @@ lights: Array<HeldLight>, health: Health, } } | { "Health": { health: Health, ev
  * in the order of their USB serial numbers.
  */
 adapters: number, 
+/**
+ * The IP address of each DDP device that the engine finds now, with its port, in
+ * order: for example `"192.168.1.50:4048"`.
+ */
+ddp: Array<string>, 
 /**
  * The whole patch when it changed since the last message, else `None`.
  */

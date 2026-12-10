@@ -16,6 +16,8 @@ export interface Picture {
   lights: HeldLight[];
   /** How many DMX USB Pro adapters the engine finds now: adapters 1 to this number, in the order of their USB serial numbers. */
   adapters: number;
+  /** The IP address of each DDP device that the engine finds now, with its port, in order. */
+  ddp: string[];
 }
 
 /**
@@ -136,8 +138,8 @@ export function receive(picture: Picture | undefined, reply: Reply): Picture | u
   if (typeof reply === "string") return picture;
   if ("Picture" in reply) return reply.Picture;
   if (!("Changed" in reply) || picture === undefined) return picture;
-  const { state, project, show, library, channels, looks, frame, patch, lights, adapters } = reply.Changed;
-  return { state, project, show, library, looks: looks ?? picture.looks, universes: merge(picture.universes, channels), frame, patch: patch ?? picture.patch, lights: hold(picture.lights, lights), adapters };
+  const { state, project, show, library, channels, looks, frame, patch, lights, adapters, ddp } = reply.Changed;
+  return { state, project, show, library, looks: looks ?? picture.looks, universes: merge(picture.universes, channels), frame, patch: patch ?? picture.patch, lights: hold(picture.lights, lights), adapters, ddp };
 }
 
 /** The lights after a change: a changed light replaces the one before, and a light that holds no part goes. */

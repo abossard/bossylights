@@ -28,6 +28,7 @@
 extern crate alloc;
 
 use alloc::string::String;
+use core::net::SocketAddrV4;
 
 mod controls;
 mod health;
@@ -135,6 +136,10 @@ pub enum Reply<'a> {
         /// How many DMX USB Pro adapters the engine finds now: adapters 1 to this number,
         /// in the order of their USB serial numbers.
         adapters: u8,
+        /// The IP address of each DDP device that the engine finds now, with its port, in
+        /// order: for example `"192.168.1.50:4048"`.
+        #[cfg_attr(feature = "ts", ts(type = "Array<string>"))]
+        ddp: &'a [SocketAddrV4],
         /// Every patched fixture, by number.
         patch: &'a [Patched<'a>],
         /// Every group, in the order they were made.
@@ -165,6 +170,10 @@ pub enum Reply<'a> {
         /// How many DMX USB Pro adapters the engine finds now: adapters 1 to this number,
         /// in the order of their USB serial numbers.
         adapters: u8,
+        /// The IP address of each DDP device that the engine finds now, with its port, in
+        /// order: for example `"192.168.1.50:4048"`.
+        #[cfg_attr(feature = "ts", ts(type = "Array<string>"))]
+        ddp: &'a [SocketAddrV4],
         /// The whole patch when it changed since the last message, else `None`.
         patch: Option<&'a [Patched<'a>]>,
         /// Every group when the patch changed since the last message, else `None`.

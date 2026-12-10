@@ -1,0 +1,80 @@
+//! The DMX USB Pro adapters and the DDP devices that this engine finds: output setup
+//! lists them.
+//!
+//! ```text
+//! start() --> thread "adapters": how many the system lists, each LOOK_EVERY ------> watch<u8>
+//!         --> thread "ddp": the devices that answer a query, each ASK_AGAIN -----> watch<[SocketAddrV4]>
+//!                                                                                  --> each picture
+//! ```
+//!
+//! Neither the tick thread nor the API thread asks the system for its ports or the network
+//! for its devices. A thread stops when no picture reads what it finds any more.
+
+use std::net::SocketAddrV4;
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+use tokio::sync::watch;
+
+/// How often the engine looks for adapters: one that the operator plugs in shows in
+/// output setup within this time.
+const LOOK_EVERY: Duration = Duration::from_millis(500);
+
+/// How long the engine waits after the replies to one DDP query before it asks again. A
+/// device that comes on the network shows in output setup within this time and the wait
+/// for the replies.
+const ASK_AGAIN: Duration = Duration::from_secs(2);
+
+/// What the engine finds, each looked at again on its own thread.
+pub struct Found {
+    /// How many DMX USB Pro adapters the system lists. None until the first look.
+    pub adapters: watch::Receiver<u8>,
+    /// The IP address of each DDP device that answers, in order. None until the first
+    /// replies.
+    pub ddp: watch::Receiver<Arc<[SocketAddrV4]>>,
+}
+
+#[cfg(test)]
+impl Found {
+    /// Finds nothing, with no thread.
+    pub fn none() -> Self {
+        Self {
+            adapters: watch::channel(0).1,
+            ddp: watch::channel(Arc::from([])).1,
+        }
+    }
+}
+
+/// Starts both threads. A thread that cannot start finds nothing.
+pub fn start() -> Found {
+    Found {
+        adapters: look("adapters", LOOK_EVERY, 0, outputs::dmx_usb_pro::found),
+        ddp: look("ddp", ASK_AGAIN, Arc::from([]), || {
+            outputs::ddp::found().into()
+        }),
+    }
+}
+
+/// What `now` gives, again after each `every`, from `none` until the first look.
+fn look<T: PartialEq + Send + Sync + 'static>(
+    name: &str,
+    every: Duration,
+    none: T,
+    now: impl Fn() -> T + Send + 'static,
+) -> watch::Receiver<T> {
+    let (tell, found) = watch::channel(none);
+    let _ = thread::Builder::new().name(name.into()).spawn(move || {
+        while !tell.is_closed() {
+            let now = now();
+            tell.send_if_modified(|was| {
+                let changed = *was != now;
+                if changed {
+                    *was = now;
+                }
+                changed
+            });
+            thread::sleep(every);
+        }
+    });
+    found
+}

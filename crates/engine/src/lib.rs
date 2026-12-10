@@ -78,8 +78,6 @@ use engine_core::{
 };
 
 pub use outputs::Device;
-/// How many DMX USB Pro adapters the system lists now: output setup lists them.
-pub use outputs::dmx_usb_pro::found as adapters_found;
 mod readings;
 pub use readings::Readings;
 mod sends;

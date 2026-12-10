@@ -6,6 +6,7 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { cargoBuild } from "../scripts/cargo-build.mjs";
 import { query } from "./api";
+import { openNetwork, type Network } from "./ddp";
 import { recordSteps } from "./steps";
 
 export { expect } from "@playwright/test";
@@ -13,7 +14,7 @@ export { expect } from "@playwright/test";
 /** The show file of the garage rig. */
 export const GARAGE = "e2e/garage.bossylights";
 
-export const test = base.extend<{ engine: string; adapters: string }, { program: string }>({
+export const test = base.extend<{ engine: string; adapters: string; network: Network }, { program: string }>({
   /** The engine program, built once for each worker. The first run compiles it. */
   program: [async ({}, use) => use(cargoBuild(["-q", "-p", "engine-server"])["bossylights-engine"]), { scope: "worker", timeout: 600_000 }],
   /**
@@ -26,13 +27,23 @@ export const test = base.extend<{ engine: string; adapters: string }, { program:
     mkdirSync(adapters, { recursive: true });
     await use(adapters);
   },
+  /**
+   * The network of the DDP devices that this test's engine finds, with no device at the start (`ddp.ts`).
+   * A debug build of the engine reads `BOSSYLIGHTS_TEST_BROADCAST` and sends its DDP discovery query only to this address,
+   * never to the broadcast address of a network interface. Each device answers from its own IP address.
+   */
+  network: async ({}, use) => {
+    const network = await openNetwork();
+    await use(network);
+    await network.close();
+  },
   /** The address of this test's engine, once it has opened the garage rig and read the fixture library. */
-  engine: async ({ program, adapters }, use, testInfo) => {
+  engine: async ({ program, adapters, network }, use, testInfo) => {
     const show = testInfo.outputPath("garage.bossylights");
     copyFileSync(GARAGE, show);
     const engine = spawn(program, ["--listen", "127.0.0.1:0", "--universes", "5", "--fixtures", "crates/rig/tests/definitions", "--show", show], {
       stdio: ["ignore", "pipe", "inherit"],
-      env: { ...process.env, BOSSYLIGHTS_TEST_ADAPTERS: adapters },
+      env: { ...process.env, BOSSYLIGHTS_TEST_ADAPTERS: adapters, BOSSYLIGHTS_TEST_BROADCAST: network.broadcast },
     });
     const ended = new Promise((exited) => engine.on("exit", exited));
     const address = await new Promise<string>((listening, failed) => {

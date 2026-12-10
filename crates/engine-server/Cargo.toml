@@ -31,6 +31,7 @@ required-features = ["test-support"]
 [dependencies]
 engine = { path = "../engine" }
 engine-core = { path = "../engine-core" }
+outputs = { path = "../outputs" } # the adapters and the DDP devices that output setup lists
 wire = { path = "../wire" } # the messages it moves
 fixture-library = { path = "../fixture-library" }
 rig = { path = "../rig" } # the controls of a patched fixture (#396)

@@ -25,9 +25,9 @@
 
 #![forbid(unsafe_code)]
 
-mod adapters;
 mod controls;
 mod end;
+mod found;
 mod health;
 mod library;
 mod report_line;
@@ -50,7 +50,7 @@ use library::Shelf;
 use std::collections::VecDeque;
 use std::future::poll_fn;
 use std::io;
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::num::{NonZeroU16, NonZeroU64};
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -133,7 +133,7 @@ async fn run(
     let (life, mut stopped) = watch::channel(ServerLife::Running);
     let (save_last, keeper_stop) = watch::channel(false);
     let shelf = library::start(fixtures);
-    let adapters = adapters::start();
+    let found = found::start();
     let (show, locator) = show.map_or((None, None), |source| {
         let (named, locator) = source.start();
         (Some(named.map(show::startup_path)), locator)
@@ -182,14 +182,14 @@ async fn run(
         requested_at,
         &first,
         &shelf,
-        &adapters,
+        &found,
         published,
     );
     let through = Arc::clone(&first.through);
     let grabs = sender.grabs_revision();
     let front = Front {
         shelf: shelf.clone(),
-        adapters,
+        found,
         moments: taken,
         kept: VecDeque::from([first]),
     };
@@ -327,8 +327,9 @@ struct Api {
     shelf: watch::Receiver<Arc<Shelf>>,
 }
 
-/// A frame as every connection shows it: the engine's snapshot, the library and the
-/// adapters it finds, and the project and patch as they were when the snapshot was taken.
+/// A frame as every connection shows it: the engine's snapshot, the library, the adapters
+/// and DDP devices it finds, and the project and patch as they were when the snapshot was
+/// taken.
 struct Picture {
     snapshot: Snapshot,
     /// Host-clock lower bound on when the reader requested this snapshot.
@@ -337,6 +338,8 @@ struct Picture {
     library: Library,
     /// How many DMX USB Pro adapters the engine finds.
     adapters: u8,
+    /// The IP address of each DDP device that the engine finds.
+    ddp: Arc<[SocketAddrV4]>,
     project: Project,
     patch: Arc<Patch>,
     looks: Arc<[SavedLook]>,
@@ -352,7 +355,7 @@ impl Picture {
         requested_at: Instant,
         moment: &Moment,
         shelf: &watch::Receiver<Arc<Shelf>>,
-        adapters: &watch::Receiver<u8>,
+        found: &found::Found,
         health: health::View,
     ) -> Self {
         let project = moment.project.at(&snapshot);
@@ -361,7 +364,8 @@ impl Picture {
             requested_at,
             health,
             library: shelf.borrow().library(),
-            adapters: *adapters.borrow(),
+            adapters: *found.adapters.borrow(),
+            ddp: Arc::clone(&found.ddp.borrow()),
             project,
             patch: Arc::clone(&moment.patch),
             looks: Arc::clone(moment.rows.get_or_init(|| moment.looks.all().into())),
@@ -439,7 +443,7 @@ fn under(kept: &mut VecDeque<Moment>, applied: u64, revision: u64) -> Option<&Mo
 /// What the front holds besides the engine, as the reader takes it into each picture.
 struct Front {
     shelf: watch::Receiver<Arc<Shelf>>,
-    adapters: watch::Receiver<u8>,
+    found: found::Found,
     /// The front's moments, as `send` makes them.
     moments: mpsc::UnboundedReceiver<Moment>,
     /// The moments a coming snapshot may be taken under, oldest first.
@@ -464,7 +468,7 @@ impl Front {
             requested_at,
             moment,
             &self.shelf,
-            &self.adapters,
+            &self.found,
             health,
         ))
     }
@@ -1751,6 +1755,7 @@ fn picture(now: &Picture, show: ShowFile) -> Option<String> {
         project: now.project,
         library: now.library,
         adapters: now.adapters,
+        ddp: &now.ddp,
         patch: &now.patch.fixtures(),
         groups: &now.patch.groups(),
         looks: &now.looks,
@@ -1903,6 +1908,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
         project: now.project,
         library: now.library,
         adapters: now.adapters,
+        ddp: &now.ddp,
         patch: fixtures.as_deref(),
         groups: groups.as_deref(),
         looks,
@@ -1997,7 +2003,7 @@ mod tests {
         let (moments, taken) = mpsc::unbounded_channel();
         let mut front = Front {
             shelf: library::start(None),
-            adapters: watch::channel(0).1,
+            found: found::Found::none(),
             moments: taken,
             kept: VecDeque::from([Moment::of(&sender)]),
         };
@@ -2082,7 +2088,7 @@ mod tests {
     /// the returned front and passes a snapshot only when it says so ([`pass`]).
     fn stalled(engine: &mut Engine, sender: Sender) -> (Arc<Api>, Front) {
         let shelf = library::start(None);
-        let adapters = watch::channel(0).1;
+        let found = found::Found::none();
         let (state, show) = watch::channel(ShowFile::None);
         let first = Moment::of(&sender);
         let saved = show::Kept::of(&sender);
@@ -2091,7 +2097,7 @@ mod tests {
             Instant::now(),
             &first,
             &shelf,
-            &adapters,
+            &found,
             health::View::default(),
         );
         let (moments, taken) = mpsc::unbounded_channel();
@@ -2124,7 +2130,7 @@ mod tests {
         };
         let front = Front {
             shelf,
-            adapters,
+            found,
             moments: taken,
             kept: VecDeque::from([first]),
         };

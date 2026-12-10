@@ -9,17 +9,36 @@
 //! | 3 | destination: 1, the default output |
 //! | 4 to 7 | offset of this packet's data in the frame, bytes, big endian |
 //! | 8 to 9 | length of this packet's data, bytes, big endian |
+//!
+//! [`found`] asks the network for its DDP devices: a query (`0x02`) for the JSON status
+//! (destination 251). Each device answers with a reply (`0x04`) from its IP address.
 
 use crate::udp::{Protocol, Udp};
 use crate::{Color, Limits};
+use nix::ifaddrs::getifaddrs;
+use nix::net::if_::InterfaceFlags;
+use std::collections::BTreeSet;
+use std::io;
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
 use std::num::NonZeroU16;
+use std::time::{Duration, Instant};
 
 const HEADER: usize = 10;
 /// Data bytes per packet: 480 RGB or 360 RGBW pixels, as WLED expects.
 const MAX_DATA: usize = 1440;
 const VERSION: u8 = 0x40;
+/// The bits of byte 0 that give the version.
+const VERSION_BITS: u8 = 0xC0;
 const PUSH: u8 = 0x01;
+const QUERY: u8 = 0x02;
+const REPLY: u8 = 0x04;
 const DESTINATION: u8 = 1;
+/// The destination of the JSON status of a device.
+const STATUS: u8 = 251;
+/// The port that a DDP device listens on.
+const PORT: u16 = 4048;
+/// How long [`found`] waits for the replies to its query.
+const ANSWER_WITHIN: Duration = Duration::from_secs(1);
 
 /// A DDP output: the UDP lane with DDP's packets.
 pub(crate) type Ddp = Udp<Pixels>;
@@ -110,3 +129,77 @@ fn header(sequence: u8, color: Color, offset: usize, length: usize, last: bool) 
     let flags = if last { VERSION | PUSH } else { VERSION };
     [flags, sequence, kind, DESTINATION, o0, o1, o2, o3, l0, l1]
 }
+
+/// The DDP devices that answer a status query within [`ANSWER_WITHIN`]: the IP address of
+/// each reply, in order. The query goes to the broadcast address of each network interface.
+/// None when the network cannot be asked.
+pub fn found() -> Vec<SocketAddrV4> {
+    asked().unwrap_or_default()
+}
+
+/// Sends the status query, then keeps the source of each status reply until
+/// [`ANSWER_WITHIN`] ends or the socket fails.
+fn asked() -> io::Result<Vec<SocketAddrV4>> {
+    let socket = UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0))?;
+    socket.set_broadcast(true)?;
+    let query = [VERSION | QUERY, 0, 0, STATUS, 0, 0, 0, 0, 0, 0];
+    for to in broadcasts() {
+        // A network that refuses the query hides no device of another network.
+        let _ = socket.send_to(&query, to);
+    }
+    let until = Instant::now() + ANSWER_WITHIN;
+    let mut devices = BTreeSet::new();
+    let mut reply = [0; HEADER];
+    while let Some(left) = until
+        .checked_duration_since(Instant::now())
+        .filter(|left| !left.is_zero())
+    {
+        socket.set_read_timeout(Some(left))?;
+        let Ok((size, from)) = socket.recv_from(&mut reply) else {
+            break;
+        };
+        if let (Some(header), SocketAddr::V4(from)) = (reply.get(..size), from)
+            && is_status(header)
+        {
+            devices.insert(from);
+        }
+    }
+    Ok(devices.into_iter().collect())
+}
+
+/// Whether a packet is the status reply of a device: version 1, Reply, destination 251.
+fn is_status(packet: &[u8]) -> bool {
+    matches!(packet, [flags, _, _, STATUS, _, _, _, _, _, _, ..] if flags & VERSION_BITS == VERSION && flags & REPLY != 0)
+}
+
+/// Where the status query goes: the broadcast address of each network interface that is
+/// up, on [`PORT`]. A debug build with [`TEST_BROADCAST`] sends it only to that address.
+fn broadcasts() -> Vec<SocketAddrV4> {
+    #[cfg(debug_assertions)]
+    if let Some(test) = std::env::var_os(TEST_BROADCAST) {
+        return test
+            .to_str()
+            .and_then(|to| to.parse().ok())
+            .into_iter()
+            .collect();
+    }
+    let Ok(interfaces) = getifaddrs() else {
+        return Vec::new();
+    };
+    interfaces
+        .filter(|interface| {
+            interface
+                .flags
+                .contains(InterfaceFlags::IFF_UP | InterfaceFlags::IFF_BROADCAST)
+        })
+        .filter_map(|interface| {
+            let broadcast = SocketAddrV4::from(*interface.broadcast?.as_sockaddr_in()?);
+            Some(SocketAddrV4::new(*broadcast.ip(), PORT))
+        })
+        .collect()
+}
+
+/// The address that stands for the broadcast address of the network in a test, for a
+/// debug build only.
+#[cfg(debug_assertions)]
+const TEST_BROADCAST: &str = "BOSSYLIGHTS_TEST_BROADCAST";
