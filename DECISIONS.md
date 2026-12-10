@@ -162,6 +162,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - An agent harness builds the plan with no person in the loop. A script selects each step, checks the work, runs the gate, sets the checkbox, commits and pushes. The workers are Claude Desktop sessions, or headless calls. In one item, an agent can start parallel agents. The size of an item selects the model and the effort. (owner, 2026-12-09)
 - The end-to-end tests in `e2e/` use the garage rig only. The Rust module tests in `crates/*/tests` keep their own small fixtures. (Q58, owner, 2026-12-10)
 - A test run gives a page with a screenshot of each step, the DMX values of each step as a file, and a long run each night. (Q59)
+- A step of the test report is one action of the operator in the UI, on any page of the test: a click, a key, a text, a page load, or a page script that sends an input and gives no value. The report keeps the picture of the page of the step and the DMX values at the next action, at the next page script, at the next command of the test, or at the end of the test. (A 4)
 - Reference files from the fork prove that the scripts and the audio code are ported 1 to 1. A tool in the fork plays fixed recordings. It writes the audio values of each block and the picture of each script. The new engine must give the same values in a tolerance. The owner supplies 2 or 3 short recordings. (M30)
 
 ## Not decided

@@ -6,8 +6,8 @@ import { UI, UI_PORT } from "./e2e/ports";
 export default defineConfig({
   testDir: "e2e",
   fullyParallel: true,
-  // The results file keeps the picture path for each test.
-  reporter: [[process.env.CI ? "dot" : "list"], ["json", { outputFile: "test-results/results.json" }]],
+  // The results file keeps the picture path for each test. The test report has a picture and the DMX values of each step (Q59).
+  reporter: [[process.env.CI ? "dot" : "list"], ["json", { outputFile: "test-results/results.json" }], ["./e2e/report.ts", { outputFolder: "test-results/report" }]],
   use: { baseURL: UI, browserName: "chromium", screenshot: "on" },
   projects: [
     { name: "page", testIgnore: "shell.spec.ts" },

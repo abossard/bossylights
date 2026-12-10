@@ -4,8 +4,16 @@ import type { Command, Reply, Request } from "../ui/src/engine-api.ts";
 
 type Picture = Extract<Reply, { Picture: unknown }>["Picture"];
 
+let beforeCommand = async () => {};
+
+/** `call` runs before each command that the test sends, until the next call of `onCommand`. The test report ends its open step there (`steps.ts`). */
+export const onCommand = (call: () => Promise<void>) => {
+  beforeCommand = call;
+};
+
 /** The engine's first answer to a request that is not a `Changed`, as any client gets it. */
 export async function request(address: string, message: Request): Promise<Reply> {
+  if (typeof message === "object" && "Send" in message) await beforeCommand();
   const socket = new WebSocket(`ws://${address}/api`);
   await new Promise((opened, failed) => {
     socket.onopen = opened;
