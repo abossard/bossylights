@@ -1,4 +1,3 @@
-import { expect, test } from "@playwright/test";
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createSocket } from "node:dgram";
@@ -9,34 +8,33 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Command, Light, PlayId, Reply } from "../ui/src/engine-api.ts";
 import { send } from "./api";
-import { ENGINE } from "./ports";
+import { expect, test } from "./engine";
 
-// docs/history/process/plans/506.md part 6. Spec files run in parallel against one engine: universe 4, output 13 and
-// look 13 are of this file only, and the checks read only the lines of its own output, fixture,
-// look and play.
+// docs/history/process/plans/506.md part 6. Each test has its own engine. The checks read only the lines of
+// this test's output, fixture, look and play.
 const universe = 4;
 const output = 13;
 const look = 13;
 
-async function accepted(command: Command) {
-  expect(await send(ENGINE, command), JSON.stringify(command)).toBe("Accepted");
+async function accepted(engine: string, command: Command) {
+  expect(await send(engine, command), JSON.stringify(command)).toBe("Accepted");
 }
 
-async function patched(command: Command) {
-  const reply = await send(ENGINE, command);
+async function patched(engine: string, command: Command) {
+  const reply = await send(engine, command);
   if (typeof reply !== "object" || !("Patched" in reply)) throw new Error(JSON.stringify(reply));
   return reply.Patched.fixture;
 }
 
-async function started(command: Command) {
-  const reply = await send(ENGINE, command);
+async function started(engine: string, command: Command) {
+  const reply = await send(engine, command);
   if (typeof reply !== "object" || !("Started" in reply)) throw new Error(JSON.stringify(reply));
   return reply.Started.play;
 }
 
 /** One open connection: a Blackout hold lasts as long as its socket (`engine-core/src/lib.rs:353-358`). */
-async function connection() {
-  const socket = new WebSocket(`ws://${ENGINE}/api`);
+async function connection(engine: string) {
+  const socket = new WebSocket(`ws://${engine}/api`);
   await new Promise((opened, failed) => {
     socket.onopen = opened;
     socket.onerror = failed;
@@ -57,9 +55,9 @@ async function connection() {
   };
 }
 
-test("the trace writes a pad press, Blackout and an output that goes away, in this order", { tag: "@f-trace" }, async () => {
+test("the trace writes a pad press, Blackout and an output that goes away, in this order", { tag: "@f-trace" }, async ({ engine }) => {
   const folder = mkdtempSync(join(tmpdir(), "trace-"));
-  const trace: ChildProcess = spawn(process.execPath, ["scripts/trace-run.mjs", "--engine", ENGINE], {
+  const trace: ChildProcess = spawn(process.execPath, ["scripts/trace-run.mjs", "--engine", engine], {
     env: { ...process.env, BOSSYLIGHTS_DATA_DIR: folder },
     stdio: "ignore",
   });
@@ -73,7 +71,7 @@ test("the trace writes a pad press, Blackout and an output that goes away, in th
     const written = file();
     return written ? readFileSync(written, "utf8").split("\n").filter(Boolean) : [];
   };
-  // Other spec files can write lines of their own Blackout: each order check looks after a line.
+  // Each order check looks for its line after the line of the step before it.
   const index = (pattern: RegExp, after = -1) => lines().findIndex((line, at) => at > after && pattern.test(line));
   const written = async (pattern: RegExp, after = -1) => {
     await expect.poll(() => index(pattern, after), String(pattern)).toBeGreaterThan(after);
@@ -92,21 +90,21 @@ test("the trace writes a pad press, Blackout and an output that goes away, in th
     expect(lines()[0]).toMatch(/^\d\d:\d\d:\d\d\.\d{3} frame=- note this trace is a client of the engine\. .* No Mixer bytes: they come with #510$/);
 
     // Step 1: an output, a 1-pixel RGB strip and a red look.
-    await accepted({ SetOutput: {
+    await accepted(engine, { SetOutput: {
       output, kind: { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } },
       universes: { first: universe, count: 1 }, rate: "30",
     } });
-    const strip = await patched({ PatchStrip: { name: "Trace pixel", pixels: 1, color: "Rgb", at: { universe, address: 1 } } });
+    const strip = await patched(engine, { PatchStrip: { name: "Trace pixel", pixels: 1, color: "Rgb", at: { universe, address: 1 } } });
     fixture = strip;
     const values: Light = { intensity: 65535, colour: { red: 65535, green: 0, blue: 0 }, position: null, zoom: null, gobos: [null, null, null] };
-    await accepted({ PutStep: { look, name: "Trace red", step: { target: { Fixture: { fixture: strip } }, values } } });
+    await accepted(engine, { PutStep: { look, name: "Trace red", step: { target: { Fixture: { fixture: strip } }, values } } });
     await expect.poll(() => bytes).toEqual([0, 0, 0]);
     await written(new RegExp(` output ${output} added kind=Ddp\\(address=127\\.0\\.0\\.1:\\d+,color=Rgb\\) universes=${universe}\\+1$`));
     await written(new RegExp(` patch ${strip} added name="Trace pixel" at=u${universe}/1$`));
     await written(new RegExp(` look ${look} saved name="Trace red"$`));
 
     // Step 2: the pad press of the window.
-    const pressed = await started({ StartLook: { look, rank: "Manual" } });
+    const pressed = await started(engine, { StartLook: { look, rank: "Manual" } });
     play = pressed;
     await expect.poll(() => bytes).toEqual([255, 0, 0]);
     const press = new RegExp(` play ${pressed.slot}\\.${pressed.generation} started look=${look} rank=Manual `);
@@ -114,7 +112,7 @@ test("the trace writes a pad press, Blackout and an output that goes away, in th
 
     // Step 3: Blackout, held on an open connection.
     let blackoutAt = -1;
-    const desk = await connection();
+    const desk = await connection(engine);
     try {
       await desk.send({ Blackout: { on: true } });
       await expect.poll(() => bytes).toEqual([0, 0, 0]);
@@ -125,18 +123,18 @@ test("the trace writes a pad press, Blackout and an output that goes away, in th
     }
 
     // Step 4: the output goes away.
-    await accepted({ RemoveOutput: { output } });
+    await accepted(engine, { RemoveOutput: { output } });
     await written(new RegExp(` output ${output} gone$`), blackoutAt);
   } finally {
     // Step 5: every step runs, also when one before it is refused.
     try {
       if (play) {
-        await send(ENGINE, { EndFlash: { play } });
-        await send(ENGINE, { ReleaseHold: { play } });
+        await send(engine, { EndFlash: { play } });
+        await send(engine, { ReleaseHold: { play } });
       }
-      await send(ENGINE, { RemoveLook: { look } });
-      if (fixture !== undefined) await send(ENGINE, { Unpatch: { fixture } });
-      await send(ENGINE, { RemoveOutput: { output } });
+      await send(engine, { RemoveLook: { look } });
+      if (fixture !== undefined) await send(engine, { Unpatch: { fixture } });
+      await send(engine, { RemoveOutput: { output } });
     } finally {
       udp.close();
       trace.kill("SIGINT");

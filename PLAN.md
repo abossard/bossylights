@@ -40,7 +40,7 @@ Known traps:
 ## 2. Harness
 
 - [x] OUT-DEBUG Each output has a debug mode that gives the DMX values that it sends. (Q50)
-- [ ] TEST-PARALLEL One command runs the full end-to-end suite in less than 2 minutes. Each test starts its own engine, and the tests run in parallel. Set the command as the gate in `harness/config.json`, with `suiteBudgetSeconds` 120. (Q54)
+- [x] TEST-PARALLEL One command runs the full end-to-end suite in less than 2 minutes. Each test starts its own engine, and the tests run in parallel. Set the command as the gate in `harness/config.json`, with `suiteBudgetSeconds` 120. (Q54)
 - [x] TEST-PREPUSH A pre-push hook runs the suite. (Q57)
 - [ ] TEST-REPORT A test run writes a page with a screenshot of each step, and a file with the DMX values of each step. (Q59)
 - [ ] RIG-SHOW The garage rig is one show file in the repository. All tests use it. (Q58)

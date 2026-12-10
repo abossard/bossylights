@@ -33,11 +33,10 @@
   ],
   "testDir": "e2e/workflows",
   "gate": [
-    "cargo build --workspace",
     "npm run test:e2e"
   ],
   "itemTest": "npx playwright test {files}",
-  "suiteBudgetSeconds": null,
+  "suiteBudgetSeconds": 120,
   "mayChangeGate": [
     "OUT-DEBUG",
     "TEST-PARALLEL",

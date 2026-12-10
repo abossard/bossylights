@@ -1,14 +1,13 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../engine";
 import { createSocket } from "node:dgram";
 import { query, send, sent } from "../api";
-import { ENGINE } from "../ports";
 
 const OUTPUT = 12;
 const DIMMER ={ maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
 
 // W1b (Q51): the operator patches one dimmer from the fixture library at 1/1 and sets its intensity to full in the programmer.
 // The debug mode of the output (Q50) shows 255 at 1/1, and 0 on each other channel of universe 1.
-test("patch one dimmer at universe 1, address 1, set its intensity to full: the output sends 255 at 1/1", { tag: ["@PATCH-DIMMER"] }, async ({ page }) => {
+test("patch one dimmer at universe 1, address 1, set its intensity to full: the output sends 255 at 1/1", { tag: ["@PATCH-DIMMER"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;

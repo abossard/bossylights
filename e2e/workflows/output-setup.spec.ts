@@ -1,10 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../engine";
 import { createSocket } from "node:dgram";
 import { send, sent } from "../api";
-import { ENGINE } from "../ports";
 
 // W1a (Q51): the operator adds a DDP output in the UI on universe 1. Its debug mode (Q50) shows each channel at 0.
-test("add a DDP output on universe 1: the output list shows it and its debug mode sends each channel at 0", { tag: ["@OUT-DDP"] }, async ({ page }) => {
+test("add a DDP output on universe 1: the output list shows it and its debug mode sends each channel at 0", { tag: ["@OUT-DDP"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;

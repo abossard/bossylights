@@ -1,26 +1,18 @@
 import { defineConfig } from "@playwright/test";
 // Free ports for every run (`e2e/ports.ts`): next to `npm run dev` and next to another run.
-import { ENGINE, UI, UI_PORT } from "./e2e/ports";
-
-export { ENGINE };
+// Each test starts its own engine (`e2e/engine.ts`), so the tests run in parallel.
+import { UI, UI_PORT } from "./e2e/ports";
 
 export default defineConfig({
   testDir: "e2e",
-  // One engine on the machine at a time (#319): the shell tests start their own engine, so
-  // they run after these, with their own config (`playwright.shell.config.ts`).
-  testIgnore: "shell.spec.ts",
+  fullyParallel: true,
   // The results file keeps the picture path for each test.
   reporter: [[process.env.CI ? "dot" : "list"], ["json", { outputFile: "test-results/results.json" }]],
   use: { baseURL: UI, browserName: "chromium", screenshot: "on" },
-  webServer: [
-    {
-      command: `cargo run -q -p engine-server -- --listen ${ENGINE} --fixtures crates/rig/tests/definitions`,
-      url: `http://${ENGINE}/health`,
-      timeout: 600_000, // first run compiles the engine
-    },
-    {
-      command: `vite ui --port ${UI_PORT} --strictPort`,
-      url: UI,
-    },
+  projects: [
+    { name: "page", testIgnore: "shell.spec.ts" },
+    // The shell tests share one engine address, one test after the other.
+    { name: "shell", testMatch: "shell.spec.ts", fullyParallel: false },
   ],
+  webServer: { command: `vite ui --port ${UI_PORT} --strictPort`, url: UI },
 });

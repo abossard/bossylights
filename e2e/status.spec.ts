@@ -1,13 +1,10 @@
-import { expect, test } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { createSocket } from "node:dgram";
 import { createServer } from "node:http";
 import type { Socket } from "node:net";
 import type { OutputKind } from "../ui/src/engine-api.ts";
-import { send as sendTo } from "./api";
-import { ENGINE } from "./ports";
-
-const send = (command: Parameters<typeof sendTo>[1]) => sendTo(ENGINE, command);
+import { send } from "./api";
+import { expect, test } from "./engine";
 
 // [channel of universe 1, value]. DDP (3waylabs): a 10 byte header, then the data from its first channel.
 const levels = [
@@ -16,7 +13,7 @@ const levels = [
 ];
 
 for (const [address, value] of levels) {
-  test(`channel ${address} set through the API goes out as DDP and the page says where the output sends`, { tag: "@f-ddp" }, async ({ page }) => {
+  test(`channel ${address} set through the API goes out as DDP and the page says where the output sends`, { tag: "@f-ddp" }, async ({ page, engine }) => {
     const udp = createSocket("udp4");
     const packets: Buffer[] = [];
     udp.on("message", (packet) => packets.push(packet));
@@ -24,35 +21,35 @@ for (const [address, value] of levels) {
     const output = 17 - address;
     try {
       const to = `127.0.0.1:${udp.address().port}`;
-      await page.goto(`/?engine=ws://${ENGINE}/api`);
+      await page.goto(`/?engine=ws://${engine}/api`);
       await expect(page.getByTestId("status")).toHaveText("connected");
       const kind: OutputKind = { Ddp: { address: to, color: "Rgb" } };
-      expect(await send({ SetOutput: { output, kind, universes: { first: 1, count: 1 }, rate: "30" } })).toBe("Accepted");
+      expect(await send(engine, { SetOutput: { output, kind, universes: { first: 1, count: 1 }, rate: "30" } })).toBe("Accepted");
       await expect(page.getByTestId("outputs")).toContainText(`DDP to ${to}, running, 30 a second`);
       const channel = { universe: 1, address };
       // First 0, then the value: a level left by another test cannot pass for this one.
       for (const level of [0, value]) {
-        expect(await send({ SetChannel: { channel, value: level } })).toBe("Accepted");
+        expect(await send(engine, { SetChannel: { channel, value: level } })).toBe("Accepted");
         await expect.poll(() => packets.at(-1)?.[10 + address - 1]).toBe(level);
       }
       // Header: version and push, sequence, RGB, destination.
       expect([...packets.at(-1)!.subarray(0, 4)]).toEqual([0x41, packets.at(-1)![1], 0x0b, 1]);
     } finally {
-      expect(await send({ ReleaseChannel: { channel: { universe: 1, address } } })).toBe("Accepted");
-      expect(await send({ RemoveOutput: { output } })).toBe("Accepted");
+      expect(await send(engine, { ReleaseChannel: { channel: { universe: 1, address } } })).toBe("Accepted");
+      expect(await send(engine, { RemoveOutput: { output } })).toBe("Accepted");
       udp.close();
     }
   });
 }
 
 const states = [
-  { name: "the test engine", engine: `ws://${ENGINE}/api`, status: "connected" },
-  { name: "an address with no engine", engine: "ws://127.0.0.1:9/api", status: "disconnected" },
+  { name: "the test engine", url: (engine: string) => `ws://${engine}/api`, status: "connected" },
+  { name: "an address with no engine", url: () => "ws://127.0.0.1:9/api", status: "disconnected" },
 ];
 
-for (const { name, engine, status } of states) {
-  test(`shows ${status} for ${name}`, { tag: "@r-visible" }, async ({ page }) => {
-    await page.goto(`/?engine=${engine}`);
+for (const { name, url, status } of states) {
+  test(`shows ${status} for ${name}`, { tag: "@r-visible" }, async ({ page, engine }) => {
+    await page.goto(`/?engine=${url(engine)}`);
     await expect(page.getByTestId("status")).toHaveText(status);
   });
 }
@@ -114,14 +111,14 @@ const appFonts = [
   ["Big Shoulders Display", '800 16px "Big Shoulders Display"'],
 ] as const;
 for (const [family, font] of appFonts) {
-  test(`the app loads ${family} from its own files, nothing from off the machine`, { tag: "@r-offline" }, async ({ page }) => {
+  test(`the app loads ${family} from its own files, nothing from off the machine`, { tag: "@r-offline" }, async ({ page, engine }) => {
     // The page and the engine: both on this machine
     const elsewhere: string[] = [];
     page.on("request", (request) => {
       const url = new URL(request.url());
       if (url.protocol !== "data:" && url.hostname !== "127.0.0.1" && url.hostname !== "localhost") elsewhere.push(url.href);
     });
-    await page.goto(`/?engine=ws://${ENGINE}/api`);
+    await page.goto(`/?engine=ws://${engine}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
     const loaded = await page.evaluate(
       async ([name, asked]) => {
