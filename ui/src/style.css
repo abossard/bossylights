@@ -242,10 +242,25 @@ main {
   background: color-mix(in oklab, var(--connected) 35%, var(--s1));
 }
 
-.patch-cell[aria-selected="true"] {
+/* The selected fixture: its block has the mark of a selected option. */
+.patch-cell.patch-chosen {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.patch-cell.patch-chosen .patch-name {
+  border-left-color: var(--ink);
+}
+
+/* The selected channel: the target of "Add fixture" and "Move fixture". */
+.patch-cell.patch-target {
   z-index: 2;
   outline: var(--rule) solid var(--paper);
   outline-offset: calc(-1 * var(--rule));
+}
+
+.patch-cell.patch-chosen.patch-target {
+  outline-color: var(--ink);
 }
 
 /* The name of a fixture on its first cell in a row. It covers the cells of the fixture in that row. */

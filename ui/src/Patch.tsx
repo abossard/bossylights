@@ -48,12 +48,13 @@ const overlap = (reply: Awaited<ReturnType<Engine["command"]>>, patch: Patched[]
 
 /**
  * The universe grid: each channel of one universe is a cell. Each fixture is a block on its channels, with its name on its first cell in each row.
- * A press on a cell selects its channel.
+ * A press on a free cell selects its channel. A press on a cell of a fixture selects that fixture.
+ * The cell of the selected channel and the cells of the selected fixture are selected cells.
  */
-function UniverseGrid(props: { universe: number; patch: Patched[]; selected: number; onSelect: (address: number) => void }) {
+function UniverseGrid(props: { universe: number; patch: Patched[]; selected: number; chosen?: number; onSelect: (address: number) => void; onChoose: (fixture: number) => void }) {
   const on = createMemo(() => fixturesOn(props.patch, props.universe));
   return (
-    <div class="patch-grid" role="grid" aria-label={`Universe ${props.universe}`}>
+    <div class="patch-grid" role="grid" aria-label={`Universe ${props.universe}`} aria-multiselectable="true">
       <For each={ROWS}>
         {(row) => (
           <div class="patch-row" role="row">
@@ -62,15 +63,22 @@ function UniverseGrid(props: { universe: number; patch: Patched[]; selected: num
                 const at = row * COLUMNS + column;
                 const run = () => nameRun(on(), at);
                 const channel = () => `${props.universe}/${at + 1}`;
+                const target = () => at + 1 === props.selected;
+                const chosen = () => on()[at] !== undefined && on()[at]?.fixture === props.chosen;
                 return (
                   <div
                     class="patch-cell"
                     role="gridcell"
                     aria-label={channel()}
-                    aria-selected={at + 1 === props.selected}
+                    classList={{ "patch-target": target(), "patch-chosen": chosen() }}
+                    aria-selected={target() || chosen()}
                     data-channel={channel()}
                     data-fixture={on()[at]?.name}
-                    onClick={() => props.onSelect(at + 1)}
+                    onClick={() => {
+                      const fixture = on()[at];
+                      if (fixture) props.onChoose(fixture.fixture);
+                      else props.onSelect(at + 1);
+                    }}
                   >
                     <Show when={run() > 0}>
                       <span class="patch-name" style={{ "--run": run() }}>
@@ -91,7 +99,8 @@ function UniverseGrid(props: { universe: number; patch: Patched[]; selected: num
 /**
  * The patch: find a fixture type in the library, select its mode, type its universe and address, and add the fixture.
  * The universe grid (Q10) shows the universe in the Universe field, or universe 1 when the field is empty.
- * A press on a cell of the grid sets the Universe and Address fields to its channel.
+ * A press on a free cell of the grid sets the Universe and Address fields to its channel.
+ * A press on a cell of a fixture selects that fixture. "Move fixture" moves it to the universe and address of the fields.
  * A fixture gets the model of its fixture type as its name (A 3). The list shows each patched fixture.
  */
 export function Patch(props: { engine: Engine }) {
@@ -102,6 +111,7 @@ export function Patch(props: { engine: Engine }) {
   const [universe, setUniverse] = createSignal("");
   const [address, setAddress] = createSignal("");
   const [reason, setReason] = createSignal("");
+  const [chosen, setChosen] = createSignal<number>();
   const shown = () => Number(universe() || "1");
   const select = (channel: number) => {
     setUniverse(String(shown()));
@@ -135,6 +145,15 @@ export function Patch(props: { engine: Engine }) {
     });
     setReason(typeof reply === "object" && "Patched" in reply ? "" : (overlap(reply, props.engine.picture()?.patch ?? []) ?? commandError(reply) ?? ""));
   };
+  const move = async () => {
+    const fixture = chosen();
+    if (fixture === undefined) return setReason("Select a fixture on the universe grid");
+    if (!universe()) return setReason("Type the universe");
+    if (!address()) return setReason("Type the address");
+    setReason("");
+    const reply = await props.engine.command({ Move: { fixture, at: { universe: Number(universe()), address: Number(address()) } } });
+    setReason(overlap(reply, props.engine.picture()?.patch ?? []) ?? commandError(reply) ?? "");
+  };
   return (
     <section aria-label="Patch" class="patch">
       <Field kind="search" label="Fixture type" value={text()} onText={find} />
@@ -156,9 +175,10 @@ export function Patch(props: { engine: Engine }) {
         <Field kind="text" label="Universe" value={universe()} placeholder="1" saves="each letter" refuse={universeFault} onText={(typed) => setUniverse(typed.trim())} />
         <Field kind="text" label="Address" value={address()} placeholder="1" saves="enter or leave" refuse={addressFault} onText={(typed) => setAddress(typed.trim())} />
         <Button label="Add fixture" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void add()} />
+        <Button label="Move fixture" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void move()} />
       </div>
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
-      <UniverseGrid universe={shown()} patch={props.engine.picture()?.patch ?? []} selected={Number(address())} onSelect={select} />
+      <UniverseGrid universe={shown()} patch={props.engine.picture()?.patch ?? []} selected={Number(address())} chosen={chosen()} onSelect={select} onChoose={setChosen} />
       <ul class="patch-list">
         <For each={props.engine.picture()?.patch ?? []}>
           {(fixture) => (

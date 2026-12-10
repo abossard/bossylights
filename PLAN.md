@@ -64,7 +64,7 @@ Each workflow has an end-to-end test: from a press in the real UI to the DMX val
 - [ ] PATCH-GRID Patch the garage rig on the universe grid: add, move, remove. The desk refuses an address conflict. (Q10)
   - [x] PATCH-ADD-GRID The patch shows the universe grid: each fixture of the garage rig is a block on its channels. Select a free cell of universe 1, add a dimmer from the fixture library there, set its intensity to full, and the debug mode of the output shows 255 at that address. (Q10)
   - [x] PATCH-CONFLICT Add a fixture on a cell that the Mover uses: the desk refuses it and names the Mover. The grid and the DMX output do not change. (Q10)
-  - [ ] PATCH-MOVE Select a fixture on the universe grid, select a free cell, and move it there. Its values go to the new channels at the output, and a move onto a used channel is refused. (Q10)
+  - [x] PATCH-MOVE Select a fixture on the universe grid, select a free cell, and move it there. Its values go to the new channels at the output, and a move onto a used channel is refused. (Q10)
   - [ ] PATCH-REMOVE Select a fixture on the universe grid and remove it. Its block goes from the grid, and its channels at the output go to 0. (Q10)
 - [ ] FIXT-OPTIONS Set the options of a fixture: pan and tilt limits, dimmer curve, exclusion from Grand Master and Blackout, home values. (Q11)
 - [ ] GROUP-GRID Make a group as a grid, and a pixel panel. (Q12)

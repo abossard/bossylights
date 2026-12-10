@@ -42,8 +42,13 @@ const UNIVERSE_1: Block[] = [
 // The operator selects the free cell 1/100, adds a dimmer from the fixture library there, and sets its intensity to full in the programmer.
 // 1/100 is not the first free channel (1/24), so only the press on the cell can give this address.
 // The debug mode of the output (Q50) shows 255 at 1/100, the Mover at rest (5 at 1/21), and 0 on each other channel of universe 1.
+// PATCH-MOVE (Q10): the operator selects a fixture on the universe grid, selects a free cell, and presses "Move fixture".
+// The dimmer goes from 1/100 to 1/200, and the Mover from 1/1 to 1/300: their values go to the new channels at the output.
+// A move onto a used channel is refused and names the fixture on that channel. The grid, the patch of the engine and the output do not change.
 const ADDRESS = 100;
-test("patch a dimmer on the free cell 1/100 of the universe grid, set its intensity to full: the output sends 255 at 1/100", { tag: ["@PATCH-ADD-GRID"] }, async ({ page, engine: ENGINE }) => {
+const MOVED = 200;
+const MOVER = 300;
+test("patch a dimmer on the free cell 1/100 of the universe grid, set its intensity to full, then move it and the Mover to free cells: the output sends their values at the new channels", { tag: ["@PATCH-ADD-GRID", "@PATCH-MOVE"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -117,6 +122,78 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
       .toEqual({ first: 1, full: true, at100: 255, at21: 5, lit: 2 });
     await expect(debug.locator("[data-channel]")).toHaveCount(2);
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "255");
+
+    // PATCH-MOVE: select the dimmer on the grid, select the free cell 1/200, and move the dimmer there.
+    const at = (channel: number) => universe1.getByRole("gridcell", { name: `1/${channel}`, exact: true });
+    const move = patch.getByRole("button", { name: "Move fixture" });
+    await at(ADDRESS).click();
+    await at(MOVED).click();
+    await expect(at(MOVED)).toHaveAttribute("aria-selected", "true");
+    await expect(patch.getByLabel("Address", { exact: true })).toHaveValue(String(MOVED));
+    await move.click();
+    const dimmerMoved: Block[] = [...UNIVERSE_1.slice(0, -1), { fixture: null, from: 88, to: MOVED - 1 }, { fixture: DIMMER.model, from: MOVED, to: MOVED }, { fixture: null, from: MOVED + 1, to: 512 }];
+    await expect.poll(() => blocksOf(universe1, 1)).toEqual({ cells: 512, channels: 512, blocks: dimmerMoved });
+    await expect(patch.getByRole("alert")).toHaveCount(0);
+    const placeOf = async (id: number) => (await query(ENGINE)).patch.filter((p) => p.fixture === id).map(({ universe, address, channels }) => ({ universe, address, channels }));
+    expect(await placeOf(fixture)).toEqual([{ universe: 1, address: MOVED, channels: 1 }]);
+
+    // The intensity of the dimmer goes to 1/200 at the output, and 1/100 goes to 0. The Mover stays at rest.
+    const output1 = async () => {
+      const { first, bytes } = await sent(ENGINE, OUTPUT);
+      return { first, full: bytes.length >= 512, at100: bytes[ADDRESS - 1], at200: bytes[MOVED - 1], at21: bytes[20], at320: bytes[MOVER + 19], lit: bytes.filter((value) => value !== 0).length };
+    };
+    await expect.poll(output1).toEqual({ first: 1, full: true, at100: 0, at200: 255, at21: 5, at320: 0, lit: 2 });
+    await expect(debug.locator(`[data-channel="1/${MOVED}"]`)).toHaveAttribute("data-value", "255");
+    await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveCount(0);
+
+    // Select the Mover on a cell inside its block, select the free cell 1/300, and move the Mover there.
+    // Its 23 channels go from 1/1..1/23 to 1/300..1/322 with the same values: 5 at its channel 21, now 1/320.
+    const mover = (await query(ENGINE)).patch.find((p) => p.name === "Mover")!;
+    const moverValues = (await sent(ENGINE, OUTPUT)).bytes.slice(0, 23);
+    await at(5).click();
+    await at(MOVER).click();
+    await expect(patch.getByLabel("Address", { exact: true })).toHaveValue(String(MOVER));
+    await move.click();
+    const moverMoved: Block[] = [
+      { fixture: null, from: 1, to: 24 },
+      ...UNIVERSE_1.slice(2, -1),
+      { fixture: null, from: 88, to: MOVED - 1 },
+      { fixture: DIMMER.model, from: MOVED, to: MOVED },
+      { fixture: null, from: MOVED + 1, to: MOVER - 1 },
+      { fixture: "Mover", from: MOVER, to: MOVER + 22 },
+      { fixture: null, from: MOVER + 23, to: 512 },
+    ];
+    await expect.poll(() => blocksOf(universe1, 1)).toEqual({ cells: 512, channels: 512, blocks: moverMoved });
+    expect(await placeOf(mover.fixture)).toEqual([{ universe: 1, address: MOVER, channels: 23 }]);
+    await expect.poll(output1).toEqual({ first: 1, full: true, at100: 0, at200: 255, at21: 0, at320: 5, lit: 2 });
+    const { bytes: afterMove } = await sent(ENGINE, OUTPUT);
+    expect(afterMove.slice(MOVER - 1, MOVER + 22)).toEqual(moverValues);
+    expect(afterMove.slice(0, 23)).toEqual(Array(23).fill(0));
+    await expect(debug.locator("[data-channel]")).toHaveCount(2);
+    await expect(debug.locator(`[data-channel="1/${MOVER + 20}"]`)).toHaveAttribute("data-value", "5");
+
+    // A move onto a used channel is refused and names the fixture there. Nothing changes: the grid, the patch of the engine, the 512 values at the output.
+    const patchedBefore = (await query(ENGINE)).patch;
+    const unchanged = async () => {
+      await expect.poll(() => blocksOf(universe1, 1)).toEqual({ cells: 512, channels: 512, blocks: moverMoved });
+      expect((await query(ENGINE)).patch).toEqual(patchedBefore);
+      await expect.poll(output1).toEqual({ first: 1, full: true, at100: 0, at200: 255, at21: 0, at320: 5, lit: 2 });
+      expect((await sent(ENGINE, OUTPUT)).bytes).toEqual(afterMove);
+    };
+
+    // Select the Mover and the free cell 1/180: its 23 channels 1/180..1/202 include 1/200 of the dimmer.
+    await at(MOVER + 5).click();
+    await at(180).click();
+    await move.click();
+    await expect(patch.getByRole("alert")).toContainText(DIMMER.model);
+    await unchanged();
+
+    // Select the dimmer and type the address 25, the first channel of the Haze.
+    await at(MOVED).click();
+    await patch.getByLabel("Address", { exact: true }).fill("25");
+    await move.click();
+    await expect(patch.getByRole("alert")).toContainText("Haze");
+    await unchanged();
   } finally {
     if (fixture !== undefined) {
       await send(ENGINE, { ReleaseIntensity: { target: { Fixture: { fixture } } } });

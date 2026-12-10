@@ -35,6 +35,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 ## Patch and fixtures
 
 - The patch UI is a universe grid: you put a fixture on a free address. (Q10)
+- On the universe grid, a press on a cell of a fixture selects that fixture, and its block shows the mark of a selected option. A press on a free cell selects its channel. "Move fixture" moves the selected fixture to the Universe and Address fields, as a readdress in the MagicQ patch. (A 7)
 - Options for one fixture: pan and tilt limits, maximum intensity or dimmer curve, exclusion from Grand Master and Blackout, home position and default values. No invert. (Q11)
 - Each group is a grid. A list is a grid with one row. (Q12)
 - A colour on a fixture with a colour wheel: the desk selects the nearest colour of the wheel. (Q13)
