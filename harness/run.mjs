@@ -14,8 +14,8 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -188,20 +188,9 @@ function makeHarness(root) {
     return failed.length > 0 && failed.every((s) => (s.tags ?? []).some((t) => t.replace(/^@/, "") === tag) || s.title.includes(config.flaky.tag));
   }
 
-  /** The gate runs once for each step. It keeps its evidence for the item: the report, the DMX values and the log. */
+  /** The gate runs once for each step: the suite commands, then the checks on the tests. It gives the first failure.
+   * A failure of flaky tests only gets one more run. Its evidence is the latest test report and harness/out/gate.log. */
   function gate(id) {
-    const g = runGate(id);
-    if (id) {
-      const dir = join(out, id, "evidence");
-      rmSync(dir, { recursive: true, force: true });
-      mkdirSync(dir, { recursive: true });
-      for (const path of [...(config.evidence ?? []), "harness/out/gate.log"]) if (has(path)) cpSync(join(root, path), join(dir, basename(path)), { recursive: true });
-    }
-    return g;
-  }
-
-  /** The suite commands, then the checks on the tests. It gives the first failure. A failure of flaky tests only gets one more run. */
-  function runGate(id) {
     const logPath = join(out, "gate.log");
     writeFileSync(logPath, "");
     for (const command of config.gate) {

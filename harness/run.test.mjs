@@ -64,7 +64,7 @@ function makeRepo(items, scenario) {
   mkdirSync(join(root, "harness"), { recursive: true });
   mkdirSync(stub);
   for (const part of ["run.mjs", "hook.mjs", "prompts", "schemas"]) cpSync(join(HERE, part), join(root, "harness", part), { recursive: true });
-  const config = { ...JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")), first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", flaky: { tag: "@flaky", results: "test-results/results.json", retry: "node check.mjs" }, evidence: ["test-results/results.json"] };
+  const config = { ...JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")), first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", flaky: { tag: "@flaky", results: "test-results/results.json", retry: "node check.mjs" } };
   writeFileSync(join(root, "harness/config.json"), JSON.stringify(config));
   writeFileSync(join(root, "check.mjs"), CHECK);
   writeFileSync(join(root, ".gitignore"), "/harness/out\n/test-results\n/.once\n");
@@ -324,20 +324,6 @@ for (const c of gates) {
     if (c.again) assert.match(r.run("gate").stdout, /already/);
   });
 }
-
-test("steps: the gate of a build keeps its evidence for the item", () => {
-  const r = makeRepo(["FIRST First workflow."], {});
-  let got = r.step("next");
-  r.file(got.answer, JSON.stringify({ slices: [{ name: "FIRST", text: "one" }] }));
-  got = r.step("done");
-  r.file("e2e/workflows/first.spec.ts", 'impl-FIRST\n"@FIRST"');
-  r.file(got.answer, JSON.stringify({ status: "done" }));
-  got = r.step("done");
-  r.file("impl-FIRST", "x");
-  r.file(got.answer, JSON.stringify({ status: "done" }));
-  assert.equal(r.step("done").phase, "review");
-  for (const f of ["gate.log", "results.json"]) assert.ok(existsSync(join(r.root, "harness/out/FIRST/evidence", f)), f);
-});
 
 const config = { first: ["CUT", "LICENSE", "TOOL", "FIRST"], sequence: ["Workflows"], before: { SCRIPTS: "FX", NIGHTLY: "NIGHT" }, owner: ["NIGHT"] };
 // A name that ends with ! is done. A name that starts with a space is a slice of the item above it.

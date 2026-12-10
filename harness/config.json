@@ -13,7 +13,8 @@
     "TEST-PARALLEL",
     "RIG-SHOW",
     "TEST-REPORT",
-    "TEST-PREPUSH"
+    "TEST-PREPUSH",
+    "TEST-STORY"
   ],
   "sequence": [
     "Operator workflows"
@@ -42,7 +43,8 @@
     "TEST-PARALLEL",
     "TEST-PREPUSH",
     "TEST-REPORT",
-    "RIG-SHOW"
+    "RIG-SHOW",
+    "TEST-STORY"
   ],
   "attempts": 3,
   "budgetUsd": {
@@ -107,10 +109,6 @@
     "CUT-ARTNET-SACN",
     "CUT-VIZ-RELAY",
     "CUT-ISSUES"
-  ],
-  "evidence": [
-    "test-results/report",
-    "test-results/results.json"
   ],
   "flaky": {
     "tag": "@flaky",
