@@ -126,6 +126,8 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - One global tempo. A speed multiplier for each cue stack. A speed fader and a size fader for the selected FX. (Q30)
 - Strobe, fog and haze have no special controls. A fader controls a group of channels. (Q31)
 - Execute is a grid with pages. A control fills one or more cells. A page can mirror the controller. (Q32)
+- A page of Execute is a grid of 8 columns and 8 rows, as the 64 pads of the APC mini mk2, so that a page can mirror the controller (Q32, Q37). Each cell has the name "Column 3, row 2", as in the group grid, and a control is in its cell. The next free cell is the first cell with no control, row by row. Record puts the button of the new cue stack in that cell in the same change, so a show file that holds a cue stack also holds the cell of its button. When no cell is free, the desk refuses Record. (A 22)
+- Move a control as with the MOVE key of MagicQ: press Move in Execute, press the control, then press a free cell. The desk stays live (Q23), but the press on a button after Move only selects its cell: its cue stack does not start or stop. After the move, Move is not pressed and no cell is selected. (A 23)
 - Controls in Execute: button for a cue stack, fader for the intensity of a cue stack, Go and Back, tap tempo and speed, XY pad, colour picker. (Q33)
 - No keyboard keys and no second window. (Q34)
 

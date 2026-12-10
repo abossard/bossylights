@@ -42,8 +42,9 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use engine::{
-    Begun, ChannelLevel, Command, Engine, Grouped, Hand, Looks, OutputNumber, Patch, Patched,
-    Project, ProjectOutput, ProjectView, Refusal, SavedLook, Sender, Sends, Snapshot, TickStatus,
+    Begun, Button, ChannelLevel, Command, Engine, Grouped, Hand, Looks, OutputNumber, Patch,
+    Patched, Project, ProjectOutput, ProjectView, Refusal, SavedLook, Sender, Sends, Snapshot,
+    TickStatus,
 };
 use engine_core::{HeldLight, Kind, Position, Rgb, ShowFile, Text};
 use library::Shelf;
@@ -343,6 +344,7 @@ struct Picture {
     project: Project,
     patch: Arc<Patch>,
     looks: Arc<[SavedLook]>,
+    buttons: Arc<[Button]>,
     /// Compare authored revisions for deltas without pinning their compiled plans.
     source: Weak<Looks>,
     /// What the grabs hold, in light order.
@@ -369,6 +371,11 @@ impl Picture {
             project,
             patch: Arc::clone(&moment.patch),
             looks: Arc::clone(moment.rows.get_or_init(|| moment.looks.all().into())),
+            buttons: Arc::clone(
+                moment
+                    .buttons
+                    .get_or_init(|| moment.looks.buttons().collect()),
+            ),
             source: Arc::downgrade(&moment.looks),
             held: Arc::clone(&moment.held),
         }
@@ -403,6 +410,7 @@ struct Moment {
     looks: Arc<Looks>,
     /// Materialize one plan-free copy for all pictures taken under this revision.
     rows: OnceLock<Arc<[SavedLook]>>,
+    buttons: OnceLock<Arc<[Button]>>,
     /// What the grabs hold, from the front's book.
     held: Arc<[Held]>,
 }
@@ -463,6 +471,7 @@ impl Moment {
             patch: sender.patch(),
             looks: sender.looks(),
             rows: OnceLock::new(),
+            buttons: OnceLock::new(),
             held: sender.held_lights().into_iter().map(Held::from).collect(),
         }
     }
@@ -1802,6 +1811,7 @@ fn picture(now: &Picture, show: ShowFile) -> Option<String> {
         patch: &now.patch.fixtures(),
         groups: &now.patch.groups(),
         looks: &now.looks,
+        buttons: &now.buttons,
         show,
         universes: now.snapshot.universes(),
         frame: now.snapshot.bytes(),
@@ -1950,7 +1960,9 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
     let new = !Arc::ptr_eq(&last.patch, &now.patch);
     let fixtures: Option<Vec<Patched>> = new.then(|| now.patch.fixtures());
     let groups: Option<Vec<Grouped>> = new.then(|| now.patch.groups());
-    let looks = (!Weak::ptr_eq(&last.source, &now.source)).then_some(now.looks.as_ref());
+    let new_looks = !Weak::ptr_eq(&last.source, &now.source);
+    let looks = new_looks.then_some(now.looks.as_ref());
+    let buttons = new_looks.then_some(now.buttons.as_ref());
     json(&Reply::Changed {
         state: now.snapshot.performance(),
         project: now.project,
@@ -1960,6 +1972,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
         patch: fixtures.as_deref(),
         groups: groups.as_deref(),
         looks,
+        buttons,
         show,
         channels: &channels,
         frame: now.snapshot.bytes(),

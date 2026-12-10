@@ -46,9 +46,9 @@ mod project;
 mod show;
 
 pub use api::{
-    Cue, CueColour, CueEntry, CuePosition, CueValues, Definition, HeldLight, OutOfRange, Palette,
-    Pattern, Percent, Period, Real, Repeat, SavedLook, Sequence, SequenceItem, Speed, Swatches,
-    Use, WaveTarget, Width,
+    Button, Cue, CueColour, CueEntry, CuePosition, CueValues, Definition, HeldLight, OutOfRange,
+    Palette, Pattern, Percent, Period, Real, Repeat, SavedLook, Sequence, SequenceItem, Speed,
+    Swatches, Use, WaveTarget, Width,
 };
 pub use channel::{
     ADDRESSES, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels, Configured,
@@ -542,8 +542,11 @@ pub enum Command {
     RemoveLook { look: u16 },
     /// Store every value of the programmer as the cue of a new cue stack, start the cue
     /// stack at Manual and let every direct hold go, in one change: answered `Started`
-    /// with its play. The new cue stack takes the first free look number.
+    /// with its play. The new cue stack takes the first free look number, and its button
+    /// the first free cell of Execute ([`Button::free_cell`]).
     Record,
+    /// Put the button of the cue stack `look` on `cell`, a free cell of Execute.
+    MoveButton { look: u16, cell: GridCell },
     /// Play a saved look at `rank`, Manual when not given: answered `Started` with its
     /// play. The look playing or kept at that rank already starts afresh, as the latest
     /// start; another rank plays on its own.
@@ -621,6 +624,7 @@ impl Command {
             | Self::PutSequence { .. }
             | Self::RemoveLook { .. }
             | Self::Record
+            | Self::MoveButton { .. }
             | Self::SetMixRules { .. } => Kind::Edit,
             Self::SetOutput { .. }
             | Self::RemoveOutput { .. }

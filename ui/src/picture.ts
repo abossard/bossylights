@@ -1,5 +1,5 @@
 // What the engine reported last, kept in step with its replies. A calculation.
-import type { ChannelLevel, Grouped, HeldLight, Levels, Library, Output, Patched, Project, ProjectOutput, Reply, SavedLook, ShowFile, State, Status, Unopened } from "./engine-api";
+import type { Button, ChannelLevel, Grouped, HeldLight, Levels, Library, Output, Patched, Project, ProjectOutput, Reply, SavedLook, ShowFile, State, Status, Unopened } from "./engine-api";
 
 export interface Picture {
   state: State;
@@ -10,6 +10,8 @@ export interface Picture {
   /** The bytes of the last frame, every universe: what the outputs send. Whole in each reply. */
   frame: Levels[];
   looks: SavedLook[];
+  /** The cell of each button in Execute. */
+  buttons: Button[];
   /** Every patched fixture, by number. */
   patch: Patched[];
   /** Every group, in the order they were made. */
@@ -39,8 +41,8 @@ export function decode(text: string): Reply | undefined {
   const keys = Object.keys(value);
   if (keys.length !== 1) return undefined;
   const body = value[keys[0] ?? ""];
-  if (keys[0] === "Picture" && !(isParts(body) && isLooks(body.looks) && Array.isArray(body.universes) && body.universes.every(Array.isArray))) return undefined;
-  if (keys[0] === "Changed" && !(isParts(body) && (body.looks === null || isLooks(body.looks)) && Array.isArray(body.channels) && body.channels.every(isChannel))) return undefined;
+  if (keys[0] === "Picture" && !(isParts(body) && isLooks(body.looks) && isButtons(body.buttons) && Array.isArray(body.universes) && body.universes.every(Array.isArray))) return undefined;
+  if (keys[0] === "Changed" && !(isParts(body) && (body.looks === null || isLooks(body.looks)) && (body.buttons === null || isButtons(body.buttons)) && Array.isArray(body.channels) && body.channels.every(isChannel))) return undefined;
   if (keys[0] === "Started" && !(isObject(body) && isPlayId(body.play))) return undefined;
   if (keys[0] === "SaveFailed" && !(isObject(body) && typeof body.why === "string" && Object.hasOwn(SAVE_FAILURE, body.why))) return undefined;
   return value as Reply;
@@ -71,6 +73,12 @@ function isLook(look: unknown): boolean {
 }
 
 const isLooks = (looks: unknown): boolean => Array.isArray(looks) && looks.every(isLook);
+
+/** Execute reads the look of each button and its cell: column and row. */
+const isButton = (button: unknown): boolean =>
+  isObject(button) && Number.isSafeInteger(button.look) && Array.isArray(button.cell) && button.cell.length === 2 && button.cell.every(Number.isSafeInteger);
+
+const isButtons = (buttons: unknown): boolean => Array.isArray(buttons) && buttons.every(isButton);
 
 const isPlay = (play: unknown): boolean =>
   isObject(play) && isPlayId(play.play) && Number.isSafeInteger(play.look) &&
@@ -135,8 +143,8 @@ export function receive(picture: Picture | undefined, reply: Reply): Picture | u
   if (typeof reply === "string") return picture;
   if ("Picture" in reply) return reply.Picture;
   if (!("Changed" in reply) || picture === undefined) return picture;
-  const { state, project, show, library, channels, looks, frame, patch, groups, lights, adapters, ddp } = reply.Changed;
-  return { state, project, show, library, looks: looks ?? picture.looks, universes: merge(picture.universes, channels), frame, patch: patch ?? picture.patch, groups: groups ?? picture.groups, lights: hold(picture.lights, lights), adapters, ddp };
+  const { state, project, show, library, channels, looks, buttons, frame, patch, groups, lights, adapters, ddp } = reply.Changed;
+  return { state, project, show, library, looks: looks ?? picture.looks, buttons: buttons ?? picture.buttons, universes: merge(picture.universes, channels), frame, patch: patch ?? picture.patch, groups: groups ?? picture.groups, lights: hold(picture.lights, lights), adapters, ddp };
 }
 
 /** The lights after a change: a changed light replaces the one before, and a light that holds no part goes. */

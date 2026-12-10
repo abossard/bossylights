@@ -423,6 +423,9 @@ impl Project {
                     Some(ProjectEffect::Look(LookCommand::RemoveLook { look })),
                 )),
                 Command::Record => look_effect(LookCommand::Record),
+                Command::MoveButton { look, cell } => {
+                    look_effect(LookCommand::MoveButton { look, cell })
+                }
                 Command::StartLook {
                     look,
                     rank,

@@ -100,9 +100,10 @@ pub enum Refusal {
     GridSize {
         most: u16,
     },
-    /// A member of the group would have no cell in its grid.
+    /// A member of the group, or a button of Execute, would have no cell in its grid.
     OutsideGrid,
-    /// Another member of the group is on that cell.
+    /// Another member of the group, or another button of Execute, is on that cell. For
+    /// Record: each cell of Execute holds a button.
     CellTaken,
     /// The group has no such member.
     NotInGroup,

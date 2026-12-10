@@ -42,6 +42,10 @@ pub enum LookCommand {
     },
     /// The values of the programmer as a new cue stack that starts.
     Record,
+    MoveButton {
+        look: u16,
+        cell: crate::GridCell,
+    },
     StartLook {
         look: u16,
         rank: Rank,

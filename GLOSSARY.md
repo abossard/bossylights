@@ -47,6 +47,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Maximum intensity | The highest intensity of a fixture at the DMX output, in percent. Full intensity gives this value. | none |
 | MIDI controller | A hardware unit with pads and faders. You use it to operate the desk. | Input |
 | Mode | One channel layout of a fixture type. | Mode |
+| Move | Put a control of Execute on another cell: press Move, the control, then a free cell. | none |
 | Output | One connection that sends universes to the rig, for example a USB DMX interface. | Output line |
 | Pad | A control on a MIDI controller. | none |
 | Page | One set of controls in Execute. A MIDI controller shows one page at a time. | Frame page |

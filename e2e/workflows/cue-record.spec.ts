@@ -508,8 +508,8 @@ test("press the group button Stage, set the intensity to full and press Record: 
     expect(await send(ENGINE, { PutSequence: { look: SEQUENCE_LOOK, name: "Stage sequence", sequence: { items: [{ look: lookNamed("Cue stack 1") }] } } })).toBe("Accepted");
     expect(await send(ENGINE, { PutPattern: { look: WAVE_LOOK, name: "Side wave", pattern: { Wave: { target: { Group: { group: SIDE } }, period: 1, palette: { Cue: { look: lookNamed("Cue stack 4") } } } } } })).toBe("Accepted");
 
-    // The old look pads are gone: Execute has only the buttons of the 4 cue stacks, and no control on the page has the name of the sequence or the Wave.
-    await expect(execute.getByRole("button")).toHaveCount(4);
+    // The old look pads are gone: the grid of Execute has only the buttons of the 4 cue stacks (EXEC-CELLS), and no control on the page has the name of the sequence or the Wave.
+    await expect(execute.getByRole("grid").getByRole("button")).toHaveCount(4);
     await expect(execute.getByRole("button", { name: /^Cue stack/ })).toHaveCount(4);
     await expect(page.getByRole("button", { name: /Stage sequence|Side wave/ })).toHaveCount(0);
     await expect(page.getByText(/Stage sequence|Side wave/)).toHaveCount(0);

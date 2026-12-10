@@ -66,10 +66,10 @@ function pressGroup(selection: Selection, group: Grouped, patch: readonly Patche
 const targetsOf = (selection: Selection): Target[] =>
   selection.group !== undefined ? [{ Group: { group: selection.group } }] : selection.fixtures.map((fixture) => ({ Fixture: { fixture } }));
 
-const sameCell = ([column, row]: GridCell, [otherColumn, otherRow]: GridCell): boolean => column === otherColumn && row === otherRow;
+export const sameCell = ([column, row]: GridCell, [otherColumn, otherRow]: GridCell): boolean => column === otherColumn && row === otherRow;
 
 /** The name of a cell, for example "Column 2, row 1". */
-const cellName = ([column, row]: GridCell): string => `Column ${column}, row ${row}`;
+export const cellName = ([column, row]: GridCell): string => `Column ${column}, row ${row}`;
 
 /** A cell of the grid of a group and the fixture on it. A free cell has none. */
 interface Place {

@@ -580,6 +580,37 @@ pub enum Definition {
     Cue(Cue),
 }
 
+/// A button in Execute: the cue stack that it plays and its cell of the grid. A pair
+/// `{look, cell}` on the wire and in the show file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Button {
+    pub look: u16,
+    pub cell: crate::GridCell,
+}
+
+impl Button {
+    /// Execute has 8 columns and 8 rows, as the 64 pads of the APC mini mk2 (A 22).
+    pub const COLUMNS: u16 = 8;
+    pub const ROWS: u16 = 8;
+
+    /// Whether `cell` is a cell of the grid of Execute.
+    #[must_use]
+    pub const fn on_grid(cell: crate::GridCell) -> bool {
+        cell.0 >= 1 && cell.0 <= Self::COLUMNS && cell.1 >= 1 && cell.1 <= Self::ROWS
+    }
+
+    /// The first cell of Execute that `taken` does not hold, row by row (A 22).
+    pub fn free_cell(
+        taken: impl Iterator<Item = crate::GridCell> + Clone,
+    ) -> Option<crate::GridCell> {
+        (1..=Self::ROWS)
+            .flat_map(|row| (1..=Self::COLUMNS).map(move |column| crate::GridCell(column, row)))
+            .find(|cell| !taken.clone().any(|other| other == *cell))
+    }
+}
+
 /// Each saved row contains exactly one definition, under `sequence`, `pattern` or `cue`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(

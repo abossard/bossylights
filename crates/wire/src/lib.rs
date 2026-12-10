@@ -48,8 +48,8 @@ pub use library::{
 };
 
 use engine_core::{
-    ChannelLevel, Command, GrabId, Grouped, HeldLight, Levels, OutputNumber, Patched, PlayId,
-    Project, Refusal, SavedLook, ShowFile, State, Text,
+    Button, ChannelLevel, Command, GrabId, Grouped, HeldLight, Levels, OutputNumber, Patched,
+    PlayId, Project, Refusal, SavedLook, ShowFile, State, Text,
 };
 use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
@@ -146,6 +146,8 @@ pub enum Reply<'a> {
         groups: &'a [Grouped<'a>],
         /// Every saved look, by number.
         looks: &'a [SavedLook],
+        /// Every button of Execute, by look.
+        buttons: &'a [Button],
         /// Whether the patch, the groups and the looks are kept in a show file.
         show: ShowFile,
         universes: &'a [Levels],
@@ -180,6 +182,9 @@ pub enum Reply<'a> {
         groups: Option<&'a [Grouped<'a>]>,
         /// Every saved look when they changed since the last message, else `None`.
         looks: Option<&'a [SavedLook]>,
+        /// Every button of Execute when the looks changed since the last message, else
+        /// `None`.
+        buttons: Option<&'a [Button]>,
         /// Whether the patch, the groups and the looks are kept in a show file.
         show: ShowFile,
         channels: &'a [ChannelLevel],

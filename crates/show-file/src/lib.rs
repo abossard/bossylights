@@ -21,6 +21,9 @@
 //!   "looks": [
 //!     {"look":1,"name":"Cue stack 1","cue":{"entries":[{"light":1,"count":1,"values":{"colour":{"red":100,"green":0,"blue":0}}}]}}
 //!   ],
+//!   "execute": [
+//!     {"look":1,"cell":[3,2]}
+//!   ],
 //!   "rules": {"brightness":"Latest","other_end":"Reveal"},
 //!   "modes": {
 //!     "Generic / Generic RGB / RGB": {
@@ -40,6 +43,7 @@
 //! | `patch` | each fixture by number: its name, its mode (a key of `modes`), where, its first light, and its options when they are not the default |
 //! | `groups` | in the order they were made, each member a light or a fixture, and the grid when it is not a list: its columns, its rows and the cell of each member |
 //! | `looks` | each saved look by number: its name and a Wave, a sequence, or a cue. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos` |
+//! | `execute` | the button of each cue stack, by look: its cell of the grid of Execute. Only when Execute has a button |
 //! | `rules` | the Mixer's three settings |
 //! | `modes` | each mode a fixture is patched in, with its maker and model, by key |
 //! | `outputs` | each output as `SetOutput` sets it, with its rate: one entry for each output number |
@@ -49,7 +53,7 @@
 //!
 //! A file is at most [`MOST_BYTES`] long: one over it is not read, and neither is one
 //! whose patch and looks would be written back over it. A patch kept in a file ([`LIMIT`])
-//! reserves [`LOOKS_ROOM`] for look rows and settings and [`OUTPUTS_ROOM`] for the outputs. Longer sequence and cue rows share the
+//! reserves [`LOOKS_ROOM`] for look rows, settings and buttons and [`OUTPUTS_ROOM`] for the outputs. Longer sequence and cue rows share the
 //! remaining space with the patch. Edits on either side keep the next save in bounds.
 
 #![no_std]
@@ -70,8 +74,8 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
 use engine_core::{
-    ChannelNumbers, Command, Cue, FixtureOptions, Grid, GridCell, LOOKS, MAX_OUTPUTS, Member,
-    Members, MixRules, OutputKind, OutputNumber, PatchCommand, Rate, Refusal, RunNumbers,
+    Button, ChannelNumbers, Command, Cue, FixtureOptions, Grid, GridCell, LOOKS, MAX_OUTPUTS,
+    Member, Members, MixRules, OutputKind, OutputNumber, PatchCommand, Rate, Refusal, RunNumbers,
     SavedLook, Sequence, Text, Unopened,
 };
 use fixture_library::Mode;
@@ -128,8 +132,14 @@ pub const LOOK_MOST: usize = ROW_MOST
 /// which a patch is measured with.
 pub const RULES_MOST: usize = 128;
 
-/// The space guaranteed for every look row, line separators and settings.
-pub const LOOKS_ROOM: usize = LOOKS * (ROW_MOST + 6) + RULES_MOST;
+/// The longest line of a button of Execute: `{"look":65535,"cell":[8,8]}`.
+const BUTTON_MOST: usize = 32;
+
+/// The space guaranteed for the buttons: one on each cell of Execute, and the separators.
+pub const EXECUTE_ROOM: usize = (Button::COLUMNS * Button::ROWS) as usize * (BUTTON_MOST + 6) + 10;
+
+/// The space guaranteed for every look row, line separators, settings and buttons.
+pub const LOOKS_ROOM: usize = LOOKS * (ROW_MOST + 6) + RULES_MOST + EXECUTE_ROOM;
 
 /// The longest line of an output: DDP to `255.255.255.255:65535`, RGBW, 64 universes.
 pub const OUTPUT_MOST: usize = 128;
@@ -172,6 +182,8 @@ struct Parts {
     rows: Vec<String>,
     groups: Vec<String>,
     looks: Vec<String>,
+    /// The buttons of Execute: the file has no `execute` key when there are none.
+    execute: Vec<String>,
     /// The Mixer's settings, one line: the defaults while only the patch is measured.
     rules: String,
     /// Each different mode, sorted by key.
@@ -193,7 +205,7 @@ impl Parts {
 
     /// The length of the file: the same as `self.text().len()`, without making it.
     fn len(&self) -> usize {
-        let base = Self::frame("", "", "", "", "", "").len();
+        let base = Self::frame("", "", "", None, "", "", "").len();
         base + self.rules.len()
             + Self::join_len(
                 self.rows.len(),
@@ -207,6 +219,15 @@ impl Parts {
                 self.looks.len(),
                 self.looks.iter().map(String::len).sum::<usize>(),
             )
+            + if self.execute.is_empty() {
+                0
+            } else {
+                Self::frame("", "", "", Some(""), "", "", "").len() - base
+                    + Self::join_len(
+                        self.execute.len(),
+                        self.execute.iter().map(String::len).sum::<usize>(),
+                    )
+            }
             + Self::join_len(
                 self.modes.len(),
                 self.modes
@@ -224,12 +245,16 @@ impl Parts {
         patch: &str,
         groups: &str,
         looks: &str,
+        execute: Option<&str>,
         rules: &str,
         modes: &str,
         outputs: &str,
     ) -> String {
+        let execute = execute.map_or(String::new(), |execute| {
+            format!("\n  \"execute\": {execute},")
+        });
         format!(
-            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},\n  \"looks\": {looks},\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
+            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},\n  \"looks\": {looks},{execute}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
         )
     }
 
@@ -243,6 +268,9 @@ impl Parts {
             &list(&self.rows, '[', ']'),
             &list(&self.groups, '[', ']'),
             &list(&self.looks, '[', ']'),
+            (!self.execute.is_empty())
+                .then(|| list(&self.execute, '[', ']'))
+                .as_deref(),
             &self.rules,
             &list(&modes, '{', '}'),
             &list(&self.outputs, '[', ']'),
@@ -251,11 +279,15 @@ impl Parts {
 }
 
 /// The text of `patch`, `looks` and `outputs`: its fixtures, their modes, its groups, the
-/// saved looks and the outputs in the order given. `None` when it would be over
+/// saved looks, the buttons of Execute and the outputs in the order given. `None` when it would be over
 /// [`MOST_BYTES`]: that file would not open.
 pub fn write(patch: &Patch, looks: &Looks, outputs: &[SavedOutput]) -> Option<String> {
     let mut parts = parts(patch)?;
     parts.looks = looks.rows().map(line).collect::<Option<Vec<_>>>()?;
+    parts.execute = looks
+        .buttons()
+        .map(|button| line(&button))
+        .collect::<Option<Vec<_>>>()?;
     parts.outputs = outputs
         .iter()
         .map(|output| line(&OutputRow::of(output)))
@@ -313,6 +345,7 @@ fn parts(patch: &Patch) -> Option<Parts> {
         rows,
         groups,
         looks: Vec::new(),
+        execute: Vec::new(),
         rules: line(&MixRules::default())?,
         modes,
         outputs: Vec::new(),
@@ -320,7 +353,8 @@ fn parts(patch: &Patch) -> Option<Parts> {
 }
 
 /// The patch, the looks and the outputs of `text`: `empty` with the file's fixtures and
-/// groups, the file's looks, each checked as the engine checks a look it saves, and the file's outputs
+/// groups, the file's looks and buttons, each checked as the engine checks a look it saves and a
+/// button it moves, and the file's outputs
 /// in file order, or why not. Two looks of one number: `LookTaken`. Two outputs of one
 /// number: `Broken`. `empty`
 /// is the engine's patch with nothing in it, so the file is checked against its
@@ -344,6 +378,7 @@ pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks, Vec<SavedOutput>
         patch,
         groups,
         looks: saved,
+        execute,
         rules,
         modes,
         outputs,
@@ -392,7 +427,7 @@ pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks, Vec<SavedOutput>
                 .map_err(|reason| Unopened::Refused { reason })?;
         }
     }
-    let looks = Looks::restore(saved, rules, &patch).map_err(|why| match why {
+    let looks = Looks::restore(saved, rules, execute, &patch).map_err(|why| match why {
         Unrestored::Taken(look) => Unopened::LookTaken { look },
         Unrestored::Refused(reason) => Unopened::Refused { reason },
     })?;
@@ -524,6 +559,8 @@ struct File {
     patch: Vec<RowIn>,
     groups: Vec<GroupIn>,
     looks: Vec<SavedLook>,
+    #[serde(default)]
+    execute: Vec<Button>,
     rules: MixRules,
     modes: BTreeMap<String, DefinitionIn>,
     #[serde(deserialize_with = "one_entry_each")]

@@ -1,5 +1,6 @@
-//! The saved look graph and its immutable playback plans. Edits compile off the tick
-//! thread. A new revision shares every plan outside the edited look's parent chain.
+//! The saved look graph, its immutable playback plans and the button of each cue stack in
+//! Execute. Edits compile off the tick thread. A new revision shares every plan outside the
+//! edited look's parent chain.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -19,7 +20,7 @@ mod sequence;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use engine_core::{Definition, LOOKS, MixRules, Refusal, SavedLook};
+use engine_core::{Button, Definition, GridCell, LOOKS, MixRules, Refusal, SavedLook};
 use rig::Patch;
 
 pub use compile::{PLAN_BYTES, Plan, WORK_LIMIT, play_work};
@@ -49,6 +50,8 @@ pub struct Looks {
     saved: BTreeMap<u16, Arc<SavedLook>>,
     plans: BTreeMap<u16, Arc<Plan>>,
     rules: MixRules,
+    /// The cell of the button of each cue stack in Execute, by look.
+    buttons: BTreeMap<u16, GridCell>,
 }
 
 impl Looks {
@@ -78,6 +81,43 @@ impl Looks {
 
     pub fn get(&self, look: u16) -> Option<&SavedLook> {
         self.saved.get(&look).map(Arc::as_ref)
+    }
+
+    /// The buttons of Execute, by look.
+    pub fn buttons(&self) -> impl Iterator<Item = Button> + '_ {
+        self.buttons
+            .iter()
+            .map(|(&look, &cell)| Button { look, cell })
+    }
+
+    /// The first free cell of Execute, row by row (A 22).
+    pub fn free_cell(&self) -> Option<GridCell> {
+        Button::free_cell(self.buttons.values().copied())
+    }
+
+    /// Put the button of the cue stack `button.look` on `button.cell`, a free cell of
+    /// Execute.
+    pub fn place(&self, button: Button) -> Result<Self, Refusal> {
+        let Some(SavedLook {
+            definition: Definition::Cue(_),
+            ..
+        }) = self.get(button.look)
+        else {
+            return Err(Refusal::NoSuchLook);
+        };
+        if !Button::on_grid(button.cell) {
+            return Err(Refusal::OutsideGrid);
+        }
+        if self
+            .buttons
+            .iter()
+            .any(|(&look, &cell)| look != button.look && cell == button.cell)
+        {
+            return Err(Refusal::CellTaken);
+        }
+        let mut next = self.clone();
+        next.buttons.insert(button.look, button.cell);
+        Ok(next)
     }
 
     /// Already compiled against this revision's patch.
@@ -134,11 +174,12 @@ impl Looks {
         }
     }
 
-    /// Restore the complete graph before following references. File order is by ID,
-    /// so a child can occur after its parents.
+    /// Restore the complete graph before following references, then the buttons of
+    /// Execute. File order is by ID, so a child can occur after its parents.
     pub fn restore(
         saved: impl IntoIterator<Item = SavedLook>,
         rules: MixRules,
+        buttons: impl IntoIterator<Item = Button>,
         patch: &Patch,
     ) -> Result<Self, Unrestored> {
         let mut all = Self {
@@ -155,7 +196,9 @@ impl Looks {
         let ids = all.saved.keys().copied().collect();
         all.recompile(patch, &ids, false)
             .map_err(Unrestored::Refused)?;
-        Ok(all)
+        buttons.into_iter().try_fold(all, |all, button| {
+            all.place(button).map_err(Unrestored::Refused)
+        })
     }
 
     /// Remove an unreferenced definition. The sender also checks play reservations.
@@ -170,6 +213,7 @@ impl Looks {
         let mut next = self.clone();
         next.saved.remove(&look);
         next.plans.remove(&look);
+        next.buttons.remove(&look);
         Ok(next)
     }
 

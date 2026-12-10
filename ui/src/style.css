@@ -175,9 +175,44 @@ main {
   min-width: 16rem;
 }
 
-/* A refusal in Execute takes its own line, so it moves no button (#433). */
+/* A refusal in Execute takes its own line and does not make Execute wider, so it moves no button (#433). */
 .execute .refusal {
   flex-basis: 100%;
+  contain: inline-size;
+}
+
+/* The grid of Execute: each cell has room for one button. */
+.execute-grid {
+  display: grid;
+  flex-basis: 100%;
+  gap: 1px;
+}
+
+/* A fixed column width, so the content of a button does not move the other buttons (#433). */
+.execute-row {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 7rem));
+  justify-content: center;
+  gap: 1px;
+}
+
+.execute-cell {
+  display: flex;
+  min-height: var(--target);
+  padding: var(--rule);
+  background: var(--s1);
+  cursor: pointer;
+}
+
+.execute-cell > .k-btn {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* The selected cell: the button that Move moves. */
+.execute-cell[aria-selected="true"] {
+  background: var(--paper);
 }
 
 .execute,

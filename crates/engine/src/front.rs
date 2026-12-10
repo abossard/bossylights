@@ -390,6 +390,10 @@ enum Change {
     },
     /// The values of the programmer, read when the change is admitted.
     Record,
+    /// The looks with a button of Execute on another cell.
+    MoveButton {
+        looks: Looks,
+    },
     StartLook {
         look: u16,
         rank: Rank,
@@ -646,6 +650,9 @@ impl Base {
                 looks: self.looks.remove(look)?,
             },
             LookCommand::Record => Change::Record,
+            LookCommand::MoveButton { look, cell } => Change::MoveButton {
+                looks: self.looks.place(Button { look, cell })?,
+            },
             LookCommand::StartLook {
                 look,
                 rank,
@@ -1129,6 +1136,10 @@ impl Sender {
                 Begun::Queued
             }
             Change::Record => self.record_cue()?,
+            Change::MoveButton { looks } => {
+                self.looks = Arc::new(looks);
+                Begun::Queued
+            }
             Change::StartLook {
                 look,
                 rank,
@@ -1291,15 +1302,19 @@ impl Sender {
             .ok_or(Refusal::TooManyLooks {
                 most: engine_core::LOOKS as u16,
             })?;
+        let cell = self.looks.free_cell().ok_or(Refusal::CellTaken)?;
         let name = Text::new(&format!("Cue stack {look}")).ok_or(Refusal::NotACommand)?;
-        let looks = self.looks.put(
-            SavedLook {
-                look,
-                name,
-                definition: engine_core::Definition::Cue(cue),
-            },
-            &self.patch,
-        )?;
+        let looks = self
+            .looks
+            .put(
+                SavedLook {
+                    look,
+                    name,
+                    definition: engine_core::Definition::Cue(cue),
+                },
+                &self.patch,
+            )?
+            .place(Button { look, cell })?;
         self.patch.fits_looks(looks.rows())?;
         let plan = looks.plan(look)?;
         // No play uses a new look number: its looks need no publish.
