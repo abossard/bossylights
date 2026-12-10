@@ -323,6 +323,7 @@ function makeHarness(root) {
     rmSync(answerPath, { force: true });
     log(`${id} ${s.phase} ${s.attempt}: ${answer ? (answer.status ?? answer.verdict ?? "answer") : "no answer"}`);
     const to = (phase, extra = {}) => { Object.assign(s, { phase, feedback: "This is the first try.", fresh: true }, extra); saveState(s); return step(s); };
+    const toReview = (extra) => { git("add -A -N"); writeFileSync(join(out, id, "diff.patch"), git("diff HEAD").out); return to("review", { treeAtReview: tree(), reviews: 0, ...extra }); };
     const retry = (why, phase = s.phase) => {
       if (s.attempt >= config.attempts) return block(s, `Not done after ${s.attempt} tries.\n${why}`);
       // A new try goes to the agent that did the work before, so its context stays warm.
@@ -362,9 +363,14 @@ function makeHarness(root) {
       const red = files.length ? sh(config.itemTest.replace("{files}", files.join(" ")), { cwd: root, timeoutMs: config.timeoutMinutes.gate * 60_000 }) : null;
       if (broken) return retry(broken);
       if (!files.length) return retry(`ERROR: no test in ${config.testDir} has the tag @${id}.`);
-      if (red.ok) return retry(`ERROR: the test passes before the build. It must fail first, for the reason that the feature is not there.\n${tail(red.out, 30)}`);
+      if (red.ok && answer?.status !== "already_there") return retry(`ERROR: the test passes before the build. It must fail first, for the reason that the feature is not there. If the feature is already there, answer with the status "already_there" and the proof.\n${tail(red.out, 30)}`);
       lockTests();
-      return to("build", { attempt: 1, files, lockText: read(locksPath) });
+      if (!red.ok) return to("build", { attempt: 1, files, lockText: read(locksPath) });
+      // The feature is already there: the review checks the proof of the test agent, and a pass marks the item done with the test only.
+      const started = Date.now(), g = gate(id);
+      if (!g.ok) return to("build", { attempt: 1, files, lockText: read(locksPath), feedback: `The test agent says that the feature is already there, but the gate fails. Make it pass.\n${g.why}` });
+      return toReview({ files, lockText: read(locksPath), gateSeconds: Math.round((Date.now() - started) / 1000),
+        feedback: `The test agent says that the feature is already there: the test of the item passed before any build, so the change has only the test. Its proof: ${answer.notes ?? "none"}\nCheck with blockers 1 and 3 that the operator can use each part of the item in the real UI, and that the test proves each clause. If a part is not built or not proved, the verdict is "fail".` });
     }
 
     if (s.phase === "retest") {
@@ -381,9 +387,7 @@ function makeHarness(root) {
       const started = Date.now();
       if (!why) { const g = gate(id); if (!g.ok) why = g.why; }
       if (why) return retry(why);
-      git("add -A -N");
-      writeFileSync(join(out, id, "diff.patch"), git("diff HEAD").out);
-      return to("review", { gateSeconds: Math.round((Date.now() - started) / 1000), treeAtReview: tree(), reviews: 0 });
+      return toReview({ gateSeconds: Math.round((Date.now() - started) / 1000), feedback: "The build agent made the change." });
     }
 
     if (s.phase === "review") {

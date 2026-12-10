@@ -281,6 +281,17 @@ const steps = [
     },
   },
   {
+    name: "a feature that is already there goes from the test to the review, and a pass marks it done with the test only",
+    work: [
+      { want: { phase: "scout" } },
+      { want: { phase: "plan" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
+      { want: { phase: "test" }, files: { ...spec, "impl-FIRST": "x" }, answer: { status: "already_there", notes: "The fader already sets the value." } },
+      { want: { phase: "review", worker: "Check", fresh: true }, answer: { verdict: "pass", findings: [] } },
+      { want: { result: "done", id: "FIRST" } },
+    ],
+    check: (r) => { assert.equal(r.plan().FIRST, true); assert.match(readFileSync(join(r.root, "harness/out/FIRST/review-prompt.md"), "utf8"), /already there.*The fader already sets the value\./s); },
+  },
+  {
     name: "a slice gets its own scout step before its test step",
     work: [
       { want: { phase: "scout", id: "FIRST" } },

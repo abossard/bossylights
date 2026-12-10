@@ -6,6 +6,8 @@ Item {ID}: {TEXT}
 
 Your job: review the change for this item. You are the last check before the script marks the item done. Be sceptical: the agent that built it believes that it works. Do not change a file.
 
+{FEEDBACK}
+
 The change is in `{DIFF}`. The tests of the item: {FILES}. The gate passed. Do not run the suite again: the script ran it once. Its evidence is the latest test report, with a picture and the DMX values of each step (the reporter in `playwright.config.ts` names its folder), and `harness/out/gate.log`.
 
 A blocker is one of these. Each one that you find fails the review.

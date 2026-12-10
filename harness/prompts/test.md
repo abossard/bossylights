@@ -10,7 +10,7 @@ Use parallel read-only agents to find how the UI and the output work today, each
 
 The test
 - Before you write a new test, find an existing test with the same flow: the same presses and the same check at the output. If the new case has only new parameters, for example other fixtures, values or attributes, add it as a new row of the existing parametrized test. Give the row the tag `@{ID}`.
-- If such a row passes before the build, the feature is already there. Answer with the status "needs_owner". In "question", give the proof for each clause. Do not make a check weaker.
+- If the test passes before the build, the feature is already there. Answer with the status "already_there". In "notes", give the proof for each clause. A review agent checks it. Do not make a check weaker.
 - Deep tests are better than many short tests. When the item continues a workflow that a test in `e2e/workflows/` has, extend that test with the new steps. Keep each check that it has.
 - Write a new file `e2e/workflows/<workflow-name>.spec.ts` only for a new workflow. You can add helpers in `e2e/`.
 - Give each test that covers this item the tag `@{ID}`, for example `test("...", { tag: ["@OUT-DDP", "@{ID}"] }, async (...) => ...)`. Keep the tags that are there.

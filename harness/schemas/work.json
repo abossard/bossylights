@@ -1,1 +1,1 @@
-{"type": "object", "required": ["status"], "additionalProperties": false, "properties": {"status": {"enum": ["done", "needs_owner"]}, "notes": {"type": "string"}, "question": {"type": "string"}}}
+{"type": "object", "required": ["status"], "additionalProperties": false, "properties": {"status": {"enum": ["done", "already_there", "needs_owner"]}, "notes": {"type": "string"}, "question": {"type": "string"}}}
