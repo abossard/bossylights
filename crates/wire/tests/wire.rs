@@ -1,17 +1,18 @@
 use engine_core::health::{AfterHandoff, HandoffPart, HandoffSpan};
 use engine_core::{
     Adapter, AuthoredStep, BestEffort, BlackoutHold, Bpm, Brightness, ChannelNumbers, Color,
-    Counters, Cue, CueEntry, DimmerCurve, FixtureOptions, Gobo, Grid, GridCell, Home, Layout,
-    Light, Limits, Member, MixRules, OpenFailure, OtherEnd, Output, OutputKind, OutputNumber,
-    Palette, Pattern, Pixels, Play, PlayState, Position, Priority, ProjectOutput, Property, Rank,
-    Rate, Reading, Repeat, Rgb, Run, RunNumbers, Sequence, SequenceItem, Speed, Status, Step,
-    Swatches, Target, Unopened, Use, Value, WaveTarget, Wheel, When,
+    Counters, Cue, CueColour, CueEntry, CuePosition, CueValues, DimmerCurve, FixtureOptions, Gobo,
+    Grid, GridCell, Home, Layout, Light, Limits, Member, MixRules, OpenFailure, OtherEnd, Output,
+    OutputKind, OutputNumber, Palette, Pattern, Pixels, Play, PlayState, Position, Priority,
+    ProjectOutput, Property, Rank, Rate, Reading, Repeat, Rgb, Run, RunNumbers, Sequence,
+    SequenceItem, Speed, Status, Step, Swatches, Target, Unopened, Use, Value, WaveTarget, Wheel,
+    When,
 };
 use engine_core::{
     ChannelLevel, Command, GrabId, Grouped, HeldLight, Levels, Patched, PlayId, Project, Refusal,
     SavedLook, ShowFile, State,
 };
-use engine_core::{Percent, Period, Width};
+use engine_core::{Percent, Period, Real, Width};
 use fixture_library::{Problem, Refused};
 use ts_rs::{Config, TS};
 use wire::*;
@@ -80,6 +81,10 @@ fn typescript_types_match_the_rust_types() {
             SequenceItem::decl(&config),
             Cue::decl(&config),
             CueEntry::decl(&config),
+            CueValues::decl(&config),
+            CueColour::decl(&config),
+            CuePosition::decl(&config),
+            Real::decl(&config),
             Use::decl(&config),
             Percent::decl(&config),
             Width::decl(&config),

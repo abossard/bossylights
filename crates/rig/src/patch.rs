@@ -50,10 +50,10 @@ use core::mem::size_of;
 use core::num::NonZeroU16;
 use core::ops::RangeInclusive;
 use engine_core::{
-    ChannelNumbers, Configured, Cue, EngineCommand, Field, FixtureOptions, Follows, Grid, GridCell,
-    Grouped, Light, LightNumber, LightRun, Lights, Limited, Limits, Member, OutputKind,
-    PatchCommand, Patched, Project, Property, Refusal, Run, SavedLook, Step, Target, Universes,
-    Value, WaveTarget,
+    ChannelNumbers, Configured, Cue, CueEntry, CueValues, EngineCommand, Field, FixtureOptions,
+    Follows, Grid, GridCell, Grouped, Light, LightNumber, LightRun, Lights, Limited, Limits,
+    Member, OutputKind, PatchCommand, Patched, Project, Property, Refusal, Run, SavedLook, Step,
+    Target, Universes, Value, WaveTarget,
 };
 use fixture_library::{Fixture, Mode};
 
@@ -623,6 +623,20 @@ impl Patch {
         Ok((&entry.mode, lowered))
     }
 
+    /// How far `light` pans and tilts, in degrees: 0 on an axis that does not move.
+    fn travel(&self, light: LightNumber) -> (u16, u16) {
+        self.fixtures
+            .iter()
+            .find(|e| {
+                light
+                    .index()
+                    .checked_sub(e.first.index())
+                    .is_some_and(|from| usize::from(from) < e.fields.len())
+            })
+            .and_then(|e| e.mode.degrees)
+            .map_or((0, 0), |degrees| (degrees.pan, degrees.tilt))
+    }
+
     /// The fields of `light` and what a value offers on them. `None` for a light no
     /// fixture has.
     pub fn fields(&self, light: LightNumber) -> Option<&LightFields> {
@@ -690,18 +704,52 @@ impl Patch {
         Ok(self.words(&runs, &step.values))
     }
 
+    /// The cue of what the lights of `held` hold, in real units (M5): lights one after the
+    /// other with the same values share one entry.
+    pub fn cue(&self, held: &[(LightRun, Light)]) -> Result<Cue, Refusal> {
+        let mut entries: Vec<CueEntry> = Vec::new();
+        for (run, light) in held {
+            let first = run.first().index();
+            for index in first..first.saturating_add(run.count()) {
+                let at = LightNumber::new(index, self.lights).ok_or(Refusal::NoSuchLight)?;
+                let (pan, tilt) = self.travel(at);
+                let values = CueValues::of(light, pan, tilt).ok_or(Refusal::OutsideTravel)?;
+                match entries.last_mut() {
+                    Some(last)
+                        if last.values == values
+                            && last.light.checked_add(last.count) == Some(index + 1) =>
+                    {
+                        last.count += 1;
+                    }
+                    _ => entries.push(CueEntry {
+                        light: index + 1,
+                        count: 1,
+                        values,
+                    }),
+                }
+            }
+        }
+        Cue::new(&entries).ok_or(Refusal::TooManyEntries {
+            most: u16::try_from(Cue::MOST).unwrap_or(u16::MAX),
+        })
+    }
+
     /// Check a cue's entries and bind each entry's values to its lights, in light order.
+    /// A pan or tilt past the travel of its fixture is refused.
     pub fn bind_cue(&self, cue: &Cue) -> Result<Words, Refusal> {
         let mut lights = Vec::new();
         for entry in cue.as_slice() {
-            let runs = (0..entry.count)
-                .map(|at| {
-                    let light = entry.light.checked_add(at).ok_or(Refusal::NoSuchLight)?;
-                    self.member(Member::Light { light })
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            supports(&self.writers, &runs, &entry.values)?;
-            lights.extend(runs.into_iter().map(|run| (run, entry.values)));
+            for at in 0..entry.count {
+                let light = entry.light.checked_add(at).ok_or(Refusal::NoSuchLight)?;
+                let run = self.member(Member::Light { light })?;
+                let (pan, tilt) = self.travel(run.first());
+                let values = entry
+                    .values
+                    .light(pan, tilt)
+                    .ok_or(Refusal::OutsideTravel)?;
+                supports(&self.writers, &[run], &values)?;
+                lights.push((run, values));
+            }
         }
         lights.sort_unstable_by_key(|(run, _)| run.first().index());
         Ok(Words::new(lights.into_iter().map(|(run, values)| {
@@ -990,6 +1038,29 @@ impl Patch {
                 let words = self
                     .fields(light)
                     .map(|fields| fields.words(value).collect())
+                    .unwrap_or_default();
+                Some((one, words))
+            })
+        }))
+    }
+
+    /// What a grab of `property` offers on the lights of `runs`: on each light, the words
+    /// of `value` there on the fields of `property` (`LightFields::words_of`).
+    pub fn grab_words(
+        &self,
+        runs: &[LightRun],
+        property: Property,
+        value: impl Fn(LightNumber) -> Light,
+    ) -> Words {
+        Words::new(runs.iter().flat_map(|run| {
+            let first = run.first().index();
+            (first..first.saturating_add(run.count())).filter_map(|index| {
+                let light = LightNumber::new(index, self.lights)?;
+                let one = LightRun::new(light, 1, self.lights)?;
+                let shown = value(light);
+                let words = self
+                    .fields(light)
+                    .map(|fields| fields.words_of(property, &shown).collect())
                     .unwrap_or_default();
                 Some((one, words))
             })

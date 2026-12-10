@@ -46,9 +46,9 @@ mod project;
 mod show;
 
 pub use api::{
-    AuthoredStep, Cue, CueEntry, Definition, HeldLight, OutOfRange, Palette, Pattern, Percent,
-    Period, Repeat, SavedLook, Sequence, SequenceItem, Speed, Step, Swatches, Use, WaveTarget,
-    Width,
+    AuthoredStep, Cue, CueColour, CueEntry, CuePosition, CueValues, Definition, HeldLight,
+    OutOfRange, Palette, Pattern, Percent, Period, Real, Repeat, SavedLook, Sequence, SequenceItem,
+    Speed, Step, Swatches, Use, WaveTarget, Width,
 };
 pub use channel::{
     ADDRESSES, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels, Configured,

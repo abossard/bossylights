@@ -199,7 +199,7 @@ impl Grabs {
         patch: &Patch,
     ) -> Vec<Change> {
         let property = value.property();
-        let mut changes = self.let_go(Some(property), &runs, patch);
+        let mut changes = self.drop_holds(Some(property), &runs, patch);
         let Some(entry) = self
             .entries
             .iter()
@@ -213,7 +213,7 @@ impl Grabs {
             self.set_holder(light, property, Some(entry));
             holds += 1;
         }
-        let words = Arc::new(patch.words(&runs, &value.light()));
+        let words = Arc::new(self.words(&runs, value, patch));
         self.runs += runs.len();
         self.live.insert(id, entry);
         changes.push(Change {
@@ -221,6 +221,7 @@ impl Grabs {
             change: GrabChange::Start,
             words: Some(Arc::clone(&words)),
         });
+        let held = runs.clone();
         if let Some(slot) = self.entries.get_mut(entry.index()) {
             *slot = Some(Grab {
                 id: Some(id),
@@ -231,6 +232,7 @@ impl Grabs {
                 words,
             });
         }
+        changes.extend(self.rescale(Some(property), &held, patch));
         changes
     }
 
@@ -263,18 +265,20 @@ impl Grabs {
             return Vec::new();
         };
         let held = self.held_by(entry);
-        let words = Arc::new(patch.words(&held, &value.light()));
+        let words = Arc::new(self.words(&held, value, patch));
         let Some(grab) = self.entries.get_mut(entry.index()).and_then(Option::as_mut) else {
             return Vec::new();
         };
         grab.value = value;
         let old = std::mem::replace(&mut grab.words, Arc::clone(&words));
         self.dropped.push(Kept::Words(old));
-        vec![Change {
+        let mut changes = vec![Change {
             entry,
             change: GrabChange::Offers,
             words: Some(words),
-        }]
+        }];
+        changes.extend(self.rescale(Some(value.property()), &held, patch));
+        changes
     }
 
     /// The live grab `id` ends: kept on the lights it still holds, until released.
@@ -318,6 +322,18 @@ impl Grabs {
         runs: &[LightRun],
         patch: &Patch,
     ) -> Vec<Change> {
+        let mut changes = self.drop_holds(property, runs, patch);
+        changes.extend(self.rescale(property, runs, patch));
+        changes
+    }
+
+    /// [`Grabs::let_go`], but each colour grab on the lights keeps its words.
+    fn drop_holds(
+        &mut self,
+        property: Option<Property>,
+        runs: &[LightRun],
+        patch: &Patch,
+    ) -> Vec<Change> {
         let mut touched = Vec::new();
         for property in Property::ALL
             .into_iter()
@@ -350,8 +366,39 @@ impl Grabs {
     /// Each grab that holds a light of `runs` takes its words again from `patch`: the
     /// options of their fixture changed.
     pub(crate) fn rebind(&mut self, runs: &[LightRun], patch: &Patch) -> Vec<Change> {
+        self.bind_holders(runs, &Property::ALL, patch)
+    }
+
+    /// Each colour grab on a light of `runs` takes its words again after a change of
+    /// `property` there: the intensity scales the colour where no dimmer carries the
+    /// light (A 19). A change of all properties (`None`) leaves no colour grab there.
+    fn rescale(
+        &mut self,
+        property: Option<Property>,
+        runs: &[LightRun],
+        patch: &Patch,
+    ) -> Vec<Change> {
+        if property != Some(Property::Intensity) {
+            return Vec::new();
+        }
+        self.bind_holders(runs, &[Property::Colour], patch)
+    }
+
+    /// Each grab that holds one of `properties` on a light of `runs` takes its words again
+    /// from `patch`.
+    fn bind_holders(
+        &mut self,
+        runs: &[LightRun],
+        properties: &[Property],
+        patch: &Patch,
+    ) -> Vec<Change> {
+        let book: &Self = self;
         let mut touched: Vec<GrabEntry> = lights(runs)
-            .flat_map(|light| Property::ALL.map(|property| self.holder(light, property)))
+            .flat_map(|light| {
+                properties
+                    .iter()
+                    .map(move |property| book.holder(light, *property))
+            })
             .flatten()
             .collect();
         touched.sort_unstable();
@@ -366,8 +413,12 @@ impl Grabs {
     /// `patch`.
     fn bind(&mut self, entry: GrabEntry, patch: &Patch) -> Change {
         let held = self.held_by(entry);
-        let value = self.grab(entry).map(|grab| grab.value.light());
-        let words = Arc::new(value.map(|v| patch.words(&held, &v)).unwrap_or_default());
+        let value = self.grab(entry).map(|grab| grab.value);
+        let words = Arc::new(
+            value
+                .map(|value| self.words(&held, value, patch))
+                .unwrap_or_default(),
+        );
         if let Some(grab) = self.entries.get_mut(entry.index()).and_then(Option::as_mut) {
             let old = std::mem::replace(&mut grab.words, Arc::clone(&words));
             self.dropped.push(Kept::Words(old));
@@ -377,6 +428,40 @@ impl Grabs {
             change: GrabChange::Offers,
             words: Some(words),
         }
+    }
+
+    /// Each value that the grabs hold on `light`.
+    fn held_at(&self, light: usize) -> Light {
+        Property::ALL
+            .into_iter()
+            .fold(Light::DARK, |values, property| {
+                match self
+                    .holder(light, property)
+                    .and_then(|entry| self.grab(entry))
+                {
+                    Some(grab) => values.with(property, &grab.value.light()),
+                    None => values,
+                }
+            })
+    }
+
+    /// What a grab of `value` offers on the lights of `runs`. A colour takes the intensity
+    /// that the programmer holds on each light, as a cue holds both: so the intensity
+    /// scales the colour where no dimmer carries the light (A 19).
+    fn words(&self, runs: &[LightRun], value: Value, patch: &Patch) -> Words {
+        let property = value.property();
+        patch.grab_words(runs, property, |light| {
+            let shown = value.light();
+            match property {
+                Property::Colour => shown.with(
+                    Property::Intensity,
+                    &self.held_at(usize::from(light.index())),
+                ),
+                Property::Intensity | Property::Position | Property::Zoom | Property::Gobo(_) => {
+                    shown
+                }
+            }
+        })
     }
 
     /// Whether a grab holds `property` on a light of `runs`: a release has work.
@@ -389,17 +474,7 @@ impl Grabs {
     pub fn held_runs(&self) -> Vec<(LightRun, Light)> {
         let mut held: Vec<(LightRun, Light)> = Vec::new();
         for light in 0..self.holders.len() {
-            let values = Property::ALL
-                .into_iter()
-                .fold(Light::DARK, |values, property| {
-                    match self
-                        .holder(light, property)
-                        .and_then(|entry| self.grab(entry))
-                    {
-                        Some(grab) => values.with(property, &grab.value.light()),
-                        None => values,
-                    }
-                });
+            let values = self.held_at(light);
             if values == Light::DARK {
                 continue;
             }

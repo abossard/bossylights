@@ -225,7 +225,19 @@ export type SequenceItem = { look: number, width?: Width, transition?: Percent, 
 
 export type Cue = { entries: Array<CueEntry>, };
 
-export type CueEntry = { light: number, count: number, values: Light, };
+export type CueEntry = { light: number, count: number, values: CueValues, };
+
+export type CueValues = { intensity: Real | null, colour: CueColour | null, position: CuePosition | null, zoom: Real | null, 
+/**
+ * The slot of each gobo wheel, wheel 1 first.
+ */
+gobos: [number | null, number | null, number | null], };
+
+export type CueColour = { red: Real, green: Real, blue: Real, };
+
+export type CuePosition = { pan: Real, tilt: Real, };
+
+export type Real = number;
 
 export type Use = { speed?: Speed, repeat?: Repeat, spread?: Percent, };
 

@@ -1,6 +1,7 @@
 import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket, type Socket } from "node:dgram";
+import { isDeepStrictEqual } from "node:util";
 import { send, sent } from "../api";
 
 const OUTPUT = 12;
@@ -22,6 +23,66 @@ const REST: Look = { spot: 0, wash: 0, uv: 0, at21: 5, lit: 1 };
 const FULL: Look = { spot: 255, wash: 255, uv: 255, at21: 5, lit: 4 };
 /** The group Stage at 50% intensity: 128 at 1/6, 1/14 and 1/27. */
 const HALF: Look = { spot: 128, wash: 128, uv: 128, at21: 5, lit: 4 };
+
+/** The second group of the cue with many fixtures: the Ball at 1/31 to 1/79 and the Strobe at 1/81 to 1/87. */
+const FRONT = "Front";
+
+/** Each channel of universe 1 that is not 0, with its value, for example { "1/21": 5 }. */
+type Lit = Record<string, number>;
+
+const litOf = (channels: number[]): Lit => Object.fromEntries(channels.flatMap((value, at): [string, number][] => (value > 0 ? [[`1/${at + 1}`, value]] : [])));
+
+/**
+ * The cue with many fixtures and groups at the output (CUE-MANY-FIXTURES):
+ * - the Mover at pan 300° of its travel of 540°: 300 × 65535 / 540 = 36408, so 142 at 1/1 and 56 at 1/2.
+ *   At tilt 100° of its travel of 190°: 100 × 65535 / 190 = 34492, so 134 at 1/3 and 188 at 1/4.
+ * - the group Stage at full: 255 at 1/6, 1/14 and 1/27. The colour macro of the Mover stays at 5 at 1/21.
+ * - the group Front at 50%: 128 at the master dimmer of the Ball, 1/36.
+ * - the Ball at Red 100% and Green 50%: 255 and 128 on the red and the green channel of each of its 10 LEDs, from 1/38 in steps of 4.
+ * - the Strobe at Blue 100%. It has no dimmer channel, so its intensity of 50% scales the blue (A 19): 128 at 1/83.
+ */
+const MANY: Lit = {
+  "1/1": 142, "1/2": 56, "1/3": 134, "1/4": 188, "1/6": 255, "1/14": 255, "1/21": 5, "1/27": 255, "1/36": 128,
+  ...Object.fromEntries(Array.from({ length: 10 }, (_, led): [string, number][] => [[`1/${38 + 4 * led}`, 255], [`1/${39 + 4 * led}`, 128]]).flat()),
+  "1/83": 128,
+};
+
+/** The debug mode of the output (Q50): each channel of universe 1 that is not 0. */
+async function litAt(engine: string) {
+  const { first, bytes } = await sent(engine, OUTPUT);
+  return { first, full: bytes.length >= 512, lit: litOf(bytes) };
+}
+
+/** Checks the debug mode in the UI: each channel of `lit` with its value, and no other channel that is not 0. */
+async function expectLit(debug: Locator, lit: Lit) {
+  await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
+  for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
+}
+
+/** Moves the fader `name` of the programmer to `to`: End, then PageDown in steps of 10. Each step waits for the value that the programmer holds. */
+async function faderTo(programmer: Locator, name: string, to: number) {
+  const fader = programmer.getByRole("slider", { name, exact: true });
+  const most = Number(await fader.getAttribute("aria-valuemax"));
+  await fader.focus();
+  await fader.press("End");
+  await expect(fader).toHaveAttribute("aria-valuenow", String(most));
+  for (let at = most - 10; at >= to; at -= 10) {
+    await fader.press("PageDown");
+    await expect(fader).toHaveAttribute("aria-valuenow", String(at));
+  }
+}
+
+/** In the patch, selects 1/`address` on the universe grid and opens the options of `fixture`. The Home value field of `channel` shows 0: type `value` and press Enter. */
+async function homeTo(page: Page, address: number, fixture: string, channel: string, value: number) {
+  const patch = page.getByRole("region", { name: "Patch" });
+  await patch.getByRole("grid", { name: "Universe 1" }).getByRole("gridcell", { name: `1/${address}`, exact: true }).click();
+  await patch.getByRole("button", { name: "Fixture options", exact: true }).click();
+  const field = page.getByLabel(`Options of ${fixture}`, { exact: true }).getByLabel(`Home value of ${channel}`, { exact: true });
+  await expect(field).toHaveValue("0");
+  await field.fill(String(value));
+  await field.press("Enter");
+  await expect(field).toHaveValue(String(value));
+}
 
 /** The debug mode of the output (Q50): the look of universe 1. */
 async function levels(engine: string) {
@@ -95,7 +156,17 @@ function buttonOf(page: Page, name: string) {
 // while its cue stack runs. A press stops the cue stack, and its channels go back to the value below: here the home value, 0 at 1/6, 1/14 and 1/27.
 // A second press starts the cue stack again, and the output sends the values of the cue. The test stops Cue stack 1 before it records Cue stack 2,
 // so that only one cue stack runs at a time: the priority of two cue stacks is in CUE-FADE.
-test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON"] }, async ({ page, engine: ENGINE }) => {
+// CUE-MANY-FIXTURES (Q14, Q15, Q16, M5, M12, M7): one cue holds many fixtures and groups, each with the attributes that the operator changed (Q16).
+// The operator stores the group Front with the Ball and the Strobe. Stage goes to full and Front to 50% intensity. Then a tap on a fixture starts a new
+// selection (A 7): the Ball gets Red 100% and Green 50%, the Strobe gets Blue 100%, and the Mover gets pan 300° and tilt 100° (M5). Record stores the cue
+// in "Cue stack 3". The output does not change (M12), and the button of Cue stack 3 stops and plays each attribute at the output (values in MANY).
+// Record stores only the changed attributes (M7): the cue holds no position of the Ball and no colour of the Mover. So, while Cue stack 3 plays,
+// a new home value of Pan of the Ball (64 at 1/31) and of Red of the Mover (40 at 1/16) goes to the output.
+// The decision for a missing decision, which the build agent adds to DECISIONS.md:
+// (A 19) On a fixture with colour mixing and no dimmer channel, the intensity scales the colour, as the virtual dimmer of MagicQ. For example, intensity 50%
+// and Blue 100% give 128. The programmer and a cue give the same value, so the output does not change at Record (M12). With no intensity, the colour goes
+// to the output unchanged.
+test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it. One cue holds many fixtures and groups with the intensity, colour, pan and tilt that you changed: Record stores only these, and the button plays each of them at the output", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON", "@CUE-MANY-FIXTURES"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   const frames = framesOf(udp);
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
@@ -233,6 +304,92 @@ test("press the group button Stage, set the intensity to full and press Record: 
     await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
     await expectDebug(debug, 0);
     await expect.poll(() => frames.length > 0 && lookOf(frames[frames.length - 1])).toEqual(REST);
+
+    // CUE-MANY-FIXTURES: store the group Front with the Ball and the Strobe. Then clear the selection.
+    const fixtures = programmer.getByRole("group", { name: "Fixtures", exact: true });
+    const ball = fixtures.getByRole("button", { name: "Ball", exact: true });
+    const strobe = fixtures.getByRole("button", { name: "Strobe", exact: true });
+    await toggle(ball, true);
+    await toggle(strobe, true);
+    await programmer.getByLabel("Group name", { exact: true }).fill(FRONT);
+    await programmer.getByRole("button", { name: "Store group", exact: true }).click();
+    const front = programmer.getByRole("group", { name: "Groups", exact: true }).getByRole("button", { name: FRONT, exact: true });
+    await expect(front).toHaveCount(1);
+    await toggle(ball, false);
+    await toggle(strobe, false);
+
+    // The group Stage at full, and the group Front at 50%.
+    await toggle(group, true);
+    await intensityTo(page, 100);
+    await toggle(front, true);
+    await expect(group).toHaveAttribute("aria-pressed", "false");
+    await intensityTo(page, 50);
+
+    // A tap on the Ball starts a new selection (A 7): Red 100% and Green 50%.
+    await toggle(ball, true);
+    await expect(strobe).toHaveAttribute("aria-pressed", "false");
+    await expect(front).toHaveAttribute("aria-pressed", "false");
+    await faderTo(programmer, "Red", 100);
+    await faderTo(programmer, "Green", 50);
+
+    // A tap on the Strobe starts a new selection: Blue 100%.
+    await toggle(strobe, true);
+    await expect(ball).toHaveAttribute("aria-pressed", "false");
+    await faderTo(programmer, "Blue", 100);
+
+    // A tap on the Mover starts a new selection: pan 300° and tilt 100°.
+    await toggle(mover, true);
+    await expect(strobe).toHaveAttribute("aria-pressed", "false");
+    await faderTo(programmer, "Pan", 300);
+    await faderTo(programmer, "Tilt", 100);
+
+    // The output sends each value of the programmer, and the UI shows them in the debug mode.
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MANY });
+    await expectLit(debug, MANY);
+
+    // Press Record: the desk stores the cue in the new cue stack "Cue stack 3", and Execute gets its button. Cue stack 3 runs, so its button is pressed.
+    // Cue stacks 1 and 2 stay stopped. The programmer clears the selection (A 17).
+    const atMany = frames.length;
+    await programmer.getByRole("button", { name: "Record", exact: true }).click();
+    const third = buttonOf(page, "Cue stack 3");
+    await expect(third).toHaveCount(1);
+    await expect(execute.getByRole("button", { name: /^Cue stack/ })).toHaveCount(3);
+    await expect(third).toHaveAttribute("aria-pressed", "true");
+    await expect(first).toHaveAttribute("aria-pressed", "false");
+    await expect(second).toHaveAttribute("aria-pressed", "false");
+    for (const button of [mover, ball, strobe, group, front]) await expect(button).toHaveAttribute("aria-pressed", "false");
+
+    // The output does not change (M12): each frame from the press on Record gives the values of MANY.
+    const recorded = frames.length;
+    await expect.poll(() => frames.length).toBeGreaterThan(recorded + 2);
+    expect(frames.slice(atMany).map(litOf).filter((lit) => !isDeepStrictEqual(lit, MANY))).toEqual([]);
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MANY });
+    await expectLit(debug, MANY);
+
+    // Press the button of Cue stack 3: it stops. The programmer holds no value, so each channel goes back to its home value: only 5 at 1/21.
+    await toggle(third, false);
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: { "1/21": 5 } });
+    await expectLit(debug, { "1/21": 5 });
+
+    // Press it again: the output sends each value of the cue.
+    await toggle(third, true);
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MANY });
+    await expectLit(debug, MANY);
+
+    // Record stored only the changed attributes (M7). The cue holds no position of the Ball and no colour of the Mover,
+    // so a new home value goes to the output while Cue stack 3 plays: Pan of the Ball at 64 gives 64 at 1/31, and Red of the Mover at 40 gives 40 at 1/16.
+    await homeTo(page, 31, "Ball", "Pan", 64);
+    await homeTo(page, 1, "Mover", "Red", 40);
+    const homed: Lit = { ...MANY, "1/16": 40, "1/31": 64 };
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: homed });
+    await expectLit(debug, homed);
+
+    // Press the button of Cue stack 3: it stops, and the output sends only the home values: 40 at 1/16, 5 at 1/21 and 64 at 1/31.
+    await toggle(third, false);
+    const rest: Lit = { "1/16": 40, "1/21": 5, "1/31": 64 };
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: rest });
+    await expectLit(debug, rest);
+    await expect.poll(() => frames.length > 0 && litOf(frames[frames.length - 1])).toEqual(rest);
   } finally {
     udp.close();
   }

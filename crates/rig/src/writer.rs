@@ -13,7 +13,7 @@
 //! A colour on a wheel and a gobo are choices, not amounts: a [`Writer::Picks`] shows the
 //! byte of the slot the light holds, never one between two slots.
 
-use engine_core::{Channel, Gobo, Light, LightNumber, Rgb};
+use engine_core::{Channel, Gobo, Light, LightNumber, Property, Rgb};
 
 /// One channel, or a coarse and fine pair, and what goes there each frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +54,16 @@ impl Writer {
             Self::GoboSlot { gobo, value } => {
                 (light.gobo(gobo.wheel) == Some(gobo.slot)).then_some(value)
             }
+            Self::Fixed { .. } | Self::Takes { .. } | Self::Picks { .. } => None,
+        }
+    }
+
+    /// The property a slot writer picks by: the colour or the gobo of its wheel. `None`
+    /// for any other.
+    pub fn picks(&self) -> Option<Property> {
+        match *self {
+            Self::ColourSlot { .. } => Some(Property::Colour),
+            Self::GoboSlot { gobo, .. } => Some(Property::Gobo(gobo.wheel)),
             Self::Fixed { .. } | Self::Takes { .. } | Self::Picks { .. } => None,
         }
     }
@@ -171,6 +181,18 @@ pub enum Part {
     Pan,
     Tilt,
     Zoom,
+}
+
+impl Part {
+    /// The property of a light that has this part.
+    pub const fn property(self) -> Property {
+        match self {
+            Self::Intensity => Property::Intensity,
+            Self::Red | Self::Green | Self::Blue | Self::Shared => Property::Colour,
+            Self::Pan | Self::Tilt => Property::Position,
+            Self::Zoom => Property::Zoom,
+        }
+    }
 }
 
 /// What is taken off the part.

@@ -1,5 +1,5 @@
 {
-  "e2e/workflows/cue-record.spec.ts": "a31e3a6b82be27430ccfc327c9effec95c2c242d7c3d74bd81f618dab905d2f4",
+  "e2e/workflows/cue-record.spec.ts": "f86768797b6d2162fde6992240861c67c9eb188a39bfb23b45b4dc8b3911f4e2",
   "e2e/workflows/fixture-options.spec.ts": "92206e48318529a7f68e306b80d577dbb19d48bb7ec2b3cd5cce86e1bea9805c",
   "e2e/workflows/groups.spec.ts": "fe9f4f077740a3304c18bd8c4d30e524e74b3828ef591de325ebba032fc9ce9e",
   "e2e/workflows/output-setup.spec.ts": "b4ad5b9e941216aa1f71d5014c3494e0e79083110eed81fcbceba23397fec68e",

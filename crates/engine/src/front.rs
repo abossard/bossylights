@@ -1300,26 +1300,16 @@ impl Sender {
         Ok(Begun::Started { play })
     }
 
-    /// Record: every value of the programmer becomes the cue of a new cue stack, at the
-    /// first free look number. The cue stack starts at Manual first, then the programmer
-    /// lets its values go: the cue stack is the latest start, so the output does not
-    /// change.
+    /// Record: every value of the programmer becomes the cue of a new cue stack, in real
+    /// units (M5), at the first free look number. The cue stack starts at Manual first,
+    /// then the programmer lets its values go: the cue stack is the latest start, so the
+    /// output does not change.
     fn record_cue(&mut self) -> Result<Begun, Refusal> {
         let held = self.grabs.held_runs();
         if held.is_empty() {
             return Err(Refusal::EmptyProgrammer);
         }
-        let entries: Vec<engine_core::CueEntry> = held
-            .iter()
-            .map(|(run, values)| engine_core::CueEntry {
-                light: run.first().index() + 1,
-                count: run.count(),
-                values: *values,
-            })
-            .collect();
-        let cue = engine_core::Cue::new(&entries).ok_or(Refusal::TooManyEntries {
-            most: engine_core::Cue::MOST as u16,
-        })?;
+        let cue = self.patch.cue(&held)?;
         let look = (1..=u16::MAX)
             .find(|look| self.looks.get(*look).is_none())
             .ok_or(Refusal::TooManyLooks {

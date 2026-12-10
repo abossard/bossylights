@@ -3,7 +3,7 @@
 //! library views, `API_VERSION`) are in `crates/wire`.
 
 use crate::patch::Target;
-use crate::{Light, OutputNumber, Rgb, Text};
+use crate::{Light, OutputNumber, Position, Rgb, Text, Wheel};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// A step: sparse values for the lights a target names. An absent property lets
@@ -187,14 +187,177 @@ impl Sequence {
 }
 
 /// One entry of a cue: `values` on the `count` lights from light `light`, counted from 1.
-/// An absent property lets another source through.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CueEntry {
     pub light: u16,
     pub count: u16,
-    pub values: Light,
+    pub values: CueValues,
+}
+
+/// The values of a cue entry in real units (M5): intensity, colour and zoom in percent,
+/// pan and tilt in degrees of the travel of the fixture, a gobo by its slot. An absent
+/// attribute lets another source through.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct CueValues {
+    #[serde(default)]
+    pub intensity: Option<Real>,
+    #[serde(default)]
+    pub colour: Option<CueColour>,
+    #[serde(default)]
+    pub position: Option<CuePosition>,
+    #[serde(default)]
+    pub zoom: Option<Real>,
+    /// The slot of each gobo wheel, wheel 1 first.
+    #[serde(default)]
+    pub gobos: [Option<u8>; Wheel::COUNT],
+}
+
+/// The colour of a cue entry: red, green and blue, each in percent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct CueColour {
+    pub red: Real,
+    pub green: Real,
+    pub blue: Real,
+}
+
+/// The position of a cue entry: pan and tilt in degrees.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct CuePosition {
+    pub pan: Real,
+    pub tilt: Real,
+}
+
+impl CueValues {
+    /// The values of `light` in real units, on a light that pans `pan` and tilts `tilt`
+    /// degrees. `None` when it holds a position on an axis that does not move.
+    pub fn of(light: &Light, pan: u16, tilt: u16) -> Option<Self> {
+        let percent = |word| Real::of(word, 100);
+        Some(Self {
+            intensity: match light.intensity {
+                Some(word) => Some(percent(word)?),
+                None => None,
+            },
+            colour: match light.colour {
+                Some(rgb) => Some(CueColour {
+                    red: percent(rgb.red)?,
+                    green: percent(rgb.green)?,
+                    blue: percent(rgb.blue)?,
+                }),
+                None => None,
+            },
+            position: match light.position {
+                Some(at) => Some(CuePosition {
+                    pan: Real::of(at.pan, pan)?,
+                    tilt: Real::of(at.tilt, tilt)?,
+                }),
+                None => None,
+            },
+            zoom: match light.zoom {
+                Some(word) => Some(percent(word)?),
+                None => None,
+            },
+            gobos: light.gobos,
+        })
+    }
+
+    /// These values as a light holds them, on a light that pans `pan` and tilts `tilt`
+    /// degrees. `None` when a value is past the end of its travel.
+    pub fn light(&self, pan: u16, tilt: u16) -> Option<Light> {
+        let word = |value: Real| value.word(100);
+        Some(Light {
+            intensity: match self.intensity {
+                Some(value) => Some(word(value)?),
+                None => None,
+            },
+            colour: match self.colour {
+                Some(colour) => Some(Rgb {
+                    red: word(colour.red)?,
+                    green: word(colour.green)?,
+                    blue: word(colour.blue)?,
+                }),
+                None => None,
+            },
+            position: match self.position {
+                Some(at) => Some(Position {
+                    pan: at.pan.word(pan)?,
+                    tilt: at.tilt.word(tilt)?,
+                }),
+                None => None,
+            },
+            zoom: match self.zoom {
+                Some(value) => Some(word(value)?),
+                None => None,
+            },
+            gobos: self.gobos,
+        })
+    }
+}
+
+/// A value in real units, to a ten-thousandth: a percent or degrees. A part of a range
+/// of 7 units or more keeps each of the 65 536 words, so Record does not change the
+/// output (M12). It is a number in the show file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "number"))]
+pub struct Real(u32);
+
+impl Real {
+    /// Ten-thousandths in one unit.
+    const UNIT: u32 = 10_000;
+
+    /// The value of `word` on a range of `of` units, where 65 535 is `of`: the value with
+    /// the fewest decimals that gives the same word again. `None` for a word other than 0
+    /// on a range of 0 units.
+    pub fn of(word: u16, of: u16) -> Option<Self> {
+        let full = u64::from(u16::MAX);
+        let exact = (u64::from(word) * u64::from(of) * u64::from(Self::UNIT) + full / 2) / full;
+        let exact = Self(u32::try_from(exact).ok()?);
+        [Self::UNIT, 1_000, 100, 10]
+            .into_iter()
+            .map(|step| Self((exact.0 + step / 2) / step * step))
+            .chain([exact])
+            .find(|value| value.word(of) == Some(word))
+    }
+
+    /// As a word of a range of `of` units, rounded to the nearest. `None` past the end of
+    /// the range.
+    pub fn word(self, of: u16) -> Option<u16> {
+        let whole = u64::from(of) * u64::from(Self::UNIT);
+        if self.0 == 0 {
+            return Some(0);
+        }
+        if u64::from(self.0) > whole {
+            return None;
+        }
+        u16::try_from((u64::from(self.0) * u64::from(u16::MAX) + whole / 2) / whole).ok()
+    }
+}
+
+impl Serialize for Real {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        if self.0.is_multiple_of(Self::UNIT) {
+            s.serialize_u32(self.0 / Self::UNIT)
+        } else {
+            s.serialize_f64(f64::from(self.0) / f64::from(Self::UNIT))
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Real {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let value = f64::deserialize(d)? * f64::from(Self::UNIT);
+        if !(0.0..=f64::from(u32::MAX)).contains(&value) {
+            return Err(serde::de::Error::custom(OutOfRange));
+        }
+        Ok(Self((value + 0.5) as u32))
+    }
 }
 
 /// A cue: the values that Record took from the programmer, as entries on lights that do

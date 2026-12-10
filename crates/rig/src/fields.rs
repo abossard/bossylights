@@ -31,7 +31,7 @@
 use crate::channels::Field;
 use crate::writer::{Part, Scale, Take, Writer, times};
 use alloc::vec::Vec;
-use engine_core::{DimmerCurve, FixtureOptions, Light};
+use engine_core::{DimmerCurve, FixtureOptions, Light, Property};
 
 /// One light's fields in channel order, what a value of the light offers on each, and how
 /// the options of its fixture change the brightness of the value.
@@ -68,6 +68,23 @@ impl LightFields {
     pub fn words<'a>(&'a self, value: &'a Light) -> impl Iterator<Item = Option<u16>> + 'a {
         let value = self.dimming.light(value);
         self.feeds.iter().map(move |(_, feed)| feed.word(&value))
+    }
+
+    /// What `value` offers for `property` alone, on each field in channel order: `None` on
+    /// a field of another property. `value` can hold more than `property`: a colour with
+    /// the intensity of the same source, which scales it where no dimmer carries the light
+    /// (A 19).
+    pub fn words_of<'a>(
+        &'a self,
+        property: Property,
+        value: &'a Light,
+    ) -> impl Iterator<Item = Option<u16>> + 'a {
+        let value = self.dimming.light(value);
+        self.feeds.iter().map(move |(_, feed)| {
+            (feed.property() == Some(property))
+                .then(|| feed.word(&value))
+                .flatten()
+        })
     }
 
     /// The fields that carry its brightness: its dimmers.
@@ -169,6 +186,14 @@ impl Default for Dimming {
 }
 
 impl Feed {
+    /// The property of a light that it shows.
+    fn property(&self) -> Option<Property> {
+        match self {
+            Self::Takes(take) => Some(take.of.property()),
+            Self::Picks(slots) => slots.first().and_then(Writer::picks),
+        }
+    }
+
     /// The word `value` offers here. `None` when it has nothing for it.
     fn word(&self, value: &Light) -> Option<u16> {
         match self {
