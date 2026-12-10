@@ -484,4 +484,5 @@ pub struct HeldLight {
     pub light: u16,
     pub intensity: Option<u16>,
     pub colour: Option<crate::Rgb>,
+    pub position: Option<crate::Position>,
 }

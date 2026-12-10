@@ -85,6 +85,9 @@ pub enum Refusal {
     NoSuchLight,
     /// The fixture has no channel of that number.
     NoSuchChannel,
+    /// A pan or tilt limit is outside the travel of the fixture, or its minimum is above
+    /// its maximum.
+    OutsideTravel,
     /// No group has that name.
     NoSuchGroup,
     /// A group has at most `most` members ([`crate::Members::MOST`] says why).

@@ -48,6 +48,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Pad | A control on a MIDI controller. | none |
 | Page | One set of controls in Execute. A MIDI controller shows one page at a time. | Frame page |
 | Palette | A named colour or position that many cues use. | Palette |
+| Pan | The movement of a fixture from side to side, in degrees. | Pan |
 | Patch | The list of your fixtures with universe and address. Also the view where you change this list. | Fixture Manager |
 | Pickup | A hardware fader gets control only when it reaches the current value. | Catch up |
 | Pixel panel | A grid of pixels with columns and rows. | RGB Panel |
@@ -65,6 +66,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Tap tempo | Press Tap on each beat to set the tempo. | Tap |
 | Tempo | The speed of the music in beats per minute. Cue stacks with chase timing and FX follow it. | BPM |
 | Tempo source | Where the tempo comes from: Number, VirtualDJ or Audio. You select it. | Beat generator |
+| Tilt | The movement of a fixture up and down, in degrees. | Tilt |
 | Universe | One DMX line with 512 channels. | Universe |
 | Update | Store a value of the programmer back into the cue or the palette that it came from. | none |
 | Used by | The list of all cues and cue stacks that refer to a palette, a group, an FX or a cue stack. | none |

@@ -110,6 +110,15 @@ pub enum Field {
     Word(Pair),
 }
 
+/// A field that goes out from `low` to `high`, both included: a pan or tilt in the limits
+/// of its fixture (Q11). One channel takes their high bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limited {
+    pub field: Field,
+    pub low: u16,
+    pub high: u16,
+}
+
 /// Which modifier slots a channel follows, one bit per slot. From the fixture's file
 /// (the Rig's rules). A channel that nobody patched follows Blackout only (#5.R4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -365,6 +374,29 @@ impl Channels {
             ) {
                 (*value, *source) = (*rest, SourceTag::REST);
             }
+        }
+    }
+
+    /// Each of `limited` (a pair as one word) kept in its limits: a value outside them
+    /// goes out as the limit.
+    pub(crate) fn limit(&mut self, limited: &[Limited]) {
+        for &Limited { field, low, high } in limited {
+            let (coarse, fine) = match field {
+                Field::Byte(at) => (at, None),
+                Field::Word(pair) => (pair.coarse, Some(pair.fine)),
+            };
+            let (Ok(coarse), Ok(fine)) = (
+                usize::try_from(coarse),
+                fine.map(usize::try_from).transpose(),
+            ) else {
+                continue;
+            };
+            let (low, high) = match fine {
+                Some(_) => (low, high),
+                None => (low >> 8, high >> 8),
+            };
+            let value = self.value_word(coarse, fine);
+            self.put(coarse, fine, value.max(low).min(high));
         }
     }
 

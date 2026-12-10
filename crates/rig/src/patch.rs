@@ -9,7 +9,7 @@
 //! | move | new address, the same lights: their held values stay | not patched, past the end, on another fixture's channels |
 //! | unpatch | removes it, its lights' held values go, and it leaves its groups | not patched |
 //! | rename | | not patched |
-//! | set options | the Grand Master scales its channels or not, Blackout darkens them or not, a home value is the value at rest of its channel | not patched, a home value for a channel it does not have |
+//! | set options | the Grand Master scales its channels or not, Blackout darkens them or not, a home value is the value at rest of its channel, a pan or tilt outside its limits goes out as the limit | not patched, a home value for a channel it does not have, a limit outside the travel |
 //! | set group | makes a group or replaces the one of that name: members in order | a member not patched |
 //! | remove group | | |
 //! | set, release intensity or colour | sent for one light, the lights of a fixture, or of every member of a group: a group as one effect, all its runs in one frame | not patched, no such light, no such group |
@@ -47,8 +47,8 @@ use core::num::NonZeroU16;
 use core::ops::RangeInclusive;
 use engine_core::{
     ChannelNumbers, Configured, EngineCommand, Field, FixtureOptions, Follows, Grouped, Light,
-    LightNumber, LightRun, Lights, Member, OutputKind, PatchCommand, Patched, Project, Property,
-    Refusal, Run, SavedLook, Step, Target, Universes, Value, WaveTarget,
+    LightNumber, LightRun, Lights, Limited, Limits, Member, OutputKind, PatchCommand, Patched,
+    Project, Property, Refusal, Run, SavedLook, Step, Target, Universes, Value, WaveTarget,
 };
 use fixture_library::{Fixture, Mode};
 
@@ -354,12 +354,22 @@ impl Patch {
                 Ok((Some(patch), vec![]))
             }
             PatchCommand::SetOptions { fixture, options } => {
-                let channels = self.entry(fixture)?.mode.channels.len();
+                let mode = &self.entry(fixture)?.mode;
+                let channels = mode.channels.len();
                 let homes = options.home;
                 if (homes.as_slice().iter())
                     .any(|h| h.channel == 0 || usize::from(h.channel) > channels)
                 {
                     return Err(Refusal::NoSuchChannel);
+                }
+                let fits = |limits: Option<Limits>, travel: Option<u16>| {
+                    limits.is_none_or(|l| travel.is_some_and(|t| l.min <= l.max && l.max <= t))
+                };
+                let degrees = mode.degrees;
+                if !fits(options.pan, degrees.map(|d| d.pan))
+                    || !fits(options.tilt, degrees.map(|d| d.tilt))
+                {
+                    return Err(Refusal::OutsideTravel);
                 }
                 let patch = self.changed(fixture, |entry| entry.options = options);
                 let writers = PatchEffect::Fields(patch.prepare());
@@ -805,6 +815,7 @@ impl Patch {
                 fixtures
                     .iter()
                     .flat_map(|e| (e.first.index()..).zip(&e.fields)),
+                fixtures.iter().flat_map(|e| e.limited()).collect(),
             )),
             fixtures,
             groups: self.groups.clone(),
@@ -914,6 +925,30 @@ impl Entry {
             rest: self.rest(c.at, c.rest),
             follows: c.follows.without(excluded),
             ..*c
+        })
+    }
+
+    /// Its pan and tilt fields with the limits of its options, as words on their channels.
+    fn limited(&self) -> impl Iterator<Item = Limited> + '_ {
+        let travel = self.mode.degrees;
+        (self.fields.iter().flat_map(LightFields::takes)).filter_map(move |(field, take)| {
+            let (limits, of) = match take.of {
+                Part::Pan => (self.options.pan?, travel?.pan),
+                Part::Tilt => (self.options.tilt?, travel?.tilt),
+                Part::Intensity
+                | Part::Red
+                | Part::Green
+                | Part::Blue
+                | Part::Shared
+                | Part::Zoom => return None,
+            };
+            let low = take.laid(channels::degrees(limits.min, of)?);
+            let high = take.laid(channels::degrees(limits.max, of)?);
+            Some(Limited {
+                field,
+                low: low.min(high),
+                high: low.max(high),
+            })
         })
     }
 

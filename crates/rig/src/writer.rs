@@ -121,11 +121,17 @@ impl Take {
             Scale::Whole => less,
             Scale::ByIntensity => times(less, light.intensity.unwrap_or(0)),
         };
+        Some(self.laid(scaled))
+    }
+
+    /// `part`, 16 bits, as it goes out on the channel: turned when the channel runs the
+    /// other way, then laid over the bytes it travels.
+    pub fn laid(self, part: u16) -> u16 {
         let turned = match self.sense {
-            Sense::Rising => scaled,
-            Sense::Falling => u16::MAX - scaled,
+            Sense::Rising => part,
+            Sense::Falling => u16::MAX - part,
         };
-        Some(self.travel.over(turned))
+        self.travel.over(turned)
     }
 }
 

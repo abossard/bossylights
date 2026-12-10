@@ -136,7 +136,7 @@ fn frame_says_who_set_each_channel_and_a_release_gives_it_back() {
             &state,
             &grabs,
             (&universes, &holds),
-            (&patched, &followers),
+            (&patched, &followers, &[]),
             &mut channels,
             |offers| offers.grab(entry, Field::Byte(0), 0xff00),
         );

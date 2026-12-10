@@ -130,7 +130,7 @@ export type OutputHealthEvent = { output: OutputNumber, generation: number, at_m
 
 export type HealthEvent = { "RunningLate": { reason: LateReason, } } | { "Recovered": { reason: RecoveredReason, } } | "OutputLost";
 
-export type Refusal = "NotACommand" | { "NoSuchUniverse": { universes: number, } } | "NoSuchAddress" | "QueueFull" | "TickFailed" | { "CannotOpen": { why: OpenFailure, } } | "NoSuchFixture" | "Opening" | { "TooFast": { most: Rate, } } | { "TooManyUniverses": { most: number, } } | "NoSuchMode" | { "PastTheEnd": { channels: number, } } | { "NotStreamed": { first: number, last: number, } } | { "NotSent": { output: number, universe: number, address: number, } } | { "StreamsFixture": { fixture: number, } } | { "Overlaps": { fixture: number, } } | "NoLightsLeft" | "NotPatched" | "NoSuchLight" | "NoSuchChannel" | "NoSuchGroup" | { "TooManyMembers": { most: number, } } | { "ShowFileFull": { most: number, } } | "NoSuchLook" | "NoSuchOutput" | "WrongLookKind" | "LookCycle" | "InvalidTiming" | "EmptyPalette" | "NoMatrix" | "WorkLimit" | { "LookInUse": { look: number, } } | { "TooManyLooks": { most: number, } } | "PlayFull" | { "Unsupported": { light: number, property: Property, } } | "Stale" | "EmptyGroup" | { "OtherProperty": { property: Property, } } | { "GrabFull": { most: number, } } | { "TooManyEdits": { most: number, } } | { "TooManyWaiting": { most: number, } };
+export type Refusal = "NotACommand" | { "NoSuchUniverse": { universes: number, } } | "NoSuchAddress" | "QueueFull" | "TickFailed" | { "CannotOpen": { why: OpenFailure, } } | "NoSuchFixture" | "Opening" | { "TooFast": { most: Rate, } } | { "TooManyUniverses": { most: number, } } | "NoSuchMode" | { "PastTheEnd": { channels: number, } } | { "NotStreamed": { first: number, last: number, } } | { "NotSent": { output: number, universe: number, address: number, } } | { "StreamsFixture": { fixture: number, } } | { "Overlaps": { fixture: number, } } | "NoLightsLeft" | "NotPatched" | "NoSuchLight" | "NoSuchChannel" | "OutsideTravel" | "NoSuchGroup" | { "TooManyMembers": { most: number, } } | { "ShowFileFull": { most: number, } } | "NoSuchLook" | "NoSuchOutput" | "WrongLookKind" | "LookCycle" | "InvalidTiming" | "EmptyPalette" | "NoMatrix" | "WorkLimit" | { "LookInUse": { look: number, } } | { "TooManyLooks": { most: number, } } | "PlayFull" | { "Unsupported": { light: number, property: Property, } } | "Stale" | "EmptyGroup" | { "OtherProperty": { property: Property, } } | { "GrabFull": { most: number, } } | { "TooManyEdits": { most: number, } } | { "TooManyWaiting": { most: number, } };
 
 export type OpenFailure = { "Device": { with: number | null, } } | "Thread" | "Unavailable";
 
@@ -183,7 +183,7 @@ export type Levels = number[];
 
 export type ChannelLevel = { universe: number, address: number, value: number, };
 
-export type HeldLight = { light: number, intensity: number | null, colour: Rgb | null, };
+export type HeldLight = { light: number, intensity: number | null, colour: Rgb | null, position: Position | null, };
 
 export type Rgb = { red: number, green: number, blue: number, };
 
@@ -431,13 +431,24 @@ exclude_blackout: boolean,
 /**
  * The home value of a channel replaces the value at rest of its definition.
  */
-home: Array<Home>, };
+home: Array<Home>, 
+/**
+ * The pan limits in degrees: a pan outside them goes out as the limit. `None` is the
+ * full travel of its definition.
+ */
+pan: Limits | null, 
+/**
+ * The tilt limits in degrees, as `pan`.
+ */
+tilt: Limits | null, };
 
 export type Home = { 
 /**
  * Its channel in the mode, counted from 1.
  */
 channel: number, value: number, };
+
+export type Limits = { min: number, max: number, };
 
 export type Member = { "Light": { light: number, } } | { "Fixture": { fixture: number, } };
 

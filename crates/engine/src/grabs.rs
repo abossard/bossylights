@@ -427,10 +427,15 @@ impl Grabs {
                     Some(Value::Colour(colour)) => Some(colour),
                     _ => None,
                 };
+                let position = match value(light, Property::Position) {
+                    Some(Value::Position(position)) => Some(position),
+                    _ => None,
+                };
                 Some(HeldLight {
                     light: u16::try_from(light + 1).ok()?,
                     intensity,
                     colour,
+                    position,
                 })
             })
             .collect()

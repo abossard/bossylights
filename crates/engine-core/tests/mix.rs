@@ -167,7 +167,7 @@ fn rows_1_and_2_decide_each_channel() {
         all.configure(&[], &patch);
         // the frame before: the play set channel 8
         let before = [(0, Field::Byte(BESIDE), byte_word(3))];
-        frame_after(&mut all, &[playing()], (&patch, &followers), &before);
+        frame_after(&mut all, &[playing()], (&patch, &followers, &[]), &before);
         let commands: Vec<_> = [Some(playing()), hold.map(|level| set(AT, level))]
             .into_iter()
             .flatten()
@@ -177,7 +177,7 @@ fn rows_1_and_2_decide_each_channel() {
             .map(|level| (0, Field::Byte(AT), byte_word(level)))
             .into_iter()
             .collect();
-        frame_after(&mut all, &commands, (&patch, &followers), &offers);
+        frame_after(&mut all, &commands, (&patch, &followers, &[]), &offers);
         assert_eq!(
             (all.values()[0].0[6], all.source(channel(AT))),
             (out, source),
@@ -205,7 +205,7 @@ fn a_released_hold_gives_the_channel_back_to_rest_in_the_next_frame() {
         ("released", vec![set(AT, 9), release], 40, SourceTag::REST),
     ];
     for (name, commands, out, source) in frames {
-        frame_after(&mut all, &commands, (&patch, &[]), &[]);
+        frame_after(&mut all, &commands, (&patch, &[], &[]), &[]);
         assert_eq!(
             (all.values()[0].0[6], all.source(channel(AT))),
             (out, source),
@@ -222,7 +222,7 @@ fn a_patched_channel_a_raw_hold_sets_moves_by_its_levels_once() {
     let mut all = Box::new(Channels::NEW);
     all.configure(&[], &patch);
     let commands = [master(128), set(AT, 200)];
-    frame_after(&mut all, &commands, (&patch, &[Field::Byte(AT)]), &[]);
+    frame_after(&mut all, &commands, (&patch, &[Field::Byte(AT)], &[]), &[]);
     assert_eq!(
         (all.values()[0].0[6], all.source(channel(AT))),
         (100, SourceTag::RAW)
@@ -295,7 +295,12 @@ fn a_pair_follower_moves_as_one_word() {
         let mut all = Box::new(Channels::NEW);
         all.configure(&[], &patch);
         let commands: Vec<_> = [playing()].into_iter().chain(levels).collect();
-        frame_after(&mut all, &commands, (&patch, &[pair]), &[(0, pair, word)]);
+        frame_after(
+            &mut all,
+            &commands,
+            (&patch, &[pair], &[]),
+            &[(0, pair, word)],
+        );
         assert_eq!(all.values()[0].0[..2], out, "{case}");
     }
 }
@@ -324,7 +329,7 @@ fn a_channel_follows_only_the_slots_it_names() {
         let mut all = Box::new(Channels::NEW);
         all.configure(&[], &patch);
         let commands: Vec<_> = [set(4, 200)].into_iter().chain(levels).collect();
-        frame_after(&mut all, &commands, (&patch, &followers), &[]);
+        frame_after(&mut all, &commands, (&patch, &followers, &[]), &[]);
         assert_eq!(all.values()[0].0[..5], out, "{case}");
     }
 }
@@ -492,7 +497,7 @@ fn a_follower_moves_toward_dark_by_its_levels() {
         let patch = [patched(AT, value, dark, flags, follows)];
         let mut all = Box::new(Channels::NEW);
         all.configure(&[], &patch);
-        frame_after(&mut all, &levels, (&patch, &[Field::Byte(AT)]), &[]);
+        frame_after(&mut all, &levels, (&patch, &[Field::Byte(AT)], &[]), &[]);
         assert_eq!(all.values()[0].0[6], out, "{case}");
     }
 }
@@ -545,7 +550,7 @@ fn a_source_that_does_not_sound_offers_nothing() {
             &state,
             &grabs,
             (&raw, &holds),
-            (&patch, &[]),
+            (&patch, &[], &[]),
             &mut all,
             |offer| {
                 offer.grab(GrabEntry::new(0).unwrap(), pair, 0x5000);

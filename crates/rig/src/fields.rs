@@ -62,6 +62,14 @@ impl LightFields {
         })
     }
 
+    /// The fields that take a part of the value, with how each takes it.
+    pub(crate) fn takes(&self) -> impl Iterator<Item = (Field, Take)> + '_ {
+        self.0.iter().filter_map(|(at, feed)| match feed {
+            Feed::Takes(take) => Some((*at, *take)),
+            Feed::Picks(_) => None,
+        })
+    }
+
     /// What `value` offers: a word on each field it has one for, in channel order.
     pub fn offers<'a>(&'a self, value: &'a Light) -> impl Iterator<Item = (Field, u16)> + 'a {
         self.0

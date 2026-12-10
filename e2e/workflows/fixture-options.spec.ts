@@ -257,12 +257,37 @@ async function home(options: Locator, channel: string, value: number) {
   await expect(field).toHaveValue(String(value));
 }
 
+/** The debug mode of the output for FIXT-PAN-TILT-LIMITS: the coarse and the fine channel of Pan (1/1, 1/2) and of Tilt (1/3, 1/4) of the Mover, the dimmer, 1/21, and the number of channels of universe 1 that are not 0. */
+async function positions(engine: string) {
+  const { first, bytes } = await sent(engine, OUTPUT);
+  return { first, full: bytes.length >= 512, pan: [bytes[0], bytes[1]], tilt: [bytes[2], bytes[3]], dimmer: bytes[ADDRESS - 1], at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
+}
+
+/** Types `degrees` into the field `label` of the options, then presses Enter. */
+async function limit(options: Locator, label: string, degrees: number) {
+  const field = options.getByLabel(label, { exact: true });
+  await field.fill(String(degrees));
+  await field.press("Enter");
+  await expect(field).toHaveValue(String(degrees));
+}
+
+/** Presses `key` once on the fader, then waits until it shows `degrees`. The fader shows the value that the engine holds, so the next press starts from it. */
+async function press(fader: Locator, key: string, degrees: number) {
+  await fader.press(key);
+  await expect(fader).toHaveAttribute("aria-valuenow", String(degrees));
+}
+
 // FIXT-HOME (Q11, M20): the operator adds the dimmer at 1/100. At rest only 1/21 of the Mover sends a value: 5.
 // In the options of the dimmer the operator sets the home value of its channel to 100: the debug mode shows 100 at 1/100 at rest.
 // In the options of the Mover the operator sets the home value of Pan to 128: 128 at 1/1 at rest. The Color macro field shows its rest value, 5.
 // The programmer sets the dimmer and the Mover to full: 255 on each dimmer channel. Release of the dimmer: 1/100 goes back to 100, not to 0.
 // Release of the Mover: 1/6 and 1/14 go back to 0, and Pan stays at 128.
-test("set a home value in the options of a fixture: the output sends it at rest, and after Release the channel goes back to it", { tag: ["@FIXT-HOME"] }, async ({ page, engine: ENGINE }) => {
+// FIXT-PAN-TILT-LIMITS (Q11, A 9, A 10): the Mover has a pan of 540° and a tilt of 190°. A value in degrees gives the 16-bit value d × 65535 / travel:
+// its high byte on the coarse channel, its low byte on the fine channel. The programmer sets pan 540° and tilt 190°: 255 at 1/1 to 1/4.
+// In the options of the Mover the operator sets the maximum pan to 400° and the maximum tilt to 150°: the output gives the limits,
+// 48544 (189, 160) for pan and 51738 (202, 26) for tilt. With the minimum pan at 100° and the minimum tilt at 50°, pan and tilt at 0° in the programmer
+// give 12136 (47, 104) and 17246 (67, 94). Pan 300° and tilt 100° are in the limits: the output gives 36408 (142, 56) and 34492 (134, 188).
+test("set a home value in the options of a fixture, and pan and tilt limits in the options of the Mover: the output sends the home value at rest, and a pan or tilt outside the limits as the limit", { tag: ["@FIXT-HOME", "@FIXT-PAN-TILT-LIMITS"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -314,6 +339,68 @@ test("set a home value in the options of a fixture: the output sends it at rest,
     await expect(debug.locator("[data-channel]")).toHaveCount(3);
     await expect(debug.locator(`[data-channel="1/1"]`)).toHaveAttribute("data-value", "128");
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "100");
+
+    // FIXT-PAN-TILT-LIMITS: the Mover stays selected in the programmer after its Release. The Pan and Tilt faders go over its travel in degrees.
+    const programmer = page.getByRole("region", { name: "Programmer" });
+    await expect(programmer.getByRole("button", { name: "Mover", exact: true })).toHaveAttribute("aria-pressed", "true");
+    const pan = programmer.getByRole("slider", { name: "Pan", exact: true });
+    const tilt = programmer.getByRole("slider", { name: "Tilt", exact: true });
+    await expect(pan).toHaveAttribute("aria-valuemax", "540");
+    await expect(tilt).toHaveAttribute("aria-valuemax", "190");
+
+    // With no limits, pan 540° and tilt 190° give 65535: 255 on the coarse and the fine channel. The home value of Pan does not apply while the programmer holds pan.
+    await press(pan, "End", 540);
+    await press(tilt, "End", 190);
+    await expect.poll(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [255, 255], tilt: [255, 255], dimmer: 100, at21: 5, lit: 6 });
+
+    // The options of the Mover show its full travel as the limits at first.
+    await expect(mover.getByLabel("Minimum pan", { exact: true })).toHaveValue("0");
+    await expect(mover.getByLabel("Maximum pan", { exact: true })).toHaveValue("540");
+    await expect(mover.getByLabel("Minimum tilt", { exact: true })).toHaveValue("0");
+    await expect(mover.getByLabel("Maximum tilt", { exact: true })).toHaveValue("190");
+
+    // Maximum pan 400°: the programmer still holds 540°, and the output gives 400° = 48544: 189 at 1/1 and 160 at 1/2. Tilt does not change.
+    await limit(mover, "Maximum pan", 400);
+    await expect.poll(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [189, 160], tilt: [255, 255], dimmer: 100, at21: 5, lit: 6 });
+    await expect(pan).toHaveAttribute("aria-valuenow", "540");
+    await expect(debug.locator(`[data-channel="1/1"]`)).toHaveAttribute("data-value", "189");
+    await expect(debug.locator(`[data-channel="1/2"]`)).toHaveAttribute("data-value", "160");
+
+    // Maximum tilt 150°: the output gives 150° = 51738: 202 at 1/3 and 26 at 1/4. Pan stays at its limit.
+    await limit(mover, "Maximum tilt", 150);
+    await expect.poll(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [189, 160], tilt: [202, 26], dimmer: 100, at21: 5, lit: 6 });
+    await expect(tilt).toHaveAttribute("aria-valuenow", "190");
+    await expect(debug.locator(`[data-channel="1/3"]`)).toHaveAttribute("data-value", "202");
+    await expect(debug.locator(`[data-channel="1/4"]`)).toHaveAttribute("data-value", "26");
+
+    // Minimum pan 100° and minimum tilt 50°: pan and tilt are above them, so the output does not change.
+    await limit(mover, "Minimum pan", 100);
+    await limit(mover, "Minimum tilt", 50);
+    await expect(mover.getByLabel("Maximum pan", { exact: true })).toHaveValue("400");
+    await expect(mover.getByLabel("Maximum tilt", { exact: true })).toHaveValue("150");
+    await expect.poll(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [189, 160], tilt: [202, 26], dimmer: 100, at21: 5, lit: 6 });
+
+    // Pan 0° in the programmer: the output gives the minimum, 100° = 12136: 47 at 1/1 and 104 at 1/2.
+    await press(pan, "Home", 0);
+    await expect.poll(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [47, 104], tilt: [202, 26], dimmer: 100, at21: 5, lit: 6 });
+
+    // Tilt 0° in the programmer: the output gives the minimum, 50° = 17246: 67 at 1/3 and 94 at 1/4.
+    await press(tilt, "Home", 0);
+    await expect.poll(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [47, 104], tilt: [67, 94], dimmer: 100, at21: 5, lit: 6 });
+    await expect(debug.locator(`[data-channel="1/1"]`)).toHaveAttribute("data-value", "47");
+    await expect(debug.locator(`[data-channel="1/2"]`)).toHaveAttribute("data-value", "104");
+    await expect(debug.locator(`[data-channel="1/3"]`)).toHaveAttribute("data-value", "67");
+    await expect(debug.locator(`[data-channel="1/4"]`)).toHaveAttribute("data-value", "94");
+
+    // Pan 300° and tilt 100° are in the limits: the output gives them unchanged, 36408 (142, 56) and 34492 (134, 188).
+    for (let degrees = 10; degrees <= 300; degrees += 10) await press(pan, "PageUp", degrees);
+    for (let degrees = 10; degrees <= 100; degrees += 10) await press(tilt, "PageUp", degrees);
+    await expect.poll(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [142, 56], tilt: [134, 188], dimmer: 100, at21: 5, lit: 6 });
+    await expect(debug.locator("[data-channel]")).toHaveCount(6);
+    await expect(debug.locator(`[data-channel="1/1"]`)).toHaveAttribute("data-value", "142");
+    await expect(debug.locator(`[data-channel="1/2"]`)).toHaveAttribute("data-value", "56");
+    await expect(debug.locator(`[data-channel="1/3"]`)).toHaveAttribute("data-value", "134");
+    await expect(debug.locator(`[data-channel="1/4"]`)).toHaveAttribute("data-value", "188");
   } finally {
     udp.close();
   }

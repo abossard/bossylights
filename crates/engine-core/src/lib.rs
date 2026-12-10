@@ -51,7 +51,7 @@ pub use api::{
 };
 pub use channel::{
     ADDRESSES, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels, Configured,
-    Field, Flags, Follows, Levels, MAX_UNIVERSES, Pair, SourceTag, Universes, changes,
+    Field, Flags, Follows, Levels, Limited, MAX_UNIVERSES, Pair, SourceTag, Universes, changes,
 };
 use channel::{BLACKOUT, MASTER, MODIFIERS};
 pub use model_failure::{OpenFailure, Refusal};
@@ -68,8 +68,8 @@ pub use output::{
     gather, route_length,
 };
 pub use patch::{
-    FixtureOptions, Grouped, Home, Homes, Layout, Member, MemberList, Members, PatchCommand,
-    Patched, Pixels, Target,
+    FixtureOptions, Grouped, Home, Homes, Layout, Limits, Member, MemberList, Members,
+    PatchCommand, Patched, Pixels, Target,
 };
 pub use playback::{LOOKS, Launches, LookCommand, PLAYS, Play, PlayId, PlayState, Plays, Rank};
 pub use project::{Project, ProjectEffect, ProjectEvent, ProjectOutput};
@@ -938,21 +938,21 @@ impl State {
     }
 }
 
-/// The patched channels as their files say, and the follower index: the channels that
-/// follow a modifier, a pair as one word.
-pub type PatchedChannels<'a> = (&'a [Configured], &'a [Field]);
+/// The patched channels as their files say, the follower index: the channels that
+/// follow a modifier, a pair as one word, and the fields in limits.
+pub type PatchedChannels<'a> = (&'a [Configured], &'a [Field], &'a [Limited]);
 
 /// The bytes that go out now, written into `channels`, which the caller owns. Every
 /// `patched` channel starts at its rest; `offer` makes each sounding play and grab offer
-/// its words ([`Offers`]), and who wins takes each channel; then the raw channels held
-/// (`raw` at `holds`) replace their bytes, and each of `followers` (a pair as one word)
-/// moves by its modifiers: Master and the virtual dimmers, then Blackout. Allocates
-/// nothing.
+/// its words ([`Offers`]), and who wins takes each channel; each of `limited` stays in
+/// its limits; then the raw channels held (`raw` at `holds`) replace their bytes, and
+/// each of `followers` (a pair as one word) moves by its modifiers: Master and the
+/// virtual dimmers, then Blackout. Allocates nothing.
 pub fn frame(
     state: &State,
     grabs: &Grabs,
     (raw, holds): (&[Levels], &[ChannelSet]),
-    (patched, followers): PatchedChannels<'_>,
+    (patched, followers, limited): PatchedChannels<'_>,
     channels: &mut Channels,
     offer: impl FnOnce(&mut Offers<'_>),
 ) {
@@ -962,6 +962,7 @@ pub fn frame(
         plays: &state.plays,
         grabs,
     });
+    channels.limit(limited);
     channels.apply_winners(followers, raw, holds, modifiers(state));
 }
 

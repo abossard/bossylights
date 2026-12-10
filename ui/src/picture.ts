@@ -147,7 +147,7 @@ export function hold(lights: HeldLight[], changed: HeldLight[]): HeldLight[] {
   if (changed.length === 0) return lights;
   const by = new Map(lights.map((light) => [light.light, light]));
   for (const light of changed) {
-    if (light.intensity === null && light.colour === null) by.delete(light.light);
+    if (light.intensity === null && light.colour === null && light.position === null) by.delete(light.light);
     else by.set(light.light, light);
   }
   return [...by.values()].sort((a, b) => a.light - b.light);

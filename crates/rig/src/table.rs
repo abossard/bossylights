@@ -12,18 +12,19 @@
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::fmt;
-use engine_core::{Configured, Field, LightRun, MAX_DEPTH, PatchedChannels};
+use engine_core::{Configured, Field, LightRun, Limited, MAX_DEPTH, PatchedChannels};
 
 /// The patch as the tick needs it, made off the tick for each patch edit and swapped in
 /// whole: every patched channel as its file says, the channels that follow a modifier,
-/// the dimmer channels (`highest` sets them), each light's fields and fades, and the
-/// scratch a timed plan samples into.
+/// the fields in limits, the dimmer channels (`highest` sets them), each light's fields
+/// and fades, and the scratch a timed plan samples into.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct FieldPlan {
     configured: Vec<Configured>,
     /// The follower index: every channel that follows a modifier, in channel order, a
     /// pair as one word. The modifier pass visits only these.
     followers: Vec<Field>,
+    limited: Vec<Limited>,
     dimmers: Vec<u32>,
     /// By light index: where its fields start, and how many.
     spans: Vec<(u32, u16)>,
@@ -64,11 +65,13 @@ impl<'a> Targets<'a> {
 
 impl FieldPlan {
     /// The table of `lights`, by index: each light's fields, its fades (from the flags of
-    /// `configured`) and which are dimmers; and `followers`, put in channel order.
+    /// `configured`) and which are dimmers; `followers`, put in channel order; and the
+    /// fields in limits.
     pub(crate) fn new<'a>(
         configured: Vec<Configured>,
         mut followers: Vec<Field>,
         lights: impl Iterator<Item = (u16, &'a crate::LightFields)>,
+        limited: Vec<Limited>,
     ) -> Self {
         let fades_at: BTreeMap<u32, bool> =
             configured.iter().map(|c| (c.at, c.flags.fades())).collect();
@@ -79,6 +82,7 @@ impl FieldPlan {
         let mut plan = Self {
             configured,
             followers,
+            limited,
             ..Self::default()
         };
         let mut most = 0;
@@ -138,11 +142,11 @@ impl FieldPlan {
         (targets, scratch)
     }
 
-    /// Every patched channel and the followers, each light's fields, and the scratch to
-    /// sample one light into: what a frame needs at once.
+    /// Every patched channel, the followers and the fields in limits, each light's fields,
+    /// and the scratch to sample one light into: what a frame needs at once.
     pub fn parts(&mut self) -> (PatchedChannels<'_>, Targets<'_>, &mut [Option<u16>]) {
         (
-            (&self.configured, &self.followers),
+            (&self.configured, &self.followers, &self.limited),
             Targets {
                 spans: &self.spans,
                 fields: &self.fields,

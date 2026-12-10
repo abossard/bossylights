@@ -565,7 +565,7 @@ fn a_prepared_patch_frames_each_channel_at_its_files_rest() {
         &state,
         &Grabs::NONE,
         (&[Levels::ZERO], &[ChannelSet::NONE]),
-        (plan.configured(), plan.followers()),
+        (plan.configured(), plan.followers(), &[]),
         &mut channels,
         |_| {},
     );

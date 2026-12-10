@@ -1,6 +1,6 @@
 import { createMemo, createResource, createSignal, For, Show } from "solid-js";
 import type { Engine } from "./engine";
-import type { Cell, ChannelNumbers, Match, Patched, Reply } from "./engine-api";
+import type { Cell, ChannelNumbers, Degrees, Limits, Match, Patched, Reply } from "./engine-api";
 import { commandError } from "./PlaybackControls";
 import { Button, Field, offWith, Picker } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
@@ -40,6 +40,18 @@ const restsOf = (reply: Reply | undefined): Rest[] => {
 
 /** The value at rest of `channel`: its home value, else the value at rest of the fixture type. */
 const homeOf = (fixture: Patched, { channel, rest }: Rest): number => fixture.options.home.find((home) => home.channel === channel)?.value ?? rest;
+
+/** The travel in degrees of a fixture with pan and tilt, from its Controls reply. A fixture type with no travel in degrees has none. */
+export const travelOf = (reply: Reply | undefined): Degrees | undefined => {
+  if (typeof reply !== "object" || !("Controls" in reply)) return;
+  for (const control of reply.Controls.cells.flatMap((cell: Cell) => cell.controls)) if ("Position" in control && control.Position.degrees) return control.Position.degrees;
+};
+
+/** The limits of `axis`: its option, else the full travel of the fixture type. */
+const limitsOf = (fixture: Patched, axis: "pan" | "tilt", travel: Degrees): Limits => fixture.options[axis] ?? { min: 0, max: travel[axis] };
+
+/** Why a text is not a whole number of degrees from `least` to `most`. */
+const degreesFault = (text: string, least: number, most: number): string | undefined => (/^\d+$/.test(text.trim()) && Number(text) >= least && Number(text) <= most ? undefined : `Type a value from ${least} to ${most}`);
 
 /** The fixture on each channel of `universe`, from channel 1 to 512. A free channel has none. */
 const fixturesOn = (patch: Patched[], universe: number): Array<Patched | undefined> => {
@@ -121,7 +133,7 @@ function UniverseGrid(props: { universe: number; patch: Patched[]; selected: num
  * The universe grid (Q10) shows the universe in the Universe field, or universe 1 when the field is empty.
  * A press on a free cell of the grid sets the Universe and Address fields to its channel.
  * A press on a cell of a fixture selects that fixture. "Move fixture" moves it to the universe and address of the fields. "Remove fixture" removes it.
- * "Fixture options" opens the options of the selected fixture. There the operator sets the home value of each channel: its value at rest.
+ * "Fixture options" opens the options of the selected fixture. There the operator sets the home value of each channel: its value at rest. For a fixture with pan and tilt, the operator also sets their limits in degrees.
  * A fixture gets the model of its fixture type as its name (A 3). The list shows each patched fixture.
  */
 export function Patch(props: { engine: Engine }) {
@@ -205,6 +217,11 @@ export function Patch(props: { engine: Engine }) {
     const reply = await props.engine.command({ SetOptions: { fixture: fixture.fixture, options: { ...fixture.options, home } } });
     setReason(commandError(reply) ?? "");
   };
+  const setLimits = async (fixture: Patched, axis: "pan" | "tilt", limits: Limits) => {
+    setReason("");
+    const reply = await props.engine.command({ SetOptions: { fixture: fixture.fixture, options: { ...fixture.options, [axis]: limits } } });
+    setReason(commandError(reply) ?? "");
+  };
   return (
     <section aria-label="Patch" class="patch">
       <Field kind="search" label="Fixture type" value={text()} onText={find} />
@@ -241,6 +258,18 @@ export function Patch(props: { engine: Engine }) {
                 <Field kind="text" label={`Home value of ${rest.name}`} value={String(homeOf(fixture(), rest))} saves="enter or leave" refuse={valueFault} onText={(typed) => void setHome(fixture(), rest.channel, Number(typed))} />
               )}
             </For>
+            <Show when={travelOf(controls())}>
+              {(travel) => (
+                <For each={["pan", "tilt"] as const}>
+                  {(axis) => (
+                    <>
+                      <Field kind="text" label={`Minimum ${axis}`} value={String(limitsOf(fixture(), axis, travel()).min)} saves="enter or leave" refuse={(typed) => degreesFault(typed, 0, limitsOf(fixture(), axis, travel()).max)} onText={(typed) => void setLimits(fixture(), axis, { ...limitsOf(fixture(), axis, travel()), min: Number(typed) })} />
+                      <Field kind="text" label={`Maximum ${axis}`} value={String(limitsOf(fixture(), axis, travel()).max)} saves="enter or leave" refuse={(typed) => degreesFault(typed, limitsOf(fixture(), axis, travel()).min, travel()[axis])} onText={(typed) => void setLimits(fixture(), axis, { ...limitsOf(fixture(), axis, travel()), max: Number(typed) })} />
+                    </>
+                  )}
+                </For>
+              )}
+            </Show>
           </section>
         )}
       </Show>

@@ -88,7 +88,7 @@ fn a_patch_configures_its_channels_and_gives_the_old_ones_back() {
     all.configure(&[], &old);
     // channel 1 is held raw at 100 in every frame
     assert_eq!(
-        frame_of(&mut all, (&old, &[]), &[]),
+        frame_of(&mut all, (&old, &[], &[]), &[]),
         [100, 7, 0, 0],
         "the old patch at rest"
     );
@@ -104,7 +104,7 @@ fn a_patch_configures_its_channels_and_gives_the_old_ones_back() {
     ];
     for (case, commands, out) in cases {
         assert_eq!(
-            frame_of(&mut all, (&new, &followers), &commands),
+            frame_of(&mut all, (&new, &followers, &[]), &commands),
             out,
             "{case}"
         );

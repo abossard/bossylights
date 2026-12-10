@@ -172,7 +172,7 @@ fn frames_of(
             &state,
             &grabs,
             (&raw, &holds),
-            (plan.configured(), plan.followers()),
+            (plan.configured(), plan.followers(), &[]),
             channels,
             |offers| {
                 if let Some(now) = now {

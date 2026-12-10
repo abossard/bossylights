@@ -235,6 +235,20 @@ pub struct FixtureOptions {
     /// The home value of a channel replaces the value at rest of its definition.
     #[cfg_attr(feature = "ts", ts(type = "Array<Home>"))]
     pub home: Homes,
+    /// The pan limits in degrees: a pan outside them goes out as the limit. `None` is the
+    /// full travel of its definition.
+    pub pan: Option<Limits>,
+    /// The tilt limits in degrees, as `pan`.
+    pub tilt: Option<Limits>,
+}
+
+/// The limits of a pan or a tilt in degrees, both included (Q11).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Limits {
+    pub min: u16,
+    pub max: u16,
 }
 
 /// The home value of one channel of a fixture: the channel shows it at rest (Q11).

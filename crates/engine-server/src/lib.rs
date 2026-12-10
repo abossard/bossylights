@@ -45,7 +45,7 @@ use engine::{
     Begun, ChannelLevel, Command, Engine, Grouped, Hand, Looks, OutputNumber, Patch, Patched,
     Project, ProjectOutput, ProjectView, Refusal, SavedLook, Sender, Sends, Snapshot, TickStatus,
 };
-use engine_core::{HeldLight, Kind, ShowFile, Text};
+use engine_core::{HeldLight, Kind, Position, Rgb, ShowFile, Text};
 use library::Shelf;
 use std::collections::VecDeque;
 use std::future::poll_fn;
@@ -346,7 +346,7 @@ struct Picture {
     /// Compare authored revisions for deltas without pinning their compiled plans.
     source: Weak<Looks>,
     /// What the grabs hold, in light order.
-    held: Arc<[HeldLight]>,
+    held: Arc<[Held]>,
 }
 
 impl Picture {
@@ -404,7 +404,52 @@ struct Moment {
     /// Materialize one plan-free copy for all pictures taken under this revision.
     rows: OnceLock<Arc<[SavedLook]>>,
     /// What the grabs hold, from the front's book.
-    held: Arc<[HeldLight]>,
+    held: Arc<[Held]>,
+}
+
+/// A held light as a moment keeps it: 15 bytes, so one revision pays for a moment that
+/// holds all lights. `has` says which parts it holds: bit 0 the intensity, bit 1 the
+/// colour, bit 2 the position.
+#[derive(Clone, Copy)]
+#[repr(C, packed)]
+struct Held {
+    light: u16,
+    has: u8,
+    intensity: u16,
+    colour: [u16; 3],
+    position: [u16; 2],
+}
+
+impl From<HeldLight> for Held {
+    fn from(held: HeldLight) -> Self {
+        Self {
+            light: held.light,
+            has: u8::from(held.intensity.is_some())
+                | u8::from(held.colour.is_some()) << 1
+                | u8::from(held.position.is_some()) << 2,
+            intensity: held.intensity.unwrap_or(0),
+            colour: held.colour.map_or([0; 3], |c| [c.red, c.green, c.blue]),
+            position: held.position.map_or([0; 2], |p| [p.pan, p.tilt]),
+        }
+    }
+}
+
+impl From<Held> for HeldLight {
+    fn from(held: Held) -> Self {
+        let Held {
+            light,
+            has,
+            intensity,
+            colour: [red, green, blue],
+            position: [pan, tilt],
+        } = held;
+        Self {
+            light,
+            intensity: (has & 1 != 0).then_some(intensity),
+            colour: (has & 2 != 0).then_some(Rgb { red, green, blue }),
+            position: (has & 4 != 0).then_some(Position { pan, tilt }),
+        }
+    }
 }
 
 impl Moment {
@@ -418,7 +463,7 @@ impl Moment {
             patch: sender.patch(),
             looks: sender.looks(),
             rows: OnceLock::new(),
-            held: sender.held_lights().into(),
+            held: sender.held_lights().into_iter().map(Held::from).collect(),
         }
     }
 }
@@ -1360,11 +1405,11 @@ pub fn handed_to_the_pool(name: &str) -> bool {
 /// Even an edit which shares all its plans needs a place in snapshot history.
 const REVISION_BYTES: usize = engine::PLAN_BYTES.div_ceil(engine::QUEUE);
 
-// One revision pays for a moment holding all lights: 16,384 x 14 bytes and the moment.
+// One revision pays for a moment holding all lights: 16,384 x 15 bytes and the moment.
 const _: () = assert!(
     size_of::<Moment>()
         + 2 * size_of::<usize>()
-        + engine_core::MAX_LIGHTS as usize * size_of::<HeldLight>()
+        + engine_core::MAX_LIGHTS as usize * size_of::<Held>()
         <= REVISION_BYTES
 );
 
@@ -1762,7 +1807,12 @@ fn picture(now: &Picture, show: ShowFile) -> Option<String> {
         show,
         universes: now.snapshot.universes(),
         frame: now.snapshot.bytes(),
-        lights: &now.held,
+        lights: &now
+            .held
+            .iter()
+            .copied()
+            .map(HeldLight::from)
+            .collect::<Vec<_>>(),
     })
 }
 
@@ -1921,13 +1971,17 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
 
 /// The lights whose holds differ between `last` and `now`, both in light order: a light
 /// no longer held as one holding nothing.
-fn held_changes(last: &[HeldLight], now: &[HeldLight]) -> Vec<HeldLight> {
+fn held_changes(last: &[Held], now: &[Held]) -> Vec<HeldLight> {
     let free = |light| HeldLight {
         light,
         intensity: None,
         colour: None,
+        position: None,
     };
-    let (mut last, mut now) = (last.iter().peekable(), now.iter().peekable());
+    let (mut last, mut now) = (
+        last.iter().copied().map(HeldLight::from).peekable(),
+        now.iter().copied().map(HeldLight::from).peekable(),
+    );
     let mut changes = Vec::new();
     loop {
         let Some(light) = [last.peek(), now.peek()]
@@ -1941,7 +1995,7 @@ fn held_changes(last: &[HeldLight], now: &[HeldLight]) -> Vec<HeldLight> {
         let was = last.next_if(|held| held.light == light);
         let is = now.next_if(|held| held.light == light);
         if was != is {
-            changes.push(is.copied().unwrap_or(free(light)));
+            changes.push(is.unwrap_or(free(light)));
         }
     }
 }
@@ -2672,7 +2726,7 @@ mod tests {
         assert!(kept.iter().all(|moment| moment.held.len() == 16_384));
         let held: usize = kept
             .iter()
-            .map(|moment| moment.held.len() * size_of::<HeldLight>())
+            .map(|moment| moment.held.len() * size_of::<Held>())
             .sum();
         assert!(held <= ALL, "{held} bytes of held lights");
         assert_eq!(free(&api), REVISION, "only the release's spare is left");
