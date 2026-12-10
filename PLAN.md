@@ -148,6 +148,23 @@ Add one entry for each handover: done, next, traps.
   - Some `Cargo.toml` files keep dev-dependencies that no test uses now: `rt-thread`, `looks`, `wire`, `engine-core`, `engine`.
   - `.claude/settings.local.json.bak` is a file of the owner. It is in `.git/info/exclude`, so the tree is clean.
 
+### 2026-12-10, orchestrator
+
+- Done: F1, F2, H1, W1 (W1a, W1b), H3, and the split of W23 into W23a, W23b, W23c. No step is active.
+- Next: run `node harness/run.mjs next --item W23a`. Plain `next` stops at "blocked: H2". After W23, continue with the open W items in file order, with `--item`.
+- Blocked: H2 needs the owner. The question and a recommendation are in `OWNER.md` at the root (in `.git/info/exclude`). H4 and H5 wait for H2, because they also change the test set-up. Do not unblock H2 without the owner.
+- Workers, all started by the orchestrator session `local_9b79b35b-11e2-4e28-9e3d-ed2c2acb5a5e`: Build `local_cb004249-14ca-4d84-8388-0a60062f88cc`, Check `local_60023c91-2fdf-4879-84da-5ed1eff95c69`, Test `local_cbcde113-5b17-4012-aca7-362d7d91683c`. Clear the worker before each step with "fresh" true, then set the model and the effort of the step.
+- Owner decisions: the orchestrator decides process questions and tells the owner in one line. The harness stays serial. The models stay as in `harness/config.json`. Questions for the owner go into `OWNER.md`; then continue with other items.
+- Traps:
+  - `clear_session` is refused while the owner has the worker open on screen, or while the worker has a background task. Then send the brief to the same worker and say that it is a new item.
+  - The app refuses `start_session` in a turn that an event started. Keep all three workers alive.
+  - A worker note can come while the orchestrator still works. Before each turn ends, look at the worker of the active step: if it is idle and its answer file exists, run `done`.
+  - A worker often ends a turn while its own agents still run. Run `done` only when the answer file exists.
+  - The pre-push hook of H3 runs the gate on each push, also on the push of the harness. A commit takes about one minute more.
+  - The hook refuses `git stash` commands and each write in `harness/` while a step is active.
+  - The loop stops while the Mac sleeps.
+  - Run `next` and `done` in the background with `2>&1 | tee harness/out/last.json`.
+
 ## 6. Removed code: where to find it
 
 The tag `before-cut` marks the state before the cuts. All removed code is at that tag.
