@@ -9,7 +9,7 @@
 //! | move | new address, the same lights: their held values stay | not patched, past the end, on another fixture's channels |
 //! | unpatch | removes it, its lights' held values go, and it leaves its groups | not patched |
 //! | rename | | not patched |
-//! | set options | the Grand Master scales its channels or not, Blackout darkens them or not | not patched |
+//! | set options | the Grand Master scales its channels or not, Blackout darkens them or not, a home value is the value at rest of its channel | not patched, a home value for a channel it does not have |
 //! | set group | makes a group or replaces the one of that name: members in order | a member not patched |
 //! | remove group | | |
 //! | set, release intensity or colour | sent for one light, the lights of a fixture, or of every member of a group: a group as one effect, all its runs in one frame | not patched, no such light, no such group |
@@ -354,7 +354,13 @@ impl Patch {
                 Ok((Some(patch), vec![]))
             }
             PatchCommand::SetOptions { fixture, options } => {
-                self.entry(fixture)?;
+                let channels = self.entry(fixture)?.mode.channels.len();
+                let homes = options.home;
+                if (homes.as_slice().iter())
+                    .any(|h| h.channel == 0 || usize::from(h.channel) > channels)
+                {
+                    return Err(Refusal::NoSuchChannel);
+                }
                 let patch = self.changed(fixture, |entry| entry.options = options);
                 let writers = PatchEffect::Fields(patch.prepare());
                 Ok((Some(patch), vec![writers]))
@@ -453,13 +459,16 @@ impl Patch {
     pub fn lowered(&self, fixture: u16) -> Result<(&Mode, Lowered), Refusal> {
         let entry = self.entry(fixture)?;
         let space = usize::from(self.universes.count()) * ADDRESSES;
-        let lowered = u32::try_from(flat(entry.at))
+        let mut lowered = u32::try_from(flat(entry.at))
             .ok()
             .zip(u32::try_from(space).ok())
             .and_then(|(first, space)| channels::lower(&entry.mode, first, space).ok())
             .ok_or(Refusal::PastTheEnd {
                 channels: u16::try_from(entry.mode.channels.len()).unwrap_or(u16::MAX),
             })?;
+        for config in &mut lowered.channels {
+            config.rest = entry.rest(config.at, config.rest);
+        }
         Ok((&entry.mode, lowered))
     }
 
@@ -891,7 +900,8 @@ impl Patch {
 
 impl Entry {
     /// Its channels as the tick keeps them: as its file says, with its options. Excluded
-    /// from the Grand Master or Blackout, no channel follows that slot.
+    /// from the Grand Master or Blackout, no channel follows that slot. A channel with a
+    /// home value rests at it.
     fn channels(&self) -> impl Iterator<Item = Configured> + '_ {
         let mut excluded = Follows::NONE;
         if self.options.exclude_grand_master {
@@ -901,9 +911,21 @@ impl Entry {
             excluded = excluded.with(Follows::BLACKOUT);
         }
         self.configured.iter().map(move |c| Configured {
+            rest: self.rest(c.at, c.rest),
             follows: c.follows.without(excluded),
             ..*c
         })
+    }
+
+    /// The value at rest of its channel `at` (counted from 0 over the whole space): its
+    /// home value, else `rest`, as its file says.
+    fn rest(&self, at: u32, rest: u8) -> u8 {
+        usize::try_from(at)
+            .ok()
+            .and_then(|at| at.checked_sub(flat(self.at)))
+            .and_then(|index| u16::try_from(index + 1).ok())
+            .and_then(|channel| self.options.home.of(channel))
+            .unwrap_or(rest)
     }
 
     /// Whether `light` (counted from 1) is one of its lights.

@@ -23,6 +23,8 @@ export interface Engine {
   sent: (output: number) => Promise<Reply | undefined>;
   /** The fixture types of the library that match a text. */
   search: (text: string) => Promise<Reply | undefined>;
+  /** Each channel of a patched fixture with its rules, in cells. */
+  controls: (fixture: number) => Promise<Reply | undefined>;
   close: () => void;
 }
 
@@ -109,5 +111,5 @@ export function connectEngine(address: Address): Engine {
   };
 
   startEffects.forEach(perform);
-  return { picture, connection, ready, command: (command) => answered({ Send: { command } }), save: answered, sent: (output) => answered({ Sent: { output } }), search: (text) => answered({ Search: { text } }), close: () => send("close") };
+  return { picture, connection, ready, command: (command) => answered({ Send: { command } }), save: answered, sent: (output) => answered({ Sent: { output } }), search: (text) => answered({ Search: { text } }), controls: (fixture) => answered({ Controls: { fixture } }), close: () => send("close") };
 }

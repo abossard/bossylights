@@ -1,5 +1,5 @@
 import { expect, test } from "../engine";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
@@ -229,6 +229,91 @@ test("exclude the dimmer from Blackout in its options: Blackout keeps 255 at the
     await expect(blackout(page)).toHaveAccessibleName("Blackout on");
     await expect.poll(() => levels(AGAIN)).toEqual({ first: 1, full: true, dimmer: 255, spot: 0, wash: 0, at21: 5, lit: 2 });
     await expect(debugAgain.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "255");
+  } finally {
+    udp.close();
+  }
+});
+
+/** The debug mode of the output for FIXT-HOME: the dimmer, the Pan channel of the Mover at 1/1, its two dimmer channels, 1/21, and the number of channels of universe 1 that are not 0. */
+async function homes(engine: string) {
+  const { first, bytes } = await sent(engine, OUTPUT);
+  return { first, full: bytes.length >= 512, dimmer: bytes[ADDRESS - 1], pan: bytes[0], spot: bytes[SPOT - 1], wash: bytes[WASH - 1], at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
+}
+
+/** Programmer: select the fixture, then press Release. The Fade field is 0 s at first, so the channels jump. */
+async function release(page: Page, fixture: string) {
+  const programmer = page.getByRole("region", { name: "Programmer" });
+  const button = programmer.getByRole("button", { name: fixture, exact: true });
+  await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await programmer.getByRole("button", { name: "Release", exact: true }).click();
+}
+
+/** Types `value` into the Home value field of `channel` in the options, then presses Enter. */
+async function home(options: Locator, channel: string, value: number) {
+  const field = options.getByLabel(`Home value of ${channel}`, { exact: true });
+  await field.fill(String(value));
+  await field.press("Enter");
+  await expect(field).toHaveValue(String(value));
+}
+
+// FIXT-HOME (Q11, M20): the operator adds the dimmer at 1/100. At rest only 1/21 of the Mover sends a value: 5.
+// In the options of the dimmer the operator sets the home value of its channel to 100: the debug mode shows 100 at 1/100 at rest.
+// In the options of the Mover the operator sets the home value of Pan to 128: 128 at 1/1 at rest. The Color macro field shows its rest value, 5.
+// The programmer sets the dimmer and the Mover to full: 255 on each dimmer channel. Release of the dimmer: 1/100 goes back to 100, not to 0.
+// Release of the Mover: 1/6 and 1/14 go back to 0, and Pan stays at 128.
+test("set a home value in the options of a fixture: the output sends it at rest, and after Release the channel goes back to it", { tag: ["@FIXT-HOME"] }, async ({ page, engine: ENGINE }) => {
+  const udp = createSocket("udp4");
+  await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+  const to = `127.0.0.1:${udp.address().port}`;
+  try {
+    await page.goto(`/?engine=ws://${ENGINE}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    const debug = await debugOf(page, to);
+
+    // PATCH-ADD-GRID: add the dimmer at 1/100. At rest it sends 0.
+    const patch = page.getByRole("region", { name: "Patch" });
+    const cell = patch.getByRole("grid", { name: "Universe 1" }).getByRole("gridcell", { name: `1/${ADDRESS}`, exact: true });
+    await cell.click();
+    await patch.getByLabel("Fixture type", { exact: true }).fill("Analogue Dimmer");
+    await patch.getByRole("option", { name: `${DIMMER.maker} ${DIMMER.model}` }).click();
+    await patch.getByRole("radio", { name: DIMMER.mode }).click();
+    await patch.getByRole("button", { name: "Add fixture" }).click();
+    await expect(cell).toHaveAttribute("data-fixture", DIMMER.model);
+    await expect.poll(() => homes(ENGINE)).toEqual({ first: 1, full: true, dimmer: 0, pan: 0, spot: 0, wash: 0, at21: 5, lit: 1 });
+
+    // FIXT-HOME: in the options of the dimmer, the home value of its channel is 0 at first. Set it to 100.
+    const dimmer = await optionsOf(page, ADDRESS, DIMMER.model);
+    await expect(dimmer.getByLabel("Home value of Ch1 Dimmer", { exact: true })).toHaveValue("0");
+    await home(dimmer, "Ch1 Dimmer", 100);
+    await expect.poll(() => homes(ENGINE)).toEqual({ first: 1, full: true, dimmer: 100, pan: 0, spot: 0, wash: 0, at21: 5, lit: 2 });
+    await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "100");
+
+    // In the options of the Mover, Pan is 0 at first and Color macro shows its value at rest, 5. Set the home value of Pan to 128.
+    const mover = await optionsOf(page, 1, "Mover");
+    await expect(mover.getByLabel("Home value of Pan", { exact: true })).toHaveValue("0");
+    await expect(mover.getByLabel("Home value of Color macro", { exact: true })).toHaveValue("5");
+    await home(mover, "Pan", 128);
+    await expect.poll(() => homes(ENGINE)).toEqual({ first: 1, full: true, dimmer: 100, pan: 128, spot: 0, wash: 0, at21: 5, lit: 3 });
+    await expect(debug.locator(`[data-channel="1/1"]`)).toHaveAttribute("data-value", "128");
+
+    // Programmer: the dimmer and the Mover at full. The programmer has control: 255 on each dimmer channel.
+    await full(page, DIMMER.model);
+    await full(page, "Mover");
+    await expect.poll(() => homes(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, pan: 128, spot: 255, wash: 255, at21: 5, lit: 5 });
+
+    // Release of the dimmer: 1/100 goes back to its home value, 100. The Mover stays at full.
+    await release(page, DIMMER.model);
+    await expect.poll(() => homes(ENGINE)).toEqual({ first: 1, full: true, dimmer: 100, pan: 128, spot: 255, wash: 255, at21: 5, lit: 5 });
+    await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "100");
+
+    // Release of the Mover: its dimmer channels go back to 0, and Pan stays at its home value, 128.
+    await release(page, "Mover");
+    await expect.poll(() => homes(ENGINE)).toEqual({ first: 1, full: true, dimmer: 100, pan: 128, spot: 0, wash: 0, at21: 5, lit: 3 });
+    await expect(debug.locator("[data-channel]")).toHaveCount(3);
+    await expect(debug.locator(`[data-channel="1/1"]`)).toHaveAttribute("data-value", "128");
+    await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "100");
   } finally {
     udp.close();
   }

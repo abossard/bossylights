@@ -141,11 +141,9 @@ impl<'de> Deserialize<'de> for MemberList {
 
 /// A client's command that the patch checks: it changes the patch, or names a light the
 /// patch has. Made from a [`crate::Command`] by [`crate::Project::update`].
+/// No heap: `Patch` carries its four names in place, `SetGroup` its members, `SetOptions`
+/// its home values. Moved once per request, off the tick thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "a client's command has no heap: `Patch` carries its four names in place, `SetGroup` its members. Moved once per request, off the tick thread"
-)]
 pub enum PatchCommand {
     Patch {
         name: Text,
@@ -234,6 +232,112 @@ pub struct FixtureOptions {
     pub exclude_grand_master: bool,
     /// Blackout does not set its channels to dark.
     pub exclude_blackout: bool,
+    /// The home value of a channel replaces the value at rest of its definition.
+    #[cfg_attr(feature = "ts", ts(type = "Array<Home>"))]
+    pub home: Homes,
+}
+
+/// The home value of one channel of a fixture: the channel shows it at rest (Q11).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Home {
+    /// Its channel in the mode, counted from 1.
+    pub channel: u16,
+    pub value: u8,
+}
+
+/// The home values of a fixture, in place: at most [`Homes::MOST`]. A client sends them
+/// as a list; a longer one is not a command. For a channel set twice, the last counts.
+#[derive(Clone, Copy)]
+pub struct Homes {
+    len: u16,
+    homes: [Home; Homes::MOST],
+}
+
+impl Homes {
+    /// The most home values of one fixture: one for each channel of a universe. As for
+    /// [`Members::MOST`], a client's command carries them in place, 4 bytes each.
+    pub const MOST: usize = 512;
+
+    /// `None` when there are more than [`Homes::MOST`].
+    pub fn new(homes: &[Home]) -> Option<Self> {
+        let mut all = [Home::default(); Self::MOST];
+        all.get_mut(..homes.len())?.copy_from_slice(homes);
+        Some(Self {
+            len: u16::try_from(homes.len()).ok()?,
+            homes: all,
+        })
+    }
+
+    pub fn as_slice(&self) -> &[Home] {
+        self.homes.get(..usize::from(self.len)).unwrap_or_default()
+    }
+
+    /// The home value of `channel` (counted from 1 in the mode), if it has one.
+    pub fn of(&self, channel: u16) -> Option<u8> {
+        self.as_slice()
+            .iter()
+            .rev()
+            .find(|home| home.channel == channel)
+            .map(|home| home.value)
+    }
+}
+
+impl Default for Homes {
+    fn default() -> Self {
+        Self {
+            len: 0,
+            homes: [Home::default(); Self::MOST],
+        }
+    }
+}
+
+impl PartialEq for Homes {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_slice() == other.as_slice()
+    }
+}
+
+impl Eq for Homes {}
+
+impl fmt::Debug for Homes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(self.as_slice(), f)
+    }
+}
+
+impl Serialize for Homes {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.as_slice().serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Homes {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_seq(HomeList)
+    }
+}
+
+/// Reads a list of at most [`Homes::MOST`] home values.
+struct HomeList;
+
+impl<'de> Visitor<'de> for HomeList {
+    type Value = Homes;
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "a list of at most {} home values", Homes::MOST)
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Homes, A::Error> {
+        let mut homes = Homes::default();
+        while let Some(home) = seq.next_element::<Home>()? {
+            let Some(slot) = homes.homes.get_mut(usize::from(homes.len)) else {
+                return Err(A::Error::invalid_length(Homes::MOST + 1, &self));
+            };
+            *slot = home;
+            homes.len += 1;
+        }
+        Ok(homes)
+    }
 }
 
 /// A patched fixture, as the picture shows it.

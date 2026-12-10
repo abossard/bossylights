@@ -1,6 +1,6 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createResource, createSignal, For, Show } from "solid-js";
 import type { Engine } from "./engine";
-import type { Match, Patched } from "./engine-api";
+import type { Cell, ChannelNumbers, Match, Patched, Reply } from "./engine-api";
 import { commandError } from "./PlaybackControls";
 import { Button, Field, offWith, Picker } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
@@ -20,6 +20,26 @@ const CHANNELS = 512;
 const COLUMNS = 32;
 const ROWS = Array.from({ length: CHANNELS / COLUMNS }, (_, row) => row);
 const IN_ROW = Array.from({ length: COLUMNS }, (_, column) => column);
+
+/** Why a text is not a DMX value from 0 to 255. */
+const valueFault = (text: string): string | undefined => (/^\d+$/.test(text.trim()) && Number(text) <= 255 ? undefined : "Type a value from 0 to 255");
+
+/** A channel counted from 0 over all universes. */
+const flat = (at: ChannelNumbers): number => (at.universe - 1) * CHANNELS + at.address - 1;
+
+/** A channel of a fixture: its name, its number in the mode from 1, and its value at rest. */
+type Rest = { name: string; channel: number; rest: number };
+
+/** Each channel of a fixture, in mode order, from the cells of its Controls reply. A run of cells repeats its channels each stride. The lowest channel is the first of the mode. */
+const restsOf = (reply: Reply | undefined): Rest[] => {
+  if (typeof reply !== "object" || !("Controls" in reply)) return [];
+  const all = reply.Controls.cells.flatMap((cell: Cell) => Array.from({ length: cell.count }, (_, at) => cell.channels.map((rule) => ({ name: rule.name, at: flat(rule.channel) + at * cell.stride, rest: rule.rest }))).flat());
+  const first = Math.min(...all.map(({ at }) => at));
+  return all.map(({ name, at, rest }) => ({ name, channel: at - first + 1, rest })).sort((a, b) => a.channel - b.channel);
+};
+
+/** The value at rest of `channel`: its home value, else the value at rest of the fixture type. */
+const homeOf = (fixture: Patched, { channel, rest }: Rest): number => fixture.options.home.find((home) => home.channel === channel)?.value ?? rest;
 
 /** The fixture on each channel of `universe`, from channel 1 to 512. A free channel has none. */
 const fixturesOn = (patch: Patched[], universe: number): Array<Patched | undefined> => {
@@ -101,7 +121,7 @@ function UniverseGrid(props: { universe: number; patch: Patched[]; selected: num
  * The universe grid (Q10) shows the universe in the Universe field, or universe 1 when the field is empty.
  * A press on a free cell of the grid sets the Universe and Address fields to its channel.
  * A press on a cell of a fixture selects that fixture. "Move fixture" moves it to the universe and address of the fields. "Remove fixture" removes it.
- * "Fixture options" opens the options of the selected fixture.
+ * "Fixture options" opens the options of the selected fixture. There the operator sets the home value of each channel: its value at rest.
  * A fixture gets the model of its fixture type as its name (A 3). The list shows each patched fixture.
  */
 export function Patch(props: { engine: Engine }) {
@@ -115,6 +135,7 @@ export function Patch(props: { engine: Engine }) {
   const [chosen, setChosen] = createSignal<number>();
   const [opened, setOpened] = createSignal<number>();
   const options = () => props.engine.picture()?.patch.find(({ fixture }) => fixture === opened());
+  const [controls] = createResource(opened, (fixture) => props.engine.controls(fixture));
   const shown = () => Number(universe() || "1");
   const select = (channel: number) => {
     setUniverse(String(shown()));
@@ -178,6 +199,12 @@ export function Patch(props: { engine: Engine }) {
     });
     setReason(commandError(reply) ?? "");
   };
+  const setHome = async (fixture: Patched, channel: number, value: number) => {
+    setReason("");
+    const home = [...fixture.options.home.filter((each) => each.channel !== channel), { channel, value }];
+    const reply = await props.engine.command({ SetOptions: { fixture: fixture.fixture, options: { ...fixture.options, home } } });
+    setReason(commandError(reply) ?? "");
+  };
   return (
     <section aria-label="Patch" class="patch">
       <Field kind="search" label="Fixture type" value={text()} onText={find} />
@@ -209,6 +236,11 @@ export function Patch(props: { engine: Engine }) {
           <section aria-label={`Options of ${fixture().name}`}>
             <Button kind="toggle" label="Exclude from Grand Master" state={fixture().options.exclude_grand_master ? "on" : "off"} onPress={() => void toggleExclusion(fixture(), "exclude_grand_master")} />
             <Button kind="toggle" label="Exclude from Blackout" state={fixture().options.exclude_blackout ? "on" : "off"} onPress={() => void toggleExclusion(fixture(), "exclude_blackout")} />
+            <For each={restsOf(controls())}>
+              {(rest) => (
+                <Field kind="text" label={`Home value of ${rest.name}`} value={String(homeOf(fixture(), rest))} saves="enter or leave" refuse={valueFault} onText={(typed) => void setHome(fixture(), rest.channel, Number(typed))} />
+              )}
+            </For>
           </section>
         )}
       </Show>

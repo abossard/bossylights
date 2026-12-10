@@ -83,6 +83,8 @@ pub enum Refusal {
     NotPatched,
     /// No patched fixture has that light.
     NoSuchLight,
+    /// The fixture has no channel of that number.
+    NoSuchChannel,
     /// No group has that name.
     NoSuchGroup,
     /// A group has at most `most` members ([`crate::Members::MOST`] says why).

@@ -69,7 +69,7 @@ Each workflow has an end-to-end test: from a press in the real UI to the DMX val
 - [ ] FIXT-OPTIONS Set the options of a fixture: pan and tilt limits, dimmer curve, exclusion from Grand Master and Blackout, home values. (Q11)
   - [x] FIXT-NO-MASTER Select the dimmer on the universe grid, open its options and exclude it from the Grand Master. Set it and the Mover to full, set the Grand Master to 50%: the debug mode shows 255 for the dimmer and a scaled intensity for the Mover, and the show file keeps the option. (Q11)
   - [x] FIXT-NO-BLACKOUT In the options of a fixture, exclude it from Blackout. Press Blackout: the debug mode shows its intensity unchanged, and the intensity of the other fixtures goes to 0. (Q11)
-  - [ ] FIXT-HOME In the options of a fixture, set the home value of a channel. The debug mode shows that value at rest, and after Release the channel goes back to it. (Q11)
+  - [x] FIXT-HOME In the options of a fixture, set the home value of a channel. The debug mode shows that value at rest, and after Release the channel goes back to it. (Q11)
   - [ ] FIXT-PAN-TILT-LIMITS In the options of the Mover, set pan and tilt limits in degrees. A pan or tilt value outside the limits in the programmer gives the limit at the DMX output, on the coarse and the fine channel. (Q11)
   - [ ] FIXT-DIMMER-CURVE In the options of a fixture, select a dimmer curve or a maximum intensity. An intensity in the programmer gives the DMX value of that curve at the output, for example 50% maximum gives 128 at full. (Q11)
 - [ ] GROUP-GRID Make a group as a grid, and a pixel panel. (Q12)

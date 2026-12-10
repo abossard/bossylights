@@ -2,7 +2,7 @@ import { createSignal, For, Show } from "solid-js";
 import type { Engine } from "./engine";
 import type { HeldLight, Patched } from "./engine-api";
 import { commandError } from "./PlaybackControls";
-import { Button, Fader } from "./kit/index";
+import { Button, Fader, offWith } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
 /** The 16-bit intensity that `SetIntensity` sends for a fader at `percent`. */
@@ -14,7 +14,7 @@ function heldPercent(lights: readonly HeldLight[], fixture: Patched): number {
   return Math.round((held * 100) / 65535);
 }
 
-/** The programmer: select one fixture, then set its intensity by hand. The fader shows the value that the engine holds. */
+/** The programmer: select one fixture, then set its intensity by hand. The fader shows the value that the engine holds. Release removes the value of the fixture from the programmer. */
 export function Programmer(props: { engine: Engine }) {
   const [selected, setSelected] = createSignal<number>();
   const [reason, setReason] = createSignal("");
@@ -31,6 +31,12 @@ export function Programmer(props: { engine: Engine }) {
     const reply = await props.engine.command({ SetIntensity: { target: { Fixture: { fixture: each.fixture } }, intensity: intensityOf(percent) } });
     setReason(commandError(reply) ?? "");
   };
+  const release = async () => {
+    const each = fixture();
+    if (!each) return;
+    const reply = await props.engine.command({ ReleaseIntensity: { target: { Fixture: { fixture: each.fixture } } } });
+    setReason(commandError(reply) ?? "");
+  };
   return (
     <section aria-label="Programmer" class="programmer">
       <div class="programmer-fixtures">
@@ -41,6 +47,7 @@ export function Programmer(props: { engine: Engine }) {
         </For>
       </div>
       <Fader label="Intensity" most={100} value={shown()} off={off()} onChange={(percent) => void set(percent)} />
+      <Button label="Release" {...offWith(off())} onPress={() => void release()} />
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
     </section>
   );

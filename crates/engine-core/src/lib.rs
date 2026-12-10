@@ -68,8 +68,8 @@ pub use output::{
     gather, route_length,
 };
 pub use patch::{
-    FixtureOptions, Grouped, Layout, Member, MemberList, Members, PatchCommand, Patched, Pixels,
-    Target,
+    FixtureOptions, Grouped, Home, Homes, Layout, Member, MemberList, Members, PatchCommand,
+    Patched, Pixels, Target,
 };
 pub use playback::{LOOKS, Launches, LookCommand, PLAYS, Play, PlayId, PlayState, Plays, Rank};
 pub use project::{Project, ProjectEffect, ProjectEvent, ProjectOutput};
@@ -379,13 +379,11 @@ pub enum BlackoutAsk {
 
 /// What a client may send: the closed list, numbers as sent. The engine front checks it
 /// against the project ([`Project::update`]); only that makes an [`EngineCommand`].
+/// No heap: `Patch` carries its four names in place, `SetGroup` its members, `SetOptions`
+/// its home values. Moved once per request, off the tick thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "a client's command has no heap: `Patch` carries its four names in place, `SetGroup` its members. Moved once per request, off the tick thread"
-)]
 pub enum Command {
     /// Hold a channel at a level. It wins over the light that writes it.
     SetChannel { channel: ChannelNumbers, value: u8 },
