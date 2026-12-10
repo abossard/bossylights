@@ -204,6 +204,7 @@ main {
   min-width: 16rem;
 }
 
+.execute,
 .patch-at,
 .programmer-fixtures,
 .programmer-groups,

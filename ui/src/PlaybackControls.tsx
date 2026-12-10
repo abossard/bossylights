@@ -222,8 +222,8 @@ function MasterFader(props: ConnectedControl) {
 /** The gestures belong to this window. Every label and play state comes from its engine subscription. */
 export function PlaybackControls(props: { engine: Engine }) {
   const session = createMemo(() => props.engine.ready() ? Symbol() : undefined);
-  // Keep each pad mounted by look number when another look is edited during a press.
-  const saved = createMemo(() => props.engine.picture()?.looks);
+  // Keep each pad mounted by look number when another look is edited during a press. Each cue stack has its button in Execute.
+  const saved = createMemo(() => props.engine.picture()?.looks.filter((look) => !("cue" in look)));
   const looks = createMemo(() => new Map(saved()?.map((look) => [look.look, look])));
   return (
     <section aria-label="Playback" class="playback" classList={{ "is-dark": props.engine.ready() && props.engine.picture()?.state.blackout }}>

@@ -71,9 +71,15 @@ async function debugOf(page: Page, to: string) {
 
 /** Checks the debug mode in the UI: `value` at 1/6, 1/14 and 1/27, 5 at 1/21, and no other channel that is not 0. */
 async function expectDebug(debug: Locator, value: number) {
-  await expect(debug.locator("[data-channel]")).toHaveCount(4);
-  for (const channel of [SPOT, WASH, UV]) await expect(debug.locator(`[data-channel="1/${channel}"]`)).toHaveAttribute("data-value", String(value));
+  await expect(debug.locator("[data-channel]")).toHaveCount(value === 0 ? 1 : 4);
+  for (const channel of [SPOT, WASH, UV]) await expect(debug.locator(`[data-channel="1/${channel}"]`)).toHaveCount(value === 0 ? 0 : 1);
+  if (value !== 0) for (const channel of [SPOT, WASH, UV]) await expect(debug.locator(`[data-channel="1/${channel}"]`)).toHaveAttribute("data-value", String(value));
   await expect(debug.locator('[data-channel="1/21"]')).toHaveAttribute("data-value", "5");
+}
+
+/** The button of the cue stack `name` in Execute. Its name starts with the name of the cue stack. */
+function buttonOf(page: Page, name: string) {
+  return page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: new RegExp(`^${name}\\b`) });
 }
 
 // CUE-RECORD-FIRST (Q14, Q15, Q16, M5, M12): the operator builds a cue in the programmer (Q14). The group button Stage selects the Mover and the UV wash (Q15),
@@ -85,7 +91,11 @@ async function expectDebug(debug: Locator, value: number) {
 // and a Release gives the 255 of the cue again, because the cue stack below gets control again.
 // The decision for a missing decision, which the build agent adds to DECISIONS.md:
 // (A 17) After Record the programmer also clears the selection, as CLEAR in MagicQ deselects the heads. Each fixture button and group button is then not pressed.
-test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output", { tag: ["@CUE-RECORD-FIRST"] }, async ({ page, engine: ENGINE }) => {
+// CUE-PLAY-BUTTON (Q14, M12, A 18): each new cue stack gets a button with its name in Execute, "Cue stack 1", then "Cue stack 2". The button is pressed
+// while its cue stack runs. A press stops the cue stack, and its channels go back to the value below: here the home value, 0 at 1/6, 1/14 and 1/27.
+// A second press starts the cue stack again, and the output sends the values of the cue. The test stops Cue stack 1 before it records Cue stack 2,
+// so that only one cue stack runs at a time: the priority of two cue stacks is in CUE-FADE.
+test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   const frames = framesOf(udp);
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
@@ -161,6 +171,68 @@ test("press the group button Stage, set the intensity to full and press Record: 
     await expect.poll(() => frames.length).toBeGreaterThan(last + 2);
     expect(frames.slice(atRecord).map(lookOf).filter((look) => look.lit !== 4 || look.at21 !== 5 || Math.min(look.spot, look.wash, look.uv) < 128)).toEqual([]);
     expect(lookOf(frames[frames.length - 1])).toEqual(FULL);
+
+    // Execute has one button for the new cue stack, with its name "Cue stack 1" (A 18). It is pressed, because the cue stack runs.
+    const execute = page.getByRole("region", { name: "Execute", exact: true });
+    const first = buttonOf(page, "Cue stack 1");
+    await expect(first).toHaveCount(1);
+    await expect(first).toContainText("Cue stack 1");
+    await expect(execute.getByRole("button", { name: /^Cue stack/ })).toHaveCount(1);
+    await expect(first).toHaveAttribute("aria-pressed", "true");
+
+    // Press the button: the cue stack stops, and its channels go back to the home value. The output is at rest again: 0 at 1/6, 1/14 and 1/27, 5 at 1/21.
+    await toggle(first, false);
+    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
+    await expectDebug(debug, 0);
+    await expect.poll(() => frames.length > 0 && lookOf(frames[frames.length - 1])).toEqual(REST);
+
+    // Press it again: the cue stack starts, and the output sends the values of the cue, 255 at 1/6, 1/14 and 1/27.
+    await toggle(first, true);
+    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
+    await expectDebug(debug, 255);
+
+    // Stop Cue stack 1 again. Then program a second cue: Stage at 50% gives 128 at 1/6, 1/14 and 1/27.
+    await toggle(first, false);
+    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
+    if ((await group.getAttribute("aria-pressed")) !== "true") await toggle(group, true);
+    await intensityTo(page, 50);
+    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...HALF });
+
+    // Press Record: the desk stores the cue in the new cue stack "Cue stack 2", and Execute gets its button. The new cue stack runs, so its button is pressed.
+    // Cue stack 1 stays stopped. The output does not change: 128 at 1/6, 1/14 and 1/27.
+    await programmer.getByRole("button", { name: "Record", exact: true }).click();
+    const second = buttonOf(page, "Cue stack 2");
+    await expect(second).toHaveCount(1);
+    await expect(second).toContainText("Cue stack 2");
+    await expect(execute.getByRole("button", { name: /^Cue stack/ })).toHaveCount(2);
+    await expect(second).toHaveAttribute("aria-pressed", "true");
+    await expect(first).toHaveAttribute("aria-pressed", "false");
+    await expect(intensity).toHaveAttribute("aria-valuenow", "0");
+    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...HALF });
+    await expectDebug(debug, 128);
+
+    // Press the button of Cue stack 2: it stops, and the output is at rest.
+    await toggle(second, false);
+    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
+    await expectDebug(debug, 0);
+
+    // Each button plays its own cue: Cue stack 1 gives 255, and a second press stops it.
+    await toggle(first, true);
+    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
+    await expectDebug(debug, 255);
+    await expect(second).toHaveAttribute("aria-pressed", "false");
+    await toggle(first, false);
+    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
+    await expectDebug(debug, 0);
+
+    // Cue stack 2 gives 128 again, and a second press stops it.
+    await toggle(second, true);
+    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...HALF });
+    await expectDebug(debug, 128);
+    await toggle(second, false);
+    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
+    await expectDebug(debug, 0);
+    await expect.poll(() => frames.length > 0 && lookOf(frames[frames.length - 1])).toEqual(REST);
   } finally {
     udp.close();
   }
