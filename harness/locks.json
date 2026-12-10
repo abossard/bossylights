@@ -1,4 +1,5 @@
 {
   "e2e/workflows/output-setup.spec.ts": "b4ad5b9e941216aa1f71d5014c3494e0e79083110eed81fcbceba23397fec68e",
-  "e2e/workflows/patch-and-program.spec.ts": "1112eafa0385c069ab896a8721a685c7a0637fb33732def945c68394eeeb26d5"
+  "e2e/workflows/patch-and-program.spec.ts": "1112eafa0385c069ab896a8721a685c7a0637fb33732def945c68394eeeb26d5",
+  "e2e/workflows/patch-grid.spec.ts": "a34661b03cb09be6981b4c16d523e6e738e95381c09879365ff62e86055de59a"
 }

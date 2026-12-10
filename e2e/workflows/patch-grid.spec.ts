@@ -1,0 +1,128 @@
+import { expect, test } from "../engine";
+import type { Locator } from "@playwright/test";
+import { createSocket } from "node:dgram";
+import { query, send, sent } from "../api";
+
+const OUTPUT = 12;
+const DIMMER = { maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
+
+type Block = { fixture: string | null; from: number; to: number };
+
+// The universe grid of the Patch (Q10) shows one universe, as in QLC+: the universe in the Universe field, or universe 1 when the field is empty.
+// It is a grid with the name of its universe, for example "Universe 1". Each channel is one gridcell, with the name and the data-channel of
+// its channel, for example "1/100". A cell of a fixture has the name of that fixture in data-fixture. A free cell has no data-fixture.
+// When you select a free cell, the Universe and Address fields get its universe and its channel.
+// The blocks of a universe grid from channel 1 to 512: each run of cells of one fixture, and each run of free cells (fixture null).
+async function blocksOf(grid: Locator, universe: number) {
+  const cells = await grid.getByRole("gridcell").evaluateAll((all) => all.map((cell) => [cell.getAttribute("data-channel"), cell.getAttribute("data-fixture")] as const));
+  const fixtures = new Map(cells);
+  const blocks: Block[] = [];
+  for (let address = 1; address <= 512; address++) {
+    const fixture = fixtures.get(`${universe}/${address}`) ?? null;
+    const last = blocks.at(-1);
+    if (last && last.fixture === fixture) last.to = address;
+    else blocks.push({ fixture, from: address, to: address });
+  }
+  return { cells: cells.length, channels: fixtures.size, blocks };
+}
+
+// The garage rig (Q58) in universe 1. Universes 2 to 5 each have one LED Matrix line on channels 1 to 320.
+const UNIVERSE_1: Block[] = [
+  { fixture: "Mover", from: 1, to: 23 },
+  { fixture: null, from: 24, to: 24 },
+  { fixture: "Haze", from: 25, to: 26 },
+  { fixture: "UV wash", from: 27, to: 30 },
+  { fixture: "Ball", from: 31, to: 79 },
+  { fixture: null, from: 80, to: 80 },
+  { fixture: "Strobe", from: 81, to: 87 },
+  { fixture: null, from: 88, to: 512 },
+];
+
+// PATCH-ADD-GRID (Q10): the Patch shows the universe grid, with each fixture of the garage rig as a block on its channels.
+// The operator selects the free cell 1/100, adds a dimmer from the fixture library there, and sets its intensity to full in the programmer.
+// 1/100 is not the first free channel (1/24), so only the press on the cell can give this address.
+// The debug mode of the output (Q50) shows 255 at 1/100, the Mover at rest (5 at 1/21), and 0 on each other channel of universe 1.
+const ADDRESS = 100;
+test("patch a dimmer on the free cell 1/100 of the universe grid, set its intensity to full: the output sends 255 at 1/100", { tag: ["@PATCH-ADD-GRID"] }, async ({ page, engine: ENGINE }) => {
+  const udp = createSocket("udp4");
+  await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+  const to = `127.0.0.1:${udp.address().port}`;
+  let output: number | undefined;
+  let fixture: number | undefined;
+  try {
+    await page.goto(`/?engine=ws://${ENGINE}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+
+    // The output of OUT-DDP, set before the item.
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    output = OUTPUT;
+    const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
+    await line.getByRole("button", { name: "Debug" }).click();
+    const debug = line.getByTestId(`debug-${OUTPUT}`);
+    await expect(debug).toHaveCount(1);
+
+    // The Patch shows the universe grid of universe 1 first. Each fixture of the garage rig is a block on its channels, with its name.
+    const patch = page.getByRole("region", { name: "Patch" });
+    const universe1 = patch.getByRole("grid", { name: "Universe 1" });
+    await expect.poll(() => blocksOf(universe1, 1)).toEqual({ cells: 512, channels: 512, blocks: UNIVERSE_1 });
+    for (const name of ["Mover", "Haze", "UV wash", "Ball", "Strobe"]) await expect(universe1.getByText(name, { exact: true }).first()).toBeVisible();
+
+    // Type a universe, and the Patch shows its grid: the LED Matrix lines of the garage rig in universes 2 to 5.
+    const universe = patch.getByLabel("Universe", { exact: true });
+    for (const number of [2, 3, 4, 5]) {
+      await universe.fill(String(number));
+      const grid = patch.getByRole("grid", { name: `Universe ${number}` });
+      const strip = `LED Matrix line ${number - 1}`;
+      await expect.poll(() => blocksOf(grid, number)).toEqual({ cells: 512, channels: 512, blocks: [{ fixture: strip, from: 1, to: 320 }, { fixture: null, from: 321, to: 512 }] });
+      await expect(grid.getByText(strip, { exact: true }).first()).toBeVisible();
+    }
+    await universe.fill("1");
+    await expect.poll(() => blocksOf(universe1, 1)).toEqual({ cells: 512, channels: 512, blocks: UNIVERSE_1 });
+
+    // Select the free cell 1/100. The Universe and Address fields get its universe and its channel.
+    const cell = universe1.getByRole("gridcell", { name: `1/${ADDRESS}`, exact: true });
+    await cell.click();
+    await expect(cell).toHaveAttribute("aria-selected", "true");
+    await expect(universe).toHaveValue("1");
+    await expect(patch.getByLabel("Address", { exact: true })).toHaveValue(String(ADDRESS));
+
+    // Add the dimmer from the fixture library, in its mode with one channel, on the selected cell. Its block is on 1/100, with the model as its name (A 3).
+    await patch.getByLabel("Fixture type", { exact: true }).fill("Analogue Dimmer");
+    await patch.getByRole("option", { name: `${DIMMER.maker} ${DIMMER.model}` }).click();
+    await patch.getByRole("radio", { name: DIMMER.mode }).click();
+    await patch.getByRole("button", { name: "Add fixture" }).click();
+    const added: Block[] = [...UNIVERSE_1.slice(0, -1), { fixture: null, from: 88, to: ADDRESS - 1 }, { fixture: DIMMER.model, from: ADDRESS, to: ADDRESS }, { fixture: null, from: ADDRESS + 1, to: 512 }];
+    await expect.poll(() => blocksOf(universe1, 1)).toEqual({ cells: 512, channels: 512, blocks: added });
+    await expect(universe1.getByText(DIMMER.model, { exact: true }).first()).toBeVisible();
+
+    // The engine has the fixture that the operator added, at 1/100.
+    const patched = (await query(ENGINE)).patch.filter((p) => p.maker === DIMMER.maker && p.model === DIMMER.model);
+    expect(patched.map(({ name, mode, universe, address, channels }) => ({ name, mode, universe, address, channels }))).toEqual([{ name: DIMMER.model, mode: DIMMER.mode, universe: 1, address: ADDRESS, channels: 1 }]);
+    fixture = patched[0].fixture;
+
+    // Programmer: select the fixture, then set its intensity to full.
+    const programmer = page.getByRole("region", { name: "Programmer" });
+    await programmer.getByRole("button", { name: DIMMER.model, exact: true }).click();
+    const intensity = programmer.getByRole("slider", { name: "Intensity" });
+    await intensity.focus();
+    await intensity.press("End");
+    await expect(intensity).toHaveAttribute("aria-valuenow", "100");
+
+    // The debug mode of the output: 255 at 1/100, 5 at 1/21, 0 on each other channel of universe 1.
+    await expect
+      .poll(async () => {
+        const { first, bytes } = await sent(ENGINE, OUTPUT);
+        return { first, full: bytes.length >= 512, at100: bytes[ADDRESS - 1], at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
+      })
+      .toEqual({ first: 1, full: true, at100: 255, at21: 5, lit: 2 });
+    await expect(debug.locator("[data-channel]")).toHaveCount(2);
+    await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "255");
+  } finally {
+    if (fixture !== undefined) {
+      await send(ENGINE, { ReleaseIntensity: { target: { Fixture: { fixture } } } });
+      await send(ENGINE, { Unpatch: { fixture } });
+    }
+    if (output !== undefined) await send(ENGINE, { RemoveOutput: { output } });
+    udp.close();
+  }
+});

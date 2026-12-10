@@ -1,6 +1,6 @@
-import { createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import type { Engine } from "./engine";
-import type { Match } from "./engine-api";
+import type { Match, Patched } from "./engine-api";
 import { commandError } from "./PlaybackControls";
 import { Button, Field, offWith, Picker } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
@@ -15,8 +15,74 @@ const typeName = (match: Match): string => `${match.maker} ${match.model}`;
 
 const channelCount = (channels: number): string => (channels === 1 ? "1 channel" : `${channels} channels`);
 
+/** The universe grid has 512 channels in 16 rows of 32, as the frame view. */
+const CHANNELS = 512;
+const COLUMNS = 32;
+const ROWS = Array.from({ length: CHANNELS / COLUMNS }, (_, row) => row);
+const IN_ROW = Array.from({ length: COLUMNS }, (_, column) => column);
+
+/** The fixture on each channel of `universe`, from channel 1 to 512. A free channel has none. */
+const fixturesOn = (patch: Patched[], universe: number): Array<Patched | undefined> => {
+  const on = Array<Patched | undefined>(CHANNELS).fill(undefined);
+  for (const fixture of patch) if (fixture.universe === universe) on.fill(fixture, fixture.address - 1, fixture.address - 1 + fixture.channels);
+  return on;
+};
+
+/** On the first cell of a fixture in a row: how many cells of that row the fixture takes from there. 0 on each other cell. */
+const nameRun = (on: Array<Patched | undefined>, at: number): number => {
+  const fixture = on[at];
+  if (fixture === undefined || (at % COLUMNS > 0 && on[at - 1] === fixture)) return 0;
+  let end = at + 1;
+  while (end % COLUMNS > 0 && on[end] === fixture) end++;
+  return end - at;
+};
+
+/**
+ * The universe grid: each channel of one universe is a cell. Each fixture is a block on its channels, with its name on its first cell in each row.
+ * A press on a cell selects its channel.
+ */
+function UniverseGrid(props: { universe: number; patch: Patched[]; selected: number; onSelect: (address: number) => void }) {
+  const on = createMemo(() => fixturesOn(props.patch, props.universe));
+  return (
+    <div class="patch-grid" role="grid" aria-label={`Universe ${props.universe}`}>
+      <For each={ROWS}>
+        {(row) => (
+          <div class="patch-row" role="row">
+            <For each={IN_ROW}>
+              {(column) => {
+                const at = row * COLUMNS + column;
+                const run = () => nameRun(on(), at);
+                const channel = () => `${props.universe}/${at + 1}`;
+                return (
+                  <div
+                    class="patch-cell"
+                    role="gridcell"
+                    aria-label={channel()}
+                    aria-selected={at + 1 === props.selected}
+                    data-channel={channel()}
+                    data-fixture={on()[at]?.name}
+                    onClick={() => props.onSelect(at + 1)}
+                  >
+                    <Show when={run() > 0}>
+                      <span class="patch-name" style={{ "--run": run() }}>
+                        {on()[at]?.name}
+                      </span>
+                    </Show>
+                  </div>
+                );
+              }}
+            </For>
+          </div>
+        )}
+      </For>
+    </div>
+  );
+}
+
 /**
  * The patch: find a fixture type in the library, select its mode, type its universe and address, and add the fixture.
+ * The universe grid (Q10) shows the universe in the Universe field, or universe 1 when the field is empty.
+ * A press on a cell of the grid sets the Universe and Address fields to its channel.
  * A fixture gets the model of its fixture type as its name (A 3). The list shows each patched fixture.
  */
 export function Patch(props: { engine: Engine }) {
@@ -27,6 +93,11 @@ export function Patch(props: { engine: Engine }) {
   const [universe, setUniverse] = createSignal("");
   const [address, setAddress] = createSignal("");
   const [reason, setReason] = createSignal("");
+  const shown = () => Number(universe() || "1");
+  const select = (channel: number) => {
+    setUniverse(String(shown()));
+    setAddress(String(channel));
+  };
   // Only the answer to the last text counts: an older one can come after it.
   let asked = 0;
   const find = (typed: string) => {
@@ -73,11 +144,12 @@ export function Patch(props: { engine: Engine }) {
         {(match) => <Picker kind="cards" label="Mode" options={match().modes.map((m) => ({ name: m.name, sub: channelCount(m.channels) }))} picked={mode()} onPick={setMode} />}
       </Show>
       <div class="patch-at">
-        <Field kind="text" label="Universe" value={universe()} placeholder="1" saves="enter or leave" refuse={universeFault} onText={(typed) => setUniverse(typed.trim())} />
+        <Field kind="text" label="Universe" value={universe()} placeholder="1" saves="each letter" refuse={universeFault} onText={(typed) => setUniverse(typed.trim())} />
         <Field kind="text" label="Address" value={address()} placeholder="1" saves="enter or leave" refuse={addressFault} onText={(typed) => setAddress(typed.trim())} />
         <Button label="Add fixture" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void add()} />
       </div>
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
+      <UniverseGrid universe={shown()} patch={props.engine.picture()?.patch ?? []} selected={Number(address())} onSelect={select} />
       <ul class="patch-list">
         <For each={props.engine.picture()?.patch ?? []}>
           {(fixture) => (

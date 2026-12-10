@@ -24,8 +24,9 @@ export interface TextProps extends Shared {
   /**
    * `enter or leave`: leaving the field saves too, as Enter does. Leaving with a text that is refused puts the old one back, either way.
    * `enter`: leaving keeps a text that fits as it is, not saved, and says so under the field. An empty one puts the old one back.
+   * `each letter`: each letter that gives a text that fits saves it, as Enter does. Leaving saves too.
    */
-  saves?: "enter" | "enter or leave";
+  saves?: "enter" | "enter or leave" | "each letter";
   onText: (text: string) => void;
 }
 
@@ -106,7 +107,7 @@ function Text(props: TextProps) {
   // Leaving saves where it says so. Elsewhere a text that does not fit is refused on leaving too: it is never kept unsaid.
   const leave = (e: FocusEvent & { currentTarget: HTMLInputElement }) => {
     if (off() || props.kind === "search") return;
-    on(e.currentTarget, { is: "leave", text: judged(e.currentTarget), saves: props.saves === "enter or leave" });
+    on(e.currentTarget, { is: "leave", text: judged(e.currentTarget), saves: props.saves === "enter or leave" || props.saves === "each letter" });
   };
   return (
     <label class="k-field" classList={{ "is-refused": refused() !== undefined }}>
@@ -126,7 +127,7 @@ function Text(props: TextProps) {
             return;
           }
           if (props.kind === "search") props.onText(e.currentTarget.value);
-          on(e.currentTarget, { is: "typed" });
+          on(e.currentTarget, props.saves === "each letter" ? { is: "letter", text: judged(e.currentTarget) } : { is: "typed" });
         }}
         onKeyDown={key}
         onBlur={leave}

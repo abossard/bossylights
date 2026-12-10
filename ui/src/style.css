@@ -217,3 +217,52 @@ main {
   list-style: none;
   padding: 0;
 }
+
+/* The universe grid of the patch: 512 channels in 16 rows of 32, as the frame view. */
+.patch-grid {
+  display: grid;
+  gap: 1px;
+  width: min(100%, 56rem);
+}
+
+.patch-row {
+  display: grid;
+  grid-template-columns: repeat(32, minmax(0, 1fr));
+  gap: 1px;
+}
+
+.patch-cell {
+  position: relative;
+  height: 24px;
+  background: var(--s1);
+  cursor: pointer;
+}
+
+.patch-cell[data-fixture] {
+  background: color-mix(in oklab, var(--connected) 35%, var(--s1));
+}
+
+.patch-cell[aria-selected="true"] {
+  z-index: 2;
+  outline: var(--rule) solid var(--paper);
+  outline-offset: calc(-1 * var(--rule));
+}
+
+/* The name of a fixture on its first cell in a row. It covers the cells of the fixture in that row. */
+.patch-name {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  width: calc(var(--run) * 100% + (var(--run) - 1) * 1px);
+  padding-inline: var(--sp-1);
+  border-left: var(--rule) solid var(--paper);
+  overflow: hidden;
+  font-size: var(--text-sm);
+  line-height: 24px;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}

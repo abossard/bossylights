@@ -5,11 +5,13 @@
 export type FieldState = { is: "clean" } | { is: "refused"; reason: string } | { is: "unsaved" };
 
 /**
- * typed: a letter changed. enter, leave: the text there then, judged by `judge`. escape: put the old value back.
+ * typed: a letter changed. letter: a letter changed in a field that saves each letter, the text judged by `judge`.
+ * enter, leave: the text there then, judged by `judge`. escape: put the old value back.
  * `saves`: whether leaving saves, as Enter does, or only marks the text unsaved.
  */
 export type FieldEvent =
   | { is: "typed" }
+  | { is: "letter"; text: Judged }
   | { is: "enter"; text: Judged }
   | { is: "leave"; text: Judged; saves: boolean }
   | { is: "escape" };
@@ -35,6 +37,9 @@ export function fieldStep(_state: FieldState, event: FieldEvent): [FieldState, F
   switch (event.is) {
     case "typed":
       return [CLEAN, { is: "none" }];
+    // An empty or unchanged text waits for the next letter: only Enter or leaving puts the old value back.
+    case "letter":
+      return event.text.is === "same" ? [CLEAN, { is: "none" }] : settle(event.text, false);
     case "escape":
       return [CLEAN, { is: "putBack" }];
     case "enter":
