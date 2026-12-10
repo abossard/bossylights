@@ -489,7 +489,7 @@ fn a_light_let_go_does_not_veto_an_update_of_the_lights_still_held() {
         property: Property::Colour,
     };
     assert_eq!(send(&mut sender, release), Ok(None));
-    // black, which the spot's wheel cannot show: the PAR alone still holds the grab
+    // black: the PAR alone still holds the grab
     let black = Command::UpdateGrab {
         grab,
         value: Value::Colour(Rgb::BLACK),

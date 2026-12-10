@@ -17,12 +17,12 @@
 //! | bypass | a range without a preset that is neutral, or starts the channel and names the mix (RGB, CMY, mix) and no effect (random, cycle, fast, slow, speed, sound, music), or names the channels the light mixes with ("Channel 11-14"). Or the range at 0, whatever its preset, that turns the macro off (off, none, nothing, no function, not functional, inactive), never one that names black, blackout or the LEDs, two things ("OFF/Color") or a slot ("Color 1 (off)"). Else, when the light mixes only cyan, magenta and yellow, its white slot: open. Over red, green, blue or white a static white is a fixed white that overrides the mix |
 //! | slot byte | the lower midpoint of its range: 20 to 29 is 24 |
 //!
-//! A light refuses a colour or a gobo when it has a wheel for it but no slot that shows it
-//! (black on a wheel without black). A light without a wheel or mixing for a property
-//! lets the value through: it has nothing to show it with.
+//! A colour wheel shows the slot of the nearest colour of the wheel (Q13, A 20). A light
+//! refuses a gobo when it has a wheel for it but no slot that shows it. A light without a
+//! wheel or mixing for a property lets the value through: it has nothing to show it with.
 
 use crate::Unfit;
-use crate::writer::{Part, Writer};
+use crate::writer::{Part, Writer, pick};
 use alloc::collections::BTreeMap;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -185,16 +185,14 @@ pub fn supports(writers: &[Writer], runs: &[LightRun], values: &Light) -> Result
             note(light, Property::Colour, false, true);
         }
     }
-    for (light, writer) in slots(writers, runs) {
-        let property = match *writer {
-            Writer::GoboSlot { gobo, .. } => Property::Gobo(gobo.wheel),
-            // `slots` gives slots only
-            Writer::ColourSlot { .. }
-            | Writer::Takes { .. }
-            | Writer::Picks { .. }
-            | Writer::Fixed { .. } => Property::Colour,
-        };
-        note(light, property, true, writer.slot(values).is_some());
+    for (index, writer) in writers.iter().enumerate() {
+        if let Writer::Picks { light, slots, .. } = *writer
+            && within(runs, light)
+            && let Some(slots) = writers.get(index + 1..index + 1 + usize::from(slots))
+            && let Some(property) = slots.first().and_then(Writer::picks)
+        {
+            note(light, property, true, pick(slots, values).is_some());
+        }
     }
     match seen
         .into_iter()
@@ -213,33 +211,6 @@ fn within(runs: &[LightRun], light: LightNumber) -> bool {
     })
 }
 
-/// Each slot of a wheel of a light of `runs`, with that light: the writers after its
-/// `Picks`.
-fn slots<'a>(
-    writers: &'a [Writer],
-    runs: &'a [LightRun],
-) -> impl Iterator<Item = (LightNumber, &'a Writer)> + 'a {
-    writers
-        .iter()
-        .scan(None, move |wheel: &mut Option<LightNumber>, writer| {
-            Some(match *writer {
-                Writer::Picks { light, .. } => {
-                    *wheel = Some(light).filter(|&light| within(runs, light));
-                    None
-                }
-                Writer::Takes { .. } | Writer::Fixed { .. } => {
-                    *wheel = None;
-                    None
-                }
-                Writer::ColourSlot { .. } | Writer::GoboSlot { .. } => {
-                    wheel.map(|light| (light, writer))
-                }
-            })
-        })
-        .flatten()
-}
-
-/// Whether a channel that does this adds light to a mix.
 fn adds(function: &Function) -> bool {
     matches!(
         function,

@@ -335,15 +335,12 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
                 "2 Bar: X-240Bar RGB, 26 Channel at 2.1 (26) lights 2+9",
             ],
         ),
-        // a colour wheel without black: refused as a step would be
+        // a colour wheel without black: it shows the nearest colour (Q13)
         (
             many,
             vec![spot],
             black(fixture_(1)),
-            Err(Refusal::Unsupported {
-                light: 1,
-                property: Property::Colour,
-            }),
+            Ok(&["colour 0+1"]),
             &["1 Spot: LED Spot 100W, 14 Channel at 1.1 (14) lights 1+1"],
         ),
         (

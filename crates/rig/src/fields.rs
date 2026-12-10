@@ -29,7 +29,7 @@
 //! scaled by the brightness both follow them.
 
 use crate::channels::Field;
-use crate::writer::{Part, Scale, Take, Writer, times};
+use crate::writer::{Part, Scale, Take, Writer, pick, times};
 use alloc::vec::Vec;
 use engine_core::{DimmerCurve, FixtureOptions, Light, Property};
 
@@ -54,7 +54,7 @@ enum Feed {
     /// A part of the value, taken as `Take` says, scaled only when the value has a
     /// brightness.
     Takes(Take),
-    /// A wheel: the byte of the first slot whose choice the value holds, exactly.
+    /// A wheel: the byte of the slot that [`pick`] gives for the value.
     Picks(Vec<Writer>),
 }
 
@@ -207,10 +207,7 @@ impl Feed {
                 };
                 take.value(value)
             }
-            Self::Picks(slots) => slots
-                .iter()
-                .find_map(|slot| slot.slot(value))
-                .map(|byte| u16::from(byte) << 8),
+            Self::Picks(slots) => pick(slots, value).map(|byte| u16::from(byte) << 8),
         }
     }
 }

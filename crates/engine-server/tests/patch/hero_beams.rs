@@ -1,7 +1,6 @@
 //! The original Varytec Hero has a Spot and a Wash with no QXF heads. All addresses
 //! below are one-based, with the fixture patched at 1:1.
 
-use super::common::command;
 use super::ddp::{Desk, raw};
 use super::until_picture;
 use serde_json::{Value, json};
@@ -87,13 +86,12 @@ async fn check_mode(channels: usize, at: Addresses) {
             desk.expect(&expected).await;
         }
 
-        // Wash can mix this colour. Spot cannot show it, so the whole fixture refuses
-        // it and the Wash keeps its previous mix.
+        // Wash mixes this colour. The wheel of the Spot does not have it, so the Spot
+        // goes to the nearest colour of its wheel: Red, 18 (Q13).
         let fixture = json!({"Fixture": {"fixture": 1}});
-        assert_eq!(
-            command(&mut desk.socket, colour(fixture, [93, 17, 61])).await,
-            json!({"Refused": {"reason": {"Unsupported": {"light": 2, "property": "Colour"}}}})
-        );
+        desk.send(colour(fixture, [93, 17, 61])).await;
+        expected[wheel - 1] = 18;
+        expected[rgbw - 1..rgbw + 3].copy_from_slice(&[76, 0, 44, 17]);
         desk.expect(&expected).await;
     } else {
         // In 12 Channel the Wash selects its own macro at channel 9. Red spans

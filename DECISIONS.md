@@ -45,6 +45,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - The patch has the button "Add pixel panel", as "Add RGB Panel" in QLC+. The fields "Columns" and "Rows" set the size of the panel. The desk patches the panel at the Universe and Address fields as one fixture with the name "Pixel panel". Each pixel is a head with a red, a green and a blue channel. QLC+ makes one fixture for each row. (A 14)
 - The desk makes the group when you add the pixel panel, as "Add RGB Panel" in QLC+ makes a fixture group with the grid of the panel. The group has the name of the panel and one pixel on each cell, row by row. When a group has that name, the new group gets the first free name of "Pixel panel 2", "Pixel panel 3" and so on, so the desk keeps each group. The programmer puts its fixture buttons in the group "Fixtures" and its group buttons in the group "Groups", so a fixture and a group can have the same name. (A 16)
 - A colour on a fixture with a colour wheel: the desk selects the nearest colour of the wheel. (Q13)
+- The nearest colour of a wheel is the slot with one colour that has the smallest distance in red, green and blue. A slot with two colours or a rotation is not a choice. The output sends the slot byte, as the colour picker of MagicQ selects the nearest colour of a wheel. (A 20)
 - A fixture that you add in the patch gets the model of its fixture type as its name, as in MagicQ. (A 3)
 
 ## The model

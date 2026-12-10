@@ -139,7 +139,7 @@ pub enum Refusal {
     /// Every play slot is taken. Release a play first.
     PlayFull,
     /// Light `light` (counted from 1) has a wheel for `property` but no slot that shows
-    /// the value: black on a wheel without black. Or a fixture mixes colour beside a
+    /// the value: a gobo that the wheel does not have. Or a fixture mixes colour beside a
     /// colour wheel that has no neutral slot to hold.
     Unsupported {
         light: u16,

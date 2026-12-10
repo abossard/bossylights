@@ -47,6 +47,17 @@ const MANY: Lit = {
   "1/83": 128,
 };
 
+/**
+ * The Mover at full intensity with a colour that its colour wheel at 1/8 does not have (CUE-WHEEL-COLOUR). The Spot of the Mover has the colour wheel,
+ * and the Wash mixes the colour with its red, green, blue and white channels at 1/16 to 1/19. The colour macro of the Wash stays at 5 at 1/21.
+ * The home value of Pan of the Ball stays at 64 at 1/31.
+ * - Green 80% and Blue 100% give 204 at 1/17 and 255 at 1/18. The nearest colour of the wheel is Light blue, 104 to 112: 108 at 1/8.
+ * - Red 100% and Green 60% give 255 at 1/16 and 153 at 1/17. The nearest colour of the wheel is Orange, 32 to 40: 36 at 1/8.
+ * The two colours have no shared part, so the white channel stays at 0.
+ */
+const LIGHT_BLUE: Lit = { "1/6": 255, "1/8": 108, "1/14": 255, "1/17": 204, "1/18": 255, "1/21": 5, "1/31": 64 };
+const ORANGE: Lit = { "1/6": 255, "1/8": 36, "1/14": 255, "1/16": 255, "1/17": 153, "1/21": 5, "1/31": 64 };
+
 /** The debug mode of the output (Q50): each channel of universe 1 that is not 0. */
 async function litAt(engine: string) {
   const { first, bytes } = await sent(engine, OUTPUT);
@@ -166,7 +177,13 @@ function buttonOf(page: Page, name: string) {
 // (A 19) On a fixture with colour mixing and no dimmer channel, the intensity scales the colour, as the virtual dimmer of MagicQ. For example, intensity 50%
 // and Blue 100% give 128. The programmer and a cue give the same value, so the output does not change at Record (M12). With no intensity, the colour goes
 // to the output unchanged.
-test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it. One cue holds many fixtures and groups with the intensity, colour, pan and tilt that you changed: Record stores only these, and the button plays each of them at the output", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON", "@CUE-MANY-FIXTURES"] }, async ({ page, engine: ENGINE }) => {
+// CUE-WHEEL-COLOUR (Q13, Q14, M5, M12): the operator sets a colour on the Mover with the Red, Green and Blue faders. The Wash mixes the colour,
+// and the colour wheel of the Spot goes to the slot of the nearest colour of the wheel (Q13), also for a colour that the wheel does not have.
+// The desk does not refuse the colour. Record stores the colour in "Cue stack 4" (M5), and the output does not change (M12).
+// The button of Cue stack 4 stops it, and a second press plays the cue: the output sends the same slot of the wheel again.
+// The decision for a missing decision, in DECISIONS.md:
+// (A 20) The nearest colour of a wheel is the slot with one colour that has the smallest distance in red, green and blue.
+test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it. One cue holds many fixtures and groups with the intensity, colour, pan and tilt that you changed: Record stores only these, and the button plays each of them at the output. A colour on the Mover gives the slot of the nearest colour of its colour wheel, also when the button plays the cue", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON", "@CUE-MANY-FIXTURES", "@CUE-WHEEL-COLOUR"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   const frames = framesOf(udp);
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
@@ -390,6 +407,52 @@ test("press the group button Stage, set the intensity to full and press Record: 
     await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: rest });
     await expectLit(debug, rest);
     await expect.poll(() => frames.length > 0 && litOf(frames[frames.length - 1])).toEqual(rest);
+
+    // CUE-WHEEL-COLOUR: a tap on the Mover starts a new selection. Intensity full, Green 80% and Blue 100%. The colour wheel has no such colour,
+    // so it goes to the nearest colour, Light blue: 108 at 1/8. The desk does not refuse the colour.
+    await toggle(mover, true);
+    await intensityTo(page, 100);
+    await faderTo(programmer, "Green", 80);
+    await faderTo(programmer, "Blue", 100);
+    await expect(programmer.getByRole("alert")).toHaveCount(0);
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: LIGHT_BLUE });
+    await expectLit(debug, LIGHT_BLUE);
+
+    // Red 100%, Green 60% and Blue 0%: the nearest colour of the wheel is now Orange, 36 at 1/8.
+    await faderTo(programmer, "Red", 100);
+    await faderTo(programmer, "Green", 60);
+    await faderTo(programmer, "Blue", 0);
+    await expect(programmer.getByRole("alert")).toHaveCount(0);
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
+    await expectLit(debug, ORANGE);
+
+    // Press Record: the desk stores the cue in the new cue stack "Cue stack 4", and Cue stack 4 runs. The programmer clears the selection (A 17).
+    const atWheel = frames.length;
+    await programmer.getByRole("button", { name: "Record", exact: true }).click();
+    const fourth = buttonOf(page, "Cue stack 4");
+    await expect(fourth).toHaveCount(1);
+    await expect(execute.getByRole("button", { name: /^Cue stack/ })).toHaveCount(4);
+    await expect(fourth).toHaveAttribute("aria-pressed", "true");
+    for (const button of [first, second, third]) await expect(button).toHaveAttribute("aria-pressed", "false");
+    await expect(mover).toHaveAttribute("aria-pressed", "false");
+
+    // The output does not change (M12): each frame from the press on Record gives the values of ORANGE, with 36 at 1/8.
+    const wheeled = frames.length;
+    await expect.poll(() => frames.length).toBeGreaterThan(wheeled + 2);
+    expect(frames.slice(atWheel).map(litOf).filter((lit) => !isDeepStrictEqual(lit, ORANGE))).toEqual([]);
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
+    await expectLit(debug, ORANGE);
+
+    // Press the button of Cue stack 4: it stops, and the output sends only the home values. The colour wheel goes back to 0 at 1/8.
+    await toggle(fourth, false);
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: rest });
+    await expectLit(debug, rest);
+
+    // Press it again: the button plays the cue, and the colour wheel goes to the slot of Orange again, 36 at 1/8.
+    await toggle(fourth, true);
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
+    await expectLit(debug, ORANGE);
+    await expect.poll(() => frames.length > 0 && litOf(frames[frames.length - 1])).toEqual(ORANGE);
   } finally {
     udp.close();
   }

@@ -1,5 +1,5 @@
 //! Mover properties to bytes: position, zoom, a colour on a wheel and a gobo by wheel and
-//! slot, each at address 1. A light refuses a choice its wheel cannot show.
+//! slot, each at address 1. A light refuses a gobo that its wheel cannot show.
 
 mod common;
 
@@ -211,13 +211,9 @@ fn a_light_refuses_what_its_wheel_cannot_show() {
     let cases: [(&[LightRun], Light, Result<(), Refusal>); 16] = [
         (&both, colour(RED), Ok(())),
         (&both, colour(WHITE), Ok(())),
-        // no black and no orange on the wheel
-        (
-            &both,
-            colour(Rgb::BLACK),
-            Err(unsupported(1, Property::Colour)),
-        ),
-        (&both, colour(ORANGE), Err(unsupported(1, Property::Colour))),
+        // no black and no orange on the wheel: it shows the nearest colour (Q13)
+        (&both, colour(Rgb::BLACK), Ok(())),
+        (&both, colour(ORANGE), Ok(())),
         // a light that mixes shows any colour
         (&par_only, colour(Rgb::BLACK), Ok(())),
         (&par_only, colour(ORANGE), Ok(())),

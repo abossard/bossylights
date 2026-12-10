@@ -4,7 +4,7 @@
 //! whose zoom runs big to small: 7f at 9. A Shehds LED Spot 100W 14 Channel red with
 //! Static Gobo / Gobo 2: 7 at 6, 24 at 7, its rotating gobo wheel at its default at 8. A
 //! gobo cuts to its next slot in the first frame handed over after its start, and black,
-//! not on the Shehds wheel, is refused in a step and held directly.
+//! not on the Shehds wheel, goes to its nearest colour in a step and held directly (Q13).
 
 use crate::wire_common as common;
 
@@ -235,7 +235,7 @@ async fn mover_properties_reach_their_channels_at_address_1() {
 
 // proves: f-looks
 #[tokio::test(flavor = "multi_thread")]
-async fn a_gobo_cuts_to_its_slot_and_a_colour_not_on_the_wheel_is_refused() {
+async fn a_gobo_cuts_to_its_slot_and_a_colour_not_on_the_wheel_is_accepted() {
     let heard: Heard = Arc::new(Mutex::new(Vec::new()));
     let stop = Arc::new(AtomicBool::new(false));
     let shehds = ["Shehds", "LED Spot 100W", "14 Channel"];
@@ -245,19 +245,14 @@ async fn a_gobo_cuts_to_its_slot_and_a_colour_not_on_the_wheel_is_refused() {
     let step = json!({"PutStep": {"look": 9, "name": "black", "step": {
         "target": {"Fixture": {"fixture": 1}}, "values": black,
     }}});
-    assert_eq!(
-        command(&mut socket, step).await,
-        json!({"Refused": {"reason": {"Unsupported": {"light": 1, "property": "Colour"}}}})
-    );
-    // the same black held directly: refused too
+    assert_eq!(command(&mut socket, step).await, json!("Accepted"));
+    // the same black held directly: accepted too
     let direct = json!({"SetColour": {
         "target": {"Fixture": {"fixture": 1}}, "red": 0, "green": 0, "blue": 0,
     }});
-    assert_eq!(
-        command(&mut socket, direct).await,
-        json!({"Refused": {"reason": {"Unsupported": {"light": 1, "property": "Colour"}}}})
-    );
-    // a grab of red, then black as its update: refused too, and let go
+    let held = command(&mut socket, direct).await;
+    assert!(held["Grabbed"]["grab"].is_object(), "{held}");
+    // a grab of red, then black as its update: accepted too
     let fixture = json!({"Fixture": {"fixture": 1}});
     let red = json!({"Colour": {"red": 65535, "green": 0, "blue": 0}});
     let grabbed = command(
@@ -268,10 +263,7 @@ async fn a_gobo_cuts_to_its_slot_and_a_colour_not_on_the_wheel_is_refused() {
     let grab = grabbed["Grabbed"]["grab"].clone();
     assert!(grab.is_object(), "{grabbed}");
     let update = json!({"UpdateGrab": {"grab": grab, "value": {"Colour": black["colour"]}}});
-    assert_eq!(
-        command(&mut socket, update).await,
-        json!({"Refused": {"reason": {"Unsupported": {"light": 1, "property": "Colour"}}}})
-    );
+    assert_eq!(command(&mut socket, update).await, json!("Accepted"));
     let release = json!({"ReleaseProperty": {"target": fixture, "property": "Colour"}});
     assert_eq!(command(&mut socket, release).await, json!("Accepted"));
     let gobo = json!({"gobos": [null, 9, null]});

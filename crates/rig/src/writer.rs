@@ -11,7 +11,8 @@
 //! | zoom | how wide |
 //!
 //! A colour on a wheel and a gobo are choices, not amounts: a [`Writer::Picks`] shows the
-//! byte of the slot the light holds, never one between two slots.
+//! byte of one slot, never one between two slots. A gobo shows the slot the light holds.
+//! A colour shows the slot of the nearest colour of the wheel (Q13, A 20).
 
 use engine_core::{Channel, Gobo, Light, LightNumber, Property, Rgb};
 
@@ -29,35 +30,60 @@ pub enum Writer {
         at: Place,
         unheld: u16,
     },
-    /// A channel of slots, a wheel: the value of the first of the `slots` slot writers
-    /// right after it whose choice its light holds, else `unheld`, the default of its
-    /// channel. A change of choice cuts to the new slot.
+    /// A channel of slots, a wheel: the value of the slot that [`pick`] gives from the
+    /// `slots` slot writers right after it, else `unheld`, the default of its channel. A
+    /// change of choice cuts to the new slot.
     Picks {
         light: LightNumber,
         at: Channel,
         slots: u8,
         unheld: u8,
     },
-    /// One slot of the [`Writer::Picks`] before it: its channel shows `value` while the
-    /// light holds `colour`, exactly. Writes nothing of its own.
+    /// One slot of the [`Writer::Picks`] before it: its channel shows `value` while
+    /// `colour` is the nearest colour of the wheel to the colour of the light. Writes
+    /// nothing of its own.
     ColourSlot { colour: Rgb, value: u8 },
     /// One slot of the [`Writer::Picks`] before it: its channel shows `value` while the
     /// light holds `gobo` on its wheel. Writes nothing of its own.
     GoboSlot { gobo: Gobo, value: u8 },
 }
 
-impl Writer {
-    /// The value of a slot writer while `light` holds its choice. `None` for any other.
-    pub fn slot(&self, light: &Light) -> Option<u8> {
-        match *self {
-            Self::ColourSlot { colour, value } => (light.colour == Some(colour)).then_some(value),
-            Self::GoboSlot { gobo, value } => {
+/// The byte that a wheel of `slots` shows for `light`. A gobo: the slot that the light
+/// holds. A colour: the slot whose colour has the smallest distance in red, green and
+/// blue to the colour of the light, the first of equal ones (A 20). `None` when the light
+/// holds no choice that a slot shows.
+pub fn pick(slots: &[Writer], light: &Light) -> Option<u8> {
+    let distance = |slot: Rgb, held: Rgb| {
+        let part = |a: u16, b: u16| u64::from(a.abs_diff(b)).pow(2);
+        part(slot.red, held.red) + part(slot.green, held.green) + part(slot.blue, held.blue)
+    };
+    let nearest = light.colour.and_then(|held| {
+        slots
+            .iter()
+            .filter_map(|slot| match *slot {
+                Writer::ColourSlot { colour, value } => Some((distance(colour, held), value)),
+                Writer::Fixed { .. }
+                | Writer::Takes { .. }
+                | Writer::Picks { .. }
+                | Writer::GoboSlot { .. } => None,
+            })
+            .min_by_key(|&(distance, _)| distance)
+            .map(|(_, value)| value)
+    });
+    nearest.or_else(|| {
+        slots.iter().find_map(|slot| match *slot {
+            Writer::GoboSlot { gobo, value } => {
                 (light.gobo(gobo.wheel) == Some(gobo.slot)).then_some(value)
             }
-            Self::Fixed { .. } | Self::Takes { .. } | Self::Picks { .. } => None,
-        }
-    }
+            Writer::Fixed { .. }
+            | Writer::Takes { .. }
+            | Writer::Picks { .. }
+            | Writer::ColourSlot { .. } => None,
+        })
+    })
+}
 
+impl Writer {
     /// The property a slot writer picks by: the colour or the gobo of its wheel. `None`
     /// for any other.
     pub fn picks(&self) -> Option<Property> {
