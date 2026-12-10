@@ -1,10 +1,11 @@
 use engine_core::health::{AfterHandoff, HandoffPart, HandoffSpan};
 use engine_core::{
     Adapter, AuthoredStep, BestEffort, BlackoutHold, Bpm, Brightness, ChannelNumbers, Color,
-    Counters, Gobo, Layout, Light, Member, MixRules, OpenFailure, OtherEnd, Output, OutputKind,
-    OutputNumber, Palette, Pattern, Pixels, Play, PlayState, Position, Priority, ProjectOutput,
-    Property, Rank, Rate, Reading, Repeat, Rgb, Run, RunNumbers, Sequence, SequenceItem, Speed,
-    Status, Step, Swatches, Target, Unopened, Use, Value, WaveTarget, Wheel, When,
+    Counters, FixtureOptions, Gobo, Layout, Light, Member, MixRules, OpenFailure, OtherEnd, Output,
+    OutputKind, OutputNumber, Palette, Pattern, Pixels, Play, PlayState, Position, Priority,
+    ProjectOutput, Property, Rank, Rate, Reading, Repeat, Rgb, Run, RunNumbers, Sequence,
+    SequenceItem, Speed, Status, Step, Swatches, Target, Unopened, Use, Value, WaveTarget, Wheel,
+    When,
 };
 use engine_core::{
     ChannelLevel, Command, GrabId, Grouped, HeldLight, Levels, Patched, PlayId, Project, Refusal,
@@ -134,6 +135,7 @@ fn typescript_types_match_the_rust_types() {
             Patched::decl(&config),
             Pixels::decl(&config),
             Layout::decl(&config),
+            FixtureOptions::decl(&config),
             Member::decl(&config),
             Grouped::decl(&config),
             ShowFile::decl(&config),

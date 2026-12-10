@@ -110,7 +110,8 @@ async fn check_mode(channels: usize, at: Addresses) {
         "patch",
         &json!([{
             "fixture": 1, "name": "Hero", "maker": "Varytec", "model": MODEL, "mode": mode,
-            "universe": 1, "address": 1, "channels": channels, "first": 1, "lights": 3, "layout": null
+            "universe": 1, "address": 1, "channels": channels, "first": 1, "lights": 3, "layout": null,
+            "options": {"exclude_grand_master": false}
         }]),
     )
     .await;

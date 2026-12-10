@@ -1,0 +1,142 @@
+import { expect, test } from "../engine";
+import type { Page } from "@playwright/test";
+import { createSocket } from "node:dgram";
+import { copyFileSync, readFileSync } from "node:fs";
+import { send, sent } from "../api";
+
+const OUTPUT = 12;
+const DIMMER = { maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
+const ADDRESS = 100;
+/** The Mover of the garage rig (Q58) at 1/1 to 1/23: a full intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. Its colour macro at 1/21 stays at 5. */
+const SPOT = 6;
+const WASH = 14;
+
+/** The debug mode of the output (Q50): the dimmer, the two dimmer channels of the Mover, 1/21, and the number of channels of universe 1 that are not 0. */
+async function levels(engine: string) {
+  const { first, bytes } = await sent(engine, OUTPUT);
+  return { first, full: bytes.length >= 512, dimmer: bytes[ADDRESS - 1], spot: bytes[SPOT - 1], wash: bytes[WASH - 1], at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
+}
+
+/** Turns on the debug mode of the DDP output to `to` in the output list. */
+async function debugOf(page: Page, to: string) {
+  const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
+  await line.getByRole("button", { name: "Debug" }).click();
+  const debug = line.getByTestId(`debug-${OUTPUT}`);
+  await expect(debug).toHaveCount(1);
+  return debug;
+}
+
+/** Programmer: select the fixture, then set its intensity to full. */
+async function full(page: Page, fixture: string) {
+  const programmer = page.getByRole("region", { name: "Programmer" });
+  await programmer.getByRole("button", { name: fixture, exact: true }).click();
+  const intensity = programmer.getByRole("slider", { name: "Intensity" });
+  await intensity.focus();
+  await intensity.press("End");
+  await expect(intensity).toHaveAttribute("aria-valuenow", "100");
+}
+
+/** Sets the Grand Master fader to `percent`: from 100% down in steps of 10%. */
+async function grandMaster(page: Page, percent: number) {
+  const fader = page.getByRole("slider", { name: "Grand Master", exact: true });
+  await fader.focus();
+  await fader.press("End");
+  for (let at = 100; at > percent; at -= 10) await fader.press("PageDown");
+  await expect(fader).toHaveAttribute("aria-valuenow", String(percent));
+}
+
+/** Selects the fixture at 1/`channel` on the universe grid, then opens its options with "Fixture options". The options have the name of the fixture. */
+async function optionsOf(page: Page, channel: number, fixture: string) {
+  const patch = page.getByRole("region", { name: "Patch" });
+  await patch.getByRole("grid", { name: "Universe 1" }).getByRole("gridcell", { name: `1/${channel}`, exact: true }).click();
+  await patch.getByRole("button", { name: "Fixture options", exact: true }).click();
+  return page.getByLabel(`Options of ${fixture}`, { exact: true });
+}
+
+// FIXT-NO-MASTER (Q11): the operator adds a dimmer on the free cell 1/100 of the universe grid, and sets it and the Mover to full in the programmer.
+// The Grand Master at 50% (level 128) scales each intensity once: 255 × 128 / 255 = 128 at 1/100, 1/6 and 1/14.
+// Then the operator selects the dimmer on the grid, opens its options and excludes it from the Grand Master. The debug mode of the output shows 255 at 1/100,
+// and 128 on the dimmer channels of the Mover. At 0% the Mover goes dark, and the dimmer stays at 255.
+// The engine saves the option into the show file. A new engine opens that show file: the options of the dimmer show the exclusion,
+// and at 50% Grand Master the dimmer gives 255 again, and the Mover 128.
+test("exclude the dimmer from the Grand Master in its options: at 50% Grand Master the output sends 255 for the dimmer and 128 for the Mover, also after the desk opens the show file again", { tag: ["@FIXT-NO-MASTER"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+  const udp = createSocket("udp4");
+  await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+  const to = `127.0.0.1:${udp.address().port}`;
+  try {
+    await page.goto(`/?engine=ws://${ENGINE}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+
+    // The output of OUT-DDP, set before the item.
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    const debug = await debugOf(page, to);
+
+    // PATCH-ADD-GRID: select the free cell 1/100 and add the dimmer from the fixture library there, in its mode with one channel.
+    const patch = page.getByRole("region", { name: "Patch" });
+    const cell = patch.getByRole("grid", { name: "Universe 1" }).getByRole("gridcell", { name: `1/${ADDRESS}`, exact: true });
+    await cell.click();
+    await expect(patch.getByLabel("Address", { exact: true })).toHaveValue(String(ADDRESS));
+    await patch.getByLabel("Fixture type", { exact: true }).fill("Analogue Dimmer");
+    await patch.getByRole("option", { name: `${DIMMER.maker} ${DIMMER.model}` }).click();
+    await patch.getByRole("radio", { name: DIMMER.mode }).click();
+    await patch.getByRole("button", { name: "Add fixture" }).click();
+    await expect(cell).toHaveAttribute("data-fixture", DIMMER.model);
+
+    // Programmer: the dimmer and the Mover at full. The Grand Master is at 100%: 255 on each of their dimmer channels.
+    await full(page, DIMMER.model);
+    await full(page, "Mover");
+    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 255, wash: 255, at21: 5, lit: 4 });
+
+    // The Grand Master at 50% scales the dimmer and the Mover to 128. The colour macro of the Mover stays at 5.
+    await grandMaster(page, 50);
+    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 128, spot: 128, wash: 128, at21: 5, lit: 4 });
+    await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "128");
+
+    // The show file holds the dimmer at 1/100. Keep its text: the option is the next change that the engine saves.
+    const holdsDimmer = () => (JSON.parse(readFileSync(show, "utf8")).patch as Array<{ at: { universe: number; address: number } }>).some(({ at }) => at.universe === 1 && at.address === ADDRESS);
+    await expect.poll(holdsDimmer).toBe(true);
+    const before = readFileSync(show, "utf8");
+
+    // FIXT-NO-MASTER: select the dimmer on the universe grid and open its options. It is not excluded at first. Exclude it from the Grand Master.
+    const options = await optionsOf(page, ADDRESS, DIMMER.model);
+    const exclude = options.getByRole("button", { name: "Exclude from Grand Master", exact: true });
+    await expect(exclude).toHaveAttribute("aria-pressed", "false");
+    await exclude.click();
+    await expect(exclude).toHaveAttribute("aria-pressed", "true");
+
+    // The Grand Master at 50% does not scale the dimmer: 255 at 1/100. It still scales the Mover: 128 at 1/6 and 1/14.
+    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 128, wash: 128, at21: 5, lit: 4 });
+    await expect(debug.locator("[data-channel]")).toHaveCount(4);
+    await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "255");
+    await expect(debug.locator(`[data-channel="1/${SPOT}"]`)).toHaveAttribute("data-value", "128");
+    await expect(debug.locator(`[data-channel="1/${WASH}"]`)).toHaveAttribute("data-value", "128");
+
+    // The Grand Master at 0%: the Mover goes dark, and the dimmer stays at 255.
+    await grandMaster(page, 0);
+    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 0, wash: 0, at21: 5, lit: 2 });
+    await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "255");
+
+    // The engine saves the option into the show file. The desk opens a copy of that show file in a new engine.
+    await expect.poll(() => readFileSync(show, "utf8") !== before).toBe(true);
+    const copy = testInfo.outputPath("reopened.bossylights");
+    copyFileSync(show, copy);
+    const AGAIN = await openShow(copy);
+    await page.goto(`/?engine=ws://${AGAIN}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    const debugAgain = await debugOf(page, to);
+
+    // The options of the dimmer show the exclusion from the Grand Master.
+    const kept = await optionsOf(page, ADDRESS, DIMMER.model);
+    await expect(kept.getByRole("button", { name: "Exclude from Grand Master", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+    // The dimmer and the Mover at full, the Grand Master at 50%: 255 for the dimmer, 128 for the Mover.
+    await full(page, DIMMER.model);
+    await full(page, "Mover");
+    await grandMaster(page, 50);
+    await expect.poll(() => levels(AGAIN)).toEqual({ first: 1, full: true, dimmer: 255, spot: 128, wash: 128, at21: 5, lit: 4 });
+    await expect(debugAgain.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "255");
+    await expect(debugAgain.locator(`[data-channel="1/${SPOT}"]`)).toHaveAttribute("data-value", "128");
+  } finally {
+    udp.close();
+  }
+});

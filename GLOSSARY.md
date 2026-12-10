@@ -24,6 +24,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Fade out | The time that the channels of a cue stack take to reach the values below after it stops. | Fade Out |
 | Fader | A control that sets a value from 0 to 100%. | Slider |
 | Fixture | One unit in your rig, at a universe and an address. | Fixture |
+| Fixture options | The settings of one fixture: exclusion from Grand Master and Blackout, pan and tilt limits, dimmer curve, home values. | none |
 | Fixture type | The library entry for one model: its modes and channels. | Fixture definition |
 | Flash | A cue stack plays only while you hold its button. | Flash |
 | FX | Values that change in time over a group. A cue refers to an FX. | EFX, RGB Matrix |

@@ -68,7 +68,8 @@ pub use output::{
     gather, route_length,
 };
 pub use patch::{
-    Grouped, Layout, Member, MemberList, Members, PatchCommand, Patched, Pixels, Target,
+    FixtureOptions, Grouped, Layout, Member, MemberList, Members, PatchCommand, Patched, Pixels,
+    Target,
 };
 pub use playback::{LOOKS, Launches, LookCommand, PLAYS, Play, PlayId, PlayState, Plays, Rank};
 pub use project::{Project, ProjectEffect, ProjectEvent, ProjectOutput};
@@ -456,6 +457,11 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
     },
+    /// Set the options of a fixture.
+    SetOptions {
+        fixture: u16,
+        options: FixtureOptions,
+    },
     /// `SetProperty` of an intensity: 0 to 65 535 is 0 to 1.
     SetIntensity { target: Target, intensity: u16 },
     /// `SetProperty` of a colour, 16 bits each.
@@ -584,6 +590,7 @@ impl Command {
             | Self::Move { .. }
             | Self::Unpatch { .. }
             | Self::Rename { .. }
+            | Self::SetOptions { .. }
             | Self::SetGroup { .. }
             | Self::RemoveGroup { .. }
             | Self::PutStep { .. }

@@ -101,6 +101,7 @@ function UniverseGrid(props: { universe: number; patch: Patched[]; selected: num
  * The universe grid (Q10) shows the universe in the Universe field, or universe 1 when the field is empty.
  * A press on a free cell of the grid sets the Universe and Address fields to its channel.
  * A press on a cell of a fixture selects that fixture. "Move fixture" moves it to the universe and address of the fields. "Remove fixture" removes it.
+ * "Fixture options" opens the options of the selected fixture.
  * A fixture gets the model of its fixture type as its name (A 3). The list shows each patched fixture.
  */
 export function Patch(props: { engine: Engine }) {
@@ -112,6 +113,8 @@ export function Patch(props: { engine: Engine }) {
   const [address, setAddress] = createSignal("");
   const [reason, setReason] = createSignal("");
   const [chosen, setChosen] = createSignal<number>();
+  const [opened, setOpened] = createSignal<number>();
+  const options = () => props.engine.picture()?.patch.find(({ fixture }) => fixture === opened());
   const shown = () => Number(universe() || "1");
   const select = (channel: number) => {
     setUniverse(String(shown()));
@@ -162,6 +165,19 @@ export function Patch(props: { engine: Engine }) {
     setReason(commandError(reply) ?? "");
     setChosen(undefined);
   };
+  const open = () => {
+    const fixture = chosen();
+    if (fixture === undefined) return setReason("Select a fixture on the universe grid");
+    setReason("");
+    setOpened(fixture);
+  };
+  const toggleExclusion = async (fixture: Patched) => {
+    setReason("");
+    const reply = await props.engine.command({
+      SetOptions: { fixture: fixture.fixture, options: { ...fixture.options, exclude_grand_master: !fixture.options.exclude_grand_master } },
+    });
+    setReason(commandError(reply) ?? "");
+  };
   return (
     <section aria-label="Patch" class="patch">
       <Field kind="search" label="Fixture type" value={text()} onText={find} />
@@ -185,8 +201,16 @@ export function Patch(props: { engine: Engine }) {
         <Button label="Add fixture" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void add()} />
         <Button label="Move fixture" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void move()} />
         <Button label="Remove fixture" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void remove()} />
+        <Button label="Fixture options" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={open} />
       </div>
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
+      <Show when={options()}>
+        {(fixture) => (
+          <section aria-label={`Options of ${fixture().name}`}>
+            <Button kind="toggle" label="Exclude from Grand Master" state={fixture().options.exclude_grand_master ? "on" : "off"} onPress={() => void toggleExclusion(fixture())} />
+          </section>
+        )}
+      </Show>
       <UniverseGrid universe={shown()} patch={props.engine.picture()?.patch ?? []} selected={Number(address())} chosen={chosen()} onSelect={select} onChoose={setChosen} />
       <ul class="patch-list">
         <For each={props.engine.picture()?.patch ?? []}>

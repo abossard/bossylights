@@ -11,9 +11,9 @@
 //! `cargo run -q --release -p rig --example frame_lateness -- [seconds, 60] [PARs, 10000]`
 
 use engine_core::{
-    BlackoutHold, ChannelNumbers, ChannelSet, Channels, EngineCommand, GrabChange, GrabEntry,
-    Grabs, Levels, Light, LightNumber, LightRun, Lights, MAX_LIGHTS, MAX_UNIVERSES, Priority, Rgb,
-    State, Universes, frame, next_frame, sleep_before, update,
+    BlackoutHold, ChannelNumbers, ChannelSet, Channels, EngineCommand, FixtureOptions, GrabChange,
+    GrabEntry, Grabs, Levels, Light, LightNumber, LightRun, Lights, MAX_LIGHTS, MAX_UNIVERSES,
+    Priority, Rgb, State, Universes, frame, next_frame, sleep_before, update,
 };
 use rig::{FieldPlan, Patch, Placed, Whole, Words};
 use std::hint;
@@ -101,6 +101,7 @@ fn patch(pars: u16) -> Result<(FieldPlan, Vec<Words>), String> {
                     address: 1 + n % 170 * 3,
                 },
                 first: n.checked_add(1)?,
+                options: FixtureOptions::default(),
             })
         })
         .collect::<Option<Vec<_>>>()

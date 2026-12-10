@@ -5,7 +5,8 @@ mod common;
 
 use common::{at, fixture, light, lights, mode, whole};
 use engine_core::{
-    ChannelNumbers, Light, LightNumber, Lights, PatchCommand, Position, Rgb, Text, Universes,
+    ChannelNumbers, FixtureOptions, Light, LightNumber, Lights, PatchCommand, Position, Rgb, Text,
+    Universes,
 };
 use rig::channels::Field;
 use rig::{Patch, Placed, compile};
@@ -308,6 +309,7 @@ fn the_patch_gives_each_light_its_fields() {
                 address: 37,
             },
             first: 2,
+            options: FixtureOptions::default(),
         }])
         .unwrap();
     let mac_fields = "102 103 104 105 109 116+117 118+119";

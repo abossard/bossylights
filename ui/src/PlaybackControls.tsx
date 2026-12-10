@@ -11,10 +11,10 @@ interface ConnectedControl {
   session: Accessor<symbol | undefined>;
 }
 
-/** The byte that `SetMaster` sends for a Master fader at `percent`. It takes 0 to 100 and gives 0 to 255, with one rounding (50% = 128). */
+/** The byte that `SetMaster` sends for a Grand Master fader at `percent`. It takes 0 to 100 and gives 0 to 255, with one rounding (50% = 128). */
 const masterLevel = (percent: number): number => Math.round((percent * 255) / 100);
 
-/** The percent that a Master fader shows for the byte that the engine reports. */
+/** The percent that a Grand Master fader shows for the byte that the engine reports. */
 const masterPercent = (level: number): number => Math.round((level * 100) / 255);
 
 /** The next press can use an unanswered command. The first picture after its reply restores the engine as its input. */
@@ -196,7 +196,7 @@ function LookPad(props: ConnectedControl & { look: SavedLook }) {
 }
 
 /**
- * Master is in percent on the screen and a byte on the wire (DP2.2). The fader shows the value that the engine reports.
+ * Grand Master is in percent on the screen and a byte on the wire (DP2.2). The fader shows the value that the engine reports.
  * After a step, the fader shows the value it sent until the first picture after the reply. So a fast next step starts from the sent value.
  */
 function MasterFader(props: ConnectedControl) {
@@ -205,7 +205,7 @@ function MasterFader(props: ConnectedControl) {
   const shown = () => level.read(masterPercent(props.engine.picture()?.state.master ?? 255));
   return (
     <div class="master">
-      <Fader label="Master" most={100} value={shown()}
+      <Fader label="Grand Master" most={100} value={shown()}
         off={props.engine.ready() ? undefined : ENGINE_GONE}
         onChange={(percent) => {
           feedback.clear();

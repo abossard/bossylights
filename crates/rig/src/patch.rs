@@ -9,6 +9,7 @@
 //! | move | new address, the same lights: their held values stay | not patched, past the end, on another fixture's channels |
 //! | unpatch | removes it, its lights' held values go, and it leaves its groups | not patched |
 //! | rename | | not patched |
+//! | set options | the Grand Master scales its channels or not | not patched |
 //! | set group | makes a group or replaces the one of that name: members in order | a member not patched |
 //! | remove group | | |
 //! | set, release intensity or colour | sent for one light, the lights of a fixture, or of every member of a group: a group as one effect, all its runs in one frame | not patched, no such light, no such group |
@@ -45,9 +46,9 @@ use core::mem::size_of;
 use core::num::NonZeroU16;
 use core::ops::RangeInclusive;
 use engine_core::{
-    ChannelNumbers, Configured, EngineCommand, Field, Grouped, Light, LightNumber, LightRun,
-    Lights, Member, OutputKind, PatchCommand, Patched, Project, Property, Refusal, Run, SavedLook,
-    Step, Target, Universes, Value, WaveTarget,
+    ChannelNumbers, Configured, EngineCommand, Field, FixtureOptions, Follows, Grouped, Light,
+    LightNumber, LightRun, Lights, Member, OutputKind, PatchCommand, Patched, Project, Property,
+    Refusal, Run, SavedLook, Step, Target, Universes, Value, WaveTarget,
 };
 use fixture_library::{Fixture, Mode};
 
@@ -128,6 +129,7 @@ struct Entry {
     first: LightNumber,
     lights: u16,
     writers: Vec<Writer>,
+    options: FixtureOptions,
     /// Its channels as its file says.
     configured: Vec<Configured>,
     /// Its channels that follow a modifier, a pair as one word.
@@ -155,6 +157,7 @@ pub struct Placed {
     pub at: ChannelNumbers,
     /// Its first light, counted from 1, as the picture shows it.
     pub first: u16,
+    pub options: FixtureOptions,
 }
 
 /// Why a fixture of a show file is not restored.
@@ -350,6 +353,12 @@ impl Patch {
                 let patch = self.changed(fixture, |entry| entry.name = name.as_str().to_string());
                 Ok((Some(patch), vec![]))
             }
+            PatchCommand::SetOptions { fixture, options } => {
+                self.entry(fixture)?;
+                let patch = self.changed(fixture, |entry| entry.options = options);
+                let writers = PatchEffect::Fields(patch.prepare());
+                Ok((Some(patch), vec![writers]))
+            }
             PatchCommand::Grab { target, value } => {
                 let runs = self.runs(target)?;
                 if runs.is_empty() {
@@ -416,6 +425,7 @@ impl Patch {
                 at: p.at,
                 first,
                 lights: rigged.lights,
+                options: p.options,
                 writers: rigged.writers,
                 configured: rigged.configured,
                 followers: rigged.followers,
@@ -488,6 +498,7 @@ impl Patch {
             at,
             first,
             lights: rigged.lights,
+            options: FixtureOptions::default(),
             writers: rigged.writers,
             configured: rigged.configured,
             followers: rigged.followers,
@@ -673,6 +684,7 @@ impl Patch {
                     width: l.width,
                     height: l.height,
                 }),
+                options: e.options,
             })
             .collect()
     }
@@ -776,10 +788,7 @@ impl Patch {
                 .flat_map(|e| e.writers.iter().copied())
                 .collect(),
             table: Box::new(FieldPlan::new(
-                fixtures
-                    .iter()
-                    .flat_map(|e| e.configured.iter().copied())
-                    .collect(),
+                fixtures.iter().flat_map(|e| e.channels()).collect(),
                 fixtures
                     .iter()
                     .flat_map(|e| e.followers.iter().copied())
@@ -881,6 +890,20 @@ impl Patch {
 }
 
 impl Entry {
+    /// Its channels as the tick keeps them: as its file says, with its options. Excluded
+    /// from the Grand Master, no channel follows the Master slot.
+    fn channels(&self) -> impl Iterator<Item = Configured> + '_ {
+        let excluded = if self.options.exclude_grand_master {
+            Follows::MASTER
+        } else {
+            Follows::NONE
+        };
+        self.configured.iter().map(move |c| Configured {
+            follows: c.follows.without(excluded),
+            ..*c
+        })
+    }
+
     /// Whether `light` (counted from 1) is one of its lights.
     fn has(&self, light: u16) -> bool {
         light

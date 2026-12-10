@@ -131,6 +131,12 @@ impl Follows {
         Self(self.0 | other.0)
     }
 
+    /// These slots without `other`'s.
+    #[must_use]
+    pub const fn without(self, other: Self) -> Self {
+        Self(self.0 & !other.0)
+    }
+
     /// Whether every slot of `other` is followed.
     #[must_use]
     pub const fn has(self, other: Self) -> bool {

@@ -1,4 +1,5 @@
 {
+  "e2e/workflows/fixture-options.spec.ts": "2c07e20e99061c04a88a2bf10dcd99ac76b3b2a533b1488b0c181200d3ed06aa",
   "e2e/workflows/output-setup.spec.ts": "b4ad5b9e941216aa1f71d5014c3494e0e79083110eed81fcbceba23397fec68e",
   "e2e/workflows/patch-and-program.spec.ts": "1112eafa0385c069ab896a8721a685c7a0637fb33732def945c68394eeeb26d5",
   "e2e/workflows/patch-grid.spec.ts": "8d043c57df62b4380127aa968f3379f330f5042421ae9f7d57626819072a4fca"

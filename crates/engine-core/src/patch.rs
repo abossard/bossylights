@@ -171,6 +171,10 @@ pub enum PatchCommand {
         fixture: u16,
         name: Text,
     },
+    SetOptions {
+        fixture: u16,
+        options: FixtureOptions,
+    },
     /// A new direct grab of `value` on the lights `target` names.
     Grab {
         target: Target,
@@ -221,6 +225,15 @@ pub struct Layout {
     pub height: u16,
 }
 
+/// The options of one fixture (Q11). The default changes nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct FixtureOptions {
+    /// The Grand Master does not scale its channels.
+    pub exclude_grand_master: bool,
+}
+
 /// A patched fixture, as the picture shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -242,6 +255,7 @@ pub struct Patched<'a> {
     /// The grid of its heads, `None` for a fixture without heads or a definition that
     /// gives none that fits. Its heads are its last lights, row by row.
     pub layout: Option<Layout>,
+    pub options: FixtureOptions,
 }
 
 /// A group, as the picture shows it.

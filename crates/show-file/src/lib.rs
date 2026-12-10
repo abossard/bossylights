@@ -37,7 +37,7 @@
 //!
 //! | Key | Holds |
 //! |---|---|
-//! | `patch` | each fixture by number: its name, its mode (a key of `modes`), where, its first light |
+//! | `patch` | each fixture by number: its name, its mode (a key of `modes`), where, its first light, and its options when they are not the default |
 //! | `groups` | in the order they were made, each member a light or a fixture |
 //! | `looks` | each saved look by number: its name and a Wave, a sequence, or a step. A step can store up to four RGB swatches and the slot of each gobo wheel in `gobos` |
 //! | `rules` | the Mixer's three settings |
@@ -70,8 +70,9 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
 use engine_core::{
-    ChannelNumbers, Command, LOOKS, MAX_OUTPUTS, Member, Members, MixRules, OutputKind,
-    OutputNumber, PatchCommand, Rate, Refusal, RunNumbers, SavedLook, Sequence, Text, Unopened,
+    ChannelNumbers, Command, FixtureOptions, LOOKS, MAX_OUTPUTS, Member, Members, MixRules,
+    OutputKind, OutputNumber, PatchCommand, Rate, Refusal, RunNumbers, SavedLook, Sequence, Text,
+    Unopened,
 };
 use fixture_library::Mode;
 use looks::{Looks, Unrestored};
@@ -276,6 +277,7 @@ fn parts(patch: &Patch) -> Option<Parts> {
                 address: fixture.address,
             },
             first: fixture.first,
+            options: fixture.options,
         })?);
     }
     let groups = patch
@@ -342,6 +344,7 @@ pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks, Vec<SavedOutput>
                 mode: definition.mode.clone(),
                 at: row.at,
                 first: row.first,
+                options: row.options,
             })
         })
         .collect::<Result<Vec<_>, Unopened>>()?;
@@ -428,6 +431,12 @@ struct Row<'a> {
     mode: &'a str,
     at: At,
     first: u16,
+    #[serde(skip_serializing_if = "is_default")]
+    options: FixtureOptions,
+}
+
+fn is_default(options: &FixtureOptions) -> bool {
+    *options == FixtureOptions::default()
 }
 
 #[derive(Serialize)]
@@ -522,6 +531,8 @@ struct RowIn {
     mode: String,
     at: ChannelNumbers,
     first: u16,
+    #[serde(default)]
+    options: FixtureOptions,
 }
 
 #[derive(Deserialize)]

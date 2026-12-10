@@ -508,7 +508,7 @@ test("the frame view shows the bytes on the wire: a pad press, Master and Blacko
     await expect(unsent).toHaveAttribute("data-sent", "false");
     await expect(page.locator(`[data-channel="${universe}/510"]`)).toHaveAttribute("data-sent", "true");
     await expect(page.getByTestId("frame-lit")).not.toContainText(`${universe}/512`);
-    const master = page.getByRole("slider", { name: "Master" });
+    const master = page.getByRole("slider", { name: "Grand Master" });
     // The fader steps from the value that the engine reports. Each key waits for that value.
     const keys = (...keys: [string, string][]) => async () => {
       await master.focus();
@@ -567,7 +567,7 @@ test("the frame view says the engine is not connected when its socket closes", {
 test("two Master key steps in one turn add up", { tag: "@f-frame" }, async ({ page, engine }) => {
   try {
     await openDesk(engine, page);
-    const master = page.getByRole("slider", { name: "Master" });
+    const master = page.getByRole("slider", { name: "Grand Master" });
     await master.focus();
     await page.keyboard.press("Home");
     await expect(master).toHaveAttribute("aria-valuenow", "0");
