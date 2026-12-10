@@ -172,14 +172,14 @@ export function Programmer(props: { engine: Engine }) {
   };
   return (
     <section aria-label="Programmer" class="programmer">
-      <div class="programmer-fixtures">
+      <div class="programmer-fixtures" role="group" aria-label="Fixtures">
         <For each={patch()}>
           {(each) => (
             <Button kind="toggle" size="small" label={each.name} state={selection().fixtures.includes(each.fixture) ? "on" : "off"} onPress={() => setSelection(pressFixture(selection(), each.fixture))} />
           )}
         </For>
       </div>
-      <div class="programmer-groups">
+      <div class="programmer-groups" role="group" aria-label="Groups">
         <For each={groups()}>
           {(group) => (
             <Button kind="toggle" size="small" label={group.name} state={selection().group === group.name ? "on" : "off"} onPress={() => {

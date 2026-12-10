@@ -447,7 +447,8 @@ pub enum Command {
         at: ChannelNumbers,
     },
     /// Add a generic pixel panel of `columns` by `rows` RGB pixels from `at` on: one light
-    /// per pixel, row by row, no definition file. As `PatchStrip` otherwise.
+    /// per pixel, row by row, no definition file, and a group of its pixels on a grid of
+    /// `columns` by `rows`, with the name `name`, or "`name` 2" and so on when a group has it. As `PatchStrip` otherwise.
     PatchPanel {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,

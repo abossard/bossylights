@@ -6,7 +6,7 @@
 //! |---|---|---|
 //! | patch | adds a fixture: the lowest free number, the first free lights from the lowest | no such fixture, no such mode, past the end of the universe, on another fixture's channels, no lights left |
 //! | patch strip | adds a generic strip of N pixels, RGB or RGBW, as patch does | as patch, but never no such fixture or mode |
-//! | patch panel | adds a generic pixel panel of columns by rows RGB pixels, as patch strip does | as patch strip |
+//! | patch panel | adds a generic pixel panel of columns by rows RGB pixels, as patch strip does, and a group with its name, or with the first free name of "name 2", "name 3" and so on: a grid of columns by rows, one pixel on each cell, row by row | as patch strip, more pixels than [`Grid::MOST`] |
 //! | move | new address, the same lights: their held values stay | not patched, past the end, on another fixture's channels |
 //! | unpatch | removes it, its lights' held values go, and it leaves its groups | not patched |
 //! | rename | | not patched |
@@ -41,6 +41,7 @@ use crate::{
 };
 use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
+use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec;
@@ -138,6 +139,23 @@ impl Group {
             members,
             cells,
         }
+    }
+
+    /// The group of a pixel panel of `columns` by `rows` pixels from light `first` on:
+    /// one pixel on each cell, row by row (A 16). Refused as [`Self::arranged`] refuses.
+    fn panel(name: String, first: u16, columns: u16, rows: u16) -> Result<Self, Refusal> {
+        let cells: Vec<GridCell> = (1..=rows)
+            .flat_map(|row| (1..=columns).map(move |column| GridCell(column, row)))
+            .collect();
+        let members = (first..)
+            .zip(&cells)
+            .map(|(light, _)| Member::Light { light })
+            .collect();
+        Self::list(name, members).arranged(Grid {
+            columns,
+            rows,
+            cells: &cells,
+        })
     }
 
     fn grid(&self) -> Grid<'_> {
@@ -394,9 +412,17 @@ impl Patch {
                 at,
             } => {
                 // a panel with more pixels than the lights left is refused before it is built
-                self.free_lights(usize::from(columns.count()) * usize::from(rows.count()))?;
+                let first =
+                    self.free_lights(usize::from(columns.count()) * usize::from(rows.count()))?;
+                let group = Group::panel(
+                    self.free_group_name(name.as_str()),
+                    first.index() + 1,
+                    columns.count(),
+                    rows.count(),
+                )?;
                 let (model, mode) = panel(columns, rows);
-                self.add(name.as_str(), "Generic", model, mode, at)
+                let (patch, effects) = self.add(name.as_str(), "Generic", model, mode, at)?;
+                Ok((patch.map(|patch| patch.with_group(group)), effects))
             }
             PatchCommand::Move { fixture, at } => {
                 let entry = self.entry(fixture)?;
@@ -896,6 +922,16 @@ impl Patch {
     pub fn arranged(&self, name: &str, grid: Grid<'_>) -> Result<Self, Refusal> {
         let group = self.group(name)?.arranged(grid)?;
         Ok(self.with_group(group))
+    }
+
+    /// `name` when no group has it, else the first of "`name` 2", "`name` 3" and so on
+    /// that no group has (A 16).
+    fn free_group_name(&self, name: &str) -> String {
+        let taken = |each: &str| self.groups.iter().any(|g| g.name == each);
+        core::iter::once(name.to_string())
+            .chain((2_usize..).map(|number| format!("{name} {number}")))
+            .find(|each| !taken(each))
+            .unwrap_or_default()
     }
 
     fn group(&self, name: &str) -> Result<&Group, Refusal> {
