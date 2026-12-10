@@ -45,10 +45,35 @@ const UNIVERSE_1: Block[] = [
 // PATCH-MOVE (Q10): the operator selects a fixture on the universe grid, selects a free cell, and presses "Move fixture".
 // The dimmer goes from 1/100 to 1/200, and the Mover from 1/1 to 1/300: their values go to the new channels at the output.
 // A move onto a used channel is refused and names the fixture on that channel. The grid, the patch of the engine and the output do not change.
+// PIXEL-PANEL (Q12): the operator selects the free cell 1/100, types 4 columns and 3 rows, and presses "Add pixel panel".
+// The panel is one fixture with the name "Pixel panel" and a grid of 4 columns and 3 rows. Its 12 RGB pixels use 36 channels, 1/100 to 1/135.
+// In the programmer the operator selects the panel and sets a colour with the Red, Green and Blue faders: the output sends that colour at each pixel.
+// The decisions for a missing decision, which the build agent adds to DECISIONS.md:
+// (A 14) The patch has the button "Add pixel panel", as "Add RGB Panel" in QLC+. The fields "Columns" and "Rows" set the size of the panel.
+// The desk patches the panel at the Universe and Address fields as one fixture with the name "Pixel panel".
+// Each pixel is a head with a red, a green and a blue channel. QLC+ makes one fixture for each row.
+// (A 15) The programmer has a Red, a Green and a Blue fader for a selected fixture with colour mixing, as the colour encoders of MagicQ.
+// Each fader goes from 0 to 100%. At the output, 100% gives 255 and 50% gives 128.
 const ADDRESS = 100;
 const MOVED = 200;
 const MOVER = 300;
-test("patch a dimmer on the free cell 1/100 of the universe grid, set its intensity to full, then move it and the Mover to free cells: the output sends their values at the new channels", { tag: ["@PATCH-ADD-GRID", "@PATCH-MOVE", "@PATCH-REMOVE"] }, async ({ page, engine: ENGINE }) => {
+const PANEL = { name: "Pixel panel", columns: 4, rows: 3 };
+/** The channels of the pixel panel: 3 for each RGB pixel. */
+const PANEL_CHANNELS = PANEL.columns * PANEL.rows * 3;
+
+/** The values of the pixel panel at the output when each pixel has the colour `red`, `green`, `blue`. */
+const pixels = (red: number, green: number, blue: number) => Array.from({ length: PANEL.columns * PANEL.rows }, () => [red, green, blue]).flat();
+
+/** Moves the fader `name` of the programmer to 0, 50 or 100%: Home gives 0, End gives 100, and 5 presses of PageDown from 100 give 50. */
+async function faderTo(programmer: Locator, name: string, percent: 0 | 50 | 100) {
+  const fader = programmer.getByRole("slider", { name, exact: true });
+  await fader.focus();
+  await fader.press(percent === 0 ? "Home" : "End");
+  if (percent === 50) for (let at = 100; at > 50; at -= 10) await fader.press("PageDown");
+  await expect(fader).toHaveAttribute("aria-valuenow", String(percent));
+}
+
+test("patch a dimmer on the free cell 1/100 of the universe grid, set its intensity to full, then move it and the Mover to free cells: the output sends their values at the new channels; remove them, add a pixel panel on 1/100 and set a colour: the output sends the colour at each pixel", { tag: ["@PATCH-ADD-GRID", "@PATCH-MOVE", "@PATCH-REMOVE", "@PIXEL-PANEL"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -226,6 +251,68 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
     await expect.poll(output1).toEqual({ first: 1, full: true, at100: 0, at200: 0, at21: 0, at320: 0, lit: 0 });
     expect((await sent(ENGINE, OUTPUT)).bytes).toEqual(Array(512).fill(0));
     await expect(debug.locator("[data-channel]")).toHaveCount(0);
+
+    // PIXEL-PANEL: select the free cell 1/100. The Universe and Address fields get its universe and its channel.
+    await at(ADDRESS).click();
+    await expect(at(ADDRESS)).toHaveAttribute("aria-selected", "true");
+    await expect(universe).toHaveValue("1");
+    await expect(patch.getByLabel("Address", { exact: true })).toHaveValue(String(ADDRESS));
+
+    // Type 4 columns and 3 rows, and add the pixel panel. Its block is on 1/100 to 1/135, with the name "Pixel panel".
+    const columns = patch.getByLabel("Columns", { exact: true });
+    const rows = patch.getByLabel("Rows", { exact: true });
+    await expect(columns).toBeVisible();
+    await expect(rows).toBeVisible();
+    await columns.fill(String(PANEL.columns));
+    await rows.fill(String(PANEL.rows));
+    await patch.getByRole("button", { name: "Add pixel panel", exact: true }).click();
+    const withPanel: Block[] = [
+      ...allFree.slice(0, -1),
+      { fixture: null, from: 88, to: ADDRESS - 1 },
+      { fixture: PANEL.name, from: ADDRESS, to: ADDRESS + PANEL_CHANNELS - 1 },
+      { fixture: null, from: ADDRESS + PANEL_CHANNELS, to: 512 },
+    ];
+    await expect.poll(() => blocksOf(universe1, 1)).toEqual({ cells: 512, channels: 512, blocks: withPanel });
+    await expect(universe1.getByText(PANEL.name, { exact: true }).first()).toBeVisible();
+    await expect(patch.getByRole("alert")).toHaveCount(0);
+
+    // The engine has one fixture for the panel at 1/100: 36 channels, and a grid of 4 columns and 3 rows.
+    const panels = (await query(ENGINE)).patch.filter((p) => p.name === PANEL.name);
+    expect(panels.map(({ universe, address, channels, layout }) => ({ universe, address, channels, layout }))).toEqual([
+      { universe: 1, address: ADDRESS, channels: PANEL_CHANNELS, layout: { width: PANEL.columns, height: PANEL.rows } },
+    ]);
+
+    // The output of the panel, and the channel before it and after it. At rest each channel is 0.
+    const panelOutput = async () => {
+      const { first, bytes } = await sent(ENGINE, OUTPUT);
+      return { first, full: bytes.length >= 512, before: bytes[ADDRESS - 2], panel: bytes.slice(ADDRESS - 1, ADDRESS - 1 + PANEL_CHANNELS), after: bytes[ADDRESS - 1 + PANEL_CHANNELS], lit: bytes.filter((value) => value !== 0).length };
+    };
+    await expect.poll(panelOutput).toEqual({ first: 1, full: true, before: 0, panel: pixels(0, 0, 0), after: 0, lit: 0 });
+
+    // Programmer: select the panel, then set the colour Red 100%, Green 50%, Blue 0%. Each of the 12 pixels sends 255, 128, 0.
+    const panelButton = programmer.getByRole("button", { name: PANEL.name, exact: true });
+    await panelButton.click();
+    await expect(panelButton).toHaveAttribute("aria-pressed", "true");
+    await faderTo(programmer, "Red", 100);
+    await faderTo(programmer, "Green", 50);
+    await faderTo(programmer, "Blue", 0);
+    await expect.poll(panelOutput).toEqual({ first: 1, full: true, before: 0, panel: pixels(255, 128, 0), after: 0, lit: 24 });
+    await expect(debug.locator("[data-channel]")).toHaveCount(24);
+    await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "255");
+    await expect(debug.locator(`[data-channel="1/${ADDRESS + 1}"]`)).toHaveAttribute("data-value", "128");
+    await expect(debug.locator(`[data-channel="1/${ADDRESS + 2}"]`)).toHaveCount(0);
+    await expect(debug.locator(`[data-channel="1/${ADDRESS + PANEL_CHANNELS - 3}"]`)).toHaveAttribute("data-value", "255");
+    await expect(debug.locator(`[data-channel="1/${ADDRESS + PANEL_CHANNELS - 2}"]`)).toHaveAttribute("data-value", "128");
+
+    // Change the colour: Red 0%, Blue 100%. Each pixel sends 0, 128, 255.
+    await faderTo(programmer, "Red", 0);
+    await faderTo(programmer, "Blue", 100);
+    await expect.poll(panelOutput).toEqual({ first: 1, full: true, before: 0, panel: pixels(0, 128, 255), after: 0, lit: 24 });
+    await expect(debug.locator("[data-channel]")).toHaveCount(24);
+    await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveCount(0);
+    await expect(debug.locator(`[data-channel="1/${ADDRESS + 1}"]`)).toHaveAttribute("data-value", "128");
+    await expect(debug.locator(`[data-channel="1/${ADDRESS + 2}"]`)).toHaveAttribute("data-value", "255");
+    await expect(debug.locator(`[data-channel="1/${ADDRESS + PANEL_CHANNELS - 1}"]`)).toHaveAttribute("data-value", "255");
   } finally {
     if (fixture !== undefined) {
       await send(ENGINE, { ReleaseIntensity: { target: { Fixture: { fixture } } } });

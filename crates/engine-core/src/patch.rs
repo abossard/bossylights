@@ -158,6 +158,12 @@ pub enum PatchCommand {
         color: Color,
         at: ChannelNumbers,
     },
+    PatchPanel {
+        name: Text,
+        columns: Pixels,
+        rows: Pixels,
+        at: ChannelNumbers,
+    },
     Move {
         fixture: u16,
         at: ChannelNumbers,
@@ -202,7 +208,8 @@ pub enum PatchCommand {
     },
 }
 
-/// How many pixels a generic strip has: 1 or more. 0 does not parse.
+/// How many pixels a generic strip has, or a row or a column of a pixel panel: 1 or more.
+/// 0 does not parse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "u16")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "number"))]

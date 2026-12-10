@@ -1,19 +1,26 @@
 import { createResource, createSignal, For, Index, Show } from "solid-js";
 import type { Engine } from "./engine";
-import type { Command, Grid, GridCell, Grouped, HeldLight, Member, Patched, Position, Target } from "./engine-api";
-import { travelOf } from "./Patch";
+import type { Cell, Command, Grid, GridCell, Grouped, HeldLight, Member, Patched, Position, Reply, Rgb, Target } from "./engine-api";
+import { sizeFault, travelOf } from "./Patch";
 import { commandError } from "./PlaybackControls";
 import { Button, Fader, Field, offWith } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
-/** The 16-bit intensity that `SetIntensity` sends for a fader at `percent`. */
+/** The 16-bit word that `SetIntensity` and `SetColour` send for a fader at `percent`. */
 const intensityOf = (percent: number): number => Math.round((percent * 65535) / 100);
+
+/** The percent of a 16-bit word. */
+const percentOf = (word: number): number => Math.round((word * 100) / 65535);
 
 /** The intensity in percent that the programmer holds for a fixture: the value of its first light, 0 when it holds none. */
 function heldPercent(lights: readonly HeldLight[], fixture: Patched): number {
   const held = lights.find((light) => light.light === fixture.first)?.intensity ?? 0;
-  return Math.round((held * 100) / 65535);
+  return percentOf(held);
 }
+
+/** True when a fixture has colour mixing, from its Controls reply. */
+const mixesColour = (reply: Reply | undefined): boolean =>
+  typeof reply === "object" && "Controls" in reply && reply.Controls.cells.some((cell: Cell) => cell.controls.some((control) => "Colour" in control));
 
 /** The 16-bit word that `SetProperty` sends for a fader at `degrees` on a travel of `of` degrees. */
 const wordOf = (degrees: number, of: number): number => Math.round((degrees * 65535) / of);
@@ -92,10 +99,7 @@ function fixtureToMove(group: Grouped, fixtures: readonly number[]): number | un
   return fixtures.length === 1 && group.members.some((member) => "Fixture" in member && member.Fixture.fixture === one) ? one : undefined;
 }
 
-/** Why a text is not a number of columns or rows: a whole number from 1. */
-const sizeFault = (text: string): string | undefined => (/^[1-9]\d*$/.test(text.trim()) ? undefined : "Type a number from 1");
-
-/** The programmer: select fixtures or a group, then set their intensity by hand. A press on a fixture adds it to the selection; "Store group" keeps the selection as a group with the name in "Group name". A press on a group button shows the grid of the group until a press on another group button. A press on a cell of a fixture selects the fixture as its button does. A press on a free cell selects the cell, and "Move fixture" moves the one selected fixture there. "Columns" and "Rows" set the size of the grid. When the first selected fixture has pan and tilt, a Pan and a Tilt fader in degrees show. Each fader shows the value that the engine holds for the first selected fixture. Release removes the values of the selection from the programmer. */
+/** The programmer: select fixtures or a group, then set their intensity by hand. A press on a fixture adds it to the selection; "Store group" keeps the selection as a group with the name in "Group name". A press on a group button shows the grid of the group until a press on another group button. A press on a cell of a fixture selects the fixture as its button does. A press on a free cell selects the cell, and "Move fixture" moves the one selected fixture there. "Columns" and "Rows" set the size of the grid. When the first selected fixture has pan and tilt, a Pan and a Tilt fader in degrees show. When it has colour mixing, a Red, a Green and a Blue fader in percent show. Each fader shows the value that the engine holds for the first selected fixture. Release removes the values of the selection from the programmer. */
 export function Programmer(props: { engine: Engine }) {
   const [selection, setSelection] = createSignal<Selection>(NONE);
   const [name, setName] = createSignal("");
@@ -125,6 +129,7 @@ export function Programmer(props: { engine: Engine }) {
   };
   const [controls] = createResource(() => fixture()?.fixture, (each) => props.engine.controls(each));
   const held = (): Position => props.engine.picture()?.lights.find((light) => light.light === fixture()?.first)?.position ?? { pan: 0, tilt: 0 };
+  const heldColour = (): Rgb => props.engine.picture()?.lights.find((light) => light.light === fixture()?.first)?.colour ?? { red: 0, green: 0, blue: 0 };
   /** Sends `command` for each target of the selection. The next press on a fixture then starts a new selection. */
   const apply = async (command: (target: Target) => Command) => {
     const targets = targetsOf(selection());
@@ -227,6 +232,11 @@ export function Programmer(props: { engine: Engine }) {
             <Fader label="Tilt" most={travel().tilt} value={degreesOf(held().tilt, travel().tilt)} off={off()} onChange={(degrees) => void apply((target) => ({ SetProperty: { target, value: { Position: { ...held(), tilt: wordOf(degrees, travel().tilt) } } } }))} />
           </>
         )}
+      </Show>
+      <Show when={fixture() && mixesColour(controls())}>
+        <Fader label="Red" most={100} value={percentOf(heldColour().red)} off={off()} onChange={(percent) => void apply((target) => ({ SetColour: { target, ...heldColour(), red: intensityOf(percent) } }))} />
+        <Fader label="Green" most={100} value={percentOf(heldColour().green)} off={off()} onChange={(percent) => void apply((target) => ({ SetColour: { target, ...heldColour(), green: intensityOf(percent) } }))} />
+        <Fader label="Blue" most={100} value={percentOf(heldColour().blue)} off={off()} onChange={(percent) => void apply((target) => ({ SetColour: { target, ...heldColour(), blue: intensityOf(percent) } }))} />
       </Show>
       <Button label="Release" {...offWith(off())} onPress={() => void apply((target) => ({ ReleaseIntensity: { target } }))} />
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>

@@ -42,6 +42,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - The options of a fixture have the choice "Dimmer curve", with "Linear" and "Square law", and the field "Maximum intensity" in percent. At first they are Linear and 100. The output gives the curve of the intensity, times the maximum. Square law gives the square, so 50% gives 25%. MagicQ has a curve and a maximum level for each channel in the patch. (A 12)
 - Each group is a grid. A list is a grid with one row. (Q12)
 - A new group is a list in the order of selection, as a MagicQ group keeps the order of its heads. The programmer shows the grid of the last group button that you press. A press on the cell of a fixture selects that fixture. A press on a free cell selects the cell, and "Move fixture" moves the selected fixture there, as on the universe grid. "Columns" and "Rows" set the size of the grid, and each fixture keeps its cell. The desk refuses a size that leaves a fixture outside the grid. (A 13)
+- The patch has the button "Add pixel panel", as "Add RGB Panel" in QLC+. The fields "Columns" and "Rows" set the size of the panel. The desk patches the panel at the Universe and Address fields as one fixture with the name "Pixel panel". Each pixel is a head with a red, a green and a blue channel. QLC+ makes one fixture for each row. (A 14)
 - A colour on a fixture with a colour wheel: the desk selects the nearest colour of the wheel. (Q13)
 - A fixture that you add in the patch gets the model of its fixture type as its name, as in MagicQ. (A 3)
 
@@ -69,6 +70,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - After Record, the programmer releases the values and the new cue stack starts. The DMX output does not change. (M12)
 - The programmer has a Pan and a Tilt fader for the selected fixture, as the Pan and Tilt encoders of MagicQ. Each fader goes from 0 to the travel of the fixture type in degrees (M5). The fader shows the value that the programmer holds, also when the output gives a limit. (A 9)
 - The engine keeps pan and tilt as one position. A Pan or Tilt fader sends the two together. When the programmer holds no position, the other value is 0. MagicQ keeps the two apart. (A 11)
+- The programmer has a Red, a Green and a Blue fader for a selected fixture with colour mixing, as the colour encoders of MagicQ. Each fader goes from 0 to 100%. At the output, 100% gives 255 and 50% gives 128. The engine keeps the colour as one value, so a fader sends the three parts together, as in (A 11). (A 15)
 - Palettes for position and colour. A cue refers to the palette. (Q21)
 - Edits during a show: Record, Update, Undo. (Q22)
 - Update stores each value back to its source: the cue or the palette that controls the channel below the programmer. The desk shows the list first. For a palette you select: change the palette, or only this cue. (M13)

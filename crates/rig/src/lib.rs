@@ -63,6 +63,7 @@ pub use table::{FieldPlan, Targets, Words};
 use capabilities::Wheels;
 
 use alloc::format;
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use channels::{Carry, Field};
@@ -319,6 +320,24 @@ fn strip(pixels: Pixels, color: Color) -> (&'static str, Mode) {
             ],
         ),
     };
+    let name = format!("{} pixels", pixels.count());
+    (model, pixel_grid(name, pixels.count(), 1, functions))
+}
+
+/// A generic pixel panel of `columns` by `rows` RGB pixels without a definition file: its
+/// model's name, and a mode of one head per pixel (red, green, blue), row by row.
+fn panel(columns: Pixels, rows: Pixels) -> (&'static str, Mode) {
+    let name = format!("{} columns, {} rows", columns.count(), rows.count());
+    let functions = &[Function::Red, Function::Green, Function::Blue];
+    (
+        "Pixel panel",
+        pixel_grid(name, columns.count(), rows.count(), functions),
+    )
+}
+
+/// A mode `name` of `width` by `height` heads, row by row: each head has one channel for
+/// each of `functions`.
+fn pixel_grid(name: String, width: u16, height: u16, functions: &[Function]) -> Mode {
     let channel = |function: &Function| {
         let mut channel = fixture_library::Channel {
             name: format!("{function:?}"),
@@ -332,26 +351,23 @@ fn strip(pixels: Pixels, color: Color) -> (&'static str, Mode) {
         channel
     };
     let size = functions.len();
-    let mode = Mode {
-        name: format!("{} pixels", pixels.count()),
-        channels: (0..pixels.count())
+    let pixels = usize::from(width) * usize::from(height);
+    Mode {
+        name,
+        channels: (0..pixels)
             .flat_map(|_| functions.iter().map(channel))
             .collect(),
         beams: vec![],
-        pixels: (0..usize::from(pixels.count()))
+        pixels: (0..pixels)
             .map(|pixel| {
                 (pixel * size..(pixel + 1) * size)
                     .filter_map(|c| u16::try_from(c).ok())
                     .collect()
             })
             .collect(),
-        layout: Some(Layout {
-            width: pixels.count(),
-            height: 1,
-        }),
+        layout: Some(Layout { width, height }),
         degrees: None,
-    };
-    (model, mode)
+    }
 }
 
 /// Adds `fine`, its default `default`, to a writer that takes a light into one byte.

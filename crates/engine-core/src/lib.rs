@@ -446,6 +446,15 @@ pub enum Command {
         color: Color,
         at: ChannelNumbers,
     },
+    /// Add a generic pixel panel of `columns` by `rows` RGB pixels from `at` on: one light
+    /// per pixel, row by row, no definition file. As `PatchStrip` otherwise.
+    PatchPanel {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+        columns: Pixels,
+        rows: Pixels,
+        at: ChannelNumbers,
+    },
     /// Give a fixture a new address. Its lights keep their numbers and held values.
     Move { fixture: u16, at: ChannelNumbers },
     /// Remove a fixture. Its lights' held values go.
@@ -601,6 +610,7 @@ impl Command {
         match self {
             Self::Patch { .. }
             | Self::PatchStrip { .. }
+            | Self::PatchPanel { .. }
             | Self::Move { .. }
             | Self::Unpatch { .. }
             | Self::Rename { .. }

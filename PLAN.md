@@ -75,7 +75,7 @@ Each workflow has an end-to-end test: from a press in the real UI to the DMX val
 - [ ] GROUP-GRID Make a group as a grid, and a pixel panel. (Q12)
   - [x] GROUP-MAKE In the programmer, select some fixtures and store them as a group with a name. Press the group button and set the intensity: the output sends the value at each fixture of the group. (Q12)
   - [x] GROUP-GRID-LAYOUT Arrange a group as a grid: set its columns and rows and put each fixture on a cell. A new group is a list, a grid with one row, and the show file keeps the grid. (Q12)
-  - [ ] PIXEL-PANEL In the patch, add a pixel panel with columns and rows of RGB pixels at a free address. Select the panel and set a colour: the output sends the colour at each pixel. (Q12)
+  - [x] PIXEL-PANEL In the patch, add a pixel panel with columns and rows of RGB pixels at a free address. Select the panel and set a colour: the output sends the colour at each pixel. (Q12)
   - [ ] PIXEL-PANEL-GROUP A pixel panel gives a group of its pixels as a grid with the columns and rows of the panel. Press the group button and set a colour: the output sends the colour at each pixel. (Q12)
 - [ ] CUE-RECORD Program a cue: select fixtures with group buttons, set attributes, Record. The new cue stack starts and the programmer releases the values. Play it from a button in Execute. Remove the old type `Step` and its commands in the same change. (Q14, Q15, Q16, Q13, M5, M12)
 - [ ] EXEC-GRID Arrange Execute: a grid with pages, button modes Toggle, Flash and Hybrid, the hold setting of a button, Lock. (Q23, Q27, Q32, M23)

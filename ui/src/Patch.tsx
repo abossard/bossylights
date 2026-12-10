@@ -1,6 +1,6 @@
 import { createMemo, createResource, createSignal, For, Show } from "solid-js";
 import type { Engine } from "./engine";
-import type { Cell, ChannelNumbers, Degrees, DimmerCurve, FixtureOptions, Limits, Match, Patched, Reply } from "./engine-api";
+import type { Cell, ChannelNumbers, Command, Degrees, DimmerCurve, FixtureOptions, Limits, Match, Patched, Reply } from "./engine-api";
 import { commandError } from "./PlaybackControls";
 import { Button, Field, named, offWith, Picker } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
@@ -10,6 +10,12 @@ export const universeFault = (text: string): string | undefined => (/^[1-9]\d*$/
 
 /** Why a text is not the address of a fixture: a channel from 1 to 512. */
 const addressFault = (text: string): string | undefined => (/^[1-9]\d*$/.test(text.trim()) && Number(text) <= 512 ? undefined : "Type an address from 1 to 512");
+
+/** Why a text is not a number of columns or rows: a whole number from 1. */
+export const sizeFault = (text: string): string | undefined => (/^[1-9]\d*$/.test(text.trim()) ? undefined : "Type a number from 1");
+
+/** The name of a pixel panel that the patch adds (A 14). */
+const PIXEL_PANEL = "Pixel panel";
 
 const typeName = (match: Match): string => `${match.maker} ${match.model}`;
 
@@ -138,6 +144,7 @@ function UniverseGrid(props: { universe: number; patch: Patched[]; selected: num
  * A press on a cell of a fixture selects that fixture. "Move fixture" moves it to the universe and address of the fields. "Remove fixture" removes it.
  * "Fixture options" opens the options of the selected fixture. There the operator sets the home value of each channel: its value at rest. The operator selects its dimmer curve and types its maximum intensity in percent. For a fixture with pan and tilt, the operator also sets their limits in degrees.
  * A fixture gets the model of its fixture type as its name (A 3). The list shows each patched fixture.
+ * "Add pixel panel" adds a pixel panel of RGB pixels at the Universe and Address fields. "Columns" and "Rows" set its size (A 14).
  */
 export function Patch(props: { engine: Engine }) {
   const [text, setText] = createSignal("");
@@ -146,6 +153,8 @@ export function Patch(props: { engine: Engine }) {
   const [mode, setMode] = createSignal("");
   const [universe, setUniverse] = createSignal("");
   const [address, setAddress] = createSignal("");
+  const [columns, setColumns] = createSignal("");
+  const [rows, setRows] = createSignal("");
   const [reason, setReason] = createSignal("");
   const [chosen, setChosen] = createSignal<number>();
   const [opened, setOpened] = createSignal<number>();
@@ -173,16 +182,22 @@ export function Patch(props: { engine: Engine }) {
     setType(match);
     setMode(match.modes[0]?.name ?? "");
   };
-  const add = async () => {
-    const match = type();
-    if (!match) return setReason("Select a fixture type");
+  /** Sends the command that `patching` makes for the channel of the Universe and Address fields. */
+  const patchAt = async (patching: (at: ChannelNumbers) => Command) => {
     if (!universe()) return setReason("Type the universe");
     if (!address()) return setReason("Type the address");
     setReason("");
-    const reply = await props.engine.command({
-      Patch: { name: match.model, maker: match.maker, model: match.model, mode: mode(), at: { universe: Number(universe()), address: Number(address()) } },
-    });
+    const reply = await props.engine.command(patching({ universe: Number(universe()), address: Number(address()) }));
     setReason(typeof reply === "object" && "Patched" in reply ? "" : (overlap(reply, props.engine.picture()?.patch ?? []) ?? commandError(reply) ?? ""));
+  };
+  const add = async () => {
+    const match = type();
+    if (!match) return setReason("Select a fixture type");
+    await patchAt((at) => ({ Patch: { name: match.model, maker: match.maker, model: match.model, mode: mode(), at } }));
+  };
+  const addPanel = async () => {
+    if (!columns() || !rows()) return setReason("Type the columns and the rows");
+    await patchAt((at) => ({ PatchPanel: { name: PIXEL_PANEL, columns: Number(columns()), rows: Number(rows()), at } }));
   };
   const move = async () => {
     const fixture = chosen();
@@ -249,6 +264,11 @@ export function Patch(props: { engine: Engine }) {
         <Button label="Move fixture" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void move()} />
         <Button label="Remove fixture" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void remove()} />
         <Button label="Fixture options" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={open} />
+      </div>
+      <div class="patch-at">
+        <Field kind="text" label="Columns" value={columns()} placeholder="1" saves="enter or leave" refuse={sizeFault} onText={(typed) => setColumns(typed.trim())} />
+        <Field kind="text" label="Rows" value={rows()} placeholder="1" saves="enter or leave" refuse={sizeFault} onText={(typed) => setRows(typed.trim())} />
+        <Button label="Add pixel panel" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void addPanel()} />
       </div>
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
       <Show when={options()}>

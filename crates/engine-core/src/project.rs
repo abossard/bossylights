@@ -333,6 +333,17 @@ impl Project {
                     color,
                     at,
                 }),
+                Command::PatchPanel {
+                    name,
+                    columns,
+                    rows,
+                    at,
+                } => patch(PatchCommand::PatchPanel {
+                    name,
+                    columns,
+                    rows,
+                    at,
+                }),
                 Command::Move { fixture, at } => patch(PatchCommand::Move { fixture, at }),
                 Command::Unpatch { fixture } => patch(PatchCommand::Unpatch { fixture }),
                 Command::Rename { fixture, name } => patch(PatchCommand::Rename { fixture, name }),

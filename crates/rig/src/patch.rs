@@ -6,6 +6,7 @@
 //! |---|---|---|
 //! | patch | adds a fixture: the lowest free number, the first free lights from the lowest | no such fixture, no such mode, past the end of the universe, on another fixture's channels, no lights left |
 //! | patch strip | adds a generic strip of N pixels, RGB or RGBW, as patch does | as patch, but never no such fixture or mode |
+//! | patch panel | adds a generic pixel panel of columns by rows RGB pixels, as patch strip does | as patch strip |
 //! | move | new address, the same lights: their held values stay | not patched, past the end, on another fixture's channels |
 //! | unpatch | removes it, its lights' held values go, and it leaves its groups | not patched |
 //! | rename | | not patched |
@@ -35,8 +36,8 @@
 use crate::channels::{self, Lowered};
 use crate::writer::{Part, Writer};
 use crate::{
-    ADDRESSES, FieldPlan, LightFields, Unfit, Words, compile, flat, lights_of, strip, supports,
-    unflat,
+    ADDRESSES, FieldPlan, LightFields, Unfit, Words, compile, flat, lights_of, panel, strip,
+    supports, unflat,
 };
 use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
@@ -384,6 +385,17 @@ impl Patch {
                 // a strip longer than the lights left is refused before it is built
                 self.free_lights(usize::from(pixels.count()))?;
                 let (model, mode) = strip(pixels, color);
+                self.add(name.as_str(), "Generic", model, mode, at)
+            }
+            PatchCommand::PatchPanel {
+                name,
+                columns,
+                rows,
+                at,
+            } => {
+                // a panel with more pixels than the lights left is refused before it is built
+                self.free_lights(usize::from(columns.count()) * usize::from(rows.count()))?;
+                let (model, mode) = panel(columns, rows);
                 self.add(name.as_str(), "Generic", model, mode, at)
             }
             PatchCommand::Move { fixture, at } => {
