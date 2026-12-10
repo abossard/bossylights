@@ -143,6 +143,17 @@ const cases = [
     },
   },
   {
+    name: "an item that is blocked after a review puts its new files away",
+    items: ["FIRST First workflow."],
+    scenario: { plan: [one], test: [testStep], build: [buildStep, { answer: { status: "needs_owner", question: "May I change the test?" } }], review: [fail] },
+    check: (r) => {
+      assert.equal(r.plan().FIRST, false);
+      assert.equal(r.git("status --porcelain"), "");
+      assert.match(r.git("stash list"), /harness: FIRST blocked/);
+      assert.match(r.git("stash show --include-untracked --name-only stash@{0}"), /impl-FIRST/);
+    },
+  },
+  {
     name: "a blocker of the review goes back to the build agent",
     items: ["FIRST First workflow."],
     scenario: { plan: [one], test: [testStep], build: [buildStep], review: [fail, pass] },

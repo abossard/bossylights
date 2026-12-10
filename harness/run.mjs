@@ -235,7 +235,12 @@ function makeHarness(root) {
     const id = s.item.id;
     mkdirSync(join(out, id), { recursive: true });
     writeFileSync(join(out, id, "BLOCKED.md"), `# ${id} is blocked\n\n${why}\n`);
-    if (dirty()) git(`stash push -u -m "harness: ${id} blocked"`);
+    if (dirty()) {
+      // The build step marks new files with `git add -N`, and `git stash` refuses such an entry.
+      git("reset -q");
+      const r = git(`stash push -u -m "harness: ${id} blocked"`);
+      if (!r.ok) throw new Error(`The stash of the work of ${id} failed:\n${tail(r.out, 20)}`);
+    }
     clearState();
     const p = progress();
     saveProgress({ ...p, blocked: [...new Set([...p.blocked, id])] });
