@@ -437,13 +437,13 @@ async fn a_stop_cancels_a_waiting_play_and_frees_its_slot() {
     for _ in &waiting {
         saved_cue(&mut desk.socket, BLUE).await;
     }
-    // each a Show play under Stay, asked for the next bar, then stopped before it: every
-    // slot is taken now (a stopped Manual play would leave its slot at once, #416)
+    // each a play under Stay, asked for the next bar, then stopped before it: every slot
+    // is taken now (under Reveal a stopped play would leave its slot at once, #416)
     desk.send(json!({"SetMixRules": {"rules": {"brightness": "Latest", "other_end": "Stay"}}}))
         .await;
     desk.at(100).await;
     for &look in &waiting {
-        let sent = json!({"StartLook": {"look": look, "rank": "Show", "when": "Bar"}});
+        let sent = json!({"StartLook": {"look": look, "when": "Bar"}});
         let play = command(&mut desk.socket, sent).await["Started"]["play"].clone();
         assert!(play.is_object(), "look {look}");
         desk.send(json!({"StopLook": {"play": play}})).await;

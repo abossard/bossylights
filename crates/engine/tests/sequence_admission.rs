@@ -4,8 +4,7 @@ mod mock;
 
 use engine::Unsent;
 use engine::{
-    ChannelNumbers, Color, Command, Engine, Rank, Rate, Rgb, RunNumbers, Target, Text, Universes,
-    When,
+    ChannelNumbers, Color, Command, Engine, Rate, Rgb, RunNumbers, Target, Text, Universes, When,
 };
 use engine_core::{Palette, Pattern, Pixels, Sequence, SequenceItem, Swatches, WaveTarget};
 use std::sync::Arc;
@@ -73,7 +72,6 @@ fn a_saved_rgb_wave_leaves_room_to_light_its_first_pixel() {
     };
     let start = Command::StartLook {
         look: 1,
-        rank: Rank::Show,
         when: When::Now,
         usage: Default::default(),
     };
@@ -170,7 +168,6 @@ fn playing_strip() -> (Engine, engine::Sender, engine::Wakes) {
     sender
         .send(Command::StartLook {
             look: 2,
-            rank: Rank::Show,
             when: When::Now,
             usage: Default::default(),
         })

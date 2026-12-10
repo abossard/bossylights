@@ -196,18 +196,14 @@ async fn controls_reports_both_dimmer_rules_while_dmx_shows_which_look_wins() {
         let level = json!({"SetIntensity": {"target": {"Fixture": {"fixture": 1}},
             "intensity": u16::from(byte) * 257}});
         let recorded = record(&mut socket, &[level]).await;
-        // Record starts the cue stack at Manual: release it, then start it at Show
+        // Record starts the cue stack: release it, then start it again
         let release = json!({"ReleaseHold": {"play": recorded["Started"]["play"]}});
         assert_eq!(
             command(&mut socket, release).await,
             "Accepted",
             "{recorded}"
         );
-        let start = command(
-            &mut socket,
-            json!({"StartLook": {"look": look, "rank": "Show"}}),
-        )
-        .await;
+        let start = command(&mut socket, json!({"StartLook": {"look": look}})).await;
         assert!(start["Started"]["play"].is_object(), "{start}");
         after = dmx_at_1(&dmx.heard, after, [byte, 0, 0, 0]).await;
     }

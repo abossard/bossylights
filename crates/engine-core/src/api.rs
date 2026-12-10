@@ -624,6 +624,15 @@ impl Button {
     }
 }
 
+/// The priority level of a saved look (M16). A pair `{look, priority}` on the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct LookPriority {
+    pub look: u16,
+    pub priority: crate::PriorityLevel,
+}
+
 /// Each saved row contains exactly one definition, under `sequence`, `pattern` or `cue`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(

@@ -31,8 +31,8 @@ async fn accepted(socket: &mut Socket, sent: Value) {
     );
 }
 
-async fn start(socket: &mut Socket, look: u16, rank: &str) -> Value {
-    let started = command(socket, json!({"StartLook": {"look": look, "rank": rank}})).await;
+async fn start(socket: &mut Socket, look: u16) -> Value {
+    let started = command(socket, json!({"StartLook": {"look": look}})).await;
     let play = &started["Started"]["play"];
     assert!(play.is_object(), "look {look}: {started}");
     play.clone()
@@ -110,17 +110,17 @@ async fn a_linked_transition_and_a_manual_release_reach_the_wire() {
         ),
     )
     .await;
-    let parent = start(&mut socket, 5, "Show").await;
+    let parent = start(&mut socket, 5).await;
     for (ms, rgb) in [(0, RED), (375, [128, 0, 128]), (500, BLUE)] {
         shows(&wakes, &heard, at(ms), rgb).await;
     }
 
-    let manual = start(&mut socket, 3, "Manual").await;
+    let over = start(&mut socket, 3).await;
     for ms in [550, 800] {
         shows(&wakes, &heard, at(ms), GREEN).await;
     }
-    accepted(&mut socket, json!({"ReleaseHold": {"play": manual}})).await;
-    shows(&wakes, &heard, at(825), RED).await; // child looped under Manual
+    accepted(&mut socket, json!({"ReleaseHold": {"play": over}})).await;
+    shows(&wakes, &heard, at(825), RED).await; // child looped under look 3
     accepted(&mut socket, json!({"ReleaseHold": {"play": parent}})).await;
 
     // Parent 6: one green beat, three shared red. Parent 7 starts a beat later and
@@ -138,9 +138,9 @@ async fn a_linked_transition_and_a_manual_release_reach_the_wire() {
         ),
     )
     .await;
-    let lower = start(&mut socket, 6, "Autopilot").await;
+    let lower = start(&mut socket, 6).await;
     shows(&wakes, &heard, at(2000), GREEN).await;
-    let upper = start(&mut socket, 7, "Show").await;
+    let upper = start(&mut socket, 7).await;
     shows(&wakes, &heard, at(2500), BLUE).await;
     shows(&wakes, &heard, at(3100), RED).await;
     shows(&wakes, &heard, at(3150), RED).await; // parent 7, still in item two
@@ -150,8 +150,8 @@ async fn a_linked_transition_and_a_manual_release_reach_the_wire() {
     shows(&wakes, &heard, at(4020), GREEN).await; // original four-beat boundary
 
     accepted(&mut socket, json!({"ReleaseHold": {"play": lower}})).await;
-    let double_once = json!({"StartLook": {"look": 6, "rank": "Show",
-        "use": {"speed": "Double", "repeat": "Once"}}});
+    let double_once =
+        json!({"StartLook": {"look": 6, "use": {"speed": "Double", "repeat": "Once"}}});
     assert!(command(&mut socket, double_once).await["Started"]["play"].is_object());
     // Four beats at double speed finish one second after the applying frame.
     for (ms, rgb) in [(4100, GREEN), (4400, RED), (5200, [0, 0, 0])] {
@@ -193,7 +193,7 @@ async fn refused_graph_edits_keep_the_authored_looks_the_play_and_its_dmx() {
     for (id, child, count) in [(2, 1, 1), (3, 2, 64), (4, 3, 64)] {
         accepted(&mut socket, sequence(id, repeated(child, count))).await;
     }
-    start(&mut socket, 2, "Show").await;
+    start(&mut socket, 2).await;
     shows(&wakes, &heard, zero, RED).await;
     let before = picture_at(&mut socket, &wakes, zero).await;
     assert_eq!(before["looks"].as_array().unwrap().len(), 4);
@@ -240,12 +240,14 @@ async fn a_rule_change_reclaims_a_once_use_kept_earlier_in_the_same_wake() {
     saved_cue(&mut socket, GREEN).await;
     let rules =
         |other| json!({"SetMixRules": {"rules":{"brightness":"Latest", "other_end":other}}});
-    // A Manual once-use ends with nothing kept, whatever the rules (#416).
-    for (index, rank) in [(0, "Autopilot"), (1, "Show")] {
+    // Under Stay a once-use at each priority level is kept (#416).
+    for (index, priority) in [(0, "Low"), (1, "Normal")] {
         let from = zero + Duration::from_secs(2 * index);
         accepted(&mut socket, rules("Stay")).await;
         accepted(&mut socket, sequence(3, json!([{"look":1}]))).await;
-        let start_once = json!({"StartLook": {"look":3, "rank":rank, "use":{"repeat":"Once"}}});
+        let level = json!({"SetPriorityLevel": {"look":3, "priority":priority}});
+        accepted(&mut socket, level).await;
+        let start_once = json!({"StartLook": {"look":3, "use":{"repeat":"Once"}}});
         let old = command(&mut socket, start_once).await["Started"]["play"].clone();
         assert!(old.is_object());
         shows(&wakes, &heard, from, RED).await;
@@ -258,9 +260,9 @@ async fn a_rule_change_reclaims_a_once_use_kept_earlier_in_the_same_wake() {
         shows(&wakes, &heard, end, [0, 0, 0]).await;
         accepted(&mut socket, json!({"RemoveLook": {"look":3}})).await;
 
-        let next = start(&mut socket, 2, "Show").await;
-        assert_eq!(next["slot"], old["slot"], "{rank}");
-        assert_ne!(next["generation"], old["generation"], "{rank}");
+        let next = start(&mut socket, 2).await;
+        assert_eq!(next["slot"], old["slot"], "{priority}");
+        assert_ne!(next["generation"], old["generation"], "{priority}");
         shows(&wakes, &heard, end + Duration::from_millis(100), GREEN).await;
         accepted(&mut socket, json!({"ReleaseHold":{"play":next}})).await;
     }
@@ -278,9 +280,9 @@ async fn a_start_edit_and_restart_at_one_stamp_reach_one_frame() {
     accepted(&mut socket, sequence(3, json!([{"look":1}]))).await;
 
     wakes.set_time(zero);
-    let old = start(&mut socket, 3, "Show").await;
+    let old = start(&mut socket, 3).await;
     accepted(&mut socket, sequence(3, json!([{"look":2}]))).await;
-    let next = start(&mut socket, 3, "Show").await;
+    let next = start(&mut socket, 3).await;
     assert_eq!(old["slot"], next["slot"]);
     assert_ne!(old["generation"], next["generation"]);
     accepted(&mut socket, json!({"ReleaseHold": {"play":old}})).await;
@@ -338,7 +340,7 @@ async fn a_sixteenth_beat_cuts_at_the_exact_edge_across_a_tempo_change() {
         sequence(3, json!([{"look":1,"width":1},{"look":2}])),
     )
     .await;
-    start(&mut socket, 3, "Show").await;
+    start(&mut socket, 3).await;
     shows(&wakes, &heard, zero, RED).await;
 
     wakes.set_time(zero + Duration::from_millis(10));
@@ -399,7 +401,7 @@ async fn idle_sequence_edits_are_bounded_while_the_reader_has_one_frame() {
         let last = if edits % 2 == 1 { 2 } else { 1 };
         assert_eq!(published["looks"][3]["sequence"]["items"][0]["look"], last);
         accepted(&mut socket, child(3)).await;
-        start(&mut socket, 5, "Manual").await;
+        start(&mut socket, 5).await;
         shows(&wakes, &heard, now + Duration::from_secs(1), GREEN).await;
     }
     send(&mut socket, &json!("Stop")).await;
@@ -425,7 +427,7 @@ async fn tiny_edits_leave_room_to_release_at_the_history_limit() {
     saved_cue(&mut socket, RED).await;
     let linked = sequence(2, json!([{"look":1}]));
     accepted(&mut socket, linked.clone()).await;
-    let playing = start(&mut socket, 1, "Manual").await;
+    let playing = start(&mut socket, 1).await;
     shows(&wakes, &heard, zero, RED).await;
     picture_at(&mut socket, &wakes, zero).await;
 

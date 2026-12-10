@@ -15,6 +15,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Chase timing | The setting of a cue stack that runs from cue to cue on time. | Chaser |
 | Cue | A stored set of values for heads and groups. It is one entry of a cue stack. | Scene, Step |
 | Cue stack | A list of one or more cues that you play. | Function |
+| Cue stack options | The settings of one cue stack, for example its priority level. | none |
 | Cue timing | The setting of a cue stack that waits for Go at each cue. | Cue List |
 | Debug mode | A setting of an output. The UI shows the DMX values that the output sends. | none |
 | Dimmer curve | The rule in the options of a fixture that changes its intensity before the DMX output: Linear or Square law. | Channel modifier |

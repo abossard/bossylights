@@ -1,12 +1,13 @@
 //! M3 T3 end to end over the API: who wins, read on a fake DMX USB Pro. Two Generic RGB
 //! PARs: PAR 1 at 1:1 in mode RGB, PAR 2 at 1:4 in mode RGB Dimmer (its dimmer at 1:7
 //! takes a brightness; PAR 1 has none, so a brightness alone offers nothing there).
-//! Autopilot plays blue on both at full; Show green and Manual red
-//! on PAR 1 only. PAR 1 shows the highest rank, PAR 2 stays blue. Each release reveals the
-//! rank under it. Then each control on its own: explicit zero, blackout, `ReleaseChannels`,
+//! A Low look plays blue on both at full; a Normal look green and a High look red on PAR 1
+//! only. PAR 1 shows the highest priority level, PAR 2 stays blue. Each release reveals the
+//! level under it. Then each control on its own: explicit zero, blackout, `ReleaseChannels`,
 //! `ReleaseAll`, the brightness setting, `Stay` and `Reveal`, stopped holds after a
-//! settings edit, and a direct grab over a playing Manual look. A pad switched off shows
-//! what is under it; a hand stays until released, whatever the settings (#416).
+//! settings edit, and a direct grab over a playing High look. A pad switched off under
+//! `Reveal` shows what is under it; a hand stays above every look until released, whatever
+//! the settings (#416).
 
 use crate::wire_common as common;
 
@@ -109,11 +110,13 @@ async fn accepted(socket: &mut Socket, sent: Value) {
     );
 }
 
-/// Starts look `look` at `rank`: its play.
-async fn start(socket: &mut Socket, look: u16, rank: &str) -> Value {
-    let started = command(socket, json!({"StartLook": {"look": look, "rank": rank}})).await;
+/// Sets look `look` to `priority` and starts it: its play.
+async fn start(socket: &mut Socket, look: u16, priority: &str) -> Value {
+    let level = json!({"SetPriorityLevel": {"look": look, "priority": priority}});
+    accepted(socket, level).await;
+    let started = command(socket, json!({"StartLook": {"look": look}})).await;
     let play = started["Started"]["play"].clone();
-    assert!(play.is_object(), "look {look} at {rank}: {started}");
+    assert!(play.is_object(), "look {look} at {priority}: {started}");
     play
 }
 
@@ -228,49 +231,48 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
     let s = &mut socket;
 
     // a pad switched off with nothing under it: PAR 1 at its rest in the next frames
-    let pad = start(s, 3, "Manual").await;
+    let pad = start(s, 3, "High").await;
     until_dmx(&heard, RED, DARK).await;
     accepted(s, json!({"StopLook": {"play": pad}})).await;
     until_dmx(&heard, DARK, DARK).await;
     until_picture(s, "/state/plays", &json!([])).await;
 
-    // rank: blue Autopilot, green Show, red Manual, then green and blue on release
-    let autopilot = start(s, 1, "Autopilot").await;
+    // priority levels: blue Low, green Normal, red High, then green and blue on release
+    let low = start(s, 1, "Low").await;
     until_dmx(&heard, BLUE, BLUE).await;
-    let show = start(s, 2, "Show").await;
+    let normal = start(s, 2, "Normal").await;
     until_dmx(&heard, GREEN, BLUE).await;
-    let manual = start(s, 3, "Manual").await;
+    let high = start(s, 3, "High").await;
     until_dmx(&heard, RED, BLUE).await;
     until_picture(
         s,
         "/state/plays",
         &json!([
-            {"play": autopilot, "look": 1, "rank": "Autopilot", "state": "Playing"},
-            {"play": show, "look": 2, "rank": "Show", "state": "Playing"},
-            {"play": manual, "look": 3, "rank": "Manual", "state": "Playing"},
+            {"play": low, "look": 1, "priority": "Low", "state": "Playing"},
+            {"play": normal, "look": 2, "priority": "Normal", "state": "Playing"},
+            {"play": high, "look": 3, "priority": "High", "state": "Playing"},
         ]),
     )
     .await;
-    accepted(s, json!({"ReleaseHold": {"play": manual}})).await;
+    accepted(s, json!({"ReleaseHold": {"play": high}})).await;
     until_dmx(&heard, GREEN, BLUE).await;
-    accepted(s, json!({"ReleaseHold": {"play": show}})).await;
+    accepted(s, json!({"ReleaseHold": {"play": normal}})).await;
     until_dmx(&heard, BLUE, BLUE).await;
-    // started the other way round: the rank still decides, not the start
-    let manual = start(s, 3, "Manual").await;
-    let show = start(s, 2, "Show").await;
+    // started the other way round: the priority level still decides, not the start
+    let high = start(s, 3, "High").await;
+    let normal = start(s, 2, "Normal").await;
     until_dmx(&heard, RED, BLUE).await;
     // an old finger-up after a restart ends nothing
-    let restarted = start(s, 3, "Manual").await;
-    accepted(s, json!({"EndFlash": {"play": manual}})).await;
-    accepted(s, json!({"EndFlash": {"play": show}})).await; // Show: not a flash
-    then_shows(s, &heard, RED).await; // a frame that carries both
-    accepted(s, json!({"EndFlash": {"play": restarted}})).await;
+    let restarted = start(s, 3, "High").await;
+    accepted(s, json!({"ReleaseHold": {"play": high}})).await;
+    then_shows(s, &heard, RED).await; // a frame that carries it
+    accepted(s, json!({"ReleaseHold": {"play": restarted}})).await;
     until_dmx(&heard, GREEN, BLUE).await;
-    accepted(s, json!({"ReleaseHold": {"play": show}})).await;
+    accepted(s, json!({"ReleaseHold": {"play": normal}})).await;
     until_dmx(&heard, BLUE, BLUE).await;
 
-    // explicit zero: a Manual dark cue over the Autopilot's full
-    let zero = start(s, 4, "Manual").await;
+    // explicit zero: a High dark cue over the Low full
+    let zero = start(s, 4, "High").await;
     until_dmx(&heard, DARK, BLUE).await;
     accepted(s, json!({"ReleaseHold": {"play": zero}})).await;
     until_dmx(&heard, BLUE, BLUE).await;
@@ -282,14 +284,14 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
     accepted(s, json!({"Blackout": {"on": false}})).await;
     until_dmx(&heard, BLUE, BLUE).await;
     until_dimmer(&heard, 255).await;
-    // ReleaseChannels: the raw channels go, a Manual play stays
-    let manual = start(s, 3, "Manual").await;
+    // ReleaseChannels: the raw channels go, a High play stays
+    let high = start(s, 3, "High").await;
     accepted(s, raw(3, 9)).await;
     until_dmx(&heard, [255, 0, 9], BLUE).await;
     accepted(s, json!("ReleaseChannels")).await;
     until_dmx(&heard, RED, BLUE).await;
-    // ReleaseAll: Manual plays, direct holds and raw channels go; Show and Autopilot stay
-    let show = start(s, 2, "Show").await;
+    // ReleaseAll: every play, direct hold and raw channel goes
+    let normal = start(s, 2, "Normal").await;
     grab(
         s,
         json!({"SetColour": {"target": par(2), "red": 0, "green": 65535, "blue": 0}}),
@@ -298,72 +300,69 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
     accepted(s, raw(6, 9)).await;
     until_dmx(&heard, RED, [0, 255, 9]).await;
     accepted(s, json!("ReleaseAll")).await;
-    until_dmx(&heard, GREEN, BLUE).await;
-    accepted(s, json!({"ReleaseHold": {"play": manual}})).await; // ended: a no-op
-    accepted(s, json!({"ReleaseHold": {"play": show}})).await;
+    until_dmx(&heard, DARK, DARK).await;
+    accepted(s, json!({"ReleaseHold": {"play": high}})).await; // ended: a no-op
+    accepted(s, json!({"ReleaseHold": {"play": normal}})).await; // ended: a no-op
+    let low = start(s, 1, "Low").await;
     until_dmx(&heard, BLUE, BLUE).await;
 
-    // brightness: two Show values on PAR 2's dimmer, the later dark, from latest to highest
+    // brightness: two Normal values on PAR 2's dimmer, the later dark, from latest to highest
     until_dimmer(&heard, 255).await;
-    let full = start(s, 5, "Show").await;
-    let dark = start(s, 6, "Show").await;
+    let full = start(s, 5, "Normal").await;
+    let dark = start(s, 6, "Normal").await;
     until_dimmer(&heard, 0).await;
     accepted(s, rules("Highest", "Reveal")).await;
     until_dimmer(&heard, 255).await;
     until_picture(s, "/state/rules/brightness", &json!("Highest")).await;
     accepted(s, rules("Latest", "Reveal")).await;
     until_dimmer(&heard, 0).await;
-    // Reveal: a stopped Show leaves nothing
+    // Reveal: a stopped play leaves nothing
     accepted(s, json!({"StopLook": {"play": dark}})).await;
     until_dimmer(&heard, 255).await;
     until_dmx(&heard, BLUE, BLUE).await;
     accepted(s, json!({"ReleaseHold": {"play": full}})).await;
-    // Stay: a stopped Show stays, kept, until a settings edit to Reveal clears it
+    // Stay: a stopped play stays, kept, until a settings edit to Reveal clears it
     accepted(s, rules("Latest", "Stay")).await;
-    let show = start(s, 2, "Show").await;
+    let normal = start(s, 2, "Normal").await;
     until_dmx(&heard, GREEN, BLUE).await;
-    accepted(s, json!({"StopLook": {"play": show}})).await;
+    accepted(s, json!({"StopLook": {"play": normal}})).await;
     until_picture(s, "/state/plays/1/state", &json!("Kept")).await;
     until_dmx(&heard, GREEN, BLUE).await;
     accepted(s, rules("Latest", "Reveal")).await;
     until_dmx(&heard, BLUE, BLUE).await;
-    let alone = json!([{"play": autopilot, "look": 1, "rank": "Autopilot", "state": "Playing"}]);
+    let alone = json!([{"play": low, "look": 1, "priority": "Low", "state": "Playing"}]);
     until_picture(s, "/state/plays", &alone).await;
 
-    // a pad switched off shows what is under it: red Manual over the Autopilot's blue
-    for other_end in ["Reveal", "Stay"] {
-        accepted(s, rules("Latest", other_end)).await;
-        let pad = start(s, 3, "Manual").await;
-        until_dmx(&heard, RED, BLUE).await;
-        accepted(s, json!({"StopLook": {"play": pad}})).await;
-        until_dmx(&heard, BLUE, BLUE).await;
-        until_picture(s, "/state/plays", &alone).await;
-    }
-    accepted(s, rules("Latest", "Reveal")).await;
+    // a pad switched off under Reveal shows what is under it: red High over the Low blue
+    let pad = start(s, 3, "High").await;
+    until_dmx(&heard, RED, BLUE).await;
+    accepted(s, json!({"StopLook": {"play": pad}})).await;
+    until_dmx(&heard, BLUE, BLUE).await;
+    until_picture(s, "/state/plays", &alone).await;
     // a pad's once look that reaches its own end leaves nothing too: red over the
-    // Autopilot's blue for its beats, then blue, and the pad is off in the picture
+    // Low blue for its beats, then blue, and the pad is off in the picture
     let red_once = json!({"PutSequence": {"look": 7, "name": "red once", "sequence": {
         "items": [{"look": 3, "width": 64}],
     }}});
     accepted(s, red_once).await;
-    let once = json!({"StartLook": {"look": 7, "rank": "Manual", "use": {"repeat": "Once"}}});
+    let once = json!({"StartLook": {"look": 7, "use": {"repeat": "Once"}}});
     let started = command(s, once).await;
     assert!(started["Started"]["play"].is_object(), "{started}");
     until_dmx(&heard, RED, BLUE).await;
     until_dmx(&heard, BLUE, BLUE).await;
     until_picture(s, "/state/plays", &alone).await;
     // two pads: red on, green on top, green off: red again; red off: blue
-    let red = start(s, 3, "Manual").await;
+    let red = start(s, 3, "High").await;
     until_dmx(&heard, RED, BLUE).await;
-    let green = start(s, 2, "Manual").await;
+    let green = start(s, 2, "High").await;
     until_dmx(&heard, GREEN, BLUE).await;
     accepted(s, json!({"StopLook": {"play": green}})).await;
     until_dmx(&heard, RED, BLUE).await;
     accepted(s, json!({"StopLook": {"play": red}})).await;
     until_dmx(&heard, BLUE, BLUE).await;
 
-    // a direct grab over a playing Manual look, released: the look shows again
-    let manual = start(s, 3, "Manual").await;
+    // a direct grab over a playing High look, released: the look shows again
+    let high = start(s, 3, "High").await;
     until_dmx(&heard, RED, BLUE).await;
     grab(
         s,
@@ -373,7 +372,7 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
     until_dmx(&heard, [255, 255, 255], BLUE).await;
     accepted(s, json!({"ReleaseColour": {"target": par(1)}})).await;
     until_dmx(&heard, RED, BLUE).await;
-    accepted(s, json!({"ReleaseHold": {"play": manual}})).await;
+    accepted(s, json!({"ReleaseHold": {"play": high}})).await;
     until_dmx(&heard, BLUE, BLUE).await;
 
     send(s, &json!("Stop")).await;
@@ -389,22 +388,22 @@ async fn a_grab_holds_until_its_end_or_release_on_dmx() {
     let both = json!({"Group": {"group": "both"}});
     let white = [255, 255, 255];
     let colour = |rgb_of| json!({"Colour": rgb(rgb_of)});
-    let autopilot = start(s, 1, "Autopilot").await;
+    let low = start(s, 1, "Low").await;
     until_dmx(&heard, BLUE, BLUE).await;
 
-    // a grab answers its ID; a Manual look started later wins over it
+    // a grab answers its ID; it stays above a High look started later
     let first = grab(s, set(&par(1), colour(GREEN))).await;
     until_dmx(&heard, GREEN, BLUE).await;
-    let manual = start(s, 3, "Manual").await;
-    until_dmx(&heard, RED, BLUE).await;
-    // an update keeps the grab's start: the later look still wins
+    let high = start(s, 3, "High").await;
+    then_shows(s, &heard, GREEN).await;
+    // an update changes the value of the grab: the grab still wins
     accepted(
         s,
         json!({"UpdateGrab": {"grab": first, "value": colour(white)}}),
     )
     .await;
-    then_shows(s, &heard, RED).await;
-    accepted(s, json!({"ReleaseHold": {"play": manual}})).await;
+    then_shows(s, &heard, white).await;
+    accepted(s, json!({"ReleaseHold": {"play": high}})).await;
     until_dmx(&heard, white, BLUE).await;
     // an update holds the grab's own property only
     assert_eq!(
@@ -443,16 +442,17 @@ async fn a_grab_holds_until_its_end_or_release_on_dmx() {
     accepted(s, json!({"ReleaseColour": {"target": par(1)}})).await;
     until_dmx(&heard, BLUE, BLUE).await;
 
-    // a hand stays, a pad goes: PAR 2's dimmer at 200 by hand, let go; a Manual pad full
-    // on it, switched off: the hand's 200 again, not the Autopilot's full
+    // a hand stays above a pad: PAR 2's dimmer at 200 by hand, let go; a High pad full
+    // on it, then switched off: the hand's 200 all the time, not the Low full
     until_dimmer(&heard, 255).await;
     let hand = grab(s, set(&par(2), json!({"Intensity": 200 * 257}))).await;
     until_dimmer(&heard, 200).await;
     accepted(s, json!({"EndGrab": {"grab": hand}})).await;
     then_shows(s, &heard, BLUE).await;
     until_dimmer(&heard, 200).await;
-    let pad = start(s, 5, "Manual").await;
-    until_dimmer(&heard, 255).await;
+    let pad = start(s, 5, "High").await;
+    then_shows(s, &heard, BLUE).await;
+    until_dimmer(&heard, 200).await;
     accepted(s, json!({"StopLook": {"play": pad}})).await;
     until_dimmer(&heard, 200).await;
     then_shows(s, &heard, BLUE).await;
@@ -465,8 +465,8 @@ async fn a_grab_holds_until_its_end_or_release_on_dmx() {
     .await;
     until_dimmer(&heard, 255).await;
 
-    // an ended grab over a still-playing Manual look stays until released
-    let manual = start(s, 3, "Manual").await;
+    // an ended grab over a still-playing High look stays until released
+    let high = start(s, 3, "High").await;
     until_dmx(&heard, RED, BLUE).await;
     let third = grab(s, set(&par(1), colour(GREEN))).await;
     until_dmx(&heard, GREEN, BLUE).await;
@@ -483,7 +483,7 @@ async fn a_grab_holds_until_its_end_or_release_on_dmx() {
     accepted(s, rules("Latest", "Reveal")).await;
     until_picture(s, "/state/rules/other_end", &json!("Reveal")).await;
     until_dmx(&heard, RED, RED).await;
-    // ReleaseProperty: the direct holds of that property go, the Manual look stays
+    // ReleaseProperty: the direct holds of that property go, the High look stays
     let release = |property| json!({"ReleaseProperty": {"target": both, "property": property}});
     accepted(s, release("Colour")).await;
     until_dmx(&heard, RED, BLUE).await;
@@ -495,9 +495,9 @@ async fn a_grab_holds_until_its_end_or_release_on_dmx() {
     until_dimmer(&heard, 255).await;
     until_dmx(&heard, RED, BLUE).await;
     accepted(s, release("Intensity")).await; // nothing held: a no-op
-    accepted(s, json!({"ReleaseHold": {"play": manual}})).await;
+    accepted(s, json!({"ReleaseHold": {"play": high}})).await;
     until_dmx(&heard, BLUE, BLUE).await;
-    let alone = json!([{"play": autopilot, "look": 1, "rank": "Autopilot", "state": "Playing"}]);
+    let alone = json!([{"play": low, "look": 1, "priority": "Low", "state": "Playing"}]);
     until_picture(s, "/state/plays", &alone).await;
 
     send(s, &json!("Stop")).await;

@@ -400,17 +400,20 @@ enum Change {
     MoveButton {
         looks: Looks,
     },
+    /// The looks with the priority level of `look` set to `priority`.
+    Priority {
+        looks: Looks,
+        look: u16,
+        priority: PriorityLevel,
+    },
     StartLook {
         look: u16,
-        rank: Rank,
+        priority: PriorityLevel,
         when: When,
         plan: Arc<Plan>,
         usage: Use,
     },
     StopLook {
-        play: PlayId,
-    },
-    EndFlash {
         play: PlayId,
     },
     ReleaseHold {
@@ -670,26 +673,25 @@ impl Base {
             LookCommand::MoveButton { look, cell } => Change::MoveButton {
                 looks: self.looks.place(Button { look, cell })?,
             },
-            LookCommand::StartLook {
+            LookCommand::SetPriorityLevel { look, priority } => Change::Priority {
+                looks: self.looks.prioritise(look, priority)?,
                 look,
-                rank,
-                when,
-                usage,
-            } => {
+                priority,
+            },
+            LookCommand::StartLook { look, when, usage } => {
                 let plan = self.looks.plan(look)?;
                 if plan.is_static() && usage.repeat == Repeat::Once {
                     return Err(Refusal::InvalidTiming);
                 }
                 Change::StartLook {
                     look,
-                    rank,
+                    priority: self.looks.priority(look),
                     when,
                     usage,
                     plan,
                 }
             }
             LookCommand::StopLook { play } => Change::StopLook { play },
-            LookCommand::EndFlash { play } => Change::EndFlash { play },
             LookCommand::ReleaseHold { play } => Change::ReleaseHold { play },
             LookCommand::ReleaseAll => Change::ReleaseAll,
             LookCommand::UpdateGrab { grab, value } => Change::UpdateGrab { grab, value },
@@ -768,7 +770,6 @@ fn apply_hold(slot: &mut Option<Live>, event: HoldEvent) -> Option<Live> {
 struct Live {
     play: PlayId,
     look: u16,
-    rank: Rank,
     hold: Hold,
     current: Version,
     /// A once-use can finish just before a pending plan swap. The tick publishes
@@ -1158,40 +1159,38 @@ impl Sender {
                 self.looks = Arc::new(looks);
                 Begun::Queued
             }
+            Change::Priority {
+                looks,
+                look,
+                priority,
+            } => {
+                self.push(EngineCommand::Priority { look, priority }, Brings::Nothing)?;
+                self.looks = Arc::new(looks);
+                Begun::Queued
+            }
             Change::StartLook {
                 look,
-                rank,
+                priority,
                 when,
                 plan,
                 usage,
-            } => self.start(look, rank, when, usage, plan)?,
+            } => self.start((look, priority), when, usage, plan)?,
             Change::StopLook { play } => {
                 match self.live(play) {
-                    Some(live) if live.hold == Hold::Playing => {
-                        match stops(live.rank, self.looks.rules()) {
-                            End::Keep => {
-                                self.push(EngineCommand::Keep { play }, Brings::Nothing)?;
-                                if let Some(slot) = self.plays.get_mut(play.slot()) {
-                                    if let Some(live) = slot {
-                                        self.prefix_work
-                                            .push_back((self.sent, PrefixWork::Plan(live.work())));
-                                    }
-                                    apply_hold(slot, HoldEvent::KeepSent);
+                    Some(live) if live.hold == Hold::Playing => match stops(self.looks.rules()) {
+                        End::Keep => {
+                            self.push(EngineCommand::Keep { play }, Brings::Nothing)?;
+                            if let Some(slot) = self.plays.get_mut(play.slot()) {
+                                if let Some(live) = slot {
+                                    self.prefix_work
+                                        .push_back((self.sent, PrefixWork::Plan(live.work())));
                                 }
+                                apply_hold(slot, HoldEvent::KeepSent);
                             }
-                            End::Remove => self.release(play)?,
                         }
-                    }
+                        End::Remove => self.release(play)?,
+                    },
                     Some(_) | None => {}
-                }
-                Begun::Queued
-            }
-            Change::EndFlash { play } => {
-                if self
-                    .live(play)
-                    .is_some_and(|live| live.rank == Rank::Manual)
-                {
-                    self.release(play)?;
                 }
                 Begun::Queued
             }
@@ -1203,7 +1202,7 @@ impl Sender {
             }
             Change::ReleaseAll => {
                 self.push(EngineCommand::ReleaseAll, Brings::Nothing)?;
-                self.forget(|live| live.rank == Rank::Manual);
+                self.forget(|_| true);
                 self.grabs.clear();
                 self.grabs.sent(self.sent, None);
                 Begun::Queued
@@ -1241,7 +1240,7 @@ impl Sender {
             Change::Rules { looks } => {
                 let rules = looks.rules();
                 self.push(EngineCommand::Rules { rules }, Brings::Nothing)?;
-                self.forget(|live| unkept(live.rank, live.hold.state(), rules));
+                self.forget(|live| unkept(live.hold.state(), rules));
                 self.looks = Arc::new(looks);
                 Begun::Queued
             }
@@ -1250,21 +1249,17 @@ impl Sender {
         Ok(begun)
     }
 
-    /// Starts the play of `look` with `plan`.
+    /// Starts the play of `look` at `priority` with `plan`.
     fn start(
         &mut self,
-        look: u16,
-        rank: Rank,
+        (look, priority): (u16, PriorityLevel),
         when: When,
         usage: Use,
         plan: Arc<Plan>,
     ) -> Result<Begun, Refusal> {
         // No play has generation zero. The `Shared::ended` of each slot starts at zero.
-        let held = self
-            .plays
-            .iter()
-            .map(|live| live.as_ref().map(|l| (l.look, l.rank)));
-        let play = PlayId::next(held, look, rank, self.generation).ok_or(Refusal::PlayFull)?;
+        let held = self.plays.iter().map(|live| live.as_ref().map(|l| l.look));
+        let play = PlayId::next(held, look, self.generation).ok_or(Refusal::PlayFull)?;
         let (slot, generation) = (play.slot(), play.generation);
         self.check_work(self.playing_work() + looks::play_work(plan.work()), 0)?;
         let bytes = plan.bytes() as u64;
@@ -1279,7 +1274,7 @@ impl Sender {
             EngineCommand::Start {
                 play,
                 look,
-                rank,
+                priority,
                 when,
             },
             Brings::Plan(version.clone()),
@@ -1295,7 +1290,6 @@ impl Sender {
                 *live = Some(Live {
                     play,
                     look,
-                    rank,
                     hold,
                     current: version,
                     earlier: None,
@@ -1306,8 +1300,8 @@ impl Sender {
     }
 
     /// Record: every value of the programmer becomes the cue of a new cue stack, in real
-    /// units (M5), at the first free look number. The cue stack starts at Manual first,
-    /// then the programmer lets its values go: the cue stack is the latest start, so the
+    /// units (M5), at the first free look number. The cue stack starts first, then the
+    /// programmer lets its values go: the cue stack is the latest start, so the
     /// output does not change.
     fn record_cue(&mut self) -> Result<Begun, Refusal> {
         let held = self.grabs.held_runs();
@@ -1336,7 +1330,12 @@ impl Sender {
         self.patch.fits_looks(looks.rows())?;
         let plan = looks.plan(look)?;
         // No play uses a new look number: its looks need no publish.
-        let begun = self.start(look, Rank::Manual, When::Now, Use::default(), plan)?;
+        let begun = self.start(
+            (look, looks.priority(look)),
+            When::Now,
+            Use::default(),
+            plan,
+        )?;
         self.looks = Arc::new(looks);
         let runs: Vec<LightRun> = held.iter().map(|(run, _, _)| *run).collect();
         let patch = Arc::clone(&self.patch);
@@ -2124,6 +2123,7 @@ impl Sender {
             | EngineCommand::Grab { .. }
             | EngineCommand::Grabs
             | EngineCommand::Start { .. }
+            | EngineCommand::Priority { .. }
             | EngineCommand::Keep { .. }
             | EngineCommand::Rules { .. }
             | EngineCommand::Plan { .. }

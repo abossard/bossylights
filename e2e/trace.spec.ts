@@ -123,7 +123,7 @@ test("the trace writes the press of a cue stack button, Blackout and an output t
     const plays = (await query(engine)).state.plays.filter((play) => play.look === look);
     expect(plays).toHaveLength(1);
     const pressed = plays[0].play;
-    const press = new RegExp(` play ${pressed.slot}\\.${pressed.generation} started look=${look} rank=Manual `);
+    const press = new RegExp(` play ${pressed.slot}\\.${pressed.generation} started look=${look} priority=Normal `);
     const pressedAt = await written(press, savedAt);
 
     // Step 3: Blackout, held on an open connection.

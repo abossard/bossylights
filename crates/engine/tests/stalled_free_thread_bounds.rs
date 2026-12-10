@@ -6,8 +6,8 @@ mod mock;
 
 use engine::Unsent;
 use engine::{
-    Begun, ChannelNumbers, Color, Command, Engine, PLAN_BYTES, Palette, Pattern, Rank, Rate,
-    Refusal, Rgb, RunNumbers, Sender, Swatches, Target, Text, Universes, WaveTarget, When,
+    Begun, ChannelNumbers, Color, Command, Engine, PLAN_BYTES, Palette, Pattern, Rate, Refusal,
+    Rgb, RunNumbers, Sender, Swatches, Target, Text, Universes, WaveTarget, When,
 };
 use engine_core::{Period, Pixels, Sequence, SequenceItem};
 use std::sync::Arc;
@@ -15,7 +15,6 @@ use std::sync::Arc;
 fn start(sender: &mut Sender, look: u16) -> engine::PlayId {
     let command = Command::StartLook {
         look,
-        rank: Rank::Show,
         when: When::Now,
         usage: Default::default(),
     };
@@ -123,7 +122,7 @@ fn retired_plan_bytes_refuse_the_next_live_edit_until_reclaimed() {
     assert!(Arc::ptr_eq(&last, &sender.looks()));
 
     // The last two FIFO places take a release then a press. The first pixel
-    // reveals the last admitted red and the second takes Manual green.
+    // reveals the last admitted red and the second takes the green of the programmer.
     for _ in 2..engine::QUEUE {
         sender.send(Command::SetMaster { level: 255 }).unwrap();
     }
@@ -239,7 +238,6 @@ fn each_live_plan_swap_reserves_a_return_and_release_keeps_its_place() {
     let project = sender.looks();
     let restart = Command::StartLook {
         look: 1,
-        rank: Rank::Show,
         when: When::Now,
         usage: Default::default(),
     };

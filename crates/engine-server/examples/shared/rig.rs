@@ -2,8 +2,9 @@
 //! `delay_agreement` set them up.
 
 use engine::{
-    Begun, ChannelNumbers, Color, Command, Member, MemberList, Members, Palette, Pattern, Rank,
-    Refusal, Rgb, Sender, Sequence, SequenceItem, Swatches, Target, Text, Use, WaveTarget, When,
+    Begun, ChannelNumbers, Color, Command, Member, MemberList, Members, Palette, Pattern,
+    PriorityLevel, Refusal, Rgb, Sender, Sequence, SequenceItem, Swatches, Target, Text, Use,
+    WaveTarget, When,
 };
 use engine_core::Pixels;
 use std::thread;
@@ -234,13 +235,14 @@ pub(crate) fn prepare_strips(
         )?;
     }
     // Measure what the compiler actually reserved, including an event sample.
-    // Start the background before the other Autopilot roots, so their colour wins.
+    // Start the background before the other Low roots, so their colour wins.
     let mut visits = 0;
-    let roots = [(1, Rank::Autopilot, 0), (4, Rank::Show, 0)]
+    let roots = [(1, PriorityLevel::Low, 0), (4, PriorityLevel::Normal, 0)]
         .into_iter()
-        .chain((5..5 + waves).map(|look| (look, Rank::Autopilot, 100)))
+        .chain((5..5 + waves).map(|look| (look, PriorityLevel::Low, 100)))
         .filter(|_| workload.plays());
-    for (look, rank, spread) in roots {
+    for (look, priority, spread) in roots {
+        send(sender, Command::SetPriorityLevel { look, priority })?;
         visits += 2 * sender
             .looks()
             .plan(look)
@@ -251,7 +253,6 @@ pub(crate) fn prepare_strips(
             Command::StartLook {
                 look,
                 when: When::Now,
-                rank,
                 usage: Use {
                     spread: engine_core::Percent::new(spread).ok_or("a spread of 0 to 100")?,
                     ..Use::default()

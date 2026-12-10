@@ -48,14 +48,15 @@ pub use library::{
 };
 
 use engine_core::{
-    Button, ChannelLevel, ColourPalette, Command, GrabId, Grouped, HeldLight, Levels, OutputNumber,
-    Patched, PlayId, PositionPalette, Project, Refusal, SavedLook, ShowFile, State, Text,
+    Button, ChannelLevel, ColourPalette, Command, GrabId, Grouped, HeldLight, Levels, LookPriority,
+    OutputNumber, Patched, PlayId, PositionPalette, Project, Refusal, SavedLook, ShowFile, State,
+    Text,
 };
 use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 18;
+pub const API_VERSION: u16 = 19;
 
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
 /// the request: a misspelled field would otherwise be ignored without a word.
@@ -152,6 +153,8 @@ pub enum Reply<'a> {
         looks: &'a [SavedLook],
         /// Every button of Execute, by look.
         buttons: &'a [Button],
+        /// The priority level of every saved look, by look.
+        priorities: &'a [LookPriority],
         /// Whether the patch, the groups and the looks are kept in a show file.
         show: ShowFile,
         universes: &'a [Levels],
@@ -194,6 +197,9 @@ pub enum Reply<'a> {
         /// Every button of Execute when the looks changed since the last message, else
         /// `None`.
         buttons: Option<&'a [Button]>,
+        /// The priority level of every saved look when the looks changed since the last
+        /// message, else `None`.
+        priorities: Option<&'a [LookPriority]>,
         /// Whether the patch, the groups and the looks are kept in a show file.
         show: ShowFile,
         channels: &'a [ChannelLevel],

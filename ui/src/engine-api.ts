@@ -3,12 +3,12 @@
 
 export type Request = { "Send": { command: Command, } } | "Query" | "Subscribe" | "Stop" | "RetrySave" | { "SaveShowAs": { path: string, } } | { "Search": { text: string, } } | { "Fixture": { maker: string, model: string, } } | "Failures" | { "Controls": { fixture: number, } } | { "Sent": { output: OutputNumber, } };
 
-export type Command = { "SetChannel": { channel: ChannelNumbers, value: number, } } | { "ReleaseChannel": { channel: ChannelNumbers, } } | "ReleaseChannels" | "ReleaseAll" | { "Blackout": { on: boolean, } } | { "SetBlackoutLatch": { on: boolean, } } | { "SetMaster": { level: number, } } | { "SetOutput": { output: OutputNumber, kind: OutputKind, universes: RunNumbers, rate: Rate | null, } } | { "RemoveOutput": { output: OutputNumber, } } | { "SetAcceptableDelay": { output: OutputNumber, delay_us: number | null, } } | { "Patch": { name: string, maker: string, model: string, mode: string, at: ChannelNumbers, } } | { "PatchStrip": { name: string, pixels: Pixels, color: Color, at: ChannelNumbers, } } | { "PatchPanel": { name: string, columns: Pixels, rows: Pixels, at: ChannelNumbers, } } | { "Move": { fixture: number, at: ChannelNumbers, } } | { "Unpatch": { fixture: number, } } | { "Rename": { fixture: number, name: string, } } | { "SetOptions": { fixture: number, options: FixtureOptions, } } | { "SetIntensity": { target: Target, intensity: number, } } | { "SetColour": { target: Target, red: number, green: number, blue: number, } } | { "ReleaseIntensity": { target: Target, } } | { "ReleaseColour": { target: Target, } } | { "SetProperty": { target: Target, value: Value, } } | { "UpdateGrab": { grab: GrabId, value: Value, } } | { "EndGrab": { grab: GrabId, } } | { "ReleaseProperty": { target: Target, property: Property, } } | { "SetGroup": { name: string, members: Array<Member>, } } | { "SetColourPalette": { name: string, red: number, green: number, blue: number, } } | { "ApplyPalette": { target: Target, palette: string, } } | { "SetPositionPalette": { name: string, members: Array<Member>, } } | { "ApplyPositionPalette": { target: Target, palette: string, } } | { "RemoveGroup": { name: string, } } | { "SetGroupGrid": { name: string, columns: number | null, rows: number | null, } } | { "MoveInGroup": { name: string, member: Member, cell: GridCell, } } | { "PutPattern": { look: number, name: string, pattern: Pattern, } } | { "PutSequence": { look: number, name: string, sequence: Sequence, } } | { "RemoveLook": { look: number, } } | "Record" | { "MoveButton": { look: number, cell: GridCell, } } | { "StartLook": { look: number, use?: Use, rank?: Rank, 
+export type Command = { "SetChannel": { channel: ChannelNumbers, value: number, } } | { "ReleaseChannel": { channel: ChannelNumbers, } } | "ReleaseChannels" | "ReleaseAll" | { "Blackout": { on: boolean, } } | { "SetBlackoutLatch": { on: boolean, } } | { "SetMaster": { level: number, } } | { "SetOutput": { output: OutputNumber, kind: OutputKind, universes: RunNumbers, rate: Rate | null, } } | { "RemoveOutput": { output: OutputNumber, } } | { "SetAcceptableDelay": { output: OutputNumber, delay_us: number | null, } } | { "Patch": { name: string, maker: string, model: string, mode: string, at: ChannelNumbers, } } | { "PatchStrip": { name: string, pixels: Pixels, color: Color, at: ChannelNumbers, } } | { "PatchPanel": { name: string, columns: Pixels, rows: Pixels, at: ChannelNumbers, } } | { "Move": { fixture: number, at: ChannelNumbers, } } | { "Unpatch": { fixture: number, } } | { "Rename": { fixture: number, name: string, } } | { "SetOptions": { fixture: number, options: FixtureOptions, } } | { "SetIntensity": { target: Target, intensity: number, } } | { "SetColour": { target: Target, red: number, green: number, blue: number, } } | { "ReleaseIntensity": { target: Target, } } | { "ReleaseColour": { target: Target, } } | { "SetProperty": { target: Target, value: Value, } } | { "UpdateGrab": { grab: GrabId, value: Value, } } | { "EndGrab": { grab: GrabId, } } | { "ReleaseProperty": { target: Target, property: Property, } } | { "SetGroup": { name: string, members: Array<Member>, } } | { "SetColourPalette": { name: string, red: number, green: number, blue: number, } } | { "ApplyPalette": { target: Target, palette: string, } } | { "SetPositionPalette": { name: string, members: Array<Member>, } } | { "ApplyPositionPalette": { target: Target, palette: string, } } | { "RemoveGroup": { name: string, } } | { "SetGroupGrid": { name: string, columns: number | null, rows: number | null, } } | { "MoveInGroup": { name: string, member: Member, cell: GridCell, } } | { "PutPattern": { look: number, name: string, pattern: Pattern, } } | { "PutSequence": { look: number, name: string, sequence: Sequence, } } | { "RemoveLook": { look: number, } } | "Record" | { "MoveButton": { look: number, cell: GridCell, } } | { "SetPriorityLevel": { look: number, priority: PriorityLevel, } } | { "StartLook": { look: number, use?: Use, 
 /**
  * At once when not given, or on the next beat or bar of the grid: then the
  * play waits, and plays from the frame of that crossing.
  */
-when?: When, } } | { "StopLook": { play: PlayId, } } | { "EndFlash": { play: PlayId, } } | { "ReleaseHold": { play: PlayId, } } | { "SetMixRules": { rules: MixRules, } } | { "SetInternalTempo": { bpm: Bpm, } } | "TapTempo" | "ReleaseTempo";
+when?: When, } } | { "StopLook": { play: PlayId, } } | { "ReleaseHold": { play: PlayId, } } | { "SetMixRules": { rules: MixRules, } } | { "SetInternalTempo": { bpm: Bpm, } } | "TapTempo" | "ReleaseTempo";
 
 export type ChannelNumbers = { universe: number, address: number, };
 
@@ -64,6 +64,10 @@ looks: Array<SavedLook>,
  */
 buttons: Array<Button>, 
 /**
+ * The priority level of every saved look, by look.
+ */
+priorities: Array<LookPriority>, 
+/**
  * Whether the patch, the groups and the looks are kept in a show file.
  */
 show: ShowFile, universes: Array<Levels>, 
@@ -111,6 +115,11 @@ looks: Array<SavedLook> | null,
  * `None`.
  */
 buttons: Array<Button> | null, 
+/**
+ * The priority level of every saved look when the looks changed since the last
+ * message, else `None`.
+ */
+priorities: Array<LookPriority> | null, 
 /**
  * Whether the patch, the groups and the looks are kept in a show file.
  */
@@ -241,6 +250,8 @@ export type Palette = { "Inline": Swatches } | { "Cue": { look: number, } };
 
 export type SavedLook = { look: number, name: string, sequence: Sequence } | { look: number, name: string, pattern: Pattern } | { look: number, name: string, cue: Cue };
 
+export type LookPriority = { look: number, priority: PriorityLevel, };
+
 export type Sequence = { items: Array<SequenceItem>, };
 
 export type SequenceItem = { look: number, width?: Width, transition?: Percent, use?: Use, };
@@ -286,13 +297,13 @@ export type Repeat = "Loop" | "Once";
 
 export type PlayId = { slot: number, generation: number, };
 
-export type Play = { play: PlayId, look: number, rank: Rank, state: PlayState, 
+export type Play = { play: PlayId, look: number, priority: PriorityLevel, state: PlayState, 
 /**
  * In beats, as the picture shows it.
  */
 start: number, };
 
-export type Rank = "Autopilot" | "Show" | "Manual";
+export type PriorityLevel = "Low" | "Normal" | "High";
 
 export type PlayState = { "Waiting": { beat: number } } | "Playing" | "Kept";
 
@@ -540,4 +551,4 @@ export type ShowFile = "None" | "Kept" | "NotSaved" | { "LeftAlone": { why: Unop
 
 export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "LookTaken": { look: number, } } | { "Refused": { reason: Refusal, } } | { "TooBig": { most: number, } };
 
-export const API_VERSION = 18;
+export const API_VERSION = 19;

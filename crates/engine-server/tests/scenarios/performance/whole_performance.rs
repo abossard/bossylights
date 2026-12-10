@@ -312,8 +312,8 @@ impl Desk {
         let full = json!({"SetIntensity":{"target":fixture(),"intensity":65535}});
         assert!(command(&mut self.client, full).await["Grabbed"]["grab"].is_object());
         self.wakes.set_time(self.launch);
-        for (look, rank, repeat) in [(wave, "Autopilot", "Loop"), (sequence, "Show", "Once")] {
-            let start = json!({"StartLook":{"look":look,"rank":rank,"use":{"repeat":repeat}}});
+        for (look, repeat) in [(wave, "Loop"), (sequence, "Once")] {
+            let start = json!({"StartLook":{"look":look,"use":{"repeat":repeat}}});
             assert!(command(&mut self.client, start).await["Started"]["play"].is_object());
         }
         block_in_place(|| self.wakes.wake_at(self.launch)).unwrap();
@@ -370,7 +370,7 @@ impl Desk {
                 assert_eq!(picture["state"]["clock"]["source"], "Tapped");
                 let plays = picture["state"]["plays"].as_array().unwrap();
                 assert_eq!(plays.len(), 1);
-                assert_eq!(plays[0]["rank"], "Autopilot");
+                assert_eq!(plays[0]["priority"], "Normal");
                 assert_eq!(plays[0]["look"], 2);
                 assert_eq!(picture["lights"][0]["intensity"], 65535);
                 return;
@@ -395,7 +395,7 @@ async fn the_night_and_its_replay_reach_each_outputs_first_due_frame() {
     let file = std::env::temp_dir().join(format!("bossylights-night-{}.json", std::process::id()));
     let mut desk = Desk::new(&file).await;
     desk.author().await;
-    // Stop with the tapped clock, an Autopilot play and full intensity still live.
+    // Stop with the tapped clock, a looping play and full intensity still live.
     for before in [1500, 1000] {
         let at = desk.launch - Duration::from_millis(before);
         desk.wakes.set_time(at);

@@ -46,7 +46,9 @@ use engine::{
     Patched, Project, ProjectOutput, ProjectView, Refusal, SavedLook, Sender, Sends, Snapshot,
     TickStatus,
 };
-use engine_core::{ColourPalette, HeldLight, Kind, Position, PositionPalette, Rgb, ShowFile, Text};
+use engine_core::{
+    ColourPalette, HeldLight, Kind, LookPriority, Position, PositionPalette, Rgb, ShowFile, Text,
+};
 use library::Shelf;
 use std::collections::VecDeque;
 use std::future::poll_fn;
@@ -345,6 +347,7 @@ struct Picture {
     patch: Arc<Patch>,
     looks: Arc<[SavedLook]>,
     buttons: Arc<[Button]>,
+    priorities: Arc<[LookPriority]>,
     /// Compare authored revisions for deltas without pinning their compiled plans.
     source: Weak<Looks>,
     /// What the grabs hold, in light order.
@@ -375,6 +378,11 @@ impl Picture {
                 moment
                     .buttons
                     .get_or_init(|| moment.looks.buttons().collect()),
+            ),
+            priorities: Arc::clone(
+                moment
+                    .priorities
+                    .get_or_init(|| moment.looks.priorities().collect()),
             ),
             source: Arc::downgrade(&moment.looks),
             held: Arc::clone(&moment.held),
@@ -411,6 +419,7 @@ struct Moment {
     /// Materialize one plan-free copy for all pictures taken under this revision.
     rows: OnceLock<Arc<[SavedLook]>>,
     buttons: OnceLock<Arc<[Button]>>,
+    priorities: OnceLock<Arc<[LookPriority]>>,
     /// What the grabs hold, from the front's book.
     held: Arc<[Held]>,
 }
@@ -472,6 +481,7 @@ impl Moment {
             looks: sender.looks(),
             rows: OnceLock::new(),
             buttons: OnceLock::new(),
+            priorities: OnceLock::new(),
             held: sender.held_lights().into_iter().map(Held::from).collect(),
         }
     }
@@ -1814,6 +1824,7 @@ fn picture(now: &Picture, show: ShowFile) -> Option<String> {
         position_palettes: &now.patch.position_palettes(),
         looks: &now.looks,
         buttons: &now.buttons,
+        priorities: &now.priorities,
         show,
         universes: now.snapshot.universes(),
         frame: now.snapshot.bytes(),
@@ -1968,6 +1979,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
     let new_looks = !Weak::ptr_eq(&last.source, &now.source);
     let looks = new_looks.then_some(now.looks.as_ref());
     let buttons = new_looks.then_some(now.buttons.as_ref());
+    let priorities = new_looks.then_some(now.priorities.as_ref());
     json(&Reply::Changed {
         state: now.snapshot.performance(),
         project: now.project,
@@ -1980,6 +1992,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
         position_palettes: position_palettes.as_deref(),
         looks,
         buttons,
+        priorities,
         show,
         channels: &channels,
         frame: now.snapshot.bytes(),

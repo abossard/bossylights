@@ -1,5 +1,5 @@
 // What the engine reported last, kept in step with its replies. A calculation.
-import type { Button, ChannelLevel, ColourPalette, Grouped, HeldLight, Levels, Library, Output, Patched, PositionPalette, Project, ProjectOutput, Reply, SavedLook, ShowFile, State, Status, Unopened } from "./engine-api";
+import type { Button, ChannelLevel, ColourPalette, Grouped, HeldLight, Levels, Library, LookPriority, Output, Patched, PositionPalette, Project, ProjectOutput, Reply, SavedLook, ShowFile, State, Status, Unopened } from "./engine-api";
 
 export interface Picture {
   state: State;
@@ -12,6 +12,8 @@ export interface Picture {
   looks: SavedLook[];
   /** The cell of each button in Execute. */
   buttons: Button[];
+  /** The priority level of each saved look. */
+  priorities: LookPriority[];
   /** Every patched fixture, by number. */
   patch: Patched[];
   /** Every group, in the order they were made. */
@@ -45,8 +47,8 @@ export function decode(text: string): Reply | undefined {
   const keys = Object.keys(value);
   if (keys.length !== 1) return undefined;
   const body = value[keys[0] ?? ""];
-  if (keys[0] === "Picture" && !(isParts(body) && isLooks(body.looks) && isButtons(body.buttons) && Array.isArray(body.universes) && body.universes.every(Array.isArray))) return undefined;
-  if (keys[0] === "Changed" && !(isParts(body) && (body.looks === null || isLooks(body.looks)) && (body.buttons === null || isButtons(body.buttons)) && Array.isArray(body.channels) && body.channels.every(isChannel))) return undefined;
+  if (keys[0] === "Picture" && !(isParts(body) && isLooks(body.looks) && isButtons(body.buttons) && isPriorities(body.priorities) && Array.isArray(body.universes) && body.universes.every(Array.isArray))) return undefined;
+  if (keys[0] === "Changed" && !(isParts(body) && (body.looks === null || isLooks(body.looks)) && (body.buttons === null || isButtons(body.buttons)) && (body.priorities === null || isPriorities(body.priorities)) && Array.isArray(body.channels) && body.channels.every(isChannel))) return undefined;
   if (keys[0] === "Started" && !(isObject(body) && isPlayId(body.play))) return undefined;
   if (keys[0] === "SaveFailed" && !(isObject(body) && typeof body.why === "string" && Object.hasOwn(SAVE_FAILURE, body.why))) return undefined;
   return value as Reply;
@@ -84,9 +86,15 @@ const isButton = (button: unknown): boolean =>
 
 const isButtons = (buttons: unknown): boolean => Array.isArray(buttons) && buttons.every(isButton);
 
+const isLevel = (level: unknown): boolean => level === "Low" || level === "Normal" || level === "High";
+
+/** The options of a cue stack read its priority level. */
+const isPriorities = (priorities: unknown): boolean =>
+  Array.isArray(priorities) && priorities.every((each) => isObject(each) && Number.isSafeInteger(each.look) && isLevel(each.priority));
+
 const isPlay = (play: unknown): boolean =>
   isObject(play) && isPlayId(play.play) && Number.isSafeInteger(play.look) &&
-  (play.rank === "Manual" || play.rank === "Show" || play.rank === "Autopilot") &&
+  isLevel(play.priority) &&
   (play.state === "Playing" || play.state === "Kept" || (isObject(play.state) && isObject(play.state.Waiting)));
 
 const singleTag = (value: unknown): value is Record<string, unknown> =>
@@ -147,8 +155,8 @@ export function receive(picture: Picture | undefined, reply: Reply): Picture | u
   if (typeof reply === "string") return picture;
   if ("Picture" in reply) return reply.Picture;
   if (!("Changed" in reply) || picture === undefined) return picture;
-  const { state, project, show, library, channels, looks, buttons, frame, patch, groups, palettes, position_palettes, lights, adapters, ddp } = reply.Changed;
-  return { state, project, show, library, looks: looks ?? picture.looks, buttons: buttons ?? picture.buttons, universes: merge(picture.universes, channels), frame, patch: patch ?? picture.patch, groups: groups ?? picture.groups, palettes: palettes ?? picture.palettes, position_palettes: position_palettes ?? picture.position_palettes, lights: hold(picture.lights, lights), adapters, ddp };
+  const { state, project, show, library, channels, looks, buttons, priorities, frame, patch, groups, palettes, position_palettes, lights, adapters, ddp } = reply.Changed;
+  return { state, project, show, library, looks: looks ?? picture.looks, buttons: buttons ?? picture.buttons, priorities: priorities ?? picture.priorities, universes: merge(picture.universes, channels), frame, patch: patch ?? picture.patch, groups: groups ?? picture.groups, palettes: palettes ?? picture.palettes, position_palettes: position_palettes ?? picture.position_palettes, lights: hold(picture.lights, lights), adapters, ddp };
 }
 
 /** The lights after a change: a changed light replaces the one before, and a light that holds no part goes. */

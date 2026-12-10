@@ -630,7 +630,7 @@ mod workload {
 
     pub(super) struct Performed {
         pub(super) events: usize,
-        /// The one FIFO command for each Manual press and release, in send order.
+        /// The one FIFO command for each press and release, in send order.
         pub(super) manual: Vec<u64>,
     }
 

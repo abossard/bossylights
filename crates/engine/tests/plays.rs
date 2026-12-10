@@ -23,7 +23,7 @@ fn strip(name: &str, pixels: u16) -> Command {
 
 /// Records a cue on `target`: `red`, or no colour. A cue with no colour holds a full
 /// brightness alone, which offers nothing on a strip with no dimmer. Returns the play:
-/// Record starts the cue at Manual.
+/// Record starts the cue.
 fn red_cue(sender: &mut Sender, target: Target, red: Option<u16>) -> PlayId {
     let value = match red {
         Some(red) => Command::SetColour {
@@ -50,10 +50,9 @@ fn rules(other_end: OtherEnd) -> Command {
     }
 }
 
-fn start(look: u16, rank: Rank, repeat: Repeat) -> Command {
+fn start(look: u16, repeat: Repeat) -> Command {
     Command::StartLook {
         look,
-        rank,
         when: When::Now,
         usage: Use {
             repeat,
@@ -103,7 +102,6 @@ fn after(engine: &mut Engine, sender: &Sender, heard: &mock::Heard) -> [u8; 9] {
 enum Gesture {
     ReleaseHold,
     StopLook,
-    EndFlash,
     ReleaseProperty(Target),
     EndGrab,
     ReleaseAll,
@@ -124,8 +122,8 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
     let (red, green, dark) = ([255, 0, 0], [0, 255, 0], [0, 0, 0]);
     let frame = |pixels: [[u8; 3]; 3]| -> [u8; 9] { pixels.concat().try_into().unwrap() };
     // (grabbed, gesture, DMX after, plays after, lights the book holds a colour on after).
-    // A stopped Manual play leaves nothing, an ended grab stays until released (#416).
-    let cases: [(_, _, _, _, &[u16]); 9] = [
+    // Under Reveal a stopped play leaves nothing, an ended grab stays until released (#416).
+    let cases: [(_, _, _, _, &[u16]); 8] = [
         (
             one,
             Gesture::ReleaseHold,
@@ -134,7 +132,6 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
             &[1],
         ),
         (one, Gesture::StopLook, frame([green, dark, dark]), 0, &[1]),
-        (one, Gesture::EndFlash, frame([green, dark, dark]), 0, &[1]),
         (
             one,
             Gesture::ReleaseProperty(one),
@@ -214,7 +211,7 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
         assert_eq!(after(&mut engine, &sender, &heard), held, "{case}: before");
         engine.stall_reclamation(true);
         // restarts send old plans back that are never freed, until no more may go
-        let restart = start(1, Rank::Manual, Repeat::Loop);
+        let restart = start(1, Repeat::Loop);
         let refused = loop {
             assert!(sender.sent() < 10_000, "{case}: the returns never filled"); // guard
             match once_drained(&mut engine, &mut sender, restart) {
@@ -232,10 +229,6 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
             Gesture::StopLook => plays
                 .iter()
                 .map(|&play| Command::StopLook { play })
-                .collect(),
-            Gesture::EndFlash => plays
-                .iter()
-                .map(|&play| Command::EndFlash { play })
                 .collect(),
             Gesture::ReleaseProperty(target) => vec![Command::ReleaseProperty {
                 target,
@@ -312,7 +305,7 @@ fn linked_plans_at_the_fifo_cutoff() {
             bpm: Bpm::new(60).unwrap(),
         })
         .unwrap();
-    // A stopped Show play stays, a stopped Manual one leaves nothing (#416).
+    // Under Stay a stopped play stays (#416).
     sender.send(rules(OtherEnd::Stay)).unwrap();
     // A cue does not change. Sequence 6 plays cue 1 and sequence 7 plays cue 3: an edit of
     // one of them changes each plan that links it.
@@ -323,11 +316,11 @@ fn linked_plans_at_the_fifo_cutoff() {
     }
     let time = wakes.wake().unwrap() + Duration::from_secs(1);
     wakes.set_time(time);
-    let first = begun(&mut sender, start(10, Rank::Manual, Repeat::Once));
+    let first = begun(&mut sender, start(10, Repeat::Once));
     sender.send(sequence(6, &[4])).unwrap();
     let mut ids = vec![first];
     for root in 11..10 + PLAYS as u16 {
-        ids.push(begun(&mut sender, start(root, Rank::Show, Repeat::Once)));
+        ids.push(begun(&mut sender, start(root, Repeat::Once)));
     }
     // Ask before each wake so latest() receives that exact frame.
     let picture = |engine: &mut Engine, at| {
@@ -341,19 +334,18 @@ fn linked_plans_at_the_fifo_cutoff() {
     assert_eq!(intensity, 45);
     assert_eq!(plays.first().map(|play| play.play), Some(first));
     // All ends preceded the edit's timestamp, with no wake at the end.
-    // The queued plans must be returned even for a removed or already-kept slot.
+    // The queued plans must be returned even for an already-kept slot.
     let end = time + Duration::from_secs(3);
     wakes.set_time(end);
     sender.send(sequence(7, &[5])).unwrap();
     let (plays, intensity) = picture(&mut engine, end);
     assert_eq!(intensity, 65);
-    assert_eq!(plays.len(), PLAYS - 1);
+    assert_eq!(plays.len(), PLAYS);
     assert!(
         plays
             .iter()
             .all(|p| p.state == PlayState::Kept && ids.contains(&p.play))
     );
-    sender.send(Command::RemoveLook { look: 10 }).unwrap();
     assert_eq!(
         sender.send(Command::RemoveLook { look: 11 }),
         Err(Unsent::Refused(Refusal::LookInUse { look: 11 }))
@@ -362,7 +354,9 @@ fn linked_plans_at_the_fifo_cutoff() {
         sender.send(Command::ReleaseHold { play }).unwrap();
     }
     sender.send(sequence(11, &[6, 2])).unwrap();
-    let play = begun(&mut sender, start(11, Rank::Manual, Repeat::Loop));
+    // Under Reveal a stopped play leaves nothing (#416).
+    sender.send(rules(OtherEnd::Reveal)).unwrap();
+    let play = begun(&mut sender, start(11, Repeat::Loop));
     assert_eq!(picture(&mut engine, end).1, 45);
     let rest = end + Duration::from_millis(1500);
     wakes.set_time(rest);
@@ -376,7 +370,8 @@ fn linked_plans_at_the_fifo_cutoff() {
 
     let from = end + Duration::from_secs(2);
     sender.send(sequence(11, &[6, 7, 2])).unwrap();
-    let once = begun(&mut sender, start(11, Rank::Show, Repeat::Once));
+    sender.send(rules(OtherEnd::Stay)).unwrap();
+    let once = begun(&mut sender, start(11, Repeat::Once));
     assert_eq!(picture(&mut engine, from).1, 45);
     let shortened = from + Duration::from_millis(1500);
     assert_eq!(picture(&mut engine, shortened).1, 78);
@@ -419,12 +414,12 @@ fn linked_roots_book_aggregate_work_until_the_fifo_drains() {
         leaf(&mut sender, 11);
         sender.send(rules(OtherEnd::Stay)).unwrap();
         // Each fits alone. Three plays fit with their terminal samples reserved.
-        for (look, child) in [(2, 1), (3, 2), (4, 3), (5, 3), (6, 4)] {
+        for (look, child) in [(2, 1), (3, 2), (4, 3), (5, 3), (6, 4), (7, 3), (8, 3)] {
             sender.send(linked(look, child)).unwrap();
         }
-        // Cue 7, for the edit below.
+        // Cue 9, for the edit below.
         leaf(&mut sender, 22);
-        let start = |look, rank| start(look, rank, repeat);
+        let start = |look| start(look, repeat);
         let clock = wakes.wake().unwrap() + Duration::from_secs(1);
         wakes.set_time(clock);
         let picture = |engine: &mut Engine| {
@@ -438,8 +433,7 @@ fn linked_roots_book_aggregate_work_until_the_fifo_drains() {
                     .collect::<Vec<_>>(),
             )
         };
-        let ids = [Rank::Manual, Rank::Show, Rank::Autopilot]
-            .map(|rank| begun(&mut sender, start(4, rank)));
+        let ids = [4, 7, 8].map(|look| begun(&mut sender, start(look)));
         let before = picture(&mut engine);
         let plays: Vec<_> = before.0.iter().map(|p| p.play).collect();
         assert_eq!(plays, ids, "{repeat:?}");
@@ -447,8 +441,8 @@ fn linked_roots_book_aggregate_work_until_the_fifo_drains() {
         let saved = sender.looks().all();
         let tail = sender.sent();
         for (case, command) in [
-            ("another linked root", start(5, Rank::Manual)),
-            ("restart a reserved root", start(4, Rank::Manual)),
+            ("another linked root", start(5)),
+            ("restart a reserved root", start(4)),
             (
                 "expand every parent's shared sequence",
                 Command::PutSequence {
@@ -505,20 +499,20 @@ fn linked_roots_book_aggregate_work_until_the_fifo_drains() {
         // A loop stopped under Stay and a once-use can sample before release.
         // Together with the queued group writes, a larger root still cannot fit.
         assert_eq!(
-            sender.send(start(6, Rank::Manual)),
+            sender.send(start(6)),
             Err(Unsent::Refused(Refusal::WorkLimit)),
             "{repeat:?}"
         );
         // The queued colour grabs hold black.
         assert_eq!(picture(&mut engine), (vec![], vec![0; 100]), "{repeat:?}");
-        let retry = begun(&mut sender, start(6, Rank::Manual));
-        // A cue does not change: sequence 2 takes cue 7 in place of cue 1.
-        sender.send(linked(2, 7)).unwrap();
+        let retry = begun(&mut sender, start(6));
+        // A cue does not change: sequence 2 takes cue 9 in place of cue 1.
+        sender.send(linked(2, 9)).unwrap();
         let (plays, reds) = picture(&mut engine);
         let plays: Vec<_> = plays.iter().map(|p| p.play).collect();
         assert_eq!(plays, [retry], "{repeat:?}");
-        // The later start wins over the older colour grabs.
-        assert_eq!(reds, vec![22; 100], "{repeat:?}");
+        // The colour grabs of the programmer stay above the later start.
+        assert_eq!(reds, vec![0; 100], "{repeat:?}");
         wakes.run();
     }
 }
@@ -586,7 +580,7 @@ fn a_saved_wave_can_start_alone_at_the_work_limit() {
     sender
         .send(wave(2, WaveTarget::Matrix { fixture: 2 }))
         .unwrap();
-    let start = |look| start(look, Rank::Show, Repeat::Loop);
+    let start = |look| start(look, Repeat::Loop);
     let clock = wakes.wake().unwrap();
     let play = begun(&mut sender, start(1));
     let applying_frame = |engine: &mut Engine| {
@@ -621,7 +615,7 @@ fn a_saved_wave_can_start_alone_at_the_work_limit() {
     let next = begun(&mut sender, start(2));
     assert_eq!(applying_frame(&mut engine), (vec![next], 0));
 
-    // A stop that keeps the Wave (Show under Stay) must still sample it at the stop.
+    // A stop that keeps the Wave (a play under Stay) must still sample it at the stop.
     // Releasing it in that prefix only frees the following frame sample.
     sender.send(Command::ReleaseHold { play: next }).unwrap();
     sender.send(rules(OtherEnd::Stay)).unwrap();
@@ -679,7 +673,7 @@ fn a_kept_wave_keeps_its_bytes_when_the_tempo_doubles() {
         .unwrap();
     let at = wakes.wake().unwrap();
     wakes.set_time(at);
-    let play = begun(&mut sender, start(1, Rank::Show, Repeat::Loop));
+    let play = begun(&mut sender, start(1, Repeat::Loop));
     // The red bytes of the 8 pixels in the frame at `at`.
     let mut reds = |at| {
         engine.latest();

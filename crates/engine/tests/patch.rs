@@ -126,7 +126,6 @@ fn a_saved_sequence_must_fit_its_first_start() {
         };
         let start = Command::StartLook {
             look: 2,
-            rank: engine::Rank::Show,
             when: engine::When::Now,
             usage: Default::default(),
         };

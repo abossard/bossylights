@@ -1,7 +1,7 @@
 //! Each channel is won on its own (#250), over the wire, read on a fake DMX USB Pro:
 //! a 16-bit dimmer won as one word in both start orders, a sequence item that leaves a
-//! light out reveals the Autopilot under it, a brightness on a PAR without a dimmer lives
-//! in its colour bytes (rule B), and a stopped Show stays or reveals per channel.
+//! light out reveals the earlier look under it, a brightness on a PAR without a dimmer
+//! lives in its colour bytes (rule B), and a stopped play stays or reveals per channel.
 
 use crate::wire_common as common;
 
@@ -40,11 +40,11 @@ async fn accepted(socket: &mut Socket, sent: Value) {
     );
 }
 
-/// Starts look `look` at `rank`: its play.
-async fn start(socket: &mut Socket, look: u16, rank: &str) -> Value {
-    let started = command(socket, json!({"StartLook": {"look": look, "rank": rank}})).await;
+/// Starts look `look`: its play.
+async fn start(socket: &mut Socket, look: u16) -> Value {
+    let started = command(socket, json!({"StartLook": {"look": look}})).await;
     let play = started["Started"]["play"].clone();
-    assert!(play.is_object(), "look {look} at {rank}: {started}");
+    assert!(play.is_object(), "look {look}: {started}");
     play
 }
 
@@ -114,7 +114,7 @@ async fn desk(folder: &str, fixtures: &[(&str, &str, &str, u16)], cues: &[Cue]) 
 }
 
 /// The Robe ColorSpot 575 AT in its 27-channel mode at 1:1 has its dimmer word at slots
-/// 25 (coarse) and 26 (fine). Two Show looks share the coarse byte and differ in the
+/// 25 (coarse) and 26 (fine). Two Normal looks share the coarse byte and differ in the
 /// fine: 0x80FF and 0x8001, so the coarse alone cannot decide. Under Highest the greater
 /// word wins whichever started last, under Latest the later start wins; either way both
 /// bytes come from one look. A patch edit after the rule (one more spot, at 1:100, then at
@@ -157,7 +157,7 @@ async fn a_sixteen_bit_dimmer_is_won_as_one_word_in_both_orders() {
                 json!({"Patched": {"fixture": spots}})
             );
         }
-        let plays = [start(s, first, "Show").await, start(s, then, "Show").await];
+        let plays = [start(s, first).await, start(s, then).await];
         until_dmx(&heard, &word(shows)).await;
         for play in plays {
             accepted(s, json!({"ReleaseHold": {"play": play}})).await;
@@ -166,9 +166,9 @@ async fn a_sixteen_bit_dimmer_is_won_as_one_word_in_both_orders() {
     }
 }
 
-/// Two Generic RGB PARs at 1:1 and 1:4. The Autopilot holds PAR 1 at red 17. A Show
+/// Two Generic RGB PARs at 1:1 and 1:4. An earlier look holds PAR 1 at red 17. A later
 /// sequence plays red 91 on PAR 1, then a look on PAR 2 only: in that item PAR 1 is not
-/// offered, so the Autopilot's 17 shows through, then 91 again on the next loop.
+/// offered, so the earlier 17 shows through, then 91 again on the next loop.
 // proves: f-playbacks
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sequence_item_that_leaves_a_light_out_reveals_the_autopilot_under_it() {
@@ -191,16 +191,16 @@ async fn a_sequence_item_that_leaves_a_light_out_reveals_the_autopilot_under_it(
         }}}),
     )
     .await;
-    start(s, 1, "Autopilot").await;
+    start(s, 1).await;
     until_dmx(&heard, &[(0, 17), (3, 0)]).await;
-    start(s, 4, "Show").await;
+    start(s, 4).await;
     until_dmx(&heard, &[(0, 91), (3, 0)]).await;
     until_dmx(&heard, &[(0, 17), (3, 50)]).await;
     until_dmx(&heard, &[(0, 91), (3, 0)]).await;
 }
 
 /// Rule B: a Generic RGB PAR has no dimmer, so its brightness lives in its colour bytes.
-/// Over an Autopilot blue at full: a Show cue of brightness alone offers nothing and the
+/// Over an earlier blue at full: a later cue of brightness alone offers nothing and the
 /// blue stays; colour with brightness offers the colour scaled; a brightness grab alone
 /// offers nothing. Each row ends released, back to blue. A raw 9 on PAR 2 marks a frame
 /// that carries the row.
@@ -221,19 +221,15 @@ async fn brightness_on_a_dimmerless_par_is_baked_into_its_colour() {
     .await;
     let s = &mut socket;
     let blue = [(0, 0), (1, 0), (2, 255)];
-    start(s, 1, "Autopilot").await;
+    start(s, 1).await;
     until_dmx(&heard, &blue).await;
-    // (row, look started at Show or a grab, what PAR 1 shows)
+    // (row, look started or a grab, what PAR 1 shows)
     type Shows = [(usize, u8); 3];
     let rows: [(&str, Value, Shows); 3] = [
-        (
-            "brightness alone",
-            json!({"StartLook": {"look": 2, "rank": "Show"}}),
-            blue,
-        ),
+        ("brightness alone", json!({"StartLook": {"look": 2}}), blue),
         (
             "colour with brightness",
-            json!({"StartLook": {"look": 3, "rank": "Show"}}),
+            json!({"StartLook": {"look": 3}}),
             [(0, 128), (1, 0), (2, 0)],
         ),
         (
@@ -268,11 +264,11 @@ async fn brightness_on_a_dimmerless_par_is_baked_into_its_colour() {
     }
 }
 
-/// Stay and Reveal per channel. The Autopilot holds PAR 1 at red 17 and PAR 2 at red 33.
-/// A Show sequence plays red 91 on PAR 1 for a beat, then red 50 on PAR 2 only for ten.
+/// Stay and Reveal per channel. Two earlier looks hold PAR 1 at red 17 and PAR 2 at red 33.
+/// A later sequence plays red 91 on PAR 1 for a beat, then red 50 on PAR 2 only for ten.
 /// Stopped in its second item: under Stay each channel keeps its last offer, so PAR 2
 /// stays 50 and PAR 1, in a gap, keeps none and shows 17; releasing the kept play reveals
-/// 33. Under Reveal the stop gives both back to the Autopilot at once.
+/// 33. Under Reveal the stop gives both back to the earlier looks at once.
 // proves: f-playbacks
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stopped_show_stays_or_reveals_per_channel_and_a_kept_play_is_released() {
@@ -295,8 +291,8 @@ async fn a_stopped_show_stays_or_reveals_per_channel_and_a_kept_play_is_released
         }}}),
     )
     .await;
-    start(s, 1, "Autopilot").await;
-    start(s, 2, "Autopilot").await;
+    start(s, 1).await;
+    start(s, 2).await;
     until_dmx(&heard, &[(0, 17), (3, 33)]).await;
     // (other end rule, PAR 1 and PAR 2 after the stop)
     for (other_end, stopped) in [("Stay", [(0, 17), (3, 50)]), ("Reveal", [(0, 17), (3, 33)])] {
@@ -307,7 +303,7 @@ async fn a_stopped_show_stays_or_reveals_per_channel_and_a_kept_play_is_released
             }}}),
         )
         .await;
-        let play = start(s, 5, "Show").await;
+        let play = start(s, 5).await;
         until_dmx(&heard, &[(0, 91), (3, 33)]).await;
         until_dmx(&heard, &[(0, 17), (3, 50)]).await; // the second item, ten beats long
         accepted(s, json!({"StopLook": {"play": play}})).await;

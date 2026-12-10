@@ -3,8 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 /// The Mixer's two settings, saved with the show. An edit takes effect in the frame
-/// that applies it. A stopped Manual play leaves nothing, an ended grab stays until
-/// released: fixed rules, no setting (#416).
+/// that applies it. An ended grab stays until released: a fixed rule, no setting
+/// (#416).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -13,7 +13,7 @@ pub struct MixRules {
     pub other_end: OtherEnd,
 }
 
-/// Between two brightness values of one rank: the latest start, or the highest.
+/// Between two brightness values of one priority level: the latest start, or the highest.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Brightness {
@@ -22,14 +22,14 @@ pub enum Brightness {
     Highest,
 }
 
-/// What a stopped Show or Autopilot play leaves.
+/// What a stopped play leaves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum OtherEnd {
     /// Nothing: what is underneath shows.
     #[default]
     Reveal,
-    /// Its values, at its rank and start, until released or started again.
+    /// Its values, at its priority level and start, until released or started again.
     Stay,
 }
 

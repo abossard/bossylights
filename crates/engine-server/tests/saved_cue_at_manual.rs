@@ -1,4 +1,4 @@
-//! M3 T2 end to end over the API: a recorded cue played at Manual on a fake DMX USB Pro.
+//! M3 T2 end to end over the API: a recorded cue played on a fake DMX USB Pro.
 //! Generic RGB at 1:37, full intensity and red in the programmer, then Record: the cue
 //! plays 255 0 0. Released: the colour underneath (none): 0 0 0. Restarted from the show
 //! file without the library: idle black, intensity held by hand, the saved cue played
@@ -139,7 +139,7 @@ async fn a_recorded_red_cue_plays_255_0_0_releases_and_replays_after_a_restart()
         once_read(&mut socket, &par).await,
         json!({"Patched": {"fixture": 1}})
     );
-    // Record: the programmer becomes look 1, which plays at Manual
+    // Record: the programmer becomes look 1, which plays at Normal
     let started = record(&mut socket, &[full.clone(), red]).await;
     let play = started["Started"]["play"].clone();
     assert!(play.is_object(), "{started}");
@@ -147,7 +147,7 @@ async fn a_recorded_red_cue_plays_255_0_0_releases_and_replays_after_a_restart()
     until_picture(
         &mut socket,
         "/state/plays",
-        &json!([{"play": play, "look": 1, "rank": "Manual", "state": "Playing"}]),
+        &json!([{"play": play, "look": 1, "priority": "Normal", "state": "Playing"}]),
     )
     .await;
     until_picture(&mut socket, "/looks/0/look", &json!(1)).await;

@@ -47,7 +47,7 @@ fn par_in(mode: &str, address: u16) -> Command {
 }
 
 /// Fixture `fixture` in `red green blue` in the programmer, then `Record`: a new cue
-/// stack of every value of the programmer, at Manual.
+/// stack of every value of the programmer.
 fn record(
     sender: &mut Sender,
     library: &[Fixture],
@@ -145,7 +145,6 @@ impl Front {
         front.begin(full).unwrap();
         let Ok(Begun::Started { play }) = front.begin(Command::StartLook {
             look: 1,
-            rank: engine::Rank::Manual,
             when: engine::When::Now,
             usage: Default::default(),
         }) else {
@@ -272,7 +271,6 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
             "a start over new looks",
             |_| Command::StartLook {
                 look: 2,
-                rank: engine::Rank::Manual,
                 when: engine::When::Now,
                 usage: Default::default(),
             },
@@ -308,7 +306,6 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
             "a start",
             |_| Command::StartLook {
                 look: 2,
-                rank: engine::Rank::Manual,
                 when: engine::When::Now,
                 usage: Default::default(),
             },
@@ -326,7 +323,6 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
             "a start of another look",
             |_| Command::StartLook {
                 look: 2,
-                rank: engine::Rank::Manual,
                 when: engine::When::Now,
                 usage: Default::default(),
             },
@@ -440,7 +436,6 @@ fn with_every_play_slot_taken_a_release_and_a_fresh_start_need_only_room_in_the_
                 assert!(matches!(release, Ok(Begun::Queued)));
                 let started = front.begin(Command::StartLook {
                     look: 2,
-                    rank: engine::Rank::Manual,
                     when: engine::When::Now,
                     usage: Default::default(),
                 });
@@ -453,7 +448,6 @@ fn with_every_play_slot_taken_a_release_and_a_fresh_start_need_only_room_in_the_
             |front, play| {
                 let started = front.begin(Command::StartLook {
                     look: 1,
-                    rank: engine::Rank::Manual,
                     when: engine::When::Now,
                     usage: Default::default(),
                 });
@@ -497,8 +491,8 @@ async fn busy() -> std::sync::mpsc::Sender<()> {
 }
 
 /// A served engine on a stepped clock, its tick held, the frames of its fake DMX USB Pro
-/// in `heard`. A PAR at 1:1 at full held blue, then look 1 red playing as `play`, look 2
-/// green saved.
+/// in `heard`. A PAR at 1:1 held at full, look 3 blue playing, then look 1 red playing as
+/// `play`, look 2 green saved.
 struct Served {
     socket: Socket,
     wakes: Wakes,
@@ -541,32 +535,23 @@ impl Served {
         sender.begin(par(1), &library).unwrap();
         save(&mut sender, &library, 1, RED);
         save(&mut sender, &library, 1, GREEN);
-        // Record releases the programmer: hold these after it
-        let fixture = Target::Fixture { fixture: 1 };
-        let holds = [
-            Command::SetIntensity {
-                target: fixture,
-                intensity: u16::MAX,
-            },
-            Command::SetColour {
-                target: fixture,
-                red: 0,
-                green: 0,
-                blue: u16::MAX,
-            },
-        ];
-        for command in holds {
-            sender.begin(command, &library).unwrap();
-        }
-        let Ok(Begun::Started { play }) = sender.begin(
-            Command::StartLook {
-                look: 1,
-                rank: engine::Rank::Manual,
-                when: engine::When::Now,
-                usage: Default::default(),
-            },
-            &library,
-        ) else {
+        save(&mut sender, &library, 1, [0, 0, u16::MAX]);
+        // Record releases the programmer: hold the intensity after it
+        let full = Command::SetIntensity {
+            target: Target::Fixture { fixture: 1 },
+            intensity: u16::MAX,
+        };
+        sender.begin(full, &library).unwrap();
+        // look 3 blue plays under look 1 red, the later start
+        let start = |look| Command::StartLook {
+            look,
+            when: engine::When::Now,
+            usage: Default::default(),
+        };
+        let Ok(Begun::Started { .. }) = sender.begin(start(3), &library) else {
+            panic!("look 3 plays");
+        };
+        let Ok(Begun::Started { play }) = sender.begin(start(1), &library) else {
             panic!("look 1 plays");
         };
         // served while the clock runs: the server's first picture needs a wake
@@ -673,7 +658,7 @@ type Press = (&'static str, fn(PlayId) -> Value, &'static str, [u8; 3]);
 fn a_press_over_the_api_is_in_the_first_frame_after_it_while_the_blocking_pool_is_busy() {
     let cases: [Press; 5] = [
         (
-            "a colour, newer than the play",
+            "a colour in the programmer",
             |_| {
                 json!({"SetColour": {"target": {"Fixture": {"fixture": 1}},
                     "red": 0, "green": 65535, "blue": 0}})

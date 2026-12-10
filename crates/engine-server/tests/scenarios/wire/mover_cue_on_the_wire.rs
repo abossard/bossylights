@@ -78,7 +78,7 @@ async fn patched(heard: &Heard, stop: &Arc<AtomicBool>, fixture: [&str; 3]) -> (
 type Bytes = (usize, u8);
 
 /// Holds each of `values` on fixture 1 in the programmer and records them as a cue:
-/// Record plays the cue at Manual. The play.
+/// Record plays the cue. The play.
 async fn play(socket: &mut Socket, values: &[Value]) -> Value {
     for value in values {
         let set = json!({"SetProperty": {"target": {"Fixture": {"fixture": 1}}, "value": value}});
@@ -335,7 +335,7 @@ async fn a_gobo_cuts_to_its_slot_and_a_colour_not_on_the_wheel_is_accepted() {
 }
 
 /// Each gobo wheel is its own claim (#179): on the Shehds, wheel 1 slot 3 (24 at 7) from
-/// one look and wheel 2 slot 7 (64 at 8) from another, both Manual, show both in either
+/// one look and wheel 2 slot 7 (64 at 8) from another, both Normal, show both in either
 /// start order.
 // proves: f-engine
 #[tokio::test(flavor = "multi_thread")]

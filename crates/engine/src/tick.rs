@@ -550,9 +550,9 @@ impl Ticker {
         }
     }
 
-    /// Cross waiting launches and once ends before the next FIFO event. A Manual once-use
-    /// ends with nothing kept (#416). The last sample a kept once-use (Show or Autopilot
-    /// under `Stay`) holds is its left limit, regardless of how late this wake is.
+    /// Cross waiting launches and once ends before the next FIFO event. Under `Reveal` a
+    /// once-use ends with nothing kept. The last sample a kept once-use (under `Stay`)
+    /// holds is its left limit, regardless of how late this wake is.
     fn settle(&mut self, at: Duration) {
         self.apply(EngineCommand::Settle { at });
         for slot in 0..PLAYS {
@@ -564,7 +564,7 @@ impl Ticker {
                     .plan
                     .finished(self.state.elapsed_since(play.start), version.usage)
             {
-                match stops(play.rank, self.state.rules) {
+                match stops(self.state.rules) {
                     End::Keep => self.stop(play.play),
                     End::Remove => self.ended(play.play),
                 }
@@ -572,7 +572,7 @@ impl Ticker {
         }
     }
 
-    /// Freeze this source's sample at the event, even when a higher rank covers it.
+    /// Freeze this source's sample at the event, even when a higher priority level covers it.
     /// Waiting and resting plays have nothing to retain.
     fn stop(&mut self, id: PlayId) {
         let slot = id.slot();

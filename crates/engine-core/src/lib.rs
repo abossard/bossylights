@@ -46,9 +46,9 @@ mod project;
 mod show;
 
 pub use api::{
-    Button, Cue, CueColour, CueEntry, CuePosition, CueValues, Definition, HeldLight, OutOfRange,
-    Palette, Pattern, Percent, Period, Real, Repeat, SavedLook, Sequence, SequenceItem, Speed,
-    Swatches, Use, WaveTarget, Width,
+    Button, Cue, CueColour, CueEntry, CuePosition, CueValues, Definition, HeldLight, LookPriority,
+    OutOfRange, Palette, Pattern, Percent, Period, Real, Repeat, SavedLook, Sequence, SequenceItem,
+    Speed, Swatches, Use, WaveTarget, Width,
 };
 pub use channel::{
     ADDRESSES, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels, Configured,
@@ -72,7 +72,9 @@ pub use patch::{
     ColourPalette, DimmerCurve, FixtureOptions, Grid, GridCell, Grouped, Home, Homes, Layout,
     Limits, Member, MemberList, Members, PatchCommand, Patched, Pixels, PositionPalette, Target,
 };
-pub use playback::{LOOKS, Launches, LookCommand, PLAYS, Play, PlayId, PlayState, Plays, Rank};
+pub use playback::{
+    LOOKS, Launches, LookCommand, PLAYS, Play, PlayId, PlayState, Plays, PriorityLevel,
+};
 pub use project::{Project, ProjectEffect, ProjectEvent, ProjectOutput};
 pub use show::{ShowFile, Unopened};
 
@@ -392,8 +394,8 @@ pub enum Command {
     ReleaseChannel { channel: ChannelNumbers },
     /// Let every raw channel go.
     ReleaseChannels,
-    /// Let every Manual play, every direct hold and every raw channel go. Show,
-    /// Autopilot, blackout, Master and tempo stay.
+    /// Let every play, every direct hold and every raw channel go. Blackout, Master and
+    /// tempo stay.
     ReleaseAll,
     /// This connection holds Blackout, or lets it go. While the latch is on or any
     /// connection holds, every channel that follows Blackout goes to its dark: dimmers,
@@ -484,8 +486,8 @@ pub enum Command {
     ReleaseIntensity { target: Target },
     /// `ReleaseProperty` of the colour.
     ReleaseColour { target: Target },
-    /// Grab a property of a light, or of every light of a fixture or a group, at Manual:
-    /// answered `Grabbed` with its grab, the latest start. It holds until a release; its
+    /// Grab a property of a light, or of every light of a fixture or a group, in the
+    /// programmer: answered `Grabbed` with its grab, the latest start. It holds until a release; its
     /// end (`EndGrab`) keeps its value.
     SetProperty { target: Target, value: Value },
     /// A new value for a grab where it still holds: it keeps its start, so what started
@@ -495,7 +497,7 @@ pub enum Command {
     /// is a harmless no-op.
     EndGrab { grab: GrabId },
     /// Let every direct hold of `property` go on the lights `target` names: each shows
-    /// what plays underneath, else the definition's default. Manual plays stay.
+    /// what plays underneath, else the definition's default. The plays stay.
     ReleaseProperty { target: Target, property: Property },
     /// Make a group, or replace the one of this name. Its members are lights or fixtures,
     /// in the order given, each patched. Unpatching a fixture takes it out of its groups.
@@ -571,23 +573,21 @@ pub enum Command {
     /// Remove a saved look that no play uses. Nothing happens if there is none.
     RemoveLook { look: u16 },
     /// Store every value of the programmer as the cue of a new cue stack, start the cue
-    /// stack at Manual and let every direct hold go, in one change: answered `Started`
+    /// stack and let every direct hold go, in one change: answered `Started`
     /// with its play. The new cue stack takes the first free look number, and its button
     /// the first free cell of Execute ([`Button::free_cell`]).
     Record,
     /// Put the button of the cue stack `look` on `cell`, a free cell of Execute.
     MoveButton { look: u16, cell: GridCell },
-    /// Play a saved look at `rank`, Manual when not given: answered `Started` with its
-    /// play. The look playing or kept at that rank already starts afresh, as the latest
-    /// start; another rank plays on its own.
+    /// Set the priority level of the saved look `look` (M16). Its plays take it at once.
+    SetPriorityLevel { look: u16, priority: PriorityLevel },
+    /// Play a saved look at its priority level: answered `Started` with its play. The look
+    /// playing or kept already starts afresh, as the latest start.
     StartLook {
         look: u16,
         #[serde(default, rename = "use")]
         #[cfg_attr(feature = "ts", ts(optional = nullable))]
         usage: Use,
-        #[serde(default)]
-        #[cfg_attr(feature = "ts", ts(optional = nullable))]
-        rank: Rank,
         /// At once when not given, or on the next beat or bar of the grid: then the
         /// play waits, and plays from the frame of that crossing.
         #[serde(default)]
@@ -597,14 +597,11 @@ pub enum Command {
     /// Stop a play under the Mixer's end rule ([`MixRules`]): kept, or ended. A kept or
     /// ended play is a harmless no-op.
     StopLook { play: PlayId },
-    /// End a Manual play at once, whatever the end rule: a flash let go. A play of
-    /// another rank, or an ended one, is a harmless no-op.
-    EndFlash { play: PlayId },
     /// End a play, playing or kept: what it held shows what is underneath in the next
     /// frame. An ended play is a harmless no-op.
     ReleaseHold { play: PlayId },
-    /// Save the Mixer's two settings at once. Switching to `Reveal` ends the kept Show
-    /// and Autopilot plays. A kept grab stays: only a release ends it.
+    /// Save the Mixer's two settings at once. Switching to `Reveal` ends the kept
+    /// plays. A kept grab stays: only a release ends it.
     SetMixRules { rules: MixRules },
     /// The internal feed's tempo, 30 to 300 beats a minute: the tempo, unless taps set it.
     SetInternalTempo { bpm: Bpm },
@@ -657,6 +654,7 @@ impl Command {
             | Self::RemoveLook { .. }
             | Self::Record
             | Self::MoveButton { .. }
+            | Self::SetPriorityLevel { .. }
             | Self::SetMixRules { .. } => Kind::Edit,
             Self::SetOutput { .. }
             | Self::RemoveOutput { .. }
@@ -680,7 +678,6 @@ impl Command {
             | Self::SetMaster { .. }
             | Self::StartLook { .. }
             | Self::StopLook { .. }
-            | Self::EndFlash { .. }
             | Self::ReleaseHold { .. }
             | Self::SetInternalTempo { .. }
             | Self::TapTempo
@@ -720,7 +717,7 @@ pub enum EngineCommand {
         channel: Channel,
     },
     ReleaseChannels,
-    /// Every raw channel, every direct hold and every Manual play let go; the plans of
+    /// Every raw channel, every direct hold and every play let go; the plans of
     /// the plays go back to be freed.
     ReleaseAll,
     /// Who keeps Blackout on now, as the front counts them: dark while latched or held.
@@ -753,15 +750,20 @@ pub enum EngineCommand {
     /// The grab changes of one press arrive with this command, each a [`EngineCommand::Grab`]
     /// the tick applies in order, all in one frame.
     Grabs,
-    /// `play` of `look` starts at `rank` in its slot, in place of the play there. Its
+    /// `play` of `look` starts at `priority` in its slot, in place of the play there. Its
     /// plan arrives with this command and takes the place of the slot's plan.
     Start {
         play: PlayId,
         look: u16,
-        rank: Rank,
+        priority: PriorityLevel,
         when: When,
     },
-    /// `play` is kept: its values stay at its rank and start. A waiting play is
+    /// Every play of `look` takes the priority level `priority`.
+    Priority {
+        look: u16,
+        priority: PriorityLevel,
+    },
+    /// `play` is kept: its values stay at its priority level and start. A waiting play is
     /// cancelled.
     Keep {
         play: PlayId,
@@ -888,7 +890,7 @@ impl State {
                 holds.fill(ChannelSet::NONE);
                 grabs.release_all();
                 let mut plays = state.plays;
-                plays.release_where(|play| play.rank == Rank::Manual);
+                plays.release_where(|_| true);
                 State { plays, ..state }
             }
             EngineCommand::Blackout { hold } => State {
@@ -912,12 +914,12 @@ impl State {
             EngineCommand::Start {
                 play,
                 look,
-                rank,
+                priority,
                 when,
             } => {
                 let (mut plays, mut launches) = (state.plays, state.launches);
                 plays.start(
-                    (play, look, rank),
+                    (play, look, priority),
                     when,
                     &state.clock,
                     state.now,
@@ -929,6 +931,11 @@ impl State {
                     ..held
                 }
             }
+            EngineCommand::Priority { look, priority } => {
+                let mut plays = state.plays;
+                plays.prioritise(look, priority);
+                State { plays, ..state }
+            }
             EngineCommand::Keep { play } => {
                 let mut plays = state.plays;
                 plays.keep(play);
@@ -936,7 +943,7 @@ impl State {
             }
             EngineCommand::Rules { rules } => {
                 let mut plays = state.plays;
-                plays.release_where(|play| unkept(play.rank, play.state, rules));
+                plays.release_where(|play| unkept(play.state, rules));
                 State {
                     plays,
                     rules,

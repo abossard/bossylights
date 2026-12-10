@@ -3,8 +3,8 @@
 mod mock;
 
 use engine::{
-    Begun, ChannelNumbers, Color, Command, Engine, Palette, Pattern, Rank, Rate, Rgb, RunNumbers,
-    Sender, Swatches, Target, Text, Universes, Wakes, WaveTarget, When,
+    Begun, ChannelNumbers, Color, Command, Engine, Palette, Pattern, Rate, Rgb, RunNumbers, Sender,
+    Swatches, Target, Text, Universes, Wakes, WaveTarget, When,
 };
 use engine_core::Pixels;
 use std::sync::Arc;
@@ -38,10 +38,9 @@ fn wall(pixels: u16, streams: u16) -> (Engine, Sender, Wakes, Arc<mock::Heard>) 
     (engine, sender, wakes, heard)
 }
 
-fn start(look: u16, rank: Rank) -> Command {
+fn start(look: u16) -> Command {
     Command::StartLook {
         look,
-        rank,
         when: When::Now,
         usage: Default::default(),
     }
@@ -93,7 +92,7 @@ fn releasing_a_full_budget_loop_leaves_room_for_the_next_manual_press() {
         panic!("Record did not start the cue");
     };
     sender.send(Command::ReleaseHold { play: cue }).unwrap();
-    let Begun::Started { play } = sender.begin(start(1, Rank::Show), &[]).unwrap() else {
+    let Begun::Started { play } = sender.begin(start(1), &[]).unwrap() else {
         panic!("the Wave did not start");
     };
     engine.latest();
@@ -104,9 +103,9 @@ fn releasing_a_full_budget_loop_leaves_room_for_the_next_manual_press() {
     });
 
     // Both commands precede the same cutoff. A released looping Wave has no
-    // terminal sample, and only the new one-light Manual cue can be mixed.
+    // terminal sample, and only the new one-light cue can be mixed.
     sender.send(Command::ReleaseHold { play }).unwrap();
-    let press = sender.send(start(2, Rank::Manual));
+    let press = sender.send(start(2));
     wakes.wake().unwrap();
     mock::wait_until("the applying frame did not arrive", || heard.frames() == 2);
     let next = heard.first_channel_of(2);
@@ -140,7 +139,7 @@ fn a_palette_edit_fits_when_it_replaces_a_loop_with_the_same_work() {
             intensity: u16::MAX,
         },
         wave(3, Palette::Cue { look: 1 }),
-        start(3, Rank::Show),
+        start(3),
     ] {
         sender.send(command).unwrap();
     }

@@ -1,9 +1,9 @@
 import { createSignal, For, Show } from "solid-js";
 import type { Engine } from "./engine";
-import type { Command, GridCell } from "./engine-api";
+import type { Command, GridCell, PriorityLevel } from "./engine-api";
 import { commandError } from "./PlaybackControls";
 import { cellName, sameCell } from "./Programmer";
-import { Button, offWith } from "./kit/index";
+import { Button, named, offWith, Picker } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
 const COLUMNS = 8;
@@ -12,17 +12,24 @@ const ROWS = 8;
 /** The cells of the grid, row by row. */
 const CELLS: GridCell[][] = Array.from({ length: ROWS }, (_, row) => Array.from({ length: COLUMNS }, (_, column): GridCell => [column + 1, row + 1]));
 
-/** Move, as the MOVE key of MagicQ: off, on with no button selected, or on with the look of the selected button. */
-type Move = "off" | "on" | { look: number };
+const LEVELS: PriorityLevel[] = ["Low", "Normal", "High"];
+
+/**
+ * Move, as the MOVE key of MagicQ, and Cue stack options, as SET in MagicQ (A 27): off, on with no button selected,
+ * or on with the look of the selected button. Only one of the two is on at a time.
+ */
+type Mode = "off" | "on" | { look: number };
 
 /**
  * Execute: a grid of 8 columns and 8 rows, with the button of each cue stack in its cell. The button is pressed while its cue stack runs.
  * A press stops a cue stack that runs, and starts a cue stack that is stopped. While Move is pressed, a press on a button selects its cell
  * and does not start or stop its cue stack. A press on a free cell then moves the button there, and Move ends.
+ * While Cue stack options is pressed, a press on a button opens the options of its cue stack and does not start or stop it.
  */
 export function Execute(props: { engine: Engine }) {
   const [reason, setReason] = createSignal("");
-  const [move, setMove] = createSignal<Move>("off");
+  const [move, setMove] = createSignal<Mode>("off");
+  const [options, setOptions] = createSignal<Mode>("off");
   const off = () => (props.engine.ready() ? undefined : ENGINE_GONE);
   const buttonOn = (cell: GridCell) => props.engine.picture()?.buttons.find((each) => sameCell(each.cell, cell));
   const stackOn = (cell: GridCell) => {
@@ -32,17 +39,41 @@ export function Execute(props: { engine: Engine }) {
   const plays = (look: number) => props.engine.picture()?.state.plays.filter((play) => play.look === look) ?? [];
   const play = async (look: number) => {
     const running = plays(look);
-    const commands: Command[] = running.length > 0 ? running.map((each) => ({ StopLook: { play: each.play } })) : [{ StartLook: { look, rank: "Manual" } }];
+    const commands: Command[] = running.length > 0 ? running.map((each) => ({ StopLook: { play: each.play } })) : [{ StartLook: { look } }];
     const replies = await Promise.all(commands.map((command) => props.engine.command(command)));
     setReason(replies.map(commandError).find((why) => why !== undefined) ?? "");
   };
   const pressButton = (look: number) => {
-    if (move() === "off") void play(look);
-    else setMove({ look });
+    if (move() !== "off") setMove({ look });
+    else if (options() !== "off") setOptions({ look });
+    else void play(look);
   };
   const selected = (cell: GridCell): boolean => {
-    const moving = move();
-    return typeof moving === "object" && buttonOn(cell)?.look === moving.look;
+    const chosen = move() === "off" ? options() : move();
+    return typeof chosen === "object" && buttonOn(cell)?.look === chosen.look;
+  };
+  const toggleMove = () => {
+    setOptions("off");
+    setMove(move() === "off" ? "on" : "off");
+  };
+  const toggleOptions = () => {
+    setMove("off");
+    setOptions(options() === "off" ? "on" : "off");
+  };
+  /** The cue stack whose options are open, with its priority level. */
+  const opened = () => {
+    const open = options();
+    if (typeof open !== "object") return undefined;
+    const picture = props.engine.picture();
+    const stack = picture?.looks.find((each) => each.look === open.look);
+    const level = picture?.priorities.find((each) => each.look === open.look);
+    return stack && level ? { look: stack.look, name: stack.name, priority: level.priority } : undefined;
+  };
+  const setPriority = async (look: number, name: string) => {
+    const priority = LEVELS.find((level) => level === name);
+    if (priority === undefined) return;
+    const reply = await props.engine.command({ SetPriorityLevel: { look, priority } });
+    setReason(commandError(reply) ?? "");
   };
   /** A press on a free cell moves the selected button there. A press on a cell with a button is the press of the button. */
   const pressCell = async (cell: GridCell) => {
@@ -73,7 +104,15 @@ export function Execute(props: { engine: Engine }) {
           )}
         </For>
       </div>
-      <Button kind="toggle" label="Move" state={move() === "off" ? "off" : "on"} {...offWith(off())} onPress={() => setMove(move() === "off" ? "on" : "off")} />
+      <Button kind="toggle" label="Move" state={move() === "off" ? "off" : "on"} {...offWith(off())} onPress={toggleMove} />
+      <Button kind="toggle" label="Cue stack options" state={options() === "off" ? "off" : "on"} {...offWith(off())} onPress={toggleOptions} />
+      <Show when={opened()}>
+        {(stack) => (
+          <section aria-label={`Options of ${stack().name}`}>
+            <Picker kind="segments" label="Priority level" options={named(LEVELS)} picked={stack().priority} {...offWith(off())} onPick={(name) => void setPriority(stack().look, name)} />
+          </section>
+        )}
+      </Show>
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
     </section>
   );

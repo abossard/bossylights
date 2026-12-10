@@ -34,19 +34,19 @@ fn play(slot: usize) -> PlayId {
     PlayId::new(slot, 1).unwrap()
 }
 
-/// A play of `look` 7 in `slot` at `rank`, launched as `when` says.
-fn start(slot: usize, rank: Rank, when: When) -> EngineCommand {
+/// A play of `look` 7 in `slot` at Normal, launched as `when` says.
+fn start(slot: usize, when: When) -> EngineCommand {
     EngineCommand::Start {
         play: play(slot),
         look: 7,
-        rank,
+        priority: PriorityLevel::Normal,
         when,
     }
 }
 
 /// The play that offers in most tests: slot 0, at once.
 fn playing() -> EngineCommand {
-    start(0, Rank::Show, When::Now)
+    start(0, When::Now)
 }
 
 fn set(at: u32, value: u8) -> EngineCommand {
@@ -524,18 +524,18 @@ fn a_source_that_does_not_sound_offers_nothing() {
                 EngineCommand::Settle {
                     at: Duration::from_millis(1),
                 },
-                start(4, Rank::Show, When::Beat),
+                start(4, When::Beat),
             ],
             vec![(4, dimmer)],
         ),
         (
             "past the space",
-            vec![start(1, Rank::Show, When::Now)],
+            vec![start(1, When::Now)],
             vec![(1, Field::Byte(u32::MAX))],
         ),
         (
             "a pair whose fine byte is past the space",
-            vec![start(1, Rank::Show, When::Now)],
+            vec![start(1, When::Now)],
             vec![(1, past)],
         ),
         ("a slot past the play table", vec![], vec![(PLAYS, dimmer)]),

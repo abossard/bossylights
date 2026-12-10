@@ -2,10 +2,11 @@ use engine_core::health::{AfterHandoff, HandoffPart, HandoffSpan};
 use engine_core::{
     Adapter, BestEffort, BlackoutHold, Bpm, Brightness, Button, ChannelNumbers, Color, Counters,
     Cue, CueColour, CueEntry, CuePosition, CueValues, DimmerCurve, FixtureOptions, Gobo, Grid,
-    GridCell, Home, Layout, Light, Limits, Member, MixRules, OpenFailure, OtherEnd, Output,
-    OutputKind, OutputNumber, Palette, Pattern, Pixels, Play, PlayState, Position, Priority,
-    ProjectOutput, Property, Rank, Rate, Reading, Repeat, Rgb, Run, RunNumbers, Sequence,
-    SequenceItem, Speed, Status, Swatches, Target, Unopened, Use, Value, WaveTarget, Wheel, When,
+    GridCell, Home, Layout, Light, Limits, LookPriority, Member, MixRules, OpenFailure, OtherEnd,
+    Output, OutputKind, OutputNumber, Palette, Pattern, Pixels, Play, PlayState, Position,
+    Priority, PriorityLevel, ProjectOutput, Property, Rate, Reading, Repeat, Rgb, Run, RunNumbers,
+    Sequence, SequenceItem, Speed, Status, Swatches, Target, Unopened, Use, Value, WaveTarget,
+    Wheel, When,
 };
 use engine_core::{
     ChannelLevel, ColourPalette, Command, GrabId, Grouped, HeldLight, Levels, Patched, PlayId,
@@ -74,6 +75,7 @@ fn typescript_types_match_the_rust_types() {
             WaveTarget::decl(&config),
             Palette::decl(&config),
             SavedLook::decl(&config),
+            LookPriority::decl(&config),
             Sequence::decl(&config),
             SequenceItem::decl(&config),
             Cue::decl(&config),
@@ -90,7 +92,7 @@ fn typescript_types_match_the_rust_types() {
             Repeat::decl(&config),
             PlayId::decl(&config),
             Play::decl(&config),
-            Rank::decl(&config),
+            PriorityLevel::decl(&config),
             PlayState::decl(&config),
             When::decl(&config),
             Bpm::decl(&config),

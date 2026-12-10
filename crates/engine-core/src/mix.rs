@@ -5,7 +5,7 @@
 //! | Step | Rule |
 //! |---|---|
 //! | 1 Offers | a live source offers a byte, or a 16-bit pair as one word. A source may offer nothing at a moment (a gap): a lower source shows through. A channel nobody offers keeps its rest |
-//! | 2 Rank | Manual over Show over Autopilot. A direct grab is Manual |
+//! | 2 Priority level | the programmer (a direct grab) over High over Normal over Low (M14, M15) |
 //! | 3 Among equals | the latest start. A channel with `highest`: the greater brightness (the distance from `dark`, 16 bits on a pair), the latest on a tie |
 //! | 4 Raw hold | replaces the byte, also with 0 (`Channels`) |
 //! | 6 Modifiers | each follower moves toward `dark` by the levels it follows: Blackout (`Channels`) |
@@ -15,17 +15,15 @@
 //!
 //! | A source ends | [`MixRules`] | What is left |
 //! |---|---|---|
-//! | Manual, `StopLook` | any | nothing: what is underneath shows |
-//! | Manual, a once look reaches its end | any | nothing: what is underneath shows |
-//! | Show or Autopilot, `StopLook` | [`OtherEnd::Reveal`] | nothing |
-//! | Show or Autopilot, `StopLook` | [`OtherEnd::Stay`] | kept; a channel in a gap keeps none |
-//! | Manual, `EndFlash`; any, `ReleaseHold` | any | nothing |
+//! | a play, `StopLook` or a once look reaches its end | [`OtherEnd::Reveal`] | nothing: what is underneath shows |
+//! | a play, `StopLook` or a once look reaches its end | [`OtherEnd::Stay`] | kept; a channel in a gap keeps none |
+//! | a play, `ReleaseHold` | any | nothing |
 //! | a grab, `EndGrab` | any | kept: its offers at its start, until released |
 //! | a grab, `ReleaseProperty`, `ReleaseAll` | any | nothing; `ReleaseProperty` leaves the plays |
-//! | a kept Show or Autopilot play, rules change to `Reveal` | | nothing. A kept grab stays |
+//! | a kept play, rules change to `Reveal` | | nothing. A kept grab stays |
 
 use crate::channel::{ADDRESSES, CHANNELS, Channels, Field, Levels, Pair, SourceTag};
-use crate::playback::{PLAYS, PlayState, Plays, Rank};
+use crate::playback::{PLAYS, PlayState, Plays, PriorityLevel};
 use crate::{MixRules, OtherEnd};
 
 /// What a stop leaves of a play.
@@ -37,18 +35,18 @@ pub enum End {
     Remove,
 }
 
-/// What `StopLook` leaves of a play at `rank` under `rules`.
-pub const fn stops(rank: Rank, rules: MixRules) -> End {
-    match (rank, rules.other_end) {
-        (Rank::Show | Rank::Autopilot, OtherEnd::Stay) => End::Keep,
-        (Rank::Manual, _) | (Rank::Show | Rank::Autopilot, OtherEnd::Reveal) => End::Remove,
+/// What `StopLook` leaves of a play under `rules`.
+pub const fn stops(rules: MixRules) -> End {
+    match rules.other_end {
+        OtherEnd::Stay => End::Keep,
+        OtherEnd::Reveal => End::Remove,
     }
 }
 
-/// Whether a play at `rank` in `state` is kept and `rules` no longer keep it: switching
-/// to `Reveal` clears the stopped holds of Show and Autopilot.
-pub const fn unkept(rank: Rank, state: PlayState, rules: MixRules) -> bool {
-    matches!(state, PlayState::Kept) && matches!(stops(rank, rules), End::Remove)
+/// Whether a play in `state` is kept and `rules` no longer keep it: switching to `Reveal`
+/// clears the stopped holds.
+pub const fn unkept(state: PlayState, rules: MixRules) -> bool {
+    matches!(state, PlayState::Kept) && matches!(stops(rules), End::Remove)
 }
 
 /// Whether a source started at `order` wins over one started at `over`: the latest start.
@@ -63,10 +61,18 @@ pub const SOURCES: usize = 1024;
 /// Direct grabs at once: the entries of the source table after the plays.
 pub const GRABS: usize = SOURCES - PLAYS;
 
-/// What the Mixer compares between two offers for one channel: rank, then start.
+/// Who offers a value: a cue stack at its priority level, or the programmer above High
+/// (M14).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Level {
+    CueStack(PriorityLevel),
+    Programmer,
+}
+
+/// What the Mixer compares between two offers for one channel: level, then start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Source {
-    rank: Rank,
+    level: Level,
     order: u64,
 }
 
@@ -104,7 +110,7 @@ pub enum Holding {
     Kept,
 }
 
-/// A direct grab as the tick keeps it: Manual, its start, how it holds. Its offers are
+/// A direct grab as the tick keeps it: the programmer, its start, how it holds. Its offers are
 /// the tick's, by the grab's entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Grab {
@@ -200,7 +206,7 @@ impl Offers<'_> {
                 .at(by)
                 .filter(|play| matches!(play.state, PlayState::Playing | PlayState::Kept))
                 .map(|play| Source {
-                    rank: play.rank,
+                    level: Level::CueStack(play.priority),
                     order: play.order,
                 }),
             Some(entry) => self
@@ -210,7 +216,7 @@ impl Offers<'_> {
                 .copied()
                 .flatten()
                 .map(|grab| Source {
-                    rank: Rank::Manual,
+                    level: Level::Programmer,
                     order: grab.order,
                 }),
         }
@@ -276,8 +282,8 @@ fn takes(new: Source, held: Option<Source>, highest: bool, (bright, over): (u16,
     let Some(held) = held else {
         return true;
     };
-    if new.rank != held.rank {
-        return new.rank > held.rank;
+    if new.level != held.level {
+        return new.level > held.level;
     }
     if highest && bright != over {
         return bright > over;

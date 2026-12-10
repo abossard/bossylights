@@ -293,7 +293,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
     const first = buttonOf(page, "Cue stack 1");
     await expect(first).toHaveCount(1);
     await expect(first).toContainText("Cue stack 1");
-    await expect(execute.getByRole("button", { name: /^Cue stack/ })).toHaveCount(1);
+    await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(1);
     await expect(first).toHaveAttribute("aria-pressed", "true");
 
     // Press the button: the cue stack stops, and its channels go back to the home value. The output is at rest again: 0 at 1/6, 1/14 and 1/27, 5 at 1/21.
@@ -320,7 +320,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
     const second = buttonOf(page, "Cue stack 2");
     await expect(second).toHaveCount(1);
     await expect(second).toContainText("Cue stack 2");
-    await expect(execute.getByRole("button", { name: /^Cue stack/ })).toHaveCount(2);
+    await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(2);
     await expect(second).toHaveAttribute("aria-pressed", "true");
     await expect(first).toHaveAttribute("aria-pressed", "false");
     await expect(intensity).toHaveAttribute("aria-valuenow", "0");
@@ -398,7 +398,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
     await programmer.getByRole("button", { name: "Record", exact: true }).click();
     const third = buttonOf(page, "Cue stack 3");
     await expect(third).toHaveCount(1);
-    await expect(execute.getByRole("button", { name: /^Cue stack/ })).toHaveCount(3);
+    await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(3);
     await expect(third).toHaveAttribute("aria-pressed", "true");
     await expect(first).toHaveAttribute("aria-pressed", "false");
     await expect(second).toHaveAttribute("aria-pressed", "false");
@@ -459,7 +459,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
     await programmer.getByRole("button", { name: "Record", exact: true }).click();
     const fourth = buttonOf(page, "Cue stack 4");
     await expect(fourth).toHaveCount(1);
-    await expect(execute.getByRole("button", { name: /^Cue stack/ })).toHaveCount(4);
+    await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(4);
     await expect(fourth).toHaveAttribute("aria-pressed", "true");
     for (const button of [first, second, third]) await expect(button).toHaveAttribute("aria-pressed", "false");
     await expect(mover).toHaveAttribute("aria-pressed", "false");
@@ -510,13 +510,13 @@ test("press the group button Stage, set the intensity to full and press Record: 
 
     // The old look pads are gone: the grid of Execute has only the buttons of the 4 cue stacks (EXEC-CELLS), and no control on the page has the name of the sequence or the Wave.
     await expect(execute.getByRole("grid").getByRole("button")).toHaveCount(4);
-    await expect(execute.getByRole("button", { name: /^Cue stack/ })).toHaveCount(4);
+    await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(4);
     await expect(page.getByRole("button", { name: /Stage sequence|Side wave/ })).toHaveCount(0);
     await expect(page.getByText(/Stage sequence|Side wave/)).toHaveCount(0);
     await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
 
     // The sequence plays the cue of Cue stack 1: 255 at 1/6, 1/14 and 1/27. The cue stack does not run, so its button stays not pressed.
-    const sequence = await started(ENGINE, { StartLook: { look: SEQUENCE_LOOK, rank: "Manual" } });
+    const sequence = await started(ENGINE, { StartLook: { look: SEQUENCE_LOOK } });
     await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: SEQUENCE });
     await expectLit(debug, SEQUENCE);
     for (const button of [first, second, third, fourth]) await expect(button).toHaveAttribute("aria-pressed", "false");
@@ -525,7 +525,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
     await expectLit(debug, HOMED);
 
     // The Wave gives the Strobe the colour of the cue of Cue stack 4: 255 at 1/81 and 153 at 1/82. The cue has one colour, so the Wave does not change in time.
-    const wave = await started(ENGINE, { StartLook: { look: WAVE_LOOK, rank: "Manual" } });
+    const wave = await started(ENGINE, { StartLook: { look: WAVE_LOOK } });
     await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: WAVE });
     await expectLit(debug, WAVE);
     for (const button of [first, second, third, fourth]) await expect(button).toHaveAttribute("aria-pressed", "false");

@@ -866,6 +866,10 @@ async fn mix_rules_must_fit_before_the_next_frame_or_save() {
         json!({"SetIntensity": {"target": {"Fixture": {"fixture": 1}}, "intensity": 65535}});
     let recorded = common::record(&mut socket, &[bright, red_colour()]).await;
     assert!(recorded["Started"]["play"].is_object(), "{recorded}");
+    // look 2: fixture 1 at zero intensity
+    let dark = json!({"SetIntensity": {"target": {"Fixture": {"fixture": 1}}, "intensity": 0}});
+    let recorded = common::record(&mut socket, &[dark]).await;
+    assert!(recorded["Started"]["play"].is_object(), "{recorded}");
     stop(&mut socket, &mut first).await;
     let text = std::fs::read_to_string(&file).unwrap();
 
@@ -905,9 +909,8 @@ async fn mix_rules_must_fit_before_the_next_frame_or_save() {
                 engine::Rate::Sixty,
             )
             .unwrap();
-        let start = json!({"StartLook": {"look": 1, "rank": "Manual"}});
-        let dark = json!({"SetIntensity": {"target": {"Fixture": {"fixture": 1}}, "intensity": 0}});
-        for command in [start, dark] {
+        let start = |look| json!({"StartLook": {"look": look}});
+        for command in [start(1), start(2)] {
             sender
                 .send(serde_json::from_value(command).unwrap())
                 .unwrap();

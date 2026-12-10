@@ -1,6 +1,6 @@
-//! The saved look graph, its immutable playback plans and the button of each cue stack in
-//! Execute. Edits compile off the tick thread. A new revision shares every plan outside the
-//! edited look's parent chain.
+//! The saved look graph, its immutable playback plans, the button of each cue stack in
+//! Execute and the priority level of each look. Edits compile off the tick thread. A new
+//! revision shares every plan outside the edited look's parent chain.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -20,7 +20,9 @@ mod sequence;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use engine_core::{Button, Definition, GridCell, LOOKS, MixRules, Refusal, SavedLook};
+use engine_core::{
+    Button, Definition, GridCell, LOOKS, LookPriority, MixRules, PriorityLevel, Refusal, SavedLook,
+};
 use rig::Patch;
 
 pub use compile::{PLAN_BYTES, Plan, WORK_LIMIT, play_work};
@@ -52,6 +54,8 @@ pub struct Looks {
     rules: MixRules,
     /// The cell of the button of each cue stack in Execute, by look.
     buttons: BTreeMap<u16, GridCell>,
+    /// The priority level of each look that the operator set, by look (M16).
+    priorities: BTreeMap<u16, PriorityLevel>,
 }
 
 impl Looks {
@@ -117,6 +121,29 @@ impl Looks {
         }
         let mut next = self.clone();
         next.buttons.insert(button.look, button.cell);
+        Ok(next)
+    }
+
+    /// The priority level of `look`: Normal when the operator set none (M14).
+    pub fn priority(&self, look: u16) -> PriorityLevel {
+        self.priorities.get(&look).copied().unwrap_or_default()
+    }
+
+    /// The priority level of each saved look, by look.
+    pub fn priorities(&self) -> impl Iterator<Item = LookPriority> + '_ {
+        self.saved.keys().map(|&look| LookPriority {
+            look,
+            priority: self.priority(look),
+        })
+    }
+
+    /// Set the priority level of the saved look `look` (M16).
+    pub fn prioritise(&self, look: u16, priority: PriorityLevel) -> Result<Self, Refusal> {
+        if self.get(look).is_none() {
+            return Err(Refusal::NoSuchLook);
+        }
+        let mut next = self.clone();
+        next.priorities.insert(look, priority);
         Ok(next)
     }
 
@@ -214,6 +241,7 @@ impl Looks {
         next.saved.remove(&look);
         next.plans.remove(&look);
         next.buttons.remove(&look);
+        next.priorities.remove(&look);
         Ok(next)
     }
 

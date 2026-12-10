@@ -15,7 +15,7 @@
 //!
 //! The Mixer reads one source sample per sounding play. A cue supplies static runs.
 //! A sequence supplies entries sampled at its local beat. A natural end or stop can
-//! freeze that sample. The Mixer owns rank, start priority and the end rules.
+//! freeze that sample. The Mixer owns priority level, start order and the end rules.
 
 use crate::clock::{BeatTime, Clock, When};
 use crate::{GrabId, MixRules, Value};
@@ -52,22 +52,22 @@ pub enum LookCommand {
         look: u16,
         cell: crate::GridCell,
     },
+    SetPriorityLevel {
+        look: u16,
+        priority: PriorityLevel,
+    },
     StartLook {
         look: u16,
-        rank: Rank,
         when: When,
         usage: crate::Use,
     },
     StopLook {
         play: PlayId,
     },
-    EndFlash {
-        play: PlayId,
-    },
     ReleaseHold {
         play: PlayId,
     },
-    /// Every Manual play, every direct hold and every raw channel let go.
+    /// Every play, every direct hold and every raw channel let go.
     ReleaseAll,
     UpdateGrab {
         grab: GrabId,
@@ -81,17 +81,17 @@ pub enum LookCommand {
     },
 }
 
-/// Who a play plays for. A higher rank wins a light's property over a lower one; a
-/// direct hold is Manual.
+/// The priority level of a cue stack (M14, M16). A higher level has control of each
+/// channel that it sets, also with a lower intensity (M15). The programmer is above High.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
 )]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum Rank {
-    Autopilot,
-    Show,
+pub enum PriorityLevel {
+    Low,
     #[default]
-    Manual,
+    Normal,
+    High,
 }
 
 /// Where a play is: it waits for beat `beat` of the grid, it plays, or it was stopped
@@ -131,23 +131,23 @@ impl PlayId {
     }
 
     /// Returns the play that a pad press starts. This is the statechart of the play of a
-    /// pad (`docs/design/slice.md`). It uses the slot that holds the same look at the same
-    /// rank, playing or kept. If there is none, it uses the first free slot. The generation
-    /// is `last` plus one, and never 0. `slots` gives the look and rank in each slot.
-    /// It returns `None` when every slot is taken.
-    pub fn next<I>(slots: I, look: u16, rank: Rank, last: u32) -> Option<Self>
+    /// pad (`docs/design/slice.md`). It uses the slot that holds the same look, playing or
+    /// kept. If there is none, it uses the first free slot. The generation is `last` plus
+    /// one, and never 0. `slots` gives the look in each slot. It returns `None` when every
+    /// slot is taken.
+    pub fn next<I>(slots: I, look: u16, last: u32) -> Option<Self>
     where
-        I: Iterator<Item = Option<(u16, Rank)>> + Clone,
+        I: Iterator<Item = Option<u16>> + Clone,
     {
         let slot = slots
             .clone()
-            .position(|held| held == Some((look, rank)))
+            .position(|held| held == Some(look))
             .or_else(|| slots.take(PLAYS).position(|held| held.is_none()))?;
         Self::new(slot, last.wrapping_add(1).max(1))
     }
 }
 
-/// A play on the tick thread: which look, its rank, where it is, its start order and
+/// A play on the tick thread: which look, its priority level, where it is, its start order and
 /// the elapsed count of the clock at its start: its own beat is the clock's less this.
 /// A waiting play takes its order and start at its launch; until then `order` is its
 /// request's.
@@ -156,7 +156,7 @@ impl PlayId {
 pub struct Play {
     pub play: PlayId,
     pub look: u16,
-    pub rank: Rank,
+    pub priority: PriorityLevel,
     pub state: PlayState,
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
@@ -206,13 +206,13 @@ pub struct Plays([Option<Play>; PLAYS]);
 impl Plays {
     pub const NONE: Self = Self([None; PLAYS]);
 
-    /// `play` starts in its slot at `rank`, asked for as start order `order`, in place
+    /// `play` starts in its slot at `priority`, asked for as start order `order`, in place
     /// of whatever played there: now, beat zero at the frame `now`, or waiting for the
     /// first beat or bar `when` names on or after the time it was sent. A beat the grid
     /// already reached plays at once, from the frame `now`.
     pub fn start(
         &mut self,
-        (play, look, rank): (PlayId, u16, Rank),
+        (play, look, priority): (PlayId, u16, PriorityLevel),
         when: When,
         clock: &Clock,
         now: Duration,
@@ -226,7 +226,7 @@ impl Plays {
             *slot = Some(Play {
                 play,
                 look,
-                rank,
+                priority,
                 state,
                 order,
                 start: clock.beat_at(now),
@@ -272,7 +272,7 @@ impl Plays {
         }
     }
 
-    /// `play` is kept, if it still plays: its values stay at its rank and order. If it
+    /// `play` is kept, if it still plays: its values stay at its priority level and order. If it
     /// waits, it is cancelled: it ends.
     pub fn keep(&mut self, play: PlayId) {
         if let Some(slot) = self.0.get_mut(play.slot())
@@ -294,6 +294,13 @@ impl Plays {
                 true
             }
             _ => false,
+        }
+    }
+
+    /// Every play of `look` takes the priority level `priority` (M16).
+    pub fn prioritise(&mut self, look: u16, priority: PriorityLevel) {
+        for play in self.0.iter_mut().flatten().filter(|play| play.look == look) {
+            play.priority = priority;
         }
     }
 

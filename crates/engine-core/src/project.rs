@@ -449,22 +449,16 @@ impl Project {
                 Command::MoveButton { look, cell } => {
                     look_effect(LookCommand::MoveButton { look, cell })
                 }
-                Command::StartLook {
-                    look,
-                    rank,
-                    when,
-                    usage,
-                } => look_effect(LookCommand::StartLook {
-                    look,
-                    rank,
-                    when,
-                    usage,
-                }),
+                Command::SetPriorityLevel { look, priority } => {
+                    look_effect(LookCommand::SetPriorityLevel { look, priority })
+                }
+                Command::StartLook { look, when, usage } => {
+                    look_effect(LookCommand::StartLook { look, when, usage })
+                }
                 Command::SetInternalTempo { bpm } => send(EngineCommand::Feed { bpm }),
                 Command::TapTempo => send(EngineCommand::Tap),
                 Command::ReleaseTempo => send(EngineCommand::ReleaseTempo),
                 Command::StopLook { play } => look_effect(LookCommand::StopLook { play }),
-                Command::EndFlash { play } => look_effect(LookCommand::EndFlash { play }),
                 Command::ReleaseHold { play } => look_effect(LookCommand::ReleaseHold { play }),
                 Command::ReleaseAll => look_effect(LookCommand::ReleaseAll),
                 Command::SetMixRules { rules } => look_effect(LookCommand::SetMixRules { rules }),
