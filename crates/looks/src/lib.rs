@@ -52,8 +52,10 @@ pub struct Looks {
     saved: BTreeMap<u16, Arc<SavedLook>>,
     plans: BTreeMap<u16, Arc<Plan>>,
     rules: MixRules,
-    /// The cell of the button of each cue stack in Execute, by look.
-    buttons: BTreeMap<u16, GridCell>,
+    /// The button of each cue stack in Execute, by look.
+    buttons: BTreeMap<u16, Button>,
+    /// The pages of Execute after Page 1.
+    more_pages: u16,
     /// The priority level of each look that the operator set, by look (M16).
     priorities: BTreeMap<u16, PriorityLevel>,
 }
@@ -89,18 +91,22 @@ impl Looks {
 
     /// The buttons of Execute, by look.
     pub fn buttons(&self) -> impl Iterator<Item = Button> + '_ {
-        self.buttons
-            .iter()
-            .map(|(&look, &cell)| Button { look, cell })
+        self.buttons.values().copied()
     }
 
-    /// The first free cell of Execute, row by row (A 22).
-    pub fn free_cell(&self) -> Option<GridCell> {
-        Button::free_cell(self.buttons.values().copied())
+    /// The number of pages of Execute: at least 1.
+    pub const fn pages(&self) -> u16 {
+        self.more_pages + 1
     }
 
-    /// Put the button of the cue stack `button.look` on `button.cell`, a free cell of
-    /// Execute.
+    /// The first cell that no button fills: its page and the cell. Page by page, and row
+    /// by row on a page (A 22).
+    pub fn free_cell(&self) -> Option<(u16, GridCell)> {
+        Button::free_cell(self.pages(), self.buttons.values().copied())
+    }
+
+    /// Put the button of the cue stack `button.look` on its page and cell, with its size.
+    /// The cells that it fills are free.
     pub fn place(&self, button: Button) -> Result<Self, Refusal> {
         let Some(SavedLook {
             definition: Definition::Cue(_),
@@ -109,18 +115,62 @@ impl Looks {
         else {
             return Err(Refusal::NoSuchLook);
         };
-        if !Button::on_grid(button.cell) {
+        if !(1..=self.pages()).contains(&button.page) || !button.on_page() {
             return Err(Refusal::OutsideGrid);
         }
         if self
             .buttons
-            .iter()
-            .any(|(&look, &cell)| look != button.look && cell == button.cell)
+            .values()
+            .any(|other| other.look != button.look && other.overlaps(button))
         {
             return Err(Refusal::CellTaken);
         }
         let mut next = self.clone();
-        next.buttons.insert(button.look, button.cell);
+        next.buttons.insert(button.look, button);
+        Ok(next)
+    }
+
+    /// Put the button of the cue stack `look` on `cell` of `page`. It keeps its size, 1 by
+    /// 1 when the cue stack has no button.
+    pub fn move_button(&self, look: u16, page: u16, cell: GridCell) -> Result<Self, Refusal> {
+        let (columns, rows) = self
+            .buttons
+            .get(&look)
+            .map_or((1, 1), |button| (button.columns, button.rows));
+        self.place(Button {
+            look,
+            page,
+            cell,
+            columns,
+            rows,
+        })
+    }
+
+    /// Give the button of the cue stack `look` a size of `columns` by `rows` cells: `None`
+    /// keeps the number it has. It keeps its page and its cell.
+    pub fn size_button(
+        &self,
+        look: u16,
+        columns: Option<u16>,
+        rows: Option<u16>,
+    ) -> Result<Self, Refusal> {
+        let button = self.buttons.get(&look).ok_or(Refusal::NoSuchLook)?;
+        self.place(Button {
+            columns: columns.unwrap_or(button.columns),
+            rows: rows.unwrap_or(button.rows),
+            ..*button
+        })
+    }
+
+    /// Add an empty page after the last page of Execute.
+    pub fn add_page(&self) -> Result<Self, Refusal> {
+        if self.pages() == Button::PAGES {
+            return Err(Refusal::GridSize {
+                most: Button::PAGES,
+            });
+        }
+        let mut next = self.clone();
+        next.more_pages += 1;
         Ok(next)
     }
 
@@ -201,16 +251,24 @@ impl Looks {
         }
     }
 
-    /// Restore the complete graph before following references, then the buttons of
-    /// Execute. File order is by ID, so a child can occur after its parents.
+    /// Restore the complete graph before following references, then the `pages` pages
+    /// of Execute and its buttons. File order is by ID, so a child can occur after its
+    /// parents.
     pub fn restore(
         saved: impl IntoIterator<Item = SavedLook>,
         rules: MixRules,
         buttons: impl IntoIterator<Item = Button>,
+        pages: u16,
         patch: &Patch,
     ) -> Result<Self, Unrestored> {
+        let more_pages = pages
+            .checked_sub(1)
+            .ok_or(Unrestored::Refused(Refusal::GridSize {
+                most: Button::PAGES,
+            }))?;
         let mut all = Self {
             rules,
+            more_pages,
             ..Self::default()
         };
         for saved in saved {

@@ -196,15 +196,27 @@ main {
   gap: 1px;
 }
 
+/* Each cell has the height of a button, so that a button of more rows fills whole cells. */
 .execute-cell {
-  display: flex;
-  min-height: var(--target);
+  position: relative;
+  height: calc(var(--target) + 2 * var(--rule));
   padding: var(--rule);
   background: var(--s1);
   cursor: pointer;
 }
 
-.execute-cell > .k-btn {
+/* A button fills its cell and the cells to its right and below it (A 33), above them, so that a press on each of these cells hits it. */
+.execute-button {
+  position: absolute;
+  top: var(--rule);
+  left: var(--rule);
+  z-index: 1;
+  display: flex;
+  width: calc(var(--span-columns) * (100% + 1px) - 1px - 2 * var(--rule));
+  height: calc(var(--span-rows) * (100% + 1px) - 1px - 2 * var(--rule));
+}
+
+.execute-button > .k-btn {
   flex: 1;
   min-width: 0;
   overflow: hidden;

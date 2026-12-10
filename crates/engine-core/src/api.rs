@@ -593,34 +593,74 @@ pub enum Definition {
     Cue(Cue),
 }
 
-/// A button in Execute: the cue stack that it plays and its cell of the grid. A pair
-/// `{look, cell}` on the wire and in the show file.
+/// A button in Execute: the cue stack that it plays, its page, and the cell of its top
+/// left corner. It fills `columns` cells to the right and `rows` cells down from that
+/// cell. A row `{look, page, cell, columns, rows}` on the wire and in the show file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Button {
     pub look: u16,
+    pub page: u16,
     pub cell: crate::GridCell,
+    pub columns: u16,
+    pub rows: u16,
 }
 
 impl Button {
-    /// Execute has 8 columns and 8 rows, as the 64 pads of the APC mini mk2 (A 22).
+    /// Each page of Execute has 8 columns and 8 rows, as the 64 pads of the APC mini mk2
+    /// (A 22).
     pub const COLUMNS: u16 = 8;
     pub const ROWS: u16 = 8;
+    /// The most pages of Execute.
+    pub const PAGES: u16 = u16::MAX;
 
-    /// Whether `cell` is a cell of the grid of Execute.
+    /// Whether the button fits on its page: it fills at least one cell, and each cell
+    /// that it fills is in the 8 columns and 8 rows.
     #[must_use]
-    pub const fn on_grid(cell: crate::GridCell) -> bool {
-        cell.0 >= 1 && cell.0 <= Self::COLUMNS && cell.1 >= 1 && cell.1 <= Self::ROWS
+    pub const fn on_page(self) -> bool {
+        self.columns >= 1
+            && self.columns <= Self::COLUMNS
+            && self.rows >= 1
+            && self.rows <= Self::ROWS
+            && self.cell.0 >= 1
+            && self.cell.0 <= Self::COLUMNS + 1 - self.columns
+            && self.cell.1 >= 1
+            && self.cell.1 <= Self::ROWS + 1 - self.rows
     }
 
-    /// The first cell of Execute that `taken` does not hold, row by row (A 22).
+    /// Whether the two buttons fill one cell of one page.
+    #[must_use]
+    pub const fn overlaps(self, other: Self) -> bool {
+        self.page == other.page
+            && self.cell.0 < other.cell.0.saturating_add(other.columns)
+            && other.cell.0 < self.cell.0.saturating_add(self.columns)
+            && self.cell.1 < other.cell.1.saturating_add(other.rows)
+            && other.cell.1 < self.cell.1.saturating_add(self.rows)
+    }
+
+    /// The first cell of the `pages` pages of Execute that no button of `taken` fills:
+    /// its page and the cell. Page by page, and row by row on a page (A 22).
     pub fn free_cell(
-        taken: impl Iterator<Item = crate::GridCell> + Clone,
-    ) -> Option<crate::GridCell> {
-        (1..=Self::ROWS)
-            .flat_map(|row| (1..=Self::COLUMNS).map(move |column| crate::GridCell(column, row)))
-            .find(|cell| !taken.clone().any(|other| other == *cell))
+        pages: u16,
+        taken: impl Iterator<Item = Self> + Clone,
+    ) -> Option<(u16, crate::GridCell)> {
+        (1..=pages)
+            .flat_map(|page| {
+                (1..=Self::ROWS).flat_map(move |row| {
+                    (1..=Self::COLUMNS).map(move |column| (page, crate::GridCell(column, row)))
+                })
+            })
+            .find(|&(page, cell)| {
+                let one = Self {
+                    look: 0,
+                    page,
+                    cell,
+                    columns: 1,
+                    rows: 1,
+                };
+                !taken.clone().any(|other| other.overlaps(one))
+            })
     }
 }
 

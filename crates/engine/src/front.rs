@@ -396,8 +396,9 @@ enum Change {
         name: Text,
         runs: Vec<LightRun>,
     },
-    /// The looks with a button of Execute on another cell.
-    MoveButton {
+    /// The looks with another layout of Execute: a button on another cell, a button of
+    /// another size, or one more page.
+    Layout {
         looks: Looks,
     },
     /// The looks with the priority level of `look` set to `priority`.
@@ -670,8 +671,18 @@ impl Base {
                     .map(|member| self.patch.member(*member))
                     .collect::<Result<Vec<_>, _>>()?,
             },
-            LookCommand::MoveButton { look, cell } => Change::MoveButton {
-                looks: self.looks.place(Button { look, cell })?,
+            LookCommand::MoveButton { look, page, cell } => Change::Layout {
+                looks: self.looks.move_button(look, page, cell)?,
+            },
+            LookCommand::SetButtonSize {
+                look,
+                columns,
+                rows,
+            } => Change::Layout {
+                looks: self.looks.size_button(look, columns, rows)?,
+            },
+            LookCommand::AddPage => Change::Layout {
+                looks: self.looks.add_page()?,
             },
             LookCommand::SetPriorityLevel { look, priority } => Change::Priority {
                 looks: self.looks.prioritise(look, priority)?,
@@ -1155,7 +1166,7 @@ impl Sender {
             }
             Change::Record => self.record_cue()?,
             Change::PositionPalette { name, runs } => self.store_positions(name, &runs)?,
-            Change::MoveButton { looks } => {
+            Change::Layout { looks } => {
                 self.looks = Arc::new(looks);
                 Begun::Queued
             }
@@ -1314,7 +1325,7 @@ impl Sender {
             .ok_or(Refusal::TooManyLooks {
                 most: engine_core::LOOKS as u16,
             })?;
-        let cell = self.looks.free_cell().ok_or(Refusal::CellTaken)?;
+        let (page, cell) = self.looks.free_cell().ok_or(Refusal::CellTaken)?;
         let name = Text::new(&format!("Cue stack {look}")).ok_or(Refusal::NotACommand)?;
         let looks = self
             .looks
@@ -1326,7 +1337,13 @@ impl Sender {
                 },
                 &self.patch,
             )?
-            .place(Button { look, cell })?;
+            .place(Button {
+                look,
+                page,
+                cell,
+                columns: 1,
+                rows: 1,
+            })?;
         self.patch.fits_looks(looks.rows())?;
         let plan = looks.plan(look)?;
         // No play uses a new look number: its looks need no publish.

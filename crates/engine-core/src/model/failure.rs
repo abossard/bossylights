@@ -98,14 +98,17 @@ pub enum Refusal {
     TooManyMembers {
         most: u16,
     },
-    /// A grid has 1 to `most` cells ([`crate::Grid::MOST`]).
+    /// A grid has 1 to `most` cells ([`crate::Grid::MOST`]). For Add page: Execute has
+    /// `most` pages ([`crate::Button::PAGES`]).
     GridSize {
         most: u16,
     },
-    /// A member of the group, or a button of Execute, would have no cell in its grid.
+    /// A member of the group would have no cell in its grid. Or a button of Execute is
+    /// not on a page of Execute, fills no cell, or fills a cell past column 8 or row 8.
     OutsideGrid,
-    /// Another member of the group, or another button of Execute, is on that cell. For
-    /// Record: each cell of Execute holds a button.
+    /// Another member of the group is on that cell. Or the button of Execute fills a
+    /// cell that another button on its page fills. For Record: each cell of each page of
+    /// Execute is filled.
     CellTaken,
     /// The group has no such member.
     NotInGroup,

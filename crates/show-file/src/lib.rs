@@ -28,8 +28,9 @@
 //!     {"look":1,"name":"Cue stack 1","cue":{"entries":[{"light":1,"count":1,"values":{"colour":{"red":100,"green":0,"blue":0}}}]}}
 //!   ],
 //!   "execute": [
-//!     {"look":1,"cell":[3,2]}
+//!     {"look":1,"page":2,"cell":[3,2],"columns":2,"rows":1}
 //!   ],
+//!   "pages": 2,
 //!   "rules": {"brightness":"Latest","other_end":"Reveal"},
 //!   "modes": {
 //!     "Generic / Generic RGB / RGB": {
@@ -51,7 +52,8 @@
 //! | `colour_palettes` | in the order they were made, each with its one general colour (M8). Only when there is one |
 //! | `position_palettes` | in the order they were made, each with the position of each light that it holds, by light number (M8). Only when there is one |
 //! | `looks` | each saved look by number: its name and a Wave, a sequence, or a cue. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos` |
-//! | `execute` | the button of each cue stack, by look: its cell of the grid of Execute. Only when Execute has a button |
+//! | `execute` | the button of each cue stack, by look: its page of Execute, the cell of its top left corner, and its size in columns and rows. Only when Execute has a button |
+//! | `pages` | the number of pages of Execute. Only when Execute has more than Page 1 |
 //! | `rules` | the Mixer's three settings |
 //! | `modes` | each mode a fixture is patched in, with its maker and model, by key |
 //! | `outputs` | each output as `SetOutput` sets it, with its rate: one entry for each output number |
@@ -141,11 +143,16 @@ pub const LOOK_MOST: usize = ROW_MOST
 /// which a patch is measured with.
 pub const RULES_MOST: usize = 128;
 
-/// The longest line of a button of Execute: `{"look":65535,"cell":[8,8]}`.
-const BUTTON_MOST: usize = 32;
+/// The longest line of a button of Execute.
+const BUTTON_MOST: usize = r#"{"look":65535,"page":65535,"cell":[8,8],"columns":8,"rows":8}"#.len();
 
-/// The space guaranteed for the buttons: one on each cell of Execute, and the separators.
-pub const EXECUTE_ROOM: usize = (Button::COLUMNS * Button::ROWS) as usize * (BUTTON_MOST + 6) + 10;
+/// The longest line of the number of pages of Execute.
+const PAGES_MOST: usize = "\n  \"pages\": 65535,".len();
+
+/// The space guaranteed for the buttons: one button for each look, the separators, and
+/// the number of pages.
+pub const EXECUTE_ROOM: usize =
+    Parts::optional_len("execute", LOOKS, LOOKS * BUTTON_MOST) + PAGES_MOST;
 
 /// The space guaranteed for every look row, line separators, settings and buttons.
 pub const LOOKS_ROOM: usize = LOOKS * (ROW_MOST + 6) + RULES_MOST + EXECUTE_ROOM;
@@ -197,6 +204,9 @@ struct Parts {
     looks: Vec<String>,
     /// The buttons of Execute: the file has no `execute` key when there are none.
     execute: Vec<String>,
+    /// The number of pages of Execute as a line of the file: empty when Execute has only
+    /// Page 1.
+    pages: String,
     /// The Mixer's settings, one line: the defaults while only the patch is measured.
     rules: String,
     /// Each different mode, sorted by key.
@@ -237,7 +247,7 @@ impl Parts {
 
     /// The length of the file: the same as `self.text().len()`, without making it.
     fn len(&self) -> usize {
-        let base = Self::frame("", "", "", "", "", "", "", "", "").len();
+        let base = Self::frame("", "", "", "", "", "", "", "", "", "").len();
         let optional = |key: &str, lines: &[String]| {
             Self::optional_len(key, lines.len(), lines.iter().map(String::len).sum())
         };
@@ -257,6 +267,7 @@ impl Parts {
             + optional("colour_palettes", &self.colour_palettes)
             + optional("position_palettes", &self.position_palettes)
             + optional("execute", &self.execute)
+            + self.pages.len()
             + Self::join_len(
                 self.modes.len(),
                 self.modes
@@ -271,7 +282,7 @@ impl Parts {
     }
 
     /// The text of the file. `colours`, `positions` and `execute` are lines of
-    /// [`Self::optional`].
+    /// [`Self::optional`], and `pages` is empty or a line.
     #[expect(
         clippy::too_many_arguments,
         reason = "one argument for each key of the file"
@@ -283,12 +294,13 @@ impl Parts {
         positions: &str,
         looks: &str,
         execute: &str,
+        pages: &str,
         rules: &str,
         modes: &str,
         outputs: &str,
     ) -> String {
         format!(
-            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},{colours}{positions}\n  \"looks\": {looks},{execute}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
+            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},{colours}{positions}\n  \"looks\": {looks},{execute}{pages}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
         )
     }
 
@@ -305,6 +317,7 @@ impl Parts {
             &Self::optional("position_palettes", &self.position_palettes),
             &list(&self.looks, '[', ']'),
             &Self::optional("execute", &self.execute),
+            &self.pages,
             &self.rules,
             &list(&modes, '{', '}'),
             &list(&self.outputs, '[', ']'),
@@ -322,6 +335,10 @@ pub fn write(patch: &Patch, looks: &Looks, outputs: &[SavedOutput]) -> Option<St
         .buttons()
         .map(|button| line(&button))
         .collect::<Option<Vec<_>>>()?;
+    let pages = looks.pages();
+    if pages > 1 {
+        parts.pages = format!("\n  \"pages\": {pages},");
+    }
     parts.outputs = outputs
         .iter()
         .map(|output| line(&OutputRow::of(output)))
@@ -409,6 +426,7 @@ fn parts(patch: &Patch) -> Option<Parts> {
         position_palettes,
         looks: Vec::new(),
         execute: Vec::new(),
+        pages: String::new(),
         rules: line(&MixRules::default())?,
         modes,
         outputs: Vec::new(),
@@ -444,6 +462,7 @@ pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks, Vec<SavedOutput>
         position_palettes,
         looks: saved,
         execute,
+        pages,
         rules,
         modes,
         outputs,
@@ -522,7 +541,7 @@ pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks, Vec<SavedOutput>
             .restored_position_palette(palette.name.as_str(), &heads)
             .map_err(|reason| Unopened::Refused { reason })?;
     }
-    let looks = Looks::restore(saved, rules, execute, &patch).map_err(|why| match why {
+    let looks = Looks::restore(saved, rules, execute, pages, &patch).map_err(|why| match why {
         Unrestored::Taken(look) => Unopened::LookTaken { look },
         Unrestored::Refused(reason) => Unopened::Refused { reason },
     })?;
@@ -683,10 +702,17 @@ struct File {
     looks: Vec<SavedLook>,
     #[serde(default)]
     execute: Vec<Button>,
+    #[serde(default = "one_page")]
+    pages: u16,
     rules: MixRules,
     modes: BTreeMap<String, DefinitionIn>,
     #[serde(deserialize_with = "one_entry_each")]
     outputs: Vec<SavedOutput>,
+}
+
+/// The number of pages of Execute when the file has no `pages` key.
+const fn one_page() -> u16 {
+    1
 }
 
 /// The outputs of a file, each number once. A second entry of one number breaks the file:

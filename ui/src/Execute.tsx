@@ -1,9 +1,10 @@
-import { createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import type { Engine } from "./engine";
-import type { Command, GridCell, PriorityLevel } from "./engine-api";
+import type { Button as Placed, Command, GridCell, PriorityLevel, Reply } from "./engine-api";
 import { commandError } from "./PlaybackControls";
 import { cellName, sameCell } from "./Programmer";
-import { Button, named, offWith, Picker } from "./kit/index";
+import { sizeFault } from "./Patch";
+import { Button, Field, named, offWith, Picker } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
 const COLUMNS = 8;
@@ -14,6 +15,19 @@ const CELLS: GridCell[][] = Array.from({ length: ROWS }, (_, row) => Array.from(
 
 const LEVELS: PriorityLevel[] = ["Low", "Normal", "High"];
 
+/** The name of a page of Execute, for example "Page 2". */
+const pageName = (page: number): string => `Page ${page}`;
+
+/** Why the desk refuses a move or a size of a button (A 33), or another refusal. */
+const layoutError = (reply: Reply | undefined): string | undefined => {
+  if (typeof reply === "object" && "Refused" in reply && reply.Refused.reason === "CellTaken") return "The button covers another control.";
+  if (typeof reply === "object" && "Refused" in reply && reply.Refused.reason === "OutsideGrid") return "The button goes past the edge of the page.";
+  return commandError(reply);
+};
+
+/** The size of a button in columns and rows, for the style of the button on its cell. */
+const spanOf = (button: Placed | undefined) => ({ "--span-columns": button?.columns ?? 1, "--span-rows": button?.rows ?? 1 });
+
 /**
  * Move, as the MOVE key of MagicQ, and Cue stack options, as SET in MagicQ (A 27): off, on with no button selected,
  * or on with the look of the selected button. Only one of Move, Cue stack options and Remove is on at a time.
@@ -21,10 +35,14 @@ const LEVELS: PriorityLevel[] = ["Low", "Normal", "High"];
 type Mode = "off" | "on" | { look: number };
 
 /**
- * Execute: a grid of 8 columns and 8 rows, with the button of each cue stack in its cell. The button is pressed while its cue stack runs.
- * A press stops a cue stack that runs, and starts a cue stack that is stopped. While Move is pressed, a press on a button selects its cell
- * and does not start or stop its cue stack. A press on a free cell then moves the button there, and Move ends.
+ * Execute: pages of a grid of 8 columns and 8 rows, with the button of each cue stack in its cell. The tabs "Page" show one page at a time,
+ * and "Add page" adds an empty page after the last page and shows it (A 32). A cue stack keeps its output on each page.
+ * A button fills its cell and the cells to its right and below it, as its size in columns and rows gives (A 33).
+ * The button is pressed while its cue stack runs. A press stops a cue stack that runs, and starts a cue stack that is stopped.
+ * While Move is pressed, a press on a button selects its cell and does not start or stop its cue stack. A press on a tab shows that page,
+ * and Move stays on. A press on a free cell then moves the button there, and Move ends (A 34).
  * While Cue stack options is pressed, a press on a button opens the options of its cue stack and does not start or stop it.
+ * The options set the priority level of the cue stack and the size of its button.
  * While Remove is pressed, a press on a button removes its cue stack, and Remove ends (A 31). A cue stack that runs stops at once first.
  */
 export function Execute(props: { engine: Engine }) {
@@ -32,8 +50,16 @@ export function Execute(props: { engine: Engine }) {
   const [move, setMove] = createSignal<Mode>("off");
   const [options, setOptions] = createSignal<Mode>("off");
   const [removing, setRemoving] = createSignal(false);
+  const [page, setPage] = createSignal(1);
+  /** The size that the operator typed in the options, until the desk refuses it: then the fields show the size of the button again. */
+  const [typed, setTyped] = createSignal<{ columns?: string; rows?: string }>({});
   const off = () => (props.engine.ready() ? undefined : ENGINE_GONE);
-  const buttonOn = (cell: GridCell) => props.engine.picture()?.buttons.find((each) => sameCell(each.cell, cell));
+  const pages = createMemo(() => props.engine.picture()?.pages ?? 1);
+  /** The page that shows: the last page when the show has fewer pages. */
+  const shown = () => Math.min(page(), pages());
+  /** The tabs of the pages: made again only when the number of pages changes. */
+  const tabs = createMemo(() => named(Array.from({ length: pages() }, (_, at) => pageName(at + 1))));
+  const buttonOn = (cell: GridCell) => props.engine.picture()?.buttons.find((each) => each.page === shown() && sameCell(each.cell, cell));
   const stackOn = (cell: GridCell) => {
     const look = buttonOn(cell)?.look;
     return props.engine.picture()?.looks.find((each) => each.look === look);
@@ -55,7 +81,10 @@ export function Execute(props: { engine: Engine }) {
   const pressButton = (look: number) => {
     if (removing()) void remove(look);
     else if (move() !== "off") setMove({ look });
-    else if (options() !== "off") setOptions({ look });
+    else if (options() !== "off") {
+      setTyped({});
+      setOptions({ look });
+    }
     else void play(look);
   };
   const selected = (cell: GridCell): boolean => {
@@ -68,6 +97,7 @@ export function Execute(props: { engine: Engine }) {
     setMove(move() === "off" ? "on" : "off");
   };
   const toggleOptions = () => {
+    setTyped({});
     setMove("off");
     setRemoving(false);
     setOptions(options() === "off" ? "on" : "off");
@@ -77,14 +107,30 @@ export function Execute(props: { engine: Engine }) {
     setOptions("off");
     setRemoving(!removing());
   };
-  /** The cue stack whose options are open, with its priority level. */
+  /** The cue stack whose options are open, with its priority level and its button. */
   const opened = () => {
     const open = options();
     if (typeof open !== "object") return undefined;
     const picture = props.engine.picture();
     const stack = picture?.looks.find((each) => each.look === open.look);
     const level = picture?.priorities.find((each) => each.look === open.look);
-    return stack && level ? { look: stack.look, name: stack.name, priority: level.priority } : undefined;
+    const button = picture?.buttons.find((each) => each.look === open.look);
+    return stack && level && button ? { look: stack.look, name: stack.name, priority: level.priority, button } : undefined;
+  };
+  /** Sets the number of columns or rows of the button of the cue stack `look`. The other number stays. */
+  const setSize = async (look: number, size: { columns?: string; rows?: string }) => {
+    setTyped({ ...typed(), ...size });
+    const columns = size.columns === undefined ? null : Number(size.columns);
+    const rows = size.rows === undefined ? null : Number(size.rows);
+    const why = layoutError(await props.engine.command({ SetButtonSize: { look, columns, rows } }));
+    if (why !== undefined) setTyped({});
+    setReason(why ?? "");
+  };
+  const addPage = async () => {
+    const next = pages() + 1;
+    const why = commandError(await props.engine.command("AddPage"));
+    if (why === undefined) setPage(next);
+    setReason(why ?? "");
   };
   const setPriority = async (look: number, name: string) => {
     const priority = LEVELS.find((level) => level === name);
@@ -96,12 +142,21 @@ export function Execute(props: { engine: Engine }) {
   const pressCell = async (cell: GridCell) => {
     const moving = move();
     if (typeof moving !== "object" || buttonOn(cell) !== undefined) return;
-    const reply = await props.engine.command({ MoveButton: { look: moving.look, cell } });
+    const reply = await props.engine.command({ MoveButton: { look: moving.look, page: shown(), cell } });
     setMove("off");
-    setReason(commandError(reply) ?? "");
+    setReason(layoutError(reply) ?? "");
   };
   return (
     <section aria-label="Execute" class="execute">
+      <Picker
+        kind="tabs"
+        label="Page"
+        options={tabs()}
+        picked={pageName(shown())}
+        {...offWith(off())}
+        after={{ label: "Add page", onPress: () => void addPage() }}
+        onPick={(name) => setPage(Number(name.slice("Page ".length)))}
+      />
       <div class="execute-grid" role="grid" style={{ "--columns": COLUMNS }}>
         <For each={CELLS}>
           {(row) => (
@@ -111,7 +166,9 @@ export function Execute(props: { engine: Engine }) {
                   <div class="execute-cell" role="gridcell" aria-label={cellName(cell)} aria-selected={selected(cell)} onClick={() => void pressCell(cell)}>
                     <Show when={stackOn(cell)}>
                       {(stack) => (
-                        <Button kind="toggle" label={stack().name} state={plays(stack().look).length > 0 ? "on" : "off"} {...offWith(off())} onPress={() => pressButton(stack().look)} />
+                        <div class="execute-button" style={spanOf(buttonOn(cell))}>
+                          <Button kind="toggle" label={stack().name} state={plays(stack().look).length > 0 ? "on" : "off"} {...offWith(off())} onPress={() => pressButton(stack().look)} />
+                        </div>
                       )}
                     </Show>
                   </div>
@@ -128,6 +185,8 @@ export function Execute(props: { engine: Engine }) {
         {(stack) => (
           <section aria-label={`Options of ${stack().name}`}>
             <Picker kind="segments" label="Priority level" options={named(LEVELS)} picked={stack().priority} {...offWith(off())} onPick={(name) => void setPriority(stack().look, name)} />
+            <Field kind="text" label="Columns" value={typed().columns ?? String(stack().button.columns)} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { columns: text })} />
+            <Field kind="text" label="Rows" value={typed().rows ?? String(stack().button.rows)} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { rows: text })} />
           </section>
         )}
       </Show>

@@ -575,10 +575,24 @@ pub enum Command {
     /// Store every value of the programmer as the cue of a new cue stack, start the cue
     /// stack and let every direct hold go, in one change: answered `Started`
     /// with its play. The new cue stack takes the first free look number, and its button
-    /// the first free cell of Execute ([`Button::free_cell`]).
+    /// fills the first free cell of Execute, page by page ([`Button::free_cell`]).
     Record,
-    /// Put the button of the cue stack `look` on `cell`, a free cell of Execute.
-    MoveButton { look: u16, cell: GridCell },
+    /// Put the button of the cue stack `look` on `cell` of `page`. The button keeps its
+    /// size, and the cells that it fills are free.
+    MoveButton {
+        look: u16,
+        page: u16,
+        cell: GridCell,
+    },
+    /// Give the button of the cue stack `look` a size of `columns` by `rows` cells: `None`
+    /// keeps the number it has. The button keeps its page and its cell.
+    SetButtonSize {
+        look: u16,
+        columns: Option<u16>,
+        rows: Option<u16>,
+    },
+    /// Add an empty page to Execute, after the last page.
+    AddPage,
     /// Set the priority level of the saved look `look` (M16). Its plays take it at once.
     SetPriorityLevel { look: u16, priority: PriorityLevel },
     /// Play a saved look at its priority level: answered `Started` with its play. The look
@@ -654,6 +668,8 @@ impl Command {
             | Self::RemoveLook { .. }
             | Self::Record
             | Self::MoveButton { .. }
+            | Self::SetButtonSize { .. }
+            | Self::AddPage
             | Self::SetPriorityLevel { .. }
             | Self::SetMixRules { .. } => Kind::Edit,
             Self::SetOutput { .. }

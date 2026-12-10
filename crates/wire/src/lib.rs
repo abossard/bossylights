@@ -156,6 +156,8 @@ pub enum Reply<'a> {
         looks: &'a [SavedLook],
         /// Every button of Execute, by look.
         buttons: &'a [Button],
+        /// The number of pages of Execute: at least 1.
+        pages: u16,
         /// The priority level of every saved look, by look.
         priorities: &'a [LookPriority],
         /// Whether the patch, the groups and the looks are kept in a show file.
@@ -200,6 +202,9 @@ pub enum Reply<'a> {
         /// Every button of Execute when the looks changed since the last message, else
         /// `None`.
         buttons: Option<&'a [Button]>,
+        /// The number of pages of Execute when the looks changed since the last message,
+        /// else `None`.
+        pages: Option<u16>,
         /// The priority level of every saved look when the looks changed since the last
         /// message, else `None`.
         priorities: Option<&'a [LookPriority]>,

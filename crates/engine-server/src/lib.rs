@@ -348,6 +348,7 @@ struct Picture {
     patch: Arc<Patch>,
     looks: Arc<[SavedLook]>,
     buttons: Arc<[Button]>,
+    pages: u16,
     priorities: Arc<[LookPriority]>,
     /// Compare authored revisions for deltas without pinning their compiled plans.
     source: Weak<Looks>,
@@ -380,6 +381,7 @@ impl Picture {
                     .buttons
                     .get_or_init(|| moment.looks.buttons().collect()),
             ),
+            pages: moment.looks.pages(),
             priorities: Arc::clone(
                 moment
                     .priorities
@@ -1858,6 +1860,7 @@ fn picture(now: &Picture, show: ShowFile) -> Option<String> {
         position_palettes: &now.patch.position_palettes(),
         looks: &now.looks,
         buttons: &now.buttons,
+        pages: now.pages,
         priorities: &now.priorities,
         show,
         universes: now.snapshot.universes(),
@@ -2013,6 +2016,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
     let new_looks = !Weak::ptr_eq(&last.source, &now.source);
     let looks = new_looks.then_some(now.looks.as_ref());
     let buttons = new_looks.then_some(now.buttons.as_ref());
+    let pages = new_looks.then_some(now.pages);
     let priorities = new_looks.then_some(now.priorities.as_ref());
     json(&Reply::Changed {
         state: now.snapshot.performance(),
@@ -2026,6 +2030,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
         position_palettes: position_palettes.as_deref(),
         looks,
         buttons,
+        pages,
         priorities,
         show,
         channels: &channels,

@@ -446,9 +446,19 @@ impl Project {
                     Some(ProjectEffect::Look(LookCommand::RemoveLook { look })),
                 )),
                 Command::Record => look_effect(LookCommand::Record),
-                Command::MoveButton { look, cell } => {
-                    look_effect(LookCommand::MoveButton { look, cell })
+                Command::MoveButton { look, page, cell } => {
+                    look_effect(LookCommand::MoveButton { look, page, cell })
                 }
+                Command::SetButtonSize {
+                    look,
+                    columns,
+                    rows,
+                } => look_effect(LookCommand::SetButtonSize {
+                    look,
+                    columns,
+                    rows,
+                }),
+                Command::AddPage => look_effect(LookCommand::AddPage),
                 Command::SetPriorityLevel { look, priority } => {
                     look_effect(LookCommand::SetPriorityLevel { look, priority })
                 }

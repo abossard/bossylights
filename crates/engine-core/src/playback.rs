@@ -50,8 +50,15 @@ pub enum LookCommand {
     },
     MoveButton {
         look: u16,
+        page: u16,
         cell: crate::GridCell,
     },
+    SetButtonSize {
+        look: u16,
+        columns: Option<u16>,
+        rows: Option<u16>,
+    },
+    AddPage,
     SetPriorityLevel {
         look: u16,
         priority: PriorityLevel,

@@ -19,6 +19,12 @@ const UV_HALF: Lit = { ...REST, "1/27": 128 };
 /** The Mover of the garage rig at 1/1 to 1/23: its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. */
 const MOVER_HALF: Lit = { ...REST, "1/6": 128, "1/14": 128 };
 const MOVER_FULL: Lit = { ...REST, "1/6": 255, "1/14": 255 };
+/** The UV wash at full and the Mover at 50% at the same time. */
+const UV_FULL_MOVER_HALF: Lit = { ...REST, "1/27": 255, "1/6": 128, "1/14": 128 };
+
+/** The refusals of a size or a move in Execute (A 33). */
+const COVERS = "The button covers another control.";
+const PAST_EDGE = "The button goes past the edge of the page.";
 
 /** The debug mode of the output (Q50): each channel of universe 1 that is not 0. */
 async function litAt(engine: string) {
@@ -75,6 +81,52 @@ async function expectCells(grid: Locator, placed: Array<[column: number, row: nu
   for (const [column, row, name] of placed) await expect(cellOf(grid, column, row).getByRole("button", { name: named(name) })).toHaveCount(1);
 }
 
+/** The centre of the cell at `column` and `row`, where the finger of the operator presses. */
+async function centreOf(grid: Locator, column: number, row: number) {
+  const box = await cellOf(grid, column, row).boundingBox();
+  if (box === null) throw new Error(`Column ${column}, row ${row} does not show`);
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/** The text of the button that a press at the centre of the cell hits, or "" when the press hits no button. */
+async function buttonAt(grid: Locator, column: number, row: number) {
+  const { x, y } = await centreOf(grid, column, row);
+  return grid.page().evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("button")?.textContent?.trim() ?? "", [x, y]);
+}
+
+/** Checks which button a press at the centre of each cell hits: the cue stack of `covers`, or no button for "". */
+async function expectCovers(grid: Locator, covers: Array<[column: number, row: number, name: string]>) {
+  for (const [column, row, name] of covers) {
+    if (name === "") await expect.poll(() => buttonAt(grid, column, row)).toBe("");
+    else await expect.poll(() => buttonAt(grid, column, row)).toMatch(named(name));
+  }
+}
+
+/** Presses the centre of the cell at `column` and `row`, as the operator presses there. */
+async function pressAt(grid: Locator, column: number, row: number) {
+  const { x, y } = await centreOf(grid, column, row);
+  await grid.page().mouse.click(x, y);
+}
+
+/** Checks the tabs of the pages of Execute, in their order, and the page that shows. */
+async function expectPages(pages: Locator, names: string[], shows: string) {
+  await expect(pages.getByRole("tab")).toHaveText(names);
+  for (const name of names) await expect(pages.getByRole("tab", { name, exact: true })).toHaveAttribute("aria-selected", String(name === shows));
+}
+
+/** Presses the tab of the page `name`: that page shows. */
+async function showPage(pages: Locator, name: string) {
+  const tab = pages.getByRole("tab", { name, exact: true });
+  await tab.click();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+}
+
+/** Types `value` in the field `field` and presses Enter. */
+async function setField(field: Locator, value: number) {
+  await field.fill(String(value));
+  await field.press("Enter");
+}
+
 /** In the programmer, presses the fixture button `fixture`, sets the intensity to `percent` and presses Record. Before Record the output sends `lit`. */
 async function recordCue(page: Page, engine: string, debug: Locator, fixture: string, percent: number, lit: Lit) {
   const programmer = page.getByRole("region", { name: "Programmer" });
@@ -100,7 +152,21 @@ async function recordCue(page: Page, engine: string, debug: Locator, fixture: st
 // (A 23) Move a control as with the MOVE key of MagicQ: press Move in Execute, press the control, then press a free cell. The desk stays live (Q23),
 // but the press on a button after Move only selects its cell: its cue stack does not start or stop. After the move, Move is not pressed and no cell is selected.
 // Move is a button of Execute, so the older test in cue-record.spec.ts now counts only the buttons on the grid of Execute.
-test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its button in the next free cell. Move a button to another cell and press it there: the output sends the values of the cue. The show file keeps the cell of each button", { tag: ["@EXEC-CELLS"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+// EXEC-LAYOUT continues on the reopened show: the operator adds Page 2, moves Cue stack 2 there, plays cue stacks on both pages while the other page shows,
+// sets the button of Cue stack 3 to 2 columns and 2 rows, adds the empty Page 3, records Cue stack 5, and opens the show file again.
+// The decisions for missing decisions, which the build agent adds to DECISIONS.md:
+// (A 32) Execute has the tabs "Page", one tab for each page with the name "Page 1", "Page 2", and the button "Add page" after the last tab,
+// as the pages of the Execute window of MagicQ. "Add page" adds an empty page after the last page and shows it. A press on a tab shows that page.
+// Only the controls of the page that shows are on the grid, and each cue stack keeps its output on each page. The show file keeps each page, also an empty page.
+// When the desk opens a show file, Page 1 shows.
+// (A 33) The options of a cue stack have the fields "Columns" and "Rows" for the size of its button, as the size of an item in the Execute window of MagicQ.
+// A new button has 1 column and 1 row. The button fills its cell and the cells to its right and below it, and a press on each of these cells hits it.
+// A filled cell is not free for Record or Move. The desk refuses a size or a move that covers another control, with "The button covers another control.",
+// and one that goes past column 8 or row 8, with "The button goes past the edge of the page." After a refusal the button keeps its cell and its size,
+// and the fields show its size. A move that the desk refuses also ends Move.
+// (A 34) Move a button to another page as with MOVE in MagicQ: press Move and the button, press the tab of the other page, then a free cell.
+// A press on a tab does not end Move. The button keeps its size on the new page.
+test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its button in the next free cell. Move a button to another cell and press it there: the output sends the values of the cue. The show file keeps the cell of each button", { tag: ["@EXEC-CELLS", "@EXEC-LAYOUT"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -202,7 +268,287 @@ test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its
     await expectOutput(AGAIN, debugAgain, UV_FULL);
     await toggle(moved, false);
     await expectOutput(AGAIN, debugAgain, REST);
+
+    // EXEC-LAYOUT (Q23, Q32): pages and the size of a button. Execute has the tabs "Page" with one tab for each page, and "Add page" after the last tab (A 32).
+    // The show file has one page, Page 1, and it shows.
+    const pages = execute.getByRole("tablist", { name: "Page", exact: true });
+    const addPage = execute.getByRole("button", { name: "Add page", exact: true });
+    await expectPages(pages, ["Page 1"], "Page 1");
+
+    // Press "Add page": Page 2 is the new last page, and it shows. Page 2 is empty: its 64 cells are free.
+    await addPage.click();
+    await expectPages(pages, ["Page 1", "Page 2"], "Page 2");
+    await expectCells(grid, []);
+
+    // Press the tab of Page 1: the buttons of Page 1 show again. Start Cue stack 1: the output sends 255 at 1/27.
+    await showPage(pages, "Page 1");
+    await expectCells(grid, [[1, 1, "Cue stack 3"], [2, 1, "Cue stack 2"], [3, 1, "Cue stack 4"], [3, 2, "Cue stack 1"]]);
+    await toggle(moved, true);
+    await expectOutput(AGAIN, debugAgain, UV_FULL);
+
+    // Press the tab of Page 2: no button shows, but Cue stack 1 on Page 1 keeps its output.
+    await showPage(pages, "Page 2");
+    await expectCells(grid, []);
+    await expectOutput(AGAIN, debugAgain, UV_FULL);
+
+    // Move the button of Cue stack 2 to Page 2 (A 34): on Page 1 press Move and the button. Press the tab of Page 2: Move stays on.
+    // Press the free cell on column 5, row 4: the button goes there. Move ends, and the move does not start Cue stack 2.
+    await showPage(pages, "Page 1");
+    await expect(moved).toHaveAttribute("aria-pressed", "true");
+    await toggle(move, true);
+    await second.click();
+    await expect(cellOf(grid, 2, 1)).toHaveAttribute("aria-selected", "true");
+    await showPage(pages, "Page 2");
+    await expect(move).toHaveAttribute("aria-pressed", "true");
+    await cellOf(grid, 5, 4).click();
+    await expectCells(grid, [[5, 4, "Cue stack 2"]]);
+    await expect(move).toHaveAttribute("aria-pressed", "false");
+    await expect(grid.locator('[role="gridcell"][aria-selected="true"]')).toHaveCount(0);
+    await expect(second).toHaveAttribute("aria-pressed", "false");
+    await expectOutput(AGAIN, debugAgain, UV_FULL);
+
+    // Press the button of Cue stack 2 on Page 2: both cue stacks send their values, 255 at 1/27 and 128 at 1/6 and 1/14.
+    await toggle(second, true);
+    await expectOutput(AGAIN, debugAgain, UV_FULL_MOVER_HALF);
+
+    // Press the tab of Page 1: column 2, row 1 is free, and the button of Cue stack 1 is pressed. Both cue stacks keep their output.
+    await showPage(pages, "Page 1");
+    await expectCells(grid, [[1, 1, "Cue stack 3"], [3, 1, "Cue stack 4"], [3, 2, "Cue stack 1"]]);
+    await expect(moved).toHaveAttribute("aria-pressed", "true");
+    await expectOutput(AGAIN, debugAgain, UV_FULL_MOVER_HALF);
+
+    // Stop Cue stack 1: Cue stack 2 on Page 2 keeps its output. Show Page 2 and stop Cue stack 2: the output is at rest.
+    await toggle(moved, false);
+    await expectOutput(AGAIN, debugAgain, MOVER_HALF);
+    await showPage(pages, "Page 2");
+    await toggle(second, false);
+    await expectOutput(AGAIN, debugAgain, REST);
+
+    // Set the size of the button of Cue stack 3 (A 33): on Page 1 press "Cue stack options" and the button. The fields "Columns" and "Rows" show 1.
+    // Set 2 columns and 2 rows: the button fills column 1 and 2 of row 1 and row 2. The desk accepts each size, so no refusal shows.
+    await showPage(pages, "Page 1");
+    const options = execute.getByRole("button", { name: "Cue stack options", exact: true });
+    await toggle(options, true);
+    await third.click();
+    const optionsOf = execute.getByRole("region", { name: "Options of Cue stack 3", exact: true });
+    const columns = optionsOf.getByLabel("Columns", { exact: true });
+    const rows = optionsOf.getByLabel("Rows", { exact: true });
+    await expect(columns).toHaveValue("1");
+    await expect(rows).toHaveValue("1");
+    await setField(columns, 2);
+    await expect(columns).toHaveValue("2");
+    await setField(rows, 2);
+    await expect(rows).toHaveValue("2");
+    await expect(execute.getByRole("alert")).toHaveCount(0);
+    await toggle(options, false);
+    await expect(third).toHaveAttribute("aria-pressed", "false");
+    await expectOutput(AGAIN, debugAgain, REST);
+
+    // A press on each of the 4 cells hits the button of Cue stack 3. The cells next to it keep their own control or are free.
+    const SIZED: Array<[number, number, string]> = [[1, 1, "Cue stack 3"], [2, 1, "Cue stack 3"], [1, 2, "Cue stack 3"], [2, 2, "Cue stack 3"], [3, 1, "Cue stack 4"], [3, 2, "Cue stack 1"], [1, 3, ""], [2, 3, ""]];
+    await expectCovers(grid, SIZED);
+
+    // Press column 2, row 2: Cue stack 3 starts, and the output sends 128 at 1/27. Press column 2, row 1: it stops, and the output is at rest.
+    await pressAt(grid, 2, 2);
+    await expect(third).toHaveAttribute("aria-pressed", "true");
+    await expectOutput(AGAIN, debugAgain, UV_HALF);
+    await pressAt(grid, 2, 1);
+    await expect(third).toHaveAttribute("aria-pressed", "false");
+    await expectOutput(AGAIN, debugAgain, REST);
+
+    // Press "Add page" again: Page 3 is the new last page, it shows, and it is empty. Show Page 1 again.
+    await addPage.click();
+    await expectPages(pages, ["Page 1", "Page 2", "Page 3"], "Page 3");
+    await expectCells(grid, []);
+    await showPage(pages, "Page 1");
+
+    // Record the UV wash at full. Column 2, row 1 has no button, but the button of Cue stack 3 fills it (Q32),
+    // so Cue stack 5 puts its button in the next free cell, column 4, row 1 (A 22). Press its button to stop it.
+    await recordCue(page, AGAIN, debugAgain, "UV wash", 100, UV_FULL);
+    const fifth = execute.getByRole("button", { name: named("Cue stack 5") });
+    const PAGE_1: Array<[number, number, string]> = [[1, 1, "Cue stack 3"], [3, 1, "Cue stack 4"], [4, 1, "Cue stack 5"], [3, 2, "Cue stack 1"]];
+    await expectCells(grid, PAGE_1);
+    await expect(fifth).toHaveAttribute("aria-pressed", "true");
+    await toggle(fifth, false);
+    await expectOutput(AGAIN, debugAgain, REST);
+
+    // The show file that holds Cue stack 5 holds each change before it. The desk opens a copy of that show file in a new engine. The output is at rest.
+    await expect.poll(() => readFileSync(copy, "utf8").includes('"Cue stack 5"')).toBe(true);
+    const copyAgain = testInfo.outputPath("reopened-again.bossylights");
+    copyFileSync(copy, copyAgain);
+    const THIRD = await openShow(copyAgain);
+    await page.goto(`/?engine=ws://${THIRD}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    const debugThird = await debugOf(page, to);
+    await expectOutput(THIRD, debugThird, REST);
+
+    // The show file keeps each page, also the empty Page 3, and Page 1 shows. It keeps the cell of each button and the size of the button of Cue stack 3.
+    await expectPages(pages, ["Page 1", "Page 2", "Page 3"], "Page 1");
+    await expectCells(grid, PAGE_1);
+    await grid.scrollIntoViewIfNeeded();
+    await expectCovers(grid, SIZED);
+
+    // Press column 2, row 2: Cue stack 3 sends 128 at 1/27. Press column 1, row 2: the output is at rest.
+    await pressAt(grid, 2, 2);
+    await expectOutput(THIRD, debugThird, UV_HALF);
+    await pressAt(grid, 1, 2);
+    await expectOutput(THIRD, debugThird, REST);
+
+    // Page 2 keeps the button of Cue stack 2 on column 5, row 4. Start it: 128 at 1/6 and 1/14. Show the empty Page 3: Cue stack 2 keeps its output.
+    await showPage(pages, "Page 2");
+    await expectCells(grid, [[5, 4, "Cue stack 2"]]);
+    await toggle(second, true);
+    await expectOutput(THIRD, debugThird, MOVER_HALF);
+    await showPage(pages, "Page 3");
+    await expectCells(grid, []);
+    await expectOutput(THIRD, debugThird, MOVER_HALF);
+
+    // Show Page 2 and stop Cue stack 2: the output is at rest.
+    await showPage(pages, "Page 2");
+    await toggle(second, false);
+    await expectOutput(THIRD, debugThird, REST);
   } finally {
     udp.close();
   }
 });
+
+/** One refusal of a size or a move in Execute: the place of the two buttons before it, the step that the desk refuses, and what stays. */
+type Refusal = {
+  what: string;
+  /** Moves before the refused step: the cue stack and the free cell on Page 1. */
+  moves: Array<[name: string, column: number, row: number]>;
+  /** The size of the button of Cue stack 1 before the refused step, in columns and rows. */
+  size: [columns: number, rows: number];
+  /** The refused step: a size of the button of Cue stack 1, or a move of it to a free cell. */
+  refused: { field: "Columns" | "Rows"; value: number } | { moveTo: [column: number, row: number] };
+  reason: string;
+  /** The button of each cue stack on its cell after the refusal. */
+  placed: Array<[column: number, row: number, name: string]>;
+  /** What a press at the centre of each cell hits after the refusal: the button of a cue stack, or no button for "". */
+  covers: Array<[column: number, row: number, name: string]>;
+};
+
+const REFUSALS: Refusal[] = [
+  {
+    what: "2 columns cover the button of Cue stack 2 on its right",
+    moves: [],
+    size: [1, 1],
+    refused: { field: "Columns", value: 2 },
+    reason: COVERS,
+    placed: [[1, 1, "Cue stack 1"], [2, 1, "Cue stack 2"]],
+    covers: [[1, 1, "Cue stack 1"], [2, 1, "Cue stack 2"], [1, 2, ""]],
+  },
+  {
+    what: "2 rows cover the button of Cue stack 2 below it",
+    moves: [["Cue stack 2", 1, 2]],
+    size: [1, 1],
+    refused: { field: "Rows", value: 2 },
+    reason: COVERS,
+    placed: [[1, 1, "Cue stack 1"], [1, 2, "Cue stack 2"]],
+    covers: [[1, 1, "Cue stack 1"], [1, 2, "Cue stack 2"], [2, 1, ""]],
+  },
+  {
+    what: "a move of a button of 2 columns and 2 rows covers the button of Cue stack 2",
+    moves: [["Cue stack 2", 5, 5]],
+    size: [2, 2],
+    refused: { moveTo: [4, 4] },
+    reason: COVERS,
+    placed: [[1, 1, "Cue stack 1"], [5, 5, "Cue stack 2"]],
+    covers: [[1, 1, "Cue stack 1"], [2, 2, "Cue stack 1"], [4, 4, ""], [5, 4, ""], [4, 5, ""], [5, 5, "Cue stack 2"]],
+  },
+  {
+    what: "2 columns on column 8 go past the edge of the page",
+    moves: [["Cue stack 1", 8, 1]],
+    size: [1, 1],
+    refused: { field: "Columns", value: 2 },
+    reason: PAST_EDGE,
+    placed: [[8, 1, "Cue stack 1"], [2, 1, "Cue stack 2"]],
+    covers: [[8, 1, "Cue stack 1"], [7, 1, ""], [8, 2, ""]],
+  },
+];
+
+// EXEC-LAYOUT (Q32, A 33): the desk refuses a size or a move that covers another control or goes past the edge of the page.
+// The operator records Cue stack 1 (the UV wash at full) on column 1, row 1 and Cue stack 2 (the Mover at 50%) on column 2, row 1, and moves and sizes them.
+// After the refusal each button keeps its cell and its size, and a press on each button sends the values of its cue.
+for (const refusal of REFUSALS) {
+  test(`the desk refuses a size or a move when ${refusal.what}, and each button keeps its cell and size`, { tag: ["@EXEC-LAYOUT"] }, async ({ page, engine: ENGINE }) => {
+    const udp = createSocket("udp4");
+    await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+    const to = `127.0.0.1:${udp.address().port}`;
+    try {
+      await page.goto(`/?engine=ws://${ENGINE}/api`);
+      await expect(page.getByTestId("status")).toHaveText("connected");
+      expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+      const debug = await debugOf(page, to);
+      await expectOutput(ENGINE, debug, REST);
+
+      // Record Cue stack 1 and Cue stack 2, and stop each.
+      const execute = page.getByRole("region", { name: "Execute", exact: true });
+      const grid = execute.getByRole("grid");
+      await recordCue(page, ENGINE, debug, "UV wash", 100, UV_FULL);
+      const first = execute.getByRole("button", { name: named("Cue stack 1") });
+      await toggle(first, false);
+      await recordCue(page, ENGINE, debug, "Mover", 50, MOVER_HALF);
+      const second = execute.getByRole("button", { name: named("Cue stack 2") });
+      await toggle(second, false);
+      await expectCells(grid, [[1, 1, "Cue stack 1"], [2, 1, "Cue stack 2"]]);
+      await expectOutput(ENGINE, debug, REST);
+
+      // Move the buttons to their cells for this case.
+      const move = execute.getByRole("button", { name: "Move", exact: true });
+      for (const [name, column, row] of refusal.moves) {
+        await toggle(move, true);
+        await execute.getByRole("button", { name: named(name) }).click();
+        await cellOf(grid, column, row).click();
+        await expect(move).toHaveAttribute("aria-pressed", "false");
+        await expect(cellOf(grid, column, row).getByRole("button", { name: named(name) })).toHaveCount(1);
+      }
+
+      // Open the options of Cue stack 1 and set the size of its button for this case. The desk accepts it.
+      const options = execute.getByRole("button", { name: "Cue stack options", exact: true });
+      const optionsOf = execute.getByRole("region", { name: "Options of Cue stack 1", exact: true });
+      const fields = { Columns: optionsOf.getByLabel("Columns", { exact: true }), Rows: optionsOf.getByLabel("Rows", { exact: true }) };
+      const [columns, rows] = refusal.size;
+      await toggle(options, true);
+      await first.click();
+      if (columns !== 1) await setField(fields.Columns, columns);
+      if (rows !== 1) await setField(fields.Rows, rows);
+      await expect(fields.Columns).toHaveValue(String(columns));
+      await expect(fields.Rows).toHaveValue(String(rows));
+      await expect(execute.getByRole("alert")).toHaveCount(0);
+
+      // The refused step. The desk names the reason. The fields show the size that the button has, and Move ends.
+      const refused = refusal.refused;
+      if ("field" in refused) {
+        await setField(fields[refused.field], refused.value);
+        await expect(execute.getByRole("alert")).toHaveText(refusal.reason);
+        await expect(fields.Columns).toHaveValue(String(columns));
+        await expect(fields.Rows).toHaveValue(String(rows));
+        await toggle(options, false);
+      } else {
+        await toggle(options, false);
+        await toggle(move, true);
+        await first.click();
+        await cellOf(grid, ...refused.moveTo).click();
+        await expect(execute.getByRole("alert")).toHaveText(refusal.reason);
+        await expect(move).toHaveAttribute("aria-pressed", "false");
+      }
+
+      // Each button keeps its cell and its size. The refusal started no cue stack: the output is at rest.
+      await expectCells(grid, refusal.placed);
+      await expectCovers(grid, refusal.covers);
+      await expectOutput(ENGINE, debug, REST);
+
+      // Press each button: Cue stack 1 sends 255 at 1/27, and then Cue stack 2 adds 128 at 1/6 and 1/14. Press each again: the output is at rest.
+      await toggle(first, true);
+      await expectOutput(ENGINE, debug, UV_FULL);
+      await toggle(second, true);
+      await expectOutput(ENGINE, debug, UV_FULL_MOVER_HALF);
+      await toggle(first, false);
+      await toggle(second, false);
+      await expectOutput(ENGINE, debug, REST);
+    } finally {
+      udp.close();
+    }
+  });
+}
