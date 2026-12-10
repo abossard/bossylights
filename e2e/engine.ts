@@ -47,9 +47,9 @@ export const test = base.extend<{ engine: string; adapters: string }, { program:
     engine.kill();
     await ended;
   },
-  /** The browser context, and so `page`. Each action of the operator on a page of it is a step of the test report (Q59). */
+  /** The browser context, and so `page`. Each action of the operator on a page of it is a step of the test report (Q59), in operator words. */
   context: async ({ context, engine }, use, testInfo) => {
-    const steps = recordSteps(context, engine, testInfo);
+    const steps = await recordSteps(context, engine, testInfo);
     await use(steps.context);
     await testInfo.attach("steps", { body: JSON.stringify(await steps.end()), contentType: "application/json" });
   },

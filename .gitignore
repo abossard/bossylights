@@ -2,6 +2,7 @@ target/
 /node_modules
 /ui/dist
 /test-results
+/reports
 /playwright-report
 /shell/gen
 .playwright-mcp/

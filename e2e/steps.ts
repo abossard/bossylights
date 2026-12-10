@@ -1,16 +1,91 @@
-// The steps of a test for the test report (Q59). A step is one action of the operator in the UI, on any page of the test.
-// A page script that gives no value is also a step: the tests send pointer and key events that way.
+// The steps of a test for the test report (Q59). A step is one action of the operator in the UI, on any page of the test, in operator words.
+// A page script that sends an event of the table is also a step: the tests send pointer and key events that way.
 // A step ends at the next action, at the next page script, at the next command that the test sends, or at the end of the test.
 // Then the test keeps a picture of the page of the step and the DMX values that each output of its engine sends.
-import type { BrowserContext, Page, TestInfo } from "@playwright/test";
+import type { BrowserContext, Locator, Page, TestInfo } from "@playwright/test";
 import { sentLevels } from "../ui/src/picture.ts";
 import { onCommand, query, sent } from "./api";
 
-/** One step: the action, its picture (none when its page is closed), and the channels that each output sends and that are not at 0. */
-export type Step = { step: string; picture?: string; outputs: Array<{ output: number; channels: Record<string, number> }> };
+/** One step: its sentence, when it started, its picture (none when its page is closed), and the channels that each output sends and that are not at 0. */
+export type Step = { step: string; time: number; picture?: string; outputs: Array<{ output: number; channels: Record<string, number> }> };
 
-/** The actions of the operator, on a page, a locator, the keyboard or the mouse. */
-const ACTIONS = new Set(["goto", "reload", "click", "dblclick", "tap", "fill", "press", "pressSequentially", "type", "check", "uncheck", "setChecked", "selectOption", "dragTo", "down", "up"]);
+/**
+ * The sentence of each action of the operator, from the name of its control and the value that the action gives.
+ * A row is an action on a page, a locator, the keyboard or the mouse, or an event that a page script sends.
+ * To support a new action, add one row.
+ */
+const SENTENCES: Record<string, (control: string, value: string) => string> = {
+  goto: () => "Open the UI",
+  reload: () => "Reload the UI",
+  click: (control) => `Press ${control}`,
+  dblclick: (control) => `Press ${control} two times`,
+  tap: (control) => `Press ${control}`,
+  fill: (control, text) => `Type ${text} in ${control}`,
+  type: (control, text) => `Type ${text} in ${control}`,
+  pressSequentially: (control, text) => `Type ${text} in ${control}`,
+  press: (control, key) => `Press ${key} on ${control}`,
+  check: (control) => `Select ${control}`,
+  uncheck: (control) => `Clear ${control}`,
+  setChecked: (control, on) => `${on === "true" ? "Select" : "Clear"} ${control}`,
+  selectOption: (control, option) => `Select ${option} in ${control}`,
+  dragTo: (control, target) => `Drag ${control} to ${target}`,
+  down: (control, key) => `Hold ${key || "the mouse button"} on ${control}`,
+  up: (control, key) => `Release ${key || "the mouse button"} on ${control}`,
+  pointerdown: (control) => `Hold ${control}`,
+  pointerup: (control) => `Release ${control}`,
+  pointercancel: (control) => `Stop the pointer on ${control}`,
+  lostpointercapture: (control) => `${control} loses the pointer`,
+  keydown: (control, key) => `Press ${key} on ${control}`,
+  keyup: (control, key) => `Release ${key} on ${control}`,
+  blur: () => "The window loses the focus",
+  visibilitychange: (_, hidden) => (hidden === "true" ? "The window hides" : "The window shows"),
+};
+
+/** A pointer or a key that the operator holds, and the event that releases it. */
+const RELEASES: Record<string, string> = { pointerdown: "pointerup", keydown: "keyup" };
+
+/** One action of the operator: its row of `SENTENCES`, its control, its value, and its time in milliseconds (events of a page script only). */
+type Move = { action: string; control: string; value: string; time?: number };
+
+/** The sentence of the moves of one step. A hold and its release become one sentence with the time between them. */
+function sentence(moves: Move[]): string {
+  const sentences: string[] = [];
+  for (let at = 0; at < moves.length; at++) {
+    const { action, control, value, time } = moves[at];
+    const release = moves[at + 1];
+    if (release && release.action === RELEASES[action] && release.control === control && release.value === value && time !== undefined && release.time !== undefined) {
+      sentences.push(`${SENTENCES[action](control, value)} for ${Number(((release.time - time) / 1000).toFixed(2))} s`);
+      at++;
+    } else sentences.push(SENTENCES[action](control, value));
+  }
+  return sentences.join(". ");
+}
+
+/** The accessible name of the control of `locator`, as the operator reads it. */
+async function nameOf(locator: Locator): Promise<string> {
+  const line = (await locator.ariaSnapshot({ timeout: 5000 }).catch(() => "")).split("\n")[0];
+  // A name with a colon is in single quotes, and a single quote in it is doubled.
+  const name = /^- '?[\w-]+ ("(?:[^"\\]|\\.)*")/.exec(line.startsWith("- '") ? line.replaceAll("''", "'") : line)?.[1];
+  return name ? (JSON.parse(name) as string) : String(locator);
+}
+
+/** The name of the control that has the focus on `page`. */
+async function focused(page?: Page): Promise<string> {
+  const control = page?.locator("*:focus");
+  return control && (await control.count()) === 1 ? nameOf(control) : "the page";
+}
+
+/** The value that an action gives: a text, a key, an option, or the name of a target control. */
+async function valueOf(arg: unknown): Promise<string> {
+  if (typeof arg === "string" || typeof arg === "number" || typeof arg === "boolean") return String(arg);
+  if (isActor(arg) && apiName(arg) === "Locator") return nameOf(arg as Locator);
+  if (Array.isArray(arg)) return (await Promise.all(arg.map(valueOf))).join(", ");
+  return "";
+}
+
+/** The events of the table that page scripts sent on a page since the last call, recorded by the script that `recordSteps` adds to each page. */
+const sentEvents = (page?: Page): Promise<Array<{ type: string; value: string; time: number }>> =>
+  page && !page.isClosed() ? page.evaluate(() => (window as unknown as { sentEvents: Array<{ type: string; value: string; time: number }> }).sentEvents.splice(0)).catch(() => []) : Promise.resolve([]);
 
 /** An object that can do an action of the operator: a page, a frame, a locator, the keyboard, the mouse or the touchscreen. */
 const isActor = (value: unknown): value is object =>
@@ -18,14 +93,14 @@ const isActor = (value: unknown): value is object =>
 
 const apiName = (value: object) => (value as { _apiName?: string })._apiName;
 
-/** The name of a step: the action, the locator, and the values that it gives to the action. */
-const stepName = (actor: object, action: string, args: unknown[]): string =>
-  [action, apiName(actor) === "Locator" ? String(actor) : "", ...args.map((arg) => (typeof arg === "function" ? "" : isActor(arg) ? String(arg) : JSON.stringify(arg)))]
-    .filter(Boolean)
-    .join(" ");
+/** The move of `action` on `actor`: a locator names its control. The keyboard and the mouse act on the control that has the focus. */
+async function moveOf(actor: object, action: string, args: unknown[], page?: Page): Promise<Move> {
+  const control = apiName(actor) === "Locator" ? await nameOf(actor as Locator) : actor === page?.keyboard || actor === page?.mouse ? await focused(page) : "";
+  return { action, control, value: action === "goto" ? "" : await valueOf(args[0]) };
+}
 
 /** `end` keeps the open step. `start` opens a step on a page. */
-type Watch = { end: () => Promise<void>; start: (step: string, page?: Page) => void };
+type Watch = { end: () => Promise<void>; start: (moves: Move[], page?: Page) => void };
 
 /** `actor`, and each actor that it gives, ends the open step before each action and opens the step of the action on `page`, the page of `actor`. */
 function watched<T extends object>(actor: T, watch: Watch, page?: Page): T {
@@ -35,17 +110,22 @@ function watched<T extends object>(actor: T, watch: Watch, page?: Page): T {
       const value: unknown = Reflect.get(target, name, target);
       if (typeof name !== "string" || name.startsWith("_")) return typeof value === "function" ? value.bind(target) : value;
       if (typeof value !== "function") return own(value);
-      if (ACTIONS.has(name))
+      if (Object.hasOwn(SENTENCES, name))
         return async (...args: unknown[]) => {
+          const move = await moveOf(target, name, args, page);
           await watch.end();
-          watch.start(stepName(target, name, args), page);
+          watch.start([move], page);
           return value.apply(target, args);
         };
       if (name === "evaluate")
         return async (...args: unknown[]) => {
           await watch.end();
           const result: unknown = await value.apply(target, args);
-          if (result === undefined) watch.start(stepName(target, name, args), page);
+          if (result !== undefined) return result;
+          const events = await sentEvents(page);
+          if (events.length === 0) return result;
+          const control = apiName(target) === "Locator" ? await nameOf(target as Locator) : "the page";
+          watch.start(events.map(({ type, value, time }) => ({ action: type, control, value, time })), page);
           return result;
         };
       return (...args: unknown[]) => {
@@ -68,26 +148,39 @@ async function outputs(engine: string): Promise<Step["outputs"]> {
 }
 
 /** The context that the test uses, with each page that it gives, and `end`, which keeps the last step and gives all steps. */
-export function recordSteps(context: BrowserContext, engine: string, testInfo: TestInfo): { context: BrowserContext; end: () => Promise<Step[]> } {
+export async function recordSteps(context: BrowserContext, engine: string, testInfo: TestInfo): Promise<{ context: BrowserContext; end: () => Promise<Step[]> }> {
+  // Each page records the events of the table that a page script sends. The input of the test sends trusted events only.
+  await context.addInitScript((types: string[]) => {
+    const events: Array<{ type: string; value: string; time: number }> = [];
+    Object.assign(window, { sentEvents: events });
+    for (const type of types)
+      window.addEventListener(
+        type,
+        (event) => {
+          if (!event.isTrusted) events.push({ type, value: type === "visibilitychange" ? String(document.hidden) : ((event as KeyboardEvent).key ?? ""), time: event.timeStamp });
+        },
+        { capture: true },
+      );
+  }, Object.keys(SENTENCES));
   const steps: Step[] = [];
-  let open: { step: string; page?: Page } | undefined;
+  let open: { moves: Move[]; time: number; page?: Page } | undefined;
   const keep = async () => {
     if (open === undefined) return;
-    const { step, page } = open;
+    const { moves, time, page } = open;
     open = undefined;
     let picture: string | undefined;
     if (page && !page.isClosed()) {
       picture = testInfo.outputPath(`step-${steps.length + 1}.png`);
       await page.screenshot({ path: picture });
     }
-    steps.push({ step, picture, outputs: await outputs(engine) });
+    steps.push({ step: sentence(moves), time, picture, outputs: await outputs(engine) });
   };
   onCommand(keep);
   return {
     context: watched(context, {
       end: keep,
-      start: (step, page) => {
-        open = { step, page };
+      start: (moves, page) => {
+        open = { moves, time: Date.now(), page };
       },
     }),
     end: async () => {
