@@ -1,11 +1,11 @@
 use engine_core::health::{AfterHandoff, HandoffPart, HandoffSpan};
 use engine_core::{
     Adapter, AuthoredStep, BestEffort, BlackoutHold, Bpm, Brightness, ChannelNumbers, Color,
-    Counters, DimmerCurve, FixtureOptions, Gobo, Grid, GridCell, Home, Layout, Light, Limits,
-    Member, MixRules, OpenFailure, OtherEnd, Output, OutputKind, OutputNumber, Palette, Pattern,
-    Pixels, Play, PlayState, Position, Priority, ProjectOutput, Property, Rank, Rate, Reading,
-    Repeat, Rgb, Run, RunNumbers, Sequence, SequenceItem, Speed, Status, Step, Swatches, Target,
-    Unopened, Use, Value, WaveTarget, Wheel, When,
+    Counters, Cue, CueEntry, DimmerCurve, FixtureOptions, Gobo, Grid, GridCell, Home, Layout,
+    Light, Limits, Member, MixRules, OpenFailure, OtherEnd, Output, OutputKind, OutputNumber,
+    Palette, Pattern, Pixels, Play, PlayState, Position, Priority, ProjectOutput, Property, Rank,
+    Rate, Reading, Repeat, Rgb, Run, RunNumbers, Sequence, SequenceItem, Speed, Status, Step,
+    Swatches, Target, Unopened, Use, Value, WaveTarget, Wheel, When,
 };
 use engine_core::{
     ChannelLevel, Command, GrabId, Grouped, HeldLight, Levels, Patched, PlayId, Project, Refusal,
@@ -78,6 +78,8 @@ fn typescript_types_match_the_rust_types() {
             SavedLook::decl(&config),
             Sequence::decl(&config),
             SequenceItem::decl(&config),
+            Cue::decl(&config),
+            CueEntry::decl(&config),
             Use::decl(&config),
             Percent::decl(&config),
             Width::decl(&config),

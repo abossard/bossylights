@@ -91,6 +91,7 @@ impl Builder<'_> {
                 }
             }
             Definition::Sequence(sequence) => self.sequence(sequence)?,
+            Definition::Cue(_) => return Err(Refusal::WrongLookKind),
             Definition::Pattern(pattern) => {
                 let palette = pattern::reference(pattern)
                     .map(|look| {

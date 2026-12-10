@@ -174,10 +174,6 @@ pub enum ProjectEvent {
 
 /// What the front must do after an update, as data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "a client's command has no heap: `Patch` carries its four names in place, `SetGroup` its members. Moved once per request, off the tick thread"
-)]
 pub enum ProjectEffect {
     /// Send this to the tick thread.
     Send(EngineCommand),
@@ -429,6 +425,7 @@ impl Project {
                     self,
                     Some(ProjectEffect::Look(LookCommand::RemoveLook { look })),
                 )),
+                Command::Record => look_effect(LookCommand::Record),
                 Command::StartLook {
                     look,
                     rank,

@@ -66,6 +66,8 @@ export function commandError(reply: Reply | undefined): string | undefined {
   if (reason === "PlayFull") return "All playback slots are in use.";
   if (reason === "NoSuchLook") return "This look is no longer in the show.";
   if (reason === "WorkLimit") return "This command exceeds the engine's work limit.";
+  if (reason === "EmptyProgrammer") return "The programmer holds no value.";
+  if (typeof reason === "object" && "TooManyEntries" in reason) return "The programmer holds too many different values for one cue.";
   return `The engine refused this command (${typeof reason === "string" ? reason : Object.keys(reason)[0]}).`;
 }
 

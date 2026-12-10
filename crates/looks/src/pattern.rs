@@ -31,7 +31,9 @@ pub(crate) fn compile(
         Palette::Inline(swatches) => swatches,
         Palette::Step { .. } => match linked.ok_or(Refusal::NoSuchLook)? {
             Definition::Step(step) => step.swatches,
-            Definition::Pattern(_) | Definition::Sequence(_) => return Err(Refusal::WrongLookKind),
+            Definition::Pattern(_) | Definition::Sequence(_) | Definition::Cue(_) => {
+                return Err(Refusal::WrongLookKind);
+            }
         },
     };
     if swatches.is_empty() {

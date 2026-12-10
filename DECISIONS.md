@@ -69,6 +69,8 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - Record stores only the attributes that you changed. Record has two options: all attributes of the fixtures that you touched, and the full output. (M7)
 - When all heads of a group get the same value, Record stores one group entry. (M6)
 - After Record, the programmer releases the values and the new cue stack starts. The DMX output does not change. (M12)
+- After Record the programmer also clears the selection, as CLEAR in MagicQ deselects the heads. Each fixture button and group button is then not pressed. (A 17)
+- Record gives the new cue stack the first free number, as MagicQ numbers its cue stacks. Its name is "Cue stack" and the number, for example "Cue stack 1". (A 18)
 - The programmer has a Pan and a Tilt fader for the selected fixture, as the Pan and Tilt encoders of MagicQ. Each fader goes from 0 to the travel of the fixture type in degrees (M5). The fader shows the value that the programmer holds, also when the output gives a limit. (A 9)
 - The engine keeps pan and tilt as one position. A Pan or Tilt fader sends the two together. When the programmer holds no position, the other value is 0. MagicQ keeps the two apart. (A 11)
 - The programmer has a Red, a Green and a Blue fader for a selected fixture with colour mixing, as the colour encoders of MagicQ. Each fader goes from 0 to 100%. At the output, 100% gives 255 and 50% gives 128. The engine keeps the colour as one value, so a fader sends the three parts together, as in (A 11). (A 15)

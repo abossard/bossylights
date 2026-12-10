@@ -390,6 +390,8 @@ enum Change {
         look: u16,
         looks: Looks,
     },
+    /// The values of the programmer, read when the change is admitted.
+    Record,
     StartLook {
         look: u16,
         rank: Rank,
@@ -654,6 +656,7 @@ impl Base {
                 look,
                 looks: self.looks.remove(look)?,
             },
+            LookCommand::Record => Change::Record,
             LookCommand::StartLook {
                 look,
                 rank,
@@ -661,7 +664,7 @@ impl Base {
                 usage,
             } => {
                 let plan = self.looks.plan(look)?;
-                if plan.is_step() && usage.repeat == Repeat::Once {
+                if plan.is_static() && usage.repeat == Repeat::Once {
                     return Err(Refusal::InvalidTiming);
                 }
                 Change::StartLook {
@@ -1149,59 +1152,14 @@ impl Sender {
                 self.looks = Arc::new(looks);
                 Begun::Queued
             }
+            Change::Record => self.record_cue()?,
             Change::StartLook {
                 look,
                 rank,
                 when,
                 plan,
                 usage,
-            } => {
-                // No play has generation zero. The `Shared::ended` of each slot starts at zero.
-                let held = self
-                    .plays
-                    .iter()
-                    .map(|live| live.as_ref().map(|l| (l.look, l.rank)));
-                let play =
-                    PlayId::next(held, look, rank, self.generation).ok_or(Refusal::PlayFull)?;
-                let (slot, generation) = (play.slot(), play.generation);
-                self.check_work(self.playing_work() + looks::play_work(plan.work()), 0)?;
-                let bytes = plan.bytes() as u64;
-                self.check_plan_bytes(bytes)?;
-                let version = Version {
-                    play,
-                    sent: self.sent + 1,
-                    plan,
-                    usage,
-                };
-                self.push(
-                    EngineCommand::Start {
-                        play,
-                        look,
-                        rank,
-                        when,
-                    },
-                    Brings::Plan(version.clone()),
-                )?;
-                self.plan_bytes += bytes;
-                self.generation = generation;
-                if let Some(live) = self.plays.get_mut(slot) {
-                    if let Some(old) = live.as_ref() {
-                        self.prefix_work
-                            .push_back((self.sent, PrefixWork::Plan(old.wake_work())));
-                    }
-                    if let Some(hold) = next_hold(live.as_ref().map(|l| l.hold), HoldEvent::Start) {
-                        *live = Some(Live {
-                            play,
-                            look,
-                            rank,
-                            hold,
-                            current: version,
-                            earlier: None,
-                        });
-                    }
-                }
-                Begun::Started { play }
-            }
+            } => self.start(look, rank, when, usage, plan)?,
             Change::StopLook { play } => {
                 match self.live(play) {
                     Some(live) if live.hold == Hold::Playing => {
@@ -1284,6 +1242,108 @@ impl Sender {
             }
         };
         self.project = project;
+        Ok(begun)
+    }
+
+    /// Starts the play of `look` with `plan`.
+    fn start(
+        &mut self,
+        look: u16,
+        rank: Rank,
+        when: When,
+        usage: Use,
+        plan: Arc<Plan>,
+    ) -> Result<Begun, Refusal> {
+        // No play has generation zero. The `Shared::ended` of each slot starts at zero.
+        let held = self
+            .plays
+            .iter()
+            .map(|live| live.as_ref().map(|l| (l.look, l.rank)));
+        let play = PlayId::next(held, look, rank, self.generation).ok_or(Refusal::PlayFull)?;
+        let (slot, generation) = (play.slot(), play.generation);
+        self.check_work(self.playing_work() + looks::play_work(plan.work()), 0)?;
+        let bytes = plan.bytes() as u64;
+        self.check_plan_bytes(bytes)?;
+        let version = Version {
+            play,
+            sent: self.sent + 1,
+            plan,
+            usage,
+        };
+        self.push(
+            EngineCommand::Start {
+                play,
+                look,
+                rank,
+                when,
+            },
+            Brings::Plan(version.clone()),
+        )?;
+        self.plan_bytes += bytes;
+        self.generation = generation;
+        if let Some(live) = self.plays.get_mut(slot) {
+            if let Some(old) = live.as_ref() {
+                self.prefix_work
+                    .push_back((self.sent, PrefixWork::Plan(old.wake_work())));
+            }
+            if let Some(hold) = next_hold(live.as_ref().map(|l| l.hold), HoldEvent::Start) {
+                *live = Some(Live {
+                    play,
+                    look,
+                    rank,
+                    hold,
+                    current: version,
+                    earlier: None,
+                });
+            }
+        }
+        Ok(Begun::Started { play })
+    }
+
+    /// Record: every value of the programmer becomes the cue of a new cue stack, at the
+    /// first free look number. The cue stack starts at Manual first, then the programmer
+    /// lets its values go: the cue stack is the latest start, so the output does not
+    /// change.
+    fn record_cue(&mut self) -> Result<Begun, Refusal> {
+        let held = self.grabs.held_runs();
+        if held.is_empty() {
+            return Err(Refusal::EmptyProgrammer);
+        }
+        let entries: Vec<engine_core::CueEntry> = held
+            .iter()
+            .map(|(run, values)| engine_core::CueEntry {
+                light: run.first().index() + 1,
+                count: run.count(),
+                values: *values,
+            })
+            .collect();
+        let cue = engine_core::Cue::new(&entries).ok_or(Refusal::TooManyEntries {
+            most: engine_core::Cue::MOST as u16,
+        })?;
+        let look = (1..=u16::MAX)
+            .find(|look| self.looks.get(*look).is_none())
+            .ok_or(Refusal::TooManyLooks {
+                most: engine_core::LOOKS as u16,
+            })?;
+        let name = Text::new(&format!("Cue stack {look}")).ok_or(Refusal::NotACommand)?;
+        let looks = self.looks.put(
+            SavedLook {
+                look,
+                name,
+                definition: engine_core::Definition::Cue(cue),
+            },
+            &self.patch,
+        )?;
+        self.patch.fits_looks(looks.rows())?;
+        let plan = looks.plan(look)?;
+        // No play uses a new look number: its looks need no publish.
+        let begun = self.start(look, Rank::Manual, When::Now, Use::default(), plan)?;
+        self.looks = Arc::new(looks);
+        let runs: Vec<LightRun> = held.iter().map(|(run, _)| *run).collect();
+        let patch = Arc::clone(&self.patch);
+        self.grab_changes(run_visits(&runs), false, |grabs| {
+            grabs.let_go(None, &runs, &patch)
+        })?;
         Ok(begun)
     }
 

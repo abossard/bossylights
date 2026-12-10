@@ -99,7 +99,7 @@ function fixtureToMove(group: Grouped, fixtures: readonly number[]): number | un
   return fixtures.length === 1 && group.members.some((member) => "Fixture" in member && member.Fixture.fixture === one) ? one : undefined;
 }
 
-/** The programmer: select fixtures or a group, then set their intensity by hand. A press on a fixture adds it to the selection; "Store group" keeps the selection as a group with the name in "Group name". A press on a group button shows the grid of the group until a press on another group button. A press on a cell of a fixture selects the fixture as its button does. A press on a free cell selects the cell, and "Move fixture" moves the one selected fixture there. "Columns" and "Rows" set the size of the grid. When the first selected fixture has pan and tilt, a Pan and a Tilt fader in degrees show. When it has colour mixing, a Red, a Green and a Blue fader in percent show. Each fader shows the value that the engine holds for the first selected fixture. Release removes the values of the selection from the programmer. */
+/** The programmer: select fixtures or a group, then set their intensity by hand. A press on a fixture adds it to the selection; "Store group" keeps the selection as a group with the name in "Group name". A press on a group button shows the grid of the group until a press on another group button. A press on a cell of a fixture selects the fixture as its button does. A press on a free cell selects the cell, and "Move fixture" moves the one selected fixture there. "Columns" and "Rows" set the size of the grid. When the first selected fixture has pan and tilt, a Pan and a Tilt fader in degrees show. When it has colour mixing, a Red, a Green and a Blue fader in percent show. Each fader shows the value that the engine holds for the first selected fixture. Record stores the values of the programmer as a cue in a new cue stack, starts it, releases the programmer and clears the selection. Release removes the values of the selection from the programmer. */
 export function Programmer(props: { engine: Engine }) {
   const [selection, setSelection] = createSignal<Selection>(NONE);
   const [name, setName] = createSignal("");
@@ -170,6 +170,11 @@ export function Programmer(props: { engine: Engine }) {
     setReason(why ?? "");
     if (why === undefined) setCell(undefined);
   };
+  const record = async () => {
+    const why = commandError(await props.engine.command("Record"));
+    setReason(why ?? "");
+    if (why === undefined) setSelection(NONE);
+  };
   return (
     <section aria-label="Programmer" class="programmer">
       <div class="programmer-fixtures" role="group" aria-label="Fixtures">
@@ -238,6 +243,7 @@ export function Programmer(props: { engine: Engine }) {
         <Fader label="Green" most={100} value={percentOf(heldColour().green)} off={off()} onChange={(percent) => void apply((target) => ({ SetColour: { target, ...heldColour(), green: intensityOf(percent) } }))} />
         <Fader label="Blue" most={100} value={percentOf(heldColour().blue)} off={off()} onChange={(percent) => void apply((target) => ({ SetColour: { target, ...heldColour(), blue: intensityOf(percent) } }))} />
       </Show>
+      <Button label="Record" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void record()} />
       <Button label="Release" {...offWith(off())} onPress={() => void apply((target) => ({ ReleaseIntensity: { target } }))} />
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
     </section>

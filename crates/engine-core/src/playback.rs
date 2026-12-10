@@ -40,6 +40,8 @@ pub enum LookCommand {
     RemoveLook {
         look: u16,
     },
+    /// The values of the programmer as a new cue stack that starts.
+    Record,
     StartLook {
         look: u16,
         rank: Rank,

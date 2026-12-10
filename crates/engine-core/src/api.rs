@@ -167,64 +167,118 @@ impl Default for SequenceItem {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Sequence {
     #[cfg_attr(feature = "ts", ts(type = "Array<SequenceItem>"))]
-    items: Items,
+    items: Items<SequenceItem, { Sequence::MOST }>,
 }
 
 impl Sequence {
     pub const MOST: usize = 64;
 
     pub fn new(items: &[SequenceItem]) -> Option<Self> {
-        let mut storage = Items::default();
-        storage.items.get_mut(..items.len())?.copy_from_slice(items);
-        storage.len = u8::try_from(items.len()).ok()?;
-        Some(Self { items: storage })
+        Items::new(items).map(|items| Self { items })
     }
 
     pub fn as_slice(&self) -> &[SequenceItem] {
-        self.items
-            .items
-            .get(..usize::from(self.items.len))
-            .unwrap_or_default()
+        self.items.as_slice()
     }
 
     pub fn too_many(&self) -> bool {
-        usize::from(self.items.len) > Self::MOST
+        self.items.too_many()
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Items {
-    len: u8,
-    items: [SequenceItem; Sequence::MOST],
+/// One entry of a cue: `values` on the `count` lights from light `light`, counted from 1.
+/// An absent property lets another source through.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct CueEntry {
+    pub light: u16,
+    pub count: u16,
+    pub values: Light,
 }
 
-impl Default for Items {
+/// A cue: the values that Record took from the programmer, as entries on lights that do
+/// not overlap. A bounded list, as a sequence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Cue {
+    #[cfg_attr(feature = "ts", ts(type = "Array<CueEntry>"))]
+    entries: Items<CueEntry, { Cue::MOST }>,
+}
+
+impl Cue {
+    pub const MOST: usize = 64;
+
+    pub fn new(entries: &[CueEntry]) -> Option<Self> {
+        Items::new(entries).map(|entries| Self { entries })
+    }
+
+    pub fn as_slice(&self) -> &[CueEntry] {
+        self.entries.as_slice()
+    }
+
+    pub fn too_many(&self) -> bool {
+        self.entries.too_many()
+    }
+}
+
+/// A bounded list of at most `MOST` items. A longer list read from text keeps its
+/// count, so that the check refuses it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Items<T, const MOST: usize> {
+    len: u8,
+    items: [T; MOST],
+}
+
+impl<T: Copy + Default, const MOST: usize> Items<T, MOST> {
+    fn new(items: &[T]) -> Option<Self> {
+        let mut storage = Self::default();
+        storage.items.get_mut(..items.len())?.copy_from_slice(items);
+        storage.len = u8::try_from(items.len()).ok()?;
+        Some(storage)
+    }
+
+    fn as_slice(&self) -> &[T] {
+        self.items.get(..usize::from(self.len)).unwrap_or_default()
+    }
+
+    fn too_many(&self) -> bool {
+        usize::from(self.len) > MOST
+    }
+}
+
+impl<T: Copy + Default, const MOST: usize> Default for Items<T, MOST> {
     fn default() -> Self {
         Self {
             len: 0,
-            items: [SequenceItem::default(); Sequence::MOST],
+            items: [T::default(); MOST],
         }
     }
 }
 
-impl Serialize for Items {
+impl<T: Serialize, const MOST: usize> Serialize for Items<T, MOST> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         s.collect_seq(self.items.iter().take(usize::from(self.len)))
     }
 }
 
-impl<'de> Deserialize<'de> for Items {
+impl<'de, T: Copy + Default + Deserialize<'de>, const MOST: usize> Deserialize<'de>
+    for Items<T, MOST>
+{
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct List;
-        impl<'de> serde::de::Visitor<'de> for List {
-            type Value = Items;
+        struct List<T, const MOST: usize>(core::marker::PhantomData<T>);
+        impl<'de, T: Copy + Default + Deserialize<'de>, const MOST: usize> serde::de::Visitor<'de>
+            for List<T, MOST>
+        {
+            type Value = Items<T, MOST>;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                f.write_str("a list of sequence items")
+                f.write_str("a list")
             }
             fn visit_seq<A: serde::de::SeqAccess<'de>>(
                 self,
                 mut list: A,
-            ) -> Result<Items, A::Error> {
+            ) -> Result<Items<T, MOST>, A::Error> {
                 let mut storage = Items::default();
                 while let Some(item) = list.next_element()? {
                     if let Some(slot) = storage.items.get_mut(usize::from(storage.len)) {
@@ -235,7 +289,7 @@ impl<'de> Deserialize<'de> for Items {
                 Ok(storage)
             }
         }
-        d.deserialize_seq(List)
+        d.deserialize_seq(List::<T, MOST>(core::marker::PhantomData))
     }
 }
 
@@ -391,15 +445,18 @@ pub enum Definition {
     Step(AuthoredStep),
     Sequence(Sequence),
     Pattern(Pattern),
+    /// A cue stack with one cue.
+    Cue(Cue),
 }
 
-/// Each saved row contains exactly one definition, under `step`, `sequence` or `pattern`.
+/// Each saved row contains exactly one definition, under `step`, `sequence`, `pattern` or
+/// `cue`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(
     feature = "ts",
     derive(ts_rs::TS),
     ts(
-        type = "{ look: number, name: string, step: AuthoredStep } | { look: number, name: string, sequence: Sequence } | { look: number, name: string, pattern: Pattern }"
+        type = "{ look: number, name: string, step: AuthoredStep } | { look: number, name: string, sequence: Sequence } | { look: number, name: string, pattern: Pattern } | { look: number, name: string, cue: Cue }"
     )
 )]
 pub struct SavedLook {
@@ -418,6 +475,7 @@ impl Serialize for SavedLook {
             Definition::Step(step) => row.serialize_field("step", step)?,
             Definition::Sequence(sequence) => row.serialize_field("sequence", sequence)?,
             Definition::Pattern(pattern) => row.serialize_field("pattern", pattern)?,
+            Definition::Cue(cue) => row.serialize_field("cue", cue)?,
         }
         row.end()
     }
@@ -439,14 +497,17 @@ struct Row {
     sequence: Option<Sequence>,
     #[serde(default, deserialize_with = "present")]
     pattern: Option<Pattern>,
+    #[serde(default, deserialize_with = "present")]
+    cue: Option<Cue>,
 }
 
 impl Row {
     fn checked<E: serde::de::Error>(self) -> Result<SavedLook, E> {
-        let definition = match (self.step, self.sequence, self.pattern) {
-            (Some(step), None, None) => Definition::Step(step),
-            (None, Some(sequence), None) => Definition::Sequence(sequence),
-            (None, None, Some(pattern)) => Definition::Pattern(pattern),
+        let definition = match (self.step, self.sequence, self.pattern, self.cue) {
+            (Some(step), None, None, None) => Definition::Step(step),
+            (None, Some(sequence), None, None) => Definition::Sequence(sequence),
+            (None, None, Some(pattern), None) => Definition::Pattern(pattern),
+            (None, None, None, Some(cue)) => Definition::Cue(cue),
             _ => return Err(E::custom("a look has exactly one definition")),
         };
         Ok(SavedLook {

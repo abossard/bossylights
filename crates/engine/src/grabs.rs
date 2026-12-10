@@ -14,8 +14,8 @@
 //! and lets one go only once the tick applied the command that dropped it ([`Grabs::passed`]).
 
 use engine_core::{
-    GRABS, GrabChange, GrabEntry, GrabId, HeldLight, LightNumber, LightRun, Lights, MAX_LIGHTS,
-    Property, Refusal, Value,
+    GRABS, GrabChange, GrabEntry, GrabId, HeldLight, Light, LightNumber, LightRun, Lights,
+    MAX_LIGHTS, Property, Refusal, Value,
 };
 use rig::{Patch, Words};
 use std::collections::{HashMap, VecDeque};
@@ -382,6 +382,46 @@ impl Grabs {
     /// Whether a grab holds `property` on a light of `runs`: a release has work.
     pub fn releasing(&self, property: Property, runs: &[LightRun]) -> Vec<LightRun> {
         selected(runs, |light| self.holder(light, property).is_some())
+    }
+
+    /// What the lights hold, in light order: lights one after the other that hold the same
+    /// values share one run.
+    pub fn held_runs(&self) -> Vec<(LightRun, Light)> {
+        let mut held: Vec<(LightRun, Light)> = Vec::new();
+        for light in 0..self.holders.len() {
+            let values = Property::ALL
+                .into_iter()
+                .fold(Light::DARK, |values, property| {
+                    match self
+                        .holder(light, property)
+                        .and_then(|entry| self.grab(entry))
+                    {
+                        Some(grab) => values.with(property, &grab.value.light()),
+                        None => values,
+                    }
+                });
+            if values == Light::DARK {
+                continue;
+            }
+            match held.last_mut() {
+                Some((run, last))
+                    if *last == values
+                        && usize::from(run.first().index()) + usize::from(run.count()) == light =>
+                {
+                    *run = run.joined(1);
+                }
+                _ => {
+                    if let Some(run) = u16::try_from(light)
+                        .ok()
+                        .and_then(|light| LightNumber::new(light, Lights::MOST))
+                        .and_then(|first| LightRun::new(first, 1, Lights::MOST))
+                    {
+                        held.push((run, values));
+                    }
+                }
+            }
+        }
+        held
     }
 
     /// Every grab ends (the tick does the same with `ReleaseAll`).

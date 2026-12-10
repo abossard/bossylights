@@ -50,7 +50,7 @@ use core::mem::size_of;
 use core::num::NonZeroU16;
 use core::ops::RangeInclusive;
 use engine_core::{
-    ChannelNumbers, Configured, EngineCommand, Field, FixtureOptions, Follows, Grid, GridCell,
+    ChannelNumbers, Configured, Cue, EngineCommand, Field, FixtureOptions, Follows, Grid, GridCell,
     Grouped, Light, LightNumber, LightRun, Lights, Limited, Limits, Member, OutputKind,
     PatchCommand, Patched, Project, Property, Refusal, Run, SavedLook, Step, Target, Universes,
     Value, WaveTarget,
@@ -688,6 +688,29 @@ impl Patch {
         }
         supports(&self.writers, &runs, &step.values)?;
         Ok(self.words(&runs, &step.values))
+    }
+
+    /// Check a cue's entries and bind each entry's values to its lights, in light order.
+    pub fn bind_cue(&self, cue: &Cue) -> Result<Words, Refusal> {
+        let mut lights = Vec::new();
+        for entry in cue.as_slice() {
+            let runs = (0..entry.count)
+                .map(|at| {
+                    let light = entry.light.checked_add(at).ok_or(Refusal::NoSuchLight)?;
+                    self.member(Member::Light { light })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            supports(&self.writers, &runs, &entry.values)?;
+            lights.extend(runs.into_iter().map(|run| (run, entry.values)));
+        }
+        lights.sort_unstable_by_key(|(run, _)| run.first().index());
+        Ok(Words::new(lights.into_iter().map(|(run, values)| {
+            let words = self
+                .fields(run.first())
+                .map(|fields| fields.words(&values).collect())
+                .unwrap_or_default();
+            (run, words)
+        })))
     }
 
     /// Check a Wave target and bind its topology and colour capability.

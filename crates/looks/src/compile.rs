@@ -7,8 +7,8 @@
 use alloc::{boxed::Box, vec::Vec};
 use core::mem::size_of_val;
 use engine_core::{
-    Binding, Elapsed, Field, Item, Light, LightNumber, Lights, Node, Program, Refusal, Sampled,
-    Step, Swatches, Use,
+    Binding, Cue, Elapsed, Field, Item, Light, LightNumber, Lights, Node, Program, Refusal,
+    Sampled, Step, Swatches, Use,
 };
 use rig::{LightFields, Patch, Targets, WaveBinding, Words};
 
@@ -157,6 +157,8 @@ impl Timed {
 #[derive(Debug, PartialEq, Eq)]
 enum PlanKind {
     Step(Leaf),
+    /// A cue and its bound words.
+    Cue(Box<Cue>, Words),
     Timed(Timed),
 }
 
@@ -164,6 +166,7 @@ impl PlanKind {
     fn storage(&self) -> usize {
         match self {
             PlanKind::Step(leaf) => leaf.words.bytes(),
+            PlanKind::Cue(_, words) => words.bytes(),
             PlanKind::Timed(timed) => {
                 size_of_val(timed.saved.as_ref())
                     + size_of_val(timed.palettes.as_ref())
@@ -217,6 +220,22 @@ impl Plan {
         ))
     }
 
+    pub(crate) fn cue(look: u16, cue: &Cue, patch: &Patch, room: usize) -> Result<Self, Refusal> {
+        if cue.too_many() {
+            return Err(Refusal::WorkLimit);
+        }
+        let words = patch.bind_cue(cue)?;
+        if words.bytes() > room {
+            return Err(Refusal::WorkLimit);
+        }
+        let lights = words.lights();
+        Ok(Self::new(
+            look,
+            PlanKind::Cue(Box::new(*cue), words),
+            sample_work(lights, 1)?,
+        ))
+    }
+
     /// A timed plan whose storage fits `room`: the words are known only once built.
     pub(crate) fn timed(
         look: u16,
@@ -254,8 +273,9 @@ impl Plan {
         matches!(&self.kind, PlanKind::Timed(timed) if timed.palettes.binary_search(&look).is_ok())
     }
 
-    pub fn is_step(&self) -> bool {
-        matches!(self.kind, PlanKind::Step(_))
+    /// A step or a cue: its values stay the same in time.
+    pub fn is_static(&self) -> bool {
+        matches!(self.kind, PlanKind::Step(_) | PlanKind::Cue(..))
     }
 
     /// Worst-case visits of a sample and its mix.
@@ -274,6 +294,7 @@ impl Plan {
     pub fn bindings_match(&self, patch: &Patch) -> bool {
         match &self.kind {
             PlanKind::Step(leaf) => leaf.matches(patch),
+            PlanKind::Cue(cue, words) => patch.bind_cue(cue).is_ok_and(|now| now == *words),
             PlanKind::Timed(timed) => {
                 timed.leaves.iter().all(|leaf| leaf.matches(patch))
                     && timed.waves.iter().all(|wave| wave.matches(patch))
@@ -284,7 +305,7 @@ impl Plan {
 
     pub fn finished(&self, elapsed: impl Into<Elapsed>, usage: Use) -> bool {
         match &self.kind {
-            PlanKind::Step(_) => false,
+            PlanKind::Step(_) | PlanKind::Cue(..) => false,
             PlanKind::Timed(timed) => timed.program().finished(elapsed, usage),
         }
     }
@@ -306,6 +327,7 @@ impl Plan {
         };
         match &self.kind {
             PlanKind::Step(leaf) => leaf.words.offer(targets, each),
+            PlanKind::Cue(_, words) => words.offer(targets, each),
             PlanKind::Timed(timed) => {
                 let program = timed.program();
                 for target in &timed.targets {

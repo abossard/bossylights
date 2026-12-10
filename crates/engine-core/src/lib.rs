@@ -46,8 +46,9 @@ mod project;
 mod show;
 
 pub use api::{
-    AuthoredStep, Definition, HeldLight, OutOfRange, Palette, Pattern, Percent, Period, Repeat,
-    SavedLook, Sequence, SequenceItem, Speed, Step, Swatches, Use, WaveTarget, Width,
+    AuthoredStep, Cue, CueEntry, Definition, HeldLight, OutOfRange, Palette, Pattern, Percent,
+    Period, Repeat, SavedLook, Sequence, SequenceItem, Speed, Step, Swatches, Use, WaveTarget,
+    Width,
 };
 pub use channel::{
     ADDRESSES, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels, Configured,
@@ -547,6 +548,10 @@ pub enum Command {
     },
     /// Remove a saved look that no play uses. Nothing happens if there is none.
     RemoveLook { look: u16 },
+    /// Store every value of the programmer as the cue of a new cue stack, start the cue
+    /// stack at Manual and let every direct hold go, in one change: answered `Started`
+    /// with its play. The new cue stack takes the first free look number.
+    Record,
     /// Play a saved look at `rank`, Manual when not given: answered `Started` with its
     /// play. The look playing or kept at that rank already starts afresh, as the latest
     /// start; another rank plays on its own.
@@ -624,6 +629,7 @@ impl Command {
             | Self::PutPattern { .. }
             | Self::PutSequence { .. }
             | Self::RemoveLook { .. }
+            | Self::Record
             | Self::SetMixRules { .. } => Kind::Edit,
             Self::SetOutput { .. }
             | Self::RemoveOutput { .. }

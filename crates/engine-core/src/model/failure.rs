@@ -130,6 +130,12 @@ pub enum Refusal {
     TooManyLooks {
         most: u16,
     },
+    /// Record: the programmer holds no value.
+    EmptyProgrammer,
+    /// Record: a cue has at most `most` entries ([`crate::Cue::MOST`]).
+    TooManyEntries {
+        most: u16,
+    },
     /// Every play slot is taken. Release a play first.
     PlayFull,
     /// Light `light` (counted from 1) has a wheel for `property` but no slot that shows
