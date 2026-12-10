@@ -41,7 +41,7 @@ Known traps:
 
 - [x] H1 Each output has a debug mode that gives the DMX values that it sends. (Q50)
 - [ ] H2 One command runs the full end-to-end suite in less than 2 minutes. Each test starts its own engine, and the tests run in parallel. Set the command as the gate in `harness/config.json`, with `suiteBudgetSeconds` 120. (Q54)
-- [ ] H3 A pre-push hook runs the suite. (Q57)
+- [x] H3 A pre-push hook runs the suite. (Q57)
 - [ ] H4 A test run writes a page with a screenshot of each step, and a file with the DMX values of each step. (Q59)
 - [ ] H5 The garage rig is one show file in the repository. All tests use it. (Q58)
 - [ ] H6 A long run each night: the garage show for one hour, with a check of the DMX frame timing. (Q59)

@@ -4,6 +4,7 @@
   "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
+    "prepare": "ln -sf \"$PWD/scripts/pre-push\" \"$(git rev-parse --git-path hooks)/pre-push\"",
     "dev": "cargo build -p engine-server && tauri dev",
     "up": "node scripts/up-run.mjs",
     "hardware:adapter": "node scripts/hardware-run.mjs adapter",
