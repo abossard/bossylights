@@ -82,6 +82,7 @@ fn said(effect: &PatchEffect) -> String {
         PatchEffect::Patched { fixture } => format!("patched {fixture}"),
         PatchEffect::Fields(_) => "fields".to_string(),
         PatchEffect::Gone { lights } => format!("gone {}", run(*lights)),
+        PatchEffect::Rebind { lights } => format!("rebind {}", run(*lights)),
         PatchEffect::Grab { value, runs: of } => {
             let property = format!("{:?}", value.property()).to_lowercase();
             format!("{property} {}", runs(of))

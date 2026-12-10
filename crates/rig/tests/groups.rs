@@ -90,6 +90,7 @@ fn said(effect: &PatchEffect) -> String {
         PatchEffect::Fields(_) => "fields".to_string(),
         PatchEffect::Send(command) => format!("{command:?}"),
         PatchEffect::Gone { lights } => format!("gone {}", run(*lights)),
+        PatchEffect::Rebind { lights } => format!("rebind {}", run(*lights)),
         PatchEffect::Release { property, runs: of } => {
             runs(format!("release {}", lower(*property)), of)
         }

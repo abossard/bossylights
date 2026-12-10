@@ -1449,7 +1449,10 @@ impl Sender {
         let grabbing = effects.iter().any(|e| {
             matches!(
                 e,
-                PatchEffect::Grab { .. } | PatchEffect::Release { .. } | PatchEffect::Gone { .. }
+                PatchEffect::Grab { .. }
+                    | PatchEffect::Release { .. }
+                    | PatchEffect::Gone { .. }
+                    | PatchEffect::Rebind { .. }
             )
         });
         let places = effects.iter().map(places).sum::<usize>() + usize::from(grabbing);
@@ -1516,6 +1519,9 @@ impl Sender {
                 }),
                 PatchEffect::Gone { lights } => {
                     sets.extend(self.grabs.let_go(None, &[lights], patch));
+                }
+                PatchEffect::Rebind { lights } => {
+                    sets.extend(self.grabs.rebind(&[lights], patch));
                 }
                 PatchEffect::Release { property, runs } => {
                     let held = self.grabs.releasing(property, &runs);
@@ -2171,7 +2177,9 @@ fn run_visits(runs: &[LightRun]) -> usize {
 fn light_visits(effect: &PatchEffect) -> usize {
     match effect {
         PatchEffect::Release { runs, .. } | PatchEffect::Grab { runs, .. } => run_visits(runs),
-        PatchEffect::Gone { lights } => usize::from(lights.count()),
+        PatchEffect::Gone { lights } | PatchEffect::Rebind { lights } => {
+            usize::from(lights.count())
+        }
         PatchEffect::Fields(_) | PatchEffect::Send(_) | PatchEffect::Patched { .. } => 0,
     }
 }
@@ -2184,6 +2192,7 @@ fn places(effect: &PatchEffect) -> usize {
         PatchEffect::Patched { .. }
         | PatchEffect::Release { .. }
         | PatchEffect::Gone { .. }
-        | PatchEffect::Grab { .. } => 0,
+        | PatchEffect::Grab { .. }
+        | PatchEffect::Rebind { .. } => 0,
     }
 }

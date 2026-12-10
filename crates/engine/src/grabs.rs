@@ -4,11 +4,11 @@
 //! ones, so ending it never brings an older grab back. Each live light property reserves
 //! work for an end and a release; a kept one needs only its release.
 //!
-//! | State \ event | Grab (newer, its lights) | Update | End | Release, Gone | ReleaseAll |
-//! |---|---|---|---|---|---|
-//! | (free) | Live | nothing | nothing | nothing | (free) |
-//! | Live | Live without them, or (free) | Live, new words | Kept | Live without them, or (free) | (free) |
-//! | Kept | Kept without them, or (free) | nothing | nothing | Kept without them, or (free) | (free) |
+//! | State \ event | Grab (newer, its lights) | Update | End | Release, Gone | Rebind | ReleaseAll |
+//! |---|---|---|---|---|---|---|
+//! | (free) | Live | nothing | nothing | nothing | nothing | (free) |
+//! | Live | Live without them, or (free) | Live, new words | Kept | Live without them, or (free) | Live, new words | (free) |
+//! | Kept | Kept without them, or (free) | nothing | nothing | Kept without them, or (free) | Kept, new words | (free) |
 //!
 //! The tick never frees a box: the book keeps a clone of every box the tick may hold,
 //! and lets one go only once the tick applied the command that dropped it ([`Grabs::passed`]).
@@ -342,20 +342,41 @@ impl Grabs {
                 if left == 0 {
                     return self.free(entry);
                 }
-                let held = self.held_by(entry);
-                let value = self.grab(entry).map(|grab| grab.value.light());
-                let words = Arc::new(value.map(|v| patch.words(&held, &v)).unwrap_or_default());
-                if let Some(grab) = self.entries.get_mut(entry.index()).and_then(Option::as_mut) {
-                    let old = std::mem::replace(&mut grab.words, Arc::clone(&words));
-                    self.dropped.push(Kept::Words(old));
-                }
-                Change {
-                    entry,
-                    change: GrabChange::Offers,
-                    words: Some(words),
-                }
+                self.bind(entry, patch)
             })
             .collect()
+    }
+
+    /// Each grab that holds a light of `runs` takes its words again from `patch`: the
+    /// options of their fixture changed.
+    pub(crate) fn rebind(&mut self, runs: &[LightRun], patch: &Patch) -> Vec<Change> {
+        let mut touched: Vec<GrabEntry> = lights(runs)
+            .flat_map(|light| Property::ALL.map(|property| self.holder(light, property)))
+            .flatten()
+            .collect();
+        touched.sort_unstable();
+        touched.dedup();
+        touched
+            .into_iter()
+            .map(|entry| self.bind(entry, patch))
+            .collect()
+    }
+
+    /// The grab at `entry` takes its value as words on the lights it still holds, from
+    /// `patch`.
+    fn bind(&mut self, entry: GrabEntry, patch: &Patch) -> Change {
+        let held = self.held_by(entry);
+        let value = self.grab(entry).map(|grab| grab.value.light());
+        let words = Arc::new(value.map(|v| patch.words(&held, &v)).unwrap_or_default());
+        if let Some(grab) = self.entries.get_mut(entry.index()).and_then(Option::as_mut) {
+            let old = std::mem::replace(&mut grab.words, Arc::clone(&words));
+            self.dropped.push(Kept::Words(old));
+        }
+        Change {
+            entry,
+            change: GrabChange::Offers,
+            words: Some(words),
+        }
     }
 
     /// Whether a grab holds `property` on a light of `runs`: a release has work.

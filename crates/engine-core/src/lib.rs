@@ -68,7 +68,7 @@ pub use output::{
     gather, route_length,
 };
 pub use patch::{
-    FixtureOptions, Grouped, Home, Homes, Layout, Limits, Member, MemberList, Members,
+    DimmerCurve, FixtureOptions, Grouped, Home, Homes, Layout, Limits, Member, MemberList, Members,
     PatchCommand, Patched, Pixels, Target,
 };
 pub use playback::{LOOKS, Launches, LookCommand, PLAYS, Play, PlayId, PlayState, Plays, Rank};

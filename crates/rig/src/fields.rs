@@ -23,15 +23,30 @@
 //!
 //! A part the value does not have offers nothing: the channel shows what is underneath,
 //! else its rest.
+//!
+//! The options of its fixture change the brightness of a value before a field takes it:
+//! through the dimmer curve, times the maximum intensity (A 12). So a dimmer and a colour
+//! scaled by the brightness both follow them.
 
 use crate::channels::Field;
-use crate::writer::{Part, Scale, Take, Writer};
+use crate::writer::{Part, Scale, Take, Writer, times};
 use alloc::vec::Vec;
-use engine_core::Light;
+use engine_core::{DimmerCurve, FixtureOptions, Light};
 
-/// One light's fields in channel order, and what a value of the light offers on each.
+/// One light's fields in channel order, what a value of the light offers on each, and how
+/// the options of its fixture change the brightness of the value.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct LightFields(Vec<(Field, Feed)>);
+pub struct LightFields {
+    feeds: Vec<(Field, Feed)>,
+    dimming: Dimming,
+}
+
+/// The dimmer curve and the maximum intensity, in percent, of a fixture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Dimming {
+    curve: DimmerCurve,
+    maximum: u8,
+}
 
 /// What a light shows on one field.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,17 +61,18 @@ enum Feed {
 impl LightFields {
     /// Its fields, in channel order.
     pub fn fields(&self) -> impl Iterator<Item = Field> + '_ {
-        self.0.iter().map(|&(at, _)| at)
+        self.feeds.iter().map(|&(at, _)| at)
     }
 
     /// What `value` offers on each field, in channel order: `None` where it has nothing.
     pub fn words<'a>(&'a self, value: &'a Light) -> impl Iterator<Item = Option<u16>> + 'a {
-        self.0.iter().map(move |(_, feed)| feed.word(value))
+        let value = self.dimming.light(value);
+        self.feeds.iter().map(move |(_, feed)| feed.word(&value))
     }
 
     /// The fields that carry its brightness: its dimmers.
     pub fn dimmers(&self) -> impl Iterator<Item = Field> + '_ {
-        self.0.iter().filter_map(|(at, feed)| match feed {
+        self.feeds.iter().filter_map(|(at, feed)| match feed {
             Feed::Takes(take) if take.of == Part::Intensity => Some(*at),
             Feed::Takes(_) | Feed::Picks(_) => None,
         })
@@ -64,7 +80,7 @@ impl LightFields {
 
     /// The fields that take a part of the value, with how each takes it.
     pub(crate) fn takes(&self) -> impl Iterator<Item = (Field, Take)> + '_ {
-        self.0.iter().filter_map(|(at, feed)| match feed {
+        self.feeds.iter().filter_map(|(at, feed)| match feed {
             Feed::Takes(take) => Some((*at, *take)),
             Feed::Picks(_) => None,
         })
@@ -72,17 +88,28 @@ impl LightFields {
 
     /// What `value` offers: a word on each field it has one for, in channel order.
     pub fn offers<'a>(&'a self, value: &'a Light) -> impl Iterator<Item = (Field, u16)> + 'a {
-        self.0
+        let value = self.dimming.light(value);
+        self.feeds
             .iter()
-            .filter_map(move |(at, feed)| feed.word(value).map(|word| (*at, word)))
+            .filter_map(move |(at, feed)| feed.word(&value).map(|word| (*at, word)))
+    }
+
+    /// These fields on a light of a fixture with `options`: they take the brightness of a
+    /// value through its dimmer curve, times its maximum intensity.
+    #[must_use]
+    pub(crate) fn dimmed(self, options: &FixtureOptions) -> Self {
+        Self {
+            dimming: Dimming::of(options),
+            ..self
+        }
     }
 
     /// The fields of a light, in channel order, from each of its coarse channels: the
     /// lowering's field there and the writers `compile` binds to it. A wheel picks on its
     /// coarse byte alone, as its writer does.
     pub(crate) fn of<'a>(bound: impl Iterator<Item = (Field, &'a [Writer])>) -> Self {
-        Self(
-            bound
+        Self {
+            feeds: bound
                 .filter_map(|(at, writers)| {
                     let (at, feed) = match writers.split_first()? {
                         (Writer::Picks { .. }, slots) => {
@@ -103,7 +130,41 @@ impl LightFields {
                     Some((at, feed))
                 })
                 .collect(),
-        )
+            dimming: Dimming::default(),
+        }
+    }
+}
+
+impl Dimming {
+    fn of(options: &FixtureOptions) -> Self {
+        Self {
+            curve: options.dimmer_curve,
+            maximum: options.maximum_intensity,
+        }
+    }
+
+    /// `value` with its brightness through the curve, times the maximum, rounded to the
+    /// nearest: Square law gives the square, so 50% gives 25%.
+    fn light(self, value: &Light) -> Light {
+        let dimmed = |intensity: u16| {
+            let curved = match self.curve {
+                DimmerCurve::Linear => intensity,
+                DimmerCurve::SquareLaw => times(intensity, intensity),
+            };
+            let scaled = (u32::from(curved) * u32::from(self.maximum) + 50) / 100;
+            u16::try_from(scaled).unwrap_or(u16::MAX)
+        };
+        Light {
+            intensity: value.intensity.map(dimmed),
+            ..*value
+        }
+    }
+}
+
+impl Default for Dimming {
+    /// The options of a new fixture: Linear and 100%, the brightness unchanged.
+    fn default() -> Self {
+        Self::of(&FixtureOptions::default())
     }
 }
 

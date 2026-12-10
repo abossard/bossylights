@@ -224,7 +224,7 @@ pub struct Layout {
 }
 
 /// The options of one fixture (Q11). The default changes nothing.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct FixtureOptions {
@@ -240,6 +240,35 @@ pub struct FixtureOptions {
     pub pan: Option<Limits>,
     /// The tilt limits in degrees, as `pan`.
     pub tilt: Option<Limits>,
+    /// The curve that changes the intensity of its lights before their channels take it
+    /// (A 12).
+    pub dimmer_curve: DimmerCurve,
+    /// The highest intensity of its lights at the output, in percent: 0 to 100.
+    pub maximum_intensity: u8,
+}
+
+impl Default for FixtureOptions {
+    fn default() -> Self {
+        Self {
+            exclude_grand_master: false,
+            exclude_blackout: false,
+            home: Homes::default(),
+            pan: None,
+            tilt: None,
+            dimmer_curve: DimmerCurve::Linear,
+            maximum_intensity: 100,
+        }
+    }
+}
+
+/// The dimmer curve of a fixture (A 12).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum DimmerCurve {
+    /// The intensity unchanged.
+    Linear,
+    /// The square of the intensity: 50% gives 25%.
+    SquareLaw,
 }
 
 /// The limits of a pan or a tilt in degrees, both included (Q11).

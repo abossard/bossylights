@@ -17,6 +17,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Cue stack | A list of one or more cues that you play. | Function |
 | Cue timing | The setting of a cue stack that waits for Go at each cue. | Cue List |
 | Debug mode | A setting of an output. The UI shows the DMX values that the output sends. | none |
+| Dimmer curve | The rule in the options of a fixture that changes its intensity before the DMX output: Linear or Square law. | Channel modifier |
 | DMX monitor | The view with the live value of each DMX channel. | DMX Monitor |
 | Execute | The view for the show: pages of buttons and faders that you arrange. | Virtual Console |
 | Fade | The time field of the programmer. It applies to Release and to each palette that you apply. | none |
@@ -40,8 +41,10 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | IP address | The network address and port of a DDP output, for example 192.168.1.50:4048. | IP Address |
 | Learn | Map a hardware control to a control in the UI: press Learn, touch the control, move the hardware. | Auto Detect |
 | LED feedback | The LEDs of the MIDI controller show the state of the desk. | Feedback |
+| Linear | The dimmer curve that gives the intensity unchanged at the DMX output. | Linear |
 | Lock | A control that prevents a change of the layout. | none |
 | LTP | Latest takes precedence. The newest value has priority. It is the rule for colour, position and wheels. | LTP |
+| Maximum intensity | The highest intensity of a fixture at the DMX output, in percent. Full intensity gives this value. | none |
 | MIDI controller | A hardware unit with pads and faders. You use it to operate the desk. | Input |
 | Mode | One channel layout of a fixture type. | Mode |
 | Output | One connection that sends universes to the rig, for example a USB DMX interface. | Output line |
@@ -62,6 +65,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Running | The list of all cue stacks that play now. | none |
 | Show file | The file that holds one show: patch, cues, cue stacks, Execute and outputs. | Workspace |
 | Solo group | A set of cue stacks. When one cue stack of the set starts, the others stop. | Solo Frame |
+| Square law | The dimmer curve that gives the square of the intensity at the DMX output. For example, 50% gives 25%. | none |
 | Start | The setting of a button for when its cue stack starts: Now, Beat or Bar. | none |
 | Tap tempo | Press Tap on each beat to set the tempo. | Tap |
 | Tempo | The speed of the music in beats per minute. Cue stacks with chase timing and FX follow it. | BPM |

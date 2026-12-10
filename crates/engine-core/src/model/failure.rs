@@ -88,6 +88,8 @@ pub enum Refusal {
     /// A pan or tilt limit is outside the travel of the fixture, or its minimum is above
     /// its maximum.
     OutsideTravel,
+    /// A maximum intensity is above 100%.
+    AboveFull,
     /// No group has that name.
     NoSuchGroup,
     /// A group has at most `most` members ([`crate::Members::MOST`] says why).

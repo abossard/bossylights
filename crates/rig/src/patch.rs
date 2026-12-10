@@ -9,7 +9,7 @@
 //! | move | new address, the same lights: their held values stay | not patched, past the end, on another fixture's channels |
 //! | unpatch | removes it, its lights' held values go, and it leaves its groups | not patched |
 //! | rename | | not patched |
-//! | set options | the Grand Master scales its channels or not, Blackout darkens them or not, a home value is the value at rest of its channel, a pan or tilt outside its limits goes out as the limit | not patched, a home value for a channel it does not have, a limit outside the travel |
+//! | set options | the Grand Master scales its channels or not, Blackout darkens them or not, a home value is the value at rest of its channel, a pan or tilt outside its limits goes out as the limit, the intensity of its lights goes through the dimmer curve, times the maximum intensity, and each grab of its lights binds again | not patched, a home value for a channel it does not have, a limit outside the travel, a maximum intensity above 100% |
 //! | set group | makes a group or replaces the one of that name: members in order | a member not patched |
 //! | remove group | | |
 //! | set, release intensity or colour | sent for one light, the lights of a fixture, or of every member of a group: a group as one effect, all its runs in one frame | not patched, no such light, no such group |
@@ -187,6 +187,9 @@ pub enum PatchEffect {
     Gone { lights: LightRun },
     /// A new grab of `value` on these runs, lowest first: the front gives it its ID.
     Grab { value: Value, runs: Vec<LightRun> },
+    /// The lights of a fixture with new options: each grab that holds one of them takes
+    /// its words again, as the new options give them.
+    Rebind { lights: LightRun },
 }
 
 impl Patch {
@@ -322,7 +325,7 @@ impl Patch {
                     entry.writers = rigged.writers;
                     entry.configured = rigged.configured;
                     entry.followers = rigged.followers;
-                    entry.fields = rigged.fields;
+                    entry.fields = dimmed(rigged.fields, &entry.options);
                 });
                 let writers = PatchEffect::Fields(patch.prepare());
                 Ok((Some(patch), vec![writers]))
@@ -371,9 +374,17 @@ impl Patch {
                 {
                     return Err(Refusal::OutsideTravel);
                 }
-                let patch = self.changed(fixture, |entry| entry.options = options);
-                let writers = PatchEffect::Fields(patch.prepare());
-                Ok((Some(patch), vec![writers]))
+                if options.maximum_intensity > 100 {
+                    return Err(Refusal::AboveFull);
+                }
+                let run = self.run(self.entry(fixture)?);
+                let patch = self.changed(fixture, |entry| {
+                    entry.options = options;
+                    entry.fields = dimmed(core::mem::take(&mut entry.fields), &options);
+                });
+                let mut effects = vec![PatchEffect::Fields(patch.prepare())];
+                effects.extend(run.map(|lights| PatchEffect::Rebind { lights }));
+                Ok((Some(patch), effects))
             }
             PatchCommand::Grab { target, value } => {
                 let runs = self.runs(target)?;
@@ -445,7 +456,7 @@ impl Patch {
                 writers: rigged.writers,
                 configured: rigged.configured,
                 followers: rigged.followers,
-                fields: rigged.fields,
+                fields: dimmed(rigged.fields, &p.options),
             };
             if fixtures
                 .iter()
@@ -1021,6 +1032,11 @@ fn on(fixtures: &[Arc<Entry>], number: u16, at: ChannelNumbers, channels: usize)
             first < to && from < first + e.mode.channels.len()
         })
         .map(|e| e.number)
+}
+
+/// The fields of each light of a fixture with `options`.
+fn dimmed(fields: Vec<LightFields>, options: &FixtureOptions) -> Vec<LightFields> {
+    fields.into_iter().map(|f| f.dimmed(options)).collect()
 }
 
 /// Why a fixture does not fit, as the client is told.

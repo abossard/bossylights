@@ -39,6 +39,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - "Remove fixture" removes the selected fixture from the patch, as the delete of a fixture in the MagicQ patch. Its block goes from the grid and its channels at the output go to 0. (A 8)
 - Options for one fixture: pan and tilt limits, maximum intensity or dimmer curve, exclusion from Grand Master and Blackout, home position and default values. No invert. (Q11)
 - The options of a fixture with pan and tilt have the fields "Minimum pan", "Maximum pan", "Minimum tilt" and "Maximum tilt", in degrees. At first they show the full travel of the fixture type. A pan or tilt outside the limits gives the limit at the output. (A 10)
+- The options of a fixture have the choice "Dimmer curve", with "Linear" and "Square law", and the field "Maximum intensity" in percent. At first they are Linear and 100. The output gives the curve of the intensity, times the maximum. Square law gives the square, so 50% gives 25%. MagicQ has a curve and a maximum level for each channel in the patch. (A 12)
 - Each group is a grid. A list is a grid with one row. (Q12)
 - A colour on a fixture with a colour wheel: the desk selects the nearest colour of the wheel. (Q13)
 - A fixture that you add in the patch gets the model of its fixture type as its name, as in MagicQ. (A 3)

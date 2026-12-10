@@ -197,7 +197,7 @@ pub enum Sense {
 }
 
 /// `a` times `b`, both 0 to 1 in 16 bits, rounded to the nearest.
-fn times(a: u16, b: u16) -> u16 {
+pub(crate) fn times(a: u16, b: u16) -> u16 {
     let product = u32::from(a) * u32::from(b) + u32::from(u16::MAX / 2);
     u16::try_from(product / u32::from(u16::MAX)).unwrap_or(u16::MAX)
 }

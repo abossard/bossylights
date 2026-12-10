@@ -271,6 +271,39 @@ async function limit(options: Locator, label: string, degrees: number) {
   await expect(field).toHaveValue(String(degrees));
 }
 
+/** The debug mode of the output for FIXT-DIMMER-CURVE: the dimmer, the two dimmer channels of the Mover, and the number of channels of universe 1 that are not 0. */
+async function curves(engine: string) {
+  const { first, bytes } = await sent(engine, OUTPUT);
+  return { first, full: bytes.length >= 512, dimmer: bytes[ADDRESS - 1], spot: bytes[SPOT - 1], wash: bytes[WASH - 1], lit: bytes.filter((value) => value !== 0).length };
+}
+
+/** Programmer: select the fixture if it is not selected, then move its intensity from where it is to `percent` in steps of 10% with PageUp or PageDown. */
+async function intensityOf(page: Page, fixture: string, from: number, percent: number) {
+  const programmer = page.getByRole("region", { name: "Programmer" });
+  const button = programmer.getByRole("button", { name: fixture, exact: true });
+  if ((await button.getAttribute("aria-pressed")) !== "true") await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  const intensity = programmer.getByRole("slider", { name: "Intensity" });
+  await expect(intensity).toHaveAttribute("aria-valuenow", String(from));
+  const step = percent > from ? 10 : -10;
+  for (let at = from + step; step > 0 ? at <= percent : at >= percent; at += step) await press(intensity, step > 0 ? "PageUp" : "PageDown", at);
+}
+
+/** Types `percent` into the Maximum intensity field of the options, then presses Enter. */
+async function maximum(options: Locator, percent: number) {
+  const field = options.getByLabel("Maximum intensity", { exact: true });
+  await field.fill(String(percent));
+  await field.press("Enter");
+  await expect(field).toHaveValue(String(percent));
+}
+
+/** Selects `name` in the Dimmer curve choice of the options. */
+async function curve(options: Locator, name: string) {
+  const choice = options.getByRole("radiogroup", { name: "Dimmer curve", exact: true }).getByRole("radio", { name, exact: true });
+  await choice.click();
+  await expect(choice).toHaveAttribute("aria-checked", "true");
+}
+
 /** Presses `key` once on the fader, then waits until it shows `degrees`. The fader shows the value that the engine holds, so the next press starts from it. */
 async function press(fader: Locator, key: string, degrees: number) {
   await fader.press(key);
@@ -287,7 +320,10 @@ async function press(fader: Locator, key: string, degrees: number) {
 // In the options of the Mover the operator sets the maximum pan to 400° and the maximum tilt to 150°: the output gives the limits,
 // 48544 (189, 160) for pan and 51738 (202, 26) for tilt. With the minimum pan at 100° and the minimum tilt at 50°, pan and tilt at 0° in the programmer
 // give 12136 (47, 104) and 17246 (67, 94). Pan 300° and tilt 100° are in the limits: the output gives 36408 (142, 56) and 34492 (134, 188).
-test("set a home value in the options of a fixture, and pan and tilt limits in the options of the Mover: the output sends the home value at rest, and a pan or tilt outside the limits as the limit", { tag: ["@FIXT-HOME", "@FIXT-PAN-TILT-LIMITS"] }, async ({ page, engine: ENGINE }) => {
+// FIXT-DIMMER-CURVE (Q11, A 12): the dimmer and the Mover at full give 255. In the options of the dimmer the curve is Linear and the maximum intensity is 100 at first.
+// A maximum intensity of 50% gives 128 at full, and 64 at 50% intensity. Square law gives the square of the intensity: 50% with the maximum at 50% gives 32,
+// 50% with the maximum at 100% gives 64, and 80% gives 163. Linear at 80% gives 204. The Mover has no options, so it stays at 255 on 1/6 and 1/14.
+test("set a home value in the options of a fixture, pan and tilt limits in the options of the Mover, and a dimmer curve and a maximum intensity in the options of the dimmer: the output sends the home value at rest, a pan or tilt outside the limits as the limit, and the intensity through the curve and the maximum", { tag: ["@FIXT-HOME", "@FIXT-PAN-TILT-LIMITS", "@FIXT-DIMMER-CURVE"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -401,6 +437,51 @@ test("set a home value in the options of a fixture, and pan and tilt limits in t
     await expect(debug.locator(`[data-channel="1/2"]`)).toHaveAttribute("data-value", "56");
     await expect(debug.locator(`[data-channel="1/3"]`)).toHaveAttribute("data-value", "134");
     await expect(debug.locator(`[data-channel="1/4"]`)).toHaveAttribute("data-value", "188");
+
+    // FIXT-DIMMER-CURVE: the dimmer and the Mover at full. The pan and the tilt of the Mover stay. 255 on the dimmer and on the two dimmer channels of the Mover.
+    await full(page, DIMMER.model);
+    await full(page, "Mover");
+    await expect.poll(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 255, wash: 255, lit: 8 });
+
+    // In the options of the dimmer, the dimmer curve is Linear and the maximum intensity is 100 at first.
+    const curved = await optionsOf(page, ADDRESS, DIMMER.model);
+    const curveChoice = curved.getByRole("radiogroup", { name: "Dimmer curve", exact: true });
+    await expect(curveChoice.getByRole("radio", { name: "Linear", exact: true })).toHaveAttribute("aria-checked", "true");
+    await expect(curveChoice.getByRole("radio", { name: "Square law", exact: true })).toHaveAttribute("aria-checked", "false");
+    await expect(curved.getByLabel("Maximum intensity", { exact: true })).toHaveValue("100");
+
+    // Maximum intensity 50%: full intensity gives 128 at 1/100. The programmer still holds 100%. The Mover stays at 255.
+    await maximum(curved, 50);
+    await expect.poll(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 128, spot: 255, wash: 255, lit: 8 });
+    await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "128");
+    await expect(debug.locator(`[data-channel="1/${SPOT}"]`)).toHaveAttribute("data-value", "255");
+
+    // The dimmer at 50% intensity: 50% of the maximum of 50% gives 64.
+    await intensityOf(page, DIMMER.model, 100, 50);
+    await expect.poll(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 64, spot: 255, wash: 255, lit: 8 });
+    await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "64");
+
+    // Square law: 50% intensity gives 25%, and the maximum of 50% gives 32.
+    await curve(curved, "Square law");
+    await expect(curveChoice.getByRole("radio", { name: "Linear", exact: true })).toHaveAttribute("aria-checked", "false");
+    await expect.poll(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 32, spot: 255, wash: 255, lit: 8 });
+
+    // Maximum intensity 100%: Square law at 50% gives 64.
+    await maximum(curved, 100);
+    await expect.poll(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 64, spot: 255, wash: 255, lit: 8 });
+    await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "64");
+
+    // The dimmer at 80% intensity: Square law gives 64%, which is 163.
+    await intensityOf(page, DIMMER.model, 50, 80);
+    await expect.poll(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 163, spot: 255, wash: 255, lit: 8 });
+    await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "163");
+
+    // Linear again: 80% gives 204.
+    await curve(curved, "Linear");
+    await expect.poll(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 204, spot: 255, wash: 255, lit: 8 });
+    await expect(debug.locator("[data-channel]")).toHaveCount(8);
+    await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "204");
+    await expect(debug.locator(`[data-channel="1/${WASH}"]`)).toHaveAttribute("data-value", "255");
   } finally {
     udp.close();
   }
