@@ -44,89 +44,14 @@ const stay = <S extends string>(to: S): Step<S, never> => ({ to });
 const go = <S extends string, C extends CommandName = never>(to: S, sends: readonly C[] = [], note?: string): Step<S, C> =>
   note === undefined ? { to, sends } : { to, sends, note };
 
-// ---- a look pad
+// ---- a press
 
-type PadState = "off" | "flash" | "on" | "onDown";
 export type PressEvent = "down" | "upShort" | "upLong" | "cancel";
-type PadEvent = PressEvent | "release";
-type PadCommand = "StartLook" | "EndFlash" | "StopLook";
 
 /** The pointer's measured time decides whether the press was a flash. */
 export function pressUp(heldMs: number): "upShort" | "upLong" {
   return heldMs < 350 ? "upShort" : "upLong";
 }
-
-/**
- * A look pad on the Console. It fires on finger down, so it feels instant: a short press latches,
- * a long hold was a flash. Who else runs the look (show, autopilot) is the engine's report and
- * changes the pad's colour, not this machine: for the hand, a pad run by others is `off`.
- */
-export const pad: Machine<PadState, PadEvent, Step<PadState, PadCommand>> = {
-  title: "Look pad",
-  start: "off",
-  states: {
-    off: "Not run by hand. Dark body, or the colour of who runs it (show, autopilot)",
-    flash: "Finger down on a pad that was off: the look runs, pink, with the paper frame",
-    on: "Runs by hand, latched: pink, NOW flag",
-    onDown: "Finger down on a pad that runs: nothing changes yet",
-  },
-  events: {
-    down: "finger, mouse or mapped pad goes down",
-    upShort: "it comes up before 350 ms",
-    upLong: "it comes up after 350 ms or more",
-    cancel: "the pointer or its capture is lost",
-    release: "Release for this look, or Release all",
-  },
-  table: {
-    off: { down: go("flash", ["StartLook"]), upShort: stay("off"), upLong: stay("off"), cancel: stay("off"), release: stay("off") },
-    flash: {
-      down: stay("flash"),
-      upShort: go("on", [], "it was a press: the look stays on"),
-      upLong: go("off", ["EndFlash"], "it was a flash: nothing stays held"),
-      cancel: go("off", ["EndFlash"]),
-      release: go("off", [], "released under the finger: lifting it does nothing more"),
-    },
-    on: { down: stay("onDown"), upShort: stay("on"), upLong: stay("on"), cancel: stay("on"), release: go("off") },
-    onDown: {
-      down: stay("onDown"),
-      upShort: go("off", ["StopLook"], "pad off: what is under it shows in the next frame"),
-      upLong: go("off", ["StopLook"], "pad off: what is under it shows in the next frame"),
-      cancel: stay("on"),
-      release: go("off"),
-    },
-  },
-};
-
-/** Only the press belongs to the window. On down, the engine picture says whether a manual play already exists. */
-export type PadGesture = "idle" | "starting" | "stopping";
-export function padGesture(gesture: PadGesture, event: PressEvent, running: boolean): { state: PadGesture; command: PadCommand | undefined } {
-  const from = gesture === "starting" ? "flash" : gesture === "stopping" ? "onDown" : running ? "on" : "off";
-  const next = pad.table[from][event];
-  return { state: next.to === "flash" ? "starting" : next.to === "onDown" ? "stopping" : "idle", command: next.sends?.[0] };
-}
-
-// ---- Play on lights
-
-type PlayState = "off" | "flash" | "on" | "onDown";
-
-/** 'Play on lights' of the Looks editor: a pad whose look gives back what it touched when it stops. Nothing is kept. */
-export const playPad: Machine<PlayState, PadEvent> = {
-  title: "Play on lights",
-  start: "off",
-  states: {
-    off: "The look does not play",
-    flash: "Finger down: the look runs",
-    on: "The look runs by hand until the next press",
-    onDown: "Finger down while it runs: nothing changes yet",
-  },
-  events: pad.events,
-  table: {
-    off: { down: go("flash", ["StartLook"]), upShort: stay("off"), upLong: stay("off"), cancel: stay("off"), release: stay("off") },
-    flash: { down: stay("flash"), upShort: go("on"), upLong: go("off", ["EndFlash"]), cancel: go("off", ["EndFlash"]), release: go("off") },
-    on: { down: stay("onDown"), upShort: stay("on"), upLong: stay("on"), cancel: stay("on"), release: go("off") },
-    onDown: { down: stay("onDown"), upShort: go("off", ["EndFlash"], "it gives back what it touched"), upLong: go("off", ["EndFlash"]), cancel: stay("on"), release: go("off") },
-  },
-};
 
 // ---- Blackout
 
@@ -479,5 +404,5 @@ export const fader: Machine<FaderState, FaderEvent> = {
   },
 };
 
-export const MACHINES = { pad, playPad, blackout, tempo, indicator, learn, surface, addLights, drag, fader } as const;
+export const MACHINES = { blackout, tempo, indicator, learn, surface, addLights, drag, fader } as const;
 export type MachineName = keyof typeof MACHINES;

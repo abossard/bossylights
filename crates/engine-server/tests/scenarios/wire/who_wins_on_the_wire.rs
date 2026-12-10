@@ -125,12 +125,6 @@ fn par(fixture: u16) -> Value {
     json!({"Fixture": {"fixture": fixture}})
 }
 
-fn step(look: u16, target: &Value, values: &Value) -> Value {
-    json!({"PutStep": {"look": look, "name": format!("look {look}"), "step": {
-        "target": target, "values": values,
-    }}})
-}
-
 fn rgb([red, green, blue]: [u8; 3]) -> Value {
     let wide = |byte: u8| u16::from(byte) * 257;
     json!({"red": wide(red), "green": wide(green), "blue": wide(blue)})
@@ -161,9 +155,22 @@ fn set(target: &Value, value: Value) -> Value {
     json!({"SetProperty": {"target": target, "value": value}})
 }
 
+/// Holds each of `values` on `target` in the programmer and records them as a cue: the
+/// next free look. Ends the play that Record starts.
+async fn cue(socket: &mut Socket, target: &Value, values: &[Value]) {
+    for value in values {
+        grab(socket, set(target, value.clone())).await;
+    }
+    let recorded = command(socket, json!("Record")).await;
+    let play = recorded["Started"]["play"].clone();
+    assert!(play.is_object(), "Record: {recorded}");
+    accepted(socket, json!({"ReleaseHold": {"play": play}})).await;
+}
+
 /// An engine with a fake DMX USB Pro on universe 1, two Generic RGB PARs at 1:1 (RGB) and
-/// 1:4 (RGB Dimmer) in group "both", and the looks: 1 blue at full on both, 2 green, 3
-/// red, 4 black on PAR 1, 5 full, 6 dark on PAR 2.
+/// 1:4 (RGB Dimmer) in group "both", and the cues: 1 blue at full on both, 2 green, 3
+/// red, 4 black on PAR 1, 5 full, 6 dark on PAR 2. The output starts after Record, so no
+/// frame shows the programmer.
 async fn two_pars() -> (Socket, Heard, Arc<AtomicBool>) {
     let heard: Heard = Arc::new(Mutex::new(Vec::new()));
     let stop_adapter = Arc::new(AtomicBool::new(false));
@@ -174,14 +181,6 @@ async fn two_pars() -> (Socket, Heard, Arc<AtomicBool>) {
     let address = common::serve(engine, sender, Some(definitions)).await;
     let mut socket = connect(address).await;
     let s = &mut socket;
-    accepted(
-        s,
-        json!({"SetOutput": {
-            "output": 1, "kind": {"DmxUsbPro": {"adapter": 1}},
-            "universes": {"first": 1, "count": 1}, "rate": null,
-        }}),
-    )
-    .await;
     for (fixture, address, mode) in [(1, 1, "RGB"), (2, 4, "RGB Dimmer")] {
         let patch = json!({"Patch": {
             "name": format!("PAR {fixture}"), "maker": "Generic", "model": "Generic RGB",
@@ -199,17 +198,26 @@ async fn two_pars() -> (Socket, Heard, Arc<AtomicBool>) {
     )
     .await;
     // 1 blue at full on both, 2 green, 3 red, 4 black on PAR 1, 5 full, 6 dark on PAR 2
-    let looks = [
-        step(1, &both, &json!({"intensity": 65535, "colour": rgb(BLUE)})),
-        step(2, &par(1), &json!({"colour": rgb(GREEN)})),
-        step(3, &par(1), &json!({"colour": rgb(RED)})),
-        step(4, &par(1), &json!({"colour": rgb(DARK)})),
-        step(5, &par(2), &json!({"intensity": 65535})),
-        step(6, &par(2), &json!({"intensity": 0})),
+    let colour = |rgb_of| json!({"Colour": rgb(rgb_of)});
+    let cues = [
+        (&both, vec![json!({"Intensity": 65535}), colour(BLUE)]),
+        (&par(1), vec![colour(GREEN)]),
+        (&par(1), vec![colour(RED)]),
+        (&par(1), vec![colour(DARK)]),
+        (&par(2), vec![json!({"Intensity": 65535})]),
+        (&par(2), vec![json!({"Intensity": 0})]),
     ];
-    for look in looks {
-        accepted(s, look).await;
+    for (target, values) in cues {
+        cue(s, target, &values).await;
     }
+    accepted(
+        s,
+        json!({"SetOutput": {
+            "output": 1, "kind": {"DmxUsbPro": {"adapter": 1}},
+            "universes": {"first": 1, "count": 1}, "rate": null,
+        }}),
+    )
+    .await;
     (socket, heard, stop_adapter)
 }
 
@@ -261,7 +269,7 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
     accepted(s, json!({"ReleaseHold": {"play": show}})).await;
     until_dmx(&heard, BLUE, BLUE).await;
 
-    // explicit zero: a Manual dark step over the Autopilot's full
+    // explicit zero: a Manual dark cue over the Autopilot's full
     let zero = start(s, 4, "Manual").await;
     until_dmx(&heard, DARK, BLUE).await;
     accepted(s, json!({"ReleaseHold": {"play": zero}})).await;

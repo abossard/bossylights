@@ -1,14 +1,14 @@
 //! Immutable plans cross to the tick by shared ownership. A plan names lights by index
 //! and holds words per field of each light: the field table (`rig::Targets`) gives each
 //! light's fields on the tick, so a Move swaps the table and the plan follows. A
-//! standalone step offers its words as they are; a sequence or a wave is sampled per
+//! standalone cue offers its words as they are; a sequence or a wave is sampled per
 //! light into the table's scratch, and each word goes to the Mixer.
 
 use alloc::{boxed::Box, vec::Vec};
 use core::mem::size_of_val;
 use engine_core::{
     Binding, Cue, Elapsed, Field, Item, Light, LightNumber, Lights, Node, Program, Refusal,
-    Sampled, Step, Swatches, Use,
+    Sampled, Swatches, Use,
 };
 use rig::{LightFields, Patch, Targets, WaveBinding, Words};
 
@@ -32,56 +32,53 @@ pub(crate) fn sample_work(lights: usize, visits_per_light: usize) -> Result<usiz
 /// share the same immutable objects until their last owner lets go.
 pub const PLAN_BYTES: usize = 64 * 1024 * 1024;
 
-/// A step's words on its checked target runs, shared by static playback and nested
-/// sequence compilation.
-pub fn compile(step: &Step, patch: &Patch) -> Result<Words, Refusal> {
-    patch.bind_step(step)
-}
-
-pub(crate) fn numbers(run: engine_core::LightRun) -> core::ops::Range<u16> {
-    run.first().index()..run.first().index() + run.count()
-}
-
-/// A group's lights in saved member order. Each fixture contributes its light and heads
-/// in definition order. Only the first occurrence of a repeated light counts.
-pub(crate) fn ordered_group(group: engine_core::Text, patch: &Patch) -> Result<Vec<u16>, Refusal> {
-    patch.ordered_group(group)
-}
-
-/// The original leaf and its bound words, for validating changes against held samples.
+/// A cue and its words on the checked lights of its entries, shared by static playback
+/// and nested sequence compilation, for validating changes against held samples.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Leaf {
-    pub step: Step,
+    pub cue: Box<Cue>,
     pub words: Words,
 }
 
 impl Leaf {
-    pub fn new(step: Step, patch: &Patch) -> Result<Self, Refusal> {
+    pub fn new(cue: &Cue, patch: &Patch) -> Result<Self, Refusal> {
+        if cue.too_many() {
+            return Err(Refusal::WorkLimit);
+        }
         Ok(Self {
-            step,
-            words: compile(&step, patch)?,
+            cue: Box::new(*cue),
+            words: patch.bind_cue(cue)?,
         })
     }
 
     fn matches(&self, patch: &Patch) -> bool {
-        compile(&self.step, patch).is_ok_and(|now| now == self.words)
+        patch.bind_cue(&self.cue).is_ok_and(|now| now == self.words)
     }
 }
 
 /// What a node shows: the words of each light bound to it come from it.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Shows {
-    Step(Step),
+    /// Each light of a cue and its values, sorted by light.
+    Cue(Box<[(u16, Light)]>),
     Wave(Swatches),
     Sequence,
 }
 
 impl Shows {
-    /// The words a light of `fields` takes from this node, after `into`: a step's value
-    /// on each field, a wave's swatches one set after the other.
-    pub fn words(&self, fields: &LightFields, into: &mut Vec<Option<u16>>) {
+    /// The words that light `light` of `fields` takes from this node, after `into`: the
+    /// value of a cue on each field, a wave's swatches one set after the other.
+    pub fn words(&self, light: u16, fields: &LightFields, into: &mut Vec<Option<u16>>) {
         match self {
-            Shows::Step(step) => into.extend(fields.words(&step.values)),
+            Shows::Cue(lights) => {
+                if let Some((_, values)) = lights
+                    .binary_search_by_key(&light, |(at, _)| *at)
+                    .ok()
+                    .and_then(|at| lights.get(at))
+                {
+                    into.extend(fields.words(values));
+                }
+            }
             Shows::Wave(swatches) => {
                 for colour in swatches.as_slice() {
                     let swatch = Light {
@@ -146,7 +143,7 @@ impl Timed {
                 let Some(show) = self.shows.get(binding.node as usize) else {
                     return false;
                 };
-                show.words(fields, &mut words);
+                show.words(target.light, fields, &mut words);
                 let at = binding.words as usize;
                 self.words.get(at..at + words.len()) == Some(words.as_slice())
             })
@@ -156,17 +153,14 @@ impl Timed {
 
 #[derive(Debug, PartialEq, Eq)]
 enum PlanKind {
-    Step(Leaf),
-    /// A cue and its bound words.
-    Cue(Box<Cue>, Words),
+    Cue(Leaf),
     Timed(Timed),
 }
 
 impl PlanKind {
     fn storage(&self) -> usize {
         match self {
-            PlanKind::Step(leaf) => leaf.words.bytes(),
-            PlanKind::Cue(_, words) => words.bytes(),
+            PlanKind::Cue(leaf) => leaf.words.bytes(),
             PlanKind::Timed(timed) => {
                 size_of_val(timed.saved.as_ref())
                     + size_of_val(timed.palettes.as_ref())
@@ -207,31 +201,15 @@ impl Plan {
             .ok_or(Refusal::WorkLimit)
     }
 
-    pub(crate) fn step(look: u16, step: Step, patch: &Patch, room: usize) -> Result<Self, Refusal> {
-        let leaf = Leaf::new(step, patch)?;
+    pub(crate) fn cue(look: u16, cue: &Cue, patch: &Patch, room: usize) -> Result<Self, Refusal> {
+        let leaf = Leaf::new(cue, patch)?;
         if leaf.words.bytes() > room {
             return Err(Refusal::WorkLimit);
         }
         let lights = leaf.words.lights();
         Ok(Self::new(
             look,
-            PlanKind::Step(leaf),
-            sample_work(lights, 1)?,
-        ))
-    }
-
-    pub(crate) fn cue(look: u16, cue: &Cue, patch: &Patch, room: usize) -> Result<Self, Refusal> {
-        if cue.too_many() {
-            return Err(Refusal::WorkLimit);
-        }
-        let words = patch.bind_cue(cue)?;
-        if words.bytes() > room {
-            return Err(Refusal::WorkLimit);
-        }
-        let lights = words.lights();
-        Ok(Self::new(
-            look,
-            PlanKind::Cue(Box::new(*cue), words),
+            PlanKind::Cue(leaf),
             sample_work(lights, 1)?,
         ))
     }
@@ -268,14 +246,14 @@ impl Plan {
     }
 
     /// A retained Wave still needs its palette even if the currently saved Wave
-    /// has switched to inline swatches. A sequence that just plays a step does not.
+    /// has switched to inline swatches. A sequence that just plays a cue does not.
     pub fn uses_palette(&self, look: u16) -> bool {
         matches!(&self.kind, PlanKind::Timed(timed) if timed.palettes.binary_search(&look).is_ok())
     }
 
-    /// A step or a cue: its values stay the same in time.
+    /// A cue: its values stay the same in time.
     pub fn is_static(&self) -> bool {
-        matches!(self.kind, PlanKind::Step(_) | PlanKind::Cue(..))
+        matches!(self.kind, PlanKind::Cue(_))
     }
 
     /// Worst-case visits of a sample and its mix.
@@ -288,13 +266,12 @@ impl Plan {
         self.bytes
     }
 
-    /// Whether the plan still means the same on `patch`: each step names the same lights
+    /// Whether the plan still means the same on `patch`: each cue names the same lights
     /// with the same words, each wave the same lights, each light of a timed plan the
     /// same words. A Move keeps every word: only the table's fields move.
     pub fn bindings_match(&self, patch: &Patch) -> bool {
         match &self.kind {
-            PlanKind::Step(leaf) => leaf.matches(patch),
-            PlanKind::Cue(cue, words) => patch.bind_cue(cue).is_ok_and(|now| now == *words),
+            PlanKind::Cue(leaf) => leaf.matches(patch),
             PlanKind::Timed(timed) => {
                 timed.leaves.iter().all(|leaf| leaf.matches(patch))
                     && timed.waves.iter().all(|wave| wave.matches(patch))
@@ -305,7 +282,7 @@ impl Plan {
 
     pub fn finished(&self, elapsed: impl Into<Elapsed>, usage: Use) -> bool {
         match &self.kind {
-            PlanKind::Step(_) | PlanKind::Cue(..) => false,
+            PlanKind::Cue(_) => false,
             PlanKind::Timed(timed) => timed.program().finished(elapsed, usage),
         }
     }
@@ -326,8 +303,7 @@ impl Plan {
             emit(field, word);
         };
         match &self.kind {
-            PlanKind::Step(leaf) => leaf.words.offer(targets, each),
-            PlanKind::Cue(_, words) => words.offer(targets, each),
+            PlanKind::Cue(leaf) => leaf.words.offer(targets, each),
             PlanKind::Timed(timed) => {
                 let program = timed.program();
                 for target in &timed.targets {

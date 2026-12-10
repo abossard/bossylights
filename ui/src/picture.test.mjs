@@ -6,7 +6,7 @@ const state = (frame) => ({ frame, priority: "RealTime", master: 255, blackout: 
 const read = { Read: { read: 10, failed: 1 } };
 const none = { outputs: [null, null] };
 const ddp = { outputs: [{ Kind: { kind: { Ddp: { address: "127.0.0.1:4048", color: "Rgb" } } } }, null] };
-const saved = [{ look: 2, name: "Amber", step: { values: { colour: null } } }];
+const saved = [{ look: 2, name: "Cue stack 2", cue: { entries: [] } }];
 const picture = { show: "Kept", looks: saved, state: state(1), project: none, library: "Reading", universes: [[0, 0, 0], [0, 0, 0]], frame: [[0, 0, 0], [0, 0, 0]], patch: [], groups: [], lights: [], adapters: 0, ddp: [] };
 
 // [picture before, reply, picture after]
@@ -84,7 +84,7 @@ const texts = [
   [JSON.stringify({ Started: { play: { slot: 1, generation: 9 } } }), true],
   [JSON.stringify({ Started: { play: { slot: 1 } } }), false],
   [JSON.stringify({ Picture: { ...parts, universes: [], looks: saved } }), true],
-  [JSON.stringify({ Picture: { ...parts, universes: [], looks: [{ look: 1, name: "Incomplete", step: {} }] } }), false],
+  [JSON.stringify({ Picture: { ...parts, universes: [], looks: [{ look: 1, name: "Incomplete", cue: {} }] } }), false],
   [JSON.stringify({ Picture: { ...parts, universes: [], looks: [{ look: 1, name: "Incomplete", pattern: {} }] } }), false],
   ['"Accepted"', true],
   ['{"Refused":{"reason":"QueueFull"}}', true],

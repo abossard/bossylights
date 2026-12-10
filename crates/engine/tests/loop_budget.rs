@@ -3,10 +3,10 @@
 mod mock;
 
 use engine::{
-    AuthoredStep, Begun, ChannelNumbers, Color, Command, Engine, Light, Palette, Pattern, Rank,
-    Rate, Rgb, RunNumbers, Sender, Swatches, Target, Text, Universes, Wakes, WaveTarget, When,
+    Begun, ChannelNumbers, Color, Command, Engine, Palette, Pattern, Rank, Rate, Rgb, RunNumbers,
+    Sender, Swatches, Target, Text, Universes, Wakes, WaveTarget, When,
 };
-use engine_core::{Pixels, Step};
+use engine_core::Pixels;
 use std::sync::Arc;
 
 fn wall(pixels: u16, streams: u16) -> (Engine, Sender, Wakes, Arc<mock::Heard>) {
@@ -72,21 +72,27 @@ fn releasing_a_full_budget_loop_leaves_room_for_the_next_manual_press() {
             Palette::Inline(Swatches::new(&[red, Rgb::BLACK]).unwrap()),
         ))
         .unwrap();
-    sender
-        .send(Command::PutStep {
-            name: Text::new("Manual").unwrap(),
-            look: 2,
-            step: Step {
-                target: Target::Light { light: 1 },
-                values: Light {
-                    intensity: Some(u16::MAX),
-                    colour: Some(red),
-                    ..Light::DARK
-                },
-            }
-            .into(),
-        })
-        .unwrap();
+    // Record makes cue 2, full red on light 1, and starts it. Release it: the press below
+    // starts it again.
+    let light = Target::Light { light: 1 };
+    for command in [
+        Command::SetIntensity {
+            target: light,
+            intensity: u16::MAX,
+        },
+        Command::SetColour {
+            target: light,
+            red: u16::MAX,
+            green: 0,
+            blue: 0,
+        },
+    ] {
+        sender.send(command).unwrap();
+    }
+    let Begun::Started { play: cue } = sender.begin(Command::Record, &[]).unwrap() else {
+        panic!("Record did not start the cue");
+    };
+    sender.send(Command::ReleaseHold { play: cue }).unwrap();
     let Begun::Started { play } = sender.begin(start(1, Rank::Show), &[]).unwrap() else {
         panic!("the Wave did not start");
     };
@@ -98,7 +104,7 @@ fn releasing_a_full_budget_loop_leaves_room_for_the_next_manual_press() {
     });
 
     // Both commands precede the same cutoff. A released looping Wave has no
-    // terminal sample, and only the new one-light Manual step can be mixed.
+    // terminal sample, and only the new one-light Manual cue can be mixed.
     sender.send(Command::ReleaseHold { play }).unwrap();
     let press = sender.send(start(2, Rank::Manual));
     wakes.wake().unwrap();
@@ -113,31 +119,28 @@ fn releasing_a_full_budget_loop_leaves_room_for_the_next_manual_press() {
 fn a_palette_edit_fits_when_it_replaces_a_loop_with_the_same_work() {
     let (_engine, mut sender, wakes, heard) = wall(3000, 18);
     let target = Target::Light { light: 1 };
-    let palette = |colour| Command::PutStep {
-        look: 1,
-        name: Text::new("palette").unwrap(),
-        step: AuthoredStep {
+    // Record makes cue 1 red and cue 2 green on light 1, and starts each. Release them:
+    // they are only the palettes of the Wave.
+    for (red, green) in [(u16::MAX, 0), (0, u16::MAX)] {
+        let colour = Command::SetColour {
             target,
-            values: Light::DARK,
-            swatches: Swatches::new(&[colour]).unwrap(),
-        },
-    };
-    let red = Rgb {
-        red: u16::MAX,
-        ..Rgb::BLACK
-    };
-    let green = Rgb {
-        green: u16::MAX,
-        ..Rgb::BLACK
-    };
+            red,
+            green,
+            blue: 0,
+        };
+        sender.send(colour).unwrap();
+        let Begun::Started { play } = sender.begin(Command::Record, &[]).unwrap() else {
+            panic!("Record did not start the cue");
+        };
+        sender.send(Command::ReleaseHold { play }).unwrap();
+    }
     for command in [
         Command::SetIntensity {
             target,
             intensity: u16::MAX,
         },
-        palette(red),
-        wave(2, Palette::Step { look: 1 }),
-        start(2, Rank::Show),
+        wave(3, Palette::Cue { look: 1 }),
+        start(3, Rank::Show),
     ] {
         sender.send(command).unwrap();
     }
@@ -147,7 +150,7 @@ fn a_palette_edit_fits_when_it_replaces_a_loop_with_the_same_work() {
 
     // The only queued change swaps the plan before sampling this loop. No
     // stop, once end or transition can call the outgoing plan in this wake.
-    let edit = sender.send(palette(green));
+    let edit = sender.send(wave(3, Palette::Cue { look: 2 }));
     // A subsequent command sees the installed plan's work exactly once too.
     let intensity = sender.send(Command::SetIntensity {
         target,

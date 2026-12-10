@@ -2,19 +2,9 @@
 //! why a command is refused. The messages around it (`Request`, `Reply`, the health and
 //! library views, `API_VERSION`) are in `crates/wire`.
 
-use crate::patch::Target;
 use crate::{Light, OutputNumber, Position, Rgb, Text, Wheel};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// A step: sparse values for the lights a target names. An absent property lets
-/// another source through; zero and black claim it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct Step {
-    pub target: Target,
-    pub values: Light,
-}
 /// A number outside the range its type holds: the request is no command
 /// (`NotACommand`, docs/coding.md rule 5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -226,6 +216,18 @@ pub struct CueColour {
     pub blue: Real,
 }
 
+impl CueColour {
+    /// This colour as a light holds it. `None` when a part is above 100%.
+    pub fn rgb(self) -> Option<Rgb> {
+        let word = |value: Real| value.word(100);
+        Some(Rgb {
+            red: word(self.red)?,
+            green: word(self.green)?,
+            blue: word(self.blue)?,
+        })
+    }
+}
+
 /// The position of a cue entry: pan and tilt in degrees.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -278,11 +280,7 @@ impl CueValues {
                 None => None,
             },
             colour: match self.colour {
-                Some(colour) => Some(Rgb {
-                    red: word(colour.red)?,
-                    green: word(colour.green)?,
-                    blue: word(colour.blue)?,
-                }),
+                Some(colour) => Some(colour.rgb()?),
                 None => None,
             },
             position: match self.position {
@@ -535,37 +533,6 @@ impl<'de> Deserialize<'de> for Swatches {
     }
 }
 
-/// A step may also lend its swatches to a Wave. Only its target and values play directly.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct AuthoredStep {
-    pub target: Target,
-    pub values: Light,
-    #[serde(default, skip_serializing_if = "Swatches::is_empty")]
-    #[cfg_attr(feature = "ts", ts(optional = nullable))]
-    pub swatches: Swatches,
-}
-
-impl AuthoredStep {
-    pub const fn step(&self) -> Step {
-        Step {
-            target: self.target,
-            values: self.values,
-        }
-    }
-}
-
-impl From<Step> for AuthoredStep {
-    fn from(step: Step) -> Self {
-        Self {
-            target: step.target,
-            values: step.values,
-            swatches: Swatches::default(),
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -590,12 +557,14 @@ pub enum WaveTarget {
     },
 }
 
+/// The swatches of a Wave: its own, or the colour of each entry of a cue, in the order
+/// of the entries (A 21).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Palette {
     Inline(Swatches),
-    Step { look: u16 },
+    Cue { look: u16 },
 }
 
 /// A definition has exactly one kind for its lifetime.
@@ -605,21 +574,19 @@ pub enum Palette {
     reason = "the wire definitions are bounded and travel inline with the command"
 )]
 pub enum Definition {
-    Step(AuthoredStep),
     Sequence(Sequence),
     Pattern(Pattern),
     /// A cue stack with one cue.
     Cue(Cue),
 }
 
-/// Each saved row contains exactly one definition, under `step`, `sequence`, `pattern` or
-/// `cue`.
+/// Each saved row contains exactly one definition, under `sequence`, `pattern` or `cue`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(
     feature = "ts",
     derive(ts_rs::TS),
     ts(
-        type = "{ look: number, name: string, step: AuthoredStep } | { look: number, name: string, sequence: Sequence } | { look: number, name: string, pattern: Pattern } | { look: number, name: string, cue: Cue }"
+        type = "{ look: number, name: string, sequence: Sequence } | { look: number, name: string, pattern: Pattern } | { look: number, name: string, cue: Cue }"
     )
 )]
 pub struct SavedLook {
@@ -635,7 +602,6 @@ impl Serialize for SavedLook {
         row.serialize_field("look", &self.look)?;
         row.serialize_field("name", &self.name)?;
         match &self.definition {
-            Definition::Step(step) => row.serialize_field("step", step)?,
             Definition::Sequence(sequence) => row.serialize_field("sequence", sequence)?,
             Definition::Pattern(pattern) => row.serialize_field("pattern", pattern)?,
             Definition::Cue(cue) => row.serialize_field("cue", cue)?,
@@ -655,8 +621,6 @@ struct Row {
     look: u16,
     name: Text,
     #[serde(default, deserialize_with = "present")]
-    step: Option<AuthoredStep>,
-    #[serde(default, deserialize_with = "present")]
     sequence: Option<Sequence>,
     #[serde(default, deserialize_with = "present")]
     pattern: Option<Pattern>,
@@ -666,11 +630,10 @@ struct Row {
 
 impl Row {
     fn checked<E: serde::de::Error>(self) -> Result<SavedLook, E> {
-        let definition = match (self.step, self.sequence, self.pattern, self.cue) {
-            (Some(step), None, None, None) => Definition::Step(step),
-            (None, Some(sequence), None, None) => Definition::Sequence(sequence),
-            (None, None, Some(pattern), None) => Definition::Pattern(pattern),
-            (None, None, None, Some(cue)) => Definition::Cue(cue),
+        let definition = match (self.sequence, self.pattern, self.cue) {
+            (Some(sequence), None, None) => Definition::Sequence(sequence),
+            (None, Some(pattern), None) => Definition::Pattern(pattern),
+            (None, None, Some(cue)) => Definition::Cue(cue),
             _ => return Err(E::custom("a look has exactly one definition")),
         };
         Ok(SavedLook {
@@ -678,12 +641,6 @@ impl Row {
             name: self.name,
             definition,
         })
-    }
-}
-
-impl SavedLook {
-    pub fn has_swatches(&self) -> bool {
-        matches!(&self.definition, Definition::Step(step) if !step.swatches.is_empty())
     }
 }
 

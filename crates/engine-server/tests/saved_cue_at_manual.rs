@@ -1,11 +1,12 @@
-//! M3 T2 end to end over the API: a saved step played at Manual on a fake DMX USB Pro.
-//! Generic RGB at 1:37, full intensity held, the step red: 255 0 0. Released: the
-//! colour underneath (none): 0 0 0. Restarted from the show file without the library:
-//! idle black, intensity restored by hand, the saved step played again: the same bytes.
+//! M3 T2 end to end over the API: a recorded cue played at Manual on a fake DMX USB Pro.
+//! Generic RGB at 1:37, full intensity and red in the programmer, then Record: the cue
+//! plays 255 0 0. Released: the colour underneath (none): 0 0 0. Restarted from the show
+//! file without the library: idle black, intensity held by hand, the saved cue played
+//! again: the same bytes.
 
 mod common;
 
-use common::{HANG_GUARD, Heard, Socket, answer, command, connect, open, send, taken};
+use common::{HANG_GUARD, Heard, Socket, answer, command, connect, open, record, send, taken};
 use engine::{Engine, Universes};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -113,23 +114,20 @@ async fn stop(socket: &mut Socket, served: Served) {
 }
 
 fn show_file() -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("bossylights-m3-step-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("bossylights-m3-cue-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();
     folder.join("show.json")
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_saved_red_step_plays_255_0_0_releases_and_replays_after_a_restart() {
+async fn a_recorded_red_cue_plays_255_0_0_releases_and_replays_after_a_restart() {
     let file = show_file();
     let heard: Heard = Arc::new(Mutex::new(Vec::new()));
     let stop_adapter = Arc::new(AtomicBool::new(false));
     let fixture = json!({"Fixture": {"fixture": 1}});
     let full = json!({"SetIntensity": {"target": fixture, "intensity": 65535}});
-    let red = json!({"red": 65535, "green": 0, "blue": 0});
-    let step = json!({"PutStep": {"look": 1, "name": "red", "step": {
-        "target": fixture, "values": {"colour": red},
-    }}});
+    let red = json!({"SetColour": {"target": fixture, "red": 65535, "green": 0, "blue": 0}});
     let start = json!({"StartLook": {"look": 1}});
 
     let (served, mut socket) = serve(&file, true, &heard, &stop_adapter).await;
@@ -141,21 +139,8 @@ async fn a_saved_red_step_plays_255_0_0_releases_and_replays_after_a_restart() {
         once_read(&mut socket, &par).await,
         json!({"Patched": {"fixture": 1}})
     );
-    assert!(taken(&command(&mut socket, full.clone()).await));
-    // a look of nothing patched is refused, and nothing is saved
-    let nowhere = json!({"PutStep": {"look": 2, "name": "x", "step": {
-        "target": {"Fixture": {"fixture": 9}}, "values": {"colour": red},
-    }}});
-    assert_eq!(
-        command(&mut socket, nowhere).await,
-        json!({"Refused": {"reason": "NotPatched"}})
-    );
-    assert_eq!(
-        command(&mut socket, json!({"StartLook": {"look": 2}})).await,
-        json!({"Refused": {"reason": "NoSuchLook"}})
-    );
-    assert_eq!(command(&mut socket, step.clone()).await, json!("Accepted"));
-    let started = command(&mut socket, start.clone()).await;
+    // Record: the programmer becomes look 1, which plays at Manual
+    let started = record(&mut socket, &[full.clone(), red]).await;
     let play = started["Started"]["play"].clone();
     assert!(play.is_object(), "{started}");
     until_dmx(&heard, [255, 0, 0]).await;
@@ -196,7 +181,7 @@ async fn a_saved_red_step_plays_255_0_0_releases_and_replays_after_a_restart() {
     assert_eq!(answer(&mut socket).await["Picture"]["show"], json!("Kept"));
     until_dmx(&heard, [0, 0, 0]).await;
     until_picture(&mut socket, "/state/plays", &json!([])).await;
-    until_picture(&mut socket, "/looks/0/name", &json!("red")).await;
+    until_picture(&mut socket, "/looks/0/name", &json!("Cue stack 1")).await;
     assert!(taken(&command(&mut socket, full.clone()).await));
     let started = command(&mut socket, start.clone()).await;
     assert!(started["Started"]["play"].is_object(), "{started}");

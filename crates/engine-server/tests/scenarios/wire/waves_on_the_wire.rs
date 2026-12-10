@@ -17,26 +17,24 @@ const BLUE: [u8; 3] = [0, 0, 255];
 const GREEN: [u8; 3] = [0, 255, 0];
 const YELLOW: [u8; 3] = [255, 255, 0];
 
+fn wide(rgb: [u8; 3]) -> Value {
+    let [red, green, blue] = rgb.map(|byte| u16::from(byte) * 257);
+    json!({"red":red,"green":green,"blue":blue})
+}
+
 fn swatches(colours: &[[u8; 3]]) -> Vec<Value> {
-    colours
-        .iter()
-        .map(|rgb| {
-            let [red, green, blue] = rgb.map(|byte| u16::from(byte) * 257);
-            json!({"red":red,"green":green,"blue":blue})
-        })
-        .collect()
+    colours.iter().copied().map(wide).collect()
+}
+
+/// The programmer holds the colour `rgb` on light `light`.
+fn colour(light: u16, rgb: [u8; 3]) -> Value {
+    json!({"SetProperty":{"target":{"Light":{"light":light}},"value":{"Colour":wide(rgb)}}})
 }
 
 fn wave(look: u16, target: Value, palette: Value) -> Value {
     json!({"PutPattern":{"look":look,"name":"wave","pattern":{"Wave":{
        "target":target,"period":2,"palette":palette
     }}}})
-}
-
-fn palette(colours: &[[u8; 3]]) -> Value {
-    json!({"PutStep":{"look":1,"name":"palette","step":{
-        "target":{"Fixture":{"fixture":1}},"values":{},"swatches":swatches(colours)
-    }}})
 }
 
 async fn accepted(socket: &mut Socket, request: Value) {
@@ -125,6 +123,19 @@ impl Desk {
         )
         .await;
         assert!(common::taken(&reply), "{reply}");
+    }
+
+    /// Holds each of `sets` in the programmer and records them as a cue: the next free
+    /// look. Ends the play that Record starts.
+    async fn cue(&mut self, sets: &[Value]) {
+        for set in sets {
+            let reply = command(&mut self.socket, set.clone()).await;
+            assert!(common::taken(&reply), "{set}: {reply}");
+        }
+        let recorded = command(&mut self.socket, json!("Record")).await;
+        let play = &recorded["Started"]["play"];
+        assert!(play.is_object(), "Record: {recorded}");
+        accepted(&mut self.socket, json!({"ReleaseHold":{"play":play}})).await;
     }
 
     async fn finish(mut self) {
@@ -398,12 +409,14 @@ async fn a_once_sequence_keeps_the_left_limit_of_its_fade_into_a_wave() {
         command(&mut desk.socket, patch).await,
         json!({"Patched":{"fixture":1}})
     );
+    // Record takes every value of the programmer: the blue cue, look 1, comes before the
+    // intensity.
+    desk.cue(&[json!({"SetColour":{
+        "target":{"Fixture":{"fixture":1}},"red":0,"green":0,"blue":65535
+    }})])
+    .await;
     desk.intensity(json!({"Fixture":{"fixture":1}}), 255).await;
     for edit in [
-        json!({"PutStep":{"look":1,"name":"blue","step":{
-            "target":{"Fixture":{"fixture":1}},
-            "values":{"colour":{"red":0,"green":0,"blue":65535}}
-        }}}),
         wave(
             2,
             json!({"Matrix":{"fixture":1}}),
@@ -443,19 +456,18 @@ async fn a_once_sequence_keeps_the_left_limit_of_its_fade_into_a_wave() {
 
 // proves: f-palettes
 #[tokio::test(flavor = "multi_thread")]
-async fn group_reorder_and_palette_edits_reach_a_wave_and_a_playing_sequence() {
+async fn group_reorder_reaches_a_wave_on_a_cue_and_a_playing_sequence() {
     let mut desk = Desk::new(None).await;
     let patch = json!({"PatchStrip":{"name":"pixels","pixels":4,"color":"Rgb","at":{"universe":1,"address":1}}});
     assert_eq!(
         command(&mut desk.socket, patch).await,
         json!({"Patched":{"fixture":1}})
     );
+    // Record takes every value of the programmer: the cue of the palette, look 1, comes
+    // before the intensity. Its entries give the swatches red and blue.
+    desk.cue(&[colour(1, RED), colour(2, BLUE)]).await;
     desk.intensity(json!({"Fixture":{"fixture":1}}), 255).await;
-    for edit in [
-        group("left", 1, 2),
-        group("right", 3, 4),
-        palette(&[RED, BLUE]),
-    ] {
+    for edit in [group("left", 1, 2), group("right", 3, 4)] {
         accepted(&mut desk.socket, edit).await;
     }
     for (look, name) in [(2, "left"), (3, "right")] {
@@ -464,7 +476,7 @@ async fn group_reorder_and_palette_edits_reach_a_wave_and_a_playing_sequence() {
             wave(
                 look,
                 json!({"Group":{"group":name}}),
-                json!({"Step":{"look":1}}),
+                json!({"Cue":{"look":1}}),
             ),
         )
         .await;
@@ -500,39 +512,35 @@ async fn group_reorder_and_palette_edits_reach_a_wave_and_a_playing_sequence() {
     let reordered = desk.frame(1125).await;
     assert_eq!(reordered[..12], [cool, warm, warm, cool].concat());
 
-    accepted(&mut desk.socket, palette(&[GREEN, YELLOW])).await;
-    let edited = desk.frame(1500).await;
-    assert_eq!(edited[..12], [GREEN, YELLOW, YELLOW, GREEN].concat());
-
     // Changing only the nested speed keeps its parent's elapsed time. At 1.75
     // periods the double-speed child has reached exactly its second swatch.
     desk.wakes.set_time(desk.zero + Duration::from_millis(1750));
     accepted(&mut desk.socket, sequence("Double")).await;
     let sped = desk.frame(1750).await;
-    let lime = [128, 255, 0];
-    assert_eq!(sped[..12], [lime, lime, YELLOW, GREEN].concat());
+    let purple = [128, 0, 128];
+    assert_eq!(sped[..12], [purple, purple, BLUE, RED].concat());
 
-    accepted(&mut desk.socket, palette(&[YELLOW])).await;
-    assert_eq!(desk.frame(2000).await[..12], [YELLOW; 4].concat());
     let target = json!({"Group":{"group":"left"}});
     let five = [RED, BLUE, GREEN, RED, BLUE];
+    // (the refused edit, its reason, the frame after it)
     let refusals = [
-        (palette(&[]), "EmptyPalette"),
-        (palette(&five), "NotACommand"),
         (
             wave(2, target.clone(), json!({"Inline":swatches(&five)})),
             "NotACommand",
+            [[12, 0, 243], [243, 0, 12], [230, 0, 25], [25, 0, 230]],
         ),
         (
-            wave(2, target.clone(), json!({"Step":{"look":"one"}})),
+            wave(2, target.clone(), json!({"Cue":{"look":"one"}})),
             "NotACommand",
+            [[25, 0, 230], [230, 0, 25], [204, 0, 51], [51, 0, 204]],
         ),
         (
             wave(2, target, json!({"Inline":[{"red":-1,"green":2,"blue":3}]})),
             "NotACommand",
+            [[38, 0, 217], [217, 0, 38], [179, 0, 76], [76, 0, 179]],
         ),
     ];
-    for (index, (edit, reason)) in refusals.into_iter().enumerate() {
+    for (index, (edit, reason, after)) in refusals.into_iter().enumerate() {
         assert_eq!(
             command(&mut desk.socket, edit).await,
             json!({"Refused":{"reason":reason}})
@@ -540,12 +548,12 @@ async fn group_reorder_and_palette_edits_reach_a_wave_and_a_playing_sequence() {
         let ms = 2025 + 25 * index as u64;
         assert_eq!(
             desk.frame(ms).await[..12],
-            [YELLOW; 4].concat(),
+            after.concat(),
             "refusal {index}"
         );
     }
-    // The stopped Wave keeps its original lights and palette generation, even
-    // after both authored Waves move to inline colours on the other group.
+    // The stopped Wave keeps its original lights and palette, even after both
+    // authored Waves move to inline colours on the other group.
     accepted(&mut desk.socket, json!({"StopLook":{"play":direct}})).await;
     for (look, colour) in [(2, RED), (3, BLUE)] {
         accepted(
@@ -558,15 +566,11 @@ async fn group_reorder_and_palette_edits_reach_a_wave_and_a_playing_sequence() {
         )
         .await;
     }
-    assert_eq!(
-        command(&mut desk.socket, palette(&[])).await,
-        json!({"Refused":{"reason":"EmptyPalette"}}),
-        "the kept Wave still references its original palette"
-    );
+    let kept = [[38, 0, 217], [217, 0, 38]];
     assert_eq!(
         desk.frame(2150).await[..12],
-        [YELLOW, YELLOW, BLUE, BLUE].concat(),
-        "the first frame after the refused edit"
+        [kept[0], kept[1], BLUE, BLUE].concat(),
+        "the first frame after the Wave edits"
     );
     let remove = json!({"RemoveLook":{"look":1}});
     for edit in [remove.clone(), group("left", 2, 3)] {
@@ -577,10 +581,9 @@ async fn group_reorder_and_palette_edits_reach_a_wave_and_a_playing_sequence() {
     }
     assert_eq!(
         desk.frame(2200).await[..12],
-        [YELLOW, YELLOW, BLUE, BLUE].concat()
+        [kept[0], kept[1], BLUE, BLUE].concat()
     );
     accepted(&mut desk.socket, json!({"ReleaseHold":{"play":direct}})).await;
-    accepted(&mut desk.socket, palette(&[])).await;
     accepted(&mut desk.socket, remove).await;
     accepted(&mut desk.socket, group("left", 2, 3)).await;
     assert_eq!(

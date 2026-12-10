@@ -136,7 +136,7 @@ export function Button(props: ButtonProps) {
       onPointerUp={contact.onPointerUp}
       onPointerCancel={contact.onPointerCancel}
       onLostPointerCapture={contact.onLostPointerCapture}
-      onKeyDown={(event) => { if (props.held) contact.onKeyDown(event); }}
+      onKeyDown={contact.onKeyDown}
       onClick={click}
     >
       <Show when={props.mapped}>

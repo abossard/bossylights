@@ -2,9 +2,9 @@
 //! check of the commands is not read; one change of a fixture is one line.
 
 use engine_core::{
-    Brightness, ChannelNumbers, Color, Light, Lights, Member, Members, MixRules, OtherEnd,
-    PatchCommand, Pixels, Position, Refusal, Rgb, SavedLook, Target, Text, Universes, Unopened,
-    Wheel,
+    Brightness, ChannelNumbers, Color, Cue, CueColour, CueEntry, CuePosition, CueValues,
+    Definition, Light, Lights, Member, Members, MixRules, OtherEnd, PatchCommand, Pixels, Refusal,
+    Rgb, SavedLook, Text, Universes, Unopened, Wheel,
 };
 use fixture_library::{Fixture, parse};
 use looks::Looks;
@@ -114,10 +114,9 @@ fn a_show_with_many_sequences_opens() {
         serde_json::from_str(&show_file::write(&patch, &Looks::new(), &[]).unwrap()).unwrap();
     let mut rows = vec![serde_json::json!({
         "look": 1, "name": "red",
-        "step": {
-            "target": {"Fixture": {"fixture": 1}},
-            "values": {"colour": {"red": 65535, "green": 0, "blue": 0}}
-        }
+        "cue": {"entries": [
+            {"light": 1, "count": 2972, "values": {"colour": {"red": 100, "green": 0, "blue": 0}}}
+        ]}
     })];
     rows.extend((2..=403).map(|look| {
         serde_json::json!({
@@ -745,11 +744,17 @@ fn read(text: &str, empty: &Patch) -> Result<Patch, Unopened> {
     show_file::read(text, empty).map(|(patch, ..)| patch)
 }
 
-fn saved(look: u16, target: Target, values: Light) -> SavedLook {
+/// A cue of `values` on light 1.
+fn saved(look: u16, values: Light) -> SavedLook {
+    let entry = CueEntry {
+        light: 1,
+        count: 1,
+        values: CueValues::of(&values, 0, 0).unwrap(),
+    };
     SavedLook {
         look,
         name: text("red"),
-        definition: engine_core::Definition::Step(engine_core::Step { target, values }.into()),
+        definition: Definition::Cue(Cue::new(&[entry]).unwrap()),
     }
 }
 
@@ -765,7 +770,6 @@ const RED: Light = Light {
 #[test]
 fn looks_written_and_read_back_are_the_same_looks() {
     let patch = patched(vec![lib(par("PAR 1", 1))]);
-    let fixture = Target::Fixture { fixture: 1 };
     let zero = Light {
         intensity: Some(0),
         colour: Some(Rgb {
@@ -778,13 +782,10 @@ fn looks_written_and_read_back_are_the_same_looks() {
     // (case, looks)
     let cases = [
         ("none", vec![]),
-        ("red", vec![saved(1, fixture, RED)]),
-        ("zero and black", vec![saved(7, fixture, zero)]),
-        (
-            "a rest",
-            vec![saved(2, Target::Light { light: 1 }, Light::DARK)],
-        ),
-        ("two", vec![saved(9, fixture, RED), saved(1, fixture, zero)]),
+        ("red", vec![saved(1, RED)]),
+        ("zero and black", vec![saved(7, zero)]),
+        ("a rest", vec![saved(2, Light::DARK)]),
+        ("two", vec![saved(9, RED), saved(1, zero)]),
     ];
     for (case, all) in cases {
         let looks = all
@@ -800,28 +801,18 @@ fn looks_written_and_read_back_are_the_same_looks() {
 #[test]
 fn a_look_the_patch_refuses_is_not_read() {
     let patch = patched(vec![lib(par("PAR 1", 1))]);
-    let looks = Looks::new()
-        .put(saved(1, Target::Fixture { fixture: 1 }, RED), &patch)
-        .unwrap();
+    let looks = Looks::new().put(saved(1, RED), &patch).unwrap();
     let file = show_file::write(&patch, &looks, &[]).unwrap();
     let refused = |reason| Err(Unopened::Refused { reason });
-    let row = r#"{"look":1,"name":"red","step":{"target":{"Fixture":{"fixture":1}}"#;
+    let row = r#"{"look":1,"name":"red","cue":{"entries":[{"light":1,"count":1"#;
     assert!(file.contains(row), "{file}");
     let whole = file.lines().find(|line| line.contains(row)).unwrap().trim();
     // (case, the look's line becomes, why the file is not read)
     let cases = [
         (
-            "a fixture not patched",
-            row.replace("\"fixture\":1}", "\"fixture\":2}"),
-            refused(Refusal::NotPatched),
-        ),
-        (
-            "a group there is none of",
-            row.replace(
-                r#"{"Fixture":{"fixture":1}}"#,
-                r#"{"Group":{"group":"front"}}"#,
-            ),
-            refused(Refusal::NoSuchGroup),
+            "a light with no fixture",
+            row.replace("\"light\":1,", "\"light\":2,"),
+            refused(Refusal::NoSuchLight),
         ),
         (
             "two of one number",
@@ -936,31 +927,32 @@ fn a_file_one_byte_over_the_most_is_not_read() {
 #[test]
 fn the_longest_look_fits_its_room() {
     let escaped = "\u{1}".repeat(Text::MOST);
+    // Each value has four decimals and the most whole digits that a light can show.
+    let real = |value: f64| serde_json::from_value(serde_json::json!(value)).unwrap();
+    let percent = real(99.9999);
+    let degrees = real(65534.9999);
+    let entry = CueEntry {
+        light: u16::MAX,
+        count: u16::MAX,
+        values: CueValues {
+            intensity: Some(percent),
+            colour: Some(CueColour {
+                red: percent,
+                green: percent,
+                blue: percent,
+            }),
+            position: Some(CuePosition {
+                pan: degrees,
+                tilt: degrees,
+            }),
+            zoom: Some(percent),
+            gobos: [Some(u8::MAX); Wheel::COUNT],
+        },
+    };
     let longest = SavedLook {
         look: u16::MAX,
         name: text(&escaped),
-        definition: engine_core::Definition::Step(
-            engine_core::Step {
-                target: Target::Group {
-                    group: text(&escaped),
-                },
-                values: Light {
-                    intensity: Some(u16::MAX),
-                    colour: Some(Rgb {
-                        red: u16::MAX,
-                        green: u16::MAX,
-                        blue: u16::MAX,
-                    }),
-                    position: Some(Position {
-                        pan: u16::MAX,
-                        tilt: u16::MAX,
-                    }),
-                    zoom: Some(u16::MAX),
-                    gobos: [Some(u8::MAX); Wheel::COUNT],
-                },
-            }
-            .into(),
-        ),
+        definition: Definition::Cue(Cue::new(&[entry; Cue::MOST]).unwrap()),
     };
     let line = serde_json::to_string(&longest).unwrap();
     assert!(line.len() <= show_file::LOOK_MOST, "{}", line.len());

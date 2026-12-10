@@ -2,10 +2,12 @@
 //! `delay_agreement` set them up.
 
 use engine::{
-    ChannelNumbers, Color, Command, Light, Member, MemberList, Members, Palette, Pattern, Rank,
+    Begun, ChannelNumbers, Color, Command, Member, MemberList, Members, Palette, Pattern, Rank,
     Refusal, Rgb, Sender, Sequence, SequenceItem, Swatches, Target, Text, Use, WaveTarget, When,
 };
-use engine_core::{Pixels, Step};
+use engine_core::Pixels;
+use std::thread;
+use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Workload {
@@ -96,20 +98,42 @@ pub(crate) fn send(sender: &mut Sender, command: Command) -> Result<(), String> 
         .map_err(|r| format!("{command:?}: {r:?}"))
 }
 
-fn step(look: u16, name: &str, target: Target, rgb: Rgb, intensity: Option<u16>) -> Command {
-    Command::PutStep {
-        look,
-        name: text(name),
-        step: Step {
-            target,
-            values: Light {
-                intensity,
-                colour: Some(rgb),
-                ..Light::DARK
-            },
+/// How often [`begin`] tries a command, and how long it waits for the tick between tries.
+const TRIES: usize = 100;
+const TICK: Duration = Duration::from_millis(10);
+
+/// Begins `command`. While it is refused with `WorkLimit`, waits for the tick and begins it
+/// again: a grab that Record let go and a play that ended keep their work until the tick
+/// applies them. Record can take seconds in a debug build, so the tries are counted.
+fn begin(sender: &mut Sender, command: Command) -> Result<Begun, String> {
+    let mut tries = 1;
+    loop {
+        match sender.begin(command, &[]) {
+            Err(Refusal::WorkLimit) if tries < TRIES => {
+                tries += 1;
+                thread::sleep(TICK);
+            }
+            begun => return begun.map_err(|r| format!("{command:?}: {r:?}")),
         }
-        .into(),
     }
+}
+
+/// Holds `rgb`, and `intensity` when given, on `target` in the programmer and records them
+/// as a cue: the next free look. Ends the play that Record starts.
+fn cue(
+    sender: &mut Sender,
+    target: Target,
+    rgb: Rgb,
+    intensity: Option<u16>,
+) -> Result<(), String> {
+    if let Some(intensity) = intensity {
+        send(sender, Command::SetIntensity { target, intensity })?;
+    }
+    send(sender, colour(target, rgb))?;
+    let Begun::Started { play } = begin(sender, Command::Record)? else {
+        return Err("Record started no play".into());
+    };
+    send(sender, Command::ReleaseHold { play })
 }
 
 /// Attach the streaming outputs before calling this, so all spanning strips can be admitted.
@@ -157,37 +181,27 @@ pub(crate) fn prepare_strips(
             ),
         )?;
     }
+    // 1 the background, 2 green, 3 amber
     let target = Target::Fixture { fixture: 3 };
-    send(
+    cue(sender, all, BACKGROUND, Some(u16::MAX))?;
+    cue(
         sender,
-        step(1, "Background", all, BACKGROUND, Some(u16::MAX)),
+        target,
+        Rgb {
+            green: u16::MAX,
+            ..Rgb::BLACK
+        },
+        None,
     )?;
-    send(
+    cue(
         sender,
-        step(
-            2,
-            "Green",
-            target,
-            Rgb {
-                green: u16::MAX,
-                ..Rgb::BLACK
-            },
-            None,
-        ),
-    )?;
-    send(
-        sender,
-        step(
-            3,
-            "Amber",
-            target,
-            Rgb {
-                red: u16::MAX,
-                green: 32768,
-                blue: 0,
-            },
-            None,
-        ),
+        target,
+        Rgb {
+            red: u16::MAX,
+            green: 32768,
+            blue: 0,
+        },
+        None,
     )?;
     let items = [2, 3].map(|look| SequenceItem {
         look,
@@ -232,7 +246,7 @@ pub(crate) fn prepare_strips(
             .plan(look)
             .map_err(|r| format!("{r:?}"))?
             .work();
-        send(
+        begin(
             sender,
             Command::StartLook {
                 look,

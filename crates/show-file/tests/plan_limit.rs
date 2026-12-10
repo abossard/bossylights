@@ -29,13 +29,12 @@ fn a_show_near_its_compiled_plan_limit_opens() {
         .unwrap();
     let text = show_file::write(&patch.unwrap(), &Looks::new(), &[]).unwrap();
     let mut file: Value = serde_json::from_str(&text).unwrap();
-    let step = json!({"look": 1, "name": "Red", "step": {
-        "target": {"Fixture": {"fixture": 1}},
-        "values": {"colour": {"red": 65535, "green": 0, "blue": 0}}
-    }});
+    let cue = json!({"look": 1, "name": "Red", "cue": {"entries": [
+        {"light": 1, "count": 1168, "values": {"colour": {"red": 100, "green": 0, "blue": 0}}}
+    ]}});
     let sequence =
         |look| json!({"look": look, "name": "Sequence", "sequence": {"items": [{"look": 1}]}});
-    let mut rows = vec![step];
+    let mut rows = vec![cue];
     rows.extend((2..=SEQUENCES + 1).map(sequence));
     file["looks"] = json!(rows);
 

@@ -83,7 +83,7 @@ Each workflow has an end-to-end test: from a press in the real UI to the DMX val
   - [x] CUE-MANY-FIXTURES One cue holds many fixtures and groups, each with the attributes that you changed: intensity in percent, colour, pan and tilt in degrees. Record stores only the changed attributes, and the button plays each of them at the output. (Q14, Q15, Q16, Q13, M5, M12)
   - [x] CUE-WHEEL-COLOUR Set a colour on a fixture with a colour wheel and record it in a cue: the output sends the slot of the nearest colour of the wheel, also when the button plays the cue. (Q14, Q15, Q16, Q13, M5, M12)
   - [ ] CUE-SHOW-FILE The show file keeps each cue and cue stack. After the desk opens the show file again, the button in Execute plays the cue and the output sends its values. (Q14, Q15, Q16, Q13, M5, M12)
-  - [ ] STEP-REMOVE Remove the old type `Step`, its commands and the old look pads. A sequence and a Wave refer to a cue in place of a step, and each test that used a step records a cue. (Q14, Q15, Q16, Q13, M5, M12)
+  - [x] STEP-REMOVE Remove the old type `Step`, its commands and the old look pads. A sequence and a Wave refer to a cue in place of a step, and each test that used a step records a cue. (Q14, Q15, Q16, Q13, M5, M12)
 - [ ] EXEC-GRID Arrange Execute: a grid with pages, button modes Toggle, Flash and Hybrid, the hold setting of a button, Lock. (Q23, Q27, Q32, M23)
 - [ ] MASTERS Grand Master, group masters and Blackout. (Q25, Q26)
 - [ ] CUE-FADE Fade a cue stack in and out in seconds. When it stops, its channels fade to the value below. Two cue stacks on one level: HTP for intensity, LTP for the other channels. (Q17, Q24, M9, M20, M21)

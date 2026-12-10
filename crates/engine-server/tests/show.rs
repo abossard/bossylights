@@ -3,7 +3,7 @@
 //! the engine cannot open is left alone and the picture says why. A save that cannot be
 //! written leaves the file as it was, and the picture says so until the next save. A
 //! change that would take the file over its most bytes is refused, and the file kept. So
-//! is a step over a patch that leaves the looks no room. A refused edit saves nothing.
+//! is a cue over a patch that leaves the looks no room. A refused edit saves nothing.
 //! An edit made before the keeper first looks is saved. With `--show-locator` the show is
 //! the file the locator names, and a Save as names its new file there or does not happen.
 
@@ -737,17 +737,14 @@ async fn a_change_that_would_take_the_file_over_the_most_is_refused_and_the_file
     std::fs::remove_file(copy).unwrap();
 }
 
-/// A step for fixture 1 in red, saved as look `look` named `name`.
-fn red_step(look: u16, name: &str) -> Value {
-    json!({"PutStep": {"look": look, "name": name, "step": {
-        "target": {"Fixture": {"fixture": 1}},
-        "values": {"intensity": null, "colour": {"red": 65535, "green": 0, "blue": 0},
-            "position": null, "zoom": null, "gobos": [null, null, null]},
-    }}})
+/// Fixture 1 in red, in the programmer.
+fn red_colour() -> Value {
+    json!({"SetColour": {"target": {"Fixture": {"fixture": 1}},
+        "red": 65535, "green": 0, "blue": 0}})
 }
 
 #[test]
-fn patch_and_sequence_edits_share_the_bytes_above_the_step_reserve() {
+fn patch_and_sequence_edits_share_the_bytes_above_the_cue_reserve() {
     use engine_core::{SavedLook, Sequence};
     let (first, mut sender) = engine::Engine::start(engine::Universes::new(1).unwrap()).unwrap();
     let empty = sender.patch();
@@ -763,7 +760,7 @@ fn patch_and_sequence_edits_share_the_bytes_above_the_step_reserve() {
     };
     let saved: SavedLook = serde_json::from_value(sequence("loop")).unwrap();
     let excess = serde_json::to_string(&saved).unwrap().len() - 2048;
-    // the bytes above the reserves of the steps and the outputs
+    // the bytes above the reserves of the cues and the outputs
     let above_reserve = show_file::LIMIT.most;
     let padded = short.replacen(
         r#""name": "Red"#,
@@ -788,7 +785,8 @@ fn patch_and_sequence_edits_share_the_bytes_above_the_step_reserve() {
         most: show_file::LIMIT.most as u32,
     });
     for (edit, reply) in [
-        (red_step(1, "red"), Ok(())),
+        (red_colour(), Ok(())),
+        (json!("Record"), Ok(())),
         (json!({"PutSequence": sequence("loop")}), Ok(())),
         (json!({"PutSequence": sequence("loops")}), full),
         (json!({"Rename": {"fixture": 1, "name": "PARs"}}), full),
@@ -803,7 +801,7 @@ fn patch_and_sequence_edits_share_the_bytes_above_the_step_reserve() {
 }
 
 #[tokio::test]
-async fn a_step_over_a_patch_that_leaves_the_looks_no_room_is_refused_and_the_file_kept() {
+async fn a_cue_over_a_patch_that_leaves_the_looks_no_room_is_refused_and_the_file_kept() {
     let file = show_file("no_room");
     let (mut first, listen) = engine(&file, true);
     let mut socket = connect(&listen).await;
@@ -817,28 +815,28 @@ async fn a_step_over_a_patch_that_leaves_the_looks_no_room_is_refused_and_the_fi
     let red = "\"name\": \"Red\"";
     let most = show_file::LIMIT.most;
     let full = json!({"Refused": {"reason": {"ShowFileFull": {"most": most}}}});
-    // (the file's length, by the red channel's longer name, what the step gets)
+    // (the file's length, by the red channel's longer name, the refusal of Record)
     let cases = [
-        (most, json!("Accepted")),
-        (most + 1, full.clone()),
-        (show_file::MOST_BYTES, full),
+        (most, None),
+        (most + 1, Some(full.clone())),
+        (show_file::MOST_BYTES, Some(full)),
     ];
-    for (length, reply) in cases {
+    for (length, refusal) in cases {
         let longer = format!("\"name\": \"Red{}\"", "x".repeat(length - text.len()));
         let opened = text.replacen(red, &longer, 1);
         std::fs::write(&file, &opened).unwrap();
         let (mut running, listen) = engine(&file, false);
         let mut socket = connect(&listen).await;
         until_show(&mut socket, &json!("Kept")).await;
-        assert_eq!(
-            command(&mut socket, red_step(1, "red")).await,
-            reply,
-            "{length}"
-        );
+        let reply = common::record(&mut socket, &[red_colour()]).await;
+        match &refusal {
+            None => assert!(reply["Started"]["play"].is_object(), "{length}: {reply}"),
+            Some(refusal) => assert_eq!(&reply, refusal, "{length}"),
+        }
         stop(&mut socket, &mut running).await;
         let saved = std::fs::read_to_string(&file).unwrap();
-        if reply == json!("Accepted") {
-            assert!(saved.contains("\"red\""), "{length}");
+        if refusal.is_none() {
+            assert!(saved.contains("\"Cue stack 1\""), "{length}");
             assert!(saved.len() <= show_file::MOST_BYTES, "{length}");
         } else {
             assert!(saved == opened, "{length}: the file kept");
@@ -863,9 +861,11 @@ async fn mix_rules_must_fit_before_the_next_frame_or_save() {
         patch_once_read(&mut socket, dimmed).await,
         json!({"Patched": {"fixture": 1}})
     );
-    let mut bright = red_step(1, "bright");
-    bright["PutStep"]["step"]["values"]["intensity"] = json!(65535);
-    assert_eq!(command(&mut socket, bright).await, json!("Accepted"));
+    // look 1: fixture 1 at full in red
+    let bright =
+        json!({"SetIntensity": {"target": {"Fixture": {"fixture": 1}}, "intensity": 65535}});
+    let recorded = common::record(&mut socket, &[bright, red_colour()]).await;
+    assert!(recorded["Started"]["play"].is_object(), "{recorded}");
     stop(&mut socket, &mut first).await;
     let text = std::fs::read_to_string(&file).unwrap();
 
@@ -962,21 +962,18 @@ async fn a_refused_edit_after_a_save_that_failed_leaves_the_file_as_it_was() {
         patch_once_read(&mut socket, par("PAR 1", 37)).await,
         json!({"Patched": {"fixture": 1}})
     );
-    assert_eq!(
-        command(&mut socket, red_step(1, "one")).await,
-        json!("Accepted")
-    );
-    let start = json!({"StartLook": {"look": 1}});
-    assert!(command(&mut socket, start).await.get("Started").is_some());
-    until_saved(&file, "\"one\"").await;
+    // look 1 plays
+    let recorded = common::record(&mut socket, &[red_colour()]).await;
+    assert!(recorded.get("Started").is_some(), "{recorded}");
+    until_saved(&file, "\"Cue stack 1\"").await;
     let saved = std::fs::read_to_string(&file).unwrap();
 
     // the new file cannot be made: a folder has its name
     std::fs::create_dir(saving(&file)).unwrap();
-    assert_eq!(
-        command(&mut socket, red_step(2, "two")).await,
-        json!("Accepted")
-    );
+    // look 2, its play released
+    let recorded = common::record(&mut socket, &[red_colour()]).await;
+    let release = json!({"ReleaseHold": {"play": recorded["Started"]["play"]}});
+    assert_eq!(command(&mut socket, release).await, json!("Accepted"));
     until_show(&mut socket, &json!("NotSaved")).await;
     std::fs::remove_dir(saving(&file)).unwrap();
     // refused edits and a press: none of them saves look 2
@@ -1006,14 +1003,12 @@ async fn a_refused_edit_after_a_save_that_failed_leaves_the_file_as_it_was() {
     until_show(&mut socket, &json!("NotSaved")).await;
 
     // the next accepted edit saves both
-    assert_eq!(
-        command(&mut socket, red_step(3, "three")).await,
-        json!("Accepted")
-    );
+    let recorded = common::record(&mut socket, &[red_colour()]).await;
+    assert!(recorded.get("Started").is_some(), "{recorded}");
     until_show(&mut socket, &json!("Kept")).await;
     stop(&mut socket, &mut running).await;
     let text = std::fs::read_to_string(&file).unwrap();
-    for name in ["\"one\"", "\"two\"", "\"three\""] {
+    for name in ["\"Cue stack 1\"", "\"Cue stack 2\"", "\"Cue stack 3\""] {
         assert!(text.contains(name), "{name}: {text}");
     }
     let _ = std::fs::remove_file(&file);
@@ -1148,7 +1143,7 @@ fn a_show_opens_whole_or_not_at_all() {
     let dimmer = r#"{
           "patch": [{"fixture":1,"name":"Dimmer","mode":"m","at":{"universe":1,"address":1},"first":1}],
           "groups": [],
-          "looks": [{"look":1,"name":"Full","step":{"target":{"Fixture":{"fixture":1}},"values":{"intensity":65535}}}],
+          "looks": [{"look":1,"name":"Full","cue":{"entries":[{"light":1,"count":1,"values":{"intensity":100}}]}}],
           "rules": {"brightness":"Highest","other_end":"Stay"},
           "modes": {"m":{"maker":"Example","model":"Dimmer","mode":{
             "name":"1ch","channels":[{"name":"Dimmer","byte":"Coarse","default":null,"direction":null,"ranges":[]}],

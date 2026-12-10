@@ -2,7 +2,7 @@
 //! channel named in the answer driving its byte on the wire.
 
 use super::common::{
-    self, ExclusiveDmx, HANG_GUARD, Heard, Socket, answer, command, connect, send, taken,
+    self, ExclusiveDmx, HANG_GUARD, Heard, Socket, answer, command, connect, record, send, taken,
 };
 use super::ddp::{Desk, raw};
 use super::patch_once_read;
@@ -193,10 +193,16 @@ async fn controls_reports_both_dimmer_rules_while_dmx_shows_which_look_wins() {
     until_brightness(&mut socket, "Latest").await;
     let mut after = 0;
     for (look, byte) in [(1, 192_u8), (2, 64)] {
-        let put = json!({"PutStep": {"look": look, "name": format!("Dimmer {byte}"), "step": {
-            "target": {"Fixture": {"fixture": 1}}, "values": {"intensity": u16::from(byte) * 257},
-        }}});
-        assert_eq!(command(&mut socket, put).await, "Accepted");
+        let level = json!({"SetIntensity": {"target": {"Fixture": {"fixture": 1}},
+            "intensity": u16::from(byte) * 257}});
+        let recorded = record(&mut socket, &[level]).await;
+        // Record starts the cue stack at Manual: release it, then start it at Show
+        let release = json!({"ReleaseHold": {"play": recorded["Started"]["play"]}});
+        assert_eq!(
+            command(&mut socket, release).await,
+            "Accepted",
+            "{recorded}"
+        );
         let start = command(
             &mut socket,
             json!({"StartLook": {"look": look, "rank": "Show"}}),

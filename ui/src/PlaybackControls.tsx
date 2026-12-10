@@ -1,9 +1,9 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type Accessor } from "solid-js";
-import { blackoutGesture, padGesture, pressUp, shownValue, targetStep, type BlackoutGesture, type PadGesture, type PressEvent, type Target } from "./kit/machines";
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, type Accessor } from "solid-js";
+import { blackoutGesture, pressUp, shownValue, targetStep, type BlackoutGesture, type PressEvent, type Target } from "./kit/machines";
 import { ENGINE_GONE } from "./kit/situations";
 import type { Engine } from "./engine";
-import type { Command, Play, PlayId, Reply, Rgb, SavedLook } from "./engine-api";
-import { Button, Fader, Pad, type PadState } from "./kit/index";
+import type { Command, Reply } from "./engine-api";
+import { Button, Fader } from "./kit/index";
 
 interface ConnectedControl {
   engine: Engine;
@@ -129,74 +129,6 @@ function BlackoutButton(props: ConnectedControl) {
   );
 }
 
-/** A pad switched off leaves nothing: a Manual play is one that runs. The other ranks can also run this look. */
-function padState(plays: readonly Play[]): PadState {
-  if (plays.some((play) => play.rank === "Manual")) return "manual";
-  if (plays.some((play) => play.rank === "Show")) return "show";
-  if (plays.some((play) => play.rank === "Autopilot")) return "autopilot";
-  return "idle";
-}
-
-function swatches(look: SavedLook): Rgb[] {
-  if ("step" in look) return look.step.swatches ?? (look.step.values.colour ? [look.step.values.colour] : []);
-  if ("pattern" in look && "Inline" in look.pattern.Wave.palette) return look.pattern.Wave.palette.Inline;
-  return [];
-}
-
-function LookPad(props: ConnectedControl & { look: SavedLook }) {
-  const feedback = commandFeedback(props);
-  const plays = () => props.engine.picture()?.state.plays.filter((play) => play.look === props.look.look) ?? [];
-  const colours = createMemo(() => swatches(props.look).map(({ red, green, blue }) =>
-    `rgb(${Math.round(red / 257)} ${Math.round(green / 257)} ${Math.round(blue / 257)})`));
-
-  let gesture: PadGesture = "idle";
-  type Target = Promise<PlayId | undefined>;
-  const target = inputTarget<Target | undefined>(props);
-  let finger: Target | undefined;
-  createEffect(on(props.session, () => {
-    gesture = "idle";
-    finger = undefined;
-  }));
-
-  function press(event: PressEvent) {
-    const connection = props.session();
-    const state = props.engine.picture()?.state;
-    if (!connection || !state) return;
-    if (event === "down" && gesture === "idle") {
-      feedback.clear();
-      const manual = plays().find((play) => play.rank === "Manual");
-      finger = target.read(manual && Promise.resolve(manual.play));
-    }
-    const next = padGesture(gesture, event, finger !== undefined);
-    gesture = next.state;
-    if (next.command === "StartLook") {
-      const response = feedback.send({ StartLook: { look: props.look.look, rank: "Manual" } });
-      finger = response.then((reply) => reply && typeof reply === "object" && "Started" in reply ? reply.Started.play : undefined);
-      const settle = target.expect(finger);
-      void finger.then((play) => settle(play !== undefined));
-    } else if (next.command && finger) {
-      // Even a release before Started or a later restart of this look belongs to this generation.
-      const end = next.command;
-      const settle = target.expect(undefined);
-      void finger.then(async (play) => {
-        if (!play || props.session() !== connection) return settle(false);
-        const reply = await feedback.send(end === "StopLook" ? { StopLook: { play } } : { EndFlash: { play } });
-        settle(reply === "Accepted");
-      });
-    }
-    if (next.state === "idle") finger = undefined;
-  }
-  onCleanup(() => press("cancel"));
-  return (
-    <div>
-      <Pad label={props.look.name} colours={colours()} state={padState(plays())}
-        off={props.engine.ready() ? undefined : ENGINE_GONE}
-        onDown={() => press("down")} onUp={(ms) => press(pressUp(ms))} onLost={() => press("cancel")} />
-      <Show when={feedback.reason()}>{(reason) => <p class="refusal" role="alert">{reason()}</p>}</Show>
-    </div>
-  );
-}
-
 /**
  * Grand Master is in percent on the screen and a byte on the wire (DP2.2). The fader shows the value that the engine reports.
  * After a step, the fader shows the value it sent until the first picture after the reply. So a fast next step starts from the sent value.
@@ -222,22 +154,11 @@ function MasterFader(props: ConnectedControl) {
 /** The gestures belong to this window. Every label and play state comes from its engine subscription. */
 export function PlaybackControls(props: { engine: Engine }) {
   const session = createMemo(() => props.engine.ready() ? Symbol() : undefined);
-  // Keep each pad mounted by look number when another look is edited during a press. Each cue stack has its button in Execute.
-  const saved = createMemo(() => props.engine.picture()?.looks.filter((look) => !("cue" in look)));
-  const looks = createMemo(() => new Map(saved()?.map((look) => [look.look, look])));
   return (
     <section aria-label="Playback" class="playback" classList={{ "is-dark": props.engine.ready() && props.engine.picture()?.state.blackout }}>
       <div class="masters">
         <BlackoutButton engine={props.engine} session={session} />
         <MasterFader engine={props.engine} session={session} />
-      </div>
-      <div class="pads">
-        <For each={[...looks().keys()]}>
-          {(number) => {
-            const first = looks().get(number)!;
-            return <LookPad engine={props.engine} session={session} look={looks().get(number) ?? first} />;
-          }}
-        </For>
       </div>
     </section>
   );

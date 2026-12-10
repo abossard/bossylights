@@ -11,11 +11,10 @@ mod common;
 use common::{HANG_GUARD, Heard, Socket, answer, command, connect, open, send, serve};
 use engine::Unsent;
 use engine::{
-    Adapter, Begun, ChannelNumbers, Color, Command, Engine, Event, Fixture, Light, Member,
-    MemberList, Members, Outcome, OutputKind, OutputNumber, PlayId, QUEUE, Refusal, Rgb,
-    RunNumbers, Sender, Target, Text, Universes, Wakes,
+    Adapter, Begun, ChannelNumbers, Color, Command, Engine, Event, Fixture, Outcome, OutputKind,
+    OutputNumber, PlayId, QUEUE, Refusal, RunNumbers, Sender, Target, Text, Universes, Wakes,
 };
-use engine_core::{PLAYS, Step};
+use engine_core::PLAYS;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Arc;
@@ -47,48 +46,32 @@ fn par_in(mode: &str, address: u16) -> Command {
     }
 }
 
-/// Look `look` saved as fixture 1 in `red green blue`.
-fn step(look: u16, [red, green, blue]: [u16; 3]) -> Command {
-    Command::PutStep {
-        look,
-        name: text("step"),
-        step: Step {
-            target: Target::Fixture { fixture: 1 },
-            values: Light {
-                colour: Some(Rgb { red, green, blue }),
-                ..Light::DARK
-            },
-        }
-        .into(),
-    }
+/// Fixture `fixture` in `red green blue` in the programmer, then `Record`: a new cue
+/// stack of every value of the programmer, at Manual.
+fn record(
+    sender: &mut Sender,
+    library: &[Fixture],
+    fixture: u16,
+    [red, green, blue]: [u16; 3],
+) -> Result<Begun, Refusal> {
+    let colour = Command::SetColour {
+        target: Target::Fixture { fixture },
+        red,
+        green,
+        blue,
+    };
+    sender.begin(colour, library).unwrap();
+    sender.begin(Command::Record, library)
 }
 
-/// Group "g" of `members`.
-fn group(members: &[Member]) -> Command {
-    Command::SetGroup {
-        name: text("g"),
-        members: MemberList::Fits(Members::new(members).unwrap()),
-    }
-}
-
-/// Look `look` saved as group "g" in red.
-fn on_group(look: u16) -> Command {
-    Command::PutStep {
-        look,
-        name: text("g"),
-        step: Step {
-            target: Target::Group { group: text("g") },
-            values: Light {
-                colour: Some(Rgb {
-                    red: u16::MAX,
-                    green: 0,
-                    blue: 0,
-                }),
-                ..Light::DARK
-            },
-        }
-        .into(),
-    }
+/// As [`record`], then its play released: the cue stack stays saved and does not play.
+fn save(sender: &mut Sender, library: &[Fixture], fixture: u16, colour: [u16; 3]) {
+    let Ok(Begun::Started { play }) = record(sender, library, fixture, colour) else {
+        panic!("the cue plays");
+    };
+    sender
+        .begin(Command::ReleaseHold { play }, library)
+        .unwrap();
 }
 
 const RED: [u16; 3] = [u16::MAX, 0, 0];
@@ -152,13 +135,14 @@ impl Front {
         };
         front.sender.finish(opening.open()).unwrap();
         front.begin(par_in("RGB Dimmer", 1)).unwrap();
+        save(&mut front.sender, &front.library, 1, RED);
+        save(&mut front.sender, &front.library, 1, GREEN);
+        // Record releases the programmer: hold the dimmer after it
         let full = Command::SetIntensity {
             target: Target::Fixture { fixture: 1 },
             intensity: u16::MAX,
         };
         front.begin(full).unwrap();
-        front.begin(step(1, RED)).unwrap();
-        front.begin(step(2, GREEN)).unwrap();
         let Ok(Begun::Started { play }) = front.begin(Command::StartLook {
             look: 1,
             rank: engine::Rank::Manual,
@@ -214,16 +198,10 @@ impl Front {
         }
     }
 
-    /// Takes every play slot left with red looks 3 and on: the frame stays red.
+    /// Takes every play slot left with red cue stacks, looks 3 and on: the frame stays red.
     fn fill_plays(&mut self) {
         for look in 3..3 + PLAYS as u16 - 1 {
-            self.begin(step(look, RED)).unwrap();
-            let started = self.begin(Command::StartLook {
-                look,
-                rank: engine::Rank::Manual,
-                when: engine::When::Now,
-                usage: Default::default(),
-            });
+            let started = record(&mut self.sender, &self.library, 1, RED);
             assert!(
                 matches!(started, Ok(Begun::Started { .. })),
                 "look {look} plays"
@@ -250,12 +228,13 @@ impl Front {
     }
 }
 
-/// Before the refused command: nothing, edits taken before its base, another client's
-/// admitted edit (the base moves on), a full queue, or every play slot taken.
+/// Before the refused command: nothing, an idle cue stack, another client's admitted edit
+/// (the base moves on), a full queue, or every play slot taken.
 #[derive(Clone, Copy, Debug)]
 enum Before {
     Nothing,
-    Saved(fn() -> Vec<Command>),
+    /// A PAR at 1:5 and look 3, a cue stack of it that does not play.
+    IdleCue,
     Admitted(fn() -> Command),
     Full,
     PlaysFull,
@@ -270,7 +249,7 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
         fixture: 1,
         name: text("renamed"),
     };
-    let save_three = || step(3, GREEN);
+    let record_cue = || Command::Record;
     // RGB DDP sends 510 channels of universe 1: a PAR at 1:510 would lose two
     let ddp = || Command::SetOutput {
         output: OutputNumber::try_from(2).unwrap(),
@@ -281,19 +260,11 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
         universes: RunNumbers { first: 1, count: 1 },
         rate: None,
     };
-    // a PAR at 1:5 alone in group "g", idle look 3 saved on the group
-    let grouped = || {
-        vec![
-            par(5),
-            group(&[Member::Fixture { fixture: 2 }]),
-            on_group(3),
-        ]
-    };
-    let cases: [Case; 14] = [
+    let cases: [Case; 11] = [
         // stale base: another client's edit admitted while this one was prepared
         (
-            "a step over a renamed patch",
-            |_| step(1, GREEN),
+            "a record over a renamed patch",
+            |_| Command::Record,
             Before::Admitted(rename),
             Refusal::Stale,
         ),
@@ -305,7 +276,7 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
                 when: engine::When::Now,
                 usage: Default::default(),
             },
-            Before::Admitted(save_three),
+            Before::Admitted(record_cue),
             Refusal::Stale,
         ),
         (
@@ -317,7 +288,7 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
                     address: 4,
                 },
             },
-            Before::Admitted(save_three),
+            Before::Admitted(record_cue),
             Refusal::Stale,
         ),
         (
@@ -328,8 +299,8 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
         ),
         // exhausted credits: no place in the queue
         (
-            "a step of a playing look",
-            |_| step(1, GREEN),
+            "a record",
+            |_| Command::Record,
             Before::Full,
             Refusal::QueueFull,
         ),
@@ -370,42 +341,16 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
             Refusal::LookInUse { look: 1 },
         ),
         (
-            "a step naming nothing",
-            |_| Command::PutStep {
-                look: 3,
-                name: text("none"),
-                step: Step {
-                    target: Target::Fixture { fixture: 9 },
-                    values: Light::DARK,
-                }
-                .into(),
-            },
-            Before::Nothing,
-            Refusal::NotPatched,
-        ),
-        (
             "removing a playing look",
             |_| Command::RemoveLook { look: 1 },
             Before::Nothing,
             Refusal::LookInUse { look: 1 },
         ),
         (
-            "emptying the group of an idle look",
-            |_| group(&[]),
-            Before::Saved(grouped),
-            Refusal::LookInUse { look: 3 },
-        ),
-        (
-            "unpatching the one member of the group of an idle look",
+            "unpatching the fixture of an idle cue stack",
             |_| Command::Unpatch { fixture: 2 },
-            Before::Saved(grouped),
+            Before::IdleCue,
             Refusal::LookInUse { look: 3 },
-        ),
-        (
-            "a step on an empty group",
-            |_| on_group(4),
-            Before::Saved(|| vec![group(&[])]),
-            Refusal::EmptyGroup,
         ),
     ];
     for (name, command, before, refusal) in cases {
@@ -416,10 +361,9 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
         let mut opening = None;
         let prepared = match before {
             Before::Nothing => front.sender.base().prepare(command, &front.library),
-            Before::Saved(edits) => {
-                for edit in edits() {
-                    front.begin(edit).unwrap();
-                }
+            Before::IdleCue => {
+                front.begin(par(5)).unwrap();
+                save(&mut front.sender, &front.library, 2, RED);
                 front.sender.base().prepare(command, &front.library)
             }
             Before::Full => {
@@ -469,13 +413,17 @@ fn a_press_is_admitted_while_another_clients_edit_is_prepared() {
         ([255, 0, 0], 128),
         "B's press is in the next frame"
     );
-    // A's edit, prepared on a base the press did not move, is admitted after it
-    let prepared = base.prepare(step(1, GREEN), &front.library).unwrap();
-    assert!(matches!(front.sender.admit(prepared), Ok(Begun::Queued)));
+    // A's edit, prepared on a base the press did not move, is admitted after it. Record
+    // puts B's press in a new cue stack, and the output does not change
+    let prepared = base.prepare(Command::Record, &front.library).unwrap();
+    assert!(matches!(
+        front.sender.admit(prepared),
+        Ok(Begun::Started { .. })
+    ));
     assert_eq!(
         (front.frame(), front.dimmer()),
-        ([0, 255, 0], 128),
-        "A's step plays green"
+        ([255, 0, 0], 128),
+        "A's cue stack holds B's press"
     );
 }
 
@@ -590,9 +538,12 @@ impl Served {
             panic!("the adapter opens");
         };
         sender.finish(opening.open()).unwrap();
+        sender.begin(par(1), &library).unwrap();
+        save(&mut sender, &library, 1, RED);
+        save(&mut sender, &library, 1, GREEN);
+        // Record releases the programmer: hold these after it
         let fixture = Target::Fixture { fixture: 1 };
-        let setup = [
-            par(1),
+        let holds = [
             Command::SetIntensity {
                 target: fixture,
                 intensity: u16::MAX,
@@ -603,10 +554,8 @@ impl Served {
                 green: 0,
                 blue: u16::MAX,
             },
-            step(1, RED),
-            step(2, GREEN),
         ];
-        for command in setup {
+        for command in holds {
             sender.begin(command, &library).unwrap();
         }
         let Ok(Begun::Started { play }) = sender.begin(
@@ -779,13 +728,21 @@ fn a_press_over_the_api_is_in_the_first_frame_after_it_while_the_blocking_pool_i
 
 #[test]
 fn an_edit_admitted_after_stop_is_answered_stopping_so_every_accepted_one_is_saved() {
-    // (what, the step's fixture): a step the patch takes, and one it refuses
-    let cases = [("a red step", 1), ("a step of nothing patched", 9)];
+    // (what, the target of the Wave): a Wave the patch takes, and one it refuses. The
+    // edit is a Wave because the test waits for the name of the look, and Record gives
+    // no name
+    let cases = [
+        ("a red Wave", json!({"Group": {"group": "PARs"}})),
+        (
+            "a Wave of nothing patched",
+            json!({"Matrix": {"fixture": 9}}),
+        ),
+    ];
     let runtime = one_blocking_thread();
-    for (name, fixture) in cases {
+    for (case, (name, target)) in cases.into_iter().enumerate() {
         runtime.block_on(async {
             let file = std::env::temp_dir().join(format!(
-                "bossylights-admit-{}-stop-{fixture}.json",
+                "bossylights-admit-{}-stop-{case}.json",
                 std::process::id()
             ));
             let _ = std::fs::remove_file(&file);
@@ -815,28 +772,30 @@ fn an_edit_admitted_after_stop_is_answered_stopping_so_every_accepted_one_is_sav
                 }
                 assert!(started.elapsed() < HANG_GUARD, "hang: no library"); // guard
             }
-            while !std::fs::read_to_string(&file).is_ok_and(|text| text.contains("\"PAR\"")) {
+            let group =
+                json!({"SetGroup": {"name": "PARs", "members": [{"Fixture": {"fixture": 1}}]}});
+            assert_eq!(command(&mut a, group).await, json!("Accepted"));
+            while !std::fs::read_to_string(&file).is_ok_and(|text| text.contains("\"PARs\"")) {
                 assert!(
                     started.elapsed() < HANG_GUARD, // guard
-                    "hang: the patch not saved"
+                    "hang: the patch and the group not saved"
                 );
                 tokio::task::yield_now().await;
             }
-            // A's step is prepared on the blocking pool, which is busy: it waits there
+            // A's Wave is prepared on the blocking pool, which is busy: it waits there
             let release = busy().await;
             // a name of its own: the test waits until this edit reached the pool
             let look = format!("red, {name}");
-            let red = json!({"PutStep": {"look": 1, "name": look, "step": {
-                "target": {"Fixture": {"fixture": fixture}},
-                "values": {"intensity": null, "colour": {"red": 65535, "green": 0, "blue": 0},
-                    "position": null, "zoom": null, "gobos": [null, null, null]},
-            }}});
+            let red = json!({"PutPattern": {"look": 1, "name": look, "pattern": {"Wave": {
+                "target": target, "period": 2,
+                "palette": {"Inline": [{"red": 65535, "green": 0, "blue": 0}]},
+            }}}});
             send(&mut a, &json!({"Send": {"command": red}})).await;
             let waiting = Instant::now();
             while !engine_server::handed_to_the_pool(&look) {
                 assert!(
                     waiting.elapsed() < HANG_GUARD, // guard
-                    "hang: {name}: A's step never reached the blocking pool"
+                    "hang: {name}: A's Wave never reached the blocking pool"
                 );
                 tokio::task::yield_now().await;
             }

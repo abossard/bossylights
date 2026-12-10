@@ -6,17 +6,19 @@ import { createServer } from "node:http";
 import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Command, Light, PlayId, Reply } from "../ui/src/engine-api.ts";
-import { send } from "./api";
+import type { Command, Reply } from "../ui/src/engine-api.ts";
+import { query, send } from "./api";
 import { expect, test } from "./engine";
 
 // docs/history/process/plans/506.md part 6. Each test has its own engine. The checks read only the lines of
-// this test's output, fixture, look and play.
+// this test's output, fixture, cue stack and play.
+// STEP-REMOVE: the test records its cue in the UI, and presses the button of the cue stack in Execute.
 // LED Matrix line 3 of the garage rig is at 4/1 to 4/320. The trace pixel goes to the free address 4/321.
 const universe = 4;
 const address = 321;
 const output = 13;
-const look = 13;
+/** Record gives the first cue stack the look number 1. */
+const look = 1;
 
 async function accepted(engine: string, command: Command) {
   expect(await send(engine, command), JSON.stringify(command)).toBe("Accepted");
@@ -26,12 +28,6 @@ async function patched(engine: string, command: Command) {
   const reply = await send(engine, command);
   if (typeof reply !== "object" || !("Patched" in reply)) throw new Error(JSON.stringify(reply));
   return reply.Patched.fixture;
-}
-
-async function started(engine: string, command: Command) {
-  const reply = await send(engine, command);
-  if (typeof reply !== "object" || !("Started" in reply)) throw new Error(JSON.stringify(reply));
-  return reply.Started.play;
 }
 
 /** One open connection: a Blackout hold lasts as long as its socket (`engine-core/src/lib.rs:353-358`). */
@@ -57,7 +53,7 @@ async function connection(engine: string) {
   };
 }
 
-test("the trace writes a pad press, Blackout and an output that goes away, in this order", { tag: "@f-trace" }, async ({ engine }) => {
+test("the trace writes the press of a cue stack button, Blackout and an output that goes away, in this order", { tag: ["@f-trace", "@STEP-REMOVE"] }, async ({ page, engine }) => {
   const folder = mkdtempSync(join(tmpdir(), "trace-"));
   const trace: ChildProcess = spawn(process.execPath, ["scripts/trace-run.mjs", "--engine", engine], {
     env: { ...process.env, BOSSYLIGHTS_DATA_DIR: folder },
@@ -85,32 +81,50 @@ test("the trace writes a pad press, Blackout and an output that goes away, in th
   udp.on("message", (packet) => { bytes = [...packet.subarray(10 + address - 1, 10 + address + 2)]; }); // DDP has a ten-byte header.
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   let fixture: number | undefined;
-  let play: PlayId | undefined;
   try {
     // Step 0: the first line says what the trace cannot see; then the start picture.
     await written(/ start engine=/);
     expect(lines()[0]).toMatch(/^\d\d:\d\d:\d\d\.\d{3} frame=- note this trace is a client of the engine\. .* No Mixer bytes: they come with #510$/);
 
-    // Step 1: an output, a 1-pixel RGB strip and a red look.
+    // Step 1: an output, a 1-pixel RGB strip and a red cue. In the programmer, a tap on the strip and Red at 100%. The strip has no dimmer channel
+    // and the cue has no intensity, so Red 100% gives 255 (A 19). Record stores the cue in "Cue stack 1", and the cue stack starts.
     await accepted(engine, { SetOutput: {
       output, kind: { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } },
       universes: { first: universe, count: 1 }, rate: "30",
     } });
     const strip = await patched(engine, { PatchStrip: { name: "Trace pixel", pixels: 1, color: "Rgb", at: { universe, address } } });
     fixture = strip;
-    const values: Light = { intensity: 65535, colour: { red: 65535, green: 0, blue: 0 }, position: null, zoom: null, gobos: [null, null, null] };
-    await accepted(engine, { PutStep: { look, name: "Trace red", step: { target: { Fixture: { fixture: strip } }, values } } });
     await expect.poll(() => bytes).toEqual([0, 0, 0]);
+    await page.goto(`/?engine=ws://${engine}/api`);
+    const programmer = page.getByRole("region", { name: "Programmer" });
+    const pixel = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "Trace pixel", exact: true });
+    await pixel.click();
+    await expect(pixel).toHaveAttribute("aria-pressed", "true");
+    const red = programmer.getByRole("slider", { name: "Red", exact: true });
+    await red.focus();
+    await red.press("End");
+    await expect(red).toHaveAttribute("aria-valuenow", "100");
+    await expect.poll(() => bytes).toEqual([255, 0, 0]);
+    await programmer.getByRole("button", { name: "Record", exact: true }).click();
+    const button = page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: /^Cue stack 1\b/ });
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => bytes).toEqual([255, 0, 0]);
     await written(new RegExp(` output ${output} added kind=Ddp\\(address=127\\.0\\.0\\.1:\\d+,color=Rgb\\) universes=${universe}\\+1$`));
     await written(new RegExp(` patch ${strip} added name="Trace pixel" at=u${universe}/${address}$`));
-    await written(new RegExp(` look ${look} saved name="Trace red"$`));
+    const savedAt = await written(new RegExp(` look ${look} saved name="Cue stack 1"$`));
 
-    // Step 2: the pad press of the window.
-    const pressed = await started(engine, { StartLook: { look, rank: "Manual" } });
-    play = pressed;
+    // Step 2: the press of the button in the window. A first press stops the cue stack, and a second press starts it.
+    await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", "false");
+    await expect.poll(() => bytes).toEqual([0, 0, 0]);
+    await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", "true");
     await expect.poll(() => bytes).toEqual([255, 0, 0]);
+    const plays = (await query(engine)).state.plays.filter((play) => play.look === look);
+    expect(plays).toHaveLength(1);
+    const pressed = plays[0].play;
     const press = new RegExp(` play ${pressed.slot}\\.${pressed.generation} started look=${look} rank=Manual `);
-    const pressedAt = await written(press);
+    const pressedAt = await written(press, savedAt);
 
     // Step 3: Blackout, held on an open connection.
     let blackoutAt = -1;
@@ -130,11 +144,6 @@ test("the trace writes a pad press, Blackout and an output that goes away, in th
   } finally {
     // Step 5: every step runs, also when one before it is refused.
     try {
-      if (play) {
-        await send(engine, { EndFlash: { play } });
-        await send(engine, { ReleaseHold: { play } });
-      }
-      await send(engine, { RemoveLook: { look } });
       if (fixture !== undefined) await send(engine, { Unpatch: { fixture } });
       await send(engine, { RemoveOutput: { output } });
     } finally {

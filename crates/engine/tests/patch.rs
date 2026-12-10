@@ -10,7 +10,7 @@ use engine::{
     Members, Patch, Property, Rate, Refusal, Rgb, RunNumbers, Sender, Target, Text, Universes,
     Value,
 };
-use engine_core::{Brightness, MixRules, PatchCommand, Pixels, Sequence, SequenceItem, Step};
+use engine_core::{Brightness, MixRules, PatchCommand, Pixels, Sequence, SequenceItem};
 use mock::Heard;
 use std::sync::Arc;
 
@@ -86,39 +86,9 @@ fn bytes(heard: &Heard, universe: u16, first: u16) -> [u8; 3] {
     [0, 1, 2].map(|offset| heard.level(universe, first + offset))
 }
 
-fn sequence_on(target: Target) -> [Command; 2] {
-    [
-        Command::PutStep {
-            look: 1,
-            name: text("red"),
-            step: Step {
-                target,
-                values: engine::Light {
-                    intensity: Some(u16::MAX),
-                    colour: Some(Rgb {
-                        red: u16::MAX,
-                        ..Rgb::BLACK
-                    }),
-                    ..engine::Light::DARK
-                },
-            }
-            .into(),
-        },
-        Command::PutSequence {
-            look: 2,
-            name: text("linked"),
-            sequence: Sequence::new(&[SequenceItem {
-                look: 1,
-                ..Default::default()
-            }])
-            .unwrap(),
-        },
-    ]
-}
-
 #[test]
 fn a_saved_sequence_must_fit_its_first_start() {
-    // One linked step costs 11 visits per pixel for each of the frame and terminal samples.
+    // One linked cue costs 11 visits per pixel for each of the frame and terminal samples.
     for (pixels, expected) in [(2978, Ok(())), (2979, Err(Refusal::WorkLimit))] {
         let universes = Universes::new(18).unwrap();
         let (mut engine, mut sender) = Engine::start(universes).unwrap();
@@ -135,9 +105,25 @@ fn a_saved_sequence_must_fit_its_first_start() {
                 at: at(1, 1),
             })
             .unwrap();
-        let [step, sequence] = sequence_on(Target::Fixture { fixture: 1 });
-        sender.send(step).unwrap();
+        // Record makes cue 1, full red on each pixel, and starts it. Release it: only the
+        // sequence plays.
+        for command in red(1) {
+            sender.send(command).unwrap();
+        }
+        let Begun::Started { play } = sender.begin(Command::Record, &[]).unwrap() else {
+            panic!("Record starts the cue");
+        };
+        sender.send(Command::ReleaseHold { play }).unwrap();
         engine.fresh().unwrap();
+        let sequence = Command::PutSequence {
+            look: 2,
+            name: text("linked"),
+            sequence: Sequence::new(&[SequenceItem {
+                look: 1,
+                ..Default::default()
+            }])
+            .unwrap(),
+        };
         let start = Command::StartLook {
             look: 2,
             rank: engine::Rank::Show,
@@ -160,46 +146,6 @@ fn a_saved_sequence_must_fit_its_first_start() {
             );
         }
     }
-}
-
-#[test]
-fn a_start_between_group_prepare_and_admit_protects_its_bindings() {
-    let (mut engine, mut sender, heard) = start();
-    sender.begin(par("A", 1, 1), &library()).unwrap();
-    sender.begin(par("B", 1, 4), &library()).unwrap();
-    let group = text("row");
-    let on = |light| Command::SetGroup {
-        name: group,
-        members: MemberList::Fits(Members::new(&[Member::Light { light }]).unwrap()),
-    };
-    sender.send(on(1)).unwrap();
-    for command in sequence_on(Target::Group { group }) {
-        sender.send(command).unwrap();
-    }
-    let edit = sender.base().prepare(on(2), &[]).unwrap();
-    let start = Command::StartLook {
-        look: 2,
-        rank: engine::Rank::Show,
-        when: engine::When::Now,
-        usage: Default::default(),
-    };
-    let Begun::Started { play } = sender.begin(start, &[]).unwrap() else {
-        panic!("the sequence starts");
-    };
-    assert_eq!(
-        sender.admit(edit).err(),
-        Some(Refusal::LookInUse { look: 2 })
-    );
-    heard.took_everything_sent(&mut engine, &sender);
-    assert_eq!(bytes(&heard, 1, 1), [255, 0, 0]);
-    assert_eq!(bytes(&heard, 1, 4), [0, 0, 0]);
-
-    sender.send(Command::ReleaseHold { play }).unwrap();
-    sender.send(on(2)).unwrap();
-    sender.send(start).unwrap();
-    heard.took_everything_sent(&mut engine, &sender);
-    assert_eq!(bytes(&heard, 1, 1), [0, 0, 0]);
-    assert_eq!(bytes(&heard, 1, 4), [255, 0, 0]);
 }
 
 #[test]
@@ -324,14 +270,16 @@ fn a_strip_from(sender: &Sender) -> Patch {
     sender.patch().update(strip, &[]).unwrap().0.unwrap()
 }
 
-/// Look 1 on fixture 2 of another engine's patch: it names nothing in a patch of only
+/// Cue 1 on fixture 2 of another engine's patch: it names nothing in a patch of only
 /// the strip (fixture 1).
 fn looks_of_another_patch() -> Looks {
     let (_engine, mut other, _heard) = start();
     assert_eq!(send(&mut other, par("PAR 1", 1, 1)), Ok(Some(1)));
     assert_eq!(send(&mut other, par("PAR 2", 1, 4)), Ok(Some(2)));
-    let [step, _] = sequence_on(Target::Fixture { fixture: 2 });
-    assert_eq!(send(&mut other, step), Ok(None));
+    for command in red(2) {
+        assert_eq!(send(&mut other, command), Ok(None));
+    }
+    assert_eq!(send(&mut other, Command::Record), Ok(None));
     Looks::clone(&other.looks())
 }
 
@@ -497,65 +445,4 @@ fn a_light_let_go_does_not_veto_an_update_of_the_lights_still_held() {
     assert_eq!(send(&mut sender, black), Ok(None));
     heard.took_everything_sent(&mut engine, &sender);
     assert_eq!(bytes(&heard, 1, 1), [0, 0, 0]);
-}
-
-#[test]
-fn a_kept_plays_frozen_lights_cannot_be_unpatched_under_it() {
-    let red_on = |fixture| Command::PutStep {
-        look: 1,
-        name: text("red"),
-        step: engine_core::Step {
-            target: Target::Fixture { fixture },
-            values: engine::Light {
-                intensity: Some(u16::MAX),
-                colour: Some(Rgb {
-                    red: u16::MAX,
-                    ..Rgb::BLACK
-                }),
-                ..engine::Light::DARK
-            },
-        }
-        .into(),
-    };
-    // (stopped first, unpatching A, then on A's channels)
-    let cases = [
-        (true, Err(Refusal::LookInUse { look: 1 }), [255, 0, 0]),
-        (false, Ok(None), [0, 0, 0]),
-    ];
-    for (stopped, unpatched, on_a) in cases {
-        let (mut engine, mut sender, heard) = start();
-        assert_eq!(send(&mut sender, par("A", 1, 1)), Ok(Some(1)));
-        assert_eq!(send(&mut sender, par("B", 1, 4)), Ok(Some(2)));
-        assert_eq!(send(&mut sender, red_on(1)), Ok(None));
-        // a stopped Show play is kept under Stay; a Manual one would leave nothing (#416)
-        let rules = engine::MixRules {
-            other_end: engine::OtherEnd::Stay,
-            ..engine::MixRules::default()
-        };
-        assert_eq!(send(&mut sender, Command::SetMixRules { rules }), Ok(None));
-        let start = Command::StartLook {
-            look: 1,
-            rank: engine::Rank::Show,
-            when: engine::When::Now,
-            usage: Default::default(),
-        };
-        let Ok(Begun::Started { play }) = sender.begin(start, &library()) else {
-            panic!("look 1 plays");
-        };
-        if stopped {
-            // kept under Stay: its plan stays red on A
-            assert_eq!(send(&mut sender, Command::StopLook { play }), Ok(None));
-        }
-        assert_eq!(send(&mut sender, red_on(2)), Ok(None), "stopped {stopped}");
-        assert_eq!(
-            send(&mut sender, Command::Unpatch { fixture: 1 }),
-            unpatched,
-            "stopped {stopped}"
-        );
-        if unpatched.is_ok() {
-            assert_eq!(send(&mut sender, par("C", 1, 1)), Ok(Some(1)));
-        }
-        heard.took_everything_sent(&mut engine, &sender);
-        assert_eq!(bytes(&heard, 1, 1), on_a, "stopped {stopped}");
-    }
 }

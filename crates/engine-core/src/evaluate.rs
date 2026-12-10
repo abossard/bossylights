@@ -1,6 +1,6 @@
 //! Sample a compiled look at one clock position for one target: a word per field, where
 //! a field is a channel or a 16-bit pair. The compiler supplies its target order for each
-//! linked look, including shared children used in two places, and the words of each step
+//! linked look, including shared children used in two places, and the words of each cue
 //! and wave per target, so nothing here knows a light or a colour.
 
 #[path = "wave.rs"]
@@ -11,14 +11,14 @@ use crate::{BeatTime, Percent, Repeat, Speed, Use};
 /// The maximum number of looks from the root to a leaf, counting both.
 pub const MAX_DEPTH: usize = 8;
 
-/// A compiled look. Sequence ends and measures use the clock's Q32 beats. A step's and a
+/// A compiled look. Sequence ends and measures use the clock's Q32 beats. A cue's and a
 /// wave's words are per target, in the target's [`Binding`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Node {
-    Step,
+    Cue,
     Wave {
         /// Whole beats. Keeping the authored period here lets every instruction
-        /// fit in the same space as a v5 sequence or step.
+        /// fit in the same space as a v5 sequence or cue.
         period: u8,
         /// How many swatches the ramp has: the binding's words hold one set each.
         swatches: u8,
@@ -40,7 +40,7 @@ pub struct Item {
 
 /// A target's place in the ordered target, or its column and width for a matrix Wave,
 /// and where its words for this node start in the program's `words`: one per field of
-/// the target for a step, one set per swatch for a wave. A word that is `None` offers
+/// the target for a cue, one set per swatch for a wave. A word that is `None` offers
 /// nothing (a gap).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Binding {
@@ -74,7 +74,7 @@ impl Program<'_> {
         let measure = match self.nodes.get(self.root) {
             Some(Node::Sequence { measure, .. }) => *measure,
             Some(Node::Wave { period, .. }) => u64::from(*period) << 32,
-            Some(Node::Step) | None => return false,
+            Some(Node::Cue) | None => return false,
         };
         let time = elapsed.into().0;
         settings.repeat == Repeat::Once && !time.at_speed(settings.speed).before(time.at(measure))
@@ -216,7 +216,7 @@ impl Moment {
         self
     }
 
-    /// Progress through the part of an item left after its step-entry delay.
+    /// Progress through the part of an item left after its cue-entry delay.
     /// Keep both weights in the same units so a fractional delay cancels exactly.
     fn fade_weight(mut self, delay: Self, width: u128, percent: u8) -> Option<(Self, u128)> {
         if percent == 0 {
@@ -324,7 +324,7 @@ impl Sampler<'_> {
         }
     }
 
-    /// Descend at most MAX_DEPTH nodes, including the terminal step or Wave. Writes every
+    /// Descend at most MAX_DEPTH nodes, including the terminal cue or Wave. Writes every
     /// field of `out`; a node that shows nothing writes gaps.
     fn visit(
         &self,
@@ -340,7 +340,7 @@ impl Sampler<'_> {
             return;
         };
         let (items, measure) = match self.program.nodes.get(node) {
-            Some(Node::Step) => return self.words(binding.words as usize, out),
+            Some(Node::Cue) => return self.words(binding.words as usize, out),
             Some(Node::Wave { period, swatches }) if *period > 0 && *swatches > 0 => {
                 let measure = u64::from(*period) << 32;
                 match time.phase(measure, settings, binding) {
@@ -390,7 +390,7 @@ impl Sampler<'_> {
         let age = phase.since(start);
         let width = time.subcounts(incoming.end.saturating_sub(start));
         let delay = if incoming.settings.spread != Percent::LEAST
-            && matches!(self.program.nodes.get(incoming.child), Some(Node::Step))
+            && matches!(self.program.nodes.get(incoming.child), Some(Node::Cue))
         {
             self.binding(incoming.child)
                 .and_then(|b| time.at(0).shifted(width, incoming.settings.spread, b))

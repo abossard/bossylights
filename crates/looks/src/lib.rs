@@ -22,7 +22,7 @@ use alloc::vec::Vec;
 use engine_core::{Definition, LOOKS, MixRules, Refusal, SavedLook};
 use rig::Patch;
 
-pub use compile::{PLAN_BYTES, Plan, WORK_LIMIT, compile, play_work};
+pub use compile::{PLAN_BYTES, Plan, WORK_LIMIT, play_work};
 
 /// Why the saved looks of a show file are not restored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,10 +33,10 @@ pub enum Unrestored {
     Refused(Refusal),
 }
 
-/// Edges of the authored graph, including a Wave that reads a step's swatches.
+/// Edges of the authored graph, including a Wave that reads the colours of a cue.
 fn references(definition: &Definition, mut uses: impl FnMut(u16) -> bool) -> bool {
     match definition {
-        Definition::Step(_) | Definition::Cue(_) => false,
+        Definition::Cue(_) => false,
         Definition::Sequence(sequence) => sequence.as_slice().iter().any(|item| uses(item.look)),
         Definition::Pattern(pattern) => pattern::reference(pattern).is_some_and(uses),
     }
@@ -209,7 +209,6 @@ impl Looks {
             })?;
             let saved = self.saved.get(&look).ok_or(Refusal::NoSuchLook)?;
             let plan = match &saved.definition {
-                Definition::Step(step) => Plan::step(look, step.step(), patch, room),
                 Definition::Cue(cue) => Plan::cue(look, cue, patch, room),
                 Definition::Sequence(_) | Definition::Pattern(_) => {
                     sequence::compile(&self.saved, look, patch, room)

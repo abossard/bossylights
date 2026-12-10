@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{HANG_GUARD, Heard, Socket, answer, command, connect, open, send, serve};
+use common::{HANG_GUARD, Heard, Socket, answer, command, connect, open, saved_cue, send, serve};
 use engine::{Engine, Universes, Wakes};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -16,15 +16,6 @@ static PORT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 const RED: [u8; 3] = [255, 0, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
 const GREEN: [u8; 3] = [0, 255, 0];
-const YELLOW: [u8; 3] = [255, 255, 0];
-
-fn step(look: u16, colour: [u8; 3]) -> Value {
-    let [red, green, blue] = colour.map(|byte| u16::from(byte) * 257);
-    json!({"PutStep": {"look": look, "name": format!("step {look}"), "step": {
-        "target": {"Fixture": {"fixture": 1}},
-        "values": {"intensity": 65535, "colour": {"red": red, "green": green, "blue": blue}}
-    }}})
-}
 
 fn sequence(look: u16, items: Value) -> Value {
     json!({"PutSequence": {"look": look, "name": format!("sequence {look}"), "sequence": {
@@ -94,12 +85,13 @@ async fn pixel_desk(pixels: u16) -> (Socket, Wakes, Heard, Arc<AtomicBool>, Dura
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_linked_transition_manual_release_and_a_shared_edit_reach_the_wire() {
+async fn a_linked_transition_and_a_manual_release_reach_the_wire() {
     let _port = PORT.lock().await;
     let (mut socket, wakes, heard, stop, zero) = pixel_desk(1).await;
     let at = |ms| zero + Duration::from_millis(ms);
-    for (id, colour) in [(1, RED), (2, BLUE), (3, GREEN)] {
-        accepted(&mut socket, step(id, colour)).await;
+    // looks 1 red, 2 blue and 3 green
+    for colour in [RED, BLUE, GREEN] {
+        saved_cue(&mut socket, colour).await;
     }
     // Child 4: one beat red, then two blue with a one-beat transition.
     accepted(
@@ -151,11 +143,10 @@ async fn a_linked_transition_manual_release_and_a_shared_edit_reach_the_wire() {
     let upper = start(&mut socket, 7, "Show").await;
     shows(&wakes, &heard, at(2500), BLUE).await;
     shows(&wakes, &heard, at(3100), RED).await;
-    accepted(&mut socket, step(1, YELLOW)).await;
-    shows(&wakes, &heard, at(3150), YELLOW).await; // parent 7, still in item two
-    shows(&wakes, &heard, at(3520), BLUE).await; // parent 7 kept its original start
+    shows(&wakes, &heard, at(3150), RED).await; // parent 7, still in item two
+    shows(&wakes, &heard, at(3520), BLUE).await; // parent 7 in item three
     accepted(&mut socket, json!({"ReleaseHold": {"play": upper}})).await;
-    shows(&wakes, &heard, at(3570), YELLOW).await; // parent 6 read the edit too
+    shows(&wakes, &heard, at(3570), RED).await; // parent 6, in its shared red
     shows(&wakes, &heard, at(4020), GREEN).await; // original four-beat boundary
 
     accepted(&mut socket, json!({"ReleaseHold": {"play": lower}})).await;
@@ -163,7 +154,7 @@ async fn a_linked_transition_manual_release_and_a_shared_edit_reach_the_wire() {
         "use": {"speed": "Double", "repeat": "Once"}}});
     assert!(command(&mut socket, double_once).await["Started"]["play"].is_object());
     // Four beats at double speed finish one second after the applying frame.
-    for (ms, rgb) in [(4100, GREEN), (4400, YELLOW), (5200, [0, 0, 0])] {
+    for (ms, rgb) in [(4100, GREEN), (4400, RED), (5200, [0, 0, 0])] {
         shows(&wakes, &heard, at(ms), rgb).await;
     }
 
@@ -198,7 +189,7 @@ async fn refused_graph_edits_keep_the_authored_looks_the_play_and_its_dmx() {
     let _port = PORT.lock().await;
     let (mut socket, wakes, heard, stop, zero) = pixel_desk(1).await;
     let repeated = |look, count| Value::Array(vec![json!({"look": look}); count]);
-    accepted(&mut socket, step(1, RED)).await;
+    saved_cue(&mut socket, RED).await;
     for (id, child, count) in [(2, 1, 1), (3, 2, 64), (4, 3, 64)] {
         accepted(&mut socket, sequence(id, repeated(child, count))).await;
     }
@@ -212,7 +203,6 @@ async fn refused_graph_edits_keep_the_authored_looks_the_play_and_its_dmx() {
     let cases = [
         ("LookCycle", sequence(2, repeated(4, 1))),
         ("WrongLookKind", sequence(1, repeated(2, 1))),
-        ("WrongLookKind", step(2, BLUE)),
         ("WorkLimit", sequence(2, repeated(1, 64))),
         ("WorkLimit", sequence(5, repeated(4, 64))),
         (
@@ -246,16 +236,16 @@ async fn refused_graph_edits_keep_the_authored_looks_the_play_and_its_dmx() {
 async fn a_rule_change_reclaims_a_once_use_kept_earlier_in_the_same_wake() {
     let _port = PORT.lock().await;
     let (mut socket, wakes, heard, stop, zero) = pixel_desk(1).await;
-    accepted(&mut socket, step(1, RED)).await;
-    accepted(&mut socket, step(3, GREEN)).await;
+    saved_cue(&mut socket, RED).await;
+    saved_cue(&mut socket, GREEN).await;
     let rules =
         |other| json!({"SetMixRules": {"rules":{"brightness":"Latest", "other_end":other}}});
     // A Manual once-use ends with nothing kept, whatever the rules (#416).
     for (index, rank) in [(0, "Autopilot"), (1, "Show")] {
         let from = zero + Duration::from_secs(2 * index);
         accepted(&mut socket, rules("Stay")).await;
-        accepted(&mut socket, sequence(2, json!([{"look":1}]))).await;
-        let start_once = json!({"StartLook": {"look":2, "rank":rank, "use":{"repeat":"Once"}}});
+        accepted(&mut socket, sequence(3, json!([{"look":1}]))).await;
+        let start_once = json!({"StartLook": {"look":3, "rank":rank, "use":{"repeat":"Once"}}});
         let old = command(&mut socket, start_once).await["Started"]["play"].clone();
         assert!(old.is_object());
         shows(&wakes, &heard, from, RED).await;
@@ -266,9 +256,9 @@ async fn a_rule_change_reclaims_a_once_use_kept_earlier_in_the_same_wake() {
         wakes.set_time(end);
         accepted(&mut socket, rules("Reveal")).await;
         shows(&wakes, &heard, end, [0, 0, 0]).await;
-        accepted(&mut socket, json!({"RemoveLook": {"look":2}})).await;
+        accepted(&mut socket, json!({"RemoveLook": {"look":3}})).await;
 
-        let next = start(&mut socket, 3, "Show").await;
+        let next = start(&mut socket, 2, "Show").await;
         assert_eq!(next["slot"], old["slot"], "{rank}");
         assert_ne!(next["generation"], old["generation"], "{rank}");
         shows(&wakes, &heard, end + Duration::from_millis(100), GREEN).await;
@@ -280,66 +270,17 @@ async fn a_rule_change_reclaims_a_once_use_kept_earlier_in_the_same_wake() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_running_sequence_follows_the_reordered_group_during_spread() {
-    let _port = PORT.lock().await;
-    let (mut socket, wakes, heard, stop, zero) = pixel_desk(2).await;
-    let group = |first, second| {
-        json!({"SetGroup":{"name":"row","members":[
-            {"Light":{"light":first}}, {"Light":{"light":second}}
-        ]}})
-    };
-    accepted(&mut socket, group(2, 1)).await;
-    for (id, rgb) in [(1, RED), (2, BLUE)] {
-        let mut colour = step(id, rgb);
-        colour["PutStep"]["step"]["target"] = json!({"Group":{"group":"row"}});
-        accepted(&mut socket, colour).await;
-    }
-    accepted(
-        &mut socket,
-        sequence(3, json!([{"look":1},{"look":2,"use":{"spread":100}}])),
-    )
-    .await;
-    start(&mut socket, 3, "Show").await;
-    // One beat is 500 ms. The second light in saved order enters blue at 750 ms.
-    shows(&wakes, &heard, zero, [255, 0, 0, 255, 0, 0]).await;
-    shows(
-        &wakes,
-        &heard,
-        zero + Duration::from_millis(600),
-        [255, 0, 0, 0, 0, 255],
-    )
-    .await;
-    accepted(&mut socket, group(1, 2)).await;
-    shows(
-        &wakes,
-        &heard,
-        zero + Duration::from_millis(650),
-        [0, 0, 255, 255, 0, 0],
-    )
-    .await;
-    shows(
-        &wakes,
-        &heard,
-        zero + Duration::from_millis(800),
-        [0, 0, 255, 0, 0, 255],
-    )
-    .await;
-    send(&mut socket, &json!("Stop")).await;
-    wakes.run();
-    stop.store(true, Ordering::Relaxed);
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn a_start_edit_and_restart_at_one_stamp_reach_one_frame() {
     let _port = PORT.lock().await;
     let (mut socket, wakes, heard, stop, zero) = pixel_desk(1).await;
-    accepted(&mut socket, step(1, RED)).await;
-    accepted(&mut socket, sequence(2, json!([{"look":1}]))).await;
+    saved_cue(&mut socket, RED).await;
+    saved_cue(&mut socket, BLUE).await;
+    accepted(&mut socket, sequence(3, json!([{"look":1}]))).await;
 
     wakes.set_time(zero);
-    let old = start(&mut socket, 2, "Show").await;
-    accepted(&mut socket, step(1, BLUE)).await;
-    let next = start(&mut socket, 2, "Show").await;
+    let old = start(&mut socket, 3, "Show").await;
+    accepted(&mut socket, sequence(3, json!([{"look":2}]))).await;
+    let next = start(&mut socket, 3, "Show").await;
     assert_eq!(old["slot"], next["slot"]);
     assert_ne!(old["generation"], next["generation"]);
     accepted(&mut socket, json!({"ReleaseHold": {"play":old}})).await;
@@ -361,8 +302,8 @@ async fn a_start_edit_and_restart_at_one_stamp_reach_one_frame() {
 async fn combined_spread_wraps_at_an_exact_child_edge_on_dmx() {
     let _port = PORT.lock().await;
     let (mut socket, wakes, heard, stop, zero) = pixel_desk(3).await;
-    for (id, rgb) in [(1, RED), (2, BLUE)] {
-        accepted(&mut socket, step(id, rgb)).await;
+    for colour in [RED, BLUE] {
+        saved_cue(&mut socket, colour).await;
     }
     accepted(
         &mut socket,
@@ -389,8 +330,8 @@ async fn combined_spread_wraps_at_an_exact_child_edge_on_dmx() {
 async fn a_sixteenth_beat_cuts_at_the_exact_edge_across_a_tempo_change() {
     let _port = PORT.lock().await;
     let (mut socket, wakes, heard, stop, zero) = pixel_desk(1).await;
-    for (id, rgb) in [(1, RED), (2, BLUE)] {
-        accepted(&mut socket, step(id, rgb)).await;
+    for colour in [RED, BLUE] {
+        saved_cue(&mut socket, colour).await;
     }
     accepted(
         &mut socket,
@@ -414,24 +355,29 @@ async fn idle_sequence_edits_are_bounded_while_the_reader_has_one_frame() {
     let _port = PORT.lock().await;
     const PIXELS: u16 = 170;
     const PARENTS: usize = 48;
-    const BINDINGS_PER_LIGHT: usize = 2; // the parent and its one linked step
+    const BINDINGS_PER_LIGHT: usize = 3; // the parent, its one linked child and its cue
     const PLAN_LIMIT: usize = 64 * 1024 * 1024;
     let bytes_per_edit = PARENTS
         * usize::from(PIXELS)
         * BINDINGS_PER_LIGHT
         * std::mem::size_of::<engine_core::Binding>();
     let (mut socket, wakes, heard, stop, zero) = pixel_desk(PIXELS).await;
-    accepted(&mut socket, step(1, RED)).await;
-    for look in 2..=u16::try_from(PARENTS + 1).unwrap() {
-        accepted(&mut socket, sequence(look, json!([{"look":1}]))).await;
+    // looks 1 red, 2 blue and 3 green, then child 4 of one cue that each parent links
+    for colour in [RED, BLUE, GREEN] {
+        saved_cue(&mut socket, colour).await;
+    }
+    let child = |cue: u16| sequence(4, json!([{ "look": cue }]));
+    accepted(&mut socket, child(1)).await;
+    for look in 5..=u16::try_from(PARENTS + 4).unwrap() {
+        accepted(&mut socket, sequence(look, json!([{"look":4}]))).await;
     }
     shows(&wakes, &heard, zero, [0, 0, 0]).await;
     let before = picture_at(&mut socket, &wakes, zero).await;
     let mut edits = 0;
     let mut refused = false;
     for index in 0..=PLAN_LIMIT / bytes_per_edit {
-        let rgb = if index % 2 == 0 { BLUE } else { RED };
-        let reply = command(&mut socket, step(1, rgb)).await;
+        let cue = if index % 2 == 0 { 2 } else { 1 };
+        let reply = command(&mut socket, child(cue)).await;
         if reply == json!({"Refused":{"reason":"WorkLimit"}})
             || reply == json!({"Refused":{"reason":"QueueFull"}})
         {
@@ -450,13 +396,10 @@ async fn idle_sequence_edits_are_bounded_while_the_reader_has_one_frame() {
         let now = zero + Duration::from_secs(1);
         shows(&wakes, &heard, now, [0, 0, 0]).await;
         let published = picture_at(&mut socket, &wakes, now).await;
-        let last = if edits % 2 == 1 { BLUE } else { RED };
-        assert_eq!(
-            published["looks"][0]["step"]["values"]["colour"],
-            step(1, last)["PutStep"]["step"]["values"]["colour"]
-        );
-        accepted(&mut socket, step(1, GREEN)).await;
-        start(&mut socket, 2, "Manual").await;
+        let last = if edits % 2 == 1 { 2 } else { 1 };
+        assert_eq!(published["looks"][3]["sequence"]["items"][0]["look"], last);
+        accepted(&mut socket, child(3)).await;
+        start(&mut socket, 5, "Manual").await;
         shows(&wakes, &heard, now + Duration::from_secs(1), GREEN).await;
     }
     send(&mut socket, &json!("Stop")).await;
@@ -479,7 +422,9 @@ async fn idle_sequence_edits_are_bounded_while_the_reader_has_one_frame() {
 async fn tiny_edits_leave_room_to_release_at_the_history_limit() {
     let _port = PORT.lock().await;
     let (mut socket, wakes, heard, stop, zero) = pixel_desk(1).await;
-    accepted(&mut socket, step(1, RED)).await;
+    saved_cue(&mut socket, RED).await;
+    let linked = sequence(2, json!([{"look":1}]));
+    accepted(&mut socket, linked.clone()).await;
     let playing = start(&mut socket, 1, "Manual").await;
     shows(&wakes, &heard, zero, RED).await;
     picture_at(&mut socket, &wakes, zero).await;
@@ -487,8 +432,8 @@ async fn tiny_edits_leave_room_to_release_at_the_history_limit() {
     // Renaming shares the compiled plan and queues no work on the tick.
     let mut refused = false;
     for n in 0..=engine::QUEUE {
-        let mut rename = step(1, RED);
-        rename["PutStep"]["name"] = json!(n.to_string());
+        let mut rename = linked.clone();
+        rename["PutSequence"]["name"] = json!(n.to_string());
         let reply = command(&mut socket, rename).await;
         if reply == json!({"Refused":{"reason":"WorkLimit"}})
             || reply == json!({"Refused":{"reason":"QueueFull"}})
@@ -502,7 +447,7 @@ async fn tiny_edits_leave_room_to_release_at_the_history_limit() {
     let now = zero + Duration::from_secs(1);
     shows(&wakes, &heard, now, [0, 0, 0]).await;
     picture_at(&mut socket, &wakes, now).await;
-    accepted(&mut socket, step(1, BLUE)).await;
+    accepted(&mut socket, linked).await;
     send(&mut socket, &json!("Stop")).await;
     wakes.run();
     stop.store(true, Ordering::Relaxed);

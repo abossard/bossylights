@@ -158,45 +158,6 @@
 .k-btn[data-mark="knob"][data-state="off"] .k-knob { order: -1; }
 .k-btn[data-mark="knob"].is-filled .k-knob { background: var(--ink); }
 
-/* ---- Pad */
-.k-pad {
-  position: relative;
-  width: 128px;
-  height: 96px;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  text-align: left;
-  background: var(--s1);
-  color: var(--paper);
-  border: 0;
-  overflow: hidden;
-  cursor: pointer;
-  user-select: none;
-  -webkit-user-select: none;
-  touch-action: none;
-  transition: background-color var(--t-fast), color var(--t-fast);
-}
-.k-pad-field { flex: 0 0 34%; display: flex; }
-.k-pad-field i { flex: 1; }
-.k-pad-name { flex: 1; display: flex; align-items: center; padding: 2px 6px; font-weight: 700; font-stretch: var(--tight); line-height: 1.1; overflow-wrap: anywhere; }
-.k-pad-runs { padding: 0 6px 5px; font-size: var(--text-sm); font-weight: 700; font-stretch: var(--tight); }
-.k-pad-flag { position: absolute; top: 0; right: 0; display: flex; }
-.k-pad-flag .k-status[data-kind="flag"] { border-left: var(--rule) solid var(--ink); border-bottom: var(--rule) solid var(--ink); }
-.k-pad-flag .k-status[data-kind="pill"] .k-status-label { padding: 2px 5px; border: 0; line-height: 1.1; }
-.k-pad:hover:not([aria-disabled="true"]) { background: var(--s2); }
-/* pressed: the frame answers before the state does */
-.k-pad:active:not([aria-disabled="true"])::after,
-.k-pad[data-state="flash"]::after { content: ""; position: absolute; inset: 0; border: 4px solid var(--paper); pointer-events: none; }
-.k-pad[data-state="autopilot"], .k-pad[data-state="autopilot"]:hover { background: var(--layer-autopilot); color: var(--ink); }
-.k-pad[data-state="show"], .k-pad[data-state="show"]:hover { background: var(--layer-show); color: var(--ink); }
-.k-pad[data-state="manual"], .k-pad[data-state="manual"]:hover,
-.k-pad[data-state="flash"], .k-pad[data-state="flash"]:hover { background: var(--layer-manual); color: var(--ink); }
-.k-pad:not([data-state="idle"]) .k-pad-field { border-bottom: var(--rule) solid var(--ink); }
-.k-pad[aria-disabled="true"] { cursor: default; color: var(--mute); outline: var(--rule) dashed var(--line); outline-offset: -2px; }
-.k-pad[aria-disabled="true"] .k-pad-field { opacity: 0.35; }
-
-
 /* ---- Fader */
 .k-fader { display: inline-flex; flex-direction: column; align-items: center; gap: var(--sp-1); min-width: 64px; }
 .k-fader-track { position: relative; width: var(--target); height: 168px; background: var(--s1); border: var(--rule) solid var(--edge); touch-action: none; cursor: ns-resize; }

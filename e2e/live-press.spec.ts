@@ -1,14 +1,16 @@
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
-import type { Command, Light, Reply, Request } from "../ui/src/engine-api.ts";
+import type { Command, Reply, Request } from "../ui/src/engine-api.ts";
 import { query, send } from "./api";
 import { expect, test as base } from "./engine";
 
 const liveUrl = (engine: string) => `/?engine=ws://${engine}/api`;
 const blackout = (page: Page) => page.getByRole("button", { name: /^Blackout/ });
-const pad = (page: Page) => page.getByRole("button", { name: /^Deep blue/ });
+/** The button in Execute of the cue stack that `recordBlueCue` records. */
+const stack = (page: Page) => page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: /^Cue stack 1\b/ });
 const universe = 2;
 const output = 14;
+/** Record gives the first cue stack the look number 1. */
 const look = 1;
 const channel = (address: number) => ({ universe, address });
 /** The fan of the Haze in the garage rig. */
@@ -70,18 +72,27 @@ const test = base.extend<{ rig: Rig }>({
   },
 });
 
-async function putBlueLook(engine: string, fixture: number) {
-  const target = { Fixture: { fixture } };
-  const values: Light = { intensity: 65535, colour: { red: 0, green: 0, blue: 65535 }, position: null, zoom: null, gobos: [null, null, null] };
-  await accepted(engine, { PutStep: { look, name: "Deep blue", step: { target, values } } });
-}
-
-async function removeTestLook(engine: string) {
-  for (const { play } of (await query(engine)).state.plays.filter((play) => play.look === look)) {
-    await accepted(engine, { EndFlash: { play } });
-    await accepted(engine, { ReleaseHold: { play } });
-  }
-  await accepted(engine, { RemoveLook: { look } });
+/**
+ * Records the cue of these tests in the UI (STEP-REMOVE): in the programmer, a tap on LED Matrix line 1, Blue at 100%, and Record.
+ * The strip has no dimmer channel and the cue has no intensity, so Blue 100% gives 255 (A 19). The desk stores the cue in "Cue stack 1",
+ * and the cue stack starts. A press on its button stops it, so each test starts with the cue stack stopped.
+ */
+async function recordBlueCue(page: Page, rig: Rig) {
+  const programmer = page.getByRole("region", { name: "Programmer" });
+  const strip = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "LED Matrix line 1", exact: true });
+  await strip.click();
+  await expect(strip).toHaveAttribute("aria-pressed", "true");
+  const blue = programmer.getByRole("slider", { name: "Blue", exact: true });
+  await blue.focus();
+  await blue.press("End");
+  await expect(blue).toHaveAttribute("aria-valuenow", "100");
+  await rig.frame(200, 255);
+  await programmer.getByRole("button", { name: "Record", exact: true }).click();
+  await expect(stack(page)).toHaveAttribute("aria-pressed", "true");
+  await rig.frame(200, 255);
+  await stack(page).click();
+  await expect(stack(page)).toHaveAttribute("aria-pressed", "false");
+  await rig.frame(200);
 }
 
 async function openDesk(engine: string, page: Page) {
@@ -297,98 +308,78 @@ test("Space, the pointer and another desk each keep Blackout dark until their ow
   await rig.frame(200);
 });
 
-test("a saved pad follows the engine through held Enter, cancelled flashes and reconnect", { tag: "@r-first60" }, async ({ page, context, engine, rig }) => {
+// STEP-REMOVE: the test records its cue in the UI, and the button of the cue stack in Execute takes the place of the old look pad.
+// The button is a toggle: a press starts or stops the cue stack (Flash and Hybrid come with EXEC-GRID).
+test("the button of a recorded cue stack follows the engine on two desks, through Space, Enter and reconnect", { tag: ["@r-first60", "@STEP-REMOVE"] }, async ({ page, context, engine, rig }) => {
   const commands = sentCommands(engine, page);
   await openDesk(engine, page);
-  await putBlueLook(engine, rig.fixture);
-  try {
-    const other = await context.newPage();
-    const otherCommands = sentCommands(engine, other);
-    await openDesk(engine, other);
-    await expect(pad(page)).toHaveAttribute("data-state", "idle");
-    await pad(page).focus();
-    await page.keyboard.down("Space");
-    await hold(engine, false, 1);
-    await rig.frame(0);
-    await page.keyboard.up("Space");
-    await hold(engine, false, 0);
-    await expect(pad(page)).toHaveAttribute("data-state", "idle");
-    await rig.frame(200);
-    await point(pad(page), ["pointerdown", 1000]);
-    await point(pad(page), ["pointerup", 1001]);
-    await expect(pad(other)).toHaveAttribute("data-state", "manual");
-    await rig.frame(200, 255);
-    for (const loss of ["pointercancel", "blur", "hidden"] as const) {
-      await point(pad(other), ["pointerdown", 1500]);
-      if (loss === "pointercancel") await point(pad(other), ["pointercancel", 1501]);
-      else await loseWindow(other, loss);
-      await point(pad(other), ["pointerup", 1502]);
-      await expect(pad(page)).toHaveAttribute("data-state", "manual");
-      await rig.frame(200, 255);
-      expect(otherCommands, loss).toEqual([]);
-    }
-    await point(pad(other), ["pointerdown", 2000]);
-    await point(pad(other), ["pointerup", 2350]);
-    await expect(pad(page)).toHaveAttribute("data-state", "idle");
-    await rig.frame(200); // A pad switched off shows what is under it in the next frame (#416).
+  await recordBlueCue(page, rig);
+  const other = await context.newPage();
+  const otherCommands = sentCommands(engine, other);
+  await openDesk(engine, other);
+  await expect(stack(other)).toHaveAttribute("aria-pressed", "false");
 
-    for (const loss of ["pointercancel", "blur", "hidden"] as const) {
-      await point(pad(page), ["pointerdown", 3000]);
-      await rig.frame(200, 255);
-      if (loss === "pointercancel") await point(pad(page), ["pointercancel", 3001]);
-      else await loseWindow(page, loss);
-      await expect(pad(other)).toHaveAttribute("data-state", "idle");
-      await point(pad(page), ["pointerup", 3002], ["pointerup", 3003]);
-      await rig.frame(200);
-    }
+  // Space on the focused button holds Blackout. It does not press the button.
+  await stack(page).focus();
+  await page.keyboard.down("Space");
+  await hold(engine, false, 1);
+  await rig.frame(0);
+  await page.keyboard.up("Space");
+  await hold(engine, false, 0);
+  await expect(stack(page)).toHaveAttribute("aria-pressed", "false");
+  await rig.frame(200);
 
-    await pad(page).focus();
-    for (const repeat of [false, true]) {
-      const start = commands.length;
-      await enter(page, repeat);
-      await expect(pad(other)).toHaveAttribute("data-state", repeat ? "idle" : "manual");
-      await (repeat ? rig.frame(200) : rig.frame(200, 255));
-      expect(commands.slice(start).map((command) => Object.keys(command)[0])).toEqual([repeat ? "StopLook" : "StartLook"]);
-    }
+  // A press on one desk starts the cue stack, and the other desk shows it. A press on the other desk stops it.
+  await stack(page).click();
+  await expect(stack(other)).toHaveAttribute("aria-pressed", "true");
+  await rig.frame(200, 255);
+  await stack(other).click();
+  await expect(stack(page)).toHaveAttribute("aria-pressed", "false");
+  await rig.frame(200);
+  expect(otherCommands.map((command) => Object.keys(command)[0])).toEqual(["StopLook"]);
 
-    // Both events run before the browser can receive Started. The engine must see
-    // the flash end with the exact play ID it returned to this connection.
+  // Enter on the focused button starts the cue stack, and a held Enter stops it. Each press sends one command.
+  await stack(page).focus();
+  for (const running of [true, false]) {
     const start = commands.length;
-    await page.reload();
-    await expect(pad(page)).toBeEnabled();
-    await point(pad(page), ["pointerdown", 4000], ["pointercancel", 4001]);
-    await expect.poll(() => commands.slice(start).map((command) => Object.keys(command)[0])).toEqual(["StartLook", "EndFlash"]);
-    await expect.poll(async () => (await query(engine)).state.plays.filter((play) => play.look === look)).toEqual([]);
-    await rig.frame(200);
-
-    const reconnect = await interruptible(engine, page, true);
-    await page.reload();
-    await expect(pad(page)).toBeEnabled();
-    await point(pad(page), ["pointerdown", 5000]);
-    await rig.frame(200, 255); // The look really started. Its Started reply is still in transit.
-    await point(pad(page), ["pointercancel", 5001]);
-    const newCommands = await reconnect();
-    const restarted = await send(engine, { StartLook: { look, rank: "Manual" } });
-    expect(restarted).toHaveProperty("Started");
-    await expect(pad(page)).toHaveAttribute("data-state", "manual");
-    // Exercise the fresh connection so a delayed end from the old one cannot hide.
-    await page.keyboard.down("Space");
-    await hold(engine, false, 1);
-    await page.keyboard.up("Space");
-    await hold(engine, false, 0);
-    await rig.frame(200, 255);
-    expect(newCommands).toEqual([{ Blackout: { on: true } }, { Blackout: { on: false } }]);
-  } finally {
-    await removeTestLook(engine);
+    await enter(page, !running);
+    await expect(stack(other)).toHaveAttribute("aria-pressed", String(running));
+    await (running ? rig.frame(200, 255) : rig.frame(200));
+    expect(commands.slice(start).map((command) => Object.keys(command)[0])).toEqual([running ? "StartLook" : "StopLook"]);
   }
+
+  // A reload shows the state of the engine.
+  await stack(other).click();
+  await rig.frame(200, 255);
+  await page.reload();
+  await expect(stack(page)).toHaveAttribute("aria-pressed", "true");
+  await stack(page).click();
+  await expect(stack(other)).toHaveAttribute("aria-pressed", "false");
+  await rig.frame(200);
+
+  // The connection breaks while the Started reply of a press is in transit. The new connection shows the cue stack that runs and sends no command again.
+  const reconnect = await interruptible(engine, page, true);
+  await page.reload();
+  await expect(stack(page)).toBeEnabled();
+  await stack(page).click();
+  await rig.frame(200, 255); // The cue stack really started. Its Started reply is still in transit.
+  const newCommands = await reconnect();
+  await expect(stack(page)).toHaveAttribute("aria-pressed", "true");
+  // Exercise the fresh connection so a delayed command from the old one cannot hide.
+  await page.keyboard.down("Space");
+  await hold(engine, false, 1);
+  await page.keyboard.up("Space");
+  await hold(engine, false, 0);
+  await rig.frame(200, 255);
+  expect(newCommands).toEqual([{ Blackout: { on: true } }, { Blackout: { on: false } }]);
 });
 
-test("a refused press is shown without moving the pad, and a health push cannot take the next flash's Started reply", { tag: "@r-first60" }, async ({ page, engine, rig }) => {
+test("a refused press is shown without moving the button, and a health push cannot take the next Started reply", { tag: ["@r-first60", "@STEP-REMOVE"] }, async ({ page, engine, rig }) => {
   const health: Reply = { Health: { health: (await query(engine)).health, events: [], missed: 0 } };
   const refused: Reply = { Refused: { reason: "QueueFull" } };
   type Id = Extract<Reply, { Started: unknown }>["Started"]["play"];
   const started: Id[] = [];
-  const ended: Id[] = [];
+  const stopped: Id[] = [];
   let refuseFirstStart = true;
   await page.routeWebSocket(`ws://${engine}/api`, (client) => {
     const server = client.connectToServer();
@@ -401,7 +392,7 @@ test("a refused press is shown without moving the pad, and a health push cannot 
           client.send(JSON.stringify(refused));
           return;
         }
-        if ("EndFlash" in command) ended.push(command.EndFlash.play);
+        if ("StopLook" in command) stopped.push(command.StopLook.play);
       }
       server.send(message);
     });
@@ -415,30 +406,31 @@ test("a refused press is shown without moving the pad, and a health push cannot 
     });
   });
 
-  await putBlueLook(engine, rig.fixture);
-  try {
-    await openDesk(engine, page);
-    const before = await pad(page).boundingBox();
-    await point(pad(page), ["pointerdown", 1000], ["pointerup", 1001]);
-    await expect(page.getByRole("alert")).toHaveText("The engine's command queue is full.");
-    expect(await pad(page).boundingBox(), "#433: the refusal line does not move the pad").toEqual(before);
-    await expect(pad(page)).toHaveAttribute("data-state", "idle");
-    await rig.frame(200);
+  await openDesk(engine, page);
+  // Record started the cue stack, and the press on its button stopped the play of that Started reply.
+  await recordBlueCue(page, rig);
+  await expect.poll(() => stopped).toEqual(started);
+  expect(started).toHaveLength(1);
 
-    await point(pad(page), ["pointerdown", 2000]);
-    await expect(page.getByRole("alert")).toHaveCount(0);
-    await rig.frame(200, 255);
-    await expect.poll(() => started).toHaveLength(1);
-    await point(pad(page), ["pointercancel", 2001]);
-    await expect.poll(() => ended).toEqual(started);
-    await expect(pad(page)).toHaveAttribute("data-state", "idle");
-    await rig.frame(200);
-  } finally {
-    await removeTestLook(engine);
-  }
+  const before = await stack(page).boundingBox();
+  await stack(page).click();
+  await expect(page.getByRole("alert")).toHaveText("The engine's command queue is full.");
+  expect(await stack(page).boundingBox(), "#433: the refusal line does not move the button").toEqual(before);
+  await expect(stack(page)).toHaveAttribute("aria-pressed", "false");
+  await rig.frame(200);
+
+  await stack(page).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await rig.frame(200, 255);
+  await expect.poll(() => started).toHaveLength(2);
+  await expect(stack(page)).toHaveAttribute("aria-pressed", "true");
+  await stack(page).click();
+  await expect.poll(() => stopped).toEqual(started);
+  await expect(stack(page)).toHaveAttribute("aria-pressed", "false");
+  await rig.frame(200);
 });
 
-test("#432 an off Blackout and an off pad keep the focus, say why and send nothing", { tag: "@r-why" }, async ({ page, engine, rig }) => {
+test("#432 an off Blackout and an off cue stack button keep the focus, say why and send nothing", { tag: ["@r-why", "@STEP-REMOVE"] }, async ({ page, engine, rig }) => {
   const commands: Command[] = [];
   let cut = false;
   let disconnect = async () => {};
@@ -452,43 +444,42 @@ test("#432 an off Blackout and an off pad keep the focus, say why and send nothi
       server.send(message);
     });
   });
-  await putBlueLook(engine, rig.fixture);
-  try {
-    await openDesk(engine, page);
-    await expect(pad(page)).toBeEnabled();
-    cut = true;
-    await disconnect();
-    for (const control of [blackout(page), pad(page)]) {
-      await expect(control).toHaveAttribute("aria-disabled", "true");
-      await expect(control).toHaveAccessibleDescription("Engine not connected");
-    }
-    const reached = new Set<string>();
-    for (let tab = 0; tab < 20 && reached.size < 2; tab++) {
-      await page.keyboard.press("Tab");
-      const name = await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
-      if (name === "Blackout" || name === "Deep blue") reached.add(name);
-    }
-    expect([...reached].sort(), "Tab reaches both").toEqual(["Blackout", "Deep blue"]);
-
-    for (const control of [blackout(page), pad(page)]) {
-      await control.click({ force: true });
-      await control.focus();
-      await page.keyboard.press("Enter");
-      await page.keyboard.press(" ");
-      await point(control, ["pointerdown", 1000], ["pointerup", 1400]);
-    }
-    await rig.frame(200);
-    await hold(engine, false, 0);
-
-    cut = false;
-    await expect(blackout(page)).toBeEnabled();
-    await expect(pad(page)).toHaveAttribute("data-state", "idle");
-    expect(commands).toEqual([]);
-    expect((await query(engine)).state.plays.filter((play) => play.look === look)).toEqual([]);
-    await rig.frame(200);
-  } finally {
-    await removeTestLook(engine);
+  await openDesk(engine, page);
+  await recordBlueCue(page, rig);
+  const start = commands.length;
+  await expect(stack(page)).toBeEnabled();
+  cut = true;
+  await disconnect();
+  for (const control of [blackout(page), stack(page)]) {
+    await expect(control).toHaveAttribute("aria-disabled", "true");
+    await expect(control).toHaveAccessibleDescription("Engine not connected");
   }
+  const reached = new Set<string>();
+  await page.locator("body").focus();
+  for (let tab = 0; tab < 60 && reached.size < 2; tab++) {
+    await page.keyboard.press("Tab");
+    if (await blackout(page).evaluate((control) => control === document.activeElement)) reached.add("Blackout");
+    if (await stack(page).evaluate((control) => control === document.activeElement)) reached.add("Cue stack 1");
+  }
+  expect([...reached].sort(), "Tab reaches both").toEqual(["Blackout", "Cue stack 1"]);
+
+  for (const control of [blackout(page), stack(page)]) {
+    await control.click({ force: true });
+    await control.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press(" ");
+    await point(control, ["pointerdown", 1000], ["pointerup", 1400]);
+  }
+  await rig.frame(200);
+  await hold(engine, false, 0);
+
+  cut = false;
+  await expect(blackout(page)).toBeEnabled();
+  await expect(stack(page)).toBeEnabled();
+  await expect(stack(page)).toHaveAttribute("aria-pressed", "false");
+  expect(commands.slice(start)).toEqual([]);
+  expect((await query(engine)).state.plays.filter((play) => play.look === look)).toEqual([]);
+  await rig.frame(200);
 });
 
 /** Returns bytes 1 to 6 of `universe` as the frame view draws them. */
@@ -497,10 +488,10 @@ const shown = (page: Page, universe: number) =>
     Array.from({ length: 6 }, (_, at) => Number(view.querySelector(`[data-channel="${universe}/${at + 1}"]`)?.getAttribute("data-value"))), universe);
 
 // The frame view draws the bytes that the output sends (FR5.1, DP5.1, #634). Master is a byte on the wire (DP2.2).
-test("the frame view shows the bytes on the wire: a pad press, Master and Blackout", { tag: "@f-frame" }, async ({ page, engine, rig }) => {
-  await putBlueLook(engine, rig.fixture);
+test("the frame view shows the bytes on the wire: a press on the button of a cue stack, Master and Blackout", { tag: ["@f-frame", "@STEP-REMOVE"] }, async ({ page, engine, rig }) => {
   try {
     await openDesk(engine, page);
+    await recordBlueCue(page, rig);
     // The RGB output sends 341 whole pixels: 1/1 to 2/511. Channel 512 of universe 2 is not on the wire.
     await accepted(engine, { SetChannel: { channel: channel(512), value: 77 } });
     const unsent = page.locator(`[data-channel="${universe}/512"]`);
@@ -519,7 +510,7 @@ test("the frame view shows the bytes on the wire: a pad press, Master and Blacko
     };
     // Each entry is [step, what the hand does, wire bytes 1 to 3 after it, Master in the engine, the fader in percent].
     const steps: [string, () => Promise<void>, number[], number, string][] = [
-      ["a pad press starts the look", () => point(pad(page), ["pointerdown", 100], ["pointerup", 150]), [200, 0, 255], 255, "100"],
+      ["a press on the button starts the cue stack", () => stack(page).click(), [200, 0, 255], 255, "100"],
       ["Master at 0 is dark", keys(["Home", "0"]), [0, 0, 0], 0, "0"],
       ["Master at 50% sends 128: one rounding", keys(...["10", "20", "30", "40", "50"].map((percent): [string, string] => ["PageUp", percent])), [100, 0, 128], 128, "50"],
       ["Master at 100% sends 255", keys(["End", "100"]), [200, 0, 255], 255, "100"],
@@ -535,12 +526,11 @@ test("the frame view shows the bytes on the wire: a pad press, Master and Blacko
   } finally {
     await accepted(engine, { ReleaseChannel: { channel: channel(512) } });
     await accepted(engine, { SetMaster: { level: 255 } });
-    await removeTestLook(engine);
   }
 });
 
 // Without its engine, the frame view does not claim a value on the light (FR5.1, P4).
-test("the frame view says the engine is not connected when its socket closes", { tag: "@f-frame" }, async ({ page, engine, rig }) => {
+test("the frame view says the engine is not connected when its socket closes", { tag: ["@f-frame", "@STEP-REMOVE"] }, async ({ page, engine, rig }) => {
   let cut = false;
   let disconnect = async () => {};
   await page.routeWebSocket(`ws://${engine}/api`, (client) => {
@@ -548,19 +538,15 @@ test("the frame view says the engine is not connected when its socket closes", {
     const server = client.connectToServer();
     disconnect = async () => { await Promise.all([server.close(), client.close()]); };
   });
-  await putBlueLook(engine, rig.fixture);
-  try {
-    await openDesk(engine, page);
-    await point(pad(page), ["pointerdown", 100], ["pointerup", 150]);
-    await rig.frame(200, 255);
-    const lit = page.getByTestId("frame-lit");
-    await expect(lit).toContainText("2/3 255");
-    cut = true;
-    await disconnect();
-    await expect(lit).toHaveText(/^Engine not connected\. The last frame it sent: .*2\/3 255/);
-  } finally {
-    await removeTestLook(engine);
-  }
+  await openDesk(engine, page);
+  await recordBlueCue(page, rig);
+  await stack(page).click();
+  await rig.frame(200, 255);
+  const lit = page.getByTestId("frame-lit");
+  await expect(lit).toContainText("2/3 255");
+  cut = true;
+  await disconnect();
+  await expect(lit).toHaveText(/^Engine not connected\. The last frame it sent: .*2\/3 255/);
 });
 
 // FR2.2: a key step before the engine reports the last one starts from the value sent, so fast steps add up.

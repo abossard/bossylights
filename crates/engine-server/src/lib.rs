@@ -1384,9 +1384,7 @@ static HANDED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new())
 
 #[cfg(feature = "test-support")]
 fn handed(command: &Command) {
-    if let Command::PutStep { name, .. }
-    | Command::PutPattern { name, .. }
-    | Command::PutSequence { name, .. } = command
+    if let Command::PutPattern { name, .. } | Command::PutSequence { name, .. } = command
         && let Ok(mut names) = HANDED.lock()
     {
         names.push(name.as_str().to_owned());
@@ -2009,8 +2007,7 @@ fn json(reply: &Reply) -> Option<String> {
 mod tests {
     use super::*;
 
-    use engine::{ChannelNumbers, Light, Rgb, Target, Text, Universes};
-    use engine_core::Step;
+    use engine::{ChannelNumbers, Rgb, Target, Text, Universes};
     use serde_json::Value;
     use std::io;
     use std::task::{Context, Poll, Waker};
@@ -2019,29 +2016,18 @@ mod tests {
     const GENERIC_RGB: &[u8] =
         include_bytes!("../../fixture-library/tests/definitions/Generic-Generic-RGB.qxf");
 
-    /// Look `look` saved as fixture 1 in `colour`.
-    fn step(look: u16, colour: Rgb) -> Command {
-        Command::PutStep {
-            look,
-            name: Text::new("step").unwrap(),
-            step: Step {
-                target: Target::Fixture { fixture: 1 },
-                values: Light {
-                    colour: Some(colour),
-                    ..Light::DARK
-                },
-            }
-            .into(),
+    /// Fixture 1 in `colour`, in the programmer.
+    fn colour(Rgb { red, green, blue }: Rgb) -> Command {
+        Command::SetColour {
+            target: Target::Fixture { fixture: 1 },
+            red,
+            green,
+            blue,
         }
     }
 
     #[test]
     fn a_picture_joins_the_looks_and_holds_of_its_own_snapshot_when_revision_b_overtakes_it() {
-        let red = Rgb {
-            red: u16::MAX,
-            green: 0,
-            blue: 0,
-        };
         let green = Rgb {
             red: 0,
             green: u16::MAX,
@@ -2079,23 +2065,21 @@ mod tests {
             },
         };
         change(patch);
-        change(step(1, red));
-        let Begun::Started { play } = change(Command::StartLook {
-            look: 1,
-            rank: engine::Rank::Manual,
-            when: engine::When::Now,
-            usage: Default::default(),
-        }) else {
+        // revision A: Record makes look 1 green, and it plays. A's snapshot is taken
+        change(colour(green));
+        let Begun::Started { play } = change(Command::Record) else {
             panic!("look 1 plays");
         };
-        // revision A: look 1 green, its play takes the new plan. A's snapshot is taken
-        change(step(1, green));
         let a = engine.fresh().unwrap().clone();
-        // revision B overtakes it before it is painted: the play released, look 1
-        // removed, look 2 saved
+        // revision B overtakes it before it is painted: Record makes look 2 blue, then
+        // both plays are released and look 1 is removed
+        change(colour(blue));
+        let Begun::Started { play: second } = change(Command::Record) else {
+            panic!("look 2 plays");
+        };
+        change(Command::ReleaseHold { play: second });
         change(Command::ReleaseHold { play });
         change(Command::RemoveLook { look: 1 });
-        change(step(2, blue));
         let health = health::View::default();
         let a = front
             .picture(&a, Instant::now(), health.clone())

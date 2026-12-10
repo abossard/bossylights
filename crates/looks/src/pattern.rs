@@ -1,12 +1,13 @@
 //! Resolve a Wave's swatches and bind its spatial phase before a play reaches the tick.
 
-use engine_core::{Definition, Node, Palette, Pattern, Refusal, Swatches};
+use alloc::vec::Vec;
+use engine_core::{Cue, Definition, Node, Palette, Pattern, Refusal, Rgb, Swatches};
 use rig::{Patch, WaveBinding};
 
 pub(crate) fn reference(pattern: &Pattern) -> Option<u16> {
     match pattern {
         Pattern::Wave {
-            palette: Palette::Step { look },
+            palette: Palette::Cue { look },
             ..
         } => Some(*look),
         Pattern::Wave {
@@ -14,6 +15,18 @@ pub(crate) fn reference(pattern: &Pattern) -> Option<u16> {
             ..
         } => None,
     }
+}
+
+/// The colour of each entry of `cue`, in the order of the entries (A 21): an entry with no
+/// colour gives no swatch. A Wave holds at most [`Swatches::MOST`].
+fn colours(cue: &Cue) -> Result<Swatches, Refusal> {
+    let colours = cue
+        .as_slice()
+        .iter()
+        .filter_map(|entry| entry.values.colour)
+        .map(|colour| colour.rgb().ok_or(Refusal::OutsideTravel))
+        .collect::<Result<Vec<Rgb>, Refusal>>()?;
+    Swatches::new(&colours).ok_or(Refusal::WorkLimit)
 }
 
 /// The wave's node, its swatches and its bound lights.
@@ -29,9 +42,9 @@ pub(crate) fn compile(
     } = *pattern;
     let swatches = match palette {
         Palette::Inline(swatches) => swatches,
-        Palette::Step { .. } => match linked.ok_or(Refusal::NoSuchLook)? {
-            Definition::Step(step) => step.swatches,
-            Definition::Pattern(_) | Definition::Sequence(_) | Definition::Cue(_) => {
+        Palette::Cue { .. } => match linked.ok_or(Refusal::NoSuchLook)? {
+            Definition::Cue(cue) => colours(cue)?,
+            Definition::Pattern(_) | Definition::Sequence(_) => {
                 return Err(Refusal::WrongLookKind);
             }
         },

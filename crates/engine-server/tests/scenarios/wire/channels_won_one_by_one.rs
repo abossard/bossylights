@@ -54,29 +54,35 @@ fn rules(brightness: &str) -> Value {
     }}})
 }
 
-fn step(look: u16, fixture: u16, values: &Value) -> Value {
-    json!({"PutStep": {"look": look, "name": format!("look {look}"), "step": {
-        "target": {"Fixture": {"fixture": fixture}}, "values": values,
-    }}})
+/// The cue of one fixture: the fixture and each value that the programmer holds on it.
+type Cue = (u16, Vec<Value>);
+
+/// Holds the values of `cue` in the programmer and records them as a cue: the next free
+/// look. Ends the play that Record starts.
+async fn record(socket: &mut Socket, (fixture, values): &Cue) {
+    for value in values {
+        let set = json!({"SetProperty": {
+            "target": {"Fixture": {"fixture": fixture}}, "value": value,
+        }});
+        let reply = command(socket, set.clone()).await;
+        assert!(reply["Grabbed"].is_object(), "{set}: {reply}");
+    }
+    let recorded = command(socket, json!("Record")).await;
+    let play = recorded["Started"]["play"].clone();
+    assert!(play.is_object(), "Record: {recorded}");
+    accepted(socket, json!({"ReleaseHold": {"play": play}})).await;
 }
 
 /// An engine with a fake DMX USB Pro on universe 1 and the fixtures read from `folder`,
-/// each `(maker, model, mode, address)` patched as fixtures 1, 2, ...
-async fn desk(folder: &str, fixtures: &[(&str, &str, &str, u16)]) -> (Socket, Heard) {
+/// each `(maker, model, mode, address)` patched as fixtures 1, 2, ..., and `cues` recorded
+/// as looks 1, 2, ... The output starts after Record, so no frame shows the programmer.
+async fn desk(folder: &str, fixtures: &[(&str, &str, &str, u16)], cues: &[Cue]) -> (Socket, Heard) {
     let heard: Heard = Arc::new(Mutex::new(Vec::new()));
     let opens = open(Some(Arc::clone(&heard)), Arc::new(AtomicBool::new(false)));
     let (engine, sender) = Engine::start_with(Universes::new(1).unwrap(), opens).unwrap();
     let definitions = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(folder);
     let address = common::serve(engine, sender, Some(definitions)).await;
     let mut socket = connect(address).await;
-    accepted(
-        &mut socket,
-        json!({"SetOutput": {
-            "output": 1, "kind": {"DmxUsbPro": {"adapter": 1}},
-            "universes": {"first": 1, "count": 1}, "rate": null,
-        }}),
-    )
-    .await;
     for (fixture, (maker, model, mode, address)) in (1u16..).zip(fixtures) {
         let patch = json!({"Patch": {
             "name": format!("{model} {fixture}"), "maker": maker, "model": model,
@@ -93,6 +99,17 @@ async fn desk(folder: &str, fixtures: &[(&str, &str, &str, u16)]) -> (Socket, He
             tokio::task::yield_now().await;
         }
     }
+    for cue in cues {
+        record(&mut socket, cue).await;
+    }
+    accepted(
+        &mut socket,
+        json!({"SetOutput": {
+            "output": 1, "kind": {"DmxUsbPro": {"adapter": 1}},
+            "universes": {"first": 1, "count": 1}, "rate": null,
+        }}),
+    )
+    .await;
     (socket, heard)
 }
 
@@ -105,15 +122,17 @@ async fn desk(folder: &str, fixtures: &[(&str, &str, &str, u16)]) -> (Socket, He
 // proves: f-engine
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sixteen_bit_dimmer_is_won_as_one_word_in_both_orders() {
+    let (high, low) = (0x80FF, 0x8001);
     let (mut socket, heard) = desk(
         "../rig/tests/definitions",
         &[("Robe", "ColorSpot 575 AT", "1 - 27-Channel", 1)],
+        &[
+            (1, vec![json!({"Intensity": high})]),
+            (1, vec![json!({"Intensity": low})]),
+        ],
     )
     .await;
     let s = &mut socket;
-    let (high, low) = (0x80FF, 0x8001);
-    accepted(s, step(1, 1, &json!({"intensity": high}))).await;
-    accepted(s, step(2, 1, &json!({"intensity": low}))).await;
     let word = |w: u16| [(25, w.to_be_bytes()[0]), (26, w.to_be_bytes()[1])];
     // (brightness rule, a patch edit after it, first started, then, the word that shows)
     let cases = [
@@ -154,16 +173,17 @@ async fn a_sixteen_bit_dimmer_is_won_as_one_word_in_both_orders() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sequence_item_that_leaves_a_light_out_reveals_the_autopilot_under_it() {
     let par = ("Generic", "Generic RGB", "RGB");
+    let red = |fixture: u16, byte: u16| {
+        let colour = json!({"Colour": {"red": byte * 257, "green": 0, "blue": 0}});
+        (fixture, vec![json!({"Intensity": 65535}), colour])
+    };
     let (mut socket, heard) = desk(
         "../fixture-library/tests/definitions",
         &[(par.0, par.1, par.2, 1), (par.0, par.1, par.2, 4)],
+        &[red(1, 17), red(1, 91), red(2, 50)],
     )
     .await;
     let s = &mut socket;
-    let red = |byte: u16| json!({"intensity": 65535, "colour": {"red": byte * 257, "green": 0, "blue": 0}});
-    accepted(s, step(1, 1, &red(17))).await;
-    accepted(s, step(2, 1, &red(91))).await;
-    accepted(s, step(3, 2, &red(50))).await;
     accepted(
         s,
         json!({"PutSequence": {"look": 4, "name": "gap", "sequence": {
@@ -180,7 +200,7 @@ async fn a_sequence_item_that_leaves_a_light_out_reveals_the_autopilot_under_it(
 }
 
 /// Rule B: a Generic RGB PAR has no dimmer, so its brightness lives in its colour bytes.
-/// Over an Autopilot blue at full: a Show step of brightness alone offers nothing and the
+/// Over an Autopilot blue at full: a Show cue of brightness alone offers nothing and the
 /// blue stays; colour with brightness offers the colour scaled; a brightness grab alone
 /// offers nothing. Each row ends released, back to blue. A raw 9 on PAR 2 marks a frame
 /// that carries the row.
@@ -188,33 +208,19 @@ async fn a_sequence_item_that_leaves_a_light_out_reveals_the_autopilot_under_it(
 #[tokio::test(flavor = "multi_thread")]
 async fn brightness_on_a_dimmerless_par_is_baked_into_its_colour() {
     let par = ("Generic", "Generic RGB", "RGB");
+    let colour = |[red, green, blue]: [u16; 3]| json!({"Colour": {"red": red, "green": green, "blue": blue}});
     let (mut socket, heard) = desk(
         "../fixture-library/tests/definitions",
         &[(par.0, par.1, par.2, 1), (par.0, par.1, par.2, 4)],
+        &[
+            (1, vec![json!({"Intensity": 65535}), colour([0, 0, 65535])]),
+            (1, vec![json!({"Intensity": 0})]),
+            (1, vec![json!({"Intensity": 0x8080}), colour([65535, 0, 0])]),
+        ],
     )
     .await;
     let s = &mut socket;
-    let colour = |[red, green, blue]: [u16; 3]| json!({"red": red, "green": green, "blue": blue});
     let blue = [(0, 0), (1, 0), (2, 255)];
-    accepted(
-        s,
-        step(
-            1,
-            1,
-            &json!({"intensity": 65535, "colour": colour([0, 0, 65535])}),
-        ),
-    )
-    .await;
-    accepted(s, step(2, 1, &json!({"intensity": 0}))).await;
-    accepted(
-        s,
-        step(
-            3,
-            1,
-            &json!({"intensity": 0x8080, "colour": colour([65535, 0, 0])}),
-        ),
-    )
-    .await;
     start(s, 1, "Autopilot").await;
     until_dmx(&heard, &blue).await;
     // (row, look started at Show or a grab, what PAR 1 shows)
@@ -271,17 +277,17 @@ async fn brightness_on_a_dimmerless_par_is_baked_into_its_colour() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stopped_show_stays_or_reveals_per_channel_and_a_kept_play_is_released() {
     let par = ("Generic", "Generic RGB", "RGB");
+    let red = |fixture: u16, byte: u16| {
+        let colour = json!({"Colour": {"red": byte * 257, "green": 0, "blue": 0}});
+        (fixture, vec![json!({"Intensity": 65535}), colour])
+    };
     let (mut socket, heard) = desk(
         "../fixture-library/tests/definitions",
         &[(par.0, par.1, par.2, 1), (par.0, par.1, par.2, 4)],
+        &[red(1, 17), red(2, 33), red(1, 91), red(2, 50)],
     )
     .await;
     let s = &mut socket;
-    let red = |byte: u16| json!({"intensity": 65535, "colour": {"red": byte * 257, "green": 0, "blue": 0}});
-    accepted(s, step(1, 1, &red(17))).await;
-    accepted(s, step(2, 2, &red(33))).await;
-    accepted(s, step(3, 1, &red(91))).await;
-    accepted(s, step(4, 2, &red(50))).await;
     accepted(
         s,
         json!({"PutSequence": {"look": 5, "name": "gap", "sequence": {

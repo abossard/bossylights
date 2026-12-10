@@ -52,8 +52,8 @@ use core::ops::RangeInclusive;
 use engine_core::{
     ChannelNumbers, Configured, Cue, CueEntry, CueValues, EngineCommand, Field, FixtureOptions,
     Follows, Grid, GridCell, Grouped, Light, LightNumber, LightRun, Lights, Limited, Limits,
-    Member, OutputKind, PatchCommand, Patched, Project, Property, Refusal, Run, SavedLook, Step,
-    Target, Universes, Value, WaveTarget,
+    Member, OutputKind, PatchCommand, Patched, Project, Property, Refusal, Run, SavedLook, Target,
+    Universes, Value, WaveTarget,
 };
 use fixture_library::{Fixture, Mode};
 
@@ -694,16 +694,6 @@ impl Patch {
         supports(&self.writers, runs, &value.light())
     }
 
-    /// Check a step's target and values and bind them to the patch's lights.
-    pub fn bind_step(&self, step: &Step) -> Result<Words, Refusal> {
-        let runs = self.runs(step.target)?;
-        if runs.is_empty() {
-            return Err(Refusal::EmptyGroup);
-        }
-        supports(&self.writers, &runs, &step.values)?;
-        Ok(self.words(&runs, &step.values))
-    }
-
     /// The cue of what the lights of `held` hold, in real units (M5): lights one after the
     /// other with the same values share one entry.
     pub fn cue(&self, held: &[(LightRun, Light)]) -> Result<Cue, Refusal> {
@@ -734,10 +724,10 @@ impl Patch {
         })
     }
 
-    /// Check a cue's entries and bind each entry's values to its lights, in light order.
-    /// A pan or tilt past the travel of its fixture is refused.
-    pub fn bind_cue(&self, cue: &Cue) -> Result<Words, Refusal> {
-        let mut lights = Vec::new();
+    /// Check a cue's entries and give each light of the cue with its values on that light,
+    /// in light order. A pan or tilt past the travel of its fixture is refused.
+    pub fn cue_lights(&self, cue: &Cue) -> Result<Vec<(LightRun, Light)>, Refusal> {
+        let mut lights: Vec<(LightRun, Light)> = Vec::new();
         for entry in cue.as_slice() {
             for at in 0..entry.count {
                 let light = entry.light.checked_add(at).ok_or(Refusal::NoSuchLight)?;
@@ -747,18 +737,44 @@ impl Patch {
                     .values
                     .light(pan, tilt)
                     .ok_or(Refusal::OutsideTravel)?;
-                supports(&self.writers, &[run], &values)?;
                 lights.push((run, values));
             }
         }
         lights.sort_unstable_by_key(|(run, _)| run.first().index());
-        Ok(Words::new(lights.into_iter().map(|(run, values)| {
-            let words = self
-                .fields(run.first())
-                .map(|fields| fields.words(&values).collect())
-                .unwrap_or_default();
-            (run, words)
-        })))
+        // One check for each run of lights with the same values: a check reads every writer.
+        let mut same: Option<(LightRun, &Light)> = None;
+        for (run, values) in &lights {
+            match &mut same {
+                Some((last, held))
+                    if *held == values
+                        && last.first().index() + last.count() == run.first().index() =>
+                {
+                    *last = last.joined(run.count());
+                }
+                _ => {
+                    if let Some((last, held)) = same.replace((*run, values)) {
+                        supports(&self.writers, &[last], held)?;
+                    }
+                }
+            }
+        }
+        if let Some((last, held)) = same {
+            supports(&self.writers, &[last], held)?;
+        }
+        Ok(lights)
+    }
+
+    /// Check a cue's entries and bind each entry's values to its lights, in light order.
+    pub fn bind_cue(&self, cue: &Cue) -> Result<Words, Refusal> {
+        Ok(Words::new(self.cue_lights(cue)?.into_iter().map(
+            |(run, values)| {
+                let words = self
+                    .fields(run.first())
+                    .map(|fields| fields.words(&values).collect())
+                    .unwrap_or_default();
+                (run, words)
+            },
+        )))
     }
 
     /// Check a Wave target and bind its topology and colour capability.

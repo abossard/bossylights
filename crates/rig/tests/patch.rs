@@ -626,8 +626,8 @@ fn a_prepared_patch_lists_its_followers_a_pair_as_one_word() {
 }
 
 #[test]
-fn a_step_binds_its_values_to_the_lights_of_its_target() {
-    use engine_core::{Levels, Light, Step};
+fn a_cue_binds_its_values_to_the_lights_of_its_entries() {
+    use engine_core::{Cue, CueEntry, CueValues, Levels, Light};
     let library = library();
     let mut patched = Patch::new(Universes::ONE, Lights::new(16).unwrap(), common::whole());
     for command in [par("PAR 1", 1, 1), par("PAR 2", 1, 4)] {
@@ -642,24 +642,21 @@ fn a_step_binds_its_values_to_the_lights_of_its_target() {
         }),
         ..Light::DARK
     };
-    // Generic-Generic-RGB.qxf, mode RGB: red, green, blue, one byte each. (target, lights
-    // it names, the first six bytes)
-    let cases = [
-        (fixture_(2), 1, [0, 0, 0, 255, 0, 0]),
-        (Target::Light { light: 1 }, 1, [255, 0, 0, 0, 0, 0]),
-    ];
-    for (target, named, bytes) in cases {
-        let words = patched
-            .bind_step(&Step {
-                target,
-                values: red,
-            })
-            .unwrap();
+    // Generic-Generic-RGB.qxf, mode RGB: red, green, blue, one byte each. (the light of
+    // the entry, lights it names, the first six bytes)
+    let cases = [(2, 1, [0, 0, 0, 255, 0, 0]), (1, 1, [255, 0, 0, 0, 0, 0])];
+    for (light, named, bytes) in cases {
+        let entry = CueEntry {
+            light,
+            count: 1,
+            values: CueValues::of(&red, 0, 0).unwrap(),
+        };
+        let words = patched.bind_cue(&Cue::new(&[entry]).unwrap()).unwrap();
         let mut out = [Levels::ZERO];
         words.offer(patched.prepare().targets(), |field, word| {
             common::offer(&mut out, field, word);
         });
-        assert_eq!(words.lights(), named, "{target:?}: lights");
-        assert_eq!(out[0].0[..6], bytes, "{target:?}: bytes");
+        assert_eq!(words.lights(), named, "light {light}: lights");
+        assert_eq!(out[0].0[..6], bytes, "light {light}: bytes");
     }
 }

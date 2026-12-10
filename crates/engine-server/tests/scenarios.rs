@@ -28,8 +28,8 @@ mod health_on_the_wire;
 mod last_pixel;
 #[path = "scenarios/wire/message_size.rs"]
 mod message_size;
-#[path = "scenarios/wire/mover_step_on_the_wire.rs"]
-mod mover_step_on_the_wire;
+#[path = "scenarios/wire/mover_cue_on_the_wire.rs"]
+mod mover_cue_on_the_wire;
 #[path = "scenarios/wire/pixels.rs"]
 mod pixels;
 #[path = "scenarios/wire/press_behind_an_edit.rs"]

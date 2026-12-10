@@ -5,7 +5,7 @@
 mod mock;
 
 use engine::*;
-use engine_core::{PLAYS, Percent, Period, Pixels, Step, Width};
+use engine_core::{PLAYS, Percent, Period, Pixels, Width};
 use std::time::Duration;
 
 /// A strip of `pixels` RGB pixels at address 1 of universe 1.
@@ -21,20 +21,24 @@ fn strip(name: &str, pixels: u16) -> Command {
     }
 }
 
-/// A look of one step on `target`: `red`, or no colour.
-fn red_step(look: u16, name: Text, target: Target, red: Option<u16>) -> Command {
-    Command::PutStep {
-        look,
-        name,
-        step: Step {
+/// Records a cue on `target`: `red`, or no colour. A cue with no colour holds a full
+/// brightness alone, which offers nothing on a strip with no dimmer. Returns the play:
+/// Record starts the cue at Manual.
+fn red_cue(sender: &mut Sender, target: Target, red: Option<u16>) -> PlayId {
+    let value = match red {
+        Some(red) => Command::SetColour {
             target,
-            values: Light {
-                colour: red.map(|red| Rgb { red, ..Rgb::BLACK }),
-                ..Light::DARK
-            },
-        }
-        .into(),
-    }
+            red,
+            green: 0,
+            blue: 0,
+        },
+        None => Command::SetIntensity {
+            target,
+            intensity: u16::MAX,
+        },
+    };
+    sender.send(value).unwrap();
+    begun(sender, Command::Record)
 }
 
 fn rules(other_end: OtherEnd) -> Command {
@@ -182,20 +186,17 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
             ),
         };
         sender.send(group).unwrap();
+        let middle = Target::Light { light: 2 };
+        let mut plays: Vec<PlayId> = (0..PLAYS)
+            .map(|_| red_cue(&mut sender, middle, Some(u16::MAX)))
+            .collect();
+        // Record takes each value of the programmer into its cue: the full intensity comes
+        // after the cues.
         let full = Command::SetIntensity {
             target: Target::Fixture { fixture: 1 },
             intensity: u16::MAX,
         };
         sender.send(full).unwrap();
-        let mut plays = Vec::new();
-        for look in 1..=PLAYS as u16 {
-            let name = Text::new("s").unwrap();
-            let middle = Target::Light { light: 2 };
-            sender
-                .send(red_step(look, name, middle, Some(u16::MAX)))
-                .unwrap();
-            plays.push(begun(&mut sender, start(look, Rank::Manual, Repeat::Loop)));
-        }
         let grab = Command::SetColour {
             target: grabbed,
             red: 0,
@@ -284,15 +285,13 @@ fn linked_plans_at_the_fifo_cutoff() {
     wakes.hold().unwrap();
     let name = Text::new("sequence").unwrap();
     sender.send(strip("sequence", 1)).unwrap();
-    // A red marker: the strip has no dimmer, so a brightness alone offers nothing.
-    let put = |look, red: Option<u16>| {
-        red_step(
-            look,
-            name,
-            Target::Light { light: 1 },
-            red.map(|red| red << 8),
-        )
-    };
+    // A red marker: the strip has no dimmer, so a brightness alone offers nothing. Record
+    // makes cues 1 to 5 and starts each: release them. Cue 2 has no colour.
+    let one = Target::Light { light: 1 };
+    for red in [Some(12), None, Some(65), Some(45), Some(78)] {
+        let play = red_cue(&mut sender, one, red.map(|red| red << 8));
+        sender.send(Command::ReleaseHold { play }).unwrap();
+    }
     let sequence = |look, children: &[u16]| Command::PutSequence {
         look,
         name,
@@ -315,16 +314,17 @@ fn linked_plans_at_the_fifo_cutoff() {
         .unwrap();
     // A stopped Show play stays, a stopped Manual one leaves nothing (#416).
     sender.send(rules(OtherEnd::Stay)).unwrap();
-    sender.send(put(1, Some(12))).unwrap();
-    sender.send(put(2, None)).unwrap();
-    sender.send(put(3, Some(65))).unwrap();
+    // A cue does not change. Sequence 6 plays cue 1 and sequence 7 plays cue 3: an edit of
+    // one of them changes each plan that links it.
+    sender.send(sequence(6, &[1])).unwrap();
+    sender.send(sequence(7, &[3])).unwrap();
     for root in 10..10 + PLAYS as u16 {
-        sender.send(sequence(root, &[1, 3])).unwrap();
+        sender.send(sequence(root, &[6, 7])).unwrap();
     }
     let time = wakes.wake().unwrap() + Duration::from_secs(1);
     wakes.set_time(time);
     let first = begun(&mut sender, start(10, Rank::Manual, Repeat::Once));
-    sender.send(put(1, Some(45))).unwrap();
+    sender.send(sequence(6, &[4])).unwrap();
     let mut ids = vec![first];
     for root in 11..10 + PLAYS as u16 {
         ids.push(begun(&mut sender, start(root, Rank::Show, Repeat::Once)));
@@ -344,7 +344,7 @@ fn linked_plans_at_the_fifo_cutoff() {
     // The queued plans must be returned even for a removed or already-kept slot.
     let end = time + Duration::from_secs(3);
     wakes.set_time(end);
-    sender.send(put(3, Some(78))).unwrap();
+    sender.send(sequence(7, &[5])).unwrap();
     let (plays, intensity) = picture(&mut engine, end);
     assert_eq!(intensity, 65);
     assert_eq!(plays.len(), PLAYS - 1);
@@ -361,7 +361,7 @@ fn linked_plans_at_the_fifo_cutoff() {
     for play in ids {
         sender.send(Command::ReleaseHold { play }).unwrap();
     }
-    sender.send(sequence(11, &[1, 2])).unwrap();
+    sender.send(sequence(11, &[6, 2])).unwrap();
     let play = begun(&mut sender, start(11, Rank::Manual, Repeat::Loop));
     assert_eq!(picture(&mut engine, end).1, 45);
     let rest = end + Duration::from_millis(1500);
@@ -375,12 +375,12 @@ fn linked_plans_at_the_fifo_cutoff() {
     sender.send(Command::RemoveLook { look: 11 }).unwrap();
 
     let from = end + Duration::from_secs(2);
-    sender.send(sequence(11, &[1, 3, 2])).unwrap();
+    sender.send(sequence(11, &[6, 7, 2])).unwrap();
     let once = begun(&mut sender, start(11, Rank::Show, Repeat::Once));
     assert_eq!(picture(&mut engine, from).1, 45);
     let shortened = from + Duration::from_millis(1500);
     assert_eq!(picture(&mut engine, shortened).1, 78);
-    sender.send(sequence(11, &[1])).unwrap();
+    sender.send(sequence(11, &[6])).unwrap();
     let (plays, sample) = picture(&mut engine, shortened);
     assert_eq!(
         plays.first().map(|play| (play.play, play.state)),
@@ -401,24 +401,29 @@ fn linked_roots_book_aggregate_work_until_the_fifo_drains() {
         let name = Text::new("linked fades").unwrap();
         sender.send(strip("linked fades", 100)).unwrap();
         // A red marker: the strip has no dimmer, so a brightness alone offers nothing.
-        let leaf = |red: u16| red_step(1, name, Target::Fixture { fixture: 1 }, Some(red << 8));
-        sender.send(leaf(11)).unwrap();
+        // Record starts each cue: release it.
+        let leaf = |sender: &mut Sender, red: u16| {
+            let play = red_cue(sender, Target::Fixture { fixture: 1 }, Some(red << 8));
+            sender.send(Command::ReleaseHold { play }).unwrap();
+        };
+        let linked = |look, child| Command::PutSequence {
+            look,
+            name,
+            sequence: Sequence::new(&[SequenceItem {
+                look: child,
+                transition: Percent::MOST,
+                ..Default::default()
+            }])
+            .unwrap(),
+        };
+        leaf(&mut sender, 11);
         sender.send(rules(OtherEnd::Stay)).unwrap();
         // Each fits alone. Three plays fit with their terminal samples reserved.
         for (look, child) in [(2, 1), (3, 2), (4, 3), (5, 3), (6, 4)] {
-            sender
-                .send(Command::PutSequence {
-                    look,
-                    name,
-                    sequence: Sequence::new(&[SequenceItem {
-                        look: child,
-                        transition: Percent::MOST,
-                        ..Default::default()
-                    }])
-                    .unwrap(),
-                })
-                .unwrap();
+            sender.send(linked(look, child)).unwrap();
         }
+        // Cue 7, for the edit below.
+        leaf(&mut sender, 22);
         let start = |look, rank| start(look, rank, repeat);
         let clock = wakes.wake().unwrap() + Duration::from_secs(1);
         wakes.set_time(clock);
@@ -507,7 +512,8 @@ fn linked_roots_book_aggregate_work_until_the_fifo_drains() {
         // The queued colour grabs hold black.
         assert_eq!(picture(&mut engine), (vec![], vec![0; 100]), "{repeat:?}");
         let retry = begun(&mut sender, start(6, Rank::Manual));
-        sender.send(leaf(22)).unwrap();
+        // A cue does not change: sequence 2 takes cue 7 in place of cue 1.
+        sender.send(linked(2, 7)).unwrap();
         let (plays, reds) = picture(&mut engine);
         let plays: Vec<_> = plays.iter().map(|p| p.play).collect();
         assert_eq!(plays, [retry], "{repeat:?}");

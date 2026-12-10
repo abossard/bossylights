@@ -60,6 +60,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - An entry of a cue is a group or a head. A head entry has priority over a group entry in the same cue. (M6)
 - A palette holds one general value, or one value for each head. A colour palette is general by default. A position palette holds each head. A head that is not in the palette does not change. (M8)
 - Beam palettes and intensity palettes are not in version 1. (M8)
+- A Wave that refers to a cue takes the colour of each entry of the cue as a swatch, in the order of the entries. An entry with no colour gives no swatch. A Wave has at most 4 swatches, so the desk refuses a cue with more colours. (A 21)
 
 ## Programming
 

@@ -13,7 +13,7 @@
 //! unless its request was sent at that instant too, then it keeps its request's order. So
 //! starts at one instant go by the order they were asked in, launches first.
 //!
-//! The Mixer reads one source sample per sounding play. A step supplies static runs.
+//! The Mixer reads one source sample per sounding play. A cue supplies static runs.
 //! A sequence supplies entries sampled at its local beat. A natural end or stop can
 //! freeze that sample. The Mixer owns rank, start priority and the end rules.
 

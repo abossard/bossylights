@@ -6,10 +6,10 @@ mod mock;
 
 use engine::Unsent;
 use engine::{
-    Begun, ChannelNumbers, Color, Command, Engine, Light, PLAN_BYTES, Rank, Rate, Refusal, Rgb,
-    RunNumbers, Sender, Target, Text, Universes, When,
+    Begun, ChannelNumbers, Color, Command, Engine, PLAN_BYTES, Palette, Pattern, Rank, Rate,
+    Refusal, Rgb, RunNumbers, Sender, Swatches, Target, Text, Universes, WaveTarget, When,
 };
-use engine_core::{Pixels, Sequence, SequenceItem, Step};
+use engine_core::{Period, Pixels, Sequence, SequenceItem};
 use std::sync::Arc;
 
 fn start(sender: &mut Sender, look: u16) -> engine::PlayId {
@@ -54,25 +54,22 @@ fn retired_plan_bytes_refuse_the_next_live_edit_until_reclaimed() {
             },
         })
         .unwrap();
-    let step = |look, red| Command::PutStep {
+    // A cue does not change: each child is a Wave of one swatch, which an edit replaces.
+    let wave = |look, red| Command::PutPattern {
         look,
         name,
-        step: Step {
-            target: Target::Fixture { fixture: 1 },
-            values: Light {
-                intensity: Some(u16::MAX),
-                colour: Some(Rgb { red, ..Rgb::BLACK }),
-                ..Light::DARK
-            },
-        }
-        .into(),
+        pattern: Pattern::Wave {
+            target: WaveTarget::Matrix { fixture: 1 },
+            period: Period::new(1).unwrap(),
+            palette: Palette::Inline(Swatches::new(&[Rgb { red, ..Rgb::BLACK }]).unwrap()),
+        },
     };
     let items = std::array::from_fn::<_, CHILDREN, _>(|n| SequenceItem {
         look: n as u16 + 1,
         ..Default::default()
     });
     for item in items {
-        sender.send(step(item.look, 0)).unwrap();
+        sender.send(wave(item.look, 0)).unwrap();
     }
     sender
         .send(Command::PutSequence {
@@ -105,7 +102,7 @@ fn retired_plan_bytes_refuse_the_next_live_edit_until_reclaimed() {
     // Never advance the clock beyond the first item. Drain the FIFO between
     // bursts but leave its old plans with the reclaimer and the reader idle.
     for version in 1..versions {
-        sender.send(step(1, (version as u16) * 257)).unwrap();
+        sender.send(wave(1, (version as u16) * 257)).unwrap();
         if version % 32 == 0 {
             wakes.wake_at(at).unwrap();
         }
@@ -117,7 +114,7 @@ fn retired_plan_bytes_refuse_the_next_live_edit_until_reclaimed() {
     );
     let last = sender.looks();
     let sent = sender.sent();
-    let refused = step(1, u16::MAX);
+    let refused = wave(1, u16::MAX);
     assert_eq!(
         sender.send(refused),
         Err(Unsent::Refused(Refusal::WorkLimit))
@@ -199,37 +196,38 @@ fn each_live_plan_swap_reserves_a_return_and_release_keeps_its_place() {
         })
         .unwrap();
     // A marker as colour, low byte on red and high byte on green: the strip has no
-    // dimmer, so a brightness alone offers nothing.
-    let step = |marker: u16| Command::PutStep {
+    // dimmer, so a brightness alone offers nothing. A cue does not change: look 1 is a Wave
+    // of one swatch, which an edit replaces.
+    let wave = |marker: u16| Command::PutPattern {
         look: 1,
         name,
-        step: Step {
-            target: Target::Light { light: 1 },
-            values: Light {
-                colour: Some(Rgb {
+        pattern: Pattern::Wave {
+            target: WaveTarget::Matrix { fixture: 1 },
+            period: Period::new(1).unwrap(),
+            palette: Palette::Inline(
+                Swatches::new(&[Rgb {
                     red: marker << 8,
                     green: marker & 0xFF00,
                     blue: 0,
-                }),
-                ..Light::DARK
-            },
-        }
-        .into(),
+                }])
+                .unwrap(),
+            ),
+        },
     };
     let shown = |snapshot: &engine::Snapshot| {
         u16::from_be_bytes([snapshot.sent(1, 2), snapshot.sent(1, 1)])
     };
-    sender.send(step(0)).unwrap();
+    sender.send(wave(0)).unwrap();
     let play = start(&mut sender, 1);
     let at = wakes.wake().unwrap();
 
-    // The patch retired the empty writer table and the playing step owns one
+    // The patch retired the empty writer table and the playing Wave owns one
     // return. Every subsequent live replacement must book one additional entry.
     let returns = engine::QUEUE + engine::MAX_OUTPUTS;
     assert!(sender.looks().plan(1).unwrap().bytes() * returns < PLAN_BYTES);
     let swaps = u16::try_from(returns - 2).unwrap();
     for marker in 1..=swaps {
-        sender.send(step(marker)).unwrap();
+        sender.send(wave(marker)).unwrap();
         if marker % 32 == 0 {
             wakes.wake_at(at).unwrap();
         }
@@ -245,7 +243,7 @@ fn each_live_plan_swap_reserves_a_return_and_release_keeps_its_place() {
         when: When::Now,
         usage: Default::default(),
     };
-    for refused in [step(u16::MAX), restart] {
+    for refused in [wave(u16::MAX), restart] {
         assert_eq!(
             sender.send(refused),
             Err(Unsent::Refused(Refusal::QueueFull))

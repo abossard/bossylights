@@ -46,9 +46,9 @@ mod project;
 mod show;
 
 pub use api::{
-    AuthoredStep, Cue, CueColour, CueEntry, CuePosition, CueValues, Definition, HeldLight,
-    OutOfRange, Palette, Pattern, Percent, Period, Real, Repeat, SavedLook, Sequence, SequenceItem,
-    Speed, Step, Swatches, Use, WaveTarget, Width,
+    Cue, CueColour, CueEntry, CuePosition, CueValues, Definition, HeldLight, OutOfRange, Palette,
+    Pattern, Percent, Period, Real, Repeat, SavedLook, Sequence, SequenceItem, Speed, Swatches,
+    Use, WaveTarget, Width,
 };
 pub use channel::{
     ADDRESSES, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels, Configured,
@@ -526,14 +526,6 @@ pub enum Command {
         member: Member,
         cell: GridCell,
     },
-    /// Save `step` as look `look` named `name`, in place of the one saved there. A
-    /// playing look shows the new step in the next frame and keeps its start.
-    PutStep {
-        look: u16,
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        name: Text,
-        step: AuthoredStep,
-    },
     PutPattern {
         look: u16,
         #[cfg_attr(feature = "ts", ts(type = "string"))]
@@ -625,7 +617,6 @@ impl Command {
             | Self::RemoveGroup { .. }
             | Self::SetGroupGrid { .. }
             | Self::MoveInGroup { .. }
-            | Self::PutStep { .. }
             | Self::PutPattern { .. }
             | Self::PutSequence { .. }
             | Self::RemoveLook { .. }

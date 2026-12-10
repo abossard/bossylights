@@ -2,7 +2,8 @@ import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket, type Socket } from "node:dgram";
 import { isDeepStrictEqual } from "node:util";
-import { send, sent } from "../api";
+import type { Command } from "../../ui/src/engine-api.ts";
+import { query, request, send, sent } from "../api";
 
 const OUTPUT = 12;
 /** The Mover of the garage rig (Q58) at 1/1 to 1/23: its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. Its colour macro at 1/21 stays at 5. */
@@ -57,6 +58,26 @@ const MANY: Lit = {
  */
 const LIGHT_BLUE: Lit = { "1/6": 255, "1/8": 108, "1/14": 255, "1/17": 204, "1/18": 255, "1/21": 5, "1/31": 64 };
 const ORANGE: Lit = { "1/6": 255, "1/8": 36, "1/14": 255, "1/16": 255, "1/17": 153, "1/21": 5, "1/31": 64 };
+
+/** The output at rest after the home values of CUE-MANY-FIXTURES: Red of the Mover at 40 at 1/16, the colour macro at 5 at 1/21 and Pan of the Ball at 64 at 1/31. */
+const HOMED: Lit = { "1/16": 40, "1/21": 5, "1/31": 64 };
+
+/** The group of the Wave in STEP-REMOVE: only the Strobe at 1/81 to 1/87, with Red at 1/81, Green at 1/82 and Blue at 1/83. */
+const SIDE = "Side";
+/** Two free look numbers for the sequence and the Wave of STEP-REMOVE. */
+const SEQUENCE_LOOK = 20;
+const WAVE_LOOK = 21;
+/** The sequence plays the cue of Cue stack 1, the group Stage at full: 255 at 1/6, 1/14 and 1/27, over the home values. */
+const SEQUENCE: Lit = { ...HOMED, "1/6": 255, "1/14": 255, "1/27": 255 };
+/** The Wave on the group Side takes the colour of the cue of Cue stack 4, Red 100% and Green 60%: 255 at 1/81 and 153 at 1/82, over the home values. */
+const WAVE: Lit = { ...HOMED, "1/81": 255, "1/82": 153 };
+
+/** Sends `command` and gives the play that the engine started. */
+async function started(engine: string, command: Command) {
+  const reply = await send(engine, command);
+  expect(reply, JSON.stringify(command)).toHaveProperty("Started");
+  return (reply as Extract<typeof reply, { Started: unknown }>).Started.play;
+}
 
 /** The debug mode of the output (Q50): each channel of universe 1 that is not 0. */
 async function litAt(engine: string) {
@@ -183,7 +204,14 @@ function buttonOf(page: Page, name: string) {
 // The button of Cue stack 4 stops it, and a second press plays the cue: the output sends the same slot of the wheel again.
 // The decision for a missing decision, in DECISIONS.md:
 // (A 20) The nearest colour of a wheel is the slot with one colour that has the smallest distance in red, green and blue.
-test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it. One cue holds many fixtures and groups with the intensity, colour, pan and tilt that you changed: Record stores only these, and the button plays each of them at the output. A colour on the Mover gives the slot of the nearest colour of its colour wheel, also when the button plays the cue", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON", "@CUE-MANY-FIXTURES", "@CUE-WHEEL-COLOUR"] }, async ({ page, engine: ENGINE }) => {
+// STEP-REMOVE (Q14, Q16, M5, M12): the desk has no step. The engine refuses the old command PutStep, and the output does not change.
+// A sequence and a Wave refer to a cue in place of a step. The desk has no control that makes or plays a sequence or a Wave (CHASE and FX-2D replace them),
+// so the test makes and plays them through the engine API, with the cues that it recorded in the UI. The sequence plays the cue of Cue stack 1,
+// and the button of Cue stack 1 stays not pressed: the cue stack does not run. The Wave on the group Side takes the colour of the cue of Cue stack 4.
+// The old look pads are gone: Execute has only the buttons of the 4 cue stacks, and the page has no control for the sequence or the Wave.
+// The decision for a missing decision, which the build agent adds to DECISIONS.md:
+// (A 21) A Wave that refers to a cue takes the colour of each entry of the cue as a swatch, in the order of the entries. An entry with no colour gives no swatch.
+test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it. One cue holds many fixtures and groups with the intensity, colour, pan and tilt that you changed: Record stores only these, and the button plays each of them at the output. A colour on the Mover gives the slot of the nearest colour of its colour wheel, also when the button plays the cue. The desk has no step: a sequence and a Wave play a recorded cue, and the desk has no old look pad", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON", "@CUE-MANY-FIXTURES", "@CUE-WHEEL-COLOUR", "@STEP-REMOVE"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   const frames = framesOf(udp);
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
@@ -403,7 +431,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
 
     // Press the button of Cue stack 3: it stops, and the output sends only the home values: 40 at 1/16, 5 at 1/21 and 64 at 1/31.
     await toggle(third, false);
-    const rest: Lit = { "1/16": 40, "1/21": 5, "1/31": 64 };
+    const rest = HOMED;
     await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: rest });
     await expectLit(debug, rest);
     await expect.poll(() => frames.length > 0 && litOf(frames[frames.length - 1])).toEqual(rest);
@@ -453,6 +481,58 @@ test("press the group button Stage, set the intensity to full and press Record: 
     await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
     await expectLit(debug, ORANGE);
     await expect.poll(() => frames.length > 0 && litOf(frames[frames.length - 1])).toEqual(ORANGE);
+
+    // STEP-REMOVE: the engine has no step. It refuses the old command PutStep, which the type Command no longer has, and the output does not change.
+    const oldStep = { PutStep: { look: SEQUENCE_LOOK, name: "Old step", step: { target: { Fixture: { fixture: 1 } }, values: { intensity: 65535 } } } } as unknown as Command;
+    expect(await request(ENGINE, { Send: { command: oldStep } })).toEqual({ Refused: { reason: "NotACommand" } });
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
+    await expectLit(debug, ORANGE);
+
+    // Press the button of Cue stack 4: it stops, and the output sends only the home values.
+    await toggle(fourth, false);
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
+    await expectLit(debug, HOMED);
+
+    // Store the group Side with the Strobe. Then clear the selection.
+    await toggle(strobe, true);
+    await programmer.getByLabel("Group name", { exact: true }).fill(SIDE);
+    await programmer.getByRole("button", { name: "Store group", exact: true }).click();
+    const side = programmer.getByRole("group", { name: "Groups", exact: true }).getByRole("button", { name: SIDE, exact: true });
+    await expect(side).toHaveCount(1);
+    await toggle(strobe, false);
+
+    // A sequence and a Wave refer to a cue (no control in the desk makes them): the sequence refers to the cue of Cue stack 1,
+    // and the Wave on the group Side takes its colour from the cue of Cue stack 4 (A 21).
+    const { looks } = await query(ENGINE);
+    const lookNamed = (name: string) => looks.find((look) => look.name === name)!.look;
+    expect(await send(ENGINE, { PutSequence: { look: SEQUENCE_LOOK, name: "Stage sequence", sequence: { items: [{ look: lookNamed("Cue stack 1") }] } } })).toBe("Accepted");
+    expect(await send(ENGINE, { PutPattern: { look: WAVE_LOOK, name: "Side wave", pattern: { Wave: { target: { Group: { group: SIDE } }, period: 1, palette: { Cue: { look: lookNamed("Cue stack 4") } } } } } })).toBe("Accepted");
+
+    // The old look pads are gone: Execute has only the buttons of the 4 cue stacks, and no control on the page has the name of the sequence or the Wave.
+    await expect(execute.getByRole("button")).toHaveCount(4);
+    await expect(execute.getByRole("button", { name: /^Cue stack/ })).toHaveCount(4);
+    await expect(page.getByRole("button", { name: /Stage sequence|Side wave/ })).toHaveCount(0);
+    await expect(page.getByText(/Stage sequence|Side wave/)).toHaveCount(0);
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
+
+    // The sequence plays the cue of Cue stack 1: 255 at 1/6, 1/14 and 1/27. The cue stack does not run, so its button stays not pressed.
+    const sequence = await started(ENGINE, { StartLook: { look: SEQUENCE_LOOK, rank: "Manual" } });
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: SEQUENCE });
+    await expectLit(debug, SEQUENCE);
+    for (const button of [first, second, third, fourth]) await expect(button).toHaveAttribute("aria-pressed", "false");
+    expect(await send(ENGINE, { StopLook: { play: sequence } })).toBe("Accepted");
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
+    await expectLit(debug, HOMED);
+
+    // The Wave gives the Strobe the colour of the cue of Cue stack 4: 255 at 1/81 and 153 at 1/82. The cue has one colour, so the Wave does not change in time.
+    const wave = await started(ENGINE, { StartLook: { look: WAVE_LOOK, rank: "Manual" } });
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: WAVE });
+    await expectLit(debug, WAVE);
+    for (const button of [first, second, third, fourth]) await expect(button).toHaveAttribute("aria-pressed", "false");
+    expect(await send(ENGINE, { StopLook: { play: wave } })).toBe("Accepted");
+    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
+    await expectLit(debug, HOMED);
+    await expect.poll(() => frames.length > 0 && litOf(frames[frames.length - 1])).toEqual(HOMED);
   } finally {
     udp.close();
   }

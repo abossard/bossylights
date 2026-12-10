@@ -89,6 +89,19 @@ impl Desk {
         );
     }
 
+    /// Holds each of `sets` in the programmer and records them as a cue: the next free
+    /// look. Ends the play that Record starts.
+    async fn cue(&mut self, sets: &[Value]) {
+        for set in sets {
+            let reply = command(&mut self.client, set.clone()).await;
+            assert!(reply["Grabbed"]["grab"].is_object(), "{set}: {reply}");
+        }
+        let recorded = command(&mut self.client, json!("Record")).await;
+        let play = &recorded["Started"]["play"];
+        assert!(play.is_object(), "Record: {recorded}");
+        self.accepted(json!({"ReleaseHold":{"play":play}})).await;
+    }
+
     async fn picture(&mut self) -> Value {
         send(&mut self.client, &json!("Query")).await;
         answer(&mut self.client).await["Picture"].clone()
@@ -102,21 +115,24 @@ impl Desk {
         );
         self.accepted(json!({"SetGroup":{"name":"row","members":[fixture()]}}))
             .await;
-        self.accepted(json!({"PutStep":{"look":1,"name":"swatches","step":{
-            "target":fixture(),"values":{},"swatches":[wide(RED), wide(BLUE)]
-        }}}))
-        .await;
+        // Record names each cue stack by its look number. The entries of cue 1 give the
+        // swatches red and blue, in their order.
+        let light = |light: u16, rgb: Rgb| {
+            json!({"SetProperty":{
+                "target":{"Light":{"light":light}}, "value":{"Colour":wide(rgb)}
+            }})
+        };
+        self.cue(&[light(1, RED), light(2, BLUE)]).await;
         self.accepted(
             json!({"PutPattern":{"look":2,"name":"four beats","pattern":{"Wave":{
-                "target":{"Group":{"group":"row"}},"period":4,"palette":{"Step":{"look":1}}
+                "target":{"Group":{"group":"row"}},"period":4,"palette":{"Cue":{"look":1}}
             }}}}),
         )
         .await;
-        for (look, name, colour) in [(3, "green", GREEN), (4, "amber", AMBER)] {
-            self.accepted(json!({"PutStep":{"look":look,"name":name,"step":{
-                "target":fixture(),"values":{"colour":wide(colour)}
-            }}}))
-            .await;
+        // 3 green, 4 amber
+        for colour in [GREEN, AMBER] {
+            let set = json!({"SetProperty":{"target":fixture(),"value":{"Colour":wide(colour)}}});
+            self.cue(&[set]).await;
         }
         self.accepted(json!({"PutSequence":{"look":5,"name":"show","sequence":{
             "items":[{"look":3},{"look":4}]
@@ -126,7 +142,8 @@ impl Desk {
             .await;
     }
 
-    // The new client follows links from its own Query, including the palette's swatches.
+    // The new client follows links from its own Query, including the colours of the
+    // palette's cue.
     async fn discover(&mut self) -> (Value, Value) {
         let picture = self.picture().await;
         assert_eq!(picture["show"], "Kept");
@@ -137,23 +154,38 @@ impl Desk {
         assert_eq!(picture["state"]["rules"], rules());
         let looks = picture["looks"].as_array().unwrap();
         let named = |name: &str| looks.iter().find(|row| row["name"] == name).unwrap();
-        let palette = named("swatches");
-        assert_eq!(palette["step"]["swatches"], json!([wide(RED), wide(BLUE)]));
+        // The colour of each entry of a cue, in percent (M5).
+        let colours = |cue: &Value| -> Vec<Value> {
+            let entries = cue["cue"]["entries"].as_array().unwrap();
+            entries
+                .iter()
+                .map(|entry| entry["values"]["colour"].clone())
+                .collect()
+        };
+        let red = json!({"red":100, "green":0, "blue":0});
+        let blue = json!({"red":0, "green":0, "blue":100});
+        let palette = named("Cue stack 1");
+        assert_eq!(colours(palette), [red, blue]);
         let wave = named("four beats");
         assert_eq!(
             wave["pattern"]["Wave"],
             json!({
-                "target":{"Group":{"group":"row"}}, "period":4, "palette":{"Step":{"look":palette["look"]}}
+                "target":{"Group":{"group":"row"}}, "period":4, "palette":{"Cue":{"look":palette["look"]}}
             })
         );
         let sequence = named("show");
         let items = sequence["sequence"]["items"].as_array().unwrap();
         assert_eq!(items.len(), 2);
-        for (item, (name, rgb)) in items.iter().zip([("green", GREEN), ("amber", AMBER)]) {
+        let green = json!({"red":0, "green":100, "blue":0});
+        let amber = json!({"red":100, "green":50.196, "blue":0});
+        for (item, (name, colour)) in items
+            .iter()
+            .zip([("Cue stack 3", green), ("Cue stack 4", amber)])
+        {
             let child = named(name);
             assert_eq!(item["look"], child["look"]);
             assert_eq!(item["width"], 16);
-            assert_eq!(child["step"]["values"]["colour"], wide(rgb));
+            assert_eq!(colours(child), [colour]);
         }
         (wave["look"].clone(), sequence["look"].clone())
     }

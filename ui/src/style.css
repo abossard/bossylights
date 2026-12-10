@@ -31,35 +31,6 @@ main {
   gap: var(--sp-4);
 }
 
-.pads {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--sp-2);
-}
-
-.pads:not(:empty) {
-  margin-top: var(--sp-4);
-}
-
-/* Each pad keeps the place of three lines for its refusal, so a refusal moves no pad (#433). */
-.pads > div {
-  position: relative;
-  padding-bottom: calc(3 * 1.2 * var(--text-sm) + var(--sp-2));
-}
-
-.pads .refusal {
-  position: absolute;
-  inset: auto 0 0;
-  max-height: calc(3 * 1.2 * var(--text-sm));
-  overflow: hidden;
-  line-height: 1.2;
-}
-
-.playback.is-dark .k-pad-field {
-  opacity: 0.45;
-}
-
 .status {
   font-size: 13px;
   font-weight: 700;
@@ -202,6 +173,11 @@ main {
 .patch-types {
   display: grid;
   min-width: 16rem;
+}
+
+/* A refusal in Execute takes its own line, so it moves no button (#433). */
+.execute .refusal {
+  flex-basis: 100%;
 }
 
 .execute,

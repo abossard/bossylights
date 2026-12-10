@@ -400,13 +400,6 @@ impl Project {
                 Command::MoveInGroup { name, member, cell } => {
                     patch(PatchCommand::MoveInGroup { name, member, cell })
                 }
-                Command::PutStep { look, name, step } => {
-                    look_effect(LookCommand::Put(crate::SavedLook {
-                        look,
-                        name,
-                        definition: crate::Definition::Step(step),
-                    }))
-                }
                 Command::PutSequence {
                     look,
                     name,

@@ -5,23 +5,25 @@ use serde_json::json;
 
 #[test]
 fn a_saved_row_holds_exactly_one_definition() {
-    let step = AuthoredStep::from(Step {
-        target: Target::Fixture { fixture: 1 },
-        values: Light::DARK,
-    });
+    let cue = Cue::new(&[CueEntry {
+        light: 1,
+        count: 1,
+        values: CueValues::default(),
+    }])
+    .unwrap();
     let sequence = Sequence::new(&[]).unwrap();
     let pattern = Pattern::Wave {
         target: WaveTarget::Matrix { fixture: 1 },
         period: Period::new(1).unwrap(),
-        palette: Palette::Step { look: 1 },
+        palette: Palette::Cue { look: 1 },
     };
     let keys = [
-        ("step", serde_json::to_value(step).unwrap()),
+        ("cue", serde_json::to_value(cue).unwrap()),
         ("sequence", serde_json::to_value(sequence).unwrap()),
         ("pattern", serde_json::to_value(pattern).unwrap()),
     ];
     let expected = [
-        Definition::Step(step),
+        Definition::Cue(cue),
         Definition::Sequence(sequence),
         Definition::Pattern(pattern),
     ];

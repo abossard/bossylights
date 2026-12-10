@@ -1,10 +1,10 @@
-//! M3 T4 end to end over the API: mover properties played as a saved step at address 1,
+//! M3 T4 end to end over the API: mover properties played as a recorded cue at address 1,
 //! read on a fake DMX USB Pro. Elation EVC MH 12-CH aimed at pan 0x1234, tilt 0x5678 and
 //! zoomed half: 12 34 56 78 at 1 to 4, 80 at 9. The same zoom on a Martin Rush MH6 Wash,
 //! whose zoom runs big to small: 7f at 9. A Shehds LED Spot 100W 14 Channel red with
 //! Static Gobo / Gobo 2: 7 at 6, 24 at 7, its rotating gobo wheel at its default at 8. A
 //! gobo cuts to its next slot in the first frame handed over after its start, and black,
-//! not on the Shehds wheel, goes to its nearest colour in a step and held directly (Q13).
+//! not on the Shehds wheel, goes to its nearest colour in a cue and held directly (Q13).
 
 use crate::wire_common as common;
 
@@ -77,13 +77,15 @@ async fn patched(heard: &Heard, stop: &Arc<AtomicBool>, fixture: [&str; 3]) -> (
 /// A channel, counted from 1, and its byte.
 type Bytes = (usize, u8);
 
-/// Saves `values` on fixture 1 as look `look` and plays it. The play.
-async fn play(socket: &mut Socket, look: u16, values: &Value) -> Value {
-    let step = json!({"PutStep": {"look": look, "name": "mover", "step": {
-        "target": {"Fixture": {"fixture": 1}}, "values": values,
-    }}});
-    assert_eq!(command(socket, step).await, json!("Accepted"), "{values}");
-    let started = command(socket, json!({"StartLook": {"look": look}})).await;
+/// Holds each of `values` on fixture 1 in the programmer and records them as a cue:
+/// Record plays the cue at Manual. The play.
+async fn play(socket: &mut Socket, values: &[Value]) -> Value {
+    for value in values {
+        let set = json!({"SetProperty": {"target": {"Fixture": {"fixture": 1}}, "value": value}});
+        let held = command(socket, set).await;
+        assert!(held["Grabbed"]["grab"].is_object(), "{value}: {held}");
+    }
+    let started = command(socket, json!("Record")).await;
     assert!(started["Started"]["play"].is_object(), "{started}");
     started["Started"]["play"].clone()
 }
@@ -199,24 +201,25 @@ async fn until_dmx(heard: &Heard, bytes: &[Bytes]) -> usize {
 // proves: f-looks
 #[tokio::test(flavor = "multi_thread")]
 async fn mover_properties_reach_their_channels_at_address_1() {
-    let aimed = json!({"position": {"pan": 0x1234, "tilt": 0x5678}, "zoom": 0x8000});
-    let red = json!({"red": 65535, "green": 0, "blue": 0});
+    let aimed = json!({"Position": {"pan": 0x1234, "tilt": 0x5678}});
+    let zoom = json!({"Zoom": 0x8000});
+    let red = json!({"Colour": {"red": 65535, "green": 0, "blue": 0}});
     // (maker, model, mode; the values; channels from 1 and their bytes)
-    type Case<'a> = ([&'a str; 3], Value, &'a [Bytes]);
+    type Case<'a> = ([&'a str; 3], Vec<Value>, &'a [Bytes]);
     let cases: [Case; 3] = [
         (
             ["Elation", "EVC MH", "12-CH"],
-            aimed.clone(),
+            vec![aimed, zoom.clone()],
             &[(1, 0x12), (2, 0x34), (3, 0x56), (4, 0x78), (9, 0x80)],
         ),
         (
             ["Martin", "Rush MH6 Wash", "Standard"],
-            json!({"zoom": 0x8000}),
+            vec![zoom],
             &[(9, 0x7f)],
         ),
         (
             ["Shehds", "LED Spot 100W", "14 Channel"],
-            json!({"colour": red, "gobos": [3, null, null]}),
+            vec![red, json!({"Gobo": {"wheel": 1, "slot": 3}})],
             &[(6, 7), (7, 24), (8, 0)],
         ),
     ];
@@ -224,8 +227,12 @@ async fn mover_properties_reach_their_channels_at_address_1() {
         let heard: Heard = Arc::new(Mutex::new(Vec::new()));
         let stop = Arc::new(AtomicBool::new(false));
         let (mut socket, _) = patched(&heard, &stop, fixture).await;
-        play(&mut socket, 1, &values).await;
-        until_dmx(&heard, bytes).await;
+        play(&mut socket, &values).await;
+        // The programmer showed the same bytes before Record. A raw 9 at 512, outside the
+        // fixture, marks a frame after Record: the cue shows the bytes.
+        let mark = json!({"SetChannel": {"channel": {"universe": 1, "address": 512}, "value": 9}});
+        assert_eq!(command(&mut socket, mark).await, json!("Accepted"));
+        until_dmx(&heard, &[bytes, &[(512, 9)]].concat()).await;
         // the next case's engine starts once this one is gone (one engine at a time)
         common::send(&mut socket, &json!("Stop")).await;
         assert_eq!(common::answer(&mut socket).await, json!("Stopping"));
@@ -241,17 +248,19 @@ async fn a_gobo_cuts_to_its_slot_and_a_colour_not_on_the_wheel_is_accepted() {
     let shehds = ["Shehds", "LED Spot 100W", "14 Channel"];
     let (mut socket, mut wakes) = patched(&heard, &stop, shehds).await;
 
-    let black = json!({"colour": {"red": 0, "green": 0, "blue": 0}});
-    let step = json!({"PutStep": {"look": 9, "name": "black", "step": {
-        "target": {"Fixture": {"fixture": 1}}, "values": black,
-    }}});
-    assert_eq!(command(&mut socket, step).await, json!("Accepted"));
-    // the same black held directly: accepted too
+    let black = json!({"Colour": {"red": 0, "green": 0, "blue": 0}});
+    // black held directly: accepted
     let direct = json!({"SetColour": {
         "target": {"Fixture": {"fixture": 1}}, "red": 0, "green": 0, "blue": 0,
     }});
     let held = command(&mut socket, direct).await;
     assert!(held["Grabbed"]["grab"].is_object(), "{held}");
+    // the same black recorded as a cue: accepted too
+    let recorded = command(&mut socket, json!("Record")).await;
+    let cue = &recorded["Started"]["play"];
+    assert!(cue.is_object(), "{recorded}");
+    let release = json!({"ReleaseHold": {"play": cue}});
+    assert_eq!(command(&mut socket, release).await, json!("Accepted"));
     // a grab of red, then black as its update: accepted too
     let fixture = json!({"Fixture": {"fixture": 1}});
     let red = json!({"Colour": {"red": 65535, "green": 0, "blue": 0}});
@@ -262,16 +271,18 @@ async fn a_gobo_cuts_to_its_slot_and_a_colour_not_on_the_wheel_is_accepted() {
     .await;
     let grab = grabbed["Grabbed"]["grab"].clone();
     assert!(grab.is_object(), "{grabbed}");
-    let update = json!({"UpdateGrab": {"grab": grab, "value": {"Colour": black["colour"]}}});
+    let update = json!({"UpdateGrab": {"grab": grab, "value": black}});
     assert_eq!(command(&mut socket, update).await, json!("Accepted"));
     let release = json!({"ReleaseProperty": {"target": fixture, "property": "Colour"}});
     assert_eq!(command(&mut socket, release).await, json!("Accepted"));
-    let gobo = json!({"gobos": [null, 9, null]});
-    let step = json!({"PutStep": {"look": 9, "name": "no slot 9", "step": {
-        "target": {"Fixture": {"fixture": 1}}, "values": gobo,
-    }}});
+    // no slot 9 on wheel 2: the programmer cannot hold it, so no cue can have it
+    let gobo = json!({"Gobo": {"wheel": 2, "slot": 9}});
     assert_eq!(
-        command(&mut socket, step).await,
+        command(
+            &mut socket,
+            json!({"SetProperty": {"target": fixture, "value": gobo}})
+        )
+        .await,
         json!({"Refused": {"reason": {"Unsupported": {"light": 1, "property": {"Gobo": 2}}}}})
     );
     // no light has a fourth wheel: not a command
@@ -285,14 +296,7 @@ async fn a_gobo_cuts_to_its_slot_and_a_colour_not_on_the_wheel_is_accepted() {
         json!({"Refused": {"reason": "NotACommand"}})
     );
     // slots count from 1: slot 0 is not a command on every wheel, one with no writer too
-    let zero = |values: Value| {
-        json!({"PutStep": {"look": 9, "name": "slot 0", "step": {
-            "target": {"Fixture": {"fixture": 1}}, "values": values,
-        }}})
-    };
     let zeros = [
-        zero(json!({"gobos": [0, null, null]})),
-        zero(json!({"gobos": [null, null, 0]})),
         json!({"SetProperty": {"target": fixture, "value": {"Gobo": {"wheel": 1, "slot": 0}}}}),
         json!({"SetProperty": {"target": fixture, "value": {"Gobo": {"wheel": 3, "slot": 0}}}}),
     ];
@@ -307,11 +311,11 @@ async fn a_gobo_cuts_to_its_slot_and_a_colour_not_on_the_wheel_is_accepted() {
     // Gobo 2 (24), then Gobo 7 (74), the later start winning: the first frame due after
     // the second start is taken by the adapter and shows 74, and every frame heard between
     // shows one slot or the other, never a byte on the way
-    play(&mut socket, 1, &json!({"gobos": [3, null, null]})).await;
+    play(&mut socket, &[json!({"Gobo": {"wheel": 1, "slot": 3}})]).await;
     let from = until_dmx(&heard, &[(7, 24)]).await;
     let mut handed = Handed::default();
     let mut held = Held::new(&mut handed, &mut wakes, &heard).await;
-    play(&mut socket, 2, &json!({"gobos": [8, null, null]})).await;
+    play(&mut socket, &[json!({"Gobo": {"wheel": 1, "slot": 8}})]).await;
     assert_eq!(
         held.first_due(&mut wakes, &heard).await[6],
         74,
@@ -340,15 +344,15 @@ async fn each_gobo_wheel_wins_on_its_own() {
     let stop = Arc::new(AtomicBool::new(false));
     let shehds = ["Shehds", "LED Spot 100W", "14 Channel"];
     let (mut socket, mut wakes) = patched(&heard, &stop, shehds).await;
-    let wheel_1 = (json!({"gobos": [3, null, null]}), (7, 24));
-    let wheel_2 = (json!({"gobos": [null, 7, null]}), (8, 64));
+    let wheel_1 = (json!({"Gobo": {"wheel": 1, "slot": 3}}), (7, 24));
+    let wheel_2 = (json!({"Gobo": {"wheel": 2, "slot": 7}}), (8, 64));
     let mut handed = Handed::default();
     for (first, second) in [(&wheel_1, &wheel_2), (&wheel_2, &wheel_1)] {
-        play(&mut socket, 1, &first.0).await;
+        play(&mut socket, std::slice::from_ref(&first.0)).await;
         until_dmx(&heard, &[first.1]).await;
         // the first frame due after the second start shows both
         let mut held = Held::new(&mut handed, &mut wakes, &heard).await;
-        play(&mut socket, 2, &second.0).await;
+        play(&mut socket, std::slice::from_ref(&second.0)).await;
         let frame = held.first_due(&mut wakes, &heard).await;
         assert_eq!(
             (frame[6], frame[7]),

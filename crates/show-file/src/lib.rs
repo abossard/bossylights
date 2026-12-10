@@ -19,7 +19,7 @@
 //!     {"name":"front","members":[{"Fixture":{"fixture":1}}]}
 //!   ],
 //!   "looks": [
-//!     {"look":1,"name":"red","step":{"target":{"Fixture":{"fixture":1}},"values":{"colour":{"red":65535,"green":0,"blue":0}}}}
+//!     {"look":1,"name":"Cue stack 1","cue":{"entries":[{"light":1,"count":1,"values":{"colour":{"red":100,"green":0,"blue":0}}}]}}
 //!   ],
 //!   "rules": {"brightness":"Latest","other_end":"Reveal"},
 //!   "modes": {
@@ -39,7 +39,7 @@
 //! |---|---|
 //! | `patch` | each fixture by number: its name, its mode (a key of `modes`), where, its first light, and its options when they are not the default |
 //! | `groups` | in the order they were made, each member a light or a fixture, and the grid when it is not a list: its columns, its rows and the cell of each member |
-//! | `looks` | each saved look by number: its name and a Wave, a sequence, or a step. A step can store up to four RGB swatches and the slot of each gobo wheel in `gobos` |
+//! | `looks` | each saved look by number: its name and a Wave, a sequence, or a cue. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos` |
 //! | `rules` | the Mixer's three settings |
 //! | `modes` | each mode a fixture is patched in, with its maker and model, by key |
 //! | `outputs` | each output as `SetOutput` sets it, with its rate: one entry for each output number |
@@ -49,7 +49,7 @@
 //!
 //! A file is at most [`MOST_BYTES`] long: one over it is not read, and neither is one
 //! whose patch and looks would be written back over it. A patch kept in a file ([`LIMIT`])
-//! reserves [`LOOKS_ROOM`] for steps and settings and [`OUTPUTS_ROOM`] for the outputs. Longer sequence rows share the
+//! reserves [`LOOKS_ROOM`] for look rows and settings and [`OUTPUTS_ROOM`] for the outputs. Longer sequence and cue rows share the
 //! remaining space with the patch. Edits on either side keep the next save in bounds.
 
 #![no_std]
@@ -70,9 +70,9 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
 use engine_core::{
-    ChannelNumbers, Command, FixtureOptions, Grid, GridCell, LOOKS, MAX_OUTPUTS, Member, Members,
-    MixRules, OutputKind, OutputNumber, PatchCommand, Rate, Refusal, RunNumbers, SavedLook,
-    Sequence, Text, Unopened,
+    ChannelNumbers, Command, Cue, FixtureOptions, Grid, GridCell, LOOKS, MAX_OUTPUTS, Member,
+    Members, MixRules, OutputKind, OutputNumber, PatchCommand, Rate, Refusal, RunNumbers,
+    SavedLook, Sequence, Text, Unopened,
 };
 use fixture_library::Mode;
 use looks::{Looks, Unrestored};
@@ -105,19 +105,31 @@ pub const LIMIT: Limit = Limit {
     encode,
 };
 
-/// The allowance per step, including its escaped name, target and properties.
-const STEP_MOST: usize = 2048;
+/// The allowance per look row, including its escaped name: a Wave row fits it.
+const ROW_MOST: usize = 2048;
 
-/// Room for a look's escaped name, target and properties, or its 64 full references.
-/// Each reference takes under 112 bytes even with the longest valid numeric fields.
-pub const LOOK_MOST: usize = STEP_MOST + 112 * Sequence::MOST;
+/// The 64 full references of a sequence: each takes under 112 bytes even with the longest
+/// valid numeric fields.
+const REFERENCES_MOST: usize = 112 * Sequence::MOST;
+
+/// The 64 full entries of a cue: each takes under 208 bytes even with the longest valid
+/// values.
+const ENTRIES_MOST: usize = 208 * Cue::MOST;
+
+/// Room for a look's escaped name and its longest definition: a sequence or a cue.
+pub const LOOK_MOST: usize = ROW_MOST
+    + if ENTRIES_MOST > REFERENCES_MOST {
+        ENTRIES_MOST
+    } else {
+        REFERENCES_MOST
+    };
 
 /// How much longer the line of the Mixer's settings may be than the defaults' line,
 /// which a patch is measured with.
 pub const RULES_MOST: usize = 128;
 
-/// The space guaranteed for every step row, line separators and settings.
-pub const LOOKS_ROOM: usize = LOOKS * (STEP_MOST + 6) + RULES_MOST;
+/// The space guaranteed for every look row, line separators and settings.
+pub const LOOKS_ROOM: usize = LOOKS * (ROW_MOST + 6) + RULES_MOST;
 
 /// The longest line of an output: DDP to `255.255.255.255:65535`, RGBW, 64 universes.
 pub const OUTPUT_MOST: usize = 128;
@@ -130,15 +142,20 @@ fn fits(patch: &Patch, looks: &mut dyn Iterator<Item = &SavedLook>) -> bool {
     let Some(room) = parts(patch).and_then(|parts| LIMIT.most.checked_sub(parts.len())) else {
         return false;
     };
-    // Most patches have room for all the longest sequences without measuring a row.
-    if room >= LOOKS * (LOOK_MOST - STEP_MOST) {
+    // Most patches have room for all the longest sequences and cues without measuring a row.
+    if room >= LOOKS * (LOOK_MOST - ROW_MOST) {
         return true;
     }
-    // Even four swatches and two fully escaped names fit a step's guaranteed room.
+    // Even four swatches and two fully escaped names fit the guaranteed room of a Wave row.
     looks
-        .filter(|look| matches!(look.definition, engine_core::Definition::Sequence(_)))
+        .filter(|look| {
+            matches!(
+                look.definition,
+                engine_core::Definition::Sequence(_) | engine_core::Definition::Cue(_)
+            )
+        })
         .try_fold(room, |left, look| {
-            left.checked_sub(line(look)?.len().saturating_sub(STEP_MOST))
+            left.checked_sub(line(look)?.len().saturating_sub(ROW_MOST))
         })
         .is_some()
 }
@@ -303,7 +320,7 @@ fn parts(patch: &Patch) -> Option<Parts> {
 }
 
 /// The patch, the looks and the outputs of `text`: `empty` with the file's fixtures and
-/// groups, the file's looks, each checked as `PutStep` checks it, and the file's outputs
+/// groups, the file's looks, each checked as the engine checks a look it saves, and the file's outputs
 /// in file order, or why not. Two looks of one number: `LookTaken`. Two outputs of one
 /// number: `Broken`. `empty`
 /// is the engine's patch with nothing in it, so the file is checked against its

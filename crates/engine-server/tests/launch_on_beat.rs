@@ -10,7 +10,7 @@
 
 mod common;
 
-use common::{HANG_GUARD, Heard, Socket, answer, command, connect, open, send};
+use common::{HANG_GUARD, Heard, Socket, answer, command, connect, open, saved_cue, send};
 use engine::{Device, Engine, Event, Open, Outcome, Universes, Wakes};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -100,19 +100,9 @@ impl Desk {
         while command(s, patch.clone()).await != json!({"Patched": {"fixture": 1}}) {
             assert!(started.elapsed() < HANG_GUARD, "hang: no library"); // guard
         }
-        for (look, colour) in [(1, RED), (2, GREEN), (3, BLUE)] {
-            let [red, green, blue] = colour.map(|byte| u16::from(byte) * 257);
-            accepted(
-                s,
-                json!({"PutStep": {"look": look, "name": format!("look {look}"), "step": {
-                    "target": {"Fixture": {"fixture": 1}},
-                    "values": {
-                        "intensity": 65535,
-                        "colour": {"red": red, "green": green, "blue": blue},
-                    },
-                }}}),
-            )
-            .await;
+        // looks 1, 2 and 3
+        for colour in [RED, GREEN, BLUE] {
+            saved_cue(s, colour).await;
         }
         accepted(s, json!({"SetInternalTempo": {"bpm": 120}})).await;
         block_in_place(|| wakes.hold()).unwrap();
@@ -444,14 +434,8 @@ async fn a_stop_cancels_a_waiting_play_and_frees_its_slot() {
     desk.start(1, "Now").await;
     desk.send(json!("TapTempo")).await;
     let waiting: Vec<u16> = (4..35).collect();
-    for &look in &waiting {
-        desk.send(
-            json!({"PutStep": {"look": look, "name": format!("look {look}"), "step": {
-                "target": {"Fixture": {"fixture": 1}},
-                "values": {"intensity": 65535, "colour": {"red": 0, "green": 0, "blue": 65535}},
-            }}}),
-        )
-        .await;
+    for _ in &waiting {
+        saved_cue(&mut desk.socket, BLUE).await;
     }
     // each a Show play under Stay, asked for the next bar, then stopped before it: every
     // slot is taken now (a stopped Manual play would leave its slot at once, #416)

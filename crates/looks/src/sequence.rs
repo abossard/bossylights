@@ -1,16 +1,15 @@
 //! Compile only the reachable graph. Shared references reuse a node, but each use
 //! contributes its full expansion to admission and keeps its own timing and spread.
 
-use crate::compile::{
-    Leaf, Shows, Target as SampleTarget, Timed, WORK_LIMIT, numbers, ordered_group, sample_work,
-};
+use crate::compile::{Leaf, Shows, Target as SampleTarget, Timed, WORK_LIMIT, sample_work};
 use crate::pattern;
+use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use engine_core::{
-    Binding, Definition, Item, LightNumber, Lights, MAX_DEPTH, Node, Percent, Refusal, SavedLook,
-    Sequence, Target,
+    Binding, Definition, Item, Light, LightNumber, Lights, MAX_DEPTH, Node, Percent, Refusal,
+    SavedLook, Sequence,
 };
 use rig::{Patch, WaveBinding};
 
@@ -41,7 +40,7 @@ struct Builder<'a> {
     items: Vec<Item>,
     leaves: Vec<Leaf>,
     waves: Vec<WaveBinding>,
-    /// Steps whose swatches this plan reads, independently of their playable values.
+    /// Cues whose colours this plan reads as swatches, independently of their playable values.
     palettes: BTreeSet<u16>,
     indexed: BTreeMap<u16, usize>,
     path: Vec<u16>,
@@ -65,22 +64,20 @@ impl Builder<'_> {
         self.path.push(look);
         let saved = self.saved.get(&look).ok_or(Refusal::NoSuchLook)?;
         let built = match &saved.definition {
-            Definition::Step(step) => {
-                let leaf = Leaf::new(step.step(), self.patch)?;
-                let ordered = match step.target {
-                    Target::Group { group } => ordered_group(group, self.patch)?,
-                    Target::Light { .. } | Target::Fixture { .. } => self
-                        .patch
-                        .runs(step.target)?
-                        .into_iter()
-                        .flat_map(numbers)
-                        .collect(),
-                };
+            Definition::Cue(cue) => {
+                let leaf = Leaf::new(cue, self.patch)?;
+                let lights: Box<[(u16, Light)]> = self
+                    .patch
+                    .cue_lights(cue)?
+                    .into_iter()
+                    .map(|(run, values)| (run.first().index(), values))
+                    .collect();
+                let ordered: Vec<u16> = lights.iter().map(|(light, _)| *light).collect();
                 let expansion = ordered.len();
                 self.leaves.push(leaf);
                 Built {
-                    node: Node::Step,
-                    shows: Shows::Step(step.step()),
+                    node: Node::Cue,
+                    shows: Shows::Cue(lights),
                     ordered,
                     columns: None,
                     size: Size {
@@ -91,7 +88,6 @@ impl Builder<'_> {
                 }
             }
             Definition::Sequence(sequence) => self.sequence(sequence)?,
-            Definition::Cue(_) => return Err(Refusal::WrongLookKind),
             Definition::Pattern(pattern) => {
                 let palette = pattern::reference(pattern)
                     .map(|look| {
@@ -179,14 +175,14 @@ impl Builder<'_> {
             });
         }
 
-        // Only the adjacent outgoing child can join the current one. A delayed step
+        // Only the adjacent outgoing child can join the current one. A delayed cue
         // can show its predecessor before entry, including across loop wrap.
         let mut previous = items.last().ok_or(Refusal::InvalidTiming)?;
         for item in &items {
             let child = self.built(item.child)?;
             let before = self.built(previous.child)?;
             let outgoing = if item.transition > 0
-                || (item.settings.spread > Percent::LEAST && matches!(child.node, Node::Step))
+                || (item.settings.spread > Percent::LEAST && matches!(child.node, Node::Cue))
             {
                 before.size.visits
             } else {
@@ -283,7 +279,7 @@ pub(crate) fn compile(
                 .and_then(|light| patch.fields(light))
                 .ok_or(Refusal::NoSuchLight)?;
             each.clear();
-            built.shows.words(fields, &mut each);
+            built.shows.words(light, fields, &mut each);
             let start = match kept.get(&each) {
                 Some(&start) => start,
                 None => {

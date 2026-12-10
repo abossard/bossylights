@@ -4,10 +4,10 @@ mod mock;
 
 use engine::Unsent;
 use engine::{
-    ChannelNumbers, Color, Command, Engine, Light, Rank, Rate, Rgb, RunNumbers, Target, Text,
-    Universes, When,
+    ChannelNumbers, Color, Command, Engine, Rank, Rate, Rgb, RunNumbers, Target, Text, Universes,
+    When,
 };
-use engine_core::{Palette, Pattern, Pixels, Sequence, SequenceItem, Step, Swatches, WaveTarget};
+use engine_core::{Palette, Pattern, Pixels, Sequence, SequenceItem, Swatches, WaveTarget};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -141,23 +141,21 @@ fn a_saved_rgb_wave_leaves_room_to_light_its_first_pixel() {
 fn playing_strip() -> (Engine, engine::Sender, engine::Wakes) {
     let (mut engine, mut sender, wakes, _) = strip(PIXELS, 18);
     let name = Text::new("red pixels").unwrap();
+    // Record makes cue 1, red on each pixel, and starts it. Release it, then wake the engine
+    // one time: the cue then uses no work when the sequence starts.
     sender
-        .send(Command::PutStep {
-            look: 1,
-            name,
-            step: Step {
-                target: Target::Fixture { fixture: 1 },
-                values: Light {
-                    colour: Some(Rgb {
-                        red: u16::MAX,
-                        ..Rgb::BLACK
-                    }),
-                    ..Light::DARK
-                },
-            }
-            .into(),
+        .send(Command::SetColour {
+            target: Target::Fixture { fixture: 1 },
+            red: u16::MAX,
+            green: 0,
+            blue: 0,
         })
         .unwrap();
+    let engine::Begun::Started { play } = sender.begin(Command::Record, &[]).unwrap() else {
+        panic!("Record starts the cue");
+    };
+    sender.send(Command::ReleaseHold { play }).unwrap();
+    wakes.wake().unwrap();
     sender
         .send(Command::PutSequence {
             look: 2,

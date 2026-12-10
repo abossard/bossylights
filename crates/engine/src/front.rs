@@ -383,8 +383,6 @@ enum Change {
     },
     PutLook {
         looks: Looks,
-        /// The edited step if it would lose its last swatch.
-        emptied_palette: Option<u16>,
     },
     RemoveLook {
         look: u16,
@@ -639,18 +637,9 @@ impl Base {
     fn look(&self, command: LookCommand) -> Result<Change, Refusal> {
         Ok(match command {
             LookCommand::Put(saved) => {
-                let emptied_palette = (!saved.has_swatches()
-                    && self
-                        .looks
-                        .get(saved.look)
-                        .is_some_and(SavedLook::has_swatches))
-                .then_some(saved.look);
                 let looks = self.looks.put(saved, &self.patch)?;
                 self.patch.fits_looks(looks.rows())?;
-                Change::PutLook {
-                    looks,
-                    emptied_palette,
-                }
+                Change::PutLook { looks }
             }
             LookCommand::RemoveLook { look } => Change::RemoveLook {
                 look,
@@ -1122,20 +1111,7 @@ impl Sender {
                 }
                 begun
             }
-            Change::PutLook {
-                looks,
-                emptied_palette,
-            } => {
-                // A once-use can freeze an older plan before the queued replacement plays.
-                if emptied_palette.is_some_and(|look| {
-                    self.plays
-                        .iter()
-                        .flatten()
-                        .flat_map(Live::versions)
-                        .any(|v| v.plan.uses_palette(look))
-                }) {
-                    return Err(Refusal::EmptyPalette);
-                }
+            Change::PutLook { looks } => {
                 self.publish(Vec::new(), Some(&looks), None)?;
                 self.looks = Arc::new(looks);
                 Begun::Queued

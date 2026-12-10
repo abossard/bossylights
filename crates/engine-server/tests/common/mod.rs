@@ -351,6 +351,31 @@ pub fn taken(reply: &Value) -> bool {
     reply == "Accepted" || reply["Grabbed"]["grab"].is_object()
 }
 
+/// Sends each of `values` to the programmer, then `Record`. Returns the answer to `Record`.
+pub async fn record(socket: &mut Socket, values: &[Value]) -> Value {
+    for value in values {
+        let reply = command(socket, value.clone()).await;
+        assert!(taken(&reply), "{value}: {reply}");
+    }
+    command(socket, serde_json::json!("Record")).await
+}
+
+/// Records fixture 1 at full in `colour` as a new cue stack, then releases its play. The
+/// cue stack stays saved and does not play.
+pub async fn saved_cue(socket: &mut Socket, colour: [u8; 3]) {
+    let [red, green, blue] = colour.map(|byte| u16::from(byte) * 257);
+    let fixture = serde_json::json!({"Fixture": {"fixture": 1}});
+    let values = [
+        serde_json::json!({"SetIntensity": {"target": fixture, "intensity": 65535}}),
+        serde_json::json!({"SetColour": {"target": fixture, "red": red, "green": green, "blue": blue}}),
+    ];
+    let recorded = record(socket, &values).await;
+    let play = &recorded["Started"]["play"];
+    assert!(play.is_object(), "Record: {recorded}");
+    let release = serde_json::json!({"ReleaseHold": {"play": play}});
+    assert_eq!(command(socket, release).await, "Accepted");
+}
+
 /// The most bytes of one message or frame on `/api` (#550).
 pub const MOST_MESSAGE: usize = 1_048_576;
 

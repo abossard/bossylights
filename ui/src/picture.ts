@@ -57,20 +57,14 @@ const isColour = (value: unknown): boolean =>
 
 const isSwatches = (value: unknown): boolean => Array.isArray(value) && value.every(isColour);
 
-/** A pad reads the name, number and the authored colours when its look supplies them. */
+/** Execute reads the name and number of each cue stack. */
 function isLook(look: unknown): boolean {
   if (!isObject(look) || !Number.isSafeInteger(look.look) || typeof look.name !== "string") return false;
-  if ("step" in look) {
-    const step = look.step;
-    return isObject(step) && isObject(step.values) &&
-      (step.values.colour == null || isColour(step.values.colour)) &&
-      (step.swatches === undefined || isSwatches(step.swatches));
-  }
   if ("pattern" in look) {
     const pattern = look.pattern;
     if (!isObject(pattern) || !isObject(pattern.Wave) || !isObject(pattern.Wave.palette)) return false;
     const palette = pattern.Wave.palette;
-    return "Inline" in palette ? isSwatches(palette.Inline) : isObject(palette.Step);
+    return "Inline" in palette ? isSwatches(palette.Inline) : isObject(palette.Cue);
   }
   if ("cue" in look) return isObject(look.cue) && Array.isArray(look.cue.entries);
   return isObject(look.sequence);

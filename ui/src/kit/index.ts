@@ -1,10 +1,9 @@
-// The kit: eleven primitives, named by what they are for (issue #102). Every control of the behaviour table
+// The kit: ten primitives, named by what they are for (issue #102). Every control of the behaviour table
 // is one of them with props, or a few of them together. Each is a view: props in, a gesture out. None imports the engine.
 //
 // | primitive | is for                                    | kinds                                   |
 // |-----------|-------------------------------------------|-----------------------------------------|
 // | Button    | do it, or switch it                       | action, toggle                          |
-// | Pad       | play a look                               |                                         |
 // | Fader     | set one value                             |                                         |
 // | XY        | set two values at once                    | position, colour                        |
 // | Picker    | choose one of a few                       | tabs, segments, cards, pictures, list   |
@@ -22,7 +21,6 @@ export { Fader } from "./Fader.tsx";
 export { Field, type FieldProps } from "./Field.tsx";
 export { Handle } from "./Handle.tsx";
 export { Item, type ItemKind, type ItemProps } from "./Item.tsx";
-export { Pad, type PadState } from "./Pad.tsx";
 export { Disc, named, Picker, type PickerKind, type PickOption } from "./Picker.tsx";
 export { Preview, type PreviewProps } from "./Preview.tsx";
 export { Status, type StatusFill, type StatusKind, type StatusProps } from "./Status.tsx";
