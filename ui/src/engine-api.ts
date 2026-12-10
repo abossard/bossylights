@@ -30,6 +30,11 @@ export type Rate = "30" | "44" | "60";
 
 export type Reply = "Accepted" | { "Patched": { fixture: number, } } | { "Started": { play: PlayId, } } | { "Grabbed": { grab: GrabId, } } | "Stopping" | "Failed" | { "Refused": { reason: Refusal, } } | { "Picture": { state: State, project: Project, library: Library, 
 /**
+ * How many DMX USB Pro adapters the engine finds now: adapters 1 to this number,
+ * in the order of their USB serial numbers.
+ */
+adapters: number, 
+/**
  * Every patched fixture, by number.
  */
 patch: Array<Patched>, 
@@ -53,6 +58,11 @@ frame: Array<Levels>,
  * Every light that holds a part, by number.
  */
 lights: Array<HeldLight>, health: Health, } } | { "Health": { health: Health, events: Array<OutputHealthEvent>, missed: number, } } | { "Changed": { state: State, project: Project, library: Library, 
+/**
+ * How many DMX USB Pro adapters the engine finds now: adapters 1 to this number,
+ * in the order of their USB serial numbers.
+ */
+adapters: number, 
 /**
  * The whole patch when it changed since the last message, else `None`.
  */

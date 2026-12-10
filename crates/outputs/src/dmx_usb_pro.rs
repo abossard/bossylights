@@ -28,6 +28,8 @@ use serialport::{
 use std::io::{self, ErrorKind};
 use std::ops::RangeInclusive;
 use std::os::fd::AsRawFd;
+#[cfg(debug_assertions)]
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -1104,8 +1106,14 @@ pub fn find(adapter: Adapter) -> Find {
             Some(wanted) => wanted,
             empty @ None => empty.insert(pick(&listed, adapter).ok_or_else(not_found)?),
         };
-        open_port(port_of(&listed, wanted).ok_or_else(not_found)?)
+        open_port(wanted_in(&listed, wanted).ok_or_else(not_found)?)
     })
+}
+
+/// How many DMX USB Pro adapters the system lists now: adapters 1 to this number, as
+/// [`find`] counts them. None when the system cannot list its ports.
+pub fn found() -> u8 {
+    adapters().map_or(0, |listed| u8::try_from(listed.len()).unwrap_or(u8::MAX))
 }
 
 /// A DMX USB Pro as the system lists it now.
@@ -1113,6 +1121,8 @@ pub fn find(adapter: Adapter) -> Find {
 struct Listed {
     serial: String,
     port: String,
+    /// The baud rate its port opens at: 0 for a pseudo terminal, which has none.
+    baud: u32,
 }
 
 /// The adapter an output drives: its USB serial, fixed when its finder first ran, so a
@@ -1127,12 +1137,9 @@ fn pick(listed: &[Listed], adapter: Adapter) -> Option<Wanted> {
         .map(|listed| Wanted(listed.serial.clone()))
 }
 
-/// The port of the wanted adapter in the list as it is now, wherever it is in it.
-fn port_of<'a>(listed: &'a [Listed], wanted: &Wanted) -> Option<&'a str> {
-    listed
-        .iter()
-        .find(|listed| listed.serial == wanted.0)
-        .map(|listed| listed.port.as_str())
+/// The wanted adapter in the list as it is now, wherever it is in it.
+fn wanted_in<'a>(listed: &'a [Listed], wanted: &Wanted) -> Option<&'a Listed> {
+    listed.iter().find(|listed| listed.serial == wanted.0)
 }
 
 /// The adapter number of the port with this name, as [`find`] counts.
@@ -1147,8 +1154,13 @@ pub fn adapter_of(port: &str) -> io::Result<Adapter> {
         .ok_or_else(|| io::Error::other("too many adapters"))
 }
 
-/// Every DMX USB Pro, in the order of their USB serial numbers.
+/// Every DMX USB Pro, in the order of their USB serial numbers. A debug build with
+/// [`TEST_ADAPTERS`] lists only the adapters of that folder, never a USB adapter.
 fn adapters() -> io::Result<Vec<Listed>> {
+    #[cfg(debug_assertions)]
+    if let Some(folder) = std::env::var_os(TEST_ADAPTERS) {
+        return test_adapters(Path::new(&folder));
+    }
     let mut ports: Vec<(String, String)> = serialport::available_ports()?
         .into_iter()
         .filter_map(|port| match port.port_type {
@@ -1167,13 +1179,40 @@ fn adapters() -> io::Result<Vec<Listed>> {
         })
         .collect();
     ports.sort();
-    let listed = |(serial, port)| Listed { serial, port };
+    let listed = |(serial, port)| Listed {
+        serial,
+        port,
+        baud: BAUD,
+    };
     Ok(ports.into_iter().map(listed).collect())
 }
 
-/// Opens a port for the adapter, exclusive, writes never wait.
-fn open_port(name: &str) -> io::Result<TTYPort> {
-    let port = serialport::new(name, BAUD)
+/// The folder of the adapters that a test plugs in, for a debug build only.
+#[cfg(debug_assertions)]
+const TEST_ADAPTERS: &str = "BOSSYLIGHTS_TEST_ADAPTERS";
+
+/// The adapters of a test in `folder`, in the order of their USB serial numbers. The
+/// name of an entry is the USB serial number of the adapter. The entry is a link to its
+/// port, a pseudo terminal.
+#[cfg(debug_assertions)]
+fn test_adapters(folder: &Path) -> io::Result<Vec<Listed>> {
+    let mut listed = std::fs::read_dir(folder)?
+        .map(|entry| {
+            let entry = entry?;
+            Ok(Listed {
+                serial: entry.file_name().to_string_lossy().into_owned(),
+                port: entry.path().to_string_lossy().into_owned(),
+                baud: 0,
+            })
+        })
+        .collect::<io::Result<Vec<_>>>()?;
+    listed.sort_by(|a, b| a.serial.cmp(&b.serial));
+    Ok(listed)
+}
+
+/// Opens the port of the adapter, exclusive, writes never wait.
+fn open_port(listed: &Listed) -> io::Result<TTYPort> {
+    let port = serialport::new(&listed.port, listed.baud)
         .data_bits(DataBits::Eight)
         .stop_bits(StopBits::Two)
         .parity(Parity::None)

@@ -132,6 +132,9 @@ pub enum Reply<'a> {
         state: State,
         project: Project,
         library: Library,
+        /// How many DMX USB Pro adapters the engine finds now: adapters 1 to this number,
+        /// in the order of their USB serial numbers.
+        adapters: u8,
         /// Every patched fixture, by number.
         patch: &'a [Patched<'a>],
         /// Every group, in the order they were made.
@@ -159,6 +162,9 @@ pub enum Reply<'a> {
         state: State,
         project: Project,
         library: Library,
+        /// How many DMX USB Pro adapters the engine finds now: adapters 1 to this number,
+        /// in the order of their USB serial numbers.
+        adapters: u8,
         /// The whole patch when it changed since the last message, else `None`.
         patch: Option<&'a [Patched<'a>]>,
         /// Every group when the patch changed since the last message, else `None`.

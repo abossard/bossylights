@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, Index, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show, untrack } from "solid-js";
 import { render } from "solid-js/web";
 import { FrameView } from "./FrameView";
 import { Patch, universeFault } from "./Patch";
@@ -8,9 +8,9 @@ import { ShowFileControls } from "./ShowFileControls";
 import { commandError } from "./PlaybackControls";
 import { connectEngine, engineAddress, type Engine } from "./engine";
 import type { Reply } from "./engine-api";
-import { Button, Field, offWith, Picker } from "./kit/index";
+import { Button, Field, named, offWith, Picker } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
-import { freeOutput, outputLines, sentLevels, sentText } from "./picture";
+import { adapterName, freeOutput, outputLines, sentLevels, sentText } from "./picture";
 import "./style.css";
 
 type Sent = Extract<Reply, { Sent: unknown }>["Sent"];
@@ -83,11 +83,22 @@ function ipAddressFault(text: string): string | undefined {
   return parts && numbers.every((n) => n <= 255) && port >= 1 && port <= 65535 ? undefined : `Type the IP address, ${IP_EXAMPLE}`;
 }
 
-/** Adds a DDP output at the first free output number. It sends all 512 channels of its universe (A 2). */
+/**
+ * Adds a DDP output, or a DMX USB Pro that the engine finds, at the first free output number. It sends all 512 channels of its universe (A 2).
+ * When the engine no longer finds the picked DMX USB Pro, the picker goes back to DDP.
+ */
 function AddOutput(props: { engine: Engine }) {
+  /** The picked option: 0 is DDP, n is DMX USB Pro adapter n. */
+  const [adapter, setAdapter] = createSignal(0);
   const [address, setAddress] = createSignal("");
   const [universe, setUniverse] = createSignal("");
   const [reason, setReason] = createSignal("");
+  const found = createMemo(() => props.engine.picture()?.adapters ?? 0);
+  const names = createMemo(() => ["DDP", ...Array.from({ length: found() }, (_, at) => adapterName(at + 1))]);
+  const options = createMemo(() => named(names()));
+  createEffect(() => {
+    if (adapter() > found()) setAdapter(0);
+  });
   const output = () => {
     const picture = props.engine.picture();
     return picture ? freeOutput(picture) : undefined;
@@ -96,18 +107,26 @@ function AddOutput(props: { engine: Engine }) {
   const add = async () => {
     const number = output();
     if (number === undefined) return;
-    if (!address()) return setReason(`Type the IP address, ${IP_EXAMPLE}`);
+    const usb = adapter();
+    if (usb === 0 && !address()) return setReason(`Type the IP address, ${IP_EXAMPLE}`);
     if (!universe()) return setReason("Type the universe");
     setReason("");
     const reply = await props.engine.command({
-      SetOutput: { output: number, kind: { Ddp: { address: address().trim(), color: "Rgbw" } }, universes: { first: Number(universe()), count: 1 }, rate: null },
+      SetOutput: {
+        output: number,
+        kind: usb === 0 ? { Ddp: { address: address().trim(), color: "Rgbw" } } : { DmxUsbPro: { adapter: usb } },
+        universes: { first: Number(universe()), count: 1 },
+        rate: null,
+      },
     });
     setReason(reply === "Accepted" ? "" : (commandError(reply) ?? ""));
   };
   return (
     <div class="add-output">
-      <Picker kind="segments" label="Output" options={[{ name: "DDP" }]} picked="DDP" onPick={() => {}} />
-      <Field kind="text" label="IP address" value={address()} placeholder="192.168.1.50:4048" saves="enter or leave" refuse={ipAddressFault} onText={(text) => setAddress(text.trim())} />
+      <Picker kind="segments" label="Output" options={options()} picked={names()[adapter()] ?? "DDP"} onPick={(name) => setAdapter(names().indexOf(name))} />
+      <Show when={adapter() === 0}>
+        <Field kind="text" label="IP address" value={address()} placeholder="192.168.1.50:4048" saves="enter or leave" refuse={ipAddressFault} onText={(text) => setAddress(text.trim())} />
+      </Show>
       <Field kind="text" label="Universe" value={universe()} placeholder="1" saves="enter or leave" refuse={universeFault} onText={(text) => setUniverse(text.trim())} />
       <Button label="Add output" {...offWith(off())} onPress={() => void add()} />
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>

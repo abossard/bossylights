@@ -14,6 +14,8 @@ export interface Picture {
   patch: Patched[];
   /** Every light that holds a part in the programmer, by number. */
   lights: HeldLight[];
+  /** How many DMX USB Pro adapters the engine finds now: adapters 1 to this number, in the order of their USB serial numbers. */
+  adapters: number;
 }
 
 /**
@@ -134,8 +136,8 @@ export function receive(picture: Picture | undefined, reply: Reply): Picture | u
   if (typeof reply === "string") return picture;
   if ("Picture" in reply) return reply.Picture;
   if (!("Changed" in reply) || picture === undefined) return picture;
-  const { state, project, show, library, channels, looks, frame, patch, lights } = reply.Changed;
-  return { state, project, show, library, looks: looks ?? picture.looks, universes: merge(picture.universes, channels), frame, patch: patch ?? picture.patch, lights: hold(picture.lights, lights) };
+  const { state, project, show, library, channels, looks, frame, patch, lights, adapters } = reply.Changed;
+  return { state, project, show, library, looks: looks ?? picture.looks, universes: merge(picture.universes, channels), frame, patch: patch ?? picture.patch, lights: hold(picture.lights, lights), adapters };
 }
 
 /** The lights after a change: a changed light replaces the one before, and a light that holds no part goes. */
@@ -261,7 +263,12 @@ function where(setUp: ProjectOutput | null | undefined): string {
   if ("Attached" in setUp) return "a test device";
   const kind = setUp.Kind.kind;
   if ("Ddp" in kind) return `DDP to ${kind.Ddp.address}`;
-  return kind.DmxUsbPro.adapter === 1 ? "DMX USB Pro" : `DMX USB Pro ${kind.DmxUsbPro.adapter}`;
+  return adapterName(kind.DmxUsbPro.adapter);
+}
+
+/** The name of a DMX USB Pro adapter in the UI: "DMX USB Pro" for adapter 1, "DMX USB Pro 2" for adapter 2. */
+export function adapterName(adapter: number): string {
+  return adapter === 1 ? "DMX USB Pro" : `DMX USB Pro ${adapter}`;
 }
 
 function stateWord(status: Status): string {

@@ -2,7 +2,7 @@
 // Each engine opens its own copy of the garage rig (Q58): the engine saves each change into its show file.
 import { test as base } from "@playwright/test";
 import { spawn } from "node:child_process";
-import { copyFileSync } from "node:fs";
+import { copyFileSync, mkdirSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { cargoBuild } from "../scripts/cargo-build.mjs";
 import { query } from "./api";
@@ -13,15 +13,26 @@ export { expect } from "@playwright/test";
 /** The show file of the garage rig. */
 export const GARAGE = "e2e/garage.bossylights";
 
-export const test = base.extend<{ engine: string }, { program: string }>({
+export const test = base.extend<{ engine: string; adapters: string }, { program: string }>({
   /** The engine program, built once for each worker. The first run compiles it. */
   program: [async ({}, use) => use(cargoBuild(["-q", "-p", "engine-server"])["bossylights-engine"]), { scope: "worker", timeout: 600_000 }],
+  /**
+   * The folder of the DMX USB Pro adapters that this test's engine finds, empty at the start (`widget.ts`).
+   * A debug build of the engine reads `BOSSYLIGHTS_TEST_ADAPTERS` and finds only the entries of this folder, never a USB adapter.
+   * The name of an entry is the USB serial number of the adapter. The entry is a link to its port, a pseudo terminal.
+   */
+  adapters: async ({}, use, testInfo) => {
+    const adapters = testInfo.outputPath("adapters");
+    mkdirSync(adapters, { recursive: true });
+    await use(adapters);
+  },
   /** The address of this test's engine, once it has opened the garage rig and read the fixture library. */
-  engine: async ({ program }, use, testInfo) => {
+  engine: async ({ program, adapters }, use, testInfo) => {
     const show = testInfo.outputPath("garage.bossylights");
     copyFileSync(GARAGE, show);
     const engine = spawn(program, ["--listen", "127.0.0.1:0", "--universes", "5", "--fixtures", "crates/rig/tests/definitions", "--show", show], {
       stdio: ["ignore", "pipe", "inherit"],
+      env: { ...process.env, BOSSYLIGHTS_TEST_ADAPTERS: adapters },
     });
     const ended = new Promise((exited) => engine.on("exit", exited));
     const address = await new Promise<string>((listening, failed) => {
