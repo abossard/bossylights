@@ -115,6 +115,8 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 ## Outputs, controllers and music
 
 - Outputs: ENTTEC DMX USB Pro and DDP. No Art-Net, no sACN, no laser output in version 1. (Q35, Q42, follow-up)
+- The UI calls the network address of a DDP output "IP address", with its port. "Address" stays the first channel of a fixture. (A 1)
+- A DDP output that you add in the UI sends all 512 channels of its universe, as RGBW pixels. RGB pixels send only 510. (A 2)
 - Output setup: the desk lists the interfaces that it finds. You select one and assign universes. (Q36)
 - MIDI: a built-in profile for the APC mini mk2 that mirrors a page, plus Learn. The engine reads MIDI. (Q37)
 - A fader with no motor uses pickup, with the fader position on the pads. (Q38)

@@ -56,7 +56,7 @@ function commandFeedback(props: ConnectedControl) {
   return { reason, clear, send };
 }
 
-function commandError(reply: Reply | undefined): string | undefined {
+export function commandError(reply: Reply | undefined): string | undefined {
   if (!reply) return "The engine disconnected before answering.";
   if (reply === "Stopping") return "The engine is stopping.";
   if (reply === "Failed") return "The engine could not apply the command.";

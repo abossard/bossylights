@@ -228,6 +228,12 @@ export function outputLines(picture: Picture, seen: Seen): Array<{ output: numbe
   return picture.state.outputs.flatMap((output, at) => (output ? [{ output: at + 1, text: outputLine(output, picture.project.outputs[at], seen) }] : []));
 }
 
+/** The first output number with no output set, counted from 1. Undefined when each number has one. */
+export function freeOutput(picture: Picture): number | undefined {
+  const at = picture.project.outputs.findIndex((output) => !output);
+  return at < 0 ? undefined : at + 1;
+}
+
 /** "DMX USB Pro, running, 44 a second", "DDP to 10.0.0.5:4048, reconnecting". Seen before: "state not known". */
 export function outputLine(output: Output, setUp: ProjectOutput | null | undefined, seen: Seen): string {
   if (seen === "before") return `${where(setUp)}, state not known`;

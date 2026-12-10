@@ -182,3 +182,11 @@ main {
   margin: 0;
   font-variant-numeric: tabular-nums;
 }
+
+.add-output {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: center;
+  gap: var(--sp-2);
+}

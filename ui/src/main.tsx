@@ -3,10 +3,12 @@ import { render } from "solid-js/web";
 import { FrameView } from "./FrameView";
 import { PlaybackControls } from "./PlaybackControls";
 import { ShowFileControls } from "./ShowFileControls";
+import { commandError } from "./PlaybackControls";
 import { connectEngine, engineAddress, type Engine } from "./engine";
 import type { Reply } from "./engine-api";
-import { Button } from "./kit/index";
-import { outputLines, sentLevels, sentText } from "./picture";
+import { Button, Field, offWith, Picker } from "./kit/index";
+import { ENGINE_GONE } from "./kit/situations";
+import { freeOutput, outputLines, sentLevels, sentText } from "./picture";
 import "./style.css";
 
 type Sent = Extract<Reply, { Sent: unknown }>["Sent"];
@@ -69,6 +71,51 @@ function Outputs(props: { engine: Engine }) {
   );
 }
 
+const IP_EXAMPLE = "for example 192.168.1.50:4048";
+
+/** Why a text is not the IP address of a DDP output: four numbers 0 to 255 and a port 1 to 65535. */
+function ipAddressFault(text: string): string | undefined {
+  const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3}):(\d{1,5})$/.exec(text.trim());
+  const numbers = parts?.slice(1).map(Number) ?? [];
+  const port = numbers.pop() ?? 0;
+  return parts && numbers.every((n) => n <= 255) && port >= 1 && port <= 65535 ? undefined : `Type the IP address, ${IP_EXAMPLE}`;
+}
+
+/** Why a text is not a universe number. */
+const universeFault = (text: string): string | undefined => (/^[1-9]\d*$/.test(text.trim()) ? undefined : "Type a universe number from 1");
+
+/** Adds a DDP output at the first free output number. It sends all 512 channels of its universe (A 2). */
+function AddOutput(props: { engine: Engine }) {
+  const [address, setAddress] = createSignal("");
+  const [universe, setUniverse] = createSignal("");
+  const [reason, setReason] = createSignal("");
+  const output = () => {
+    const picture = props.engine.picture();
+    return picture ? freeOutput(picture) : undefined;
+  };
+  const off = () => (!props.engine.ready() ? ENGINE_GONE : output() === undefined ? "Each output number is in use" : undefined);
+  const add = async () => {
+    const number = output();
+    if (number === undefined) return;
+    if (!address()) return setReason(`Type the IP address, ${IP_EXAMPLE}`);
+    if (!universe()) return setReason("Type the universe");
+    setReason("");
+    const reply = await props.engine.command({
+      SetOutput: { output: number, kind: { Ddp: { address: address().trim(), color: "Rgbw" } }, universes: { first: Number(universe()), count: 1 }, rate: null },
+    });
+    setReason(reply === "Accepted" ? "" : (commandError(reply) ?? ""));
+  };
+  return (
+    <div class="add-output">
+      <Picker kind="segments" label="Output" options={[{ name: "DDP" }]} picked="DDP" onPick={() => {}} />
+      <Field kind="text" label="IP address" value={address()} placeholder="192.168.1.50:4048" saves="enter or leave" refuse={ipAddressFault} onText={(text) => setAddress(text.trim())} />
+      <Field kind="text" label="Universe" value={universe()} placeholder="1" saves="enter or leave" refuse={universeFault} onText={(text) => setUniverse(text.trim())} />
+      <Button label="Add output" {...offWith(off())} onPress={() => void add()} />
+      <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
+    </div>
+  );
+}
+
 /** The playback controls and the engine that drives them. */
 function App() {
   const address = engineAddress();
@@ -85,6 +132,7 @@ function App() {
       <p class="label" data-testid="engine">
         {"url" in address ? `engine on ${address.url.host}` : `not an engine address: ${address.unusable}`}
       </p>
+      <AddOutput engine={engine} />
       <Outputs engine={engine} />
     </main>
   );

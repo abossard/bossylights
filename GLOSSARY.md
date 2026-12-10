@@ -36,6 +36,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Home value | The value that a channel has when no cue stack and no programmer value controls it. | none |
 | HTP | Highest takes precedence. The highest value has priority. It is the rule for intensity on one priority level. | HTP |
 | Intensity | How much light a fixture gives, from 0 to 100%. | Intensity |
+| IP address | The network address and port of a DDP output, for example 192.168.1.50:4048. | IP Address |
 | Learn | Map a hardware control to a control in the UI: press Learn, touch the control, move the hardware. | Auto Detect |
 | LED feedback | The LEDs of the MIDI controller show the state of the desk. | Feedback |
 | Lock | A control that prevents a change of the layout. | none |
