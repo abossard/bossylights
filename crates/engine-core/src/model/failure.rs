@@ -96,6 +96,16 @@ pub enum Refusal {
     TooManyMembers {
         most: u16,
     },
+    /// A grid has 1 to `most` cells ([`crate::Grid::MOST`]).
+    GridSize {
+        most: u16,
+    },
+    /// A member of the group would have no cell in its grid.
+    OutsideGrid,
+    /// Another member of the group is on that cell.
+    CellTaken,
+    /// The group has no such member.
+    NotInGroup,
     /// Then the show file would be longer than its `most` bytes, and would not open.
     ShowFileFull {
         most: u32,

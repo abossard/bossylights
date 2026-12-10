@@ -206,12 +206,54 @@ main {
 
 .patch-at,
 .programmer-fixtures,
-.programmer-groups {
+.programmer-groups,
+.programmer-size {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
   justify-content: center;
   gap: var(--sp-2);
+}
+
+/* The grid of the shown group in the programmer: each row has the columns of the group, as the universe grid. */
+.programmer-grid {
+  display: grid;
+  gap: 1px;
+  width: min(100%, 40rem);
+}
+
+.programmer-row {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  gap: 1px;
+}
+
+.programmer-cell {
+  height: 44px;
+  padding-inline: var(--sp-1);
+  background: var(--s1);
+  overflow: hidden;
+  font-size: var(--text-sm);
+  line-height: 44px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.programmer-cell[data-fixture] {
+  background: color-mix(in oklab, var(--connected) 35%, var(--s1));
+}
+
+/* A selected fixture has the mark of a selected option. */
+.programmer-cell[data-fixture][aria-selected="true"] {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+/* The selected free cell: the target of "Move fixture". */
+.programmer-cell:not([data-fixture])[aria-selected="true"] {
+  outline: var(--rule) solid var(--paper);
+  outline-offset: calc(-1 * var(--rule));
 }
 
 .patch-list {

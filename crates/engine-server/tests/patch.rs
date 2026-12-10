@@ -267,7 +267,9 @@ async fn a_group_of_three_pars_made_red_sends_nine_bytes_on_ddp_and_dmx() {
     let front = json!({"SetGroup": {"name": "front", "members": [f(3), f(1), f(2)]}});
     assert_eq!(command(&mut socket, front).await, json!("Accepted"));
     // a subscriber gets the groups with the patch that has them, in their order
-    let made = json!([{"name": "front", "members": [f(3), f(1), f(2)]}]);
+    let cell = |column: u16| json!([column, 1]);
+    let made = json!([{"name": "front", "members": [f(3), f(1), f(2)],
+        "grid": {"columns": 3, "rows": 1, "cells": [cell(1), cell(2), cell(3)]}}]);
     let started = Instant::now();
     loop {
         let message = tokio::time::timeout(HANG_GUARD, subscriber.next())
@@ -319,7 +321,8 @@ async fn a_group_of_three_pars_made_red_sends_nine_bytes_on_ddp_and_dmx() {
         until_both(&udp, &heard, Some(before), bytes).await;
         before = bytes;
     }
-    let left = json!([{"name": "front", "members": [f(3), f(1)]}]);
+    let left = json!([{"name": "front", "members": [f(3), f(1)],
+        "grid": {"columns": 3, "rows": 1, "cells": [cell(1), cell(2)]}}]);
     until_picture(&mut socket, "groups", &left).await;
     assert_eq!(
         command(&mut socket, json!({"RemoveGroup": {"name": "front"}})).await,

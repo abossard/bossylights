@@ -68,8 +68,8 @@ pub use output::{
     gather, route_length,
 };
 pub use patch::{
-    DimmerCurve, FixtureOptions, Grouped, Home, Homes, Layout, Limits, Member, MemberList, Members,
-    PatchCommand, Patched, Pixels, Target,
+    DimmerCurve, FixtureOptions, Grid, GridCell, Grouped, Home, Homes, Layout, Limits, Member,
+    MemberList, Members, PatchCommand, Patched, Pixels, Target,
 };
 pub use playback::{LOOKS, Launches, LookCommand, PLAYS, Play, PlayId, PlayState, Plays, Rank};
 pub use project::{Project, ProjectEffect, ProjectEvent, ProjectOutput};
@@ -488,6 +488,7 @@ pub enum Command {
     ReleaseProperty { target: Target, property: Property },
     /// Make a group, or replace the one of this name. Its members are lights or fixtures,
     /// in the order given, each patched. Unpatching a fixture takes it out of its groups.
+    /// The group is a list: a grid of one row, its members in their order.
     SetGroup {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
@@ -498,6 +499,21 @@ pub enum Command {
     RemoveGroup {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
+    },
+    /// Give a group a grid of `columns` by `rows` cells: `None` keeps the number it has.
+    /// Each member keeps its cell.
+    SetGroupGrid {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+        columns: Option<u16>,
+        rows: Option<u16>,
+    },
+    /// Put a member of a group on `cell`, a free cell of its grid.
+    MoveInGroup {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+        member: Member,
+        cell: GridCell,
     },
     /// Save `step` as look `look` named `name`, in place of the one saved there. A
     /// playing look shows the new step in the next frame and keeps its start.
@@ -591,6 +607,8 @@ impl Command {
             | Self::SetOptions { .. }
             | Self::SetGroup { .. }
             | Self::RemoveGroup { .. }
+            | Self::SetGroupGrid { .. }
+            | Self::MoveInGroup { .. }
             | Self::PutStep { .. }
             | Self::PutPattern { .. }
             | Self::PutSequence { .. }

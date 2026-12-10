@@ -1,6 +1,6 @@
-import { createResource, createSignal, For, Show } from "solid-js";
+import { createResource, createSignal, For, Index, Show } from "solid-js";
 import type { Engine } from "./engine";
-import type { Command, Grouped, HeldLight, Patched, Position, Target } from "./engine-api";
+import type { Command, Grid, GridCell, Grouped, HeldLight, Member, Patched, Position, Target } from "./engine-api";
 import { travelOf } from "./Patch";
 import { commandError } from "./PlaybackControls";
 import { Button, Fader, Field, offWith } from "./kit/index";
@@ -40,11 +40,13 @@ function pressFixture(selection: Selection, fixture: number): Selection {
   return { fixtures, applied: false };
 }
 
+/** The patched fixture of a member of a group: a light member gives the fixture that has the light. */
+const fixtureOf = (member: Member, patch: readonly Patched[]): Patched | undefined =>
+  patch.find((each) => ("Fixture" in member ? each.fixture === member.Fixture.fixture : member.Light.light >= each.first && member.Light.light < each.first + each.lights));
+
 /** The patched fixtures of a group, in its order: a light member gives the fixture that has the light. */
 function fixturesOf(group: Grouped, patch: readonly Patched[]): number[] {
-  const fixtures = group.members.flatMap((member) =>
-    "Fixture" in member ? [member.Fixture.fixture] : patch.filter((each) => member.Light.light >= each.first && member.Light.light < each.first + each.lights).map((each) => each.fixture),
-  );
+  const fixtures = group.members.flatMap((member) => fixtureOf(member, patch)?.fixture ?? []);
   return [...new Set(fixtures)];
 }
 
@@ -57,16 +59,66 @@ function pressGroup(selection: Selection, group: Grouped, patch: readonly Patche
 const targetsOf = (selection: Selection): Target[] =>
   selection.group !== undefined ? [{ Group: { group: selection.group } }] : selection.fixtures.map((fixture) => ({ Fixture: { fixture } }));
 
-/** The programmer: select fixtures or a group, then set their intensity by hand. A press on a fixture adds it to the selection; "Store group" keeps the selection as a group with the name in "Group name". When the first selected fixture has pan and tilt, a Pan and a Tilt fader in degrees show. Each fader shows the value that the engine holds for the first selected fixture. Release removes the values of the selection from the programmer. */
+const sameCell = ([column, row]: GridCell, [otherColumn, otherRow]: GridCell): boolean => column === otherColumn && row === otherRow;
+
+/** The name of a cell, for example "Column 2, row 1". */
+const cellName = ([column, row]: GridCell): string => `Column ${column}, row ${row}`;
+
+/** A cell of the grid of a group and the fixture on it. A free cell has none. */
+interface Place {
+  cell: GridCell;
+  fixture?: Patched;
+}
+
+/** The cells of the grid of a group, row by row, each with the fixture of its member. */
+const placesOf = (group: Grouped, patch: readonly Patched[]): Place[][] =>
+  Array.from({ length: group.grid.rows }, (_, row) =>
+    Array.from({ length: group.grid.columns }, (_, column) => {
+      const cell: GridCell = [column + 1, row + 1];
+      const at = group.grid.cells.findIndex((each) => sameCell(each, cell));
+      return { cell, fixture: at < 0 ? undefined : fixtureOf(group.members[at], patch) };
+    }),
+  );
+
+/** True when the cell is on the grid and no member is on it. */
+const isFree = (grid: Grid, cell: GridCell): boolean => {
+  const [column, row] = cell;
+  return column <= grid.columns && row <= grid.rows && !grid.cells.some((each) => sameCell(each, cell));
+};
+
+/** The one selected fixture when it is a fixture member of the group, else none. */
+function fixtureToMove(group: Grouped, fixtures: readonly number[]): number | undefined {
+  const [one] = fixtures;
+  return fixtures.length === 1 && group.members.some((member) => "Fixture" in member && member.Fixture.fixture === one) ? one : undefined;
+}
+
+/** Why a text is not a number of columns or rows: a whole number from 1. */
+const sizeFault = (text: string): string | undefined => (/^[1-9]\d*$/.test(text.trim()) ? undefined : "Type a number from 1");
+
+/** The programmer: select fixtures or a group, then set their intensity by hand. A press on a fixture adds it to the selection; "Store group" keeps the selection as a group with the name in "Group name". A press on a group button shows the grid of the group until a press on another group button. A press on a cell of a fixture selects the fixture as its button does. A press on a free cell selects the cell, and "Move fixture" moves the one selected fixture there. "Columns" and "Rows" set the size of the grid. When the first selected fixture has pan and tilt, a Pan and a Tilt fader in degrees show. Each fader shows the value that the engine holds for the first selected fixture. Release removes the values of the selection from the programmer. */
 export function Programmer(props: { engine: Engine }) {
   const [selection, setSelection] = createSignal<Selection>(NONE);
   const [name, setName] = createSignal("");
   const [reason, setReason] = createSignal("");
+  const [gridName, setGridName] = createSignal<string>();
+  const [cell, setCell] = createSignal<GridCell>();
   const patch = () => props.engine.picture()?.patch ?? [];
   const groups = () => props.engine.picture()?.groups ?? [];
   const fixture = () => patch().find((each) => each.fixture === selection().fixtures[0]);
   const off = () => (!props.engine.ready() ? ENGINE_GONE : fixture() === undefined ? "Select a fixture" : undefined);
   const storeOff = () => off() ?? (name().trim() === "" ? "Type a group name" : undefined);
+  const gridGroup = () => groups().find((group) => group.name === gridName());
+  /** The selected cell while it is free on the grid of the shown group. */
+  const freeCell = () => {
+    const group = gridGroup();
+    const at = cell();
+    return group && at && isFree(group.grid, at) ? at : undefined;
+  };
+  const moving = () => {
+    const group = gridGroup();
+    return group && fixtureToMove(group, selection().fixtures);
+  };
+  const moveOff = () => (!props.engine.ready() ? ENGINE_GONE : moving() === undefined ? "Select one fixture of the group" : freeCell() === undefined ? "Select a free cell" : undefined);
   const shown = () => {
     const each = fixture();
     return each ? heldPercent(props.engine.picture()?.lights ?? [], each) : 0;
@@ -84,6 +136,35 @@ export function Programmer(props: { engine: Engine }) {
     const reply = await props.engine.command({ SetGroup: { name: name().trim(), members: selection().fixtures.map((each) => ({ Fixture: { fixture: each } })) } });
     setReason(commandError(reply) ?? "");
   };
+  /** Shows the grid of the group `group`. Another group clears the selected cell. */
+  const showGrid = (group: string) => {
+    if (group !== gridName()) setCell(undefined);
+    setGridName(group);
+  };
+  /** A press on a cell of a fixture does what its fixture button does. A press on a free cell selects the cell. */
+  const pressPlace = (place: Place) => {
+    if (place.fixture) setSelection(pressFixture(selection(), place.fixture.fixture));
+    else setCell(place.cell);
+  };
+  const placeSelected = (place: Place): boolean => {
+    const at = freeCell();
+    return place.fixture ? selection().fixtures.includes(place.fixture.fixture) : at !== undefined && sameCell(place.cell, at);
+  };
+  /** Sets the number of columns or rows of the grid of `group`. The other number stays. */
+  const resize = async (group: string, columns: number | null, rows: number | null) => {
+    const reply = await props.engine.command({ SetGroupGrid: { name: group, columns, rows } });
+    setReason(commandError(reply) ?? "");
+  };
+  const move = async () => {
+    const group = gridName();
+    const fixture = moving();
+    const at = freeCell();
+    if (group === undefined || fixture === undefined || at === undefined) return;
+    const reply = await props.engine.command({ MoveInGroup: { name: group, member: { Fixture: { fixture } }, cell: at } });
+    const why = commandError(reply);
+    setReason(why ?? "");
+    if (why === undefined) setCell(undefined);
+  };
   return (
     <section aria-label="Programmer" class="programmer">
       <div class="programmer-fixtures">
@@ -96,12 +177,48 @@ export function Programmer(props: { engine: Engine }) {
       <div class="programmer-groups">
         <For each={groups()}>
           {(group) => (
-            <Button kind="toggle" size="small" label={group.name} state={selection().group === group.name ? "on" : "off"} onPress={() => setSelection(pressGroup(selection(), group, patch()))} />
+            <Button kind="toggle" size="small" label={group.name} state={selection().group === group.name ? "on" : "off"} onPress={() => {
+              setSelection(pressGroup(selection(), group, patch()));
+              showGrid(group.name);
+            }} />
           )}
         </For>
         <Field kind="text" label="Group name" value={name()} saves="each letter" onText={setName} />
         <Button label="Store group" {...offWith(storeOff())} onPress={() => void store()} />
       </div>
+      <Show when={gridGroup()}>
+        {(group) => (
+          <>
+            <div class="programmer-grid" role="grid" aria-label={group().name} style={{ "--columns": group().grid.columns }}>
+              <Index each={placesOf(group(), patch())}>
+                {(row) => (
+                  <div class="programmer-row" role="row">
+                    <Index each={row()}>
+                      {(place) => (
+                        <div
+                          class="programmer-cell"
+                          role="gridcell"
+                          aria-label={cellName(place().cell)}
+                          aria-selected={placeSelected(place())}
+                          data-fixture={place().fixture?.name}
+                          onClick={() => pressPlace(place())}
+                        >
+                          {place().fixture?.name}
+                        </div>
+                      )}
+                    </Index>
+                  </div>
+                )}
+              </Index>
+            </div>
+            <div class="programmer-size">
+              <Field kind="text" label="Columns" value={String(group().grid.columns)} saves="enter or leave" refuse={sizeFault} onText={(typed) => void resize(group().name, Number(typed), null)} />
+              <Field kind="text" label="Rows" value={String(group().grid.rows)} saves="enter or leave" refuse={sizeFault} onText={(typed) => void resize(group().name, null, Number(typed))} />
+              <Button label="Move fixture" {...offWith(moveOff())} onPress={() => void move()} />
+            </div>
+          </>
+        )}
+      </Show>
       <Fader label="Intensity" most={100} value={shown()} off={off()} onChange={(percent) => void apply((target) => ({ SetIntensity: { target, intensity: intensityOf(percent) } }))} />
       <Show when={fixture() && travelOf(controls())}>
         {(travel) => (

@@ -234,7 +234,7 @@ async fn patch_stop_start_the_patch_and_groups_are_there_and_light_up_without_th
     assert_eq!(command(&mut socket, front).await, json!("Accepted"));
     let groups = json!([{"name": "front", "members": [
         {"Fixture": {"fixture": 3}}, {"Fixture": {"fixture": 1}},
-    ]}]);
+    ], "grid": {"columns": 2, "rows": 1, "cells": [[1, 1], [2, 1]]}}]);
     let before = until_picture(&mut socket, "groups", &groups).await;
     stop(&mut socket, &mut first).await;
     assert!(file.exists(), "saved");

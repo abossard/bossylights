@@ -10,7 +10,9 @@
 //! | unpatch | removes it, its lights' held values go, and it leaves its groups | not patched |
 //! | rename | | not patched |
 //! | set options | the Grand Master scales its channels or not, Blackout darkens them or not, a home value is the value at rest of its channel, a pan or tilt outside its limits goes out as the limit, the intensity of its lights goes through the dimmer curve, times the maximum intensity, and each grab of its lights binds again | not patched, a home value for a channel it does not have, a limit outside the travel, a maximum intensity above 100% |
-//! | set group | makes a group or replaces the one of that name: members in order | a member not patched |
+//! | set group | makes a group or replaces the one of that name: members in order, a list: a grid of one row | a member not patched |
+//! | set group grid | a grid of columns by rows, each kept when not given: each member keeps its cell | no such group, no cell or more than [`Grid::MOST`], a member outside |
+//! | move in group | a member on a free cell of the grid | no such group, not a member, outside, another member on the cell |
 //! | remove group | | |
 //! | set, release intensity or colour | sent for one light, the lights of a fixture, or of every member of a group: a group as one effect, all its runs in one frame | not patched, no such light, no such group |
 //!
@@ -46,9 +48,10 @@ use core::mem::size_of;
 use core::num::NonZeroU16;
 use core::ops::RangeInclusive;
 use engine_core::{
-    ChannelNumbers, Configured, EngineCommand, Field, FixtureOptions, Follows, Grouped, Light,
-    LightNumber, LightRun, Lights, Limited, Limits, Member, OutputKind, PatchCommand, Patched,
-    Project, Property, Refusal, Run, SavedLook, Step, Target, Universes, Value, WaveTarget,
+    ChannelNumbers, Configured, EngineCommand, Field, FixtureOptions, Follows, Grid, GridCell,
+    Grouped, Light, LightNumber, LightRun, Lights, Limited, Limits, Member, OutputKind,
+    PatchCommand, Patched, Project, Property, Refusal, Run, SavedLook, Step, Target, Universes,
+    Value, WaveTarget,
 };
 use fixture_library::{Fixture, Mode};
 
@@ -114,6 +117,74 @@ struct Group {
     name: String,
     /// In the order they were set.
     members: Vec<Member>,
+    columns: u16,
+    rows: u16,
+    /// The cell of each member, in the order of `members`.
+    cells: Vec<GridCell>,
+}
+
+impl Group {
+    /// A list: a grid of one row, its members in their order.
+    fn list(name: String, members: Vec<Member>) -> Self {
+        let cells: Vec<GridCell> = (1..)
+            .zip(&members)
+            .map(|(column, _)| GridCell(column, 1))
+            .collect();
+        Self {
+            name,
+            columns: cells.last().map_or(1, |cell| cell.0),
+            rows: 1,
+            members,
+            cells,
+        }
+    }
+
+    fn grid(&self) -> Grid<'_> {
+        Grid {
+            columns: self.columns,
+            rows: self.rows,
+            cells: &self.cells,
+        }
+    }
+
+    /// This group on `grid`. Refused when the grid has no cell or more than
+    /// [`Grid::MOST`], when a member has no cell in it, or when two members share a cell.
+    fn arranged(&self, grid: Grid<'_>) -> Result<Self, Refusal> {
+        let size = usize::from(grid.columns) * usize::from(grid.rows);
+        if size == 0 || size > Grid::MOST {
+            return Err(Refusal::GridSize {
+                most: u16::try_from(Grid::MOST).unwrap_or(u16::MAX),
+            });
+        }
+        let inside = |cell: &GridCell| {
+            (1..=grid.columns).contains(&cell.0) && (1..=grid.rows).contains(&cell.1)
+        };
+        if grid.cells.len() != self.members.len() || !grid.cells.iter().all(inside) {
+            return Err(Refusal::OutsideGrid);
+        }
+        let mut taken = BTreeSet::new();
+        if !grid.cells.iter().all(|cell| taken.insert((cell.0, cell.1))) {
+            return Err(Refusal::CellTaken);
+        }
+        Ok(Self {
+            name: self.name.clone(),
+            members: self.members.clone(),
+            columns: grid.columns,
+            rows: grid.rows,
+            cells: grid.cells.to_vec(),
+        })
+    }
+
+    /// Takes out each member that `gone` names, with its cell.
+    fn leave(&mut self, gone: impl Fn(&Member) -> bool) {
+        (self.members, self.cells) = self
+            .members
+            .iter()
+            .zip(&self.cells)
+            .filter(|(member, _)| !gone(member))
+            .map(|(member, cell)| (*member, *cell))
+            .unzip();
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -345,7 +416,7 @@ impl Patch {
                 };
                 let mut patch = self.with(fixtures);
                 for group in &mut patch.groups {
-                    group.members.retain(|member| !gone(member));
+                    group.leave(gone);
                 }
                 let mut effects = vec![PatchEffect::Fields(patch.prepare())];
                 effects.extend(run.map(|lights| PatchEffect::Gone { lights }));
@@ -407,16 +478,37 @@ impl Patch {
                 for member in members.as_slice() {
                     self.member(*member)?;
                 }
-                let group = Group {
-                    name: name.as_str().to_string(),
-                    members: members.as_slice().to_vec(),
+                let group = Group::list(name.as_str().to_string(), members.as_slice().to_vec());
+                Ok((Some(self.with_group(group)), vec![]))
+            }
+            PatchCommand::SetGroupGrid {
+                name,
+                columns,
+                rows,
+            } => {
+                let group = self.group(name.as_str())?;
+                let grid = Grid {
+                    columns: columns.unwrap_or(group.columns),
+                    rows: rows.unwrap_or(group.rows),
+                    cells: &group.cells,
                 };
-                let mut patch = self.clone();
-                match patch.groups.iter_mut().find(|g| g.name == group.name) {
-                    Some(made) => *made = group,
-                    None => patch.groups.push(group),
-                }
-                Ok((Some(patch), vec![]))
+                Ok((Some(self.arranged(name.as_str(), grid)?), vec![]))
+            }
+            PatchCommand::MoveInGroup { name, member, cell } => {
+                let group = self.group(name.as_str())?;
+                let mut cells = group.cells.clone();
+                let at = group
+                    .members
+                    .iter()
+                    .position(|each| *each == member)
+                    .and_then(|at| cells.get_mut(at))
+                    .ok_or(Refusal::NotInGroup)?;
+                *at = cell;
+                let grid = Grid {
+                    cells: &cells,
+                    ..group.grid()
+                };
+                Ok((Some(self.arranged(name.as_str(), grid)?), vec![]))
             }
             PatchCommand::RemoveGroup { name } => {
                 let mut patch = self.clone();
@@ -782,8 +874,33 @@ impl Patch {
             .map(|g| Grouped {
                 name: &g.name,
                 members: &g.members,
+                grid: g.grid(),
             })
             .collect()
+    }
+
+    /// This patch with group `name` on `grid`, as a show file keeps it. Refused as set
+    /// group grid refuses, and when a member has no cell.
+    pub fn arranged(&self, name: &str, grid: Grid<'_>) -> Result<Self, Refusal> {
+        let group = self.group(name)?.arranged(grid)?;
+        Ok(self.with_group(group))
+    }
+
+    fn group(&self, name: &str) -> Result<&Group, Refusal> {
+        self.groups
+            .iter()
+            .find(|g| g.name == name)
+            .ok_or(Refusal::NoSuchGroup)
+    }
+
+    /// This patch with `group` in place of the one of its name, or added last.
+    fn with_group(&self, group: Group) -> Self {
+        let mut patch = self.clone();
+        match patch.groups.iter_mut().find(|g| g.name == group.name) {
+            Some(made) => *made = group,
+            None => patch.groups.push(group),
+        }
+        patch
     }
 
     /// Prepare the whole patch for the engine's tick thread.

@@ -41,6 +41,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - The options of a fixture with pan and tilt have the fields "Minimum pan", "Maximum pan", "Minimum tilt" and "Maximum tilt", in degrees. At first they show the full travel of the fixture type. A pan or tilt outside the limits gives the limit at the output. (A 10)
 - The options of a fixture have the choice "Dimmer curve", with "Linear" and "Square law", and the field "Maximum intensity" in percent. At first they are Linear and 100. The output gives the curve of the intensity, times the maximum. Square law gives the square, so 50% gives 25%. MagicQ has a curve and a maximum level for each channel in the patch. (A 12)
 - Each group is a grid. A list is a grid with one row. (Q12)
+- A new group is a list in the order of selection, as a MagicQ group keeps the order of its heads. The programmer shows the grid of the last group button that you press. A press on the cell of a fixture selects that fixture. A press on a free cell selects the cell, and "Move fixture" moves the selected fixture there, as on the universe grid. "Columns" and "Rows" set the size of the grid, and each fixture keeps its cell. The desk refuses a size that leaves a fixture outside the grid. (A 13)
 - A colour on a fixture with a colour wheel: the desk selects the nearest colour of the wheel. (Q13)
 - A fixture that you add in the patch gets the model of its fixture type as its name, as in MagicQ. (A 3)
 

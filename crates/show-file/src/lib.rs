@@ -38,7 +38,7 @@
 //! | Key | Holds |
 //! |---|---|
 //! | `patch` | each fixture by number: its name, its mode (a key of `modes`), where, its first light, and its options when they are not the default |
-//! | `groups` | in the order they were made, each member a light or a fixture |
+//! | `groups` | in the order they were made, each member a light or a fixture, and the grid when it is not a list: its columns, its rows and the cell of each member |
 //! | `looks` | each saved look by number: its name and a Wave, a sequence, or a step. A step can store up to four RGB swatches and the slot of each gobo wheel in `gobos` |
 //! | `rules` | the Mixer's three settings |
 //! | `modes` | each mode a fixture is patched in, with its maker and model, by key |
@@ -70,9 +70,9 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
 use engine_core::{
-    ChannelNumbers, Command, FixtureOptions, LOOKS, MAX_OUTPUTS, Member, Members, MixRules,
-    OutputKind, OutputNumber, PatchCommand, Rate, Refusal, RunNumbers, SavedLook, Sequence, Text,
-    Unopened,
+    ChannelNumbers, Command, FixtureOptions, Grid, GridCell, LOOKS, MAX_OUTPUTS, Member, Members,
+    MixRules, OutputKind, OutputNumber, PatchCommand, Rate, Refusal, RunNumbers, SavedLook,
+    Sequence, Text, Unopened,
 };
 use fixture_library::Mode;
 use looks::{Looks, Unrestored};
@@ -287,6 +287,7 @@ fn parts(patch: &Patch) -> Option<Parts> {
             line(&Group {
                 name: g.name,
                 members: g.members,
+                grid: (!g.grid.is_list()).then_some(g.grid),
             })
         })
         .collect::<Option<Vec<_>>>()?;
@@ -362,6 +363,16 @@ pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks, Vec<SavedOutput>
             .map_err(|reason| Unopened::Refused { reason })?;
         if let Some(changed) = changed {
             patch = changed;
+        }
+        if let Some(grid) = group.grid {
+            let grid = Grid {
+                columns: grid.columns,
+                rows: grid.rows,
+                cells: &grid.cells,
+            };
+            patch = patch
+                .arranged(group.name.as_str(), grid)
+                .map_err(|reason| Unopened::Refused { reason })?;
         }
     }
     let looks = Looks::restore(saved, rules, &patch).map_err(|why| match why {
@@ -449,6 +460,9 @@ struct At {
 struct Group<'a> {
     name: &'a str,
     members: &'a [Member],
+    /// `None` for a list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    grid: Option<Grid<'a>>,
 }
 
 /// A mode as the file keeps it, with its fixture's maker and model.
@@ -540,6 +554,17 @@ struct RowIn {
 struct GroupIn {
     name: Text,
     members: Members,
+    /// `None` for a list.
+    #[serde(default)]
+    grid: Option<GridIn>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GridIn {
+    columns: u16,
+    rows: u16,
+    cells: Vec<GridCell>,
 }
 
 #[derive(Deserialize)]

@@ -190,6 +190,16 @@ pub enum PatchCommand {
     RemoveGroup {
         name: Text,
     },
+    SetGroupGrid {
+        name: Text,
+        columns: Option<u16>,
+        rows: Option<u16>,
+    },
+    MoveInGroup {
+        name: Text,
+        member: Member,
+        cell: GridCell,
+    },
 }
 
 /// How many pixels a generic strip has: 1 or more. 0 does not parse.
@@ -407,6 +417,37 @@ pub struct Patched<'a> {
     pub options: FixtureOptions,
 }
 
+/// A cell of the grid of a group: its column from the left and its row from the top,
+/// counted from 1. A pair `[column, row]` on the wire and in the show file, short because
+/// a group of 512 members has 512 cells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct GridCell(pub u16, pub u16);
+
+/// The grid of a group: `columns` by `rows` cells, and the cell of each member.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Grid<'a> {
+    pub columns: u16,
+    pub rows: u16,
+    /// The cell of each member, in the order of the members. No two members share a cell.
+    pub cells: &'a [GridCell],
+}
+
+impl Grid<'_> {
+    /// The most cells of one grid: one for each member a group can have.
+    pub const MOST: usize = Members::MOST;
+
+    /// Whether this grid is a list: one row, its members in their order.
+    pub fn is_list(&self) -> bool {
+        self.rows == 1
+            && usize::from(self.columns) == self.cells.len().max(1)
+            && (1..)
+                .zip(self.cells)
+                .all(|(column, cell)| *cell == GridCell(column, 1))
+    }
+}
+
 /// A group, as the picture shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -414,4 +455,6 @@ pub struct Grouped<'a> {
     pub name: &'a str,
     /// In the order they were set.
     pub members: &'a [Member],
+    /// A new group is a list: a grid of one row, its members in their order.
+    pub grid: Grid<'a>,
 }
