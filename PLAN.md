@@ -177,6 +177,20 @@ Add one entry for each handover: done, next, traps.
 - A test shows the items that it covers with Playwright tags. The test agent extends an existing test when the item continues its workflow.
 - `node harness/run.mjs retest <name>` gives a blocked item back to the test agent, when the owner allows a change in a locked test.
 
+### 2026-12-10, orchestrator 2
+
+- Done: TEST-PARALLEL, RIG-SHOW, TEST-REPORT, TEST-STORY, OUT-SETUP (OUT-USB-PRO, OUT-DDP-FIND, OUT-UNIVERSES) and PATCH-ADD-GRID. The last commit is `ac429925`. No step is active.
+- Next: run `node harness/run.mjs next`. It gives PATCH-CONFLICT, the second slice of PATCH-GRID.
+- Workers: TUIOS panes in the session `bossylights`, as the section "Workers in TUIOS" of `harness/prompts/orchestrator.md` says. Start each pane fresh for each step. The desktop sessions "Bossylights Build", "Check" and "Test" are not used now. The Terminal tab "TUIOS workers" shows the session to the owner.
+- Owner decisions today: mnemonic names, and tags that link a test to its items. `retest <name>` gives a change in a locked test to the test agent. Only the end-to-end tests use the garage rig (Q58). The suite runs once for each item, and a failed `@flaky` test gets one more run. TEST-STORY tells each step of the report in operator words.
+- A harness change while a step is active: write the changed files to `harness-next/` (in `.git/info/exclude`), and the commit to `harness-next/BASE`. Before the next `next`, check that `harness/` did not change since BASE. Then copy the files, run `node --test harness/run.test.mjs`, commit, push and delete the folder.
+- Traps:
+  - A worker pane stops a turn while its own agents run. Wait in a loop until its answer file exists: up to 6 rounds of `tuios wait-for agent-state -w <id> --until working`, then `--until idle,done,needs_input`, with a break on `needs_input` or on the answer file.
+  - Address a pane by the window id that `start-agent --json` gives. A worker can rename its pane.
+  - Put "Do not rename your pane or the session." into the start prompt of each pane.
+  - Once, an engine ended before it listened ("code null"), on a second run of the suite under load. If this repeats, a test gets `@flaky`, or a repair item follows.
+  - Minor review findings stay in `harness/out/<item>/review-answer.json`. No item asks for them yet.
+
 ## 6. Removed code: where to find it
 
 The tag `before-cut` marks the state before the cuts. All removed code is at that tag.
