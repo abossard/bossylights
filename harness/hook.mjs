@@ -10,6 +10,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { covers, parsePlan } from "./run.mjs";
 
 const WRITE_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
+const SUITE = /\b(npm\s+(?:test|run\s+test(?::e2e|:rust)?)(?=\s|$|[;&|])|cargo\s+(?:test|clippy)\s+(?:\S+\s+)*--workspace\b|playwright\s+test\s*(?:$|[;&|>]))/;
 const GIT = /\bgit\s+(?:-\S+\s+)*(push|commit|stash|rebase|merge|reset|clean|switch|worktree|tag|branch\s+-[dDmM]|checkout\s+-[bB])\b/;
 
 /** The reason to refuse a tool call, or null. */
@@ -18,6 +19,8 @@ export function refuse({ role, root, testDir, mayChangeGate, item }, tool, input
     const command = String(input.command ?? "");
     const git = GIT.exec(command);
     if (git) return `The script owns git ${git[1].split(/\s/)[0]}. Do not run it. Leave your changes in the tree.`;
+    const suite = SUITE.exec(command);
+    if (suite) return `Do not run the full suite (${suite[1]}). Run only the tests of your item: npx playwright test <files> --grep @${item}. The script runs the gate once after you stop.`;
     if (/--no-verify\b/.test(command)) return "Do not skip a check with --no-verify.";
     if (/\bgh\s+(pr|release|repo)\b/.test(command)) return "Do not make a pull request, a release or a repository.";
     return null;

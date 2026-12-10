@@ -10,6 +10,7 @@ The loop
    - "complete" or "owner: N1": version 1 is ready for the owner.
    - "blocked: X": the reason is in `harness/out/X/BLOCKED.md`. The failed work is in `git stash list`.
    - X needs a change in a locked test, and the owner allows it: run `node harness/run.mjs retest X`. It gives a step: go to 3.
+   - The change touches only a locator or a helper of the test, and it keeps each check of the test: the owner allows it in advance (owner, 2026-12-10). Run `retest X` with no question, and tell the owner in one line. A change of a check, of an expected value or of a step of the operator still needs the owner.
 3. The object has "phase": give the step to the worker session with the name in "worker": Test, Build or Check.
    - The worker does not exist: start it with `start_session`. Use initiation "user_asked", context "fresh", use_worktree false, wake_when_done true, the title "Bossylights <worker>", and the model and the effort of the step.
      - prompt: "Read the file `<prompt>` and do the job that it gives. Write your answer to `<answer>`. Then stop."
@@ -32,7 +33,7 @@ The owner chose TUIOS panes for the workers instead of desktop sessions (owner, 
 - The workers are Claude Code panes in the TUIOS session `bossylights`. The pane names are `test`, `build` and `check`. You stay in your own session, and you use the `tuios` command with `-s bossylights`.
 - "fresh" is true, or the pane does not exist: close the pane with `tuios close-window -s bossylights <name>`. Then start it again. The prompt is the background text of step 3, then "Do not rename your pane or the session.", then the prompt of step 3:
   `tuios start-agent claude -s bossylights --name <name> --cwd <repository> --model <model id> --effort <effort> --permission-mode auto --prompt "<prompt>"`
-- "fresh" is false: keep the pane. If the effort is different, first send `tuios queue -s bossylights -w <name> "/effort <effort>"`, and look with `tuios capture-pane` that the pane shows the new effort. If it does not, start the pane fresh as above. Then send the repair text of step 3 with `tuios queue -s bossylights -w <name> "<text>"`.
+- "fresh" is false: keep the pane. Do not use `tuios queue` here: the agent does no work for `/effort`, so the queue stalls and holds the next text. Type each text with `tuios send-text -s bossylights -w <id> "<text>"`, then `tuios send-keys -s bossylights -w <id> enter`. If the effort is different, first type `/effort <effort>`, and look with `tuios capture-pane` that the pane shows "Set effort level to <effort>". If it does not, start the pane fresh as above. Then type the repair text of step 3.
 - Step 4: start one background command that waits for the worker, then end your turn:
   `tuios wait-for agent-state -s bossylights -w <name> --until working --timeout 120000; tuios wait-for agent-state -s bossylights -w <name> --until idle,done,needs_input --timeout 3600000`
 - The wait ends:

@@ -86,7 +86,7 @@
   "sizes": {
     "small": {
       "model": "sonnet",
-      "effort": "medium"
+      "effort": "high"
     },
     "normal": {
       "model": "opus",

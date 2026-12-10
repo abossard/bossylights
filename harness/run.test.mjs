@@ -206,8 +206,8 @@ const cases = [
     scenario: { plan: [{ answer: { slices: [{ name: "FIRST", text: "one", size: "small" }] } }], test: [testStep], build: [{}, buildStep], review: [pass] },
     check: (r) => {
       assert.equal(r.model("plan", 1), "opus medium");
-      assert.equal(r.model("test", 1), "sonnet medium");
-      assert.equal(r.model("build", 1), "sonnet medium");
+      assert.equal(r.model("test", 1), "sonnet high");
+      assert.equal(r.model("build", 1), "sonnet high");
       assert.equal(r.model("build", 2), "opus high");
       assert.equal(r.model("review", 1), "opus high");
       assert.equal(r.plan().FIRST, true);
@@ -350,6 +350,13 @@ const ctx = (role, mayChangeGate = false) => ({ role, root: "/repo", item: "CUE-
 const tools = [
   { name: "no agent pushes", role: "build", tool: "Bash", input: { command: "git push origin main" }, refused: true },
   { name: "no agent commits", role: "build", tool: "Bash", input: { command: "cd x && git commit -m a" }, refused: true },
+  { name: "no agent runs the e2e suite", role: "build", tool: "Bash", input: { command: "npm run test:e2e 2>&1 | tail -5" }, refused: true },
+  { name: "no agent runs npm test", role: "repair", tool: "Bash", input: { command: "npm test" }, refused: true },
+  { name: "no agent runs the Rust tests of the workspace", role: "build", tool: "Bash", input: { command: "cargo test --workspace -q" }, refused: true },
+  { name: "no agent runs clippy on the workspace", role: "build", tool: "Bash", input: { command: "cargo clippy --workspace --all-targets -- -D warnings" }, refused: true },
+  { name: "no agent runs all Playwright tests", role: "test", tool: "Bash", input: { command: "npx playwright test > out.txt" }, refused: true },
+  { name: "an agent runs the tests of its item", role: "build", tool: "Bash", input: { command: "npx playwright test e2e/workflows/fixture-options.spec.ts --grep @FIXT-HOME" }, refused: false },
+  { name: "an agent runs the module tests of one crate", role: "build", tool: "Bash", input: { command: "cargo test -p engine-server --test patch" }, refused: false },
   { name: "an agent reads the history", role: "build", tool: "Bash", input: { command: "git log --oneline -5 && git diff" }, refused: false },
   { name: "the build agent does not change a test", role: "build", tool: "Edit", input: { file_path: "/repo/e2e/workflows/record-a-cue.spec.ts" }, refused: true },
   { name: "the build agent changes the code", role: "build", tool: "Write", input: { file_path: "/repo/crates/engine/src/cue.rs" }, refused: false },

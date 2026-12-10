@@ -1,5 +1,5 @@
-// Which licences may Bossylights depend on? All must be compatible with Apache-2.0.
-// Anything not listed fails, so GPL, LGPL and AGPL fail too.
+// Which licences may Bossylights depend on? Bossylights is GPL-3.0-only (M26), so each must be compatible with GPL-3.0.
+// Anything not listed fails, so LGPL, AGPL and GPL-2.0-only fail too.
 
 const ALLOWED = new Set([
   "Apache-2.0", "MIT", "MIT-0", "ISC", "0BSD", "BSD-2-Clause", "BSD-3-Clause",
@@ -7,6 +7,7 @@ const ALLOWED = new Set([
   "BlueOak-1.0.0", "CDLA-Permissive-2.0",
   "CC-BY-4.0", // data only (browser tables in the build tools)
   "MPL-2.0", // file-level copyleft: fine to depend on unchanged
+  "GPL-3.0-only", "GPL-3.0-or-later", // the licence of Bossylights and its own crates (M26)
   "OFL-1.1", // fonts, shipped unchanged with their licence beside them (ui/src/kit/fonts)
 ]);
 const ALLOWED_EXCEPTIONS = new Set(["LLVM-exception"]);
