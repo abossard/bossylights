@@ -126,3 +126,63 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
     udp.close();
   }
 });
+
+// PATCH-CONFLICT (Q10): the operator adds the dimmer on a cell that the Mover uses (1/1 to 1/23): its first channel, a channel inside, its last channel.
+// The desk refuses it and names the Mover. The grid, the patch of the engine and the DMX output do not change. The Mover stays at rest (5 at 1/21).
+for (const used of [1, 10, 23]) {
+  test(`add a fixture on the cell 1/${used} that the Mover uses: the desk refuses it, names the Mover, and nothing changes`, { tag: ["@PATCH-CONFLICT"] }, async ({ page, engine: ENGINE }) => {
+    const udp = createSocket("udp4");
+    await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+    const to = `127.0.0.1:${udp.address().port}`;
+    let output: number | undefined;
+    try {
+      await page.goto(`/?engine=ws://${ENGINE}/api`);
+      await expect(page.getByTestId("status")).toHaveText("connected");
+
+      expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+      output = OUTPUT;
+      const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
+      await line.getByRole("button", { name: "Debug" }).click();
+      const debug = line.getByTestId(`debug-${OUTPUT}`);
+      await expect(debug).toHaveCount(1);
+
+      const patch = page.getByRole("region", { name: "Patch" });
+      const universe1 = patch.getByRole("grid", { name: "Universe 1" });
+      await expect.poll(() => blocksOf(universe1, 1)).toEqual({ cells: 512, channels: 512, blocks: UNIVERSE_1 });
+
+      // The state before: the output at rest, and the patch of the engine.
+      const rest = async () => {
+        const { first, bytes } = await sent(ENGINE, OUTPUT);
+        return { first, full: bytes.length >= 512, at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
+      };
+      await expect.poll(rest).toEqual({ first: 1, full: true, at21: 5, lit: 1 });
+      const before = (await sent(ENGINE, OUTPUT)).bytes;
+      const patched = (await query(ENGINE)).patch;
+
+      // Type the used address and add the dimmer from the fixture library, in its mode with one channel.
+      await patch.getByLabel("Universe", { exact: true }).fill("1");
+      await patch.getByLabel("Address", { exact: true }).fill(String(used));
+      await patch.getByLabel("Fixture type", { exact: true }).fill("Analogue Dimmer");
+      await patch.getByRole("option", { name: `${DIMMER.maker} ${DIMMER.model}` }).click();
+      await patch.getByRole("radio", { name: DIMMER.mode }).click();
+      await patch.getByRole("button", { name: "Add fixture" }).click();
+
+      // The desk refuses it and names the Mover.
+      await expect(patch.getByRole("alert")).toContainText("Mover");
+
+      // The grid does not change.
+      await expect.poll(() => blocksOf(universe1, 1)).toEqual({ cells: 512, channels: 512, blocks: UNIVERSE_1 });
+      await expect(universe1.getByText(DIMMER.model, { exact: true })).toHaveCount(0);
+
+      // The engine has the same patch, and the DMX output has the same 512 values.
+      expect((await query(ENGINE)).patch).toEqual(patched);
+      await expect.poll(rest).toEqual({ first: 1, full: true, at21: 5, lit: 1 });
+      expect((await sent(ENGINE, OUTPUT)).bytes).toEqual(before);
+      await expect(debug.locator("[data-channel]")).toHaveCount(1);
+    } finally {
+      for (const p of (await query(ENGINE)).patch.filter((p) => p.model === DIMMER.model)) await send(ENGINE, { Unpatch: { fixture: p.fixture } });
+      if (output !== undefined) await send(ENGINE, { RemoveOutput: { output } });
+      udp.close();
+    }
+  });
+}

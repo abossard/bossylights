@@ -37,6 +37,15 @@ const nameRun = (on: Array<Patched | undefined>, at: number): number => {
   return end - at;
 };
 
+/** The refusal of a fixture on a channel that another fixture uses: it names that fixture. */
+const overlap = (reply: Awaited<ReturnType<Engine["command"]>>, patch: Patched[]): string | undefined => {
+  if (typeof reply !== "object" || !("Refused" in reply)) return;
+  const reason = reply.Refused.reason;
+  if (typeof reason !== "object" || !("Overlaps" in reason)) return;
+  const used = patch.find(({ fixture }) => fixture === reason.Overlaps.fixture);
+  return used && `${used.name} uses these channels`;
+};
+
 /**
  * The universe grid: each channel of one universe is a cell. Each fixture is a block on its channels, with its name on its first cell in each row.
  * A press on a cell selects its channel.
@@ -124,7 +133,7 @@ export function Patch(props: { engine: Engine }) {
     const reply = await props.engine.command({
       Patch: { name: match.model, maker: match.maker, model: match.model, mode: mode(), at: { universe: Number(universe()), address: Number(address()) } },
     });
-    setReason(typeof reply === "object" && "Patched" in reply ? "" : (commandError(reply) ?? ""));
+    setReason(typeof reply === "object" && "Patched" in reply ? "" : (overlap(reply, props.engine.picture()?.patch ?? []) ?? commandError(reply) ?? ""));
   };
   return (
     <section aria-label="Patch" class="patch">
