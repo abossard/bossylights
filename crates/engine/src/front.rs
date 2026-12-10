@@ -397,7 +397,7 @@ enum Change {
         runs: Vec<LightRun>,
     },
     /// The looks with another layout of Execute: a button on another cell, a button of
-    /// another size, or one more page.
+    /// another size or press, one more page, or Execute locked or unlocked.
     Layout {
         looks: Looks,
     },
@@ -683,6 +683,12 @@ impl Base {
             },
             LookCommand::AddPage => Change::Layout {
                 looks: self.looks.add_page()?,
+            },
+            LookCommand::SetButtonPress { look, press } => Change::Layout {
+                looks: self.looks.set_press(look, press)?,
+            },
+            LookCommand::LockExecute { on } => Change::Layout {
+                looks: self.looks.lock(on),
             },
             LookCommand::SetPriorityLevel { look, priority } => Change::Priority {
                 looks: self.looks.prioritise(look, priority)?,
@@ -1343,6 +1349,7 @@ impl Sender {
                 cell,
                 columns: 1,
                 rows: 1,
+                press: Press::Hybrid,
             })?;
         self.patch.fits_looks(looks.rows())?;
         let plan = looks.plan(look)?;

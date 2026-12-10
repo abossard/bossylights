@@ -1,6 +1,7 @@
 import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
+import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
 
 const OUTPUT = 12;
@@ -18,6 +19,8 @@ const UV_HALF: Lit = { ...REST, "1/27": 128 };
 const ALL_FULL: Lit = { ...REST, "1/6": 255, "1/14": 255, "1/27": 255 };
 /** The High cue stack has control of the UV wash at 50%, 128 at 1/27. It does not set the Mover, so the Normal cue stack keeps it at full. */
 const HIGH_OVER_NORMAL: Lit = { ...ALL_FULL, "1/27": 128 };
+/** The Mover at 50%: 128 at 1/6 and 1/14. */
+const MOVER_HALF: Lit = { ...REST, "1/6": 128, "1/14": 128 };
 
 /** The debug mode of the output (Q50): each channel of universe 1 that is not 0. */
 async function litAt(engine: string) {
@@ -98,7 +101,7 @@ async function expectLevel(options: Locator, level: "Low" | "Normal" | "High") {
 // A press on a level sets it on the cue stack at once. Press "Cue stack options" again to close the options: the next press on a button starts or stops its cue stack.
 // The glossary gets the term "Cue stack options": the settings of one cue stack, for example its priority level.
 // "Cue stack options" is a button of Execute, so the older test in cue-record.spec.ts now counts the cue stack buttons only on the grid of Execute.
-test("Set the priority level of a cue stack to High in Execute. Start it and a Normal cue stack with a higher intensity on the same fixture: the output sends the values of the High cue stack", { tag: ["@PRIORITY-HIGH"] }, async ({ page, engine: ENGINE }) => {
+test("Set the priority level of a cue stack to High in Execute. Start it and a Normal cue stack with a higher intensity on the same fixture: the output sends the values of the High cue stack", { tag: ["@PRIORITY-HIGH", "@EXEC-BUTTON-MODES"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -177,6 +180,47 @@ test("Set the priority level of a cue stack to High in Execute. Start it and a N
     await expectOutput(ENGINE, debug, UV_HALF);
     await toggle(first, false);
     await expectOutput(ENGINE, debug, REST);
+
+    // EXEC-BUTTON-MODES (M14, M16): the show file keeps the priority level of each cue stack, so High still has control after the show file opens again.
+    // Record the Mover at 50%: Cue stack 3. It runs: 128 at 1/6 and 1/14. Press its button to stop it: the output is at rest.
+    await recordCue(page, ENGINE, debug, ["Mover"], 50, MOVER_HALF);
+    const third = buttonOf("Cue stack 3");
+    await expect(third).toHaveAttribute("aria-pressed", "true");
+    await toggle(third, false);
+    await expectOutput(ENGINE, debug, REST);
+
+    // The engine saves in the background, and the show file that holds Cue stack 3 holds each change before it.
+    // The desk opens a copy of that show file in a new engine. The output is at rest.
+    await expect.poll(() => readFileSync(show, "utf8").includes('"Cue stack 3"')).toBe(true);
+    const copy = testInfo.outputPath("reopened.bossylights");
+    copyFileSync(show, copy);
+    const AGAIN = await openShow(copy);
+    await page.goto(`/?engine=ws://${AGAIN}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    const debugAgain = await debugOf(page, to);
+    await expectOutput(AGAIN, debugAgain, REST);
+
+    // The options of each cue stack show its priority level from the show file: Cue stack 1 has High, and Cue stack 2 and Cue stack 3 keep the default Normal.
+    for (const [name, level] of [["Cue stack 1", "High"], ["Cue stack 2", "Normal"], ["Cue stack 3", "Normal"]] as const) {
+      await toggle(optionsButton, true);
+      await buttonOf(name).click();
+      await expectLevel(page.getByLabel(`Options of ${name}`, { exact: true }), level);
+      await toggle(optionsButton, false);
+    }
+    await expectOutput(AGAIN, debugAgain, REST);
+
+    // Start the High cue stack, then the Normal cue stack: the High cue stack still has control of the UV wash, 128 at 1/27,
+    // and the Normal cue stack has control of the Mover, 255 at 1/6 and 1/14.
+    await toggle(first, true);
+    await expectOutput(AGAIN, debugAgain, UV_HALF);
+    await toggle(second, true);
+    await expectOutput(AGAIN, debugAgain, HIGH_OVER_NORMAL);
+
+    // Stop the High cue stack: the Normal cue stack gets control of the UV wash, 255 at 1/27. Stop it too: the output is at rest.
+    await toggle(first, false);
+    await expectOutput(AGAIN, debugAgain, ALL_FULL);
+    await toggle(second, false);
+    await expectOutput(AGAIN, debugAgain, REST);
   } finally {
     udp.close();
   }

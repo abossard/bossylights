@@ -459,6 +459,10 @@ impl Project {
                     rows,
                 }),
                 Command::AddPage => look_effect(LookCommand::AddPage),
+                Command::SetButtonPress { look, press } => {
+                    look_effect(LookCommand::SetButtonPress { look, press })
+                }
+                Command::LockExecute { on } => look_effect(LookCommand::LockExecute { on }),
                 Command::SetPriorityLevel { look, priority } => {
                     look_effect(LookCommand::SetPriorityLevel { look, priority })
                 }

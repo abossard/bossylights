@@ -110,6 +110,8 @@ pub enum Refusal {
     /// cell that another button on its page fills. For Record: each cell of each page of
     /// Execute is filled.
     CellTaken,
+    /// Execute is locked: the layout does not change (Q23).
+    Locked,
     /// The group has no such member.
     NotInGroup,
     /// Then the show file would be longer than its `most` bytes, and would not open.

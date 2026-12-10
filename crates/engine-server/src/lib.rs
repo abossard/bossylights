@@ -349,6 +349,7 @@ struct Picture {
     looks: Arc<[SavedLook]>,
     buttons: Arc<[Button]>,
     pages: u16,
+    locked: bool,
     priorities: Arc<[LookPriority]>,
     /// Compare authored revisions for deltas without pinning their compiled plans.
     source: Weak<Looks>,
@@ -382,6 +383,7 @@ impl Picture {
                     .get_or_init(|| moment.looks.buttons().collect()),
             ),
             pages: moment.looks.pages(),
+            locked: moment.looks.locked(),
             priorities: Arc::clone(
                 moment
                     .priorities
@@ -1861,6 +1863,7 @@ fn picture(now: &Picture, show: ShowFile) -> Option<String> {
         looks: &now.looks,
         buttons: &now.buttons,
         pages: now.pages,
+        locked: now.locked,
         priorities: &now.priorities,
         show,
         universes: now.snapshot.universes(),
@@ -2017,6 +2020,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
     let looks = new_looks.then_some(now.looks.as_ref());
     let buttons = new_looks.then_some(now.buttons.as_ref());
     let pages = new_looks.then_some(now.pages);
+    let locked = new_looks.then_some(now.locked);
     let priorities = new_looks.then_some(now.priorities.as_ref());
     json(&Reply::Changed {
         state: now.snapshot.performance(),
@@ -2031,6 +2035,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
         looks,
         buttons,
         pages,
+        locked,
         priorities,
         show,
         channels: &channels,

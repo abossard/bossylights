@@ -28,7 +28,10 @@
 //!     {"look":1,"name":"Cue stack 1","cue":{"entries":[{"light":1,"count":1,"values":{"colour":{"red":100,"green":0,"blue":0}}}]}}
 //!   ],
 //!   "execute": [
-//!     {"look":1,"page":2,"cell":[3,2],"columns":2,"rows":1}
+//!     {"look":1,"page":2,"cell":[3,2],"columns":2,"rows":1,"press":"Hybrid"}
+//!   ],
+//!   "priorities": [
+//!     {"look":1,"priority":"High"}
 //!   ],
 //!   "pages": 2,
 //!   "rules": {"brightness":"Latest","other_end":"Reveal"},
@@ -52,7 +55,8 @@
 //! | `colour_palettes` | in the order they were made, each with its one general colour (M8). Only when there is one |
 //! | `position_palettes` | in the order they were made, each with the position of each light that it holds, by light number (M8). Only when there is one |
 //! | `looks` | each saved look by number: its name and a Wave, a sequence, or a cue. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos` |
-//! | `execute` | the button of each cue stack, by look: its page of Execute, the cell of its top left corner, and its size in columns and rows. Only when Execute has a button |
+//! | `execute` | the button of each cue stack, by look: its page of Execute, the cell of its top left corner, its size in columns and rows, and what a press does. Only when Execute has a button |
+//! | `priorities` | the priority level of each look that is not Normal, by look (M14, M16). Only when there is one |
 //! | `pages` | the number of pages of Execute. Only when Execute has more than Page 1 |
 //! | `rules` | the Mixer's three settings |
 //! | `modes` | each mode a fixture is patched in, with its maker and model, by key |
@@ -64,7 +68,7 @@
 //!
 //! A file is at most [`MOST_BYTES`] long: one over it is not read, and neither is one
 //! whose patch and looks would be written back over it. A patch kept in a file ([`LIMIT`])
-//! reserves [`LOOKS_ROOM`] for look rows, settings and buttons and [`OUTPUTS_ROOM`] for the outputs. Longer sequence and cue rows share the
+//! reserves [`LOOKS_ROOM`] for look rows, settings, buttons and priority levels and [`OUTPUTS_ROOM`] for the outputs. Longer sequence and cue rows share the
 //! remaining space with the patch. Edits on either side keep the next save in bounds.
 
 #![no_std]
@@ -85,9 +89,9 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
 use engine_core::{
-    Button, ChannelNumbers, Command, Cue, FixtureOptions, Grid, GridCell, LOOKS, MAX_OUTPUTS,
-    Member, Members, MixRules, OutputKind, OutputNumber, PatchCommand, Position, Rate, Refusal,
-    Rgb, RunNumbers, SavedLook, Sequence, Text, Unopened,
+    Button, ChannelNumbers, Command, Cue, FixtureOptions, Grid, GridCell, LOOKS, LookPriority,
+    MAX_OUTPUTS, Member, Members, MixRules, OutputKind, OutputNumber, PatchCommand, Position,
+    PriorityLevel, Rate, Refusal, Rgb, RunNumbers, SavedLook, Sequence, Text, Unopened,
 };
 use fixture_library::Mode;
 use looks::{Looks, Unrestored};
@@ -144,7 +148,8 @@ pub const LOOK_MOST: usize = ROW_MOST
 pub const RULES_MOST: usize = 128;
 
 /// The longest line of a button of Execute.
-const BUTTON_MOST: usize = r#"{"look":65535,"page":65535,"cell":[8,8],"columns":8,"rows":8}"#.len();
+const BUTTON_MOST: usize =
+    r#"{"look":65535,"page":65535,"cell":[8,8],"columns":8,"rows":8,"press":"Hybrid"}"#.len();
 
 /// The longest line of the number of pages of Execute.
 const PAGES_MOST: usize = "\n  \"pages\": 65535,".len();
@@ -154,8 +159,15 @@ const PAGES_MOST: usize = "\n  \"pages\": 65535,".len();
 pub const EXECUTE_ROOM: usize =
     Parts::optional_len("execute", LOOKS, LOOKS * BUTTON_MOST) + PAGES_MOST;
 
-/// The space guaranteed for every look row, line separators, settings and buttons.
-pub const LOOKS_ROOM: usize = LOOKS * (ROW_MOST + 6) + RULES_MOST + EXECUTE_ROOM;
+/// The longest line of a priority level: the file has no line for Normal.
+const PRIORITY_MOST: usize = r#"{"look":65535,"priority":"High"}"#.len();
+
+/// The space guaranteed for the priority levels: one for each look, and the separators.
+pub const PRIORITIES_ROOM: usize = Parts::optional_len("priorities", LOOKS, LOOKS * PRIORITY_MOST);
+
+/// The space guaranteed for every look row, line separators, settings, buttons and
+/// priority levels.
+pub const LOOKS_ROOM: usize = LOOKS * (ROW_MOST + 6) + RULES_MOST + EXECUTE_ROOM + PRIORITIES_ROOM;
 
 /// The longest line of an output: DDP to `255.255.255.255:65535`, RGBW, 64 universes.
 pub const OUTPUT_MOST: usize = 128;
@@ -204,6 +216,9 @@ struct Parts {
     looks: Vec<String>,
     /// The buttons of Execute: the file has no `execute` key when there are none.
     execute: Vec<String>,
+    /// The priority level of each look that is not Normal: the file has no `priorities`
+    /// key when there are none.
+    priorities: Vec<String>,
     /// The number of pages of Execute as a line of the file: empty when Execute has only
     /// Page 1.
     pages: String,
@@ -247,7 +262,7 @@ impl Parts {
 
     /// The length of the file: the same as `self.text().len()`, without making it.
     fn len(&self) -> usize {
-        let base = Self::frame("", "", "", "", "", "", "", "", "", "").len();
+        let base = Self::frame("", "", "", "", "", "", "", "", "", "", "").len();
         let optional = |key: &str, lines: &[String]| {
             Self::optional_len(key, lines.len(), lines.iter().map(String::len).sum())
         };
@@ -267,6 +282,7 @@ impl Parts {
             + optional("colour_palettes", &self.colour_palettes)
             + optional("position_palettes", &self.position_palettes)
             + optional("execute", &self.execute)
+            + optional("priorities", &self.priorities)
             + self.pages.len()
             + Self::join_len(
                 self.modes.len(),
@@ -281,8 +297,8 @@ impl Parts {
             )
     }
 
-    /// The text of the file. `colours`, `positions` and `execute` are lines of
-    /// [`Self::optional`], and `pages` is empty or a line.
+    /// The text of the file. `colours`, `positions`, `execute` and `priorities` are lines
+    /// of [`Self::optional`], and `pages` is empty or a line.
     #[expect(
         clippy::too_many_arguments,
         reason = "one argument for each key of the file"
@@ -294,13 +310,14 @@ impl Parts {
         positions: &str,
         looks: &str,
         execute: &str,
+        priorities: &str,
         pages: &str,
         rules: &str,
         modes: &str,
         outputs: &str,
     ) -> String {
         format!(
-            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},{colours}{positions}\n  \"looks\": {looks},{execute}{pages}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
+            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},{colours}{positions}\n  \"looks\": {looks},{execute}{priorities}{pages}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
         )
     }
 
@@ -317,6 +334,7 @@ impl Parts {
             &Self::optional("position_palettes", &self.position_palettes),
             &list(&self.looks, '[', ']'),
             &Self::optional("execute", &self.execute),
+            &Self::optional("priorities", &self.priorities),
             &self.pages,
             &self.rules,
             &list(&modes, '{', '}'),
@@ -334,6 +352,11 @@ pub fn write(patch: &Patch, looks: &Looks, outputs: &[SavedOutput]) -> Option<St
     parts.execute = looks
         .buttons()
         .map(|button| line(&button))
+        .collect::<Option<Vec<_>>>()?;
+    parts.priorities = looks
+        .priorities()
+        .filter(|row| row.priority != PriorityLevel::Normal)
+        .map(|row| line(&row))
         .collect::<Option<Vec<_>>>()?;
     let pages = looks.pages();
     if pages > 1 {
@@ -426,6 +449,7 @@ fn parts(patch: &Patch) -> Option<Parts> {
         position_palettes,
         looks: Vec::new(),
         execute: Vec::new(),
+        priorities: Vec::new(),
         pages: String::new(),
         rules: line(&MixRules::default())?,
         modes,
@@ -462,6 +486,7 @@ pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks, Vec<SavedOutput>
         position_palettes,
         looks: saved,
         execute,
+        priorities,
         pages,
         rules,
         modes,
@@ -541,10 +566,12 @@ pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks, Vec<SavedOutput>
             .restored_position_palette(palette.name.as_str(), &heads)
             .map_err(|reason| Unopened::Refused { reason })?;
     }
-    let looks = Looks::restore(saved, rules, execute, pages, &patch).map_err(|why| match why {
-        Unrestored::Taken(look) => Unopened::LookTaken { look },
-        Unrestored::Refused(reason) => Unopened::Refused { reason },
-    })?;
+    let looks = Looks::restore(saved, rules, execute, pages, priorities, &patch).map_err(
+        |why| match why {
+            Unrestored::Taken(look) => Unopened::LookTaken { look },
+            Unrestored::Refused(reason) => Unopened::Refused { reason },
+        },
+    )?;
     write(&patch, &looks, &outputs)
         .map(|_| (patch, looks, outputs))
         .ok_or(too_big)
@@ -702,6 +729,8 @@ struct File {
     looks: Vec<SavedLook>,
     #[serde(default)]
     execute: Vec<Button>,
+    #[serde(default)]
+    priorities: Vec<LookPriority>,
     #[serde(default = "one_page")]
     pages: u16,
     rules: MixRules,

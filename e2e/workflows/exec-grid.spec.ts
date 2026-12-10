@@ -83,6 +83,7 @@ async function expectCells(grid: Locator, placed: Array<[column: number, row: nu
 
 /** The centre of the cell at `column` and `row`, where the finger of the operator presses. */
 async function centreOf(grid: Locator, column: number, row: number) {
+  await cellOf(grid, column, row).scrollIntoViewIfNeeded();
   const box = await cellOf(grid, column, row).boundingBox();
   if (box === null) throw new Error(`Column ${column}, row ${row} does not show`);
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -127,6 +128,58 @@ async function setField(field: Locator, value: number) {
   await field.press("Enter");
 }
 
+/** The setting "Press" of a button (Q27): what a press on the button does. */
+type Press = "Hybrid" | "Toggle" | "Flash";
+
+/** Checks the choice "Press" in the options of a cue stack: Hybrid, Toggle and Flash, and only `press` is selected. */
+async function expectPress(options: Locator, press: Press) {
+  const choice = options.getByRole("radiogroup", { name: "Press", exact: true });
+  await expect(choice.getByRole("radio")).toHaveCount(3);
+  for (const each of ["Hybrid", "Toggle", "Flash"]) await expect(choice.getByRole("radio", { name: each, exact: true })).toHaveAttribute("aria-checked", String(each === press));
+}
+
+/** Selects `press` in the choice "Press" in the options of a cue stack. */
+async function pressOf(options: Locator, press: Press) {
+  await options.getByRole("radiogroup", { name: "Press", exact: true }).getByRole("radio", { name: press, exact: true }).click();
+}
+
+/** A long press holds the button down for this time in milliseconds. A tap is shorter than 350 ms. */
+const LONG_PRESS = 600;
+
+/** Holds `button` down for a long press. While it is down, the output sends `held`. After the release, the output sends `released`. */
+async function longPress(button: Locator, engine: string, debug: Locator, held: Lit, released: Lit) {
+  await button.scrollIntoViewIfNeeded();
+  const box = await button.boundingBox();
+  if (box === null) throw new Error("The button does not show");
+  const mouse = button.page().mouse;
+  await mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const down = Date.now();
+  await mouse.down();
+  await expectOutput(engine, debug, held);
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await button.page().waitForTimeout(Math.max(0, LONG_PRESS - (Date.now() - down)));
+  await expectOutput(engine, debug, held);
+  await mouse.up();
+  await expectOutput(engine, debug, released);
+}
+
+/** The button of a cue stack with its setting "Press", the output of its cue, and what stays after a tap and after a long press (Q27). */
+type Presses = { name: string; press: Press; lit: Lit; tapStays: boolean; holdStays: boolean };
+
+/** Taps the button of the cue stack of `row`, then holds it down for a long press, and checks the output after each press. At the end the output is at rest. */
+async function expectPresses(execute: Locator, engine: string, debug: Locator, row: Presses) {
+  const button = execute.getByRole("button", { name: named(row.name) });
+  await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", String(row.tapStays));
+  await expectOutput(engine, debug, row.tapStays ? row.lit : REST);
+  if (row.tapStays) await toggle(button, false);
+  await expectOutput(engine, debug, REST);
+  await longPress(button, engine, debug, row.lit, row.holdStays ? row.lit : REST);
+  await expect(button).toHaveAttribute("aria-pressed", String(row.holdStays));
+  if (row.holdStays) await toggle(button, false);
+  await expectOutput(engine, debug, REST);
+}
+
 /** In the programmer, presses the fixture button `fixture`, sets the intensity to `percent` and presses Record. Before Record the output sends `lit`. */
 async function recordCue(page: Page, engine: string, debug: Locator, fixture: string, percent: number, lit: Lit) {
   const programmer = page.getByRole("region", { name: "Programmer" });
@@ -166,7 +219,8 @@ async function recordCue(page: Page, engine: string, debug: Locator, fixture: st
 // and the fields show its size. A move that the desk refuses also ends Move.
 // (A 34) Move a button to another page as with MOVE in MagicQ: press Move and the button, press the tab of the other page, then a free cell.
 // A press on a tab does not end Move. The button keeps its size on the new page.
-test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its button in the next free cell. Move a button to another cell and press it there: the output sends the values of the cue. The show file keeps the cell of each button", { tag: ["@EXEC-CELLS", "@EXEC-LAYOUT"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its button in the next free cell. Move a button to another cell and press it there: the output sends the values of the cue. The show file keeps the cell of each button", { tag: ["@EXEC-CELLS", "@EXEC-LAYOUT", "@EXEC-BUTTON-MODES"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+  test.setTimeout(60_000); // the test opens the show file 3 times, and each long press holds the button for 600 ms
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -407,6 +461,77 @@ test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its
     await showPage(pages, "Page 2");
     await toggle(second, false);
     await expectOutput(THIRD, debugThird, REST);
+
+    // EXEC-BUTTON-MODES (Q27): each button has the setting "Press": Hybrid, Toggle or Flash. The default is Hybrid.
+    // On Page 1 the operator keeps Hybrid on Cue stack 3, sets Toggle on Cue stack 1 and Flash on Cue stack 4, and presses each button.
+    // Then the operator records Cue stack 6, and a new engine opens the show file: each button keeps its setting.
+    // The decision for a missing decision, which the build agent adds to DECISIONS.md:
+    // (A 35) The options of a cue stack have the choice "Press" with Hybrid, Toggle and Flash, after "Priority level", as the button setting
+    // of an item in the Execute window of MagicQ. A press on a setting sets it on the button at once. A new button has Hybrid.
+    // A tap is a press shorter than 350 ms, and a long press is a press of 350 ms or more. Hybrid: a tap starts or stops the cue stack,
+    // and a long press plays it only while you hold the button. Toggle: each press starts or stops the cue stack. Flash: each press plays it only while you hold the button.
+    // The show file keeps the setting of each button. A show file with no setting gives Hybrid.
+    const PRESSES: Presses[] = [
+      { name: "Cue stack 3", press: "Hybrid", lit: UV_HALF, tapStays: true, holdStays: false },
+      { name: "Cue stack 1", press: "Toggle", lit: UV_FULL, tapStays: true, holdStays: true },
+      { name: "Cue stack 4", press: "Flash", lit: MOVER_FULL, tapStays: false, holdStays: false },
+    ];
+
+    // On Page 1 open the options of each button. Each button has Hybrid. Set the setting of the row. The press on the button only opens
+    // the options, so the output stays at rest.
+    await showPage(pages, "Page 1");
+    for (const row of PRESSES) {
+      await toggle(options, true);
+      await execute.getByRole("button", { name: named(row.name) }).click();
+      const optionsOfRow = execute.getByRole("region", { name: `Options of ${row.name}`, exact: true });
+      await expectPress(optionsOfRow, "Hybrid");
+      await pressOf(optionsOfRow, row.press);
+      await expectPress(optionsOfRow, row.press);
+      await expect(execute.getByRole("alert")).toHaveCount(0);
+      await toggle(options, false);
+    }
+    await expectOutput(THIRD, debugThird, REST);
+
+    // Tap each button, then hold it down for a long press. Hybrid: the tap starts and the next tap stops, the long press plays only while held.
+    // Toggle: the tap and the long press start the cue stack, and it continues after the release. Flash: each press plays only while held.
+    for (const row of PRESSES) await expectPresses(execute, THIRD, debugThird, row);
+
+    // Record the UV wash at 50%. Cue stack 6 puts its button in the next free cell, column 5, row 1. Press its button to stop it.
+    // Its options show that the new button has Hybrid.
+    await recordCue(page, THIRD, debugThird, "UV wash", 50, UV_HALF);
+    const sixth = execute.getByRole("button", { name: named("Cue stack 6") });
+    const PAGE_1_AGAIN: Array<[number, number, string]> = [...PAGE_1, [5, 1, "Cue stack 6"]];
+    await expectCells(grid, PAGE_1_AGAIN);
+    await expect(sixth).toHaveAttribute("aria-pressed", "true");
+    await toggle(sixth, false);
+    await expectOutput(THIRD, debugThird, REST);
+    const NEW_BUTTON: Presses = { name: "Cue stack 6", press: "Hybrid", lit: UV_HALF, tapStays: true, holdStays: false };
+    await toggle(options, true);
+    await sixth.click();
+    await expectPress(execute.getByRole("region", { name: "Options of Cue stack 6", exact: true }), "Hybrid");
+    await toggle(options, false);
+    await expectPresses(execute, THIRD, debugThird, NEW_BUTTON);
+
+    // The show file that holds Cue stack 6 holds each setting before it. The desk opens a copy of that show file in a new engine. The output is at rest.
+    await expect.poll(() => readFileSync(copyAgain, "utf8").includes('"Cue stack 6"')).toBe(true);
+    const copyFourth = testInfo.outputPath("reopened-presses.bossylights");
+    copyFileSync(copyAgain, copyFourth);
+    const FOURTH = await openShow(copyFourth);
+    await page.goto(`/?engine=ws://${FOURTH}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    const debugFourth = await debugOf(page, to);
+    await expectOutput(FOURTH, debugFourth, REST);
+    await expectCells(grid, PAGE_1_AGAIN);
+
+    // The show file keeps the setting of each button: the options show it, and each press gives the same output as before.
+    for (const row of [...PRESSES, NEW_BUTTON]) {
+      await toggle(options, true);
+      await execute.getByRole("button", { name: named(row.name) }).click();
+      await expectPress(execute.getByRole("region", { name: `Options of ${row.name}`, exact: true }), row.press);
+      await toggle(options, false);
+    }
+    await expectOutput(FOURTH, debugFourth, REST);
+    for (const row of [...PRESSES, NEW_BUTTON]) await expectPresses(execute, FOURTH, debugFourth, row);
   } finally {
     udp.close();
   }
@@ -547,6 +672,134 @@ for (const refusal of REFUSALS) {
       await toggle(first, false);
       await toggle(second, false);
       await expectOutput(ENGINE, debug, REST);
+    } finally {
+      udp.close();
+    }
+  });
+}
+
+/** The refusal of a change of the layout while Lock is on (A 36). */
+const LOCKED = "Execute is locked.";
+
+/** One change of the layout that Lock refuses (Q23), and the layout after the same change when Lock is off. */
+type Locked = {
+  /** The control of the change: Move, Add page, the field Columns or Rows, or Flash in the choice "Press" of Cue stack 1. */
+  control: "Move" | "Add page" | "Columns" | "Rows" | "Press";
+  /** The tabs of the pages and the page that shows after the change. */
+  pages: string[];
+  shows: string;
+  /** The button of Cue stack 1 on its cell after the change, and what a press at the centre of each cell hits. */
+  placed: Array<[column: number, row: number, name: string]>;
+  covers: Array<[column: number, row: number, name: string]>;
+  /** The setting "Press" of the button of Cue stack 1 after the change. */
+  press: Press;
+};
+
+const LOCKS: Locked[] = [
+  { control: "Move", pages: ["Page 1"], shows: "Page 1", placed: [[3, 2, "Cue stack 1"]], covers: [[3, 2, "Cue stack 1"], [1, 1, ""]], press: "Hybrid" },
+  { control: "Add page", pages: ["Page 1", "Page 2"], shows: "Page 2", placed: [[1, 1, "Cue stack 1"]], covers: [[1, 1, "Cue stack 1"], [2, 1, ""], [1, 2, ""]], press: "Hybrid" },
+  { control: "Columns", pages: ["Page 1"], shows: "Page 1", placed: [[1, 1, "Cue stack 1"]], covers: [[1, 1, "Cue stack 1"], [2, 1, "Cue stack 1"], [1, 2, ""]], press: "Hybrid" },
+  { control: "Rows", pages: ["Page 1"], shows: "Page 1", placed: [[1, 1, "Cue stack 1"]], covers: [[1, 1, "Cue stack 1"], [2, 1, ""], [1, 2, "Cue stack 1"]], press: "Hybrid" },
+  { control: "Press", pages: ["Page 1"], shows: "Page 1", placed: [[1, 1, "Cue stack 1"]], covers: [[1, 1, "Cue stack 1"], [2, 1, ""], [1, 2, ""]], press: "Flash" },
+];
+
+/** The presses on the button of Cue stack 1 (the UV wash at full) for each setting (Q27). */
+const PRESSES_OF_FIRST: Record<Press, Presses> = {
+  Hybrid: { name: "Cue stack 1", press: "Hybrid", lit: UV_FULL, tapStays: true, holdStays: false },
+  Toggle: { name: "Cue stack 1", press: "Toggle", lit: UV_FULL, tapStays: true, holdStays: true },
+  Flash: { name: "Cue stack 1", press: "Flash", lit: UV_FULL, tapStays: false, holdStays: false },
+};
+
+/** Does the change of `control` on Cue stack 1: presses Move or Add page, or opens the options of Cue stack 1 and sets 2 columns, 2 rows or Flash. */
+async function changeLayout(execute: Locator, control: Locked["control"]) {
+  if (control === "Move" || control === "Add page") return execute.getByRole("button", { name: control, exact: true }).click();
+  await toggle(execute.getByRole("button", { name: "Cue stack options", exact: true }), true);
+  await execute.getByRole("button", { name: named("Cue stack 1") }).click();
+  const optionsOf = execute.getByRole("region", { name: "Options of Cue stack 1", exact: true });
+  if (control === "Press") await pressOf(optionsOf, "Flash");
+  else await setField(optionsOf.getByLabel(control, { exact: true }), 2);
+}
+
+// EXEC-BUTTON-MODES (Q23, Q27): the desk is always live, and one Lock control protects the layout of Execute (Q23).
+// While Lock is on, the desk refuses each move, page, size and press setting change, but a press on a button still plays its cue stack.
+// The operator records Cue stack 1 (the UV wash at full) on column 1, row 1, presses Lock and tries the change of the row: the desk refuses it.
+// Then the operator presses Lock again and does the same change: the desk accepts it.
+// The decision for a missing decision, which the build agent adds to DECISIONS.md:
+// (A 36) Execute has the toggle button "Lock", as the lock of the Execute window in MagicQ. While Lock is on, the desk refuses each change
+// of the layout with "Execute is locked.": a press on Move or Add page, a change of Columns or Rows, and a change of the setting "Press".
+// After the refusal Move is not on, and the button keeps its page, cell, size and setting. A press on a button, on a tab of a page
+// and on "Cue stack options" still works. Press Lock again to end the lock.
+for (const locked of LOCKS) {
+  test(`Lock refuses a change with ${locked.control}, and a press on a button still plays its cue stack`, { tag: ["@EXEC-BUTTON-MODES"] }, async ({ page, engine: ENGINE }) => {
+    const udp = createSocket("udp4");
+    await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+    const to = `127.0.0.1:${udp.address().port}`;
+    try {
+      await page.goto(`/?engine=ws://${ENGINE}/api`);
+      await expect(page.getByTestId("status")).toHaveText("connected");
+      expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+      const debug = await debugOf(page, to);
+      await expectOutput(ENGINE, debug, REST);
+
+      // Record Cue stack 1 and stop it.
+      const execute = page.getByRole("region", { name: "Execute", exact: true });
+      const grid = execute.getByRole("grid");
+      const pages = execute.getByRole("tablist", { name: "Page", exact: true });
+      const options = execute.getByRole("button", { name: "Cue stack options", exact: true });
+      const optionsOf = execute.getByRole("region", { name: "Options of Cue stack 1", exact: true });
+      const move = execute.getByRole("button", { name: "Move", exact: true });
+      await recordCue(page, ENGINE, debug, "UV wash", 100, UV_FULL);
+      const first = execute.getByRole("button", { name: named("Cue stack 1") });
+      await toggle(first, false);
+      await expectOutput(ENGINE, debug, REST);
+
+      // Press Lock, then do the change of the row. The desk refuses it and names the reason. Move is not on.
+      const lock = execute.getByRole("button", { name: "Lock", exact: true });
+      await toggle(lock, true);
+      await expect(execute.getByRole("alert")).toHaveCount(0);
+      await changeLayout(execute, locked.control);
+      await expect(execute.getByRole("alert")).toHaveText(LOCKED);
+      await expect(move).toHaveAttribute("aria-pressed", "false");
+
+      // In the options the fields show 1 column and 1 row, and the button keeps Hybrid. Close the options.
+      if (await options.getAttribute("aria-pressed") === "true") {
+        await expect(optionsOf.getByLabel("Columns", { exact: true })).toHaveValue("1");
+        await expect(optionsOf.getByLabel("Rows", { exact: true })).toHaveValue("1");
+        await expectPress(optionsOf, "Hybrid");
+        await toggle(options, false);
+      }
+
+      // The button keeps its page, cell and size. The refusal started no cue stack: the output is at rest.
+      await expectPages(pages, ["Page 1"], "Page 1");
+      await expectCells(grid, [[1, 1, "Cue stack 1"]]);
+      await expectCovers(grid, [[1, 1, "Cue stack 1"], [2, 1, ""], [1, 2, ""]]);
+      await expectOutput(ENGINE, debug, REST);
+
+      // While Lock is on, presses on the button still play Cue stack 1 as Hybrid: a tap starts and stops it, and a long press plays it only while held.
+      await expect(lock).toHaveAttribute("aria-pressed", "true");
+      await expectPresses(execute, ENGINE, debug, PRESSES_OF_FIRST.Hybrid);
+
+      // Press Lock again, and do the same change. The desk accepts it, so no refusal shows. A move ends with a press on column 3, row 2.
+      await toggle(lock, false);
+      await changeLayout(execute, locked.control);
+      if (locked.control === "Move") {
+        await expect(move).toHaveAttribute("aria-pressed", "true");
+        await first.click();
+        await cellOf(grid, 3, 2).click();
+        await expect(move).toHaveAttribute("aria-pressed", "false");
+      }
+      await expect(execute.getByRole("alert")).toHaveCount(0);
+      if (await options.getAttribute("aria-pressed") === "true") {
+        await expectPress(optionsOf, locked.press);
+        await toggle(options, false);
+      }
+
+      // The layout has the change. On Page 1 each press on the button gives the output of its setting, and at the end the output is at rest.
+      await expectPages(pages, locked.pages, locked.shows);
+      await showPage(pages, "Page 1");
+      await expectCells(grid, locked.placed);
+      await expectCovers(grid, locked.covers);
+      await expectPresses(execute, ENGINE, debug, PRESSES_OF_FIRST[locked.press]);
     } finally {
       udp.close();
     }

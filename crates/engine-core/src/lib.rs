@@ -47,8 +47,8 @@ mod show;
 
 pub use api::{
     Button, Cue, CueColour, CueEntry, CuePosition, CueValues, Definition, HeldLight, LookPriority,
-    OutOfRange, Palette, Pattern, Percent, Period, Real, Repeat, SavedLook, Sequence, SequenceItem,
-    Speed, Swatches, Use, WaveTarget, Width,
+    OutOfRange, Palette, Pattern, Percent, Period, Press, Real, Repeat, SavedLook, Sequence,
+    SequenceItem, Speed, Swatches, Use, WaveTarget, Width,
 };
 pub use channel::{
     ADDRESSES, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels, Configured,
@@ -593,6 +593,12 @@ pub enum Command {
     },
     /// Add an empty page to Execute, after the last page.
     AddPage,
+    /// Set what a press on the button of the cue stack `look` does.
+    SetButtonPress { look: u16, press: Press },
+    /// Lock Execute when `on`, or unlock it (Q23). While Execute is locked, its layout
+    /// does not change: Move button, Set button size, Add page and Set button press are
+    /// refused. Record still puts a new button. The show file does not keep the lock.
+    LockExecute { on: bool },
     /// Set the priority level of the saved look `look` (M16). Its plays take it at once.
     SetPriorityLevel { look: u16, priority: PriorityLevel },
     /// Play a saved look at its priority level: answered `Started` with its play. The look
@@ -670,6 +676,8 @@ impl Command {
             | Self::MoveButton { .. }
             | Self::SetButtonSize { .. }
             | Self::AddPage
+            | Self::SetButtonPress { .. }
+            | Self::LockExecute { .. }
             | Self::SetPriorityLevel { .. }
             | Self::SetMixRules { .. } => Kind::Edit,
             Self::SetOutput { .. }

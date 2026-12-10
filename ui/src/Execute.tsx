@@ -1,10 +1,11 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import type { Engine } from "./engine";
-import type { Button as Placed, Command, GridCell, PriorityLevel, Reply } from "./engine-api";
+import type { Button as Placed, Command, GridCell, PlayId, Press, PriorityLevel, Reply } from "./engine-api";
 import { commandError } from "./PlaybackControls";
 import { cellName, sameCell } from "./Programmer";
 import { sizeFault } from "./Patch";
 import { Button, Field, named, offWith, Picker } from "./kit/index";
+import { pressUp } from "./kit/machines";
 import { ENGINE_GONE } from "./kit/situations";
 
 const COLUMNS = 8;
@@ -15,11 +16,23 @@ const CELLS: GridCell[][] = Array.from({ length: ROWS }, (_, row) => Array.from(
 
 const LEVELS: PriorityLevel[] = ["Low", "Normal", "High"];
 
+const PRESSES: Press[] = ["Hybrid", "Toggle", "Flash"];
+
+/** Why the desk refuses a change of the layout while Lock is on (A 36). */
+const LOCKED = "Execute is locked.";
+
+/** Toggle and Hybrid stop a cue stack that runs on the way down. Flash stops it only on the release (A 35). */
+const stopsOnDown = (press: Press): boolean => press !== "Flash";
+
+/** Flash stops its cue stack on the release, and Hybrid stops it after a long press that started it (A 35). */
+const stopsOnRelease = (press: Press, started: boolean, long: boolean): boolean => press === "Flash" || (press === "Hybrid" && started && long);
+
 /** The name of a page of Execute, for example "Page 2". */
 const pageName = (page: number): string => `Page ${page}`;
 
-/** Why the desk refuses a move or a size of a button (A 33), or another refusal. */
+/** Why the desk refuses a move or a size of a button (A 33), a change while Lock is on (A 36), or another refusal. */
 const layoutError = (reply: Reply | undefined): string | undefined => {
+  if (typeof reply === "object" && "Refused" in reply && reply.Refused.reason === "Locked") return LOCKED;
   if (typeof reply === "object" && "Refused" in reply && reply.Refused.reason === "CellTaken") return "The button covers another control.";
   if (typeof reply === "object" && "Refused" in reply && reply.Refused.reason === "OutsideGrid") return "The button goes past the edge of the page.";
   return commandError(reply);
@@ -38,11 +51,14 @@ type Mode = "off" | "on" | { look: number };
  * Execute: pages of a grid of 8 columns and 8 rows, with the button of each cue stack in its cell. The tabs "Page" show one page at a time,
  * and "Add page" adds an empty page after the last page and shows it (A 32). A cue stack keeps its output on each page.
  * A button fills its cell and the cells to its right and below it, as its size in columns and rows gives (A 33).
- * The button is pressed while its cue stack runs. A press stops a cue stack that runs, and starts a cue stack that is stopped.
+ * The button is pressed while its cue stack runs. Its setting "Press" gives what a press does: Hybrid, Toggle or Flash (A 35).
+ * The press starts a cue stack that is stopped on the way down. Toggle and Hybrid stop a cue stack that runs on the way down.
+ * The release stops the cue stack for Flash, and for Hybrid after a long press that started it.
  * While Move is pressed, a press on a button selects its cell and does not start or stop its cue stack. A press on a tab shows that page,
  * and Move stays on. A press on a free cell then moves the button there, and Move ends (A 34).
  * While Cue stack options is pressed, a press on a button opens the options of its cue stack and does not start or stop it.
- * The options set the priority level of the cue stack and the size of its button.
+ * The options set the priority level of the cue stack, the size of its button and its setting "Press".
+ * While Lock is on, the desk refuses Move, Add page, and a change of the size or of the setting "Press" (A 36). The other presses still work.
  * While Remove is pressed, a press on a button removes its cue stack, and Remove ends (A 31). A cue stack that runs stops at once first.
  */
 export function Execute(props: { engine: Engine }) {
@@ -65,11 +81,34 @@ export function Execute(props: { engine: Engine }) {
     return props.engine.picture()?.looks.find((each) => each.look === look);
   };
   const plays = (look: number) => props.engine.picture()?.state.plays.filter((play) => play.look === look) ?? [];
-  const play = async (look: number) => {
-    const running = plays(look);
-    const commands: Command[] = running.length > 0 ? running.map((each) => ({ StopLook: { play: each.play } })) : [{ StartLook: { look } }];
+  const locked = () => props.engine.picture()?.locked ?? false;
+  const pressOf = (look: number): Press => props.engine.picture()?.buttons.find((each) => each.look === look)?.press ?? "Hybrid";
+  const send = async (commands: Command[]) => {
     const replies = await Promise.all(commands.map((command) => props.engine.command(command)));
     setReason(replies.map(commandError).find((why) => why !== undefined) ?? "");
+    return replies;
+  };
+  /** Each button that is down, by look: its setting "Press", whether the press started the cue stack, and the plays that the release can stop. */
+  const down = new Map<number, Promise<{ press: Press; started: boolean; stops: PlayId[] }>>();
+  /** The press on the button of `look` goes down: it starts the cue stack when it is stopped, and else stops it unless the setting is Flash. */
+  const playDown = (look: number) => {
+    const press = pressOf(look);
+    const running = plays(look).map((each) => each.play);
+    const started = running.length === 0;
+    const commands: Command[] = started ? [{ StartLook: { look } }] : stopsOnDown(press) ? running.map((play) => ({ StopLook: { play } })) : [];
+    down.set(look, send(commands).then((replies) => ({
+      press,
+      started,
+      stops: started ? replies.flatMap((reply) => (typeof reply === "object" && "Started" in reply ? [reply.Started.play] : [])) : running,
+    })));
+  };
+  /** The press on the button of `look` comes up after a tap or a long press: it stops the cue stack when the setting "Press" asks for it. */
+  const playUp = async (look: number, long: boolean) => {
+    const pressed = down.get(look);
+    down.delete(look);
+    if (pressed === undefined) return;
+    const { press, started, stops } = await pressed;
+    if (stopsOnRelease(press, started, long)) await send(stops.map((play) => ({ StopLook: { play } })));
   };
   /** Releases each play of the cue stack `look`, so that its channels go to the value below at once, then removes the cue stack. */
   const remove = async (look: number) => {
@@ -85,13 +124,17 @@ export function Execute(props: { engine: Engine }) {
       setTyped({});
       setOptions({ look });
     }
-    else void play(look);
+    else playDown(look);
   };
   const selected = (cell: GridCell): boolean => {
     const chosen = move() === "off" ? options() : move();
     return typeof chosen === "object" && buttonOn(cell)?.look === chosen.look;
   };
   const toggleMove = () => {
+    if (move() === "off" && locked()) {
+      setReason(LOCKED);
+      return;
+    }
     setOptions("off");
     setRemoving(false);
     setMove(move() === "off" ? "on" : "off");
@@ -128,7 +171,7 @@ export function Execute(props: { engine: Engine }) {
   };
   const addPage = async () => {
     const next = pages() + 1;
-    const why = commandError(await props.engine.command("AddPage"));
+    const why = layoutError(await props.engine.command("AddPage"));
     if (why === undefined) setPage(next);
     setReason(why ?? "");
   };
@@ -138,6 +181,12 @@ export function Execute(props: { engine: Engine }) {
     const reply = await props.engine.command({ SetPriorityLevel: { look, priority } });
     setReason(commandError(reply) ?? "");
   };
+  const setPress = async (look: number, name: string) => {
+    const press = PRESSES.find((each) => each === name);
+    if (press === undefined) return;
+    setReason(layoutError(await props.engine.command({ SetButtonPress: { look, press } })) ?? "");
+  };
+  const lock = async () => setReason(commandError(await props.engine.command({ LockExecute: { on: !locked() } })) ?? "");
   /** A press on a free cell moves the selected button there. A press on a cell with a button is the press of the button. */
   const pressCell = async (cell: GridCell) => {
     const moving = move();
@@ -167,7 +216,14 @@ export function Execute(props: { engine: Engine }) {
                     <Show when={stackOn(cell)}>
                       {(stack) => (
                         <div class="execute-button" style={spanOf(buttonOn(cell))}>
-                          <Button kind="toggle" label={stack().name} state={plays(stack().look).length > 0 ? "on" : "off"} {...offWith(off())} onPress={() => pressButton(stack().look)} />
+                          <Button
+                            kind="toggle"
+                            label={stack().name}
+                            state={plays(stack().look).length > 0 ? "on" : "off"}
+                            {...offWith(off())}
+                            held={{ onDown: () => pressButton(stack().look), onUp: (heldMs) => void playUp(stack().look, pressUp(heldMs) === "upLong"), onLost: () => void playUp(stack().look, true) }}
+                            onPress={() => {}}
+                          />
                         </div>
                       )}
                     </Show>
@@ -181,10 +237,12 @@ export function Execute(props: { engine: Engine }) {
       <Button kind="toggle" label="Move" state={move() === "off" ? "off" : "on"} {...offWith(off())} onPress={toggleMove} />
       <Button kind="toggle" label="Cue stack options" state={options() === "off" ? "off" : "on"} {...offWith(off())} onPress={toggleOptions} />
       <Button kind="toggle" label="Remove" state={removing() ? "on" : "off"} {...offWith(off())} onPress={toggleRemove} />
+      <Button kind="toggle" label="Lock" state={locked() ? "on" : "off"} {...offWith(off())} onPress={() => void lock()} />
       <Show when={opened()}>
         {(stack) => (
           <section aria-label={`Options of ${stack().name}`}>
             <Picker kind="segments" label="Priority level" options={named(LEVELS)} picked={stack().priority} {...offWith(off())} onPick={(name) => void setPriority(stack().look, name)} />
+            <Picker kind="segments" label="Press" options={named(PRESSES)} picked={stack().button.press} {...offWith(off())} onPick={(name) => void setPress(stack().look, name)} />
             <Field kind="text" label="Columns" value={typed().columns ?? String(stack().button.columns)} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { columns: text })} />
             <Field kind="text" label="Rows" value={typed().rows ?? String(stack().button.rows)} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { rows: text })} />
           </section>

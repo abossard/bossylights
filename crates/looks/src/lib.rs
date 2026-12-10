@@ -21,7 +21,8 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use engine_core::{
-    Button, Definition, GridCell, LOOKS, LookPriority, MixRules, PriorityLevel, Refusal, SavedLook,
+    Button, Definition, GridCell, LOOKS, LookPriority, MixRules, Press, PriorityLevel, Refusal,
+    SavedLook,
 };
 use rig::Patch;
 
@@ -56,6 +57,8 @@ pub struct Looks {
     buttons: BTreeMap<u16, Button>,
     /// The pages of Execute after Page 1.
     more_pages: u16,
+    /// Whether Execute is locked (Q23). The show file does not keep it.
+    locked: bool,
     /// The priority level of each look that the operator set, by look (M16).
     priorities: BTreeMap<u16, PriorityLevel>,
 }
@@ -99,6 +102,11 @@ impl Looks {
         self.more_pages + 1
     }
 
+    /// Whether Execute is locked (Q23).
+    pub const fn locked(&self) -> bool {
+        self.locked
+    }
+
     /// The first cell that no button fills: its page and the cell. Page by page, and row
     /// by row on a page (A 22).
     pub fn free_cell(&self) -> Option<(u16, GridCell)> {
@@ -130,19 +138,25 @@ impl Looks {
         Ok(next)
     }
 
-    /// Put the button of the cue stack `look` on `cell` of `page`. It keeps its size, 1 by
-    /// 1 when the cue stack has no button.
+    /// Put the button of the cue stack `look` on `cell` of `page`. It keeps its size and
+    /// its press: 1 by 1 and Hybrid when the cue stack has no button.
     pub fn move_button(&self, look: u16, page: u16, cell: GridCell) -> Result<Self, Refusal> {
-        let (columns, rows) = self
+        if self.locked {
+            return Err(Refusal::Locked);
+        }
+        let (columns, rows, press) = self
             .buttons
             .get(&look)
-            .map_or((1, 1), |button| (button.columns, button.rows));
+            .map_or((1, 1, Press::Hybrid), |button| {
+                (button.columns, button.rows, button.press)
+            });
         self.place(Button {
             look,
             page,
             cell,
             columns,
             rows,
+            press,
         })
     }
 
@@ -154,6 +168,9 @@ impl Looks {
         columns: Option<u16>,
         rows: Option<u16>,
     ) -> Result<Self, Refusal> {
+        if self.locked {
+            return Err(Refusal::Locked);
+        }
         let button = self.buttons.get(&look).ok_or(Refusal::NoSuchLook)?;
         self.place(Button {
             columns: columns.unwrap_or(button.columns),
@@ -164,6 +181,9 @@ impl Looks {
 
     /// Add an empty page after the last page of Execute.
     pub fn add_page(&self) -> Result<Self, Refusal> {
+        if self.locked {
+            return Err(Refusal::Locked);
+        }
         if self.pages() == Button::PAGES {
             return Err(Refusal::GridSize {
                 most: Button::PAGES,
@@ -172,6 +192,27 @@ impl Looks {
         let mut next = self.clone();
         next.more_pages += 1;
         Ok(next)
+    }
+
+    /// Set what a press on the button of the cue stack `look` does.
+    pub fn set_press(&self, look: u16, press: Press) -> Result<Self, Refusal> {
+        if self.locked {
+            return Err(Refusal::Locked);
+        }
+        let mut next = self.clone();
+        next.buttons
+            .get_mut(&look)
+            .ok_or(Refusal::NoSuchLook)?
+            .press = press;
+        Ok(next)
+    }
+
+    /// Lock Execute when `on`, or unlock it (Q23).
+    pub fn lock(&self, on: bool) -> Self {
+        Self {
+            locked: on,
+            ..self.clone()
+        }
     }
 
     /// The priority level of `look`: Normal when the operator set none (M14).
@@ -252,13 +293,14 @@ impl Looks {
     }
 
     /// Restore the complete graph before following references, then the `pages` pages
-    /// of Execute and its buttons. File order is by ID, so a child can occur after its
-    /// parents.
+    /// of Execute and its buttons, then the priority level of each look. File order is by
+    /// ID, so a child can occur after its parents. Execute is unlocked.
     pub fn restore(
         saved: impl IntoIterator<Item = SavedLook>,
         rules: MixRules,
         buttons: impl IntoIterator<Item = Button>,
         pages: u16,
+        priorities: impl IntoIterator<Item = LookPriority>,
         patch: &Patch,
     ) -> Result<Self, Unrestored> {
         let more_pages = pages
@@ -281,8 +323,12 @@ impl Looks {
         let ids = all.saved.keys().copied().collect();
         all.recompile(patch, &ids, false)
             .map_err(Unrestored::Refused)?;
-        buttons.into_iter().try_fold(all, |all, button| {
+        let all = buttons.into_iter().try_fold(all, |all, button| {
             all.place(button).map_err(Unrestored::Refused)
+        })?;
+        priorities.into_iter().try_fold(all, |all, row| {
+            all.prioritise(row.look, row.priority)
+                .map_err(Unrestored::Refused)
         })
     }
 

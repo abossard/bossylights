@@ -158,6 +158,8 @@ pub enum Reply<'a> {
         buttons: &'a [Button],
         /// The number of pages of Execute: at least 1.
         pages: u16,
+        /// Whether Execute is locked (Q23).
+        locked: bool,
         /// The priority level of every saved look, by look.
         priorities: &'a [LookPriority],
         /// Whether the patch, the groups and the looks are kept in a show file.
@@ -205,6 +207,9 @@ pub enum Reply<'a> {
         /// The number of pages of Execute when the looks changed since the last message,
         /// else `None`.
         pages: Option<u16>,
+        /// Whether Execute is locked (Q23) when the looks changed since the last message,
+        /// else `None`.
+        locked: Option<bool>,
         /// The priority level of every saved look when the looks changed since the last
         /// message, else `None`.
         priorities: Option<&'a [LookPriority]>,

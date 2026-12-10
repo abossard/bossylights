@@ -59,6 +59,13 @@ pub enum LookCommand {
         rows: Option<u16>,
     },
     AddPage,
+    SetButtonPress {
+        look: u16,
+        press: crate::Press,
+    },
+    LockExecute {
+        on: bool,
+    },
     SetPriorityLevel {
         look: u16,
         priority: PriorityLevel,

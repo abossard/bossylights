@@ -593,9 +593,26 @@ pub enum Definition {
     Cue(Cue),
 }
 
-/// A button in Execute: the cue stack that it plays, its page, and the cell of its top
-/// left corner. It fills `columns` cells to the right and `rows` cells down from that
-/// cell. A row `{look, page, cell, columns, rows}` on the wire and in the show file.
+/// What a press on a button of Execute does.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Press {
+    /// A tap starts or stops the cue stack. A long press plays it only while the button
+    /// is held.
+    #[default]
+    Hybrid,
+    /// Each press starts or stops the cue stack.
+    Toggle,
+    /// Each press plays the cue stack only while the button is held.
+    Flash,
+}
+
+/// A button in Execute: the cue stack that it plays, its page, the cell of its top left
+/// corner, and what a press does. It fills `columns` cells to the right and `rows` cells
+/// down from that cell. A row `{look, page, cell, columns, rows, press}` on the wire and
+/// in the show file. A row with no `press` gives Hybrid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -605,6 +622,8 @@ pub struct Button {
     pub cell: crate::GridCell,
     pub columns: u16,
     pub rows: u16,
+    #[serde(default)]
+    pub press: Press,
 }
 
 impl Button {
@@ -658,6 +677,7 @@ impl Button {
                     cell,
                     columns: 1,
                     rows: 1,
+                    press: Press::Hybrid,
                 };
                 !taken.clone().any(|other| other.overlaps(one))
             })

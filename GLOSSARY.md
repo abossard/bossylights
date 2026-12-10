@@ -38,6 +38,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Hold | The time that a cue stack with chase timing stays on one cue after its fade. | Hold |
 | Home value | The value that a channel has when no cue stack and no programmer value controls it. | none |
 | HTP | Highest takes precedence. The highest value has priority. It is the rule for intensity on one priority level. | HTP |
+| Hybrid | The setting of a button: a tap starts or stops its cue stack, and a long press plays it only while you hold the button. | none |
 | Intensity | How much light a fixture gives, from 0 to 100%. | Intensity |
 | IP address | The network address and port of a DDP output, for example 192.168.1.50:4048. | IP Address |
 | Learn | Map a hardware control to a control in the UI: press Learn, touch the control, move the hardware. | Auto Detect |
@@ -58,6 +59,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Pickup | A hardware fader gets control only when it reaches the current value. | Catch up |
 | Pixel panel | A grid of pixels with columns and rows. | RGB Panel |
 | Playback | A button or a fader in Execute that plays one cue stack. | Button, Slider |
+| Press | The setting of a button for what a press on it does: Hybrid, Toggle or Flash. | On button press |
 | Priority | The rule that selects one value when two or more cue stacks set the same channel. | HTP, LTP |
 | Priority level | Low, Normal or High. A cue stack on a higher level has control over a cue stack on a lower level. | none |
 | Programmer | The values that you set by hand. They have priority over all cue stacks until you release them. | Simple Desk |
@@ -74,6 +76,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Tempo | The speed of the music in beats per minute. Cue stacks with chase timing and FX follow it. | BPM |
 | Tempo source | Where the tempo comes from: Number, VirtualDJ or Audio. You select it. | Beat generator |
 | Tilt | The movement of a fixture up and down, in degrees. | Tilt |
+| Toggle | The setting of a button: each press starts or stops its cue stack. | Toggle |
 | Universe | One DMX line with 512 channels. | Universe |
 | Update | Store a value of the programmer back into the cue or the palette that it came from. | none |
 | Used by | The list of all cues and cue stacks that refer to a palette, a group, an FX or a cue stack. | none |
