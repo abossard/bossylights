@@ -219,6 +219,8 @@ main {
 .patch-at,
 .programmer-fixtures,
 .programmer-groups,
+.programmer-palettes,
+.programmer-palette-buttons,
 .programmer-size {
   display: flex;
   flex-wrap: wrap;

@@ -92,6 +92,8 @@ pub enum Refusal {
     AboveFull,
     /// No group has that name.
     NoSuchGroup,
+    /// No palette has that name.
+    NoSuchPalette,
     /// A group has at most `most` members ([`crate::Members::MOST`] says why).
     TooManyMembers {
         most: u16,

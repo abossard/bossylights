@@ -99,18 +99,21 @@ function fixtureToMove(group: Grouped, fixtures: readonly number[]): number | un
   return fixtures.length === 1 && group.members.some((member) => "Fixture" in member && member.Fixture.fixture === one) ? one : undefined;
 }
 
-/** The programmer: select fixtures or a group, then set their intensity by hand. A press on a fixture adds it to the selection; "Store group" keeps the selection as a group with the name in "Group name". A press on a group button shows the grid of the group until a press on another group button. A press on a cell of a fixture selects the fixture as its button does. A press on a free cell selects the cell, and "Move fixture" moves the one selected fixture there. "Columns" and "Rows" set the size of the grid. When the first selected fixture has pan and tilt, a Pan and a Tilt fader in degrees show. When it has colour mixing, a Red, a Green and a Blue fader in percent show. Each fader shows the value that the engine holds for the first selected fixture. Record stores the values of the programmer as a cue in a new cue stack, starts it, releases the programmer and clears the selection. Release removes the values of the selection from the programmer. */
+/** The programmer: select fixtures or a group, then set their intensity by hand. A press on a fixture adds it to the selection; "Store group" keeps the selection as a group with the name in "Group name". A press on a group button shows the grid of the group until a press on another group button. A press on a cell of a fixture selects the fixture as its button does. A press on a free cell selects the cell, and "Move fixture" moves the one selected fixture there. "Columns" and "Rows" set the size of the grid. "Store colour palette" stores the colour of the first selected fixture as a colour palette with the name in "Palette name". A press on a palette button gives the selection the colour of the palette. When the first selected fixture has pan and tilt, a Pan and a Tilt fader in degrees show. When it has colour mixing, a Red, a Green and a Blue fader in percent show. Each fader shows the value that the engine holds for the first selected fixture. Record stores the values of the programmer as a cue in a new cue stack, starts it, releases the programmer and clears the selection. Release removes the values of the selection from the programmer. */
 export function Programmer(props: { engine: Engine }) {
   const [selection, setSelection] = createSignal<Selection>(NONE);
   const [name, setName] = createSignal("");
+  const [paletteName, setPaletteName] = createSignal("");
   const [reason, setReason] = createSignal("");
   const [gridName, setGridName] = createSignal<string>();
   const [cell, setCell] = createSignal<GridCell>();
   const patch = () => props.engine.picture()?.patch ?? [];
   const groups = () => props.engine.picture()?.groups ?? [];
+  const palettes = () => props.engine.picture()?.palettes ?? [];
   const fixture = () => patch().find((each) => each.fixture === selection().fixtures[0]);
   const off = () => (!props.engine.ready() ? ENGINE_GONE : fixture() === undefined ? "Select a fixture" : undefined);
   const storeOff = () => off() ?? (name().trim() === "" ? "Type a group name" : undefined);
+  const storePaletteOff = () => off() ?? (paletteName().trim() === "" ? "Type a palette name" : undefined);
   const gridGroup = () => groups().find((group) => group.name === gridName());
   /** The selected cell while it is free on the grid of the shown group. */
   const freeCell = () => {
@@ -139,6 +142,10 @@ export function Programmer(props: { engine: Engine }) {
   };
   const store = async () => {
     const reply = await props.engine.command({ SetGroup: { name: name().trim(), members: selection().fixtures.map((each) => ({ Fixture: { fixture: each } })) } });
+    setReason(commandError(reply) ?? "");
+  };
+  const storePalette = async () => {
+    const reply = await props.engine.command({ SetColourPalette: { name: paletteName().trim(), ...heldColour() } });
     setReason(commandError(reply) ?? "");
   };
   /** Shows the grid of the group `group`. Another group clears the selected cell. */
@@ -195,6 +202,15 @@ export function Programmer(props: { engine: Engine }) {
         </For>
         <Field kind="text" label="Group name" value={name()} saves="each letter" onText={setName} />
         <Button label="Store group" {...offWith(storeOff())} onPress={() => void store()} />
+      </div>
+      <div class="programmer-palettes">
+        <div class="programmer-palette-buttons" role="group" aria-label="Colour palettes">
+          <For each={palettes()}>
+            {(palette) => <Button size="small" label={palette.name} {...offWith(off())} onPress={() => void apply((target) => ({ ApplyPalette: { target, palette: palette.name } }))} />}
+          </For>
+        </div>
+        <Field kind="text" label="Palette name" value={paletteName()} saves="each letter" onText={setPaletteName} />
+        <Button label="Store colour palette" {...offWith(storePaletteOff())} onPress={() => void storePalette()} />
       </div>
       <Show when={gridGroup()}>
         {(group) => (

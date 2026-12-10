@@ -400,6 +400,18 @@ impl Project {
                 Command::MoveInGroup { name, member, cell } => {
                     patch(PatchCommand::MoveInGroup { name, member, cell })
                 }
+                Command::SetColourPalette {
+                    name,
+                    red,
+                    green,
+                    blue,
+                } => patch(PatchCommand::SetColourPalette {
+                    name,
+                    colour: Rgb { red, green, blue },
+                }),
+                Command::ApplyPalette { target, palette } => {
+                    patch(PatchCommand::ApplyPalette { target, palette })
+                }
                 Command::PutSequence {
                     look,
                     name,

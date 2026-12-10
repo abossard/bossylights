@@ -7,7 +7,7 @@
 //!                                                                    EngineCommand
 //! ```
 
-use crate::{ChannelNumbers, Color, Property, Text, Value};
+use crate::{ChannelNumbers, Color, Property, Rgb, Text, Value};
 use core::fmt;
 use serde::de::{Deserializer, Error, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
@@ -205,6 +205,15 @@ pub enum PatchCommand {
         name: Text,
         member: Member,
         cell: GridCell,
+    },
+    SetColourPalette {
+        name: Text,
+        colour: Rgb,
+    },
+    /// A new direct grab of the colour of the palette `palette` on the lights `target` names.
+    ApplyPalette {
+        target: Target,
+        palette: Text,
     },
 }
 
@@ -464,4 +473,12 @@ pub struct Grouped<'a> {
     pub members: &'a [Member],
     /// A new group is a list: a grid of one row, its members in their order.
     pub grid: Grid<'a>,
+}
+
+/// A colour palette, as the picture shows it: one general colour (M8).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ColourPalette<'a> {
+    pub name: &'a str,
+    pub colour: Rgb,
 }

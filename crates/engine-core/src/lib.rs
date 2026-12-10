@@ -69,8 +69,8 @@ pub use output::{
     gather, route_length,
 };
 pub use patch::{
-    DimmerCurve, FixtureOptions, Grid, GridCell, Grouped, Home, Homes, Layout, Limits, Member,
-    MemberList, Members, PatchCommand, Patched, Pixels, Target,
+    ColourPalette, DimmerCurve, FixtureOptions, Grid, GridCell, Grouped, Home, Homes, Layout,
+    Limits, Member, MemberList, Members, PatchCommand, Patched, Pixels, Target,
 };
 pub use playback::{LOOKS, Launches, LookCommand, PLAYS, Play, PlayId, PlayState, Plays, Rank};
 pub use project::{Project, ProjectEffect, ProjectEvent, ProjectOutput};
@@ -506,6 +506,21 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(type = "Array<Member>"))]
         members: MemberList,
     },
+    /// Make a colour palette, or replace the one of this name. It holds one general
+    /// colour, 16 bits each (M8).
+    SetColourPalette {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+        red: u16,
+        green: u16,
+        blue: u16,
+    },
+    /// `SetColour` of the colour of the palette `palette` on the lights `target` names.
+    ApplyPalette {
+        target: Target,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        palette: Text,
+    },
     /// Remove a group. Nothing happens if there is none.
     RemoveGroup {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
@@ -620,6 +635,7 @@ impl Command {
             | Self::RemoveGroup { .. }
             | Self::SetGroupGrid { .. }
             | Self::MoveInGroup { .. }
+            | Self::SetColourPalette { .. }
             | Self::PutPattern { .. }
             | Self::PutSequence { .. }
             | Self::RemoveLook { .. }
@@ -632,6 +648,7 @@ impl Command {
             Self::SetIntensity { .. }
             | Self::SetColour { .. }
             | Self::SetProperty { .. }
+            | Self::ApplyPalette { .. }
             | Self::UpdateGrab { .. }
             | Self::EndGrab { .. } => Kind::Hold,
             Self::ReleaseIntensity { .. }

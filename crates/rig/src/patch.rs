@@ -15,7 +15,9 @@
 //! | set group grid | a grid of columns by rows, each kept when not given: each member keeps its cell | no such group, no cell or more than [`Grid::MOST`], a member outside |
 //! | move in group | a member on a free cell of the grid | no such group, not a member, outside, another member on the cell |
 //! | remove group | | |
+//! | set colour palette | makes a colour palette or replaces the one of that name: one general colour (M8) | |
 //! | set, release intensity or colour | sent for one light, the lights of a fixture, or of every member of a group: a group as one effect, all its runs in one frame | not patched, no such light, no such group |
+//! | apply palette | sets the colour of the palette as set colour does | as set colour, no such palette |
 //!
 //! No two fixtures share a channel: a patch, move or show file that would make two is
 //! refused ([`Refusal::Overlaps`]), so every channel has one writer.
@@ -50,10 +52,10 @@ use core::mem::size_of;
 use core::num::NonZeroU16;
 use core::ops::RangeInclusive;
 use engine_core::{
-    ChannelNumbers, Configured, Cue, CueEntry, CueValues, EngineCommand, Field, FixtureOptions,
-    Follows, Grid, GridCell, Grouped, Light, LightNumber, LightRun, Lights, Limited, Limits,
-    Member, OutputKind, PatchCommand, Patched, Project, Property, Refusal, Run, SavedLook, Target,
-    Universes, Value, WaveTarget,
+    ChannelNumbers, ColourPalette, Configured, Cue, CueEntry, CueValues, EngineCommand, Field,
+    FixtureOptions, Follows, Grid, GridCell, Grouped, Light, LightNumber, LightRun, Lights,
+    Limited, Limits, Member, OutputKind, PatchCommand, Patched, Project, Property, Refusal, Rgb,
+    Run, SavedLook, Target, Universes, Value, WaveTarget,
 };
 use fixture_library::{Fixture, Mode};
 
@@ -71,6 +73,8 @@ pub struct Patch {
     table: Box<FieldPlan>,
     /// In the order they were made. Every member is patched.
     groups: Vec<Group>,
+    /// The colour palettes, in the order they were made.
+    palettes: Vec<NamedColour>,
     /// The show file it is kept in, `None` when it is kept in none.
     limit: Option<Limit>,
     /// What each kind of output sends of its run.
@@ -113,6 +117,12 @@ impl PartialEq for Limit {
 }
 
 impl Eq for Limit {}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct NamedColour {
+    name: String,
+    colour: Rgb,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Group {
@@ -293,6 +303,7 @@ impl Patch {
             writers: Vec::new(),
             table: Box::default(),
             groups: Vec::new(),
+            palettes: Vec::new(),
             limit: None,
             whole,
         }
@@ -552,6 +563,33 @@ impl Patch {
                 let mut patch = self.clone();
                 patch.groups.retain(|g| g.name != name.as_str());
                 Ok((Some(patch), vec![]))
+            }
+            PatchCommand::SetColourPalette { name, colour } => {
+                let palette = NamedColour {
+                    name: name.as_str().to_string(),
+                    colour,
+                };
+                let mut patch = self.clone();
+                match patch.palettes.iter_mut().find(|p| p.name == palette.name) {
+                    Some(made) => *made = palette,
+                    None => patch.palettes.push(palette),
+                }
+                Ok((Some(patch), vec![]))
+            }
+            PatchCommand::ApplyPalette { target, palette } => {
+                let colour = self
+                    .palettes
+                    .iter()
+                    .find(|p| p.name == palette.as_str())
+                    .ok_or(Refusal::NoSuchPalette)?
+                    .colour;
+                self.changed_by(
+                    PatchCommand::Grab {
+                        target,
+                        value: Value::Colour(colour),
+                    },
+                    library,
+                )
             }
         }
     }
@@ -1004,6 +1042,17 @@ impl Patch {
             .collect()
     }
 
+    /// Every colour palette, in the order they were made, as the picture shows it.
+    pub fn palettes(&self) -> Vec<ColourPalette<'_>> {
+        self.palettes
+            .iter()
+            .map(|p| ColourPalette {
+                name: &p.name,
+                colour: p.colour,
+            })
+            .collect()
+    }
+
     /// This patch with group `name` on `grid`, as a show file keeps it. Refused as set
     /// group grid refuses, and when a member has no cell.
     pub fn arranged(&self, name: &str, grid: Grid<'_>) -> Result<Self, Refusal> {
@@ -1105,6 +1154,7 @@ impl Patch {
             )),
             fixtures,
             groups: self.groups.clone(),
+            palettes: self.palettes.clone(),
             limit: self.limit,
             whole: self.whole,
         }
