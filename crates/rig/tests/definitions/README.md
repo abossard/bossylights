@@ -61,3 +61,4 @@ are the only clues that this channel controls fog.
 | `Ayrton-Rivale-Profile.qxf` | Ayrton | gobo and prism rotation fines whose coarse shares their `ActsOn` but sits in group Speed |
 | `Elation-E-Spot-III.qxf` | Elation | a gobo index coarse declared fine: its fine stays apart (definition error) |
 | `Stairville-Hz-200-DMX.qxf` | Stairville | a hazer whose Haze channel is in group Intensity without a preset |
+| `Proel-Analogue-Dimmer-6Ch.qxf` | Proel | a dimmer for the end-to-end tests, with a mode of one channel (W1b) |

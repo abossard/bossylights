@@ -1,5 +1,5 @@
 // What the engine reported last, kept in step with its replies. A calculation.
-import type { ChannelLevel, Levels, Library, Output, Project, ProjectOutput, Reply, SavedLook, ShowFile, State, Status, Unopened } from "./engine-api";
+import type { ChannelLevel, HeldLight, Levels, Library, Output, Patched, Project, ProjectOutput, Reply, SavedLook, ShowFile, State, Status, Unopened } from "./engine-api";
 
 export interface Picture {
   state: State;
@@ -10,6 +10,10 @@ export interface Picture {
   /** The bytes of the last frame, every universe: what the outputs send. Whole in each reply. */
   frame: Levels[];
   looks: SavedLook[];
+  /** Every patched fixture, by number. */
+  patch: Patched[];
+  /** Every light that holds a part in the programmer, by number. */
+  lights: HeldLight[];
 }
 
 /**
@@ -130,8 +134,19 @@ export function receive(picture: Picture | undefined, reply: Reply): Picture | u
   if (typeof reply === "string") return picture;
   if ("Picture" in reply) return reply.Picture;
   if (!("Changed" in reply) || picture === undefined) return picture;
-  const { state, project, show, library, channels, looks, frame } = reply.Changed;
-  return { state, project, show, library, looks: looks ?? picture.looks, universes: merge(picture.universes, channels), frame };
+  const { state, project, show, library, channels, looks, frame, patch, lights } = reply.Changed;
+  return { state, project, show, library, looks: looks ?? picture.looks, universes: merge(picture.universes, channels), frame, patch: patch ?? picture.patch, lights: hold(picture.lights, lights) };
+}
+
+/** The lights after a change: a changed light replaces the one before, and a light that holds no part goes. */
+export function hold(lights: HeldLight[], changed: HeldLight[]): HeldLight[] {
+  if (changed.length === 0) return lights;
+  const by = new Map(lights.map((light) => [light.light, light]));
+  for (const light of changed) {
+    if (light.intensity === null && light.colour === null) by.delete(light.light);
+    else by.set(light.light, light);
+  }
+  return [...by.values()].sort((a, b) => a.light - b.light);
 }
 
 function unopenedReason(why: Unopened): string {

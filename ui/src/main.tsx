@@ -1,7 +1,9 @@
 import { createEffect, createSignal, For, Index, onCleanup, Show, untrack } from "solid-js";
 import { render } from "solid-js/web";
 import { FrameView } from "./FrameView";
+import { Patch, universeFault } from "./Patch";
 import { PlaybackControls } from "./PlaybackControls";
+import { Programmer } from "./Programmer";
 import { ShowFileControls } from "./ShowFileControls";
 import { commandError } from "./PlaybackControls";
 import { connectEngine, engineAddress, type Engine } from "./engine";
@@ -81,9 +83,6 @@ function ipAddressFault(text: string): string | undefined {
   return parts && numbers.every((n) => n <= 255) && port >= 1 && port <= 65535 ? undefined : `Type the IP address, ${IP_EXAMPLE}`;
 }
 
-/** Why a text is not a universe number. */
-const universeFault = (text: string): string | undefined => (/^[1-9]\d*$/.test(text.trim()) ? undefined : "Type a universe number from 1");
-
 /** Adds a DDP output at the first free output number. It sends all 512 channels of its universe (A 2). */
 function AddOutput(props: { engine: Engine }) {
   const [address, setAddress] = createSignal("");
@@ -134,6 +133,8 @@ function App() {
       </p>
       <AddOutput engine={engine} />
       <Outputs engine={engine} />
+      <Patch engine={engine} />
+      <Programmer engine={engine} />
     </main>
   );
 }

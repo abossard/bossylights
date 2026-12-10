@@ -13,10 +13,12 @@ test("add a DDP output on universe 1: the output list shows it and its debug mod
     await page.goto(`/?engine=ws://${ENGINE}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
 
-    await page.getByRole("radio", { name: "DDP" }).click();
-    await page.getByLabel("IP address", { exact: true }).fill(to);
-    await page.getByLabel("Universe", { exact: true }).fill("1");
-    await page.getByRole("button", { name: "Add output" }).click();
+    // The Patch also has a Universe field (W1b): find the fields next to "Add output".
+    const addOutput = page.getByRole("button", { name: "Add output" }).locator("..");
+    await addOutput.getByRole("radio", { name: "DDP" }).click();
+    await addOutput.getByLabel("IP address", { exact: true }).fill(to);
+    await addOutput.getByLabel("Universe", { exact: true }).fill("1");
+    await addOutput.getByRole("button", { name: "Add output" }).click();
 
     const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
     await expect(line).toHaveCount(1);

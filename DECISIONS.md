@@ -38,6 +38,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - Options for one fixture: pan and tilt limits, maximum intensity or dimmer curve, exclusion from Grand Master and Blackout, home position and default values. No invert. (Q11)
 - Each group is a grid. A list is a grid with one row. (Q12)
 - A colour on a fixture with a colour wheel: the desk selects the nearest colour of the wheel. (Q13)
+- A fixture that you add in the patch gets the model of its fixture type as its name, as in MagicQ. (A 3)
 
 ## The model
 

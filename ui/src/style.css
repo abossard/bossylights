@@ -190,3 +190,30 @@ main {
   justify-content: center;
   gap: var(--sp-2);
 }
+
+.patch,
+.programmer {
+  display: grid;
+  justify-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-4);
+}
+
+.patch-types {
+  display: grid;
+  min-width: 16rem;
+}
+
+.patch-at,
+.programmer-fixtures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: center;
+  gap: var(--sp-2);
+}
+
+.patch-list {
+  list-style: none;
+  padding: 0;
+}

@@ -1,3 +1,4 @@
 {
-  "e2e/workflows/W1a-add-a-ddp-output.spec.ts": "d31ea6360e6f8d0f644186a64af902761964c8f4b01aa08611379bc4ab715595"
+  "e2e/workflows/W1a-add-a-ddp-output.spec.ts": "4a56c57e4b7ac591dc40338b7e4d3344436974a429d61a1b62b84bfa66a4f940",
+  "e2e/workflows/W1b-patch-a-dimmer-at-full.spec.ts": "db6049125b5b0f0379ddcfa5dbf38d2b29ab221c92e8fc25d0af366977204958"
 }

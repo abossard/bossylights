@@ -41,6 +41,8 @@ export const UI_FILES = {
   "main.tsx": "view",
   "ShowFileControls.tsx": "view",
   "PlaybackControls.tsx": "view", // the live controls use the gestures of the kit
+  "Patch.tsx": "view",
+  "Programmer.tsx": "view",
   "FrameView.tsx": "view", // the frame bytes of the last picture. They are the value on each light (#634)
   "kit/": "kit", // the pure components the controls are drawn with, and their state machines: props in, a gesture out (#102)
   "connection.test.mjs": "test",
