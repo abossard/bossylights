@@ -11,7 +11,7 @@ The loop
    - "blocked: X": the reason is in `harness/out/X/BLOCKED.md`. The failed work is in `git stash list`.
    - X needs a change in a locked test, and the owner allows it: run `node harness/run.mjs retest X`. It gives a step: go to 3.
    - The change touches only a locator or a helper of the test, and it keeps each check of the test: the owner allows it in advance (owner, 2026-12-10). Run `retest X` with no question, and tell the owner in one line. A change of a check, of an expected value or of a step of the operator still needs the owner.
-3. The object has "phase": give the step to the worker session with the name in "worker": Test, Build or Check.
+3. The object has "phase": give the step to the worker session with the name in "worker": Scout, Test, Build or Check.
    - The worker does not exist: start it with `start_session`. Use initiation "user_asked", context "fresh", use_worktree false, wake_when_done true, the title "Bossylights <worker>", and the model and the effort of the step.
      - prompt: "Read the file `<prompt>` and do the job that it gives. Write your answer to `<answer>`. Then stop."
      - background: "You are a worker of the Bossylights agent harness. A script checks your work, makes the commit and pushes. Work in this checkout on `main`. Do not make a branch or a worktree. The rules are in `AGENTS.md` and in your brief."
@@ -41,6 +41,14 @@ The owner chose TUIOS panes for the workers instead of desktop sessions (owner, 
   - "idle" or "done", and the answer file exists: go to step 5.
   - "idle" or "done", and no answer file: the worker waits for its own agents. Start the wait again.
 - Close only the panes of the workers. Do not stop the TUIOS session.
+
+The Scout worker
+- The Scout is the first step of each item and of each slice. It is a long Gemini session in the GitHub Copilot CLI, in the pane `scout`. It keeps what it knows about the product from item to item, so "fresh" is always false.
+- The pane `scout` does not exist: start it with this command. The text after `-i` is the background text of step 3, then the prompt of step 3:
+  `tuios start-agent copilot -s bossylights --name scout --cwd <repository> -- --model gemini-4-neon --reasoning-effort xhigh --context long_context --allow-all-tools --deny-tool 'shell(git:*)' -i "<text>"`
+- The pane `scout` exists: never close it. Type the prompt of step 3 with `tuios send-text -s bossylights -w scout "<prompt>"`, then `tuios send-keys -s bossylights -w scout enter`.
+- The wait is the same as for the other workers.
+- When the context of the scout is nearly full, the scout writes `harness/out/scout/NOTES.md`. Then close the pane and start it again as above. The new scout reads the notes first.
 
 Rules
 - One step at a time. Never start two workers at the same time: they share one checkout.

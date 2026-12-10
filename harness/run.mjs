@@ -112,8 +112,8 @@ function sh(command, { cwd, timeoutMs, env } = {}) {
 const tail = (text, lines = 60) => text.trimEnd().split("\n").slice(-lines).join("\n");
 const sha = (text) => createHash("sha256").update(text).digest("hex");
 const SIZES = ["small", "normal", "hard"];
-const WORKER = { plan: "Check", review: "Check", test: "Test", retest: "Test", build: "Build", repair: "Build" };
-const SCHEMA = { plan: "plan", review: "review", test: "work", retest: "work", build: "work", repair: "work" };
+const WORKER = { scout: "Scout", plan: "Check", review: "Check", test: "Test", retest: "Test", build: "Build", repair: "Build" };
+const SCHEMA = { scout: "work", plan: "plan", review: "review", test: "work", retest: "work", build: "work", repair: "work" };
 const PARALLEL = ["Work fast. Use parallel agents inside this job.",
   "- Start read-only agents to search the code, each with one question.",
   "- When the item has parts that do not touch the same files, for example the engine and the UI, agree the interface between them first. Then start one agent for each part at the same time.",
@@ -148,6 +148,7 @@ function makeHarness(root) {
   const locksPath = "harness/locks.json";
   const lockTests = () => write(locksPath, `${JSON.stringify(Object.fromEntries(specs("").map((f) => [f, sha(read(f))])), null, 2)}\n`);
   const dirty = () => git("status --porcelain").out.trim();
+  const changedFiles = () => git("status --porcelain").out.split("\n").map((l) => l.slice(3).replace(/^"|"$/g, "")).filter(Boolean);
   const tree = () => sha(git("status --porcelain").out + git("diff HEAD").out);
   const itemOf = (id) => parsePlan(read("PLAN.md")).find((it) => it.id === id);
   const parentOf = (id) => { const it = itemOf(id); return it ? baseOf(it) : id; };
@@ -175,7 +176,7 @@ function makeHarness(root) {
     if (config.ultracode.includes(s.phase)) prompt = `ultracode\n\n${prompt}`;
     writeFileSync(join(dir, `${s.phase}-prompt.md`), prompt);
     const use = profile(s.phase, id, s.attempt);
-    return { id, text: s.item.text, phase: s.phase, worker: WORKER[s.phase], model: use.model, effort: use.effort, attempt: s.attempt, fresh: s.fresh !== false,
+    return { id, text: s.item.text, phase: s.phase, worker: WORKER[s.phase], model: use.model, effort: use.effort, attempt: s.attempt, fresh: s.phase !== "scout" && s.fresh !== false,
       prompt: `harness/out/${id}/${s.phase}-prompt.md`, answer };
   }
 
@@ -226,7 +227,7 @@ function makeHarness(root) {
     if (plan !== keepBoxes(s.planBefore, plan)) write("PLAN.md", keepBoxes(s.planBefore, plan));
     if (s.lockText === null) rmSync(join(root, locksPath), { force: true });
     else if (!has(locksPath) || read(locksPath) !== s.lockText) write(locksPath, s.lockText);
-    const changed = git("status --porcelain").out.split("\n").map((l) => l.slice(3).replace(/^"|"$/g, "")).filter(Boolean);
+    const changed = changedFiles();
     const mine = (f) => f === locksPath || (f === "harness/config.json" && config.mayChangeGate.includes(parentOf(s.item.id)));
     const bad = changed.filter((f) => (f.startsWith("harness/") && !mine(f)) || f.startsWith(".claude/"));
     return bad.length ? `ERROR: you changed protected files: ${bad.join(", ")}. Put them back as they were.` : null;
@@ -306,8 +307,7 @@ function makeHarness(root) {
     const n = want ? (wanted && !wanted.done ? { item: wanted } : { stop: `not open: ${want}` }) : nextItem(items, config, progress().blocked);
     if (!n.item) return stopWith(n.stop);
     const id = n.item.id;
-    const phase = !needsTest(id) ? "build" : !n.item.parent && !existsSync(join(out, id, "one-slice")) ? "plan" : "test";
-    const s = { ...base, item: { id, text: n.item.text }, phase, files: testFiles(id) };
+    const s = { ...base, item: { id, text: n.item.text }, phase: needsTest(id) ? "scout" : "build", files: testFiles(id) };
     saveState(s);
     log(`${id} START: ${n.item.text}`);
     return step(s);
@@ -332,6 +332,13 @@ function makeHarness(root) {
     };
     if (answer?.status === "needs_owner") return block(s, `The ${s.phase} agent needs the owner: ${answer.question ?? ""}`);
     if (answer?.notes && s.phase !== "review") s.notes.push(answer.notes);
+
+    if (s.phase === "scout") {
+      const changed = changedFiles().filter((f) => !f.startsWith("harness/out/"));
+      if (changed.length) return retry(`ERROR: you changed files outside harness/out/: ${changed.join(", ")}. Put them back as they were. Write only in harness/out/.`);
+      if (!existsSync(join(out, id, "scout.md"))) return retry(`ERROR: harness/out/${id}/scout.md does not exist. Write your report there.`);
+      return to(!itemOf(id)?.parent && !existsSync(join(out, id, "one-slice")) ? "plan" : "test", { attempt: 1 });
+    }
 
     if (s.phase === "plan") {
       const slices = (answer?.slices ?? []).slice(0, 8);

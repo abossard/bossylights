@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -31,6 +31,7 @@ for (const [path, content] of Object.entries(step.files ?? {})) {
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, fill(content));
 }
+if (role === "scout" && !existsSync(join(root, "harness/out", id, "scout.md"))) { mkdirSync(join(root, "harness/out", id), { recursive: true }); writeFileSync(join(root, "harness/out", id, "scout.md"), "- works"); }
 if (step.tick) writeFileSync(join(root, "PLAN.md"), readFileSync(join(root, "PLAN.md"), "utf8").replace("- [ ] " + step.tick, "- [x] " + step.tick));
 console.log(JSON.stringify({ session_id: "stub", total_cost_usd: 0.01, structured_output: step.answer ?? { status: "done" } }));
 `;
@@ -78,7 +79,7 @@ function makeRepo(items, scenario) {
     root,
     run: (args = "") => sh(`node harness/run.mjs ${args}`, root, env),
     step: (command) => JSON.parse(sh(`node harness/run.mjs ${command}`, root, env).stdout),
-    file: (path, text) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); },
+    file: (path, text) => { if (text === null) return rmSync(join(root, path), { force: true }); mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); },
     plan: () => Object.fromEntries(parsePlan(readFileSync(join(root, "PLAN.md"), "utf8")).map((it) => [it.id, it.done])),
     model: (role, n) => { const args = JSON.parse(readFileSync(join(stub, `args-${role}-${n}.json`), "utf8")); return `${args[args.indexOf("--model") + 1]} ${args[args.indexOf("--effort") + 1]}`; },
     calls: (role) => (existsSync(join(stub, `count-${role}`)) ? Number(readFileSync(join(stub, `count-${role}`), "utf8")) : 0),
@@ -185,6 +186,7 @@ const cases = [
       assert.deepEqual(r.plan(), { FIRST: true, THIN: true, MORE: true });
       assert.match(readFileSync(join(r.root, "PLAN.md"), "utf8"), / {2}- \[x\] THIN Thin slice\. \(Q1, M2\)/);
       assert.equal(r.calls("plan"), 1);
+      assert.equal(r.calls("scout"), 3);
     },
   },
   {
@@ -233,8 +235,9 @@ for (const c of cases) {
 const spec = { "e2e/workflows/first.spec.ts": 'impl-FIRST\n"@FIRST"' };
 const steps = [
   {
-    name: "the steps of a workflow go from plan to test, build and review",
+    name: "the steps of a workflow go from scout to plan, test, build and review",
     work: [
+      { want: { phase: "scout", worker: "Scout", model: "gemini-4-neon", effort: "xhigh", fresh: false }, files: { "harness/out/FIRST/scout.md": "- works in part" } },
       { want: { phase: "plan", worker: "Check", model: "opus", fresh: true }, answer: { slices: [{ name: "FIRST", text: "one", size: "hard" }] } },
       { want: { phase: "test", worker: "Test", model: "opus", effort: "xhigh", attempt: 1 }, files: spec, answer: { status: "done" } },
       { want: { phase: "build", worker: "Build", fresh: true }, files: { "impl-FIRST": "x" }, answer: { status: "done", notes: "The cue model is in one file." } },
@@ -246,6 +249,7 @@ const steps = [
   {
     name: "a build that fails the gate gets the same step again, with the reason and a warm session",
     work: [
+      { want: { phase: "scout" } },
       { want: { phase: "plan" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
       { want: { phase: "test" }, files: spec },
       { want: { phase: "build", attempt: 1, fresh: true } },
@@ -257,6 +261,35 @@ const steps = [
     ],
     check: (r) => { assert.equal(r.plan().FIRST, true); assert.match(readFileSync(join(r.root, "harness/out/FIRST/build-prompt.md"), "utf8"), /Fixed value\./); },
   },
+  {
+    name: "a slice gets its own scout step before its test step",
+    work: [
+      { want: { phase: "scout", id: "FIRST" } },
+      { want: { phase: "plan", id: "FIRST" }, answer: { slices: [{ name: "THIN", text: "Thin slice.", size: "normal" }, { name: "MORE", text: "Second slice.", size: "normal" }] } },
+      { want: { result: "split", id: "FIRST" } },
+      { want: { phase: "scout", id: "THIN", attempt: 1 } },
+      { want: { phase: "test", id: "THIN", attempt: 1 } },
+    ],
+    check: (r) => assert.match(readFileSync(join(r.root, "harness/out/THIN/test-prompt.md"), "utf8"), /harness\/out\/THIN\/scout\.md/),
+  },
+  {
+    name: "a scout that changes a file outside harness/out gets the step again",
+    work: [
+      { want: { phase: "scout", attempt: 1 }, files: { "e2e/scratch.spec.ts": "x", "harness/out/FIRST/scout.md": "- missing" } },
+      { want: { phase: "scout", attempt: 2, fresh: false }, files: { "e2e/scratch.spec.ts": null } },
+      { want: { phase: "plan", attempt: 1 } },
+    ],
+    check: (r) => assert.match(readFileSync(join(r.root, "harness/out/FIRST/scout-prompt.md"), "utf8"), /outside harness\/out\/: e2e\//),
+  },
+  {
+    name: "a scout that writes no report gets the step again",
+    work: [
+      { want: { phase: "scout", attempt: 1 }, noReport: true },
+      { want: { phase: "scout", attempt: 2, fresh: false } },
+      { want: { phase: "plan", attempt: 1 } },
+    ],
+    check: (r) => assert.match(readFileSync(join(r.root, "harness/out/FIRST/scout-prompt.md"), "utf8"), /scout\.md does not exist/),
+  },
 ];
 for (const c of steps) {
   test(`steps: ${c.name}`, () => {
@@ -265,9 +298,10 @@ for (const c of steps) {
     assert.deepEqual(r.step("next"), got, "next gives the same step again");
     for (const w of c.work) {
       for (const [key, value] of Object.entries(w.want)) assert.equal(got[key], value, `${key} of ${JSON.stringify(got)}`);
-      if (got.result) break;
+      if (got.result) { if (w === c.work.at(-1)) break; got = r.step("next"); continue; }
       assert.ok(existsSync(join(r.root, got.prompt)));
       for (const [path, text] of Object.entries(w.files ?? {})) r.file(path, text);
+      if (got.phase === "scout" && !w.noReport && !existsSync(join(r.root, "harness/out", got.id, "scout.md"))) r.file(`harness/out/${got.id}/scout.md`, "- works");
       if (w.answer) r.file(got.answer, JSON.stringify(w.answer));
       got = r.step("done");
     }
