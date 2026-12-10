@@ -83,8 +83,12 @@ function ipAddressFault(text: string): string | undefined {
   return parts && numbers.every((n) => n <= 255) && port >= 1 && port <= 65535 ? undefined : `Type the IP address, ${IP_EXAMPLE}`;
 }
 
+/** Why a text is not a number of universes: a whole number from 1. */
+const countFault = (text: string): string | undefined => (/^[1-9]\d*$/.test(text.trim()) ? undefined : "Type a number of universes from 1");
+
 /**
- * Adds a DDP output, or a DMX USB Pro that the engine finds, at the first free output number. It sends all 512 channels of its universe (A 2).
+ * Adds a DDP output, or a DMX USB Pro that the engine finds, at the first free output number. It sends all 512 channels of each universe (A 2).
+ * A DDP output sends its number of universes from its first universe. A DMX USB Pro sends 1 universe (A 6).
  * When the operator picks a DDP device that the engine finds, its address goes into the IP address field.
  * When the engine no longer finds the picked DMX USB Pro or DDP device, the picker goes back to DDP. The IP address stays.
  */
@@ -93,6 +97,7 @@ function AddOutput(props: { engine: Engine }) {
   const [adapter, setAdapter] = createSignal(0);
   const [address, setAddress] = createSignal("");
   const [universe, setUniverse] = createSignal("");
+  const [count, setCount] = createSignal("1");
   const [reason, setReason] = createSignal("");
   const found = createMemo(() => props.engine.picture()?.adapters ?? 0);
   // Each frame brings a new list: the options change only when the devices change.
@@ -118,13 +123,14 @@ function AddOutput(props: { engine: Engine }) {
     if (number === undefined) return;
     const usb = adapter();
     if (usb === 0 && !address()) return setReason(`Type the IP address, ${IP_EXAMPLE}`);
-    if (!universe()) return setReason("Type the universe");
+    if (!universe()) return setReason("Type the first universe");
+    if (usb === 0 && !count()) return setReason("Type the number of universes");
     setReason("");
     const reply = await props.engine.command({
       SetOutput: {
         output: number,
         kind: usb === 0 ? { Ddp: { address: address().trim(), color: "Rgbw" } } : { DmxUsbPro: { adapter: usb } },
-        universes: { first: Number(universe()), count: 1 },
+        universes: { first: Number(universe()), count: usb === 0 ? Number(count()) : 1 },
         rate: null,
       },
     });
@@ -136,7 +142,10 @@ function AddOutput(props: { engine: Engine }) {
       <Show when={adapter() === 0}>
         <Field kind="text" label="IP address" value={address()} placeholder="192.168.1.50:4048" saves="enter or leave" refuse={ipAddressFault} onText={(text) => setAddress(text.trim())} />
       </Show>
-      <Field kind="text" label="Universe" value={universe()} placeholder="1" saves="enter or leave" refuse={universeFault} onText={(text) => setUniverse(text.trim())} />
+      <Field kind="text" label="First universe" value={universe()} placeholder="1" saves="enter or leave" refuse={universeFault} onText={(text) => setUniverse(text.trim())} />
+      <Show when={adapter() === 0}>
+        <Field kind="text" label="Number of universes" value={count()} placeholder="1" saves="enter or leave" refuse={countFault} onText={(text) => setCount(text.trim())} />
+      </Show>
       <Button label="Add output" {...offWith(off())} onPress={() => void add()} />
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
     </div>

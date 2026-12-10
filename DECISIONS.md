@@ -120,6 +120,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - A DDP output that you add in the UI sends all 512 channels of its universe, as RGBW pixels. RGB pixels send only 510. (A 2)
 - Output setup: the desk lists the interfaces that it finds. You select one and assign universes. (Q36)
 - Output setup shows each DDP device that it finds as "DDP" and its IP address, for example "DDP 192.168.1.50:4048". The IP address is the address and port of the device reply. (A 5)
+- Output setup has the fields "First universe" and "Number of universes", as the start universe and universe count of a DDP controller. The number is 1 at first. A DDP output sends its universes one after the other in one frame. A DMX USB Pro sends 1 universe. (A 6)
 - MIDI: a built-in profile for the APC mini mk2 that mirrors a page, plus Learn. The engine reads MIDI. (Q37)
 - A fader with no motor uses pickup, with the fader position on the pads. (Q38)
 - LED feedback: the colour of the cue stack, bright for running and dim for ready, a blink for a cue stack that waits for the beat, the fader position. (Q39)

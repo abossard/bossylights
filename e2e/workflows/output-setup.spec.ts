@@ -3,19 +3,26 @@ import { createSocket } from "node:dgram";
 import { query, send, sent } from "../api";
 import { plugWidget, type Widget } from "../widget";
 
+const DIMMER = { maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
+const AT = 400;
+
 // W1a (Q51): the operator adds a DDP output in the UI on universe 1. Its debug mode (Q50) shows each channel at rest.
 // In the garage rig (Q58), only the Mover sends a value at rest: 5 at 1/21.
 // OUT-USB-PRO (Q36): then the engine finds two DMX USB Pro adapters, and output setup lists each one.
 // The operator selects the second one and adds it on universe 1. Its debug mode shows the same values, and only that adapter gets them.
 // OUT-DDP-FIND (Q36): then two DDP devices come on the network. Output setup lists each one with its IP address (A 5).
 // The operator selects the second one, which fills its IP address, and adds it on universe 1. Its debug mode shows the same values, and only that device gets them.
-test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds, on universe 1: the output list shows each, and its debug mode sends each channel at rest", { tag: ["@OUT-DDP", "@OUT-USB-PRO", "@OUT-DDP-FIND"] }, async ({ page, engine: ENGINE, adapters, network }) => {
+// OUT-UNIVERSES (Q36): then the operator patches a dimmer at 2/400 at full. The other device on universes 1 and 2 sends both, and a third device on universe 2 sends universe 2 only.
+test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds, on universe 1, then DDP devices on universes 1 and 2 and on universe 2: the output list shows each, and its debug mode sends each universe", { tag: ["@OUT-DDP", "@OUT-USB-PRO", "@OUT-DDP-FIND", "@OUT-UNIVERSES"] }, async ({ page, engine: ENGINE, adapters, network }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
   let output: number | undefined;
   let usb: number | undefined;
   let found: number | undefined;
+  let spread: number | undefined;
+  let second: number | undefined;
+  let fixture: number | undefined;
   const widgets: Widget[] = [];
   try {
     await page.goto(`/?engine=ws://${ENGINE}/api`);
@@ -25,7 +32,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     const addOutput = page.getByRole("button", { name: "Add output" }).locator("..");
     await addOutput.getByRole("radio", { name: "DDP" }).click();
     await addOutput.getByLabel("IP address", { exact: true }).fill(to);
-    await addOutput.getByLabel("Universe", { exact: true }).fill("1");
+    await addOutput.getByLabel("First universe", { exact: true }).fill("1");
     await addOutput.getByRole("button", { name: "Add output" }).click();
 
     const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
@@ -59,7 +66,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
 
     // Select the second adapter and add it on universe 1. A DMX USB Pro has no IP address.
     await addOutput.getByRole("radio", { name: "DMX USB Pro 2", exact: true }).click();
-    await addOutput.getByLabel("Universe", { exact: true }).fill("1");
+    await addOutput.getByLabel("First universe", { exact: true }).fill("1");
     await addOutput.getByRole("button", { name: "Add output" }).click();
 
     const usbLine = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: "DMX USB Pro 2" });
@@ -109,7 +116,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     // Select the second device. Its IP address fills the field, in place of the address that the operator typed before.
     await addOutput.getByRole("radio", { name: `DDP ${chosen.address}`, exact: true }).click();
     await expect(addOutput.getByLabel("IP address", { exact: true })).toHaveValue(chosen.address);
-    await addOutput.getByLabel("Universe", { exact: true }).fill("1");
+    await addOutput.getByLabel("First universe", { exact: true }).fill("1");
     await addOutput.getByRole("button", { name: "Add output" }).click();
 
     const foundLine = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${chosen.address}` });
@@ -146,7 +153,108 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
       })
       .toEqual({ type: 0x1b, size: 512, at21: 5, lit: 1 });
     expect(other.frames()).toBe(0);
+
+    // OUT-UNIVERSES (Q36, A 6): the operator assigns a first universe and a number of universes to an output.
+    // The Mover rests at 5 at 1/21. The LED Matrix line 1 of the garage rig is at 2/1 to 2/320, so a dimmer goes to the free address 2/400.
+    const patch = page.getByRole("region", { name: "Patch" });
+    await patch.getByLabel("Fixture type", { exact: true }).fill("Analogue Dimmer");
+    await patch.getByRole("option", { name: `${DIMMER.maker} ${DIMMER.model}` }).click();
+    await patch.getByRole("radio", { name: DIMMER.mode }).click();
+    await patch.getByLabel("Universe", { exact: true }).fill("2");
+    await patch.getByLabel("Address", { exact: true }).fill(String(AT));
+    await patch.getByRole("button", { name: "Add fixture" }).click();
+    await expect(patch.getByRole("listitem").filter({ hasText: DIMMER.model })).toHaveCount(1);
+    const patched = (await query(ENGINE)).patch.filter((p) => p.maker === DIMMER.maker && p.model === DIMMER.model);
+    expect(patched.map(({ mode, universe, address }) => ({ mode, universe, address }))).toEqual([{ mode: DIMMER.mode, universe: 2, address: AT }]);
+    fixture = patched[0].fixture;
+
+    const programmer = page.getByRole("region", { name: "Programmer" });
+    await programmer.getByRole("button", { name: patched[0].name, exact: true }).click();
+    const intensity = programmer.getByRole("slider", { name: "Intensity" });
+    await intensity.focus();
+    await intensity.press("End");
+    await expect(intensity).toHaveAttribute("aria-valuenow", "100");
+
+    // Select the other device, and add it with first universe 1 and 2 universes.
+    await addOutput.getByRole("radio", { name: `DDP ${other.address}`, exact: true }).click();
+    await expect(addOutput.getByLabel("IP address", { exact: true })).toHaveValue(other.address);
+    await addOutput.getByLabel("First universe", { exact: true }).fill("1");
+    await addOutput.getByLabel("Number of universes", { exact: true }).fill("2");
+    await addOutput.getByRole("button", { name: "Add output" }).click();
+
+    const spreadLine = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${other.address}` });
+    await expect(spreadLine).toHaveCount(1);
+    await spreadLine.getByRole("button", { name: "Debug" }).click();
+    const spreadDebug = spreadLine.locator('[data-testid^="debug-"]');
+    await expect(spreadDebug).toHaveCount(1);
+    const two = Number((await spreadDebug.getAttribute("data-testid"))?.slice("debug-".length));
+    expect(Number.isInteger(two) && ![output, added, ddp].includes(two)).toBe(true);
+    spread = two;
+    expect((await query(ENGINE)).project.outputs[two - 1]).toEqual({ Kind: { kind: { Ddp: { address: other.address, color: "Rgbw" } }, universes: { first: 1, count: 2 } } });
+
+    // The debug mode of this output: 1024 channels, universe 1 then universe 2. Each one is 0, but 5 at 1/21 and 255 at 2/400.
+    await expect
+      .poll(async () => {
+        const { first, bytes } = await sent(ENGINE, two);
+        return { first, size: bytes.length, at21: bytes[20], at400: bytes[512 + AT - 1], lit: bytes.filter((value) => value !== 0).length };
+      })
+      .toEqual({ first: 1, size: 1024, at21: 5, at400: 255, lit: 2 });
+    await expect(spreadDebug.locator("[data-channel]")).toHaveCount(2);
+    await expect(spreadDebug.locator('[data-channel="1/21"]')).toHaveAttribute("data-value", "5");
+    await expect(spreadDebug.locator(`[data-channel="2/${AT}"]`)).toHaveAttribute("data-value", "255");
+
+    // The device gets the 2 universes in one frame of RGBW pixels: 1024 channels from offset 0.
+    await expect
+      .poll(() => {
+        const frame = other.last();
+        return { type: frame?.type, size: frame?.channels.length, at21: frame?.channels[20], at400: frame?.channels[512 + AT - 1], lit: frame?.channels.filter((value) => value !== 0).length };
+      })
+      .toEqual({ type: 0x1b, size: 1024, at21: 5, at400: 255, lit: 2 });
+
+    // A third device comes on the network. Add it with first universe 2 and 1 universe: it sends universe 2 only.
+    const third = await network.plug("Bar");
+    await expect(ddpDevices).toHaveCount(3, { timeout: 10_000 });
+    await addOutput.getByRole("radio", { name: `DDP ${third.address}`, exact: true }).click();
+    await expect(addOutput.getByLabel("IP address", { exact: true })).toHaveValue(third.address);
+    await addOutput.getByLabel("First universe", { exact: true }).fill("2");
+    await addOutput.getByLabel("Number of universes", { exact: true }).fill("1");
+    await addOutput.getByRole("button", { name: "Add output" }).click();
+
+    const secondLine = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${third.address}` });
+    await expect(secondLine).toHaveCount(1);
+    await expect(spreadLine).toHaveCount(1);
+    await secondLine.getByRole("button", { name: "Debug" }).click();
+    const secondDebug = secondLine.locator('[data-testid^="debug-"]');
+    await expect(secondDebug).toHaveCount(1);
+    const one = Number((await secondDebug.getAttribute("data-testid"))?.slice("debug-".length));
+    expect(Number.isInteger(one) && ![output, added, ddp, two].includes(one)).toBe(true);
+    second = one;
+    expect((await query(ENGINE)).project.outputs[one - 1]).toEqual({ Kind: { kind: { Ddp: { address: third.address, color: "Rgbw" } }, universes: { first: 2, count: 1 } } });
+
+    // The debug mode of this output: the 512 channels of universe 2, from 2/1. Each one is 0, but 255 at 2/400. The Mover of universe 1 is not there.
+    await expect
+      .poll(async () => {
+        const { first, bytes } = await sent(ENGINE, one);
+        return { first, size: bytes.length, at400: bytes[AT - 1], lit: bytes.filter((value) => value !== 0).length };
+      })
+      .toEqual({ first: 2, size: 512, at400: 255, lit: 1 });
+    await expect(secondDebug.locator("[data-channel]")).toHaveCount(1);
+    await expect(secondDebug.locator(`[data-channel="2/${AT}"]`)).toHaveAttribute("data-value", "255");
+
+    // The third device gets universe 2 as 512 channels from offset 0.
+    await expect
+      .poll(() => {
+        const frame = third.last();
+        return { type: frame?.type, size: frame?.channels.length, at400: frame?.channels[AT - 1], lit: frame?.channels.filter((value) => value !== 0).length };
+      })
+      .toEqual({ type: 0x1b, size: 512, at400: 255, lit: 1 });
   } finally {
+    if (second !== undefined) await send(ENGINE, { RemoveOutput: { output: second } });
+    if (spread !== undefined) await send(ENGINE, { RemoveOutput: { output: spread } });
+    if (fixture !== undefined) {
+      await send(ENGINE, { ReleaseIntensity: { target: { Fixture: { fixture } } } });
+      await send(ENGINE, { Unpatch: { fixture } });
+    }
     if (found !== undefined) await send(ENGINE, { RemoveOutput: { output: found } });
     if (usb !== undefined) await send(ENGINE, { RemoveOutput: { output: usb } });
     if (output !== undefined) await send(ENGINE, { RemoveOutput: { output } });
