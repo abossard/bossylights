@@ -1,36 +1,35 @@
 {
   "first": [
-    "C9",
-    "C10",
-    "C11",
-    "C12",
-    "C13",
-    "C14",
-    "F1",
-    "F2",
-    "H1",
-    "W1",
-    "H2",
-    "H5",
-    "H4",
-    "H3"
+    "CUT-RUST-TESTS",
+    "CUT-WORKTREES",
+    "CUT-LASER",
+    "CUT-ARTNET-SACN",
+    "CUT-VIZ-RELAY",
+    "CUT-ISSUES",
+    "LICENSE-GPL",
+    "LICENSE-LEDFX",
+    "OUT-DEBUG",
+    "OUT-FIRST",
+    "TEST-PARALLEL",
+    "RIG-SHOW",
+    "TEST-REPORT",
+    "TEST-PREPUSH"
   ],
   "sequence": [
-    "W",
-    "N"
+    "Operator workflows"
   ],
   "before": {
-    "F3": "W16",
-    "H8": "W15",
-    "H6": "N1",
-    "H7": "N1",
-    "F4": "N1"
+    "HUE-SCRIPTS-RUN": "FX-2D",
+    "PORT-REFS": "BEAT-AUDIO",
+    "TEST-NIGHTLY": "NIGHT-V1",
+    "RIG-CHECK": "NIGHT-V1",
+    "OLD-WORDS": "NIGHT-V1"
   },
   "owner": [
-    "N1"
+    "NIGHT-V1"
   ],
   "needsTest": [
-    "W"
+    "Operator workflows"
   ],
   "testDir": "e2e/workflows",
   "gate": [
@@ -40,11 +39,11 @@
   "itemTest": "npx playwright test {files}",
   "suiteBudgetSeconds": null,
   "mayChangeGate": [
-    "H1",
-    "H2",
-    "H3",
-    "H4",
-    "H5"
+    "OUT-DEBUG",
+    "TEST-PARALLEL",
+    "TEST-PREPUSH",
+    "TEST-REPORT",
+    "RIG-SHOW"
   ],
   "attempts": 3,
   "budgetUsd": {
@@ -98,16 +97,16 @@
     }
   },
   "sizeOf": {
-    "C10": "small",
-    "C14": "small",
-    "F1": "small"
+    "CUT-WORKTREES": "small",
+    "CUT-ISSUES": "small",
+    "LICENSE-GPL": "small"
   },
   "parallelAgents": true,
   "ultracode": [],
   "external": [
-    "C11",
-    "C12",
-    "C13",
-    "C14"
+    "CUT-LASER",
+    "CUT-ARTNET-SACN",
+    "CUT-VIZ-RELAY",
+    "CUT-ISSUES"
   ]
 }

@@ -22,35 +22,44 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 
 // ---------- data: the plan
 
-const ITEM = /^(\s*)- \[( |x)\] ([A-Z]\d+[a-z]?) (.*)$/;
+// The name of an item is a mnemonic in capitals, for example OUT-DDP. A slice is indented below its parent item.
+const NAME = "[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*";
+const ITEM = new RegExp(`^(\\s*)- \\[( |x)\\] (${NAME}) (.*)$`);
+const SECTION = /^## \d+\. (.*)$/;
+export const isName = (text) => new RegExp(`^${NAME}$`).test(text);
 
-/** The items of the plan, in the order of the file. */
+/** The items of the plan, in the order of the file, each with its section and its parent item. */
 export function parsePlan(text) {
+  let section = "", parent = null;
   return text.split("\n").flatMap((line, index) => {
+    const s = SECTION.exec(line);
+    if (s) { section = s[1].trim(); parent = null; return []; }
     const m = ITEM.exec(line);
-    return m ? [{ id: m[3], done: m[2] === "x", text: m[4], line: index }] : [];
+    if (!m) return [];
+    if (!m[1]) parent = m[3];
+    return [{ id: m[3], done: m[2] === "x", text: m[4], line: index, section, parent: m[1] ? parent : null }];
   });
 }
 
-const parentOf = (id) => id.replace(/[a-z]$/, "");
-const isSlice = (id) => /[a-z]$/.test(id);
+/** True when a test file covers the item: one of its tests has the tag @<name>. */
+export const covers = (text, id) => new RegExp(`["'\`]@${id}(?![A-Z0-9-])`).test(text);
+
+const baseOf = (it) => it.parent ?? it.id;
 
 /** The next item to build, or the reason why the run stops. */
 export function nextItem(items, config, blocked = []) {
-  const hasSlices = (id) => items.some((it) => isSlice(it.id) && parentOf(it.id) === id);
-  const open = items.filter((it) => !it.done && !hasSlices(it.id));
-  const isBlocked = (it) => blocked.includes(it.id) || blocked.includes(parentOf(it.id));
-  const openOf = (id) => open.find((it) => parentOf(it.id) === id);
+  const open = items.filter((it) => !it.done && !items.some((x) => x.parent === it.id));
+  const isBlocked = (it) => blocked.includes(it.id) || blocked.includes(baseOf(it));
+  const openOf = (id) => open.find((it) => baseOf(it) === id);
   for (const id of config.first) {
     const it = openOf(id);
     if (it) return isBlocked(it) ? { stop: `blocked: ${it.id}` } : { item: it };
   }
   for (const it of open) {
-    const base = parentOf(it.id);
-    if (!config.sequence.some((prefix) => base.startsWith(prefix)) || config.first.includes(base)) continue;
-    const earlier = Object.keys(config.before).find((id) => config.before[id] === base && openOf(id));
+    if (!config.sequence.includes(it.section) || config.first.includes(baseOf(it))) continue;
+    const earlier = Object.keys(config.before).find((id) => config.before[id] === baseOf(it) && openOf(id));
     const candidate = earlier ? openOf(earlier) : it;
-    if (config.owner.includes(parentOf(candidate.id))) return { stop: `owner: ${candidate.id}` };
+    if (config.owner.includes(baseOf(candidate))) return { stop: `owner: ${candidate.id}` };
     return isBlocked(candidate) ? { stop: `blocked: ${candidate.id}` } : { item: candidate };
   }
   return { stop: "complete" };
@@ -60,14 +69,12 @@ export function nextItem(items, config, blocked = []) {
 export function tick(text, id) {
   const lines = text.split("\n");
   const set = (target) => {
-    const index = lines.findIndex((line) => ITEM.exec(line)?.[3] === target);
-    if (index >= 0) lines[index] = lines[index].replace("- [ ]", "- [x]");
+    const it = parsePlan(lines.join("\n")).find((x) => x.id === target);
+    if (it) lines[it.line] = lines[it.line].replace("- [ ]", "- [x]");
   };
   set(id);
-  if (isSlice(id)) {
-    const slices = parsePlan(lines.join("\n")).filter((it) => isSlice(it.id) && parentOf(it.id) === parentOf(id));
-    if (slices.every((it) => it.done)) set(parentOf(id));
-  }
+  const parent = parsePlan(lines.join("\n")).find((it) => it.id === id)?.parent;
+  if (parent && parsePlan(lines.join("\n")).filter((it) => it.parent === parent).every((it) => it.done)) set(parent);
   return lines.join("\n");
 }
 
@@ -89,8 +96,7 @@ export function addSlices(text, id, slices) {
   const lines = text.split("\n");
   const index = lines.findIndex((line) => ITEM.exec(line)?.[3] === id);
   const refs = /(\([^()]*\))\s*$/.exec(lines[index])?.[1] ?? "";
-  const letters = "abcdefgh";
-  const added = slices.map((s, i) => `  - [ ] ${id}${letters[i]} ${s.text.trim().replace(/\s*\([^()]*\)\s*$/, "")} ${refs}`.trimEnd());
+  const added = slices.map((s) => `  - [ ] ${s.name} ${s.text.trim().replace(/\s*\([^()]*\)\s*$/, "")} ${refs}`.trimEnd());
   lines.splice(index + 1, 0, ...added);
   return lines.join("\n");
 }
@@ -138,12 +144,14 @@ function makeHarness(root) {
     const dir = join(root, config.testDir);
     return existsSync(dir) ? readdirSync(dir).filter((f) => f.startsWith(prefix) && f.endsWith(".spec.ts")).sort().map((f) => `${config.testDir}/${f}`) : [];
   };
-  const testFiles = (id) => specs(`${id}-`);
+  const testFiles = (id) => specs("").filter((f) => covers(read(f), id));
   const locksPath = "harness/locks.json";
   const lockTests = () => write(locksPath, `${JSON.stringify(Object.fromEntries(specs("").map((f) => [f, sha(read(f))])), null, 2)}\n`);
   const dirty = () => git("status --porcelain").out.trim();
   const tree = () => sha(git("status --porcelain").out + git("diff HEAD").out);
-  const needsTest = (id) => config.needsTest.some((prefix) => parentOf(id).startsWith(prefix));
+  const itemOf = (id) => parsePlan(read("PLAN.md")).find((it) => it.id === id);
+  const parentOf = (id) => { const it = itemOf(id); return it ? baseOf(it) : id; };
+  const needsTest = (id) => config.needsTest.includes(itemOf(id)?.section);
   const markGatePass = () => writeFileSync(join(out, "gate-pass"), git("rev-parse HEAD^{tree}").out.trim());
   const gatePassed = () => existsSync(join(out, "gate-pass")) && readFileSync(join(out, "gate-pass"), "utf8") === git("rev-parse HEAD^{tree}").out.trim();
 
@@ -189,8 +197,8 @@ function makeHarness(root) {
     }
     const items = parsePlan(read("PLAN.md"));
     for (const it of items.filter((i) => i.done || i.id === id)) {
-      const sliced = items.some((x) => isSlice(x.id) && parentOf(x.id) === it.id);
-      if (needsTest(it.id) && !sliced && testFiles(it.id).length === 0) return { ok: false, why: `ERROR: ${it.id} has no test file ${config.testDir}/${it.id}-*.spec.ts.` };
+      const sliced = items.some((x) => x.parent === it.id);
+      if (config.needsTest.includes(it.section) && !sliced && testFiles(it.id).length === 0) return { ok: false, why: `ERROR: no test in ${config.testDir} has the tag @${it.id}.` };
     }
     return { ok: true };
   }
@@ -258,7 +266,7 @@ function makeHarness(root) {
     const active = loadState();
     if (active) return step(active);
     // Items that a different session does: the harness waits for them, so that only one session writes.
-    const open = existsSync(join(out, "taken")) ? [] : (config.external ?? []).filter((id) => parsePlan(read("PLAN.md")).some((it) => parentOf(it.id) === id && !it.done));
+    const open = existsSync(join(out, "taken")) ? [] : (config.external ?? []).filter((id) => parsePlan(read("PLAN.md")).some((it) => baseOf(it) === id && !it.done));
     if (open.length) return { wait: `${open.join(", ")}: a different session does these items. Ask again in 10 minutes.`, minutes: 10 };
     if (dirty()) return { stop: "the tree has changes that the harness did not make. Commit them or put them away." };
     const base = start();
@@ -274,7 +282,7 @@ function makeHarness(root) {
     const n = want ? (wanted && !wanted.done ? { item: wanted } : { stop: `not open: ${want}` }) : nextItem(items, config, progress().blocked);
     if (!n.item) return stopWith(n.stop);
     const id = n.item.id;
-    const phase = !needsTest(id) ? "build" : !isSlice(id) && !existsSync(join(out, id, "one-slice")) ? "plan" : "test";
+    const phase = !needsTest(id) ? "build" : !n.item.parent && !existsSync(join(out, id, "one-slice")) ? "plan" : "test";
     const s = { ...base, item: { id, text: n.item.text }, phase, files: testFiles(id) };
     saveState(s);
     log(`${id} START: ${n.item.text}`);
@@ -304,8 +312,11 @@ function makeHarness(root) {
     if (s.phase === "plan") {
       const slices = (answer?.slices ?? []).slice(0, 8);
       if (slices.length > 1) {
+        const names = slices.map((x) => x.name);
+        const bad = names.filter((n, i) => !isName(n ?? "") || itemOf(n) || names.indexOf(n) !== i);
+        if (bad.length) return retry(`ERROR: each slice needs a new, unique name in capitals with hyphens, for example OUT-USB-PRO. Not valid: ${bad.join(", ")}.`);
         write("PLAN.md", addSlices(read("PLAN.md"), id, slices));
-        slices.forEach((slice, i) => setSize(`${id}${"abcdefgh"[i]}`, slice.size));
+        slices.forEach((slice) => setSize(slice.name, slice.size));
         clearState();
         commit(id, `${id}: Split the item into ${slices.length} slices`, slices.map((x) => `- ${x.text}`).join("\n"));
         markGatePass();
@@ -320,7 +331,7 @@ function makeHarness(root) {
       const broken = guard(s), files = testFiles(id);
       const red = files.length ? sh(config.itemTest.replace("{files}", files.join(" ")), { cwd: root, timeoutMs: config.timeoutMinutes.gate * 60_000 }) : null;
       if (broken) return retry(broken);
-      if (!files.length) return retry(`ERROR: no test file ${config.testDir}/${id}-*.spec.ts exists.`);
+      if (!files.length) return retry(`ERROR: no test in ${config.testDir} has the tag @${id}.`);
       if (red.ok) return retry(`ERROR: the test passes before the build. It must fail first, for the reason that the feature is not there.\n${tail(red.out, 30)}`);
       lockTests();
       return to("build", { attempt: 1, files, lockText: read(locksPath) });

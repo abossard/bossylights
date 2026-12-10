@@ -42,7 +42,7 @@ Version 1 is complete when the owner busks one full night by hand on the garage 
 | `shell/` | The desktop app |
 | `ui/` | The UI |
 | `e2e/` | The browser tests |
-| `visualizer/` | The 3D view of the rig. It gets its connection to the engine in W20. |
+| `visualizer/` | The 3D view of the rig. It gets its connection to the engine in VISUALIZER. |
 | `fixtures/qlcplus/` | Fixture definitions from the QLC+ library |
 | `reference/` | Recordings of the hardware |
 

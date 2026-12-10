@@ -16,12 +16,12 @@ Read `PRODUCT.md`, `GLOSSARY.md` and `PLAN.md` before you work. `DECISIONS.md` g
 - To drive it with desktop sessions, an orchestrator session follows `harness/prompts/orchestrator.md`. To drive it with no app, run `node harness/run.mjs run`.
 - While a step of the harness is active, the script owns `git commit`, `git push` and the checkboxes of `PLAN.md`. A hook refuses these to each agent.
 - The harness makes one commit for each item or slice, and pushes it to `origin/main`.
-- The test of a workflow is `e2e/workflows/<item>-<name>.spec.ts`, for example `W5-record-a-cue.spec.ts`. Only the test agent changes these files.
+- The tests of the workflows are in `e2e/workflows/<workflow>.spec.ts`. A test shows the items that it covers with tags, for example `{ tag: ["@CUE-RECORD"] }`. Only the test agent changes these files.
 - Do not change `harness/` or `.claude/settings.json` in a harness step. Test the harness with `node --test harness/run.test.mjs`.
 
 ## Tests
 
-- First write one end-to-end test for the workflow. It goes from a press in the real UI to the DMX values at the output.
+- First write the end-to-end test for the workflow, or extend an existing test. Deep tests are better than many short tests. A test goes from a press in the real UI to the DMX values at the output.
 - The agent that writes the test does not write the implementation.
 - A feature is done when its end-to-end test passes.
 - A module test at the public API of a crate is acceptable. Do not write unit tests.

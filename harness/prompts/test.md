@@ -4,19 +4,21 @@ Read first: `AGENTS.md`, then the item in `PLAN.md`, then each decision in `DECI
 
 Item {ID}: {TEXT}
 
-Your job: write the end-to-end test for this item. Do not write the implementation. A different agent does that, and it cannot change your test.
+Your job: write the end-to-end test for this item, or extend an existing test. Do not write the implementation. A different agent does that, and it cannot change your test.
 
 Use parallel read-only agents to find how the UI and the output work today, each with one question.
 
 The test
-- One file: `e2e/workflows/{ID}-<short-name>.spec.ts`. You can add helpers in `e2e/`.
+- Deep tests are better than many short tests. When the item continues a workflow that a test in `e2e/workflows/` has, extend that test with the new steps. Keep each check that it has.
+- Write a new file `e2e/workflows/<workflow-name>.spec.ts` only for a new workflow. You can add helpers in `e2e/`.
+- Give each test that covers this item the tag `@{ID}`, for example `test("...", { tag: ["@OUT-DDP", "@{ID}"] }, async (...) => ...)`. Keep the tags that are there.
 - It operates the real UI in `ui/` as an operator does: it presses and types. It does not call the engine directly to make the state that the item is about.
 - It reads the result as DMX values from the debug mode of the output. A text on the screen is not sufficient proof.
 - It uses the garage rig.
 - It checks each behaviour that the item text and its decisions name. It checks exact values, not only "not zero".
 - It uses the UI words of `GLOSSARY.md` to find controls.
 - No `test.skip`, `test.only` or `test.fixme`.
-- Run it with `npx playwright test e2e/workflows/{ID}-*`. It must fail now, for the reason that the feature is not there. A failure from a typing error or a wrong helper is not valid.
+- Run it with `npx playwright test --grep @{ID}`. It must fail now, for the reason that the feature is not there. A failure from a typing error or a wrong helper is not valid.
 - If an older test in `e2e/workflows/` is wrong because this item changes a behaviour on purpose, correct that test and say so in "notes".
 
 Feedback from the script on your last try:

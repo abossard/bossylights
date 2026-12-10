@@ -2,7 +2,7 @@
 
 The plan, the work items and the state of the project. This file replaces GitHub issues. Change a line here when its state changes.
 
-State on 2026-12-09: the cuts C1 to C14 are done and pushed. The design rounds D1 to D4 are decided. The agent harness H9 is in `harness/`.
+State on 2026-12-09: the cuts CUT-LAB to CUT-ISSUES are done and pushed. The design rounds DESIGN-CUE-MODEL to DESIGN-AUDIO-PORT are decided. The agent harness HARNESS is in `harness/`.
 
 ## 1. Cuts
 
@@ -10,21 +10,21 @@ Do the cuts first, in this order. After each cut, `cargo build --workspace` and 
 
 Approved by the owner:
 
-- [x] C1 Remove `theorylab/`, `mockups/` and `research/ux-catalog`. (Q46)
-- [x] C2 Remove `research/386-apc-midi`. First move the MIDI recordings and the notes on the APC mini mk2 to `reference/apc-mini-mk2/`. (Q46)
-- [x] C3 Remove `crates/browser-engine`, `crates/simulation`, `contract/` and `model/`. (Q47)
-- [x] C4 Move `ui/src/controls/machines.ts` and `situations.ts` into `ui/src/kit`. Then remove `ui/src/controls` and `ui/src/catalog`. (Q47)
-- [x] C5 Remove `crates/audio-in` and `spikes/`. (Q47)
-- [x] C6 Remove the mutation tests, the scorecard, the document generators, `lcov.info`, `mutants.out`, `mutants.out.old` and `stryker.config.mjs`. (Q47)
-- [x] C7 Remove `docs/`, `DESIGN.md`, `research/planning` and the Markdown files in `research/`. Write a new `README.md` of one page. (Q47)
-- [x] C8 Remove `.github/workflows`. (Q57)
-- [x] C9 Remove each Rust test that does not check DMX output or a file through a crate API. Keep the test that reads all fixture definitions. (Q53) Borderline tests stay. See the handover log.
-- [x] C10 Remove the worktrees. Do not use force on a worktree that has changes. The branches stay. (follow-up) Two worktrees with changes stay. See the handover log.
-- [x] C11 Remove the IDN code and the laser code from the product path. (Q42)
+- [x] CUT-LAB Remove `theorylab/`, `mockups/` and `research/ux-catalog`. (Q46)
+- [x] CUT-APC-PROTO Remove `research/386-apc-midi`. First move the MIDI recordings and the notes on the APC mini mk2 to `reference/apc-mini-mk2/`. (Q46)
+- [x] CUT-WASM Remove `crates/browser-engine`, `crates/simulation`, `contract/` and `model/`. (Q47)
+- [x] CUT-UI-CATALOG Move `ui/src/controls/machines.ts` and `situations.ts` into `ui/src/kit`. Then remove `ui/src/controls` and `ui/src/catalog`. (Q47)
+- [x] CUT-AUDIO-IN Remove `crates/audio-in` and `spikes/`. (Q47)
+- [x] CUT-MUTATION Remove the mutation tests, the scorecard, the document generators, `lcov.info`, `mutants.out`, `mutants.out.old` and `stryker.config.mjs`. (Q47)
+- [x] CUT-DOCS Remove `docs/`, `DESIGN.md`, `research/planning` and the Markdown files in `research/`. Write a new `README.md` of one page. (Q47)
+- [x] CUT-CI Remove `.github/workflows`. (Q57)
+- [x] CUT-RUST-TESTS Remove each Rust test that does not check DMX output or a file through a crate API. Keep the test that reads all fixture definitions. (Q53) Borderline tests stay. See the handover log.
+- [x] CUT-WORKTREES Remove the worktrees. Do not use force on a worktree that has changes. The branches stay. (follow-up) Two worktrees with changes stay. See the handover log.
+- [x] CUT-LASER Remove the IDN code and the laser code from the product path. (Q42)
 
-- [x] C12 Remove the Art-Net and sACN code in `crates/outputs`, with its tests. Write each removed path into section 6. (approved 2026-12-09)
-- [x] C13 Move `research/rig-viz` to `visualizer/`. Remove its Node relay, the audience figures and the links to the prototypes. (approved 2026-12-09)
-- [x] C14 Close the 9 open GitHub issues with a note that points to this file. Do not delete an issue. (approved 2026-12-09)
+- [x] CUT-ARTNET-SACN Remove the Art-Net and sACN code in `crates/outputs`, with its tests. Write each removed path into section 6. (approved 2026-12-09)
+- [x] CUT-VIZ-RELAY Move `research/rig-viz` to `visualizer/`. Remove its Node relay, the audience figures and the links to the prototypes. (approved 2026-12-09)
+- [x] CUT-ISSUES Close the 9 open GitHub issues with a note that points to this file. Do not delete an issue. (approved 2026-12-09)
 
 Make one commit on `main` for each cut. Commit and push often.
 
@@ -35,74 +35,74 @@ Known traps:
 - `scripts/check-licences.mjs` reads `mockups/package-lock.json`.
 - `npm test` is one chain. It stops at `test:contract`, because the toolchain has no WASM target.
 - On macOS the test `whole_performance` in `crates/engine-server` gets wrong DMX values. Find the cause before you remove tests.
-- `crates/engine-slot` permits one engine on the machine. It goes with H2.
+- `crates/engine-slot` permits one engine on the machine. It goes with TEST-PARALLEL.
 
 ## 2. Harness
 
-- [x] H1 Each output has a debug mode that gives the DMX values that it sends. (Q50)
-- [ ] H2 One command runs the full end-to-end suite in less than 2 minutes. Each test starts its own engine, and the tests run in parallel. Set the command as the gate in `harness/config.json`, with `suiteBudgetSeconds` 120. (Q54)
-- [x] H3 A pre-push hook runs the suite. (Q57)
-- [ ] H4 A test run writes a page with a screenshot of each step, and a file with the DMX values of each step. (Q59)
-- [ ] H5 The garage rig is one show file in the repository. All tests use it. (Q58)
-- [ ] H6 A long run each night: the garage show for one hour, with a check of the DMX frame timing. (Q59)
-- [ ] H7 A procedure for the rig check by hand before a release. (Q55)
-- [ ] H8 Reference files for the two ports. A tool in the QLC+ fork plays fixed recordings. It writes the audio values of each block and the picture of each script. The owner supplies 2 or 3 short recordings. (M30)
-- [x] H9 The agent harness in `harness/`. A script selects each step of an item, checks the work of the test agent, the build agent and the review agent, runs the gate, sets the checkbox, commits and pushes. `node --test harness/run.test.mjs` tests it. (owner, 2026-12-09)
+- [x] OUT-DEBUG Each output has a debug mode that gives the DMX values that it sends. (Q50)
+- [ ] TEST-PARALLEL One command runs the full end-to-end suite in less than 2 minutes. Each test starts its own engine, and the tests run in parallel. Set the command as the gate in `harness/config.json`, with `suiteBudgetSeconds` 120. (Q54)
+- [x] TEST-PREPUSH A pre-push hook runs the suite. (Q57)
+- [ ] TEST-REPORT A test run writes a page with a screenshot of each step, and a file with the DMX values of each step. (Q59)
+- [ ] RIG-SHOW The garage rig is one show file in the repository. All tests use it. (Q58)
+- [ ] TEST-NIGHTLY A long run each night: the garage show for one hour, with a check of the DMX frame timing. (Q59)
+- [ ] RIG-CHECK A procedure for the rig check by hand before a release. (Q55)
+- [ ] PORT-REFS Reference files for the two ports. A tool in the QLC+ fork plays fixed recordings. It writes the audio values of each block and the picture of each script. The owner supplies 2 or 3 short recordings. (M30)
+- [x] HARNESS The agent harness in `harness/`. A script selects each step of an item, checks the work of the test agent, the build agent and the review agent, runs the gate, sets the checkbox, commits and pushes. `node --test harness/run.test.mjs` tests it. (owner, 2026-12-09)
 
 ## 3. Operator workflows
 
-Each workflow is one end-to-end test: from a press in the real UI to the DMX values at the output. A workflow is done when its test passes. Build them in this order. The number of an item is its name. The order of the list is the build order.
+Each workflow has an end-to-end test: from a press in the real UI to the DMX values at the output. A workflow is done when its test passes. Build them in this order. The name of an item is a short mnemonic, for example OUT-DDP. A test shows the items that it covers with tags, for example `@OUT-DDP`. One deep test can cover many items. The order of the list is the build order.
 
-- [x] W1 First DMX output: add an output, patch one dimmer, set it to full in the programmer, read the DMX values. (Q51)
-  - [x] W1a Add an output in the UI: select DDP, type the address, assign universe 1. The output list shows it, and its debug mode shows the DMX values that it sends, all at 0. (Q51)
-  - [x] W1b Patch one dimmer from the fixture library at universe 1, address 1, then set its intensity to full in the programmer. The debug mode of the output shows 255 at 1/1. The fixture library of the tests needs a dimmer, for example Proel Analogue Dimmer 6Ch from fixtures/qlcplus. (Q51)
-- [ ] W23 Output setup: the desk lists the interfaces that it finds, ENTTEC DMX USB Pro and DDP. Select one, assign universes, read the DMX values. (Q36)
-  - [ ] W23a Output setup lists each ENTTEC DMX USB Pro adapter that the engine finds. Select one, add the output on universe 1, and its debug mode gives the DMX values that it sends. (Q36)
-  - [ ] W23b Output setup lists each DDP device that the desk finds on the network. Select one to fill its IP address, add the output, and its debug mode gives the DMX values that it sends. (Q36)
-  - [ ] W23c Assign a first universe and a number of universes to an output in output setup. The debug mode gives the DMX values of each universe that it sends. (Q36)
-- [ ] W2 Patch the garage rig on the universe grid: add, move, remove. The desk refuses an address conflict. (Q10)
-- [ ] W3 Set the options of a fixture: pan and tilt limits, dimmer curve, exclusion from Grand Master and Blackout, home values. (Q11)
-- [ ] W4 Make a group as a grid, and a pixel panel. (Q12)
-- [ ] W5 Program a cue: select fixtures with group buttons, set attributes, Record. The new cue stack starts and the programmer releases the values. Play it from a button in Execute. Remove the old type `Step` and its commands in the same change. (Q14, Q15, Q16, Q13, M5, M12)
-- [ ] W6 Arrange Execute: a grid with pages, button modes Toggle, Flash and Hybrid, the hold setting of a button, Lock. (Q23, Q27, Q32, M23)
-- [ ] W7 Grand Master, group masters and Blackout. (Q25, Q26)
-- [ ] W8 Fade a cue stack in and out in seconds. When it stops, its channels fade to the value below. Two cue stacks on one level: HTP for intensity, LTP for the other channels. (Q17, Q24, M9, M20, M21)
-- [ ] W24 Priority levels: Low, Normal, High. A cue stack on a higher level has control, also with a lower intensity. Remove the old type `Rank` in the same change. (M14, M15, M16)
-- [ ] W25 A fader for a cue stack: it sets the intensity, and zero stops the cue stack. The cue stack becomes the latest when the fader leaves zero. (Q33, M17, M18)
-- [ ] W9 Solo groups, the Running list and Release all. (Q28, Q29)
-- [ ] W10 A cue stack with chase timing: order, and a fade time and a hold time for each cue. Remove the old type `Sequence` and its commands in the same change. (Q19, M3)
-- [ ] W11 A cue stack with cue timing: Go, Back, fade time, note. Change the timing setting of a cue stack. A cue refers to a cue stack. (Q20, M3, M4)
-- [ ] W12 Palettes for position and colour. A colour palette holds one general value. A change of a palette changes each cue that refers to it. (Q21, M8)
-- [ ] W26 Busk with palettes: set the Fade field of the programmer, apply a palette, Release. (M22)
-- [ ] W13 Update: each value goes back to its source, a cue or a palette, after you confirm the list. Undo the last change. (Q22, M13)
-- [ ] W27 Record options: all attributes of the fixtures that you touched, and the full output. A group entry: add a fixture to the group, and the cue controls it. (M6, M7)
-- [ ] W28 The Why view for a channel, and the Used by list of a palette. (M1)
-- [ ] W14 Tempo: a BPM number, tap tempo, a speed multiplier for each cue stack, speed and size faders. A button starts its cue stack now, on the beat or on the bar. (Q30, Q33, Q40, M10)
-- [ ] W15 Beat from audio and from VirtualDJ over OS2L. Audio comes from an input device. You select the tempo source. (Q40, M27, M29)
-- [ ] W16 2D FX: a HUE Matrix script from the script folder runs on a group and reacts to audio. It has RGB and RGBW output, rotation, mirror and beat transforms. A cue refers to the FX. Remove the old types `Pattern` and `Wave` and their commands in the same change. (Q18, M4, M24, M25)
-- [ ] W17 A fader controls a channel group, for strobe, fog and haze. It has control on the level High and releases at zero. Channel faders and DMX monitor. (Q31, Q2, M19)
-- [ ] W18 Show file: New, Open, recent files, automatic copies, the last file opens at start. (Q45)
-- [ ] W19 APC mini mk2: the built-in profile mirrors a page, pickup, LED feedback, Learn. (Q37, Q38, Q39)
-- [ ] W20 Visualizer: each patched fixture shows live in rows by group. (Q43, Q44)
-- [ ] W21 Movement FX for pan and tilt. They move around the position below them. (Q2, M11)
-- [ ] N1 The owner busks one full night by hand on the garage rig. This is version 1. (Q6)
-- [ ] W22 After version 1: record what you busk, and play it on a timeline. (Q6)
+- [x] OUT-FIRST First DMX output: add an output, patch one dimmer, set it to full in the programmer, read the DMX values. (Q51)
+  - [x] OUT-DDP Add an output in the UI: select DDP, type the address, assign universe 1. The output list shows it, and its debug mode shows the DMX values that it sends, all at 0. (Q51)
+  - [x] PATCH-DIMMER Patch one dimmer from the fixture library at universe 1, address 1, then set its intensity to full in the programmer. The debug mode of the output shows 255 at 1/1. The fixture library of the tests needs a dimmer, for example Proel Analogue Dimmer 6Ch from fixtures/qlcplus. (Q51)
+- [ ] OUT-SETUP Output setup: the desk lists the interfaces that it finds, ENTTEC DMX USB Pro and DDP. Select one, assign universes, read the DMX values. (Q36)
+  - [ ] OUT-USB-PRO Output setup lists each ENTTEC DMX USB Pro adapter that the engine finds. Select one, add the output on universe 1, and its debug mode gives the DMX values that it sends. (Q36)
+  - [ ] OUT-DDP-FIND Output setup lists each DDP device that the desk finds on the network. Select one to fill its IP address, add the output, and its debug mode gives the DMX values that it sends. (Q36)
+  - [ ] OUT-UNIVERSES Assign a first universe and a number of universes to an output in output setup. The debug mode gives the DMX values of each universe that it sends. (Q36)
+- [ ] PATCH-GRID Patch the garage rig on the universe grid: add, move, remove. The desk refuses an address conflict. (Q10)
+- [ ] FIXT-OPTIONS Set the options of a fixture: pan and tilt limits, dimmer curve, exclusion from Grand Master and Blackout, home values. (Q11)
+- [ ] GROUP-GRID Make a group as a grid, and a pixel panel. (Q12)
+- [ ] CUE-RECORD Program a cue: select fixtures with group buttons, set attributes, Record. The new cue stack starts and the programmer releases the values. Play it from a button in Execute. Remove the old type `Step` and its commands in the same change. (Q14, Q15, Q16, Q13, M5, M12)
+- [ ] EXEC-GRID Arrange Execute: a grid with pages, button modes Toggle, Flash and Hybrid, the hold setting of a button, Lock. (Q23, Q27, Q32, M23)
+- [ ] MASTERS Grand Master, group masters and Blackout. (Q25, Q26)
+- [ ] CUE-FADE Fade a cue stack in and out in seconds. When it stops, its channels fade to the value below. Two cue stacks on one level: HTP for intensity, LTP for the other channels. (Q17, Q24, M9, M20, M21)
+- [ ] PRIORITY Priority levels: Low, Normal, High. A cue stack on a higher level has control, also with a lower intensity. Remove the old type `Rank` in the same change. (M14, M15, M16)
+- [ ] STACK-FADER A fader for a cue stack: it sets the intensity, and zero stops the cue stack. The cue stack becomes the latest when the fader leaves zero. (Q33, M17, M18)
+- [ ] SOLO-RELEASE Solo groups, the Running list and Release all. (Q28, Q29)
+- [ ] CHASE A cue stack with chase timing: order, and a fade time and a hold time for each cue. Remove the old type `Sequence` and its commands in the same change. (Q19, M3)
+- [ ] CUE-TIMING A cue stack with cue timing: Go, Back, fade time, note. Change the timing setting of a cue stack. A cue refers to a cue stack. (Q20, M3, M4)
+- [ ] PALETTES Palettes for position and colour. A colour palette holds one general value. A change of a palette changes each cue that refers to it. (Q21, M8)
+- [ ] BUSK-PALETTE Busk with palettes: set the Fade field of the programmer, apply a palette, Release. (M22)
+- [ ] UPDATE Update: each value goes back to its source, a cue or a palette, after you confirm the list. Undo the last change. (Q22, M13)
+- [ ] RECORD-OPTIONS Record options: all attributes of the fixtures that you touched, and the full output. A group entry: add a fixture to the group, and the cue controls it. (M6, M7)
+- [ ] WHY-VIEW The Why view for a channel, and the Used by list of a palette. (M1)
+- [ ] TEMPO Tempo: a BPM number, tap tempo, a speed multiplier for each cue stack, speed and size faders. A button starts its cue stack now, on the beat or on the bar. (Q30, Q33, Q40, M10)
+- [ ] BEAT-AUDIO Beat from audio and from VirtualDJ over OS2L. Audio comes from an input device. You select the tempo source. (Q40, M27, M29)
+- [ ] FX-2D 2D FX: a HUE Matrix script from the script folder runs on a group and reacts to audio. It has RGB and RGBW output, rotation, mirror and beat transforms. A cue refers to the FX. Remove the old types `Pattern` and `Wave` and their commands in the same change. (Q18, M4, M24, M25)
+- [ ] FADER-CHANNELS A fader controls a channel group, for strobe, fog and haze. It has control on the level High and releases at zero. Channel faders and DMX monitor. (Q31, Q2, M19)
+- [ ] SHOW-FILE Show file: New, Open, recent files, automatic copies, the last file opens at start. (Q45)
+- [ ] APC-MINI APC mini mk2: the built-in profile mirrors a page, pickup, LED feedback, Learn. (Q37, Q38, Q39)
+- [ ] VISUALIZER Visualizer: each patched fixture shows live in rows by group. (Q43, Q44)
+- [ ] FX-MOVE Movement FX for pan and tilt. They move around the position below them. (Q2, M11)
+- [ ] NIGHT-V1 The owner busks one full night by hand on the garage rig. This is version 1. (Q6)
+- [ ] TIMELINE After version 1: record what you busk, and play it on a timeline. (Q6)
 
 ## 4. Design rounds with the owner
 
 The owner decided these rounds on 2026-12-09. The decisions are in `DECISIONS.md`, with the mark `(M n)`.
 
-- [x] D1 The cue model: a graph of references, with MagicQ words. (M1 to M19)
-- [x] D2 Release behaviour: the channels fade to the value below, in the Fade out time of the cue stack. (M20 to M23)
-- [x] D3 The HUE Matrix port: a JavaScript engine in the Rust engine runs the 70 scripts and their library. The scripts are in `~/Desktop/projects/qlcplus/resources/huescripts`. The engine code is `engine/src/huematrix.cpp` and `engine/src/huescript.cpp` there. (M24, M25)
-- [x] D4 The audio engine port: the engine links aubio, and the owner's audio code is ported to Rust. The source is `engine/audio/src` in the same fork, branch `mcp-server`. (M26 to M30)
+- [x] DESIGN-CUE-MODEL The cue model: a graph of references, with MagicQ words. (M1 to M19)
+- [x] DESIGN-RELEASE Release behaviour: the channels fade to the value below, in the Fade out time of the cue stack. (M20 to M23)
+- [x] DESIGN-HUE-PORT The HUE Matrix port: a JavaScript engine in the Rust engine runs the 70 scripts and their library. The scripts are in `~/Desktop/projects/qlcplus/resources/huescripts`. The engine code is `engine/src/huematrix.cpp` and `engine/src/huescript.cpp` there. (M24, M25)
+- [x] DESIGN-AUDIO-PORT The audio engine port: the engine links aubio, and the owner's audio code is ported to Rust. The source is `engine/audio/src` in the same fork, branch `mcp-server`. (M26 to M30)
 
 Work that follows from the rounds:
 
-- [x] F1 Change the licence to GPL-3.0: `LICENSE`, `Cargo.toml`, `package.json`, `README.md`. Do it before W15. (M26)
-- [x] F2 Check the licence of LedFx. The audio code and the scripts have parts from LedFx. Do it before W15 and W16. (M26)
-- [ ] F3 Test that all 70 scripts run in the JavaScript engine. Measure the time of one call. Do it before W16. (M24)
-- [ ] F4 The old words are not in the code of the engine, the API and the UI as names for a cue, a cue stack or an FX. The old words are Look, Scene, Chaser, Cue list, Effect, Step, Sequence, Pattern, Wave and Rank. A search checks this. Do it before N1. (M2)
+- [x] LICENSE-GPL Change the licence to GPL-3.0: `LICENSE`, `Cargo.toml`, `package.json`, `README.md`. Do it before BEAT-AUDIO. (M26)
+- [x] LICENSE-LEDFX Check the licence of LedFx. The audio code and the scripts have parts from LedFx. Do it before BEAT-AUDIO and FX-2D. (M26)
+- [ ] HUE-SCRIPTS-RUN Test that all 70 scripts run in the JavaScript engine. Measure the time of one call. Do it before FX-2D. (M24)
+- [ ] OLD-WORDS The old words are not in the code of the engine, the API and the UI as names for a cue, a cue stack or an FX. The old words are Look, Scene, Chaser, Cue list, Effect, Step, Sequence, Pattern, Wave and Rank. A search checks this. Do it before NIGHT-V1. (M2)
 
 ## 5. Handover log
 
@@ -164,6 +164,13 @@ Add one entry for each handover: done, next, traps.
   - The hook refuses `git stash` commands and each write in `harness/` while a step is active.
   - The loop stops while the Mac sleeps.
   - Run `next` and `done` in the background with `2>&1 | tee harness/out/last.json`.
+
+### 2026-12-10, item names
+
+- Each item has a mnemonic name now. Older entries of this log use the old numbers. The old number and its new name:
+- C1 CUT-LAB, C2 CUT-APC-PROTO, C3 CUT-WASM, C4 CUT-UI-CATALOG, C5 CUT-AUDIO-IN, C6 CUT-MUTATION, C7 CUT-DOCS, C8 CUT-CI, C9 CUT-RUST-TESTS, C10 CUT-WORKTREES, C11 CUT-LASER, C12 CUT-ARTNET-SACN, C13 CUT-VIZ-RELAY, C14 CUT-ISSUES, H1 OUT-DEBUG, H2 TEST-PARALLEL, H3 TEST-PREPUSH, H4 TEST-REPORT, H5 RIG-SHOW, H6 TEST-NIGHTLY, H7 RIG-CHECK, H8 PORT-REFS, H9 HARNESS, W1 OUT-FIRST, W1a OUT-DDP, W1b PATCH-DIMMER, W23 OUT-SETUP, W23a OUT-USB-PRO, W23b OUT-DDP-FIND, W23c OUT-UNIVERSES, W2 PATCH-GRID, W3 FIXT-OPTIONS, W4 GROUP-GRID, W5 CUE-RECORD, W6 EXEC-GRID, W7 MASTERS, W8 CUE-FADE, W24 PRIORITY, W25 STACK-FADER, W9 SOLO-RELEASE, W10 CHASE, W11 CUE-TIMING, W12 PALETTES, W26 BUSK-PALETTE, W13 UPDATE, W27 RECORD-OPTIONS, W28 WHY-VIEW, W14 TEMPO, W15 BEAT-AUDIO, W16 FX-2D, W17 FADER-CHANNELS, W18 SHOW-FILE, W19 APC-MINI, W20 VISUALIZER, W21 FX-MOVE, N1 NIGHT-V1, W22 TIMELINE, D1 DESIGN-CUE-MODEL, D2 DESIGN-RELEASE, D3 DESIGN-HUE-PORT, D4 DESIGN-AUDIO-PORT, F1 LICENSE-GPL, F2 LICENSE-LEDFX, F3 HUE-SCRIPTS-RUN, F4 OLD-WORDS.
+- A test shows the items that it covers with Playwright tags. The test agent extends an existing test when the item continues its workflow.
+- `node harness/run.mjs retest <name>` gives a blocked item back to the test agent, when the owner allows a change in a locked test.
 
 ## 6. Removed code: where to find it
 
