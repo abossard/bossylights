@@ -79,6 +79,7 @@ Work that follows from the rounds:
 
 - [ ] HUE-SCRIPTS-RUN Test that all 70 scripts run in the JavaScript engine. Measure the time of one call. Do it before FX-2D. A Rust module test compares the picture of each of the 70 scripts with the reference files of the fork. (M24)
 - [ ] OLD-WORDS The old words are not in the code of the engine, the API and the UI as names for a cue, a cue stack or an FX. The old words are Look, Scene, Chaser, Cue list, Effect, Step, Sequence, Pattern, Wave and Rank. A search checks this. Do it before NIGHT-V1. (M2)
+- [ ] DESK-LAYOUT The last layout round with the owner. A composable design language, a layout as data, and the screens of the whole desk, from MagicQ with our rules. Fable builds two opposite concepts as desks of the Theory Lab, next to the Fable and Gemini desks of the bake-off, and publishes the Lab as an artifact where the owner rates and comments. The Lab stays on its branch `claude/theorylab-stage-624a86`. The brief is `desk-layout/BRIEF.md` in the notes folder of session `local_9bf163b0-bef2-4b15-9a3d-11b25382620f`. The harness does not select this item. Do it before NIGHT-V1. (owner 2026-12-11)
 
 ## 5. Handover log
 
