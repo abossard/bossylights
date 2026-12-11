@@ -97,10 +97,12 @@ const isPress = (press: unknown): boolean => press === "Hybrid" || press === "To
 
 const isHeld = (held: unknown): boolean => held === "AtOnce" || held === "FadeTimes";
 
-/** Execute reads the look of each button, its page, its cell (column and row), its size in columns and rows, and its settings "Press" and "Held press". */
+const isPlayback = (playback: unknown): boolean => playback === "Button" || playback === "Fader";
+
+/** Execute reads the look of each button, its page, its cell (column and row), its size in columns and rows, its settings "Press" and "Held press", and its choice "Playback". */
 const isButton = (button: unknown): boolean =>
   isObject(button) && Number.isSafeInteger(button.look) && isPage(button.page) && Array.isArray(button.cell) && button.cell.length === 2 && button.cell.every(Number.isSafeInteger) &&
-  Number.isSafeInteger(button.columns) && Number.isSafeInteger(button.rows) && isPress(button.press) && isHeld(button.held);
+  Number.isSafeInteger(button.columns) && Number.isSafeInteger(button.rows) && isPress(button.press) && isHeld(button.held) && isPlayback(button.playback);
 
 const isButtons = (buttons: unknown): boolean => Array.isArray(buttons) && buttons.every(isButton);
 
@@ -114,9 +116,10 @@ const isPriorities = (priorities: unknown): boolean =>
 const isFadeOuts = (fadeOuts: unknown): boolean =>
   Array.isArray(fadeOuts) && fadeOuts.every((each) => isObject(each) && Number.isSafeInteger(each.look) && typeof each.seconds === "number");
 
+/** The fader of a cue stack reads the level of its play. */
 const isPlay = (play: unknown): boolean =>
   isObject(play) && isPlayId(play.play) && Number.isSafeInteger(play.look) &&
-  isLevel(play.priority) &&
+  isLevel(play.priority) && isByte(play.level) &&
   (play.state === "Playing" || play.state === "Kept" || (isObject(play.state) && (isObject(play.state.Waiting) || isObject(play.state.FadingOut))));
 
 const singleTag = (value: unknown): value is Record<string, unknown> =>

@@ -12,13 +12,13 @@ interface ConnectedControl {
 }
 
 /** The byte that a master fader sends at `percent`. It takes 0 to 100 and gives 0 to 255, with one rounding (50% = 128). */
-const masterLevel = (percent: number): number => Math.round((percent * 255) / 100);
+export const masterLevel = (percent: number): number => Math.round((percent * 255) / 100);
 
 /** The percent that a master fader shows for the byte that the engine reports. */
-const masterPercent = (level: number): number => Math.round((level * 100) / 255);
+export const masterPercent = (level: number): number => Math.round((level * 100) / 255);
 
 /** The next press can use an unanswered command. The first picture after its reply restores the engine as its input. */
-function inputTarget<T>(props: ConnectedControl) {
+export function inputTarget<T>(props: ConnectedControl) {
   let target: Target<T> = { sent: 0 };
   const frame = () => props.engine.picture()?.state.frame;
   createEffect(on(props.session, () => { target = { sent: target.sent }; }));

@@ -650,11 +650,26 @@ pub enum HeldPress {
     FadeTimes,
 }
 
+/// The control of a cue stack in Execute (Q33, A 44).
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Playback {
+    /// A press starts or stops the cue stack, as `press` and `held` say.
+    #[default]
+    Button,
+    /// The cue stack starts as the latest when the fader leaves 0%, the fader sets its
+    /// intensity, and 0% stops it (M17, M18, A 45). It opens at 0%.
+    Fader,
+}
+
 /// A button in Execute: the cue stack that it plays, its page, the cell of its top left
-/// corner, what a press does and how a held press plays. It fills `columns` cells to the
-/// right and `rows` cells down from that cell. A row `{look, page, cell, columns, rows,
-/// press, held}` on the wire and in the show file. A row with no `press` gives Hybrid, and
-/// a row with no `held` gives At once.
+/// corner, what a press does, how a held press plays, and whether it is a button or a
+/// fader. It fills `columns` cells to the right and `rows` cells down from that cell. A
+/// row `{look, page, cell, columns, rows, press, held, playback}` on the wire and in the
+/// show file. A row with no `press` gives Hybrid, a row with no `held` gives At once, and
+/// a row with no `playback` gives Button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -668,6 +683,8 @@ pub struct Button {
     pub press: Press,
     #[serde(default)]
     pub held: HeldPress,
+    #[serde(default)]
+    pub playback: Playback,
 }
 
 impl Button {
@@ -723,6 +740,7 @@ impl Button {
                     rows: 1,
                     press: Press::Hybrid,
                     held: HeldPress::AtOnce,
+                    playback: Playback::Button,
                 };
                 !taken.clone().any(|other| other.overlaps(one))
             })

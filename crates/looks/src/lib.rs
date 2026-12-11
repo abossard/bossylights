@@ -21,8 +21,8 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use engine_core::{
-    Button, Definition, GridCell, HeldPress, LOOKS, LookFadeOut, LookPriority, MixRules, Press,
-    PriorityLevel, Real, Refusal, SavedLook,
+    Button, Definition, GridCell, HeldPress, LOOKS, LookFadeOut, LookPriority, MixRules, Playback,
+    Press, PriorityLevel, Real, Refusal, SavedLook,
 };
 use rig::Patch;
 
@@ -149,17 +149,24 @@ impl Looks {
     }
 
     /// Put the button of the cue stack `look` on `cell` of `page`. It keeps its size, its
-    /// press and its held press: 1 by 1, Hybrid and At once when the cue stack has no button.
+    /// press, its held press and its playback: 1 by 1, Hybrid, At once and Button when the
+    /// cue stack has no button.
     pub fn move_button(&self, look: u16, page: u16, cell: GridCell) -> Result<Self, Refusal> {
         if self.locked {
             return Err(Refusal::Locked);
         }
-        let (columns, rows, press, held) = self
-            .buttons
-            .get(&look)
-            .map_or((1, 1, Press::Hybrid, HeldPress::AtOnce), |button| {
-                (button.columns, button.rows, button.press, button.held)
-            });
+        let (columns, rows, press, held, playback) = self.buttons.get(&look).map_or(
+            (1, 1, Press::Hybrid, HeldPress::AtOnce, Playback::Button),
+            |button| {
+                (
+                    button.columns,
+                    button.rows,
+                    button.press,
+                    button.held,
+                    button.playback,
+                )
+            },
+        );
         self.place(Button {
             look,
             page,
@@ -168,6 +175,7 @@ impl Looks {
             rows,
             press,
             held,
+            playback,
         })
     }
 
@@ -225,6 +233,19 @@ impl Looks {
         }
         let mut next = self.clone();
         next.buttons.get_mut(&look).ok_or(Refusal::NoSuchLook)?.held = held;
+        Ok(next)
+    }
+
+    /// Set the control of the cue stack `look` in Execute: a button or a fader (Q33, A 44).
+    pub fn set_playback(&self, look: u16, playback: Playback) -> Result<Self, Refusal> {
+        if self.locked {
+            return Err(Refusal::Locked);
+        }
+        let mut next = self.clone();
+        next.buttons
+            .get_mut(&look)
+            .ok_or(Refusal::NoSuchLook)?
+            .playback = playback;
         Ok(next)
     }
 

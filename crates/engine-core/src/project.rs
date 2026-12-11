@@ -469,6 +469,9 @@ impl Project {
                 Command::SetHeldPress { look, held } => {
                     look_effect(LookCommand::SetHeldPress { look, held })
                 }
+                Command::SetPlayback { look, playback } => {
+                    look_effect(LookCommand::SetPlayback { look, playback })
+                }
                 Command::LockExecute { on } => look_effect(LookCommand::LockExecute { on }),
                 Command::SetPriorityLevel { look, priority } => {
                     look_effect(LookCommand::SetPriorityLevel { look, priority })
@@ -487,13 +490,18 @@ impl Project {
                     when,
                     usage,
                     at_once,
+                    level,
                 } => look_effect(LookCommand::StartLook {
                     look,
                     when,
                     usage,
                     at_once,
+                    level,
                 }),
                 Command::EndFadeIn { play } => look_effect(LookCommand::EndFadeIn { play }),
+                Command::SetPlayLevel { play, level } => {
+                    look_effect(LookCommand::SetPlayLevel { play, level })
+                }
                 Command::SetInternalTempo { bpm } => send(EngineCommand::Feed { bpm }),
                 Command::TapTempo => send(EngineCommand::Tap),
                 Command::ReleaseTempo => send(EngineCommand::ReleaseTempo),

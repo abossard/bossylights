@@ -67,6 +67,10 @@ pub enum LookCommand {
         look: u16,
         held: crate::HeldPress,
     },
+    SetPlayback {
+        look: u16,
+        playback: crate::Playback,
+    },
     LockExecute {
         on: bool,
     },
@@ -90,9 +94,14 @@ pub enum LookCommand {
         when: When,
         usage: crate::Use,
         at_once: bool,
+        level: u8,
     },
     EndFadeIn {
         play: PlayId,
+    },
+    SetPlayLevel {
+        play: PlayId,
+        level: u8,
     },
     StopLook {
         play: PlayId,
@@ -192,8 +201,9 @@ impl PlayId {
 
 /// A play on the tick thread: which look, its priority level, where it is, its start order,
 /// the elapsed count of the clock at its start (its own beat is the clock's less this), the
-/// time of its start (its Fade in counts from it) and whether it has no Fade in (A 42). A
-/// waiting play takes its order and start at its launch; until then `order` is its request's.
+/// time of its start (its Fade in counts from it), whether it has no Fade in (A 42) and how
+/// much of the intensity of its cue shows, 255 full (A 45). A waiting play takes its order
+/// and start at its launch; until then `order` is its request's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Play {
@@ -214,6 +224,8 @@ pub struct Play {
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     pub at_once: bool,
+    /// The level of the fader of its cue stack: the picture shows it.
+    pub level: u8,
 }
 
 impl Play {
@@ -269,10 +281,11 @@ impl Plays {
     /// of whatever played there: now, beat zero at the frame `now`, or waiting for the
     /// first beat or bar `when` names on or after the time it was sent. A beat the grid
     /// already reached plays at once, from the frame `now`. With `at_once` it has no Fade in.
+    /// It offers `level` of the intensity of its cue.
     pub fn start(
         &mut self,
         (play, look, priority): (PlayId, u16, PriorityLevel),
-        (when, at_once): (When, bool),
+        (when, at_once, level): (When, bool, u8),
         clock: &Clock,
         now: Duration,
         (order, launches): (u64, &mut Launches),
@@ -291,6 +304,7 @@ impl Plays {
                 start: clock.beat_at(now),
                 begun: now,
                 at_once,
+                level,
             });
         }
         self.launch(clock, launches);
@@ -360,6 +374,16 @@ impl Plays {
             && matches!(now.state, PlayState::Waiting { .. } | PlayState::Playing)
         {
             now.at_once = true;
+        }
+    }
+
+    /// `play` offers `level` of the intensity of its cue, if it is there (A 45). It keeps its
+    /// start order.
+    pub fn set_level(&mut self, play: PlayId, level: u8) {
+        if let Some(Some(now)) = self.0.get_mut(play.slot())
+            && now.play == play
+        {
+            now.level = level;
         }
     }
 

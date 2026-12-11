@@ -24,7 +24,7 @@ const linesOf = (picture: Picture, { channel, origin }: Answer): Line[] => {
   const stack = picture.looks.find((each) => each.look === look);
   return [
     ...lines,
-    ...(button ? [{ label: "Playback", text: `Button in column ${button.cell[0]}, row ${button.cell[1]}` }] : []),
+    ...(button ? [{ label: "Playback", text: `${button.playback} in column ${button.cell[0]}, row ${button.cell[1]}` }] : []),
     ...(stack ? [{ label: "Cue stack", text: stack.name }] : []),
     ...(cue === null ? [] : [{ label: "Cue", text: `Cue ${cue}` }]),
     ...(palette === null ? [] : [{ label: "Palette", text: palette }]),

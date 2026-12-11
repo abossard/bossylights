@@ -258,6 +258,7 @@ pub(crate) fn prepare_strips(
                     ..Use::default()
                 },
                 at_once: false,
+                level: u8::MAX,
             },
         )?;
     }

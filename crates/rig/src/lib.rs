@@ -220,7 +220,8 @@ pub fn compile(
 }
 
 /// The channels of a lowered mode as the tick keeps them: rest, dark, flags and what
-/// each follows, all from the file.
+/// each follows, all from the file. A channel that follows the Grand Master carries the
+/// intensity of its light: the fader of a cue stack scales it too (A 45).
 fn configured(lowered: &channels::Lowered) -> Vec<Configured> {
     let paired = |at: u32| lowered.pairs.iter().any(|p| p.coarse == at || p.fine == at);
     lowered
@@ -236,11 +237,16 @@ fn configured(lowered: &channels::Lowered) -> Vec<Configured> {
             } else {
                 Flags::NONE
             };
+            let intensity = if c.follows.has(channels::Follows::MASTER) {
+                Flags::INTENSITY
+            } else {
+                Flags::NONE
+            };
             Configured {
                 at: c.at,
                 rest: c.rest,
                 dark: c.dark,
-                flags: fade.with(pair),
+                flags: fade.with(pair).with(intensity),
                 follows: c.follows,
             }
         })

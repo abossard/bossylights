@@ -147,7 +147,7 @@ async fn a_recorded_red_cue_plays_255_0_0_releases_and_replays_after_a_restart()
     until_picture(
         &mut socket,
         "/state/plays",
-        &json!([{"play": play, "look": 1, "priority": "Normal", "state": "Playing"}]),
+        &json!([{"play": play, "look": 1, "priority": "Normal", "state": "Playing", "level": 255}]),
     )
     .await;
     until_picture(&mut socket, "/looks/0/look", &json!(1)).await;

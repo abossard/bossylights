@@ -44,6 +44,7 @@ fn start(look: u16) -> Command {
         when: When::Now,
         usage: Default::default(),
         at_once: false,
+        level: u8::MAX,
     }
 }
 

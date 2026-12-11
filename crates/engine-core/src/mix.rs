@@ -4,7 +4,7 @@
 //!
 //! | Step | Rule |
 //! |---|---|
-//! | 1 Offers | a live source offers a byte, or a 16-bit pair as one word. A source may offer nothing at a moment (a gap): a lower source shows through. A channel nobody offers keeps its rest. During the Fade in and the Fade out of a play, it offers on each fade channel a word between the value below and its own word. In its Fade out it offers no wheel, shutter or macro channel (M9, M20) |
+//! | 1 Offers | a live source offers a byte, or a 16-bit pair as one word. A source may offer nothing at a moment (a gap): a lower source shows through. A channel nobody offers keeps its rest. During the Fade in and the Fade out of a play, it offers on each fade channel a word between the value below and its own word. In its Fade out it offers no wheel, shutter or macro channel (M9, M20). A play offers each intensity channel moved toward `dark` by its level, the fader of its cue stack (A 45) |
 //! | 2 Priority level | the programmer (a direct grab) over High over Normal over Low (M14, M15) |
 //! | 3 Among equals | the latest start. A channel with `highest`: the greater brightness (the distance from `dark`, 16 bits on a pair), the latest on a tie |
 //! | 4 Raw hold | replaces the byte, also with 0 (`Channels`) |
@@ -24,7 +24,9 @@
 //! | a grab, `ReleaseProperty`, `ReleaseAll` | any | nothing; `ReleaseProperty` leaves the plays |
 //! | a kept play, rules change to `Reveal` | | nothing. A kept grab stays |
 
-use crate::channel::{ADDRESSES, CHANNELS, Channels, Field, Levels, Pair, SourceTag};
+use crate::channel::{
+    ADDRESSES, CHANNELS, Channels, Field, Levels, Pair, SourceTag, level_scale, scale,
+};
 use crate::playback::{PLAYS, Play, PlayState, Plays, PriorityLevel};
 use crate::{MixRules, OtherEnd};
 use core::time::Duration;
@@ -238,11 +240,11 @@ pub struct Offers<'a> {
 }
 
 impl Offers<'_> {
-    /// `word` on `at` from the play in `slot`, as far as `fade` is: a byte takes its high
-    /// byte.
+    /// `word` on `at` from the play in `slot`, as far as `fade` is and at its level: a byte
+    /// takes its high byte.
     pub fn play(&mut self, slot: usize, at: Field, word: u16, fade: Fade) {
-        if slot < PLAYS {
-            self.offer(slot, at, word, Some(fade));
+        if let Some(play) = self.plays.at(slot) {
+            self.offer(slot, at, word, Some((fade, play.level)));
         }
     }
 
@@ -271,7 +273,7 @@ impl Offers<'_> {
         }
     }
 
-    fn offer(&mut self, by: usize, at: Field, word: u16, fade: Option<Fade>) {
+    fn offer(&mut self, by: usize, at: Field, word: u16, play: Option<(Fade, u8)>) {
         let (Some(new), Some(tag)) = (self.source(by), SourceTag::of(by)) else {
             return;
         };
@@ -305,7 +307,13 @@ impl Offers<'_> {
         } else {
             u16::from(high)
         };
-        let offered = match fade {
+        let offered = match play {
+            Some((_, level)) if flags.intensity() => {
+                scale(offered, dark, flags.fades(), level_scale(level))
+            }
+            Some(_) | None => offered,
+        };
+        let offered = match play.map(|(fade, _)| fade) {
             Some(fade) if flags.fades() => fade.word(now, offered),
             // a jump channel in the Fade out: the value below shows
             Some(Fade {

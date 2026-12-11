@@ -50,6 +50,7 @@ fn start(slot: usize, when: When) -> EngineCommand {
         priority: PriorityLevel::Normal,
         when,
         at_once: false,
+        level: u8::MAX,
     }
 }
 

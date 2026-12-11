@@ -48,8 +48,8 @@ mod show;
 
 pub use api::{
     Button, Cue, CueColour, CueEntry, CuePosition, CueValues, Definition, HeldLight, HeldPress,
-    LookFadeOut, LookPriority, OutOfRange, Palette, Pattern, Percent, Period, Press, Real, Repeat,
-    SavedLook, Sequence, SequenceItem, Speed, Swatches, Use, WaveTarget, Width,
+    LookFadeOut, LookPriority, OutOfRange, Palette, Pattern, Percent, Period, Playback, Press,
+    Real, Repeat, SavedLook, Sequence, SequenceItem, Speed, Swatches, Use, WaveTarget, Width,
 };
 pub use channel::{
     ADDRESSES, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels, Configured,
@@ -625,9 +625,11 @@ pub enum Command {
     SetButtonPress { look: u16, press: Press },
     /// Set how a held press on the button of the cue stack `look` plays it (M23, A 42).
     SetHeldPress { look: u16, held: HeldPress },
+    /// Set the control of the cue stack `look` in Execute: a button or a fader (Q33, A 44).
+    SetPlayback { look: u16, playback: Playback },
     /// Lock Execute when `on`, or unlock it (Q23). While Execute is locked, its layout
-    /// does not change: Move button, Set button size, Add page, Set button press and Set
-    /// held press are refused. Record still puts a new button. The show file does not keep the lock.
+    /// does not change: Move button, Set button size, Add page, Set button press, Set
+    /// held press and Set playback are refused. Record still puts a new button. The show file does not keep the lock.
     LockExecute { on: bool },
     /// Set the priority level of the saved look `look` (M16). Its plays take it at once.
     SetPriorityLevel { look: u16, priority: PriorityLevel },
@@ -657,11 +659,20 @@ pub enum Command {
         #[serde(default)]
         #[cfg_attr(feature = "ts", ts(optional = nullable))]
         at_once: bool,
+        /// How much of the intensity of the cue shows, 255 full when not given: the level
+        /// of the fader of the cue stack (A 45).
+        #[serde(default = "full")]
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        level: u8,
     },
     /// The rest of the Fade in of a play goes: from the next frame the output shows the
     /// full values of its cue (A 42). A play that is not there, is kept or is in its Fade
     /// out is a harmless no-op.
     EndFadeIn { play: PlayId },
+    /// How much of the intensity of the cue of a play shows from the next frame, 255 full:
+    /// the fader of its cue stack moved (A 45). The play keeps its start order. A play that
+    /// is not there is a harmless no-op.
+    SetPlayLevel { play: PlayId, level: u8 },
     /// Stop a play under the Mixer's end rule ([`MixRules`]): kept, or ended. A kept or
     /// ended play is a harmless no-op.
     StopLook { play: PlayId },
@@ -699,6 +710,11 @@ pub enum Kind {
     Free,
 }
 
+/// A level with nothing taken away.
+const fn full() -> u8 {
+    u8::MAX
+}
+
 impl Command {
     /// The one list of which command is which kind (#396). A new command needs its row here.
     #[must_use]
@@ -726,6 +742,7 @@ impl Command {
             | Self::AddPage
             | Self::SetButtonPress { .. }
             | Self::SetHeldPress { .. }
+            | Self::SetPlayback { .. }
             | Self::LockExecute { .. }
             | Self::SetPriorityLevel { .. }
             | Self::SetFadeIn { .. }
@@ -756,6 +773,7 @@ impl Command {
             | Self::SetMaster { .. }
             | Self::StartLook { .. }
             | Self::EndFadeIn { .. }
+            | Self::SetPlayLevel { .. }
             | Self::StopLook { .. }
             | Self::ReleaseHold { .. }
             | Self::SetInternalTempo { .. }
@@ -841,6 +859,7 @@ pub enum EngineCommand {
         priority: PriorityLevel,
         when: When,
         at_once: bool,
+        level: u8,
     },
     /// Every play of `look` takes the priority level `priority`.
     Priority {
@@ -865,6 +884,11 @@ pub enum EngineCommand {
     /// its cue (A 42).
     EndFadeIn {
         play: PlayId,
+    },
+    /// From this frame `play` offers `level` of the intensity of its cue (A 45).
+    Level {
+        play: PlayId,
+        level: u8,
     },
     /// `play` stops, if it plays: from this frame its channels go to the value below in
     /// `time`, its Fade out (M20). Then the tick ends it.
@@ -1016,11 +1040,12 @@ impl State {
                 priority,
                 when,
                 at_once,
+                level,
             } => {
                 let (mut plays, mut launches) = (state.plays, state.launches);
                 plays.start(
                     (play, look, priority),
-                    (when, at_once),
+                    (when, at_once, level),
                     &state.clock,
                     state.now,
                     (state.order, &mut launches),
@@ -1053,6 +1078,11 @@ impl State {
             EngineCommand::EndFadeIn { play } => {
                 let mut plays = state.plays;
                 plays.end_fade_in(play);
+                State { plays, ..state }
+            }
+            EngineCommand::Level { play, level } => {
+                let mut plays = state.plays;
+                plays.set_level(play, level);
                 State { plays, ..state }
             }
             EngineCommand::FadeOut { play, time } => {

@@ -59,6 +59,7 @@ fn start(look: u16, repeat: Repeat) -> Command {
             ..Default::default()
         },
         at_once: false,
+        level: u8::MAX,
     }
 }
 

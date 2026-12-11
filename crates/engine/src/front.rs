@@ -419,9 +419,14 @@ enum Change {
         plan: Arc<Plan>,
         usage: Use,
         at_once: bool,
+        level: u8,
     },
     EndFadeIn {
         play: PlayId,
+    },
+    PlayLevel {
+        play: PlayId,
+        level: u8,
     },
     StopLook {
         play: PlayId,
@@ -699,6 +704,9 @@ impl Base {
             LookCommand::SetHeldPress { look, held } => Change::Layout {
                 looks: self.looks.set_held(look, held)?,
             },
+            LookCommand::SetPlayback { look, playback } => Change::Layout {
+                looks: self.looks.set_playback(look, playback)?,
+            },
             LookCommand::LockExecute { on } => Change::Layout {
                 looks: self.looks.lock(on),
             },
@@ -723,6 +731,7 @@ impl Base {
                 when,
                 usage,
                 at_once,
+                level,
             } => {
                 let plan = self.looks.plan(look)?;
                 if plan.is_static() && usage.repeat == Repeat::Once {
@@ -735,9 +744,11 @@ impl Base {
                     usage,
                     plan,
                     at_once,
+                    level,
                 }
             }
             LookCommand::EndFadeIn { play } => Change::EndFadeIn { play },
+            LookCommand::SetPlayLevel { play, level } => Change::PlayLevel { play, level },
             LookCommand::StopLook { play } => Change::StopLook { play },
             LookCommand::ReleaseHold { play } => Change::ReleaseHold { play },
             LookCommand::ReleaseAll => Change::ReleaseAll,
@@ -1222,10 +1233,17 @@ impl Sender {
                 plan,
                 usage,
                 at_once,
-            } => self.start((look, priority), (when, at_once), usage, plan)?,
+                level,
+            } => self.start((look, priority), (when, at_once, level), usage, plan)?,
             Change::EndFadeIn { play } => {
                 if self.live(play).is_some() {
                     self.push(EngineCommand::EndFadeIn { play }, Brings::Nothing)?;
+                }
+                Begun::Queued
+            }
+            Change::PlayLevel { play, level } => {
+                if self.live(play).is_some() {
+                    self.push(EngineCommand::Level { play, level }, Brings::Nothing)?;
                 }
                 Begun::Queued
             }
@@ -1311,11 +1329,12 @@ impl Sender {
         Ok(begun)
     }
 
-    /// Starts the play of `look` at `priority` with `plan`: with no Fade in when `at_once`.
+    /// Starts the play of `look` at `priority` with `plan`: with no Fade in when `at_once`,
+    /// and with `level` of the intensity of its cue.
     fn start(
         &mut self,
         (look, priority): (u16, PriorityLevel),
-        (when, at_once): (When, bool),
+        (when, at_once, level): (When, bool, u8),
         usage: Use,
         plan: Arc<Plan>,
     ) -> Result<Begun, Refusal> {
@@ -1339,6 +1358,7 @@ impl Sender {
                 priority,
                 when,
                 at_once,
+                level,
             },
             Brings::Plan(version.clone()),
         )?;
@@ -1397,13 +1417,14 @@ impl Sender {
                 rows: 1,
                 press: Press::Hybrid,
                 held: HeldPress::AtOnce,
+                playback: Playback::Button,
             })?;
         self.patch.fits_looks(looks.rows())?;
         let plan = looks.plan(look)?;
         // No play uses a new look number: its looks need no publish.
         let begun = self.start(
             (look, looks.priority(look)),
-            (When::Now, false),
+            (When::Now, false, u8::MAX),
             Use::default(),
             plan,
         )?;
@@ -2198,6 +2219,7 @@ impl Sender {
             | EngineCommand::Priority { .. }
             | EngineCommand::Keep { .. }
             | EngineCommand::EndFadeIn { .. }
+            | EngineCommand::Level { .. }
             | EngineCommand::FadeOut { .. }
             | EngineCommand::Rules { .. }
             | EngineCommand::Plan { .. }

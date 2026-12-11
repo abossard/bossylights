@@ -75,6 +75,7 @@ fn a_saved_rgb_wave_leaves_room_to_light_its_first_pixel() {
         when: When::Now,
         usage: Default::default(),
         at_once: false,
+        level: u8::MAX,
     };
     let intensity = Command::SetIntensity {
         target: Target::Light { light: 1 },
@@ -172,6 +173,7 @@ fn playing_strip() -> (Engine, engine::Sender, engine::Wakes) {
             when: When::Now,
             usage: Default::default(),
             at_once: false,
+            level: u8::MAX,
         })
         .unwrap();
     engine.latest();

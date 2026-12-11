@@ -174,7 +174,8 @@ impl Follows {
 }
 
 /// How a channel moves: bit 0 fades (else jumps), bit 1 highest wins (else latest),
-/// bit 2 is one byte of a 16-bit pair. Bits 3 to 7 are zero.
+/// bit 2 is one byte of a 16-bit pair, bit 3 carries the intensity of its light: the
+/// fader of a cue stack scales it (A 45). Bits 4 to 7 are zero.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Flags(pub(crate) u8);
 
@@ -184,6 +185,7 @@ impl Flags {
     pub const FADE: Self = Self(1);
     pub const HIGHEST: Self = Self(1 << 1);
     pub const PAIR: Self = Self(1 << 2);
+    pub const INTENSITY: Self = Self(1 << 3);
 
     /// These flags and `other`'s.
     #[must_use]
@@ -198,6 +200,10 @@ impl Flags {
 
     pub(crate) const fn highest(self) -> bool {
         self.0 & Self::HIGHEST.0 != 0
+    }
+
+    pub(crate) const fn intensity(self) -> bool {
+        self.0 & Self::INTENSITY.0 != 0
     }
 }
 
@@ -245,9 +251,21 @@ pub(crate) fn scale_of(follows: Follows, levels: [u8; MODIFIERS]) -> Scale {
     }
 }
 
+/// The scale of one level from 0 to 255, 255 full.
+pub(crate) fn level_scale(level: u8) -> Scale {
+    match level {
+        0 => Scale::Dark,
+        u8::MAX => Scale::Full,
+        _ => Scale::Part {
+            product: i128::from(level),
+            whole: 255,
+        },
+    }
+}
+
 /// A byte, or a pair's word, moved toward `dark` by `scale`, with one rounding at the end
 /// (half away from `dark`). A jump channel moves all or nothing.
-fn scale(value: u16, dark: u16, fades: bool, scale: Scale) -> u16 {
+pub(crate) fn scale(value: u16, dark: u16, fades: bool, scale: Scale) -> u16 {
     match scale {
         Scale::Full => value,
         Scale::Dark => dark,

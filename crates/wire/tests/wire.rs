@@ -4,8 +4,8 @@ use engine_core::{
     Cue, CueColour, CueEntry, CuePosition, CueValues, DimmerCurve, FixtureOptions, Gobo, Grid,
     GridCell, HeldPress, Home, Layout, Light, Limits, LookFadeOut, LookPriority, Member, MixRules,
     OpenFailure, OtherEnd, Output, OutputKind, OutputNumber, Palette, Pattern, Pixels, Play,
-    PlayState, Position, Press, Priority, PriorityLevel, ProjectOutput, Property, Rate, Reading,
-    Repeat, Rgb, Run, RunNumbers, Sequence, SequenceItem, Speed, Status, Swatches, Target,
+    PlayState, Playback, Position, Press, Priority, PriorityLevel, ProjectOutput, Property, Rate,
+    Reading, Repeat, Rgb, Run, RunNumbers, Sequence, SequenceItem, Speed, Status, Swatches, Target,
     Unopened, Use, Value, WaveTarget, Wheel, When,
 };
 use engine_core::{
@@ -152,6 +152,7 @@ fn typescript_types_match_the_rust_types() {
             Button::decl(&config),
             Press::decl(&config),
             HeldPress::decl(&config),
+            Playback::decl(&config),
             Grid::decl(&config),
             Grouped::decl(&config),
             GroupMaster::decl(&config),

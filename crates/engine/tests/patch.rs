@@ -129,6 +129,7 @@ fn a_saved_sequence_must_fit_its_first_start() {
             when: engine::When::Now,
             usage: Default::default(),
             at_once: false,
+            level: u8::MAX,
         };
         assert_eq!(
             sender.send(sequence),

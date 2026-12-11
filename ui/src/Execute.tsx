@@ -1,10 +1,10 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show, type Accessor } from "solid-js";
 import type { Engine } from "./engine";
-import type { Button as Placed, Command, GridCell, HeldPress, PlayId, Press, PriorityLevel, Reply } from "./engine-api";
-import { commandError } from "./PlaybackControls";
+import type { Button as Placed, Command, GridCell, HeldPress, Play, Playback, PlayId, Press, PriorityLevel, Reply } from "./engine-api";
+import { commandError, inputTarget, masterLevel, masterPercent } from "./PlaybackControls";
 import { cellName, sameCell } from "./Programmer";
 import { sizeFault } from "./Patch";
-import { Button, Field, named, offWith, Picker } from "./kit/index";
+import { Button, Fader, Field, named, offWith, Picker } from "./kit/index";
 import { LONG_PRESS_MS, pressUp } from "./kit/machines";
 import { ENGINE_GONE } from "./kit/situations";
 
@@ -20,6 +20,8 @@ const PRESSES: Press[] = ["Hybrid", "Toggle", "Flash"];
 
 /** The name of each setting of "Held press" in the options of a cue stack (A 42). */
 const HELD: Record<HeldPress, string> = { AtOnce: "At once", FadeTimes: "Fade times" };
+
+const PLAYBACKS: Playback[] = ["Button", "Fader"];
 
 /** Why the fields "Fade in", "Fade out" and "Default Fade out" refuse a text: each takes a time in seconds from 0 (A 39, A 40, A 41). */
 const secondsFault = (text: string) => (/^\d+(\.\d+)?$/.test(text.trim()) ? undefined : "Type a time in seconds, for example 1.5");
@@ -42,6 +44,16 @@ const endsFadeInWhenLong = (press: Press, held: HeldPress, started: boolean): bo
 /** The release stops a play at once with At once, so that each channel has the value below at once, and with its Fade out with Fade times (A 42). */
 const releaseOf = (held: HeldPress, play: PlayId): Command => (held === "AtOnce" ? { ReleaseHold: { play } } : { StopLook: { play } });
 
+/** The plays that the replies to StartLook started. */
+const startedOf = (replies: (Reply | undefined)[]): PlayId[] => replies.flatMap((reply) => (typeof reply === "object" && "Started" in reply ? [reply.Started.play] : []));
+
+/** A move of the fader of the cue stack `look` to `level` (A 45): at 0 it stops each play that runs. Else it starts the cue stack as the latest, or sets the level of each play that runs. */
+const faderCommands = (look: number, level: number, running: PlayId[]): Command[] => {
+  if (level === 0) return running.map((play) => ({ StopLook: { play } }));
+  if (running.length === 0) return [{ StartLook: { look, level } }];
+  return running.map((play) => ({ SetPlayLevel: { play, level } }));
+};
+
 /** The name of a page of Execute, for example "Page 2". */
 const pageName = (page: number): string => `Page ${page}`;
 
@@ -55,6 +67,33 @@ const layoutError = (reply: Reply | undefined): string | undefined => {
 
 /** The size of a button in columns and rows, for the style of the button on its cell. */
 const spanOf = (button: Placed | undefined) => ({ "--span-columns": button?.columns ?? 1, "--span-rows": button?.rows ?? 1 });
+
+/**
+ * The fader of a cue stack (A 44, A 45). It shows the level of the play that runs, else 0%. Each move sends one step, and the steps go to the engine one after the other.
+ * A fast step can come before the picture shows the play that the step before it started. So a step starts from the plays after the step before it, until the first picture after that reply.
+ * While Move, Cue stack options or Remove is on, a move does not change the level: the press on its cell selects the cue stack.
+ */
+function StackFader(props: { engine: Engine; session: Accessor<symbol | undefined>; look: number; name: string; plays: Play[]; selects: boolean; send: (commands: Command[]) => Promise<(Reply | undefined)[]> }) {
+  const level = inputTarget<number>(props);
+  /** The plays that run after the last step, until the first picture after its reply. */
+  const running = inputTarget<PlayId[]>(props);
+  let steps = Promise.resolve();
+  /** Starts, sets or stops the plays that run. It tells if the engine accepted each command. */
+  const step = async (percent: number): Promise<boolean> => {
+    const plays = running.read(props.plays.map((each) => each.play));
+    const to = masterLevel(percent);
+    const replies = await props.send(faderCommands(props.look, to, plays));
+    // The reply is here: the next step starts from the plays after this step, until the first picture after this reply.
+    running.expect(to === 0 ? [] : plays.length > 0 ? plays : startedOf(replies))(true);
+    return replies.every((reply) => commandError(reply) === undefined);
+  };
+  const change = (percent: number) => {
+    if (props.selects) return;
+    const settle = level.expect(percent);
+    steps = steps.then(() => step(percent)).then(settle);
+  };
+  return <Fader label={props.name} most={100} value={level.read(masterPercent(props.plays[0]?.level ?? 0))} off={props.engine.ready() ? undefined : ENGINE_GONE} onChange={change} />;
+}
 
 /**
  * Move, as the MOVE key of MagicQ, and Cue stack options, as SET in MagicQ (A 27): off, on with no button selected,
@@ -71,15 +110,21 @@ type Mode = "off" | "on" | { look: number };
  * The release stops the cue stack for Flash, and for Hybrid after a long press that started it.
  * The setting "Held press" of the button applies to a Flash press and to a long Hybrid press: At once or Fade times (A 42).
  * With At once, the output shows the full values of the cue during the hold, and the release gives the value below at once.
+ * The choice "Playback" puts a button or a fader with the name of the cue stack in its cell (A 44). The fader shows the level of the cue stack that runs, else 0%.
+ * When the fader leaves 0%, the cue stack starts as the latest with the level of the fader, as the Grand Master: 50% is 128.
+ * While it runs, a move of the fader sets its level. At 0% the cue stack stops with its Fade out (A 45).
+ * While Move, Cue stack options or Remove is pressed, a press on a fader is a press on a button, and the fader does not change the level.
  * While Move is pressed, a press on a button selects its cell and does not start or stop its cue stack. A press on a tab shows that page,
  * and Move stays on. A press on a free cell then moves the button there, and Move ends (A 34).
  * While Cue stack options is pressed, a press on a button opens the options of its cue stack and does not start or stop it.
- * The options set the priority level of the cue stack, its setting "Press", the size of its button, the Fade in of its cue (A 39) and its Fade out (A 40).
+ * The options set the priority level of the cue stack, its setting "Press", its choice "Playback", the size of its button, the Fade in of its cue (A 39) and its Fade out (A 40).
  * The field "Default Fade out" gives the Fade out of each new cue stack (A 41).
- * While Lock is on, the desk refuses Move, Add page, and a change of the size, of the setting "Press" or of the setting "Held press" (A 36, A 43). The other presses still work.
+ * While Lock is on, the desk refuses Move, Add page, and a change of the size, of the setting "Press", of the setting "Held press" or of the choice "Playback" (A 36, A 43).
+ * The other presses and the faders still work.
  * While Remove is pressed, a press on a button removes its cue stack, and Remove ends (A 31). A cue stack that runs stops at once first.
  */
 export function Execute(props: { engine: Engine }) {
+  const session = createMemo(() => props.engine.ready() ? Symbol() : undefined);
   const [reason, setReason] = createSignal("");
   const [move, setMove] = createSignal<Mode>("off");
   const [options, setOptions] = createSignal<Mode>("off");
@@ -124,7 +169,7 @@ export function Execute(props: { engine: Engine }) {
       press,
       held,
       started,
-      stops: started ? replies.flatMap((reply) => (typeof reply === "object" && "Started" in reply ? [reply.Started.play] : [])) : running,
+      stops: started ? startedOf(replies) : running,
     }));
     down.set(look, pressed);
     if (endsFadeInWhenLong(press, held, started)) setTimeout(() => void pressBecomesLong(look, pressed), LONG_PRESS_MS);
@@ -158,6 +203,8 @@ export function Execute(props: { engine: Engine }) {
     }
     else playDown(look);
   };
+  /** While Move, Cue stack options or Remove is on, a press selects a cue stack. */
+  const selecting = () => removing() || move() !== "off" || options() !== "off";
   const selected = (cell: GridCell): boolean => {
     const chosen = move() === "off" ? options() : move();
     return typeof chosen === "object" && buttonOn(cell)?.look === chosen.look;
@@ -245,11 +292,22 @@ export function Execute(props: { engine: Engine }) {
     const held: HeldPress = name === HELD.FadeTimes ? "FadeTimes" : "AtOnce";
     setReason(layoutError(await props.engine.command({ SetHeldPress: { look, held } })) ?? "");
   };
+  /** Sets the choice "Playback" of the cue stack `look`: a button or a fader (A 44). */
+  const setPlayback = async (look: number, name: string) => {
+    const playback = PLAYBACKS.find((each) => each === name);
+    if (playback === undefined) return;
+    setReason(layoutError(await props.engine.command({ SetPlayback: { look, playback } })) ?? "");
+  };
   const lock = async () => setReason(commandError(await props.engine.command({ LockExecute: { on: !locked() } })) ?? "");
-  /** A press on a free cell moves the selected button there. A press on a cell with a button is the press of the button. */
+  /**
+   * A press on a free cell moves the selected button there. A press on a cell with a button is the press of the button.
+   * A press on a cell with a fader selects its cue stack while Move, Cue stack options or Remove is on.
+   */
   const pressCell = async (cell: GridCell) => {
+    const placed = buttonOn(cell);
+    if (placed?.playback === "Fader" && selecting()) pressButton(placed.look);
     const moving = move();
-    if (typeof moving !== "object" || buttonOn(cell) !== undefined) return;
+    if (typeof moving !== "object" || placed !== undefined) return;
     const reply = await props.engine.command({ MoveButton: { look: moving.look, page: shown(), cell } });
     setMove("off");
     setReason(layoutError(reply) ?? "");
@@ -275,14 +333,21 @@ export function Execute(props: { engine: Engine }) {
                     <Show when={stackOn(cell)}>
                       {(stack) => (
                         <div class="execute-button" style={spanOf(buttonOn(cell))}>
-                          <Button
-                            kind="toggle"
-                            label={stack().name}
-                            state={runs(stack().look).length > 0 ? "on" : "off"}
-                            {...offWith(off())}
-                            held={{ onDown: () => pressButton(stack().look), onUp: (heldMs) => void playUp(stack().look, pressUp(heldMs) === "upLong"), onLost: () => void playUp(stack().look, true) }}
-                            onPress={() => {}}
-                          />
+                          <Show
+                            when={buttonOn(cell)?.playback === "Fader"}
+                            fallback={
+                              <Button
+                                kind="toggle"
+                                label={stack().name}
+                                state={runs(stack().look).length > 0 ? "on" : "off"}
+                                {...offWith(off())}
+                                held={{ onDown: () => pressButton(stack().look), onUp: (heldMs) => void playUp(stack().look, pressUp(heldMs) === "upLong"), onLost: () => void playUp(stack().look, true) }}
+                                onPress={() => {}}
+                              />
+                            }
+                          >
+                            <StackFader engine={props.engine} session={session} look={stack().look} name={stack().name} plays={runs(stack().look)} selects={selecting()} send={send} />
+                          </Show>
                         </div>
                       )}
                     </Show>
@@ -304,6 +369,7 @@ export function Execute(props: { engine: Engine }) {
             <Picker kind="segments" label="Priority level" options={named(LEVELS)} picked={stack().priority} {...offWith(off())} onPick={(name) => void setPriority(stack().look, name)} />
             <Picker kind="segments" label="Press" options={named(PRESSES)} picked={stack().button.press} {...offWith(off())} onPick={(name) => void setPress(stack().look, name)} />
             <Picker kind="segments" label="Held press" options={named(Object.values(HELD))} picked={HELD[stack().button.held]} {...offWith(off())} onPick={(name) => void setHeld(stack().look, name)} />
+            <Picker kind="segments" label="Playback" options={named(PLAYBACKS)} picked={stack().button.playback} {...offWith(off())} onPick={(name) => void setPlayback(stack().look, name)} />
             <Field kind="text" label="Columns" value={typed().columns ?? String(stack().button.columns)} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { columns: text })} />
             <Field kind="text" label="Rows" value={typed().rows ?? String(stack().button.rows)} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { rows: text })} />
             <Show when={stack().cue}>

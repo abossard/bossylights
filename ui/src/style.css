@@ -216,10 +216,22 @@ main {
   height: calc(var(--span-rows) * (100% + 1px) - 1px - 2 * var(--rule));
 }
 
-.execute-button > .k-btn {
+.execute-button > .k-btn,
+.execute-button > .k-fader {
   flex: 1;
   min-width: 0;
   overflow: hidden;
+}
+
+/* A fader in Execute fits in its box: the track has the height of the box, with the value and the name beside it (A 44). */
+.execute-button > .k-fader {
+  flex-direction: row;
+}
+
+.execute-button .k-fader-track {
+  flex: none;
+  align-self: stretch;
+  height: auto;
 }
 
 /* The selected cell: the button that Move moves. */
