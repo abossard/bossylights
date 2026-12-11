@@ -206,6 +206,13 @@ pub enum PatchCommand {
         member: Member,
         cell: GridCell,
     },
+    AddGroupMaster {
+        group: Text,
+    },
+    SetGroupMaster {
+        group: Text,
+        level: u8,
+    },
     SetColourPalette {
         name: Text,
         colour: Rgb,
@@ -479,6 +486,14 @@ pub struct Grouped<'a> {
     pub members: &'a [Member],
     /// A new group is a list: a grid of one row, its members in their order.
     pub grid: Grid<'a>,
+}
+
+/// A group master, as the picture shows it: its group and its level, 255 full (A 37).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct GroupMaster<'a> {
+    pub group: &'a str,
+    pub level: u8,
 }
 
 /// A position palette, as the picture shows it (M8).

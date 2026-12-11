@@ -225,9 +225,10 @@ fn a_show_opens_its_outputs_whole_or_not_at_all() {
         };
         assert!(same, "{row}: {why:?}");
         assert_eq!(outputs_of(&sender), after, "{row}");
-        // the writers, the rules and each output's attach in one chunk, or nothing
+        // the writers, the rules, the group masters and each output's attach in one chunk,
+        // or nothing
         let chunk = match refused {
-            None => 2 + outputs.map_or(0, |outputs| outputs.len() as u64),
+            None => 3 + outputs.map_or(0, |outputs| outputs.len() as u64),
             Some(_) => 0,
         };
         assert_eq!(sender.sent() - sent, chunk, "{row}");

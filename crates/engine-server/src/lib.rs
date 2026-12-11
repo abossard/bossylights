@@ -47,8 +47,8 @@ use engine::{
     Sends, Snapshot, TickStatus,
 };
 use engine_core::{
-    ColourPalette, Definition, HeldLight, Kind, LookPriority, Position, PositionPalette, Rgb,
-    ShowFile, Text,
+    ColourPalette, Definition, GroupMaster, HeldLight, Kind, LookPriority, Position,
+    PositionPalette, Rgb, ShowFile, Text,
 };
 use library::Shelf;
 use std::collections::VecDeque;
@@ -1858,6 +1858,7 @@ fn picture(now: &Picture, show: ShowFile) -> Option<String> {
         ddp: &now.ddp,
         patch: &now.patch.fixtures(),
         groups: &now.patch.groups(),
+        group_masters: &now.patch.group_masters(),
         palettes: &now.patch.palettes(),
         position_palettes: &now.patch.position_palettes(),
         looks: &now.looks,
@@ -2013,6 +2014,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
     let new = !Arc::ptr_eq(&last.patch, &now.patch);
     let fixtures: Option<Vec<Patched>> = new.then(|| now.patch.fixtures());
     let groups: Option<Vec<Grouped>> = new.then(|| now.patch.groups());
+    let group_masters: Option<Vec<GroupMaster>> = new.then(|| now.patch.group_masters());
     let palettes: Option<Vec<ColourPalette>> = new.then(|| now.patch.palettes());
     let position_palettes: Option<Vec<PositionPalette>> =
         new.then(|| now.patch.position_palettes());
@@ -2030,6 +2032,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
         ddp: &now.ddp,
         patch: fixtures.as_deref(),
         groups: groups.as_deref(),
+        group_masters: group_masters.as_deref(),
         palettes: palettes.as_deref(),
         position_palettes: position_palettes.as_deref(),
         looks,

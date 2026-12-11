@@ -1,9 +1,9 @@
-import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, type Accessor } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type Accessor } from "solid-js";
 import { blackoutGesture, pressUp, shownValue, targetStep, type BlackoutGesture, type PressEvent, type Target } from "./kit/machines";
 import { ENGINE_GONE } from "./kit/situations";
 import type { Engine } from "./engine";
 import type { Command, Reply } from "./engine-api";
-import { Button, Fader } from "./kit/index";
+import { Button, Fader, named, offWith, Picker } from "./kit/index";
 
 interface ConnectedControl {
   engine: Engine;
@@ -11,10 +11,10 @@ interface ConnectedControl {
   session: Accessor<symbol | undefined>;
 }
 
-/** The byte that `SetMaster` sends for a Grand Master fader at `percent`. It takes 0 to 100 and gives 0 to 255, with one rounding (50% = 128). */
+/** The byte that a master fader sends at `percent`. It takes 0 to 100 and gives 0 to 255, with one rounding (50% = 128). */
 const masterLevel = (percent: number): number => Math.round((percent * 255) / 100);
 
-/** The percent that a Grand Master fader shows for the byte that the engine reports. */
+/** The percent that a master fader shows for the byte that the engine reports. */
 const masterPercent = (level: number): number => Math.round((level * 100) / 255);
 
 /** The next press can use an unanswered command. The first picture after its reply restores the engine as its input. */
@@ -68,6 +68,7 @@ export function commandError(reply: Reply | undefined): string | undefined {
   if (reason === "WorkLimit") return "This command exceeds the engine's work limit.";
   if (reason === "EmptyProgrammer") return "The programmer holds no value.";
   if (typeof reason === "object" && "TooManyEntries" in reason) return "The programmer holds too many different values for one cue.";
+  if (typeof reason === "object" && "TooManyGroupMasters" in reason) return `The desk has at most ${reason.TooManyGroupMasters.most} group masters.`;
   return `The engine refused this command (${typeof reason === "string" ? reason : Object.keys(reason)[0]}).`;
 }
 
@@ -130,22 +131,49 @@ function BlackoutButton(props: ConnectedControl) {
 }
 
 /**
- * Grand Master is in percent on the screen and a byte on the wire (DP2.2). The fader shows the value that the engine reports.
+ * The Grand Master and each group master are in percent on the screen and a byte on the wire (DP2.2, A 37). The fader shows the `level` that the engine reports.
  * After a step, the fader shows the value it sent until the first picture after the reply. So a fast next step starts from the sent value.
  */
-function MasterFader(props: ConnectedControl) {
+function MasterFader(props: ConnectedControl & { label: string; level: number; command: (level: number) => Command }) {
   const feedback = commandFeedback(props);
   const level = inputTarget<number>(props);
-  const shown = () => level.read(masterPercent(props.engine.picture()?.state.master ?? 255));
+  const shown = () => level.read(masterPercent(props.level));
   return (
     <div class="master">
-      <Fader label="Grand Master" most={100} value={shown()}
+      <Fader label={props.label} most={100} value={shown()}
         off={props.engine.ready() ? undefined : ENGINE_GONE}
         onChange={(percent) => {
           feedback.clear();
           const settle = level.expect(percent);
-          void feedback.send({ SetMaster: { level: masterLevel(percent) } }).then((reply) => settle(reply === "Accepted"));
+          void feedback.send(props.command(masterLevel(percent))).then((reply) => settle(reply === "Accepted"));
         }} />
+      <Show when={feedback.reason()}>{(reason) => <p class="refusal" role="alert">{reason()}</p>}</Show>
+    </div>
+  );
+}
+
+/** The picked group belongs to this window. A group that is no longer in the picture is not picked. */
+function AddGroupMaster(props: ConnectedControl) {
+  const feedback = commandFeedback(props);
+  const [picked, setPicked] = createSignal("");
+  const groups = createMemo(() => (props.engine.picture()?.groups ?? []).map((group) => group.name), [], {
+    equals: (was, now) => was.length === now.length && was.every((name, at) => name === now[at]),
+  });
+  const options = createMemo(() => named(groups()));
+  const group = () => (groups().includes(picked()) ? picked() : "");
+  const off = () => {
+    if (!props.engine.ready()) return ENGINE_GONE;
+    if (group() === "") return "Select a group.";
+    if (props.engine.picture()?.group_masters.some((master) => master.group === group())) return "This group has a group master.";
+    return undefined;
+  };
+  return (
+    <div class="add-group-master">
+      <Picker kind="segments" label="Group" options={options()} picked={group()} onPick={(name) => setPicked(name)} />
+      <Button label="Add group master" {...offWith(off())} onPress={() => {
+        feedback.clear();
+        void feedback.send({ AddGroupMaster: { group: group() } });
+      }} />
       <Show when={feedback.reason()}>{(reason) => <p class="refusal" role="alert">{reason()}</p>}</Show>
     </div>
   );
@@ -154,12 +182,23 @@ function MasterFader(props: ConnectedControl) {
 /** The gestures belong to this window. Every label and play state comes from its engine subscription. */
 export function PlaybackControls(props: { engine: Engine }) {
   const session = createMemo(() => props.engine.ready() ? Symbol() : undefined);
+  const masters = () => props.engine.picture()?.group_masters ?? [];
+  const levelOf = (group: string) => masters().find((master) => master.group === group)?.level ?? 255;
   return (
     <section aria-label="Playback" class="playback" classList={{ "is-dark": props.engine.ready() && props.engine.picture()?.state.blackout }}>
       <div class="masters">
         <BlackoutButton engine={props.engine} session={session} />
-        <MasterFader engine={props.engine} session={session} />
+        <MasterFader engine={props.engine} session={session} label="Grand Master" level={props.engine.picture()?.state.master ?? 255}
+          command={(level) => ({ SetMaster: { level } })} />
+        {/* By name, so that a fader keeps its sent value and its focus when a new picture comes. */}
+        <For each={masters().map((master) => master.group)}>
+          {(group) => (
+            <MasterFader engine={props.engine} session={session} label={`Group master of ${group}`} level={levelOf(group)}
+              command={(level) => ({ SetGroupMaster: { group, level } })} />
+          )}
+        </For>
       </div>
+      <AddGroupMaster engine={props.engine} session={session} />
     </section>
   );
 }

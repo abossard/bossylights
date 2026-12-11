@@ -9,8 +9,8 @@ use engine_core::{
     Wheel, When,
 };
 use engine_core::{
-    ChannelLevel, ColourPalette, Command, GrabId, Grouped, HeldLight, Levels, Patched, PlayId,
-    PositionPalette, Project, Refusal, SavedLook, ShowFile, State,
+    ChannelLevel, ColourPalette, Command, GrabId, GroupMaster, Grouped, HeldLight, Levels, Patched,
+    PlayId, PositionPalette, Project, Refusal, SavedLook, ShowFile, State,
 };
 use engine_core::{Percent, Period, Real, Width};
 use fixture_library::{Problem, Refused};
@@ -152,6 +152,7 @@ fn typescript_types_match_the_rust_types() {
             Press::decl(&config),
             Grid::decl(&config),
             Grouped::decl(&config),
+            GroupMaster::decl(&config),
             ColourPalette::decl(&config),
             PositionPalette::decl(&config),
             ShowFile::decl(&config),

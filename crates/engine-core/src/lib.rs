@@ -52,9 +52,10 @@ pub use api::{
 };
 pub use channel::{
     ADDRESSES, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels, Configured,
-    Field, Flags, Follows, Levels, Limited, MAX_UNIVERSES, Pair, SourceTag, Universes, changes,
+    Field, Flags, Follows, GROUP_MASTERS, Levels, Limited, MAX_UNIVERSES, Pair, SourceTag,
+    Universes, changes,
 };
-use channel::{BLACKOUT, MASTER, MODIFIERS};
+use channel::{BLACKOUT, GROUP_MASTER, MASTER, MODIFIERS};
 pub use model_failure::{OpenFailure, Refusal};
 pub use model_kinds::{Adapter, Color, OutputKind};
 #[cfg(feature = "test-support")]
@@ -69,8 +70,9 @@ pub use output::{
     gather, route_length,
 };
 pub use patch::{
-    ColourPalette, DimmerCurve, FixtureOptions, Grid, GridCell, Grouped, Home, Homes, Layout,
-    Limits, Member, MemberList, Members, PatchCommand, Patched, Pixels, PositionPalette, Target,
+    ColourPalette, DimmerCurve, FixtureOptions, Grid, GridCell, GroupMaster, Grouped, Home, Homes,
+    Layout, Limits, Member, MemberList, Members, PatchCommand, Patched, Pixels, PositionPalette,
+    Target,
 };
 pub use playback::{
     LOOKS, Launches, LookCommand, PLAYS, Play, PlayId, PlayState, Plays, PriorityLevel,
@@ -98,6 +100,11 @@ pub struct State {
     pub blackout_hold: BlackoutHold,
     /// How much shows of every channel that follows Master: 255 full.
     pub master: u8,
+    /// How much shows of every channel that follows each group master, by its slot: 255
+    /// full. The patch keeps them, and the picture shows them from there (A 37).
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    pub group_masters: [u8; GROUP_MASTERS],
     /// The outputs, by number. `None` where no output is set.
     #[cfg_attr(feature = "ts", ts(type = "Array<Output | null>"))]
     outputs: [Option<Output>; MAX_OUTPUTS],
@@ -136,6 +143,7 @@ impl State {
             blackout: false,
             blackout_hold: BlackoutHold::NONE,
             master: u8::MAX,
+            group_masters: [u8::MAX; GROUP_MASTERS],
             outputs: [None; MAX_OUTPUTS],
             now: Duration::ZERO,
             beat: BEAT,
@@ -409,6 +417,20 @@ pub enum Command {
     /// How much shows of every channel that follows Master, 255 full: a dimmer at 70%
     /// under Master at 50% sends 35%. Full when the engine starts.
     SetMaster { level: u8 },
+    /// Add a group master for the group `group` in Playback, at full (A 37). Nothing
+    /// happens if the group has one.
+    AddGroupMaster {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        group: Text,
+    },
+    /// How much shows of the intensity of each fixture of the group `group` under its
+    /// group master, 255 full. It multiplies with Master and with each other group master
+    /// of the fixture (A 37).
+    SetGroupMaster {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        group: Text,
+        level: u8,
+    },
     /// Add an output, or replace the one with this number. Its counters start at zero.
     /// Without a rate, the kind's default.
     SetOutput {
@@ -679,7 +701,9 @@ impl Command {
             | Self::SetButtonPress { .. }
             | Self::LockExecute { .. }
             | Self::SetPriorityLevel { .. }
-            | Self::SetMixRules { .. } => Kind::Edit,
+            | Self::SetMixRules { .. }
+            | Self::AddGroupMaster { .. }
+            | Self::SetGroupMaster { .. } => Kind::Edit,
             Self::SetOutput { .. }
             | Self::RemoveOutput { .. }
             | Self::SetAcceptableDelay { .. } => Kind::Output,
@@ -750,6 +774,10 @@ pub enum EngineCommand {
     },
     Master {
         level: u8,
+    },
+    /// The level of each group master, by its slot.
+    GroupMasters {
+        levels: [u8; GROUP_MASTERS],
     },
     /// An opened device takes the place of `output`, or the device there stays and only
     /// its run and rate change. Its counters start at zero.
@@ -926,6 +954,10 @@ impl State {
                 master: level,
                 ..state
             },
+            EngineCommand::GroupMasters { levels } => State {
+                group_masters: levels,
+                ..state
+            },
             // `Plan`: the plays stay; whether its plan installs is `Plays::takes_plan`.
             EngineCommand::Fields | EngineCommand::Grabs | EngineCommand::Plan { .. } => state,
             EngineCommand::Grab { entry, change } => {
@@ -1042,7 +1074,7 @@ pub type PatchedChannels<'a> = (&'a [Configured], &'a [Field], &'a [Limited]);
 /// its words ([`Offers`]), and who wins takes each channel; each of `limited` stays in
 /// its limits; then the raw channels held (`raw` at `holds`) replace their bytes, and
 /// each of `followers` (a pair as one word) moves by its modifiers: Master and the
-/// virtual dimmers, then Blackout. Allocates nothing.
+/// group masters, then Blackout. Allocates nothing.
 pub fn frame(
     state: &State,
     grabs: &Grabs,
@@ -1062,11 +1094,18 @@ pub fn frame(
 }
 
 /// The level of each modifier slot this frame: Master as `SetMaster` left it, Blackout 0
-/// while on.
+/// while on, each group master as the patch gives it.
 fn modifiers(state: &State) -> [u8; MODIFIERS] {
     let mut levels = [u8::MAX; MODIFIERS];
     if let Some(master) = levels.get_mut(MASTER) {
         *master = state.master;
+    }
+    for (slot, level) in levels
+        .iter_mut()
+        .skip(GROUP_MASTER)
+        .zip(state.group_masters)
+    {
+        *slot = level;
     }
     if let Some(blackout) = levels.get_mut(BLACKOUT) {
         *blackout = if state.blackout { 0 } else { u8::MAX };

@@ -18,6 +18,9 @@
 //!   "groups": [
 //!     {"name":"front","members":[{"Fixture":{"fixture":1}}]}
 //!   ],
+//!   "group_masters": [
+//!     {"group":"front","level":128}
+//!   ],
 //!   "colour_palettes": [
 //!     {"name":"Orange","colour":{"red":65535,"green":39321,"blue":0}}
 //!   ],
@@ -52,6 +55,7 @@
 //! |---|---|
 //! | `patch` | each fixture by number: its name, its mode (a key of `modes`), where, its first light, and its options when they are not the default |
 //! | `groups` | in the order they were made, each member a light or a fixture, and the grid when it is not a list: its columns, its rows and the cell of each member |
+//! | `group_masters` | the group masters of Playback in the order they were added, each with its group and its level from 0 to 255 (A 37). Only when there is one |
 //! | `colour_palettes` | in the order they were made, each with its one general colour (M8). Only when there is one |
 //! | `position_palettes` | in the order they were made, each with the position of each light that it holds, by light number (M8). Only when there is one |
 //! | `looks` | each saved look by number: its name and a Wave, a sequence, or a cue. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos` |
@@ -209,6 +213,9 @@ fn encode(maker: &str, model: &str, mode: &Mode) -> Option<Arc<str>> {
 struct Parts {
     rows: Vec<String>,
     groups: Vec<String>,
+    /// The group masters of Playback: the file has no `group_masters` key when there are
+    /// none.
+    group_masters: Vec<String>,
     /// The colour palettes and the position palettes: the file has no key for a kind
     /// with none.
     colour_palettes: Vec<String>,
@@ -262,7 +269,7 @@ impl Parts {
 
     /// The length of the file: the same as `self.text().len()`, without making it.
     fn len(&self) -> usize {
-        let base = Self::frame("", "", "", "", "", "", "", "", "", "", "").len();
+        let base = Self::frame("", "", "", "", "", "", "", "", "", "", "", "").len();
         let optional = |key: &str, lines: &[String]| {
             Self::optional_len(key, lines.len(), lines.iter().map(String::len).sum())
         };
@@ -279,6 +286,7 @@ impl Parts {
                 self.looks.len(),
                 self.looks.iter().map(String::len).sum::<usize>(),
             )
+            + optional("group_masters", &self.group_masters)
             + optional("colour_palettes", &self.colour_palettes)
             + optional("position_palettes", &self.position_palettes)
             + optional("execute", &self.execute)
@@ -297,8 +305,8 @@ impl Parts {
             )
     }
 
-    /// The text of the file. `colours`, `positions`, `execute` and `priorities` are lines
-    /// of [`Self::optional`], and `pages` is empty or a line.
+    /// The text of the file. `masters`, `colours`, `positions`, `execute` and `priorities`
+    /// are lines of [`Self::optional`], and `pages` is empty or a line.
     #[expect(
         clippy::too_many_arguments,
         reason = "one argument for each key of the file"
@@ -306,6 +314,7 @@ impl Parts {
     fn frame(
         patch: &str,
         groups: &str,
+        masters: &str,
         colours: &str,
         positions: &str,
         looks: &str,
@@ -317,7 +326,7 @@ impl Parts {
         outputs: &str,
     ) -> String {
         format!(
-            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},{colours}{positions}\n  \"looks\": {looks},{execute}{priorities}{pages}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
+            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{colours}{positions}\n  \"looks\": {looks},{execute}{priorities}{pages}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
         )
     }
 
@@ -330,6 +339,7 @@ impl Parts {
         Self::frame(
             &list(&self.rows, '[', ']'),
             &list(&self.groups, '[', ']'),
+            &Self::optional("group_masters", &self.group_masters),
             &Self::optional("colour_palettes", &self.colour_palettes),
             &Self::optional("position_palettes", &self.position_palettes),
             &list(&self.looks, '[', ']'),
@@ -414,6 +424,9 @@ fn parts(patch: &Patch) -> Option<Parts> {
             })
         })
         .collect::<Option<Vec<_>>>()?;
+    let group_masters = (patch.group_masters().iter())
+        .map(line)
+        .collect::<Option<Vec<_>>>()?;
     let colour_palettes = patch
         .palettes()
         .iter()
@@ -445,6 +458,7 @@ fn parts(patch: &Patch) -> Option<Parts> {
     Some(Parts {
         rows,
         groups,
+        group_masters,
         colour_palettes,
         position_palettes,
         looks: Vec::new(),
@@ -482,6 +496,7 @@ pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks, Vec<SavedOutput>
     let File {
         patch,
         groups,
+        group_masters,
         colour_palettes,
         position_palettes,
         looks: saved,
@@ -534,6 +549,23 @@ pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks, Vec<SavedOutput>
             patch = patch
                 .arranged(group.name.as_str(), grid)
                 .map_err(|reason| Unopened::Refused { reason })?;
+        }
+    }
+    for master in group_masters {
+        let add = PatchCommand::AddGroupMaster {
+            group: master.group,
+        };
+        let set = PatchCommand::SetGroupMaster {
+            group: master.group,
+            level: master.level,
+        };
+        for command in [add, set] {
+            let (changed, _) = patch
+                .update(command, &[])
+                .map_err(|reason| Unopened::Refused { reason })?;
+            if let Some(changed) = changed {
+                patch = changed;
+            }
         }
     }
     for palette in colour_palettes {
@@ -723,6 +755,8 @@ struct File {
     patch: Vec<RowIn>,
     groups: Vec<GroupIn>,
     #[serde(default)]
+    group_masters: Vec<GroupMasterIn>,
+    #[serde(default)]
     colour_palettes: Vec<ColourPaletteIn>,
     #[serde(default)]
     position_palettes: Vec<PositionPaletteIn>,
@@ -788,6 +822,13 @@ struct GroupIn {
     /// `None` for a list.
     #[serde(default)]
     grid: Option<GridIn>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GroupMasterIn {
+    group: Text,
+    level: u8,
 }
 
 #[derive(Deserialize)]

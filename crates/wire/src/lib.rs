@@ -49,9 +49,9 @@ pub use library::{
 };
 
 use engine_core::{
-    Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, GrabId, Grouped, HeldLight,
-    Levels, LookPriority, OutputNumber, Patched, PlayId, PositionPalette, Project, Refusal,
-    SavedLook, ShowFile, State, Text,
+    Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, GrabId, GroupMaster, Grouped,
+    HeldLight, Levels, LookPriority, OutputNumber, Patched, PlayId, PositionPalette, Project,
+    Refusal, SavedLook, ShowFile, State, Text,
 };
 use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
@@ -148,6 +148,8 @@ pub enum Reply<'a> {
         patch: &'a [Patched<'a>],
         /// Every group, in the order they were made.
         groups: &'a [Grouped<'a>],
+        /// Every group master of Playback, in the order they were added (A 37).
+        group_masters: &'a [GroupMaster<'a>],
         /// Every colour palette, in the order they were made.
         palettes: &'a [ColourPalette<'a>],
         /// Every position palette, in the order they were made.
@@ -194,6 +196,9 @@ pub enum Reply<'a> {
         patch: Option<&'a [Patched<'a>]>,
         /// Every group when the patch changed since the last message, else `None`.
         groups: Option<&'a [Grouped<'a>]>,
+        /// Every group master of Playback when the patch changed since the last message,
+        /// else `None`.
+        group_masters: Option<&'a [GroupMaster<'a>]>,
         /// Every colour palette when the patch changed since the last message, else `None`.
         palettes: Option<&'a [ColourPalette<'a>]>,
         /// Every position palette when the patch changed since the last message, else

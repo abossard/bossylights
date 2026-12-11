@@ -57,7 +57,7 @@ impl Sender {
     /// | as it starts | a device did not open | `CannotOpen`, of the first |
     /// | as it starts | the patch is refused against the opened outputs, or a look names nothing in it | that refusal |
     /// | as it starts | fine, but no room in the queue | `QueueFull` |
-    /// | as it starts | fine | writers, rules and each output's attach in one chunk, then the patch and looks |
+    /// | as it starts | fine | writers, rules, group masters and each output's attach in one chunk, then the patch and looks |
     ///
     /// On a refusal no output is attached and no frame goes out: each device is freed off
     /// this thread, each output goes back to what it was (`OpenFailed`), the patch and the
@@ -101,6 +101,7 @@ impl Sender {
                     },
                     Brings::Nothing,
                 ),
+                (patch.group_master_levels(), Brings::Nothing),
             ];
             commands.extend(devices.drain(..).filter_map(|(_, _, attach, device)| {
                 device.ok().map(|device| (attach, Brings::Device(device)))

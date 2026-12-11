@@ -388,6 +388,10 @@ impl Project {
                     }),
                 },
                 Command::RemoveGroup { name } => patch(PatchCommand::RemoveGroup { name }),
+                Command::AddGroupMaster { group } => patch(PatchCommand::AddGroupMaster { group }),
+                Command::SetGroupMaster { group, level } => {
+                    patch(PatchCommand::SetGroupMaster { group, level })
+                }
                 Command::SetGroupGrid {
                     name,
                     columns,

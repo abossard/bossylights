@@ -2143,6 +2143,7 @@ impl Sender {
             | EngineCommand::ReleaseAll
             | EngineCommand::Blackout { .. }
             | EngineCommand::Master { .. }
+            | EngineCommand::GroupMasters { .. }
             | EngineCommand::Fields
             | EngineCommand::Grab { .. }
             | EngineCommand::Grabs

@@ -59,9 +59,10 @@ use core::num::NonZeroU16;
 use core::ops::RangeInclusive;
 use engine_core::{
     ChannelNumbers, ColourPalette, Configured, Cue, CueEntry, CueValues, EngineCommand, Field,
-    FixtureOptions, Follows, Grid, GridCell, Grouped, Light, LightNumber, LightRun, Lights,
-    Limited, Limits, Member, OutputKind, PatchCommand, Patched, Position, PositionPalette, Project,
-    Property, Refusal, Rgb, Run, SavedLook, Target, Universes, Value, WaveTarget,
+    FixtureOptions, Follows, GROUP_MASTERS, Grid, GridCell, GroupMaster, Grouped, Light,
+    LightNumber, LightRun, Lights, Limited, Limits, Member, OutputKind, PatchCommand, Patched,
+    Position, PositionPalette, Project, Property, Refusal, Rgb, Run, SavedLook, Target, Universes,
+    Value, WaveTarget,
 };
 use fixture_library::{Fixture, Mode};
 
@@ -79,6 +80,9 @@ pub struct Patch {
     table: Box<FieldPlan>,
     /// In the order they were made. Every member is patched.
     groups: Vec<Group>,
+    /// The group masters of Playback, in the order they were added: the first takes the
+    /// first group master slot. Each names a group of `groups` (A 37).
+    group_masters: Vec<Master>,
     /// The colour palettes, in the order they were made.
     palettes: Vec<NamedColour>,
     /// The position palettes, in the order they were made.
@@ -145,6 +149,13 @@ pub struct PaletteNumbers {
 struct NamedPositions {
     name: String,
     heads: Vec<(LightNumber, Position)>,
+}
+
+/// A group master: the group whose fixtures it scales, and its level, 255 full (A 37).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Master {
+    group: String,
+    level: u8,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -331,6 +342,7 @@ impl Patch {
             writers: Vec::new(),
             table: Box::default(),
             groups: Vec::new(),
+            group_masters: Vec::new(),
             palettes: Vec::new(),
             position_palettes: Vec::new(),
             limit: None,
@@ -488,10 +500,7 @@ impl Patch {
                     .filter(|e| e.number != fixture)
                     .cloned()
                     .collect();
-                let gone = |member: &Member| match *member {
-                    Member::Fixture { fixture: number } => number == fixture,
-                    Member::Light { light } => entry.has(light),
-                };
+                let gone = |member: &Member| entry.holds(*member);
                 let mut patch = self.with(fixtures);
                 for group in &mut patch.groups {
                     group.leave(gone);
@@ -552,7 +561,12 @@ impl Patch {
                     self.member(*member)?;
                 }
                 let group = Group::list(name.as_str().to_string(), members.as_slice().to_vec());
-                Ok((Some(self.with_group(group)), vec![]))
+                let patch = self.with_group(group);
+                Ok(if self.mastered(name.as_str()) {
+                    patch.remastered()
+                } else {
+                    (Some(patch), vec![])
+                })
             }
             PatchCommand::SetGroupGrid {
                 name,
@@ -586,7 +600,38 @@ impl Patch {
             PatchCommand::RemoveGroup { name } => {
                 let mut patch = self.clone();
                 patch.groups.retain(|g| g.name != name.as_str());
-                Ok((Some(patch), vec![]))
+                Ok(if self.mastered(name.as_str()) {
+                    patch.group_masters.retain(|m| m.group != name.as_str());
+                    patch.remastered()
+                } else {
+                    (Some(patch), vec![])
+                })
+            }
+            PatchCommand::AddGroupMaster { group } => {
+                self.group(group.as_str())?;
+                if self.mastered(group.as_str()) {
+                    return Ok((None, vec![]));
+                }
+                if self.group_masters.len() >= GROUP_MASTERS {
+                    return Err(Refusal::TooManyGroupMasters {
+                        most: u16::try_from(GROUP_MASTERS).unwrap_or(u16::MAX),
+                    });
+                }
+                let mut patch = self.clone();
+                patch.group_masters.push(Master {
+                    group: group.as_str().to_string(),
+                    level: u8::MAX,
+                });
+                Ok(patch.remastered())
+            }
+            PatchCommand::SetGroupMaster { group, level } => {
+                let mut patch = self.clone();
+                let master = (patch.group_masters.iter_mut())
+                    .find(|m| m.group == group.as_str())
+                    .ok_or(Refusal::NoSuchGroup)?;
+                master.level = level;
+                let levels = PatchEffect::Send(patch.group_master_levels());
+                Ok((Some(patch), vec![levels]))
             }
             PatchCommand::SetColourPalette { name, colour } => {
                 let palette = NamedColour {
@@ -1120,6 +1165,56 @@ impl Patch {
             .collect()
     }
 
+    /// Every group master, in the order they were added, as the picture shows it (A 37).
+    pub fn group_masters(&self) -> Vec<GroupMaster<'_>> {
+        self.group_masters
+            .iter()
+            .map(|m| GroupMaster {
+                group: &m.group,
+                level: m.level,
+            })
+            .collect()
+    }
+
+    /// The level of each group master for the tick, by its slot: full where there is
+    /// none.
+    pub fn group_master_levels(&self) -> EngineCommand {
+        let mut levels = [u8::MAX; GROUP_MASTERS];
+        for (level, master) in levels.iter_mut().zip(&self.group_masters) {
+            *level = master.level;
+        }
+        EngineCommand::GroupMasters { levels }
+    }
+
+    /// Whether the group `name` has a group master.
+    fn mastered(&self, name: &str) -> bool {
+        self.group_masters.iter().any(|m| m.group == name)
+    }
+
+    /// The group master slots of `entry`: one for each group master whose group holds one
+    /// of its lights.
+    fn masters_of(&self, entry: &Entry) -> Follows {
+        (self.group_masters.iter().zip(0..))
+            .filter(|(master, _)| {
+                self.group(&master.group)
+                    .is_ok_and(|group| group.members.iter().any(|m| entry.holds(*m)))
+            })
+            .filter_map(|(_, at)| Follows::group_master(at))
+            .fold(Follows::NONE, Follows::with)
+    }
+
+    /// This patch with its field table made anew, and what the tick takes: the table and
+    /// the level of each group master. After a change of the group masters, or of a group
+    /// that has one.
+    fn remastered(mut self) -> (Option<Self>, Vec<PatchEffect>) {
+        self.table = Box::new(self.plan());
+        let effects = vec![
+            PatchEffect::Fields(self.prepare()),
+            PatchEffect::Send(self.group_master_levels()),
+        ];
+        (Some(self), effects)
+    }
+
     /// The colour of a cue entry with `values`: the colour of the colour palette that it
     /// refers to, else its own colour. `None` when it has no colour.
     pub fn cue_colour(&self, values: &CueValues) -> Result<Option<Rgb>, Refusal> {
@@ -1336,33 +1431,45 @@ impl Patch {
         }))
     }
 
-    /// This patch with these fixtures: their writers made anew.
+    /// This patch with these fixtures: their writers and the field table made anew.
     fn with(&self, fixtures: Vec<Arc<Entry>>) -> Self {
-        Self {
+        let mut patch = Self {
             universes: self.universes,
             lights: self.lights,
             writers: fixtures
                 .iter()
                 .flat_map(|e| e.writers.iter().copied())
                 .collect(),
-            table: Box::new(FieldPlan::new(
-                fixtures.iter().flat_map(|e| e.channels()).collect(),
-                fixtures
-                    .iter()
-                    .flat_map(|e| e.followers.iter().copied())
-                    .collect(),
-                fixtures
-                    .iter()
-                    .flat_map(|e| (e.first.index()..).zip(&e.fields)),
-                fixtures.iter().flat_map(|e| e.limited()).collect(),
-            )),
+            table: Box::default(),
             fixtures,
             groups: self.groups.clone(),
+            group_masters: self.group_masters.clone(),
             palettes: self.palettes.clone(),
             position_palettes: self.position_palettes.clone(),
             limit: self.limit,
             whole: self.whole,
-        }
+        };
+        patch.table = Box::new(patch.plan());
+        patch
+    }
+
+    /// The field table of its fixtures: each channel as its file says, with the options and
+    /// the group masters of its fixture.
+    fn plan(&self) -> FieldPlan {
+        let fixtures = &self.fixtures;
+        FieldPlan::new(
+            (fixtures.iter())
+                .flat_map(|e| e.channels(self.masters_of(e)))
+                .collect(),
+            fixtures
+                .iter()
+                .flat_map(|e| e.followers.iter().copied())
+                .collect(),
+            fixtures
+                .iter()
+                .flat_map(|e| (e.first.index()..).zip(&e.fields)),
+            fixtures.iter().flat_map(|e| e.limited()).collect(),
+        )
     }
 
     /// This patch with `change` made to fixture `number`.
@@ -1452,9 +1559,10 @@ impl Patch {
 
 impl Entry {
     /// Its channels as the tick keeps them: as its file says, with its options. Excluded
-    /// from the Grand Master or Blackout, no channel follows that slot. A channel with a
-    /// home value rests at it.
-    fn channels(&self) -> impl Iterator<Item = Configured> + '_ {
+    /// from the Grand Master or Blackout, no channel follows that slot. Each channel that
+    /// follows Master in its file also follows `masters`, the slots of the group masters
+    /// of its groups (A 37). A channel with a home value rests at it.
+    fn channels(&self, masters: Follows) -> impl Iterator<Item = Configured> + '_ {
         let mut excluded = Follows::NONE;
         if self.options.exclude_grand_master {
             excluded = excluded.with(Follows::MASTER);
@@ -1464,7 +1572,11 @@ impl Entry {
         }
         self.configured.iter().map(move |c| Configured {
             rest: self.rest(c.at, c.rest),
-            follows: c.follows.without(excluded),
+            follows: if c.follows.has(Follows::MASTER) {
+                c.follows.without(excluded).with(masters)
+            } else {
+                c.follows.without(excluded)
+            },
             ..*c
         })
     }
@@ -1502,6 +1614,14 @@ impl Entry {
             .and_then(|index| u16::try_from(index + 1).ok())
             .and_then(|channel| self.options.home.of(channel))
             .unwrap_or(rest)
+    }
+
+    /// Whether `member` names it or one of its lights.
+    fn holds(&self, member: Member) -> bool {
+        match member {
+            Member::Fixture { fixture } => fixture == self.number,
+            Member::Light { light } => self.has(light),
+        }
     }
 
     /// Whether `light` (counted from 1) is one of its lights.

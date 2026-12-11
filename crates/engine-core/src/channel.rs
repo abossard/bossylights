@@ -61,12 +61,16 @@ impl Channel {
 pub const CHANNELS: usize = MAX_UNIVERSES as usize * ADDRESSES;
 
 /// Modifier slots: how much shows, one level each. 0 Master (full until `SetMaster`
-/// comes), 1 Blackout, 2 to 7 free.
+/// comes), 1 Blackout, 2 to 7 the group masters.
 pub const MODIFIERS: usize = 8;
 /// The Master slot.
 pub const MASTER: usize = 0;
 /// The Blackout slot: 0 while Blackout is on, 255 while off.
 pub const BLACKOUT: usize = 1;
+/// The slot of the first group master (A 37).
+pub(crate) const GROUP_MASTER: usize = 2;
+/// How many group masters the modifier slots hold.
+pub const GROUP_MASTERS: usize = MODIFIERS - GROUP_MASTER;
 
 /// Who set a channel's value this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,6 +136,16 @@ impl Follows {
     /// The bit of `slot`.
     const fn slot(slot: usize) -> Self {
         Self(1 << slot)
+    }
+
+    /// The slot of group master `at`, counted from 0. `None` from [`GROUP_MASTERS`] on.
+    #[must_use]
+    pub const fn group_master(at: usize) -> Option<Self> {
+        if at < GROUP_MASTERS {
+            Some(Self::slot(GROUP_MASTER + at))
+        } else {
+            None
+        }
     }
 
     /// These slots and `other`'s.
@@ -406,7 +420,7 @@ impl Channels {
     }
 
     /// The raw holds over the winners, then every follower moves by its modifiers: Master
-    /// and the virtual dimmers with one rounding, then Blackout to `dark` as a step of
+    /// and the group masters with one rounding, then Blackout to `dark` as a step of
     /// its own. A pair moves as one 16-bit word. Under Blackout, a raw hold on a channel
     /// that follows Blackout shows the dark value. This includes a channel that no light uses.
     pub(crate) fn apply_winners(

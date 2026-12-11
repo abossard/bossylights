@@ -7,7 +7,7 @@ const read = { Read: { read: 10, failed: 1 } };
 const none = { outputs: [null, null] };
 const ddp = { outputs: [{ Kind: { kind: { Ddp: { address: "127.0.0.1:4048", color: "Rgb" } } } }, null] };
 const saved = [{ look: 2, name: "Cue stack 2", cue: { entries: [] } }];
-const picture = { show: "Kept", looks: saved, buttons: [{ look: 2, page: 1, cell: [1, 1], columns: 1, rows: 1, press: "Hybrid" }], pages: 1, locked: false, priorities: [{ look: 2, priority: "Normal" }], state: state(1), project: none, library: "Reading", universes: [[0, 0, 0], [0, 0, 0]], frame: [[0, 0, 0], [0, 0, 0]], patch: [], groups: [], palettes: [], position_palettes: [], lights: [], adapters: 0, ddp: [] };
+const picture = { show: "Kept", looks: saved, buttons: [{ look: 2, page: 1, cell: [1, 1], columns: 1, rows: 1, press: "Hybrid" }], pages: 1, locked: false, priorities: [{ look: 2, priority: "Normal" }], state: state(1), project: none, library: "Reading", universes: [[0, 0, 0], [0, 0, 0]], frame: [[0, 0, 0], [0, 0, 0]], patch: [], groups: [], group_masters: [], palettes: [], position_palettes: [], lights: [], adapters: 0, ddp: [] };
 
 // [picture before, reply, picture after]
 const table = [
@@ -19,11 +19,11 @@ const table = [
   [picture, { Found: { fixtures: [] } }, picture],
   [picture, { Fixture: { maker: "Generic", model: "Generic RGB", kind: "ColorChanger", modes: [] } }, picture],
   [picture, { Failures: { failures: [] } }, picture],
-  [undefined, { Changed: { state: state(2), project: none, library: read, show: "NotSaved", channels: [], frame: [], patch: null, groups: null, palettes: null, position_palettes: null, lights: [], adapters: 0, ddp: [] } }, undefined],
+  [undefined, { Changed: { state: state(2), project: none, library: read, show: "NotSaved", channels: [], frame: [], patch: null, groups: null, group_masters: null, palettes: null, position_palettes: null, lights: [], adapters: 0, ddp: [] } }, undefined],
   [
     picture,
-    { Changed: { state: state(2), project: ddp, library: read, show: "NotSaved", channels: [], frame: [[0, 7, 0]], patch: null, groups: null, palettes: null, position_palettes: null, lights: [], adapters: 2, ddp: ["127.0.0.1:4048"] } },
-    { looks: saved, buttons: picture.buttons, pages: picture.pages, locked: picture.locked, priorities: picture.priorities, state: state(2), project: ddp, library: read, show: "NotSaved", universes: picture.universes, frame: [[0, 7, 0]], patch: [], groups: [], palettes: [], position_palettes: [], lights: [], adapters: 2, ddp: ["127.0.0.1:4048"] },
+    { Changed: { state: state(2), project: ddp, library: read, show: "NotSaved", channels: [], frame: [[0, 7, 0]], patch: null, groups: null, group_masters: null, palettes: null, position_palettes: null, lights: [], adapters: 2, ddp: ["127.0.0.1:4048"] } },
+    { looks: saved, buttons: picture.buttons, pages: picture.pages, locked: picture.locked, priorities: picture.priorities, state: state(2), project: ddp, library: read, show: "NotSaved", universes: picture.universes, frame: [[0, 7, 0]], patch: [], groups: [], group_masters: [], palettes: [], position_palettes: [], lights: [], adapters: 2, ddp: ["127.0.0.1:4048"] },
   ],
   [
     picture,
@@ -37,6 +37,7 @@ const table = [
         frame: [[0, 0, 0], [0, 0, 9]],
         patch: null,
         groups: null,
+        group_masters: null,
         palettes: null,
         position_palettes: null,
         lights: [],
@@ -44,7 +45,7 @@ const table = [
         ddp: [],
       },
     },
-    { looks: saved, buttons: picture.buttons, pages: picture.pages, locked: picture.locked, priorities: picture.priorities, state: state(3), project: none, library: "Reading", show: "None", universes: [[0, 0, 0], [0, 0, 9]], frame: [[0, 0, 0], [0, 0, 9]], patch: [], groups: [], palettes: [], position_palettes: [], lights: [], adapters: 0, ddp: [] },
+    { looks: saved, buttons: picture.buttons, pages: picture.pages, locked: picture.locked, priorities: picture.priorities, state: state(3), project: none, library: "Reading", show: "None", universes: [[0, 0, 0], [0, 0, 9]], frame: [[0, 0, 0], [0, 0, 9]], patch: [], groups: [], group_masters: [], palettes: [], position_palettes: [], lights: [], adapters: 0, ddp: [] },
   ],
 ];
 for (const [before, reply, after] of table) {
@@ -54,7 +55,7 @@ for (const [before, reply, after] of table) {
 // A null delta means the library of looks did not change. Removing its last look sends [].
 for (const [change, expected] of [[null, saved], [[], []], [[{ ...saved[0], name: "Blue" }], [{ ...saved[0], name: "Blue" }]]]) {
   test(`saved looks after delta ${JSON.stringify(change)}`, () => {
-    const next = receive(picture, { Changed: { state: state(2), project: none, library: read, show: "NotSaved", channels: [], frame: [], looks: change, patch: null, groups: null, palettes: null, position_palettes: null, lights: [], adapters: 0, ddp: [] } });
+    const next = receive(picture, { Changed: { state: state(2), project: none, library: read, show: "NotSaved", channels: [], frame: [], looks: change, patch: null, groups: null, group_masters: null, palettes: null, position_palettes: null, lights: [], adapters: 0, ddp: [] } });
     assert.deepEqual(next.looks, expected);
     if (change === null) assert.equal(next.looks, saved);
   });
