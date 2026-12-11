@@ -488,6 +488,12 @@ function makeHarness(root) {
       const changed = changedFiles().filter((f) => !f.startsWith("harness/out/"));
       if (changed.length) return retry(`ERROR: you changed files outside harness/out/: ${changed.join(", ")}. Put them back as they were. Write only in harness/out/.`);
       if (!existsSync(join(out, id, "scout.md"))) return retry(`ERROR: harness/out/${id}/scout.md does not exist. Write your report there.`);
+      // A long scout session writes its notes. Then the next scout step starts a new session that reads them first.
+      if (u.ctxMax > config.scoutContext) {
+        const notes = join(out, "scout/NOTES.md");
+        if (!existsSync(notes) || statSync(notes).mtime.toISOString() < (s.since ?? "")) return retry(`ERROR: your context passed ${k(config.scoutContext)} tokens. Write your notes to harness/out/scout/NOTES.md. The next scout step starts a new session that reads them first.`);
+        writeFileSync(join(out, "scout-restart"), "");
+      }
       writeFileSync(join(out, id, "scout-head"), s.head ?? "");
       return to(!itemOf(id)?.parent && !existsSync(join(out, id, "one-slice")) ? "plan" : "test", { attempt: 1 });
     }
@@ -624,6 +630,12 @@ function makeHarness(root) {
       bypass(`start the pane ${name} fresh`);
     };
     if (st.phase === "scout") {
+      const restart = join(out, "scout-restart");
+      if (existsSync(restart)) {
+        if (!state().error) tuios("close-window", "-s", session, name);
+        rmSync(restart);
+        bypass("close the scout pane, because its context passed the limit");
+      }
       if (state().error) {
         tuios("start-agent", "copilot", "-s", session, "--name", name, "--cwd", root, "--json", "--", "--model", model, "--reasoning-effort", st.effort, "--context", "long_context",
           "--allow-all-tools", "--allow-all-paths", "--deny-tool", "shell(git:*)", "-i", `${brief}\n${job}`);

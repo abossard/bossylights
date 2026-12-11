@@ -24,7 +24,7 @@ Your job: find what the desk does today for this item. Look at the behaviour of 
    - "Locked tests": each locked test that the item changes, with the file, the line and the reason.
    - "Probe script": the path of one scratch script that shows the behaviour of the item.
    - "Screenshots": for each screenshot, its path and what it shows.
-5. Add what you learned about the product to `harness/out/scout/NOTES.md`. Keep the notes short and correct. A new scout reads them after a restart. When your context is nearly full, write the notes first.
+5. Add what you learned about the product to `harness/out/scout/NOTES.md`. Keep the notes short and correct. A new scout reads them after a restart. When your context passes about 300k tokens, write the notes first: the next scout step starts a new session.
 
 Feedback from the script on your last try:
 {FEEDBACK}

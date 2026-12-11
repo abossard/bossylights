@@ -132,6 +132,9 @@ const buildStep = { files: { "impl-{ID}": "x" } };
 const pass = { answer: { verdict: "pass", findings: [] } };
 const fail = { answer: { verdict: "fail", findings: [{ severity: "blocker", file: "impl", text: "The value is fixed." }] } };
 const one = { answer: { slices: [{ name: "ONE", text: "one" }] } };
+// A GitHub Copilot transcript of a scout step with 400k tokens of context.
+const longScout = [{ type: "user.message", timestamp: "2999-01-01T00:00:00Z", data: { content: "Read the file `harness/out/{ID}/scout-prompt.md`" } },
+  { type: "session.usage_record", timestamp: "2999-01-01T00:01:00Z", id: "{ID}-1", data: { usage: { model: "gemini-4-neon", copilotUsage: { tokenDetails: [{ tokenType: "input", tokenCount: 1000 }, { tokenType: "cache_read", tokenCount: 400000 }, { tokenType: "output", tokenCount: 100 }] } } } }].map((e) => JSON.stringify(e)).join("\n");
 
 const cases = [
   {
@@ -277,6 +280,23 @@ const cases = [
       const typed = r.tuios();
       assert.ok(typed.some((a) => a[0] === "start-agent" && a.includes("HARNESS_ROLE=build") && a.includes("claude-sonnet-5-5")), "a fresh build pane with its role and model");
       assert.ok(typed.some((a) => a[0] === "send-text" && a.at(-1) === "/model claude-opus-5-5"), "the warm retry runs the model of the step");
+    },
+  },
+  {
+    name: "a scout that passes 300k tokens of context writes its notes, and the next scout step starts a new scout pane",
+    items: ["FIRST First workflow.", "SECOND Second workflow."],
+    scenario: {
+      scout: [{ files: { "../copilot/{ID}/events.jsonl": longScout } }, { files: { "../copilot/{ID}/events.jsonl": longScout, "harness/out/scout/NOTES.md": "- The cue list works." } }, {}],
+      plan: [one], test: [testStep], build: [buildStep], review: [pass],
+    },
+    args: "run --panes tuios",
+    check: (r) => {
+      assert.deepEqual(r.plan(), { FIRST: true, SECOND: true });
+      assert.match(readFileSync(join(r.root, "harness/out/FIRST/scout-prompt.md"), "utf8"), /your context passed 300k tokens\. Write your notes to harness\/out\/scout\/NOTES\.md\./);
+      assert.match(readFileSync(join(r.root, "harness/out/run.log"), "utf8"), /BYPASS SECOND scout 1: close the scout pane, because its context passed the limit/);
+      const scoutPane = r.tuios().filter((a) => (a[0] === "start-agent" && a[1] === "copilot") || (a[0] === "close-window" && a.at(-1) === "scout")).map((a) => a[0]);
+      assert.deepEqual(scoutPane, ["start-agent", "close-window", "start-agent"]);
+      assert.equal(r.calls("scout"), 3);
     },
   },
   {
