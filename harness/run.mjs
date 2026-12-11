@@ -15,7 +15,8 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -93,6 +94,32 @@ export function keepBoxes(before, after) {
 }
 
 /** The plan text with slices below their parent item. */
+/** The models and the tokens of the Claude Code sessions that got the prompt of a step, since the step started.
+ * A session counts when a prompt that it got names the prompt file. Its subagents count with it. Each message counts once. */
+export function usage(dir, prompt, since) {
+  const lines = (file) => readFileSync(file, "utf8").split("\n").flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }).filter((e) => (e.timestamp ?? "") >= since);
+  const named = (es) => es.some((e) => e.type === "user" && typeof e.message?.content === "string" && e.message.content.includes(prompt));
+  const sessions = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".jsonl")).map((f) => join(dir, f)).filter((f) => statSync(f).mtime.toISOString() >= since) : [];
+  const total = { models: new Set(), input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, seen = new Set();
+  for (const file of sessions) {
+    const own = lines(file);
+    if (!named(own)) continue;
+    const agents = join(file.slice(0, -".jsonl".length), "subagents");
+    const all = [...own, ...(existsSync(agents) ? readdirSync(agents).filter((f) => f.endsWith(".jsonl")).flatMap((f) => lines(join(agents, f))) : [])];
+    for (const e of all) {
+      const m = e.message;
+      if (e.type !== "assistant" || !m?.usage || seen.has(m.id)) continue;
+      seen.add(m.id);
+      total.models.add(m.model);
+      total.input += m.usage.input_tokens ?? 0;
+      total.output += m.usage.output_tokens ?? 0;
+      total.cacheRead += m.usage.cache_read_input_tokens ?? 0;
+      total.cacheWrite += m.usage.cache_creation_input_tokens ?? 0;
+    }
+  }
+  return { ...total, models: [...total.models].sort() };
+}
+
 export function addSlices(text, id, slices) {
   const lines = text.split("\n");
   const index = lines.findIndex((line) => ITEM.exec(line)?.[3] === id);
@@ -285,7 +312,7 @@ function makeHarness(root) {
     return { stop };
   }
 
-  const start = () => ({ head: git("rev-parse HEAD").out.trim(), attempt: 1, feedback: "This is the first try.", fresh: true, planBefore: read("PLAN.md"), lockText: has(locksPath) ? read(locksPath) : null, notes: [] });
+  const start = () => ({ head: git("rev-parse HEAD").out.trim(), since: new Date().toISOString(), attempt: 1, feedback: "This is the first try.", fresh: true, planBefore: read("PLAN.md"), lockText: has(locksPath) ? read(locksPath) : null, notes: [] });
 
   /** The next step. With no active step: check the tree, select the item and start its first phase. */
   function next(want) {
@@ -323,12 +350,15 @@ function makeHarness(root) {
     const answer = json(answerPath, null);
     rmSync(answerPath, { force: true });
     log(`${id} ${s.phase} ${s.attempt}: ${answer ? (answer.status ?? answer.verdict ?? "answer") : "no answer"}`);
-    const to = (phase, extra = {}) => { Object.assign(s, { phase, feedback: "This is the first try.", fresh: true }, extra); saveState(s); return step(s); };
+    const u = usage(config.transcripts ?? join(homedir(), ".claude/projects", root.replace(/[^A-Za-z0-9-]/g, "-")), `harness/out/${id}/${s.phase}-prompt.md`, s.since ?? "");
+    const k = (n) => `${Math.round(n / 1000)}k`;
+    log(`${id} ${s.phase} ${s.attempt} usage: ${u.models.join(", ") || "no transcript"}, in ${k(u.input)}, out ${k(u.output)}, cache read ${k(u.cacheRead)}, cache write ${k(u.cacheWrite)}`);
+    const to = (phase, extra = {}) => { Object.assign(s, { phase, since: new Date().toISOString(), feedback: "This is the first try.", fresh: true }, extra); saveState(s); return step(s); };
     const toReview = (extra) => { git("add -A -N"); writeFileSync(join(out, id, "diff.patch"), git("diff HEAD").out); return to("review", { treeAtReview: tree(), reviews: 0, ...extra }); };
     const retry = (why, phase = s.phase) => {
       if (s.attempt >= config.attempts) return block(s, `Not done after ${s.attempt} tries.\n${why}`);
       // A new try goes to the agent that did the work before, so its context stays warm.
-      Object.assign(s, { attempt: s.attempt + 1, fresh: false, phase, feedback: why });
+      Object.assign(s, { attempt: s.attempt + 1, fresh: false, phase, since: new Date().toISOString(), feedback: why });
       saveState(s);
       return step(s);
     };

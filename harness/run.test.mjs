@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { refuse } from "./hook.mjs";
-import { covers, nextItem, parsePlan } from "./run.mjs";
+import { covers, nextItem, parsePlan, usage } from "./run.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -445,6 +445,18 @@ const tools = [
 for (const c of tools) {
   test(`hook: ${c.name}`, () => assert.equal(refuse(ctx(c.role, c.gate), c.tool, c.input) !== null, c.refused));
 }
+
+test("usage: the tokens of the sessions that got the prompt of the step, and of their subagents, since the step started", () => {
+  const dir = mkdtempSync(join(tmpdir(), "transcripts-"));
+  const prompt = "harness/out/FIRST/build-prompt.md";
+  const said = (at, content) => ({ type: "user", timestamp: at, message: { content } });
+  const answered = (at, id, model, out) => ({ type: "assistant", timestamp: at, message: { id, model, usage: { input_tokens: 1, output_tokens: out, cache_read_input_tokens: 100, cache_creation_input_tokens: 10 } } });
+  const jsonl = (file, entries) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, entries.map((e) => JSON.stringify(e)).join("\n")); };
+  jsonl(join(dir, "worker.jsonl"), [answered("2026-12-11T05:00:00Z", "old", "claude-opus-5-5", 9000), said("2026-12-11T06:00:00Z", `Read the file \`${prompt}\``), answered("2026-12-11T06:01:00Z", "a", "claude-opus-5-5", 300), answered("2026-12-11T06:01:00Z", "a", "claude-opus-5-5", 300)]);
+  jsonl(join(dir, "worker/subagents/agent-1.jsonl"), [answered("2026-12-11T06:02:00Z", "b", "claude-sonnet-5-5", 200)]);
+  jsonl(join(dir, "orchestrator.jsonl"), [said("2026-12-11T06:00:00Z", [{ type: "tool_result", content: prompt }]), answered("2026-12-11T06:01:00Z", "c", "claude-opus-5-5", 5000)]);
+  assert.deepEqual(usage(dir, prompt, "2026-12-11T05:30:00Z"), { models: ["claude-opus-5-5", "claude-sonnet-5-5"], input: 2, output: 500, cacheRead: 200, cacheWrite: 20 });
+});
 
 const tags = [
   { name: "a tag in a list covers the item", text: 'test("a", { tag: ["@OUT-DDP", "@PATCH-DIMMER"] }, f)', id: "PATCH-DIMMER", want: true },
