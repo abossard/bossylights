@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
+import { barControls, useLayout } from "../layout";
 
 const OUTPUT = 12;
 const DIMMER = { maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
@@ -19,6 +20,7 @@ async function levels(engine: string) {
 
 /** Turns on the debug mode of the DDP output to `to` in the output list. */
 async function debugOf(page: Page, to: string) {
+  await useLayout(page, "Outputs");
   const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
   await line.getByRole("button", { name: "Debug" }).click();
   const debug = line.getByTestId(`debug-${OUTPUT}`);
@@ -28,6 +30,7 @@ async function debugOf(page: Page, to: string) {
 
 /** Programmer: select the fixture, then set its intensity to full. */
 async function full(page: Page, fixture: string) {
+  await useLayout(page, "Programmer");
   const programmer = page.getByRole("region", { name: "Programmer" });
   await programmer.getByRole("button", { name: fixture, exact: true }).click();
   const intensity = programmer.getByRole("slider", { name: "Intensity" });
@@ -47,6 +50,7 @@ async function grandMaster(page: Page, percent: number) {
 
 /** Selects the fixture at 1/`channel` on the universe grid, then opens its options with "Fixture options". The options have the name of the fixture. */
 async function optionsOf(page: Page, channel: number, fixture: string) {
+  await useLayout(page, "Patch");
   const patch = page.getByRole("region", { name: "Patch" });
   await patch.getByRole("grid", { name: "Universe 1" }).getByRole("gridcell", { name: `1/${channel}`, exact: true }).click();
   await patch.getByRole("button", { name: "Fixture options", exact: true }).click();
@@ -71,6 +75,7 @@ test("exclude the dimmer from the Grand Master in its options: at 50% Grand Mast
     expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
     const debug = await debugOf(page, to);
 
+    await useLayout(page, "Patch");
     // PATCH-ADD-GRID: select the free cell 1/100 and add the dimmer from the fixture library there, in its mode with one channel.
     const patch = page.getByRole("region", { name: "Patch" });
     const cell = patch.getByRole("grid", { name: "Universe 1" }).getByRole("gridcell", { name: `1/${ADDRESS}`, exact: true });
@@ -90,6 +95,7 @@ test("exclude the dimmer from the Grand Master in its options: at 50% Grand Mast
     // The Grand Master at 50% scales the dimmer and the Mover to 128. The colour macro of the Mover stays at 5.
     await grandMaster(page, 50);
     await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 128, spot: 128, wash: 128, at21: 5, lit: 4 });
+    await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "128");
 
     // The show file holds the dimmer at 1/100. Keep its text: the option is the next change that the engine saves.
@@ -106,6 +112,7 @@ test("exclude the dimmer from the Grand Master in its options: at 50% Grand Mast
 
     // The Grand Master at 50% does not scale the dimmer: 255 at 1/100. It still scales the Mover: 128 at 1/6 and 1/14.
     await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 128, wash: 128, at21: 5, lit: 4 });
+    await useLayout(page, "Outputs");
     await expect(debug.locator("[data-channel]")).toHaveCount(4);
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "255");
     await expect(debug.locator(`[data-channel="1/${SPOT}"]`)).toHaveAttribute("data-value", "128");
@@ -134,6 +141,7 @@ test("exclude the dimmer from the Grand Master in its options: at 50% Grand Mast
     await full(page, "Mover");
     await grandMaster(page, 50);
     await expect.poll(() => levels(AGAIN)).toEqual({ first: 1, full: true, dimmer: 255, spot: 128, wash: 128, at21: 5, lit: 4 });
+    await useLayout(page, "Outputs");
     await expect(debugAgain.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "255");
     await expect(debugAgain.locator(`[data-channel="1/${SPOT}"]`)).toHaveAttribute("data-value", "128");
   } finally {
@@ -157,6 +165,7 @@ test("exclude the dimmer from Blackout in its options: Blackout keeps 255 at the
     expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
     const debug = await debugOf(page, to);
 
+    await useLayout(page, "Patch");
     // PATCH-ADD-GRID: add the dimmer at 1/100.
     const patch = page.getByRole("region", { name: "Patch" });
     const cell = patch.getByRole("grid", { name: "Universe 1" }).getByRole("gridcell", { name: `1/${ADDRESS}`, exact: true });
@@ -193,6 +202,7 @@ test("exclude the dimmer from Blackout in its options: Blackout keeps 255 at the
     await blackout(page).click();
     await expect(blackout(page)).toHaveAccessibleName("Blackout on");
     await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 0, wash: 0, at21: 5, lit: 2 });
+    await useLayout(page, "Outputs");
     await expect(debug.locator("[data-channel]")).toHaveCount(2);
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "255");
     await expect(debug.locator(`[data-channel="1/${SPOT}"]`)).toHaveCount(0);
@@ -228,6 +238,7 @@ test("exclude the dimmer from Blackout in its options: Blackout keeps 255 at the
     await blackout(page).click();
     await expect(blackout(page)).toHaveAccessibleName("Blackout on");
     await expect.poll(() => levels(AGAIN)).toEqual({ first: 1, full: true, dimmer: 255, spot: 0, wash: 0, at21: 5, lit: 2 });
+    await useLayout(page, "Outputs");
     await expect(debugAgain.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "255");
   } finally {
     udp.close();
@@ -242,11 +253,12 @@ async function homes(engine: string) {
 
 /** Programmer: select the fixture, then press Release. The Fade field is 0 s at first, so the channels jump. */
 async function release(page: Page, fixture: string) {
+  await useLayout(page, "Programmer");
   const programmer = page.getByRole("region", { name: "Programmer" });
   const button = programmer.getByRole("button", { name: fixture, exact: true });
   await button.click();
   await expect(button).toHaveAttribute("aria-pressed", "true");
-  await programmer.getByRole("button", { name: "Release", exact: true }).click();
+  await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
 }
 
 /** Types `value` into the Home value field of `channel` in the options, then presses Enter. */
@@ -279,6 +291,7 @@ async function curves(engine: string) {
 
 /** Programmer: select the fixture if it is not selected, then move its intensity from where it is to `percent` in steps of 10% with PageUp or PageDown. */
 async function intensityOf(page: Page, fixture: string, from: number, percent: number) {
+  await useLayout(page, "Programmer");
   const programmer = page.getByRole("region", { name: "Programmer" });
   const button = programmer.getByRole("button", { name: fixture, exact: true });
   if ((await button.getAttribute("aria-pressed")) !== "true") await button.click();
@@ -333,6 +346,7 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
     expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
     const debug = await debugOf(page, to);
 
+    await useLayout(page, "Patch");
     // PATCH-ADD-GRID: add the dimmer at 1/100. At rest it sends 0.
     const patch = page.getByRole("region", { name: "Patch" });
     const cell = patch.getByRole("grid", { name: "Universe 1" }).getByRole("gridcell", { name: `1/${ADDRESS}`, exact: true });
@@ -349,6 +363,7 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
     await expect(dimmer.getByLabel("Home value of Ch1 Dimmer", { exact: true })).toHaveValue("0");
     await home(dimmer, "Ch1 Dimmer", 100);
     await expect.poll(() => homes(ENGINE)).toEqual({ first: 1, full: true, dimmer: 100, pan: 0, spot: 0, wash: 0, at21: 5, lit: 2 });
+    await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "100");
 
     // In the options of the Mover, Pan is 0 at first and Color macro shows its value at rest, 5. Set the home value of Pan to 128.
@@ -357,6 +372,7 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
     await expect(mover.getByLabel("Home value of Color macro", { exact: true })).toHaveValue("5");
     await home(mover, "Pan", 128);
     await expect.poll(() => homes(ENGINE)).toEqual({ first: 1, full: true, dimmer: 100, pan: 128, spot: 0, wash: 0, at21: 5, lit: 3 });
+    await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/1"]`)).toHaveAttribute("data-value", "128");
 
     // Programmer: the dimmer and the Mover at full. The programmer has control: 255 on each dimmer channel.
@@ -367,16 +383,19 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
     // Release of the dimmer: 1/100 goes back to its home value, 100. The Mover stays at full.
     await release(page, DIMMER.model);
     await expect.poll(() => homes(ENGINE)).toEqual({ first: 1, full: true, dimmer: 100, pan: 128, spot: 255, wash: 255, at21: 5, lit: 5 });
+    await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "100");
 
     // Release of the Mover: its dimmer channels go back to 0, and Pan stays at its home value, 128.
     await release(page, "Mover");
     await expect.poll(() => homes(ENGINE)).toEqual({ first: 1, full: true, dimmer: 100, pan: 128, spot: 0, wash: 0, at21: 5, lit: 3 });
+    await useLayout(page, "Outputs");
     await expect(debug.locator("[data-channel]")).toHaveCount(3);
     await expect(debug.locator(`[data-channel="1/1"]`)).toHaveAttribute("data-value", "128");
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "100");
 
     // FIXT-PAN-TILT-LIMITS: the Mover stays selected in the programmer after its Release. The Pan and Tilt faders go over its travel in degrees.
+    await useLayout(page, "Programmer");
     const programmer = page.getByRole("region", { name: "Programmer" });
     await expect(programmer.getByRole("button", { name: "Mover", exact: true })).toHaveAttribute("aria-pressed", "true");
     const pan = programmer.getByRole("slider", { name: "Pan", exact: true });
@@ -389,6 +408,7 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
     await press(tilt, "End", 190);
     await expect.poll(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [255, 255], tilt: [255, 255], dimmer: 100, at21: 5, lit: 6 });
 
+    await useLayout(page, "Patch");
     // The options of the Mover show its full travel as the limits at first.
     await expect(mover.getByLabel("Minimum pan", { exact: true })).toHaveValue("0");
     await expect(mover.getByLabel("Maximum pan", { exact: true })).toHaveValue("540");
@@ -398,17 +418,23 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
     // Maximum pan 400°: the programmer still holds 540°, and the output gives 400° = 48544: 189 at 1/1 and 160 at 1/2. Tilt does not change.
     await limit(mover, "Maximum pan", 400);
     await expect.poll(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [189, 160], tilt: [255, 255], dimmer: 100, at21: 5, lit: 6 });
+    await useLayout(page, "Programmer");
     await expect(pan).toHaveAttribute("aria-valuenow", "540");
+    await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/1"]`)).toHaveAttribute("data-value", "189");
     await expect(debug.locator(`[data-channel="1/2"]`)).toHaveAttribute("data-value", "160");
 
+    await useLayout(page, "Patch");
     // Maximum tilt 150°: the output gives 150° = 51738: 202 at 1/3 and 26 at 1/4. Pan stays at its limit.
     await limit(mover, "Maximum tilt", 150);
     await expect.poll(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [189, 160], tilt: [202, 26], dimmer: 100, at21: 5, lit: 6 });
+    await useLayout(page, "Programmer");
     await expect(tilt).toHaveAttribute("aria-valuenow", "190");
+    await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/3"]`)).toHaveAttribute("data-value", "202");
     await expect(debug.locator(`[data-channel="1/4"]`)).toHaveAttribute("data-value", "26");
 
+    await useLayout(page, "Patch");
     // Minimum pan 100° and minimum tilt 50°: pan and tilt are above them, so the output does not change.
     await limit(mover, "Minimum pan", 100);
     await limit(mover, "Minimum tilt", 50);
@@ -416,6 +442,7 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
     await expect(mover.getByLabel("Maximum tilt", { exact: true })).toHaveValue("150");
     await expect.poll(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [189, 160], tilt: [202, 26], dimmer: 100, at21: 5, lit: 6 });
 
+    await useLayout(page, "Programmer");
     // Pan 0° in the programmer: the output gives the minimum, 100° = 12136: 47 at 1/1 and 104 at 1/2.
     await press(pan, "Home", 0);
     await expect.poll(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [47, 104], tilt: [202, 26], dimmer: 100, at21: 5, lit: 6 });
@@ -423,15 +450,18 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
     // Tilt 0° in the programmer: the output gives the minimum, 50° = 17246: 67 at 1/3 and 94 at 1/4.
     await press(tilt, "Home", 0);
     await expect.poll(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [47, 104], tilt: [67, 94], dimmer: 100, at21: 5, lit: 6 });
+    await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/1"]`)).toHaveAttribute("data-value", "47");
     await expect(debug.locator(`[data-channel="1/2"]`)).toHaveAttribute("data-value", "104");
     await expect(debug.locator(`[data-channel="1/3"]`)).toHaveAttribute("data-value", "67");
     await expect(debug.locator(`[data-channel="1/4"]`)).toHaveAttribute("data-value", "94");
 
+    await useLayout(page, "Programmer");
     // Pan 300° and tilt 100° are in the limits: the output gives them unchanged, 36408 (142, 56) and 34492 (134, 188).
     for (let degrees = 10; degrees <= 300; degrees += 10) await press(pan, "PageUp", degrees);
     for (let degrees = 10; degrees <= 100; degrees += 10) await press(tilt, "PageUp", degrees);
     await expect.poll(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [142, 56], tilt: [134, 188], dimmer: 100, at21: 5, lit: 6 });
+    await useLayout(page, "Outputs");
     await expect(debug.locator("[data-channel]")).toHaveCount(6);
     await expect(debug.locator(`[data-channel="1/1"]`)).toHaveAttribute("data-value", "142");
     await expect(debug.locator(`[data-channel="1/2"]`)).toHaveAttribute("data-value", "56");
@@ -453,15 +483,18 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
     // Maximum intensity 50%: full intensity gives 128 at 1/100. The programmer still holds 100%. The Mover stays at 255.
     await maximum(curved, 50);
     await expect.poll(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 128, spot: 255, wash: 255, lit: 8 });
+    await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "128");
     await expect(debug.locator(`[data-channel="1/${SPOT}"]`)).toHaveAttribute("data-value", "255");
 
     // The dimmer at 50% intensity: 50% of the maximum of 50% gives 64.
     await intensityOf(page, DIMMER.model, 100, 50);
     await expect.poll(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 64, spot: 255, wash: 255, lit: 8 });
+    await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "64");
 
     // Square law: 50% intensity gives 25%, and the maximum of 50% gives 32.
+    await useLayout(page, "Patch");
     await curve(curved, "Square law");
     await expect(curveChoice.getByRole("radio", { name: "Linear", exact: true })).toHaveAttribute("aria-checked", "false");
     await expect.poll(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 32, spot: 255, wash: 255, lit: 8 });
@@ -469,16 +502,20 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
     // Maximum intensity 100%: Square law at 50% gives 64.
     await maximum(curved, 100);
     await expect.poll(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 64, spot: 255, wash: 255, lit: 8 });
+    await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "64");
 
     // The dimmer at 80% intensity: Square law gives 64%, which is 163.
     await intensityOf(page, DIMMER.model, 50, 80);
     await expect.poll(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 163, spot: 255, wash: 255, lit: 8 });
+    await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "163");
 
     // Linear again: 80% gives 204.
+    await useLayout(page, "Patch");
     await curve(curved, "Linear");
     await expect.poll(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 204, spot: 255, wash: 255, lit: 8 });
+    await useLayout(page, "Outputs");
     await expect(debug.locator("[data-channel]")).toHaveCount(8);
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "204");
     await expect(debug.locator(`[data-channel="1/${WASH}"]`)).toHaveAttribute("data-value", "255");

@@ -5,6 +5,7 @@ import type { Socket } from "node:net";
 import type { OutputKind } from "../ui/src/engine-api.ts";
 import { send } from "./api";
 import { expect, test } from "./engine";
+import { useLayout } from "./layout";
 
 // These tests read real processes and sockets on the real-time clock (DESIGN 3.2).
 test.use({ clockMode: "real" });
@@ -28,6 +29,7 @@ for (const [address, value] of levels) {
       await expect(page.getByTestId("status")).toHaveText("connected");
       const kind: OutputKind = { Ddp: { address: to, color: "Rgb" } };
       expect(await send(engine, { SetOutput: { output, kind, universes: { first: 1, count: 1 }, rate: "30" } })).toBe("Accepted");
+      await useLayout(page, "Outputs");
       await expect(page.getByTestId("outputs")).toContainText(`DDP to ${to}, running, 30 a second`);
       const channel = { universe: 1, address };
       // First 0, then the value: a level left by another test cannot pass for this one.

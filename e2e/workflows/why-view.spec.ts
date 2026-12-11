@@ -2,6 +2,7 @@ import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { send, sent } from "../api";
+import { useLayout } from "../layout";
 
 const OUTPUT = 12;
 
@@ -40,6 +41,7 @@ async function litAt(engine: string) {
 
 /** Checks the debug mode in the UI: each channel of `lit` with its value, and no other channel that is not 0. */
 async function expectLit(debug: Locator, lit: Lit) {
+  await useLayout(debug.page(), "Outputs");
   await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
   for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
 }
@@ -52,6 +54,7 @@ async function expectOutput(engine: string, debug: Locator, lit: Lit) {
 
 /** Moves the fader `name` of the programmer to `to`: End, then PageDown in steps of 10. Each step waits for the value that the programmer holds. */
 async function faderTo(programmer: Locator, name: string, to: number) {
+  await useLayout(programmer.page(), "Programmer");
   const fader = programmer.getByRole("slider", { name, exact: true });
   const most = Number(await fader.getAttribute("aria-valuemax"));
   await fader.focus();
@@ -71,6 +74,7 @@ async function toggle(button: Locator, pressed: boolean) {
 
 /** Turns on the debug mode of the DDP output to `to` in the output list. */
 async function debugOf(page: Page, to: string) {
+  await useLayout(page, "Outputs");
   const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
   await line.getByRole("button", { name: "Debug" }).click();
   const debug = line.getByTestId(`debug-${OUTPUT}`);
@@ -80,11 +84,13 @@ async function debugOf(page: Page, to: string) {
 
 /** In the programmer, presses the button of each fixture of `fixtures`, moves the fader `fader` to `percent` and presses Record. Before Record the output sends `lit`. */
 async function recordCue(page: Page, engine: string, debug: Locator, fixtures: string[], fader: string, percent: number, lit: Lit) {
+  await useLayout(page, "Programmer");
   const programmer = page.getByRole("region", { name: "Programmer" });
   const buttons = fixtures.map((fixture) => programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true }));
   for (const button of buttons) await toggle(button, true);
   await faderTo(programmer, fader, percent);
   await expectOutput(engine, debug, lit);
+  await useLayout(page, "Programmer");
   await programmer.getByRole("button", { name: "Record", exact: true }).click();
   for (const button of buttons) await expect(button).toHaveAttribute("aria-pressed", "false");
 }
@@ -104,12 +110,14 @@ type Why = { Channel: string; Fixture: string; Playback: string; "Cue stack": st
 
 /** Checks each line of the Why view: the element with the label of the line has the text of the line. With no palette in `lines`, the view has no line "Palette". */
 async function expectWhy(why: Locator, lines: Why) {
+  await useLayout(why.page(), "Patch");
   for (const [label, text] of Object.entries(lines)) await expect(why.getByLabel(label, { exact: true })).toHaveText(text);
   if (lines.Palette === undefined) await expect(why.getByLabel("Palette", { exact: true })).toHaveCount(0);
 }
 
 /** Checks the Used by list of the palette `palette` (A 30): one line for each cue that refers to the palette, in the order of `lines`. */
 async function expectUsedBy(page: Page, palette: string, lines: string[]) {
+  await useLayout(page, "Programmer");
   const usedBy = page.getByRole("region", { name: `Used by ${palette}`, exact: true });
   await expect(usedBy).toHaveCount(1);
   await expect(usedBy.getByRole("listitem")).toHaveText(lines);
@@ -117,6 +125,7 @@ async function expectUsedBy(page: Page, palette: string, lines: string[]) {
 
 /** Moves the fader `fader` in degrees to `to`: Home, then PageUp in steps of 10, or End, then PageDown in steps of 10, from the nearer end. Each step waits for the value that the engine holds. */
 async function degreesTo(fader: Locator, to: number) {
+  await useLayout(fader.page(), "Programmer");
   const most = Number(await fader.getAttribute("aria-valuemax"));
   const up = to <= most / 2;
   await fader.focus();
@@ -185,12 +194,14 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     // Record the UV wash at 50%: Cue stack 1, with its button on column 1, row 1 (A 22). It runs, and the output sends 128 at 1/27.
     await recordCue(page, ENGINE, debug, ["UV wash"], "Intensity", 50, UV_HALF);
     const first = buttonOf("Cue stack 1");
+    await useLayout(page, "Show");
     await expect(cellOf(1, 1).getByRole("button", { name: /^Cue stack 1\b/ })).toHaveCount(1);
     await expect(first).toHaveAttribute("aria-pressed", "true");
     await expectOutput(ENGINE, debug, UV_HALF);
 
     // Press the cell 1/27 of the UV wash on the universe grid: it selects the UV wash and its channel 1/27 (A 7, A 28). The Why view is not open yet.
     const uvDimmer = channelOf("1/27");
+    await useLayout(page, "Patch");
     await expect(uvDimmer).toHaveAttribute("data-fixture", "UV wash");
     await uvDimmer.click();
     await expect(uvDimmer).toHaveAttribute("aria-selected", "true");
@@ -207,6 +218,7 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     // Cue stack 2 started last with the higher intensity, so it has control (Q24, M17): 255 at 1/27, 1/6 and 1/14. The Why view follows the output (A 28).
     await recordCue(page, ENGINE, debug, ["UV wash", "Mover"], "Intensity", 100, ALL_FULL);
     const second = buttonOf("Cue stack 2");
+    await useLayout(page, "Show");
     await expect(cellOf(2, 1).getByRole("button", { name: /^Cue stack 2\b/ })).toHaveCount(1);
     await expect(second).toHaveAttribute("aria-pressed", "true");
     await expect(first).toHaveAttribute("aria-pressed", "true");
@@ -214,22 +226,26 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     await expectWhy(why, { Channel: "1/27", Fixture: "UV wash", Playback: "Button in column 2, row 1", "Cue stack": "Cue stack 2", Cue: "Cue 1" });
 
     // Stop Cue stack 2: Cue stack 1 gets control of 1/27 again, 128. The Why view names Cue stack 1 with no new press on Why.
+    await useLayout(page, "Show");
     await toggle(second, false);
     await expectOutput(ENGINE, debug, UV_HALF);
     await expectWhy(why, { Channel: "1/27", Fixture: "UV wash", Playback: "Button in column 1, row 1", "Cue stack": "Cue stack 1", Cue: "Cue 1" });
 
     // Start Cue stack 2 again: it is the latest with the higher intensity, 255 at 1/27. The Why view names Cue stack 2.
+    await useLayout(page, "Show");
     await toggle(second, true);
     await expectOutput(ENGINE, debug, ALL_FULL);
     await expectWhy(why, { Channel: "1/27", Fixture: "UV wash", Playback: "Button in column 2, row 1", "Cue stack": "Cue stack 2", Cue: "Cue 1" });
 
     // Stop both cue stacks: the output is at rest.
+    await useLayout(page, "Show");
     await toggle(first, false);
     await toggle(second, false);
     await expectOutput(ENGINE, debug, REST);
 
     // Press Move, the button of Cue stack 2, and the free cell on column 3, row 2 (A 23): the button goes there, and column 2, row 1 is free.
     const move = execute.getByRole("button", { name: "Move", exact: true });
+    await useLayout(page, "Show");
     await toggle(move, true);
     await second.click();
     await expect(second).toHaveAttribute("aria-pressed", "false");
@@ -242,6 +258,7 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     // Press "Cue stack options", then the button of Cue stack 1, and set its priority level to High (A 27, M16). Press "Cue stack options" again to close the options.
     // The cue stack does not start: the output is at rest.
     const optionsButton = execute.getByRole("button", { name: "Cue stack options", exact: true });
+    await useLayout(page, "Show");
     await toggle(optionsButton, true);
     await first.click();
     const options = page.getByLabel("Options of Cue stack 1", { exact: true });
@@ -253,12 +270,14 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     await expectOutput(ENGINE, debug, REST);
 
     // Start the High cue stack, Cue stack 1: 128 at 1/27. The Why view names Cue stack 1.
+    await useLayout(page, "Show");
     await toggle(first, true);
     await expectOutput(ENGINE, debug, UV_HALF);
     await expectWhy(why, { Channel: "1/27", Fixture: "UV wash", Playback: "Button in column 1, row 1", "Cue stack": "Cue stack 1", Cue: "Cue 1" });
 
     // Start the Normal cue stack, Cue stack 2, after it. Its intensity is higher and it started last, but the High cue stack has control of the UV wash (M15):
     // 128 at 1/27. The Why view still names Cue stack 1.
+    await useLayout(page, "Show");
     await toggle(second, true);
     await expectOutput(ENGINE, debug, HIGH_OVER_NORMAL);
     await expectWhy(why, { Channel: "1/27", Fixture: "UV wash", Playback: "Button in column 1, row 1", "Cue stack": "Cue stack 1", Cue: "Cue 1" });
@@ -275,6 +294,7 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     // Record the Strobe at Red 50%: Cue stack 3. Column 2, row 1 is free, so its button goes there (A 22). It runs: 128 at 1/81.
     await recordCue(page, ENGINE, debug, ["Strobe"], "Red", 50, STROBE_HALF);
     const third = buttonOf("Cue stack 3");
+    await useLayout(page, "Show");
     await expect(cellOf(2, 1).getByRole("button", { name: /^Cue stack 3\b/ })).toHaveCount(1);
     await expect(third).toHaveAttribute("aria-pressed", "true");
     await expectOutput(ENGINE, debug, STROBE_HALF);
@@ -283,6 +303,7 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     // Cue stack 4 is the latest, so it has control of the colour (Q24, M17): 255 at 1/81.
     await recordCue(page, ENGINE, debug, ["Strobe"], "Red", 100, STROBE_FULL);
     const fourth = buttonOf("Cue stack 4");
+    await useLayout(page, "Show");
     await expect(cellOf(3, 1).getByRole("button", { name: /^Cue stack 4\b/ })).toHaveCount(1);
     await expect(fourth).toHaveAttribute("aria-pressed", "true");
     await expect(third).toHaveAttribute("aria-pressed", "true");
@@ -290,6 +311,7 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
 
     // Press the cell 1/81, the red channel of the Strobe: the Why view names Cue stack 4 on column 3, row 1.
     const strobeRed = channelOf("1/81");
+    await useLayout(page, "Patch");
     await expect(strobeRed).toHaveAttribute("data-fixture", "Strobe");
     await strobeRed.click();
     await expect(strobeRed).toHaveAttribute("aria-selected", "true");
@@ -298,9 +320,11 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
 
     // Stop Cue stack 3: Cue stack 4 keeps control, 255 at 1/81. Start Cue stack 3 again: it is now the latest (M17), so it has control with the lower value,
     // 128 at 1/81. The Why view names Cue stack 3 on column 2, row 1.
+    await useLayout(page, "Show");
     await toggle(third, false);
     await expectOutput(ENGINE, debug, STROBE_FULL);
     await expectWhy(why, { Channel: "1/81", Fixture: "Strobe", Playback: "Button in column 3, row 1", "Cue stack": "Cue stack 4", Cue: "Cue 1" });
+    await useLayout(page, "Show");
     await toggle(third, true);
     await expectOutput(ENGINE, debug, STROBE_HALF);
     await expectWhy(why, { Channel: "1/81", Fixture: "Strobe", Playback: "Button in column 2, row 1", "Cue stack": "Cue stack 3", Cue: "Cue 1" });
@@ -309,12 +333,14 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     const programmer = page.getByRole("region", { name: "Programmer" });
     const fixtures = programmer.getByRole("group", { name: "Fixtures", exact: true });
     const strobe = fixtures.getByRole("button", { name: "Strobe", exact: true });
+    await useLayout(page, "Programmer");
     await toggle(strobe, true);
     await faderTo(programmer, "Red", 100);
     await faderTo(programmer, "Green", 60);
     await expectOutput(ENGINE, debug, STROBE_ORANGE);
 
     // Type the name Orange and press "Store colour palette" (A 24). Press the palette button Orange: the programmer refers to the palette. The output does not change.
+    await useLayout(page, "Programmer");
     await programmer.getByLabel("Palette name", { exact: true }).fill("Orange");
     await programmer.getByRole("button", { name: "Store colour palette", exact: true }).click();
     await expect(programmer.getByRole("alert")).toHaveCount(0);
@@ -326,9 +352,11 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
 
     // Press Record: Cue stack 5, with its button on the next free cell, column 4, row 1. Its cue refers to the palette Orange (Q21). It is the latest, so it has control
     // of the colour of the Strobe (M17): 255 at 1/81 and 153 at 1/82. The Why view of 1/81 names Cue stack 5 and the palette Orange.
+    await useLayout(page, "Programmer");
     await programmer.getByRole("button", { name: "Record", exact: true }).click();
     await expect(strobe).toHaveAttribute("aria-pressed", "false");
     const fifth = buttonOf("Cue stack 5");
+    await useLayout(page, "Show");
     await expect(cellOf(4, 1).getByRole("button", { name: /^Cue stack 5\b/ })).toHaveCount(1);
     await expect(fifth).toHaveAttribute("aria-pressed", "true");
     await expectOutput(ENGINE, debug, STROBE_ORANGE);
@@ -343,9 +371,11 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     await expectOutput(ENGINE, debug, STROBE_ORANGE);
 
     // Press the cell 1/81 again, then stop Cue stack 5: Cue stack 3 gets control of the Strobe again, 128 at 1/81. Its cue holds its own value, so the Why view has no palette.
+    await useLayout(page, "Patch");
     await strobeRed.click();
     await expect(strobeRed).toHaveAttribute("aria-selected", "true");
     await expectWhy(why, { Channel: "1/81", Fixture: "Strobe", Playback: "Button in column 4, row 1", "Cue stack": "Cue stack 5", Cue: "Cue 1", Palette: "Orange" });
+    await useLayout(page, "Show");
     await toggle(fifth, false);
     await expectOutput(ENGINE, debug, STROBE_HALF);
     await expectWhy(why, { Channel: "1/81", Fixture: "Strobe", Playback: "Button in column 2, row 1", "Cue stack": "Cue stack 3", Cue: "Cue 1" });
@@ -353,10 +383,12 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     // Select the Mover in the programmer and set it to 500° pan and 150° tilt. Type the name Drums and press "Store position palette" (A 26).
     // Press the palette button Drums: the programmer refers to the palette. The output does not change.
     const mover = fixtures.getByRole("button", { name: "Mover", exact: true });
+    await useLayout(page, "Programmer");
     await toggle(mover, true);
     await degreesTo(programmer.getByRole("slider", { name: "Pan", exact: true }), 500);
     await degreesTo(programmer.getByRole("slider", { name: "Tilt", exact: true }), 150);
     await expectOutput(ENGINE, debug, MOVER_DRUMS);
+    await useLayout(page, "Programmer");
     await programmer.getByLabel("Palette name", { exact: true }).fill("Drums");
     await programmer.getByRole("button", { name: "Store position palette", exact: true }).click();
     await expect(programmer.getByRole("alert")).toHaveCount(0);
@@ -367,14 +399,17 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     await expectOutput(ENGINE, debug, MOVER_DRUMS);
 
     // Press Record: Cue stack 6, with its button on the next free cell, column 5, row 1. Its cue refers to the palette Drums (Q21). The output does not change.
+    await useLayout(page, "Programmer");
     await programmer.getByRole("button", { name: "Record", exact: true }).click();
     await expect(mover).toHaveAttribute("aria-pressed", "false");
     const sixth = buttonOf("Cue stack 6");
+    await useLayout(page, "Show");
     await expect(cellOf(5, 1).getByRole("button", { name: /^Cue stack 6\b/ })).toHaveCount(1);
     await expect(sixth).toHaveAttribute("aria-pressed", "true");
     await expectOutput(ENGINE, debug, MOVER_DRUMS);
 
     // Press the cell 1/1, the pan of the Mover, then the cell 1/3, its tilt: the Why view names Cue stack 6 and the palette Drums.
+    await useLayout(page, "Patch");
     for (const channel of ["1/1", "1/3"]) {
       const cell = channelOf(channel);
       await expect(cell).toHaveAttribute("data-fixture", "Mover");
@@ -385,6 +420,7 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     await expectOutput(ENGINE, debug, MOVER_DRUMS);
 
     // Press the cell 1/14, the dimmer of the Wash of the Mover: Cue stack 2 gives it its own value, so the Why view has no palette.
+    await useLayout(page, "Patch");
     await washDimmer.click();
     await expect(washDimmer).toHaveAttribute("aria-selected", "true");
     await expectWhy(why, { Channel: "1/14", Fixture: "Mover", Playback: "Button in column 3, row 2", "Cue stack": "Cue stack 2", Cue: "Cue 1" });
@@ -397,18 +433,21 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     // PALETTE-USED-BY: press "Used by" in the programmer, then the palette button Orange: the Used by list of Orange shows Cue 1 of Cue stack 5 (A 30).
     // Cue stack 5 is stopped, but its cue still refers to Orange. The press does not apply the palette, so the output does not change.
     const usedByButton = programmer.getByRole("button", { name: "Used by", exact: true });
+    await useLayout(page, "Programmer");
     await toggle(usedByButton, true);
     await orange.click();
     await expectUsedBy(page, "Orange", ["Cue stack 5, Cue 1"]);
     await expectOutput(ENGINE, debug, MOVER_DRUMS);
 
     // Press the palette button Drums: the list of Drums replaces the list of Orange. It shows Cue 1 of Cue stack 6.
+    await useLayout(page, "Programmer");
     await drums.click();
     await expectUsedBy(page, "Drums", ["Cue stack 6, Cue 1"]);
     await expect(page.getByRole("region", { name: "Used by Orange", exact: true })).toHaveCount(0);
     await expectOutput(ENGINE, debug, MOVER_DRUMS);
 
     // Press "Used by" again: the list closes. Select the Strobe and press Orange: the programmer gives the Strobe the colour of Orange, 255 at 1/81 and 153 at 1/82.
+    await useLayout(page, "Programmer");
     await toggle(usedByButton, false);
     await expect(page.getByRole("region", { name: /^Used by / })).toHaveCount(0);
     await toggle(strobe, true);
@@ -417,6 +456,7 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     await expectOutput(ENGINE, debug, DRUMS_ORANGE);
 
     // Open the list of Orange again. The programmer refers to Orange, but it is not a cue, so the list still shows only Cue stack 5.
+    await useLayout(page, "Programmer");
     await toggle(usedByButton, true);
     await orange.click();
     await expectUsedBy(page, "Orange", ["Cue stack 5, Cue 1"]);
@@ -424,15 +464,18 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
 
     // Press Record: Cue stack 7, with its button on the next free cell, column 6, row 1. Its cue refers to Orange (Q21). It is the latest, so the output does not change.
     // The open list follows the show at once: it shows Cue stack 5 and Cue stack 7.
+    await useLayout(page, "Programmer");
     await programmer.getByRole("button", { name: "Record", exact: true }).click();
     await expect(strobe).toHaveAttribute("aria-pressed", "false");
     const seventh = buttonOf("Cue stack 7");
+    await useLayout(page, "Show");
     await expect(cellOf(6, 1).getByRole("button", { name: /^Cue stack 7\b/ })).toHaveCount(1);
     await expect(seventh).toHaveAttribute("aria-pressed", "true");
     await expectUsedBy(page, "Orange", ["Cue stack 5, Cue 1", "Cue stack 7, Cue 1"]);
     await expectOutput(ENGINE, debug, DRUMS_ORANGE);
 
     // The list of Drums does not change: it shows only Cue stack 6.
+    await useLayout(page, "Programmer");
     await drums.click();
     await expectUsedBy(page, "Drums", ["Cue stack 6, Cue 1"]);
     await orange.click();
@@ -441,6 +484,7 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     // Press Remove in Execute, then the button of Cue stack 5 (A 31): the desk removes the stopped cue stack and its cue. Column 4, row 1 is free, and Remove is not pressed.
     // The list of Orange shows only Cue stack 7. Cue stack 5 did not run, so the output does not change.
     const remove = execute.getByRole("button", { name: "Remove", exact: true });
+    await useLayout(page, "Show");
     await toggle(remove, true);
     await fifth.click();
     await expect(remove).toHaveAttribute("aria-pressed", "false");
@@ -451,18 +495,22 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
 
     // Press Remove, then the button of Cue stack 6, which runs: the desk removes it, and the pan and the tilt of the Mover go to the value below, 0.
     // Cue stack 7 keeps the Strobe at Orange: 255 at 1/81 and 153 at 1/82. The list of Drums is empty.
+    await useLayout(page, "Show");
     await toggle(remove, true);
     await sixth.click();
     await expect(remove).toHaveAttribute("aria-pressed", "false");
     await expect(buttonOf("Cue stack 6")).toHaveCount(0);
     await expect(cellOf(5, 1).getByRole("button")).toHaveCount(0);
     await expectOutput(ENGINE, debug, STROBE_ORANGE);
+    await useLayout(page, "Programmer");
     await drums.click();
     await expectUsedBy(page, "Drums", []);
     await expectOutput(ENGINE, debug, STROBE_ORANGE);
 
     // The other cue stacks do not change: Cue stack 7 is on column 6, row 1, and the list of Orange still shows it. Press "Used by" again: the list closes.
+    await useLayout(page, "Show");
     await expect(cellOf(6, 1).getByRole("button", { name: /^Cue stack 7\b/ })).toHaveCount(1);
+    await useLayout(page, "Programmer");
     await orange.click();
     await expectUsedBy(page, "Orange", ["Cue stack 7, Cue 1"]);
     await toggle(usedByButton, false);

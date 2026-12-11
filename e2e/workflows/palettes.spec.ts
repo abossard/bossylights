@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
+import { barControls, useLayout } from "../layout";
 
 const OUTPUT = 12;
 
@@ -51,6 +52,7 @@ async function litAt(engine: string) {
 
 /** Checks the debug mode in the UI: each channel of `lit` with its value, and no other channel that is not 0. */
 async function expectLit(debug: Locator, lit: Lit) {
+  await useLayout(debug.page(), "Outputs");
   await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
   for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
 }
@@ -76,6 +78,7 @@ async function toggle(button: Locator, pressed: boolean) {
 
 /** Turns on the debug mode of the DDP output to `to` in the output list. */
 async function debugOf(page: Page, to: string) {
+  await useLayout(page, "Outputs");
   const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
   await line.getByRole("button", { name: "Debug" }).click();
   const debug = line.getByTestId(`debug-${OUTPUT}`);
@@ -115,6 +118,7 @@ test("set a colour on the Strobe in the programmer and store it as the colour pa
     await expectLit(debug, REST);
 
     // The programmer has no colour palette yet.
+    await useLayout(page, "Programmer");
     const programmer = page.getByRole("region", { name: "Programmer" });
     const fixtures = programmer.getByRole("group", { name: "Fixtures", exact: true });
     const strobe = fixtures.getByRole("button", { name: "Strobe", exact: true });
@@ -131,6 +135,7 @@ test("set a colour on the Strobe in the programmer and store it as the colour pa
     await expectLit(debug, STROBE);
 
     // Type the name Orange and store the colour as a colour palette. The palette button Orange shows. The desk does not refuse it.
+    await useLayout(page, "Programmer");
     await programmer.getByLabel("Palette name", { exact: true }).fill(PALETTE);
     await programmer.getByRole("button", { name: "Store colour palette", exact: true }).click();
     await expect(programmer.getByRole("alert")).toHaveCount(0);
@@ -144,6 +149,7 @@ test("set a colour on the Strobe in the programmer and store it as the colour pa
     await expectLit(debug, STROBE);
 
     // A tap on the Ball starts a new selection (A 7). The selection alone does not change the output.
+    await useLayout(page, "Programmer");
     await toggle(ball, true);
     await expect(strobe).toHaveAttribute("aria-pressed", "false");
     await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: STROBE });
@@ -156,6 +162,7 @@ test("set a colour on the Strobe in the programmer and store it as the colour pa
 
     // A tap on the Mover starts a new selection (A 7). Press the palette button: the Wash mixes the colour, and the colour wheel goes to Orange, 36 at 1/8.
     // The Ball and the Strobe keep the colour.
+    await useLayout(page, "Programmer");
     await toggle(mover, true);
     await expect(ball).toHaveAttribute("aria-pressed", "false");
     await orange.click();
@@ -164,6 +171,7 @@ test("set a colour on the Strobe in the programmer and store it as the colour pa
     await expectLit(debug, MOVER);
 
     // PALETTE-IN-CUE: a tap on the Strobe starts a new selection (A 7). Green 100% gives the Strobe its own colour, Red 100% and Green 100%: 255 at 1/81 and 1/82.
+    await useLayout(page, "Programmer");
     await toggle(strobe, true);
     await expect(mover).toHaveAttribute("aria-pressed", "false");
     await faderTo(programmer, "Green", 100);
@@ -172,15 +180,19 @@ test("set a colour on the Strobe in the programmer and store it as the colour pa
 
     // Press Record: the desk stores the cue in the new cue stack "Cue stack 1", and Cue stack 1 runs, so its button in Execute is pressed.
     // The programmer releases the values and clears the selection (A 17). The output does not change (M12).
+    await useLayout(page, "Programmer");
     await programmer.getByRole("button", { name: "Record", exact: true }).click();
+    await useLayout(page, "Show");
     const stack = page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: /^Cue stack 1\b/ });
     await expect(stack).toHaveCount(1);
     await expect(stack).toHaveAttribute("aria-pressed", "true");
+    await useLayout(page, "Programmer");
     for (const button of [strobe, ball, mover]) await expect(button).toHaveAttribute("aria-pressed", "false");
     await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: OWN });
     await expectLit(debug, OWN);
 
     // A tap on the LED Matrix line 1 selects it. Blue 100% gives it Red 0%, Green 0% and Blue 100% (A 15). It is in universe 2, so the output of universe 1 does not change.
+    await useLayout(page, "Programmer");
     const line = fixtures.getByRole("button", { name: "LED Matrix line 1", exact: true });
     await toggle(line, true);
     await faderTo(programmer, "Blue", 100);
@@ -190,6 +202,7 @@ test("set a colour on the Strobe in the programmer and store it as the colour pa
     await expectLit(debug, OWN);
 
     // Type the name Orange and store the new colour on the palette Orange (A 25). The desk does not refuse it, and it makes no second palette button.
+    await useLayout(page, "Programmer");
     await programmer.getByLabel("Palette name", { exact: true }).fill(PALETTE);
     await programmer.getByRole("button", { name: "Store colour palette", exact: true }).click();
     await expect(programmer.getByRole("alert")).toHaveCount(0);
@@ -200,6 +213,7 @@ test("set a colour on the Strobe in the programmer and store it as the colour pa
     // 255 at 1/18 of the Wash, and the colour wheel at Blue, 72 at 1/8. The Strobe keeps the own colour of the cue. Cue stack 1 still runs.
     await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: BLUE });
     await expectLit(debug, BLUE);
+    await useLayout(page, "Show");
     await expect(stack).toHaveAttribute("aria-pressed", "true");
 
     // Press the button of Cue stack 1: it stops. The programmer holds no value in universe 1, so only the colour macro of the Mover stays, 5 at 1/21.
@@ -208,11 +222,13 @@ test("set a colour on the Strobe in the programmer and store it as the colour pa
     await expectLit(debug, REST);
 
     // Press it again: the cue stack starts with the new colour of the palette.
+    await useLayout(page, "Show");
     await toggle(stack, true);
     await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: BLUE });
     await expectLit(debug, BLUE);
 
     // PALETTE-SHOW-FILE: the LED Matrix line 1 is still selected. Green 100% gives it Blue 100% and Green 100%. It is in universe 2, so the output of universe 1 does not change.
+    await useLayout(page, "Programmer");
     await expect(line).toHaveAttribute("aria-pressed", "true");
     await faderTo(programmer, "Green", 100);
     await expect(programmer.getByRole("slider", { name: "Blue", exact: true })).toHaveAttribute("aria-valuenow", "100");
@@ -225,6 +241,7 @@ test("set a colour on the Strobe in the programmer and store it as the colour pa
     await expect(palettes.getByRole("button")).toContainText([PALETTE, SEA]);
 
     // Press the button of Cue stack 1: it stops, and only 5 at 1/21 stays.
+    await useLayout(page, "Show");
     await toggle(stack, false);
     await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: REST });
     await expectLit(debug, REST);
@@ -242,16 +259,19 @@ test("set a colour on the Strobe in the programmer and store it as the colour pa
     await expectLit(debugAgain, REST);
 
     // The show file keeps the palettes: the palette buttons Orange and Sea show in "Colour palettes", in the order that the operator made them.
+    await useLayout(page, "Programmer");
     await expect(palettes.getByRole("button")).toHaveCount(2);
     await expect(palettes.getByRole("button")).toContainText([PALETTE, SEA]);
 
     // Press the button of Cue stack 1: the cue stack starts, and the output sends the colour of the palette Orange at the Ball and the Mover, and the own colour of the Strobe.
+    await useLayout(page, "Show");
     await toggle(stack, true);
     await expect.poll(() => litAt(AGAIN)).toEqual({ first: 1, full: true, lit: BLUE });
     await expectLit(debugAgain, BLUE);
 
     // The show file keeps the palette that the cue refers to. Select the LED Matrix line 1 and set Green 100%: it gets Red 0%, Green 100% and Blue 0%.
     // Store this colour on the palette Orange. The desk makes no third palette button.
+    await useLayout(page, "Programmer");
     await toggle(line, true);
     await faderTo(programmer, "Green", 100);
     await expect(programmer.getByRole("slider", { name: "Red", exact: true })).toHaveAttribute("aria-valuenow", "0");
@@ -265,6 +285,7 @@ test("set a colour on the Strobe in the programmer and store it as the colour pa
     // and the colour wheel at Green, 54 at 1/8. The Strobe keeps the own colour of the cue. The palette Sea does not change the cue.
     await expect.poll(() => litAt(AGAIN)).toEqual({ first: 1, full: true, lit: GREEN });
     await expectLit(debugAgain, GREEN);
+    await useLayout(page, "Show");
     await expect(stack).toHaveAttribute("aria-pressed", "true");
   } finally {
     udp.close();
@@ -339,6 +360,7 @@ test("store the positions of the Mover and the Ball as the position palette Drum
     await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: REST });
 
     // PATCH-ADD-GRID: select the free cell 1/100 and add the second Ball from the fixture library there, in its mode with 49 channels. At rest it sends 0.
+    await useLayout(page, "Patch");
     const patch = page.getByRole("region", { name: "Patch" });
     const cell = patch.getByRole("grid", { name: "Universe 1" }).getByRole("gridcell", { name: `1/${SECOND.address}`, exact: true });
     await cell.click();
@@ -352,6 +374,7 @@ test("store the positions of the Mover and the Ball as the position palette Drum
     await expectLit(debug, REST);
 
     // The programmer has no position palette yet.
+    await useLayout(page, "Programmer");
     const programmer = page.getByRole("region", { name: "Programmer" });
     const fixtures = programmer.getByRole("group", { name: "Fixtures", exact: true });
     const mover = fixtures.getByRole("button", { name: "Mover", exact: true });
@@ -367,6 +390,7 @@ test("store the positions of the Mover and the Ball as the position palette Drum
     await expectLit(debug, SECOND_OWN);
 
     // A tap on the Mover starts a new selection (A 7). Set it to 500° pan and 150° tilt.
+    await useLayout(page, "Programmer");
     await toggle(mover, true);
     await expect(second).toHaveAttribute("aria-pressed", "false");
     await positionOf(programmer, 500, 150);
@@ -374,6 +398,7 @@ test("store the positions of the Mover and the Ball as the position palette Drum
     await expectLit(debug, MOVER_AT);
 
     // A tap on the Ball starts a new selection. Set it to 40° pan and 330° tilt.
+    await useLayout(page, "Programmer");
     await toggle(ball, true);
     await expect(mover).toHaveAttribute("aria-pressed", "false");
     await positionOf(programmer, 40, 330);
@@ -381,6 +406,7 @@ test("store the positions of the Mover and the Ball as the position palette Drum
     await expectLit(debug, STORED);
 
     // A tap on the Mover starts a new selection, and a tap on the Ball adds it.
+    await useLayout(page, "Programmer");
     await toggle(mover, true);
     await expect(ball).toHaveAttribute("aria-pressed", "false");
     await toggle(ball, true);
@@ -402,11 +428,12 @@ test("store the positions of the Mover and the Ball as the position palette Drum
     await expectLit(debug, STORED);
 
     // Release of the Mover and the Ball: the Fade field is 0 s, so their pan and tilt go back to 0 at once. The second Ball keeps its own position.
-    await programmer.getByRole("button", { name: "Release", exact: true }).click();
+    await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
     await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: SECOND_OWN });
     await expectLit(debug, SECOND_OWN);
 
     // A tap on the Mover starts a new selection. Taps on the Ball and the second Ball add them. The selection alone does not change the output.
+    await useLayout(page, "Programmer");
     await toggle(mover, true);
     await expect(ball).toHaveAttribute("aria-pressed", "false");
     await toggle(ball, true);
@@ -423,15 +450,19 @@ test("store the positions of the Mover and the Ball as the position palette Drum
 
     // Press Record: the desk stores the cue in the new cue stack "Cue stack 1", and Cue stack 1 runs. The programmer releases the values and clears
     // the selection (A 17). The output does not change (M12).
+    await useLayout(page, "Programmer");
     await programmer.getByRole("button", { name: "Record", exact: true }).click();
+    await useLayout(page, "Show");
     const stack = page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: /^Cue stack 1\b/ });
     await expect(stack).toHaveCount(1);
     await expect(stack).toHaveAttribute("aria-pressed", "true");
+    await useLayout(page, "Programmer");
     for (const button of [mover, ball, second]) await expect(button).toHaveAttribute("aria-pressed", "false");
     await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: STORED });
     await expectLit(debug, STORED);
 
     // Set new positions in the programmer: the Mover to 50° pan and 30° tilt, then, in a new selection, the Ball to 520° pan and 20° tilt.
+    await useLayout(page, "Programmer");
     await toggle(mover, true);
     await positionOf(programmer, 50, 30);
     await toggle(ball, true);
@@ -451,9 +482,10 @@ test("store the positions of the Mover and the Ball as the position palette Drum
     await expect(palettes.getByRole("button")).toHaveCount(1);
 
     // Release of the Mover and the Ball: the cue refers to the palette, so the running cue stack sends the new positions. The second Ball keeps the position of the cue.
-    await programmer.getByRole("button", { name: "Release", exact: true }).click();
+    await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
     await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MOVED });
     await expectLit(debug, MOVED);
+    await useLayout(page, "Show");
     await expect(stack).toHaveAttribute("aria-pressed", "true");
 
     // Press the button of Cue stack 1: it stops. The programmer holds no position, so pan and tilt go to 0, and only 5 at 1/21 stays.
@@ -462,11 +494,13 @@ test("store the positions of the Mover and the Ball as the position palette Drum
     await expectLit(debug, REST);
 
     // Press it again: the cue stack starts with the new positions of the palette, and the second Ball goes to its own position of the cue.
+    await useLayout(page, "Show");
     await toggle(stack, true);
     await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MOVED });
     await expectLit(debug, MOVED);
 
     // PALETTE-SHOW-FILE: a tap on the second Ball starts a new selection. Set it to 60° pan and 50° tilt, the position of the cue, so the output does not change.
+    await useLayout(page, "Programmer");
     await toggle(second, true);
     await expect(mover).toHaveAttribute("aria-pressed", "false");
     await expect(ball).toHaveAttribute("aria-pressed", "false");
@@ -478,10 +512,11 @@ test("store the positions of the Mover and the Ball as the position palette Drum
     await programmer.getByRole("button", { name: "Store position palette", exact: true }).click();
     await expect(programmer.getByRole("alert")).toHaveCount(0);
     await expect(palettes.getByRole("button")).toContainText([POSITION, BASS]);
-    await programmer.getByRole("button", { name: "Release", exact: true }).click();
+    await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
     await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MOVED });
 
     // Press the button of Cue stack 1: it stops, and only 5 at 1/21 stays.
+    await useLayout(page, "Show");
     await toggle(stack, false);
     await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: REST });
     await expectLit(debug, REST);
@@ -499,15 +534,18 @@ test("store the positions of the Mover and the Ball as the position palette Drum
     await expectLit(debugAgain, REST);
 
     // The show file keeps the palettes: the palette buttons Drums and Bass show in "Position palettes", in the order that the operator made them.
+    await useLayout(page, "Programmer");
     await expect(palettes.getByRole("button")).toHaveCount(2);
     await expect(palettes.getByRole("button")).toContainText([POSITION, BASS]);
 
     // Press the button of Cue stack 1: the cue stack starts. The Mover and the Ball go to the positions of the palette Drums, and the second Ball to its own position of the cue.
+    await useLayout(page, "Show");
     await toggle(stack, true);
     await expect.poll(() => litAt(AGAIN)).toEqual({ first: 1, full: true, lit: MOVED });
     await expectLit(debugAgain, MOVED);
 
     // The show file keeps the palette that the cue refers to. Set the Mover to 500° pan and 150° tilt, then, in a new selection, the Ball to 40° pan and 330° tilt.
+    await useLayout(page, "Programmer");
     await toggle(mover, true);
     await positionOf(programmer, 500, 150);
     await toggle(ball, true);
@@ -526,9 +564,10 @@ test("store the positions of the Mover and the Ball as the position palette Drum
     await expect(palettes.getByRole("button")).toHaveCount(2);
 
     // Release of the Mover and the Ball: the running cue stack sends the new positions of the palette Drums. The palette Bass does not change the cue.
-    await programmer.getByRole("button", { name: "Release", exact: true }).click();
+    await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
     await expect.poll(() => litAt(AGAIN)).toEqual({ first: 1, full: true, lit: STORED });
     await expectLit(debugAgain, STORED);
+    await useLayout(page, "Show");
     await expect(stack).toHaveAttribute("aria-pressed", "true");
   } finally {
     udp.close();

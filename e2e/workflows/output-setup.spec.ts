@@ -2,6 +2,7 @@ import { expect, test } from "../engine";
 import { createSocket } from "node:dgram";
 import { query, send, sent } from "../api";
 import { plugWidget, type Widget } from "../widget";
+import { useLayout } from "../layout";
 
 const DIMMER = { maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
 const AT = 400;
@@ -28,6 +29,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     await page.goto(`/?engine=ws://${ENGINE}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
 
+    await useLayout(page, "Outputs");
     // The Patch also has a Universe field (W1b): find the fields next to "Add output".
     const addOutput = page.getByRole("button", { name: "Add output" }).locator("..");
     await addOutput.getByRole("radio", { name: "DDP" }).click();
@@ -157,6 +159,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
 
     // OUT-UNIVERSES (Q36, A 6): the operator assigns a first universe and a number of universes to an output.
     // The Mover rests at 5 at 1/21. The LED Matrix line 1 of the garage rig is at 2/1 to 2/320, so a dimmer goes to the free address 2/400.
+    await useLayout(page, "Patch");
     const patch = page.getByRole("region", { name: "Patch" });
     await patch.getByLabel("Fixture type", { exact: true }).fill("Analogue Dimmer");
     await patch.getByRole("option", { name: `${DIMMER.maker} ${DIMMER.model}` }).click();
@@ -169,6 +172,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     expect(patched.map(({ mode, universe, address }) => ({ mode, universe, address }))).toEqual([{ mode: DIMMER.mode, universe: 2, address: AT }]);
     fixture = patched[0].fixture;
 
+    await useLayout(page, "Programmer");
     const programmer = page.getByRole("region", { name: "Programmer" });
     await programmer.getByRole("button", { name: patched[0].name, exact: true }).click();
     const intensity = programmer.getByRole("slider", { name: "Intensity" });
@@ -176,6 +180,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     await intensity.press("End");
     await expect(intensity).toHaveAttribute("aria-valuenow", "100");
 
+    await useLayout(page, "Outputs");
     // Select the other device, and add it with first universe 1 and 2 universes.
     await addOutput.getByRole("radio", { name: `DDP ${other.address}`, exact: true }).click();
     await expect(addOutput.getByLabel("IP address", { exact: true })).toHaveValue(other.address);

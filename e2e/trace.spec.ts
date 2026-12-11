@@ -9,6 +9,7 @@ import { join } from "node:path";
 import type { Command, Reply } from "../ui/src/engine-api.ts";
 import { query, send } from "./api";
 import { expect, test } from "./engine";
+import { useLayout } from "./layout";
 
 // docs/history/process/plans/506.md part 6. Each test has its own engine. The checks read only the lines of
 // this test's output, fixture, cue stack and play.
@@ -96,6 +97,7 @@ test("the trace writes the press of a cue stack button, Blackout and an output t
     fixture = strip;
     await expect.poll(() => bytes).toEqual([0, 0, 0]);
     await page.goto(`/?engine=ws://${engine}/api`);
+    await useLayout(page, "Programmer");
     const programmer = page.getByRole("region", { name: "Programmer" });
     const pixel = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "Trace pixel", exact: true });
     await pixel.click();
@@ -106,6 +108,7 @@ test("the trace writes the press of a cue stack button, Blackout and an output t
     await expect(red).toHaveAttribute("aria-valuenow", "100");
     await expect.poll(() => bytes).toEqual([255, 0, 0]);
     await programmer.getByRole("button", { name: "Record", exact: true }).click();
+    await useLayout(page, "Show");
     const button = page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: /^Cue stack 1\b/ });
     await expect(button).toHaveAttribute("aria-pressed", "true");
     await expect.poll(() => bytes).toEqual([255, 0, 0]);

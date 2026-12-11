@@ -5,7 +5,7 @@ import type { Engine } from "./engine";
 import type { Command, Reply } from "./engine-api";
 import { Button, Fader, named, offWith, Picker } from "./kit/index";
 
-interface ConnectedControl {
+export interface ConnectedControl {
   engine: Engine;
   /** Identifies the connection that owns the gesture, from its first picture until it closes. */
   session: Accessor<symbol | undefined>;
@@ -36,7 +36,7 @@ export function inputTarget<T>(props: ConnectedControl) {
 }
 
 /** Each control keeps the engine's refusal visible until the next press on that control. */
-function commandFeedback(props: ConnectedControl) {
+export function commandFeedback(props: ConnectedControl) {
   const [reason, setReason] = createSignal("");
   let press = 0;
   function clear() {
@@ -72,7 +72,7 @@ export function commandError(reply: Reply | undefined): string | undefined {
   return `The engine refused this command (${typeof reason === "string" ? reason : Object.keys(reason)[0]}).`;
 }
 
-function BlackoutButton(props: ConnectedControl) {
+export function BlackoutButton(props: ConnectedControl) {
   const feedback = commandFeedback(props);
   const latch = inputTarget<boolean>(props);
   let gesture: BlackoutGesture = "idle";
@@ -134,7 +134,7 @@ function BlackoutButton(props: ConnectedControl) {
  * The Grand Master and each group master are in percent on the screen and a byte on the wire (DP2.2, A 37). The fader shows the `level` that the engine reports.
  * After a step, the fader shows the value it sent until the first picture after the reply. So a fast next step starts from the sent value.
  */
-function MasterFader(props: ConnectedControl & { label: string; level: number; command: (level: number) => Command }) {
+export function MasterFader(props: ConnectedControl & { label: string; level: number; command: (level: number) => Command }) {
   const feedback = commandFeedback(props);
   const level = inputTarget<number>(props);
   const shown = () => level.read(masterPercent(props.level));
@@ -179,7 +179,7 @@ function AddGroupMaster(props: ConnectedControl) {
   );
 }
 
-/** The gestures belong to this window. Every label and play state comes from its engine subscription. */
+/** The group masters of the Playback view. Blackout and the Grand Master are in the bar. The gestures belong to this window. Every label and play state comes from its engine subscription. */
 export function PlaybackControls(props: { engine: Engine }) {
   const session = createMemo(() => props.engine.ready() ? Symbol() : undefined);
   const masters = () => props.engine.picture()?.group_masters ?? [];
@@ -187,9 +187,6 @@ export function PlaybackControls(props: { engine: Engine }) {
   return (
     <section aria-label="Playback" class="playback" classList={{ "is-dark": props.engine.ready() && props.engine.picture()?.state.blackout }}>
       <div class="masters">
-        <BlackoutButton engine={props.engine} session={session} />
-        <MasterFader engine={props.engine} session={session} label="Grand Master" level={props.engine.picture()?.state.master ?? 255}
-          command={(level) => ({ SetMaster: { level } })} />
         {/* By name, so that a fader keeps its sent value and its focus when a new picture comes. */}
         <For each={masters().map((master) => master.group)}>
           {(group) => (

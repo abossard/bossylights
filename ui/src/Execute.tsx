@@ -150,7 +150,7 @@ type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${numb
  * While the cue stack runs, the cell also has the group "Active cue" with the cue that the last Go or Back started and its note (A 58).
  * The setting "Order" gives the sequence of the cues: Loop, One time, Ping-pong or Random (A 52). A new cue stack has Loop.
  * The field "Default Fade out" gives the Fade out of each new cue stack (A 41).
- * While Lock is on, the desk refuses Move, Add page, and a change of the size, of the setting "Press", of the setting "Held press" or of the choice "Playback" (A 36, A 43).
+ * While Lock is on (the bar has it), the desk refuses Move, Add page, and a change of the size, of the setting "Press", of the setting "Held press" or of the choice "Playback" (A 36, A 43).
  * The other presses and the faders still work.
  * While Remove is pressed, a press on a button removes its cue stack, and Remove ends (A 31). A cue stack that runs stops at once first.
  * The desk refuses the removal of a cue stack that a cue refers to: the cue stack stays, and keeps on when it runs (A 61).
@@ -435,7 +435,6 @@ export function Execute(props: { engine: Engine; clearSelection: () => void }) {
     if (playback === undefined) return;
     setReason(layoutError(await props.engine.command({ SetPlayback: { look, playback } })) ?? "");
   };
-  const lock = async () => setReason(commandError(await props.engine.command({ LockExecute: { on: !locked() } })) ?? "");
   /**
    * A press on a free cell moves the selected button there. A press on a cell with a button is the press of the button.
    * A press on a cell with a fader selects its cue stack while Move, Cue stack options or Remove is on.
@@ -509,7 +508,6 @@ export function Execute(props: { engine: Engine; clearSelection: () => void }) {
       <Field kind="text" label="Default Fade out" value={typedDefault() ?? String(props.engine.picture()?.default_fade_out ?? 0)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setDefaultFadeOut(text)} />
       <Button kind="toggle" label="Remove" state={removing() ? "on" : "off"} {...offWith(off())} onPress={toggleRemove} />
       <Button kind="toggle" label="Used by" state={using() === "off" ? "off" : "on"} {...offWith(off())} onPress={toggleUsedBy} />
-      <Button kind="toggle" label="Lock" state={locked() ? "on" : "off"} {...offWith(off())} onPress={() => void lock()} />
       <Show when={opened()}>
         {(stack) => (
           <section aria-label={`Options of ${stack().name}`}>

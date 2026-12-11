@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
+import { useLayout } from "../layout";
 
 const OUTPUT = 12;
 /** The Mover of the garage rig (Q58) at 1/1 to 1/23: its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. Its colour macro at 1/21 stays at 5. */
@@ -22,6 +23,7 @@ async function levels(engine: string) {
 
 /** Moves the Intensity fader to `percent`: from 100% down in steps of 10%. */
 async function intensityTo(page: Page, percent: number) {
+  await useLayout(page, "Programmer");
   const intensity = page.getByRole("region", { name: "Programmer" }).getByRole("slider", { name: "Intensity" });
   await intensity.focus();
   await intensity.press("End");
@@ -37,6 +39,7 @@ async function toggle(button: Locator, pressed: boolean) {
 
 /** Turns on the debug mode of the DDP output to `to` in the output list. */
 async function debugOf(page: Page, to: string) {
+  await useLayout(page, "Outputs");
   const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
   await line.getByRole("button", { name: "Debug" }).click();
   const debug = line.getByTestId(`debug-${OUTPUT}`);
@@ -52,6 +55,7 @@ const cellOf = (grid: Locator, column: number, row: number) => grid.getByRole("g
  * A cell of a fixture has the name of that fixture in data-fixture. `null` is a free cell, with no data-fixture.
  */
 async function expectGrid(page: Page, name: string, rows: Array<Array<string | null>>) {
+  await useLayout(page, "Programmer");
   const programmer = page.getByRole("region", { name: "Programmer" });
   const grid = programmer.getByRole("grid", { name, exact: true });
   await expect(grid).toBeVisible();
@@ -69,6 +73,7 @@ async function expectGrid(page: Page, name: string, rows: Array<Array<string | n
 
 /** Types `value` into the field `label` of the group grid and presses Enter. */
 async function setField(page: Page, label: string, value: number) {
+  await useLayout(page, "Programmer");
   const field = page.getByRole("region", { name: "Programmer" }).getByLabel(label, { exact: true });
   await field.fill(String(value));
   await field.press("Enter");
@@ -77,6 +82,7 @@ async function setField(page: Page, label: string, value: number) {
 
 /** Presses the cell at `column` and `row` of `grid`: it selects `fixture`. Then sets the intensity to `percent`. A value was set before, so the press starts a new selection. */
 async function cellTo(page: Page, grid: Locator, column: number, row: number, fixture: string, percent: number) {
+  await useLayout(page, "Programmer");
   await cellOf(grid, column, row).click();
   await expect(page.getByRole("region", { name: "Programmer" }).getByRole("button", { name: fixture, exact: true })).toHaveAttribute("aria-pressed", "true");
   await intensityTo(page, percent);
@@ -87,6 +93,7 @@ async function cellTo(page: Page, grid: Locator, column: number, row: number, fi
  * The group button and full intensity give 255 at each fixture. Column 3, row 2 at 0% gives 0 at the Mover only. Column 2, row 1 at 50% gives 128 at the UV wash only.
  */
 async function stageGrid(page: Page, engine: string) {
+  await useLayout(page, "Programmer");
   await toggle(page.getByRole("region", { name: "Programmer" }).getByRole("button", { name: GROUP, exact: true }), true);
   const grid = await expectGrid(page, GROUP, [[null, "UV wash", null], [null, null, "Mover"]]);
   await intensityTo(page, 100);
@@ -125,6 +132,7 @@ test("store the Mover and the UV wash as the group Stage: the group button and t
     await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, spot: 0, wash: 0, uv: 0, at21: 5, lit: 1 });
 
     // Programmer: select the Mover and the UV wash. Both stay selected.
+    await useLayout(page, "Programmer");
     const programmer = page.getByRole("region", { name: "Programmer" });
     const mover = programmer.getByRole("button", { name: "Mover", exact: true });
     const uv = programmer.getByRole("button", { name: "UV wash", exact: true });
@@ -148,6 +156,7 @@ test("store the Mover and the UV wash as the group Stage: the group button and t
     await toggle(group, true);
     await intensityTo(page, 100);
     await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, spot: 255, wash: 255, uv: 255, at21: 5, lit: 4 });
+    await useLayout(page, "Outputs");
     await expect(debug.locator("[data-channel]")).toHaveCount(4);
     await expect(debug.locator(`[data-channel="1/${SPOT}"]`)).toHaveAttribute("data-value", "255");
     await expect(debug.locator(`[data-channel="1/${WASH}"]`)).toHaveAttribute("data-value", "255");
@@ -156,6 +165,7 @@ test("store the Mover and the UV wash as the group Stage: the group button and t
     // The intensity at 50%: 128 at each fixture of the group. The fixtures outside the group stay at 0.
     await intensityTo(page, 50);
     await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, spot: 128, wash: 128, uv: 128, at21: 5, lit: 4 });
+    await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/${SPOT}"]`)).toHaveAttribute("data-value", "128");
     await expect(debug.locator(`[data-channel="1/${WASH}"]`)).toHaveAttribute("data-value", "128");
     await expect(debug.locator(`[data-channel="1/${UV}"]`)).toHaveAttribute("data-value", "128");
@@ -168,6 +178,7 @@ test("store the Mover and the UV wash as the group Stage: the group button and t
     await expect(mover).toHaveAttribute("aria-pressed", "false");
     await expect(group).toHaveAttribute("aria-pressed", "false");
     await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, spot: 128, wash: 128, uv: 255, at21: 5, lit: 4 });
+    await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/${UV}"]`)).toHaveAttribute("data-value", "255");
 
     // A press on column 1 selects the Mover only. Intensity 0: 0 at 1/6 and 1/14. The UV wash stays at 255.
@@ -189,9 +200,11 @@ test("store the Mover and the UV wash as the group Stage: the group button and t
 
     // The output follows the new cells: column 3, row 2 gives the Mover, column 2, row 1 the UV wash.
     await stageGrid(page, ENGINE);
+    await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/${UV}"]`)).toHaveAttribute("data-value", "128");
 
     // A second group: select the UV wash, then the Mover, and store them as Front. Its grid is a new list in that order. Stage keeps its grid.
+    await useLayout(page, "Programmer");
     await toggle(uv, true);
     await toggle(mover, true);
     await programmer.getByLabel("Group name", { exact: true }).fill(SECOND);
@@ -213,9 +226,11 @@ test("store the Mover and the UV wash as the group Stage: the group button and t
 
     // The show file keeps the grid of Stage: the same cells give the same fixtures at the output.
     await stageGrid(page, AGAIN);
+    await useLayout(page, "Outputs");
     await expect(debugAgain.locator(`[data-channel="1/${UV}"]`)).toHaveAttribute("data-value", "128");
 
     // The show file keeps the grid of Front: a list with the UV wash on column 1 and the Mover on column 2.
+    await useLayout(page, "Programmer");
     await toggle(front, true);
     await expectGrid(page, SECOND, [["UV wash", "Mover"]]);
   } finally {

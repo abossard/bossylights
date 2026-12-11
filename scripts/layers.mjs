@@ -35,6 +35,7 @@ export const UI_FILES = {
   "engine-api.ts": "data", // generated from crates/wire
   "connection.ts": "calc",
   "picture.ts": "calc",
+  "layouts.ts": "calc", // the layouts of the desk and the views that each one shows
   "engine.ts": "engine", // the only module that talks to the engine
   "port.ts": "data", // the engine port: wire requests in, wire replies out (docs/design/port.md)
   "socket-port.ts": "engine", // the Rust engine behind the port: its WebSocket
@@ -45,6 +46,7 @@ export const UI_FILES = {
   "Programmer.tsx": "view",
   "Execute.tsx": "view",
   "Running.tsx": "view",
+  "Bar.tsx": "view",
   "FrameView.tsx": "view", // the frame bytes of the last picture. They are the value on each light (#634)
   "Why.tsx": "view",
   "kit/": "kit", // the pure components the controls are drawn with, and their state machines: props in, a gesture out (#102)

@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked, type Recording } from "../checks";
 import type { Frame } from "../frames";
+import { useLayout } from "../layout";
 
 const OUTPUT = 1;
 /** The output sends 60 frames each second: the time between 2 frames, in milliseconds. */
@@ -107,8 +108,11 @@ const BLUE_LOW: Lit = { "1/6": 51, "1/8": 72, "1/14": 51, "1/18": 255, "1/21": 5
 const BLUE_COLOUR: Array<[string, number]> = [["Red", 0], ["Green", 0], ["Blue", 255], ["White", 0], ["Color wheel", 72]];
 /** Cue stack 1 runs this time before Cue stack 2 starts: it is in the Hold of Cue 1. */
 const BEFORE_SECOND_MS = 700;
-/** Cue stack 1 and Cue stack 2 run together this time: Cue stack 1 goes to Cue 2, Cue 3 and Cue 1 again, and then it is in the Hold of Cue 1, from 5 s to 5.5 s. */
-const TOGETHER_MS = 4500;
+/**
+ * Cue stack 1 and Cue stack 2 run together this time: Cue stack 1 goes to Cue 2, Cue 3 and Cue 1 again, and then it is in the Hold of Cue 1, from 5 s to 5.5 s.
+ * Each press on a layout button costs the engine 2 frames, so the time ends in the middle of that Hold, with room for the steps after it.
+ */
+const TOGETHER_MS = 4300;
 
 /** The debug mode of the output (Q50): each channel of universe 1 that is not 0. */
 async function litAt(engine: string) {
@@ -118,6 +122,7 @@ async function litAt(engine: string) {
 
 /** Checks the debug mode in the UI: each channel of `lit` with its value, and no other channel that is not 0. */
 async function expectLit(debug: Locator, lit: Lit) {
+  await useLayout(debug.page(), "Outputs");
   await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
   for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
 }
@@ -130,6 +135,7 @@ async function expectOutput(engine: string, debug: Locator, lit: Lit) {
 
 /** Turns on the debug mode of the DDP output to `to` in the output list. */
 async function debugOf(page: Page, to: string) {
+  await useLayout(page, "Outputs");
   const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
   await line.getByRole("button", { name: "Debug" }).click();
   const debug = line.getByTestId(`debug-${OUTPUT}`);
@@ -166,6 +172,7 @@ const fixtureOf = (page: Page, fixture: string) =>
 /** In the programmer, presses the button of the Mover and moves each fader of `faders` to its percent. The programmer has control: the output sends `lit`. */
 async function program(page: Page, engine: string, debug: Locator, faders: Array<[string, number]>, lit: Lit) {
   const programmer = page.getByRole("region", { name: "Programmer" });
+  await useLayout(page, "Programmer");
   await toggle(fixtureOf(page, "Mover"), true);
   for (const [fader, percent] of faders) await faderTo(programmer, fader, percent);
   await expectOutput(engine, debug, lit);
@@ -177,11 +184,14 @@ async function program(page: Page, engine: string, debug: Locator, faders: Array
  */
 async function recordStack(page: Page, engine: string, debug: Locator, faders: Array<[string, number]>, lit: Lit, name: string) {
   await program(page, engine, debug, faders, lit);
+  await useLayout(page, "Programmer");
   await page.getByRole("region", { name: "Programmer" }).getByRole("button", { name: "Record", exact: true }).click();
   await expect(fixtureOf(page, "Mover")).toHaveAttribute("aria-pressed", "false");
+  await useLayout(page, "Show");
   const stack = buttonOf(page, name);
   await expect(stack).toHaveAttribute("aria-pressed", "true");
   await expectOutput(engine, debug, lit);
+  await useLayout(page, "Show");
   await toggle(stack, false);
   await expectOutput(engine, debug, REST);
 }
@@ -191,6 +201,7 @@ const optionsButton = (page: Page) => page.getByRole("region", { name: "Execute"
 
 /** Presses "Cue stack options", then the button of the cue stack `name`: its options show, and the cue stack does not start or stop (A 27). */
 async function optionsOf(page: Page, name: string) {
+  await useLayout(page, "Show");
   await toggle(optionsButton(page), true);
   await buttonOf(page, name).click();
   const options = page.getByRole("region", { name: `Options of ${name}`, exact: true });
@@ -235,8 +246,10 @@ async function recordInto(page: Page, engine: string, debug: Locator, n: number)
   await expectCues(options, before);
   await options.getByRole("button", { name: "Record", exact: true }).click();
   await expectCues(options, [...before, NEW_CUE]);
+  await useLayout(page, "Programmer");
   await expect(fixtureOf(page, "Mover")).toHaveAttribute("aria-pressed", "false");
   await expectOutput(engine, debug, REST);
+  await useLayout(page, "Show");
   await toggle(optionsButton(page), false);
   await expect(buttonOf(page, "Cue stack 1")).toHaveAttribute("aria-pressed", "false");
   await expect(buttonOf(page, "Cue stack 2")).toHaveCount(0);
@@ -281,6 +294,7 @@ type Desk = { engine: string; clock: Clock; recording: Recorder };
 
 /** Starts Cue stack 1 alone with its button and advances `ms`: the frames, the time before the press, the frame of the start and the end. */
 async function startFor(page: Page, { clock, recording }: Desk, device: string, ms: number) {
+  await useLayout(page, "Show");
   await clock.advance(100);
   const before = await clock.now();
   await toggle(buttonOf(page, "Cue stack 1"), true);
@@ -467,10 +481,12 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
   // M17: start Cue stack 1, and 0.7 s later, in the Hold of Cue 1, start Cue stack 2. Cue stack 2 is the latest: its colour and colour wheel have control.
   await clock.advance(100);
   const before = await clock.now();
+  await useLayout(page, "Show");
   await toggle(buttonOf(page, "Cue stack 1"), true);
   await clock.advance(BEFORE_SECOND_MS);
   await expectOutput(ENGINE, debug, CUES[0].lit);
   const ahead = await clock.now();
+  await useLayout(page, "Show");
   await toggle(buttonOf(page, "Cue stack 2"), true);
   await expectOutput(ENGINE, debug, { ...BLUE_LOW, "1/6": 255, "1/14": 255 });
 
@@ -486,8 +502,10 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
   check(expectNoDroppedFrames(frames, { fixture: "Mover", channel: "Spot: Dimmer", from: before, to: end }));
 
   // Stop Cue stack 2 in the Hold of Cue 1 of Cue stack 1. Its Fade out is 0 s: the output has the values of Cue 1 at once. Stop Cue stack 1: the output is at rest.
+  await useLayout(page, "Show");
   await toggle(buttonOf(page, "Cue stack 2"), false);
   await expectOutput(ENGINE, debug, CUES[0].lit);
+  await useLayout(page, "Show");
   await toggle(buttonOf(page, "Cue stack 1"), false);
   await expectOutput(ENGINE, debug, REST);
 

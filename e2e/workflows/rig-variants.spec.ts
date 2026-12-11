@@ -6,6 +6,7 @@ import { send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Channel } from "../checks";
 import type { Frame } from "../frames";
 import { plugWidget } from "../widget";
+import { useLayout } from "../layout";
 
 const OUTPUT = 1;
 /** The Fade in of Cue stack 1: the text in the field "Fade in", and the time in milliseconds. */
@@ -60,6 +61,7 @@ async function toggle(button: Locator, pressed: boolean) {
 
 /** Moves the fader `name` of the programmer to `to`: End, then PageDown in steps of 10. Each step waits for the value that the programmer holds. */
 async function faderTo(programmer: Locator, name: string, to: number) {
+  await useLayout(programmer.page(), "Programmer");
   const fader = programmer.getByRole("slider", { name, exact: true });
   const most = Number(await fader.getAttribute("aria-valuemax"));
   await fader.focus();
@@ -83,6 +85,7 @@ async function valueAt(engine: string, { universe, address }: Channel) {
 /** Checks the output at `engine` and the debug mode in the UI: `value` at the DMX channel `channel`. */
 async function expectOutput(engine: string, debug: Locator, channel: Channel, value: number) {
   await expect.poll(() => valueAt(engine, channel)).toBe(value);
+  await useLayout(debug.page(), "Outputs");
   const mark = debug.locator(`[data-channel="${channel.universe}/${channel.address}"]`);
   if (value === 0) await expect(mark).toHaveCount(0);
   else await expect(mark).toHaveAttribute("data-value", String(value));
@@ -130,6 +133,7 @@ for (const { name, output, dimmer } of VARIANTS) {
 
       // The debug mode of the output in the output list.
       const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: output === "DmxUsbPro" ? "DMX USB Pro" : `DDP to ${(device as { address: string }).address}` });
+      await useLayout(page, "Outputs");
       await line.getByRole("button", { name: "Debug" }).click();
       const debug = line.getByTestId(`debug-${OUTPUT}`);
       await expect(debug).toHaveCount(1);
@@ -145,19 +149,24 @@ for (const { name, output, dimmer } of VARIANTS) {
       // Record Cue stack 1: the Mover at full with Red 100% and Green 60%. The new cue stack starts, and the output does not change (M12). Its button stops it.
       const programmer = page.getByRole("region", { name: "Programmer" });
       const fixture = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "Mover", exact: true });
+      await useLayout(page, "Programmer");
       await toggle(fixture, true);
       for (const [fader, percent] of [["Intensity", 100], ["Red", 100], ["Green", 60]] as const) await faderTo(programmer, fader, percent);
       await expectOutput(ENGINE, debug, spot, 255);
+      await useLayout(page, "Programmer");
       await programmer.getByRole("button", { name: "Record", exact: true }).click();
       await expect(fixture).toHaveAttribute("aria-pressed", "false");
       const stack = buttonOf(page, "Cue stack 1");
+      await useLayout(page, "Show");
       await expect(stack).toHaveAttribute("aria-pressed", "true");
       await expectOutput(ENGINE, debug, spot, 255);
+      await useLayout(page, "Show");
       await toggle(stack, false);
       await expectOutput(ENGINE, debug, spot, 0);
 
       // In the options of Cue stack 1, type 1.5 in "Fade in" and press Enter. The cue stack does not start.
       const optionsButton = page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: "Cue stack options", exact: true });
+      await useLayout(page, "Show");
       await toggle(optionsButton, true);
       await stack.click();
       const fadeIn = page.getByRole("region", { name: "Options of Cue stack 1", exact: true }).getByLabel("Fade in", { exact: true });
@@ -173,6 +182,7 @@ for (const { name, output, dimmer } of VARIANTS) {
       // Start Cue stack 1, and advance 2 s. At the frame of the start each fade channel has its home value 0. Then it goes in a straight line
       // to the value of the cue in 1.5 s, and stays there. The colour wheel has the value of the cue from the frame of the start.
       const before = await clock.now();
+      await useLayout(page, "Show");
       await toggle(stack, true);
       await clock.advance(FADE_MS + 500);
       const end = await clock.now();
@@ -186,6 +196,7 @@ for (const { name, output, dimmer } of VARIANTS) {
 
       // Stop Cue stack 1, and advance 0.5 s. Its Fade out is 0 s: at the frame of the stop each channel jumps to its home value 0, and stays there.
       const running = await clock.now();
+      await useLayout(page, "Show");
       await toggle(stack, false);
       await clock.advance(500);
       const last = await clock.now();

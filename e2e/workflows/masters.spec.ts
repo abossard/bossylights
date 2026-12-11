@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
+import { barControls, useLayout } from "../layout";
 
 const OUTPUT = 12;
 /** The Mover of the garage rig (Q58) at 1/1 to 1/23: its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. Its colour macro at 1/21 stays at 5. */
@@ -30,6 +31,7 @@ const levelsOf = ({ mover, uv, ball }: Output) => ({ first: 1, full: true, spot:
 
 /** Checks `output` at the DMX output and in the debug mode. The debug mode shows each channel that is not 0, with its value. `why` names the step in a failure. */
 async function expectOutput(engine: string, debug: Locator, output: Output, why?: string) {
+  await useLayout(debug.page(), "Outputs");
   await expect.poll(() => levels(engine), { message: why }).toEqual(levelsOf(output));
   for (const [address, value] of [[SPOT, output.mover], [WASH, output.mover], [UV, output.uv], [BALL, output.ball]]) {
     const cell = debug.locator(`[data-channel="1/${address}"]`);
@@ -40,6 +42,7 @@ async function expectOutput(engine: string, debug: Locator, output: Output, why?
 
 /** Turns on the debug mode of the DDP output to `to` in the output list. */
 async function debugOf(page: Page, to: string) {
+  await useLayout(page, "Outputs");
   const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
   await line.getByRole("button", { name: "Debug" }).click();
   const debug = line.getByTestId(`debug-${OUTPUT}`);
@@ -55,6 +58,7 @@ async function toggle(button: Locator, pressed: boolean) {
 
 /** Programmer: select `fixtures`, store them as the group `name`, then clear the selection. No value is set, so each press adds to the selection. */
 async function storeGroup(page: Page, name: string, fixtures: string[]) {
+  await useLayout(page, "Programmer");
   const programmer = page.getByRole("region", { name: "Programmer" });
   for (const fixture of fixtures) await toggle(programmer.getByRole("button", { name: fixture, exact: true }), true);
   await programmer.getByLabel("Group name", { exact: true }).fill(name);
@@ -65,6 +69,7 @@ async function storeGroup(page: Page, name: string, fixtures: string[]) {
 
 /** Programmer: select the fixture, then set its intensity to full. */
 async function full(page: Page, fixture: string) {
+  await useLayout(page, "Programmer");
   const programmer = page.getByRole("region", { name: "Programmer" });
   await programmer.getByRole("button", { name: fixture, exact: true }).click();
   const intensity = programmer.getByRole("slider", { name: "Intensity" });
@@ -73,15 +78,16 @@ async function full(page: Page, fixture: string) {
   await expect(intensity).toHaveAttribute("aria-valuenow", "100");
 }
 
-/** The fader `name` in Playback: "Grand Master", or "Group master of Stage" for the group master of Stage (A 37). */
-const faderOf = (page: Page, name: string) => page.getByRole("region", { name: "Playback" }).getByRole("slider", { name, exact: true });
+/** The fader `name`: "Grand Master" in the bar, or "Group master of Stage" in Playback for the group master of Stage (A 37). */
+const faderOf = async (page: Page, name: string) => (name === "Grand Master" ? await barControls(page) : page.getByRole("region", { name: "Playback" })).getByRole("slider", { name, exact: true });
 
 /** The name of the fader of the group master of `group` (A 37). */
 const masterOf = (group: string) => `Group master of ${group}`;
 
 /** Sets the fader `name` in Playback to `percent`: from 100% down in steps of 10%. */
 async function faderTo(page: Page, name: string, percent: number) {
-  const fader = faderOf(page, name);
+  await useLayout(page, "Show");
+  const fader = await faderOf(page, name);
   await fader.focus();
   await fader.press("End");
   for (let at = 100; at > percent; at -= 10) await fader.press("PageDown");
@@ -90,12 +96,13 @@ async function faderTo(page: Page, name: string, percent: number) {
 
 /** Playback: select `group` in the choice "Group" and press "Add group master". The new fader shows at 100% (A 37). */
 async function addGroupMaster(page: Page, group: string) {
+  await useLayout(page, "Show");
   const playback = page.getByRole("region", { name: "Playback" });
   const choice = playback.getByRole("radiogroup", { name: "Group", exact: true }).getByRole("radio", { name: group, exact: true });
   await choice.click();
   await expect(choice).toHaveAttribute("aria-checked", "true");
   await playback.getByRole("button", { name: "Add group master", exact: true }).click();
-  await expect(faderOf(page, masterOf(group))).toHaveAttribute("aria-valuenow", "100");
+  await expect(await faderOf(page, masterOf(group))).toHaveAttribute("aria-valuenow", "100");
 }
 
 /**
@@ -149,7 +156,7 @@ test("add a group master for the groups Stage and Front in Playback: each fader 
 
     // Add the group master of Stage in Playback. At 100% it does not change the output.
     await addGroupMaster(page, STAGE);
-    await expect(faderOf(page, "Grand Master")).toHaveAttribute("aria-valuenow", "100");
+    await expect(await faderOf(page, "Grand Master")).toHaveAttribute("aria-valuenow", "100");
     await expectOutput(ENGINE, debug, { mover: 255, uv: 255, ball: 255 });
 
     for (const { fader, percent, output, why } of ONE_GROUP_MASTER) {
@@ -159,7 +166,7 @@ test("add a group master for the groups Stage and Front in Playback: each fader 
 
     // Add the group master of Front. At 100% it does not change the output. Stage stays at 50%.
     await addGroupMaster(page, FRONT);
-    await expect(faderOf(page, masterOf(STAGE))).toHaveAttribute("aria-valuenow", "50");
+    await expect(await faderOf(page, masterOf(STAGE))).toHaveAttribute("aria-valuenow", "50");
     await expectOutput(ENGINE, debug, { mover: 128, uv: 128, ball: 255 });
 
     for (const { fader, percent, output, why } of TWO_GROUP_MASTERS) {
@@ -168,7 +175,9 @@ test("add a group master for the groups Stage and Front in Playback: each fader 
     }
 
     // Record: Cue stack 1 holds the full intensities and plays them. The output does not change.
+    await useLayout(page, "Programmer");
     await page.getByRole("region", { name: "Programmer" }).getByRole("button", { name: "Record", exact: true }).click();
+    await useLayout(page, "Show");
     const cueStack = page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: /^Cue stack 1\b/ });
     await expect(cueStack).toHaveAttribute("aria-pressed", "true");
     await expectOutput(ENGINE, debug, { mover: 64, uv: 32, ball: 64 });
@@ -185,10 +194,11 @@ test("add a group master for the groups Stage and Front in Playback: each fader 
 
     // The show file keeps each group master and its level: Playback shows Stage and Front at 50%. The Grand Master is at 100%.
     await faderTo(page, "Grand Master", 100);
-    await expect(faderOf(page, masterOf(STAGE))).toHaveAttribute("aria-valuenow", "50");
-    await expect(faderOf(page, masterOf(FRONT))).toHaveAttribute("aria-valuenow", "50");
+    await expect(await faderOf(page, masterOf(STAGE))).toHaveAttribute("aria-valuenow", "50");
+    await expect(await faderOf(page, masterOf(FRONT))).toHaveAttribute("aria-valuenow", "50");
 
     // The button of Cue stack 1 plays the full intensities. The two group masters scale them with no move: 128 for the Mover, 64 for the UV wash, 128 for the Ball.
+    await useLayout(page, "Show");
     await toggle(page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: /^Cue stack 1\b/ }), true);
     await expectOutput(AGAIN, debugAgain, { mover: 128, uv: 64, ball: 128 });
 

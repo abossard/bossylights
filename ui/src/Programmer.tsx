@@ -38,7 +38,7 @@ const degreesOf = (word: number, of: number): number => Math.round((word * of) /
  * The fixtures that the values of the programmer go to, in the order of selection. `group` names the group when its button selected them.
  * `applied` is true after a value is set: then the next press on a fixture starts a new selection, as in MagicQ.
  */
-interface Selection {
+export interface Selection {
   fixtures: number[];
   group?: string;
   applied: boolean;
@@ -71,6 +71,23 @@ function pressGroup(selection: Selection, group: Grouped, patch: readonly Patche
 /** What a value of the programmer goes to: the group when a group button made the selection, else each selected fixture. */
 const targetsOf = (selection: Selection): Target[] =>
   selection.group !== undefined ? [{ Group: { group: selection.group } }] : selection.fixtures.map((fixture) => ({ Fixture: { fixture } }));
+
+/** The first selected fixture, when the patch has it. */
+const firstOf = (engine: Engine, selection: Selection): Patched | undefined => engine.picture()?.patch.find((each) => each.fixture === selection.fixtures[0]);
+
+/** Why a value of the programmer is off: the engine is gone, or no fixture is selected. */
+const selectionOff = (engine: Engine, selection: Selection): string | undefined => (!engine.ready() ? ENGINE_GONE : firstOf(engine, selection) === undefined ? "Select a fixture" : undefined);
+
+/**
+ * Sends the commands of `command` for each target of the selection. The next press on a fixture then starts a new selection.
+ * It gives the reason of the first refusal, or an empty text.
+ */
+async function applyTo(engine: Engine, [selection, setSelection]: Signal<Selection>, command: (target: Target) => Command | Command[]): Promise<string> {
+  const targets = targetsOf(selection());
+  setSelection({ ...selection(), applied: true });
+  const replies = await Promise.all(targets.flatMap(command).map((each) => engine.command(each)));
+  return replies.map(commandError).find((why) => why !== undefined) ?? "";
+}
 
 /** A palette by its kind and name. Its number is its place in the palettes of its kind, from 1 (Q21). */
 interface PaletteOf {
@@ -118,13 +135,13 @@ function fixtureToMove(group: Grouped, fixtures: readonly number[]): number | un
   return fixtures.length === 1 && group.members.some((member) => "Fixture" in member && member.Fixture.fixture === one) ? one : undefined;
 }
 
-/** The programmer: select fixtures or a group, then set their intensity by hand. A press on a fixture adds it to the selection; "Store group" keeps the selection as a group with the name in "Group name". A press on a group button shows the grid of the group until a press on another group button. A press on a cell of a fixture selects the fixture as its button does. A press on a free cell selects the cell, and "Move fixture" moves the one selected fixture there. "Columns" and "Rows" set the size of the grid. "Store colour palette" stores the colour of the first selected fixture as a colour palette with the name in "Palette name". A press on a colour palette button gives the selection the colour of the palette. "Store position palette" stores the pan and tilt of each selected fixture as a position palette with the name in "Palette name". A press on a position palette button gives each selected fixture that is in the palette its own position. "Fade" holds a time in seconds. Its first value is 0 s. Each fade channel of a palette goes from the output to the palette in that time, and wheels, shutter and macro channels jump. "Release" lets go in the same time: each fade channel goes from the output to the value below. When the first selected fixture has pan and tilt, a Pan and a Tilt fader in degrees show. When it has colour mixing, a Red, a Green and a Blue fader in percent show. Each fader shows the value that the engine holds for the first selected fixture. Record stores the values of the programmer as a cue in a new cue stack, starts it, releases the programmer and clears the selection. Release removes the values of the selection from the programmer. While "Used by" is pressed, a press on a palette button shows the Used by list of the palette and does not apply it. */
-export function Programmer(props: { engine: Engine; selection: Signal<Selection> }) {
+/** The programmer: select fixtures or a group, then set their intensity by hand. A press on a fixture adds it to the selection; "Store group" keeps the selection as a group with the name in "Group name". A press on a group button shows the grid of the group until a press on another group button. A press on a cell of a fixture selects the fixture as its button does. A press on a free cell selects the cell, and "Move fixture" moves the one selected fixture there. "Columns" and "Rows" set the size of the grid. "Store colour palette" stores the colour of the first selected fixture as a colour palette with the name in "Palette name". A press on a colour palette button gives the selection the colour of the palette. "Store position palette" stores the pan and tilt of each selected fixture as a position palette with the name in "Palette name". A press on a position palette button gives each selected fixture that is in the palette its own position. "Fade" holds a time in seconds. Its first value is 0 s. Each fade channel of a palette goes from the output to the palette in that time, and wheels, shutter and macro channels jump. "Release" in the bar lets go in the same time: each fade channel goes from the output to the value below. When the first selected fixture has pan and tilt, a Pan and a Tilt fader in degrees show. When it has colour mixing, a Red, a Green and a Blue fader in percent show. Each fader shows the value that the engine holds for the first selected fixture. Record stores the values of the programmer as a cue in a new cue stack, starts it, releases the programmer and clears the selection. While "Used by" is pressed, a press on a palette button shows the Used by list of the palette and does not apply it. */
+export function Programmer(props: { engine: Engine; selection: Signal<Selection>; fade: Signal<number> }) {
   const [selection, setSelection] = props.selection;
   const [name, setName] = createSignal("");
   const [paletteName, setPaletteName] = createSignal("");
   /** The Fade of the programmer in seconds: the time of each palette that the operator applies (M22, A 64) and of Release (A 65). A fader move goes to the output at once. */
-  const [fade, setFade] = createSignal(0);
+  const [fade, setFade] = props.fade;
   const [reason, setReason] = createSignal("");
   const [gridName, setGridName] = createSignal<string>();
   const [cell, setCell] = createSignal<GridCell>();
@@ -134,8 +151,8 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
   const groups = () => props.engine.picture()?.groups ?? [];
   const palettes = () => props.engine.picture()?.palettes ?? [];
   const positionPalettes = () => props.engine.picture()?.position_palettes ?? [];
-  const fixture = () => patch().find((each) => each.fixture === selection().fixtures[0]);
-  const off = () => (!props.engine.ready() ? ENGINE_GONE : fixture() === undefined ? "Select a fixture" : undefined);
+  const fixture = () => firstOf(props.engine, selection());
+  const off = () => selectionOff(props.engine, selection());
   const storeOff = () => off() ?? (name().trim() === "" ? "Type a group name" : undefined);
   const storePaletteOff = () => off() ?? (paletteName().trim() === "" ? "Type a palette name" : undefined);
   const gridGroup = () => groups().find((group) => group.name === gridName());
@@ -157,13 +174,7 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
   const [controls] = createResource(() => fixture()?.fixture, (each) => props.engine.controls(each));
   const held = (): Position => props.engine.picture()?.lights.find((light) => light.light === fixture()?.first)?.position ?? { pan: 0, tilt: 0 };
   const heldColour = (): Rgb => props.engine.picture()?.lights.find((light) => light.light === fixture()?.first)?.colour ?? { red: 0, green: 0, blue: 0 };
-  /** Sends the commands of `command` for each target of the selection. The next press on a fixture then starts a new selection. */
-  const apply = async (command: (target: Target) => Command | Command[]) => {
-    const targets = targetsOf(selection());
-    setSelection({ ...selection(), applied: true });
-    const replies = await Promise.all(targets.flatMap(command).map((each) => props.engine.command(each)));
-    setReason(replies.map(commandError).find((why) => why !== undefined) ?? "");
-  };
+  const apply = async (command: (target: Target) => Command | Command[]) => setReason(await applyTo(props.engine, props.selection, command));
   const store = async () => {
     const reply = await props.engine.command({ SetGroup: { name: name().trim(), members: selection().fixtures.map((each) => ({ Fixture: { fixture: each } })) } });
     setReason(commandError(reply) ?? "");
@@ -319,8 +330,19 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
         <Fader label="Blue" most={100} value={percentOf(heldColour().blue)} off={off()} onChange={(percent) => void apply((target) => ({ SetColour: { target, ...heldColour(), blue: intensityOf(percent) } }))} />
       </Show>
       <Button label="Record" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void record()} />
-      <Button label="Release" {...offWith(off())} onPress={() => void apply((target) => SET.map((property) => ({ ReleaseProperty: { target, property, fade: fade() } })))} />
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
     </section>
+  );
+}
+
+/** Release (A 68): it removes the values of the selection from the programmer, with the Fade of the programmer. The bar has it in each layout. */
+export function ReleaseButton(props: { engine: Engine; selection: Signal<Selection>; fade: number }) {
+  const [reason, setReason] = createSignal("");
+  const release = async () => setReason(await applyTo(props.engine, props.selection, (target) => SET.map((property) => ({ ReleaseProperty: { target, property, fade: props.fade } }))));
+  return (
+    <div>
+      <Button label="Release" {...offWith(selectionOff(props.engine, props.selection[0]()))} onPress={() => void release()} />
+      <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
+    </div>
   );
 }

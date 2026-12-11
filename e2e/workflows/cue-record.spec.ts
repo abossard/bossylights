@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { isDeepStrictEqual } from "node:util";
 import type { Command } from "../../ui/src/engine-api.ts";
 import { query, request, send, sent } from "../api";
+import { barControls, inLayout, useLayout } from "../layout";
 
 const OUTPUT = 12;
 /** The Mover of the garage rig (Q58) at 1/1 to 1/23: its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. Its colour macro at 1/21 stays at 5. */
@@ -84,12 +85,15 @@ async function litAt(engine: string) {
 
 /** Checks the debug mode in the UI: each channel of `lit` with its value, and no other channel that is not 0. */
 async function expectLit(debug: Locator, lit: Lit) {
-  await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
-  for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
+  await inLayout(debug.page(), "Outputs", async () => {
+    await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
+    for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
+  });
 }
 
 /** Moves the fader `name` of the programmer to `to`: End, then PageDown in steps of 10. Each step waits for the value that the programmer holds. */
 async function faderTo(programmer: Locator, name: string, to: number) {
+  await useLayout(programmer.page(), "Programmer");
   const fader = programmer.getByRole("slider", { name, exact: true });
   const most = Number(await fader.getAttribute("aria-valuemax"));
   await fader.focus();
@@ -103,6 +107,7 @@ async function faderTo(programmer: Locator, name: string, to: number) {
 
 /** In the patch, selects 1/`address` on the universe grid and opens the options of `fixture`. The Home value field of `channel` shows 0: type `value` and press Enter. */
 async function homeTo(page: Page, address: number, fixture: string, channel: string, value: number) {
+  await useLayout(page, "Patch");
   const patch = page.getByRole("region", { name: "Patch" });
   await patch.getByRole("grid", { name: "Universe 1" }).getByRole("gridcell", { name: `1/${address}`, exact: true }).click();
   await patch.getByRole("button", { name: "Fixture options", exact: true }).click();
@@ -121,6 +126,7 @@ async function levels(engine: string) {
 
 /** Moves the Intensity fader to `percent`: from 100% down in steps of 10%. */
 async function intensityTo(page: Page, percent: number) {
+  await useLayout(page, "Programmer");
   const intensity = page.getByRole("region", { name: "Programmer" }).getByRole("slider", { name: "Intensity" });
   await intensity.focus();
   await intensity.press("End");
@@ -136,6 +142,7 @@ async function toggle(button: Locator, pressed: boolean) {
 
 /** Turns on the debug mode of the DDP output to `to` in the output list. */
 async function debugOf(page: Page, to: string) {
+  await useLayout(page, "Outputs");
   const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
   await line.getByRole("button", { name: "Debug" }).click();
   const debug = line.getByTestId(`debug-${OUTPUT}`);
@@ -145,10 +152,12 @@ async function debugOf(page: Page, to: string) {
 
 /** Checks the debug mode in the UI: `value` at 1/6, 1/14 and 1/27, 5 at 1/21, and no other channel that is not 0. */
 async function expectDebug(debug: Locator, value: number) {
-  await expect(debug.locator("[data-channel]")).toHaveCount(value === 0 ? 1 : 4);
-  for (const channel of [SPOT, WASH, UV]) await expect(debug.locator(`[data-channel="1/${channel}"]`)).toHaveCount(value === 0 ? 0 : 1);
-  if (value !== 0) for (const channel of [SPOT, WASH, UV]) await expect(debug.locator(`[data-channel="1/${channel}"]`)).toHaveAttribute("data-value", String(value));
-  await expect(debug.locator('[data-channel="1/21"]')).toHaveAttribute("data-value", "5");
+  await inLayout(debug.page(), "Outputs", async () => {
+    await expect(debug.locator("[data-channel]")).toHaveCount(value === 0 ? 1 : 4);
+    for (const channel of [SPOT, WASH, UV]) await expect(debug.locator(`[data-channel="1/${channel}"]`)).toHaveCount(value === 0 ? 0 : 1);
+    if (value !== 0) for (const channel of [SPOT, WASH, UV]) await expect(debug.locator(`[data-channel="1/${channel}"]`)).toHaveAttribute("data-value", String(value));
+    await expect(debug.locator('[data-channel="1/21"]')).toHaveAttribute("data-value", "5");
+  });
 }
 
 /** The button of the cue stack `name` in Execute. Its name starts with the name of the cue stack. */
@@ -194,6 +203,7 @@ function buttonOf(page: Page, name: string) {
 // The decision for a missing decision, which the build agent adds to DECISIONS.md:
 // (A 21) A Wave that refers to a cue takes the colour of each entry of the cue as a swatch, in the order of the entries. An entry with no colour gives no swatch.
 test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it. One cue holds many fixtures and groups with the intensity, colour, pan and tilt that you changed: Record stores only these, and the button plays each of them at the output. A colour on the Mover gives the slot of the nearest colour of its colour wheel, also when the button plays the cue. The desk has no step and no sequence: the engine refuses both, a Wave plays a recorded cue, and the desk has no old look pad", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON", "@CUE-MANY-FIXTURES", "@CUE-WHEEL-COLOUR", "@STEP-REMOVE", "@CUE-RECORD-FRAMES", "@SEQUENCE-REMOVE"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock }) => {
+  test.setTimeout(90_000); // the test shows a layout for each step, and each press on a layout button takes time
   const device = await network.plug("Strip");
   const to = device.address;
   /** The channels of each frame that the fake device received, in the order of arrival. */
@@ -207,6 +217,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
 
   // The group Stage of GROUP-MAKE: select the Mover and the UV wash, type the name Stage and store the group. Then clear the selection.
+  await useLayout(page, "Programmer");
   const programmer = page.getByRole("region", { name: "Programmer" });
   const mover = programmer.getByRole("button", { name: "Mover", exact: true });
   const uv = programmer.getByRole("button", { name: "UV wash", exact: true });
@@ -229,6 +240,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
 
   // Press Record. The programmer clears the selection (A 17).
   const atRecord = frames().length;
+  await useLayout(page, "Programmer");
   await programmer.getByRole("button", { name: "Record", exact: true }).click();
   await expect(group).toHaveAttribute("aria-pressed", "false");
   await expect(mover).toHaveAttribute("aria-pressed", "false");
@@ -248,7 +260,8 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expectDebug(debug, 255);
 
   // A Release in the programmer leaves the values of the cue at the output. The desk does not refuse it.
-  await programmer.getByRole("button", { name: "Release", exact: true }).click();
+  await useLayout(page, "Programmer");
+  await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
   await expect(programmer.getByRole("alert")).toHaveCount(0);
   await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
   await expectDebug(debug, 255);
@@ -259,9 +272,10 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expectDebug(debug, 128);
 
   // Release: the cue stack below gets control again, and the output gives the 255 of the cue. The Intensity fader shows 0.
-  await programmer.getByRole("button", { name: "Release", exact: true }).click();
+  await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
   await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
   await expectDebug(debug, 255);
+  await useLayout(page, "Programmer");
   await expect(intensity).toHaveAttribute("aria-valuenow", "0");
 
   // No frame from the press on Record went below the values of the programmer or the cue: 128 to 255 at 1/6, 1/14 and 1/27, 5 at 1/21, and no other channel.
@@ -272,6 +286,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   expect(lookOf(frames().at(-1)!)).toEqual(FULL);
 
   // Execute has one button for the new cue stack, with its name "Cue stack 1" (A 18). It is pressed, because the cue stack runs.
+  await useLayout(page, "Show");
   const execute = page.getByRole("region", { name: "Execute", exact: true });
   const first = buttonOf(page, "Cue stack 1");
   await expect(first).toHaveCount(1);
@@ -286,13 +301,16 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expect.poll(() => frames().length > 0 && lookOf(frames().at(-1)!)).toEqual(REST);
 
   // Press it again: the cue stack starts, and the output sends the values of the cue, 255 at 1/6, 1/14 and 1/27.
+  await useLayout(page, "Show");
   await toggle(first, true);
   await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
   await expectDebug(debug, 255);
 
   // Stop Cue stack 1 again. Then program a second cue: Stage at 50% gives 128 at 1/6, 1/14 and 1/27.
+  await useLayout(page, "Show");
   await toggle(first, false);
   await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
+  await useLayout(page, "Programmer");
   if ((await group.getAttribute("aria-pressed")) !== "true") await toggle(group, true);
   await intensityTo(page, 50);
   await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...HALF });
@@ -300,17 +318,20 @@ test("press the group button Stage, set the intensity to full and press Record: 
   // Press Record: the desk stores the cue in the new cue stack "Cue stack 2", and Execute gets its button. The new cue stack runs, so its button is pressed.
   // Cue stack 1 stays stopped. The output does not change: 128 at 1/6, 1/14 and 1/27.
   await programmer.getByRole("button", { name: "Record", exact: true }).click();
+  await useLayout(page, "Show");
   const second = buttonOf(page, "Cue stack 2");
   await expect(second).toHaveCount(1);
   await expect(second).toContainText("Cue stack 2");
   await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(2);
   await expect(second).toHaveAttribute("aria-pressed", "true");
   await expect(first).toHaveAttribute("aria-pressed", "false");
+  await useLayout(page, "Programmer");
   await expect(intensity).toHaveAttribute("aria-valuenow", "0");
   await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...HALF });
   await expectDebug(debug, 128);
 
   // Press the button of Cue stack 2: it stops, and the output is at rest.
+  await useLayout(page, "Show");
   await toggle(second, false);
   await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
   await expectDebug(debug, 0);
@@ -319,12 +340,14 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await toggle(first, true);
   await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
   await expectDebug(debug, 255);
+  await useLayout(page, "Show");
   await expect(second).toHaveAttribute("aria-pressed", "false");
   await toggle(first, false);
   await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
   await expectDebug(debug, 0);
 
   // Cue stack 2 gives 128 again, and a second press stops it.
+  await useLayout(page, "Show");
   await toggle(second, true);
   await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...HALF });
   await expectDebug(debug, 128);
@@ -334,6 +357,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expect.poll(() => frames().length > 0 && lookOf(frames().at(-1)!)).toEqual(REST);
 
   // CUE-MANY-FIXTURES: store the group Front with the Ball and the Strobe. Then clear the selection.
+  await useLayout(page, "Programmer");
   const fixtures = programmer.getByRole("group", { name: "Fixtures", exact: true });
   const ball = fixtures.getByRole("button", { name: "Ball", exact: true });
   const strobe = fixtures.getByRole("button", { name: "Strobe", exact: true });
@@ -378,13 +402,16 @@ test("press the group button Stage, set the intensity to full and press Record: 
   // Press Record: the desk stores the cue in the new cue stack "Cue stack 3", and Execute gets its button. Cue stack 3 runs, so its button is pressed.
   // Cue stacks 1 and 2 stay stopped. The programmer clears the selection (A 17).
   const atMany = frames().length;
+  await useLayout(page, "Programmer");
   await programmer.getByRole("button", { name: "Record", exact: true }).click();
+  await useLayout(page, "Show");
   const third = buttonOf(page, "Cue stack 3");
   await expect(third).toHaveCount(1);
   await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(3);
   await expect(third).toHaveAttribute("aria-pressed", "true");
   await expect(first).toHaveAttribute("aria-pressed", "false");
   await expect(second).toHaveAttribute("aria-pressed", "false");
+  await useLayout(page, "Programmer");
   for (const button of [mover, ball, strobe, group, front]) await expect(button).toHaveAttribute("aria-pressed", "false");
 
   // The output does not change (M12): each frame from the press on Record gives the values of MANY.
@@ -396,11 +423,13 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expectLit(debug, MANY);
 
   // Press the button of Cue stack 3: it stops. The programmer holds no value, so each channel goes back to its home value: only 5 at 1/21.
+  await useLayout(page, "Show");
   await toggle(third, false);
   await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: { "1/21": 5 } });
   await expectLit(debug, { "1/21": 5 });
 
   // Press it again: the output sends each value of the cue.
+  await useLayout(page, "Show");
   await toggle(third, true);
   await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MANY });
   await expectLit(debug, MANY);
@@ -414,6 +443,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expectLit(debug, homed);
 
   // Press the button of Cue stack 3: it stops, and the output sends only the home values: 40 at 1/16, 5 at 1/21 and 64 at 1/31.
+  await useLayout(page, "Show");
   await toggle(third, false);
   const rest = HOMED;
   await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: rest });
@@ -422,6 +452,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
 
   // CUE-WHEEL-COLOUR: a tap on the Mover starts a new selection. Intensity full, Green 80% and Blue 100%. The colour wheel has no such colour,
   // so it goes to the nearest colour, Light blue: 108 at 1/8. The desk does not refuse the colour.
+  await useLayout(page, "Programmer");
   await toggle(mover, true);
   await intensityTo(page, 100);
   await faderTo(programmer, "Green", 80);
@@ -440,12 +471,15 @@ test("press the group button Stage, set the intensity to full and press Record: 
 
   // Press Record: the desk stores the cue in the new cue stack "Cue stack 4", and Cue stack 4 runs. The programmer clears the selection (A 17).
   const atWheel = frames().length;
+  await useLayout(page, "Programmer");
   await programmer.getByRole("button", { name: "Record", exact: true }).click();
+  await useLayout(page, "Show");
   const fourth = buttonOf(page, "Cue stack 4");
   await expect(fourth).toHaveCount(1);
   await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(4);
   await expect(fourth).toHaveAttribute("aria-pressed", "true");
   for (const button of [first, second, third]) await expect(button).toHaveAttribute("aria-pressed", "false");
+  await useLayout(page, "Programmer");
   await expect(mover).toHaveAttribute("aria-pressed", "false");
 
   // The output does not change (M12): each frame from the press on Record gives the values of ORANGE, with 36 at 1/8.
@@ -457,11 +491,13 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expectLit(debug, ORANGE);
 
   // Press the button of Cue stack 4: it stops, and the output sends only the home values. The colour wheel goes back to 0 at 1/8.
+  await useLayout(page, "Show");
   await toggle(fourth, false);
   await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: rest });
   await expectLit(debug, rest);
 
   // Press it again: the button plays the cue, and the colour wheel goes to the slot of Orange again, 36 at 1/8.
+  await useLayout(page, "Show");
   await toggle(fourth, true);
   await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
   await expectLit(debug, ORANGE);
@@ -474,11 +510,13 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expectLit(debug, ORANGE);
 
   // Press the button of Cue stack 4: it stops, and the output sends only the home values.
+  await useLayout(page, "Show");
   await toggle(fourth, false);
   await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
   await expectLit(debug, HOMED);
 
   // Store the group Side with the Strobe. Then clear the selection.
+  await useLayout(page, "Programmer");
   await toggle(strobe, true);
   await programmer.getByLabel("Group name", { exact: true }).fill(SIDE);
   await programmer.getByRole("button", { name: "Store group", exact: true }).click();
@@ -504,6 +542,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   expect(await send(ENGINE, { PutPattern: { look: WAVE_LOOK, name: "Side wave", pattern: { Wave: { target: { Group: { group: SIDE } }, period: 1, palette: { Cue: { look: lookNamed("Cue stack 4") } } } } } })).toBe("Accepted");
 
   // The old look pads are gone: the grid of Execute has only the buttons of the 4 cue stacks (EXEC-CELLS), and no control on the page has the name of the sequence or the Wave.
+  await useLayout(page, "Show");
   await expect(execute.getByRole("grid").getByRole("button")).toHaveCount(4);
   await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(4);
   await expect(page.getByRole("button", { name: /Stage sequence|Side wave/ })).toHaveCount(0);
@@ -514,6 +553,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   const wave = await started(ENGINE, { StartLook: { look: WAVE_LOOK } });
   await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: WAVE });
   await expectLit(debug, WAVE);
+  await useLayout(page, "Show");
   for (const button of [first, second, third, fourth]) await expect(button).toHaveAttribute("aria-pressed", "false");
   expect(await send(ENGINE, { StopLook: { play: wave } })).toBe("Accepted");
   await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });

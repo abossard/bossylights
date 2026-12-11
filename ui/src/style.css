@@ -10,18 +10,64 @@
 
 body {
   margin: 0;
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
+  height: 100vh;
+  overflow: hidden;
   background: var(--ground);
   color: var(--paper);
   font-family: "Archivo", system-ui, sans-serif;
 }
 
+/* The desk is a frame in the window: the layout above, the bar, and the status line. Only the layout scrolls (A 66). */
 main {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  height: 100vh;
   text-align: center;
-  max-width: min(64rem, calc(100vw - 2rem));
-  padding-block: 1rem;
+}
+
+.layout {
+  overflow: auto;
+  padding: 1rem;
+}
+
+.pane {
+  max-width: 64rem;
+  margin-inline: auto;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2) var(--sp-4);
+  padding: var(--sp-2) var(--sp-4);
+  border-block-start: 1px solid var(--line);
+}
+
+.bar-layouts {
+  display: flex;
+  gap: var(--sp-1);
+}
+
+/* The Grand Master in the bar: the track is short, with its value and its name beside it. */
+.bar .k-fader {
+  flex-direction: row;
+  gap: var(--sp-2);
+}
+
+.bar .k-fader-track {
+  height: 56px;
+}
+
+.desk-status {
+  display: flex;
+  justify-content: center;
+  gap: var(--sp-4);
+}
+
+.desk-status p {
+  margin: 0;
 }
 
 .masters {

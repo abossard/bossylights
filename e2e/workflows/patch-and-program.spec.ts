@@ -1,6 +1,7 @@
 import { expect, test } from "../engine";
 import { createSocket } from "node:dgram";
 import { query, send, sent } from "../api";
+import { useLayout } from "../layout";
 
 const OUTPUT = 12;
 const DIMMER ={ maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
@@ -22,11 +23,13 @@ test("patch one dimmer at universe 1, address 24, set its intensity to full: the
     // The output of W1a, set before the item. A fixed number: the first free number of the UI races with W1a.
     expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
     output = OUTPUT;
+    await useLayout(page, "Outputs");
     const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
     await line.getByRole("button", { name: "Debug" }).click();
     const debug = line.getByTestId(`debug-${OUTPUT}`);
     await expect(debug).toHaveCount(1);
 
+    await useLayout(page, "Patch");
     // Patch: the dimmer from the fixture library, in its mode with one channel, at universe 1, address 24.
     const patch = page.getByRole("region", { name: "Patch" });
     await patch.getByLabel("Fixture type", { exact: true }).fill("Analogue Dimmer");
@@ -42,6 +45,7 @@ test("patch one dimmer at universe 1, address 24, set its intensity to full: the
     expect(patched.map(({ mode, universe, address }) => ({ mode, universe, address }))).toEqual([{ mode: DIMMER.mode, universe: 1, address: ADDRESS }]);
     fixture = patched[0].fixture;
 
+    await useLayout(page, "Programmer");
     // Programmer: select the fixture, then set its intensity to full.
     const programmer = page.getByRole("region", { name: "Programmer" });
     await programmer.getByRole("button", { name: patched[0].name, exact: true }).click();
@@ -50,6 +54,7 @@ test("patch one dimmer at universe 1, address 24, set its intensity to full: the
     await intensity.press("End");
     await expect(intensity).toHaveAttribute("aria-valuenow", "100");
 
+    await useLayout(page, "Outputs");
     // The debug mode of the output: 255 at 1/24, 5 at 1/21, 0 on each other channel of universe 1.
     await expect
       .poll(async () => {

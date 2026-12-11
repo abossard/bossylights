@@ -44,10 +44,11 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Hybrid | The setting of a button: a tap starts or stops its cue stack, and a long press plays it only while you hold the button. | none |
 | Intensity | How much light a fixture gives, from 0 to 100%. | Intensity |
 | IP address | The network address and port of a DDP output, for example 192.168.1.50:4048. | IP Address |
+| Layout | One arrangement of the views of the desk. A press on its layout button in the bar shows it: Show, Programmer, Patch, Outputs or Stage. | none |
 | Learn | Map a hardware control to a control in the UI: press Learn, touch the control, move the hardware. | Auto Detect |
 | LED feedback | The LEDs of the MIDI controller show the state of the desk. | Feedback |
 | Linear | The dimmer curve that gives the intensity unchanged at the DMX output. | Linear |
-| Lock | A control that prevents a change of the layout. | none |
+| Lock | A control in the bar that prevents a change of the buttons and pages in Execute. | none |
 | LTP | Latest takes precedence. The newest value has priority. It is the rule for colour, position and wheels. | LTP |
 | Maximum intensity | The highest intensity of a fixture at the DMX output, in percent. Full intensity gives this value. | none |
 | MIDI controller | A hardware unit with pads and faders. You use it to operate the desk. | Input |

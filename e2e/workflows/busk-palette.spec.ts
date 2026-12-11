@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked, type Recording } from "../checks";
 import type { Frame } from "../frames";
+import { barControls, useLayout } from "../layout";
 
 const OUTPUT = 1;
 /** The output sends 60 frames each second: the time between 2 frames, in milliseconds. */
@@ -79,6 +80,7 @@ async function litAt(engine: string) {
 
 /** Checks the debug mode in the UI: each channel of `lit` with its value, and no other channel that is not 0. */
 async function expectLit(debug: Locator, lit: Lit) {
+  await useLayout(debug.page(), "Outputs");
   await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
   for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
 }
@@ -91,6 +93,7 @@ async function expectOutput(engine: string, debug: Locator, lit: Lit) {
 
 /** Turns on the debug mode of the DDP output to `to` in the output list. */
 async function debugOf(page: Page, to: string) {
+  await useLayout(page, "Outputs");
   const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
   await line.getByRole("button", { name: "Debug" }).click();
   const debug = line.getByTestId(`debug-${OUTPUT}`);
@@ -106,6 +109,7 @@ async function toggle(button: Locator, pressed: boolean) {
 
 /** Moves the fader `name` of the programmer to `to`: End, then PageDown in steps of 10. Each step waits for the value that the programmer holds. */
 async function faderTo(programmer: Locator, name: string, to: number) {
+  await useLayout(programmer.page(), "Programmer");
   const fader = programmer.getByRole("slider", { name, exact: true });
   const most = Number(await fader.getAttribute("aria-valuemax"));
   await fader.focus();
@@ -119,6 +123,7 @@ async function faderTo(programmer: Locator, name: string, to: number) {
 
 /** Moves the fader `name` of the programmer in degrees to `to`: Home, then PageUp in steps of 10, or End, then PageDown in steps of 10, from the nearer end. Each step waits for the value that the engine holds. */
 async function degreesTo(programmer: Locator, name: "Pan" | "Tilt", to: number) {
+  await useLayout(programmer.page(), "Programmer");
   const fader = programmer.getByRole("slider", { name, exact: true });
   const most = Number(await fader.getAttribute("aria-valuemax"));
   const up = to <= most / 2;
@@ -133,6 +138,7 @@ async function degreesTo(programmer: Locator, name: "Pan" | "Tilt", to: number) 
 
 /** Types `name` in "Palette name" and presses `store`. The desk does not refuse it, and the palette button `name` shows in its group. */
 async function storePalette(programmer: Locator, name: string, store: "Store colour palette" | "Store position palette") {
+  await useLayout(programmer.page(), "Programmer");
   await programmer.getByLabel("Palette name", { exact: true }).fill(name);
   await programmer.getByRole("button", { name: store, exact: true }).click();
   await expect(programmer.getByRole("alert")).toHaveCount(0);
@@ -142,6 +148,7 @@ async function storePalette(programmer: Locator, name: string, store: "Store col
 
 /** Types `time` in the field "Fade" of the programmer and presses Enter (A 64). The desk does not refuse it. */
 async function fadeOf(programmer: Locator, time: string) {
+  await useLayout(programmer.page(), "Programmer");
   const fade = programmer.getByLabel("Fade", { exact: true });
   await fade.fill(time);
   await fade.press("Enter");
@@ -246,6 +253,7 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
   // M22: the programmer has the field "Fade". Its first value is 0 s.
   const programmer = page.getByRole("region", { name: "Programmer" });
   const fade = programmer.getByLabel("Fade", { exact: true });
+  await useLayout(page, "Programmer");
   await expect(fade).toHaveValue("0");
   const mover = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "Mover", exact: true });
   const colours = programmer.getByRole("group", { name: "Colour palettes", exact: true });
@@ -259,12 +267,15 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
   await degreesTo(programmer, "Pan", CUE_PLACE.pan);
   await degreesTo(programmer, "Tilt", CUE_PLACE.tilt);
   await expectOutput(ENGINE, debug, UNDER);
+  await useLayout(page, "Programmer");
   await programmer.getByRole("button", { name: "Record", exact: true }).click();
   await expect(mover).toHaveAttribute("aria-pressed", "false");
+  await useLayout(page, "Show");
   await expect(buttonOf(page, "Cue stack 1")).toHaveAttribute("aria-pressed", "true");
   await expectOutput(ENGINE, debug, UNDER);
 
   // With the Fade at 0 s, select the Mover and store Orange, then Lime, then the position Stage. Each fader move goes to the output at once.
+  await useLayout(page, "Programmer");
   await toggle(mover, true);
   await faderTo(programmer, "Red", 100);
   await faderTo(programmer, "Green", 60);
@@ -280,8 +291,9 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
   await storePalette(programmer, STAGE.name, "Store position palette");
 
   // Release with the Fade at 0 s: the Mover lets go of its values at once, and the output sends Cue stack 1. The Mover stays selected.
-  await programmer.getByRole("button", { name: "Release", exact: true }).click();
+  await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
   await expectOutput(ENGINE, debug, UNDER);
+  await useLayout(page, "Programmer");
   await expect(mover).toHaveAttribute("aria-pressed", "true");
 
   // Type 1.5 in "Fade" and press Enter. The output does not change.
@@ -291,6 +303,7 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
   // Press Orange: each colour channel goes from the colour of Cue stack 1 to Orange in 1.5 s, and the colour wheel jumps from Blue to Orange at the frame of the press.
   await clock.advance(100);
   const before = await clock.now();
+  await useLayout(page, "Programmer");
   await colours.getByRole("button", { name: ORANGE.name, exact: true }).click();
   await clock.advance(FADE_MS + 500);
   const faded = await clock.now();
@@ -304,6 +317,7 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
   // From the second press, each colour channel goes from its value in the frame before the press to Orange in 1.5 s. The colour wheel jumps at each press.
   await clock.advance(100);
   const second = await clock.now();
+  await useLayout(page, "Programmer");
   await colours.getByRole("button", { name: LIME.name, exact: true }).click();
   await clock.advance(FADE_MS / 3);
   const during = await clock.now();
@@ -324,6 +338,7 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
   // Stage changes no jump channel, and at the frame of the press pan and tilt have their values at the output (A 64): the frame of the press is the last frame before the first change of Pan.
   await clock.advance(100);
   const placing = await clock.now();
+  await useLayout(page, "Programmer");
   await places.getByRole("button", { name: STAGE.name, exact: true }).click();
   await clock.advance(FADE_MS + 500);
   const placed = await clock.now();
@@ -378,7 +393,7 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
   await fadeOf(programmer, FADE);
   await clock.advance(100);
   const releasing = await clock.now();
-  await programmer.getByRole("button", { name: "Release", exact: true }).click();
+  await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
   await clock.advance(FADE_MS + 500);
   const released = await clock.now();
   const down = recording.read();
@@ -393,6 +408,7 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
 
   // Hold new values with the Fade still at 1.5 s: Orange and Stage fade in, then the Blue fader goes to 100% and the Intensity fader to 50% at once.
   // The output is the look of Orange and the Blue fader (Red 102, Green 0, Blue 102, White 153), 50% intensity and Stage.
+  await useLayout(page, "Programmer");
   await colours.getByRole("button", { name: ORANGE.name, exact: true }).click();
   await places.getByRole("button", { name: STAGE.name, exact: true }).click();
   await clock.advance(FADE_MS + 500);
@@ -405,7 +421,7 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
   // The colour, the pan and the tilt go on, because the new value is only on the dimmers.
   await clock.advance(100);
   const holding = await clock.now();
-  await programmer.getByRole("button", { name: "Release", exact: true }).click();
+  await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
   await clock.advance(500);
   const beforeFader = await clock.now();
   await faderTo(programmer, "Intensity", 40);
@@ -437,13 +453,15 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
   // Hold the position again: Stage fades in. The programmer holds Lime, Stage and 40% intensity. Press Release, and after 0.6 s press Release all:
   // each fade of the release is in the middle of its line at that frame, and then each channel has its home value at once. Only the colour macro stays at 5.
   await clock.advance(100);
+  await useLayout(page, "Programmer");
   await places.getByRole("button", { name: STAGE.name, exact: true }).click();
   await clock.advance(FADE_MS + 500);
   await expectOutput(ENGINE, debug, moverLit(102, LIME, STAGE));
   const lettingAll = await clock.now();
-  await programmer.getByRole("button", { name: "Release", exact: true }).click();
+  await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
   await clock.advance(600);
   const midway = await clock.now();
+  await useLayout(page, "Show");
   await page.getByRole("button", { name: "Release all", exact: true }).click();
   await clock.advance(FADE_MS + 500);
   const homed = await clock.now();

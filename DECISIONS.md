@@ -176,6 +176,10 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - The desk has at most 6 group masters: the engine has room for 6 beside the Grand Master and Blackout. The desk refuses a 7th with "The desk has at most 6 group masters." A group master goes with its group when the group is removed. A fixture excluded from the Grand Master still follows its group masters. (A 38)
 - Controls in Execute: button for a cue stack, fader for the intensity of a cue stack, Go and Back, tap tempo and speed, XY pad, colour picker. (Q33)
 - No keyboard keys and no second window. (Q34)
+- The bar stays on the screen in each layout. It holds Blackout, the layout buttons Show, Programmer, Patch, Outputs and Stage, Lock, Release and the Grand Master. The desk starts in Show. The page does not scroll: the desk fills the window. (A 66)
+- A layout shows only its views. Show has Execute, Playback and Running. Programmer has the Programmer. Patch has Patch. Outputs has the output list, the show file controls and the frame. Stage has Execute and Running. A press on a layout button keeps the selection, the values of the programmer, the Fade and the Debug mode of each output. (A 67)
+- Release in the bar does what Release in the Programmer does, in each layout: it removes the values of the selection from the programmer, with the Fade of the programmer. (A 68)
+- The bar is at the bottom of the window, as the layout buttons in MagicQ. The status line with the connection and the engine address is under it. A layout that is taller than the window scrolls in its own area. (A 69)
 
 ## Outputs, controllers and music
 

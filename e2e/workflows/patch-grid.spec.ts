@@ -2,6 +2,7 @@ import { expect, test } from "../engine";
 import type { Locator } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { query, send, sent } from "../api";
+import { useLayout } from "../layout";
 
 const OUTPUT = 12;
 const DIMMER = { maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
@@ -91,12 +92,14 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
     // The output of OUT-DDP, set before the item.
     expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
     output = OUTPUT;
+    await useLayout(page, "Outputs");
     const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
     await line.getByRole("button", { name: "Debug" }).click();
     const debug = line.getByTestId(`debug-${OUTPUT}`);
     await expect(debug).toHaveCount(1);
 
     // The Patch shows the universe grid of universe 1 first. Each fixture of the garage rig is a block on its channels, with its name.
+    await useLayout(page, "Patch");
     const patch = page.getByRole("region", { name: "Patch" });
     const universe1 = patch.getByRole("grid", { name: "Universe 1" });
     await expect.poll(() => blocksOf(universe1, 1)).toEqual({ cells: 512, channels: 512, blocks: UNIVERSE_1 });
@@ -136,6 +139,7 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
     fixture = patched[0].fixture;
 
     // Programmer: select the fixture, then set its intensity to full.
+    await useLayout(page, "Programmer");
     const programmer = page.getByRole("region", { name: "Programmer" });
     await programmer.getByRole("button", { name: DIMMER.model, exact: true }).click();
     const intensity = programmer.getByRole("slider", { name: "Intensity" });
@@ -150,9 +154,11 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
         return { first, full: bytes.length >= 512, at100: bytes[ADDRESS - 1], at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
       })
       .toEqual({ first: 1, full: true, at100: 255, at21: 5, lit: 2 });
+    await useLayout(page, "Outputs");
     await expect(debug.locator("[data-channel]")).toHaveCount(2);
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "255");
 
+    await useLayout(page, "Patch");
     // PATCH-MOVE: select the dimmer on the grid, select the free cell 1/200, and move the dimmer there.
     const at = (channel: number) => universe1.getByRole("gridcell", { name: `1/${channel}`, exact: true });
     const move = patch.getByRole("button", { name: "Move fixture", exact: true });
@@ -173,6 +179,7 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
       return { first, full: bytes.length >= 512, at100: bytes[ADDRESS - 1], at200: bytes[MOVED - 1], at21: bytes[20], at320: bytes[MOVER + 19], lit: bytes.filter((value) => value !== 0).length };
     };
     await expect.poll(output1).toEqual({ first: 1, full: true, at100: 0, at200: 255, at21: 5, at320: 0, lit: 2 });
+    await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/${MOVED}"]`)).toHaveAttribute("data-value", "255");
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveCount(0);
 
@@ -180,6 +187,7 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
     // Its 23 channels go from 1/1..1/23 to 1/300..1/322 with the same values: 5 at its channel 21, now 1/320.
     const mover = (await query(ENGINE)).patch.find((p) => p.name === "Mover")!;
     const moverValues = (await sent(ENGINE, OUTPUT)).bytes.slice(0, 23);
+    await useLayout(page, "Patch");
     await at(5).click();
     await at(MOVER).click();
     await expect(patch.getByLabel("Address", { exact: true })).toHaveValue(String(MOVER));
@@ -199,6 +207,7 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
     const { bytes: afterMove } = await sent(ENGINE, OUTPUT);
     expect(afterMove.slice(MOVER - 1, MOVER + 22)).toEqual(moverValues);
     expect(afterMove.slice(0, 23)).toEqual(Array(23).fill(0));
+    await useLayout(page, "Outputs");
     await expect(debug.locator("[data-channel]")).toHaveCount(2);
     await expect(debug.locator(`[data-channel="1/${MOVER + 20}"]`)).toHaveAttribute("data-value", "5");
 
@@ -212,6 +221,7 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
     };
 
     // Select the Mover and the free cell 1/180: its 23 channels 1/180..1/202 include 1/200 of the dimmer.
+    await useLayout(page, "Patch");
     await at(MOVER + 5).click();
     await at(180).click();
     await move.click();
@@ -243,10 +253,12 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
     expect(afterDimmer.filter((p) => p.name === "Mover").map(({ universe, address, channels }) => ({ universe, address, channels }))).toEqual([{ universe: 1, address: MOVER, channels: 23 }]);
     await expect.poll(output1).toEqual({ first: 1, full: true, at100: 0, at200: 0, at21: 0, at320: 5, lit: 1 });
     expect((await sent(ENGINE, OUTPUT)).bytes.slice(MOVER - 1, MOVER + 22)).toEqual(moverValues);
+    await useLayout(page, "Outputs");
     await expect(debug.locator("[data-channel]")).toHaveCount(1);
     await expect(debug.locator(`[data-channel="1/${MOVED}"]`)).toHaveCount(0);
 
     // Select the Mover on a cell inside its block and remove it. Its 23 channels go to 0: 1/320 goes from 5 to 0, and no channel is lit.
+    await useLayout(page, "Patch");
     await at(MOVER + 10).click();
     await remove.click();
     const allFree: Block[] = [...moverMoved.slice(0, 6), { fixture: null, from: 88, to: 512 }];
@@ -255,9 +267,11 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
     expect((await query(ENGINE)).patch.filter((p) => p.name === "Mover")).toEqual([]);
     await expect.poll(output1).toEqual({ first: 1, full: true, at100: 0, at200: 0, at21: 0, at320: 0, lit: 0 });
     expect((await sent(ENGINE, OUTPUT)).bytes).toEqual(Array(512).fill(0));
+    await useLayout(page, "Outputs");
     await expect(debug.locator("[data-channel]")).toHaveCount(0);
 
     // PIXEL-PANEL: select the free cell 1/100. The Universe and Address fields get its universe and its channel.
+    await useLayout(page, "Patch");
     await at(ADDRESS).click();
     await expect(at(ADDRESS)).toHaveAttribute("aria-selected", "true");
     await expect(universe).toHaveValue("1");
@@ -306,6 +320,7 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
 
     // Programmer: select the panel, then set the colour Red 100%, Green 50%, Blue 0%. Each of the 12 pixels sends 255, 128, 0.
     // The fixture and its group have the same name: the fixture button is in the group "Fixtures" of the programmer (A 16).
+    await useLayout(page, "Programmer");
     const panelButton = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: PANEL.name, exact: true });
     await panelButton.click();
     await expect(panelButton).toHaveAttribute("aria-pressed", "true");
@@ -313,6 +328,7 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
     await faderTo(programmer, "Green", 50);
     await faderTo(programmer, "Blue", 0);
     await expect.poll(panelOutput).toEqual({ first: 1, full: true, before: 0, panel: pixels(255, 128, 0), after: 0, lit: 24 });
+    await useLayout(page, "Outputs");
     await expect(debug.locator("[data-channel]")).toHaveCount(24);
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "255");
     await expect(debug.locator(`[data-channel="1/${ADDRESS + 1}"]`)).toHaveAttribute("data-value", "128");
@@ -321,9 +337,11 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
     await expect(debug.locator(`[data-channel="1/${ADDRESS + PANEL_CHANNELS - 2}"]`)).toHaveAttribute("data-value", "128");
 
     // Change the colour: Red 0%, Blue 100%. Each pixel sends 0, 128, 255.
+    await useLayout(page, "Programmer");
     await faderTo(programmer, "Red", 0);
     await faderTo(programmer, "Blue", 100);
     await expect.poll(panelOutput).toEqual({ first: 1, full: true, before: 0, panel: pixels(0, 128, 255), after: 0, lit: 24 });
+    await useLayout(page, "Outputs");
     await expect(debug.locator("[data-channel]")).toHaveCount(24);
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveCount(0);
     await expect(debug.locator(`[data-channel="1/${ADDRESS + 1}"]`)).toHaveAttribute("data-value", "128");
@@ -332,6 +350,7 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
 
     // PIXEL-PANEL-GROUP: press the group button "Pixel panel" in the group "Groups" of the programmer. The programmer shows the grid of the group:
     // 4 columns and 3 rows, and each of the 12 cells has a pixel of the panel.
+    await useLayout(page, "Programmer");
     const panelGroup = programmer.getByRole("group", { name: "Groups", exact: true }).getByRole("button", { name: PANEL.name, exact: true });
     await panelGroup.click();
     await expect(panelGroup).toHaveAttribute("aria-pressed", "true");
@@ -349,6 +368,7 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
     await faderTo(programmer, "Green", 0);
     await faderTo(programmer, "Blue", 50);
     await expect.poll(panelOutput).toEqual({ first: 1, full: true, before: 0, panel: pixels(255, 0, 128), after: 0, lit: 24 });
+    await useLayout(page, "Outputs");
     await expect(debug.locator("[data-channel]")).toHaveCount(24);
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "255");
     await expect(debug.locator(`[data-channel="1/${ADDRESS + 1}"]`)).toHaveCount(0);
@@ -379,11 +399,13 @@ for (const used of [1, 10, 23]) {
 
       expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
       output = OUTPUT;
+      await useLayout(page, "Outputs");
       const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
       await line.getByRole("button", { name: "Debug" }).click();
       const debug = line.getByTestId(`debug-${OUTPUT}`);
       await expect(debug).toHaveCount(1);
 
+      await useLayout(page, "Patch");
       const patch = page.getByRole("region", { name: "Patch" });
       const universe1 = patch.getByRole("grid", { name: "Universe 1" });
       await expect.poll(() => blocksOf(universe1, 1)).toEqual({ cells: 512, channels: 512, blocks: UNIVERSE_1 });
@@ -416,6 +438,7 @@ for (const used of [1, 10, 23]) {
       expect((await query(ENGINE)).patch).toEqual(patched);
       await expect.poll(rest).toEqual({ first: 1, full: true, at21: 5, lit: 1 });
       expect((await sent(ENGINE, OUTPUT)).bytes).toEqual(before);
+      await useLayout(page, "Outputs");
       await expect(debug.locator("[data-channel]")).toHaveCount(1);
     } finally {
       for (const p of (await query(ENGINE)).patch.filter((p) => p.model === DIMMER.model)) await send(ENGINE, { Unpatch: { fixture: p.fixture } });

@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked } from "../checks";
 import type { Frame } from "../frames";
+import { inLayout, useLayout } from "../layout";
 
 const OUTPUT = 1;
 /** The Fade in of Cue stack 2: the text in the field "Fade in", and the time in milliseconds. */
@@ -113,8 +114,10 @@ async function litAt(engine: string) {
 
 /** Checks the debug mode in the UI: each channel of `lit` with its value, and no other channel that is not 0. */
 async function expectLit(debug: Locator, lit: Lit) {
-  await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
-  for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
+  await inLayout(debug.page(), "Outputs", async () => {
+    await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
+    for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
+  });
 }
 
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
@@ -123,8 +126,14 @@ async function expectOutput(engine: string, debug: Locator, lit: Lit) {
   await expectLit(debug, lit);
 }
 
+/** Checks the output at `engine` while the operator holds a button. The desk cannot show the debug mode in the UI then, because a press on a layout button ends the hold. */
+async function expectHeld(engine: string, lit: Lit) {
+  await expect.poll(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
+}
+
 /** Turns on the debug mode of the DDP output to `to` in the output list. */
 async function debugOf(page: Page, to: string) {
+  await useLayout(page, "Outputs");
   const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
   await line.getByRole("button", { name: "Debug" }).click();
   const debug = line.getByTestId(`debug-${OUTPUT}`);
@@ -159,6 +168,7 @@ const buttonOf = (page: Page, name: string) => page.getByRole("region", { name: 
  * The new cue stack `name` starts, and the output does not change (M12). Gives the button of the cue stack.
  */
 async function record(page: Page, engine: string, debug: Locator, fixture: string, faders: Array<[string, number]>, lit: Lit, name: string) {
+  await useLayout(page, "Programmer");
   const programmer = page.getByRole("region", { name: "Programmer" });
   const button = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true });
   await toggle(button, true);
@@ -166,9 +176,11 @@ async function record(page: Page, engine: string, debug: Locator, fixture: strin
   await expectOutput(engine, debug, lit);
   await programmer.getByRole("button", { name: "Record", exact: true }).click();
   await expect(button).toHaveAttribute("aria-pressed", "false");
+  await useLayout(page, "Show");
   const stack = buttonOf(page, name);
   await expect(stack).toHaveAttribute("aria-pressed", "true");
   await expectOutput(engine, debug, lit);
+  await useLayout(page, "Show");
   return stack;
 }
 
@@ -196,6 +208,7 @@ async function recordWithDefault(page: Page, { engine, clock, recording }: { eng
   await clock.advance(100);
 
   const running = await clock.now();
+  await useLayout(page, "Show");
   await toggle(stack, false);
   await clock.advance(DEFAULT_FADE_OUT_MS + 500);
   const last = await clock.now();
@@ -213,6 +226,7 @@ const optionsButton = (page: Page) => page.getByRole("region", { name: "Execute"
 
 /** Presses "Cue stack options", then the button of the cue stack `name`: its options show, and the cue stack does not start or stop (A 27). */
 async function optionsOf(page: Page, name: string) {
+  await useLayout(page, "Show");
   await toggle(optionsButton(page), true);
   await buttonOf(page, name).click();
   const options = page.getByRole("region", { name: `Options of ${name}`, exact: true });
@@ -259,6 +273,7 @@ async function holdDown(button: Locator) {
 /** Releases the mouse button from the button that `holdDown` holds. The button shows its cue stack stopped at once (A 40). */
 async function release(button: Locator) {
   await button.page().mouse.up();
+  await useLayout(button.page(), "Show");
   await expect(button).toHaveAttribute("aria-pressed", "false");
 }
 
@@ -277,6 +292,7 @@ async function startsAndStops(page: Page, { engine, clock, recording }: { engine
   const button = buttonOf(page, "Cue stack 2");
   for (const { over, below, wheel, fades } of STARTS) {
     // Over Cue stack 1: start it first. Its Fade in is 0 s, so its values are at the output at once.
+    await useLayout(page, "Show");
     if (over) {
       await toggle(buttonOf(page, over), true);
       await expectOutput(engine, debug, below);
@@ -285,6 +301,7 @@ async function startsAndStops(page: Page, { engine, clock, recording }: { engine
 
     // Start Cue stack 2 with a tap, or hold its button down, and advance 2 s.
     const before = await clock.now();
+    await useLayout(page, "Show");
     if (play === "Tap") await toggle(button, true);
     else await holdDown(button);
     await clock.advance(FADE_MS + 500);
@@ -298,13 +315,16 @@ async function startsAndStops(page: Page, { engine, clock, recording }: { engine
     }
     check(expectValue(frames, { fixture: "Mover", channel: WHEEL.channel, from: start, to: end, value: WHEEL.value }));
     check(expectNoDroppedFrames(frames, { fixture: "Mover", channel: "Spot: Dimmer", from: before, to: end }));
-    await expectOutput(engine, debug, ORANGE);
+    if (play === "Tap") await expectOutput(engine, debug, ORANGE);
+    else await expectHeld(engine, ORANGE);
 
     // Stop Cue stack 2 with a tap, or release its button, and advance the Fade out and 0.5 s more. The button shows the stop at once.
     // The output goes back to the value below.
     const running = await clock.now();
-    if (play === "Tap") await toggle(button, false);
-    else await release(button);
+    if (play === "Tap") {
+      await useLayout(page, "Show");
+      await toggle(button, false);
+    } else await release(button);
     await clock.advance(fadeOut + 500);
     const last = await clock.now();
     const stopped = recording.read();
@@ -319,6 +339,7 @@ async function startsAndStops(page: Page, { engine, clock, recording }: { engine
 
     // Stop Cue stack 1: its Fade out is 0 s. The output is at rest.
     if (over) {
+      await useLayout(page, "Show");
       await toggle(buttonOf(page, over), false);
       await expectOutput(engine, debug, REST);
     }
@@ -344,9 +365,10 @@ async function longPressAtOnce(page: Page, { engine, clock, recording }: { engin
   // Hold the button down. After 350 ms of engine time and of browser time the press is a long press: the output shows the values of the cue.
   const before = await clock.now();
   const down = Date.now();
+  await useLayout(page, "Show");
   await holdDown(button);
   await clock.advance(LONG_PRESS_MS + 50);
-  await expectOutput(engine, debug, ORANGE);
+  await expectHeld(engine, ORANGE);
   const full = await clock.now();
 
   // Hold the button for 1.5 s more. The output keeps the values of the cue. The press is longer than 350 ms also in real time.
@@ -358,7 +380,7 @@ async function longPressAtOnce(page: Page, { engine, clock, recording }: { engin
   for (const { channel, start: value } of fades) check(expectValue(frames, { fixture: "Mover", channel, from: start, to: start, value }));
   for (const { channel, end: value } of fades) check(expectValue(frames, { fixture: "Mover", channel, from: full, to: held, value }));
   check(expectValue(frames, { fixture: "Mover", channel: WHEEL.channel, from: start, to: held, value: WHEEL.value }));
-  await expectOutput(engine, debug, ORANGE);
+  await expectHeld(engine, ORANGE);
 
   // Release the button, and advance the Fade out and 0.5 s more. The cue stack stops, and each channel has the value below at once.
   await release(button);
@@ -425,6 +447,7 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
   await expect(page.getByTestId("status")).toHaveText("connected");
 
   // The first value of the Default Fade out is 0 s.
+  await useLayout(page, "Show");
   await expect(defaultFadeOut(page)).toHaveValue("0");
 
   // The output of OUT-DDP to a fake DDP device, set before the item, in debug mode. The output is at rest. The mark keeps the patch and the output for the checks.
@@ -433,6 +456,7 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
   const debug = await debugOf(page, device.address);
 
   // FIXT-HOME: in the options of the Mover, set the home value of Green to 51. At rest the output sends 51 at 1/17.
+  await useLayout(page, "Patch");
   const patch = page.getByRole("region", { name: "Patch" });
   await patch.getByRole("grid", { name: "Universe 1" }).getByRole("gridcell", { name: "1/1", exact: true }).click();
   await patch.getByRole("button", { name: "Fixture options", exact: true }).click();
@@ -519,6 +543,7 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
 
   // Type 2 in "Default Fade out" and press Enter. Each cue stack that exists keeps its Fade out: 0 s, 2.5 s and 0 s. The output is at rest.
   const setting = defaultFadeOut(page);
+  await useLayout(page, "Show");
   await expect(setting).toHaveValue("0");
   await setting.fill(DEFAULT_FADE_OUT);
   await setting.press("Enter");
@@ -548,6 +573,7 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
   await again.recording.mark();
 
   // The Default Fade out from the show file is 2 s.
+  await useLayout(page, "Show");
   await expect(defaultFadeOut(page)).toHaveValue(DEFAULT_FADE_OUT);
 
   // The options of each cue stack show its Fade in and its Fade out from the show file: 1.5 s and 2.5 s for Cue stack 2, 0 s for Cue stack 1 and Cue stack 3,
@@ -605,12 +631,14 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
 
   // Start the two cue stacks in each order. The garage rig has the default rule of the desk: HTP for intensity, LTP for the other channels (Q24).
   for (const { first, second, alone, both, settle, channels, fadeOut } of ORDERS) {
+    await useLayout(page, "Show");
     await toggle(buttonOf(page, first), true);
     await again.clock.advance(FADE_MS + 500);
     await expectOutput(again.engine, debugAgain, alone);
 
     // Start the second cue stack. The two dimmers have the higher intensity, and the colour and the colour wheel are those of the second cue stack.
     const before = await again.clock.now();
+    await useLayout(page, "Show");
     await toggle(buttonOf(page, second), true);
     await again.clock.advance(FADE_MS + 500);
     const end = await again.clock.now();
@@ -621,9 +649,11 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
     await expectOutput(again.engine, debugAgain, both);
 
     // Stop the second cue stack: the output goes back to the first cue stack alone. Stop the first cue stack: the output is at rest.
+    await useLayout(page, "Show");
     await toggle(buttonOf(page, second), false);
     await again.clock.advance(fadeOut + 500);
     await expectOutput(again.engine, debugAgain, alone);
+    await useLayout(page, "Show");
     await toggle(buttonOf(page, first), false);
     await again.clock.advance(FADE_OUT_MS + 500);
     await expectOutput(again.engine, debugAgain, REST);

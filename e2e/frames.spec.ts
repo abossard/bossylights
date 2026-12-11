@@ -1,4 +1,5 @@
 import { expect, test } from "./engine";
+import { useLayout } from "./layout";
 import type { FullConfig, TestCase, TestResult } from "@playwright/test/reporter";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -19,6 +20,7 @@ const ADDRESS = 24;
 test("a DMX USB Pro and a DDP device record each frame with its time and its sequence number, and the test reads the frames of both", { tag: ["@REC-FRAMES"] }, async ({ page, engine: ENGINE, adapters, network, frames }, testInfo) => {
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
+  await useLayout(page, "Outputs");
   const addOutput = page.getByRole("button", { name: "Add output" }).locator("..");
   const [widget, device] = [await plugWidget(adapters, "EN000001"), await network.plug("Strip")];
   const of = (name: string): Frame[] => frames().filter((frame) => frame.device === name);
@@ -41,6 +43,7 @@ test("a DMX USB Pro and a DDP device record each frame with its time and its seq
     await expect.poll(() => of(device.name).at(-1)?.channels[20]).toBe(5);
 
     // Patch the dimmer at 1/24, select it in the programmer, and set its intensity to full.
+    await useLayout(page, "Patch");
     const patch = page.getByRole("region", { name: "Patch" });
     await patch.getByLabel("Fixture type", { exact: true }).fill("Analogue Dimmer");
     await patch.getByRole("option", { name: `${DIMMER.maker} ${DIMMER.model}` }).click();
@@ -50,6 +53,7 @@ test("a DMX USB Pro and a DDP device record each frame with its time and its seq
     await patch.getByRole("button", { name: "Add fixture" }).click();
     await expect(patch.getByRole("listitem").filter({ hasText: DIMMER.model })).toHaveCount(1);
     const [patched] = (await query(ENGINE)).patch.filter((p) => p.model === DIMMER.model);
+    await useLayout(page, "Programmer");
     const programmer = page.getByRole("region", { name: "Programmer" });
     await programmer.getByRole("button", { name: patched.name, exact: true }).click();
     const intensity = programmer.getByRole("slider", { name: "Intensity" });

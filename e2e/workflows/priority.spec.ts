@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
+import { useLayout } from "../layout";
 
 const OUTPUT = 12;
 
@@ -30,6 +31,7 @@ async function litAt(engine: string) {
 
 /** Checks the debug mode in the UI: each channel of `lit` with its value, and no other channel that is not 0. */
 async function expectLit(debug: Locator, lit: Lit) {
+  await useLayout(debug.page(), "Outputs");
   await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
   for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
 }
@@ -42,6 +44,7 @@ async function expectOutput(engine: string, debug: Locator, lit: Lit) {
 
 /** Moves the Intensity fader to `percent`: from 100% down in steps of 10%. */
 async function intensityTo(page: Page, percent: number) {
+  await useLayout(page, "Programmer");
   const intensity = page.getByRole("region", { name: "Programmer" }).getByRole("slider", { name: "Intensity" });
   await intensity.focus();
   await intensity.press("End");
@@ -57,6 +60,7 @@ async function toggle(button: Locator, pressed: boolean) {
 
 /** Turns on the debug mode of the DDP output to `to` in the output list. */
 async function debugOf(page: Page, to: string) {
+  await useLayout(page, "Outputs");
   const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
   await line.getByRole("button", { name: "Debug" }).click();
   const debug = line.getByTestId(`debug-${OUTPUT}`);
@@ -66,11 +70,13 @@ async function debugOf(page: Page, to: string) {
 
 /** In the programmer, presses the button of each fixture of `fixtures`, sets the intensity to `percent` and presses Record. Before Record the output sends `lit`. */
 async function recordCue(page: Page, engine: string, debug: Locator, fixtures: string[], percent: number, lit: Lit) {
+  await useLayout(page, "Programmer");
   const programmer = page.getByRole("region", { name: "Programmer" });
   const buttons = fixtures.map((fixture) => programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true }));
   for (const button of buttons) await toggle(button, true);
   await intensityTo(page, percent);
   await expectOutput(engine, debug, lit);
+  await useLayout(page, "Programmer");
   await programmer.getByRole("button", { name: "Record", exact: true }).click();
   for (const button of buttons) await expect(button).toHaveAttribute("aria-pressed", "false");
 }
@@ -119,6 +125,7 @@ test("Set the priority level of a cue stack to High in Execute. Start it and a N
     const buttonOf = (name: string) => execute.getByRole("grid").getByRole("button", { name: new RegExp(`^${name}\\b`) });
     await recordCue(page, ENGINE, debug, ["UV wash"], 50, UV_HALF);
     const first = buttonOf("Cue stack 1");
+    await useLayout(page, "Show");
     await expect(first).toHaveAttribute("aria-pressed", "true");
     await toggle(first, false);
     await expectOutput(ENGINE, debug, REST);
@@ -126,15 +133,19 @@ test("Set the priority level of a cue stack to High in Execute. Start it and a N
     // Record the UV wash and the Mover at full: Cue stack 2. It runs: 255 at 1/27, 1/6 and 1/14. Press its button to stop it: the output is at rest.
     await recordCue(page, ENGINE, debug, ["UV wash", "Mover"], 100, ALL_FULL);
     const second = buttonOf("Cue stack 2");
+    await useLayout(page, "Show");
     await expect(second).toHaveAttribute("aria-pressed", "true");
     await toggle(second, false);
     await expectOutput(ENGINE, debug, REST);
 
     // Both cue stacks are on the level Normal (M14). Start Cue stack 1, then Cue stack 2: on one level the higher intensity has control (Q24), 255 at 1/27.
+    await useLayout(page, "Show");
     await toggle(first, true);
     await expectOutput(ENGINE, debug, UV_HALF);
+    await useLayout(page, "Show");
     await toggle(second, true);
     await expectOutput(ENGINE, debug, ALL_FULL);
+    await useLayout(page, "Show");
     await toggle(first, false);
     await toggle(second, false);
     await expectOutput(ENGINE, debug, REST);
@@ -142,6 +153,7 @@ test("Set the priority level of a cue stack to High in Execute. Start it and a N
     // Press "Cue stack options", then the button of Cue stack 1 (A 27). Its options show, and the cue stack does not start: the output is at rest.
     // A new cue stack has the priority level Normal (M14).
     const optionsButton = execute.getByRole("button", { name: "Cue stack options", exact: true });
+    await useLayout(page, "Show");
     await toggle(optionsButton, true);
     await first.click();
     const options = page.getByLabel("Options of Cue stack 1", { exact: true });
@@ -155,6 +167,7 @@ test("Set the priority level of a cue stack to High in Execute. Start it and a N
     await expectOutput(ENGINE, debug, REST);
 
     // Press "Cue stack options" again: the options close.
+    await useLayout(page, "Show");
     await toggle(optionsButton, false);
     await expect(options).toHaveCount(0);
 
@@ -164,20 +177,25 @@ test("Set the priority level of a cue stack to High in Execute. Start it and a N
 
     // Start the Normal cue stack, Cue stack 2, after it. Its intensity is higher and it started last, but the High cue stack has control of the UV wash (M15):
     // 128 at 1/27. The High cue stack does not set the Mover, so the Normal cue stack has control of it: 255 at 1/6 and 1/14.
+    await useLayout(page, "Show");
     await toggle(second, true);
     await expectOutput(ENGINE, debug, HIGH_OVER_NORMAL);
 
     // Stop the High cue stack: the Normal cue stack gets control of the UV wash, 255 at 1/27.
+    await useLayout(page, "Show");
     await toggle(first, false);
     await expectOutput(ENGINE, debug, ALL_FULL);
 
     // Start the High cue stack again while the Normal cue stack runs: it has control of the UV wash again, 128 at 1/27.
+    await useLayout(page, "Show");
     await toggle(first, true);
     await expectOutput(ENGINE, debug, HIGH_OVER_NORMAL);
 
     // Stop the Normal cue stack: only the High cue stack runs, 128 at 1/27. Stop it too: the output is at rest.
+    await useLayout(page, "Show");
     await toggle(second, false);
     await expectOutput(ENGINE, debug, UV_HALF);
+    await useLayout(page, "Show");
     await toggle(first, false);
     await expectOutput(ENGINE, debug, REST);
 
@@ -185,6 +203,7 @@ test("Set the priority level of a cue stack to High in Execute. Start it and a N
     // Record the Mover at 50%: Cue stack 3. It runs: 128 at 1/6 and 1/14. Press its button to stop it: the output is at rest.
     await recordCue(page, ENGINE, debug, ["Mover"], 50, MOVER_HALF);
     const third = buttonOf("Cue stack 3");
+    await useLayout(page, "Show");
     await expect(third).toHaveAttribute("aria-pressed", "true");
     await toggle(third, false);
     await expectOutput(ENGINE, debug, REST);
@@ -202,6 +221,7 @@ test("Set the priority level of a cue stack to High in Execute. Start it and a N
 
     // The options of each cue stack show its priority level from the show file: Cue stack 1 has High, and Cue stack 2 and Cue stack 3 keep the default Normal.
     for (const [name, level] of [["Cue stack 1", "High"], ["Cue stack 2", "Normal"], ["Cue stack 3", "Normal"]] as const) {
+      await useLayout(page, "Show");
       await toggle(optionsButton, true);
       await buttonOf(name).click();
       await expectLevel(page.getByLabel(`Options of ${name}`, { exact: true }), level);
@@ -211,14 +231,18 @@ test("Set the priority level of a cue stack to High in Execute. Start it and a N
 
     // Start the High cue stack, then the Normal cue stack: the High cue stack still has control of the UV wash, 128 at 1/27,
     // and the Normal cue stack has control of the Mover, 255 at 1/6 and 1/14.
+    await useLayout(page, "Show");
     await toggle(first, true);
     await expectOutput(AGAIN, debugAgain, UV_HALF);
+    await useLayout(page, "Show");
     await toggle(second, true);
     await expectOutput(AGAIN, debugAgain, HIGH_OVER_NORMAL);
 
     // Stop the High cue stack: the Normal cue stack gets control of the UV wash, 255 at 1/27. Stop it too: the output is at rest.
+    await useLayout(page, "Show");
     await toggle(first, false);
     await expectOutput(AGAIN, debugAgain, ALL_FULL);
+    await useLayout(page, "Show");
     await toggle(second, false);
     await expectOutput(AGAIN, debugAgain, REST);
   } finally {

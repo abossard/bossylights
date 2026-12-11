@@ -12,6 +12,7 @@ import type { AddressInfo } from "node:net";
 import { API_VERSION, type Command, type Library, type OutputKind } from "../ui/src/engine-api.ts";
 import * as api from "./api";
 import { GARAGE } from "./engine";
+import { useLayout } from "./layout";
 import { NOWHERE, SHELL_ENGINE, UI } from "./ports";
 import { programs } from "./programs";
 
@@ -192,6 +193,7 @@ test("save trouble and recovery follow the running show in both windows", { tag:
     const other = await context.newPage();
     const url = `/?engine=ws://${ADDRESS}/api`;
     await Promise.all([page.goto(url), other.goto(url)]);
+    await Promise.all([useLayout(page, "Outputs"), useLayout(other, "Outputs")]);
     const show = page.getByRole("region", { name: "Show file" });
     const observer = other.getByRole("region", { name: "Show file" });
     const saveAs = show.getByRole("button", { name: "Save as…" });

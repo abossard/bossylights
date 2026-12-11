@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { send, sent } from "../api";
+import { inLayout, useLayout } from "../layout";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked, type Recording } from "../checks";
 import type { Frame } from "../frames";
 
@@ -144,8 +145,10 @@ async function litAt(engine: string) {
 
 /** Checks the debug mode in the UI: each channel of `lit` with its value, and no other channel that is not 0. */
 async function expectLit(debug: Locator, lit: Lit) {
-  await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
-  for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
+  await inLayout(debug.page(), "Outputs", async () => {
+    await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
+    for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
+  });
 }
 
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
@@ -156,6 +159,7 @@ async function expectOutput(engine: string, debug: Locator, lit: Lit) {
 
 /** Turns on the debug mode of the DDP output to `to` in the output list. */
 async function debugOf(page: Page, to: string) {
+  await useLayout(page, "Outputs");
   const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
   await line.getByRole("button", { name: "Debug" }).click();
   const debug = line.getByTestId(`debug-${OUTPUT}`);
@@ -171,6 +175,7 @@ async function toggle(button: Locator, pressed: boolean) {
 
 /** Moves the fader `name` of the programmer to `to`: End, then PageDown in steps of 10. Each step waits for the value that the programmer holds. */
 async function faderTo(programmer: Locator, name: string, to: number) {
+  await useLayout(programmer.page(), "Programmer");
   const fader = programmer.getByRole("slider", { name, exact: true });
   const most = Number(await fader.getAttribute("aria-valuemax"));
   await fader.focus();
@@ -200,6 +205,7 @@ const activeOf = (page: Page, name: string) => cellOf(page, name).getByRole("gro
  * `null`: the cell has no group "Active cue", for a cue stack that is stopped and for a cue stack with Chase timing (A 58).
  */
 async function expectActive(page: Page, name: string, cue: number | null, notes: string[]) {
+  await useLayout(page, "Show");
   if (cue === null) {
     await expect(activeOf(page, name)).toHaveCount(0);
     return;
@@ -210,6 +216,7 @@ async function expectActive(page: Page, name: string, cue: number | null, notes:
 
 /** Checks the buttons Go and Back in the cell of the cue stack `name`: both show with cue timing, and none shows with chase timing (A 54). */
 async function expectGoBack(page: Page, name: string, timing: Timing) {
+  await useLayout(page, "Show");
   await expect(cellOf(page, name)).toHaveCount(1);
   for (const press of ["Go", "Back"] as const) await expect(stepOf(page, name, press)).toHaveCount(timing === "Cue timing" ? 1 : 0);
 }
@@ -220,6 +227,7 @@ const fixtureOf = (page: Page, fixture: string) =>
 
 /** In the programmer, presses the button of the Mover and moves each fader of `faders` to its percent. The programmer has control: the output sends `lit`. */
 async function program(page: Page, engine: string, debug: Locator, faders: Array<[string, number]>, lit: Lit) {
+  await useLayout(page, "Programmer");
   const programmer = page.getByRole("region", { name: "Programmer" });
   await toggle(fixtureOf(page, "Mover"), true);
   for (const [fader, percent] of faders) await faderTo(programmer, fader, percent);
@@ -228,11 +236,14 @@ async function program(page: Page, engine: string, debug: Locator, faders: Array
 
 /** Presses Record in the programmer: the new cue stack `name` starts with one cue, the programmer releases the values and the selection clears, and the output does not change (M12). Then its button stops it. */
 async function recordNew(page: Page, engine: string, debug: Locator, lit: Lit, name: string) {
+  await useLayout(page, "Programmer");
   await page.getByRole("region", { name: "Programmer" }).getByRole("button", { name: "Record", exact: true }).click();
   await expect(fixtureOf(page, "Mover")).toHaveAttribute("aria-pressed", "false");
   await expect(fixtureOf(page, "UV wash")).toHaveAttribute("aria-pressed", "false");
+  await useLayout(page, "Show");
   const stack = buttonOf(page, name);
   await expect(stack).toHaveAttribute("aria-pressed", "true");
+  await useLayout(page, "Show");
   await expectOutput(engine, debug, lit);
   await toggle(stack, false);
   await expectOutput(engine, debug, REST);
@@ -244,6 +255,7 @@ async function recordNew(page: Page, engine: string, debug: Locator, lit: Lit, n
  * Its Fade out is 0 s: its button then stops it, and the output is at rest at once.
  */
 async function recordFirst(page: Page, engine: string, debug: Locator) {
+  await useLayout(page, "Programmer");
   const programmer = page.getByRole("region", { name: "Programmer" });
   await toggle(fixtureOf(page, "Mover"), true);
   for (const [fader, percent] of CUES[0].faders) await faderTo(programmer, fader, percent);
@@ -259,6 +271,7 @@ const optionsButton = (page: Page) => page.getByRole("region", { name: "Execute"
 
 /** Presses "Cue stack options", then the button of the cue stack `name`: its options show, and the cue stack does not start or stop (A 27). */
 async function optionsOf(page: Page, name: string) {
+  await useLayout(page, "Show");
   await toggle(optionsButton(page), true);
   await buttonOf(page, name).click();
   const options = page.getByRole("region", { name: `Options of ${name}`, exact: true });
@@ -274,6 +287,7 @@ const cueIn = (options: Locator, n: number) => options.getByRole("group", { name
 
 /** Checks the groups of the cues in the options of a cue stack: one group for each item of `times`, in the order Cue 1, Cue 2 and more, each with its Fade in and its Hold, and its Note when the item has one. */
 async function expectCues(options: Locator, times: Array<{ fadeIn: string; hold: string; note?: string }>) {
+  await useLayout(options.page(), "Show");
   await expect(cuesIn(options)).toHaveCount(times.length);
   for (const [at, { fadeIn, hold, note }] of times.entries()) {
     await expect(cuesIn(options).nth(at)).toHaveAccessibleName(`Cue ${at + 1}`);
@@ -285,6 +299,7 @@ async function expectCues(options: Locator, times: Array<{ fadeIn: string; hold:
 
 /** Checks the groups of the cues of Cue stack 1 in its options: Cue 1, Cue 2 and Cue 3, each with its Fade in. */
 async function expectFadeIns(options: Locator) {
+  await useLayout(options.page(), "Show");
   await expect(cuesIn(options)).toHaveCount(CUES.length);
   for (const [at, { fadeIn }] of CUES.entries()) {
     await expect(cuesIn(options).nth(at)).toHaveAccessibleName(`Cue ${at + 1}`);
@@ -294,6 +309,7 @@ async function expectFadeIns(options: Locator) {
 
 /** Types `text` in the field `label` of the group of Cue `n` and presses Enter. The field keeps the text. */
 async function setField(options: Locator, n: number, label: "Fade in" | "Hold" | "Note", text: string) {
+  await useLayout(options.page(), "Show");
   const field = cueIn(options, n).getByLabel(label, { exact: true });
   await field.fill(text);
   await field.press("Enter");
@@ -313,8 +329,10 @@ async function recordInto(page: Page, engine: string, debug: Locator, n: number)
   await expectCues(options, before);
   await options.getByRole("button", { name: "Record", exact: true }).click();
   await expectCues(options, [...before, NEW_CUE]);
+  await useLayout(page, "Programmer");
   await expect(fixtureOf(page, "Mover")).toHaveAttribute("aria-pressed", "false");
   await expectOutput(engine, debug, REST);
+  await useLayout(page, "Show");
   await toggle(optionsButton(page), false);
   await expect(buttonOf(page, "Cue stack 1")).toHaveAttribute("aria-pressed", "false");
   await expect(buttonOf(page, "Cue stack 2")).toHaveCount(0);
@@ -323,6 +341,7 @@ async function recordInto(page: Page, engine: string, debug: Locator, n: number)
 
 /** Checks the setting "Timing" in the options of a cue stack: Chase timing and Cue timing, and only `timing` is selected (A 54). */
 async function expectTiming(options: Locator, timing: Timing) {
+  await useLayout(options.page(), "Show");
   const choice = options.getByRole("radiogroup", { name: "Timing", exact: true });
   await expect(choice.getByRole("radio")).toHaveCount(TIMINGS.length);
   for (const each of TIMINGS) await expect(choice.getByRole("radio", { name: each, exact: true })).toHaveAttribute("aria-checked", String(each === timing));
@@ -424,6 +443,7 @@ async function runsCues(page: Page, { engine, clock, recording }: Desk, debug: L
   const pressed: number[] = [];
   for (const [at, { press, cue, ms }] of PRESSES.entries()) {
     pressed.push(await clock.now());
+  await useLayout(page, "Show");
     await stepOf(page, "Cue stack 1", press).click();
     await expectActive(page, "Cue stack 1", cue, notes);
     await clock.advance(ms);
@@ -443,6 +463,7 @@ async function runsCues(page: Page, { engine, clock, recording }: Desk, debug: L
   }));
   for (const checked of stepChecks(frames, steps, end)) check(checked);
   check(expectNoDroppedFrames(frames, { fixture: "Mover", channel: "Spot: Dimmer", from: before, to: end }));
+  await useLayout(page, "Show");
   await expect(button).toHaveAttribute("aria-pressed", "true");
 
   await toggle(button, false);
@@ -479,6 +500,7 @@ function chaseChecks(recording: Recording, start: number, end: number): Checked[
  * The cell of Cue stack 1 has no group "Active cue" while it runs (A 58).
  */
 async function runsChase(page: Page, { engine, clock, recording }: Desk, debug: Locator, device: string, check: (checked: Checked) => void) {
+  await useLayout(page, "Show");
   const button = buttonOf(page, "Cue stack 1");
   await clock.advance(100);
   const before = await clock.now();
@@ -557,6 +579,7 @@ const usedByButton = (page: Page) => executeOf(page).getByRole("button", { name:
 
 /** Opens the list "Refer to cue stack" in the options of a cue stack: it has the name of each other cue stack, `names`. Then picks `name`, and the list closes (A 59). */
 async function referTo(options: Locator, names: string[], name: string) {
+  await useLayout(options.page(), "Show");
   await options.getByRole("combobox", { name: /^Refer to cue stack/ }).click();
   await expect(options.getByRole("option")).toHaveText(names);
   await options.getByRole("option", { name, exact: true }).click();
@@ -568,6 +591,7 @@ async function referTo(options: Locator, names: string[], name: string) {
  * shows the name of that cue stack. A cue with `null` holds its own values, and its group shows no cue stack.
  */
 async function expectRefers(options: Locator, refers: Array<string | null>) {
+  await useLayout(options.page(), "Show");
   await expect(cuesIn(options)).toHaveCount(refers.length);
   for (const [at, name] of refers.entries()) {
     if (name === null) await expect(cueIn(options, at + 1)).not.toContainText("Cue stack");
@@ -577,6 +601,7 @@ async function expectRefers(options: Locator, refers: Array<string | null>) {
 
 /** While "Used by" is on, presses the button of the cue stack `name`: its Used by list shows `lines`, in this order, and the press does not start or stop the cue stack (A 62). */
 async function expectUsedBy(page: Page, name: string, lines: string[]) {
+  await useLayout(page, "Show");
   const button = buttonOf(page, name);
   const pressed = (await button.getAttribute("aria-pressed")) ?? "false";
   await button.click();
@@ -591,6 +616,7 @@ async function expectUsedBy(page: Page, name: string, lines: string[]) {
  * Execute shows the refusal, Remove is not pressed, and the cue stack stays: when it `runs`, it keeps on.
  */
 async function removeRefused(page: Page, name: string, by: string, runs: boolean) {
+  await useLayout(page, "Show");
   await toggle(removeButton(page), true);
   await buttonOf(page, name).click();
   await expect(removeButton(page)).toHaveAttribute("aria-pressed", "false");
@@ -623,7 +649,8 @@ function referChecks(recording: Recording, go: number, end: number, cues: Progra
 
 /**
  * Starts Cue stack 4 with cue timing alone with its button: Cue 1 holds its own values, ORANGE. After 1 s the operator presses Go: Cue 2 refers to Cue stack 3 (A 60),
- * and the group "Active cue" shows "Cue 2: Chorus" (A 58). Cue 2 plays Cue stack 3 with the cues `cues`: the debug mode shows the values of each cue in the middle of its time.
+ * and the group "Active cue" shows "Cue 2: Chorus" (A 58). Cue 2 plays Cue stack 3 with the cues `cues`: the debug mode shows the values of each cue after its fade and before its end.
+ * Each check of the debug mode costs the engine some frames for the presses on the layout buttons, so the first one is at 0.6 of the time of a cue: the fourth one is still in its cue.
  * The test checks each frame at the fake DDP device `device`. Then its button stops it: its Fade out is 0 s, so the output is at rest at once.
  */
 async function runsRefer(page: Page, { engine, clock, recording }: Desk, debug: Locator, device: string, check: (checked: Checked) => void, cues: Programmed[]) {
@@ -636,9 +663,10 @@ async function runsRefer(page: Page, { engine, clock, recording }: Desk, debug: 
   await clock.advance(1000);
   await expectOutput(engine, debug, ORANGE.lit);
   const going = await clock.now();
+  await useLayout(page, "Show");
   await stepOf(page, "Cue stack 4", "Go").click();
   await expectActive(page, "Cue stack 4", 1, PARENT_NOTES);
-  await clock.advance(TARGET_HOLD_MS * 0.75);
+  await clock.advance(TARGET_HOLD_MS * 0.6);
   await expectOutput(engine, debug, cues[0].lit);
   for (let step = 1; step <= 3; step += 1) {
     await clock.advance(TARGET_HOLD_MS);
@@ -761,6 +789,7 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
   // M17: start Cue stack 1: it stays on Cue 1, and its cell shows Cue 1 with its note. Then start Cue stack 2: it is the latest, so its colour and colour wheel have control.
   // The dimmers of the Mover have the higher intensity of Cue 1 (HTP), and the UV wash stays at full from Cue 1. The cell of Cue stack 2 has no active cue (Chase timing).
   await clock.advance(100);
+  await useLayout(page, "Show");
   await toggle(buttonOf(page, "Cue stack 1"), true);
   await clock.advance(1000);
   await expectOutput(ENGINE, debug, CUES[0].lit);
@@ -824,6 +853,7 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
 
   // Press "Used by" in Execute, then the button of each cue stack (A 62): the list of Cue stack 3 shows Cue 2 of Cue stack 4. No cue refers to Cue stack 2 or Cue stack 4.
   // The presses do not start a cue stack. Press "Used by" again: the list closes.
+  await useLayout(page, "Show");
   await toggle(usedByButton(page), true);
   await expectUsedBy(page, "Cue stack 3", ["Cue stack 4, Cue 2"]);
   await expectUsedBy(page, "Cue stack 2", []);
@@ -841,6 +871,7 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
   await expectOutput(ENGINE, debug, GREEN.lit);
   await removeRefused(page, "Cue stack 3", "Cue stack 4", true);
   await expectOutput(ENGINE, debug, GREEN.lit);
+  await useLayout(page, "Show");
   await toggle(buttonOf(page, "Cue stack 3"), false);
   await expectOutput(ENGINE, debug, REST);
 
@@ -850,6 +881,7 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
   await expectCues(target, [NEW_CUE]);
   await target.getByRole("button", { name: "Record", exact: true }).click();
   await expectCues(target, [NEW_CUE, NEW_CUE]);
+  await useLayout(page, "Programmer");
   await expect(fixtureOf(page, "Mover")).toHaveAttribute("aria-pressed", "false");
   await expectOutput(ENGINE, debug, REST);
 
@@ -880,6 +912,7 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
   await expectOutput(ENGINE, debug, REST);
 
   // The Used by lists follow the show live (A 62): Cue stack 2 shows Cue 3 of Cue stack 3. Press Remove, then the button of Cue stack 2: the engine refuses the removal (A 61).
+  await useLayout(page, "Show");
   await toggle(usedByButton(page), true);
   await expectUsedBy(page, "Cue stack 2", ["Cue stack 3, Cue 3"]);
   await expectUsedBy(page, "Cue stack 3", ["Cue stack 4, Cue 2"]);
@@ -952,6 +985,7 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
   await expectOutput(again.engine, debugAgain, REST);
 
   // The Used by lists are the same as before (A 62), and the engine refuses Remove of Cue stack 3 (A 61).
+  await useLayout(page, "Show");
   await toggle(usedByButton(page), true);
   await expectUsedBy(page, "Cue stack 2", ["Cue stack 3, Cue 3"]);
   await expectUsedBy(page, "Cue stack 3", ["Cue stack 4, Cue 2"]);
@@ -966,6 +1000,7 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
   // Press Remove, then the button of Cue stack 4: no cue refers to it, so the desk removes it (A 31), and the Used by list of Cue stack 3 is empty at once (A 62).
   // Then no cue refers to Cue stack 3: Remove of Cue stack 3 removes it, and the Used by list of Cue stack 2 is empty. The output stays at rest.
   for (const [name, referred] of [["Cue stack 4", "Cue stack 3"], ["Cue stack 3", "Cue stack 2"]] as const) {
+  await useLayout(page, "Show");
     await toggle(removeButton(page), true);
     await buttonOf(page, name).click();
     await expect(removeButton(page)).toHaveAttribute("aria-pressed", "false");

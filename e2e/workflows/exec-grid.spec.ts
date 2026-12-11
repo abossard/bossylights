@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
+import { barOf, useLayout } from "../layout";
 
 const OUTPUT = 12;
 
@@ -34,8 +35,11 @@ async function litAt(engine: string) {
 
 /** Checks the debug mode in the UI: each channel of `lit` with its value, and no other channel that is not 0. */
 async function expectLit(debug: Locator, lit: Lit) {
+  const page = debug.page();
+  await useLayout(page, "Outputs");
   await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
   for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
+  await useLayout(page, "Show");
 }
 
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
@@ -44,8 +48,14 @@ async function expectOutput(engine: string, debug: Locator, lit: Lit) {
   await expectLit(debug, lit);
 }
 
+/** Checks the output at `engine` while the operator holds a button. The desk cannot show the debug mode in the UI then, because a press on a layout button ends the hold. */
+async function expectHeld(engine: string, lit: Lit) {
+  await expect.poll(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
+}
+
 /** Moves the Intensity fader to `percent`: from 100% down in steps of 10%. */
 async function intensityTo(page: Page, percent: number) {
+  await useLayout(page, "Programmer");
   const intensity = page.getByRole("region", { name: "Programmer" }).getByRole("slider", { name: "Intensity" });
   await intensity.focus();
   await intensity.press("End");
@@ -61,10 +71,12 @@ async function toggle(button: Locator, pressed: boolean) {
 
 /** Turns on the debug mode of the DDP output to `to` in the output list. */
 async function debugOf(page: Page, to: string) {
+  await useLayout(page, "Outputs");
   const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
   await line.getByRole("button", { name: "Debug" }).click();
   const debug = line.getByTestId(`debug-${OUTPUT}`);
   await expect(debug).toHaveCount(1);
+  await useLayout(page, "Show");
   return debug;
 }
 
@@ -155,10 +167,10 @@ async function longPress(button: Locator, engine: string, debug: Locator, held: 
   await mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   const down = Date.now();
   await mouse.down();
-  await expectOutput(engine, debug, held);
+  await expectHeld(engine, held);
   await expect(button).toHaveAttribute("aria-pressed", "true");
   await button.page().waitForTimeout(Math.max(0, LONG_PRESS - (Date.now() - down)));
-  await expectOutput(engine, debug, held);
+  await expectHeld(engine, held);
   await mouse.up();
   await expectOutput(engine, debug, released);
 }
@@ -182,13 +194,16 @@ async function expectPresses(execute: Locator, engine: string, debug: Locator, r
 
 /** In the programmer, presses the fixture button `fixture`, sets the intensity to `percent` and presses Record. Before Record the output sends `lit`. */
 async function recordCue(page: Page, engine: string, debug: Locator, fixture: string, percent: number, lit: Lit) {
+  await useLayout(page, "Programmer");
   const programmer = page.getByRole("region", { name: "Programmer" });
   const button = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true });
   await toggle(button, true);
   await intensityTo(page, percent);
   await expectOutput(engine, debug, lit);
+  await useLayout(page, "Programmer");
   await programmer.getByRole("button", { name: "Record", exact: true }).click();
   await expect(button).toHaveAttribute("aria-pressed", "false");
+  await useLayout(page, "Show");
 }
 
 // EXEC-CELLS (Q23, Q32): Execute is a grid of cells (Q32), and each new cue stack puts its button in the next free cell.
@@ -730,7 +745,7 @@ async function changeLayout(execute: Locator, control: Locked["control"]) {
 // After the refusal Move is not on, and the button keeps its page, cell, size and setting. A press on a button, on a tab of a page
 // and on "Cue stack options" still works. Press Lock again to end the lock.
 for (const locked of LOCKS) {
-  test(`Lock refuses a change with ${locked.control}, and a press on a button still plays its cue stack`, { tag: ["@EXEC-BUTTON-MODES"] }, async ({ page, engine: ENGINE }) => {
+  test(`Lock refuses a change with ${locked.control}, and a press on a button still plays its cue stack`, { tag: ["@EXEC-BUTTON-MODES", "@DESK-BAR"] }, async ({ page, engine: ENGINE }) => {
     const udp = createSocket("udp4");
     await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
     const to = `127.0.0.1:${udp.address().port}`;
@@ -754,7 +769,7 @@ for (const locked of LOCKS) {
       await expectOutput(ENGINE, debug, REST);
 
       // Press Lock, then do the change of the row. The desk refuses it and names the reason. Move is not on.
-      const lock = execute.getByRole("button", { name: "Lock", exact: true });
+      const lock = barOf(page).getByRole("button", { name: "Lock", exact: true });
       await toggle(lock, true);
       await expect(execute.getByRole("alert")).toHaveCount(0);
       await changeLayout(execute, locked.control);

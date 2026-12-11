@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { send, sent } from "../api";
 import { expectNoDroppedFrames, expectValue, timeOf, type Checked } from "../checks";
 import type { Frame } from "../frames";
+import { useLayout } from "../layout";
 
 const OUTPUT = 1;
 /** A press on PageUp moves a fader up by 10%. The first press moves the fader from 0% to 10%: the level 26, as for the Grand Master (A 45). */
@@ -145,6 +146,7 @@ async function litAt(engine: string) {
 
 /** Checks the debug mode in the UI: each channel of `lit` with its value, and no other channel that is not 0. */
 async function expectLit(debug: Locator, lit: Lit) {
+  await useLayout(debug.page(), "Outputs");
   await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
   for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
 }
@@ -157,6 +159,7 @@ async function expectOutput(engine: string, debug: Locator, lit: Lit) {
 
 /** Turns on the debug mode of the DDP output to `to` in the output list. */
 async function debugOf(page: Page, to: string) {
+  await useLayout(page, "Outputs");
   const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
   await line.getByRole("button", { name: "Debug" }).click();
   const debug = line.getByTestId(`debug-${OUTPUT}`);
@@ -172,6 +175,7 @@ async function toggle(button: Locator, pressed: boolean) {
 
 /** Moves the fader `name` of the programmer to `to`: End, then PageDown in steps of 10. Each step waits for the value that the programmer holds. */
 async function faderTo(programmer: Locator, name: string, to: number) {
+  await useLayout(programmer.page(), "Programmer");
   const fader = programmer.getByRole("slider", { name, exact: true });
   const most = Number(await fader.getAttribute("aria-valuemax"));
   await fader.focus();
@@ -197,16 +201,20 @@ const faderOf = (page: Page, name: string) => gridOf(page).getByRole("slider", {
  * The new cue stack `name` starts, and the output does not change (M12). Its Fade out is 0 s: its button then stops it, and the output is at rest at once.
  */
 async function recordCue(page: Page, engine: string, debug: Locator, fixture: string, faders: Array<[string, number]>, lit: Lit, name: string) {
+  await useLayout(page, "Programmer");
   const programmer = page.getByRole("region", { name: "Programmer" });
   const button = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true });
   await toggle(button, true);
   for (const [fader, percent] of faders) await faderTo(programmer, fader, percent);
   await expectOutput(engine, debug, lit);
+  await useLayout(page, "Programmer");
   await programmer.getByRole("button", { name: "Record", exact: true }).click();
   await expect(button).toHaveAttribute("aria-pressed", "false");
+  await useLayout(page, "Show");
   const stack = buttonOf(page, name);
   await expect(stack).toHaveAttribute("aria-pressed", "true");
   await expectOutput(engine, debug, lit);
+  await useLayout(page, "Show");
   await toggle(stack, false);
   await expectOutput(engine, debug, REST);
 }
@@ -216,6 +224,7 @@ const optionsButton = (page: Page) => page.getByRole("region", { name: "Execute"
 
 /** Presses "Cue stack options", then the button of the cue stack `name`: its options show, and the cue stack does not start or stop (A 27). */
 async function optionsOf(page: Page, name: string) {
+  await useLayout(page, "Show");
   await toggle(optionsButton(page), true);
   await buttonOf(page, name).click();
   const options = page.getByRole("region", { name: `Options of ${name}`, exact: true });
@@ -259,6 +268,7 @@ function changeOf(frames: Frame[], device: string, after: number): number {
 /** Does each play of `PLAYS` on `engine`, and checks each frame at the fake DDP device `device` and the debug mode of the output. */
 async function plays(page: Page, { engine, clock, recording }: { engine: string; clock: Clock; recording: Recorder }, debug: Locator, device: string, check: (checked: Checked) => void) {
   for (const { fader: name, over, below, up, first, half, stopped } of PLAYS) {
+    await useLayout(page, "Show");
     const fader = faderOf(page, name);
     await expect(fader).toHaveAttribute("aria-valuenow", "0");
     if (over) {
@@ -269,6 +279,7 @@ async function plays(page: Page, { engine, clock, recording }: { engine: string;
 
     // Move the fader up to 50% with PageUp. The first press moves it from 0% to 10%: the cue stack starts as the latest at that frame.
     const before = await clock.now();
+    await useLayout(page, "Show");
     await fader.focus();
     for (let at = STEP; at <= HALF; at += STEP) {
       await fader.press("PageUp");
@@ -287,6 +298,7 @@ async function plays(page: Page, { engine, clock, recording }: { engine: string;
 
     // Move the fader to 0% with Home: the cue stack stops. Each channel has the value below at once, and keeps it.
     const running = await clock.now();
+    await useLayout(page, "Show");
     await fader.press("Home");
     await expect(fader).toHaveAttribute("aria-valuenow", "0");
     await clock.advance(500);
@@ -299,6 +311,7 @@ async function plays(page: Page, { engine, clock, recording }: { engine: string;
 
     // Stop the cue stack below with its button: the output is at rest.
     if (over) {
+      await useLayout(page, "Show");
       await toggle(buttonOf(page, over), false);
       await expectOutput(engine, debug, REST);
     }
@@ -307,6 +320,7 @@ async function plays(page: Page, { engine, clock, recording }: { engine: string;
 
 /** Moves `fader` to `to` with PageUp or PageDown in steps of 10%. Each step waits for the percent of the fader. */
 async function moveTo(fader: Locator, to: number) {
+  await useLayout(fader.page(), "Show");
   let at = Number(await fader.getAttribute("aria-valuenow"));
   await fader.focus();
   while (at !== to) {
@@ -324,9 +338,11 @@ async function moveTo(fader: Locator, to: number) {
  */
 async function moves(page: Page, { engine, clock, recording }: { engine: string; clock: Clock; recording: Recorder }, debug: Locator, check: (checked: Checked) => void) {
   const fader = faderOf(page, "Cue stack 1");
+  await useLayout(page, "Show");
   await expect(fader).toHaveAttribute("aria-valuenow", "0");
   await moveTo(fader, HALF);
   await expectOutput(engine, debug, LIGHT_BLUE_HALF);
+  await useLayout(page, "Show");
   await toggle(buttonOf(page, "Cue stack 3"), true);
   await expectOutput(engine, debug, orangeAt(128));
 
@@ -346,9 +362,11 @@ async function moves(page: Page, { engine, clock, recording }: { engine: string;
   }
 
   // The fader at 0% stops Cue stack 1: Cue stack 3 alone. Its button stops it: the output is at rest.
+  await useLayout(page, "Show");
   await fader.press("Home");
   await expect(fader).toHaveAttribute("aria-valuenow", "0");
   await expectOutput(engine, debug, ORANGE_LOW);
+  await useLayout(page, "Show");
   await toggle(buttonOf(page, "Cue stack 3"), false);
   await expectOutput(engine, debug, REST);
 }
@@ -419,6 +437,7 @@ test("set the control of a cue stack in Execute to a fader in its options: when 
   await again.recording.mark();
 
   // The grid shows the faders of Cue stack 1 and Cue stack 2 at 0%, with no button, and the button of Cue stack 3 from the show file.
+  await useLayout(page, "Show");
   for (const name of ["Cue stack 1", "Cue stack 2"]) {
     await expect(faderOf(page, name)).toHaveAttribute("aria-valuenow", "0");
     await expect(buttonOf(page, name)).toHaveCount(0);

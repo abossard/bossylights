@@ -3,6 +3,7 @@ import { createSocket } from "node:dgram";
 import type { Command, Reply, Request } from "../ui/src/engine-api.ts";
 import { query, send } from "./api";
 import { expect, test as base } from "./engine";
+import { useLayout } from "./layout";
 
 const liveUrl = (engine: string) => `/?engine=ws://${engine}/api`;
 const blackout = (page: Page) => page.getByRole("button", { name: /^Blackout/ });
@@ -78,6 +79,7 @@ const test = base.extend<{ rig: Rig }>({
  * and the cue stack starts. A press on its button stops it, so each test starts with the cue stack stopped.
  */
 async function recordBlueCue(page: Page, rig: Rig) {
+  await useLayout(page, "Programmer");
   const programmer = page.getByRole("region", { name: "Programmer" });
   const strip = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "LED Matrix line 1", exact: true });
   await strip.click();
@@ -88,6 +90,7 @@ async function recordBlueCue(page: Page, rig: Rig) {
   await expect(blue).toHaveAttribute("aria-valuenow", "100");
   await rig.frame(200, 255);
   await programmer.getByRole("button", { name: "Record", exact: true }).click();
+  await useLayout(page, "Show");
   await expect(stack(page)).toHaveAttribute("aria-pressed", "true");
   await rig.frame(200, 255);
   await stack(page).click();
@@ -492,6 +495,7 @@ test("the frame view shows the bytes on the wire: a press on the button of a cue
   try {
     await openDesk(engine, page);
     await recordBlueCue(page, rig);
+    await useLayout(page, "Outputs");
     // The RGB output sends 341 whole pixels: 1/1 to 2/511. Channel 512 of universe 2 is not on the wire.
     await accepted(engine, { SetChannel: { channel: channel(512), value: 77 } });
     const unsent = page.locator(`[data-channel="${universe}/512"]`);
@@ -510,7 +514,7 @@ test("the frame view shows the bytes on the wire: a press on the button of a cue
     };
     // Each entry is [step, what the hand does, wire bytes 1 to 3 after it, Master in the engine, the fader in percent].
     const steps: [string, () => Promise<void>, number[], number, string][] = [
-      ["a press on the button starts the cue stack", () => stack(page).click(), [200, 0, 255], 255, "100"],
+      ["a press on the button starts the cue stack", async () => { await useLayout(page, "Show"); await stack(page).click(); }, [200, 0, 255], 255, "100"],
       ["Master at 0 is dark", keys(["Home", "0"]), [0, 0, 0], 0, "0"],
       ["Master at 50% sends 128: one rounding", keys(...["10", "20", "30", "40", "50"].map((percent): [string, string] => ["PageUp", percent])), [100, 0, 128], 128, "50"],
       ["Master at 100% sends 255", keys(["End", "100"]), [200, 0, 255], 255, "100"],
@@ -518,6 +522,7 @@ test("the frame view shows the bytes on the wire: a press on the button of a cue
     ];
     for (const [step, hand, wire, level, percent] of steps) {
       await hand();
+      await useLayout(page, "Outputs");
       await expect.poll(() => rig.sent()?.slice(0, 3), step).toEqual(wire);
       await expect.poll(async () => (await query(engine)).state.master, step).toBe(level);
       await expect(master, step).toHaveAttribute("aria-valuenow", percent);
@@ -542,6 +547,7 @@ test("the frame view says the engine is not connected when its socket closes", {
   await recordBlueCue(page, rig);
   await stack(page).click();
   await rig.frame(200, 255);
+  await useLayout(page, "Outputs");
   const lit = page.getByTestId("frame-lit");
   await expect(lit).toContainText("2/3 255");
   cut = true;

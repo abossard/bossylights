@@ -1,6 +1,7 @@
 import type { OutputKind } from "../ui/src/engine-api.ts";
 import { send } from "./api";
 import { expect, test } from "./engine";
+import { useLayout } from "./layout";
 import type { Frame } from "./frames";
 import { plugWidget } from "./widget";
 
@@ -31,11 +32,13 @@ test.describe("in virtual time", () => {
       // The engine time stands still: no frame comes while the desk finds a second DDP device on the real clock, and output setup lists it.
       const still = frames().length;
       const found = await network.plug("Strip");
+      await useLayout(page, "Outputs");
       const addOutput = page.getByRole("button", { name: "Add output" }).locator("..");
       await expect(addOutput.getByRole("radio", { name: `DDP ${found.address}`, exact: true })).toHaveCount(1, { timeout: 10_000 });
       expect(frames()).toHaveLength(still);
 
       // Select the Mover in the programmer and set the intensity to full: 1 engine frame with 255 at 1/6, the dimmer of the Mover.
+      await useLayout(page, "Programmer");
       const programmer = page.getByRole("region", { name: "Programmer" });
       const mover = programmer.getByRole("button", { name: "Mover", exact: true });
       await mover.click();

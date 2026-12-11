@@ -1,6 +1,8 @@
-import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show, untrack, type JSX } from "solid-js";
 import { render } from "solid-js/web";
+import { Bar } from "./Bar";
 import { FrameView } from "./FrameView";
+import { shows, type Layout, type View } from "./layouts";
 import { Patch, universeFault } from "./Patch";
 import { Execute } from "./Execute";
 import { Running } from "./Running";
@@ -154,30 +156,58 @@ function AddOutput(props: { engine: Engine }) {
   );
 }
 
-/** The playback controls and the engine that drives them. */
+/**
+ * The desk is a frame in the window (A 66): the layout fills the window above the bar, and the page does not scroll.
+ * Each view stays on the page and is hidden in a layout that does not show it, so a press on a layout button keeps the state of each view (A 67).
+ */
 function App() {
   const address = engineAddress();
   const engine = connectEngine(address);
   onCleanup(engine.close);
   /** The selection of the programmer. Record in the options of a cue stack clears it too. */
   const [selection, setSelection] = createSignal(NONE);
+  /** The Fade of the programmer: the Programmer sets it, and Release in the bar uses it. */
+  const fade = createSignal(0);
+  const layout = createSignal<Layout>("Show");
+  const Pane = (props: { view: View; children: JSX.Element }) => (
+    <div class="pane" hidden={!shows(layout[0](), props.view)}>
+      {props.children}
+    </div>
+  );
   return (
     <main>
-      <ShowFileControls engine={engine} />
-      <PlaybackControls engine={engine} />
-      <Execute engine={engine} clearSelection={() => setSelection(NONE)} />
-      <Running engine={engine} />
-      <FrameView frame={engine.picture()?.frame ?? []} outputs={engine.picture()?.project.outputs ?? []} connected={engine.ready()} />
-      <p class="status" data-status={engine.connection()} data-testid="status">
-        {engine.connection()}
-      </p>
-      <p class="label" data-testid="engine">
-        {"url" in address ? `engine on ${address.url.host}` : `not an engine address: ${address.unusable}`}
-      </p>
-      <AddOutput engine={engine} />
-      <Outputs engine={engine} />
-      <Patch engine={engine} />
-      <Programmer engine={engine} selection={[selection, setSelection]} />
+      <div class="layout">
+        <Pane view="Playback">
+          <PlaybackControls engine={engine} />
+        </Pane>
+        <Pane view="Execute">
+          <Execute engine={engine} clearSelection={() => setSelection(NONE)} />
+        </Pane>
+        <Pane view="Running">
+          <Running engine={engine} />
+        </Pane>
+        <Pane view="Outputs">
+          <ShowFileControls engine={engine} />
+          <AddOutput engine={engine} />
+          <Outputs engine={engine} />
+          <FrameView frame={engine.picture()?.frame ?? []} outputs={engine.picture()?.project.outputs ?? []} connected={engine.ready()} />
+        </Pane>
+        <Pane view="Patch">
+          <Patch engine={engine} />
+        </Pane>
+        <Pane view="Programmer">
+          <Programmer engine={engine} selection={[selection, setSelection]} fade={fade} />
+        </Pane>
+      </div>
+      <Bar engine={engine} layout={layout} selection={[selection, setSelection]} fade={fade[0]()} />
+      <footer class="desk-status">
+        <p class="status" data-status={engine.connection()} data-testid="status">
+          {engine.connection()}
+        </p>
+        <p class="label" data-testid="engine">
+          {"url" in address ? `engine on ${address.url.host}` : `not an engine address: ${address.unusable}`}
+        </p>
+      </footer>
     </main>
   );
 }
