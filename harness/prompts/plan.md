@@ -18,6 +18,5 @@ Your job: decide the size of this item. Do not write code. Do not change a file.
 - Each slice text is one or two sentences in the style of `PLAN.md`. Together the slices are the part of the item that does not work yet, not more.
 - Give each slice a name: a short mnemonic in capitals with hyphens, for example OUT-USB-PRO. Each name must be new in `PLAN.md`. A lighting designer must understand it.
 - Give each slice a size. It selects the model for the work.
-  - small: a change in one place, with no new concept.
   - normal: the usual case.
-  - hard: a new model or an algorithm, work in the engine and the UI together, or a risk of faults that are difficult to see.
+  - hard: only a new model or a new algorithm in the engine, or a risk of faults that are difficult to see. Work in the engine and the UI together is normal.

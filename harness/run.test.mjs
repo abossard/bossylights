@@ -205,12 +205,12 @@ const cases = [
   {
     name: "the size of an item selects the model, and a second try gets the next size",
     items: ["FIRST First workflow."],
-    scenario: { plan: [{ answer: { slices: [{ name: "FIRST", text: "one", size: "small" }] } }], test: [testStep], build: [{}, buildStep], review: [pass] },
+    scenario: { plan: [{ answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } }], test: [testStep], build: [{}, buildStep], review: [pass] },
     check: (r) => {
       assert.equal(r.model("plan", 1), "opus medium");
-      assert.equal(r.model("test", 1), "sonnet high");
-      assert.equal(r.model("build", 1), "sonnet high");
-      assert.equal(r.model("build", 2), "opus high");
+      assert.equal(r.model("test", 1), "sonnet xhigh");
+      assert.equal(r.model("build", 1), "sonnet xhigh");
+      assert.equal(r.model("build", 2), "opus xhigh");
       assert.equal(r.model("review", 1), "opus high");
       assert.equal(r.plan().FIRST, true);
     },

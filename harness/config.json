@@ -94,14 +94,8 @@
     }
   },
   "sizes": {
-    "small": {
-      "model": "sonnet",
-      "effort": "high"
-    },
-    "normal": {
-      "model": "opus",
-      "effort": "high"
-    },
+    "small": { "model": "sonnet", "effort": "xhigh" },
+    "normal": { "model": "sonnet", "effort": "xhigh" },
     "hard": {
       "model": "opus",
       "effort": "xhigh"
