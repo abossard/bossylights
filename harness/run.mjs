@@ -93,33 +93,75 @@ export function keepBoxes(before, after) {
     .join("\n");
 }
 
-/** The plan text with slices below their parent item. */
-/** The models and the tokens of the Claude Code sessions that got the prompt of a step, since the step started.
- * A session counts when a prompt that it got names the prompt file. Its subagents count with it. Each message counts once. */
-export function usage(dir, prompt, since) {
-  const lines = (file) => readFileSync(file, "utf8").split("\n").flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }).filter((e) => (e.timestamp ?? "") >= since);
-  const named = (es) => es.some((e) => e.type === "user" && typeof e.message?.content === "string" && e.message.content.includes(prompt));
-  const sessions = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".jsonl")).map((f) => join(dir, f)).filter((f) => statSync(f).mtime.toISOString() >= since) : [];
-  const total = { models: new Set(), input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, seen = new Set();
-  for (const file of sessions) {
-    const own = lines(file);
-    if (!named(own)) continue;
-    const agents = join(file.slice(0, -".jsonl".length), "subagents");
-    const all = [...own, ...(existsSync(agents) ? readdirSync(agents).filter((f) => f.endsWith(".jsonl")).flatMap((f) => lines(join(agents, f))) : [])];
-    for (const e of all) {
-      const m = e.message;
-      if (e.type !== "assistant" || !m?.usage || seen.has(m.id)) continue;
-      seen.add(m.id);
-      total.models.add(m.model);
-      total.input += m.usage.input_tokens ?? 0;
-      total.output += m.usage.output_tokens ?? 0;
-      total.cacheRead += m.usage.cache_read_input_tokens ?? 0;
-      total.cacheWrite += m.usage.cache_creation_input_tokens ?? 0;
-    }
+// ---------- data: the usage of the models
+
+// The fixed prologue of a step: the leading calls that only read the prompt, the plan, the decisions, the glossary, the notes or the history.
+const FIXED = /(PLAN|DECISIONS|GLOSSARY|AGENTS|NOTES|scout|review|-prompt)\.md|git log/;
+const isRead = (tool) => FIXED.test(tool.input?.file_path ?? tool.input?.path ?? tool.input?.command ?? "");
+
+/** One record for each model call of a Claude Code transcript. The entries of one message have the same id. */
+function claudeCalls(entries, agent) {
+  const calls = new Map();
+  for (const e of entries) {
+    const m = e.message;
+    if (e.type !== "assistant" || !m?.usage) continue;
+    const c = calls.get(m.id) ?? { id: m.id, model: m.model, agent, input: m.usage.input_tokens ?? 0, output: m.usage.output_tokens ?? 0,
+      cacheRead: m.usage.cache_read_input_tokens ?? 0, cacheWrite: m.usage.cache_creation_input_tokens ?? 0, tools: [] };
+    if (Array.isArray(m.content)) c.tools.push(...m.content.filter((b) => b.type === "tool_use"));
+    calls.set(m.id, c);
   }
-  return { ...total, models: [...total.models].sort() };
+  return [...calls.values()];
 }
 
+/** One record for each model call of a GitHub Copilot session (the scout). It has no tool list. */
+function copilotCalls(entries) {
+  return entries.filter((e) => e.type === "session.usage_record").map((e) => {
+    const u = e.data.usage, n = (type) => u.copilotUsage?.tokenDetails?.find((d) => d.tokenType === type)?.tokenCount ?? 0;
+    return { id: e.id, model: u.model, agent: false, input: n("input"), output: n("output"), cacheRead: n("cache_read"), cacheWrite: n("cache_write"), tools: null };
+  });
+}
+
+/** The sum of the calls. W = input + 5 x output + 0.05 x cache read + 1.25 x cache write (the ratios of the list prices). */
+export function tally(calls) {
+  const unique = [...new Map(calls.map((c) => [c.id, c])).values()];
+  const sum = (key) => unique.reduce((n, c) => n + c[key], 0);
+  const main = unique.filter((c) => !c.agent);
+  const lead = main.findIndex((c) => !(c.tools?.length && c.tools.every(isRead)));
+  const t = { models: [...new Set(unique.map((c) => c.model))].sort(), calls: main.length, agentCalls: unique.length - main.length,
+    input: sum("input"), output: sum("output"), cacheRead: sum("cacheRead"), cacheWrite: sum("cacheWrite"),
+    ctxMax: Math.max(0, ...unique.map((c) => c.input + c.cacheRead + c.cacheWrite)), prologue: lead === -1 ? main.length : lead };
+  return { ...t, W: Math.round(t.input + 5 * t.output + 0.05 * t.cacheRead + 1.25 * t.cacheWrite) };
+}
+
+const entries = (file, since) => readFileSync(file, "utf8").split("\n").flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }).filter((e) => (e.timestamp ?? "") >= since);
+const recent = (files, since) => files.filter((f) => existsSync(f) && statSync(f).mtime.toISOString() >= since);
+const jsonlIn = (dir) => (existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".jsonl")).map((f) => join(dir, f)) : []);
+/** The Claude Code sessions that changed since a time, each with the entries of its subagents. */
+const claudeSessions = (dir, since) => recent(jsonlIn(dir), since).map((f) => ({ own: entries(f, since), agents: jsonlIn(join(f.slice(0, -".jsonl".length), "subagents")).flatMap((a) => entries(a, since)) }));
+const gotPrompt = (es, prompt) => es.some((e) => e.type === "user" && typeof e.message?.content === "string" && e.message.content.includes(prompt));
+const runsHarness = (es) => es.some((e) => e.type === "assistant" && Array.isArray(e.message?.content) && e.message.content.some((b) => b.type === "tool_use" && /harness\/run\.mjs (next|done|retest|rebuild)|cycle\.sh/.test(b.input?.command ?? "")));
+
+/** The usage of the sessions that got the prompt of a step, since the step started: Claude Code sessions with their subagents,
+ * and GitHub Copilot sessions (the scout). A session counts when a prompt that it got names the prompt file. */
+export function usage(dirs, prompt, since) {
+  const claude = claudeSessions(dirs.claude, since).filter((s) => gotPrompt(s.own, prompt)).flatMap((s) => [...claudeCalls(s.own, false), ...claudeCalls(s.agents, true)]);
+  const copilotDirs = existsSync(dirs.copilot) ? readdirSync(dirs.copilot).map((d) => join(dirs.copilot, d, "events.jsonl")) : [];
+  const copilot = recent(copilotDirs, since).map((f) => entries(f, since))
+    .filter((es) => es.some((e) => e.type === "user.message" && (e.data?.content ?? "").includes(prompt))).flatMap(copilotCalls);
+  return tally([...claude, ...copilot]);
+}
+
+/** The usage of the orchestrator since a time: the Claude Code sessions that run the harness and did not get the prompt of the step. */
+export function orchestratorUsage(dir, prompt, since) {
+  return tally(claudeSessions(dir, since).filter((s) => !gotPrompt(s.own, prompt) && runsHarness(s.own)).flatMap((s) => claudeCalls(s.own, false)));
+}
+
+/** The line of the commit body with the usage of one item. */
+const k = (n) => `${Math.round(n / 1000)}k`;
+const mega = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : k(n));
+export const tokensLine = (t) => `Tokens: W ${mega(t.workers + t.scout + t.orchestrator)} (workers ${mega(t.workers)}, scout ${mega(t.scout)}, orchestrator ${mega(t.orchestrator)}), calls ${t.calls}, bypasses ${t.bypasses}`;
+
+/** The plan text with slices below their parent item. */
 export function addSlices(text, id, slices) {
   const lines = text.split("\n");
   const index = lines.findIndex((line) => ITEM.exec(line)?.[3] === id);
@@ -222,6 +264,7 @@ function makeHarness(root) {
   function gate(id) {
     const logPath = join(out, "gate.log");
     writeFileSync(logPath, "");
+    let bypasses = 0;
     for (const command of config.gate) {
       if (config.flaky) rmSync(join(root, config.flaky.results), { force: true });
       let r = sh(command, { cwd: root, timeoutMs: config.timeoutMinutes.gate * 60_000 });
@@ -230,23 +273,23 @@ function makeHarness(root) {
         const again = sh(config.flaky.retry, { cwd: root, timeoutMs: config.timeoutMinutes.gate * 60_000 });
         writeFileSync(logPath, `$ ${config.flaky.retry} (each failed test has the tag ${config.flaky.tag})\n${again.out}\n`, { flag: "a" });
         log(`${id ?? "gate"}: flaky tests failed, and the second run ${again.ok ? "passed" : "failed"}`);
-        if (again.ok) r = { ...again, seconds: r.seconds + again.seconds };
+        if (again.ok) { r = { ...again, seconds: r.seconds + again.seconds }; bypasses += 1; log(`BYPASS ${id ?? "gate"} gate: the flaky tests passed on a second run; replaced 1 build try`); }
       }
-      if (!r.ok) return { ok: false, why: `ERROR: the gate command failed: ${command}${r.timedOut ? " (time limit)" : ""}. The full output is in harness/out/gate.log.\n${tail(r.out)}` };
+      if (!r.ok) return { ok: false, cause: r.timedOut ? "gate-time" : "gate-suite", why: `ERROR: the gate command failed: ${command}${r.timedOut ? " (time limit)" : ""}. The full output is in harness/out/gate.log.\n${tail(r.out)}` };
       if (config.suiteBudgetSeconds && command === config.gate.at(-1) && r.seconds > config.suiteBudgetSeconds) log(`${id ?? "gate"}: the suite took ${r.seconds} s, more than the budget of ${config.suiteBudgetSeconds} s`);
     }
     for (const file of specs("")) {
       if (/\b(test|it|describe)\.(only|skip|fixme)\s*\(/.test(read(file))) return { ok: false, why: `ERROR: ${file} has a test with only, skip or fixme.` };
     }
     for (const [file, hash] of Object.entries(has(locksPath) ? JSON.parse(read(locksPath)) : {})) {
-      if (!has(file) || sha(read(file)) !== hash) return { ok: false, why: `ERROR: the locked test ${file} changed or is gone. Only the test agent can change a test. Put the file back as it was.` };
+      if (!has(file) || sha(read(file)) !== hash) return { ok: false, cause: "guard", why: `ERROR: the locked test ${file} changed or is gone. Only the test agent can change a test. Put the file back as it was.` };
     }
     const items = parsePlan(read("PLAN.md"));
     for (const it of items.filter((i) => i.done || i.id === id)) {
       const sliced = items.some((x) => x.parent === it.id);
       if (config.needsTest.includes(it.section) && !sliced && testFiles(it.id).length === 0) return { ok: false, why: `ERROR: no test in ${config.testDir} has the tag @${it.id}.` };
     }
-    return { ok: true };
+    return { ok: true, bypasses };
   }
 
   /** Take back what only the script can change. It gives the reason when an agent changed a protected file. */
@@ -312,7 +355,8 @@ function makeHarness(root) {
     return { stop };
   }
 
-  const start = () => ({ head: git("rev-parse HEAD").out.trim(), since: new Date().toISOString(), attempt: 1, feedback: "This is the first try.", fresh: true, planBefore: read("PLAN.md"), lockText: has(locksPath) ? read(locksPath) : null, notes: [] });
+  const start = () => ({ head: git("rev-parse HEAD").out.trim(), since: new Date().toISOString(), attempt: 1, feedback: "This is the first try.", fresh: true, planBefore: read("PLAN.md"), lockText: has(locksPath) ? read(locksPath) : null, notes: [],
+    cause: "first", tally: { workers: 0, scout: 0, orchestrator: 0, calls: 0, bypasses: 0 } });
 
   /** The next step. With no active step: check the tree, select the item and start its first phase. */
   function next(want) {
@@ -350,15 +394,21 @@ function makeHarness(root) {
     const answer = json(answerPath, null);
     rmSync(answerPath, { force: true });
     log(`${id} ${s.phase} ${s.attempt}: ${answer ? (answer.status ?? answer.verdict ?? "answer") : "no answer"}`);
-    const u = usage(config.transcripts ?? join(homedir(), ".claude/projects", root.replace(/[^A-Za-z0-9-]/g, "-")), `harness/out/${id}/${s.phase}-prompt.md`, s.since ?? "");
-    const k = (n) => `${Math.round(n / 1000)}k`;
-    log(`${id} ${s.phase} ${s.attempt} usage: ${u.models.join(", ") || "no transcript"}, in ${k(u.input)}, out ${k(u.output)}, cache read ${k(u.cacheRead)}, cache write ${k(u.cacheWrite)}`);
-    const to = (phase, extra = {}) => { Object.assign(s, { phase, since: new Date().toISOString(), feedback: "This is the first try.", fresh: true }, extra); saveState(s); return step(s); };
+    const prompt = `harness/out/${id}/${s.phase}-prompt.md`, claude = config.transcripts ?? join(homedir(), ".claude/projects", root.replace(/[^A-Za-z0-9-]/g, "-"));
+    const u = usage({ claude, copilot: config.scoutTranscripts ?? join(homedir(), ".copilot/session-state") }, prompt, s.since ?? "");
+    const o = orchestratorUsage(claude, prompt, s.since ?? "");
+    s.tally ??= { workers: 0, scout: 0, orchestrator: 0, calls: 0, bypasses: 0 };
+    s.tally[s.phase === "scout" ? "scout" : "workers"] += u.W;
+    s.tally.orchestrator += o.W;
+    s.tally.calls += u.calls + u.agentCalls + o.calls;
+    log(`${id} ${s.phase} ${s.attempt} usage: ${u.models.join(", ") || "no transcript"}, calls ${u.calls}+${u.agentCalls}, in ${k(u.input)}, out ${k(u.output)}, cache read ${k(u.cacheRead)}, cache write ${k(u.cacheWrite)}, W ${k(u.W)}, ctxMax ${k(u.ctxMax)}, prologue ${u.prologue}, cause ${s.cause ?? "first"}`);
+    log(`${id} ${s.phase} ${s.attempt} orchestrator: calls ${o.calls}, W ${k(o.W)}, ctxMax ${k(o.ctxMax)}`);
+    const to = (phase, extra = {}) => { Object.assign(s, { phase, since: new Date().toISOString(), feedback: "This is the first try.", fresh: true, cause: "first" }, extra); saveState(s); return step(s); };
     const toReview = (extra) => { git("add -A -N"); writeFileSync(join(out, id, "diff.patch"), git("diff HEAD").out); return to("review", { treeAtReview: tree(), reviews: 0, ...extra }); };
-    const retry = (why, phase = s.phase) => {
+    const retry = (why, phase = s.phase, cause = "guard") => {
       if (s.attempt >= config.attempts) return block(s, `Not done after ${s.attempt} tries.\n${why}`);
       // A new try goes to the agent that did the work before, so its context stays warm.
-      Object.assign(s, { attempt: s.attempt + 1, fresh: false, phase, since: new Date().toISOString(), feedback: why });
+      Object.assign(s, { attempt: s.attempt + 1, fresh: false, phase, since: new Date().toISOString(), feedback: why, cause });
       saveState(s);
       return step(s);
     };
@@ -381,7 +431,7 @@ function makeHarness(root) {
         write("PLAN.md", addSlices(read("PLAN.md"), id, slices));
         slices.forEach((slice) => setSize(slice.name, slice.size));
         clearState();
-        commit(id, `${id}: Split the item into ${slices.length} slices`, slices.map((x) => `- ${x.text}`).join("\n"));
+        commit(id, `${id}: Split the item into ${slices.length} slices`, [...slices.map((x) => `- ${x.text}`), tokensLine(s.tally)].join("\n"));
         return { result: "split", id, slices: slices.length };
       }
       setSize(id, slices[0]?.size);
@@ -399,6 +449,7 @@ function makeHarness(root) {
       if (!red.ok) return to("build", { attempt: 1, files, lockText: read(locksPath) });
       // The feature is already there: the review checks the proof of the test agent, and a pass marks the item done with the test only.
       const started = Date.now(), g = gate(id);
+      s.tally.bypasses += g.bypasses ?? 0;
       if (!g.ok) return to("build", { attempt: 1, files, lockText: read(locksPath), feedback: `The test agent says that the feature is already there, but the gate fails. Make it pass.\n${g.why}` });
       return toReview({ files, lockText: read(locksPath), gateSeconds: Math.round((Date.now() - started) / 1000),
         feedback: `The test agent says that the feature is already there: the test of the item passed before any build, so the change has only the test. Its proof: ${answer.notes ?? "none"}\nCheck with blockers 1 and 3 that the operator can use each part of the item in the real UI, and that the test proves each clause. If a part is not built or not proved, the verdict is "fail".` });
@@ -410,14 +461,14 @@ function makeHarness(root) {
       lockTests();
       const fromReview = s.afterReview !== undefined, feedback = s.afterReview ?? "The test agent changed the locked tests, as the owner allowed. Finish the item. The gate must pass.";
       delete s.afterReview;
-      return to("build", { attempt: fromReview ? s.attempt : 1, fresh: !fromReview, files: testFiles(id), lockText: read(locksPath), feedback });
+      return to("build", { attempt: fromReview ? s.attempt : 1, fresh: !fromReview, files: testFiles(id), lockText: read(locksPath), feedback, cause: fromReview ? "review" : "owner" });
     }
 
     if (s.phase === "build") {
-      let why = guard(s);
+      let why = guard(s), cause = "guard";
       const started = Date.now();
-      if (!why) { const g = gate(id); if (!g.ok) why = g.why; }
-      if (why) return retry(why);
+      if (!why) { const g = gate(id); s.tally.bypasses += g.bypasses ?? 0; if (!g.ok) ({ why, cause = "guard" } = g); }
+      if (why) return retry(why, s.phase, cause);
       return toReview({ gateSeconds: Math.round((Date.now() - started) / 1000), feedback: "The build agent made the change." });
     }
 
@@ -432,14 +483,14 @@ function makeHarness(root) {
         const blockers = (answer.findings ?? []).filter((f) => f.severity === "blocker");
         const list = (fs) => fs.map((f) => `- ${f.file ?? ""}: ${f.text}`).join("\n");
         const inTest = blockers.filter((f) => (f.file ?? "").startsWith(`${config.testDir}/`)), rest = blockers.filter((f) => !inTest.includes(f));
-        if (!inTest.length) return retry(`The review found blockers. Repair each one.\n${list(blockers)}`, "build");
+        if (!inTest.length) return retry(`The review found blockers. Repair each one.\n${list(blockers)}`, "build", "review");
         s.afterReview = rest.length ? `The test agent repaired the blockers of the review in the test. The review also found these blockers. Repair each one.\n${list(rest)}` : "The test agent repaired the blockers of the review in the test. Make the gate pass with the changed test.";
-        return retry(`The review found blockers in the test. Repair each one, and keep each check of the test.\n${list(inTest)}`, "retest");
+        return retry(`The review found blockers in the test. Repair each one, and keep each check of the test.\n${list(inTest)}`, "retest", "review");
       }
       write("PLAN.md", tick(read("PLAN.md"), id));
       clearState();
       const short = commit(id, `${id}: ${s.item.text.split(/(?<=[.:]) /)[0].replace(/[.:]$/, "")}`.slice(0, 100),
-        [`Gate: pass in ${s.gateSeconds} s.`, s.files.length ? `Tests: ${s.files.join(", ")}.` : null, `Tries: ${s.attempt}.`, ...s.notes].filter(Boolean).join("\n"));
+        [`Gate: pass in ${s.gateSeconds} s.`, s.files.length ? `Tests: ${s.files.join(", ")}.` : null, `Tries: ${s.attempt}.`, tokensLine(s.tally), ...s.notes].filter(Boolean).join("\n"));
       const p = progress();
       saveProgress({ ...p, done: [...p.done, id], notes: [...p.notes, ...s.notes] });
       return { result: "done", id, commit: short };
@@ -447,9 +498,10 @@ function makeHarness(root) {
 
     // repair
     const g = gate(null);
-    if (!g.ok) return retry(g.why);
+    s.tally.bypasses += g.bypasses ?? 0;
+    if (!g.ok) return retry(g.why, s.phase, g.cause ?? "guard");
     clearState();
-    if (dirty()) commit("REPAIR", "Repair the gate", "The gate failed on a clean tree.");
+    if (dirty()) commit("REPAIR", "Repair the gate", `The gate failed on a clean tree.\n${tokensLine(s.tally)}`);
     markGatePass();
     return { result: "repaired" };
   }
@@ -506,7 +558,7 @@ function makeHarness(root) {
     if (stash && !git(`stash pop -q "${stash}"`).ok) return { error: `The blocked work of ${id} does not apply on HEAD. It stays in the stash.` };
     unblock(id);
     const item = parsePlan(read("PLAN.md")).find((it) => it.id === id);
-    const s = { ...start(), item: { id, text: item.text }, phase, files: phase === "retest" ? specs("") : testFiles(id), feedback: readFileSync(join(out, id, "BLOCKED.md"), "utf8") };
+    const s = { ...start(), item: { id, text: item.text }, phase, files: phase === "retest" ? specs("") : testFiles(id), feedback: readFileSync(join(out, id, "BLOCKED.md"), "utf8"), cause: phase === "retest" ? "owner" : "block" };
     saveState(s);
     log(`${id} ${phase === "retest" ? "RETEST" : "REBUILD"}`);
     return step(s);

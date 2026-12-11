@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { refuse } from "./hook.mjs";
-import { covers, nextItem, parsePlan, usage } from "./run.mjs";
+import { covers, nextItem, orchestratorUsage, parsePlan, usage } from "./run.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -65,7 +65,7 @@ function makeRepo(items, scenario) {
   mkdirSync(join(root, "harness"), { recursive: true });
   mkdirSync(stub);
   for (const part of ["run.mjs", "hook.mjs", "prompts", "schemas"]) cpSync(join(HERE, part), join(root, "harness", part), { recursive: true });
-  const config = { ...JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")), first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", flaky: { tag: "@flaky", results: "test-results/results.json", retry: "node check.mjs" } };
+  const config = { ...JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")), first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", flaky: { tag: "@flaky", results: "test-results/results.json", retry: "node check.mjs" }, transcripts: join(base, "transcripts"), scoutTranscripts: join(base, "copilot") };
   writeFileSync(join(root, "harness/config.json"), JSON.stringify(config));
   writeFileSync(join(root, "check.mjs"), CHECK);
   writeFileSync(join(root, ".gitignore"), "/harness/out\n/test-results\n/.once\n");
@@ -259,7 +259,14 @@ const steps = [
       { want: { phase: "review" }, answer: { verdict: "pass", findings: [] } },
       { want: { result: "done" } },
     ],
-    check: (r) => { assert.equal(r.plan().FIRST, true); assert.match(readFileSync(join(r.root, "harness/out/FIRST/build-prompt.md"), "utf8"), /Fixed value\./); },
+    check: (r) => {
+      assert.equal(r.plan().FIRST, true);
+      assert.match(readFileSync(join(r.root, "harness/out/FIRST/build-prompt.md"), "utf8"), /Fixed value\./);
+      const runLog = readFileSync(join(r.root, "harness/out/run.log"), "utf8");
+      for (const [attempt, cause] of [[1, "first"], [2, "gate-suite"], [3, "review"]]) assert.match(runLog, new RegExp(`FIRST build ${attempt} usage: .*, W 0k, ctxMax 0k, prologue 0, cause ${cause}\n`));
+      assert.match(runLog, /FIRST review 2 orchestrator: calls 0, W 0k/);
+      assert.match(r.git("log --format=%b -1"), /^Tokens: W 0k \(workers 0k, scout 0k, orchestrator 0k\), calls 0, bypasses 0$/m);
+    },
   },
   {
     name: "a blocker of the review in a test goes to the test agent, and then to the warm build agent",
@@ -376,7 +383,7 @@ test("steps: the harness waits for the items of a different session", () => {
 
 // The gate command: one run of the suite, a second run only for flaky tests, and no run on a tree that passed.
 const gates = [
-  { name: "a flaky test that fails once passes on a second run", spec: 'ONCE\n"@FIRST" "@flaky"', want: 0, log: /second run passed/ },
+  { name: "a flaky test that fails once passes on a second run", spec: 'ONCE\n"@FIRST" "@flaky"', want: 0, log: /second run passed\n.*BYPASS gate gate: the flaky tests passed/ },
   { name: "a failed test with no flaky tag fails the gate", spec: 'ONCE\n"@FIRST"', want: 1, log: /^$/ },
   { name: "a tree that passed does not run the suite again", spec: '"@FIRST"', want: 0, again: true, log: /^$/ },
 ];
@@ -446,17 +453,52 @@ for (const c of tools) {
   test(`hook: ${c.name}`, () => assert.equal(refuse(ctx(c.role, c.gate), c.tool, c.input) !== null, c.refused));
 }
 
-test("usage: the tokens of the sessions that got the prompt of the step, and of their subagents, since the step started", () => {
-  const dir = mkdtempSync(join(tmpdir(), "transcripts-"));
-  const prompt = "harness/out/FIRST/build-prompt.md";
-  const said = (at, content) => ({ type: "user", timestamp: at, message: { content } });
-  const answered = (at, id, model, out) => ({ type: "assistant", timestamp: at, message: { id, model, usage: { input_tokens: 1, output_tokens: out, cache_read_input_tokens: 100, cache_creation_input_tokens: 10 } } });
-  const jsonl = (file, entries) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, entries.map((e) => JSON.stringify(e)).join("\n")); };
-  jsonl(join(dir, "worker.jsonl"), [answered("2026-12-11T05:00:00Z", "old", "claude-opus-5-5", 9000), said("2026-12-11T06:00:00Z", `Read the file \`${prompt}\``), answered("2026-12-11T06:01:00Z", "a", "claude-opus-5-5", 300), answered("2026-12-11T06:01:00Z", "a", "claude-opus-5-5", 300)]);
-  jsonl(join(dir, "worker/subagents/agent-1.jsonl"), [answered("2026-12-11T06:02:00Z", "b", "claude-sonnet-5-5", 200)]);
-  jsonl(join(dir, "orchestrator.jsonl"), [said("2026-12-11T06:00:00Z", [{ type: "tool_result", content: prompt }]), answered("2026-12-11T06:01:00Z", "c", "claude-opus-5-5", 5000)]);
-  assert.deepEqual(usage(dir, prompt, "2026-12-11T05:30:00Z"), { models: ["claude-opus-5-5", "claude-sonnet-5-5"], input: 2, output: 500, cacheRead: 200, cacheWrite: 20 });
-});
+// The usage of a step: Claude Code transcripts with subagents, a GitHub Copilot session (the scout), and the orchestrator.
+const prompt = "harness/out/FIRST/build-prompt.md";
+const said = (at, content) => ({ type: "user", timestamp: at, message: { content } });
+const tool = (name, input) => ({ type: "tool_use", name, input });
+const answered = (at, id, model, out, content = []) => ({ type: "assistant", timestamp: at, message: { id, model, content, usage: { input_tokens: 1, output_tokens: out, cache_read_input_tokens: 100, cache_creation_input_tokens: 10 } } });
+const scoutCall = (at, id, out) => ({ type: "session.usage_record", timestamp: at, id, data: { usage: { model: "gemini-4-neon", copilotUsage: { tokenDetails: [{ tokenType: "input", tokenCount: 1000 }, { tokenType: "cache_read", tokenCount: 20000 }, { tokenType: "cache_write", tokenCount: 0 }, { tokenType: "output", tokenCount: out }] } } } });
+const usages = [
+  {
+    name: "the sessions that got the prompt of the step, and their subagents, since the step started",
+    files: {
+      "claude/worker.jsonl": [answered("2026-12-11T05:00:00Z", "old", "claude-opus-5-5", 9000), said("2026-12-11T06:00:00Z", `Read the file \`${prompt}\``),
+        answered("2026-12-11T06:01:00Z", "a", "claude-opus-5-5", 300, [tool("Read", { file_path: "PLAN.md" })]), answered("2026-12-11T06:01:00Z", "a", "claude-opus-5-5", 300, [tool("Bash", { command: "git log --oneline -8" })]),
+        answered("2026-12-11T06:02:00Z", "d", "claude-opus-5-5", 0, [tool("Edit", { file_path: "ui/src/main.tsx" })]), answered("2026-12-11T06:03:00Z", "e", "claude-opus-5-5", 0, [tool("Read", { file_path: "ui/src/main.tsx" })])],
+      "claude/worker/subagents/agent-1.jsonl": [answered("2026-12-11T06:02:00Z", "b", "claude-sonnet-5-5", 200)],
+      "claude/orchestrator.jsonl": [said("2026-12-11T06:00:00Z", [{ type: "tool_result", content: prompt }]), answered("2026-12-11T06:01:00Z", "c", "claude-opus-5-5", 5000)],
+    },
+    get: (dir) => usage({ claude: join(dir, "claude"), copilot: join(dir, "copilot") }, prompt, "2026-12-11T05:30:00Z"),
+    want: { models: ["claude-opus-5-5", "claude-sonnet-5-5"], calls: 3, agentCalls: 1, input: 4, output: 500, cacheRead: 400, cacheWrite: 40, ctxMax: 111, prologue: 1, W: 2574 },
+  },
+  {
+    name: "the GitHub Copilot session of the scout that got the prompt of the step",
+    files: {
+      "copilot/scout/events.jsonl": [scoutCall("2026-12-11T05:00:00Z", "old", 9000), { type: "user.message", timestamp: "2026-12-11T06:00:00Z", data: { content: `Read the file \`${prompt}\`` } }, scoutCall("2026-12-11T06:01:00Z", "s1", 100), scoutCall("2026-12-11T06:02:00Z", "s2", 300)],
+      "copilot/other/events.jsonl": [scoutCall("2026-12-11T06:01:00Z", "x", 100)],
+    },
+    get: (dir) => usage({ claude: join(dir, "claude"), copilot: join(dir, "copilot") }, prompt, "2026-12-11T05:30:00Z"),
+    want: { models: ["gemini-4-neon"], calls: 2, agentCalls: 0, input: 2000, output: 400, cacheRead: 40000, cacheWrite: 0, ctxMax: 21000, prologue: 0, W: 6000 },
+  },
+  {
+    name: "the orchestrator: a session that runs the harness and did not get the prompt",
+    files: {
+      "claude/worker.jsonl": [said("2026-12-11T06:00:00Z", `Read the file \`${prompt}\``), answered("2026-12-11T06:01:00Z", "a", "claude-opus-5-5", 300, [tool("Bash", { command: "node harness/run.mjs status" })])],
+      "claude/orchestrator.jsonl": [answered("2026-12-11T06:00:00Z", "o1", "claude-opus-5-5", 100, [tool("Bash", { command: "node harness/run.mjs done > harness/out/last.json" })]), answered("2026-12-11T06:30:00Z", "o2", "claude-opus-5-5", 100)],
+      "claude/other.jsonl": [answered("2026-12-11T06:01:00Z", "x", "claude-opus-5-5", 100, [tool("Bash", { command: "ls" })])],
+    },
+    get: (dir) => orchestratorUsage(join(dir, "claude"), prompt, "2026-12-11T05:30:00Z"),
+    want: { models: ["claude-opus-5-5"], calls: 2, agentCalls: 0, input: 2, output: 200, cacheRead: 200, cacheWrite: 20, ctxMax: 111, prologue: 0, W: 1037 },
+  },
+];
+for (const c of usages) {
+  test(`usage: ${c.name}`, () => {
+    const dir = mkdtempSync(join(tmpdir(), "transcripts-"));
+    for (const [path, list] of Object.entries(c.files)) { mkdirSync(dirname(join(dir, path)), { recursive: true }); writeFileSync(join(dir, path), list.map((e) => JSON.stringify(e)).join("\n")); }
+    assert.deepEqual(c.get(dir), c.want);
+  });
+}
 
 const tags = [
   { name: "a tag in a list covers the item", text: 'test("a", { tag: ["@OUT-DDP", "@PATCH-DIMMER"] }, f)', id: "PATCH-DIMMER", want: true },
