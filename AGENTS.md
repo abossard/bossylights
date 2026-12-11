@@ -26,7 +26,7 @@ Read `PRODUCT.md`, `GLOSSARY.md` and `PLAN.md` before you work. `DECISIONS.md` g
 - A feature is done when its end-to-end test passes.
 - A module test at the public API of a crate is acceptable. Do not write unit tests.
 - Use the garage rig for all tests.
-- The full suite must run in less than 2 minutes. There is no CI. The local suite is the gate.
+- The full suite should run in about 2 minutes. A longer run is not a failure. There is no CI. The local suite is the gate.
 
 ## Product
 

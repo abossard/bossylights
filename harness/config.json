@@ -112,7 +112,7 @@
     "CUT-ISSUES": "small",
     "LICENSE-GPL": "small"
   },
-  "parallelAgents": true,
+  "parallelAgents": false,
   "ultracode": [],
   "external": [
     "CUT-LASER",
