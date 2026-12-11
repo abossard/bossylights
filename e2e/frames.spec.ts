@@ -1,0 +1,129 @@
+import { expect, test } from "./engine";
+import type { FullConfig, TestCase, TestResult } from "@playwright/test/reporter";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { query } from "./api";
+import { frameLogIn, type Frame } from "./frames";
+import TestReport from "./report";
+import { plugWidget } from "./widget";
+
+const DIMMER = { maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
+const ADDRESS = 24;
+
+// REC-FRAMES (Q59): a DMX USB Pro and a DDP device record each frame that they get, with its time and its sequence number, in the frame log of the test.
+// The operator adds both on universe 1, patches a dimmer at the free address 1/24 of the garage rig (Q58), and sets its intensity to full.
+// The fixture `frames` gives the frames of both devices: 0 at 1/24 until the press, then 255. The Mover rests at 5 at 1/21 in each frame.
+test("a DMX USB Pro and a DDP device record each frame with its time and its sequence number, and the test reads the frames of both", { tag: ["@REC-FRAMES"] }, async ({ page, engine: ENGINE, adapters, network, frames }, testInfo) => {
+  await page.goto(`/?engine=ws://${ENGINE}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  const addOutput = page.getByRole("button", { name: "Add output" }).locator("..");
+  const [widget, device] = [await plugWidget(adapters, "EN000001"), await network.plug("Strip")];
+  const of = (name: string): Frame[] => frames().filter((frame) => frame.device === name);
+  try {
+    // Add the DMX USB Pro on universe 1.
+    await addOutput.getByRole("radio", { name: "DMX USB Pro", exact: true }).click();
+    await addOutput.getByLabel("First universe", { exact: true }).fill("1");
+    await addOutput.getByRole("button", { name: "Add output" }).click();
+    await expect(page.getByTestId("outputs").getByRole("listitem").filter({ hasText: "DMX USB Pro" })).toHaveCount(1);
+
+    // Add the DDP device that the desk finds on universe 1.
+    await expect(addOutput.getByRole("radio", { name: `DDP ${device.address}`, exact: true })).toHaveCount(1, { timeout: 10_000 });
+    await addOutput.getByRole("radio", { name: `DDP ${device.address}`, exact: true }).click();
+    await addOutput.getByLabel("First universe", { exact: true }).fill("1");
+    await addOutput.getByRole("button", { name: "Add output" }).click();
+    await expect(page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${device.address}` })).toHaveCount(1);
+
+    // Both devices record frames of universe 1: the Mover at 5 at 1/21.
+    await expect.poll(() => of(widget.name).at(-1)?.channels[20]).toBe(5);
+    await expect.poll(() => of(device.name).at(-1)?.channels[20]).toBe(5);
+
+    // Patch the dimmer at 1/24, select it in the programmer, and set its intensity to full.
+    const patch = page.getByRole("region", { name: "Patch" });
+    await patch.getByLabel("Fixture type", { exact: true }).fill("Analogue Dimmer");
+    await patch.getByRole("option", { name: `${DIMMER.maker} ${DIMMER.model}` }).click();
+    await patch.getByRole("radio", { name: DIMMER.mode }).click();
+    await patch.getByLabel("Universe", { exact: true }).fill("1");
+    await patch.getByLabel("Address", { exact: true }).fill(String(ADDRESS));
+    await patch.getByRole("button", { name: "Add fixture" }).click();
+    await expect(patch.getByRole("listitem").filter({ hasText: DIMMER.model })).toHaveCount(1);
+    const [patched] = (await query(ENGINE)).patch.filter((p) => p.model === DIMMER.model);
+    const programmer = page.getByRole("region", { name: "Programmer" });
+    await programmer.getByRole("button", { name: patched.name, exact: true }).click();
+    const intensity = programmer.getByRole("slider", { name: "Intensity" });
+    await intensity.focus();
+    const pressed = Date.now();
+    await intensity.press("End");
+    await expect(intensity).toHaveAttribute("aria-valuenow", "100");
+
+    // Each device records the full intensity, 255 at 1/24.
+    await expect.poll(() => of(widget.name).at(-1)?.channels[ADDRESS - 1]).toBe(255);
+    await expect.poll(() => of(device.name).at(-1)?.channels[ADDRESS - 1]).toBe(255);
+    const recorded = frames();
+
+    for (const name of [widget.name, device.name]) {
+      const own = recorded.filter((frame) => frame.device === name);
+      // The frames of a device have the numbers 1, 2, 3 and so on, with times in the order that they came, and 512 channels each.
+      expect(own.map((frame) => frame.n)).toEqual(own.map((_, at) => at + 1));
+      expect(own.every((frame, at) => at === 0 || frame.received >= own[at - 1].received)).toBe(true);
+      expect(own.every((frame) => frame.channels.length === 512 && frame.channels[20] === 5)).toBe(true);
+      // 1/24 is 0 until a frame after the press, then 255 in each frame.
+      const full = own.findIndex((frame) => frame.channels[ADDRESS - 1] === 255);
+      expect(full).toBeGreaterThan(0);
+      expect(own[full].received).toBeGreaterThanOrEqual(pressed);
+      expect(own.map((frame) => frame.channels[ADDRESS - 1])).toEqual(own.map((_, at) => (at < full ? 0 : 255)));
+    }
+
+    // The DDP device records the sequence number of each frame: 1 to 15, then 1 again. A DMX USB Pro message has no sequence number.
+    const sequence = recorded.filter((frame) => frame.device === device.name).map((frame) => frame.seq!);
+    expect(sequence.every((seq, at) => seq >= 1 && seq <= 15 && (at === 0 || seq === (sequence[at - 1] % 15) + 1))).toBe(true);
+    expect(recorded.filter((frame) => frame.device === widget.name).every((frame) => frame.seq === undefined)).toBe(true);
+
+    // The frame log of the test has one line for each frame, in the output folder of the test. A line has the bytes as hex, or "same" when they did not change at that device.
+    const lines = readFileSync(frameLogIn(testInfo.outputPath()), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    expect(lines.slice(0, recorded.length).map(({ device, n, seq, received }) => ({ device, n, seq, received }))).toEqual(recorded.map(({ device, n, seq, received }) => ({ device, n, seq, received })));
+    const before = new Map<string, string>();
+    recorded.forEach((frame, at) => {
+      const same = before.get(frame.device) === frame.channels.join();
+      before.set(frame.device, frame.channels.join());
+      expect(lines[at]).toEqual(expect.objectContaining(same ? { same: 1 } : { data: Buffer.from(frame.channels).toString("hex") }));
+    });
+  } finally {
+    await widget.unplug();
+  }
+});
+
+// REC-FRAMES (Q59): the report writes the time of each step from the start of its test, and the channels that changed between 2 steps.
+// It keeps 2 runs: `latest` and `previous`. A third run removes the first.
+test("the report writes the time of each step and the channels that changed, and keeps the last 2 runs", { tag: ["@REC-FRAMES"] }, async ({}, testInfo) => {
+  const folder = testInfo.outputPath("reports");
+  const started = Date.parse("2026-12-11T10:00:00Z");
+  const run = (name: string) => {
+    const report = new TestReport({ outputFolder: "reports" });
+    report.onBegin({ configFile: testInfo.outputPath("playwright.config.ts") } as FullConfig);
+    const steps = [
+      { step: "Open the UI", time: started + 250, outputs: [{ output: 1, channels: { "1/21": 5 } }] },
+      { step: `Press ${name}`, time: started + 1500, outputs: [{ output: 1, channels: { "1/21": 5, "1/24": 255 } }] },
+    ];
+    const test = { titlePath: () => ["", "frames.spec.ts", name], location: { file: "frames.spec.ts", line: 1 } } as unknown as TestCase;
+    const result = { status: "passed", startTime: new Date(started), steps: [], attachments: [{ name: "steps", contentType: "application/json", body: Buffer.from(JSON.stringify(steps)) }] } as unknown as TestResult;
+    report.onTestEnd(test, result);
+    report.onEnd();
+  };
+  const page = (run: string) => readFileSync(join(folder, run, "index.html"), "utf8");
+
+  run("Go");
+  expect(page("latest")).toContain("0.250 s: Open the UI");
+  expect(page("latest")).toContain("1.500 s: Press Go");
+  expect(page("latest")).toContain("Output 1: 1/24 0 → 255");
+  expect(JSON.parse(readFileSync(join(folder, "latest", "dmx.json"), "utf8"))[0].steps.map(({ seconds }: { seconds: number }) => seconds)).toEqual([0.25, 1.5]);
+  expect(existsSync(join(folder, "previous"))).toBe(false);
+
+  run("Back");
+  expect(page("latest")).toContain("1.500 s: Press Back");
+  expect(page("previous")).toContain("1.500 s: Press Go");
+
+  run("Release");
+  expect(page("latest")).toContain("1.500 s: Press Release");
+  expect(page("previous")).toContain("1.500 s: Press Back");
+  expect(page("previous")).not.toContain("Press Go");
+});

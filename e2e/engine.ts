@@ -7,6 +7,7 @@ import { createInterface } from "node:readline";
 import { cargoBuild } from "../scripts/cargo-build.mjs";
 import { query } from "./api";
 import { openNetwork, type Network } from "./ddp";
+import { frameLogIn, readFrames, type Frame } from "./frames";
 import { recordSteps } from "./steps";
 
 export { expect } from "@playwright/test";
@@ -36,13 +37,14 @@ async function start(program: string, show: string, adapters: string, network: N
   return { address, stop };
 }
 
-export const test = base.extend<{ show: string; engine: string; openShow: (show: string) => Promise<string>; adapters: string; network: Network }, { program: string }>({
+export const test = base.extend<{ show: string; engine: string; openShow: (show: string) => Promise<string>; adapters: string; network: Network; frames: () => Frame[] }, { program: string }>({
   /** The engine program, built once for each worker. The first run compiles it. */
   program: [async ({}, use) => use(cargoBuild(["-q", "-p", "engine-server"])["bossylights-engine"]), { scope: "worker", timeout: 600_000 }],
   /**
    * The folder of the DMX USB Pro adapters that this test's engine finds, empty at the start (`widget.ts`).
    * A debug build of the engine reads `BOSSYLIGHTS_TEST_ADAPTERS` and finds only the entries of this folder, never a USB adapter.
    * The name of an entry is the USB serial number of the adapter. The entry is a link to its port, a pseudo terminal.
+   * The folder is in the output folder of the test, so each adapter writes into the frame log of the test.
    */
   adapters: async ({}, use, testInfo) => {
     const adapters = testInfo.outputPath("adapters");
@@ -54,10 +56,14 @@ export const test = base.extend<{ show: string; engine: string; openShow: (show:
    * A debug build of the engine reads `BOSSYLIGHTS_TEST_BROADCAST` and sends its DDP discovery query only to this address,
    * never to the broadcast address of a network interface. Each device answers from its own IP address.
    */
-  network: async ({}, use) => {
-    const network = await openNetwork();
+  network: async ({}, use, testInfo) => {
+    const network = await openNetwork(frameLogIn(testInfo.outputPath()));
     await use(network);
     await network.close();
+  },
+  /** Each frame that the DDP devices and the DMX USB Pro adapters of this test got until now, from its frame log (`frames.ts`). */
+  frames: async ({}, use, testInfo) => {
+    await use(() => readFrames(frameLogIn(testInfo.outputPath())));
   },
   /** This test's copy of the garage rig. Its engine saves each change into it. */
   show: async ({}, use, testInfo) => {

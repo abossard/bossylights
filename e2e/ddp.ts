@@ -1,7 +1,9 @@
 // A fake network with DDP devices for a test, on 127.0.0.1.
 // The engine of the test sends its DDP discovery query to the broadcast socket of the network (`e2e/engine.ts`).
 // The network gives each query to each device that is on it, as a broadcast does. Each device answers from its own address.
+// Each device writes each frame that it gets into the frame log of the test (`frames.ts`).
 import { createSocket, type RemoteInfo, type Socket } from "node:dgram";
+import { now, recordFrames } from "./frames";
 
 /** Byte 0 of a DDP header: version 1, and the flags. */
 const VERSION = 0x40;
@@ -15,6 +17,8 @@ const STATUS = 251;
 export type DdpDevice = {
   /** The IP address of the device, with its port: the source of its status reply, for example 127.0.0.1:50123. */
   address: string;
+  /** The name of the device in the frame log, for example "ddp 127.0.0.1:50123". */
+  name: string;
   /** The last frame that the device shows: the data type of its packets, then the channels from offset 0. */
   last: () => { type: number; channels: number[] } | undefined;
   /** How many frames the device got. */
@@ -46,7 +50,8 @@ const statusReply = (query: Buffer, model: string, mac: string) => {
   return Buffer.concat([header, json]);
 };
 
-export async function openNetwork(): Promise<Network> {
+/** Opens a network whose devices write each frame into the frame log `log`. */
+export async function openNetwork(log: string): Promise<Network> {
   const broadcast = await open();
   const devices: { socket: Socket; answer: (query: Buffer, from: RemoteInfo) => void }[] = [];
   broadcast.on("message", (packet, from) => devices.forEach((device) => device.answer(packet, from)));
@@ -55,6 +60,9 @@ export async function openNetwork(): Promise<Network> {
     plug: async (model) => {
       const socket = await open();
       const mac = `02:00:00:00:00:${(devices.length + 1).toString(16).padStart(2, "0")}`;
+      const address = `127.0.0.1:${socket.address().port}`;
+      const name = `ddp ${address}`;
+      const record = recordFrames(log, name);
       const answer = (packet: Buffer, from: RemoteInfo) => {
         if (isStatusQuery(packet)) socket.send(statusReply(packet, model, mac), from.port, from.address);
       };
@@ -65,6 +73,7 @@ export async function openNetwork(): Promise<Network> {
       let last: { type: number; channels: number[] } | undefined;
       let frames = 0;
       socket.on("message", (packet, from) => {
+        const received = now();
         if (packet.length < 10 || (packet[0] & 0xc0) !== VERSION) return;
         if ((packet[0] & (QUERY | REPLY)) !== 0) return answer(packet, from);
         if (packet[3] !== OUTPUT) return;
@@ -75,8 +84,9 @@ export async function openNetwork(): Promise<Network> {
         if ((packet[0] & PUSH) === 0) return;
         last = { type, channels: [...shown] };
         frames += 1;
+        record({ seq: packet[1] & 0x0f, received, channels: last.channels });
       });
-      return { address: `127.0.0.1:${socket.address().port}`, last: () => last, frames: () => frames };
+      return { address, name, last: () => last, frames: () => frames };
     },
     close: async () => {
       await Promise.all([broadcast, ...devices.map((device) => device.socket)].map((socket) => new Promise<void>((closed) => socket.close(() => closed()))));
