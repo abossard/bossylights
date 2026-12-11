@@ -1,6 +1,5 @@
 import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
-import { createSocket, type Socket } from "node:dgram";
 import { isDeepStrictEqual } from "node:util";
 import type { Command } from "../../ui/src/engine-api.ts";
 import { query, request, send, sent } from "../api";
@@ -122,22 +121,6 @@ async function levels(engine: string) {
   return { first, full: bytes.length >= 512, ...lookOf(bytes) };
 }
 
-/**
- * Each frame that the DDP output sends to `udp`, in the order of arrival: the channels from offset 0.
- * A frame can come in more than one packet. Push, bit 0 of byte 0 of the DDP header, marks the last packet of a frame (e2e/ddp.ts).
- */
-function framesOf(udp: Socket) {
-  const frames: number[][] = [];
-  const shown: number[] = [];
-  udp.on("message", (packet) => {
-    if (packet.length < 10) return;
-    const offset = packet.readUInt32BE(4);
-    packet.subarray(10, 10 + packet.readUInt16BE(8)).forEach((value, at) => (shown[offset + at] = value));
-    if ((packet[0] & 0x01) !== 0) frames.push([...shown]);
-  });
-  return frames;
-}
-
 /** Moves the Intensity fader to `percent`: from 100% down in steps of 10%. */
 async function intensityTo(page: Page, percent: number) {
   const intensity = page.getByRole("region", { name: "Programmer" }).getByRole("slider", { name: "Intensity" });
@@ -211,333 +194,329 @@ function buttonOf(page: Page, name: string) {
 // The old look pads are gone: Execute has only the buttons of the 4 cue stacks, and the page has no control for the sequence or the Wave.
 // The decision for a missing decision, which the build agent adds to DECISIONS.md:
 // (A 21) A Wave that refers to a cue takes the colour of each entry of the cue as a swatch, in the order of the entries. An entry with no colour gives no swatch.
-test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it. One cue holds many fixtures and groups with the intensity, colour, pan and tilt that you changed: Record stores only these, and the button plays each of them at the output. A colour on the Mover gives the slot of the nearest colour of its colour wheel, also when the button plays the cue. The desk has no step: a sequence and a Wave play a recorded cue, and the desk has no old look pad", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON", "@CUE-MANY-FIXTURES", "@CUE-WHEEL-COLOUR", "@STEP-REMOVE"] }, async ({ page, engine: ENGINE, clock }) => {
-  const udp = createSocket("udp4");
-  const frames = framesOf(udp);
-  await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
-  const to = `127.0.0.1:${udp.address().port}`;
-  try {
-    await page.goto(`/?engine=ws://${ENGINE}/api`);
-    await expect(page.getByTestId("status")).toHaveText("connected");
+test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it. One cue holds many fixtures and groups with the intensity, colour, pan and tilt that you changed: Record stores only these, and the button plays each of them at the output. A colour on the Mover gives the slot of the nearest colour of its colour wheel, also when the button plays the cue. The desk has no step: a sequence and a Wave play a recorded cue, and the desk has no old look pad", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON", "@CUE-MANY-FIXTURES", "@CUE-WHEEL-COLOUR", "@STEP-REMOVE", "@CUE-RECORD-FRAMES"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock }) => {
+  const device = await network.plug("Strip");
+  const to = device.address;
+  /** The channels of each frame that the fake device received, in the order of arrival. */
+  const frames = () => allFrames().filter((frame) => frame.device === device.name).map((frame) => frame.channels);
+  await page.goto(`/?engine=ws://${ENGINE}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
 
-    // The output of OUT-DDP, set before the item, in debug mode. The output is at rest.
-    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
-    const debug = await debugOf(page, to);
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
+  // The output of OUT-DDP, set before the item, in debug mode. The output is at rest.
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+  const debug = await debugOf(page, to);
+  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
 
-    // The group Stage of GROUP-MAKE: select the Mover and the UV wash, type the name Stage and store the group. Then clear the selection.
-    const programmer = page.getByRole("region", { name: "Programmer" });
-    const mover = programmer.getByRole("button", { name: "Mover", exact: true });
-    const uv = programmer.getByRole("button", { name: "UV wash", exact: true });
-    await toggle(mover, true);
-    await toggle(uv, true);
-    await programmer.getByLabel("Group name", { exact: true }).fill(GROUP);
-    await programmer.getByRole("button", { name: "Store group", exact: true }).click();
-    const group = programmer.getByRole("group", { name: "Groups", exact: true }).getByRole("button", { name: GROUP, exact: true });
-    await expect(group).toHaveCount(1);
-    await toggle(mover, false);
-    await toggle(uv, false);
-    await expect(group).toHaveAttribute("aria-pressed", "false");
+  // The group Stage of GROUP-MAKE: select the Mover and the UV wash, type the name Stage and store the group. Then clear the selection.
+  const programmer = page.getByRole("region", { name: "Programmer" });
+  const mover = programmer.getByRole("button", { name: "Mover", exact: true });
+  const uv = programmer.getByRole("button", { name: "UV wash", exact: true });
+  await toggle(mover, true);
+  await toggle(uv, true);
+  await programmer.getByLabel("Group name", { exact: true }).fill(GROUP);
+  await programmer.getByRole("button", { name: "Store group", exact: true }).click();
+  const group = programmer.getByRole("group", { name: "Groups", exact: true }).getByRole("button", { name: GROUP, exact: true });
+  await expect(group).toHaveCount(1);
+  await toggle(mover, false);
+  await toggle(uv, false);
+  await expect(group).toHaveAttribute("aria-pressed", "false");
 
-    // Press the group button Stage and set the intensity to full: 255 at 1/6, 1/14 and 1/27. Each frame at the output gives the same values.
-    await toggle(group, true);
-    await intensityTo(page, 100);
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
-    await expect.poll(() => frames.length > 0 && lookOf(frames[frames.length - 1])).toEqual(FULL);
-    await expectDebug(debug, 255);
+  // Press the group button Stage and set the intensity to full: 255 at 1/6, 1/14 and 1/27. Each frame at the output gives the same values.
+  await toggle(group, true);
+  await intensityTo(page, 100);
+  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
+  await expect.poll(() => frames().length > 0 && lookOf(frames().at(-1)!)).toEqual(FULL);
+  await expectDebug(debug, 255);
 
-    // Press Record. The programmer clears the selection (A 17).
-    const atRecord = frames.length;
-    await programmer.getByRole("button", { name: "Record", exact: true }).click();
-    await expect(group).toHaveAttribute("aria-pressed", "false");
-    await expect(mover).toHaveAttribute("aria-pressed", "false");
-    await expect(uv).toHaveAttribute("aria-pressed", "false");
+  // Press Record. The programmer clears the selection (A 17).
+  const atRecord = frames().length;
+  await programmer.getByRole("button", { name: "Record", exact: true }).click();
+  await expect(group).toHaveAttribute("aria-pressed", "false");
+  await expect(mover).toHaveAttribute("aria-pressed", "false");
+  await expect(uv).toHaveAttribute("aria-pressed", "false");
 
-    // The programmer released the values: press Stage, and the Intensity fader shows 0, the intensity that the programmer holds.
-    await toggle(group, true);
-    const intensity = programmer.getByRole("slider", { name: "Intensity" });
-    await expect(intensity).toHaveAttribute("aria-valuenow", "0");
+  // The programmer released the values: press Stage, and the Intensity fader shows 0, the intensity that the programmer holds.
+  await toggle(group, true);
+  const intensity = programmer.getByRole("slider", { name: "Intensity" });
+  await expect(intensity).toHaveAttribute("aria-valuenow", "0");
 
-    // The new cue stack plays the cue: the output does not change. Each frame from the press on Record gives 255 at 1/6, 1/14 and 1/27.
-    const released = frames.length;
-    await clock.advance(100);
-    await expect.poll(() => frames.length).toBeGreaterThan(released + 2);
-    expect(frames.slice(atRecord).map(lookOf).filter((look) => JSON.stringify(look) !== JSON.stringify(FULL))).toEqual([]);
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
-    await expectDebug(debug, 255);
+  // The new cue stack plays the cue: the output does not change. Each frame from the press on Record gives 255 at 1/6, 1/14 and 1/27.
+  const released = frames().length;
+  await clock.advance(100);
+  await expect.poll(() => frames().length).toBeGreaterThan(released + 2);
+  expect(frames().slice(atRecord).map(lookOf).filter((look) => JSON.stringify(look) !== JSON.stringify(FULL))).toEqual([]);
+  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
+  await expectDebug(debug, 255);
 
-    // A Release in the programmer leaves the values of the cue at the output. The desk does not refuse it.
-    await programmer.getByRole("button", { name: "Release", exact: true }).click();
-    await expect(programmer.getByRole("alert")).toHaveCount(0);
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
-    await expectDebug(debug, 255);
+  // A Release in the programmer leaves the values of the cue at the output. The desk does not refuse it.
+  await programmer.getByRole("button", { name: "Release", exact: true }).click();
+  await expect(programmer.getByRole("alert")).toHaveCount(0);
+  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
+  await expectDebug(debug, 255);
 
-    // The programmer has priority over the cue stack: Stage at 50% gives 128 at 1/6, 1/14 and 1/27.
-    await intensityTo(page, 50);
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...HALF });
-    await expectDebug(debug, 128);
+  // The programmer has priority over the cue stack: Stage at 50% gives 128 at 1/6, 1/14 and 1/27.
+  await intensityTo(page, 50);
+  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...HALF });
+  await expectDebug(debug, 128);
 
-    // Release: the cue stack below gets control again, and the output gives the 255 of the cue. The Intensity fader shows 0.
-    await programmer.getByRole("button", { name: "Release", exact: true }).click();
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
-    await expectDebug(debug, 255);
-    await expect(intensity).toHaveAttribute("aria-valuenow", "0");
+  // Release: the cue stack below gets control again, and the output gives the 255 of the cue. The Intensity fader shows 0.
+  await programmer.getByRole("button", { name: "Release", exact: true }).click();
+  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
+  await expectDebug(debug, 255);
+  await expect(intensity).toHaveAttribute("aria-valuenow", "0");
 
-    // No frame from the press on Record went below the values of the programmer or the cue: 128 to 255 at 1/6, 1/14 and 1/27, 5 at 1/21, and no other channel.
-    const last = frames.length;
-    await clock.advance(100);
-    await expect.poll(() => frames.length).toBeGreaterThan(last + 2);
-    expect(frames.slice(atRecord).map(lookOf).filter((look) => look.lit !== 4 || look.at21 !== 5 || Math.min(look.spot, look.wash, look.uv) < 128)).toEqual([]);
-    expect(lookOf(frames[frames.length - 1])).toEqual(FULL);
+  // No frame from the press on Record went below the values of the programmer or the cue: 128 to 255 at 1/6, 1/14 and 1/27, 5 at 1/21, and no other channel.
+  const last = frames().length;
+  await clock.advance(100);
+  await expect.poll(() => frames().length).toBeGreaterThan(last + 2);
+  expect(frames().slice(atRecord).map(lookOf).filter((look) => look.lit !== 4 || look.at21 !== 5 || Math.min(look.spot, look.wash, look.uv) < 128)).toEqual([]);
+  expect(lookOf(frames().at(-1)!)).toEqual(FULL);
 
-    // Execute has one button for the new cue stack, with its name "Cue stack 1" (A 18). It is pressed, because the cue stack runs.
-    const execute = page.getByRole("region", { name: "Execute", exact: true });
-    const first = buttonOf(page, "Cue stack 1");
-    await expect(first).toHaveCount(1);
-    await expect(first).toContainText("Cue stack 1");
-    await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(1);
-    await expect(first).toHaveAttribute("aria-pressed", "true");
+  // Execute has one button for the new cue stack, with its name "Cue stack 1" (A 18). It is pressed, because the cue stack runs.
+  const execute = page.getByRole("region", { name: "Execute", exact: true });
+  const first = buttonOf(page, "Cue stack 1");
+  await expect(first).toHaveCount(1);
+  await expect(first).toContainText("Cue stack 1");
+  await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(1);
+  await expect(first).toHaveAttribute("aria-pressed", "true");
 
-    // Press the button: the cue stack stops, and its channels go back to the home value. The output is at rest again: 0 at 1/6, 1/14 and 1/27, 5 at 1/21.
-    await toggle(first, false);
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
-    await expectDebug(debug, 0);
-    await expect.poll(() => frames.length > 0 && lookOf(frames[frames.length - 1])).toEqual(REST);
+  // Press the button: the cue stack stops, and its channels go back to the home value. The output is at rest again: 0 at 1/6, 1/14 and 1/27, 5 at 1/21.
+  await toggle(first, false);
+  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
+  await expectDebug(debug, 0);
+  await expect.poll(() => frames().length > 0 && lookOf(frames().at(-1)!)).toEqual(REST);
 
-    // Press it again: the cue stack starts, and the output sends the values of the cue, 255 at 1/6, 1/14 and 1/27.
-    await toggle(first, true);
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
-    await expectDebug(debug, 255);
+  // Press it again: the cue stack starts, and the output sends the values of the cue, 255 at 1/6, 1/14 and 1/27.
+  await toggle(first, true);
+  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
+  await expectDebug(debug, 255);
 
-    // Stop Cue stack 1 again. Then program a second cue: Stage at 50% gives 128 at 1/6, 1/14 and 1/27.
-    await toggle(first, false);
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
-    if ((await group.getAttribute("aria-pressed")) !== "true") await toggle(group, true);
-    await intensityTo(page, 50);
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...HALF });
+  // Stop Cue stack 1 again. Then program a second cue: Stage at 50% gives 128 at 1/6, 1/14 and 1/27.
+  await toggle(first, false);
+  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
+  if ((await group.getAttribute("aria-pressed")) !== "true") await toggle(group, true);
+  await intensityTo(page, 50);
+  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...HALF });
 
-    // Press Record: the desk stores the cue in the new cue stack "Cue stack 2", and Execute gets its button. The new cue stack runs, so its button is pressed.
-    // Cue stack 1 stays stopped. The output does not change: 128 at 1/6, 1/14 and 1/27.
-    await programmer.getByRole("button", { name: "Record", exact: true }).click();
-    const second = buttonOf(page, "Cue stack 2");
-    await expect(second).toHaveCount(1);
-    await expect(second).toContainText("Cue stack 2");
-    await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(2);
-    await expect(second).toHaveAttribute("aria-pressed", "true");
-    await expect(first).toHaveAttribute("aria-pressed", "false");
-    await expect(intensity).toHaveAttribute("aria-valuenow", "0");
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...HALF });
-    await expectDebug(debug, 128);
+  // Press Record: the desk stores the cue in the new cue stack "Cue stack 2", and Execute gets its button. The new cue stack runs, so its button is pressed.
+  // Cue stack 1 stays stopped. The output does not change: 128 at 1/6, 1/14 and 1/27.
+  await programmer.getByRole("button", { name: "Record", exact: true }).click();
+  const second = buttonOf(page, "Cue stack 2");
+  await expect(second).toHaveCount(1);
+  await expect(second).toContainText("Cue stack 2");
+  await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(2);
+  await expect(second).toHaveAttribute("aria-pressed", "true");
+  await expect(first).toHaveAttribute("aria-pressed", "false");
+  await expect(intensity).toHaveAttribute("aria-valuenow", "0");
+  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...HALF });
+  await expectDebug(debug, 128);
 
-    // Press the button of Cue stack 2: it stops, and the output is at rest.
-    await toggle(second, false);
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
-    await expectDebug(debug, 0);
+  // Press the button of Cue stack 2: it stops, and the output is at rest.
+  await toggle(second, false);
+  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
+  await expectDebug(debug, 0);
 
-    // Each button plays its own cue: Cue stack 1 gives 255, and a second press stops it.
-    await toggle(first, true);
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
-    await expectDebug(debug, 255);
-    await expect(second).toHaveAttribute("aria-pressed", "false");
-    await toggle(first, false);
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
-    await expectDebug(debug, 0);
+  // Each button plays its own cue: Cue stack 1 gives 255, and a second press stops it.
+  await toggle(first, true);
+  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
+  await expectDebug(debug, 255);
+  await expect(second).toHaveAttribute("aria-pressed", "false");
+  await toggle(first, false);
+  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
+  await expectDebug(debug, 0);
 
-    // Cue stack 2 gives 128 again, and a second press stops it.
-    await toggle(second, true);
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...HALF });
-    await expectDebug(debug, 128);
-    await toggle(second, false);
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
-    await expectDebug(debug, 0);
-    await expect.poll(() => frames.length > 0 && lookOf(frames[frames.length - 1])).toEqual(REST);
+  // Cue stack 2 gives 128 again, and a second press stops it.
+  await toggle(second, true);
+  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...HALF });
+  await expectDebug(debug, 128);
+  await toggle(second, false);
+  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
+  await expectDebug(debug, 0);
+  await expect.poll(() => frames().length > 0 && lookOf(frames().at(-1)!)).toEqual(REST);
 
-    // CUE-MANY-FIXTURES: store the group Front with the Ball and the Strobe. Then clear the selection.
-    const fixtures = programmer.getByRole("group", { name: "Fixtures", exact: true });
-    const ball = fixtures.getByRole("button", { name: "Ball", exact: true });
-    const strobe = fixtures.getByRole("button", { name: "Strobe", exact: true });
-    await toggle(ball, true);
-    await toggle(strobe, true);
-    await programmer.getByLabel("Group name", { exact: true }).fill(FRONT);
-    await programmer.getByRole("button", { name: "Store group", exact: true }).click();
-    const front = programmer.getByRole("group", { name: "Groups", exact: true }).getByRole("button", { name: FRONT, exact: true });
-    await expect(front).toHaveCount(1);
-    await toggle(ball, false);
-    await toggle(strobe, false);
+  // CUE-MANY-FIXTURES: store the group Front with the Ball and the Strobe. Then clear the selection.
+  const fixtures = programmer.getByRole("group", { name: "Fixtures", exact: true });
+  const ball = fixtures.getByRole("button", { name: "Ball", exact: true });
+  const strobe = fixtures.getByRole("button", { name: "Strobe", exact: true });
+  await toggle(ball, true);
+  await toggle(strobe, true);
+  await programmer.getByLabel("Group name", { exact: true }).fill(FRONT);
+  await programmer.getByRole("button", { name: "Store group", exact: true }).click();
+  const front = programmer.getByRole("group", { name: "Groups", exact: true }).getByRole("button", { name: FRONT, exact: true });
+  await expect(front).toHaveCount(1);
+  await toggle(ball, false);
+  await toggle(strobe, false);
 
-    // The group Stage at full, and the group Front at 50%.
-    await toggle(group, true);
-    await intensityTo(page, 100);
-    await toggle(front, true);
-    await expect(group).toHaveAttribute("aria-pressed", "false");
-    await intensityTo(page, 50);
+  // The group Stage at full, and the group Front at 50%.
+  await toggle(group, true);
+  await intensityTo(page, 100);
+  await toggle(front, true);
+  await expect(group).toHaveAttribute("aria-pressed", "false");
+  await intensityTo(page, 50);
 
-    // A tap on the Ball starts a new selection (A 7): Red 100% and Green 50%.
-    await toggle(ball, true);
-    await expect(strobe).toHaveAttribute("aria-pressed", "false");
-    await expect(front).toHaveAttribute("aria-pressed", "false");
-    await faderTo(programmer, "Red", 100);
-    await faderTo(programmer, "Green", 50);
+  // A tap on the Ball starts a new selection (A 7): Red 100% and Green 50%.
+  await toggle(ball, true);
+  await expect(strobe).toHaveAttribute("aria-pressed", "false");
+  await expect(front).toHaveAttribute("aria-pressed", "false");
+  await faderTo(programmer, "Red", 100);
+  await faderTo(programmer, "Green", 50);
 
-    // A tap on the Strobe starts a new selection: Blue 100%.
-    await toggle(strobe, true);
-    await expect(ball).toHaveAttribute("aria-pressed", "false");
-    await faderTo(programmer, "Blue", 100);
+  // A tap on the Strobe starts a new selection: Blue 100%.
+  await toggle(strobe, true);
+  await expect(ball).toHaveAttribute("aria-pressed", "false");
+  await faderTo(programmer, "Blue", 100);
 
-    // A tap on the Mover starts a new selection: pan 300° and tilt 100°.
-    await toggle(mover, true);
-    await expect(strobe).toHaveAttribute("aria-pressed", "false");
-    await faderTo(programmer, "Pan", 300);
-    await faderTo(programmer, "Tilt", 100);
+  // A tap on the Mover starts a new selection: pan 300° and tilt 100°.
+  await toggle(mover, true);
+  await expect(strobe).toHaveAttribute("aria-pressed", "false");
+  await faderTo(programmer, "Pan", 300);
+  await faderTo(programmer, "Tilt", 100);
 
-    // The output sends each value of the programmer, and the UI shows them in the debug mode.
-    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MANY });
-    await expectLit(debug, MANY);
+  // The output sends each value of the programmer, and the UI shows them in the debug mode.
+  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MANY });
+  await expectLit(debug, MANY);
 
-    // Press Record: the desk stores the cue in the new cue stack "Cue stack 3", and Execute gets its button. Cue stack 3 runs, so its button is pressed.
-    // Cue stacks 1 and 2 stay stopped. The programmer clears the selection (A 17).
-    const atMany = frames.length;
-    await programmer.getByRole("button", { name: "Record", exact: true }).click();
-    const third = buttonOf(page, "Cue stack 3");
-    await expect(third).toHaveCount(1);
-    await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(3);
-    await expect(third).toHaveAttribute("aria-pressed", "true");
-    await expect(first).toHaveAttribute("aria-pressed", "false");
-    await expect(second).toHaveAttribute("aria-pressed", "false");
-    for (const button of [mover, ball, strobe, group, front]) await expect(button).toHaveAttribute("aria-pressed", "false");
+  // Press Record: the desk stores the cue in the new cue stack "Cue stack 3", and Execute gets its button. Cue stack 3 runs, so its button is pressed.
+  // Cue stacks 1 and 2 stay stopped. The programmer clears the selection (A 17).
+  const atMany = frames().length;
+  await programmer.getByRole("button", { name: "Record", exact: true }).click();
+  const third = buttonOf(page, "Cue stack 3");
+  await expect(third).toHaveCount(1);
+  await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(3);
+  await expect(third).toHaveAttribute("aria-pressed", "true");
+  await expect(first).toHaveAttribute("aria-pressed", "false");
+  await expect(second).toHaveAttribute("aria-pressed", "false");
+  for (const button of [mover, ball, strobe, group, front]) await expect(button).toHaveAttribute("aria-pressed", "false");
 
-    // The output does not change (M12): each frame from the press on Record gives the values of MANY.
-    const recorded = frames.length;
-    await clock.advance(100);
-    await expect.poll(() => frames.length).toBeGreaterThan(recorded + 2);
-    expect(frames.slice(atMany).map(litOf).filter((lit) => !isDeepStrictEqual(lit, MANY))).toEqual([]);
-    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MANY });
-    await expectLit(debug, MANY);
+  // The output does not change (M12): each frame from the press on Record gives the values of MANY.
+  const recorded = frames().length;
+  await clock.advance(100);
+  await expect.poll(() => frames().length).toBeGreaterThan(recorded + 2);
+  expect(frames().slice(atMany).map(litOf).filter((lit) => !isDeepStrictEqual(lit, MANY))).toEqual([]);
+  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MANY });
+  await expectLit(debug, MANY);
 
-    // Press the button of Cue stack 3: it stops. The programmer holds no value, so each channel goes back to its home value: only 5 at 1/21.
-    await toggle(third, false);
-    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: { "1/21": 5 } });
-    await expectLit(debug, { "1/21": 5 });
+  // Press the button of Cue stack 3: it stops. The programmer holds no value, so each channel goes back to its home value: only 5 at 1/21.
+  await toggle(third, false);
+  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: { "1/21": 5 } });
+  await expectLit(debug, { "1/21": 5 });
 
-    // Press it again: the output sends each value of the cue.
-    await toggle(third, true);
-    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MANY });
-    await expectLit(debug, MANY);
+  // Press it again: the output sends each value of the cue.
+  await toggle(third, true);
+  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MANY });
+  await expectLit(debug, MANY);
 
-    // Record stored only the changed attributes (M7). The cue holds no position of the Ball and no colour of the Mover,
-    // so a new home value goes to the output while Cue stack 3 plays: Pan of the Ball at 64 gives 64 at 1/31, and Red of the Mover at 40 gives 40 at 1/16.
-    await homeTo(page, 31, "Ball", "Pan", 64);
-    await homeTo(page, 1, "Mover", "Red", 40);
-    const homed: Lit = { ...MANY, "1/16": 40, "1/31": 64 };
-    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: homed });
-    await expectLit(debug, homed);
+  // Record stored only the changed attributes (M7). The cue holds no position of the Ball and no colour of the Mover,
+  // so a new home value goes to the output while Cue stack 3 plays: Pan of the Ball at 64 gives 64 at 1/31, and Red of the Mover at 40 gives 40 at 1/16.
+  await homeTo(page, 31, "Ball", "Pan", 64);
+  await homeTo(page, 1, "Mover", "Red", 40);
+  const homed: Lit = { ...MANY, "1/16": 40, "1/31": 64 };
+  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: homed });
+  await expectLit(debug, homed);
 
-    // Press the button of Cue stack 3: it stops, and the output sends only the home values: 40 at 1/16, 5 at 1/21 and 64 at 1/31.
-    await toggle(third, false);
-    const rest = HOMED;
-    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: rest });
-    await expectLit(debug, rest);
-    await expect.poll(() => frames.length > 0 && litOf(frames[frames.length - 1])).toEqual(rest);
+  // Press the button of Cue stack 3: it stops, and the output sends only the home values: 40 at 1/16, 5 at 1/21 and 64 at 1/31.
+  await toggle(third, false);
+  const rest = HOMED;
+  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: rest });
+  await expectLit(debug, rest);
+  await expect.poll(() => frames().length > 0 && litOf(frames().at(-1)!)).toEqual(rest);
 
-    // CUE-WHEEL-COLOUR: a tap on the Mover starts a new selection. Intensity full, Green 80% and Blue 100%. The colour wheel has no such colour,
-    // so it goes to the nearest colour, Light blue: 108 at 1/8. The desk does not refuse the colour.
-    await toggle(mover, true);
-    await intensityTo(page, 100);
-    await faderTo(programmer, "Green", 80);
-    await faderTo(programmer, "Blue", 100);
-    await expect(programmer.getByRole("alert")).toHaveCount(0);
-    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: LIGHT_BLUE });
-    await expectLit(debug, LIGHT_BLUE);
+  // CUE-WHEEL-COLOUR: a tap on the Mover starts a new selection. Intensity full, Green 80% and Blue 100%. The colour wheel has no such colour,
+  // so it goes to the nearest colour, Light blue: 108 at 1/8. The desk does not refuse the colour.
+  await toggle(mover, true);
+  await intensityTo(page, 100);
+  await faderTo(programmer, "Green", 80);
+  await faderTo(programmer, "Blue", 100);
+  await expect(programmer.getByRole("alert")).toHaveCount(0);
+  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: LIGHT_BLUE });
+  await expectLit(debug, LIGHT_BLUE);
 
-    // Red 100%, Green 60% and Blue 0%: the nearest colour of the wheel is now Orange, 36 at 1/8.
-    await faderTo(programmer, "Red", 100);
-    await faderTo(programmer, "Green", 60);
-    await faderTo(programmer, "Blue", 0);
-    await expect(programmer.getByRole("alert")).toHaveCount(0);
-    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
-    await expectLit(debug, ORANGE);
+  // Red 100%, Green 60% and Blue 0%: the nearest colour of the wheel is now Orange, 36 at 1/8.
+  await faderTo(programmer, "Red", 100);
+  await faderTo(programmer, "Green", 60);
+  await faderTo(programmer, "Blue", 0);
+  await expect(programmer.getByRole("alert")).toHaveCount(0);
+  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
+  await expectLit(debug, ORANGE);
 
-    // Press Record: the desk stores the cue in the new cue stack "Cue stack 4", and Cue stack 4 runs. The programmer clears the selection (A 17).
-    const atWheel = frames.length;
-    await programmer.getByRole("button", { name: "Record", exact: true }).click();
-    const fourth = buttonOf(page, "Cue stack 4");
-    await expect(fourth).toHaveCount(1);
-    await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(4);
-    await expect(fourth).toHaveAttribute("aria-pressed", "true");
-    for (const button of [first, second, third]) await expect(button).toHaveAttribute("aria-pressed", "false");
-    await expect(mover).toHaveAttribute("aria-pressed", "false");
+  // Press Record: the desk stores the cue in the new cue stack "Cue stack 4", and Cue stack 4 runs. The programmer clears the selection (A 17).
+  const atWheel = frames().length;
+  await programmer.getByRole("button", { name: "Record", exact: true }).click();
+  const fourth = buttonOf(page, "Cue stack 4");
+  await expect(fourth).toHaveCount(1);
+  await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(4);
+  await expect(fourth).toHaveAttribute("aria-pressed", "true");
+  for (const button of [first, second, third]) await expect(button).toHaveAttribute("aria-pressed", "false");
+  await expect(mover).toHaveAttribute("aria-pressed", "false");
 
-    // The output does not change (M12): each frame from the press on Record gives the values of ORANGE, with 36 at 1/8.
-    const wheeled = frames.length;
-    await clock.advance(100);
-    await expect.poll(() => frames.length).toBeGreaterThan(wheeled + 2);
-    expect(frames.slice(atWheel).map(litOf).filter((lit) => !isDeepStrictEqual(lit, ORANGE))).toEqual([]);
-    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
-    await expectLit(debug, ORANGE);
+  // The output does not change (M12): each frame from the press on Record gives the values of ORANGE, with 36 at 1/8.
+  const wheeled = frames().length;
+  await clock.advance(100);
+  await expect.poll(() => frames().length).toBeGreaterThan(wheeled + 2);
+  expect(frames().slice(atWheel).map(litOf).filter((lit) => !isDeepStrictEqual(lit, ORANGE))).toEqual([]);
+  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
+  await expectLit(debug, ORANGE);
 
-    // Press the button of Cue stack 4: it stops, and the output sends only the home values. The colour wheel goes back to 0 at 1/8.
-    await toggle(fourth, false);
-    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: rest });
-    await expectLit(debug, rest);
+  // Press the button of Cue stack 4: it stops, and the output sends only the home values. The colour wheel goes back to 0 at 1/8.
+  await toggle(fourth, false);
+  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: rest });
+  await expectLit(debug, rest);
 
-    // Press it again: the button plays the cue, and the colour wheel goes to the slot of Orange again, 36 at 1/8.
-    await toggle(fourth, true);
-    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
-    await expectLit(debug, ORANGE);
-    await expect.poll(() => frames.length > 0 && litOf(frames[frames.length - 1])).toEqual(ORANGE);
+  // Press it again: the button plays the cue, and the colour wheel goes to the slot of Orange again, 36 at 1/8.
+  await toggle(fourth, true);
+  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
+  await expectLit(debug, ORANGE);
+  await expect.poll(() => frames().length > 0 && litOf(frames().at(-1)!)).toEqual(ORANGE);
 
-    // STEP-REMOVE: the engine has no step. It refuses the old command PutStep, which the type Command no longer has, and the output does not change.
-    const oldStep = { PutStep: { look: SEQUENCE_LOOK, name: "Old step", step: { target: { Fixture: { fixture: 1 } }, values: { intensity: 65535 } } } } as unknown as Command;
-    expect(await request(ENGINE, { Send: { command: oldStep } })).toEqual({ Refused: { reason: "NotACommand" } });
-    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
-    await expectLit(debug, ORANGE);
+  // STEP-REMOVE: the engine has no step. It refuses the old command PutStep, which the type Command no longer has, and the output does not change.
+  const oldStep = { PutStep: { look: SEQUENCE_LOOK, name: "Old step", step: { target: { Fixture: { fixture: 1 } }, values: { intensity: 65535 } } } } as unknown as Command;
+  expect(await request(ENGINE, { Send: { command: oldStep } })).toEqual({ Refused: { reason: "NotACommand" } });
+  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
+  await expectLit(debug, ORANGE);
 
-    // Press the button of Cue stack 4: it stops, and the output sends only the home values.
-    await toggle(fourth, false);
-    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
-    await expectLit(debug, HOMED);
+  // Press the button of Cue stack 4: it stops, and the output sends only the home values.
+  await toggle(fourth, false);
+  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
+  await expectLit(debug, HOMED);
 
-    // Store the group Side with the Strobe. Then clear the selection.
-    await toggle(strobe, true);
-    await programmer.getByLabel("Group name", { exact: true }).fill(SIDE);
-    await programmer.getByRole("button", { name: "Store group", exact: true }).click();
-    const side = programmer.getByRole("group", { name: "Groups", exact: true }).getByRole("button", { name: SIDE, exact: true });
-    await expect(side).toHaveCount(1);
-    await toggle(strobe, false);
+  // Store the group Side with the Strobe. Then clear the selection.
+  await toggle(strobe, true);
+  await programmer.getByLabel("Group name", { exact: true }).fill(SIDE);
+  await programmer.getByRole("button", { name: "Store group", exact: true }).click();
+  const side = programmer.getByRole("group", { name: "Groups", exact: true }).getByRole("button", { name: SIDE, exact: true });
+  await expect(side).toHaveCount(1);
+  await toggle(strobe, false);
 
-    // A sequence and a Wave refer to a cue (no control in the desk makes them): the sequence refers to the cue of Cue stack 1,
-    // and the Wave on the group Side takes its colour from the cue of Cue stack 4 (A 21).
-    const { looks } = await query(ENGINE);
-    const lookNamed = (name: string) => looks.find((look) => look.name === name)!.look;
-    expect(await send(ENGINE, { PutSequence: { look: SEQUENCE_LOOK, name: "Stage sequence", sequence: { items: [{ look: lookNamed("Cue stack 1") }] } } })).toBe("Accepted");
-    expect(await send(ENGINE, { PutPattern: { look: WAVE_LOOK, name: "Side wave", pattern: { Wave: { target: { Group: { group: SIDE } }, period: 1, palette: { Cue: { look: lookNamed("Cue stack 4") } } } } } })).toBe("Accepted");
+  // A sequence and a Wave refer to a cue (no control in the desk makes them): the sequence refers to the cue of Cue stack 1,
+  // and the Wave on the group Side takes its colour from the cue of Cue stack 4 (A 21).
+  const { looks } = await query(ENGINE);
+  const lookNamed = (name: string) => looks.find((look) => look.name === name)!.look;
+  expect(await send(ENGINE, { PutSequence: { look: SEQUENCE_LOOK, name: "Stage sequence", sequence: { items: [{ look: lookNamed("Cue stack 1") }] } } })).toBe("Accepted");
+  expect(await send(ENGINE, { PutPattern: { look: WAVE_LOOK, name: "Side wave", pattern: { Wave: { target: { Group: { group: SIDE } }, period: 1, palette: { Cue: { look: lookNamed("Cue stack 4") } } } } } })).toBe("Accepted");
 
-    // The old look pads are gone: the grid of Execute has only the buttons of the 4 cue stacks (EXEC-CELLS), and no control on the page has the name of the sequence or the Wave.
-    await expect(execute.getByRole("grid").getByRole("button")).toHaveCount(4);
-    await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(4);
-    await expect(page.getByRole("button", { name: /Stage sequence|Side wave/ })).toHaveCount(0);
-    await expect(page.getByText(/Stage sequence|Side wave/)).toHaveCount(0);
-    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
+  // The old look pads are gone: the grid of Execute has only the buttons of the 4 cue stacks (EXEC-CELLS), and no control on the page has the name of the sequence or the Wave.
+  await expect(execute.getByRole("grid").getByRole("button")).toHaveCount(4);
+  await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(4);
+  await expect(page.getByRole("button", { name: /Stage sequence|Side wave/ })).toHaveCount(0);
+  await expect(page.getByText(/Stage sequence|Side wave/)).toHaveCount(0);
+  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
 
-    // The sequence plays the cue of Cue stack 1: 255 at 1/6, 1/14 and 1/27. The cue stack does not run, so its button stays not pressed.
-    const sequence = await started(ENGINE, { StartLook: { look: SEQUENCE_LOOK } });
-    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: SEQUENCE });
-    await expectLit(debug, SEQUENCE);
-    for (const button of [first, second, third, fourth]) await expect(button).toHaveAttribute("aria-pressed", "false");
-    expect(await send(ENGINE, { StopLook: { play: sequence } })).toBe("Accepted");
-    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
-    await expectLit(debug, HOMED);
+  // The sequence plays the cue of Cue stack 1: 255 at 1/6, 1/14 and 1/27. The cue stack does not run, so its button stays not pressed.
+  const sequence = await started(ENGINE, { StartLook: { look: SEQUENCE_LOOK } });
+  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: SEQUENCE });
+  await expectLit(debug, SEQUENCE);
+  for (const button of [first, second, third, fourth]) await expect(button).toHaveAttribute("aria-pressed", "false");
+  expect(await send(ENGINE, { StopLook: { play: sequence } })).toBe("Accepted");
+  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
+  await expectLit(debug, HOMED);
 
-    // The Wave gives the Strobe the colour of the cue of Cue stack 4: 255 at 1/81 and 153 at 1/82. The cue has one colour, so the Wave does not change in time.
-    const wave = await started(ENGINE, { StartLook: { look: WAVE_LOOK } });
-    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: WAVE });
-    await expectLit(debug, WAVE);
-    for (const button of [first, second, third, fourth]) await expect(button).toHaveAttribute("aria-pressed", "false");
-    expect(await send(ENGINE, { StopLook: { play: wave } })).toBe("Accepted");
-    await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
-    await expectLit(debug, HOMED);
-    await expect.poll(() => frames.length > 0 && litOf(frames[frames.length - 1])).toEqual(HOMED);
-  } finally {
-    udp.close();
-  }
+  // The Wave gives the Strobe the colour of the cue of Cue stack 4: 255 at 1/81 and 153 at 1/82. The cue has one colour, so the Wave does not change in time.
+  const wave = await started(ENGINE, { StartLook: { look: WAVE_LOOK } });
+  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: WAVE });
+  await expectLit(debug, WAVE);
+  for (const button of [first, second, third, fourth]) await expect(button).toHaveAttribute("aria-pressed", "false");
+  expect(await send(ENGINE, { StopLook: { play: wave } })).toBe("Accepted");
+  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
+  await expectLit(debug, HOMED);
+  await expect.poll(() => frames().length > 0 && litOf(frames().at(-1)!)).toEqual(HOMED);
 });
