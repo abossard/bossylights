@@ -17,6 +17,10 @@ const litOf = (channels: number[]): Lit => Object.fromEntries(channels.flatMap((
 
 /** The output at rest: the colour macro of the Mover, 5 at 1/21. */
 const REST: Lit = { "1/21": 5 };
+/** The home value of Green of the Mover, 51 at 1/17. It is the value of the output when no cue stack and no programmer value controls the channel. */
+const HOME_GREEN = 51;
+/** The output at the home values: Green of the Mover at 51 and the colour macro at 5. */
+const HOME: Lit = { "1/17": HOME_GREEN, "1/21": 5 };
 /** Cue stack 1: the UV wash at full, 255 at its dimmer at 1/27. */
 const UV: Lit = { "1/27": 255 };
 /** Cue stack 2: the Mover at full, 255 at its two dimmer channels, Spot at 1/6 and Wash at 1/14. */
@@ -104,11 +108,15 @@ function changeOf(frames: Frame[], device: string, after: number): number {
 // Cue stack 1 (the UV wash at full, Fade out 1 s) plays on Page 2, and Cue stack 2 (the Mover at full, Fade out 0 s) plays on Page 1, which shows.
 // The programmer holds the Ball at full. A press on Stop of Cue stack 1 in the list stops it: its dimmer goes in a straight line from 255 to 0 in 1 s (M20),
 // and the Mover and the Ball keep 255 in each frame. A press on Stop of Cue stack 2 stops it at once, because its Fade out is 0 s. The Ball keeps 255.
+// RELEASE-ALL (Q28, Q29): after that, the operator sets the home value of Green of the Mover to 51, starts Cue stack 2 on Page 1 and Cue stack 1 on Page 2 again,
+// and the programmer still holds the Ball at full. A press on Release all stops each cue stack at once, also Cue stack 1 with its Fade out of 1 s, and releases the Ball at once.
+// The list Running is empty, the buttons are not pressed, and the output is at the home values in one frame. Then Blackout is on, and Release all keeps it on:
+// a cue stack that starts after Release all stays dark until the operator taps Blackout again.
 // The decision for a missing decision, in DECISIONS.md:
 // (A 47) The desk has the list "Running", as the Playback status window of MagicQ. It has one item for each cue stack that plays, from each page of Execute.
 // Each item shows the name of the cue stack and the button "Stop". A press on Stop stops that cue stack with its Fade out, as a press on its button.
 // The item goes from the list at once, as the button shows the stop at once (A 40).
-test("the list Running shows each cue stack that plays, also from another page of Execute; Stop in the list stops one cue stack with its Fade out, and the other cue stack and the programmer keep their output", { tag: ["@RUNNING-STOP"] }, async ({ page, engine: ENGINE, network, clock, recording, check }) => {
+test("the list Running shows each cue stack that plays, also from another page of Execute; Stop in the list stops one cue stack with its Fade out, and the other cue stack and the programmer keep their output; Release all stops each cue stack and releases the programmer at once, and Blackout stays", { tag: ["@RUNNING-STOP", "@RELEASE-ALL"] }, async ({ page, engine: ENGINE, network, clock, recording, check }) => {
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 
@@ -180,4 +188,70 @@ test("the list Running shows each cue stack that plays, also from another page o
   await expectRunning(page, []);
   await expect(buttonOf(page, "Cue stack 2")).toHaveAttribute("aria-pressed", "false");
   await expectOutput(ENGINE, debug, { ...REST, ...BALL });
+
+  // RELEASE-ALL: in the options of the Mover, set the home value of Green to 51. The output sends 51 at 1/17, and the programmer keeps the Ball at full.
+  const patch = page.getByRole("region", { name: "Patch" });
+  await patch.getByRole("grid", { name: "Universe 1" }).getByRole("gridcell", { name: "1/1", exact: true }).click();
+  await patch.getByRole("button", { name: "Fixture options", exact: true }).click();
+  const green = page.getByLabel("Options of Mover", { exact: true }).getByLabel("Home value of Green", { exact: true });
+  await green.fill(String(HOME_GREEN));
+  await green.press("Enter");
+  await expect(green).toHaveValue(String(HOME_GREEN));
+  await expectOutput(ENGINE, debug, { ...HOME, ...BALL });
+  await clock.advance(100);
+  await recording.mark();
+
+  // Start Cue stack 2 on Page 1 and Cue stack 1 on Page 2 again. Show Page 1. The list Running shows both, and the output has the cue stacks, the programmer and the home value.
+  await buttonOf(page, "Cue stack 2").click();
+  await expect(buttonOf(page, "Cue stack 2")).toHaveAttribute("aria-pressed", "true");
+  await execute.getByRole("tab", { name: "Page 2", exact: true }).click();
+  await buttonOf(page, "Cue stack 1").click();
+  await expect(buttonOf(page, "Cue stack 1")).toHaveAttribute("aria-pressed", "true");
+  await execute.getByRole("tab", { name: "Page 1", exact: true }).click();
+  await expectRunning(page, ["Cue stack 1", "Cue stack 2"]);
+  await expectOutput(ENGINE, debug, { ...HOME, ...UV, ...MOVER, ...BALL });
+  await clock.advance(100);
+
+  // Press Release all. Each cue stack stops at once, also Cue stack 1 with its Fade out of 1 s, and the programmer releases the Ball at once. All of it is one frame.
+  const releasing = await clock.now();
+  const releaseAll = page.getByRole("button", { name: "Release all", exact: true });
+  await releaseAll.click();
+  await expectRunning(page, []);
+  await clock.advance(FADE_OUT_MS + 500);
+  const end = await clock.now();
+  const released = recording.read();
+  const jump = changeOf(released.frames, device.name, releasing);
+  const before = timeOf(released.frames.filter((frame) => frame.device === device.name && timeOf(frame) < jump).at(-1)!);
+  for (const [fixture, channel] of [["UV wash", "Dimmer"], ["Mover", "Spot: Dimmer"], ["Mover", "Wash: Dimmer"], ["Ball", "Master Dimmer"]]) {
+    check(expectValue(released, { fixture, channel, from: releasing, to: before, value: 255 }));
+    check(expectValue(released, { fixture, channel, from: jump, to: end, value: 0 }));
+  }
+  check(expectValue(released, { fixture: "Mover", channel: "Green", from: releasing, to: end, value: HOME_GREEN }));
+  check(expectNoDroppedFrames(released, { fixture: "UV wash", channel: "Dimmer", from: releasing, to: end }));
+  await expectOutput(ENGINE, debug, HOME);
+  await expect(buttonOf(page, "Cue stack 2")).toHaveAttribute("aria-pressed", "false");
+  await execute.getByRole("tab", { name: "Page 2", exact: true }).click();
+  await expect(buttonOf(page, "Cue stack 1")).toHaveAttribute("aria-pressed", "false");
+  await execute.getByRole("tab", { name: "Page 1", exact: true }).click();
+
+  // Blackout on, with Cue stack 2 running: the Mover is dark. Release all stops Cue stack 2, and Blackout stays on.
+  const blackout = page.getByRole("button", { name: /^Blackout/ });
+  await buttonOf(page, "Cue stack 2").click();
+  await expectOutput(ENGINE, debug, { ...HOME, ...MOVER });
+  await blackout.click();
+  await expect(blackout).toHaveAccessibleName("Blackout on");
+  await expectOutput(ENGINE, debug, HOME);
+  await releaseAll.click();
+  await expectRunning(page, []);
+  await expect(buttonOf(page, "Cue stack 2")).toHaveAttribute("aria-pressed", "false");
+  await expect(blackout).toHaveAccessibleName("Blackout on");
+  await expectOutput(ENGINE, debug, HOME);
+
+  // Cue stack 2 starts again. Blackout is still on, so the Mover stays dark. A tap on Blackout shows the Mover at full.
+  await buttonOf(page, "Cue stack 2").click();
+  await expectRunning(page, ["Cue stack 2"]);
+  await expectOutput(ENGINE, debug, HOME);
+  await blackout.click();
+  await expect(blackout).toHaveAccessibleName("Blackout");
+  await expectOutput(ENGINE, debug, { ...HOME, ...MOVER });
 });

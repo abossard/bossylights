@@ -12,6 +12,7 @@ const runningLooks = (plays: Play[]): number[] => [...new Set(plays.filter(runsN
 /**
  * Running, as the Playback status window of MagicQ (A 47): one item for each cue stack that runs, from each page of Execute.
  * A press on Stop stops that cue stack with its Fade out, as a press on its button. The item goes from the list at once (A 40).
+ * A press on Release all stops each cue stack at once and releases each value in the programmer (Q29). Blackout stays as it is.
  */
 export function Running(props: { engine: Engine }) {
   const [reason, setReason] = createSignal("");
@@ -26,6 +27,7 @@ export function Running(props: { engine: Engine }) {
     const replies = await Promise.all(running.map((play) => props.engine.command({ StopLook: { play } })));
     setReason(replies.map(commandError).find((why) => why !== undefined) ?? "");
   };
+  const releaseAll = async () => setReason(commandError(await props.engine.command("ReleaseAll")) ?? "");
   return (
     <section aria-label="Running" class="running">
       <ul class="running-list">
@@ -38,6 +40,7 @@ export function Running(props: { engine: Engine }) {
           )}
         </For>
       </ul>
+      <Button label="Release all" {...offWith(off())} onPress={() => void releaseAll()} />
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
     </section>
   );
