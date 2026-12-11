@@ -2,15 +2,16 @@
 // Each engine opens its own copy of the garage rig (Q58): the engine saves each change into its show file.
 // Each engine runs in virtual time: its time moves only for a request (1 engine frame) and for `clock.advance(ms)` (DESIGN 3.2).
 // `npm run test:e2e -- --clock real` runs the same tests with the real-time clock (`scripts/e2e-run.mjs`).
-import { type BrowserContext, test as base } from "@playwright/test";
+import { type BrowserContext, expect, test as base } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { copyFileSync, mkdirSync, readdirSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { cargoBuild } from "../scripts/cargo-build.mjs";
 import type { OutputKind } from "../ui/src/engine-api.ts";
-import { query } from "./api";
+import { connect, controls, query } from "./api";
+import { failureText, type Checked, type Recording, type Rig } from "./checks";
 import { openNetwork, type Network } from "./ddp";
-import { frameLogIn, readFrames, timeFrames, type Frame } from "./frames";
+import { frameLogIn, now, readFrames, timeFrames, type Frame } from "./frames";
 import { recordSteps } from "./steps";
 
 export { expect } from "@playwright/test";
@@ -31,6 +32,24 @@ export type Clock = {
    * With the real-time clock it waits `ms` milliseconds.
    */
   advance: (ms: number) => Promise<void>;
+  /**
+   * The time of the last engine frame, in the time of the frames (`timeOf` of `checks.ts`). In virtual time it is the engine time, and
+   * each frame until then is in the frame log with its engine time. With the real-time clock it is the time now since 1970.
+   */
+  now: () => Promise<number>;
+};
+
+/** The patch and the outputs of the engine of a test at each mark, for the checks over time (`checks.ts`). */
+export type Recorder = {
+  /**
+   * Keeps the patch, the channels of each fixture and the universes of each output of the picture of the engine now. They hold from
+   * `clock.now()`: the engine time of the last engine frame, which made the picture. Mark directly after the change of the test, in the UI
+   * or on a connection that stays open. The close of a connection runs 1 engine frame: a frame between the change and the mark has the new
+   * patch, but the checks read it with the rig before the mark.
+   */
+  mark: () => Promise<void>;
+  /** Each frame of the test until now, and each mark. */
+  read: () => Recording;
 };
 
 /** The engine time of one part of `clock.advance`: 6 frames at 60 a second. */
@@ -93,11 +112,14 @@ function virtualClock(address: string, context: BrowserContext, adapters: string
       timed.set(device, before + times.length);
     }
     await context.clock.runFor(ms);
+    return now;
   };
   return {
     advance: async (ms) => {
       for (let done = 0; done < ms; done += PART_MS) await part(Math.min(PART_MS, ms - done));
     },
+    // An advance of 0 ms runs no engine frame. It gives the frames since the last part, and the engine time.
+    now: () => part(0),
   };
 }
 
@@ -124,7 +146,18 @@ async function start(program: string, show: string, adapters: string, network: N
 }
 
 export const test = base.extend<
-  { clockMode: ClockMode; show: string; engine: string; openShow: (show: string) => Promise<string>; adapters: string; network: Network; frames: () => Frame[]; clock: Clock },
+  {
+    clockMode: ClockMode;
+    show: string;
+    engine: string;
+    openShow: (show: string) => Promise<string>;
+    adapters: string;
+    network: Network;
+    frames: () => Frame[];
+    clock: Clock;
+    recording: Recorder;
+    check: (checked: Checked) => void;
+  },
   { program: string }
 >({
   /** The clock of the engines of the test. `--clock real` of `scripts/e2e-run.mjs` makes the real-time clock the default. */
@@ -186,8 +219,47 @@ export const test = base.extend<
   },
   /** The engine time of this test's engine, and the browser clock with it (`Clock`). */
   clock: async ({ engine, context, adapters, network, clockMode }, use, testInfo) => {
-    if (clockMode === "real") return use({ advance: (ms) => new Promise((later) => setTimeout(later, ms)) });
+    if (clockMode === "real") return use({ advance: (ms) => new Promise((later) => setTimeout(later, ms)), now: async () => now() });
     await context.clock.install();
     await use(virtualClock(engine, context, adapters, network, frameLogIn(testInfo.outputPath())));
+  },
+  /** The frames of this test and the marks of the patch and the outputs of its engine (`Recorder`). */
+  recording: async ({ engine, adapters, network, frames, clock }, use) => {
+    const rigs: Rig[] = [];
+    // One connection for all marks of the test: its requests run no engine frame, so a mark does not change the frames of the test.
+    const connection = await connect(engine);
+    await use({
+      mark: async () => {
+        const picture = await query(connection);
+        const t = await clock.now();
+        const fixtures = await Promise.all(
+          picture.patch.map(async ({ fixture, name }) => ({
+            name,
+            // Cell `k` of a run of cells adds `k * stride` to each address of the first cell.
+            channels: (await controls(connection, fixture)).flatMap(({ count, stride, channels }) =>
+              Array.from({ length: count }, (_, k) => channels.map(({ name, channel }) => ({ name, universe: channel.universe, address: channel.address + k * stride }))).flat(),
+            ),
+          })),
+        );
+        const outputs = picture.project.outputs.flatMap((output, at) => {
+          const rate = picture.state.outputs[at]?.rate;
+          if (!output || !("Kind" in output) || !rate) return [];
+          const device = deviceOf(output.Kind.kind, adapters, network);
+          return device === undefined ? [] : [{ output: at + 1, device, first: output.Kind.universes.first, count: output.Kind.universes.count, rate: Number(rate) }];
+        });
+        rigs.push({ t, fixtures, outputs });
+      },
+      read: () => ({ frames: frames(), rigs: [...rigs] }),
+    });
+    connection.close();
+  },
+  /** Gives each check of this test (`checks.ts`) to the report. A check with a failure fails the test. */
+  check: async ({}, use, testInfo) => {
+    const checks: Checked[] = [];
+    await use((checked) => {
+      checks.push(checked);
+      expect(checked.failures.length, failureText(checked)).toBe(0);
+    });
+    if (checks.length > 0) await testInfo.attach("checks", { body: JSON.stringify(checks), contentType: "application/json" });
   },
 });

@@ -11,33 +11,55 @@ export const onCommand = (call: () => Promise<void>) => {
   beforeCommand = call;
 };
 
-/** The engine's first answer to a request that is not a `Changed`, as any client gets it. */
-export async function request(address: string, message: Request): Promise<Reply> {
-  if (typeof message === "object" && "Send" in message) await beforeCommand();
+/**
+ * A connection to the engine that stays open. A `Query` or a `Controls` on it runs no engine frame.
+ * The close runs 1 engine frame: the engine lets go of what the connection holds.
+ */
+export type Connection = { request: (message: Request) => Promise<Reply>; close: () => void };
+
+/** Opens a connection to the engine. Each request gets the engine's first answer to it that is not a `Changed`, in the order of the requests. */
+export async function connect(address: string): Promise<Connection> {
   const socket = new WebSocket(`ws://${address}/api`);
   await new Promise((opened, failed) => {
     socket.onopen = opened;
     socket.onerror = failed;
   });
-  const reply = new Promise<Reply>((answered, failed) => {
-    socket.onclose = () => failed(new Error("the engine closed the connection before it answered"));
-    socket.onmessage = (event) => {
-      const data: Reply = JSON.parse(String(event.data));
-      if (typeof data === "string" || !("Changed" in data)) answered(data);
-    };
-  });
-  socket.send(JSON.stringify(message));
-  const answer = await reply;
-  socket.close();
-  return answer;
+  const waiting: Array<{ answered: (reply: Reply) => void; failed: (error: Error) => void }> = [];
+  socket.onclose = () => waiting.splice(0).forEach(({ failed }) => failed(new Error("the engine closed the connection before it answered")));
+  socket.onmessage = (event) => {
+    const data: Reply = JSON.parse(String(event.data));
+    if (typeof data === "string" || !("Changed" in data)) waiting.shift()?.answered(data);
+  };
+  return {
+    request: async (message) => {
+      if (typeof message === "object" && "Send" in message) await beforeCommand();
+      const reply = new Promise<Reply>((answered, failed) => waiting.push({ answered, failed }));
+      socket.send(JSON.stringify(message));
+      return reply;
+    },
+    close: () => socket.close(),
+  };
 }
 
+/** The engine's first answer to a request that is not a `Changed`, as any client gets it, on a connection of its own. */
+export async function request(address: string, message: Request): Promise<Reply> {
+  const connection = await connect(address);
+  try {
+    return await connection.request(message);
+  } finally {
+    connection.close();
+  }
+}
+
+/** `message` on the connection `to`, or on a connection of its own to the engine at the address `to`. */
+const ask = (to: string | Connection, message: Request): Promise<Reply> => (typeof to === "string" ? request(to, message) : to.request(message));
+
 /** Sends one command and answers the engine's reply to it. */
-export const send = (address: string, command: Command): Promise<Reply> => request(address, { Send: { command } });
+export const send = (to: string | Connection, command: Command): Promise<Reply> => ask(to, { Send: { command } });
 
 /** What the engine answers a `Query`: its picture. */
-export async function query(address: string): Promise<Picture> {
-  const reply = await request(address, "Query");
+export async function query(to: string | Connection): Promise<Picture> {
+  const reply = await ask(to, "Query");
   if (typeof reply === "string" || !("Picture" in reply)) throw new Error(`a Query answered ${JSON.stringify(reply)}`);
   return reply.Picture;
 }
@@ -49,4 +71,13 @@ export async function sent(address: string, output: number): Promise<Sent> {
   const reply = await request(address, { Sent: { output } });
   if (typeof reply === "string" || !("Sent" in reply)) throw new Error(`a Sent answered ${JSON.stringify(reply)}`);
   return reply.Sent;
+}
+
+type Cells = Extract<Reply, { Controls: unknown }>["Controls"]["cells"];
+
+/** The controls of `fixture` and the channel of each, as the programmer shows them: one run of cells after the other. */
+export async function controls(to: string | Connection, fixture: number): Promise<Cells> {
+  const reply = await ask(to, { Controls: { fixture } });
+  if (typeof reply === "string" || !("Controls" in reply)) throw new Error(`a Controls answered ${JSON.stringify(reply)}`);
+  return reply.Controls.cells;
 }
