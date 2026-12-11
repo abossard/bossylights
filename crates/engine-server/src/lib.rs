@@ -51,8 +51,8 @@ use engine::{
     Sends, Snapshot, TickStatus,
 };
 use engine_core::{
-    ColourPalette, Definition, GroupMaster, HeldLight, Kind, LookFadeOut, LookPriority,
-    LookSoloGroup, Position, PositionPalette, Real, Rgb, ShowFile, Text,
+    ColourPalette, Definition, GroupMaster, HeldLight, Kind, LookChaseOrder, LookFadeOut,
+    LookPriority, LookSoloGroup, Position, PositionPalette, Real, Rgb, ShowFile, Text,
 };
 use library::Shelf;
 use std::collections::VecDeque;
@@ -400,6 +400,7 @@ struct Picture {
     priorities: Arc<[LookPriority]>,
     fade_outs: Arc<[LookFadeOut]>,
     solo_groups: Arc<[LookSoloGroup]>,
+    chase_orders: Arc<[LookChaseOrder]>,
     default_fade_out: Real,
     /// Compare authored revisions for deltas without pinning their compiled plans.
     source: Weak<Looks>,
@@ -447,6 +448,11 @@ impl Picture {
                 moment
                     .solo_groups
                     .get_or_init(|| moment.looks.solo_groups().collect()),
+            ),
+            chase_orders: Arc::clone(
+                moment
+                    .chase_orders
+                    .get_or_init(|| moment.looks.chase_orders().collect()),
             ),
             source: Arc::downgrade(&moment.looks),
             held: Arc::clone(&moment.held),
@@ -507,6 +513,7 @@ struct Moment {
     priorities: OnceLock<Arc<[LookPriority]>>,
     fade_outs: OnceLock<Arc<[LookFadeOut]>>,
     solo_groups: OnceLock<Arc<[LookSoloGroup]>>,
+    chase_orders: OnceLock<Arc<[LookChaseOrder]>>,
     /// What the grabs hold, from the front's book.
     held: Arc<[Held]>,
 }
@@ -571,6 +578,7 @@ impl Moment {
             priorities: OnceLock::new(),
             fade_outs: OnceLock::new(),
             solo_groups: OnceLock::new(),
+            chase_orders: OnceLock::new(),
             held: sender.held_lights().into_iter().map(Held::from).collect(),
         }
     }
@@ -2025,6 +2033,7 @@ fn picture(now: &Picture, show: ShowFile) -> Option<String> {
         priorities: &now.priorities,
         fade_outs: &now.fade_outs,
         solo_groups: &now.solo_groups,
+        chase_orders: &now.chase_orders,
         default_fade_out: now.default_fade_out,
         show,
         universes: now.snapshot.universes(),
@@ -2189,6 +2198,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
     let priorities = new_looks.then_some(now.priorities.as_ref());
     let fade_outs = new_looks.then_some(now.fade_outs.as_ref());
     let solo_groups = new_looks.then_some(now.solo_groups.as_ref());
+    let chase_orders = new_looks.then_some(now.chase_orders.as_ref());
     let default_fade_out = new_looks.then_some(now.default_fade_out);
     json(&Reply::Changed {
         state: now.snapshot.performance(),
@@ -2208,6 +2218,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
         priorities,
         fade_outs,
         solo_groups,
+        chase_orders,
         default_fade_out,
         show,
         channels: &channels,

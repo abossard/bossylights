@@ -553,8 +553,8 @@ impl Ticker {
         }
     }
 
-    /// Cross waiting launches, once ends and the ends of Fade outs before the next FIFO
-    /// event. Under `Reveal` a once-use ends with nothing kept. The last sample a kept
+    /// Cross waiting launches, once ends, the ends of One time and the ends of Fade outs
+    /// before the next FIFO event. Under `Reveal` a once-use ends with nothing kept. The last sample a kept
     /// once-use (under `Stay`) holds is its left limit, regardless of how late this wake is.
     fn settle(&mut self, at: Duration) {
         self.apply(EngineCommand::Settle { at });
@@ -576,6 +576,16 @@ impl Ticker {
                 match stops(self.state.rules) {
                     End::Keep => self.stop(play.play),
                     End::Remove => self.ended(play.play),
+                }
+            } else if play.state == PlayState::Playing
+                && let Some(Some(version)) = self.plans.get(slot)
+                && let Some(time) = version.plan.ended(self.state.since(play.begun))
+            {
+                // a cue stack with the order One time stops as Stop stops it (A 52)
+                match stops(self.state.rules) {
+                    End::Keep => self.stop(play.play),
+                    End::Remove if time.is_zero() => self.ended(play.play),
+                    End::Remove => self.fade_out(play.play, time),
                 }
             }
         }

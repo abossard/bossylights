@@ -4,7 +4,7 @@
 // `npm run test:e2e -- --clock real` runs the same tests with the real-time clock (`scripts/e2e-run.mjs`).
 import { type BrowserContext, expect, test as base } from "@playwright/test";
 import { spawn } from "node:child_process";
-import { copyFileSync, mkdirSync, readdirSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { cargoBuild } from "../scripts/cargo-build.mjs";
 import type { OutputKind } from "../ui/src/engine-api.ts";
@@ -74,12 +74,39 @@ function deviceOf(kind: OutputKind, adapters: string, network: Network): string 
 const countsIn = (log: string): Map<string, number> => readFrames(log).reduce((counts, { device }) => counts.set(device, (counts.get(device) ?? 0) + 1), new Map<string, number>());
 
 /**
+ * Gives the function that answers, for each device in the frame log `log`, the count of its frames.
+ * The log only grows, so each call reads only the whole lines that came after the last call.
+ */
+function frameCounter(log: string): () => Map<string, number> {
+  const counts = new Map<string, number>();
+  let read = 0;
+  return () => {
+    if (!existsSync(log)) return new Map(counts);
+    const file = openSync(log, "r");
+    try {
+      const text = Buffer.alloc(fstatSync(file).size - read);
+      readSync(file, text, 0, text.length, read);
+      const end = text.lastIndexOf("\n") + 1;
+      for (const line of text.subarray(0, end).toString("utf8").split("\n").filter((line) => line !== "")) {
+        const { device, received } = JSON.parse(line) as { device: string; received?: number };
+        if (received !== undefined) counts.set(device, (counts.get(device) ?? 0) + 1);
+      }
+      read += end;
+    } finally {
+      closeSync(file);
+    }
+    return new Map(counts);
+  };
+}
+
+/**
  * The clock of the engine at `address` in virtual time. Its frames get their engine time in the frame log `log`.
  * `before` gives for each device the count of its frames that came before this engine started, from another engine.
  */
 function virtualClock(address: string, context: BrowserContext, adapters: string, network: Network, log: string, before = new Map<string, number>()): Clock {
   /** For each device: how many of its frames have their engine time, or came from another engine. */
   const timed = new Map(before);
+  const counted = frameCounter(log);
   const part = async (ms: number) => {
     const reply = await fetch(`http://${address}/test/advance`, { method: "POST", body: String(ms) });
     if (!reply.ok) throw new Error(`the engine did not advance ${ms} ms: ${await reply.text()}`);
@@ -95,8 +122,7 @@ function virtualClock(address: string, context: BrowserContext, adapters: string
     }
     /** Each device whose count of new frames in the frame log is not the count that the engine sent to it. */
     const wrong = () => {
-      const got = new Map<string, number>();
-      for (const frame of readFrames(log)) got.set(frame.device, (got.get(frame.device) ?? 0) + 1);
+      const got = counted();
       return [...new Set([...got.keys(), ...sent.keys()])]
         .map((device) => ({ device, got: (got.get(device) ?? 0) - (timed.get(device) ?? 0), sent: sent.get(device) }))
         .filter(({ got, sent }) => got !== (sent?.times.length ?? 0));

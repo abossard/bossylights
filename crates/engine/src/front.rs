@@ -406,9 +406,8 @@ enum Change {
     Layout {
         looks: Looks,
     },
-    /// The looks with another Fade out of a cue stack, which its plays take at their stop,
-    /// another solo group of a cue stack, which its next start takes, or another Default
-    /// Fade out.
+    /// The looks with another solo group of a cue stack, which its next start takes, or
+    /// another Default Fade out.
     Options {
         looks: Looks,
     },
@@ -732,8 +731,11 @@ impl Base {
                 self.patch.fits_looks(looks.rows())?;
                 Change::PutLook { looks }
             }
-            LookCommand::SetFadeOut { look, seconds } => Change::Options {
-                looks: self.looks.with_fade_out(look, seconds)?,
+            LookCommand::SetFadeOut { look, seconds } => Change::PutLook {
+                looks: self.looks.with_fade_out(look, seconds, &self.patch)?,
+            },
+            LookCommand::SetChaseOrder { look, order } => Change::PutLook {
+                looks: self.looks.with_chase_order(look, order, &self.patch)?,
             },
             LookCommand::SetSoloGroup { look, group } => Change::Options {
                 looks: self.looks.with_solo_group(look, group)?,
@@ -786,6 +788,14 @@ pub(crate) struct Version {
     pub(crate) sent: u64,
     pub(crate) plan: Arc<Plan>,
     pub(crate) usage: Use,
+}
+
+impl Version {
+    /// Whether the play can end by itself: a once-use, or a cue stack with the order One
+    /// time (A 52).
+    fn ends(&self) -> bool {
+        self.usage.repeat == Repeat::Once || self.plan.ends()
+    }
 }
 
 /// What the front reserves for a play: its own fact, never the tick's play state.
@@ -861,16 +871,17 @@ impl Live {
 
     /// A once-use may finish at a FIFO event before the frame installs its replacement.
     fn work_after_edit(&self, plan: &Plan) -> usize {
-        match self.current.usage.repeat {
-            Repeat::Once => self.work().max(plan.work()),
-            Repeat::Loop => plan.work(),
+        if self.current.ends() {
+            self.work().max(plan.work())
+        } else {
+            plan.work()
         }
     }
 
     /// Once released, only a possible natural end before the release can still sample.
     /// An explicit stop books its terminal sample when the Keep command is queued.
     fn work_before_release(&self) -> usize {
-        if self.hold == Hold::Playing && self.current.usage.repeat == Repeat::Once {
+        if self.hold == Hold::Playing && self.current.ends() {
             self.work()
         } else {
             0
@@ -1811,7 +1822,7 @@ impl Sender {
         }
         for version in changed {
             if let Some(Some(live)) = self.plays.get_mut(version.play.slot()) {
-                if live.current.usage.repeat == Repeat::Once {
+                if live.current.ends() {
                     Arc::make_mut(live.earlier.get_or_insert_with(Default::default))
                         .push(live.current.clone());
                 }

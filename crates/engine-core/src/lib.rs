@@ -47,10 +47,10 @@ mod project;
 mod show;
 
 pub use api::{
-    Button, Cue, CueColour, CueEntry, CuePosition, CueValues, Definition, HeldLight, HeldPress,
-    LookFadeOut, LookPriority, LookSoloGroup, OutOfRange, Palette, Pattern, Percent, Period,
-    Playback, Press, Real, Repeat, SavedLook, Sequence, SequenceItem, Speed, Swatches, Use,
-    WaveTarget, Width,
+    Button, ChaseOrder, Cue, CueColour, CueEntry, CuePosition, CueValues, Definition, HeldLight,
+    HeldPress, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, OutOfRange, Palette,
+    Pattern, Percent, Period, Playback, Press, Real, Repeat, SavedLook, Sequence, SequenceItem,
+    Speed, Swatches, Use, WaveTarget, Width,
 };
 pub use channel::{
     ADDRESSES, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels, Configured,
@@ -656,6 +656,9 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         group: Text,
     },
+    /// Set the order of the cue stack `look` with chase timing to `order` (Q19, A 52). A play
+    /// of it that runs takes the new order at once.
+    SetChaseOrder { look: u16, order: ChaseOrder },
     /// Set the Default Fade out to `seconds` (M21): the Fade out of each new cue stack. The
     /// cue stacks that exist keep their Fade out.
     SetDefaultFadeOut { seconds: Real },
@@ -767,6 +770,7 @@ impl Command {
             | Self::SetHold { .. }
             | Self::SetFadeOut { .. }
             | Self::SetSoloGroup { .. }
+            | Self::SetChaseOrder { .. }
             | Self::SetDefaultFadeOut { .. }
             | Self::SetMixRules { .. }
             | Self::AddGroupMaster { .. }

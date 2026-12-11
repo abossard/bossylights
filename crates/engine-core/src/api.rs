@@ -797,6 +797,28 @@ pub struct LookSoloGroup {
     pub group: Text,
 }
 
+/// The order of a cue stack with chase timing (Q19, A 52): Loop plays Cue 1 to the last cue
+/// again and again, One time plays them once and then stops, Ping-pong plays them to the
+/// last cue and back, and Random plays a random cue that is not the cue before it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum ChaseOrder {
+    #[default]
+    Loop,
+    OneTime,
+    PingPong,
+    Random,
+}
+
+/// The order of a saved cue stack (A 52). A pair `{look, order}` on the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct LookChaseOrder {
+    pub look: u16,
+    pub order: ChaseOrder,
+}
+
 /// Each saved row contains exactly one definition, under `sequence`, `pattern` or `cue`. A
 /// cue stack has one row for each cue, one after the other in the order of its cues, Cue 1
 /// first: each row has the number and the name of the cue stack.

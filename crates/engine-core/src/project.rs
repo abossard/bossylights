@@ -489,6 +489,9 @@ impl Project {
                 Command::SetSoloGroup { look, group } => {
                     look_effect(LookCommand::SetSoloGroup { look, group })
                 }
+                Command::SetChaseOrder { look, order } => {
+                    look_effect(LookCommand::SetChaseOrder { look, order })
+                }
                 Command::SetDefaultFadeOut { seconds } => {
                     look_effect(LookCommand::SetDefaultFadeOut { seconds })
                 }

@@ -9,8 +9,8 @@ use alloc::{boxed::Box, vec::Vec};
 use core::mem::size_of_val;
 use core::time::Duration;
 use engine_core::{
-    Binding, Cue, Elapsed, Fade, Field, Item, Light, LightNumber, Lights, Node, Program, Progress,
-    Refusal, Sampled, Swatches, Use,
+    Binding, ChaseOrder, Cue, Elapsed, Fade, Field, Item, Light, LightNumber, Lights, Node,
+    Program, Progress, Refusal, Sampled, Swatches, Use,
 };
 use rig::{LightFields, Patch, Targets, WaveBinding, Words};
 
@@ -153,17 +153,171 @@ impl Timed {
     }
 }
 
+/// One step of a cue stack with chase timing: the index of its cue, and the time from the
+/// start of the round to the end of the Hold of the cue.
+#[derive(Debug, PartialEq, Eq)]
+struct Step {
+    cue: usize,
+    end: Duration,
+}
+
+/// A random round has this number of steps for each cue: then the same steps come again.
+const RANDOM_STEPS: usize = 16;
+
+/// A cue stack with chase timing: its cues, Cue 1 first, the steps of one round in its
+/// order (A 52), and the Fade out with which it stops after one round when its order is
+/// One time.
+#[derive(Debug, PartialEq, Eq)]
+struct Stack {
+    leaves: Box<[Leaf]>,
+    steps: Box<[Step]>,
+    ends: Option<Duration>,
+}
+
+impl Stack {
+    fn new(leaves: Box<[Leaf]>, look: u16, (order, fade_out): (ChaseOrder, Duration)) -> Self {
+        let length = |cue: usize| {
+            leaves.get(cue).map_or(Duration::ZERO, |leaf| {
+                leaf.cue.fade_in().saturating_add(leaf.cue.hold())
+            })
+        };
+        let mut end = Duration::ZERO;
+        let steps = cues_of(order, leaves.len(), look)
+            .into_iter()
+            .map(|cue| {
+                end = end.saturating_add(length(cue));
+                Step { cue, end }
+            })
+            .collect();
+        Self {
+            leaves,
+            steps,
+            ends: (order == ChaseOrder::OneTime).then_some(fade_out),
+        }
+    }
+
+    /// The time of one round: the end of its last step.
+    fn round(&self) -> Duration {
+        self.steps.last().map_or(Duration::ZERO, |step| step.end)
+    }
+
+    /// Where the cue stack is `since` its start (A 50, A 52): the cue that shows, the cue
+    /// before it, and how far the Fade in of the cue is. Each cue fades in, stays for its
+    /// Hold, and then the cue of the next step starts. After the last step the round starts
+    /// again, and One time stays on its last cue until its Fade out ends it. The first step
+    /// has no cue before it: it fades in from the value below. A cue stack with one cue thus
+    /// keeps its values, and one whose cues take no time stays on Cue 1.
+    fn chase(&self, since: Duration) -> (usize, Option<usize>, Progress) {
+        let round = self.round().as_nanos();
+        if round == 0 {
+            let time = self
+                .leaves
+                .first()
+                .map_or(Duration::ZERO, |leaf| leaf.cue.fade_in());
+            return (
+                0,
+                None,
+                Progress {
+                    elapsed: since,
+                    time,
+                },
+            );
+        }
+        let (rounds, into) = if self.ends.is_some() && since.as_nanos() >= round {
+            (0, self.round())
+        } else {
+            let into = u64::try_from(since.as_nanos() % round).unwrap_or(u64::MAX);
+            (since.as_nanos() / round, Duration::from_nanos(into))
+        };
+        let last = self.steps.len().saturating_sub(1);
+        let at = self
+            .steps
+            .partition_point(|step| step.end <= into)
+            .min(last);
+        let earlier = at.checked_sub(1).and_then(|before| self.steps.get(before));
+        let before = match earlier {
+            Some(step) => Some(step.cue),
+            None => (rounds > 0)
+                .then(|| self.steps.last().map(|step| step.cue))
+                .flatten(),
+        };
+        let cue = self.steps.get(at).map_or(0, |step| step.cue);
+        let fade_in = Progress {
+            elapsed: into.saturating_sub(earlier.map_or(Duration::ZERO, |step| step.end)),
+            time: self
+                .leaves
+                .get(cue)
+                .map_or(Duration::ZERO, |leaf| leaf.cue.fade_in()),
+        };
+        (cue, before, fade_in)
+    }
+}
+
+/// The cue of each step of one round of a cue stack with `cues` cues in `order` (A 52).
+/// Loop and One time play Cue 1 to the last cue. Ping-pong then plays back to Cue 2, so the
+/// next round starts with Cue 1 and the first and the last cue play once at each turn.
+/// Random starts with Cue 1, and each next cue is a random cue that is not the cue before
+/// it: the last step is not Cue 1, which starts the next round. The random steps come from
+/// the number `look` of the cue stack, so a cue stack plays the same steps at each start.
+fn cues_of(order: ChaseOrder, cues: usize, look: u16) -> Vec<usize> {
+    match order {
+        ChaseOrder::Loop | ChaseOrder::OneTime => (0..cues).collect(),
+        ChaseOrder::PingPong => (0..cues).chain((1..cues.saturating_sub(1)).rev()).collect(),
+        ChaseOrder::Random if cues <= 2 => (0..cues).collect(),
+        ChaseOrder::Random => {
+            let mut random = Random(u64::from(look));
+            let count = cues * RANDOM_STEPS;
+            let mut steps = Vec::with_capacity(count);
+            let mut before = 0;
+            steps.push(before);
+            for step in 1..count {
+                before = if step + 1 < count {
+                    (before + 1 + random.below(cues - 1)) % cues
+                } else {
+                    // a cue from Cue 2 to the last cue that is not the cue before it
+                    let skips = usize::from(before != 0);
+                    let cue = 1 + random.below(cues - 1 - skips);
+                    cue + usize::from(skips == 1 && cue >= before)
+                };
+                steps.push(before);
+            }
+            steps
+        }
+    }
+}
+
+/// The SplitMix64 generator of random numbers.
+struct Random(u64);
+
+impl Random {
+    /// A random number from 0 to less than `most`, which is more than 0.
+    fn below(&mut self, most: usize) -> usize {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut mixed = self.0;
+        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        mixed ^= mixed >> 31;
+        usize::try_from(mixed % u64::try_from(most).unwrap_or(u64::MAX)).unwrap_or(0)
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum PlanKind {
-    /// The cues of a cue stack, Cue 1 first.
-    Cues(Box<[Leaf]>),
+    Cues(Stack),
     Timed(Timed),
 }
 
 impl PlanKind {
     fn storage(&self) -> usize {
         match self {
-            PlanKind::Cues(leaves) => leaves.iter().map(|leaf| leaf.words.bytes()).sum(),
+            PlanKind::Cues(stack) => {
+                size_of_val(stack.steps.as_ref())
+                    + stack
+                        .leaves
+                        .iter()
+                        .map(|leaf| leaf.words.bytes())
+                        .sum::<usize>()
+            }
             PlanKind::Timed(timed) => {
                 size_of_val(timed.saved.as_ref())
                     + size_of_val(timed.palettes.as_ref())
@@ -204,10 +358,12 @@ impl Plan {
             .ok_or(Refusal::WorkLimit)
     }
 
-    /// The plan of a cue stack with the cues `cues`, Cue 1 first.
+    /// The plan of a cue stack with the cues `cues`, Cue 1 first, in `order`: with One time
+    /// it stops after one round with `fade_out`.
     pub(crate) fn cues<'a>(
         look: u16,
         cues: impl Iterator<Item = &'a Cue>,
+        chase: (ChaseOrder, Duration),
         patch: &Patch,
         room: usize,
     ) -> Result<Self, Refusal> {
@@ -219,7 +375,7 @@ impl Plan {
             .map(|leaf| leaf.words.lights())
             .max()
             .unwrap_or_default();
-        let kind = PlanKind::Cues(leaves);
+        let kind = PlanKind::Cues(Stack::new(leaves, look, chase));
         if kind.storage() > room {
             return Err(Refusal::WorkLimit);
         }
@@ -265,7 +421,21 @@ impl Plan {
 
     /// A cue stack with one cue: its values stay the same in time.
     pub fn is_static(&self) -> bool {
-        matches!(&self.kind, PlanKind::Cues(leaves) if leaves.len() == 1)
+        matches!(&self.kind, PlanKind::Cues(stack) if stack.leaves.len() == 1)
+    }
+
+    /// Whether the plan can stop by itself: a cue stack with the order One time (A 52).
+    pub fn ends(&self) -> bool {
+        matches!(&self.kind, PlanKind::Cues(stack) if stack.ends.is_some())
+    }
+
+    /// The Fade out with which a cue stack with the order One time stops `since` its start,
+    /// when its round is done: after the Hold of its last cue (A 52). `None` while it plays.
+    pub fn ended(&self, since: Duration) -> Option<Duration> {
+        match &self.kind {
+            PlanKind::Cues(stack) => stack.ends.filter(|_| since >= stack.round()),
+            PlanKind::Timed(_) => None,
+        }
     }
 
     /// Worst-case visits of a sample and its mix.
@@ -283,7 +453,7 @@ impl Plan {
     /// same words. A Move keeps every word: only the table's fields move.
     pub fn bindings_match(&self, patch: &Patch) -> bool {
         match &self.kind {
-            PlanKind::Cues(leaves) => leaves.iter().all(|leaf| leaf.matches(patch)),
+            PlanKind::Cues(stack) => stack.leaves.iter().all(|leaf| leaf.matches(patch)),
             PlanKind::Timed(timed) => {
                 timed.leaves.iter().all(|leaf| leaf.matches(patch))
                     && timed.waves.iter().all(|wave| wave.matches(patch))
@@ -301,7 +471,7 @@ impl Plan {
 
     /// Each word the plan offers at `elapsed` and `since` its start on its field, through
     /// `targets`: `emit` takes it and how far its fade is, with no Fade out. A cue stack
-    /// offers the cue that shows `since` its start ([`chase`]); with `at_once` a cue has no
+    /// offers the cue that shows `since` its start ([`Stack::chase`]); with `at_once` a cue has no
     /// Fade in from the value below. A timed plan samples each light into `scratch` (the
     /// table's, room for the light with the most fields at every depth) and has no Fade in.
     /// Whether it offered anything: a sample with nothing has nothing to keep. Allocates
@@ -319,8 +489,9 @@ impl Plan {
             emit(field, word, fade);
         };
         match &self.kind {
-            PlanKind::Cues(leaves) => {
-                let (now, before, fade_in) = chase(leaves, since);
+            PlanKind::Cues(stack) => {
+                let leaves = &stack.leaves;
+                let (now, before, fade_in) = stack.chase(since);
                 let Some(leaf) = leaves.get(now) else {
                     return false;
                 };
@@ -377,46 +548,4 @@ impl Plan {
         }
         offered
     }
-}
-
-/// Where a cue stack with chase timing is `since` its start (A 50): the cue that shows, the
-/// cue before it, and how far the Fade in of the cue is. Each cue fades in, stays for its
-/// Hold, and then the next cue starts. After the last cue, Cue 1 starts again. Cue 1 at the
-/// start has no cue before it: it fades in from the value below. A cue stack with one cue
-/// thus keeps its values, and one whose cues take no time stays on Cue 1.
-fn chase(leaves: &[Leaf], since: Duration) -> (usize, Option<usize>, Progress) {
-    let length = |leaf: &Leaf| leaf.cue.fade_in().saturating_add(leaf.cue.hold());
-    let first = Progress {
-        elapsed: since,
-        time: leaves
-            .first()
-            .map_or(Duration::ZERO, |leaf| leaf.cue.fade_in()),
-    };
-    let round = leaves
-        .iter()
-        .map(length)
-        .fold(Duration::ZERO, Duration::saturating_add)
-        .as_nanos();
-    if round == 0 {
-        return (0, None, first);
-    }
-    let rounds = since.as_nanos() / round;
-    let mut into =
-        Duration::from_nanos(u64::try_from(since.as_nanos() % round).unwrap_or(u64::MAX));
-    for (at, leaf) in leaves.iter().enumerate() {
-        let time = length(leaf);
-        if into < time {
-            let before = match at.checked_sub(1) {
-                Some(before) => Some(before),
-                None => (rounds > 0).then(|| leaves.len() - 1),
-            };
-            let fade_in = Progress {
-                elapsed: into,
-                time: leaf.cue.fade_in(),
-            };
-            return (at, before, fade_in);
-        }
-        into = into.saturating_sub(time);
-    }
-    (0, None, first)
 }

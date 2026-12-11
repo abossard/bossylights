@@ -21,8 +21,9 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use engine_core::{
-    Button, Cue, Definition, GridCell, HeldPress, LOOKS, LookFadeOut, LookPriority, LookSoloGroup,
-    MixRules, Playback, Press, PriorityLevel, Real, Refusal, SavedLook, Text,
+    Button, ChaseOrder, Cue, Definition, GridCell, HeldPress, LOOKS, LookChaseOrder, LookFadeOut,
+    LookPriority, LookSoloGroup, MixRules, Playback, Press, PriorityLevel, Real, Refusal,
+    SavedLook, Text,
 };
 use rig::Patch;
 
@@ -68,13 +69,14 @@ pub struct Looks {
 }
 
 /// The options of a cue stack: its priority level (M16), its Fade out in seconds (M9,
-/// M21) and its solo group (A 48). A cue stack with none is on Normal (M14), with a Fade
-/// out of 0 s (M21), in no solo group.
+/// M21), its solo group (A 48) and its order (A 52). A cue stack with none is on Normal
+/// (M14), with a Fade out of 0 s (M21), in no solo group, in the order Loop.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct StackOptions {
     priority: PriorityLevel,
     fade_out: Real,
     solo_group: Option<Text>,
+    order: ChaseOrder,
 }
 
 impl Looks {
@@ -299,14 +301,10 @@ impl Looks {
         })
     }
 
-    /// The looks with the Fade out of the cue stack `look` set to `seconds` (M9, M21).
-    pub fn with_fade_out(&self, look: u16, seconds: Real) -> Result<Self, Refusal> {
-        if self.get(look).is_none() {
-            return Err(Refusal::NoSuchLook);
-        }
-        let mut next = self.clone();
-        next.options.entry(look).or_default().fade_out = seconds;
-        Ok(next)
+    /// The looks with the Fade out of the cue stack `look` set to `seconds` (M9, M21). Its
+    /// plan takes it, for the stop after one round in the order One time (A 52).
+    pub fn with_fade_out(&self, look: u16, seconds: Real, patch: &Patch) -> Result<Self, Refusal> {
+        self.change_options(look, |options| options.fade_out = seconds, patch)
     }
 
     /// The solo group of `look`: none when the operator set none (A 48).
@@ -332,6 +330,45 @@ impl Looks {
         next.options.entry(look).or_default().solo_group =
             Some(group).filter(|group| !group.as_str().is_empty());
         Ok(next)
+    }
+
+    /// The order of the cue stack `look`: Loop when the operator set none (A 52).
+    pub fn chase_order(&self, look: u16) -> ChaseOrder {
+        self.options(look).order
+    }
+
+    /// The order of each saved look, by look.
+    pub fn chase_orders(&self) -> impl Iterator<Item = LookChaseOrder> + '_ {
+        self.saved.keys().map(|&look| LookChaseOrder {
+            look,
+            order: self.chase_order(look),
+        })
+    }
+
+    /// The looks with the order of the cue stack `look` set to `order`, and its plan
+    /// compiled again (Q19, A 52). Refused for a look that is not a cue stack.
+    pub fn with_chase_order(
+        &self,
+        look: u16,
+        order: ChaseOrder,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        self.cue_stack(look)?;
+        self.change_options(look, |options| options.order = order, patch)
+    }
+
+    /// The looks with the options of `look` changed by `change`, and its plan compiled
+    /// again.
+    fn change_options(
+        &self,
+        look: u16,
+        change: impl FnOnce(&mut StackOptions),
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        let rows = self.saved.get(&look).ok_or(Refusal::NoSuchLook)?;
+        let mut next = self.clone();
+        change(next.options.entry(look).or_default());
+        next.replace(look, Arc::clone(rows), patch)
     }
 
     /// The Default Fade out: the Fade out of each new cue stack (M21).
@@ -447,9 +484,9 @@ impl Looks {
             self.replace(look, Arc::from([saved]), patch)
         } else {
             Self::room(self.rows().count())?;
-            let mut next = self.replace(look, Arc::from([saved]), patch)?;
-            next.options.entry(look).or_default().fade_out = self.default_fade_out;
-            Ok(next)
+            let mut base = self.clone();
+            base.options.entry(look).or_default().fade_out = self.default_fade_out;
+            base.replace(look, Arc::from([saved]), patch)
         }
     }
 
@@ -486,8 +523,8 @@ impl Looks {
     }
 
     /// Restore the complete graph before following references, then the `pages` pages
-    /// of Execute and its buttons, then the priority level, the Fade out and the solo group
-    /// of each look, and the Default Fade out. File order is by ID, so a child can occur after its
+    /// of Execute and its buttons, then the priority level, the Fade out, the solo group and
+    /// the order of each look, and the Default Fade out. File order is by ID, so a child can occur after its
     /// parents. Execute is unlocked.
     #[expect(
         clippy::too_many_arguments,
@@ -501,6 +538,7 @@ impl Looks {
         priorities: impl IntoIterator<Item = LookPriority>,
         fade_outs: impl IntoIterator<Item = LookFadeOut>,
         solo_groups: impl IntoIterator<Item = LookSoloGroup>,
+        chase_orders: impl IntoIterator<Item = LookChaseOrder>,
         default_fade_out: Real,
         patch: &Patch,
     ) -> Result<Self, Unrestored> {
@@ -550,11 +588,15 @@ impl Looks {
                 .map_err(Unrestored::Refused)
         })?;
         let all = fade_outs.into_iter().try_fold(all, |all, row| {
-            all.with_fade_out(row.look, row.seconds)
+            all.with_fade_out(row.look, row.seconds, patch)
                 .map_err(Unrestored::Refused)
         })?;
         let all = solo_groups.into_iter().try_fold(all, |all, row| {
             all.with_solo_group(row.look, row.group)
+                .map_err(Unrestored::Refused)
+        })?;
+        let all = chase_orders.into_iter().try_fold(all, |all, row| {
+            all.with_chase_order(row.look, row.order, patch)
                 .map_err(Unrestored::Refused)
         })?;
         Ok(all.with_default_fade_out(default_fade_out))
@@ -619,6 +661,7 @@ impl Looks {
                         Definition::Cue(cue) => Some(cue),
                         Definition::Sequence(_) | Definition::Pattern(_) => None,
                     }),
+                    (self.chase_order(look), self.fade_out(look).duration()),
                     patch,
                     room,
                 ),
