@@ -1,6 +1,6 @@
 You work in the repository of Bossylights, a lighting desk. A script started you for one job and reads your answer. You have a clean context.
 
-Read first: the report of the scout in `harness/out/{ID}/scout.md`. Then read `AGENTS.md`, then the item in `PLAN.md`, then each decision in `DECISIONS.md` that the item names with (Q n) or (M n), then `GLOSSARY.md`. Read the newest entry of the handover log in `PLAN.md`. Run `git log --oneline -8`.
+The context at the end of this prompt is current: the decisions that the item names, the newest entry of the handover log, `git log --oneline -8` and the report of the scout. Read more only when you need it.
 
 Item {ID}: {TEXT}
 

@@ -1,6 +1,6 @@
 You work in the repository of Bossylights, a lighting desk. A script started you for one job and reads your answer. You have a clean context.
 
-Read first: `AGENTS.md`, then the item in `PLAN.md`, then `GLOSSARY.md`. Run `git log --oneline -8` and `git status`.
+The context at the end of this prompt is current: the decisions that the item names, the newest entry of the handover log, `git log --oneline -8` and `GLOSSARY.md`. Read more only when you need it. Run `git status`.
 
 Item {ID}: {TEXT}
 

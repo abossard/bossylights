@@ -389,7 +389,34 @@ const steps = [
       { want: { phase: "scout", id: "THIN", attempt: 1 } },
       { want: { phase: "test", id: "THIN", attempt: 1 } },
     ],
-    check: (r) => assert.match(readFileSync(join(r.root, "harness/out/THIN/test-prompt.md"), "utf8"), /harness\/out\/THIN\/scout\.md/),
+    check: (r) => assert.match(readFileSync(join(r.root, "harness/out/THIN/test-prompt.md"), "utf8"), /### The report of the scout\n\n- works\n/),
+  },
+  {
+    name: "the prompt of a step has the decision lines that the item names and the newest handover entry",
+    files: {
+      "PLAN.md": "# Plan\n\n## 3. Workflows\n\n- [ ] FIRST First workflow. (Q1, A 5)\n\n## 5. Handover log\n\n### 2026-12-10, old\n\n- Old entry.\n\n### 2026-12-11, new\n\n- Next: FIRST.\n\n## 6. Removed code\n",
+      "DECISIONS.md": "# Decisions\n\n- One. (Q1)\n- Ten. (Q10)\n- Five. (M3, A 5)\n- Fifty. (A 50)\n",
+      "GLOSSARY.md": "# Glossary\n\n- Cue: a state of the stage.\n",
+    },
+    work: [
+      { want: { phase: "scout" }, files: { "harness/out/FIRST/scout.md": "- The cue list works." } },
+      { want: { phase: "plan" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
+      { want: { phase: "test" } },
+    ],
+    check: (r) => {
+      const prompt = (phase) => readFileSync(join(r.root, `harness/out/FIRST/${phase}-prompt.md`), "utf8");
+      for (const phase of ["plan", "test"]) {
+        assert.match(prompt(phase), /The context below is current\. Read more only when you need it\./);
+        assert.match(prompt(phase), /- One\. \(Q1\)\n- Five\. \(M3, A 5\)\n/);
+        assert.doesNotMatch(prompt(phase), /Ten\.|Fifty\.|Old entry\./);
+        assert.match(prompt(phase), /### 2026-12-11, new\n\n- Next: FIRST\./);
+        assert.match(prompt(phase), /files\n.*start/);
+        assert.match(prompt(phase), /- The cue list works\./);
+        assert.doesNotMatch(prompt(phase), /AGENTS\.md|parallel/);
+      }
+      assert.doesNotMatch(prompt("plan"), /Cue: a state of the stage\./);
+      assert.match(prompt("test"), /Cue: a state of the stage\./);
+    },
   },
   {
     name: "a scout that changes a file outside harness/out gets the step again",
@@ -413,6 +440,8 @@ const steps = [
 for (const c of steps) {
   test(`steps: ${c.name}`, () => {
     const r = makeRepo(["FIRST First workflow."], {});
+    for (const [path, text] of Object.entries(c.files ?? {})) r.file(path, text);
+    if (c.files) r.git("add -A") + r.git("commit -q -m files");
     let got = r.step("next");
     assert.deepEqual(r.step("next"), got, "next gives the same step again");
     for (const w of c.work) {

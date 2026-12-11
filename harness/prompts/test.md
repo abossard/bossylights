@@ -1,12 +1,10 @@
 You work in the repository of Bossylights, a lighting desk. A script started you for one job and reads your answer. You have a clean context.
 
-Read first: the report of the scout in `harness/out/{ID}/scout.md`. Then read `AGENTS.md`, then the item in `PLAN.md`, then each decision in `DECISIONS.md` that the item names with (Q n) or (M n), then `GLOSSARY.md`. Read the newest entry of the handover log in `PLAN.md`. Run `git log --oneline -8`.
+The context at the end of this prompt is current: the decisions that the item names, the newest entry of the handover log, `git log --oneline -8`, `GLOSSARY.md` and the report of the scout. Read more only when you need it.
 
 Item {ID}: {TEXT}
 
 Your job: write the end-to-end test for this item, or extend an existing test. Do not write the implementation. A different agent does that, and it cannot change your test.
-
-Use parallel read-only agents to find how the UI and the output work today, each with one question.
 
 The test
 - Before you write a new test, find an existing test with the same flow: the same presses and the same check at the output. If the new case has only new parameters, for example other fixtures, values or attributes, add it as a new row of the existing parametrized test. Give the row the tag `@{ID}`.

@@ -163,6 +163,31 @@ const k = (n) => `${Math.round(n / 1000)}k`;
 const mega = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : k(n));
 export const tokensLine = (t) => `Tokens: W ${mega(t.workers + t.scout + t.orchestrator)} (workers ${mega(t.workers)}, scout ${mega(t.scout)}, orchestrator ${mega(t.orchestrator)}), calls ${t.calls}, bypasses ${t.bypasses}`;
 
+// ---------- data: the fixed context of a prompt
+
+/** The marks that a text names in brackets, for example "Q59", "M 20" or "A 50", as "Q59", "M20" and "A50". */
+const marks = (text) => new Set([...text.matchAll(/\(([^()]*)\)/g)].flatMap((m) => [...m[1].matchAll(/(?<![A-Za-z0-9])([QMA]) ?(\d+)(?!\d)/g)].map((x) => x[1] + x[2])));
+
+/** The newest entry of the handover log: the last "###" entry of the section "Handover log". */
+const newestHandover = (plan) => {
+  const log = /^## \d+\. Handover log$([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(plan)?.[1] ?? "";
+  return log.split(/^(?=### )/m).filter((e) => e.startsWith("### ")).at(-1)?.trim() ?? "none";
+};
+
+/** The context that the script writes into each prompt, so that the agent does not read it again. */
+export function fixedContext({ phase, text, plan, decisions, log, glossary, scout }) {
+  const want = marks(text);
+  const lines = decisions.split("\n").filter((line) => [...marks(line)].some((x) => want.has(x)));
+  return [
+    "## Context", "", "The context below is current. Read more only when you need it.", "",
+    "### The decisions that the item names", "", lines.join("\n") || "none", "",
+    "### The newest entry of the handover log", "", newestHandover(plan), "",
+    "### `git log --oneline -8`", "", log.trim(), "",
+    ...(["test", "retest", "build", "repair", "review"].includes(phase) && glossary ? ["### `GLOSSARY.md`", "", glossary.trim(), ""] : []),
+    ...(["plan", "test"].includes(phase) && scout ? ["### The report of the scout", "", scout.trim(), ""] : []),
+  ].join("\n");
+}
+
 /** The plan text with slices below their parent item. */
 export function addSlices(text, id, slices) {
   const lines = text.split("\n");
@@ -245,6 +270,9 @@ function makeHarness(root) {
     const vars = { ID: id, TEXT: s.item.text, PARALLEL: config.parallelAgents ? PARALLEL : "", FILES: (s.files ?? []).join(", ") || "none", FEEDBACK: s.feedback, DIFF: `harness/out/${id}/diff.patch` };
     let prompt = read(`harness/prompts/${s.phase}.md`);
     for (const [key, value] of Object.entries(vars)) prompt = prompt.replaceAll(`{${key}}`, value);
+    const scout = join(dir, "scout.md");
+    prompt += `\n${fixedContext({ phase: s.phase, text: s.item.text, plan: read("PLAN.md"), decisions: has("DECISIONS.md") ? read("DECISIONS.md") : "",
+      log: git("log --oneline -8").out, glossary: has("GLOSSARY.md") ? read("GLOSSARY.md") : "", scout: existsSync(scout) ? readFileSync(scout, "utf8") : "" })}`;
     prompt += `\nYour answer\nWrite one JSON object to the file \`${answer}\`. It must match this schema:\n${schema}\n`;
     if (config.ultracode.includes(s.phase)) prompt = `ultracode\n\n${prompt}`;
     writeFileSync(join(dir, `${s.phase}-prompt.md`), prompt);
