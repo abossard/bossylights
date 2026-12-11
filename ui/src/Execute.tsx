@@ -18,7 +18,7 @@ const LEVELS: PriorityLevel[] = ["Low", "Normal", "High"];
 
 const PRESSES: Press[] = ["Hybrid", "Toggle", "Flash"];
 
-/** Why the fields "Fade in" and "Fade out" refuse a text: each takes a time in seconds from 0 (A 39, A 40). */
+/** Why the fields "Fade in", "Fade out" and "Default Fade out" refuse a text: each takes a time in seconds from 0 (A 39, A 40, A 41). */
 const secondsFault = (text: string) => (/^\d+(\.\d+)?$/.test(text.trim()) ? undefined : "Type a time in seconds, for example 1.5");
 
 /** Why the desk refuses a change of the layout while Lock is on (A 36). */
@@ -61,6 +61,7 @@ type Mode = "off" | "on" | { look: number };
  * and Move stays on. A press on a free cell then moves the button there, and Move ends (A 34).
  * While Cue stack options is pressed, a press on a button opens the options of its cue stack and does not start or stop it.
  * The options set the priority level of the cue stack, its setting "Press", the size of its button, the Fade in of its cue (A 39) and its Fade out (A 40).
+ * The field "Default Fade out" gives the Fade out of each new cue stack (A 41).
  * While Lock is on, the desk refuses Move, Add page, and a change of the size or of the setting "Press" (A 36). The other presses still work.
  * While Remove is pressed, a press on a button removes its cue stack, and Remove ends (A 31). A cue stack that runs stops at once first.
  */
@@ -72,6 +73,8 @@ export function Execute(props: { engine: Engine }) {
   const [page, setPage] = createSignal(1);
   /** The size, the Fade in and the Fade out that the operator typed in the options, until the desk refuses it: then the fields show the values of the desk again. */
   const [typed, setTyped] = createSignal<{ columns?: string; rows?: string; fadeIn?: string; fadeOut?: string }>({});
+  /** The Default Fade out that the operator typed, until the desk refuses it: then the field shows the value of the desk again. */
+  const [typedDefault, setTypedDefault] = createSignal<string>();
   const off = () => (props.engine.ready() ? undefined : ENGINE_GONE);
   const pages = createMemo(() => props.engine.picture()?.pages ?? 1);
   /** The page that shows: the last page when the show has fewer pages. */
@@ -189,6 +192,13 @@ export function Execute(props: { engine: Engine }) {
     if (why !== undefined) setTyped({});
     setReason(why ?? "");
   };
+  /** Sets the Default Fade out, the Fade out of each new cue stack, to the seconds in `text` (A 41). */
+  const setDefaultFadeOut = async (text: string) => {
+    setTypedDefault(text);
+    const why = commandError(await props.engine.command({ SetDefaultFadeOut: { seconds: Number(text) } }));
+    if (why !== undefined) setTypedDefault(undefined);
+    setReason(why ?? "");
+  };
   const addPage = async () => {
     const next = pages() + 1;
     const why = layoutError(await props.engine.command("AddPage"));
@@ -256,6 +266,7 @@ export function Execute(props: { engine: Engine }) {
       </div>
       <Button kind="toggle" label="Move" state={move() === "off" ? "off" : "on"} {...offWith(off())} onPress={toggleMove} />
       <Button kind="toggle" label="Cue stack options" state={options() === "off" ? "off" : "on"} {...offWith(off())} onPress={toggleOptions} />
+      <Field kind="text" label="Default Fade out" value={typedDefault() ?? String(props.engine.picture()?.default_fade_out ?? 0)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setDefaultFadeOut(text)} />
       <Button kind="toggle" label="Remove" state={removing() ? "on" : "off"} {...offWith(off())} onPress={toggleRemove} />
       <Button kind="toggle" label="Lock" state={locked() ? "on" : "off"} {...offWith(off())} onPress={() => void lock()} />
       <Show when={opened()}>

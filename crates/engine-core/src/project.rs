@@ -476,6 +476,9 @@ impl Project {
                 Command::SetFadeOut { look, seconds } => {
                     look_effect(LookCommand::SetFadeOut { look, seconds })
                 }
+                Command::SetDefaultFadeOut { seconds } => {
+                    look_effect(LookCommand::SetDefaultFadeOut { seconds })
+                }
                 Command::StartLook { look, when, usage } => {
                     look_effect(LookCommand::StartLook { look, when, usage })
                 }

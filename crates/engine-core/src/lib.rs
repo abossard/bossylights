@@ -635,6 +635,9 @@ pub enum Command {
     /// Set the Fade out of the cue stack `look` to `seconds` (M9, M21). A play of it takes
     /// the new time at its stop.
     SetFadeOut { look: u16, seconds: Real },
+    /// Set the Default Fade out to `seconds` (M21): the Fade out of each new cue stack. The
+    /// cue stacks that exist keep their Fade out.
+    SetDefaultFadeOut { seconds: Real },
     /// Play a saved look at its priority level: answered `Started` with its play. The look
     /// playing or kept already starts afresh, as the latest start.
     StartLook {
@@ -715,6 +718,7 @@ impl Command {
             | Self::SetPriorityLevel { .. }
             | Self::SetFadeIn { .. }
             | Self::SetFadeOut { .. }
+            | Self::SetDefaultFadeOut { .. }
             | Self::SetMixRules { .. }
             | Self::AddGroupMaster { .. }
             | Self::SetGroupMaster { .. } => Kind::Edit,

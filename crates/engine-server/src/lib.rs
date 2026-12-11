@@ -52,7 +52,7 @@ use engine::{
 };
 use engine_core::{
     ColourPalette, Definition, GroupMaster, HeldLight, Kind, LookFadeOut, LookPriority, Position,
-    PositionPalette, Rgb, ShowFile, Text,
+    PositionPalette, Real, Rgb, ShowFile, Text,
 };
 use library::Shelf;
 use std::collections::VecDeque;
@@ -399,6 +399,7 @@ struct Picture {
     locked: bool,
     priorities: Arc<[LookPriority]>,
     fade_outs: Arc<[LookFadeOut]>,
+    default_fade_out: Real,
     /// Compare authored revisions for deltas without pinning their compiled plans.
     source: Weak<Looks>,
     /// What the grabs hold, in light order.
@@ -430,6 +431,7 @@ impl Picture {
             ),
             pages: moment.looks.pages(),
             locked: moment.looks.locked(),
+            default_fade_out: moment.looks.default_fade_out(),
             priorities: Arc::clone(
                 moment
                     .priorities
@@ -2014,6 +2016,7 @@ fn picture(now: &Picture, show: ShowFile) -> Option<String> {
         locked: now.locked,
         priorities: &now.priorities,
         fade_outs: &now.fade_outs,
+        default_fade_out: now.default_fade_out,
         show,
         universes: now.snapshot.universes(),
         frame: now.snapshot.bytes(),
@@ -2176,6 +2179,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
     let locked = new_looks.then_some(now.locked);
     let priorities = new_looks.then_some(now.priorities.as_ref());
     let fade_outs = new_looks.then_some(now.fade_outs.as_ref());
+    let default_fade_out = new_looks.then_some(now.default_fade_out);
     json(&Reply::Changed {
         state: now.snapshot.performance(),
         project: now.project,
@@ -2193,6 +2197,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
         locked,
         priorities,
         fade_outs,
+        default_fade_out,
         show,
         channels: &channels,
         frame: now.snapshot.bytes(),

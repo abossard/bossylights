@@ -61,6 +61,8 @@ pub struct Looks {
     locked: bool,
     /// The options of each cue stack that the operator set, by look.
     options: BTreeMap<u16, StackOptions>,
+    /// The Fade out of each new cue stack, in seconds (M21). Its first value is 0 s.
+    default_fade_out: Real,
 }
 
 /// The options of a cue stack: its priority level (M16) and its Fade out in seconds (M9,
@@ -269,6 +271,20 @@ impl Looks {
         Ok(next)
     }
 
+    /// The Default Fade out: the Fade out of each new cue stack (M21).
+    pub const fn default_fade_out(&self) -> Real {
+        self.default_fade_out
+    }
+
+    /// The looks with the Default Fade out set to `seconds` (M21). The cue stacks that exist
+    /// keep their Fade out.
+    pub fn with_default_fade_out(&self, seconds: Real) -> Self {
+        Self {
+            default_fade_out: seconds,
+            ..self.clone()
+        }
+    }
+
     fn options(&self, look: u16) -> StackOptions {
         self.options.get(&look).copied().unwrap_or_default()
     }
@@ -304,10 +320,12 @@ impl Looks {
     }
 
     /// A replacement is atomic across every parent, even when the change makes a
-    /// parent's transitive expansion too large.
+    /// parent's transitive expansion too large. A new look gets the Default Fade out (M21).
     pub fn put(&self, saved: impl Into<SavedLook>, patch: &Patch) -> Result<Self, Refusal> {
         let saved = saved.into();
-        if let Some(previous) = self.get(saved.look) {
+        let look = saved.look;
+        let mut next = self.clone();
+        if let Some(previous) = self.get(look) {
             if core::mem::discriminant(&previous.definition)
                 != core::mem::discriminant(&saved.definition)
             {
@@ -315,9 +333,8 @@ impl Looks {
             }
         } else {
             Self::room(self.saved.len())?;
+            next.options.entry(look).or_default().fade_out = self.default_fade_out;
         }
-        let look = saved.look;
-        let mut next = self.clone();
         next.saved.insert(look, Arc::new(saved));
         let mut parents = BTreeSet::from([look]);
         loop {
@@ -344,8 +361,13 @@ impl Looks {
     }
 
     /// Restore the complete graph before following references, then the `pages` pages
-    /// of Execute and its buttons, then the priority level and the Fade out of each look.
-    /// File order is by ID, so a child can occur after its parents. Execute is unlocked.
+    /// of Execute and its buttons, then the priority level and the Fade out of each look,
+    /// and the Default Fade out. File order is by ID, so a child can occur after its
+    /// parents. Execute is unlocked.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one argument for each key of the show file"
+    )]
     pub fn restore(
         saved: impl IntoIterator<Item = SavedLook>,
         rules: MixRules,
@@ -353,6 +375,7 @@ impl Looks {
         pages: u16,
         priorities: impl IntoIterator<Item = LookPriority>,
         fade_outs: impl IntoIterator<Item = LookFadeOut>,
+        default_fade_out: Real,
         patch: &Patch,
     ) -> Result<Self, Unrestored> {
         let more_pages = pages
@@ -382,10 +405,11 @@ impl Looks {
             all.prioritise(row.look, row.priority)
                 .map_err(Unrestored::Refused)
         })?;
-        fade_outs.into_iter().try_fold(all, |all, row| {
+        let all = fade_outs.into_iter().try_fold(all, |all, row| {
             all.with_fade_out(row.look, row.seconds)
                 .map_err(Unrestored::Refused)
-        })
+        })?;
+        Ok(all.with_default_fade_out(default_fade_out))
     }
 
     /// Remove an unreferenced definition. The sender also checks play reservations.

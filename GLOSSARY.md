@@ -18,6 +18,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Cue stack options | The settings of one cue stack, for example its priority level. | none |
 | Cue timing | The setting of a cue stack that waits for Go at each cue. | Cue List |
 | Debug mode | A setting of an output. The UI shows the DMX values that the output sends. | none |
+| Default Fade out | The desk setting that gives the Fade out of each new cue stack. Its first value is 0 s. | none |
 | Dimmer curve | The rule in the options of a fixture that changes its intensity before the DMX output: Linear or Square law. | Channel modifier |
 | DMX monitor | The view with the live value of each DMX channel. | DMX Monitor |
 | Execute | The view for the show: pages of buttons and faders that you arrange. | Virtual Console |

@@ -40,6 +40,7 @@
 //!     {"look":1,"seconds":2.5}
 //!   ],
 //!   "pages": 2,
+//!   "default_fade_out": 2,
 //!   "rules": {"brightness":"Latest","other_end":"Reveal"},
 //!   "modes": {
 //!     "Generic / Generic RGB / RGB": {
@@ -66,6 +67,7 @@
 //! | `priorities` | the priority level of each look that is not Normal, by look (M14, M16). Only when there is one |
 //! | `fade_outs` | the Fade out of each look that is not 0, in seconds, by look (M21, A 40). Only when there is one |
 //! | `pages` | the number of pages of Execute. Only when Execute has more than Page 1 |
+//! | `default_fade_out` | the Default Fade out in seconds: the Fade out of each new cue stack (M21, A 41). Only when it is not 0 |
 //! | `rules` | the Mixer's three settings |
 //! | `modes` | each mode a fixture is patched in, with its maker and model, by key |
 //! | `outputs` | each output as `SetOutput` sets it, with its rate: one entry for each output number |
@@ -76,7 +78,7 @@
 //!
 //! A file is at most [`MOST_BYTES`] long: one over it is not read, and neither is one
 //! whose patch and looks would be written back over it. A patch kept in a file ([`LIMIT`])
-//! reserves [`LOOKS_ROOM`] for look rows, settings, buttons, priority levels and Fade outs and [`OUTPUTS_ROOM`] for the outputs. Longer sequence and cue rows share the
+//! reserves [`LOOKS_ROOM`] for look rows, settings, buttons, priority levels, Fade outs and the Default Fade out and [`OUTPUTS_ROOM`] for the outputs. Longer sequence and cue rows share the
 //! remaining space with the patch. Edits on either side keep the next save in bounds.
 
 #![no_std]
@@ -180,10 +182,17 @@ const FADE_OUT_MOST: usize = r#"{"look":65535,"seconds":429496.7295}"#.len();
 /// The space guaranteed for the Fade outs: one for each look, and the separators.
 pub const FADE_OUTS_ROOM: usize = Parts::optional_len("fade_outs", LOOKS, LOOKS * FADE_OUT_MOST);
 
+/// The longest line of the Default Fade out: the file has no line for 0 s.
+const DEFAULT_FADE_OUT_MOST: usize = "\n  \"default_fade_out\": 429496.7295,".len();
+
 /// The space guaranteed for every look row, line separators, settings, buttons, priority
-/// levels and Fade outs.
-pub const LOOKS_ROOM: usize =
-    LOOKS * (ROW_MOST + 6) + RULES_MOST + EXECUTE_ROOM + PRIORITIES_ROOM + FADE_OUTS_ROOM;
+/// levels, Fade outs and the Default Fade out.
+pub const LOOKS_ROOM: usize = LOOKS * (ROW_MOST + 6)
+    + RULES_MOST
+    + EXECUTE_ROOM
+    + PRIORITIES_ROOM
+    + FADE_OUTS_ROOM
+    + DEFAULT_FADE_OUT_MOST;
 
 /// The longest line of an output: DDP to `255.255.255.255:65535`, RGBW, 64 universes.
 pub const OUTPUT_MOST: usize = 128;
@@ -244,6 +253,8 @@ struct Parts {
     /// The number of pages of Execute as a line of the file: empty when Execute has only
     /// Page 1.
     pages: String,
+    /// The Default Fade out as a line of the file: empty when it is 0 s.
+    default_fade_out: String,
     /// The Mixer's settings, one line: the defaults while only the patch is measured.
     rules: String,
     /// Each different mode, sorted by key.
@@ -284,7 +295,7 @@ impl Parts {
 
     /// The length of the file: the same as `self.text().len()`, without making it.
     fn len(&self) -> usize {
-        let base = Self::frame("", "", "", "", "", "", "", "", "", "", "", "", "").len();
+        let base = Self::frame("", "", "", "", "", "", "", "", "", "", "", "", "", "").len();
         let optional = |key: &str, lines: &[String]| {
             Self::optional_len(key, lines.len(), lines.iter().map(String::len).sum())
         };
@@ -308,6 +319,7 @@ impl Parts {
             + optional("priorities", &self.priorities)
             + optional("fade_outs", &self.fade_outs)
             + self.pages.len()
+            + self.default_fade_out.len()
             + Self::join_len(
                 self.modes.len(),
                 self.modes
@@ -322,7 +334,8 @@ impl Parts {
     }
 
     /// The text of the file. `masters`, `colours`, `positions`, `execute`, `priorities` and
-    /// `fade_outs` are lines of [`Self::optional`], and `pages` is empty or a line.
+    /// `fade_outs` are lines of [`Self::optional`], and `pages` and `default_fade_out` are
+    /// each empty or a line.
     #[expect(
         clippy::too_many_arguments,
         reason = "one argument for each key of the file"
@@ -338,12 +351,13 @@ impl Parts {
         priorities: &str,
         fade_outs: &str,
         pages: &str,
+        default_fade_out: &str,
         rules: &str,
         modes: &str,
         outputs: &str,
     ) -> String {
         format!(
-            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{colours}{positions}\n  \"looks\": {looks},{execute}{priorities}{fade_outs}{pages}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
+            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{colours}{positions}\n  \"looks\": {looks},{execute}{priorities}{fade_outs}{pages}{default_fade_out}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
         )
     }
 
@@ -364,6 +378,7 @@ impl Parts {
             &Self::optional("priorities", &self.priorities),
             &Self::optional("fade_outs", &self.fade_outs),
             &self.pages,
+            &self.default_fade_out,
             &self.rules,
             &list(&modes, '{', '}'),
             &list(&self.outputs, '[', ']'),
@@ -394,6 +409,10 @@ pub fn write(patch: &Patch, looks: &Looks, outputs: &[SavedOutput]) -> Option<St
     let pages = looks.pages();
     if pages > 1 {
         parts.pages = format!("\n  \"pages\": {pages},");
+    }
+    let default_fade_out = looks.default_fade_out();
+    if default_fade_out != Real::default() {
+        parts.default_fade_out = format!("\n  \"default_fade_out\": {},", line(&default_fade_out)?);
     }
     parts.outputs = outputs
         .iter()
@@ -489,6 +508,7 @@ fn parts(patch: &Patch) -> Option<Parts> {
         priorities: Vec::new(),
         fade_outs: Vec::new(),
         pages: String::new(),
+        default_fade_out: String::new(),
         rules: line(&MixRules::default())?,
         modes,
         outputs: Vec::new(),
@@ -528,6 +548,7 @@ pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks, Vec<SavedOutput>
         priorities,
         fade_outs,
         pages,
+        default_fade_out,
         rules,
         modes,
         outputs,
@@ -623,11 +644,20 @@ pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks, Vec<SavedOutput>
             .restored_position_palette(palette.name.as_str(), &heads)
             .map_err(|reason| Unopened::Refused { reason })?;
     }
-    let looks = Looks::restore(saved, rules, execute, pages, priorities, fade_outs, &patch)
-        .map_err(|why| match why {
-            Unrestored::Taken(look) => Unopened::LookTaken { look },
-            Unrestored::Refused(reason) => Unopened::Refused { reason },
-        })?;
+    let looks = Looks::restore(
+        saved,
+        rules,
+        execute,
+        pages,
+        priorities,
+        fade_outs,
+        default_fade_out,
+        &patch,
+    )
+    .map_err(|why| match why {
+        Unrestored::Taken(look) => Unopened::LookTaken { look },
+        Unrestored::Refused(reason) => Unopened::Refused { reason },
+    })?;
     write(&patch, &looks, &outputs)
         .map(|_| (patch, looks, outputs))
         .ok_or(too_big)
@@ -793,6 +823,8 @@ struct File {
     fade_outs: Vec<LookFadeOut>,
     #[serde(default = "one_page")]
     pages: u16,
+    #[serde(default)]
+    default_fade_out: Real,
     rules: MixRules,
     modes: BTreeMap<String, DefinitionIn>,
     #[serde(deserialize_with = "one_entry_each")]

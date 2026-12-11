@@ -78,6 +78,9 @@ pub enum LookCommand {
         look: u16,
         seconds: crate::Real,
     },
+    SetDefaultFadeOut {
+        seconds: crate::Real,
+    },
     StartLook {
         look: u16,
         when: When,

@@ -401,7 +401,8 @@ enum Change {
     Layout {
         looks: Looks,
     },
-    /// The looks with another Fade out of a cue stack: its plays take it at their stop.
+    /// The looks with another Fade out of a cue stack, which its plays take at their stop,
+    /// or another Default Fade out.
     FadeOut {
         looks: Looks,
     },
@@ -706,6 +707,9 @@ impl Base {
             }
             LookCommand::SetFadeOut { look, seconds } => Change::FadeOut {
                 looks: self.looks.with_fade_out(look, seconds)?,
+            },
+            LookCommand::SetDefaultFadeOut { seconds } => Change::FadeOut {
+                looks: self.looks.with_default_fade_out(seconds),
             },
             LookCommand::StartLook { look, when, usage } => {
                 let plan = self.looks.plan(look)?;

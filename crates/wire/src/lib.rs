@@ -51,13 +51,13 @@ pub use library::{
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, GrabId, GroupMaster, Grouped,
     HeldLight, Levels, LookFadeOut, LookPriority, OutputNumber, Patched, PlayId, PositionPalette,
-    Project, Refusal, SavedLook, ShowFile, State, Text,
+    Project, Real, Refusal, SavedLook, ShowFile, State, Text,
 };
 use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 20;
+pub const API_VERSION: u16 = 21;
 
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
 /// the request: a misspelled field would otherwise be ignored without a word.
@@ -166,6 +166,8 @@ pub enum Reply<'a> {
         priorities: &'a [LookPriority],
         /// The Fade out of every saved look, by look.
         fade_outs: &'a [LookFadeOut],
+        /// The Default Fade out: the Fade out of each new cue stack, in seconds (M21).
+        default_fade_out: Real,
         /// Whether the patch, the groups and the looks are kept in a show file.
         show: ShowFile,
         universes: &'a [Levels],
@@ -223,6 +225,8 @@ pub enum Reply<'a> {
         /// The Fade out of every saved look when the looks changed since the last message,
         /// else `None`.
         fade_outs: Option<&'a [LookFadeOut]>,
+        /// The Default Fade out when the looks changed since the last message, else `None`.
+        default_fade_out: Option<Real>,
         /// Whether the patch, the groups and the looks are kept in a show file.
         show: ShowFile,
         channels: &'a [ChannelLevel],
