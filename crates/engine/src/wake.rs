@@ -4,8 +4,8 @@
 //!
 //! | Clock | Its time | The tick waits |
 //! |---|---|---|
-//! | the wall: the only one without the feature `test-support` | since the engine started | sleeps, then spins the last stretch until the next output is due |
-//! | stepped, with the feature `test-support` | what the test let pass: each wake exactly when the engine asked for it | until the test lets the next wake through ([`Wakes`]), or, running, as long as the wall would |
+//! | the wall: the only one of a release build | since the engine started | sleeps, then spins the last stretch until the next output is due |
+//! | stepped, in a debug build or with the feature `test-support` | what the test let pass: each wake exactly when the engine asked for it | until the test lets the next wake through ([`Wakes`]), or, running, as long as the wall would |
 //!
 //! One wake, and where a test may hold it:
 //!
@@ -16,14 +16,14 @@
 //! ```
 //!
 //! A command published before the cutoff is in this frame, one published after it in the
-//! next. Without the feature the stepped parts are not compiled: the tick pays nothing.
+//! next. A release build does not compile the stepped parts: the tick pays nothing.
 
 use crate::life::EngineLife;
 use engine_core::{Outcome, OutputNumber};
 use std::time::{Duration, Instant};
 use std::{hint, thread};
 
-#[cfg(feature = "test-support")]
+#[cfg(any(feature = "test-support", debug_assertions))]
 pub use stepped::{Event, Wakes};
 
 /// What the engine reads the time from. Cloned to the sender and each output's thread.
@@ -31,15 +31,16 @@ pub use stepped::{Event, Wakes};
 pub(crate) struct Clock {
     start: Instant,
     /// One pointer, so the clock is as big as without the feature.
-    #[cfg(feature = "test-support")]
+    #[cfg(any(feature = "test-support", debug_assertions))]
     test: std::sync::Arc<TestParts>,
 }
 
 /// What a clock carries for tests and the scorecard.
-#[cfg(feature = "test-support")]
+#[cfg(any(feature = "test-support", debug_assertions))]
 #[derive(Default)]
 struct TestParts {
     stepped: Option<std::sync::Arc<stepped::Steps>>,
+    #[cfg(feature = "test-support")]
     output_wakes: OutputWakes,
 }
 
@@ -55,7 +56,7 @@ impl Clock {
     pub(crate) fn wall() -> Self {
         Self {
             start: Instant::now(),
-            #[cfg(feature = "test-support")]
+            #[cfg(any(feature = "test-support", debug_assertions))]
             test: std::sync::Arc::default(),
         }
     }
@@ -79,9 +80,27 @@ impl Clock {
             .load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    /// The tick put a frame into the queue of an output's thread. Counted only on a
+    /// stepped clock: a relaxed add, nothing else.
+    pub(crate) fn handed(&self) {
+        #[cfg(any(feature = "test-support", debug_assertions))]
+        if let Some(steps) = &self.test.stepped {
+            steps.handed();
+        }
+    }
+
+    /// An output's thread is done with a frame from its queue: written, or passed over.
+    /// Counted only on a stepped clock.
+    pub(crate) fn done(&self) {
+        #[cfg(any(feature = "test-support", debug_assertions))]
+        if let Some(steps) = &self.test.stepped {
+            steps.done();
+        }
+    }
+
     /// Since the engine started.
     pub(crate) fn now(&self) -> Duration {
-        #[cfg(feature = "test-support")]
+        #[cfg(any(feature = "test-support", debug_assertions))]
         if let Some(steps) = &self.test.stepped {
             return steps.now();
         }
@@ -91,11 +110,11 @@ impl Clock {
     /// Waits for the next wake: sleeps `sleep`, then spins until `spin`, if any. A sleep
     /// can wake late, a spin cannot. A stepped clock also returns once `stop` is set.
     #[cfg_attr(
-        not(feature = "test-support"),
+        not(any(feature = "test-support", debug_assertions)),
         expect(unused_variables, reason = "only a stepped clock waits for the test")
     )]
     pub(crate) fn wait(&self, sleep: Duration, spin: Option<Duration>, stop: &EngineLife) {
-        #[cfg(feature = "test-support")]
+        #[cfg(any(feature = "test-support", debug_assertions))]
         if let Some(steps) = &self.test.stepped {
             steps.wait(
                 spin.unwrap_or_else(|| steps.now().saturating_add(sleep)),
@@ -113,11 +132,11 @@ impl Clock {
     /// the commands published so far. A stepped clock may hold here until the test lets
     /// the wake on, or `stop` is set.
     #[cfg_attr(
-        not(feature = "test-support"),
+        not(any(feature = "test-support", debug_assertions)),
         expect(unused_variables, reason = "only a stepped clock holds at the cutoff")
     )]
     pub(crate) fn cutoff(&self, stop: &EngineLife) -> Duration {
-        #[cfg(feature = "test-support")]
+        #[cfg(any(feature = "test-support", debug_assertions))]
         if let Some(steps) = &self.test.stepped {
             steps.cutoff(stop);
         }
@@ -128,7 +147,7 @@ impl Clock {
 /// Where the tick writes down each due hand-over and what came of it. Without the
 /// feature `test-support` it holds nothing and writes nothing.
 pub(crate) struct Trace {
-    #[cfg(feature = "test-support")]
+    #[cfg(any(feature = "test-support", debug_assertions))]
     events: Option<rtrb::Producer<Event>>,
 }
 
@@ -136,28 +155,28 @@ impl Trace {
     /// Writes nothing down.
     pub(crate) const fn none() -> Self {
         Self {
-            #[cfg(feature = "test-support")]
+            #[cfg(any(feature = "test-support", debug_assertions))]
             events: None,
         }
     }
 
     /// `output` was handed its frame due at `due`, in the wake at `at`.
     #[cfg_attr(
-        not(feature = "test-support"),
+        not(any(feature = "test-support", debug_assertions)),
         expect(unused_variables, reason = "only a test reads the trace")
     )]
     pub(crate) fn handed(&mut self, output: OutputNumber, due: Duration, at: Duration) {
-        #[cfg(feature = "test-support")]
+        #[cfg(any(feature = "test-support", debug_assertions))]
         self.write(Event::Handed { output, due, at });
     }
 
     /// What came of `output`'s frame due at `due`.
     #[cfg_attr(
-        not(feature = "test-support"),
+        not(any(feature = "test-support", debug_assertions)),
         expect(unused_variables, reason = "only a test reads the trace")
     )]
     pub(crate) fn came(&mut self, output: OutputNumber, outcome: Outcome, due: Duration) {
-        #[cfg(feature = "test-support")]
+        #[cfg(any(feature = "test-support", debug_assertions))]
         self.write(Event::Came {
             output,
             outcome,
@@ -167,16 +186,16 @@ impl Trace {
 
     /// The presses of `output`'s accepted frame were counted.
     #[cfg_attr(
-        not(feature = "test-support"),
+        not(any(feature = "test-support", debug_assertions)),
         expect(unused_variables, reason = "only a test reads the trace")
     )]
     pub(crate) fn counted(&mut self, output: OutputNumber) {
-        #[cfg(feature = "test-support")]
+        #[cfg(any(feature = "test-support", debug_assertions))]
         self.write(Event::Counted { output });
     }
 
     /// Wait-free, never allocates: a full trace loses the event.
-    #[cfg(feature = "test-support")]
+    #[cfg(any(feature = "test-support", debug_assertions))]
     fn write(&mut self, event: Event) {
         if let Some(events) = &mut self.events {
             let _ = events.push(event);
@@ -185,13 +204,16 @@ impl Trace {
 }
 
 /// A clock the test steps, and the trace it reads. Only with the feature `test-support`.
-#[cfg(feature = "test-support")]
+#[cfg(any(feature = "test-support", debug_assertions))]
 mod stepped {
     use super::{Clock, EngineLife, Instant, Trace};
     use engine_core::{Outcome, OutputNumber};
     use std::io;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::SeqCst};
+    use std::sync::atomic::{
+        AtomicBool, AtomicU8, AtomicU64,
+        Ordering::{Acquire, Relaxed, Release, SeqCst},
+    };
     use std::thread;
     use std::time::Duration;
 
@@ -201,7 +223,7 @@ mod stepped {
     const LOOK: Duration = Duration::from_micros(50);
     /// The longest a running tick sleeps before it looks at the mode again.
     const PACE: Duration = Duration::from_millis(1);
-    /// How long the test waits for the tick before it gives up.
+    /// How long the test waits for the tick or the outputs before it gives up.
     const GIVE_UP: Duration = Duration::from_secs(10);
 
     /// Each due hand-over and what came of it, in the order the tick saw them.
@@ -260,6 +282,12 @@ mod stepped {
         released: AtomicU64,
         /// The time the next wake takes in place of the one asked for, if not 0.
         jump: AtomicU64,
+        /// The time the waiting tick asked for, nanoseconds since it started.
+        asked: AtomicU64,
+        /// Frames the tick put into the queues of the output threads, and frames these
+        /// threads are done with.
+        handed: AtomicU64,
+        done: AtomicU64,
     }
 
     impl Steps {
@@ -275,6 +303,14 @@ mod stepped {
             }
         }
 
+        pub(super) fn handed(&self) {
+            self.handed.fetch_add(1, Relaxed);
+        }
+
+        pub(super) fn done(&self) {
+            self.done.fetch_add(1, Release);
+        }
+
         /// Only the stepped tick reads this test trigger.
         fn check_failure(&self) {
             assert!(
@@ -288,6 +324,8 @@ mod stepped {
             let wait = self.waits.fetch_add(1, SeqCst) + 1;
             let entered = Instant::now();
             let rest = until.saturating_sub(self.now());
+            self.asked
+                .store(u64::try_from(until.as_nanos()).unwrap_or(u64::MAX), SeqCst);
             while !stop.get().over() {
                 self.check_failure();
                 match self.mode() {
@@ -340,11 +378,22 @@ mod stepped {
         events: rtrb::Consumer<Event>,
     }
 
-    /// A stepped clock, its trace, and the test's end of both.
+    /// A stepped clock that starts running, its trace, and the test's end of both.
+    #[cfg(feature = "test-support")]
     pub(crate) fn clock() -> (Clock, Trace, Wakes) {
+        clock_in(Mode::Run)
+    }
+
+    /// A stepped clock held from its start: no wake comes before the first
+    /// [`Wakes::wake`].
+    pub(crate) fn held() -> (Clock, Trace, Wakes) {
+        clock_in(Mode::Hold)
+    }
+
+    fn clock_in(mode: Mode) -> (Clock, Trace, Wakes) {
         let steps = Arc::new(Steps {
             now: AtomicU64::new(0),
-            mode: AtomicU8::new(Mode::Run as u8),
+            mode: AtomicU8::new(mode as u8),
             fail_tick: AtomicBool::new(false),
             waits: AtomicU64::new(0),
             woke: AtomicU64::new(0),
@@ -354,12 +403,16 @@ mod stepped {
             at_cut: AtomicU64::new(0),
             released: AtomicU64::new(0),
             jump: AtomicU64::new(0),
+            asked: AtomicU64::new(0),
+            handed: AtomicU64::new(0),
+            done: AtomicU64::new(0),
         });
         let (events, read) = rtrb::RingBuffer::new(EVENTS);
         let clock = Clock {
             start: Instant::now(),
             test: Arc::new(super::TestParts {
                 stepped: Some(Arc::clone(&steps)),
+                #[cfg(feature = "test-support")]
                 output_wakes: super::OutputWakes::default(),
             }),
         };
@@ -412,6 +465,25 @@ mod stepped {
         pub fn set_time(&self, at: Duration) {
             let at = u64::try_from(at.as_nanos()).unwrap_or(u64::MAX);
             self.steps.now.fetch_max(at, SeqCst);
+        }
+
+        /// The engine's time now.
+        pub fn now(&self) -> Duration {
+            self.steps.now()
+        }
+
+        /// The time the next wake asks for, once the tick holds before it.
+        pub fn next_at(&self) -> io::Result<Duration> {
+            self.next()?;
+            Ok(Duration::from_nanos(self.steps.asked.load(SeqCst)))
+        }
+
+        /// Waits until each output's thread is done with each frame the tick handed it
+        /// so far: the device took it, or the thread passed over it.
+        pub fn written(&self) -> io::Result<()> {
+            // The tick waits: no hand-over comes until the next wake.
+            let handed = self.steps.handed.load(Relaxed);
+            self.until(|steps| steps.done.load(Acquire) >= handed)
         }
 
         /// The number of the last wake: the frame it made.
@@ -486,3 +558,5 @@ mod stepped {
 
 #[cfg(feature = "test-support")]
 pub(crate) use stepped::clock as stepped;
+#[cfg(any(feature = "test-support", debug_assertions))]
+pub(crate) use stepped::held;

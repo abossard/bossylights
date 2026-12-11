@@ -50,7 +50,9 @@ impl Device for StuckWrite {
     }
 }
 
-fn stepped(universes: Universes) -> io::Result<(Engine, engine::Sender)> {
+fn stepped(
+    universes: Universes,
+) -> io::Result<(Engine, engine::Sender, Option<engine_server::Virtual>)> {
     let mut first = true;
     let open = move |kind| -> io::Result<Box<dyn Device>> {
         let device = outputs::open(kind)?;
@@ -72,7 +74,7 @@ fn stepped(universes: Universes) -> io::Result<(Engine, engine::Sender)> {
             println!("{FAILED}");
         }
     });
-    Ok((engine, sender))
+    Ok((engine, sender, None))
 }
 
 /// The child prints its address after obtaining the machine's slot. No deadline runs before that.

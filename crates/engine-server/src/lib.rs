@@ -17,6 +17,7 @@
 //! | `GET /health` | `ok` while the engine runs |
 //! | `GET /version` | the API version, as text: a client checks it before it talks |
 //! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures` in, JSON replies out |
+//! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
 //!
 //! The engine listens on `127.0.0.1` only: no other machine reaches it.
 //! The plain routes allow any origin, so a web page can read them: they change nothing.
@@ -25,6 +26,7 @@
 
 #![forbid(unsafe_code)]
 
+mod clock;
 mod controls;
 mod end;
 mod found;
@@ -32,6 +34,8 @@ mod health;
 mod library;
 mod report_line;
 pub mod show;
+
+pub use clock::Virtual;
 
 use axum::Router;
 use axum::extract::State;
@@ -97,6 +101,31 @@ pub async fn serve(
         listener,
         engine,
         sender,
+        None,
+        fixtures,
+        show,
+        end::HTTP_WAIT,
+        end::REPLY_WAIT,
+    )
+    .await
+}
+
+/// [`serve`], in virtual time with a `clock` ([`Virtual`], a debug build only): each
+/// command runs 1 engine frame, and `POST /test/advance` runs the engine frames of a
+/// time span.
+pub async fn serve_on(
+    listener: TcpListener,
+    engine: Engine,
+    sender: Sender,
+    clock: Option<Virtual>,
+    fixtures: Option<PathBuf>,
+    show: Option<show::Source>,
+) -> io::Result<Engine> {
+    run(
+        listener,
+        engine,
+        sender,
+        clock,
         fixtures,
         show,
         end::HTTP_WAIT,
@@ -118,15 +147,20 @@ pub async fn serve_waiting(
     reply_wait: Duration,
 ) -> io::Result<Engine> {
     run(
-        listener, engine, sender, fixtures, show, http_wait, reply_wait,
+        listener, engine, sender, None, fixtures, show, http_wait, reply_wait,
     )
     .await
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the one start of each way to serve: the engine, its clock, the files and the waits"
+)]
 async fn run(
     listener: impl axum::serve::Listener<Addr = SocketAddr>,
     mut engine: Engine,
     mut sender: Sender,
+    clock: Option<Virtual>,
     fixtures: Option<PathBuf>,
     show: Option<show::Source>,
     http_wait: Duration,
@@ -175,7 +209,12 @@ async fn run(
     let first = Moment::of(&sender);
     // A snapshot of a wake after every command queued so far: taken under `first`.
     let requested_at = Instant::now();
-    let snapshot = match engine.fresh() {
+    let (ticking, asks) = clock.map(Virtual::parts).unzip();
+    let fresh = match &ticking {
+        Some(ticking) => ticking.fresh(&mut engine),
+        None => engine.fresh(),
+    };
+    let snapshot = match fresh {
         Ok(snapshot) => snapshot,
         Err(_) => return Err(failed_engine(engine, sender)),
     };
@@ -196,6 +235,11 @@ async fn run(
         found,
         moments: taken,
         kept: VecDeque::from([first]),
+    };
+    let seen = Seen {
+        frame: picture.snapshot.frame(),
+        requested_at: picture.requested_at,
+        next_request: Instant::now(),
     };
     let (painted, pictures) = watch::channel(Arc::new(picture));
     let (history, spare) = history();
@@ -221,15 +265,20 @@ async fn run(
         pictures,
         shelf,
         test_page: test_page(),
+        clock: asks,
     });
     let keeper = tokio::spawn(keeper);
     let (finish_reader, finished) = oneshot::channel();
     let reader = tokio::spawn(read(
-        engine,
-        front,
-        health,
-        painted,
-        Arc::clone(&api),
+        Reading {
+            engine,
+            front,
+            health,
+            painted,
+            api: Arc::clone(&api),
+            seen,
+        },
+        ticking,
         finished,
     ));
     let any = || [(ACCESS_CONTROL_ALLOW_ORIGIN, "*")];
@@ -239,8 +288,8 @@ async fn run(
             "/version",
             get(move || async move { (any(), API_VERSION.to_string()) }),
         )
-        .route("/api", get(connect))
-        .with_state(Arc::clone(&api));
+        .route("/api", get(connect));
+    let routes = clock::routes(routes, api.clock.is_some()).with_state(Arc::clone(&api));
     let axum = axum::serve(listener, routes).with_graceful_shutdown(async move {
         let _ = stopped.wait_for(|life| life.ending()).await;
     });
@@ -329,6 +378,8 @@ struct Api {
     pictures: watch::Receiver<Arc<Picture>>,
     /// The fixture library, once it is read.
     shelf: watch::Receiver<Arc<Shelf>>,
+    /// In virtual time: each command asks the reader for 1 engine frame.
+    clock: Option<clock::Asks>,
 }
 
 /// A frame as every connection shows it: the engine's snapshot, the library, the adapters
@@ -339,11 +390,7 @@ struct Picture {
     /// Host-clock lower bound on when the reader requested this snapshot.
     requested_at: Instant,
     health: health::View,
-    library: Library,
-    /// How many DMX USB Pro adapters the engine finds.
-    adapters: u8,
-    /// The IP address of each DDP device that the engine finds.
-    ddp: Arc<[SocketAddrV4]>,
+    finds: Finds,
     project: Project,
     patch: Arc<Patch>,
     looks: Arc<[SavedLook]>,
@@ -371,9 +418,7 @@ impl Picture {
             snapshot,
             requested_at,
             health,
-            library: shelf.borrow().library(),
-            adapters: *found.adapters.borrow(),
-            ddp: Arc::clone(&found.ddp.borrow()),
+            finds: Finds::of(shelf, found),
             project,
             patch: Arc::clone(&moment.patch),
             looks: Arc::clone(moment.rows.get_or_init(|| moment.looks.all().into())),
@@ -391,6 +436,27 @@ impl Picture {
             ),
             source: Arc::downgrade(&moment.looks),
             held: Arc::clone(&moment.held),
+        }
+    }
+}
+
+/// What the server finds besides the engine. It can change while the engine time stands
+/// still, so a change is news for the UI.
+#[derive(PartialEq, Eq)]
+struct Finds {
+    library: Library,
+    /// How many DMX USB Pro adapters the engine finds.
+    adapters: u8,
+    /// The IP address of each DDP device that the engine finds.
+    ddp: Arc<[SocketAddrV4]>,
+}
+
+impl Finds {
+    fn of(shelf: &watch::Receiver<Arc<Shelf>>, found: &found::Found) -> Self {
+        Self {
+            library: shelf.borrow().library(),
+            adapters: *found.adapters.borrow(),
+            ddp: Arc::clone(&found.ddp.borrow()),
         }
     }
 }
@@ -543,50 +609,102 @@ impl Front {
     }
 }
 
-/// Poll twice a beat. Observe each frame once and publish the frame and health together
-/// as soon as the matching project is available.
-async fn read(
-    mut engine: Engine,
-    mut front: Front,
-    mut health: health::Reader,
+/// The reader: the engine, and what it takes into each picture.
+pub(crate) struct Reading {
+    engine: Engine,
+    front: Front,
+    health: health::Reader,
     painted: watch::Sender<Arc<Picture>>,
     api: Arc<Api>,
+    seen: Seen,
+}
+
+/// The last frame the reader observed, and when it asked for the pictures.
+struct Seen {
+    frame: u64,
+    /// When the reader asked for the picture of `frame`.
+    requested_at: Instant,
+    /// When it asked for the next one.
+    next_request: Instant,
+}
+
+impl Reading {
+    /// Takes the newest picture and asks for the next one. Observes the health of each
+    /// frame once.
+    #[cfg_attr(
+        not(debug_assertions),
+        expect(
+            dead_code,
+            reason = "only virtual time takes a picture it does not publish"
+        )
+    )]
+    pub(crate) fn take(&mut self) {
+        let _ = observe(&mut self.engine, &mut self.health, &mut self.seen);
+    }
+
+    /// [`Reading::take`], then publishes the picture when its frame, its health or the
+    /// finds changed, as soon as the matching project is available.
+    pub(crate) fn look(&mut self) {
+        // After Stop this poll still wakes sockets if their drain loses the tick.
+        if !self.api.running() {
+            return;
+        }
+        let snapshot = observe(&mut self.engine, &mut self.health, &mut self.seen);
+        let health = self.health.publish();
+        let changed = {
+            let last = self.painted.borrow();
+            snapshot.frame() != last.snapshot.frame()
+                || health.revision() != last.health.revision()
+                || Finds::of(&self.front.shelf, &self.front.found) != last.finds
+        };
+        if changed
+            && let Some(picture) = self.front.picture(snapshot, self.seen.requested_at, health)
+            && self.api.running()
+        {
+            self.painted.send_replace(Arc::new(picture));
+        }
+    }
+}
+
+/// The newest picture of `engine`, which asks for the next one. Observes its health once
+/// for each new frame.
+fn observe<'e>(
+    engine: &'e mut Engine,
+    health: &mut health::Reader,
+    seen: &mut Seen,
+) -> &'e Snapshot {
+    let asked = Instant::now();
+    let snapshot = engine.latest();
+    // The front may need another poll to find this frame's project.
+    if snapshot.frame() != seen.frame {
+        // latest takes the previous request's snapshot and asks for the next.
+        seen.requested_at = std::mem::replace(&mut seen.next_request, asked);
+        health.observe(|output, sample| snapshot.health_sample(output, sample));
+        seen.frame = snapshot.frame();
+    }
+    snapshot
+}
+
+/// Poll twice a beat. Observe each frame once and publish the frame and health together
+/// as soon as the matching project is available. In virtual time, also run the engine
+/// frames that the commands and the debug route ask for.
+async fn read(
+    mut reading: Reading,
+    mut ticking: Option<clock::Ticking>,
     mut finished: oneshot::Receiver<()>,
 ) -> Engine {
     let mut poll = tokio::time::interval(engine::BEAT / 2);
     poll.set_missed_tick_behavior(MissedTickBehavior::Skip);
-    let mut observed_frame = painted.borrow().snapshot.frame();
-    let mut requested_at = painted.borrow().requested_at;
-    let mut next_request = Instant::now();
     loop {
-        tokio::select! {
-            _ = &mut finished => return engine,
+        let ask = tokio::select! {
+            _ = &mut finished => return reading.engine,
+            ask = clock::asked(&mut ticking) => ask,
             _ = poll.tick() => {
-                // After Stop this poll still wakes sockets if their drain loses the tick.
-                if !api.running() {
-                    continue;
-                }
-                let poll_started = Instant::now();
-                let snapshot = engine.latest();
-                let frame = snapshot.frame();
-                // The front may need another poll to find this frame's project.
-                if frame != observed_frame {
-                    // latest takes the previous request's snapshot and asks for the next.
-                    requested_at = std::mem::replace(&mut next_request, poll_started);
-                    health.observe(|output, sample| snapshot.health_sample(output, sample));
-                    observed_frame = frame;
-                }
-                let health = health.publish();
-                let changed = {
-                    let last = painted.borrow();
-                    frame != last.snapshot.frame()
-                        || health.revision() != last.health.revision()
-                };
-                if changed && let Some(picture) = front.picture(snapshot, requested_at, health) && api.running() {
-                    painted.send_replace(Arc::new(picture));
-                }
+                reading.look();
+                continue;
             }
-        }
+        };
+        clock::answer(&mut ticking, ask, &mut reading).await;
     }
 }
 
@@ -1656,6 +1774,10 @@ async fn edit(
             if waiting_since.elapsed() >= CUTOVER_WAIT {
                 return Edited::Refused(Refusal::Opening);
             }
+            // In virtual time the cutover moves only with engine frames.
+            if let Some(clock) = &api.clock {
+                clock.frame().await;
+            }
             tokio::time::sleep(engine::BEAT).await;
         };
         // Bound in-flight edits too. A full history refuses before compiling.
@@ -1805,6 +1927,10 @@ impl Api {
             let sent = sender.sent();
             publisher.through.store(sent, Ordering::Release);
         }
+        // In virtual time the change runs 1 engine frame, published before the reply.
+        if let Some(clock) = &self.clock {
+            clock.frame().await;
+        }
         Some(changed)
     }
 
@@ -1853,9 +1979,9 @@ fn picture(now: &Picture, show: ShowFile) -> Option<String> {
         state: now.snapshot.performance(),
         health: health::health(&rows),
         project: now.project,
-        library: now.library,
-        adapters: now.adapters,
-        ddp: &now.ddp,
+        library: now.finds.library,
+        adapters: now.finds.adapters,
+        ddp: &now.finds.ddp,
         patch: &now.patch.fixtures(),
         groups: &now.patch.groups(),
         group_masters: &now.patch.group_masters(),
@@ -2000,7 +2126,10 @@ impl Subscription {
     fn changed(&mut self, now: Arc<Picture>, show: ShowFile) -> Option<String> {
         let last = std::mem::replace(&mut self.last, now);
         let previous = std::mem::replace(&mut self.show, show);
-        if last.snapshot.frame() == self.last.snapshot.frame() && previous == show {
+        if last.snapshot.frame() == self.last.snapshot.frame()
+            && previous == show
+            && last.finds == self.last.finds
+        {
             return None;
         }
         changed(&last, &self.last, show)
@@ -2027,9 +2156,9 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
     json(&Reply::Changed {
         state: now.snapshot.performance(),
         project: now.project,
-        library: now.library,
-        adapters: now.adapters,
-        ddp: &now.ddp,
+        library: now.finds.library,
+        adapters: now.finds.adapters,
+        ddp: &now.finds.ddp,
         patch: fixtures.as_deref(),
         groups: groups.as_deref(),
         group_masters: group_masters.as_deref(),
@@ -2245,6 +2374,7 @@ mod tests {
             places: AtomicU16::new(0),
             pictures: watch::channel(Arc::new(picture)).1,
             shelf: shelf.clone(),
+            clock: None,
         };
         let front = Front {
             shelf,

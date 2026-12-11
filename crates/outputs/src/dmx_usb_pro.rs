@@ -31,7 +31,7 @@ use std::os::fd::AsRawFd;
 #[cfg(debug_assertions)]
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -86,6 +86,11 @@ const STALLED_FOR: Duration = Duration::from_millis(500);
 pub const FINISH_WITHIN: Duration = Duration::from_nanos(
     3 * (STALLED_FOR.as_nanos() + QUEUE_FULL.as_nanos() + LINK_TIME.as_nanos()) as u64,
 );
+/// The most `take` waits in virtual time while the port thread asks the widget its
+/// settings: [`ASKS`] tries, each a label 3 request of at most [`STALLED_FOR`], then
+/// [`ANSWER_WITHIN`]. After them the widget answered, or the port is closed.
+const ASKED_WITHIN: Duration =
+    Duration::from_nanos(ASKS as u64 * (STALLED_FOR.as_nanos() + ANSWER_WITHIN.as_nanos()) as u64);
 
 /// The widget's settings, as label 3 answers them (API p.3): break and mark after break
 /// in steps of 10.67 µs, and its rate in DMX frames a second, 0 for as fast as it can.
@@ -265,6 +270,9 @@ pub struct DmxUsbPro {
         reason = "only the opener waits here, off the output thread"
     )]
     answers: mpsc::Receiver<()>,
+    /// Virtual time ([`DmxUsbPro::open_virtual`]): `take` returns once the port thread
+    /// wrote the message.
+    virtual_time: bool,
 }
 
 /// What the output thread, the port thread and a [`Reading`] share.
@@ -272,6 +280,8 @@ pub struct DmxUsbPro {
 pub(crate) struct Shared {
     /// Set while there is no port: not found yet, or lost.
     lost: AtomicBool,
+    /// The messages the port thread wrote to the port, so far.
+    written: AtomicU64,
     stop: AtomicBool,
     /// The route finish the opener asked and the port thread has not answered: its
     /// number, 0 for none. `take` drops every frame while one is open.
@@ -342,7 +352,20 @@ impl DmxUsbPro {
     /// is not there, or that refuses to open, is no error: the thread looks for it every
     /// [`LOOK_EVERY`], and frames fail until it is found. Fails only when the system
     /// refuses a thread. Call it off the output thread.
-    pub fn open(mut find: Find) -> io::Result<Self> {
+    pub fn open(find: Find) -> io::Result<Self> {
+        Self::start(find, LINK_TIME, false)
+    }
+
+    /// [`DmxUsbPro::open`] for virtual time, in a debug build: the link takes no time.
+    /// `take` waits for the answer of the widget to label 3, and returns only once the
+    /// port thread wrote the message. So the engine time does not wait for the link, and
+    /// no frame is dropped.
+    #[cfg(debug_assertions)]
+    pub fn open_virtual(find: Find) -> io::Result<Self> {
+        Self::start(find, Duration::ZERO, true)
+    }
+
+    fn start(mut find: Find, link_time: Duration, virtual_time: bool) -> io::Result<Self> {
         let found = find();
         let link = next(Link::NotFound, seen_of(&found), Instant::now());
         let port = found.ok();
@@ -362,6 +385,7 @@ impl DmxUsbPro {
             ask: Ask::Try(1),
             shared: Arc::clone(&shared),
             answer,
+            link_time,
         };
         let handle = thread::Builder::new()
             .name("dmx usb pro port".into())
@@ -373,6 +397,7 @@ impl DmxUsbPro {
             shared,
             asked: 0,
             answers,
+            virtual_time,
         })
     }
 
@@ -428,6 +453,9 @@ impl Device for DmxUsbPro {
     /// route finish is open, or the widget has not answered label 3, this frame is
     /// dropped; while there is no port, it fails.
     fn take(&mut self, stream: &[u8]) -> Outcome {
+        if self.virtual_time {
+            self.wait_answered();
+        }
         let port = match (
             self.shared.lost.load(Ordering::Acquire),
             self.shared.settings(),
@@ -441,14 +469,45 @@ impl Device for DmxUsbPro {
             return outcome;
         }
         message(stream, &mut self.message);
+        let written = self.shared.written.load(Ordering::Acquire);
         match self.to_port.push(self.message) {
             Ok(()) => {
                 if let Some(port_thread) = &self.port_thread {
                     port_thread.thread().unpark();
                 }
+                if self.virtual_time {
+                    self.wait_written(written);
+                }
                 Outcome::Accepted
             }
             Err(_) => Outcome::Dropped,
+        }
+    }
+}
+
+impl DmxUsbPro {
+    /// Virtual time only: waits, at most [`ASKED_WITHIN`], while the port thread asks the
+    /// widget its settings, so that `take` does not drop the frame. A lost port or a route
+    /// finish ends the wait.
+    fn wait_answered(&self) {
+        let started = Instant::now();
+        while !self.shared.lost.load(Ordering::Acquire)
+            && self.shared.settings().is_none()
+            && self.shared.finish.load(Ordering::Acquire) == 0
+            && started.elapsed() < ASKED_WITHIN
+        {
+            thread::yield_now();
+        }
+    }
+
+    /// Virtual time only: waits until the port thread wrote more than `written`
+    /// messages, lost the port, or began a route finish, which can discard the message.
+    fn wait_written(&self, written: u64) {
+        while self.shared.written.load(Ordering::Acquire) == written
+            && !self.shared.lost.load(Ordering::Acquire)
+            && self.shared.finish.load(Ordering::Acquire) == 0
+        {
+            thread::yield_now();
         }
     }
 }
@@ -539,6 +598,8 @@ struct PortThread {
         reason = "the port thread answers the opener, never the output thread"
     )]
     answer: mpsc::SyncSender<()>,
+    /// How long the link takes for one message: [`LINK_TIME`], zero in virtual time.
+    link_time: Duration,
 }
 
 impl PortThread {
@@ -587,7 +648,7 @@ impl PortThread {
                 }
                 (Life::Draining, None) => {
                     if let Some(port) = &self.port {
-                        drain(port);
+                        drain(port, self.link_time);
                     }
                     next_life(life, Heard::Drained, has_port)
                 }
@@ -625,7 +686,7 @@ impl PortThread {
         self.unsent = None;
         while self.messages.pop().is_ok() {}
         if let Some(port) = &self.port
-            && let Some(with) = loses_after(drain(port))
+            && let Some(with) = loses_after(drain(port, self.link_time))
         {
             let _ = port.clear(ClearBuffer::Output);
             self.lose(with);
@@ -749,7 +810,8 @@ impl PortThread {
         self.link = write_all(port, message, self.link);
         match self.link {
             Link::Writing | Link::Stalled { .. } => {
-                thread::sleep(LINK_TIME.saturating_sub(started.elapsed()));
+                self.shared.written.fetch_add(1, Ordering::Release);
+                thread::sleep(self.link_time.saturating_sub(started.elapsed()));
             }
             Link::Lost { with } | Link::CannotOpen { with } => {
                 self.unsent = Some(*message);
@@ -843,7 +905,7 @@ fn drain_step(held: Result<u32, Errno>, started: Instant, now: Instant) -> Optio
     clippy::disallowed_methods,
     reason = "the port thread sleeps; the output thread never does"
 )]
-fn drain(port: &TTYPort) -> Drain {
+fn drain(port: &TTYPort, link_time: Duration) -> Drain {
     let started = Instant::now();
     let drained = loop {
         let held = port
@@ -854,7 +916,7 @@ fn drain(port: &TTYPort) -> Drain {
         }
         thread::sleep(QUEUE_FULL);
     };
-    thread::sleep(LINK_TIME);
+    thread::sleep(link_time);
     drained
 }
 

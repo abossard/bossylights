@@ -101,7 +101,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::thread::{self, JoinHandle, Thread};
 use std::time::Duration;
 use wake::{Clock, Trace};
-#[cfg(feature = "test-support")]
+#[cfg(any(feature = "test-support", debug_assertions))]
 pub use wake::{Event, Wakes};
 
 /// Commands the engine takes in one wake. More are refused with [`Refusal::QueueFull`].
@@ -221,6 +221,25 @@ impl Engine {
         let slot = engine_slot::take()?;
         let (clock, trace, wakes) = wake::stepped();
         let (engine, sender) = Self::start_on(slot, universes, open, clock, trace, None)?;
+        Ok((engine, sender, wakes))
+    }
+
+    /// [`Engine::start_with`] in virtual time: a clock ([`Wakes`]) held from its start,
+    /// so the engine time moves only when the caller lets a wake through. A debug build
+    /// or `test-support` only. Takes the machine's slot only with `test-support`.
+    #[cfg(any(feature = "test-support", debug_assertions))]
+    pub fn start_virtual(universes: Universes, open: Open) -> io::Result<(Self, Sender, Wakes)> {
+        let (clock, trace, wakes) = wake::held();
+        let (engine, sender) = Self::start_on(
+            #[cfg(any(test, feature = "test-support"))]
+            engine_slot::take()?,
+            universes,
+            open,
+            clock,
+            trace,
+            #[cfg(feature = "test-support")]
+            None,
+        )?;
         Ok((engine, sender, wakes))
     }
 

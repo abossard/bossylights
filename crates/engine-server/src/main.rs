@@ -11,10 +11,15 @@
 //! the engine starts with an empty patch and the picture says why. With
 //! `--show-locator <file>` the show file is the one that file names, and every Save as
 //! names its new file there.
+//!
+//! A debug build started with `--clock virtual` runs the engine in virtual time
+//! (`clock.rs` of the library): no engine frame comes unless a command or the debug route
+//! `POST /test/advance` asks for it.
 
 #![forbid(unsafe_code)]
 
 use engine::{Counters, Engine, Lateness, MAX_OUTPUTS, OutputNumber, TickFailed, Universes};
+use engine_server::Virtual;
 use engine_server::show::Source;
 use std::fs::{File, TryLockError};
 use std::net::SocketAddr;
@@ -27,6 +32,11 @@ use std::time::{Duration, Instant};
 mod report_line;
 
 const USAGE: &str = "usage: bossylights-engine [--listen 127.0.0.1:7744] [--universes 4] [--fixtures <folder>] [--show <file> | --show-locator <file>]";
+/// The flag only a debug build knows.
+#[cfg(debug_assertions)]
+const DEBUG_USAGE: &str = " [--clock virtual]";
+#[cfg(not(debug_assertions))]
+const DEBUG_USAGE: &str = "";
 
 /// How long a new engine waits for the lock of an engine that is stopping.
 const FREED: Duration = Duration::from_secs(3);
@@ -41,22 +51,35 @@ struct Settings {
     fixtures: Option<PathBuf>,
     /// Where the show file is: the patch and the groups.
     show: Option<Source>,
+    /// A debug build only: the engine runs in virtual time.
+    #[cfg(debug_assertions)]
+    virtual_time: bool,
 }
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let settings = settings(&args).unwrap_or_else(|problem| {
-        eprintln!("bossylights-engine: {problem}\n{USAGE}");
+        eprintln!("bossylights-engine: {problem}\n{USAGE}{DEBUG_USAGE}");
         exit(2);
     });
-    run(settings, Engine::start).await;
+    #[cfg(debug_assertions)]
+    let virtual_time = settings.virtual_time;
+    run(settings, move |universes| {
+        #[cfg(debug_assertions)]
+        if virtual_time {
+            return Virtual::start(universes)
+                .map(|(engine, sender, clock)| (engine, sender, Some(clock)));
+        }
+        Engine::start(universes).map(|(engine, sender)| (engine, sender, None))
+    })
+    .await;
 }
 
 /// Owns the port, engine and process exit for both clean stops and tick failures.
 async fn run(
     settings: Settings,
-    start: impl FnOnce(Universes) -> std::io::Result<(Engine, engine::Sender)>,
+    start: impl FnOnce(Universes) -> std::io::Result<(Engine, engine::Sender, Option<Virtual>)>,
 ) {
     let locked = |port| {
         lock(port).unwrap_or_else(|problem| {
@@ -83,7 +106,7 @@ async fn run(
     });
     let _lock = early.unwrap_or_else(|| locked(listening.port()));
     // No outputs yet: a client adds them with `SetOutput`.
-    let (engine, sender) = start(settings.universes).unwrap_or_else(|error| {
+    let (engine, sender, clock) = start(settings.universes).unwrap_or_else(|error| {
         eprintln!("bossylights-engine: the tick thread did not start: {error}");
         exit(1);
     });
@@ -91,13 +114,21 @@ async fn run(
         "bossylights-engine listening on http://{listening}, {} universes",
         settings.universes.count()
     );
-    let mut engine =
-        engine_server::serve(listener, engine, sender, settings.fixtures, settings.show)
-            .await
-            .unwrap_or_else(|error| {
-                eprintln!("bossylights-engine: {error}");
-                exit(1);
-            });
+    // On the heap: in a debug build the future of the server is too large for the stack
+    // of a test thread (tests/process/tick_failure.rs).
+    let mut engine = Box::pin(engine_server::serve_on(
+        listener,
+        engine,
+        sender,
+        clock,
+        settings.fixtures,
+        settings.show,
+    ))
+    .await
+    .unwrap_or_else(|error| {
+        eprintln!("bossylights-engine: {error}");
+        exit(1);
+    });
     match report(&mut engine) {
         Ok(report) => eprint!("{report}"),
         Err(error) => {
@@ -157,6 +188,8 @@ fn settings(args: &[String]) -> Result<Settings, String> {
         universes: Universes::new(4).ok_or("4 universes")?,
         fixtures: None,
         show: None,
+        #[cfg(debug_assertions)]
+        virtual_time: false,
     };
     let mut args = args.iter();
     while let Some(flag) = args.next() {
@@ -181,6 +214,13 @@ fn settings(args: &[String]) -> Result<Settings, String> {
             }
             "--show" => settings.show = Some(Source::File(PathBuf::from(value))),
             "--show-locator" => settings.show = Some(Source::Locator(PathBuf::from(value))),
+            #[cfg(debug_assertions)]
+            "--clock" => {
+                if value != "virtual" {
+                    return Err(format!("the clock is virtual, not {value}"));
+                }
+                settings.virtual_time = true;
+            }
             _ => return Err(format!("unknown flag: {flag}")),
         }
     }

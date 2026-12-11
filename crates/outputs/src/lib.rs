@@ -84,6 +84,19 @@ pub fn open(kind: OutputKind) -> io::Result<Box<dyn Device>> {
     }
 }
 
+/// [`open`] for virtual time, in a debug build: a DMX USB Pro writes each frame before
+/// `take` returns, with no wait for its link ([`dmx_usb_pro::DmxUsbPro::open_virtual`]).
+#[cfg(debug_assertions)]
+pub fn open_virtual(kind: OutputKind) -> io::Result<Box<dyn Device>> {
+    match kind {
+        OutputKind::Ddp { .. } => open(kind),
+        OutputKind::DmxUsbPro { adapter } => {
+            let find = dmx_usb_pro::find(adapter);
+            Ok(Box::new(dmx_usb_pro::DmxUsbPro::open_virtual(find)?) as Box<dyn Device>)
+        }
+    }
+}
+
 /// Whether a reroute must transfer the open device because it owns an exclusive port.
 pub const fn exclusive(kind: OutputKind) -> bool {
     match kind {

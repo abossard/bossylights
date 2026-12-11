@@ -22,7 +22,9 @@ const WAKE_SOURCE = `panic!("${UNWIND}");`;
 const CHILD = "BOSSYLIGHTS_PROCESS_TEST_CHILD";
 const CHILD_SOURCE = `const CHILD: &str = "${CHILD}";`;
 const PAGE = "BOSSYLIGHTS_TEST_PAGE_PORT";
-const SERVER_SOURCE = `std::env::var("${PAGE}")`;
+const CLOCK = "--clock";
+const ADVANCE = "/test/advance";
+const SERVER_SOURCE = `std::env::var("${PAGE}") "${CLOCK}" => "${ADVANCE}"`;
 
 // [release engine bytes, slot source, stepped clock source, child source, engine-server source, violations]
 const engineCases = [
@@ -34,7 +36,10 @@ const engineCases = [
   ["\0plain\0", SOURCE, WAKE_SOURCE, "", SERVER_SOURCE, [`the process test names no ${CHILD}: update TEST_CHILD`]],
   ["\0plain\0", SOURCE, "", CHILD_SOURCE, SERVER_SOURCE, [`the stepped clock names no ${UNWIND}: update TICK_UNWIND`]],
   [`\0${PAGE}\0`, SOURCE, WAKE_SOURCE, CHILD_SOURCE, SERVER_SOURCE, [`the release engine holds the test-only ${PAGE}`]],
-  ["\0plain\0", SOURCE, WAKE_SOURCE, CHILD_SOURCE, "", [`engine-server names no ${PAGE}: update TEST_PAGE`]],
+  ["\0plain\0", SOURCE, WAKE_SOURCE, CHILD_SOURCE, "", [PAGE, CLOCK, ADVANCE].map((name) => `engine-server names no ${name}: update the name`)],
+  [`\0${CLOCK}\0`, SOURCE, WAKE_SOURCE, CHILD_SOURCE, SERVER_SOURCE, [`the release engine holds the test-only ${CLOCK}`]],
+  [`\0${ADVANCE}\0`, SOURCE, WAKE_SOURCE, CHILD_SOURCE, SERVER_SOURCE, [`the release engine holds the test-only ${ADVANCE}`]],
+  ["\0plain\0", SOURCE, WAKE_SOURCE, CHILD_SOURCE, `"${PAGE}" "${CLOCK}"`, [`engine-server names no ${ADVANCE}: update the name`]],
 ];
 for (const [release, source, wakeSource, childSource, serverSource, expected] of engineCases) {
   test(`release engine ${JSON.stringify(release)}, slot ${JSON.stringify(source)}, wake ${JSON.stringify(wakeSource)}, child ${JSON.stringify(childSource)}, server ${JSON.stringify(serverSource)}`, () =>

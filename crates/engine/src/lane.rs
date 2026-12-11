@@ -844,6 +844,7 @@ impl Lane {
         free.sent = None;
         match self.frames.push(free) {
             Ok(()) => {
+                shared.clock.handed();
                 self.control.0.wake.unpark();
                 Hand::Handed
             }
@@ -943,6 +944,7 @@ fn run(
             for _ in 0..passed_over {
                 if let Ok(frame) = waiting.pop() {
                     back(&mut done, frame, Outcome::Dropped, clock.now());
+                    clock.done();
                 }
             }
         }
@@ -968,6 +970,7 @@ fn run(
                     next = frame.next;
                     let at = clock.now();
                     let outcome = send(&mut devices, shared, &frame.bytes);
+                    clock.done();
                     back(&mut done, frame, outcome, at);
                 }
             }
