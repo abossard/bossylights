@@ -17,8 +17,8 @@ pub struct MixRules {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Brightness {
-    #[default]
     Latest,
+    #[default]
     Highest,
 }
 

@@ -39,6 +39,34 @@ const UV_HALF: Lit = { "1/17": HOME_GREEN, "1/21": 5, "1/27": 128 };
 const UV_FULL: Lit = { "1/17": HOME_GREEN, "1/21": 5, "1/27": 255 };
 /** The colour wheel of the Mover is a jump channel. From the frame of the start it has the value of Cue stack 2: Orange, 36. */
 const WHEEL = { channel: "Color wheel", value: 36 };
+/** Cue stack 2, then Cue stack 1, on one priority level: the intensity of Cue stack 2 is higher, 255 (HTP). The colour is the colour of Cue stack 1, the latest (LTP). */
+const LIGHT_BLUE_FULL: Lit = { "1/6": 255, "1/8": 108, "1/14": 255, "1/17": 204, "1/18": 255, "1/21": 5 };
+
+/**
+ * The two start orders of Cue stack 1 and Cue stack 2 on the level Normal. `alone` is the output of the first cue stack alone, and `both` the output of the two.
+ * `channels` are the values of the Mover with the two cue stacks: each frame from `settle` milliseconds after the frame of the second start has these values.
+ * The Fade in of Cue stack 2 is 1.5 s, and its Fade out 2.5 s. Cue stack 1 has 0 s.
+ */
+const ORDERS: Array<{ first: string; second: string; alone: Lit; both: Lit; settle: number; channels: Array<[string, number]>; fadeOut: number }> = [
+  {
+    first: "Cue stack 1",
+    second: "Cue stack 2",
+    alone: LIGHT_BLUE,
+    both: ORANGE,
+    settle: FADE_MS,
+    channels: [["Spot: Dimmer", 255], ["Wash: Dimmer", 255], ["Red", 255], ["Green", 153], ["Blue", 0], ["Color wheel", 36]],
+    fadeOut: FADE_OUT_MS,
+  },
+  {
+    first: "Cue stack 2",
+    second: "Cue stack 1",
+    alone: ORANGE,
+    both: LIGHT_BLUE_FULL,
+    settle: 0,
+    channels: [["Spot: Dimmer", 255], ["Wash: Dimmer", 255], ["Red", 0], ["Green", 204], ["Blue", 255], ["Color wheel", 108]],
+    fadeOut: 0,
+  },
+];
 
 /** A fade channel of the Mover: its value below at the start of Cue stack 2, and its value in Cue stack 2. */
 type Fade = { channel: string; start: number; end: number };
@@ -282,7 +310,11 @@ async function startsAndStops(page: Page, { engine, clock, recording }: { engine
 // (A 41) Execute has the field "Default Fade out" next to the button "Cue stack options", as the default options of new cue stacks in MagicQ. It holds the Fade out
 // of each new cue stack, in seconds. Its first value is 0 s. Type a time, then press Enter or leave the field, as for "Fade out". A change does not change
 // the cue stacks that exist.
-test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its options: when it starts, the intensity and the colour of the Mover go in a straight line from the value below to the values of the cue in 1.5 s, and when it stops, back to the value below in 2.5 s, from rest and over a cue stack on the level Low; the colour wheel jumps at once, and a Fade out of 0 s jumps; the show file keeps the Fade in and the Fade out; the Default Fade out, first 0 s, gives the Fade out of each new cue stack, and the show file keeps it", { tag: ["@CUE-FADE-IN", "@STACK-FADE-OUT", "@FADE-OUT-DEFAULT"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
+// LEVEL-HTP-LTP (Q17, Q24, M9, M20, M21): on one priority level, HTP for intensity and LTP for the other channels (Q24). It is the default rule of the desk
+// and of the garage rig: the test does not change the rule. After the reopen, the operator sets Cue stack 1 to Normal. Cue stack 2 has the higher intensity.
+// In each start order the two dimmers of the Mover have the intensity of Cue stack 2, 255, also when Cue stack 1 starts after it. The colour and the colour
+// wheel are those of the cue stack that started last. When the second cue stack stops, the output goes back to the first cue stack alone (M20).
+test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its options: when it starts, the intensity and the colour of the Mover go in a straight line from the value below to the values of the cue in 1.5 s, and when it stops, back to the value below in 2.5 s, from rest and over a cue stack on the level Low; the colour wheel jumps at once, and a Fade out of 0 s jumps; the show file keeps the Fade in and the Fade out; the Default Fade out, first 0 s, gives the Fade out of each new cue stack, and the show file keeps it; on one priority level the intensity is HTP and the other channels are LTP, in both start orders, as the default rule of the garage rig", { tag: ["@CUE-FADE-IN", "@STACK-FADE-OUT", "@FADE-OUT-DEFAULT", "@LEVEL-HTP-LTP"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 
@@ -399,4 +431,42 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
 
   // Record Cue stack 5: the UV wash at full. The Default Fade out from the show file gives it 2 s: when it stops, the UV wash fades to 0 in 2 s.
   await recordWithDefault(page, again, debugAgain, device.name, "Cue stack 5", check);
+
+  // LEVEL-HTP-LTP: the options of Cue stack 1 show the level Low from the show file. Set it to Normal. Cue stack 2 is on Normal.
+  const levelOf = (options: Locator, level: string) => options.getByRole("radiogroup", { name: "Priority level", exact: true }).getByRole("radio", { name: level, exact: true });
+  const lowered = await optionsOf(page, "Cue stack 1");
+  await expect(levelOf(lowered, "Low")).toHaveAttribute("aria-checked", "true");
+  await levelOf(lowered, "Normal").click();
+  await expect(levelOf(lowered, "Normal")).toHaveAttribute("aria-checked", "true");
+  await toggle(optionsButton(page), false);
+  const normal = await optionsOf(page, "Cue stack 2");
+  await expect(levelOf(normal, "Normal")).toHaveAttribute("aria-checked", "true");
+  await toggle(optionsButton(page), false);
+  await expectOutput(again.engine, debugAgain, REST);
+
+  // Start the two cue stacks in each order. The garage rig has the default rule of the desk: HTP for intensity, LTP for the other channels (Q24).
+  for (const { first, second, alone, both, settle, channels, fadeOut } of ORDERS) {
+    await toggle(buttonOf(page, first), true);
+    await again.clock.advance(FADE_MS + 500);
+    await expectOutput(again.engine, debugAgain, alone);
+
+    // Start the second cue stack. The two dimmers have the higher intensity, and the colour and the colour wheel are those of the second cue stack.
+    const before = await again.clock.now();
+    await toggle(buttonOf(page, second), true);
+    await again.clock.advance(FADE_MS + 500);
+    const end = await again.clock.now();
+    const frames = again.recording.read();
+    const start = startOf(frames.frames, device.name, before);
+    for (const [channel, value] of channels) check(expectValue(frames, { fixture: "Mover", channel, from: start + settle, to: end, value }));
+    check(expectNoDroppedFrames(frames, { fixture: "Mover", channel: "Spot: Dimmer", from: before, to: end }));
+    await expectOutput(again.engine, debugAgain, both);
+
+    // Stop the second cue stack: the output goes back to the first cue stack alone. Stop the first cue stack: the output is at rest.
+    await toggle(buttonOf(page, second), false);
+    await again.clock.advance(fadeOut + 500);
+    await expectOutput(again.engine, debugAgain, alone);
+    await toggle(buttonOf(page, first), false);
+    await again.clock.advance(FADE_OUT_MS + 500);
+    await expectOutput(again.engine, debugAgain, REST);
+  }
 });

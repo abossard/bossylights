@@ -350,7 +350,7 @@ fn an_open_takes_patch_and_looks_whole_on_a_front_as_it_starts_or_changes_nothin
             }
             Front::OtherMixerSettings => {
                 let rules = MixRules {
-                    brightness: Brightness::Highest,
+                    brightness: Brightness::Latest,
                     ..MixRules::default()
                 };
                 let set = Command::SetMixRules { rules };

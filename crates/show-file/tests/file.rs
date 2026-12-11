@@ -367,7 +367,7 @@ fn a_reopened_fixture_keeps_what_each_channel_declares() {
 const DIMMER: &str = r#"{
         "patch": [{"fixture":1,"name":"Dimmer","mode":"Generic / Dimmer / 1ch","at":{"universe":1,"address":1},"first":1}],
         "groups": [], "looks": [],
-        "rules": {"brightness":"Latest","other_end":"Reveal"},
+        "rules": {"brightness":"Highest","other_end":"Reveal"},
         "modes": {"Generic / Dimmer / 1ch": {"maker":"Generic","model":"Dimmer","mode":{
             "name":"1ch","channels":[{"name":"Dimmer","byte":"Coarse","default":null,"direction":null,"ranges":[]}],
             "pixels":[],"layout":null,"degrees":null

@@ -876,8 +876,8 @@ async fn mix_rules_must_fit_before_the_next_frame_or_save() {
     let full = Err(Refusal::ShowFileFull {
         most: show_file::LIMIT.most.try_into().unwrap(),
     });
-    // The latest intensity is zero. Highest would turn the dimmer fully on.
-    for (length, reply, dimmer) in [(text.len(), Ok(()), 255), (show_file::MOST_BYTES, full, 0)] {
+    // The highest intensity is full. Latest would turn the dimmer off.
+    for (length, reply, dimmer) in [(text.len(), Ok(()), 0), (show_file::MOST_BYTES, full, 255)] {
         let name = format!("\"name\": \"Red{}\"", "x".repeat(length - text.len()));
         let opened = text.replacen("\"name\": \"Red\"", &name, 1);
         assert_eq!(opened.len(), length);
@@ -916,11 +916,11 @@ async fn mix_rules_must_fit_before_the_next_frame_or_save() {
                 .unwrap();
         }
         wakes.wake().unwrap();
-        until_ddp(&udp, &[255, 0, 0, 0]).await;
+        until_ddp(&udp, &[255, 0, 0, 255]).await;
 
         let project = sender.project();
         let rules = MixRules {
-            brightness: Brightness::Highest,
+            brightness: Brightness::Latest,
             ..MixRules::default()
         };
         assert_eq!(
@@ -947,7 +947,7 @@ async fn mix_rules_must_fit_before_the_next_frame_or_save() {
         assert_eq!(*shown.borrow(), ShowFile::Kept);
         let saved = std::fs::read_to_string(&file).unwrap();
         if reply.is_ok() {
-            assert_eq!(saved, opened.replace("\"Latest\"", "\"Highest\""));
+            assert_eq!(saved, opened.replace("\"Highest\"", "\"Latest\""));
         } else {
             assert!(saved == opened, "the refused rule changed the file");
         }

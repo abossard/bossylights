@@ -12,7 +12,7 @@
   ],
   "groups": [],
   "looks": [],
-  "rules": {"brightness":"Latest","other_end":"Reveal"},
+  "rules": {"brightness":"Highest","other_end":"Reveal"},
   "modes": {
     "Cameo / Thunderwash 600 UV / 4 Channel": {
       "maker": "Cameo",

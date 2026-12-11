@@ -306,14 +306,16 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
     let low = start(s, 1, "Low").await;
     until_dmx(&heard, BLUE, BLUE).await;
 
-    // brightness: two Normal values on PAR 2's dimmer, the later dark, from latest to highest
+    // brightness: two Normal values on PAR 2's dimmer, the later dark, from highest to latest
     until_dimmer(&heard, 255).await;
     let full = start(s, 5, "Normal").await;
     let dark = start(s, 6, "Normal").await;
+    until_dimmer(&heard, 255).await;
+    accepted(s, rules("Latest", "Reveal")).await;
     until_dimmer(&heard, 0).await;
+    until_picture(s, "/state/rules/brightness", &json!("Latest")).await;
     accepted(s, rules("Highest", "Reveal")).await;
     until_dimmer(&heard, 255).await;
-    until_picture(s, "/state/rules/brightness", &json!("Highest")).await;
     accepted(s, rules("Latest", "Reveal")).await;
     until_dimmer(&heard, 0).await;
     // Reveal: a stopped play leaves nothing

@@ -150,7 +150,7 @@ impl State {
             beat: BEAT,
             plays: Plays::NONE,
             rules: MixRules {
-                brightness: Brightness::Latest,
+                brightness: Brightness::Highest,
                 other_end: OtherEnd::Reveal,
             },
             order: Launches::from(1).1,

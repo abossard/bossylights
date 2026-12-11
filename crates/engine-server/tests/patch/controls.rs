@@ -190,9 +190,9 @@ async fn controls_reports_both_dimmer_rules_while_dmx_shows_which_look_wins() {
         "Accepted"
     );
 
-    until_brightness(&mut socket, "Latest").await;
+    until_brightness(&mut socket, "Highest").await;
     let mut after = 0;
-    for (look, byte) in [(1, 192_u8), (2, 64)] {
+    for (look, byte, out) in [(1, 192_u8, 192), (2, 64, 192)] {
         let level = json!({"SetIntensity": {"target": {"Fixture": {"fixture": 1}},
             "intensity": u16::from(byte) * 257}});
         let recorded = record(&mut socket, &[level]).await;
@@ -205,10 +205,10 @@ async fn controls_reports_both_dimmer_rules_while_dmx_shows_which_look_wins() {
         );
         let start = command(&mut socket, json!({"StartLook": {"look": look}})).await;
         assert!(start["Started"]["play"].is_object(), "{start}");
-        after = dmx_at_1(&dmx.heard, after, [byte, 0, 0, 0]).await;
+        after = dmx_at_1(&dmx.heard, after, [out, 0, 0, 0]).await;
     }
 
-    for (brightness, bytes) in [("Highest", [192, 0, 0, 0]), ("Latest", [64, 0, 0, 0])] {
+    for (brightness, bytes) in [("Latest", [64, 0, 0, 0]), ("Highest", [192, 0, 0, 0])] {
         set_brightness(&mut socket, brightness).await;
         after = dmx_at_1(&dmx.heard, after, bytes).await;
         eprintln!("Query: {brightness}; DMX slots 1 to 4: {bytes:?} (message {after})");
