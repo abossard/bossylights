@@ -15,7 +15,6 @@ use tokio::task::block_in_place;
 const RED: [u8; 3] = [255, 0, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
 const GREEN: [u8; 3] = [0, 255, 0];
-const YELLOW: [u8; 3] = [255, 255, 0];
 
 fn wide(rgb: [u8; 3]) -> Value {
     let [red, green, blue] = rgb.map(|byte| u16::from(byte) * 257);
@@ -399,63 +398,9 @@ async fn one_beat_wave_rounds_exact_swatch_midpoints_on_dmx() {
     assert_eq!(actual, expected);
 }
 
-// proves: f-chaser
-#[tokio::test(flavor = "multi_thread")]
-async fn a_once_sequence_keeps_the_left_limit_of_its_fade_into_a_wave() {
-    let mut desk = Desk::new(None).await;
-    let patch = json!({"PatchStrip":{"name":"pixel","pixels":1,"color":"Rgb","at":{"universe":1,"address":1}}});
-    assert_eq!(
-        command(&mut desk.socket, patch).await,
-        json!({"Patched":{"fixture":1}})
-    );
-    // Record takes every value of the programmer: the blue cue, look 1, comes before the
-    // intensity.
-    desk.cue(&[json!({"SetColour":{
-        "target":{"Fixture":{"fixture":1}},"red":0,"green":0,"blue":65535
-    }})])
-    .await;
-    desk.intensity(json!({"Fixture":{"fixture":1}}), 255).await;
-    for edit in [
-        wave(
-            2,
-            json!({"Matrix":{"fixture":1}}),
-            json!({"Inline":swatches(&[RED, YELLOW])}),
-        ),
-        json!({"PutSequence":{"look":3,"name":"fade into Wave","sequence":{"items":[
-            {"look":1,"width":8},{"look":2,"width":16,"transition":100}
-        ]}}}),
-        json!({"PutSequence":{"look":4,"name":"one beat","sequence":{"items":[{"look":3}]}}}),
-    ] {
-        accepted(&mut desk.socket, edit).await;
-    }
-    desk.wakes.set_time(desk.zero);
-    // a play under Stay keeps its last moment (#416)
-    accepted(&mut desk.socket, stay()).await;
-    let once = json!({"StartLook":{"look":4,"use":{"repeat":"Once"}}});
-    assert!(command(&mut desk.socket, once).await["Started"]["play"].is_object());
-
-    // At beat one, the 50% fade into the Wave reaches a rising half tie on red.
-    // The sample immediately before that beat must round down and remain held.
-    let mut actual = Vec::new();
-    for ms in [0, 375, 500, 750] {
-        let frame = desk.frame(ms).await;
-        actual.push((ms, [frame[0], frame[1], frame[2]]));
-    }
-    desk.finish().await;
-    assert_eq!(
-        actual,
-        [
-            (0, BLUE),
-            (375, [64, 16, 191]),
-            (500, [127, 63, 128]),
-            (750, [127, 63, 128]),
-        ]
-    );
-}
-
 // proves: f-palettes
 #[tokio::test(flavor = "multi_thread")]
-async fn group_reorder_reaches_a_wave_on_a_cue_and_a_playing_sequence() {
+async fn group_reorder_reaches_a_wave_on_a_cue_and_a_playing_wave() {
     let mut desk = Desk::new(None).await;
     let patch = json!({"PatchStrip":{"name":"pixels","pixels":4,"color":"Rgb","at":{"universe":1,"address":1}}});
     assert_eq!(
@@ -480,11 +425,6 @@ async fn group_reorder_reaches_a_wave_on_a_cue_and_a_playing_sequence() {
         )
         .await;
     }
-    let sequence = |speed| {
-        json!({"PutSequence":{"look":4,"name":"row","sequence":{
-        "items":[{"look":3,"width":128,"use":{"spread":100,"speed":speed}}]}}})
-    };
-    accepted(&mut desk.socket, sequence("Normal")).await;
     desk.wakes.set_time(desk.zero);
     // the Wave a stop keeps: a play under Stay (#416)
     accepted(&mut desk.socket, stay()).await;
@@ -495,7 +435,7 @@ async fn group_reorder_reaches_a_wave_on_a_cue_and_a_playing_sequence() {
     .await;
     let direct = reply["Started"]["play"].clone();
     assert!(direct.is_object(), "{reply}");
-    start(&mut desk.socket, 4, 0, "Normal").await;
+    start(&mut desk.socket, 3, 100, "Normal").await;
     let first = desk.frame(0).await;
     assert_eq!(first[..12], [RED, BLUE, RED, BLUE].concat());
 
@@ -511,14 +451,6 @@ async fn group_reorder_reaches_a_wave_on_a_cue_and_a_playing_sequence() {
     let reordered = desk.frame(1125).await;
     assert_eq!(reordered[..12], [cool, warm, warm, cool].concat());
 
-    // Changing only the nested speed keeps its parent's elapsed time. At 1.75
-    // periods the double-speed child has reached exactly its second swatch.
-    desk.wakes.set_time(desk.zero + Duration::from_millis(1750));
-    accepted(&mut desk.socket, sequence("Double")).await;
-    let sped = desk.frame(1750).await;
-    let purple = [128, 0, 128];
-    assert_eq!(sped[..12], [purple, purple, BLUE, RED].concat());
-
     let target = json!({"Group":{"group":"left"}});
     let five = [RED, BLUE, GREEN, RED, BLUE];
     // (the refused edit, its reason, the frame after it)
@@ -526,17 +458,17 @@ async fn group_reorder_reaches_a_wave_on_a_cue_and_a_playing_sequence() {
         (
             wave(2, target.clone(), json!({"Inline":swatches(&five)})),
             "NotACommand",
-            [[12, 0, 243], [243, 0, 12], [230, 0, 25], [25, 0, 230]],
+            [[12, 0, 243], [243, 0, 12], [243, 0, 12], [12, 0, 243]],
         ),
         (
             wave(2, target.clone(), json!({"Cue":{"look":"one"}})),
             "NotACommand",
-            [[25, 0, 230], [230, 0, 25], [204, 0, 51], [51, 0, 204]],
+            [[25, 0, 230], [230, 0, 25], [230, 0, 25], [25, 0, 230]],
         ),
         (
             wave(2, target, json!({"Inline":[{"red":-1,"green":2,"blue":3}]})),
             "NotACommand",
-            [[38, 0, 217], [217, 0, 38], [179, 0, 76], [76, 0, 179]],
+            [[38, 0, 217], [217, 0, 38], [217, 0, 38], [38, 0, 217]],
         ),
     ];
     for (index, (edit, reason, after)) in refusals.into_iter().enumerate() {

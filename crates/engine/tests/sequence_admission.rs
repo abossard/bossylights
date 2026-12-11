@@ -6,11 +6,11 @@ use engine::Unsent;
 use engine::{
     ChannelNumbers, Color, Command, Engine, Rate, Rgb, RunNumbers, Target, Text, Universes, When,
 };
-use engine_core::{Palette, Pattern, Pixels, Sequence, SequenceItem, Swatches, WaveTarget};
+use engine_core::{Palette, Pattern, Period, Pixels, Swatches, WaveTarget};
 use std::sync::Arc;
 use std::time::Duration;
 
-const PIXELS: u16 = 2978;
+const PIXELS: u16 = 4095;
 
 fn strip(pixels: u16, universes: u16) -> (Engine, engine::Sender, engine::Wakes, Arc<mock::Heard>) {
     let universes = Universes::new(universes).unwrap();
@@ -66,7 +66,7 @@ fn a_saved_rgb_wave_leaves_room_to_light_its_first_pixel() {
         name,
         pattern: Pattern::Wave {
             target: WaveTarget::Matrix { fixture: 1 },
-            period: engine_core::Period::new(1).unwrap(),
+            period: Period::new(1).unwrap(),
             palette: Palette::Inline(Swatches::new(&[colour, Rgb::BLACK]).unwrap()),
         },
     };
@@ -139,37 +139,26 @@ fn a_saved_rgb_wave_leaves_room_to_light_its_first_pixel() {
 }
 
 fn playing_strip() -> (Engine, engine::Sender, engine::Wakes) {
-    let (mut engine, mut sender, wakes, _) = strip(PIXELS, 18);
+    let (mut engine, mut sender, wakes, _) = strip(PIXELS, 24);
     let name = Text::new("red pixels").unwrap();
-    // Record makes cue 1, red on each pixel, and starts it. Release it, then wake the engine
-    // one time: the cue then uses no work when the sequence starts.
-    sender
-        .send(Command::SetColour {
-            target: Target::Fixture { fixture: 1 },
-            red: u16::MAX,
-            green: 0,
-            blue: 0,
-        })
-        .unwrap();
-    let engine::Begun::Started { play } = sender.begin(Command::Record, &[]).unwrap() else {
-        panic!("Record starts the cue");
+    let red = Rgb {
+        red: u16::MAX,
+        ..Rgb::BLACK
     };
-    sender.send(Command::ReleaseHold { play }).unwrap();
-    wakes.wake().unwrap();
     sender
-        .send(Command::PutSequence {
-            look: 2,
+        .send(Command::PutPattern {
+            look: 1,
             name,
-            sequence: Sequence::new(&[SequenceItem {
-                look: 1,
-                ..SequenceItem::default()
-            }])
-            .unwrap(),
+            pattern: Pattern::Wave {
+                target: WaveTarget::Matrix { fixture: 1 },
+                period: Period::new(1).unwrap(),
+                palette: Palette::Inline(Swatches::new(&[red]).unwrap()),
+            },
         })
         .unwrap();
     sender
         .send(Command::StartLook {
-            look: 2,
+            look: 1,
             when: When::Now,
             usage: Default::default(),
             at_once: false,
@@ -187,9 +176,9 @@ fn direct_grabs_reserve_their_end_and_release_before_they_are_accepted() {
     let (mut engine, mut sender, wakes) = playing_strip();
     let press = |light| green_11(Target::Light { light });
     let mut grabs = Vec::new();
-    // The playing root leaves twenty visits free. Six distinct grabs each
+    // The playing Wave leaves sixteen visits free. Five distinct grabs each
     // book their write, their possible EndGrab, and their final release.
-    for light in [1, 3, 5, 7, 9, 11] {
+    for light in [1, 3, 5, 7, 9] {
         let engine::Begun::Grabbed { grab } = sender.begin(press(light), &[]).unwrap() else {
             panic!("a direct press returns a grab");
         };
@@ -197,7 +186,7 @@ fn direct_grabs_reserve_their_end_and_release_before_they_are_accepted() {
     }
     let tail = sender.sent();
     assert_eq!(
-        sender.send(press(13)),
+        sender.send(press(11)),
         Err(Unsent::Refused(engine::Refusal::WorkLimit))
     );
     assert_eq!(sender.sent(), tail);
@@ -214,12 +203,12 @@ fn direct_grabs_reserve_their_end_and_release_before_they_are_accepted() {
     let tail = sender.sent();
     sender.send(release).unwrap();
     assert_eq!(sender.sent(), tail);
-    sender.send(press(13)).unwrap();
+    sender.send(press(11)).unwrap();
     engine.latest();
     wakes.wake().unwrap();
     let picture = engine.latest();
-    for light in 1..=14 {
-        assert_eq!(green(picture, light), if light == 13 { 11 } else { 0 });
+    for light in 1..=12 {
+        assert_eq!(green(picture, light), if light == 11 { 11 } else { 0 });
     }
     wakes.run();
 }

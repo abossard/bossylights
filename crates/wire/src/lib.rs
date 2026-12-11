@@ -287,8 +287,8 @@ pub enum Origin<'a> {
     /// A programmer value or a raw hold.
     Programmer,
     /// The play of cue stack `look`. `cue` is the cue that it plays, counted from 1. Each
-    /// cue stack has one cue now, so a cue stack plays cue 1. A sequence or a pattern has
-    /// no cues: `None`. `palette` is the name of the palette that the cue refers to for
+    /// cue stack has one cue now, so a cue stack plays cue 1. A pattern has no cues:
+    /// `None`. `palette` is the name of the palette that the cue refers to for
     /// the channel, `None` when the cue holds its own value there.
     CueStack {
         look: u16,

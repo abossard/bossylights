@@ -427,15 +427,6 @@ impl Project {
                 Command::ApplyPositionPalette { target, palette } => {
                     patch(PatchCommand::ApplyPositionPalette { target, palette })
                 }
-                Command::PutSequence {
-                    look,
-                    name,
-                    sequence,
-                } => look_effect(LookCommand::Put(crate::SavedLook {
-                    look,
-                    name,
-                    definition: crate::Definition::Sequence(sequence),
-                })),
                 Command::PutPattern {
                     look,
                     name,

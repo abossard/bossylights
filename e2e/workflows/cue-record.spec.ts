@@ -63,11 +63,9 @@ const HOMED: Lit = { "1/16": 40, "1/21": 5, "1/31": 64 };
 
 /** The group of the Wave in STEP-REMOVE: only the Strobe at 1/81 to 1/87, with Red at 1/81, Green at 1/82 and Blue at 1/83. */
 const SIDE = "Side";
-/** Two free look numbers for the sequence and the Wave of STEP-REMOVE. */
+/** Two free look numbers for the old sequence and the Wave of STEP-REMOVE and SEQUENCE-REMOVE. */
 const SEQUENCE_LOOK = 20;
 const WAVE_LOOK = 21;
-/** The sequence plays the cue of Cue stack 1, the group Stage at full: 255 at 1/6, 1/14 and 1/27, over the home values. */
-const SEQUENCE: Lit = { ...HOMED, "1/6": 255, "1/14": 255, "1/27": 255 };
 /** The Wave on the group Side takes the colour of the cue of Cue stack 4, Red 100% and Green 60%: 255 at 1/81 and 153 at 1/82, over the home values. */
 const WAVE: Lit = { ...HOMED, "1/81": 255, "1/82": 153 };
 
@@ -188,13 +186,14 @@ function buttonOf(page: Page, name: string) {
 // The decision for a missing decision, in DECISIONS.md:
 // (A 20) The nearest colour of a wheel is the slot with one colour that has the smallest distance in red, green and blue.
 // STEP-REMOVE (Q14, Q16, M5, M12): the desk has no step. The engine refuses the old command PutStep, and the output does not change.
-// A sequence and a Wave refer to a cue in place of a step. The desk has no control that makes or plays a sequence or a Wave (CHASE and FX-2D replace them),
-// so the test makes and plays them through the engine API, with the cues that it recorded in the UI. The sequence plays the cue of Cue stack 1,
-// and the button of Cue stack 1 stays not pressed: the cue stack does not run. The Wave on the group Side takes the colour of the cue of Cue stack 4.
-// The old look pads are gone: Execute has only the buttons of the 4 cue stacks, and the page has no control for the sequence or the Wave.
+// A Wave refers to a cue in place of a step. The desk has no control that makes or plays a Wave (FX-2D replaces it),
+// so the test makes and plays it through the engine API, with the cues that it recorded in the UI. The Wave on the group Side takes the colour of the cue of Cue stack 4.
+// The old look pads are gone: Execute has only the buttons of the 4 cue stacks, and the page has no control for the Wave.
+// SEQUENCE-REMOVE (Q19, M3): the desk has no sequence. A cue stack with chase timing replaces it (CHASE). The engine refuses the old command PutSequence,
+// the output does not change, the engine has no look for it, and the Wave stays until FX-2D.
 // The decision for a missing decision, which the build agent adds to DECISIONS.md:
 // (A 21) A Wave that refers to a cue takes the colour of each entry of the cue as a swatch, in the order of the entries. An entry with no colour gives no swatch.
-test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it. One cue holds many fixtures and groups with the intensity, colour, pan and tilt that you changed: Record stores only these, and the button plays each of them at the output. A colour on the Mover gives the slot of the nearest colour of its colour wheel, also when the button plays the cue. The desk has no step: a sequence and a Wave play a recorded cue, and the desk has no old look pad", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON", "@CUE-MANY-FIXTURES", "@CUE-WHEEL-COLOUR", "@STEP-REMOVE", "@CUE-RECORD-FRAMES"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock }) => {
+test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it. One cue holds many fixtures and groups with the intensity, colour, pan and tilt that you changed: Record stores only these, and the button plays each of them at the output. A colour on the Mover gives the slot of the nearest colour of its colour wheel, also when the button plays the cue. The desk has no step and no sequence: the engine refuses both, a Wave plays a recorded cue, and the desk has no old look pad", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON", "@CUE-MANY-FIXTURES", "@CUE-WHEEL-COLOUR", "@STEP-REMOVE", "@CUE-RECORD-FRAMES", "@SEQUENCE-REMOVE"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock }) => {
   const device = await network.plug("Strip");
   const to = device.address;
   /** The channels of each frame that the fake device received, in the order of arrival. */
@@ -487,11 +486,21 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expect(side).toHaveCount(1);
   await toggle(strobe, false);
 
-  // A sequence and a Wave refer to a cue (no control in the desk makes them): the sequence refers to the cue of Cue stack 1,
-  // and the Wave on the group Side takes its colour from the cue of Cue stack 4 (A 21).
+  // SEQUENCE-REMOVE: the engine has no sequence. It refuses the old command PutSequence, which the type Command no longer has, and the output does not change.
   const { looks } = await query(ENGINE);
   const lookNamed = (name: string) => looks.find((look) => look.name === name)!.look;
-  expect(await send(ENGINE, { PutSequence: { look: SEQUENCE_LOOK, name: "Stage sequence", sequence: { items: [{ look: lookNamed("Cue stack 1") }] } } })).toBe("Accepted");
+  const oldSequence = { PutSequence: { look: SEQUENCE_LOOK, name: "Stage sequence", sequence: { items: [{ look: lookNamed("Cue stack 1") }] } } } as unknown as Command;
+  expect(await request(ENGINE, { Send: { command: oldSequence } })).toEqual({ Refused: { reason: "NotACommand" } });
+  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
+  await expectLit(debug, HOMED);
+  // The engine has no look for the old sequence: no look has its number, its name or a sequence, and a start of its number gives a refusal.
+  const after = (await query(ENGINE)).looks;
+  expect(after.filter((look) => look.look === SEQUENCE_LOOK || look.name === "Stage sequence" || "sequence" in look)).toEqual([]);
+  expect(await send(ENGINE, { StartLook: { look: SEQUENCE_LOOK } })).toEqual({ Refused: { reason: "NoSuchLook" } });
+  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
+  await expectLit(debug, HOMED);
+
+  // The Wave stays until FX-2D. It refers to a cue (no control in the desk makes it): the Wave on the group Side takes its colour from the cue of Cue stack 4 (A 21).
   expect(await send(ENGINE, { PutPattern: { look: WAVE_LOOK, name: "Side wave", pattern: { Wave: { target: { Group: { group: SIDE } }, period: 1, palette: { Cue: { look: lookNamed("Cue stack 4") } } } } } })).toBe("Accepted");
 
   // The old look pads are gone: the grid of Execute has only the buttons of the 4 cue stacks (EXEC-CELLS), and no control on the page has the name of the sequence or the Wave.
@@ -500,15 +509,6 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expect(page.getByRole("button", { name: /Stage sequence|Side wave/ })).toHaveCount(0);
   await expect(page.getByText(/Stage sequence|Side wave/)).toHaveCount(0);
   await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
-
-  // The sequence plays the cue of Cue stack 1: 255 at 1/6, 1/14 and 1/27. The cue stack does not run, so its button stays not pressed.
-  const sequence = await started(ENGINE, { StartLook: { look: SEQUENCE_LOOK } });
-  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: SEQUENCE });
-  await expectLit(debug, SEQUENCE);
-  for (const button of [first, second, third, fourth]) await expect(button).toHaveAttribute("aria-pressed", "false");
-  expect(await send(ENGINE, { StopLook: { play: sequence } })).toBe("Accepted");
-  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
-  await expectLit(debug, HOMED);
 
   // The Wave gives the Strobe the colour of the cue of Cue stack 4: 255 at 1/81 and 153 at 1/82. The cue has one colour, so the Wave does not change in time.
   const wave = await started(ENGINE, { StartLook: { look: WAVE_LOOK } });

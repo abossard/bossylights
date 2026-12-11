@@ -743,63 +743,6 @@ fn red_colour() -> Value {
         "red": 65535, "green": 0, "blue": 0}})
 }
 
-#[test]
-fn patch_and_sequence_edits_share_the_bytes_above_the_cue_reserve() {
-    use engine_core::{SavedLook, Sequence};
-    let (first, mut sender) = engine::Engine::start(engine::Universes::new(1).unwrap()).unwrap();
-    let empty = sender.patch();
-    let library = [fixture_library::parse("Generic-Generic-RGB.qxf", GENERIC_RGB).unwrap()];
-    sender
-        .begin(serde_json::from_value(par("PAR", 1)).unwrap(), &library)
-        .unwrap();
-    let short = show_file::write(&sender.patch(), &sender.looks(), &[]).unwrap();
-    let sequence = |name| {
-        json!({ "look": 2, "name": name, "sequence": {
-            "items": vec![json!({"look": 1}); Sequence::MOST]
-        }})
-    };
-    let saved: SavedLook = serde_json::from_value(sequence("loop")).unwrap();
-    let excess = serde_json::to_string(&saved).unwrap().len() - 2048;
-    // the bytes above the reserves of the cues and the outputs
-    let above_reserve = show_file::LIMIT.most;
-    let padded = short.replacen(
-        r#""name": "Red"#,
-        &format!(
-            r#""name": "Red{}"#,
-            "x".repeat(above_reserve - excess - short.len())
-        ),
-        1,
-    );
-    let (patch, _, _) = show_file::read(&padded, &empty).unwrap();
-    drop((sender, first)); // one engine at a time
-    // an open takes a front as it starts
-    let (_opened, mut sender) = engine::Engine::start(engine::Universes::new(1).unwrap()).unwrap();
-    sender
-        .open(
-            Vec::new(),
-            patch.kept_in(show_file::LIMIT),
-            engine::Looks::new(),
-        )
-        .unwrap();
-    let full = Err(engine_core::Refusal::ShowFileFull {
-        most: show_file::LIMIT.most as u32,
-    });
-    for (edit, reply) in [
-        (red_colour(), Ok(())),
-        (json!("Record"), Ok(())),
-        (json!({"PutSequence": sequence("loop")}), Ok(())),
-        (json!({"PutSequence": sequence("loops")}), full),
-        (json!({"Rename": {"fixture": 1, "name": "PARs"}}), full),
-        (json!({"PutSequence": sequence("run")}), Ok(())),
-        (json!({"Rename": {"fixture": 1, "name": "PARs"}}), Ok(())),
-    ] {
-        assert_eq!(
-            sender.send(serde_json::from_value(edit).unwrap()),
-            reply.map_err(engine::Unsent::Refused)
-        );
-    }
-}
-
 #[tokio::test]
 async fn a_cue_over_a_patch_that_leaves_the_looks_no_room_is_refused_and_the_file_kept() {
     let file = show_file("no_room");

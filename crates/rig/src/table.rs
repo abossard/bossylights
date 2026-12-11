@@ -12,7 +12,7 @@
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::fmt;
-use engine_core::{Configured, Field, LightRun, Limited, MAX_DEPTH, PatchedChannels};
+use engine_core::{Configured, Field, LightRun, Limited, PatchedChannels};
 
 /// The patch as the tick needs it, made off the tick for each patch edit and swapped in
 /// whole: every patched channel as its file says, the channels that follow a modifier,
@@ -30,7 +30,7 @@ pub struct FieldPlan {
     spans: Vec<(u32, u16)>,
     fields: Vec<Field>,
     fades: Vec<bool>,
-    /// Room to sample the light with the most fields: [`MAX_DEPTH`] + 1 times them.
+    /// Room to sample the light with the most fields.
     scratch: Vec<Option<u16>>,
 }
 
@@ -116,7 +116,7 @@ impl FieldPlan {
                     .flatten(),
             );
         }
-        plan.scratch = alloc::vec![None; most * (MAX_DEPTH + 1)];
+        plan.scratch = alloc::vec![None; most];
         plan
     }
 

@@ -34,7 +34,7 @@ mod model_output;
 #[path = "model/text.rs"]
 mod model_text;
 pub use clock::{BEATS_PER_BAR, BeatTime, Bpm, Clock, Reading, Source, When, beats};
-pub use evaluate::{Binding, Elapsed, Item, MAX_DEPTH, Node, Program, Sampled};
+pub use evaluate::{Binding, Elapsed, MAX_DEPTH, Node, Program, Sampled};
 mod mix;
 pub use mix::{
     End, Fade, GRABS, Grab, GrabChange, GrabEntry, Grabs, Holding, Offers, Progress, SOURCES,
@@ -49,8 +49,8 @@ mod show;
 pub use api::{
     Button, ChaseOrder, Cue, CueColour, CueEntry, CuePosition, CueValues, Definition, HeldLight,
     HeldPress, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, OutOfRange, Palette,
-    Pattern, Percent, Period, Playback, Press, Real, Repeat, SavedLook, Sequence, SequenceItem,
-    Speed, Swatches, Use, WaveTarget, Width,
+    Pattern, Percent, Period, Playback, Press, Real, Repeat, SavedLook, Speed, Swatches, Use,
+    WaveTarget,
 };
 pub use channel::{
     ADDRESSES, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels, Configured,
@@ -593,12 +593,6 @@ pub enum Command {
         name: Text,
         pattern: Pattern,
     },
-    PutSequence {
-        look: u16,
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        name: Text,
-        sequence: Sequence,
-    },
     /// Remove a saved look that no play uses. Nothing happens if there is none.
     RemoveLook { look: u16 },
     /// Store every value of the programmer as the cue of a new cue stack, start the cue
@@ -754,7 +748,6 @@ impl Command {
             | Self::SetColourPalette { .. }
             | Self::SetPositionPalette { .. }
             | Self::PutPattern { .. }
-            | Self::PutSequence { .. }
             | Self::RemoveLook { .. }
             | Self::Record
             | Self::RecordCue { .. }

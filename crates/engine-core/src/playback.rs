@@ -14,7 +14,7 @@
 //! starts at one instant go by the order they were asked in, launches first.
 //!
 //! The Mixer reads one source sample per sounding play. A cue supplies static runs.
-//! A sequence supplies entries sampled at its local beat. A natural end or stop can
+//! A Wave supplies entries sampled at its local beat. A natural end or stop can
 //! freeze that sample. The Mixer owns priority level, start order and the end rules.
 
 use crate::clock::{BeatTime, Clock, When};

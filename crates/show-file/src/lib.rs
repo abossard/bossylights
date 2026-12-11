@@ -68,7 +68,7 @@
 //! | `group_masters` | the group masters of Playback in the order they were added, each with its group and its level from 0 to 255 (A 37). Only when there is one |
 //! | `colour_palettes` | in the order they were made, each with its one general colour (M8). Only when there is one |
 //! | `position_palettes` | in the order they were made, each with the position of each light that it holds, by light number (M8). Only when there is one |
-//! | `looks` | each saved look by number: its name and a Wave, a sequence, or a cue. A cue stack has one row for each cue, one after the other, Cue 1 first, each with the number and the name of the cue stack. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos`. It also holds its Fade in in seconds in `fade_in`: 0 when there is none, and its Hold in seconds in `hold`: 1 when there is none (A 49). The file holds at most `LOOKS` rows |
+//! | `looks` | each saved look by number: its name and a Wave or a cue. A cue stack has one row for each cue, one after the other, Cue 1 first, each with the number and the name of the cue stack. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos`. It also holds its Fade in in seconds in `fade_in`: 0 when there is none, and its Hold in seconds in `hold`: 1 when there is none (A 49). The file holds at most `LOOKS` rows |
 //! | `execute` | the button of each cue stack, by look: its page of Execute, the cell of its top left corner, its size in columns and rows, what a press does, how a held press plays (A 42), and whether it is a button or a fader (A 44). Only when Execute has a button |
 //! | `priorities` | the priority level of each look that is not Normal, by look (M14, M16). Only when there is one |
 //! | `fade_outs` | the Fade out of each look that is not 0, in seconds, by look (M21, A 40). Only when there is one |
@@ -110,7 +110,7 @@ use engine_core::{
     Button, ChannelNumbers, ChaseOrder, Command, Cue, FixtureOptions, Grid, GridCell, LOOKS,
     LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, MAX_OUTPUTS, Member, Members,
     MixRules, OutputKind, OutputNumber, PatchCommand, Position, PriorityLevel, Rate, Real, Refusal,
-    Rgb, RunNumbers, SavedLook, Sequence, Text, Unopened,
+    Rgb, RunNumbers, SavedLook, Text, Unopened,
 };
 use fixture_library::Mode;
 use looks::{Looks, Unrestored};
@@ -146,21 +146,12 @@ pub const LIMIT: Limit = Limit {
 /// The allowance per look row, including its escaped name: a Wave row fits it.
 const ROW_MOST: usize = 2048;
 
-/// The 64 full references of a sequence: each takes under 112 bytes even with the longest
-/// valid numeric fields.
-const REFERENCES_MOST: usize = 112 * Sequence::MOST;
-
 /// The 64 full entries of a cue: each takes under 264 bytes even with the longest valid
 /// values.
 const ENTRIES_MOST: usize = 264 * Cue::MOST;
 
-/// Room for a look's escaped name and its longest definition: a sequence or a cue.
-pub const LOOK_MOST: usize = ROW_MOST
-    + if ENTRIES_MOST > REFERENCES_MOST {
-        ENTRIES_MOST
-    } else {
-        REFERENCES_MOST
-    };
+/// Room for a look's escaped name and its longest definition: a cue.
+pub const LOOK_MOST: usize = ROW_MOST + ENTRIES_MOST;
 
 /// How much longer the line of the Mixer's settings may be than the defaults' line,
 /// which a patch is measured with.
@@ -230,18 +221,13 @@ fn fits(patch: &Patch, looks: &mut dyn Iterator<Item = &SavedLook>) -> bool {
     let Some(room) = parts(patch).and_then(|parts| LIMIT.most.checked_sub(parts.len())) else {
         return false;
     };
-    // Most patches have room for all the longest sequences and cues without measuring a row.
+    // Most patches have room for all the longest cues without measuring a row.
     if room >= LOOKS * (LOOK_MOST - ROW_MOST) {
         return true;
     }
     // Even four swatches and two fully escaped names fit the guaranteed room of a Wave row.
     looks
-        .filter(|look| {
-            matches!(
-                look.definition,
-                engine_core::Definition::Sequence(_) | engine_core::Definition::Cue(_)
-            )
-        })
+        .filter(|look| matches!(look.definition, engine_core::Definition::Cue(_)))
         .try_fold(room, |left, look| {
             left.checked_sub(line(look)?.len().saturating_sub(ROW_MOST))
         })

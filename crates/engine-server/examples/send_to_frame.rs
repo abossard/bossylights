@@ -842,7 +842,7 @@ mod workload {
                 assert_eq!(performance.events, 227);
                 let next = sender.looks();
                 assert_eq!(
-                    (5..35)
+                    (3..33)
                         .filter(|&look| !std::sync::Arc::ptr_eq(
                             &previous.plan(look).unwrap(),
                             &next.plan(look).unwrap()

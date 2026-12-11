@@ -1,5 +1,6 @@
 //! A whole performance, heard on the adapter and DDP, then reopened and played again.
-//! The second pixel shows where the sequence is while the first is held by hand.
+//! The second pixel shows where the cue stack with chase timing is while the first is held
+//! by hand.
 
 use crate::wire_common as common;
 
@@ -129,15 +130,19 @@ impl Desk {
             }}}}),
         )
         .await;
-        // 3 green, 4 amber
-        for colour in [GREEN, AMBER] {
-            let set = json!({"SetProperty":{"target":fixture(),"value":{"Colour":wide(colour)}}});
-            self.cue(&[set]).await;
+        // 3 green, then its Cue 2 amber: each holds half a second, one time
+        let set =
+            |colour| json!({"SetProperty":{"target":fixture(),"value":{"Colour":wide(colour)}}});
+        self.cue(&[set(GREEN)]).await;
+        let reply = command(&mut self.client, set(AMBER)).await;
+        assert!(reply["Grabbed"]["grab"].is_object(), "{reply}");
+        self.accepted(json!({"RecordCue":{"look":3}})).await;
+        for cue in [1, 2] {
+            self.accepted(json!({"SetHold":{"look":3,"cue":cue,"seconds":0.5}}))
+                .await;
         }
-        self.accepted(json!({"PutSequence":{"look":5,"name":"show","sequence":{
-            "items":[{"look":3},{"look":4}]
-        }}}))
-        .await;
+        self.accepted(json!({"SetChaseOrder":{"look":3,"order":"OneTime"}}))
+            .await;
         self.accepted(json!({"SetMixRules":{"rules":rules()}}))
             .await;
     }
@@ -173,21 +178,19 @@ impl Desk {
                 "target":{"Group":{"group":"row"}}, "period":4, "palette":{"Cue":{"look":palette["look"]}}
             })
         );
-        let sequence = named("show");
-        let items = sequence["sequence"]["items"].as_array().unwrap();
-        assert_eq!(items.len(), 2);
+        let chase: Vec<&Value> = looks
+            .iter()
+            .filter(|row| row["name"] == "Cue stack 3")
+            .collect();
         let green = json!({"red":0, "green":100, "blue":0});
         let amber = json!({"red":100, "green":50.196, "blue":0});
-        for (item, (name, colour)) in items
-            .iter()
-            .zip([("Cue stack 3", green), ("Cue stack 4", amber)])
-        {
-            let child = named(name);
-            assert_eq!(item["look"], child["look"]);
-            assert_eq!(item["width"], 16);
-            assert_eq!(colours(child), [colour]);
+        assert_eq!(chase.len(), 2);
+        for (cue, colour) in chase.iter().zip([green, amber]) {
+            assert_eq!(cue["look"], chase[0]["look"]);
+            assert_eq!(cue["cue"]["hold"], 0.5);
+            assert_eq!(colours(cue), [colour]);
         }
-        (wave["look"].clone(), sequence["look"].clone())
+        (wave["look"].clone(), chase[0]["look"].clone())
     }
 
     // The show file brought both outputs back (#507). They run from the open, so their
@@ -210,7 +213,7 @@ impl Desk {
         self.dmx_index = self.heard.lock().unwrap().len();
     }
 
-    // DMX is due exactly on the once end. DDP is due 8 ms later, once the Wave has
+    // DMX is due exactly on the end of the chase. DDP is due 8 ms later, once the Wave has
     // moved again. Set both phases by attaching at their preceding deadlines.
     async fn attach(&mut self) {
         let kinds = [
@@ -307,13 +310,13 @@ impl Desk {
         }
     }
 
-    async fn perform(&mut self, wave: Value, sequence: Value) {
+    async fn perform(&mut self, wave: Value, chase: Value) {
         self.attach().await;
         let full = json!({"SetIntensity":{"target":fixture(),"intensity":65535}});
         assert!(command(&mut self.client, full).await["Grabbed"]["grab"].is_object());
         self.wakes.set_time(self.launch);
-        for (look, repeat) in [(wave, "Loop"), (sequence, "Once")] {
-            let start = json!({"StartLook":{"look":look,"use":{"repeat":repeat}}});
+        for look in [wave, chase] {
+            let start = json!({"StartLook":{"look":look}});
             assert!(command(&mut self.client, start).await["Started"]["play"].is_object());
         }
         block_in_place(|| self.wakes.wake_at(self.launch)).unwrap();
@@ -333,7 +336,7 @@ impl Desk {
 
         self.before(beat_one, [RED, GREEN]).await;
         // The 44 Hz period truncates to integer nanoseconds. Sample exactly on the
-        // item edge, 16 ns before DMX is due, within its coalescing window.
+        // edge of Cue 2, 16 ns before DMX is due, within its coalescing window.
         assert_eq!(
             block_in_place(|| self.wakes.wake_at(beat_one)).unwrap(),
             beat_one
@@ -402,17 +405,17 @@ async fn the_night_and_its_replay_reach_each_outputs_first_due_frame() {
         desk.accepted(json!("TapTempo")).await;
         block_in_place(|| desk.wakes.wake_at(at)).unwrap();
     }
-    desk.perform(json!(2), json!(5)).await;
+    desk.perform(json!(2), json!(3)).await;
     desk.leave_live().await;
     desk.close().await;
 
     let mut reopened = Desk::new(&file).await;
-    let (wave, sequence) = reopened.discover().await;
+    let (wave, chase) = reopened.discover().await;
     reopened.remove_the_shown_outputs().await;
     reopened
         .accepted(json!({"SetInternalTempo":{"bpm":120}}))
         .await;
-    reopened.perform(wave, sequence).await;
+    reopened.perform(wave, chase).await;
     reopened.close().await;
     std::fs::remove_file(file).unwrap();
 }

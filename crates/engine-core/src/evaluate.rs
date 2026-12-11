@@ -1,7 +1,6 @@
 //! Sample a compiled look at one clock position for one target: a word per field, where
-//! a field is a channel or a 16-bit pair. The compiler supplies its target order for each
-//! linked look, including shared children used in two places, and the words of each cue
-//! and wave per target, so nothing here knows a light or a colour.
+//! a field is a channel or a 16-bit pair. The compiler supplies its target order and the
+//! words of each cue and wave per target, so nothing here knows a light or a colour.
 
 #[path = "wave.rs"]
 mod wave;
@@ -11,31 +10,17 @@ use crate::{BeatTime, Percent, Repeat, Speed, Use};
 /// The maximum number of looks from the root to a leaf, counting both.
 pub const MAX_DEPTH: usize = 8;
 
-/// A compiled look. Sequence ends and measures use the clock's Q32 beats. A cue's and a
-/// wave's words are per target, in the target's [`Binding`].
+/// A compiled look. A wave's measure uses the clock's Q32 beats. A cue's and a wave's
+/// words are per target, in the target's [`Binding`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Node {
     Cue,
     Wave {
-        /// Whole beats. Keeping the authored period here lets every instruction
-        /// fit in the same space as a v5 sequence or cue.
+        /// Whole beats, as authored.
         period: u8,
         /// How many swatches the ramp has: the binding's words hold one set each.
         swatches: u8,
     },
-    Sequence {
-        first: usize,
-        count: usize,
-        measure: u64,
-    },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Item {
-    pub child: usize,
-    pub end: u64,
-    pub settings: Use,
-    pub transition: u8,
 }
 
 /// A target's place in the ordered target, or its column and width for a matrix Wave,
@@ -53,7 +38,6 @@ pub struct Binding {
 /// The nodes reachable from one playing look. Each target's bindings are sorted by node.
 pub struct Program<'a> {
     pub nodes: &'a [Node],
-    pub items: &'a [Item],
     pub root: usize,
     /// Every binding's words, by [`Binding::words`].
     pub words: &'a [Option<u16>],
@@ -72,7 +56,6 @@ impl Program<'_> {
     /// sample still exists: the Mixer decides whether to keep or remove it.
     pub fn finished(&self, elapsed: impl Into<Elapsed>, settings: Use) -> bool {
         let measure = match self.nodes.get(self.root) {
-            Some(Node::Sequence { measure, .. }) => *measure,
             Some(Node::Wave { period, .. }) => u64::from(*period) << 32,
             Some(Node::Cue) | None => return false,
         };
@@ -81,22 +64,19 @@ impl Program<'_> {
     }
 
     /// Sample one target at the clock's elapsed count since this play began: a word per
-    /// field into `out` (`None`: a gap), its length the target's fields. `spare` holds
-    /// what a crossfade blends from: [`MAX_DEPTH`] times the fields is always enough, a
-    /// shorter one cuts where it runs out. Allocates nothing.
+    /// field into `out` (`None`: a gap), its length the target's fields. Allocates nothing.
     pub fn sample(
         &self,
         target: Sampled<'_>,
         elapsed: impl Into<Elapsed>,
         settings: Use,
         out: &mut [Option<u16>],
-        spare: &mut [Option<u16>],
     ) {
         Sampler {
             program: self,
             target,
         }
-        .visit(self.root, elapsed.into().0, settings, MAX_DEPTH, out, spare);
+        .visit(self.root, elapsed.into().0, settings, out);
     }
 }
 
@@ -153,8 +133,8 @@ impl Elapsed {
     }
 }
 
-/// An exact position or its left limit. Carrying the side through nested clocks
-/// makes an outgoing loop at its wrap select its final item, even after a late wake.
+/// An exact position or its left limit. Carrying the side makes a loop at its wrap
+/// sample its end, even after a late wake.
 #[derive(Clone, Copy)]
 struct Moment {
     count: u128,
@@ -193,13 +173,6 @@ impl Moment {
         phase < edge || (self.left && phase == edge)
     }
 
-    fn since(self, start: u64) -> Self {
-        Self {
-            count: self.count.saturating_sub(self.subcounts(start)),
-            ..self
-        }
-    }
-
     /// Normalize after adding two proper fractions or doubling one.
     fn carry(mut self) -> Self {
         if self.part >= self.divisor {
@@ -214,30 +187,6 @@ impl Moment {
         self.count = self.count * factor + fraction / self.divisor;
         self.part = fraction % self.divisor;
         self
-    }
-
-    /// Progress through the part of an item left after its cue-entry delay.
-    /// Keep both weights in the same units so a fractional delay cancels exactly.
-    fn fade_weight(mut self, delay: Self, width: u128, percent: u8) -> Option<(Self, u128)> {
-        if percent == 0 {
-            return None;
-        }
-        self.count -= delay.count;
-        let mut remaining = width - delay.count;
-        if delay.part != 0 {
-            self = self.times(delay.divisor);
-            self.count -= delay.part;
-            remaining = remaining * delay.divisor - delay.part;
-        }
-        let span = if remaining.is_multiple_of(100) {
-            remaining / 100 * u128::from(percent)
-        } else {
-            // A tapped tempo and fractional delay can leave a non-integral
-            // percentage. Keep the factor of 100 on the progress in that case.
-            self = self.times(100);
-            remaining * u128::from(percent)
-        };
-        (self.count < span).then_some((self, span))
     }
 
     fn at_speed(mut self, speed: Speed) -> Self {
@@ -281,23 +230,23 @@ impl Moment {
         Some(self)
     }
 
-    /// Phase in this use and whether it has a predecessor across a loop boundary.
-    fn phase(self, measure: u64, settings: Use, binding: &Binding) -> Option<(Self, bool)> {
+    /// Phase in this use.
+    fn phase(self, measure: u64, settings: Use, binding: &Binding) -> Option<Self> {
         let end = self.at(measure);
         let mut phase =
             self.at_speed(settings.speed)
                 .shifted(end.count, settings.spread, binding)?;
         if phase.before(end) {
-            return Some((phase, false));
+            return Some(phase);
         }
         if settings.repeat == Repeat::Once {
-            return Some((self.left(measure), false));
+            return Some(self.left(measure));
         }
         phase.count %= end.count;
         if phase.left && phase.count == 0 && phase.part == 0 {
-            Some((self.left(measure), true))
+            Some(self.left(measure))
         } else {
-            Some((phase, true))
+            Some(phase)
         }
     }
 }
@@ -324,27 +273,18 @@ impl Sampler<'_> {
         }
     }
 
-    /// Descend at most MAX_DEPTH nodes, including the terminal cue or Wave. Writes every
-    /// field of `out`; a node that shows nothing writes gaps.
-    fn visit(
-        &self,
-        node: usize,
-        time: Moment,
-        settings: Use,
-        depth: usize,
-        out: &mut [Option<u16>],
-        spare: &mut [Option<u16>],
-    ) {
-        let (Some(depth), Some(binding)) = (depth.checked_sub(1), self.binding(node)) else {
+    /// Write every field of `out`; a node that shows nothing writes gaps.
+    fn visit(&self, node: usize, time: Moment, settings: Use, out: &mut [Option<u16>]) {
+        let Some(binding) = self.binding(node) else {
             out.fill(None);
             return;
         };
-        let (items, measure) = match self.program.nodes.get(node) {
-            Some(Node::Cue) => return self.words(binding.words as usize, out),
+        match self.program.nodes.get(node) {
+            Some(Node::Cue) => self.words(binding.words as usize, out),
             Some(Node::Wave { period, swatches }) if *period > 0 && *swatches > 0 => {
                 let measure = u64::from(*period) << 32;
                 match time.phase(measure, settings, binding) {
-                    Some((phase, _)) => {
+                    Some(phase) => {
                         let ramp = wave::Ramp {
                             words: self
                                 .program
@@ -359,92 +299,10 @@ impl Sampler<'_> {
                     }
                     None => out.fill(None),
                 }
-                return;
             }
-            Some(Node::Sequence {
-                first,
-                count,
-                measure,
-            }) if *measure > 0 && depth != 0 => {
-                let Some(items) = self.program.items.get(*first..first.saturating_add(*count))
-                else {
-                    out.fill(None);
-                    return;
-                };
-                (items, *measure)
-            }
-            Some(Node::Sequence { .. } | Node::Wave { .. }) | None => {
-                out.fill(None);
-                return;
-            }
-        };
-        let Some((phase, wrapped)) = time.phase(measure, settings, binding) else {
-            out.fill(None);
-            return;
-        };
-        let index = items.partition_point(|item| !phase.before(time.at(item.end)));
-        let Some((incoming, start)) = item_at(items, index) else {
-            out.fill(None);
-            return;
-        };
-        let age = phase.since(start);
-        let width = time.subcounts(incoming.end.saturating_sub(start));
-        let delay = if incoming.settings.spread != Percent::LEAST
-            && matches!(self.program.nodes.get(incoming.child), Some(Node::Cue))
-        {
-            self.binding(incoming.child)
-                .and_then(|b| time.at(0).shifted(width, incoming.settings.spread, b))
-                .unwrap_or(time.at(0))
-        } else {
-            time.at(0)
-        };
-        // the outgoing item, into `into`: false when there is none
-        let previous = |into: &mut [Option<u16>], spare: &mut [Option<u16>]| {
-            let Some(index) = index
-                .checked_sub(1)
-                .or_else(|| wrapped.then(|| items.len().saturating_sub(1)))
-            else {
-                return false;
-            };
-            let Some((outgoing, start)) = item_at(items, index) else {
-                return false;
-            };
-            self.visit(
-                outgoing.child,
-                time.left(outgoing.end.saturating_sub(start)),
-                outgoing.settings,
-                depth,
-                into,
-                spare,
-            );
-            true
-        };
-        if age.before(delay) {
-            if !previous(out, spare) {
-                out.fill(None);
-            }
-            return;
-        }
-        self.visit(incoming.child, age, incoming.settings, depth, out, spare);
-        let Some((progress, fade)) = age.fade_weight(delay, width, incoming.transition) else {
-            return;
-        };
-        let Some((from, deeper)) = spare.split_at_mut_checked(out.len()) else {
-            return;
-        };
-        if previous(from, deeper) {
-            blend(from, out, self.target.fades, progress, fade);
+            Some(Node::Wave { .. }) | None => out.fill(None),
         }
     }
-}
-
-/// The item and its inclusive start. Only a left-limit sample can reach its end.
-fn item_at(items: &[Item], index: usize) -> Option<(&Item, u64)> {
-    let start = index
-        .checked_sub(1)
-        .and_then(|i| items.get(i))
-        .map_or(0, |i| i.end);
-    Some((items.get(index)?, start))
 }
 
 /// Round the exact weighted channel. The position may lie a fraction of a subcount
@@ -460,20 +318,4 @@ fn interpolate(from: u16, to: u16, weight: Moment, span: u128) -> u16 {
         rounded - fraction.div_ceil(weight.divisor)
     };
     (numerator / span) as u16
-}
-
-/// Only the incoming sample can claim a field. A field that fades and has a word on
-/// both sides interpolates in 16 bits, rounded to nearest; the others cut at entry.
-fn blend(
-    from: &[Option<u16>],
-    to: &mut [Option<u16>],
-    fades: &[bool],
-    progress: Moment,
-    fade: u128,
-) {
-    for ((to, from), fades) in to.iter_mut().zip(from).zip(fades) {
-        if *fades && let (Some(a), Some(b)) = (*from, *to) {
-            *to = Some(interpolate(a, b, progress, fade));
-        }
-    }
 }

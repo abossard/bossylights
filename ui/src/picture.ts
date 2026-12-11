@@ -88,8 +88,7 @@ function isLook(look: unknown): boolean {
     const palette = pattern.Wave.palette;
     return "Inline" in palette ? isSwatches(palette.Inline) : isObject(palette.Cue);
   }
-  if ("cue" in look) return isObject(look.cue) && Array.isArray(look.cue.entries);
-  return isObject(look.sequence);
+  return "cue" in look && isObject(look.cue) && Array.isArray(look.cue.entries);
 }
 
 const isLooks = (looks: unknown): boolean => Array.isArray(looks) && looks.every(isLook);

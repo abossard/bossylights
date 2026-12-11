@@ -5,14 +5,14 @@ use engine_core::{
     Grid, GridCell, HeldPress, Home, Layout, Light, Limits, LookChaseOrder, LookFadeOut,
     LookPriority, LookSoloGroup, Member, MixRules, OpenFailure, OtherEnd, Output, OutputKind,
     OutputNumber, Palette, Pattern, Pixels, Play, PlayState, Playback, Position, Press, Priority,
-    PriorityLevel, ProjectOutput, Property, Rate, Reading, Repeat, Rgb, Run, RunNumbers, Sequence,
-    SequenceItem, Speed, Status, Swatches, Target, Unopened, Use, Value, WaveTarget, Wheel, When,
+    PriorityLevel, ProjectOutput, Property, Rate, Reading, Repeat, Rgb, Run, RunNumbers, Speed,
+    Status, Swatches, Target, Unopened, Use, Value, WaveTarget, Wheel, When,
 };
 use engine_core::{
     ChannelLevel, ColourPalette, Command, GrabId, GroupMaster, Grouped, HeldLight, Levels, Patched,
     PlayId, PositionPalette, Project, Refusal, SavedLook, ShowFile, State,
 };
-use engine_core::{Percent, Period, Real, Width};
+use engine_core::{Percent, Period, Real};
 use fixture_library::{Problem, Refused};
 use ts_rs::{Config, TS};
 use wire::*;
@@ -81,8 +81,6 @@ fn typescript_types_match_the_rust_types() {
             LookSoloGroup::decl(&config),
             ChaseOrder::decl(&config),
             LookChaseOrder::decl(&config),
-            Sequence::decl(&config),
-            SequenceItem::decl(&config),
             Cue::decl(&config),
             CueEntry::decl(&config),
             CueValues::decl(&config),
@@ -91,7 +89,6 @@ fn typescript_types_match_the_rust_types() {
             Real::decl(&config),
             Use::decl(&config),
             Percent::decl(&config),
-            Width::decl(&config),
             Period::decl(&config),
             Speed::decl(&config),
             Repeat::decl(&config),

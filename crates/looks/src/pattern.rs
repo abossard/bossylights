@@ -44,7 +44,7 @@ pub(crate) fn compile(
         Palette::Inline(swatches) => swatches,
         Palette::Cue { .. } => match linked.ok_or(Refusal::NoSuchLook)? {
             Definition::Cue(cue) => colours(cue, patch)?,
-            Definition::Pattern(_) | Definition::Sequence(_) => {
+            Definition::Pattern(_) => {
                 return Err(Refusal::WrongLookKind);
             }
         },

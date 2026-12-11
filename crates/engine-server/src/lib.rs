@@ -1496,7 +1496,7 @@ fn why(picture: &Picture, channel: ChannelNumbers) -> Option<String> {
                 .find(|saved| saved.look == play.look)
                 .and_then(|saved| match &saved.definition {
                     Definition::Cue(cue) => Some(cue),
-                    Definition::Sequence(_) | Definition::Pattern(_) => None,
+                    Definition::Pattern(_) => None,
                 });
             wire::Origin::CueStack {
                 look: play.look,
@@ -1598,7 +1598,7 @@ static HANDED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new())
 
 #[cfg(feature = "test-support")]
 fn handed(command: &Command) {
-    if let Command::PutPattern { name, .. } | Command::PutSequence { name, .. } = command
+    if let Command::PutPattern { name, .. } = command
         && let Ok(mut names) = HANDED.lock()
     {
         names.push(name.as_str().to_owned());

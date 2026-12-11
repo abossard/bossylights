@@ -10,7 +10,7 @@ use engine::{
     Members, Patch, Property, Rate, Refusal, Rgb, RunNumbers, Sender, Target, Text, Universes,
     Value,
 };
-use engine_core::{Brightness, MixRules, PatchCommand, Pixels, Sequence, SequenceItem};
+use engine_core::{Brightness, MixRules, PatchCommand, Pixels};
 use mock::Heard;
 use std::sync::Arc;
 
@@ -84,69 +84,6 @@ fn send(sender: &mut Sender, command: Command) -> Result<Option<u16>, Refusal> {
 
 fn bytes(heard: &Heard, universe: u16, first: u16) -> [u8; 3] {
     [0, 1, 2].map(|offset| heard.level(universe, first + offset))
-}
-
-#[test]
-fn a_saved_sequence_must_fit_its_first_start() {
-    // One linked cue costs 11 visits per pixel for each of the frame and terminal samples.
-    for (pixels, expected) in [(2978, Ok(())), (2979, Err(Refusal::WorkLimit))] {
-        let universes = Universes::new(18).unwrap();
-        let (mut engine, mut sender) = Engine::start(universes).unwrap();
-        let run = RunNumbers {
-            first: 1,
-            count: 18,
-        };
-        let heard = mock::attach(&mut sender, universes, 1, run, Rate::Sixty);
-        sender
-            .send(Command::PatchStrip {
-                name: text("strip"),
-                pixels: Pixels::try_from(pixels).unwrap(),
-                color: Color::Rgb,
-                at: at(1, 1),
-            })
-            .unwrap();
-        // Record makes cue 1, full red on each pixel, and starts it. Release it: only the
-        // sequence plays.
-        for command in red(1) {
-            sender.send(command).unwrap();
-        }
-        let Begun::Started { play } = sender.begin(Command::Record, &[]).unwrap() else {
-            panic!("Record starts the cue");
-        };
-        sender.send(Command::ReleaseHold { play }).unwrap();
-        engine.fresh().unwrap();
-        let sequence = Command::PutSequence {
-            look: 2,
-            name: text("linked"),
-            sequence: Sequence::new(&[SequenceItem {
-                look: 1,
-                ..Default::default()
-            }])
-            .unwrap(),
-        };
-        let start = Command::StartLook {
-            look: 2,
-            when: engine::When::Now,
-            usage: Default::default(),
-            at_once: false,
-            level: u8::MAX,
-        };
-        assert_eq!(
-            sender.send(sequence),
-            expected.map_err(Unsent::Refused),
-            "{pixels} pixels"
-        );
-        if expected.is_ok() {
-            sender.send(start).unwrap();
-            heard.took_everything_sent(&mut engine, &sender);
-            assert_eq!(bytes(&heard, 1, 1), [255, 0, 0]);
-        } else {
-            assert_eq!(
-                sender.send(start),
-                Err(Unsent::Refused(Refusal::NoSuchLook))
-            );
-        }
-    }
 }
 
 #[test]

@@ -15,7 +15,7 @@ extern crate alloc;
 
 mod compile;
 mod pattern;
-mod sequence;
+mod timed;
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
@@ -39,10 +39,9 @@ pub enum Unrestored {
 }
 
 /// Edges of the authored graph, including a Wave that reads the colours of a cue.
-fn references(definition: &Definition, mut uses: impl FnMut(u16) -> bool) -> bool {
+fn references(definition: &Definition, uses: impl FnMut(u16) -> bool) -> bool {
     match definition {
         Definition::Cue(_) => false,
-        Definition::Sequence(sequence) => sequence.as_slice().iter().any(|item| uses(item.look)),
         Definition::Pattern(pattern) => pattern::reference(pattern).is_some_and(uses),
     }
 }
@@ -52,7 +51,7 @@ fn references(definition: &Definition, mut uses: impl FnMut(u16) -> bool) -> boo
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Looks {
     /// The rows of each look: one for each cue of a cue stack, Cue 1 first, and one for a
-    /// sequence or a Wave. The show holds at most [`LOOKS`] rows.
+    /// Wave. The show holds at most [`LOOKS`] rows.
     saved: BTreeMap<u16, Arc<[SavedLook]>>,
     plans: BTreeMap<u16, Arc<Plan>>,
     rules: MixRules,
@@ -659,16 +658,14 @@ impl Looks {
                     look,
                     rows.iter().filter_map(|row| match &row.definition {
                         Definition::Cue(cue) => Some(cue),
-                        Definition::Sequence(_) | Definition::Pattern(_) => None,
+                        Definition::Pattern(_) => None,
                     }),
                     (self.chase_order(look), self.fade_out(look).duration()),
                     patch,
                     room,
                 ),
-                Definition::Sequence(_) | Definition::Pattern(_) => {
-                    sequence::compile(&self.saved, look, patch, room)
-                        .and_then(|(timed, work)| Plan::timed(look, timed, work, room))
-                }
+                Definition::Pattern(_) => timed::compile(&self.saved, look, patch, room)
+                    .and_then(|(timed, work)| Plan::timed(look, timed, work, room)),
             }
             .map_err(|reason| {
                 if rebinding && reason != Refusal::WorkLimit {

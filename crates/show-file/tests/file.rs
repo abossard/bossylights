@@ -91,7 +91,7 @@ fn empty() -> Patch {
 }
 
 #[test]
-fn a_show_with_many_sequences_opens() {
+fn a_show_with_many_waves_opens() {
     let empty = Patch::new(
         Universes::new(18).unwrap(),
         Lights::MOST,
@@ -120,8 +120,10 @@ fn a_show_with_many_sequences_opens() {
     })];
     rows.extend((2..=403).map(|look| {
         serde_json::json!({
-            "look": look, "name": format!("cue {look}"),
-            "sequence": {"items": [{"look": 1}]}
+            "look": look, "name": format!("wave {look}"),
+            "pattern": {"Wave": {
+                "target": {"Matrix": {"fixture": 1}}, "period": 1, "palette": {"Cue": {"look": 1}}
+            }}
         })
     }));
     project["looks"] = serde_json::Value::Array(rows);

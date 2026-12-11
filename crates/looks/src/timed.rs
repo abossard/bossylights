@@ -1,5 +1,4 @@
-//! Compile only the reachable graph. Shared references reuse a node, but each use
-//! contributes its full expansion to admission and keeps its own timing and spread.
+//! Compile a Wave and the cue that it reads its colours from.
 
 use crate::compile::{Leaf, Shows, Target as SampleTarget, Timed, WORK_LIMIT, sample_work};
 use crate::pattern;
@@ -8,19 +7,14 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use engine_core::{
-    Binding, Definition, Item, Light, LightNumber, Lights, MAX_DEPTH, Node, Percent, Refusal,
-    SavedLook, Sequence,
+    Binding, Definition, Light, LightNumber, Lights, MAX_DEPTH, Node, Refusal, SavedLook,
 };
 use rig::{Patch, WaveBinding};
 
-const SIXTEENTH: u64 = 1 << 28;
-
-/// Counts compose bottom-up. A memoized shared child must fit even when reached by a
-/// longer path. Expansion charges repeated uses without materialising the tree.
+/// The depth of a node and the visits that one sample of it costs.
 #[derive(Clone, Copy)]
 struct Size {
     depth: usize,
-    expansion: usize,
     visits: usize,
 }
 
@@ -34,11 +28,10 @@ struct Built {
 }
 
 struct Builder<'a> {
-    /// The rows of each look: a sequence and a Wave use Cue 1 of a cue stack.
+    /// The rows of each look: a Wave uses Cue 1 of a cue stack.
     saved: &'a BTreeMap<u16, Arc<[SavedLook]>>,
     patch: &'a Patch,
     nodes: Vec<Built>,
-    items: Vec<Item>,
     leaves: Vec<Leaf>,
     waves: Vec<WaveBinding>,
     /// Cues whose colours this plan reads as swatches, independently of their playable values.
@@ -78,7 +71,6 @@ impl Builder<'_> {
                     .map(|(run, values)| (run.first().index(), values))
                     .collect();
                 let ordered: Vec<u16> = lights.iter().map(|(light, _)| *light).collect();
-                let expansion = ordered.len();
                 self.leaves.push(leaf);
                 Built {
                     node: Node::Cue,
@@ -87,12 +79,10 @@ impl Builder<'_> {
                     columns: None,
                     size: Size {
                         depth: 1,
-                        expansion,
                         visits: 1,
                     },
                 }
             }
-            Definition::Sequence(sequence) => self.sequence(sequence)?,
             Definition::Pattern(pattern) => {
                 let palette = pattern::reference(pattern)
                     .map(|look| {
@@ -107,7 +97,6 @@ impl Builder<'_> {
                 let ordered = wave.ordered(self.patch)?;
                 let targets = u16::try_from(ordered.len()).map_err(|_| Refusal::WorkLimit)?;
                 let columns = Some(wave.stride(targets));
-                let expansion = ordered.len();
                 self.waves.push(wave);
                 let palette = pattern::reference(pattern);
                 self.palettes.extend(palette);
@@ -119,7 +108,6 @@ impl Builder<'_> {
                     size: Size {
                         // A linked palette is an authored leaf, resolved before playback.
                         depth: 1 + usize::from(palette.is_some()),
-                        expansion,
                         // Each sample visits the Wave and its two neighbouring swatches.
                         visits: 3,
                     },
@@ -139,78 +127,6 @@ impl Builder<'_> {
 
     fn built(&self, index: usize) -> Result<&Built, Refusal> {
         self.nodes.get(index).ok_or(Refusal::NoSuchLook)
-    }
-
-    fn sequence(&mut self, sequence: &Sequence) -> Result<Built, Refusal> {
-        if sequence.too_many() {
-            return Err(Refusal::WorkLimit);
-        }
-        let references = sequence.as_slice();
-        if references.is_empty() {
-            return Err(Refusal::InvalidTiming);
-        }
-        let mut items = Vec::with_capacity(references.len());
-        let mut end = 0u64;
-        let mut size = Size {
-            depth: 1,
-            expansion: 1,
-            visits: 0,
-        };
-        let mut seen = BTreeSet::new();
-        let mut ordered = Vec::new();
-        for item in references {
-            let child = self.visit(item.look)?;
-            let built = self.built(child)?;
-            size.expansion = limited(size.expansion.checked_add(built.size.expansion))?;
-            size.depth = size.depth.max(1 + built.size.depth);
-            ordered.extend(
-                built
-                    .ordered
-                    .iter()
-                    .copied()
-                    .filter(|light| seen.insert(*light)),
-            );
-            end = end
-                .checked_add(u64::from(item.width.get()) * SIXTEENTH)
-                .ok_or(Refusal::InvalidTiming)?;
-            items.push(Item {
-                child,
-                end,
-                settings: item.usage,
-                transition: item.transition.get(),
-            });
-        }
-
-        // Only the adjacent outgoing child can join the current one. A delayed cue
-        // can show its predecessor before entry, including across loop wrap.
-        let mut previous = items.last().ok_or(Refusal::InvalidTiming)?;
-        for item in &items {
-            let child = self.built(item.child)?;
-            let before = self.built(previous.child)?;
-            let outgoing = if item.transition > 0
-                || (item.settings.spread > Percent::LEAST && matches!(child.node, Node::Cue))
-            {
-                before.size.visits
-            } else {
-                0
-            };
-            let visits = 1 + comparisons(items.len()) + child.size.visits + outgoing;
-            size.visits = size.visits.max(visits);
-            previous = item;
-        }
-        let node = Node::Sequence {
-            first: self.items.len(),
-            count: items.len(),
-            measure: end,
-        };
-        self.items.extend(items);
-        Ok(Built {
-            node,
-            shows: Shows::Sequence,
-            ordered,
-            columns: None,
-            size,
-        })
     }
 }
 
@@ -235,7 +151,6 @@ pub(crate) fn compile(
         saved,
         patch,
         nodes: Vec::new(),
-        items: Vec::new(),
         leaves: Vec::new(),
         indexed: BTreeMap::new(),
         palettes: BTreeSet::new(),
@@ -255,7 +170,6 @@ pub(crate) fn compile(
     let storage = builder.nodes.len() * size_of::<Node>()
         + (builder.indexed.len() + builder.palettes.len()) * size_of::<u16>()
         + builder.waves.iter().map(WaveBinding::bytes).sum::<usize>()
-        + builder.items.len() * size_of::<Item>()
         + built.ordered.len() * size_of::<SampleTarget>()
         + builder.bindings * size_of::<Binding>()
         + builder.leaves.len() * size_of::<Leaf>()
@@ -317,7 +231,6 @@ pub(crate) fn compile(
             saved: builder.indexed.into_keys().collect(),
             palettes: builder.palettes.into_iter().collect(),
             nodes: nodes.into_boxed_slice(),
-            items: builder.items.into_boxed_slice(),
             shows: shows.into_boxed_slice(),
             targets,
             words: words.into_boxed_slice(),

@@ -3,10 +3,9 @@
 
 use engine::{
     Begun, ChannelNumbers, Color, Command, Member, MemberList, Members, Palette, Pattern,
-    PriorityLevel, Refusal, Rgb, Sender, Sequence, SequenceItem, Swatches, Target, Text, Use,
-    WaveTarget, When,
+    PriorityLevel, Refusal, Rgb, Sender, Swatches, Target, Text, Use, WaveTarget, When,
 };
-use engine_core::Pixels;
+use engine_core::{Pixels, Real};
 use std::thread;
 use std::time::Duration;
 
@@ -39,7 +38,7 @@ impl Workload {
     pub(crate) fn strips(self) -> (u16, u16, u16) {
         match self {
             Self::Show | Self::Idle => (1024, 256, 10_000 - 1024 - 256),
-            Self::Biggest | Self::Burst => (77, 198, 10_922 - 77 - 198),
+            Self::Biggest | Self::Burst => (77, 3366, 10_922 - 77 - 3366),
         }
     }
 
@@ -145,10 +144,10 @@ pub(crate) fn prepare(sender: &mut Sender, workload: Workload) -> Result<(), Str
 pub(crate) fn prepare_strips(
     sender: &mut Sender,
     workload: Workload,
-    (wave, sequence, background): (u16, u16, u16),
+    (wave, chase, background): (u16, u16, u16),
 ) -> Result<(), String> {
     let mut channels: u16 = 0;
-    for count in [wave / 2, wave - wave / 2, sequence, background] {
+    for count in [wave / 2, wave - wave / 2, chase, background] {
         send(
             sender,
             Command::PatchStrip {
@@ -182,7 +181,7 @@ pub(crate) fn prepare_strips(
             ),
         )?;
     }
-    // 1 the background, 2 green, 3 amber
+    // 1 the background, 2 green and then amber: each cue fades in for a second
     let target = Target::Fixture { fixture: 3 };
     cue(sender, all, BACKGROUND, Some(u16::MAX))?;
     cue(
@@ -194,36 +193,44 @@ pub(crate) fn prepare_strips(
         },
         None,
     )?;
-    cue(
-        sender,
-        target,
-        Rgb {
-            red: u16::MAX,
-            green: 32768,
-            blue: 0,
-        },
-        None,
-    )?;
-    let items = [2, 3].map(|look| SequenceItem {
-        look,
-        transition: engine_core::Percent::MOST,
-        ..SequenceItem::default()
-    });
     send(
         sender,
-        Command::PutSequence {
-            look: 4,
-            name: text("Crossfade"),
-            sequence: Sequence::new(&items).ok_or("sequence length")?,
-        },
+        colour(
+            target,
+            Rgb {
+                red: u16::MAX,
+                green: 32768,
+                blue: 0,
+            },
+        ),
     )?;
+    send(sender, Command::RecordCue { look: 2 })?;
+    let second = Real::of(u16::MAX, 1).ok_or("one second")?;
+    for cue in [1, 2] {
+        send(
+            sender,
+            Command::SetFadeIn {
+                look: 2,
+                cue,
+                seconds: second,
+            },
+        )?;
+        send(
+            sender,
+            Command::SetHold {
+                look: 2,
+                cue,
+                seconds: Real::default(),
+            },
+        )?;
+    }
     let palette = Palette::Inline(Swatches::new(&[RED, BLUE]).ok_or("palette length")?);
     let waves = workload.waves() as u16;
     for n in 0..waves {
         send(
             sender,
             Command::PutPattern {
-                look: 5 + n,
+                look: 3 + n,
                 name: text("Wave"),
                 pattern: Pattern::Wave {
                     target: WaveTarget::Group { group: text(WAVE) },
@@ -237,9 +244,9 @@ pub(crate) fn prepare_strips(
     // Measure what the compiler actually reserved, including an event sample.
     // Start the background before the other Low roots, so their colour wins.
     let mut visits = 0;
-    let roots = [(1, PriorityLevel::Low, 0), (4, PriorityLevel::Normal, 0)]
+    let roots = [(1, PriorityLevel::Low, 0), (2, PriorityLevel::Normal, 0)]
         .into_iter()
-        .chain((5..5 + waves).map(|look| (look, PriorityLevel::Low, 100)))
+        .chain((3..3 + waves).map(|look| (look, PriorityLevel::Low, 100)))
         .filter(|_| workload.plays());
     for (look, priority, spread) in roots {
         send(sender, Command::SetPriorityLevel { look, priority })?;
@@ -269,7 +276,7 @@ pub(crate) fn prepare_strips(
         check_worst(visits, refused)?;
     }
     eprintln!(
-        "{} RGB pixels, {} roots ({waves} Waves on {wave} pixels, sequence on {sequence}, background), {visits} reserved visits",
+        "{} RGB pixels, {} roots ({waves} Waves on {wave} pixels, chase on {chase}, background), {visits} reserved visits",
         channels / 3,
         if workload.plays() { waves + 2 } else { 0 }
     );

@@ -1,6 +1,6 @@
 //! Each channel is won on its own (#250), over the wire, read on a fake DMX USB Pro:
-//! a 16-bit dimmer won as one word in both start orders, a sequence item that leaves a
-//! light out reveals the earlier look under it, a brightness on a PAR without a dimmer
+//! a 16-bit dimmer won as one word in both start orders, a cue of a cue stack with chase
+//! timing that leaves a light out reveals the earlier look under it, a brightness on a PAR without a dimmer
 //! lives in its colour bytes (rule B), and a stopped play stays or reveals per channel.
 
 use crate::wire_common as common;
@@ -57,9 +57,8 @@ fn rules(brightness: &str) -> Value {
 /// The cue of one fixture: the fixture and each value that the programmer holds on it.
 type Cue = (u16, Vec<Value>);
 
-/// Holds the values of `cue` in the programmer and records them as a cue: the next free
-/// look. Ends the play that Record starts.
-async fn record(socket: &mut Socket, (fixture, values): &Cue) {
+/// Holds the values of `cue` in the programmer.
+async fn hold(socket: &mut Socket, (fixture, values): &Cue) {
     for value in values {
         let set = json!({"SetProperty": {
             "target": {"Fixture": {"fixture": fixture}}, "value": value,
@@ -67,6 +66,12 @@ async fn record(socket: &mut Socket, (fixture, values): &Cue) {
         let reply = command(socket, set.clone()).await;
         assert!(reply["Grabbed"].is_object(), "{set}: {reply}");
     }
+}
+
+/// Holds the values of `cue` in the programmer and records them as a cue: the next free
+/// look. Ends the play that Record starts.
+async fn record(socket: &mut Socket, cue: &Cue) {
+    hold(socket, cue).await;
     let recorded = command(socket, json!("Record")).await;
     let play = recorded["Started"]["play"].clone();
     assert!(play.is_object(), "Record: {recorded}");
@@ -167,11 +172,12 @@ async fn a_sixteen_bit_dimmer_is_won_as_one_word_in_both_orders() {
 }
 
 /// Two Generic RGB PARs at 1:1 and 1:4. An earlier look holds PAR 1 at red 17. A later
-/// sequence plays red 91 on PAR 1, then a look on PAR 2 only: in that item PAR 1 is not
-/// offered, so the earlier 17 shows through, then 91 again on the next loop.
+/// cue stack with chase timing plays red 91 on PAR 1, then a cue on PAR 2 only: in that
+/// cue PAR 1 is not offered, so the earlier 17 shows through, then 91 again on the next
+/// loop.
 // proves: f-playbacks
 #[tokio::test(flavor = "multi_thread")]
-async fn a_sequence_item_that_leaves_a_light_out_reveals_the_autopilot_under_it() {
+async fn a_chase_cue_that_leaves_a_light_out_reveals_the_autopilot_under_it() {
     let par = ("Generic", "Generic RGB", "RGB");
     let red = |fixture: u16, byte: u16| {
         let colour = json!({"Colour": {"red": byte * 257, "green": 0, "blue": 0}});
@@ -180,20 +186,15 @@ async fn a_sequence_item_that_leaves_a_light_out_reveals_the_autopilot_under_it(
     let (mut socket, heard) = desk(
         "../fixture-library/tests/definitions",
         &[(par.0, par.1, par.2, 1), (par.0, par.1, par.2, 4)],
-        &[red(1, 17), red(1, 91), red(2, 50)],
+        &[red(1, 17), red(1, 91)],
     )
     .await;
     let s = &mut socket;
-    accepted(
-        s,
-        json!({"PutSequence": {"look": 4, "name": "gap", "sequence": {
-            "items": [{"look": 2}, {"look": 3}]
-        }}}),
-    )
-    .await;
+    hold(s, &red(2, 50)).await;
+    accepted(s, json!({"RecordCue": {"look": 2}})).await;
     start(s, 1).await;
     until_dmx(&heard, &[(0, 17), (3, 0)]).await;
-    start(s, 4).await;
+    start(s, 2).await;
     until_dmx(&heard, &[(0, 91), (3, 0)]).await;
     until_dmx(&heard, &[(0, 17), (3, 50)]).await;
     until_dmx(&heard, &[(0, 91), (3, 0)]).await;
@@ -265,8 +266,8 @@ async fn brightness_on_a_dimmerless_par_is_baked_into_its_colour() {
 }
 
 /// Stay and Reveal per channel. Two earlier looks hold PAR 1 at red 17 and PAR 2 at red 33.
-/// A later sequence plays red 91 on PAR 1 for a beat, then red 50 on PAR 2 only for ten.
-/// Stopped in its second item: under Stay each channel keeps its last offer, so PAR 2
+/// A later cue stack with chase timing plays red 91 on PAR 1 for a second, then red 50 on
+/// PAR 2 only for ten. Stopped in its second cue: under Stay each channel keeps its last offer, so PAR 2
 /// stays 50 and PAR 1, in a gap, keeps none and shows 17; releasing the kept play reveals
 /// 33. Under Reveal the stop gives both back to the earlier looks at once.
 // proves: f-playbacks
@@ -280,17 +281,13 @@ async fn a_stopped_show_stays_or_reveals_per_channel_and_a_kept_play_is_released
     let (mut socket, heard) = desk(
         "../fixture-library/tests/definitions",
         &[(par.0, par.1, par.2, 1), (par.0, par.1, par.2, 4)],
-        &[red(1, 17), red(2, 33), red(1, 91), red(2, 50)],
+        &[red(1, 17), red(2, 33), red(1, 91)],
     )
     .await;
     let s = &mut socket;
-    accepted(
-        s,
-        json!({"PutSequence": {"look": 5, "name": "gap", "sequence": {
-            "items": [{"look": 3}, {"look": 4, "width": 160}]
-        }}}),
-    )
-    .await;
+    hold(s, &red(2, 50)).await;
+    accepted(s, json!({"RecordCue": {"look": 3}})).await;
+    accepted(s, json!({"SetHold": {"look": 3, "cue": 2, "seconds": 10}})).await;
     start(s, 1).await;
     start(s, 2).await;
     until_dmx(&heard, &[(0, 17), (3, 33)]).await;
@@ -303,9 +300,9 @@ async fn a_stopped_show_stays_or_reveals_per_channel_and_a_kept_play_is_released
             }}}),
         )
         .await;
-        let play = start(s, 5).await;
+        let play = start(s, 3).await;
         until_dmx(&heard, &[(0, 91), (3, 33)]).await;
-        until_dmx(&heard, &[(0, 17), (3, 50)]).await; // the second item, ten beats long
+        until_dmx(&heard, &[(0, 17), (3, 50)]).await; // Cue 2, ten seconds long
         accepted(s, json!({"StopLook": {"play": play}})).await;
         accepted(
             s,

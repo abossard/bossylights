@@ -63,16 +63,10 @@ macro_rules! bounded {
 }
 
 bounded!(
-    /// A percentage, 0 to 100: the spread of a play, the transition of a sequence item.
+    /// A percentage, 0 to 100: the spread of a play.
     Percent(u8, "u8"),
     0,
     100
-);
-bounded!(
-    /// The width of a sequence item in sixteenths of a beat: at least one.
-    Width(u16, "u16"),
-    1,
-    u16::MAX
 );
 bounded!(
     /// The period of a wave in beats, 1 to 32.
@@ -115,65 +109,6 @@ pub enum Repeat {
     #[default]
     Loop,
     Once,
-}
-
-/// Width is counted in sixteenths of a beat. Transition is the percentage of this
-/// item's width spent moving from the preceding item.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct SequenceItem {
-    pub look: u16,
-    #[serde(default = "one_beat")]
-    #[cfg_attr(feature = "ts", ts(optional = nullable))]
-    pub width: Width,
-    #[serde(default)]
-    #[cfg_attr(feature = "ts", ts(optional = nullable))]
-    pub transition: Percent,
-    #[serde(default, rename = "use")]
-    #[cfg_attr(feature = "ts", ts(optional = nullable))]
-    pub usage: Use,
-}
-
-const fn one_beat() -> Width {
-    Width(16)
-}
-
-impl Default for SequenceItem {
-    fn default() -> Self {
-        Self {
-            look: 0,
-            width: one_beat(),
-            transition: Percent::LEAST,
-            usage: Use::default(),
-        }
-    }
-}
-
-/// A bounded wire list, carried in the same fixed-size command as groups. An
-/// oversized command reaches admission as WorkLimit without allocating a list.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct Sequence {
-    #[cfg_attr(feature = "ts", ts(type = "Array<SequenceItem>"))]
-    items: Items<SequenceItem, { Sequence::MOST }>,
-}
-
-impl Sequence {
-    pub const MOST: usize = 64;
-
-    pub fn new(items: &[SequenceItem]) -> Option<Self> {
-        Items::new(items).map(|items| Self { items })
-    }
-
-    pub fn as_slice(&self) -> &[SequenceItem] {
-        self.items.as_slice()
-    }
-
-    pub fn too_many(&self) -> bool {
-        self.items.too_many()
-    }
 }
 
 /// One entry of a cue: `values` on the `count` lights from light `light`, counted from 1.
@@ -635,7 +570,6 @@ pub enum Palette {
     reason = "the wire definitions are bounded and travel inline with the command"
 )]
 pub enum Definition {
-    Sequence(Sequence),
     Pattern(Pattern),
     /// One cue of a cue stack: a cue stack has one row for each cue.
     Cue(Cue),
@@ -819,7 +753,7 @@ pub struct LookChaseOrder {
     pub order: ChaseOrder,
 }
 
-/// Each saved row contains exactly one definition, under `sequence`, `pattern` or `cue`. A
+/// Each saved row contains exactly one definition, under `pattern` or `cue`. A
 /// cue stack has one row for each cue, one after the other in the order of its cues, Cue 1
 /// first: each row has the number and the name of the cue stack.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -827,7 +761,7 @@ pub struct LookChaseOrder {
     feature = "ts",
     derive(ts_rs::TS),
     ts(
-        type = "{ look: number, name: string, sequence: Sequence } | { look: number, name: string, pattern: Pattern } | { look: number, name: string, cue: Cue }"
+        type = "{ look: number, name: string, pattern: Pattern } | { look: number, name: string, cue: Cue }"
     )
 )]
 pub struct SavedLook {
@@ -843,7 +777,6 @@ impl Serialize for SavedLook {
         row.serialize_field("look", &self.look)?;
         row.serialize_field("name", &self.name)?;
         match &self.definition {
-            Definition::Sequence(sequence) => row.serialize_field("sequence", sequence)?,
             Definition::Pattern(pattern) => row.serialize_field("pattern", pattern)?,
             Definition::Cue(cue) => row.serialize_field("cue", cue)?,
         }
@@ -862,8 +795,6 @@ struct Row {
     look: u16,
     name: Text,
     #[serde(default, deserialize_with = "present")]
-    sequence: Option<Sequence>,
-    #[serde(default, deserialize_with = "present")]
     pattern: Option<Pattern>,
     #[serde(default, deserialize_with = "present")]
     cue: Option<Cue>,
@@ -871,10 +802,9 @@ struct Row {
 
 impl Row {
     fn checked<E: serde::de::Error>(self) -> Result<SavedLook, E> {
-        let definition = match (self.sequence, self.pattern, self.cue) {
-            (Some(sequence), None, None) => Definition::Sequence(sequence),
-            (None, Some(pattern), None) => Definition::Pattern(pattern),
-            (None, None, Some(cue)) => Definition::Cue(cue),
+        let definition = match (self.pattern, self.cue) {
+            (Some(pattern), None) => Definition::Pattern(pattern),
+            (None, Some(cue)) => Definition::Cue(cue),
             _ => return Err(E::custom("a look has exactly one definition")),
         };
         Ok(SavedLook {

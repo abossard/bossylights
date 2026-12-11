@@ -1,15 +1,15 @@
-//! A stalled free thread bounds both retained plan bytes and occupied return entries
-//! while the tick drains its command FIFO and the reader stops polling.
+//! A stalled free thread bounds the occupied return entries while the tick drains its
+//! command FIFO and the reader stops polling.
 #![cfg(feature = "test-support")]
 
 mod mock;
 
 use engine::Unsent;
 use engine::{
-    Begun, ChannelNumbers, Color, Command, Engine, PLAN_BYTES, Palette, Pattern, Rate, Refusal,
-    Rgb, RunNumbers, Sender, Swatches, Target, Text, Universes, WaveTarget, When,
+    Begun, ChannelNumbers, Color, Command, Engine, PLAN_BYTES, Palette, Pattern, Refusal, Rgb,
+    Sender, Swatches, Text, Universes, WaveTarget, When,
 };
-use engine_core::{Period, Pixels, Sequence, SequenceItem};
+use engine_core::{Period, Pixels};
 use std::sync::Arc;
 
 fn start(sender: &mut Sender, look: u16) -> engine::PlayId {
@@ -21,161 +21,9 @@ fn start(sender: &mut Sender, look: u16) -> engine::PlayId {
         level: u8::MAX,
     };
     let Begun::Started { play } = sender.begin(command, &[]).unwrap() else {
-        panic!("the sequence starts")
+        panic!("the Wave starts")
     };
     play
-}
-
-#[test]
-fn retired_plan_bytes_refuse_the_next_live_edit_until_reclaimed() {
-    // 64 different children give each revision its own large binding table.
-    // The byte bound is reached before the command or return rings fill.
-    const CHILDREN: usize = 64;
-    const ROOT: u16 = CHILDREN as u16 + 1;
-    let name = Text::new("capacity").unwrap();
-    let universes = Universes::new(3).unwrap();
-    let (mut engine, mut sender, wakes) =
-        Engine::start_stepped(universes, Box::new(outputs::open)).unwrap();
-    wakes.hold().unwrap();
-    let output = mock::attach(
-        &mut sender,
-        universes,
-        1,
-        RunNumbers { first: 1, count: 3 },
-        Rate::Sixty,
-    );
-    sender
-        .send(Command::PatchStrip {
-            name,
-            pixels: Pixels::try_from(350).unwrap(),
-            color: Color::Rgb,
-            at: ChannelNumbers {
-                universe: 1,
-                address: 1,
-            },
-        })
-        .unwrap();
-    // A cue does not change: each child is a Wave of one swatch, which an edit replaces.
-    let wave = |look, red| Command::PutPattern {
-        look,
-        name,
-        pattern: Pattern::Wave {
-            target: WaveTarget::Matrix { fixture: 1 },
-            period: Period::new(1).unwrap(),
-            palette: Palette::Inline(Swatches::new(&[Rgb { red, ..Rgb::BLACK }]).unwrap()),
-        },
-    };
-    let items = std::array::from_fn::<_, CHILDREN, _>(|n| SequenceItem {
-        look: n as u16 + 1,
-        ..Default::default()
-    });
-    for item in items {
-        sender.send(wave(item.look, 0)).unwrap();
-    }
-    sender
-        .send(Command::PutSequence {
-            look: ROOT,
-            name,
-            sequence: Sequence::new(&items).unwrap(),
-        })
-        .unwrap();
-    let play = start(&mut sender, ROOT);
-    let one = Target::Light { light: 1 };
-    sender
-        .send(Command::SetIntensity {
-            target: one,
-            intensity: 0,
-        })
-        .unwrap();
-    engine.latest();
-    let at = wakes.wake().unwrap();
-    mock::wait_until("the first frame never arrived", || output.frames() == 1);
-    let compiled = sender.looks().plan(ROOT).unwrap();
-    let versions = PLAN_BYTES / compiled.bytes();
-    assert!(
-        (2..engine::QUEUE).contains(&versions),
-        "{versions} versions"
-    );
-    let first = Arc::downgrade(&compiled);
-    drop(compiled);
-
-    engine.stall_reclamation(true);
-    // Never advance the clock beyond the first item. Drain the FIFO between
-    // bursts but leave its old plans with the reclaimer and the reader idle.
-    for version in 1..versions {
-        sender.send(wave(1, (version as u16) * 257)).unwrap();
-        if version % 32 == 0 {
-            wakes.wake_at(at).unwrap();
-        }
-    }
-    wakes.wake_at(at).unwrap();
-    assert!(
-        first.upgrade().is_some(),
-        "the oldest retired plan is pinned"
-    );
-    let last = sender.looks();
-    let sent = sender.sent();
-    let refused = wave(1, u16::MAX);
-    assert_eq!(
-        sender.send(refused),
-        Err(Unsent::Refused(Refusal::WorkLimit))
-    );
-    assert_eq!(sent, sender.sent());
-    assert!(Arc::ptr_eq(&last, &sender.looks()));
-
-    // The last two FIFO places take a release then a press. The first pixel
-    // reveals the last admitted red and the second takes the green of the programmer.
-    for _ in 2..engine::QUEUE {
-        sender.send(Command::SetMaster { level: 255 }).unwrap();
-    }
-    sender
-        .send(Command::ReleaseIntensity { target: one })
-        .unwrap();
-    sender
-        .send(Command::SetColour {
-            target: Target::Light { light: 2 },
-            red: 0,
-            green: u16::MAX,
-            blue: 0,
-        })
-        .unwrap();
-    let sent = sender.sent();
-    assert_eq!(
-        sender.send(Command::Blackout { on: true }),
-        Err(Unsent::Refused(Refusal::QueueFull))
-    );
-    assert_eq!(sender.sent(), sent);
-    engine.latest();
-    wakes.wake().unwrap();
-    mock::wait_until("release never reached the output", || output.frames() == 2);
-    assert_eq!(
-        [1, 2, 3, 4, 5, 6].map(|address| output.level(1, address)),
-        [(versions - 1) as u8, 0, 0, 0, 255, 0]
-    );
-    let picture = engine.latest();
-    assert_eq!(picture.applied(), sent);
-    assert!(picture.active_plays().any(|p| p.play == play));
-    assert_eq!(
-        sender.send(refused),
-        Err(Unsent::Refused(Refusal::WorkLimit))
-    );
-
-    engine.stall_reclamation(false);
-    mock::wait_until("the oldest plan never returned", || {
-        first.strong_count() == 0
-    });
-    mock::wait_until("the refused edit never fits again", || {
-        match sender.send(refused) {
-            Ok(()) => true,
-            Err(Unsent::Refused(Refusal::WorkLimit)) => false,
-            Err(other) => panic!("retry: {other:?}"),
-        }
-    });
-    wakes.wake().unwrap();
-    mock::wait_until("the retry never reached the output", || {
-        output.frames() == 3
-    });
-    assert_eq!(output.level(1, 1), 255);
 }
 
 #[test]

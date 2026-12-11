@@ -2,15 +2,15 @@
 //! and holds words per field of each light: the field table (`rig::Targets`) gives each
 //! light's fields on the tick, so a Move swaps the table and the plan follows. A cue
 //! stack offers the words of the cue that shows, with the words of the cue before it to
-//! fade from; a sequence or a wave is sampled per light into the table's scratch, and each
+//! fade from; a wave is sampled per light into the table's scratch, and each
 //! word goes to the Mixer.
 
 use alloc::{boxed::Box, vec::Vec};
 use core::mem::size_of_val;
 use core::time::Duration;
 use engine_core::{
-    Binding, ChaseOrder, Cue, Elapsed, Fade, Field, Item, Light, LightNumber, Lights, Node,
-    Program, Progress, Refusal, Sampled, Swatches, Use,
+    Binding, ChaseOrder, Cue, Elapsed, Fade, Field, Light, LightNumber, Lights, Node, Program,
+    Progress, Refusal, Sampled, Swatches, Use,
 };
 use rig::{LightFields, Patch, Targets, WaveBinding, Words};
 
@@ -35,7 +35,7 @@ pub(crate) fn sample_work(lights: usize, visits_per_light: usize) -> Result<usiz
 pub const PLAN_BYTES: usize = 64 * 1024 * 1024;
 
 /// A cue and its words on the checked lights of its entries, shared by static playback
-/// and nested sequence compilation, for validating changes against held samples.
+/// and timed compilation, for validating changes against held samples.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Leaf {
     pub cue: Box<Cue>,
@@ -64,7 +64,6 @@ pub(crate) enum Shows {
     /// Each light of a cue and its values, sorted by light.
     Cue(Box<[(u16, Light)]>),
     Wave(Swatches),
-    Sequence,
 }
 
 impl Shows {
@@ -90,7 +89,6 @@ impl Shows {
                     into.extend(fields.words(&swatch));
                 }
             }
-            Shows::Sequence => {}
         }
     }
 }
@@ -109,7 +107,6 @@ pub(crate) struct Timed {
     pub saved: Box<[u16]>,
     pub palettes: Box<[u16]>,
     pub nodes: Box<[Node]>,
-    pub items: Box<[Item]>,
     /// What each node shows, to check a retained plan against a changed patch.
     pub shows: Box<[Shows]>,
     /// Sorted by light.
@@ -125,7 +122,6 @@ impl Timed {
         Program {
             root: self.root,
             nodes: &self.nodes,
-            items: &self.items,
             words: &self.words,
         }
     }
@@ -322,7 +318,6 @@ impl PlanKind {
                 size_of_val(timed.saved.as_ref())
                     + size_of_val(timed.palettes.as_ref())
                     + size_of_val(timed.nodes.as_ref())
-                    + size_of_val(timed.items.as_ref())
                     + size_of_val(timed.shows.as_ref())
                     + size_of_val(timed.targets.as_ref())
                     + size_of_val(timed.words.as_ref())
@@ -414,7 +409,7 @@ impl Plan {
     }
 
     /// A retained Wave still needs its palette even if the currently saved Wave
-    /// has switched to inline swatches. A sequence that just plays a cue does not.
+    /// has switched to inline swatches.
     pub fn uses_palette(&self, look: u16) -> bool {
         matches!(&self.kind, PlanKind::Timed(timed) if timed.palettes.binary_search(&look).is_ok())
     }
@@ -530,14 +525,14 @@ impl Plan {
                 let program = timed.program();
                 for target in &timed.targets {
                     let (fields, fades) = targets.of(target.light);
-                    let Some((out, spare)) = scratch.split_at_mut_checked(fields.len()) else {
+                    let Some(out) = scratch.get_mut(..fields.len()) else {
                         continue;
                     };
                     let sampled = Sampled {
                         bindings: &target.bindings,
                         fades,
                     };
-                    program.sample(sampled, elapsed, usage, out, spare);
+                    program.sample(sampled, elapsed, usage, out);
                     for (field, word) in fields.iter().zip(out.iter()) {
                         if let Some(word) = word {
                             each(*field, *word, fade);

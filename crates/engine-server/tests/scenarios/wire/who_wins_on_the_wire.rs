@@ -342,18 +342,16 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
     accepted(s, json!({"StopLook": {"play": pad}})).await;
     until_dmx(&heard, BLUE, BLUE).await;
     until_picture(s, "/state/plays", &alone).await;
-    // a pad's once look that reaches its own end leaves nothing too: red over the
-    // Low blue for its beats, then blue, and the pad is off in the picture
-    let red_once = json!({"PutSequence": {"look": 7, "name": "red once", "sequence": {
-        "items": [{"look": 3, "width": 64}],
-    }}});
-    accepted(s, red_once).await;
-    let once = json!({"StartLook": {"look": 7, "use": {"repeat": "Once"}}});
-    let started = command(s, once).await;
+    // a pad's One time cue stack that reaches its own end leaves nothing too: red over
+    // the Low blue for its Hold, then blue, and the pad is off in the picture
+    let order = |order| json!({"SetChaseOrder": {"look": 3, "order": order}});
+    accepted(s, order("OneTime")).await;
+    let started = command(s, json!({"StartLook": {"look": 3}})).await;
     assert!(started["Started"]["play"].is_object(), "{started}");
     until_dmx(&heard, RED, BLUE).await;
     until_dmx(&heard, BLUE, BLUE).await;
     until_picture(s, "/state/plays", &alone).await;
+    accepted(s, order("Loop")).await;
     // two pads: red on, green on top, green off: red again; red off: blue
     let red = start(s, 3, "High").await;
     until_dmx(&heard, RED, BLUE).await;
