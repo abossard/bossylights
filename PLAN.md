@@ -87,21 +87,6 @@ Add one entry for each handover: done, next, traps.
 
 Older entries are in `PLAN-HISTORY.md`.
 
-### 2026-12-10, orchestrator 4
-
-- Done: GROUP-MAKE, GROUP-GRID-LAYOUT, PIXEL-PANEL, PIXEL-PANEL-GROUP, CUE-RECORD-FIRST, CUE-PLAY-BUTTON, CUE-MANY-FIXTURES, CUE-WHEEL-COLOUR, STEP-REMOVE, EXEC-CELLS, PALETTES (4 slices), PRIORITY-HIGH. Splits: CUE-RECORD (6), EXEC-GRID (7), MASTERS (4), PALETTES (4), PRIORITY (3). No step is active.
-- Blocked, each waits for the owner (`harness/out/<ID>/BLOCKED.md`, the work is in `git stash list`):
-  - CUE-SHOW-FILE, GRAND-MASTER, BLACKOUT-LATCH: the feature already works, so the new test passes before the build. The agents ask to accept the passing test as proof. This needs a harness change.
-  - EXEC-PAGES: the locked test `exec-grid.spec.ts` expects Cue stack 5 at column 3, row 2; A 22 gives column 4, row 1. The agent asks for `retest EXEC-PAGES`.
-  - PRIORITY-LOW: the locked test `priority.spec.ts` checks HTP between two Low cue stacks; the review says that CUE-FADE owns HTP on one level. The agent asks for `retest PRIORITY-LOW` to remove these steps.
-- Next: `next` stops at the first blocked item. The orchestrator started other open items with `node harness/run.mjs next --item <ID>`. It skipped the items with time (CUE-FADE, CHASE, CUE-TIMING, FLASH-FADE, TEMPO, BEAT-AUDIO, FX-2D, FX-MOVE), because the owner holds the test design that comes before CUE-FADE. It skipped the other EXEC and MASTERS slices, because they change the same files as the stashed work.
-- Test design: Gemini 4 Neon (copilot pane `core`) wrote `CORE.md` and `REVIEW-2.md`, and the Fable pane reworked the design to 8 items. The held list in section 4 has these 8 items. The artifact "Show recording test design" has version 2. The owner decides.
-- Traps:
-  - `next` takes `--item <ID>`, not a bare ID.
-  - A worker can wait for its own agents and show "done" with no answer file. Wait until the answer file exists.
-  - `/model` in a pane saves the model as the default for new sessions, as `/effort` does.
-  - A review answer has `verdict`, not `status`.
-
 ### 2026-12-10, orchestrator 4, part 2
 
 - Done since `360557d8`: WHY-CHANNEL (`10b763db`), WHY-PALETTE (`4d93b73a`), PALETTE-USED-BY (`6186c8fd`), EXEC-LAYOUT (`62a9bab8`). WHY-VIEW, CUE-RECORD and PRIORITY are complete.
@@ -118,6 +103,25 @@ Older entries are in `PLAN-HISTORY.md`.
   - A review answer has `verdict`, not `status`.
   - A retest whose stash does not apply leaves a conflict in the tree. `git checkout HEAD -- <file>` restores the file, and the stash stays.
   - The gate needs a test with the tag of each done item in `PLAN.md`. Remove a duplicate item. Do not set it done.
+
+### 2026-12-11, orchestrator 5
+
+- Done: EXEC-BUTTON-MODES (`c846dceb`), GROUP-MASTER (`82a7679c`), REC-FRAMES (`237425b6`), CLOCK-VIRTUAL (`4e3c1cab`), CLOCK-UI (`c3d10f9e`), CHECK-RULES (`b92f5a46`). No step is active. The next item comes from `next`.
+- Owner decisions 2026-12-11:
+  - Accepted the 8 show recording test items and the 7 text changes (`b9640a83`). The held section is gone.
+  - The scout stays at one run for each slice (maximum quality).
+  - The test agent can write `DECISIONS.md` and `GLOSSARY.md`.
+  - DESK-LAYOUT (`d738672e`): the Fable pane `scenario-recording-format` built the Theory Lab with 4 desks (Fable, Gemini, concept A "Fixed desk", concept B "Free workspace") as the artifact "Desk layout round 1" (https://claude.ai/artifact/KLVVLDz36mz7KBR6xXkCr4). Commit `d36384cc` on `wip/photoreal-people` in the worktree `.claude/worktrees/theorylab-stage-624a86`, not pushed. The brief and `STATUS.md` (8 open questions) are in `desk-layout/` of the notes folder of session `local_9bf163b0-bef2-4b15-9a3d-11b25382620f`. The owner rates; round 2 follows the ratings.
+- Harness changes: the hook acts only with `HARNESS_ROLE` (each pane starts with `--env HARNESS_ROLE=<phase>`); the test agent writes `DECISIONS.md` and `GLOSSARY.md`; a review blocker in `e2e/workflows/` goes to `retest`; the answer `already_there`; `rebuild <ID>` (once for each item, when no question waits for the owner); `run.log` gives the models and the tokens of each step.
+- Reviews in the notes folders: `REVIEW-HARNESS.md` (in `test-data-design/` of `local_9b79b35b-…`) and `REVIEW-PRODUCT-AXIOMATIC.md` (in `local_9bf163b0-…`). The product review has 3 questions for the owner: Remove fixture and cues, HTP on a fixture with no dimmer (before CUE-FADE), Record when Execute is full.
+- Open for the owner:
+  - 2 Rust module tests in `crates/engine-server/tests/show.rs` fail since GROUP-MASTER (a show open queues 3 commands, not 2). The gate runs only the end-to-end suite, so nobody sees it. A repair item is not in the plan.
+  - The gate failed once from a race: each Playwright worker runs `cargo build` and copies the engine program while other workers start it, and macOS Gatekeeper refuses the start. A test agent can build the program once before the workers start.
+  - The UI is one long column with no navigation. DESK-LAYOUT is the answer.
+- Traps:
+  - `tuios respond` refuses an agent. A question in a pane needs the owner at the keyboard.
+  - The helper scripts `step.sh`, `cycle.sh` and `wait.sh` of orchestrator 5 are in `/private/tmp/claude-501/s/987539030296/scratchpad/`. `step.sh` also types the repair text into a warm pane. `cycle.sh done` starts only fresh steps; for a warm step run `step.sh` after it.
+  - A push runs the gate first (pre-push hook), so it takes about 2 minutes.
 
 ## 6. Removed code: where to find it
 
