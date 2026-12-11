@@ -93,6 +93,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - Times are in seconds or in beats, selected for each cue stack. (Q17)
 - Each cue has a Fade in time. Each cue stack has a Fade out time. (M9)
 - No delay and no separate times for each attribute in version 1. (M9)
+- The options of a cue stack have the field "Fade in" after "Rows", as the Fade in time of a cue in the Cue Stack window of MagicQ. It holds the Fade in of the cue of the cue stack, in seconds. A new cue has 0 s, so Record does not change the output (M12). Type a time, for example 1.5, then press Enter or leave the field, as for "Columns". The fade starts at the frame of the start: there the fade channels have the value below. (A 39)
 - Chase timing: order loop, one time, ping-pong, random. A fade time and a hold time for each cue. (Q19)
 - Cue timing: Go, Back, a fade time and a note for each cue. No tracking. (Q20)
 - Each button has a start setting: Now, Beat or Bar. The default is Now. (M10)

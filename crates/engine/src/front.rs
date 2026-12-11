@@ -695,6 +695,11 @@ impl Base {
                 look,
                 priority,
             },
+            LookCommand::SetFadeIn { look, seconds } => {
+                let looks = self.looks.fade_in(look, seconds, &self.patch)?;
+                self.patch.fits_looks(looks.rows())?;
+                Change::PutLook { looks }
+            }
             LookCommand::StartLook { look, when, usage } => {
                 let plan = self.looks.plan(look)?;
                 if plan.is_static() && usage.repeat == Repeat::Once {

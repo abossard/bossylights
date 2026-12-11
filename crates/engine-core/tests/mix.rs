@@ -8,6 +8,11 @@ use std::time::Duration;
 const AT: u32 = 6;
 /// Channel 8 of universe 1, beside it.
 const BESIDE: u32 = 7;
+/// A Fade in of 0 s: each play offers the value of its cue.
+const NO_FADE: FadeIn = FadeIn {
+    elapsed: Duration::ZERO,
+    time: Duration::ZERO,
+};
 
 /// Channel `at` of universe 1, counted from 0.
 fn channel(at: u32) -> Channel {
@@ -100,7 +105,7 @@ fn frame_after(
     let (state, (raw, holds), grabs) = after(commands);
     frame(&state, &grabs, (&raw, &holds), patch, all, |offer| {
         for (slot, at, word) in offers {
-            offer.play(*slot, *at, *word);
+            offer.play(*slot, *at, *word, NO_FADE);
         }
     });
 }
@@ -555,7 +560,7 @@ fn a_source_that_does_not_sound_offers_nothing() {
             |offer| {
                 offer.grab(GrabEntry::new(0).unwrap(), pair, 0x5000);
                 for (slot, at) in offers {
-                    offer.play(*slot, *at, 0x5000);
+                    offer.play(*slot, *at, 0x5000, NO_FADE);
                 }
             },
         );

@@ -37,7 +37,8 @@ pub use clock::{BEATS_PER_BAR, BeatTime, Bpm, Clock, Reading, Source, When, beat
 pub use evaluate::{Binding, Elapsed, Item, MAX_DEPTH, Node, Program, Sampled};
 mod mix;
 pub use mix::{
-    End, GRABS, Grab, GrabChange, GrabEntry, Grabs, Holding, Offers, SOURCES, stops, unkept, wins,
+    End, FadeIn, GRABS, Grab, GrabChange, GrabEntry, Grabs, Holding, Offers, SOURCES, stops,
+    unkept, wins,
 };
 mod output;
 mod patch;
@@ -244,8 +245,8 @@ impl State {
         self.plays.iter()
     }
 
-    /// Every playing or kept play the Mixer hears, in slot order.
-    pub fn sounding_plays(&self) -> impl Iterator<Item = &Play> {
+    /// Every playing or kept play the Mixer hears, from the lowest ([`Plays::sounding`]).
+    pub fn sounding_plays(&self) -> impl Iterator<Item = Play> {
         self.plays.sounding()
     }
 
@@ -267,6 +268,11 @@ impl State {
     /// The settled beat count now.
     pub fn beat_now(&self) -> BeatTime {
         self.clock.beat_at(self.clock.at())
+    }
+
+    /// The time from `begun` to the frame now.
+    pub fn since(&self, begun: Duration) -> Duration {
+        self.now.saturating_sub(begun)
     }
 
     /// Elapsed beat time from `start` to the settled instant now.
@@ -623,6 +629,9 @@ pub enum Command {
     LockExecute { on: bool },
     /// Set the priority level of the saved look `look` (M16). Its plays take it at once.
     SetPriorityLevel { look: u16, priority: PriorityLevel },
+    /// Set the Fade in of the cue of the cue stack `look` to `seconds` (M9). A play of it
+    /// that runs takes the new time at once.
+    SetFadeIn { look: u16, seconds: Real },
     /// Play a saved look at its priority level: answered `Started` with its play. The look
     /// playing or kept already starts afresh, as the latest start.
     StartLook {
@@ -701,6 +710,7 @@ impl Command {
             | Self::SetButtonPress { .. }
             | Self::LockExecute { .. }
             | Self::SetPriorityLevel { .. }
+            | Self::SetFadeIn { .. }
             | Self::SetMixRules { .. }
             | Self::AddGroupMaster { .. }
             | Self::SetGroupMaster { .. } => Kind::Edit,

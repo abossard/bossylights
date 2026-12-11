@@ -6,7 +6,7 @@ use crate::lane::Lane;
 use crate::publication::Hand;
 use crate::snapshot::{OutputHealth, Publication, Times};
 use crate::*;
-use engine_core::{Brightness, ChannelSet, Elapsed, GRABS, GrabEntry, Grabs};
+use engine_core::{Brightness, ChannelSet, Elapsed, FadeIn, GRABS, GrabEntry, Grabs};
 use rig::{FieldPlan, Words};
 
 /// Every channel at rest, on the heap. Its own frame: the 256 KiB a debug build passes
@@ -28,8 +28,9 @@ pub(crate) struct Ticker {
     table: FieldPlan,
     /// Each play's plan, by slot, beside `State::plays`.
     plans: [Option<Version>; PLAYS],
-    /// The moment each kept play froze at, by slot: sampled there every frame.
-    frozen: [Option<Elapsed>; PLAYS],
+    /// The moment each kept play froze at, by slot, and how far it was into its Fade in:
+    /// sampled there every frame.
+    frozen: [Option<(Elapsed, Duration)>; PLAYS],
     state: State,
     universes: Universes,
     held: Box<[Levels; MAX_UNIVERSES as usize]>,
@@ -595,7 +596,7 @@ impl Ticker {
                 kept.store(version.sent, Ordering::Release);
             }
             if let Some(frozen) = self.frozen.get_mut(slot) {
-                *frozen = Some(at);
+                *frozen = Some((at, self.state.since(play.begun)));
             }
             self.apply(EngineCommand::Keep { play: id });
         } else {
@@ -1014,14 +1015,20 @@ impl Ticker {
                 let slot = play.play.slot();
                 let at = match play.state {
                     PlayState::Kept => frozen.get(slot).copied().flatten(),
-                    PlayState::Playing => Some(state.elapsed_since(play.start)),
+                    PlayState::Playing => {
+                        Some((state.elapsed_since(play.start), state.since(play.begun)))
+                    }
                     PlayState::Waiting { .. } => None,
                 };
-                if let (Some(at), Some(Some(version))) = (at, plans.get(slot)) {
+                if let (Some((at, elapsed)), Some(Some(version))) = (at, plans.get(slot)) {
+                    let fade = FadeIn {
+                        elapsed,
+                        time: version.plan.fade_in(),
+                    };
                     version.plan.offer(
                         (at, version.usage),
                         (targets, &mut *scratch),
-                        |field, word| offers.play(slot, field, word),
+                        |field, word| offers.play(slot, field, word, fade),
                     );
                 }
             }

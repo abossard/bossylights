@@ -70,6 +70,10 @@ pub enum LookCommand {
         look: u16,
         priority: PriorityLevel,
     },
+    SetFadeIn {
+        look: u16,
+        seconds: crate::Real,
+    },
     StartLook {
         look: u16,
         when: When,
@@ -161,10 +165,10 @@ impl PlayId {
     }
 }
 
-/// A play on the tick thread: which look, its priority level, where it is, its start order and
-/// the elapsed count of the clock at its start: its own beat is the clock's less this.
-/// A waiting play takes its order and start at its launch; until then `order` is its
-/// request's.
+/// A play on the tick thread: which look, its priority level, where it is, its start order,
+/// the elapsed count of the clock at its start (its own beat is the clock's less this) and
+/// the time of its start (its Fade in counts from it). A waiting play takes its order and
+/// start at its launch; until then `order` is its request's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Play {
@@ -179,6 +183,9 @@ pub struct Play {
     #[serde(serialize_with = "in_beats")]
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub start: BeatTime,
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    pub begun: Duration,
 }
 
 fn in_beats<S: serde::Serializer>(count: &BeatTime, serializer: S) -> Result<S::Ok, S::Error> {
@@ -244,6 +251,7 @@ impl Plays {
                 state,
                 order,
                 start: clock.beat_at(now),
+                begun: now,
             });
         }
         self.launch(clock, launches);
@@ -263,7 +271,8 @@ impl Plays {
             })
             .min_by_key(|(beat, play)| (*beat, play.order))
             .map(|(beat, play)| {
-                play.start = clock.beat_at(clock.crossing(beat));
+                play.begun = clock.crossing(beat);
+                play.start = clock.beat_at(play.begun);
                 play
             })
         {
@@ -355,9 +364,14 @@ impl Plays {
         self.0.iter().flatten()
     }
 
-    /// The plays the Mixer hears, by slot: playing or kept.
-    pub fn sounding(&self) -> impl Iterator<Item = &Play> {
-        self.iter()
+    /// The plays the Mixer hears, playing or kept, from the lowest: by priority level, then
+    /// by start order. So a play that fades in blends from what the plays below it offer.
+    pub fn sounding(&self) -> impl Iterator<Item = Play> {
+        let mut plays = self.0;
+        plays.sort_unstable_by_key(|play| play.map(|play| (play.priority, play.order)));
+        plays
+            .into_iter()
+            .flatten()
             .filter(|play| matches!(play.state, PlayState::Playing | PlayState::Kept))
     }
 }

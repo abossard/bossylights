@@ -6,6 +6,7 @@
 
 use alloc::{boxed::Box, vec::Vec};
 use core::mem::size_of_val;
+use core::time::Duration;
 use engine_core::{
     Binding, Cue, Elapsed, Field, Item, Light, LightNumber, Lights, Node, Program, Refusal,
     Sampled, Swatches, Use,
@@ -254,6 +255,15 @@ impl Plan {
     /// A cue: its values stay the same in time.
     pub fn is_static(&self) -> bool {
         matches!(self.kind, PlanKind::Cue(_))
+    }
+
+    /// The time that a play of it takes to reach its values: the Fade in of a cue (M9).
+    /// A sequence and a Wave have their own times.
+    pub fn fade_in(&self) -> Duration {
+        match &self.kind {
+            PlanKind::Cue(leaf) => leaf.cue.fade_in(),
+            PlanKind::Timed(_) => Duration::ZERO,
+        }
     }
 
     /// Worst-case visits of a sample and its mix.

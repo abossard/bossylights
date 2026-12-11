@@ -21,8 +21,8 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use engine_core::{
-    Button, Definition, GridCell, LOOKS, LookPriority, MixRules, Press, PriorityLevel, Refusal,
-    SavedLook,
+    Button, Definition, GridCell, LOOKS, LookPriority, MixRules, Press, PriorityLevel, Real,
+    Refusal, SavedLook,
 };
 use rig::Patch;
 
@@ -236,6 +236,22 @@ impl Looks {
         let mut next = self.clone();
         next.priorities.insert(look, priority);
         Ok(next)
+    }
+
+    /// The looks with the Fade in of the cue of `look` set to `seconds` (M9). Refused for a
+    /// look that is not a cue.
+    pub fn fade_in(&self, look: u16, seconds: Real, patch: &Patch) -> Result<Self, Refusal> {
+        let saved = *self.get(look).ok_or(Refusal::NoSuchLook)?;
+        let Definition::Cue(cue) = saved.definition else {
+            return Err(Refusal::WrongLookKind);
+        };
+        self.put(
+            SavedLook {
+                definition: Definition::Cue(cue.with_fade_in(seconds)),
+                ..saved
+            },
+            patch,
+        )
     }
 
     /// Already compiled against this revision's patch.

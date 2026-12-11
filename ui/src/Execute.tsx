@@ -18,6 +18,9 @@ const LEVELS: PriorityLevel[] = ["Low", "Normal", "High"];
 
 const PRESSES: Press[] = ["Hybrid", "Toggle", "Flash"];
 
+/** Why the field "Fade in" refuses a text: it takes a time in seconds from 0 (A 39). */
+const secondsFault = (text: string) => (/^\d+(\.\d+)?$/.test(text.trim()) ? undefined : "Type a time in seconds, for example 1.5");
+
 /** Why the desk refuses a change of the layout while Lock is on (A 36). */
 const LOCKED = "Execute is locked.";
 
@@ -57,7 +60,7 @@ type Mode = "off" | "on" | { look: number };
  * While Move is pressed, a press on a button selects its cell and does not start or stop its cue stack. A press on a tab shows that page,
  * and Move stays on. A press on a free cell then moves the button there, and Move ends (A 34).
  * While Cue stack options is pressed, a press on a button opens the options of its cue stack and does not start or stop it.
- * The options set the priority level of the cue stack, the size of its button and its setting "Press".
+ * The options set the priority level of the cue stack, its setting "Press", the size of its button and the Fade in of its cue (A 39).
  * While Lock is on, the desk refuses Move, Add page, and a change of the size or of the setting "Press" (A 36). The other presses still work.
  * While Remove is pressed, a press on a button removes its cue stack, and Remove ends (A 31). A cue stack that runs stops at once first.
  */
@@ -67,8 +70,8 @@ export function Execute(props: { engine: Engine }) {
   const [options, setOptions] = createSignal<Mode>("off");
   const [removing, setRemoving] = createSignal(false);
   const [page, setPage] = createSignal(1);
-  /** The size that the operator typed in the options, until the desk refuses it: then the fields show the size of the button again. */
-  const [typed, setTyped] = createSignal<{ columns?: string; rows?: string }>({});
+  /** The size and the Fade in that the operator typed in the options, until the desk refuses it: then the fields show the values of the desk again. */
+  const [typed, setTyped] = createSignal<{ columns?: string; rows?: string; fadeIn?: string }>({});
   const off = () => (props.engine.ready() ? undefined : ENGINE_GONE);
   const pages = createMemo(() => props.engine.picture()?.pages ?? 1);
   /** The page that shows: the last page when the show has fewer pages. */
@@ -150,7 +153,7 @@ export function Execute(props: { engine: Engine }) {
     setOptions("off");
     setRemoving(!removing());
   };
-  /** The cue stack whose options are open, with its priority level and its button. */
+  /** The cue stack whose options are open, with its priority level, its button and its cue. */
   const opened = () => {
     const open = options();
     if (typeof open !== "object") return undefined;
@@ -158,7 +161,7 @@ export function Execute(props: { engine: Engine }) {
     const stack = picture?.looks.find((each) => each.look === open.look);
     const level = picture?.priorities.find((each) => each.look === open.look);
     const button = picture?.buttons.find((each) => each.look === open.look);
-    return stack && level && button ? { look: stack.look, name: stack.name, priority: level.priority, button } : undefined;
+    return stack && level && button ? { look: stack.look, name: stack.name, priority: level.priority, button, cue: "cue" in stack ? stack.cue : undefined } : undefined;
   };
   /** Sets the number of columns or rows of the button of the cue stack `look`. The other number stays. */
   const setSize = async (look: number, size: { columns?: string; rows?: string }) => {
@@ -166,6 +169,13 @@ export function Execute(props: { engine: Engine }) {
     const columns = size.columns === undefined ? null : Number(size.columns);
     const rows = size.rows === undefined ? null : Number(size.rows);
     const why = layoutError(await props.engine.command({ SetButtonSize: { look, columns, rows } }));
+    if (why !== undefined) setTyped({});
+    setReason(why ?? "");
+  };
+  /** Sets the Fade in of the cue of the cue stack `look` to the seconds in `text` (A 39). */
+  const setFadeIn = async (look: number, text: string) => {
+    setTyped({ ...typed(), fadeIn: text });
+    const why = commandError(await props.engine.command({ SetFadeIn: { look, seconds: Number(text) } }));
     if (why !== undefined) setTyped({});
     setReason(why ?? "");
   };
@@ -245,6 +255,9 @@ export function Execute(props: { engine: Engine }) {
             <Picker kind="segments" label="Press" options={named(PRESSES)} picked={stack().button.press} {...offWith(off())} onPick={(name) => void setPress(stack().look, name)} />
             <Field kind="text" label="Columns" value={typed().columns ?? String(stack().button.columns)} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { columns: text })} />
             <Field kind="text" label="Rows" value={typed().rows ?? String(stack().button.rows)} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { rows: text })} />
+            <Show when={stack().cue}>
+              {(cue) => <Field kind="text" label="Fade in" value={typed().fadeIn ?? String(cue().fade_in)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setFadeIn(stack().look, text)} />}
+            </Show>
           </section>
         )}
       </Show>

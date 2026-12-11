@@ -312,8 +312,8 @@ impl CueValues {
     }
 }
 
-/// A value in real units, to a ten-thousandth: a percent or degrees. A part of a range
-/// of 7 units or more keeps each of the 65 536 words, so Record does not change the
+/// A value in real units, to a ten-thousandth: a percent, degrees or seconds. A part of a
+/// range of 7 units or more keeps each of the 65 536 words, so Record does not change the
 /// output (M12). It is a number in the show file.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "number"))]
@@ -372,20 +372,41 @@ impl<'de> Deserialize<'de> for Real {
 }
 
 /// A cue: the values that Record took from the programmer, as entries on lights that do
-/// not overlap. A bounded list, as a sequence.
+/// not overlap, and its Fade in in seconds (M9). A bounded list, as a sequence. A cue with
+/// no `fade_in` has 0 s.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Cue {
     #[cfg_attr(feature = "ts", ts(type = "Array<CueEntry>"))]
     entries: Items<CueEntry, { Cue::MOST }>,
+    #[serde(default)]
+    fade_in: Real,
 }
 
 impl Cue {
     pub const MOST: usize = 64;
 
+    /// A cue with a Fade in of 0 s, so Record does not change the output (M12).
     pub fn new(entries: &[CueEntry]) -> Option<Self> {
-        Items::new(entries).map(|entries| Self { entries })
+        Items::new(entries).map(|entries| Self {
+            entries,
+            fade_in: Real::default(),
+        })
+    }
+
+    /// This cue with the Fade in `seconds`.
+    pub const fn with_fade_in(self, seconds: Real) -> Self {
+        Self {
+            fade_in: seconds,
+            ..self
+        }
+    }
+
+    /// The time that the cue takes to reach its values when its cue stack starts.
+    pub fn fade_in(&self) -> core::time::Duration {
+        let micros = 1_000_000 / u64::from(Real::UNIT);
+        core::time::Duration::from_micros(u64::from(self.fade_in.0) * micros)
     }
 
     pub fn as_slice(&self) -> &[CueEntry] {

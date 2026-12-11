@@ -470,6 +470,9 @@ impl Project {
                 Command::SetPriorityLevel { look, priority } => {
                     look_effect(LookCommand::SetPriorityLevel { look, priority })
                 }
+                Command::SetFadeIn { look, seconds } => {
+                    look_effect(LookCommand::SetFadeIn { look, seconds })
+                }
                 Command::StartLook { look, when, usage } => {
                     look_effect(LookCommand::StartLook { look, when, usage })
                 }

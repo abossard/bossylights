@@ -8,7 +8,7 @@ import { copyFileSync, mkdirSync, readdirSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { cargoBuild } from "../scripts/cargo-build.mjs";
 import type { OutputKind } from "../ui/src/engine-api.ts";
-import { connect, controls, query } from "./api";
+import { connect, controls, query, send, type Connection } from "./api";
 import { failureText, type Checked, type Recording, type Rig } from "./checks";
 import { openNetwork, type Network } from "./ddp";
 import { frameLogIn, now, readFrames, timeFrames, type Frame } from "./frames";
@@ -70,10 +70,16 @@ function deviceOf(kind: OutputKind, adapters: string, network: Network): string 
   return serial === undefined ? `DMX USB Pro ${kind.DmxUsbPro.adapter}, not plugged` : `usb-pro ${serial}`;
 }
 
-/** The clock of the engine at `address` in virtual time. Its frames get their engine time in the frame log `log`. */
-function virtualClock(address: string, context: BrowserContext, adapters: string, network: Network, log: string): Clock {
-  /** For each device: how many of its frames have their engine time. */
-  const timed = new Map<string, number>();
+/** For each device in the frame log `log`: the count of its frames. */
+const countsIn = (log: string): Map<string, number> => readFrames(log).reduce((counts, { device }) => counts.set(device, (counts.get(device) ?? 0) + 1), new Map<string, number>());
+
+/**
+ * The clock of the engine at `address` in virtual time. Its frames get their engine time in the frame log `log`.
+ * `before` gives for each device the count of its frames that came before this engine started, from another engine.
+ */
+function virtualClock(address: string, context: BrowserContext, adapters: string, network: Network, log: string, before = new Map<string, number>()): Clock {
+  /** For each device: how many of its frames have their engine time, or came from another engine. */
+  const timed = new Map(before);
   const part = async (ms: number) => {
     const reply = await fetch(`http://${address}/test/advance`, { method: "POST", body: String(ms) });
     if (!reply.ok) throw new Error(`the engine did not advance ${ms} ms: ${await reply.text()}`);
@@ -123,6 +129,37 @@ function virtualClock(address: string, context: BrowserContext, adapters: string
   };
 }
 
+/** The real-time clock. */
+const realClock: Clock = { advance: (ms) => new Promise((later) => setTimeout(later, ms)), now: async () => now() };
+
+/** The marks of the engine at `connection`, at the time of `clock`, and the frames that `frames` gives. */
+function recorder(connection: Connection, clock: Clock, adapters: string, network: Network, frames: () => Frame[]): Recorder {
+  const rigs: Rig[] = [];
+  return {
+    mark: async () => {
+      const picture = await query(connection);
+      const t = await clock.now();
+      const fixtures = await Promise.all(
+        picture.patch.map(async ({ fixture, name }) => ({
+          name,
+          // Cell `k` of a run of cells adds `k * stride` to each address of the first cell.
+          channels: (await controls(connection, fixture)).flatMap(({ count, stride, channels }) =>
+            Array.from({ length: count }, (_, k) => channels.map(({ name, channel }) => ({ name, universe: channel.universe, address: channel.address + k * stride }))).flat(),
+          ),
+        })),
+      );
+      const outputs = picture.project.outputs.flatMap((output, at) => {
+        const rate = picture.state.outputs[at]?.rate;
+        if (!output || !("Kind" in output) || !rate) return [];
+        const device = deviceOf(output.Kind.kind, adapters, network);
+        return device === undefined ? [] : [{ output: at + 1, device, first: output.Kind.universes.first, count: output.Kind.universes.count, rate: Number(rate) }];
+      });
+      rigs.push({ t, fixtures, outputs });
+    },
+    read: () => ({ frames: frames(), rigs: [...rigs] }),
+  };
+}
+
 /** Starts the engine program on the show file `show`. It gives the address once the engine has opened the show and read the fixture library, and `stop`. */
 async function start(program: string, show: string, adapters: string, network: Network, clockMode: ClockMode) {
   const engine = spawn(program, [...(clockMode === "virtual" ? ["--clock", "virtual"] : []), "--listen", "127.0.0.1:0", "--universes", "5", "--fixtures", "crates/rig/tests/definitions", "--show", show], {
@@ -151,6 +188,7 @@ export const test = base.extend<
     show: string;
     engine: string;
     openShow: (show: string) => Promise<string>;
+    reopen: (show: string) => Promise<{ engine: string; clock: Clock; recording: Recorder }>;
     adapters: string;
     network: Network;
     frames: () => Frame[];
@@ -211,6 +249,39 @@ export const test = base.extend<
     });
     for (const engine of engines) await engine.stop();
   },
+  /**
+   * Opens a show file in a new engine, as the desk opens it at its start, for the checks over time. It gives the address of that engine, its clock and its recording.
+   * First the engine of the test stops its outputs: it removes each output, and each frame that it sent is then in the frame log with its engine time.
+   * So the devices get only the frames of the new engine, and its recording has only these frames. Each of these engines stops at the end of the test.
+   */
+  reopen: async ({ program, adapters, network, clockMode, engine, clock, context, frames }, use, testInfo) => {
+    const opened: Array<{ stop: () => Promise<void>; connection: Connection }> = [];
+    await use(async (show) => {
+      const desk = await connect(engine);
+      try {
+        const { project } = await query(desk);
+        for (const [at, output] of project.outputs.entries()) {
+          if (!output) continue;
+          const reply = await send(desk, { RemoveOutput: { output: at + 1 } });
+          if (reply !== "Accepted") throw new Error(`the engine of the test did not remove output ${at + 1}: ${JSON.stringify(reply)}`);
+        }
+      } finally {
+        desk.close();
+      }
+      await clock.now();
+      const log = frameLogIn(testInfo.outputPath());
+      const [before, first] = [countsIn(log), frames().length];
+      const started = await start(program, show, adapters, network, clockMode);
+      const connection = await connect(started.address);
+      opened.push({ stop: started.stop, connection });
+      const own = clockMode === "real" ? realClock : virtualClock(started.address, context, adapters, network, log, before);
+      return { engine: started.address, clock: own, recording: recorder(connection, own, adapters, network, () => frames().slice(first)) };
+    });
+    for (const { stop, connection } of opened) {
+      connection.close();
+      await stop();
+    }
+  },
   /** The browser context, and so `page`. Each action of the operator on a page of it is a step of the test report (Q59), in operator words. */
   context: async ({ context, engine }, use, testInfo) => {
     const steps = await recordSteps(context, engine, testInfo);
@@ -219,38 +290,15 @@ export const test = base.extend<
   },
   /** The engine time of this test's engine, and the browser clock with it (`Clock`). */
   clock: async ({ engine, context, adapters, network, clockMode }, use, testInfo) => {
-    if (clockMode === "real") return use({ advance: (ms) => new Promise((later) => setTimeout(later, ms)), now: async () => now() });
+    if (clockMode === "real") return use(realClock);
     await context.clock.install();
     await use(virtualClock(engine, context, adapters, network, frameLogIn(testInfo.outputPath())));
   },
   /** The frames of this test and the marks of the patch and the outputs of its engine (`Recorder`). */
   recording: async ({ engine, adapters, network, frames, clock }, use) => {
-    const rigs: Rig[] = [];
     // One connection for all marks of the test: its requests run no engine frame, so a mark does not change the frames of the test.
     const connection = await connect(engine);
-    await use({
-      mark: async () => {
-        const picture = await query(connection);
-        const t = await clock.now();
-        const fixtures = await Promise.all(
-          picture.patch.map(async ({ fixture, name }) => ({
-            name,
-            // Cell `k` of a run of cells adds `k * stride` to each address of the first cell.
-            channels: (await controls(connection, fixture)).flatMap(({ count, stride, channels }) =>
-              Array.from({ length: count }, (_, k) => channels.map(({ name, channel }) => ({ name, universe: channel.universe, address: channel.address + k * stride }))).flat(),
-            ),
-          })),
-        );
-        const outputs = picture.project.outputs.flatMap((output, at) => {
-          const rate = picture.state.outputs[at]?.rate;
-          if (!output || !("Kind" in output) || !rate) return [];
-          const device = deviceOf(output.Kind.kind, adapters, network);
-          return device === undefined ? [] : [{ output: at + 1, device, first: output.Kind.universes.first, count: output.Kind.universes.count, rate: Number(rate) }];
-        });
-        rigs.push({ t, fixtures, outputs });
-      },
-      read: () => ({ frames: frames(), rigs: [...rigs] }),
-    });
+    await use(recorder(connection, clock, adapters, network, frames));
     connection.close();
   },
   /** Gives each check of this test (`checks.ts`) to the report. A check with a failure fails the test. */

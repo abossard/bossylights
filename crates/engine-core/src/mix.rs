@@ -4,14 +4,16 @@
 //!
 //! | Step | Rule |
 //! |---|---|
-//! | 1 Offers | a live source offers a byte, or a 16-bit pair as one word. A source may offer nothing at a moment (a gap): a lower source shows through. A channel nobody offers keeps its rest |
+//! | 1 Offers | a live source offers a byte, or a 16-bit pair as one word. A source may offer nothing at a moment (a gap): a lower source shows through. A channel nobody offers keeps its rest. During the Fade in of a play, it offers on each fade channel a word between the value below and its own word (M9, M20) |
 //! | 2 Priority level | the programmer (a direct grab) over High over Normal over Low (M14, M15) |
 //! | 3 Among equals | the latest start. A channel with `highest`: the greater brightness (the distance from `dark`, 16 bits on a pair), the latest on a tie |
 //! | 4 Raw hold | replaces the byte, also with 0 (`Channels`) |
 //! | 6 Modifiers | each follower moves toward `dark` by the levels it follows: Blackout (`Channels`) |
 //!
 //! [`Offers`] is steps 1 to 3. The source table has [`SOURCES`] entries: the plays by
-//! slot, then the grabs by [`GrabEntry`]. A channel's source tag names its entry.
+//! slot, then the grabs by [`GrabEntry`]. A channel's source tag names its entry. The
+//! value below a play is what the sources below it offered: so the plays offer from the
+//! lowest ([`Plays::sounding`]), then the grabs.
 //!
 //! | A source ends | [`MixRules`] | What is left |
 //! |---|---|---|
@@ -25,6 +27,7 @@
 use crate::channel::{ADDRESSES, CHANNELS, Channels, Field, Levels, Pair, SourceTag};
 use crate::playback::{PLAYS, PlayState, Plays, PriorityLevel};
 use crate::{MixRules, OtherEnd};
+use core::time::Duration;
 
 /// What a stop leaves of a play.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -176,9 +179,37 @@ impl Grabs {
     }
 }
 
+/// How far a play is into its Fade in: `elapsed` of `time` (M9). A fade channel goes in a
+/// straight line from the value below to the value of the cue; at the end of `time` and
+/// after it, it has the value of the cue. Wheels, shutter and macro channels jump (M20).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FadeIn {
+    pub elapsed: Duration,
+    pub time: Duration,
+}
+
+impl FadeIn {
+    /// The word that is the part `elapsed / time` of the way from `below` to `to`, rounded
+    /// to the nearest.
+    fn word(self, below: u16, to: u16) -> u16 {
+        let (elapsed, time) = (self.elapsed.as_nanos(), self.time.as_nanos());
+        if elapsed >= time {
+            return to;
+        }
+        let step = (u128::from(below.abs_diff(to)) * elapsed + time / 2) / time;
+        let step = u16::try_from(step).unwrap_or(u16::MAX);
+        if to > below {
+            below.saturating_add(step)
+        } else {
+            below.saturating_sub(step)
+        }
+    }
+}
+
 /// One frame's steps 1 to 3: each source offers its words, and each offer takes its
-/// channel, or its pair, from what holds it when it wins. The order of the offers does not
-/// matter. An offer past the space, or of a source that is not sounding, does nothing.
+/// channel, or its pair, from what holds it when it wins. The order of the offers matters
+/// only for a play in its Fade in: it blends from the value that the channel has when it
+/// offers. An offer past the space, or of a source that is not sounding, does nothing.
 pub struct Offers<'a> {
     pub(crate) channels: &'a mut Channels,
     pub(crate) plays: &'a Plays,
@@ -186,16 +217,17 @@ pub struct Offers<'a> {
 }
 
 impl Offers<'_> {
-    /// `word` on `at` from the play in `slot`: a byte takes its high byte.
-    pub fn play(&mut self, slot: usize, at: Field, word: u16) {
+    /// `word` on `at` from the play in `slot`, `fade` into its Fade in: a byte takes its
+    /// high byte.
+    pub fn play(&mut self, slot: usize, at: Field, word: u16, fade: FadeIn) {
         if slot < PLAYS {
-            self.offer(slot, at, word);
+            self.offer(slot, at, word, Some(fade));
         }
     }
 
     /// `word` on `at` from the grab at `entry`.
     pub fn grab(&mut self, entry: GrabEntry, at: Field, word: u16) {
-        self.offer(PLAYS + entry.index(), at, word);
+        self.offer(PLAYS + entry.index(), at, word, None);
     }
 
     /// Entry `by` of the source table, while it sounds.
@@ -222,7 +254,7 @@ impl Offers<'_> {
         }
     }
 
-    fn offer(&mut self, by: usize, at: Field, word: u16) {
+    fn offer(&mut self, by: usize, at: Field, word: u16, fade: Option<FadeIn>) {
         let (Some(new), Some(tag)) = (self.source(by), SourceTag::of(by)) else {
             return;
         };
@@ -250,11 +282,15 @@ impl Offers<'_> {
         };
         let dark = word_at(coarse, fine, |at| channels.dark.get(at).copied());
         let now = word_at(coarse, fine, |at| byte(&channels.value, at));
-        let [high, low] = word.to_be_bytes();
+        let [high, _] = word.to_be_bytes();
         let offered = if fine.is_some() {
             word
         } else {
             u16::from(high)
+        };
+        let offered = match fade {
+            Some(fade) if flags.fades() => fade.word(now, offered),
+            Some(_) | None => offered,
         };
         if !takes(
             new,
@@ -264,7 +300,9 @@ impl Offers<'_> {
         ) {
             return;
         }
-        for (at, byte) in core::iter::once((coarse, high)).chain(fine.map(|fine| (fine, low))) {
+        let [high, low] = offered.to_be_bytes();
+        let first = if fine.is_some() { high } else { low };
+        for (at, byte) in core::iter::once((coarse, first)).chain(fine.map(|fine| (fine, low))) {
             if let (Some(row), Some(source)) = (
                 channels.value.get_mut(at / ADDRESSES),
                 channels.source.get_mut(at),
