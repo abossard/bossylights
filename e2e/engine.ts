@@ -160,9 +160,12 @@ function recorder(connection: Connection, clock: Clock, adapters: string, networ
   };
 }
 
-/** Starts the engine program on the show file `show`. It gives the address once the engine has opened the show and read the fixture library, and `stop`. */
+/**
+ * Starts the engine program on the show file `show`. It gives the address once the engine has opened the show and read the fixture library, and `stop`.
+ * The engine has 8 universes, as the largest rig (Q7).
+ */
 async function start(program: string, show: string, adapters: string, network: Network, clockMode: ClockMode) {
-  const engine = spawn(program, [...(clockMode === "virtual" ? ["--clock", "virtual"] : []), "--listen", "127.0.0.1:0", "--universes", "5", "--fixtures", "crates/rig/tests/definitions", "--show", show], {
+  const engine = spawn(program, [...(clockMode === "virtual" ? ["--clock", "virtual"] : []), "--listen", "127.0.0.1:0", "--universes", "8", "--fixtures", "crates/rig/tests/definitions", "--show", show], {
     stdio: ["ignore", "pipe", "inherit"],
     env: { ...process.env, BOSSYLIGHTS_TEST_ADAPTERS: adapters, BOSSYLIGHTS_TEST_BROADCAST: network.broadcast },
   });
