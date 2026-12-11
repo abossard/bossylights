@@ -168,6 +168,22 @@ Older entries are in `PLAN-HISTORY.md`.
   - A Copilot pane needs `--allow-all-paths`. A Claude pane with `--add-dir` stops at a trust question.
   - The helper scripts of orchestrator 6 are in `/private/tmp/claude-501/s/542385645599/scratchpad/`.
 
+### 2026-12-11, orchestrator 7
+
+- Done: CUE-REFER (`7bb86004`), ENGINE-ONCE (`e908dc2a`), BUSK-PALETTE (slices PALETTE-FADE `8136873f`, RELEASE-FADE `678503f6`). DESK-FRAME is split into DESK-BAR, OPTIONS-SIDE and STORE-LAYOUT (`23c4cb1d`). No step is active. Next: DESK-BAR.
+- Harness items (section 2), built by the pane `harness-dev` between steps: HARNESS-MEASURE `6fa2f330`, DRIVE-LOOP `3958e339`, PROMPT-CONTEXT `08b3bf69`, PARENT-SCOUT `3d289dfe`, ORCH-HANDOVER `a57c1f9d`, GATE-TRIAGE `6c9785e5`. `node --test harness/run.test.mjs`: 72 pass. The orchestrator now follows "The drive" in `harness/prompts/orchestrator.md`: `node harness/run.mjs run --panes tuios --once`. The first drive is not tried yet.
+- Owner decisions 2026-12-11:
+  - New items: ENGINE-ONCE; DESK-FRAME, TEST-QUALITY, PATCH-CUES after BUSK-PALETTE; EXECUTE-CONTROLS after TEMPO; PROGRAMMER-LAYOUT, PROGRAMMER-CHANNELS, WHY-SOURCES, APC-PROGRAMMER after FX-MOVE; VISUALIZER has 2D and 3D; LAUNCHPAD, UNDO, LARGE-RIG after version 1 (`2189e906`). OLD-WORDS is after SONG-RUN (`7deb975d`).
+  - `DECISIONS.md`: Go keeps a cue stack that you started by hand, and no "Loop" setting; Remove fixture removes it from each cue; cues follow Move fixture; a test checks the change that the action causes, not a fixed state; the first slice after a split can use the scout of its parent.
+  - The 34 remote branches stay. The 1,189 old workflow runs are deleted.
+  - HARNESS-MEASURE compares W per committed slice over the next 10 slices with the baseline of 2.99M W.
+- Open for the owner:
+  - PORT-REFS: the owner makes 3 recordings (steady beat, breakdown, no beat), WAV 48 kHz, music that may be public, in `reference/audio/`.
+  - TEST-QUALITY step 4: does `cargo test -p engine-server` join the gate?
+- Traps:
+  - A Copilot scout asked for approval to read a file outside the repository (DESK-FRAME). Put files for workers in `harness/out/`.
+  - The notes of orchestrator 7 (questions, desk drafts, statuses) are in the notes folder of session `local_6aff00b6-…`.
+
 ## 6. Removed code: where to find it
 
 The list is in `PLAN-HISTORY.md`.
