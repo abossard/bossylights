@@ -11,6 +11,7 @@
   "e2e/workflows/patch-grid.spec.ts": "188bf2098b7254b8eadd15a1982a03d72a99c83c8e42731fd14c73c660c6e6af",
   "e2e/workflows/priority.spec.ts": "e10c3a626d9aa5e61429a22b3ac93011242f7368af68da31490a0b760bfab011",
   "e2e/workflows/rig-variants.spec.ts": "3d3d4792e0cae28500932dc4b6300495ebb74dd34287e0e5ed557dd37e8cdba7",
+  "e2e/workflows/solo-release.spec.ts": "507582479b84028ae2382a01aef3307efd726574b4b2fe86b8fbfa24a07d2940",
   "e2e/workflows/stack-fader.spec.ts": "7c88ed7d4ada3e8812eee09cf206a172eca6b525570daff105578b3d35610822",
   "e2e/workflows/why-view.spec.ts": "b505f6f296225d80d18c50842a1198fa6b7ee4c1ca64aa18b1641fcf19021c3a"
 }

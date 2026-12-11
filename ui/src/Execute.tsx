@@ -44,6 +44,9 @@ const endsFadeInWhenLong = (press: Press, held: HeldPress, started: boolean): bo
 /** The release stops a play at once with At once, so that each channel has the value below at once, and with its Fade out with Fade times (A 42). */
 const releaseOf = (held: HeldPress, play: PlayId): Command => (held === "AtOnce" ? { ReleaseHold: { play } } : { StopLook: { play } });
 
+/** A play runs until it stops: a play in its Fade out is stopped for the operator (A 40). */
+export const runsNow = (play: Play): boolean => !(typeof play.state === "object" && "FadingOut" in play.state);
+
 /** The plays that the replies to StartLook started. */
 const startedOf = (replies: (Reply | undefined)[]): PlayId[] => replies.flatMap((reply) => (typeof reply === "object" && "Started" in reply ? [reply.Started.play] : []));
 
@@ -146,8 +149,8 @@ export function Execute(props: { engine: Engine }) {
     return props.engine.picture()?.looks.find((each) => each.look === look);
   };
   const plays = (look: number) => props.engine.picture()?.state.plays.filter((play) => play.look === look) ?? [];
-  /** The plays of the cue stack `look` that run: a play in its Fade out is stopped for the operator (A 40). */
-  const runs = (look: number) => plays(look).filter((play) => !(typeof play.state === "object" && "FadingOut" in play.state));
+  /** The plays of the cue stack `look` that run. */
+  const runs = (look: number) => plays(look).filter(runsNow);
   const locked = () => props.engine.picture()?.locked ?? false;
   const pressOf = (look: number): Press => props.engine.picture()?.buttons.find((each) => each.look === look)?.press ?? "Hybrid";
   const heldOf = (look: number): HeldPress => props.engine.picture()?.buttons.find((each) => each.look === look)?.held ?? "AtOnce";

@@ -3,6 +3,7 @@ import { render } from "solid-js/web";
 import { FrameView } from "./FrameView";
 import { Patch, universeFault } from "./Patch";
 import { Execute } from "./Execute";
+import { Running } from "./Running";
 import { PlaybackControls } from "./PlaybackControls";
 import { Programmer } from "./Programmer";
 import { ShowFileControls } from "./ShowFileControls";
@@ -163,6 +164,7 @@ function App() {
       <ShowFileControls engine={engine} />
       <PlaybackControls engine={engine} />
       <Execute engine={engine} />
+      <Running engine={engine} />
       <FrameView frame={engine.picture()?.frame ?? []} outputs={engine.picture()?.project.outputs ?? []} connected={engine.ready()} />
       <p class="status" data-status={engine.connection()} data-testid="status">
         {engine.connection()}
