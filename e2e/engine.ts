@@ -6,12 +6,12 @@ import { type BrowserContext, expect, test as base } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readSync } from "node:fs";
 import { createInterface } from "node:readline";
-import { cargoBuild } from "../scripts/cargo-build.mjs";
 import type { OutputKind } from "../ui/src/engine-api.ts";
 import { connect, controls, query, send, type Connection } from "./api";
 import { failureText, type Checked, type Recording, type Rig } from "./checks";
 import { openNetwork, type Network } from "./ddp";
 import { frameLogIn, now, readFrames, timeFrames, type Frame } from "./frames";
+import { programs } from "./programs";
 import { recordSteps } from "./steps";
 
 export { expect } from "@playwright/test";
@@ -229,8 +229,8 @@ export const test = base.extend<
 >({
   /** The clock of the engines of the test. `--clock real` of `scripts/e2e-run.mjs` makes the real-time clock the default. */
   clockMode: [(process.env.BOSSYLIGHTS_CLOCK as ClockMode | undefined) ?? "virtual", { option: true }],
-  /** The engine program, built once for each worker. The first run compiles it. */
-  program: [async ({}, use) => use(cargoBuild(["-q", "-p", "engine-server"])["bossylights-engine"]), { scope: "worker", timeout: 600_000 }],
+  /** The engine program, built one time before the workers start (`programs.ts`). */
+  program: [async ({}, use) => use(programs()["bossylights-engine"]), { scope: "worker" }],
   /**
    * The folder of the DMX USB Pro adapters that this test's engine finds, empty at the start (`widget.ts`).
    * A debug build of the engine reads `BOSSYLIGHTS_TEST_ADAPTERS` and finds only the entries of this folder, never a USB adapter.

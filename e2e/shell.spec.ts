@@ -10,14 +10,12 @@ import { join } from "node:path";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { API_VERSION, type Command, type Library, type OutputKind } from "../ui/src/engine-api.ts";
-import { cargoBuild } from "../scripts/cargo-build.mjs";
 import * as api from "./api";
 import { GARAGE } from "./engine";
 import { NOWHERE, SHELL_ENGINE, UI } from "./ports";
+import { programs } from "./programs";
 
 const ADDRESS = SHELL_ENGINE;
-/** Where cargo put the shell and the engine: filled before the tests. */
-let programs: Record<string, string> = {};
 
 /** How long one test may wait for its events, all waits together: far past any run on a busy machine (docs/history/process/plans/469.md). No wait has a limit of its own. */
 const HANG_MS = 600_000;
@@ -117,7 +115,7 @@ const dataFolder = () => {
 function startShell(address = ADDRESS, env: Record<string, string | undefined> = {}, detached = false): Shell {
   const window = RUNNER_DISPLAY ? { BOSSYLIGHTS_UI: UI } : { BOSSYLIGHTS_HIDDEN_WINDOW: "1" };
   const all = { ...process.env, BOSSYLIGHTS_ENGINE: address, ...window, BOSSYLIGHTS_DATA_DIR: env.BOSSYLIGHTS_DATA_DIR ?? dataFolder(), ...env };
-  const child = spawn(programs.bossylights, [], { env: all, detached });
+  const child = spawn(programs().bossylights, [],{ env: all, detached });
   started.add(child);
   let text = "";
   child.stdout?.on("data", (chunk: Buffer) => (text += chunk.toString()));
@@ -158,11 +156,6 @@ const libraryRead = (): Promise<Library> =>
     engine: true,
   });
 
-test.beforeAll(() => {
-  test.setTimeout(600_000); // the first run compiles the shell
-  programs = cargoBuild(["-q", "-p", "shell", "-p", "engine-server"]);
-});
-
 test.beforeEach(() => {
   deadline = { at: Date.now() + HANG_MS, hang: "a hang" };
 });
@@ -192,7 +185,7 @@ test("save trouble and recovery follow the running show in both windows", { tag:
   let levels: number[] = [];
   udp.on("message", (packet) => { levels = [...packet.subarray(10, 13)]; }); // RGB strip after the DDP header.
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
-  const engine = spawn(programs["bossylights-engine"], ["--listen", ADDRESS, "--show", broken]);
+  const engine = spawn(programs()["bossylights-engine"], ["--listen", ADDRESS, "--show", broken]);
   started.add(engine);
   try {
     await until("the show engine listens", health, (status) => status === 200);
@@ -459,7 +452,7 @@ for (const [whose, before] of engines) {
     udp.on("message", (packet) => (level = packet[10])); // DDP (3waylabs): a 10 byte header, then channel 1 of universe 1.
     await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
     const show = join(dataFolder(), "Show.bossylights");
-    if (before) started.add(spawn(programs["bossylights-engine"], ["--listen", ADDRESS, "--universes", "5", "--show", show], { stdio: "ignore", detached: true }));
+    if (before) started.add(spawn(programs()["bossylights-engine"], ["--listen", ADDRESS, "--universes", "5", "--show", show], { stdio: "ignore", detached: true }));
     if (before) await until("the engine listens", health, (status) => status === 200);
     const window = await closingPage();
     const shell = startShell(ADDRESS, { BOSSYLIGHTS_UI: window.page, BOSSYLIGHTS_WINDOW_SCRIPT: window.script });
