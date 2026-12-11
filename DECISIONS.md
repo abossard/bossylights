@@ -232,6 +232,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - A change in a locked test that touches only a locator or a helper, and keeps each check, needs no question to the owner. The orchestrator gives it to the test agent and tells the owner. (owner, 2026-12-10)
 - An agent runs only the tests of its item. The script runs the full suite once for each item. (owner, 2026-12-10)
 - A Sonnet agent works at the effort high or more. (owner, 2026-12-10)
+- The scout runs once for each slice, with one exception: the first slice after a split uses the scout report of its parent when only `PLAN.md` changed since that scout started. (owner, 2026-12-11)
 - Reference files from the fork prove that the scripts and the audio code are ported 1 to 1. A tool in the fork plays fixed recordings. It writes the audio values of each block and the picture of each script. The new engine must give the same values in a tolerance. The owner supplies 2 or 3 short recordings. (M30)
 
 ## Not decided
