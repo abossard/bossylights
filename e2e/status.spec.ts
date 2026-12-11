@@ -6,6 +6,9 @@ import type { OutputKind } from "../ui/src/engine-api.ts";
 import { send } from "./api";
 import { expect, test } from "./engine";
 
+// These tests read real processes and sockets on the real-time clock (DESIGN 3.2).
+test.use({ clockMode: "real" });
+
 // [channel of universe 1, value]. DDP (3waylabs): a 10 byte header, then the data from its first channel.
 const levels = [
   [1, 200],

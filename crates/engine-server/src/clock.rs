@@ -9,7 +9,11 @@
 //! After each engine frame the server waits until each output wrote each frame that it
 //! got: the next engine frame starts only after that. A DMX USB Pro has no wait for its
 //! link and drops no frame ([`outputs::open_virtual`]). The reply of an advance is JSON:
-//! the engine frames it ran and the engine time after it, in milliseconds.
+//! the engine frames it ran, the engine time after it, and for each output and each device
+//! that it sent to since the last reply the engine time of each frame, all in milliseconds:
+//! `{"frames": 6, "now": 100.0, "outputs": [{"output": 1, "kind": {"Ddp": …}, "times": [16.6]}]}`.
+//! The device of a frame is the one of its output in the snapshot of its engine frame. The
+//! frames of commands are in the next reply.
 //!
 //! One engine frame costs about 0.12 ms with a DDP output and a DMX USB Pro, measured by
 //! `tests/virtual_clock.rs` on 2026-12-11.
@@ -34,7 +38,10 @@ mod on {
     use axum::http::StatusCode;
     use axum::response::{IntoResponse, Response};
     use axum::routing::post;
-    use engine::{Engine, Open, Sender, Snapshot, TickFailed, Universes, Wakes};
+    use engine::{
+        Engine, Event, Open, ProjectView, Sender, Snapshot, TickFailed, Universes, Wakes,
+    };
+    use engine_core::{Outcome, OutputKind, OutputNumber, Project, ProjectOutput};
     use std::io;
     use std::sync::Arc;
     use std::time::Duration;
@@ -63,6 +70,7 @@ mod on {
                 Ticking {
                     wakes: self.0,
                     asks: asked,
+                    got: Vec::new(),
                 },
                 Asks(asks),
             )
@@ -81,6 +89,19 @@ mod on {
     pub(crate) struct Advanced {
         frames: u64,
         now: Duration,
+        /// [`Ticking::got`], taken.
+        got: Vec<Got>,
+    }
+
+    /// The frames that 1 output sent to 1 device.
+    struct Got {
+        /// The number a client counts.
+        output: u8,
+        /// `None` for a device that a test brought, or when the project of the engine
+        /// frame is not known.
+        kind: Option<OutputKind>,
+        /// The time each frame was due, and its engine time.
+        frames: Vec<(Duration, Duration)>,
     }
 
     /// The end of the commands and the route: they ask the reader.
@@ -110,22 +131,74 @@ mod on {
     pub(crate) struct Ticking {
         wakes: Wakes,
         asks: mpsc::UnboundedReceiver<Ask>,
+        /// The frames of each output and device since the last advance answered, in the
+        /// order of their first frame.
+        got: Vec<Got>,
     }
 
     impl Ticking {
         /// A picture that carries every command sent before this call: the one of the
-        /// next engine frame.
-        pub(crate) fn fresh<'e>(&self, engine: &'e mut Engine) -> Result<&'e Snapshot, TickFailed> {
+        /// next engine frame. `view` is the project that the engine started under.
+        pub(crate) fn fresh<'e>(
+            &mut self,
+            engine: &'e mut Engine,
+            view: &ProjectView,
+        ) -> Result<&'e Snapshot, TickFailed> {
             let _ = engine.latest(); // asks for the next wake's picture
-            self.frame().map_err(|_| TickFailed)?;
+            self.frame(|| Some(view.at(engine.latest())))
+                .map_err(|_| TickFailed)?;
             Ok(engine.latest())
         }
 
         /// Lets 1 engine frame through, at the time the engine asked for. Returns once
-        /// each output wrote each frame that it got.
-        fn frame(&self) -> io::Result<()> {
+        /// each output wrote each frame that it got. `project` gives the project of the
+        /// snapshot of this engine frame: it names the device of each frame.
+        fn frame(&mut self, project: impl FnOnce() -> Option<Project>) -> io::Result<()> {
             self.wakes.wake()?;
-            self.wakes.written()
+            self.wakes.written()?;
+            let project = project();
+            for event in self.wakes.events() {
+                match event {
+                    Event::Handed { output, due, at } => {
+                        let kind = match project.and_then(|project| project.output(output)) {
+                            Some(ProjectOutput::Kind { kind, .. }) => Some(kind),
+                            Some(ProjectOutput::Attached { .. }) | None => None,
+                        };
+                        let output = number(output);
+                        let at = (due, at);
+                        match self
+                            .got
+                            .iter_mut()
+                            .find(|got| got.output == output && got.kind == kind)
+                        {
+                            Some(got) => got.frames.push(at),
+                            None => self.got.push(Got {
+                                output,
+                                kind,
+                                frames: vec![at],
+                            }),
+                        }
+                    }
+                    // The engine dropped it: no device gets it.
+                    Event::Came {
+                        output,
+                        outcome: Outcome::Dropped,
+                        due,
+                    } => {
+                        let output = number(output);
+                        for got in self.got.iter_mut().rev().filter(|got| got.output == output) {
+                            if let Some(at) =
+                                got.frames.iter().rposition(|&(handed, _)| handed == due)
+                            {
+                                got.frames.remove(at);
+                                break;
+                            }
+                        }
+                    }
+                    Event::Came { .. } | Event::Counted { .. } => {}
+                }
+            }
+            Ok(())
         }
 
         /// Runs each engine frame due in `span` after the engine time now, then moves the
@@ -135,15 +208,18 @@ mod on {
             let end = self.wakes.now().saturating_add(span);
             let mut frames = 0;
             while self.wakes.next_at()? <= end {
-                self.frame()?;
-                reading.take();
+                self.frame(|| reading.take())?;
                 frames += 1;
                 // The other tasks of the server run between 2 engine frames.
                 tokio::task::yield_now().await;
             }
             self.wakes.set_time(end);
             reading.look();
-            Ok(Advanced { frames, now: end })
+            Ok(Advanced {
+                frames,
+                now: end,
+                got: std::mem::take(&mut self.got),
+            })
         }
     }
 
@@ -163,7 +239,7 @@ mod on {
         let Some(ticking) = ticking else { return };
         match ask {
             Ask::Frame(done) => {
-                if ticking.frame().is_ok() {
+                if ticking.frame(|| reading.take()).is_ok() {
                     reading.look();
                 }
                 let _ = done.send(());
@@ -196,14 +272,40 @@ mod on {
                 .into_response();
         };
         match asks.advance(Duration::from_millis(span)).await {
-            Ok(Advanced { frames, now }) => serde_json::json!({
-                "frames": frames,
-                "now": now.as_secs_f64() * 1000.0,
-            })
-            .to_string()
-            .into_response(),
+            Ok(Advanced { frames, now, got }) => {
+                let outputs: Vec<serde_json::Value> = got
+                    .into_iter()
+                    .map(
+                        |Got {
+                             output,
+                             kind,
+                             frames,
+                         }| {
+                            let times: Vec<f64> =
+                                frames.into_iter().map(|(_, at)| milliseconds(at)).collect();
+                            serde_json::json!({ "output": output, "kind": kind, "times": times })
+                        },
+                    )
+                    .collect();
+                serde_json::json!({
+                    "frames": frames,
+                    "now": milliseconds(now),
+                    "outputs": outputs,
+                })
+                .to_string()
+                .into_response()
+            }
             Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
         }
+    }
+
+    /// The number of `output` as a client counts.
+    fn number(output: OutputNumber) -> u8 {
+        u8::try_from(output.slot() + 1).unwrap_or(u8::MAX)
+    }
+
+    fn milliseconds(time: Duration) -> f64 {
+        time.as_secs_f64() * 1000.0
     }
 }
 
@@ -211,7 +313,7 @@ mod on {
 mod off {
     use crate::{Api, Reading};
     use axum::Router;
-    use engine::{Engine, Snapshot, TickFailed};
+    use engine::{Engine, ProjectView, Snapshot, TickFailed};
     use std::sync::Arc;
 
     /// A release build has no virtual time.
@@ -236,7 +338,11 @@ mod off {
     }
 
     impl Ticking {
-        pub(crate) fn fresh<'e>(&self, _: &'e mut Engine) -> Result<&'e Snapshot, TickFailed> {
+        pub(crate) fn fresh<'e>(
+            &mut self,
+            _: &'e mut Engine,
+            _: &ProjectView,
+        ) -> Result<&'e Snapshot, TickFailed> {
             match *self {}
         }
     }

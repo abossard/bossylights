@@ -211,7 +211,7 @@ function buttonOf(page: Page, name: string) {
 // The old look pads are gone: Execute has only the buttons of the 4 cue stacks, and the page has no control for the sequence or the Wave.
 // The decision for a missing decision, which the build agent adds to DECISIONS.md:
 // (A 21) A Wave that refers to a cue takes the colour of each entry of the cue as a swatch, in the order of the entries. An entry with no colour gives no swatch.
-test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it. One cue holds many fixtures and groups with the intensity, colour, pan and tilt that you changed: Record stores only these, and the button plays each of them at the output. A colour on the Mover gives the slot of the nearest colour of its colour wheel, also when the button plays the cue. The desk has no step: a sequence and a Wave play a recorded cue, and the desk has no old look pad", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON", "@CUE-MANY-FIXTURES", "@CUE-WHEEL-COLOUR", "@STEP-REMOVE"] }, async ({ page, engine: ENGINE }) => {
+test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it. One cue holds many fixtures and groups with the intensity, colour, pan and tilt that you changed: Record stores only these, and the button plays each of them at the output. A colour on the Mover gives the slot of the nearest colour of its colour wheel, also when the button plays the cue. The desk has no step: a sequence and a Wave play a recorded cue, and the desk has no old look pad", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON", "@CUE-MANY-FIXTURES", "@CUE-WHEEL-COLOUR", "@STEP-REMOVE"] }, async ({ page, engine: ENGINE, clock }) => {
   const udp = createSocket("udp4");
   const frames = framesOf(udp);
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
@@ -260,6 +260,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
 
     // The new cue stack plays the cue: the output does not change. Each frame from the press on Record gives 255 at 1/6, 1/14 and 1/27.
     const released = frames.length;
+    await clock.advance(100);
     await expect.poll(() => frames.length).toBeGreaterThan(released + 2);
     expect(frames.slice(atRecord).map(lookOf).filter((look) => JSON.stringify(look) !== JSON.stringify(FULL))).toEqual([]);
     await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
@@ -284,6 +285,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
 
     // No frame from the press on Record went below the values of the programmer or the cue: 128 to 255 at 1/6, 1/14 and 1/27, 5 at 1/21, and no other channel.
     const last = frames.length;
+    await clock.advance(100);
     await expect.poll(() => frames.length).toBeGreaterThan(last + 2);
     expect(frames.slice(atRecord).map(lookOf).filter((look) => look.lit !== 4 || look.at21 !== 5 || Math.min(look.spot, look.wash, look.uv) < 128)).toEqual([]);
     expect(lookOf(frames[frames.length - 1])).toEqual(FULL);
@@ -406,6 +408,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
 
     // The output does not change (M12): each frame from the press on Record gives the values of MANY.
     const recorded = frames.length;
+    await clock.advance(100);
     await expect.poll(() => frames.length).toBeGreaterThan(recorded + 2);
     expect(frames.slice(atMany).map(litOf).filter((lit) => !isDeepStrictEqual(lit, MANY))).toEqual([]);
     await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MANY });
@@ -466,6 +469,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
 
     // The output does not change (M12): each frame from the press on Record gives the values of ORANGE, with 36 at 1/8.
     const wheeled = frames.length;
+    await clock.advance(100);
     await expect.poll(() => frames.length).toBeGreaterThan(wheeled + 2);
     expect(frames.slice(atWheel).map(litOf).filter((lit) => !isDeepStrictEqual(lit, ORANGE))).toEqual([]);
     await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });

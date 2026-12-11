@@ -209,9 +209,9 @@ async fn run(
     let first = Moment::of(&sender);
     // A snapshot of a wake after every command queued so far: taken under `first`.
     let requested_at = Instant::now();
-    let (ticking, asks) = clock.map(Virtual::parts).unzip();
-    let fresh = match &ticking {
-        Some(ticking) => ticking.fresh(&mut engine),
+    let (mut ticking, asks) = clock.map(Virtual::parts).unzip();
+    let fresh = match &mut ticking {
+        Some(ticking) => ticking.fresh(&mut engine, &first.project),
         None => engine.fresh(),
     };
     let snapshot = match fresh {
@@ -594,9 +594,7 @@ impl Front {
         requested_at: Instant,
         health: health::View,
     ) -> Option<Picture> {
-        while let Ok(moment) = self.moments.try_recv() {
-            self.kept.push_back(moment);
-        }
+        self.receive();
         let moment = under(&mut self.kept, snapshot.applied(), snapshot.revision())?;
         Some(Picture::of(
             snapshot.clone(),
@@ -606,6 +604,13 @@ impl Front {
             &self.found,
             health,
         ))
+    }
+
+    /// Keeps each moment that the front made since the last call.
+    fn receive(&mut self) {
+        while let Ok(moment) = self.moments.try_recv() {
+            self.kept.push_back(moment);
+        }
     }
 }
 
@@ -630,7 +635,8 @@ struct Seen {
 
 impl Reading {
     /// Takes the newest picture and asks for the next one. Observes the health of each
-    /// frame once.
+    /// frame once. Gives the project that the picture was taken under, `None` when that
+    /// moment is not known yet.
     #[cfg_attr(
         not(debug_assertions),
         expect(
@@ -638,8 +644,15 @@ impl Reading {
             reason = "only virtual time takes a picture it does not publish"
         )
     )]
-    pub(crate) fn take(&mut self) {
-        let _ = observe(&mut self.engine, &mut self.health, &mut self.seen);
+    pub(crate) fn take(&mut self) -> Option<Project> {
+        let snapshot = observe(&mut self.engine, &mut self.health, &mut self.seen);
+        self.front.receive();
+        under(
+            &mut self.front.kept,
+            snapshot.applied(),
+            snapshot.revision(),
+        )
+        .map(|moment| moment.project.at(snapshot))
     }
 
     /// [`Reading::take`], then publishes the picture when its frame, its health or the

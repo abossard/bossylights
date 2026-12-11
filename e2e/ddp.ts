@@ -23,6 +23,8 @@ export type DdpDevice = {
   last: () => { type: number; channels: number[] } | undefined;
   /** How many frames the device got. */
   frames: () => number;
+  /** Removes the device from the network: it gets no more frames. */
+  unplug: () => Promise<void>;
 };
 
 export type Network = {
@@ -30,6 +32,8 @@ export type Network = {
   broadcast: string;
   /** Connects a new DDP device to the network. */
   plug: (model: string) => Promise<DdpDevice>;
+  /** The name of each device that was plugged into the network, also of a device that is unplugged now. */
+  names: () => string[];
   /** Stops each device and the network. */
   close: () => Promise<void>;
 };
@@ -54,6 +58,7 @@ const statusReply = (query: Buffer, model: string, mac: string) => {
 export async function openNetwork(log: string): Promise<Network> {
   const broadcast = await open();
   const devices: { socket: Socket; answer: (query: Buffer, from: RemoteInfo) => void }[] = [];
+  const names: string[] = [];
   broadcast.on("message", (packet, from) => devices.forEach((device) => device.answer(packet, from)));
   return {
     broadcast: `127.0.0.1:${broadcast.address().port}`,
@@ -62,11 +67,13 @@ export async function openNetwork(log: string): Promise<Network> {
       const mac = `02:00:00:00:00:${(devices.length + 1).toString(16).padStart(2, "0")}`;
       const address = `127.0.0.1:${socket.address().port}`;
       const name = `ddp ${address}`;
+      names.push(name);
       const record = recordFrames(log, name);
       const answer = (packet: Buffer, from: RemoteInfo) => {
         if (isStatusQuery(packet)) socket.send(statusReply(packet, model, mac), from.port, from.address);
       };
-      devices.push({ socket, answer });
+      const device = { socket, answer };
+      devices.push(device);
       // A frame can come in more than one packet. Push marks the last packet of a frame.
       const shown: number[] = [];
       let type = 0;
@@ -86,8 +93,13 @@ export async function openNetwork(log: string): Promise<Network> {
         frames += 1;
         record({ seq: packet[1] & 0x0f, received, channels: last.channels });
       });
-      return { address, name, last: () => last, frames: () => frames };
+      const unplug = async () => {
+        devices.splice(devices.indexOf(device), 1);
+        await new Promise<void>((closed) => socket.close(() => closed()));
+      };
+      return { address, name, last: () => last, frames: () => frames, unplug };
     },
+    names: () => [...names],
     close: async () => {
       await Promise.all([broadcast, ...devices.map((device) => device.socket)].map((socket) => new Promise<void>((closed) => socket.close(() => closed()))));
     },

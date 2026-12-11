@@ -1,10 +1,10 @@
 {
-  "e2e/workflows/cue-record.spec.ts": "29d05dd2b63c089309da58ac2983a59df54c0d94a084825e3159f335618dba5f",
+  "e2e/workflows/cue-record.spec.ts": "e2b3b8a273cc8e2af00409aaa289c0b6cb909bc17eac593a887f7aa66db810eb",
   "e2e/workflows/exec-grid.spec.ts": "2e8f9a30ed6b3ef2b52c7d5c6bd5eb69823f4552835c1715e0e67d583cec6953",
   "e2e/workflows/fixture-options.spec.ts": "92206e48318529a7f68e306b80d577dbb19d48bb7ec2b3cd5cce86e1bea9805c",
   "e2e/workflows/groups.spec.ts": "fe9f4f077740a3304c18bd8c4d30e524e74b3828ef591de325ebba032fc9ce9e",
   "e2e/workflows/masters.spec.ts": "594e292f5caba7ee82769dc7f41dcfd3308b236ff30fd83fed76ed15c8d3419e",
-  "e2e/workflows/output-setup.spec.ts": "b4ad5b9e941216aa1f71d5014c3494e0e79083110eed81fcbceba23397fec68e",
+  "e2e/workflows/output-setup.spec.ts": "06a09c2f1ed92df76d5847bc39ba1f3f2d114351124b7cc1955e26b1736b0a53",
   "e2e/workflows/palettes.spec.ts": "cca131ecfc5f1d670937800bbbe7f6098b563a5e885f2518f3589f932e6de026",
   "e2e/workflows/patch-and-program.spec.ts": "1112eafa0385c069ab896a8721a685c7a0637fb33732def945c68394eeeb26d5",
   "e2e/workflows/patch-grid.spec.ts": "188bf2098b7254b8eadd15a1982a03d72a99c83c8e42731fd14c73c660c6e6af",

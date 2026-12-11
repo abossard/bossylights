@@ -13,7 +13,7 @@ const AT = 400;
 // OUT-DDP-FIND (Q36): then two DDP devices come on the network. Output setup lists each one with its IP address (A 5).
 // The operator selects the second one, which fills its IP address, and adds it on universe 1. Its debug mode shows the same values, and only that device gets them.
 // OUT-UNIVERSES (Q36): then the operator patches a dimmer at 2/400 at full. The other device on universes 1 and 2 sends both, and a third device on universe 2 sends universe 2 only.
-test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds, on universe 1, then DDP devices on universes 1 and 2 and on universe 2: the output list shows each, and its debug mode sends each universe", { tag: ["@OUT-DDP", "@OUT-USB-PRO", "@OUT-DDP-FIND", "@OUT-UNIVERSES"] }, async ({ page, engine: ENGINE, adapters, network }) => {
+test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds, on universe 1, then DDP devices on universes 1 and 2 and on universe 2: the output list shows each, and its debug mode sends each universe", { tag: ["@OUT-DDP", "@OUT-USB-PRO", "@OUT-DDP-FIND", "@OUT-UNIVERSES"] }, async ({ page, engine: ENGINE, adapters, network, clock }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -71,6 +71,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
 
     const usbLine = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: "DMX USB Pro 2" });
     await expect(usbLine).toHaveCount(1);
+    await clock.advance(100);
     await expect(usbLine).toContainText("DMX USB Pro 2, running, 44 a second");
     await expect(line).toHaveCount(1);
 

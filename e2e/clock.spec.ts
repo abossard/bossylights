@@ -1,0 +1,104 @@
+import type { OutputKind } from "../ui/src/engine-api.ts";
+import { send } from "./api";
+import { expect, test } from "./engine";
+import type { Frame } from "./frames";
+import { plugWidget } from "./widget";
+
+// CLOCK-UI (DESIGN 3.2): the engine of a test runs in virtual time. Its time moves only for a request and for `clock.advance(ms)`.
+// `clock.advance` runs the span in parts, gives each frame at a fake device its engine time `t`, and moves the browser clock.
+
+/** Sets `output` on universe 1 at `rate` frames a second. */
+const setOutput = async (engine: string, output: number, kind: OutputKind, rate: "44" | "60") =>
+  expect(await send(engine, { SetOutput: { output, kind, universes: { first: 1, count: 1 }, rate } })).toBe("Accepted");
+
+/** The time between each 2 frames that follow each other. */
+const intervals = (frames: Frame[]): number[] => frames.slice(1).map((frame, at) => frame.t! - frames[at].t!);
+
+test.describe("in virtual time", () => {
+  test.use({ clockMode: "virtual" });
+
+  test("select the Mover and set the intensity to full, then advance 1 s: the engine time stood still until then. The DDP device gets each frame of 60 a second and the DMX USB Pro each frame of 44 a second, each with its engine time and 255 at 1/6, and the browser clock moves 1 s", { tag: ["@CLOCK-UI"] }, async ({ page, engine, adapters, network, frames, clock }) => {
+    await page.goto(`/?engine=ws://${engine}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    const [device, widget] = [await network.plug("Strip"), await plugWidget(adapters, "EN000001")];
+    const of = (name: string): Frame[] => frames().filter((frame) => frame.device === name);
+    try {
+      // Each request runs 1 engine frame. The next advance gives these frames their engine time.
+      await setOutput(engine, 1, { Ddp: { address: device.address, color: "Rgb" } }, "60");
+      await setOutput(engine, 2, { DmxUsbPro: { adapter: 1 } }, "44");
+      await clock.advance(100);
+
+      // The engine time stands still: no frame comes while the desk finds a second DDP device on the real clock, and output setup lists it.
+      const still = frames().length;
+      const found = await network.plug("Strip");
+      const addOutput = page.getByRole("button", { name: "Add output" }).locator("..");
+      await expect(addOutput.getByRole("radio", { name: `DDP ${found.address}`, exact: true })).toHaveCount(1, { timeout: 10_000 });
+      expect(frames()).toHaveLength(still);
+
+      // Select the Mover in the programmer and set the intensity to full: 1 engine frame with 255 at 1/6, the dimmer of the Mover.
+      const programmer = page.getByRole("region", { name: "Programmer" });
+      const mover = programmer.getByRole("button", { name: "Mover", exact: true });
+      await mover.click();
+      await expect(mover).toHaveAttribute("aria-pressed", "true");
+      const intensity = programmer.getByRole("slider", { name: "Intensity" });
+      await intensity.focus();
+      await intensity.press("End");
+      await expect(intensity).toHaveAttribute("aria-valuenow", "100");
+      await clock.advance(100);
+
+      // Advance 1 s. Each frame of both devices has its engine time, in order, and 255 at 1/6. No frame is missing.
+      // A request of the UI also runs 1 engine frame, so the span can have more frames.
+      const start = Math.max(...frames().map((frame) => frame.t!));
+      const browser: number = await page.evaluate("Date.now()");
+      await clock.advance(1000);
+      expect(frames().filter((frame) => frame.t === undefined)).toEqual([]);
+      const ddp = of(device.name).filter((frame) => frame.t! > start);
+      const usbPro = of(widget.name).filter((frame) => frame.t! > start);
+      expect(ddp.length).toBeGreaterThanOrEqual(60);
+      expect(usbPro.length).toBeGreaterThanOrEqual(44);
+      expect([...ddp, ...usbPro].filter((frame) => frame.channels[5] !== 255)).toEqual([]);
+      for (const interval of intervals(ddp)) expect(interval).toBeCloseTo(1000 / 60, 0);
+      for (const interval of intervals(usbPro)) expect(interval).toBeCloseTo(1000 / 44, 0);
+
+      // The browser clock moved 1 s with the engine time.
+      const moved = Number(await page.evaluate("Date.now()")) - browser;
+      expect(moved).toBeGreaterThanOrEqual(1000);
+    } finally {
+      await widget.unplug();
+    }
+  });
+
+  test("advance 1 minute: the browser clock moves 1 minute, in less time on the real clock", { tag: ["@CLOCK-UI"] }, async ({ page, engine, clock }) => {
+    await page.goto(`/?engine=ws://${engine}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    const browser: number = await page.evaluate("Date.now()");
+    const wall = Date.now();
+    await clock.advance(60_000);
+    const moved = Number(await page.evaluate("Date.now()")) - browser;
+    expect(moved).toBeGreaterThanOrEqual(60_000);
+    expect(Date.now() - wall).toBeLessThan(60_000);
+  });
+
+  test("a DDP device that gets no frame fails the advance at the part of the lost frames, with its output and the engine time", { tag: ["@CLOCK-UI"] }, async ({ engine, network, clock }) => {
+    const device = await network.plug("Strip");
+    await setOutput(engine, 1, { Ddp: { address: device.address, color: "Rgb" } }, "60");
+    await clock.advance(100);
+    await device.unplug();
+    const failed = await clock.advance(1000).then(() => undefined, (error: Error) => error.message);
+    const span = new RegExp(`^output 1 \\(${device.name}\\) got 0 of \\d+ frames of the engine time from ([\\d.]+) ms to ([\\d.]+) ms$`).exec(failed ?? "");
+    expect(span, failed).not.toBeNull();
+    expect(Number(span![2]) - Number(span![1])).toBeCloseTo(100, 6);
+  });
+});
+
+test.describe("with the real-time clock", () => {
+  test.use({ clockMode: "real" });
+
+  test("the frames come with no advance, and they have no engine time", { tag: ["@CLOCK-UI"] }, async ({ engine, network, frames, clock }) => {
+    const device = await network.plug("Strip");
+    await setOutput(engine, 1, { Ddp: { address: device.address, color: "Rgb" } }, "60");
+    await expect.poll(() => device.frames()).toBeGreaterThan(10);
+    await clock.advance(100);
+    expect(frames().filter((frame) => frame.t !== undefined)).toEqual([]);
+  });
+});

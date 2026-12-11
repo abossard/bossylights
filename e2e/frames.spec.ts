@@ -7,6 +7,9 @@ import { frameLogIn, type Frame } from "./frames";
 import TestReport from "./report";
 import { plugWidget } from "./widget";
 
+// The devices record the time that they get each frame on the real-time clock.
+test.use({ clockMode: "real" });
+
 const DIMMER = { maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
 const ADDRESS = 24;
 

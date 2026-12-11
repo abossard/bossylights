@@ -25,7 +25,7 @@ struct Run {
     ddp: Vec<Vec<u8>>,
     /// The channels of each DMX USB Pro message.
     dmx: Vec<[u8; 512]>,
-    /// The reply of each advance.
+    /// The reply of each advance, with no device: the DDP device has a new port in each run.
     advanced: Vec<Value>,
 }
 
@@ -129,7 +129,11 @@ async fn advance(address: SocketAddr, span: u64) -> Value {
         .unwrap();
     assert!(response.starts_with("HTTP/1.1 200"), "{response}");
     let (_, body) = response.split_once("\r\n\r\n").unwrap();
-    serde_json::from_str(body).unwrap()
+    let mut reply: Value = serde_json::from_str(body).unwrap();
+    for output in reply["outputs"].as_array_mut().unwrap() {
+        output.as_object_mut().unwrap().remove("kind");
+    }
+    reply
 }
 
 /// Each DDP packet that came, in order.
